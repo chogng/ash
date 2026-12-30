@@ -85,6 +85,7 @@ export interface ICanvasEditor {
 	readonly canvasDomNode: HTMLElement;
 	readonly viewport: Readonly<Pick<CanvasViewport, 'panX' | 'panY' | 'scale'>>;
 	readonly overlayDomNode: SVGGElement;
+	hitTest(point: CanvasPoint, deep?: boolean): CanvasShape | undefined;
 	toDesignPoint(point: { readonly clientX: number; readonly clientY: number; }): CanvasPoint;
 	readonly workingCopy: CanvasWorkingCopy;
 	readonly imageSources: ReadonlyMap<string, CanvasImageSource>;

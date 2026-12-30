@@ -10,9 +10,30 @@ use serde_json::Value;
 use serde_json::json;
 use thiserror::Error;
 
-use crate::Bounds;
-use crate::Fields;
-use crate::Id;
+use super::validate_id;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Bounds {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Fields {
+    x: Option<f64>,
+    y: Option<f64>,
+    width: Option<f64>,
+    height: Option<f64>,
+    rotation: Option<f64>,
+    fill: Option<String>,
+    // The tool schema can send all fields with null for the unchanged ones.
+    text: Option<String>,
+    font: Option<f64>,
+}
 
 #[derive(Debug, Error, Eq, PartialEq)]
 #[error("edit[{index}].{reason}")]
@@ -186,7 +207,7 @@ fn update(shape: &mut Value, fields: Fields) -> Result<()> {
 
 impl Draft {
     fn add(&mut self, id: String, parent: Option<String>, shape: Addition) -> Result<()> {
-        if Id::try_from(id.clone()).is_err() || self.objects.contains_key(&id) {
+        if validate_id(&id).is_err() || self.objects.contains_key(&id) {
             return Err(INVALID);
         }
         let (kind, bounds, fill, extra) = match shape {

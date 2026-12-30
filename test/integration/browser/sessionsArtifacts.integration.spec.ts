@@ -8412,7 +8412,7 @@ design('Sessions Design edits text and Bézier handles and transforms groups wit
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Group[\s\S]*Text[\s\S]*中文[\s\S]*Bézier path/u);
 	await page.keyboard.press('Escape');
 	await expect(canvas).toBeFocused();
-	expect((await inspectCanvasMenu(canvas, undefined, true)).find(item => item.label === 'Export SVG')!.enabled).toBe(true);
+	expect((await inspectCanvasMenu(canvas, true)).find(item => item.label === 'Export SVG')!.enabled).toBe(true);
 	{ await page.setViewportSize({ width: 600, height: 600 }); }
 	await canvas.focus();
 	await drawBezierPath(canvas);

@@ -410,12 +410,13 @@ test('The canvas editor keeps document code independent from the page', () => {
 test('Canvas geometry and pointer capture do not depend on editor features or Sessions composition', () => {
 	const root = join(sourceRoot, 'sessions/contrib/canvasEditor');
 	const geometry = join(root, 'common/canvasGeometry.ts');
+	const runtime = join(root, 'common/engine/canvasRuntime.ts');
 	const violations: string[] = [];
 	const monitor = join(sourceRoot, 'base/browser/globalPointerMoveMonitor.ts');
 	assert.ok(localImports(join(root, 'browser/controller/canvasEditorInputController.ts')).includes(monitor));
-	for (const file of [geometry, monitor]) {
+	for (const file of [geometry, runtime, monitor]) {
 		for (const target of localImports(file)) {
-			if (target.startsWith(join(sourceRoot, 'sessions') + sep) && target !== geometry) {
+			if (target.startsWith(join(sourceRoot, 'sessions') + sep) && !(file === geometry && target === runtime)) {
 				violations.push(`${sourceName(file)} -> ${sourceName(target)}`);
 			}
 		}

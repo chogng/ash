@@ -1,3 +1,4 @@
+import { canvasRuntime } from '../engine/canvasRuntime.js';
 import { isFiniteNumber } from '../../../../../base/common/numbers.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { localize, localize2 } from '../../../../../nls.js';
@@ -43,12 +44,12 @@ export interface ShapeEntry {
 }
 
 export function canvasParentDelta(entry: ShapeEntry, delta: CanvasPoint): CanvasPoint {
-	return rotateCanvasDelta({ x: delta.x / entry.parentScale, y: delta.y / entry.parentScale }, entry.shape.rotation - entry.world.rotation);
+	return rotateCanvasDelta(delta, entry.shape.rotation - entry.world.rotation, entry.parentScale);
 }
 
 /** Keyframes use the shape's dimensions but have independent positions and angles. */
-export function placeCanvasShape(parent: CanvasFrame, shape: CanvasShape, scale: number): CanvasShape {
-	const placed = { ...shape, ...placeCanvasFrame(parent, shape, scale) };
+export function placeCanvasShape(parent: CanvasFrame, shape: CanvasShape, scale: number, world = placeCanvasFrame(parent, shape, scale)): CanvasShape {
+	const placed = { ...shape, ...world };
 	if (!shape.motion) return placed;
 	const { width, height } = shape;
 	const keyframes = shape.motion.keyframes.map(frame => {
@@ -58,19 +59,45 @@ export function placeCanvasShape(parent: CanvasFrame, shape: CanvasShape, scale:
 	return { ...placed, motion: { ...shape.motion, keyframes } };
 }
 
-export function getCanvasShapeEntries(shapes: readonly CanvasShape[]): readonly ShapeEntry[] {
-	const entries: ShapeEntry[] = [];
-	function visit(children: readonly CanvasShape[], ancestors: readonly string[], scale: number, parent?: Container, placedParent?: CanvasFrame): void {
-		for (const shape of children) {
-			const world = placedParent ? placeCanvasShape(placedParent, shape, scale) : shape;
-			entries.push({ shape, world, parent, ancestors, parentScale: scale });
-			if (shape.kind === 'frame' || shape.kind === 'group') {
-				visit(shape.children, [...ancestors, shape.id], shape.kind === 'group' ? world.width / shape.contentWidth : scale, shape, world);
-			}
+/** Model and pane queries use identical preorder slots, including sampled motion and slide scopes. */
+export function canvasSlots(shapes: readonly CanvasShape[]) {
+	const flat: CanvasShape[] = [], parents: (number | undefined)[] = [];
+	const visit = (siblings: readonly CanvasShape[], parent?: number) => {
+		for (const shape of siblings) {
+			const slot = flat.push(shape) - 1;
+			parents.push(parent);
+			if (shape.kind === 'frame' || shape.kind === 'group') visit(shape.children, slot);
 		}
+	};
+	visit(shapes);
+	return { flat, parents };
+}
+
+/** A Rust patch lists changed frames in parent-before-child order. */
+export function canvasShapeEntries({ flat, parents }: ReturnType<typeof canvasSlots>, geometry: Float64Array, previous?: readonly ShapeEntry[]): ShapeEntry[] {
+	const next = previous?.slice() ?? [];
+	for (let offset = 0; offset < geometry.length; offset += 7) {
+		const i = geometry[offset], shape = flat[i], parentIndex = parents[i];
+		const parent = parentIndex === undefined ? undefined : next[parentIndex];
+		const parentScale = geometry[offset + 6];
+		const world = !parent ? shape : placeCanvasShape(parent.world, shape, parentScale, {
+			x: geometry[offset + 1], y: geometry[offset + 2], width: geometry[offset + 3], height: geometry[offset + 4], rotation: geometry[offset + 5],
+		});
+		next[i] = { shape, world, parentScale, parent: parent?.shape as Container | undefined, ancestors: parent ? [...parent.ancestors, parent.shape.id] : [] };
 	}
-	visit(shapes, [], 1);
-	return entries;
+	if (previous) for (const [i, parent] of parents.entries()) {
+		if (parent !== undefined && next[i].parent !== flat[parent]) next[i] = { ...next[i], parent: flat[parent] as Container };
+	}
+	return next;
+}
+
+export function getCanvasShapeEntries(shapes: readonly CanvasShape[]): readonly ShapeEntry[] {
+	const slots = canvasSlots(shapes);
+	const rows = new Float64Array(slots.flat.length * 7);
+	for (const [i, shape] of slots.flat.entries()) {
+		rows.set([slots.parents[i] ?? -1, shape.x, shape.y, shape.width, shape.height, shape.rotation, shape.kind === 'group' ? shape.contentWidth : 0], i * 7);
+	}
+	return canvasShapeEntries(slots, canvasRuntime().resolveFrames(rows));
 }
 
 /** Containers retain the only copy of their children; consumers derive identity lookup from this tree. */
@@ -80,22 +107,7 @@ export function flattenCanvasShapes(shapes: readonly CanvasShape[]): readonly Ca
 
 /** Place a child and its motion in the parent coordinate space of a uniformly scaled group. */
 export function canvasGroupChildGeometry(group: Extract<CanvasShape, { kind: 'group'; }>, child: CanvasShape): CanvasShape {
-	const scale = group.width / group.contentWidth;
-	const radians = group.rotation * Math.PI / 180;
-	const width = child.width * scale, height = child.height * scale;
-	const place = (point: Pick<CanvasShape, 'x' | 'y' | 'rotation'>) => {
-		const dx = (point.x + child.width / 2) * scale - group.width / 2;
-		const dy = (point.y + child.height / 2) * scale - group.height / 2;
-		return {
-			x: group.x + group.width / 2 + dx * Math.cos(radians) - dy * Math.sin(radians) - width / 2,
-			y: group.y + group.height / 2 + dx * Math.sin(radians) + dy * Math.cos(radians) - height / 2,
-			rotation: point.rotation + group.rotation,
-		};
-	};
-	return {
-		...child, ...place(child), width, height,
-		...(child.motion && { motion: { ...child.motion, keyframes: child.motion.keyframes.map(frame => ({ ...frame, ...place(frame) })) } }),
-	};
+	return placeCanvasShape(group, child, group.width / group.contentWidth);
 }
 
 /** Apply an immutable edit in tree order. Returning undefined leaves the whole subtree untouched. */

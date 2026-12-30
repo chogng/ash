@@ -1,11 +1,10 @@
 import fixture from '../../../crates/canvas/tests/fixtures/rotated-frame.json';
-import { loadCanvasBindings, openWasmCanvasDocument } from '../../../src/ash/sessions/contrib/canvasEditor/browser/engine/wasmCanvasDocument.ts';
-import { WasmCanvasScene } from '../../../src/ash/sessions/contrib/canvasEditor/browser/engine/wasmCanvasScene.ts';
+import { CanvasModel } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasModel.ts';
+import { WasmCanvasScene, hitTestCanvasShapes } from '../../../src/ash/sessions/contrib/canvasEditor/common/engine/wasmCanvasScene.ts';
 import { renderCanvasShape } from '../../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasSvgRenderer.ts';
 import { canvasKinds, canvasModes } from '../../../src/ash/sessions/contrib/canvasEditor/common/canvasKinds.ts';
 import { parseCanvasDocument, serializeCanvasDocument } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts';
-import { hitTestCanvasShapes } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/hitTest.ts';
-import { ExistingDocument } from '../../../src/ash/sessions/contrib/canvasEditor/test/common/existingDocument.ts';
+import { DocumentCommands } from '../../../src/ash/sessions/contrib/canvasEditor/common/commands/documentCommands.ts';
 
 const template = parseCanvasDocument(JSON.stringify(fixture));
 const [frame] = template.shapes;
@@ -19,23 +18,32 @@ function input(kind, size) {
 	return serializeCanvasDocument({ ...template, mode: canvasModes[kind], shapes: [{ ...frame, children }] });
 }
 
-async function measure(open, initial) {
+function measure(kind, initial) {
 	const start = performance.now();
-	const document = await open(initial);
+	const document = new CanvasModel(canvasModes[kind]);
+	document.replace(parseCanvasDocument(initial));
+	const scene = new WasmCanvasScene();
+	scene.update(document.value.shapes, document.version);
 	const opened = performance.now();
 	try {
-		document.translate(document.version, rectangle.id, { x: 12, y: 0 });
+		const shapes = [document.getShapeEntry(rectangle.id).shape];
+		if (!scene.beginDrag(document.version, shapes)) throw new Error('Cannot start drag');
+		const preview = scene.preview(document.version, shapes, { x: 12, y: 0 });
+		if (!scene.endDrag(document.version)) throw new Error('Expired drag');
+		new DocumentCommands(document).updateShapes(preview);
 		const moved = document.serialized;
 		const gesture = performance.now();
 		document.undo(document.version);
 		if (document.serialized !== initial) throw new Error('Undo diverged');
 		const restored = performance.now();
-		document.apply(document.version, [{ type: 'update', id: rectangle.id, fields: { y: 18 } }]);
+		using write = document.prepareToolEdit(document.version, kind, [{ type: 'update', id: rectangle.id, fields: { y: 18 } }], new Map());
+		document.commitEdit(write);
 		const edited = document.serialized;
 		const end = performance.now();
 		if (moved !== edited || !moved.includes('"y": 18,')) throw new Error('Editor and tool diverged');
-		return { moved, open: opened - start, gesture: gesture - opened, tool: end - restored };
+		return { open: opened - start, gesture: gesture - opened, tool: end - restored };
 	} finally {
+		scene.dispose();
 		document.dispose();
 	}
 }
@@ -44,28 +52,16 @@ export async function compare(size, rounds) {
 	const results = [];
 	for (const kind of canvasKinds) {
 		const initial = input(kind, size);
-		const engines = { workingCopy: value => new ExistingDocument(kind, value), subset: openWasmCanvasDocument };
-		const samples = { workingCopy: [], subset: [] };
-		for (let round = 0; round <= rounds; round++) {
-			let expected;
-			for (const engine of round % 2 ? ['workingCopy', 'subset'] : ['subset', 'workingCopy']) {
-				const { moved, ...times } = await measure(engines[engine], initial);
-				if (expected !== undefined && moved !== expected) throw new Error('Canvas engines diverged in ' + kind);
-				expected = moved;
-				if (round > 0) samples[engine].push(times);
-			}
-		}
-		for (const [engine, times] of Object.entries(samples)) {
-			const median = key => times.map(row => row[key]).sort((a, b) => a - b)[Math.floor(rounds / 2)].toFixed(2);
-			results.push({ kind, engine, size, rounds, openMs: median('open'), gestureMs: median('gesture'), toolMs: median('tool') });
-		}
+		measure(kind, initial);
+		const times = Array.from({ length: rounds }, () => measure(kind, initial));
+		const median = key => times.map(row => row[key]).sort((a, b) => a - b)[Math.floor(rounds / 2)].toFixed(2);
+		results.push({ kind, size, rounds, openMs: median('open'), gestureMs: median('gesture'), toolMs: median('tool') });
 	}
 	return results;
 }
 
 export async function compareScene(size) {
-	const { CanvasScene } = await loadCanvasBindings();
-	const scene = new WasmCanvasScene(CanvasScene);
+	const scene = new WasmCanvasScene();
 	const [root] = parseCanvasDocument(input(canvasKinds[0], size)).shapes;
 	const [target] = root.children;
 	const retained = new WeakMap();

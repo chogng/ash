@@ -1,3 +1,4 @@
+import { RunOnceScheduler } from '../../../../../base/common/async.js';
 import type { Constructor } from '../../../../../platform/instantiation/common/descriptors.js';
 import { canvasParentDelta, getCanvasImage, mapCanvasShapes, describeCanvasShape, getCanvasShapeEntries } from '../../common/model/canvasShapes.js';
 import type { ContextKeyExpression } from '../../../../../platform/contextkey/common/contextkey.js';
@@ -24,7 +25,7 @@ import { IContextMenuService } from '../../../../../platform/contextview/browser
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { CanvasEditorMode, CanvasTool } from '../../common/canvasKinds.js';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
-import { hitTestCanvasShapes } from '../../common/model/hitTest.js';
+import { hitTestCanvasShapes, WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
 import { canvasBounds, rotateCanvasDelta, type CanvasBounds, type CanvasPoint, CanvasViewport } from '../../common/canvasGeometry.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasSelection } from '../../common/canvasSelection.js';
@@ -43,9 +44,7 @@ import { resolveCanvasConnectors } from '../../common/model/canvasConnectors.js'
 import { CanvasEditorActions, getCanvasMode } from '../canvasEditorActions.js';
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import { CanvasEditorView } from './canvasEditorView.js';
-import { canvasRuntime } from '../../common/engine/canvasRuntime.js';
-import { WasmCanvasScene } from '../engine/wasmCanvasScene.js';
-import { getCanvasVectorContours } from '../rendering/canvasVectorGeometry.js';
+import { getCanvasVectorContours, isCanvasVectorGeometryReady } from '../rendering/canvasVectorGeometry.js';
 import { CanvasTextEditor } from './canvasTextEditor.js';
 import { CanvasPropertiesWidget } from '../properties/canvasPropertiesWidget.js';
 import { getCanvasEditorContributions, type CanvasSelectionArea, type ICanvasEditor, type ICanvasEditorContribution } from '../canvasEditorBrowser.js';
@@ -96,11 +95,12 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	private readonly contributions: ICanvasEditorContribution[] = [];
 	private readonly tools?: ICanvasEditorContribution;
 	private visible = true;
+	private readonly retryWriter: RunOnceScheduler;
 	public readonly contextKeys: IContextKeyService;
 	private tool = CanvasTool.Select;
 	private mode = CanvasEditorMode.Design;
 	private readonly input: CanvasEditorInputController;
-	private readonly sceneEngine = this._register(new MutableDisposable<WasmCanvasScene>());
+	private readonly scene = this._register(new WasmCanvasScene());
 	private dimension: IDimension = { width: 0, height: 0 };
 	private pageView?: PageView & { size?: PageArea; zoom?: number; dx: number; dy: number; };
 
@@ -199,13 +199,31 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			else if (this.selection.retain()) { this.announceSelection(); }
 			this.render();
 		}));
+		// A focused reader can outlive the writer without receiving another focus event.
+		let retryDelay = 250;
+		const canRetry = () => !this.isDisposed && this.visible && workingCopy.isReadOnly && !workingCopy.isDirty && !workingCopy.isFileBusy;
+		this.retryWriter = this._register(new RunOnceScheduler(async () => {
+			if (!canRetry() || !ownerDocument.hasFocus()) return;
+			await workingCopy.retryWriteAccess();
+			if (canRetry()) {
+				retryDelay = Math.min(5000, retryDelay * 2);
+				this.retryWriter.schedule(retryDelay);
+			}
+		}, retryDelay));
 		const updateRestoring = () => {
+			if (canRetry()) {
+				if (!this.retryWriter.isScheduled()) this.retryWriter.schedule(retryDelay);
+			} else {
+				this.retryWriter.cancel();
+				retryDelay = 250;
+			}
 			this.domNode.inert = workingCopy.isRestoring || workingCopy.isReadOnly;
 			this.domNode.setAttribute('aria-busy', String(workingCopy.isRestoring));
 		};
 		updateRestoring();
 		if (ownerDocument.defaultView) this._register(addDisposableListener(ownerDocument.defaultView, 'focus', () => {
-			if (workingCopy.isReadOnly) void workingCopy.retryWriteAccess();
+			if (canRetry()) this.retryWriter.schedule(0);
+			else if (this.visible && workingCopy.isReadOnly) void workingCopy.retryWriteAccess();
 		}));
 		this._register(workingCopy.onDidChange(event => {
 			updateRestoring();
@@ -222,7 +240,8 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			}
 		}));
 		this.input = this._register(new CanvasEditorInputController(this, this.camera, this.tools));
-		this.setSceneEngine(new WasmCanvasScene(canvasRuntime().CanvasScene));
+		this.canvasDomNode.dataset.canvasEngine = 'rust';
+		this.renderShapes();
 
 		this._register(onDidChangeLanguage(() => {
 			this.toolbar.actions.setAriaLabel(localize('sessions.artifacts.canvasTools', 'Canvas tools'));
@@ -464,6 +483,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		if (!visible) { this.text.finish(); }
 		const changed = this.visible !== visible;
 		this.visible = visible;
+		if (visible && changed && this.workingCopy.isReadOnly) this.retryWriter.schedule(0);
 		for (const feature of this.contributions) feature.setVisible?.(visible);
 		// Page tools start hidden and become editable on the first visibility notification.
 		if (visible && (changed || this.pageView)) this.renderShapes();
@@ -767,33 +787,12 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 
 	public get isGesturing(): boolean { return this.input.isGesturing; }
 
-	/** Scene handles belong to the pane and never replace its working copy. */
-	public setSceneEngine(engine: WasmCanvasScene | undefined): void {
-		if (this.sceneEngine.value) this.input.cancelGesture();
-		this.sceneEngine.value = engine;
-		if (engine) this.canvasDomNode.dataset.canvasEngine = 'rust';
-		else delete this.canvasDomNode.dataset.canvasEngine;
-		this.renderShapes();
-	}
-
 	public get sceneVersion(): string {
 		return `${this.workingCopy.model.version}:${this.pageView?.pages.selectedId ?? ''}:${this.mode}`;
 	}
 
-	private projectScene(shapes: readonly CanvasShape[]) {
-		try {
-			return this.sceneEngine.value?.update(shapes, this.sceneVersion);
-		} catch (error) {
-			this.sceneEngine.clear();
-			delete this.canvasDomNode.dataset.canvasEngine;
-			console.warn('Canvas scene projection failed', error);
-			return undefined;
-		}
-	}
-
 	public beginSceneDrag(shapes: readonly CanvasShape[]): WasmCanvasScene | undefined {
-		const engine = this.sceneEngine.value;
-		return engine?.beginDrag(this.sceneVersion, shapes) ? engine : undefined;
+		return this.scene.beginDrag(this.sceneVersion, shapes) ? this.scene : undefined;
 	}
 
 	public renderShapes(): void {
@@ -807,7 +806,6 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		this.canvas.domNode.style.backgroundColor = this.pageView ? '' : this.properties.background ?? '#ffffff';
 		this.fitPage();
 		const scene = this.activeContribution?.getScene?.();
-		const { model } = this.workingCopy;
 		const { preview } = this.input;
 		const fill = this.properties.preview;
 		let shapes = scene?.shapes ?? this.visibleShapes;
@@ -817,14 +815,11 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			shapes = mapCanvasShapes(shapes, shape => edits.get(shape.id) ?? shape);
 			if (preview.length) shapes = resolveCanvasConnectors(shapes);
 		}
-		const committed = shapes === model.value.shapes;
-		const projected = this.projectScene(shapes);
-		const entries = projected ?? (committed ? model.shapeEntries : getCanvasShapeEntries(shapes));
-		const selected = committed && !projected ? model.getShapeEntries(this.selection.ids) : entries.filter(entry => this.selection.ids.has(entry.shape.id));
+		const entries = this.scene.update(shapes, this.sceneVersion, isCanvasVectorGeometryReady() ? getCanvasVectorContours : undefined);
+		const selected = entries.filter(entry => this.selection.ids.has(entry.shape.id));
 		const editPath = this.selection.editingVector && !selected.some(entry => this.commands.components.isInstanceChild(entry.shape.id));
 		this.canvas.render({
 			shapes,
-			incremental: !!projected,
 			selectedShapes: selected.map(entry => entry.world),
 			images: this.imageSources,
 			draft: this.input.draft,
@@ -852,12 +847,8 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		this.viewChange.fire();
 	}
 
-	public hitTest(point: CanvasPoint, deep = false, contours?: Parameters<typeof hitTestCanvasShapes>[3]): CanvasShape | undefined {
-		const shapes = this.activeContribution?.getScene?.().shapes ?? this.visibleShapes;
-		if ((!contours || contours === getCanvasVectorContours) && this.projectScene(shapes)) {
-			return this.sceneEngine.value!.hit(point, deep, !!contours);
-		}
-		return hitTestCanvasShapes(shapes, point, deep, contours);
+	public hitTest(point: CanvasPoint, deep = false, contours = false): CanvasShape | undefined {
+		return this.scene.hit(point, deep, contours);
 	}
 
 	public render(): void {

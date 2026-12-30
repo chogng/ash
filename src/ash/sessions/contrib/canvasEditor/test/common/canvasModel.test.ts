@@ -8,7 +8,7 @@ import { canvasPathGeometry } from '../../common/model/canvasVector.js';
 import { CanvasSelection } from '../../common/canvasSelection.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
-import { hitTestCanvasShapes } from '../../common/model/hitTest.js';
+import { hitTestCanvasShapes } from '../../common/engine/wasmCanvasScene.js';
 import { sampleDesignMotion } from '../../../motion/common/motion.js';
 import { CanvasWorkspaceId } from '../../common/canvasKinds.js';
 

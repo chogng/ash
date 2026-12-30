@@ -1,12 +1,13 @@
 # Ash Canvas engine
 
-**Implementation status.** Stage 4 enables the Rust scene and edit store by
-default in Whiteboard, Design, Slides and Motion. Each working copy owns one
+**Implementation status.** Stage 5 uses one Rust scene implementation and edit store
+across Whiteboard, Design, Slides and Motion. Each working copy owns one
 [Rust store](../crates/canvas/src/store/mod.rs) shared by panes and bound tools.
 [CanvasModel](../src/ash/sessions/contrib/canvasEditor/common/model/canvasModel.ts)
 exposes an immutable projection. Each pane has its own [scene](#pane-scene).
 [Writer ownership](#multiple-windows) follows the saved package across
-windows. The original Rust subset remains a comparison fixture.
+windows. The [two-window suite](../test/smoke/areas/sessions/canvas-windows.spec.ts)
+exercises each kind through the desktop App Server.
 See the [Canvist study](research/canvist.md) for the original experiments.
 
 ## Decision
@@ -78,44 +79,21 @@ an Ash resource require the same ownership and persistence checks.
 
 ## Rust modules
 
-The Cargo package in `crates/canvas` follows the native and WASM layout of
-[`ash-text`](../crates/text/Cargo.toml). The tree shows target boundaries.
-The [first scenario](#first-scenario) uses flat `model.rs`, `codec.rs`,
-`edit.rs` and `wasm.rs` modules behind `lib.rs`.
+[`ash-canvas`](../crates/canvas/src/lib.rs) exports two native modules.
+It has no dependency on Sessions, App Server, a DOM or a GPU.
 
-```text
-crates/canvas/src/
-  lib.rs                Document and View handles, queries, outcomes
-  model/                Typed IDs, objects, containment, assets, resources, metadata
-  codec/                Ash manifest reader, validator and canonical writer
-  geometry/             Affine transforms, paths, bounds, stroke and contour tests
-  text/                 Runs, measurement inputs, clusters, wrapping and caret maps
-  edit/                 Intents, validation, transaction builder, history and changes
-  features/             Design, Whiteboard, Slides and Motion policies and operations
-  resolve/              Charts, bindings, layout, components and interaction links
-  scene/                World entries, dependency edges, stacking, scopes and index
-  view/                 Camera, selection, picking, tools, snapping and previews
-  paint/                Ordered primitives, clips, effects, overlays and frame diffs
-  bindings/wasm/        Handle lifetime, checked conversion, batching and errors
-```
+| Module                                                                                                              | Responsibility                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| [store](../crates/canvas/src/store/mod.rs)                                                                          | Versioned roots, single-use writes, undo groups, redo and maintenance rewrites.                      |
+| [store/file](../crates/canvas/src/store/file.rs) and [store/codec](../crates/canvas/src/store/codec.rs)             | Validate ownership, share records and encode ordered v2 manifests with JavaScript number formatting. |
+| [store/tools](../crates/canvas/src/store/tools.rs) and [store/properties](../crates/canvas/src/store/properties.rs) | Apply typed batches to private drafts and update text and motion properties.                         |
+| [scene](../crates/canvas/src/scene/mod.rs)                                                                          | Resolve transforms in paint order and maintain the spatial index.                                    |
+| [scene/path](../crates/canvas/src/scene/path.rs) and [scene/drag](../crates/canvas/src/scene/drag.rs)               | Pick contours and strokes and calculate versioned move and resize previews.                          |
+| [wasm](../crates/canvas/src/wasm.rs)                                                                                | Expose owned handles, checked arrays and the same geometry functions for detached queries.           |
 
-**Dependency direction.** `model` and `geometry` are leaves. The codec reads
-and writes the model. Feature logic transforms typed data into draft changes.
-The transaction builder invokes feature logic and resolution before publishing
-the new model. Scene construction reads resolved data. Views query the scene
-and produce intents. Paint reads the scene and a view snapshot. Only the
-facade composes these parts. Neither scene nor paint calls editor commands.
-The core has no dependency on Sessions, tool DTOs, App Server, Tokio or a GPU.
-A read-only embed can create a view and render without an edit controller.
-
-**Platform dependencies.** Evaluate `kurbo` for paths and transforms and
-`rstar` for broad-phase lookup behind internal interfaces. First give the
-resolver versioned measurement inputs from the [browser text measurer](../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasTextRendering.ts).
-Keep font identity, fallbacks and metric versions explicit. Evaluate a shared
-Rust shaper such as Parley against real fixtures before switching metrics.
-Native callers that lack required fonts or matching measurements must report
-incomplete layout and block layout-dependent writes. Isolate any later Vello/wgpu dependencies
-in an optional renderer so ordinary edits and headless validation stay small.
+The browser supplies [text measurements](../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasTextRendering.ts),
+feature resolution, sampled paths and SVG presentation. A renderer can resolve
+world frames without building a second index for every model query.
 
 ### Feature policies
 
@@ -163,21 +141,12 @@ per intent so retries, previews and redo refer to the same objects.
 
 ### Browser adapter
 
-Keep a small host interface in `canvasEditor/common/engine/` and put the
-loader and WASM handle wrappers in `canvasEditor/browser/engine/`. The
-interface groups read queries, submissions, change subscriptions and view
-creation. It imports generated Rust command and result types. A legacy
-adapter translates those commands into existing model calls during rollout.
-New features start with a Rust operation and a fixture, followed by a
-binding and an editor action. A tool receives that operation only when the
-tool schema explicitly exposes it.
-
-Load WASM once per renderer, check the binding version before opening and
-reject stale handles after disposal. Read projections by ID for inspectors
-and by parent and range for the layers tree. Keep IDs stable across projection
-updates. A command requiring uncached text measurements can request a batch
-of metrics before commit. Resume against the same base and metric version.
-Never hold a mutable document borrow across an asynchronous host call.
+[The runtime](../src/ash/sessions/contrib/canvasEditor/common/engine/canvasRuntime.ts)
+initializes WASM once per renderer. The model retains the immutable projection
+attached to each accepted root. Consumers submit changes through the store.
+The scene adapter maps IDs to slots for picking and incremental updates.
+The same bindings serve editor panes, tools and tests. A missing runtime
+rejects the canvas open. Other editors remain available.
 
 ### Applying a batch
 
@@ -252,9 +221,9 @@ The original writer preserved object insertion order. The tool reparsed the
 manifest and the [reader](../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts)
 rebuilt geometry before adding `kind`. Comparing serialized strings turned a
 field reorder into an edit and changed the tool digest.
-Stage 0 captured both cases. The editor now prepares simple primitives in
-reader order and retains the prior root on a field-order-only change.
-The comparison suite checks the redo branch and bytes. The
+Stage 0 captured both cases. The Rust store orders primitive fields in the
+v2 encoder and retains the prior root on a field-order-only change.
+The transaction suite checks the redo branch and bytes. The
 [bound-tool regression](../src/ash/sessions/test/browser/canvasEditorWidget.test.ts)
 checks equal persisted content and artifact digests for the two edit paths.
 
@@ -264,11 +233,12 @@ checks equal persisted content and artifact digests for the two edit paths.
 
 [CanvasEditorWidget](../src/ash/sessions/contrib/canvasEditor/browser/widget/canvasEditorWidget.ts)
 creates a WASM scene from the initialized canvas runtime. The viewport
-reports `data-canvas-engine="rust"` without a developer setting. A projection
-failure falls back to the existing SVG view for that pane. Either view uses
-the same document, undo owner, file format and tool permissions.
+reports `data-canvas-engine="rust"`. All four kinds use incremental SVG.
+Scoped tools use a temporary Rust scene when the candidate set differs
+from the pane. Frame placement, inverse transforms, bounds, resizing,
+winding and segment projection share the [Rust geometry functions](../crates/canvas/src/wasm/geometry.rs).
 
-[The pane adapter](../src/ash/sessions/contrib/canvasEditor/browser/engine/wasmCanvasScene.ts)
+[The pane adapter](../src/ash/sessions/contrib/canvasEditor/common/engine/wasmCanvasScene.ts)
 feeds the active slide, board or sampled motion scene into Rust. It retains
 the editor's immutable shape objects and projects geometry and sampled path
 regions only. Rust resolves world frames, indexes bounds, picks in paint
@@ -283,7 +253,7 @@ nodes and receives affected world frames. The adapter still scans shape
 references when the root array changes. The SVG renderer preserves unchanged
 subtrees by ID and reference, and refreshes dependent paint, media, text,
 boolean and animation layers conservatively. See the
-[comparison checks](../crates/canvas/README.md#verification).
+[verification checks](../crates/canvas/README.md#verification).
 
 ### Target behavior
 
@@ -294,7 +264,7 @@ boolean and animation layers conservatively. See the
 - **Geometry once.** Compose parent transformations into world entries with
   paint order, visible bounds, clips and inverse transforms. Keep snap
   tolerances in screen pixels. Query a scoped spatial index, then walk
-  candidates front to back through [Ash selection rules](../src/ash/sessions/contrib/canvasEditor/common/model/hitTest.ts).
+  candidates front to back through [Ash selection rules](../crates/canvas/src/scene/mod.rs).
   Respect deep selection, masks, stroke profiles, endpoints and components.
   A locked top object blocks the object below it. Suppress drag on that target.
 - **Transient input.** Keep the browser's [pointer monitor](../src/ash/sessions/contrib/canvasEditor/browser/controller/canvasEditorInputController.ts).
@@ -415,9 +385,11 @@ A copy releases the destination after saving and keeps the original binding.
 - [The web host](../src/ash/platform/artifactCatalog/browser/webArtifactWrites.ts)
   holds an exclusive Web Lock per origin and normalized package until release
   or tab termination. A host without Web Locks cannot claim a writer.
-- A competing pane displays a read-only saved snapshot. Tool submissions
+- A competing pane displays a saved snapshot and marks its tab read-only. Tool submissions
   require a live claim and recheck the generation after asynchronous work.
-  A focus change, reopen or reconnect can retry the claim. A clean copy
+  A focused, visible, clean reader retries with a delay that increases from
+  250 ms to five seconds. Focus and reconnect can trigger an earlier retry.
+  A clean copy
   reloads changed content and media with a new history. Dirty content stays
   local if the disk revision changed. Closing a conflicted canvas offers to
   save a separate package. Cancellation or a failed save keeps the edits
@@ -429,15 +401,21 @@ A copy releases the destination after saving and keeps the original binding.
   The claim coordinates Ash windows. External editors and filesystem aliases
   still require provider-level revision checks.
 
+On desktop, `--agents-window --new-window` opens an independent window when
+the primary Agent window is open. Each renderer has its own connection and
+file subscriptions. Explicit extra windows are transient. Only the primary
+window participates in startup restoration. While both windows are open,
+closing a writer destroys its renderer so a hidden window cannot hold the
+claim. The next writer reloads the saved revision before enabling input.
+
 ## CanvasEditor migration
 
 Keep the [pane registration](../src/ash/sessions/contrib/canvasEditor/browser/canvasEditor.contribution.ts),
 managed `ash-artifacts:/<kind>/<uuid>` resources, standalone mode URIs,
 legacy `sites` identity, commands and contribution lifetimes. References
 acquired by tools and secondary panes share the same working copy and store.
-A comparison instance has no persistence, notification or user history effects.
 
-### Stage 3 write path
+### Write path
 
 1. The editor prepares a typed candidate. Bound tool batches enter the
    [Rust interpreter](../crates/canvas/src/store/tools.rs) against a checked
@@ -462,64 +440,18 @@ A comparison instance has no persistence, notification or user history effects.
    media verification, grants and version archives. A captured restore checks
    the live revision even when undo has returned to identical content.
 
-### Changes by owner
+### Verification and recovery
 
-The table uses paths within [`canvasEditor/`](../src/ash/sessions/contrib/canvasEditor).
-Sibling filenames in a row share the same directory.
+The [transaction and scene checks](../crates/canvas/README.md#verification)
+run through the production bindings. The desktop test opens the same
+package in two renderer processes, edits the first, tries to write from
+the reader and closes the writer. It checks the visible edit after handoff,
+renames the document and verifies both changes after a cold reopen.
 
-| Current owner                                                                                                                                                                                                                                                             | During migration                                                                                                                                           | End state                                                                                             |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `browser/canvasEditor.ts`, `canvasWorkspace.ts`, `canvasWorkingCopyService.ts`                                                                                                                                                                                            | Preserve acquire, mount and disposal. Create one engine per working copy and one view per mount.                                                           | Pane and workspace manage layout, focus, actions and references.                                      |
-| `browser/canvasWorkingCopy.ts`, `canvasComments.ts`                                                                                                                                                                                                                       | Add a document port for projections, submit, history, freeze, restore and change events. Move title, media, comments, imports and recovery through it.     | Host owns I/O and subscriptions. Rust owns document changes.                                          |
-| `common/model/canvasModel.ts`, `canvasDocument.ts` and resolvers                                                                                                                                                                                                          | Wrap the current model behind the port. Replay fixtures in Rust. Expose read-only compatibility projections for remaining consumers.                       | Retire the TS codec, mutation pipeline and history after the last consumer moves.                     |
-| `common/commands/{document,component,resource,vector}Commands.ts`                                                                                                                                                                                                         | Replace `applyEdit(shapes)`, `replaceShape` and `editSiblings(callback)` callers with semantic commands.                                                   | Keep action registration and UI adaptation. Remove duplicated edit math and validation.               |
-| `browser/canvasDrafts.ts`, `common/commands/canvasEdits.ts`                                                                                                                                                                                                               | Compare all tool variants, including `BindDesign`, `SlideExit` and `Scene`, plus mixed batches with a failing last edit.                                   | Retain grant resolution and archival. Delete the TS JSON mutation path.                               |
-| `browser/controller/canvasEditorInputController.ts` and `browser/widget/canvasTextEditor.ts`                                                                                                                                                                              | Forward samples and composition ranges. Compare preview, hit, selection and release outcomes.                                                              | Retain browser capture, focus and IME integration.                                                    |
-| [Widget](../src/ash/sessions/contrib/canvasEditor/browser/widget/canvasEditorWidget.ts), [view](../src/ash/sessions/contrib/canvasEditor/browser/widget/canvasEditorView.ts) and [contributions](../src/ash/sessions/contrib/canvasEditor/browser/canvasEditorBrowser.ts) | Replace `renderShapes`, `hitTest` and `getScene` with scoped frame queries. Convert shape factories to intents and `afterRender` to read-only projections. | Retain SVG presentation, accessible content, toolbars, inspector, overlays and presentation controls. |
-
-### Delivery order and exit criteria
-
-| Stage                       | Deliverable                                                                                                                                                                         | Gate to advance                                                                                                                                                                                             |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0. Capture                  | Introduce the document port with the current model as the only writer. Capture canonical fixtures, action traces and performance baselines for all kinds.                           | Existing tests pass unchanged. Record every writer, including tools, import, clipboard, comments, text and mode-specific code.                                                                              |
-| 1. Compare transactions     | Add `ash-canvas` to Cargo and [the WASM build](../build/browser_wasm.py). Implement the rotated-frame scenario, v2 subset, rejection, undo, redo and save/reopen in a test harness. | Native and WASM results match the normalized TS baseline and pass both [field-order cases](#baseline-finding-on-field-order). Unsupported inputs leave the original untouched. No production writer change. |
-| 2. Compare views            | Build scene scope, precise picking, preview, selection and incremental SVG behind a development switch. Feed committed TS snapshots into the read-only engine.                      | Two panes, locked overlap, clipped groups, hidden pages, cancellation and stale view events pass. Incremental frames match full rebuilds.                                                                   |
-| 3. Complete the write paths | Port shared commands, codec, history maintenance, tool batches and feature policies. Wire ownership and recovery. Exercise real writes on isolated copies.                          | No direct mutation remains outside the legacy adapter for the candidate kind. Every enabled command, supported input and file round trip passes.                                                            |
-| 4. Enable by kind           | Start with Whiteboard after connector parity, then Design, Slides and Motion. Require shared capability checks for embedded features, including Motion in Design.                   | Test a clean reopen in both engines and recovery of dirty content. Enable shared resources only after storage enforces ownership.                                                                           |
-| 5. Retire legacy code       | Remove the old writer, duplicated geometry, comparison mode and temporary projections after all supported hosts pass.                                                               | No legacy call sites, fixtures pass through the public Rust boundary and the rollback window has closed. SVG remains supported independently.                                                               |
-
-Stages 3 and 4 repeat for each kind. Whiteboard exercises the shared spatial
-and gesture code without depending on slide import or a timeline. Design
-then establishes component and resource semantics used by richer documents.
-The following checks cover direct callers outside the common editor.
-
-- **Whiteboard** moves `whiteboard/browser/whiteboardConnections.ts` to bind,
-  detach and reconnect intents. Verify deleting a target and undoing it.
-- **Design** moves `design/common/interactionCommands.ts` to typed links.
-  Verify instance inheritance, detached overrides, missing libraries and
-  removal of a linked destination.
-- **Slides** moves `slides/browser/slideLayouts.ts` and `slidesWorkspace.ts`
-  through layout, notes and cover operations. Verify grouped undo, a moved
-  or deleted placeholder during import, presentation and slide exits.
-- **Motion** moves `motion/common/motionCommands.ts` and browser
-  `motionEditor.ts`, `motionDraft.ts` and `designMotionWidget.ts` to timeline
-  intents and sampled views. Verify playback never dirties a document and
-  transform edits adjust keyframes exactly once.
-
-### Rollback and validation
-
-The renderer initializes the binding once. Initialization failure rejects
-canvas opens and leaves other editors available. A failed operation before
-commit retains the last good root. Keep the writer fixed for the session. On a
-blocking defect, stop new submissions, cancel previews, drain saves and
-capture a verified v2 backup with media. Reopen from a clean file or restore
-the backup as dirty in the previous engine. A reopen loses in-memory undo
-history. If recovery cannot be verified, preserve the original session and
-disable cutover for new opens. After retirement, rollback uses a compatible
-prior build and the same backup path.
-
-The [stage 0 through 4 checks](../crates/canvas/README.md#verification) cover
-the basic document and view boundaries. The full rollout still requires these gates.
+A failed transaction keeps the last good root. On a blocking defect, cancel
+previews, drain saves and verify a v2 backup including media. Recovery can
+use a compatible prior build. Reopening starts a new in-memory history.
+Keep the original session open if the backup cannot be verified.
 
 - **Rust and binding tests.** Run `just verify ash-canvas`, `just dependencies`,
   native and browser fixture replay and generated type checks. Compare full
@@ -541,6 +473,5 @@ the basic document and view boundaries. The full rollout still requires these ga
   in Electron on real files plus 1,000 and 10,000 objects, with one and two
   panes. Compare cold open, WASM bytes, memory after disposal, input-to-paint
   and frame p50/p95/p99, DOM mutations and bridge bytes. Set budgets from
-  stage 0 on named hardware before rollout. A one-object drag with no
+  the baseline on named hardware. A one-object drag with no
   dependents must avoid whole-scene transfer and unrelated DOM rewrites.
-  Investigate regressions before enabling a kind.

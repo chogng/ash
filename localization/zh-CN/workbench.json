@@ -743,7 +743,7 @@
     "taskbar.newWindowDescription": "打开新的 Ash 窗口",
     "taskbar.agentsWindow": "打开 Agents 窗口",
     "taskbar.agentsWindowDescription": "打开 Ash Agents 窗口",
-    "taskbar.invalidAgentsArguments": "使用 --agents-window 打开 Agents 窗口，可通过 --folder 或 --workspace 指定项目。不能同时使用文件、窗口或等待选项。",
+    "taskbar.invalidAgentsArguments": "使用 --agents-window 打开 Agents 窗口。可添加 --new-window 新建窗口，或通过 --folder、--workspace 指定项目。不支持文件、复用窗口和等待选项。",
     "workbench.editor.externalChange": "与磁盘上的更改冲突",
     "workbench.editor.unsavedChanges": "未保存的更改",
     "workbench.editor.showIcons.title": "工作台 › 编辑器：显示图标",

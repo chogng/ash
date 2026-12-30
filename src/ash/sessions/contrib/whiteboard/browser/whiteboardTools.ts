@@ -11,7 +11,6 @@ import { CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
 import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { canvasPathData } from '../../canvasEditor/common/model/canvasVector.js';
-import { hitTestCanvasShapes } from '../../canvasEditor/common/model/hitTest.js';
 import type { ShapeEntry } from '../../canvasEditor/common/model/canvasShapes.js';
 import { connectionSelection, createConnector, WhiteboardConnections } from './whiteboardConnections.js';
 import { createWhiteboardShape, shapeContours, shapeNames, whiteboardLabel, type WhiteboardShape } from './whiteboardShapes.js';
@@ -38,10 +37,9 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 		this._register(toDisposable(() => this.hidePicker()));
 		this._register(addDisposableListener(context.canvasDomNode, 'dblclick', event => {
 			if ((event.target as Element).closest('[contenteditable]') || context.currentTool !== CanvasTool.Select || context.interaction !== 'edit') { return; }
-			const shapes = context.workingCopy.model.value.shapes;
 			const point = context.toDesignPoint(event);
-			const shape = hitTestCanvasShapes(shapes, point);
-			const cell = shape?.kind === 'group' && shape.children.length > 2 ? hitTestCanvasShapes(shapes, point, true) : undefined;
+			const shape = context.hitTest(point);
+			const cell = shape?.kind === 'group' && shape.children.length > 2 ? context.hitTest(point, true) : undefined;
 			const label = cell?.kind === 'text' ? cell : shape && whiteboardLabel(shape);
 			if (shape && label) {
 				event.preventDefault();
@@ -67,8 +65,8 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 	public createShape(bounds: CanvasBounds, kind?: 'rectangle' | 'ellipse', drag?: CanvasShapeDrag): CanvasShape {
 		if (!kind && this.shape === 'elbow' && drag) {
 			const model = this.context.workingCopy.model;
-			const from = hitTestCanvasShapes(model.value.shapes, drag.start);
-			const to = hitTestCanvasShapes(model.value.shapes, drag.end);
+			const from = this.context.hitTest(drag.start);
+			const to = this.context.hitTest(drag.end);
 			if (from && to && from.id !== to.id && from.kind !== 'frame' && to.kind !== 'frame') {
 				const pair = connectionSelection(model, new Set([from.id, to.id]));
 				if (pair) { return createConnector(...pair); }

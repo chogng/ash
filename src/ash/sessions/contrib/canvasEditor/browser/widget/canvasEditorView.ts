@@ -19,7 +19,6 @@ import type { CanvasImageSource } from '../rendering/canvasMedia.js';
 import { renderCanvasShape } from '../rendering/canvasSvgRenderer.js';
 
 interface CanvasRenderState {
-	readonly incremental?: boolean;
 	readonly shapes: readonly CanvasShape[];
 	readonly images: ReadonlyMap<string, CanvasImageSource>;
 	readonly selectedShapes: readonly CanvasShape[];
@@ -96,7 +95,7 @@ export class CanvasEditorView extends Disposable {
 			if (!ids.has(id)) { element.remove(); this.renderedShapes.delete(id); }
 		}
 		const backdrop: SVGGraphicsElement[] = [];
-		this.retained = state.incremental && !state.opacity ? this.retained ?? new WeakMap() : undefined;
+		this.retained = !state.opacity ? this.retained ?? new WeakMap() : undefined;
 		let cursor = this.shapesDomNode.firstElementChild;
 		for (const shape of state.shapes) {
 			const previous = this.renderedShapes.get(shape.id);

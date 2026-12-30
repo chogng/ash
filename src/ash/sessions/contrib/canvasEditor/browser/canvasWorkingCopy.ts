@@ -151,7 +151,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	private get activeDocumentKey(): string { return canvasActiveDocumentKey(this.resource.path.slice(1)); }
 	public get saveStatus(): string {
 		if (this.isDirty && this.hasExternalChange) return localize('sessions.canvas.saveConflict', 'The saved canvas has changed. Save a copy to keep your edits.');
-		if (this.isReadOnly) return localize('sessions.canvas.savedSnapshot', 'Read-only. Reopen this canvas when the other window has finished editing.');
+		if (this.isReadOnly) return localize('sessions.canvas.savedSnapshot', 'Read-only. Waiting for write access.');
 		if (this.restoreFailed) { return localize('sessions.design.restoreFailed', 'Could not restore the design. Retry to reopen your saved work.'); }
 		if (this.restoring) { return localize('sessions.design.restoring', 'Restoring design…'); }
 		if (this.autoSaveError) { return localize('sessions.design.autoSaveFailed', 'Could not save changes. Your changes are still in the canvas.'); }
@@ -219,6 +219,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 
 	private get workspaceOptions() { return getCanvasDocumentOptions(this.mode); }
 	public get copyTitle(): ILocalizedString { return localize2('sessions.design.saveCopy', 'Save a copy'); }
+	public get editorLabel(): string { return this.isReadOnly ? localize('sessions.canvas.readOnly', '[Read-only] {0}', this.name) : this.name; }
 	public get name(): string {
 		const filename = this.file && !extUri.isEqualOrParent(this.file.resource, this.draftHome) ? basename(this.file.resource) : undefined;
 		return canvasDocumentName(this.model.value, this.artifactKind, filename);
@@ -804,6 +805,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		await this.autoSavePromise;
 		const file = this.file;
 		if (!file || this.isDisposed || !this.isReadOnly || this.isFileOperationRunning) return;
+		const previousStatus = this.saveStatus;
 		try {
 			using reserved = await this.access.reserve(file.resource);
 			if (!reserved.lease?.valid) return;
@@ -831,7 +833,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		} catch {
 			// Keep the current projection and its backup available for a later retry.
 		} finally {
-			if (!this.isDisposed) {
+			if (!this.isDisposed && (!this.isReadOnly || this.saveStatus !== previousStatus)) {
 				this.labelChange.fire();
 				this.changeEmitter.fire({ message: this.saveStatus });
 			}

@@ -360,6 +360,8 @@ export class AshApplication extends Disposable {
 			return target.id;
 		},
 	}));
+	// Explicit extra windows have independent renderer lifetimes and share the profile channels.
+	private readonly sessionsByContext = new Map<string, SessionsWindowRecord>();
 	private readonly sessionsWindow = this._register(new MutableDisposable<SessionsWindowRecord>());
 	private sessionsWindowOpenQueue = Promise.resolve();
 	private openedSessionsWindow = false;
@@ -726,8 +728,8 @@ export class AshApplication extends Disposable {
 			ArtifactFilesChannel, URI.file(this.profileRoot),
 			(context: string) => this.isSessionsWindowContext(context),
 			async (context: string, defaultPath: string) => {
-				const window = this.sessionsWindow.value?.windowState?.window;
-				if (!window || window.isDestroyed() || !this.isSessionsWindowContext(context)) return undefined;
+				const window = this.sessionsByContext.get(context)?.windowState?.window;
+				if (!window || window.isDestroyed()) return undefined;
 				const result = await this.dialogs.showOpenDialog({
 					title: localize({ bundle: 'ash.sessions', key: 'sessions.storage.artifactsPick' }, 'Choose a parent folder for Artifacts'),
 					defaultPath, properties: ['openDirectory', 'createDirectory'],
@@ -736,14 +738,14 @@ export class AshApplication extends Disposable {
 			},
 		));
 		this.mainProcessIpcServer.registerChannel(artifactFilesChannel, artifactFiles);
-		const sessionsOwner = (context: string) => this.isSessionsWindowContext(context) ? this.sessionsWindow.value?.windowState?.window : undefined;
+		const sessionsOwner = (context: string) => this.sessionsByContext.get(context)?.windowState?.window;
 		this.mainProcessIpcServer.registerChannel(artifactProjectsChannel, new ArtifactProjectsChannel(artifactFiles, sessionsOwner));
 		this.mainProcessIpcServer.registerChannel(projectMaterialFilesChannel, this._register(this.windowServices.createInstance(
 			ProjectMaterialFilesChannel, URI.file(this.profileRoot), writableProjectFileExtensions,
 			(context: string) => this.isSessionsWindowContext(context),
 			async (context: string, defaultPath: string) => {
-				const window = this.sessionsWindow.value?.windowState?.window;
-				if (!window || window.isDestroyed() || context !== `window:${window.id}`) return undefined;
+				const window = this.sessionsByContext.get(context)?.windowState?.window;
+				if (!window || window.isDestroyed()) return undefined;
 				const result = await this.dialogs.showOpenDialog({
 					title: localize('projects.localFilesPick', 'Choose a folder for project file copies'),
 					defaultPath,
@@ -908,7 +910,7 @@ export class AshApplication extends Disposable {
 		await this.windowSessionStateHandler.saveSession();
 		this.maintenance.value = disposableTimeout(() => {
 			const protectedIds = new Set(this.getOpenWindowSessions().map(window => window.entry.workspace.id));
-			if (this.sessionsWindow.value) protectedIds.add(this.sessionsWindow.value.workspaceId);
+			for (const session of this.sessionsByContext.values()) protectedIds.add(session.workspaceId);
 			for (const entry of this.windowSessionStateHandler.readSession()?.windows ?? []) { protectedIds.add(entry.workspace.id); }
 			void storage.cleanUpStorage(protectedIds).catch(error => this.logService.error('storage', 'Failed to clean up Desktop storage', error));
 			void this.loggerService.cleanUpLogs().catch(error => this.logService.error('logs', 'Failed to clean up Desktop logs', error));
@@ -1180,7 +1182,7 @@ export class AshApplication extends Disposable {
 		const workspace = launch.args.workspace
 			? await this.windowsMainService.resolveWorkspaceOpenTarget(launch.args.workspace, launch.cwd)
 			: active?.workspaceContext.getWorkspace() ?? retained?.workspaceContext.getWorkspace() ?? createEmptyWorkspaceIdentifier();
-		await this.openSessionsWindow(workspace, await workspaces.resolveWorkspace(workspace), undefined, { promptForWorkspaceTrust: launch.args.workspace !== undefined });
+		await this.openSessionsWindow(workspace, await workspaces.resolveWorkspace(workspace), undefined, { promptForWorkspaceTrust: launch.args.workspace !== undefined, newWindow: launch.args.newWindow });
 	}
 
 	private async handleProtocolUrl(uri: URI, options?: IOpenURLOptions): Promise<boolean> {
@@ -1331,7 +1333,7 @@ export class AshApplication extends Disposable {
 			'taskbar.newWindowDescription': localize2('taskbar.newWindowDescription', 'Open a new Ash window').original,
 			'taskbar.agentsWindow': localize2('taskbar.agentsWindow', 'Open Agents Window').original,
 			'taskbar.agentsWindowDescription': localize2('taskbar.agentsWindowDescription', 'Open the Ash Agents window').original,
-			'taskbar.invalidAgentsArguments': localize2('taskbar.invalidAgentsArguments', 'Open the Agents window with --agents-window and an optional --folder or --workspace target. File, window, and wait options cannot be combined with it.').original,
+			'taskbar.invalidAgentsArguments': localize2('taskbar.invalidAgentsArguments', 'Use --agents-window to open the Agents window. Add --new-window for a separate window or --folder or --workspace to select a project. File, reuse and wait options are unavailable.').original,
 		};
 		// System menus consume only these labels; copying the entire product catalog
 		// on every recent-project or taskbar update creates thousands of unused entries.
@@ -2524,8 +2526,7 @@ export class AshApplication extends Disposable {
 	}
 
 	private isSessionsWindowContext(context: string): boolean {
-		const window = this.sessionsWindow.value?.windowState?.window;
-		return window !== undefined && context === `window:${window.id}`;
+		return this.sessionsByContext.has(context);
 	}
 
 	private queueSessionsWindowOperation(operation: () => Promise<void>): Promise<void> {
@@ -2544,7 +2545,8 @@ export class AshApplication extends Disposable {
 	}
 
 	private tryHideSessionsWindow(session: SessionsWindowRecord, window: BrowserWindow): boolean {
-		if ((process.platform !== 'darwin' && process.platform !== 'win32') || this.quitRequested || session.retention.value ||
+		// A hidden writer would retain the lease while another window waits for the document.
+		if (this.sessionsByContext.size > 1 || (process.platform !== 'darwin' && process.platform !== 'win32') || this.quitRequested || session.retention.value ||
 			session !== this.sessionsWindow.value || session.windowState?.workspaceId !== session.workspaceId ||
 			this.services.configuration.getValue(REUSE_AGENT_WINDOW_SETTING) === false ||
 			!this.windowsMainService.canHideManagedWindow(agentsWindowKey, window) ||
@@ -2560,7 +2562,7 @@ export class AshApplication extends Disposable {
 		return true;
 	}
 
-	private openSessionsWindow(workspace: IAnyWorkspaceIdentifier, resolvedWorkspace: IWorkspace, request?: AgentsWindowHandoff, startup?: { readonly restoreEntry?: boolean; readonly promptForWorkspaceTrust?: boolean; }): Promise<void> {
+	private openSessionsWindow(workspace: IAnyWorkspaceIdentifier, resolvedWorkspace: IWorkspace, request?: AgentsWindowHandoff, startup?: { readonly restoreEntry?: boolean; readonly promptForWorkspaceTrust?: boolean; readonly newWindow?: boolean; }): Promise<void> {
 		if (resolvedWorkspace.configuration && resolvedWorkspace.folders.length === 0) {
 			const remoteAuthority = getWorkspaceRemoteAuthority(resolvedWorkspace);
 			workspace = { ...createEmptyWorkspaceIdentifier(), ...(remoteAuthority ? { remoteAuthority } : {}) };
@@ -2578,6 +2580,7 @@ export class AshApplication extends Disposable {
 			}
 			await this.performOpenSessionsWindow(mode, workspace, resolvedWorkspace, handoff, {
 				restoreEntry: startup?.restoreEntry === true,
+				newWindow: !!existing && !session?.retention.value && startup?.newWindow === true,
 				promptForWorkspaceTrust: startup?.promptForWorkspaceTrust ?? !!handoff,
 			});
 		});
@@ -2585,11 +2588,11 @@ export class AshApplication extends Disposable {
 
 	private reopeningAgentsWindow = false;
 
-	private async performOpenSessionsWindow(mode: AgentWindowMode | undefined, workspace: IAnyWorkspaceIdentifier, resolvedWorkspace: IWorkspace, handoff: AgentsWindowHandoff | undefined, startup: { readonly restoreEntry: boolean; readonly promptForWorkspaceTrust: boolean; }): Promise<void> {
+	private async performOpenSessionsWindow(mode: AgentWindowMode | undefined, workspace: IAnyWorkspaceIdentifier, resolvedWorkspace: IWorkspace, handoff: AgentsWindowHandoff | undefined, startup: { readonly restoreEntry: boolean; readonly promptForWorkspaceTrust: boolean; readonly newWindow?: boolean; }): Promise<void> {
 		const workspaces = this.workspaces;
 		if (!workspaces) throw new Error('Workspace service is not initialized');
-		const windowKey = agentsWindowKey;
-		const existing = this.sessionsWindow.value;
+		const windowKey = startup.newWindow ? `agents:${randomUUID()}` : agentsWindowKey;
+		const existing = startup.newWindow ? undefined : this.sessionsWindow.value;
 		if ((handoff?.artifact || existing?.retention.value) && existing?.windowState && !existing.matchesWorkspace(workspace, resolvedWorkspace)) {
 			// Artifact stores are scoped to the renderer's startup workspace. Let its normal
 			// shutdown save pending edits before creating a renderer in the destination.
@@ -2601,12 +2604,12 @@ export class AshApplication extends Disposable {
 				this.reopeningAgentsWindow = false;
 			}
 		}
-		let sessions = this.sessionsWindow.value;
+		let sessions = existing;
 		if (!sessions) {
 			const remoteConnections = this.remoteConnections ?? UnavailableRemoteConnectionApi;
 			const workspaceContext = new WorkspaceContextMainService(workspace, resolvedWorkspace);
 			sessions = new SessionsWindowRecord(workspaceContext, remoteConnections, () => this.windowSessionStateHandler.windowOpened());
-			this.sessionsWindow.value = sessions;
+			if (!startup.newWindow) this.sessionsWindow.value = sessions;
 		}
 		const session = sessions;
 		const sessionsEntry = this.resolveRendererEntry('sessions');
@@ -2617,7 +2620,7 @@ export class AshApplication extends Disposable {
 		});
 		const titleBarStyle = this.titleBarStyle;
 		const wasOpen = this.windowsMainService.managedWindow(windowKey) !== undefined;
-		let restoreEntry = startup.restoreEntry || mode === 'code' || this.lifecycleMainService.wasRestarted || this.openedSessionsWindow;
+		let restoreEntry = !startup.newWindow && (startup.restoreEntry || mode === 'code' || this.lifecycleMainService.wasRestarted || this.openedSessionsWindow);
 		let startupMode = mode;
 		await this.windowsMainService.openManagedWindow(
 			windowKey,
@@ -2636,6 +2639,9 @@ export class AshApplication extends Disposable {
 					const menuWindows = this.configureWindowNavigation(window, windowDisposables, titleBarStyle, window);
 					const tracking = windowDisposables.add(sessionsWindowState.trackWindow(window));
 					session.windowState = { window, workspaceId: session.workspaceId, handler: sessionsWindowState, tracking };
+					const context = `window:${window.id}`;
+					this.sessionsByContext.set(context, session);
+					windowDisposables.add(toDisposable(() => { this.sessionsByContext.delete(context); }));
 					const onShow = (): void => session.didShow();
 					window.on('show', onShow);
 					windowDisposables.add(toDisposable(() => window.off('show', onShow)));
@@ -2864,10 +2870,12 @@ export class AshApplication extends Disposable {
 			() => {
 				const closedWorkspace = session.workspaceContext.getWorkspace();
 				const wasRetained = !!session.retention.value;
+				if (startup.newWindow) { session.dispose(); return; }
 				if (this.sessionsWindow.value === session) this.sessionsWindow.clear();
 				if (!wasRetained) this.windowSessionStateHandler.windowClosed({ kind: 'sessions', workspace: closedWorkspace });
 			},
 		);
+		if (startup.newWindow) return;
 		if (wasOpen) {
 			if (!await this.selectSessionsWorkspace(windowKey, session, workspace, resolvedWorkspace)) {
 				if (handoff) throw new CancellationError();

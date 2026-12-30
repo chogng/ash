@@ -90,12 +90,13 @@ test('waiting launches release their marker after file completion, failure or ap
 	}
 });
 
-test('Agents launches accept a project target and reject file, window and wait requests before startup', () => {
+test('Agents launches accept a separate window and optional project and reject file, reuse and wait requests', () => {
 	const message = 'Invalid Agents launch';
 	const launch = parseWindowLaunch(['--agents-window', '--folder', 'C:\\project'], 'C:\\', message);
 	assert.equal(launch.agentsWindow, true);
 	assert.equal(launch.args.workspace?.path, 'C:\\project');
-	for (const option of ['--wait', '--new-window', '--reuse-window', '--goto', 'file.txt']) {
+	assert.equal(parseWindowLaunch(['--agents-window', '--new-window'], 'C:\\', message).args.newWindow, true);
+	for (const option of ['--wait', '--reuse-window', '--goto', 'file.txt']) {
 		assert.throws(() => parseWindowLaunch(['--agents-window', option], 'C:\\', message), { message });
 	}
 	assert.equal(parseWindowLaunch(['--', '--agents-window'], 'C:\\', message).agentsWindow, false);

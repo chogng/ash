@@ -5,7 +5,7 @@ import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../common/model/canvasShapes.js';
-import { hitTestCanvasShapes } from '../../common/model/hitTest.js';
+import { hitTestCanvasShapes } from '../../common/engine/wasmCanvasScene.js';
 
 type Frame = Extract<CanvasShape, { kind: 'frame'; }>;
 type Text = Extract<CanvasShape, { kind: 'text'; }>;

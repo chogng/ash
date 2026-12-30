@@ -9,7 +9,7 @@ import { canvasPathFillContours, canvasPathStrokeContours, canvasShapeContours, 
 import { connectCanvasNetwork, toCanvasVectorNetwork, withCanvasVectorNetwork } from '../../common/model/canvasVectorNetwork.js';
 import { cubicBezierPoint } from '../../common/canvasGeometry.js';
 import { pathNode } from '../../common/model/canvasShapes.js';
-import { hitTestCanvasShapes } from '../../common/model/hitTest.js';
+import { hitTestCanvasShapes } from '../../common/engine/wasmCanvasScene.js';
 
 const rectangle = () => ({ id: generateUuid(), kind: 'rectangle' as const, x: 0, y: 0, width: 200, height: 100, rotation: 0, fill: '#3366ff' });
 const box = (radius = 20): CanvasPath => ({ ...rectangle(), kind: 'path', nodes: canvasShapeContours(rectangle())[0].nodes.map(node => ({ ...node, cornerRadius: radius })), closed: true, strokeWidth: 0 });

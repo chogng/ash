@@ -168,7 +168,7 @@ export async function startElectronApplication(): Promise<void> {
 			process.cwd(),
 			localize2(
 				'taskbar.invalidAgentsArguments',
-				'Open the Agents window with --agents-window and an optional --folder or --workspace target. File, window, and wait options cannot be combined with it.',
+				'Use --agents-window to open the Agents window. Add --new-window for a separate window or --folder or --workspace to select a project. File, reuse and wait options are unavailable.',
 			).original,
 		);
 		const { AshApplication } = await applicationModule;

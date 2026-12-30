@@ -8,7 +8,7 @@ import { connectorRoute, isCanvasConnector } from '../../canvasEditor/common/mod
 import { canvasPathGeometry, canvasPathData } from '../../canvasEditor/common/model/canvasVector.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import type { CanvasModel } from '../../canvasEditor/common/model/canvasModel.js';
-import { hitTestCanvasShapes } from '../../canvasEditor/common/model/hitTest.js';
+import { WasmCanvasScene } from '../../canvasEditor/common/engine/wasmCanvasScene.js';
 import { adjacentShape, whiteboardLabel } from './whiteboardShapes.js';
 
 const directions = {
@@ -55,6 +55,7 @@ export class WhiteboardConnections extends Disposable {
 	private readonly marks: SVGGElement;
 	private readonly preview: SVGGElement;
 	private drag: ConnectionDrag | undefined;
+	private targets?: WasmCanvasScene;
 	private scale = 1;
 	private source: CanvasShape | undefined;
 
@@ -96,9 +97,10 @@ export class WhiteboardConnections extends Disposable {
 			if (this.drag?.pointer !== event.pointerId || !this.drag) { return; }
 			const { source, start, direction } = this.drag;
 			const point = context.toDesignPoint(event);
+			const click = this.isClick(start, point);
+			const target = click ? undefined : this.targetAt(point, source);
 			this.cancel();
-			if (this.isClick(start, point)) { this.extend(source, direction); return; }
-			const target = this.targetAt(point, source);
+			if (click) { this.extend(source, direction); return; }
 			if (target) { connectShapes(workingCopy.model, source, target); context.selectShape(target.id); }
 		}));
 		for (const event of ['pointercancel', 'lostpointercapture'] as const) {
@@ -120,8 +122,13 @@ export class WhiteboardConnections extends Disposable {
 	}
 
 	private targetAt(point: CanvasPoint, source: CanvasShape): CanvasShape | undefined {
-		const shapes = this.context.workingCopy.model.value.shapes;
-		const target = hitTestCanvasShapes(shapes.filter(canConnect), point);
+		// Wires must not mask a drop target. Reuse the filtered index until cancellation or a model change.
+		if (!this.targets) {
+			const model = this.context.workingCopy.model;
+			this.targets = new WasmCanvasScene();
+			this.targets.update(model.value.shapes.filter(canConnect), model.version);
+		}
+		const target = this.targets.hit(point, false, false);
 		if (!target || target.id === source.id || !canConnect(target)) { return undefined; }
 		const entry = this.context.workingCopy.model.getShapeEntry(target.id);
 		return entry && !entry.ancestors.includes(source.id) ? entry.world : undefined;
@@ -162,6 +169,8 @@ export class WhiteboardConnections extends Disposable {
 	}
 
 	public cancel(): void {
+		this.targets?.dispose();
+		this.targets = undefined;
 		const drag = this.drag;
 		this.drag = undefined;
 		if (drag && this.context.canvasDomNode.hasPointerCapture?.(drag.pointer)) { this.context.canvasDomNode.releasePointerCapture(drag.pointer); }

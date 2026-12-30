@@ -16,8 +16,10 @@ use serde::Deserialize;
 use thiserror::Error;
 
 use drag::Drag;
+pub use drag::parent_delta;
 use path::Point;
 use path::Region;
+pub use path::{project_segment, winding};
 
 #[derive(Debug, Error, PartialEq)]
 pub enum SceneError {
@@ -40,7 +42,7 @@ enum Kind {
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
-struct Frame {
+pub struct Frame {
     x: f64,
     y: f64,
     width: f64,
@@ -48,12 +50,57 @@ struct Frame {
     rotation: f64,
 }
 
-fn rotate([x, y]: Point, degrees: f64) -> Point {
+pub fn rotate([x, y]: Point, degrees: f64) -> Point {
     let (sin, cos) = (degrees * std::f64::consts::PI / 180.0).sin_cos();
     [x * cos - y * sin, x * sin + y * cos]
 }
 
+impl From<[f64; 5]> for Frame {
+    fn from([x, y, width, height, rotation]: [f64; 5]) -> Self {
+        Self {
+            x,
+            y,
+            width,
+            height,
+            rotation,
+        }
+    }
+}
+
 impl Frame {
+    pub fn values(self) -> [f64; 5] {
+        [self.x, self.y, self.width, self.height, self.rotation]
+    }
+
+    pub fn union(frames: impl IntoIterator<Item = Frame>) -> Frame {
+        let mut min = [f64::INFINITY; 2];
+        let mut max = [f64::NEG_INFINITY; 2];
+        for frame in frames {
+            let (center, half) = frame.bounds();
+            for axis in 0..2 {
+                min[axis] = min[axis].min(center[axis] - half[axis]);
+                max[axis] = max[axis].max(center[axis] + half[axis]);
+            }
+        }
+        if min[0] == f64::INFINITY {
+            return Frame::from([0., 0., 1., 1., 0.]);
+        }
+        Frame {
+            x: min[0],
+            y: min[1],
+            width: max[0] - min[0],
+            height: max[1] - min[1],
+            rotation: 0.0,
+        }
+    }
+
+    fn resolve(self, parent: Option<(Frame, f64)>) -> (Frame, f64) {
+        match parent {
+            Some((world, scale)) => (self.placed(world, scale), scale),
+            None => (self, 1.0),
+        }
+    }
+
     fn bounds(self) -> (Point, Point) {
         let (w, h) = (self.width / 2.0, self.height / 2.0);
         let (sin, cos) = (self.rotation * std::f64::consts::PI / 180.0).sin_cos();
@@ -63,7 +110,7 @@ impl Frame {
         )
     }
 
-    fn local(self, [x, y]: Point) -> Point {
+    pub fn local(self, [x, y]: Point) -> Point {
         let [dx, dy] = rotate(
             [
                 x - self.x - self.width / 2.0,
@@ -74,7 +121,7 @@ impl Frame {
         [dx + self.width / 2.0, dy + self.height / 2.0]
     }
 
-    fn placed(self, parent: Self, scale: f64) -> Self {
+    pub fn placed(self, parent: Self, scale: f64) -> Self {
         let [x, y] = rotate(
             [
                 (self.x + self.width / 2.0) * scale - parent.width / 2.0,
@@ -155,12 +202,9 @@ struct Placement {
 
 impl Placement {
     fn new(slot: usize, node: &Node, parent: Option<(Self, f64)>) -> Result<Self, SceneError> {
-        let (world, scale) = if let Some((parent, child_scale)) = parent {
-            let scale = parent.scale * child_scale;
-            (node.frame.placed(parent.world, scale), scale)
-        } else {
-            (node.frame, 1.0)
-        };
+        let (world, scale) = node
+            .frame
+            .resolve(parent.map(|(p, factor)| (p.world, p.scale * factor)));
         let (w, h) = (world.width / 2.0, world.height / 2.0);
         let (center, mut half) = world.bounds();
         for region in node.regions.iter().flatten() {
@@ -349,4 +393,46 @@ impl Scene {
         }
         node.inside(local)
     }
+}
+
+/// Resolve model queries without allocating a spatial index or sampling path contours.
+/// Rows are parent slot (-1 for a root), local frame and optional group content width.
+pub fn resolve_frames(rows: &[f64]) -> Result<Vec<f64>, SceneError> {
+    let (rows, remainder) = rows.as_chunks::<7>();
+    if !remainder.is_empty() {
+        return Err(SceneError::InvalidScene);
+    }
+    let mut parents = Vec::with_capacity(rows.len());
+    let mut result = Vec::with_capacity(rows.len() * 7);
+    for (slot, row) in rows.iter().enumerate() {
+        if !row.iter().all(|value| value.is_finite()) {
+            return Err(SceneError::InvalidScene);
+        }
+        let &[parent, x, y, width, height, rotation, content] = row;
+        let ancestor = if parent == -1.0 {
+            None
+        } else {
+            if parent < 0. || parent.fract() != 0. {
+                return Err(SceneError::InvalidScene);
+            }
+            Some(
+                *parents
+                    .get(parent as usize)
+                    .ok_or(SceneError::InvalidScene)?,
+            )
+        };
+        let (world, scale) = Frame::from([x, y, width, height, rotation]).resolve(ancestor);
+        result.push(slot as f64);
+        result.extend(world.values());
+        result.push(scale);
+        parents.push((
+            world,
+            if content > 0. {
+                scale * (width / content)
+            } else {
+                scale
+            },
+        ));
+    }
+    Ok(result)
 }

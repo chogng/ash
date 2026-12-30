@@ -1,3 +1,4 @@
+import '../../../automation/canvas.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { openArtifactExportMenu } from '../../../automation/artifacts.js';
@@ -390,9 +391,8 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	await expect(strip.getByRole('tab', { selected: true })).toHaveText('Untitled design');
 	await expect(strip.getByRole('button', { name: 'Add Tab', exact: true })).toBeVisible();
 	await page.screenshot({ path: test.info().outputPath('design-single-tab.png') });
-	for (const part of ['sidebar', 'sessions']) {
-		await expect(page.locator(`[data-part="${part}"]`)).toBeVisible();
-	}
+	await expect(page.locator('[data-part="sidebar"]')).toBeVisible();
+	await expect(page.locator('[data-part="sessions"]')).toBeHidden();
 	let workspace = page.locator('.ash-artifacts-workspace:visible');
 	let canvas = workspace.getByRole('region', { name: 'Design canvas' });
 	await canvas.press('r');
@@ -1061,14 +1061,14 @@ async function reopenOutlinedDesign(page: Page, name: string, application?: Play
 	} else {
 		await page.evaluate(async () => { const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(`ash-outline-${crypto.randomUUID()}`, { create: true }); Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: async () => folder }); });
 	}
-	await clickCanvasBackgroundMenu(canvas, 'Save a copy', application);
+	await clickCanvasBackgroundMenu(canvas, 'Save a copy');
 	if (!application || !('windows' in application)) {
 		const dialog = page.getByRole('dialog', { name: 'Save a copy', exact: true });
 		await dialog.getByRole('textbox').fill(name);
 		await dialog.getByRole('button', { name: 'OK', exact: true }).click();
 	}
 	await expect(canvas.locator('.ash-sessions-design-message')).toHaveText(`Saved ${name}`);
-	await clickCanvasBackgroundMenu(canvas, 'Open design', application);
+	await clickCanvasBackgroundMenu(canvas, 'Open design');
 	if (!application || !('windows' in application)) await page.locator('.ash-quick-pick-row-label').filter({ hasText: name }).click();
 	await expect(canvas.locator('.ash-sessions-design-message')).toHaveText(`Opened ${name}`);
 }
@@ -1239,7 +1239,7 @@ for (const type of ['layer-blur', 'background-blur'] as const) {
 		}
 		const exportPath = join(await realpath(testWorkspace.directory), 'progressive.svg');
 		if ('windows' in application) await application.evaluate(({ dialog }, path) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: path }); }, exportPath);
-		await clickCanvasBackgroundMenu(canvas, 'Export SVG', application);
+		await clickCanvasBackgroundMenu(canvas, 'Export SVG');
 		if (!('windows' in application)) {
 			const exportDialog = page.getByRole('dialog', { name: 'Export SVG', exact: true });
 			await exportDialog.getByRole('textbox').fill('progressive.svg');
@@ -1287,7 +1287,9 @@ for (const type of ['layer-blur', 'background-blur'] as const) {
 }
 
 
-test('Sessions Slides autosaves a saved artifact and exports an independent copy', { tag: ['@electron-app-server'] }, async ({ target, workbench, application, testWorkspace }) => {
+const restartTest = test.extend({ electronUserSettings: { 'window.reuseAgentWindow': false } });
+
+restartTest('Sessions Slides autosaves a saved artifact and exports an independent copy', { tag: ['@electron-app-server'] }, async ({ target, workbench, application, testWorkspace }) => {
 	if (!('windows' in application)) throw new Error('Expected Electron application');
 	const workspaceRoot = await realpath(testWorkspace.directory);
 	const path = join(workspaceRoot, 'slides.ash-design');
@@ -1359,7 +1361,7 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		await expect(page.getByRole('menuitem', { name: 'Export PPTX', exact: true })).toBeVisible();
 		await page.keyboard.press('Escape');
 		await page.keyboard.press('Escape');
-		await clickCanvasBackgroundMenu(workspace.getByRole('region', { name: 'Design canvas' }), 'Save a copy', application);
+		await clickCanvasBackgroundMenu(workspace.getByRole('region', { name: 'Design canvas' }), 'Save a copy');
 		await expect(workspace.locator('.ash-sessions-design-message')).toHaveText('Saved slides.ash-design');
 		const exported = () => readFile(join(path, 'manifest.json'), 'utf8').then(parseCanvasDocument);
 		const snapshot = await exported();
@@ -1434,7 +1436,7 @@ test('Sessions Design automatically retains an untitled draft across window reop
 	await expect(canvas).not.toHaveClass(/\bdirty\b/u);
 	await canvas.press('ControlOrMeta+s');
 	await expect(page.getByRole('dialog')).toHaveCount(0);
-	const menu = await inspectCanvasMenu(canvas, undefined, true);
+	const menu = await inspectCanvasMenu(canvas, true);
 	expect(menu).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Save a copy', enabled: true }), expect.objectContaining({ label: 'Export SVG', enabled: true })]));
 	await page.screenshot({ path: testInfo.outputPath('design-autosaved-draft.png') });
 	page = await workbench.reopenAgentsWindow(application, page);

@@ -1,6 +1,7 @@
 //! Transaction owner for a complete working copy. The host may attach an immutable
 //! projection to each root. It never has to replay edits to inspect undo history.
 
+mod codec;
 mod file;
 mod properties;
 #[cfg(test)]
@@ -18,6 +19,13 @@ pub use file::encode_projection;
 pub use properties::{replace_text_runs, translate_motion};
 pub use tools::ToolError;
 pub use tools::plan_tools;
+
+fn validate_id(value: &str) -> Result<(), Error> {
+    if value.len() != 36 || uuid::Uuid::try_parse(value).is_err() {
+        return Err(Error::InvalidId);
+    }
+    Ok(())
+}
 
 fn invalid() -> Error {
     Error::InvalidDocument

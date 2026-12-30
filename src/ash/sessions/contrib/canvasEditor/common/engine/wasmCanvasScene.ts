@@ -1,14 +1,14 @@
-import type { CanvasScene } from '../../../../../../../.build/canvas/web/ash_canvas.js';
+import { canvasRuntime, type CanvasScene } from './canvasRuntime.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
-import type { CanvasPoint } from '../../common/canvasGeometry.js';
-import type { CanvasShape } from '../../common/model/canvasDocument.js';
-import { placeCanvasShape, type ShapeEntry } from '../../common/model/canvasShapes.js';
-import { canvasPathFillContours, type CanvasPathContour } from '../../common/model/canvasVector.js';
-import { canvasEndpointContours, canvasStrokeLayers, canvasVariableStrokeContours, sampleCanvasContour } from '../../common/model/canvasVectorStroke.js';
-import { getCanvasVectorContours, isCanvasVectorGeometryReady } from '../rendering/canvasVectorGeometry.js';
+import type { CanvasPoint } from '../canvasGeometry.js';
+import type { CanvasShape } from '../model/canvasDocument.js';
+import { canvasShapeEntries, canvasSlots, type ShapeEntry } from '../model/canvasShapes.js';
+import { canvasPathFillContours, type CanvasPathContour } from '../model/canvasVector.js';
+import { canvasEndpointContours, canvasStrokeLayers, canvasVariableStrokeContours, sampleCanvasContour } from '../model/canvasVectorStroke.js';
+
 
 type Path = Extract<CanvasShape, { kind: 'path'; }>;
-type Container = Extract<CanvasShape, { kind: 'frame' | 'group'; }>;
+type Contours = (shape: CanvasShape) => readonly CanvasPathContour[] | undefined;
 
 function region(path: Path) {
 	const points = (contour: CanvasPathContour) => sampleCanvasContour(path, contour).map(({ x, y }) => [x, y]);
@@ -22,7 +22,7 @@ function region(path: Path) {
 	};
 }
 
-function regions(shape: CanvasShape) {
+function regions(shape: CanvasShape, resolve?: Contours) {
 	if (shape.kind === 'path') {
 		const result = [region(shape)];
 		for (const contours of [canvasVariableStrokeContours(shape), canvasEndpointContours(shape)]) {
@@ -33,21 +33,22 @@ function regions(shape: CanvasShape) {
 		}
 		return result;
 	}
-	if (shape.kind === 'group' && shape.booleanOperation && isCanvasVectorGeometryReady()) {
-		const contours = getCanvasVectorContours(shape);
+	if (shape.kind === 'group' && shape.booleanOperation && resolve) {
+		const contours = resolve(shape);
+		if (!contours) return undefined;
 		return contours.length ? [region({ ...shape, kind: 'path', nodes: contours[0].nodes, closed: contours[0].closed, subpaths: contours.slice(1), strokeWidth: 0 })] : [];
 	}
 	return undefined;
 }
 
-function project(shape: CanvasShape, parent: number | undefined) {
+function project(shape: CanvasShape, parent: number | undefined, resolve?: Contours) {
 	const { kind, x, y, width, height, rotation, locked } = shape;
 	return {
 		kind, parent, x, y, width, height, rotation, locked, hidden: shape.visible === false,
 		contentWidth: shape.kind === 'group' ? shape.contentWidth : undefined,
 		clip: shape.kind === 'frame' && shape.clip,
 		atomic: shape.kind === 'frame' && (!!shape.instance || shape.component?.kind === 'main'),
-		regions: regions(shape),
+		regions: regions(shape, resolve),
 	};
 }
 
@@ -59,10 +60,8 @@ export class WasmCanvasScene extends Disposable {
 	private readonly slots = new Map<string, number>();
 	private parents: (number | undefined)[] = [];
 	private version?: string;
-	private vectorReady = false;
+	private contours?: Contours;
 	private dragging = false;
-
-	constructor(private readonly Scene: typeof CanvasScene) { super(); }
 
 	override dispose(): void {
 		this.reset();
@@ -79,53 +78,31 @@ export class WasmCanvasScene extends Disposable {
 	}
 
 	/** A new topology gets a fresh index. Same-order edits transfer only the modified nodes. */
-	update(shapes: readonly CanvasShape[], version: string): readonly ShapeEntry[] {
-		const ready = isCanvasVectorGeometryReady();
-		if (this.roots === shapes && this.version === version && this.vectorReady === ready) return this.entries;
-		const flat: CanvasShape[] = [], parents: (number | undefined)[] = [];
-		const visit = (siblings: readonly CanvasShape[], parent?: number) => {
-			for (const shape of siblings) {
-				const slot = flat.push(shape) - 1;
-				parents.push(parent);
-				if (shape.kind === 'frame' || shape.kind === 'group') visit(shape.children, slot);
-			}
-		};
-		visit(shapes);
+	update(shapes: readonly CanvasShape[], version: string, resolve?: Contours): readonly ShapeEntry[] {
+		if (this.roots === shapes && this.version === version && this.contours === resolve) return this.entries;
+		const slots = canvasSlots(shapes);
+		const { flat, parents } = slots;
 		let geometry: Float64Array;
-		if (!this.scene || ready !== this.vectorReady || flat.length !== this.entries.length || flat.some((shape, i) =>
+		if (!this.scene || resolve !== this.contours || flat.length !== this.entries.length || flat.some((shape, i) =>
 			this.slots.get(shape.id) !== i || this.parents[i] !== parents[i] || this.entries[i].shape.kind !== shape.kind)) {
 			this.reset();
-			this.scene = new this.Scene(JSON.stringify(flat.map((shape, i) => project(shape, parents[i]))));
+			this.scene = new (canvasRuntime().CanvasScene)(JSON.stringify(flat.map((shape, i) => project(shape, parents[i], resolve))));
 			geometry = this.scene.geometry();
 			flat.forEach((shape, i) => this.slots.set(shape.id, i));
 		} else {
 			if (version !== this.version) this.cancelDrag();
 			const patches = [];
 			for (const [i, shape] of flat.entries()) {
-				if (shape !== this.entries[i].shape) patches.push([i, project(shape, parents[i])]);
+				if (shape !== this.entries[i].shape) patches.push([i, project(shape, parents[i], resolve)]);
 			}
 			geometry = patches.length ? this.scene.patch(JSON.stringify(patches)) : new Float64Array();
 		}
 		this.roots = shapes;
 		this.version = version;
-		this.vectorReady = ready;
+		this.contours = resolve;
 		this.parents = parents;
-		const next = this.entries.slice();
-		// Rust returns sparse world frames in parent-before-child order.
-		for (let offset = 0; offset < geometry.length; offset += 7) {
-			const i = geometry[offset], shape = flat[i], parentIndex = parents[i];
-			const parent = parentIndex === undefined ? undefined : next[parentIndex];
-			const parentScale = geometry[offset + 6];
-			const world = !parent ? shape : shape.motion
-				? placeCanvasShape(parent.world, shape, parentScale)
-				: { ...shape, x: geometry[offset + 1], y: geometry[offset + 2], width: geometry[offset + 3], height: geometry[offset + 4], rotation: geometry[offset + 5] };
-			next[i] = { shape, world, parentScale, parent: parent?.shape as Container | undefined, ancestors: parent ? [...parent.ancestors, parent.shape.id] : [] };
-		}
-		for (const [i, parent] of parents.entries()) {
-			if (parent !== undefined && next[i].parent !== flat[parent]) next[i] = { ...next[i], parent: flat[parent] as Container };
-		}
-		this.entries = next;
-		return next;
+		this.entries = canvasShapeEntries(slots, geometry, this.entries);
+		return this.entries;
 	}
 
 	hit(point: CanvasPoint, deep: boolean, contours: boolean): CanvasShape | undefined {
@@ -161,4 +138,11 @@ export class WasmCanvasScene extends Disposable {
 		this.dragging = false;
 		this.scene?.cancelDrag();
 	}
+}
+
+/** Pick within a detached scope, such as the original clipped page for asset insertion. */
+export function hitTestCanvasShapes(shapes: readonly CanvasShape[], point: CanvasPoint, deep = false): CanvasShape | undefined {
+	using scene = new WasmCanvasScene();
+	scene.update(shapes, '');
+	return scene.hit(point, deep, false);
 }

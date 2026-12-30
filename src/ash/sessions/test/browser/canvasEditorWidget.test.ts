@@ -110,8 +110,6 @@ const { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } = awa
 const { InteractionEditor } = await import('../../contrib/design/browser/interactionEditor.js');
 const { CanvasTextToolbar } = await import('../../contrib/canvasEditor/browser/widget/canvasTextToolbar.js');
 const { CanvasEditorWidget } = await import('../../contrib/canvasEditor/browser/widget/canvasEditorWidget.js');
-const { WasmCanvasScene } = await import('../../contrib/canvasEditor/browser/engine/wasmCanvasScene.js');
-const { canvasTestBindings } = await import('../../contrib/canvasEditor/test/browser/canvasBindings.js');
 const { CanvasWorkingCopy } = await import('../../contrib/canvasEditor/browser/canvasWorkingCopy.js');
 const { DesignSystemService, IDesignSystemService, readDesignSystemSource } = await import('../../contrib/canvasEditor/browser/designSystemService.js');
 const { CanvasWorkspace, canvasVersions } = await import('../../contrib/canvasEditor/browser/canvasWorkspace.js');
@@ -1045,7 +1043,6 @@ test('Chinese Design actions and new property labels are localized', async () =>
 });
 
 test('Rust canvas previews stay local, preserve sibling SVG and commit one shared edit', async () => {
-	const { CanvasScene } = await canvasTestBindings;
 	using view = createView();
 	const { editor } = view;
 	const { canvasDomNode: viewport, workingCopy } = editor;
@@ -1056,9 +1053,6 @@ test('Rust canvas previews stay local, preserve sibling SVG and commit one share
 	const b = { ...a, id: generateUuid(), x: 100 };
 	const frame = { ...a, kind: 'frame' as const, id: generateUuid(), x: 0, y: 0, width: 200, height: 100, clip: true, children: [a, b] };
 	model.replace(documentFromShapes([frame]));
-	const engine = new WasmCanvasScene(CanvasScene);
-	editor.setSceneEngine(engine);
-	second.setSceneEngine(new WasmCanvasScene(CanvasScene));
 	const element = (id: string, root = viewport) => root.querySelector<SVGElement>(`[data-shape-id="${id}"]`)!;
 	const sibling = element(b.id);
 	const observer = new browser.window.MutationObserver(() => { });
@@ -1072,7 +1066,7 @@ test('Rust canvas previews stay local, preserve sibling SVG and commit one share
 		assert.equal(element(a.id, second.canvasDomNode).getAttribute('x'), '10');
 		assert.equal(model.version, version);
 		assert.equal(model.canUndo, false);
-		assert.equal(engine.hit({ x: 72, y: 52 }, false, false)?.id, a.id);
+		assert.equal(editor.hitTest({ x: 72, y: 52 })?.id, a.id);
 		fireCanvasPointer(viewport, stop, 60, 50);
 		assert.equal(element(a.id).getAttribute('x'), stop === 'pointerup' ? '40' : '10');
 	}
@@ -1091,14 +1085,14 @@ test('Rust canvas previews stay local, preserve sibling SVG and commit one share
 	assert.equal(element(b.id), sibling);
 	assert.equal(sibling.nextElementSibling, element(a.id));
 	const incremental = element(frame.id).outerHTML;
-	second.setSceneEngine(undefined);
-	assert.equal(element(frame.id, second.canvasDomNode).outerHTML, incremental);
+	using reopened = services.createInstance(CanvasEditorWidget, browser.window.document, workingCopy);
+	reopened.initialize();
+	assert.equal(element(frame.id, reopened.canvasDomNode).outerHTML, incremental);
 });
 
 test('Incremental canvas keeps root paint order through filter replacement, insert, reorder and removal', async () => {
 	using view = createView();
 	const { editor } = view;
-	editor.setSceneEngine(new WasmCanvasScene((await canvasTestBindings).CanvasScene));
 	const { model } = editor.workingCopy;
 	const a = { id: generateUuid(), kind: 'rectangle' as const, x: 0, y: 0, width: 30, height: 30, rotation: 0, fill: '#ff0000' };
 	const b = { ...a, id: generateUuid() }, c = { ...a, id: generateUuid() };
@@ -2345,7 +2339,7 @@ test('Whiteboard stores video and poster separately, rejects invalid sources and
 test('Whiteboard table cells, section children and reverse elbow drags keep independent geometry', async () => {
 	const { createWhiteboardShape } = await import('../../contrib/whiteboard/browser/whiteboardShapes.js');
 	const { connectorRoute } = await import('../../contrib/canvasEditor/common/model/canvasConnectors.js');
-	const { hitTestCanvasShapes } = await import('../../contrib/canvasEditor/common/model/hitTest.js');
+	const { hitTestCanvasShapes } = await import('../../contrib/canvasEditor/common/engine/wasmCanvasScene.js');
 	using fixture = new ArtifactFixture();
 	fixture.openMode(CanvasWorkspaceId.Whiteboard);
 	const model = fixture.editors.activeEditor.get()!.workingCopy.model;
@@ -2855,8 +2849,6 @@ test('Rust canvas indexes off-page objects on the active slide and excludes hidd
 	using fixture = new ArtifactFixture();
 	fixture.openMode(CanvasWorkspaceId.Slides);
 	const editor = fixture.editors.activeEditor.get()!;
-	const scene = new WasmCanvasScene((await canvasTestBindings).CanvasScene);
-	editor.setSceneEngine(scene);
 	fixture.click('Blank');
 	const { model } = editor.workingCopy;
 	const [first] = model.value.shapes;
@@ -2865,7 +2857,8 @@ test('Rust canvas indexes off-page objects on the active slide and excludes hidd
 	const point = { x: first.x - 50, y: first.y + 40 };
 	model.applyEdit([{ ...first, children: [outside] }]);
 	assert.equal(editor.hitTest(point)?.id, outside.id);
-	assert.ok(scene.beginDrag(editor.sceneVersion, [outside]));
+	const scene = editor.beginSceneDrag([outside]);
+	assert.ok(scene);
 	fixture.click('Add slide');
 	assert.equal(scene.endDrag(editor.sceneVersion), false);
 	assert.equal(editor.hitTest(point), undefined);

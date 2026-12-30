@@ -1,4 +1,4 @@
-import { canvasShapeNames, pathNode, roundedRectangle, getCanvasShapeEntries } from '../../canvasEditor/common/model/canvasShapes.js';
+import { canvasShapeNames, pathNode, roundedRectangle } from '../../canvasEditor/common/model/canvasShapes.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize2 } from '../../../../nls.js';
 import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
@@ -6,7 +6,7 @@ import type { CanvasShapeDrag } from '../../canvasEditor/browser/canvasEditorBro
 import { connectorRoute, isCanvasConnector } from '../../canvasEditor/common/model/canvasConnectors.js';
 import { canvasPathGeometry, canvasPathData } from '../../canvasEditor/common/model/canvasVector.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { hitTestCanvasShapes } from '../../canvasEditor/common/model/hitTest.js';
+import { WasmCanvasScene } from '../../canvasEditor/common/engine/wasmCanvasScene.js';
 
 export const slideShapes = {
 	rectangle: canvasShapeNames.rectangle,
@@ -57,10 +57,11 @@ export function createSlideShape(kind: SlideShape, bounds: CanvasBounds, shapes:
 		const { start, end } = !click && drag ? drag : { start: { x: box.x, y: box.y + box.height }, end: { x: box.x + box.width, y: box.y } };
 		const base = { id, kind: 'path', closed: false, strokeWidth: 2, fill: '#354560' } as const;
 		if (kind === 'connector' && !click) {
-			const from = hitTestCanvasShapes(shapes, start);
-			const to = hitTestCanvasShapes(shapes, end);
+			using scene = new WasmCanvasScene();
+			const entries = scene.update(shapes, '');
+			const from = scene.hit(start, false, false);
+			const to = scene.hit(end, false, false);
 			if (from && to && from !== to && from.kind !== 'frame' && to.kind !== 'frame' && !isCanvasConnector(from) && !isCanvasConnector(to)) {
-				const entries = getCanvasShapeEntries(shapes);
 				const route = connectorRoute(entries.find(e => e.shape === from)!.world, entries.find(e => e.shape === to)!.world);
 				return { ...base, connector: { from: from.id, to: to.id }, ...canvasPathGeometry(route, undefined, 'line-arrow') };
 			}

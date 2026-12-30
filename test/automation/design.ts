@@ -1,6 +1,4 @@
 import { expect, type Page, type Locator } from '@playwright/test';
-import type { PlaywrightApplication } from './playwrightDriver.js';
-import { captureElectronMenu } from './menus.js';
 
 export async function drawImageAnnotation(preview: Locator): Promise<void> {
 	const overlay = preview.locator('.ash-image-annotation.drawing');
@@ -38,34 +36,23 @@ export async function paintPixel(page: Page, x: number, y: number): Promise<numb
 	}, { png: png.toString('base64'), x, y });
 }
 
-export async function clickCanvasBackgroundMenu(canvas: Locator, name: string, application?: PlaywrightApplication): Promise<void> {
+export async function clickCanvasBackgroundMenu(canvas: Locator, name: string): Promise<void> {
 	// The first Escape can leave vector, gradient or blur editing with the object still selected.
 	await canvas.press('Escape');
 	if (await canvas.locator('.ash-canvas-selection.visible rect').count()) await canvas.press('Escape');
-	await clickCanvasMenu(canvas, name, application);
+	await clickCanvasMenu(canvas, name);
 }
 
-export async function clickCanvasMenu(canvas: Locator, name: string, application?: PlaywrightApplication): Promise<void> {
-	const trigger = async (): Promise<void> => { await canvas.focus(); await canvas.press('Shift+F10'); };
-	if (application && 'windows' in application && process.platform === 'darwin') {
-		await captureElectronMenu(application, trigger, { label: name });
-	} else {
-		await trigger();
-		await canvas.page().getByRole('menuitem', { name, exact: true }).click();
-	}
+export async function clickCanvasMenu(canvas: Locator, name: string): Promise<void> {
+	await canvas.focus();
+	await canvas.press('Shift+F10');
+	await canvas.page().getByRole('menuitem', { name, exact: true }).click();
 }
 
-
-export async function inspectCanvasMenu(canvas: Locator, application?: PlaywrightApplication, pointer = false): Promise<readonly { label: string; enabled: boolean; }[]> {
-	const trigger = async (): Promise<void> => {
-		await canvas.focus();
-		if (pointer) await canvas.locator('.ash-canvas-viewport').click({ button: 'right', position: { x: 20, y: 20 } });
-		else await canvas.press('Shift+F10');
-	};
-	if (application && 'windows' in application && process.platform === 'darwin') {
-		return (await captureElectronMenu(application, trigger)).map(({ label, enabled }) => ({ label, enabled }));
-	}
-	await trigger();
+export async function inspectCanvasMenu(canvas: Locator, pointer = false): Promise<readonly { label: string; enabled: boolean; }[]> {
+	await canvas.focus();
+	if (pointer) await canvas.locator('.ash-canvas-viewport').click({ button: 'right', position: { x: 20, y: 20 } });
+	else await canvas.press('Shift+F10');
 	const menu = canvas.page().getByRole('menu');
 	await expect(menu).toBeVisible();
 	const items = await menu.getByRole('menuitem').evaluateAll(items => items.map(item => ({ label: item.querySelector('.ash-button-label')!.textContent!, enabled: !(item as HTMLButtonElement).disabled })));

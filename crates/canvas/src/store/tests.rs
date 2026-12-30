@@ -226,3 +226,30 @@ fn layer_updates_match_full_writes_and_cannot_change_ownership() {
     store.undo(&store.version()).unwrap();
     assert_eq!(store.serialized(), FIXTURE);
 }
+
+#[test]
+fn manifest_numbers_use_javascript_exponent_boundaries() {
+    let mut input = projection(30);
+    let child = &mut input["shapes"][0]["children"][0];
+    child["x"] = json!(-0.0);
+    child["y"] = json!(0.000001);
+    child["rotation"] = json!(1e-7);
+    let store = Store::open(&input.to_string(), ()).unwrap();
+    let bytes = store.serialized();
+    assert!(bytes.contains(r#""y": 0.000001"#));
+    assert!(bytes.contains(r#""rotation": 1e-7"#));
+    assert!(!bytes.contains(r#""x": -0"#));
+}
+
+#[test]
+fn fresh_primitive_field_order_is_independent_of_the_host() {
+    let mut input = projection(30);
+    let frame = &mut input["shapes"][0];
+    let child = &mut frame["children"][0];
+    let id = child.as_object_mut().unwrap().shift_remove("id").unwrap();
+    child["id"] = id;
+    let x = frame.as_object_mut().unwrap().shift_remove("x").unwrap();
+    frame["x"] = x;
+    let store = Store::open(&input.to_string(), ()).unwrap();
+    assert_eq!(store.serialized(), FIXTURE);
+}

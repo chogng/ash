@@ -5,7 +5,7 @@ import { localize } from '../../../../nls.js';
 import type { ArtifactWriteLease, IArtifactWriteService } from '../../../../platform/artifactCatalog/common/artifactWrites.js';
 
 export function canvasWriteConflict(): Error {
-	return new Error(localize('sessions.canvas.writeConflict', 'This canvas is open for editing in another window. Close it there and reopen it here.'));
+	return new Error(localize('sessions.canvas.writeConflict', 'This canvas is open for editing in another window. Close it there to edit it here.'));
 }
 
 /** Keep the previous package reserved until a load or Save As has succeeded. */

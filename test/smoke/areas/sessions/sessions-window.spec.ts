@@ -679,7 +679,7 @@ test(
 		await captureElectronMenu(application, () => shapeTools.click(), { label: 'Rectangle' });
 		await canvas.focus();
 		await canvas.press('v');
-		expect(await inspectCanvasMenu(canvas, application, true)).toEqual([
+		expect(await inspectCanvasMenu(canvas, true)).toEqual([
 			{ label: 'Add frame (F)', enabled: true },
 			{ label: 'Import image', enabled: true },
 			{ label: 'Undo', enabled: false },
@@ -701,13 +701,13 @@ test(
 		await expect(rectangle).toHaveCount(0);
 		await expect(canvas.locator('ellipse[data-shape-id]')).toHaveCount(1);
 		await expect(canvas).toBeFocused();
-		await clickCanvasMenu(canvas, 'Undo', application);
+		await clickCanvasMenu(canvas, 'Undo');
 		await expect(rectangle).toHaveCount(1);
-		await clickCanvasBackgroundMenu(canvas, 'Select all', application);
+		await clickCanvasBackgroundMenu(canvas, 'Select all');
 		await captureElectronMenu(application, () => rightClickCanvasShape(rectangle), { label: 'Group' });
 		const group = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
 		await expect(group).toHaveCount(1);
-		await clickCanvasMenu(canvas, 'Ungroup', application);
+		await clickCanvasMenu(canvas, 'Ungroup');
 		await expect(group).toHaveCount(0);
 		await expect(canvas.locator('.ash-sessions-design-shapes > [data-shape-id]')).toHaveCount(2);
 	},
@@ -773,7 +773,7 @@ test(
 		await expect(images).toHaveCount(1);
 		const originalId = await images.first().getAttribute('data-shape-id');
 		await expect(images.first().locator('image')).toHaveAttribute('href', /^blob:/u);
-		await clickCanvasMenu(canvas, 'Duplicate', application);
+		await clickCanvasMenu(canvas, 'Duplicate');
 		await expect(images).toHaveCount(2);
 		const crop = page
 			.locator('[data-part="auxiliarybar"]')
@@ -838,7 +838,7 @@ test(
 				dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [`${folder}/moved.ash-design`] });
 			}, directory);
 		}
-		await clickCanvasBackgroundMenu(canvas, 'Open design', application);
+		await clickCanvasBackgroundMenu(canvas, 'Open design');
 		if (target.kind === 'browser') {
 			await page
 				.locator('.ash-quick-pick-row-label')
@@ -897,7 +897,7 @@ test(
 		await canvas.focus();
 		await page.keyboard.press('e');
 		await page.keyboard.press('ControlOrMeta+z');
-		await clickCanvasBackgroundMenu(canvas, 'Open design', application);
+		await clickCanvasBackgroundMenu(canvas, 'Open design');
 		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Opened design.ash-design');
 		await expect(canvas.locator('rect[data-shape-id]')).toHaveAttribute('width', '120.5');
 		await expect(canvas.locator('rect[data-shape-id]')).toHaveAttribute('fill', '#2670ee80');
@@ -979,7 +979,7 @@ test(
 		await page.keyboard.press('r');
 		await page.keyboard.press('ControlOrMeta+z');
 		await expect(canvas).not.toHaveClass(/\bdirty\b/u);
-		await clickCanvasBackgroundMenu(canvas, 'Open design', application);
+		await clickCanvasBackgroundMenu(canvas, 'Open design');
 		const file = page.locator('.ash-quick-pick-row-label').filter({ hasText: /^design\.ash-design$/u });
 		await expect(file).toBeVisible();
 		await file.click();
@@ -1010,7 +1010,7 @@ test(
 			await writer.close();
 			return content;
 		}, folderName);
-		await clickCanvasBackgroundMenu(canvas, 'Open design', application);
+		await clickCanvasBackgroundMenu(canvas, 'Open design');
 		await page
 			.locator('.ash-quick-pick-row-label')
 			.filter({ hasText: /^legacy\.ash-design\.json$/u })
@@ -1085,8 +1085,8 @@ test(
 		await text.press('Tab');
 		await canvas.focus();
 		await drawBezierPath(canvas);
-		await clickCanvasBackgroundMenu(canvas, 'Select all', application);
-		await clickCanvasMenu(canvas, 'Group', application);
+		await clickCanvasBackgroundMenu(canvas, 'Select all');
+		await clickCanvasMenu(canvas, 'Group');
 		await canvas.focus();
 		await page.keyboard.press('ControlOrMeta+s');
 		if (target.kind === 'browser') {
@@ -1102,7 +1102,7 @@ test(
 				dialog.showSaveDialog = async () => ({ canceled: false, filePath: `${folder}/design.svg` });
 			}, directory);
 		}
-		await clickCanvasBackgroundMenu(canvas, 'Export SVG', application);
+		await clickCanvasBackgroundMenu(canvas, 'Export SVG');
 		if (target.kind === 'browser') {
 			const dialog = page.getByRole('dialog', { name: 'Export SVG', exact: true });
 			await dialog.getByRole('textbox').fill('design.svg');
@@ -1161,7 +1161,7 @@ test(
 		await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Design', exact: true }).click();
 		await canvas.focus();
 		await page.keyboard.press('ControlOrMeta+z');
-		await clickCanvasBackgroundMenu(canvas, 'Open design', application);
+		await clickCanvasBackgroundMenu(canvas, 'Open design');
 		if (target.kind === 'browser') {
 			await page
 				.locator('.ash-quick-pick-row-label')

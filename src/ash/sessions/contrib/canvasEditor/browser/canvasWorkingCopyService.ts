@@ -32,6 +32,7 @@ export interface CanvasArtifact {
 	readonly resource: URI;
 	readonly savedResource?: URI;
 	readonly name: string;
+	readonly editorLabel?: string;
 	readonly createdAt?: number;
 	readonly hasContent: boolean;
 	readonly previewVersion?: IObservable<string>;
@@ -266,7 +267,7 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 	private publish(entry: CanvasArtifact): void {
 		this.staged.delete(entry.id);
 		const existing = this.artifacts.get().get(entry.id);
-		if (existing && existing.name === entry.name && existing.hasContent === entry.hasContent
+		if (existing && existing.name === entry.name && existing.editorLabel === entry.editorLabel && existing.hasContent === entry.hasContent
 			&& !!existing.savedResource === !!entry.savedResource && existing.createdAt === entry.createdAt && existing.previewVersion === entry.previewVersion) return;
 		this.artifacts.set(new Map(this.artifacts.get()).set(entry.id, entry), undefined);
 	}
@@ -305,7 +306,7 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 			const savedResource = document.savedRevision ? document.savedResource : undefined;
 			if (created && savedResource && !this.artifacts.get().get(id)?.savedResource) resolveUntitledArtifact(this.storage, document.resource, true);
 			this.publish({
-				id, kind: document.kind, name: document.name, resource: document.resource, savedResource,
+				id, kind: document.kind, name: document.name, editorLabel: document.editorLabel, resource: document.resource, savedResource,
 				createdAt: document.model.value.createdAt, hasContent: !!document.model.value.shapes.length,
 				previewVersion: retained ? version : undefined,
 			});

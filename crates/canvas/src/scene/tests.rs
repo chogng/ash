@@ -120,3 +120,62 @@ fn drag_is_relative_to_press_and_expires_on_cancel_or_stale_release() {
     view.cancel_drag();
     assert_eq!(view.preview("b", [0.0, 0.0]), Err(SceneError::StalePreview));
 }
+
+#[test]
+fn detached_frames_match_the_index_after_a_scaled_ancestor_rotates() {
+    let mut group = node("group", 10, None);
+    group["contentWidth"] = json!(20);
+    let mut view = scene(&[
+        group.clone(),
+        node("frame", 4, Some(0)),
+        node("rectangle", 2, Some(1)),
+    ]);
+    group["rotation"] = json!(73);
+    view.patch(&json!([[0, group]]).to_string()).unwrap();
+    let rows = [
+        [-1., 10., 0., 40., 40., 73., 20.],
+        [0., 4., 0., 40., 40., 0., 0.],
+        [1., 2., 0., 40., 40., 0., 0.],
+    ];
+    assert_eq!(
+        super::resolve_frames(rows.as_flattened()).unwrap(),
+        view.geometry()
+    );
+    for bad in [
+        &rows[0][..6],
+        &rows[1][..],
+        &[-1., 0., f64::NAN, 1., 1., 0., 0.],
+    ] {
+        assert_eq!(super::resolve_frames(bad), Err(SceneError::InvalidScene));
+    }
+}
+
+#[test]
+fn proportional_resize_pins_the_opposite_corner_and_bounds_cover_the_selection() {
+    let frame = super::Frame::from([10., 20., 40., 20., 0.]);
+    assert_eq!(
+        frame.resize([-20., 0.], [-1., -1.], true).unwrap(),
+        [-10., 10., 60., 30.]
+    );
+    let second = super::Frame::from([-10., 34., 12., 18., 0.]);
+    assert_eq!(
+        super::Frame::union([frame, second]).values(),
+        [-10., 20., 60., 32., 0.]
+    );
+}
+
+#[test]
+fn segment_projection_and_polygon_winding_handle_collapsed_and_reversed_edges() {
+    let mut points = [[0., 0.], [8., 0.], [8., 8.], [0., 8.]];
+    assert_eq!(
+        super::project_segment([3., 4.], points[0], points[0]),
+        [0., 5.]
+    );
+    assert_eq!(
+        super::project_segment([4., 3.], points[0], points[1]),
+        [0.5, 3.]
+    );
+    assert_eq!(super::winding(&points, [2., 2.]), 1);
+    points.reverse();
+    assert_eq!(super::winding(&points, [2., 2.]), -1);
+}

@@ -33,7 +33,7 @@ struct Contour {
     points: Vec<Point>,
 }
 
-fn winding(points: &[Point], [x, y]: Point) -> i32 {
+pub fn winding(points: &[Point], [x, y]: Point) -> i32 {
     let mut count = 0;
     for (a, b) in points.iter().zip(points.iter().cycle().skip(1)) {
         if (a[1] > y) != (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0] {
@@ -47,17 +47,9 @@ fn near(points: &[Point], [x, y]: Point, tolerance: f64) -> bool {
     if let [p] = points {
         return (p[0] - x).hypot(p[1] - y) <= tolerance;
     }
-    points.windows(2).any(|pair| {
-        let [dx, dy] = [pair[1][0] - pair[0][0], pair[1][1] - pair[0][1]];
-        let (x, y) = (x - pair[0][0], y - pair[0][1]);
-        let length = dx * dx + dy * dy;
-        let t = if length == 0.0 {
-            0.0
-        } else {
-            ((x * dx + y * dy) / length).clamp(0.0, 1.0)
-        };
-        (x - t * dx).hypot(y - t * dy) <= tolerance
-    })
+    points
+        .windows(2)
+        .any(|pair| project_segment([x, y], pair[0], pair[1])[1] <= tolerance)
 }
 
 impl Region {
@@ -108,4 +100,16 @@ impl Region {
             }
         }
     }
+}
+
+pub fn project_segment([x, y]: Point, start: Point, end: Point) -> [f64; 2] {
+    let [dx, dy] = [end[0] - start[0], end[1] - start[1]];
+    let (x, y) = (x - start[0], y - start[1]);
+    let length = dx * dx + dy * dy;
+    let t = if length == 0.0 {
+        0.0
+    } else {
+        ((x * dx + y * dy) / length).clamp(0.0, 1.0)
+    };
+    [t, (x - t * dx).hypot(y - t * dy)]
 }

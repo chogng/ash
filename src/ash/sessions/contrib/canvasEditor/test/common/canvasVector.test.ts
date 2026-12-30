@@ -6,7 +6,7 @@ import { CanvasModel } from '../../common/model/canvasModel.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
 import { cubicBezierPoint } from '../../common/canvasGeometry.js';
 import { canvasPathContours, canvasShapeContours, moveCanvasPathNode, splitCanvasPathSegment, type CanvasPath } from '../../common/model/canvasVector.js';
-import { hitTestCanvasShapes } from '../../common/model/hitTest.js';
+import { hitTestCanvasShapes } from '../../common/engine/wasmCanvasScene.js';
 
 const rectangle = (): CanvasShape => ({ id: generateUuid(), kind: 'rectangle', x: 10, y: 20, width: 200, height: 100, rotation: 0, fill: '#ff0000' });
 const path = (): CanvasPath => ({ ...rectangle(), kind: 'path', ...canvasShapeContours(rectangle())[0], strokeWidth: 0 });

@@ -5,7 +5,6 @@ import { IDesignSystemContextService } from './designSystemContext.js';
 import { withDesignSystems } from '../common/model/canvasDesignTokens.js';
 import type { CanvasResources } from '../common/model/canvasResources.js';
 import { canvasEdits } from '../common/commands/canvasEdits.js';
-import { freezeCanvasDocument } from '../common/engine/canvasDocumentEngine.js';
 import { type CanvasAsset, documentFromShapes, serializeCanvasDocument } from '../common/model/canvasDocument.js';
 import { artifactUnavailable, mismatchedEdit, registerArtifactDraftProvider, revisionConflict } from '../../artifact/common/artifactDraftService.js';
 import { basename } from '../../../../base/common/resources.js';
@@ -85,7 +84,7 @@ for (const kind of canvasKinds) {
 			if (kind === 'slides') await document.loadAllPages();
 			signal.throwIfAborted();
 			const current = document.model.value;
-			const { content, version } = freezeCanvasDocument(document.model);
+			const { content, version } = document.model.snapshot();
 			// Undo can restore the identical object while the caller is awaiting media or archival.
 			const checkVersion = () => {
 				generation ??= document.writeGeneration;

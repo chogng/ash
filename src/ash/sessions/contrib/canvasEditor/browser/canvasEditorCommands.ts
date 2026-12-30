@@ -42,7 +42,7 @@ export function openCanvasDocument(accessor: ServicesAccessor, source: CanvasWor
 }
 
 function standaloneTitle(document: CanvasWorkingCopy) {
-	return observableFromEvent(document, Event.any(document.onDidChangeLabel, document.onDidChangeContent), () => document.name);
+	return observableFromEvent(document, Event.any(document.onDidChangeLabel, document.onDidChangeContent), () => document.editorLabel);
 }
 
 function canvasEntry(accessor: ServicesAccessor, document: CanvasWorkingCopy | CanvasArtifact, fromChat = false): IAgentWindowEntry {
@@ -53,7 +53,10 @@ function canvasEntry(accessor: ServicesAccessor, document: CanvasWorkingCopy | C
 	// Restored tabs keep a label and a URI. Only a mounted pane owns a model reference.
 	const title = 'model' in document && !id
 		? standaloneTitle(document)
-		: accessor.get(ICanvasWorkingCopyService).artifacts.map(entries => entries.get(entryId)?.name ?? name);
+		: accessor.get(ICanvasWorkingCopyService).artifacts.map(entries => {
+			const entry = entries.get(entryId);
+			return entry?.editorLabel ?? entry?.name ?? name;
+		});
 	return {
 		...artifactDetailEntry, ...artifactChatEntry(accessor, id ? { kind, resource, documentId: id } : { resource }, fromChat),
 		id: `artifacts.workspace.${entryId}`,

@@ -1,3 +1,5 @@
+import { canvasRuntime } from './engine/canvasRuntime.js';
+
 export interface CanvasPoint {
 	readonly x: number;
 	readonly y: number;
@@ -13,10 +15,13 @@ export interface CanvasFrame extends CanvasBounds {
 	readonly rotation: number;
 }
 
-export function rotateCanvasDelta({ x, y }: CanvasPoint, degrees: number): CanvasPoint {
-	const radians = degrees * Math.PI / 180;
-	const cos = Math.cos(radians), sin = Math.sin(radians);
-	return { x: x * cos - y * sin, y: x * sin + y * cos };
+function frameValues({ x, y, width, height, rotation }: CanvasFrame): Float64Array {
+	return Float64Array.of(x, y, width, height, rotation);
+}
+
+export function rotateCanvasDelta({ x, y }: CanvasPoint, degrees: number, scale = 1): CanvasPoint {
+	const [dx, dy] = canvasRuntime().parentDelta(degrees, scale, x, y);
+	return { x: dx, y: dy };
 }
 
 /** Offset in the frame's axes, measured in pixels from its center. */
@@ -27,37 +32,18 @@ export function canvasPointFromCenter(frame: CanvasFrame, dx: number, dy: number
 
 /** Returns pixels relative to the unrotated frame's top-left corner. */
 export function toCanvasLocal(frame: CanvasFrame, point: CanvasPoint): CanvasPoint {
-	const offset = rotateCanvasDelta({ x: point.x - frame.x - frame.width / 2, y: point.y - frame.y - frame.height / 2 }, -frame.rotation);
-	return { x: offset.x + frame.width / 2, y: offset.y + frame.height / 2 };
+	const [x, y] = canvasRuntime().localPoint(frameValues(frame), point.x, point.y);
+	return { x, y };
 }
 
 export function placeCanvasFrame(parent: CanvasFrame, child: CanvasFrame, scale: number): CanvasFrame {
-	const center = canvasPointFromCenter(parent, (child.x + child.width / 2) * scale - parent.width / 2, (child.y + child.height / 2) * scale - parent.height / 2);
-	const width = child.width * scale, height = child.height * scale;
-	return { x: center.x - width / 2, y: center.y - height / 2, width, height, rotation: parent.rotation + child.rotation };
+	const [x, y, width, height, rotation] = canvasRuntime().placeFrame(frameValues(parent), frameValues(child), scale);
+	return { x, y, width, height, rotation };
 }
 
-/** Resize around the opposite corner. Both the delta and result are in the parent's coordinates. */
 export function resizeCanvasFrame(frame: CanvasFrame, corner: CanvasPoint, delta: CanvasPoint, proportional: boolean): CanvasBounds {
-	const angle = frame.rotation * Math.PI / 180;
-	const cos = Math.cos(angle), sin = Math.sin(angle);
-	const dw = corner.x * (delta.x * cos + delta.y * sin);
-	const dh = corner.y * (delta.y * cos - delta.x * sin);
-	let width = Math.max(1, frame.width + dw);
-	let height = Math.max(1, frame.height + dh);
-	if (proportional) {
-		const factor = Math.max(1 / frame.width, 1 / frame.height, Math.abs(dw / frame.width) > Math.abs(dh / frame.height) ? width / frame.width : height / frame.height);
-		width = frame.width * factor;
-		height = frame.height * factor;
-	}
-	// The center moves half the dragged distance along each rotated axis.
-	const dx = corner.x * (width - frame.width) / 2;
-	const dy = corner.y * (height - frame.height) / 2;
-	return {
-		x: frame.x + (frame.width - width) / 2 + dx * cos - dy * sin,
-		y: frame.y + (frame.height - height) / 2 + dx * sin + dy * cos,
-		width, height,
-	};
+	const [x, y, width, height] = canvasRuntime().resizeFrame(frameValues(frame), delta.x, delta.y, corner.x, corner.y, proportional);
+	return { x, y, width, height };
 }
 
 export type CubicBezier = readonly [CanvasPoint, CanvasPoint, CanvasPoint, CanvasPoint];
@@ -79,11 +65,8 @@ export function cubicBezierPoint(start: CanvasPoint, outgoing: CanvasPoint, inco
 }
 
 export function projectToSegment(point: CanvasPoint, a: CanvasPoint, b: CanvasPoint): { t: number; distance: number; } {
-	const dx = b.x - a.x, dy = b.y - a.y;
-	const x = point.x - a.x, y = point.y - a.y;
-	const lengthSquared = dx * dx + dy * dy;
-	const t = lengthSquared ? Math.max(0, Math.min(1, (x * dx + y * dy) / lengthSquared)) : 0;
-	return { t, distance: Math.hypot(x - t * dx, y - t * dy) };
+	const [t, distance] = canvasRuntime().projectSegment(point.x, point.y, a.x, a.y, b.x, b.y);
+	return { t, distance };
 }
 
 /** Adapt to the curve in design pixels. The length check also catches a curve doubling back along its chord. */
@@ -108,14 +91,12 @@ export function flattenCubicBezier(curve: CubicBezier, tolerance: number): Canva
 
 /** Signed crossings add across contours. Their parity also gives the even-odd fill. */
 export function polygonWinding(polygon: readonly CanvasPoint[], point: CanvasPoint): number {
-	let winding = 0;
-	for (let i = 0; i < polygon.length; i++) {
-		const a = polygon[i], b = polygon[(i + 1) % polygon.length];
-		if ((a.y > point.y) !== (b.y > point.y) && point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x) {
-			winding += b.y > a.y ? 1 : -1;
-		}
+	const points = new Float64Array(2 * polygon.length);
+	for (const [i, p] of polygon.entries()) {
+		points[i * 2] = p.x;
+		points[i * 2 + 1] = p.y;
 	}
-	return winding;
+	return canvasRuntime().polygonWinding(points, point.x, point.y);
 }
 
 /** Snap in document pixels, even when the handle is stored relative to a non-square frame. */
@@ -141,16 +122,10 @@ export function canvasPointBounds(points: readonly CanvasPoint[], minimum = 0): 
 
 /** Axis-aligned bounds include the rotated frame of every object. */
 export function canvasBounds(shapes: readonly CanvasFrame[]): CanvasBounds {
-	const corners: CanvasPoint[] = [];
-	for (const shape of shapes) {
-		const radians = shape.rotation * Math.PI / 180;
-		const sin = Math.abs(Math.sin(radians)), cos = Math.abs(Math.cos(radians));
-		const dx = (shape.width * cos + shape.height * sin) / 2;
-		const dy = (shape.width * sin + shape.height * cos) / 2;
-		const x = shape.x + shape.width / 2, y = shape.y + shape.height / 2;
-		corners.push({ x: x - dx, y: y - dy }, { x: x + dx, y: y + dy });
-	}
-	return canvasPointBounds(corners);
+	const frames = new Float64Array(shapes.length * 5);
+	for (const [i, shape] of shapes.entries()) frames.set([shape.x, shape.y, shape.width, shape.height, shape.rotation], i * 5);
+	const [x, y, width, height] = canvasRuntime().frameBounds(frames);
+	return { x, y, width, height };
 }
 
 /** Viewport and world coordinates use CSS pixels; display density does not change the document. */

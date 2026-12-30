@@ -3,7 +3,6 @@ import { LRUCachedFunction } from '../../../../../base/common/cache.js';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { canvasEdits } from '../commands/canvasEdits.js';
 import { canvasInput, canvasRuntime, type CanvasStore, type CanvasWrite } from '../engine/canvasRuntime.js';
-import type { ICanvasDocument } from '../engine/canvasDocumentEngine.js';
 import { getCanvasShapeEntries, mapCanvasShapes, type ShapeEntry } from './canvasShapes.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
 import { CanvasWorkspaceId, type CanvasKind } from '../canvasKinds.js';
@@ -35,7 +34,7 @@ function changedLayers(before: readonly CanvasShape[], after: readonly CanvasSha
 }
 
 /** Read projection and command adapter for the working copy's single Rust writer. */
-export class CanvasModel extends Disposable implements ICanvasDocument {
+export class CanvasModel extends Disposable {
 	private readonly writer: CanvasStore;
 	private get store(): CanvasStore {
 		if (this.isDisposed) throw new Error('disposed');
@@ -83,6 +82,7 @@ export class CanvasModel extends Disposable implements ICanvasDocument {
 		return parent;
 	}
 
+	public snapshot() { return { version: this.version, content: this.serialized } as const; }
 	public get serialized(): string { return this.content ??= this.store.serialized; }
 	public get value(): CanvasDocument { return this.document; }
 	public get version(): string { return this.store.version; }

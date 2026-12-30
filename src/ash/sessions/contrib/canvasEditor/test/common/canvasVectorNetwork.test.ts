@@ -7,7 +7,7 @@ import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } from
 import { canvasPathContours, type CanvasPath } from '../../common/model/canvasVector.js';
 import { removeCanvasNetworkEdge, removeCanvasNetworkVertices, connectCanvasNetwork, canvasNetworkRegions, moveCanvasNetworkVertices, paintCanvasNetworkFromPath, splitCanvasNetworkEdge, toCanvasVectorNetwork, withCanvasVectorNetwork, type CanvasVectorNetwork, intersectCanvasNetwork, mergeCanvasNetworkVertices, simplifyCanvasNetwork } from '../../common/model/canvasVectorNetwork.js';
 import { cubicBezierPoint } from '../../common/canvasGeometry.js';
-import { hitTestCanvasShapes } from '../../common/model/hitTest.js';
+import { hitTestCanvasShapes } from '../../common/engine/wasmCanvasScene.js';
 
 const square = (): CanvasPath => ({ id: generateUuid(), kind: 'path', x: 0, y: 0, width: 200, height: 100, rotation: 0, fill: '#ff0000', strokeWidth: 2, closed: true, nodes: [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => ({ x, y, incoming: { x, y }, outgoing: { x, y } })) });
 const lines = (points: readonly (readonly [number, number])[], edges: readonly (readonly [number, number])[]): CanvasVectorNetwork => ({ vertices: points.map(([x, y]) => ({ x, y })), edges: edges.map(([start, end]) => ({ id: generateUuid(), start, end, outgoing: { x: points[start][0], y: points[start][1] }, incoming: { x: points[end][0], y: points[end][1] } })) });

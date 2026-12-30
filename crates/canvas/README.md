@@ -1,7 +1,7 @@
 # Ash Canvas
 
 `ash-canvas` supplies the shared native and WASM transactions for
-[Ash CanvasEditor](../../docs/canvas-engine.md#stage-3-write-path).
+[Ash CanvasEditor](../../docs/canvas-engine.md#write-path).
 
 ## Working copy
 
@@ -23,97 +23,37 @@
   history. [Package ownership](../../docs/canvas-engine.md#multiple-windows)
   prevents competing windows from publishing separate edit histories.
 
-## First scenario comparison fixture
+## Scenes
 
-[`Document`](src/lib.rs) opens a v2 manifest with one composition, empty assets,
-and free-layout rectangles, ellipses and nested frames. The codec accepts the
-shared workspace modes and optional title, creation time and background.
-The geometry subset excludes locks, constraints, libraries, text, media,
-connectors, slides metadata and animation tracks. Unknown fields and unsupported
-operations return errors. Do not save a partial projection over a rich document.
-
-- [The model](src/model.rs) checks ownership, positive dimensions, colors,
-  identities and frame children. Free layout applies the editor's minimum size
-  after validation. [The writer](src/codec.rs) emits objects in tree order.
-  `ryu-js` keeps float formatting compatible with `JSON.stringify`.
-- [Transactions](src/edit.rs) apply typed edits in order on a private draft.
-  `Translate` converts a world-space gesture to parent-local fields. Tool
-  `add`, `update` and `remove` inputs enter via `apply_json`. Only the host can
-  authorize a bound tool operation. No raw document patches are accepted.
-- `apply`, `undo` and `redo` require the current runtime-local version. A
-  changed batch advances the version once. A rejected or unchanged batch
-  retains history, version and bytes. History shares unchanged shapes and
-  parent indexes. Copying the object map and writing a manifest still cost
-  linear space per snapshot. No operation belongs on the pointer-move path.
-- [The WASM binding](src/wasm.rs) exposes an owned document handle. The
-  [browser adapter](../../src/ash/sessions/contrib/canvasEditor/browser/engine/wasmCanvasDocument.ts)
-  shares the initialized module and frees each handle on disposal.
-  Generated declarations and WebAssembly live under `.build/canvas/web`.
-
-## Read-only scene
-
-[`Scene`](src/scene/mod.rs) accepts a scoped tree in preorder, with a parent
-slot for each child. Each pane owns an R-tree, subtree ranges and a separate
-[drag snapshot](src/scene/drag.rs). A hit first queries conservative world
-bounds, then applies local clips, locks, component selection and
-[contour tests](src/scene/path.rs) in reverse paint order. Scene projections
-can include rich objects outside the first scenario subset.
-
-`geometry` and `patch` return records of seven doubles in preorder. Each record
-holds the slot, world x, y, width, height, rotation in degrees and inherited
-scale. A patch contains pairs of slots and replacement nodes. A change to a
-parent transform invalidates its descendants. A rejected patch preserves the
-old index. Rebuild on insertion, deletion, reordering, reparenting or a kind
-change. Scene slots expire on rebuild and never appear in a saved document.
+[Scene](src/scene/mod.rs) owns the pane index, paint order, world transforms
+and a versioned drag. A topology change rebuilds the index. Patches return
+the affected frames, including descendants of transformed ancestors.
+[The adapter](../../src/ash/sessions/contrib/canvasEditor/common/engine/wasmCanvasScene.ts)
+maps these results back to editor IDs. Standalone geometry queries and
+filtered picking use the same Rust implementation.
 
 ## Verification
 
-Run from the workspace root.
+Run from the repository root.
 
 ```sh
 just verify ash-canvas
-just dependencies
-pnpm test:unit src/ash/sessions/contrib/canvasEditor/test/browser/{canvasDocumentEngine,canvasScene}.test.ts src/ash/sessions/test/browser/canvasEditorWidget.test.ts
+just rust-warnings ash-canvas --target wasm32-unknown-unknown --features wasm --profile release
+pnpm test:unit src/ash/sessions/contrib/canvasEditor/test/browser/{canvasTransactions,canvasScene}.test.ts src/ash/sessions/test/browser/canvasEditorWidget.test.ts
+pnpm build
+pnpm smoketest-no-compile test/smoke/areas/sessions/canvas-windows.spec.ts --workers=1
 node test/benchmarks/canvas/run.mjs
 ```
 
-The [shared fixture](tests/fixtures/rotated-frame.json) captures the original
-TypeScript v2 reader and writer. Native tests check the exact saved bytes.
-The [comparison tests](../../src/ash/sessions/contrib/canvasEditor/test/browser/canvasDocumentEngine.test.ts)
-replay the same edit through editor commands and the tool interpreter as
-well as both WASM entry points. The widget suite also checks the live host
-digest and an edit followed by undo while archival is pending. The
-[scene tests](../../src/ash/sessions/contrib/canvasEditor/test/browser/canvasScene.test.ts)
-compare world placement, hit grids and drag results against the editor.
-Widget tests cover shared history, cancellation, stale releases, sibling
-node identity and active-slide scope.
+[Transaction tests](../../src/ash/sessions/contrib/canvasEditor/test/browser/canvasTransactions.test.ts)
+replay a rotated-frame gesture and a tool edit from identical bytes.
+[Scene tests](../../src/ash/sessions/contrib/canvasEditor/test/browser/canvasScene.test.ts)
+compare a patched index with a fresh one. The [desktop tests](../../test/smoke/areas/sessions/canvas-windows.spec.ts)
+verify contention, handoff and persistence with distinct renderer processes.
 
-### Browser baseline
-
-[The benchmark](../../test/benchmarks/canvas/run.mjs) serves the real WASM
-module to headless Chromium. It uses the same rotated frame in four workspace
-contexts, with synthetic rectangles and no feature-specific data. Each run
-warms each engine once and records nine alternating samples. The current
-benchmark compares `workingCopy` (the full host and Rust store) with `subset`
-(the isolated first scenario). The historical figures below predate stage 3
-and are ranges of per-kind medians in milliseconds on an Apple M5,
-Chromium 149.0.7827.55, release WASM (413,962 bytes). Open excludes initial
-module load. Gesture and tool times include committing and reading the
-serialized result. Each pair is checked for exact equality after undo and
-replay. Rendering, IPC, asset I/O and disk writes are excluded.
-
-| Rectangles | Engine     |      Open |   Gesture |      Tool |
-| ---------: | ---------- | --------: | --------: | --------: |
-|      1,000 | TypeScript |   1.5–2.3 |   1.1–1.5 |   2.3–3.1 |
-|      1,000 | WASM       |   1.0–1.2 |   0.7–0.8 |   0.7–0.8 |
-|     10,000 | TypeScript | 16.7–18.0 | 13.5–14.1 | 27.5–28.6 |
-|     10,000 | WASM       | 19.2–19.5 |   7.9–8.0 |   7.9–8.0 |
-
-Large-document open was slower in the original WASM comparison. Use `--smoke` for a quick
-loader and equality check with 100 rectangles.
-
-The stage 2 probe runs separately after each size. It compares an incremental
-drag frame with a fresh SVG tree in Chromium, checks the preview hit against
-the editor and rejects unrelated DOM mutations. The reported patch time
-includes the WASM preview, projection and SVG work. The rebuild time covers
-only SVG creation. Both operate on detached trees and exclude browser paint.
+[The Chromium benchmark](../../test/benchmarks/canvas/run.mjs) runs all four
+kinds with 1,000 and 10,000 rectangles. It checks byte equality across undo
+and tool replay and reports medians over nine runs after warmup. The SVG
+probe checks the patched tree against a fresh render and rejects unrelated
+mutations. Its timings exclude browser paint, IPC and file I/O. Use `--smoke`
+for a single pass with 100 rectangles.

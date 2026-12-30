@@ -11,9 +11,9 @@ use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 
+use super::codec;
+use super::validate_id;
 use crate::Error;
-use crate::Id;
-use crate::codec;
 
 use super::invalid;
 
@@ -178,8 +178,8 @@ impl Root {
             .ok_or_else(invalid)?
             .to_owned();
         if validate {
-            Id::try_from(document_id.to_owned())?;
-            Id::try_from(artifact.clone())?;
+            validate_id(document_id)?;
+            validate_id(&artifact)?;
             if doc.get("schemaVersion").is_none_or(|v| v != 2) {
                 return Err(invalid());
             }
@@ -200,7 +200,7 @@ impl Root {
         {
             let id = asset["id"].as_str().ok_or_else(invalid)?.to_owned();
             if validate {
-                Id::try_from(id.clone())?;
+                validate_id(&id)?;
                 for version in asset["versions"].as_array().ok_or_else(invalid)? {
                     let key = version["id"].as_str().ok_or_else(invalid)?;
                     if !versions.insert(key.to_owned()) {
@@ -237,7 +237,7 @@ impl Root {
             let id = shape["id"].as_str().ok_or_else(invalid)?;
             let kind = shape["kind"].as_str().ok_or_else(invalid)?;
             if validate {
-                Id::try_from(id.to_owned())?;
+                validate_id(id)?;
                 if !seen.insert(id.to_owned()) {
                     return Err(Error::InvalidOwnership);
                 }
@@ -272,9 +272,7 @@ fn validate_shape(shape: &Value, assets: &Map<String, Value>) -> Result<(), Erro
     ) || ["x", "y", "width", "height", "rotation"]
         .iter()
         .any(|key| shape[key].as_f64().is_none())
-        || !shape["fill"]
-            .as_str()
-            .is_some_and(crate::model::valid_color)
+        || !shape["fill"].as_str().is_some_and(valid_color)
         || shape["width"].as_f64().is_none_or(|v| v <= 0.0)
         || shape["height"].as_f64().is_none_or(|v| v <= 0.0)
     {
@@ -295,7 +293,31 @@ fn validate_shape(shape: &Value, assets: &Map<String, Value>) -> Result<(), Erro
     Ok(())
 }
 
+// Fresh primitives and reopened tool edits must have the same digest regardless of
+// JavaScript property insertion order. Preserve the original order of rich records.
+fn order_primitive(shape: &mut Value) {
+    const FIELDS: [&str; 10] = [
+        "id", "x", "y", "width", "height", "rotation", "fill", "kind", "clip", "children",
+    ];
+    let keys = match shape["kind"].as_str() {
+        Some("rectangle" | "ellipse") => &FIELDS[..8],
+        Some("frame") => &FIELDS[..],
+        _ => return,
+    };
+    let record = shape.as_object_mut().unwrap();
+    if record.len() == keys.len()
+        && !record.keys().map(String::as_str).eq(keys.iter().copied())
+        && keys.iter().all(|key| record.contains_key(*key))
+    {
+        *record = keys
+            .iter()
+            .map(|&key| (key.to_owned(), record.swap_remove(key).unwrap()))
+            .collect();
+    }
+}
+
 fn layer(previous: Option<&Arc<Value>>, mut shape: Value) -> Arc<Value> {
+    order_primitive(&mut shape);
     if shape["kind"] == "path" && shape.get("network").is_some() {
         let record = shape.as_object_mut().unwrap();
         record.shift_remove("nodes");
@@ -328,4 +350,10 @@ fn share(previous: Option<&Arc<Value>>, value: Value) -> Arc<Value> {
 pub fn encode_projection(input: &str) -> Result<String, Error> {
     let data = serde_json::from_str(input).map_err(|_| invalid())?;
     Ok(Root::resolve(data, None, false)?.encode())
+}
+
+fn valid_color(color: &str) -> bool {
+    matches!(color.len(), 7 | 9)
+        && color.starts_with('#')
+        && color[1..].bytes().all(|byte| byte.is_ascii_hexdigit())
 }

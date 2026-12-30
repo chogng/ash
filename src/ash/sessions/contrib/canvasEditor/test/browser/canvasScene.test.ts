@@ -1,11 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { WasmCanvasScene } from '../../browser/engine/wasmCanvasScene.js';
+import { WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
 import { canvasBounds, resizeCanvasFrame } from '../../common/canvasGeometry.js';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
 import { canvasParentDelta, getCanvasShapeEntries } from '../../common/model/canvasShapes.js';
-import { hitTestCanvasShapes } from '../../common/model/hitTest.js';
-import { canvasTestBindings } from './canvasBindings.js';
 
 const box = { kind: 'rectangle', id: 'box', x: 3, y: 6, width: 46, height: 32, rotation: 13, fill: '#ff0000' } as const;
 const group = {
@@ -19,7 +17,7 @@ function close(a: number, b: number) {
 }
 
 test('Canvas Rust scene matches editor placement and precise picking across scoped trees', async () => {
-	using scene = new WasmCanvasScene((await canvasTestBindings).CanvasScene);
+	using scene = new WasmCanvasScene();
 	const node = (x: number, y: number) => ({ x, y, incoming: { x, y }, outgoing: { x, y } });
 	const square = (a: number, b: number) => [node(a, a), node(a, b), node(b, b), node(b, a)];
 	const path = { ...box, kind: 'path', id: 'path', nodes: square(0, 1), subpaths: [{ nodes: square(.25, .75), closed: true }], fillRule: 'evenodd', strokeWidth: 2, closed: true } as const;
@@ -29,6 +27,8 @@ test('Canvas Rust scene matches editor placement and precise picking across scop
 		[path], [{ ...path, strokeAlignment: 'outside' }], [{ ...path, closed: false, subpaths: undefined, nodes: [node(0, 0), { ...node(1, 1), endpoint: 'triangle-arrow' }], strokeWidth: 8 }],
 	];
 	for (const [index, shapes] of scopes.entries()) {
+		using fresh = new WasmCanvasScene();
+		fresh.update(shapes, String(index));
 		const entries = scene.update(shapes, String(index));
 		for (const [i, expected] of getCanvasShapeEntries(shapes).entries()) {
 			const actual = entries[i];
@@ -41,7 +41,7 @@ test('Canvas Rust scene matches editor placement and precise picking across scop
 		for (const deep of [true, false]) {
 			for (let x = -20; x < 120; x += 5) {
 				for (let y = -20; y < 120; y += 5) {
-					assert.equal(scene.hit({ x, y }, deep, false), hitTestCanvasShapes(shapes, { x, y }, deep), `scope ${index} at ${x},${y} deep=${deep}`);
+					assert.equal(scene.hit({ x, y }, deep, false), fresh.hit({ x, y }, deep, false), `scope ${index} at ${x},${y} deep=${deep}`);
 				}
 			}
 		}
@@ -49,8 +49,8 @@ test('Canvas Rust scene matches editor placement and precise picking across scop
 });
 
 test('Canvas Rust drag uses the original parent transforms and expires on version and scope changes', async () => {
-	using a = new WasmCanvasScene((await canvasTestBindings).CanvasScene);
-	using b = new WasmCanvasScene((await canvasTestBindings).CanvasScene);
+	using a = new WasmCanvasScene();
+	using b = new WasmCanvasScene();
 	const roots = [box, frame];
 	const entries = getCanvasShapeEntries(roots);
 	const selected = [box, group.children[0]];
@@ -82,7 +82,7 @@ test('Canvas Rust drag uses the original parent transforms and expires on versio
 });
 
 test('Canvas Rust resize matches the editor for nested, proportional and multi-selection drags', async () => {
-	using scene = new WasmCanvasScene((await canvasTestBindings).CanvasScene);
+	using scene = new WasmCanvasScene();
 	const roots = [box, frame];
 	scene.update(roots, '1');
 	const entries = getCanvasShapeEntries(roots);
