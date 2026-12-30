@@ -176,3 +176,24 @@ test('Opening a free frame measures nested text once and keeps unaffected siblin
 	assert.equal(measurements, 2);
 	assert.equal(model.canUndo, false);
 });
+
+test('An edit reuses independent text metrics but font refresh remeasures every history root', () => {
+	let height = 20;
+	const calls: string[] = [];
+	using model = new CanvasModel(undefined, shape => {
+		calls.push(shape.id);
+		return { width: shape.width, height };
+	});
+	const labels = Array.from({ length: 3 }, (_, i) => ({ ...text(String(i)), textAutoResize: 'height' as const }));
+	const frame: CanvasShape = { id: generateUuid(), kind: 'frame', x: 0, y: 0, width: 320, height: 100, rotation: 0, fill: '#ffffff', clip: true, children: labels };
+	model.replace(documentFromShapes([frame]));
+	calls.length = 0;
+	new DocumentCommands(model).updateShape({ ...find(model, labels[0].id), x: 12 });
+	assert.deepEqual(calls, [labels[0].id]);
+	height = 28;
+	model.refreshTextLayout();
+	assert.equal(find(model, labels[1].id).height, 28);
+	model.undo();
+	assert.equal(find(model, labels[0].id).x, 0);
+	assert.equal(find(model, labels[1].id).height, 28);
+});

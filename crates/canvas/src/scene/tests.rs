@@ -243,3 +243,26 @@ fn panes_share_resolved_geometry_and_keep_separate_picking_and_gestures() {
     assert!(a.end_drag("v"));
     assert_eq!(a.drag_transforms("v"), Err(SceneError::StalePreview));
 }
+
+#[test]
+fn control_polygons_enclose_overflow_and_invalid_ranges_cannot_replace_the_index() {
+    let frames = FrameTree::new(&[-1., 0., 0., 40., 40., 0., 0.], r#"["path"]"#).unwrap();
+    let range = json!({"start":0,"end":8});
+    let regions = json!([{"fill":[],"strokes":[{"alignment":"center","tolerance":2.0,"contours":[{"closed":false,"points":range}]}]}]);
+    let input = json!([[0,{"regions":regions}]]).to_string();
+    let controls = [0., 0., 0., 120., 40., 120., 40., 0.];
+    let mut scene = Scene::from_curves(&frames, &input, &controls).unwrap();
+    for _ in 0..2 {
+        assert_eq!(scene.hit([20., 90.], false, false), Some(0));
+        assert_eq!(scene.hit([20., 120.], false, false), None);
+    }
+    let edit =
+        json!([[0,{"kind":"path","frame":[50.,0.,40.,40.,0.],"regions":regions}]]).to_string();
+    for bad in [&controls[..7], &[f64::NAN; 8], &[1.; 10]] {
+        assert!(scene.patch_curves(&edit, bad).is_err());
+        assert_eq!(scene.hit([20., 90.], false, false), Some(0));
+    }
+    scene.patch_curves(&edit, &controls).unwrap();
+    assert_eq!(scene.hit([20., 90.], false, false), None);
+    assert_eq!(scene.hit([70., 90.], false, false), Some(0));
+}

@@ -186,7 +186,14 @@ rejects the canvas open. Other editors remain available.
    reconciles selection and cancels previews with a stale base. Observers
    queue subsequent commands after publication.
 
-Use shared immutable roots for history initially. Undo and redo advance the
+The layout pass reuses unchanged roots and free children when editing a
+resolved tree. Flow children still take part in allocation. An unchanged
+fixed allocation can reuse the measurement pass, while hug axes and text
+auto-sizing can require another pass. Open and font refresh traverse the
+tree and batch intrinsic text measurements in groups of up to 64. Changed
+widths use a separate browser measurement.
+
+Shared immutable roots retain history. Undo and redo advance the
 live revision even when they restore earlier bytes. Replacing the document
 clears both stacks and creates a fresh epoch. Loading a deferred slide updates
 matching placeholders in current and historical roots, retaining their IDs
@@ -194,6 +201,13 @@ and current positions. A deleted slide stays deleted. Font changes recompute
 affected layouts across history. Neither action adds an undo entry. Only a
 change to current persisted content advances the live edit revision for these
 maintenance operations. Purely visual changes advance the frame generation.
+
+The live writer retains the encoded values of rich layers from the last
+serialized table. It reuses bytes only for the same immutable Rust layer
+at the same position among rich records. Weak references allow removed
+records to expire. Headers, table keys and primitive records are streamed
+on every write. The cache belongs to the store and resets on replacement.
+Standalone export bypasses it.
 
 ### First scenario
 
@@ -260,7 +274,7 @@ from the same press snapshot. Siblings resize together about
 the opposite world corner. Rust converts the pivot back to the parent's
 coordinate system, including rotation and uniform group scale. A selection
 spanning parents can translate but has no common resize pivot.
-The browser still owns pointer capture, selection IDs, curve sampling, text,
+The browser still owns pointer capture, selection IDs, contour construction, text,
 specialized handles, connector routing and layout commands. A release uses
 the existing command path once. A page switch, cancellation or intervening
 edit discards the gesture.
@@ -268,8 +282,12 @@ edit discards the gesture.
 On replacement the model transfers local frames in preorder as a numeric
 buffer plus layer kinds. The Rust frame tree computes world coordinates once.
 A pane opening that exact tree borrows those coordinates and the ID lookup.
-It supplies only extra picking properties and sampled contours, then builds
-its own spatial index. A different slide or sampled tree uses a temporary
+It supplies extra picking properties and a numeric buffer of cubic control
+points in design pixels. Fill and stroke can share a contour. The pane
+indexes bounds that enclose the controls and stroke tolerance. Rust samples
+curves at the first precise hit test for a candidate, using the same
+subdivision routine as the editor's geometry helpers. A changed contour
+gets a new sample cache. A different slide or sampled tree uses a temporary
 frame tree. Replacing the shape array or disposing the model releases its
 frame handle. Weak references let shared world entries expire independently
 of document history.

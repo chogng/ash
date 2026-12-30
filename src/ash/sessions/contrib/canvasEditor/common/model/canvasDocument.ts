@@ -523,12 +523,16 @@ function parseShape(value: unknown, ids: Set<string>, readObject?: (id: unknown)
 			if ((!value.network && typeof value.closed !== 'boolean') || !isFiniteNumber(value.strokeWidth) || value.strokeWidth < 0) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
 			const parseNodes = (value: unknown): readonly CanvasPathNode[] => {
 				if (!Array.isArray(value) || value.length < 2 || value.length > 10000) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
-				return value.map((node: unknown): CanvasPathNode => {
+				// Parsing owns these new records. Freeze them here so the immutable
+				// projection can share both the primary contour and its subpaths.
+				const nodes = value.map((node: unknown): CanvasPathNode => {
 					if (!isRecord(node)) throw new TypeError(localize('sessions.design.invalidPathNode', 'Invalid design path node'));
 					const { incoming, outgoing, ...vertex } = node;
 					if (!isCanvasVertex(vertex)) throw new TypeError(localize('sessions.design.invalidPathNode', 'Invalid design path node'));
-					return { ...vertex, incoming: parsePoint(incoming), outgoing: parsePoint(outgoing) };
+					return Object.freeze({ ...vertex, incoming: Object.freeze(parsePoint(incoming)), outgoing: Object.freeze(parsePoint(outgoing)) });
 				});
+				snapshots.add(nodes);
+				return Object.freeze(nodes);
 			};
 			keys.push('nodes', 'closed', 'strokeWidth', 'subpaths', 'network', 'fillRule', 'strokeCap', 'strokeAlignment', 'cornerSmoothing', 'strokeJoin', 'stroke', 'dashArray', 'widthPoints');
 			const properties: Record<string, unknown> = {};

@@ -33,7 +33,7 @@ impl CanvasFormat {
     }
 }
 
-impl Formatter for CanvasFormat {
+impl Formatter for &mut CanvasFormat {
     // Emit the decimal directly, without reparsing it as a raw JSON value.
     fn write_f64<W: ?Sized + Write>(&mut self, w: &mut W, value: f64) -> io::Result<()> {
         w.write_all(ryu_js::Buffer::new().format_finite(value).as_bytes())
@@ -92,18 +92,65 @@ impl Serialize for Coordinate {
     }
 }
 
-pub(super) fn encode(manifest: &impl Serialize) -> String {
-    let mut output = Vec::new();
-    let formatter = CanvasFormat {
-        prefix: b",\n".to_vec(),
-        nonempty: false,
-    };
-    manifest
-        .serialize(&mut serde_json::Serializer::with_formatter(
-            &mut output,
-            formatter,
-        ))
-        .expect("validated canvas contains only finite JSON values");
-    output.push(b'\n');
-    String::from_utf8(output).expect("JSON is UTF-8")
+/// Stream the manifest with the same formatter for ordinary values and cached
+/// layers. Only the table owner decides which complete values can be reused.
+pub(super) struct Writer {
+    format: CanvasFormat,
+    output: Vec<u8>,
+}
+
+impl Writer {
+    pub fn encode(fields: impl FnOnce(&mut Self)) -> String {
+        let mut writer = Self {
+            format: CanvasFormat {
+                prefix: b",\n".to_vec(),
+                nonempty: false,
+            },
+            output: Vec::new(),
+        };
+        writer.object(fields);
+        writer.output.push(b'\n');
+        String::from_utf8(writer.output).expect("JSON is UTF-8")
+    }
+
+    fn object(&mut self, fields: impl FnOnce(&mut Self)) {
+        (&mut self.format).begin_object(&mut self.output).unwrap();
+        fields(self);
+        (&mut self.format).end_object(&mut self.output).unwrap();
+    }
+
+    pub fn object_field(&mut self, key: &str, fields: impl FnOnce(&mut Self)) {
+        self.key(key);
+        self.object(fields);
+        self.format.nonempty = true;
+    }
+
+    fn key(&mut self, key: &str) {
+        self.format
+            .line(&mut self.output, !self.format.nonempty)
+            .unwrap();
+        serde_json::to_writer(&mut self.output, key).unwrap();
+        (&mut self.format)
+            .begin_object_value(&mut self.output)
+            .unwrap();
+    }
+
+    pub fn field(&mut self, key: &str, value: &impl Serialize) -> &[u8] {
+        self.key(key);
+        let start = self.output.len();
+        value
+            .serialize(&mut serde_json::Serializer::with_formatter(
+                &mut self.output,
+                &mut self.format,
+            ))
+            .expect("validated canvas contains only finite JSON values");
+        self.format.nonempty = true;
+        &self.output[start..]
+    }
+
+    pub fn reuse(&mut self, key: &str, bytes: &[u8]) {
+        self.key(key);
+        self.output.extend_from_slice(bytes);
+        self.format.nonempty = true;
+    }
 }

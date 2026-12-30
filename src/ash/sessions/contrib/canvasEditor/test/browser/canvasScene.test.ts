@@ -17,6 +17,26 @@ function close(a: number, b: number) {
 	assert.ok(Math.abs(a - b) < 1e-9, `Expected ${a} to equal ${b}`);
 }
 
+test('Curve picking respects holes, overflow and new controls after a patch', () => {
+	using scene = new WasmCanvasScene();
+	const node = (x: number, y: number) => ({ x, y, incoming: { x, y }, outgoing: { x, y } });
+	const square = (a: number, b: number) => [node(a, a), node(a, b), node(b, b), node(b, a)];
+	const path = { ...box, x: 0, y: 0, rotation: 0, width: 100, height: 100, kind: 'path', nodes: square(0, 1), subpaths: [{ nodes: square(.25, .75), closed: true }], fillRule: 'evenodd', strokeWidth: 2, closed: true } as const;
+	scene.update([path], '1');
+	assert.equal(scene.hit({ x: 50, y: 50 }, false, false), undefined);
+	assert.equal(scene.hit({ x: 10, y: 50 }, false, false), path);
+	assert.equal(scene.hit({ x: 25, y: 50 }, false, false), path);
+	const arch = {
+		...path, closed: false, subpaths: undefined, nodes: [
+			{ ...node(0, 0), outgoing: { x: 0, y: 2 } }, { ...node(1, 0), incoming: { x: 1, y: 2 } },
+		]
+	};
+	scene.update([arch], '2');
+	assert.equal(scene.hit({ x: 50, y: 150 }, false, false), arch);
+	assert.equal(scene.hit({ x: 50, y: 200 }, false, false), undefined);
+	assert.equal(scene.hit({ x: 10, y: 50 }, false, false), undefined);
+});
+
 test('Canvas Rust scene matches editor placement and precise picking across scoped trees', async () => {
 	using scene = new WasmCanvasScene();
 	const node = (x: number, y: number) => ({ x, y, incoming: { x, y }, outgoing: { x, y } });

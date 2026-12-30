@@ -30,13 +30,16 @@ try {
 	await page.goto('http://localhost/');
 	const smoke = process.argv.includes('--smoke');
 	console.log({ cpu: cpus()[0].model, chromium: browser.version(), wasmBytes: wasm.length, baseline: historical?.baseline });
-	for (const size of smoke ? [100] : [1000, 10000]) {
-		const rows = await page.evaluate(async ({ size, rounds, historical }) => {
-			const { compare } = await import('/page.js');
-			return compare(size, rounds, historical ? await import('/baseline.js') : undefined);
-		}, { size, rounds: smoke ? 1 : 9, historical: !!baseline });
-		console.table(rows);
-		console.log(await page.evaluate(async size => (await import('/page.js')).compareScene(size), size));
+	for (const features of process.argv.includes('--features') ? [true] : [false, true]) {
+		const sizes = features ? [100, 500] : [1000, 10000];
+		for (const size of smoke ? [features ? 10 : 100] : sizes) {
+			const rows = await page.evaluate(async ({ size, rounds, historical, features }) => {
+				const { compare } = await import('/page.js');
+				return compare(size, rounds, historical ? await import('/baseline.js') : undefined, features);
+			}, { size, rounds: smoke ? 1 : 9, historical: !!baseline, features });
+			console.table(rows);
+			if (!features) console.log(await page.evaluate(async size => (await import('/page.js')).compareScene(size), size));
+		}
 	}
 } finally {
 	await browser.close();

@@ -56,7 +56,7 @@ kinds with 1,000 and 10,000 rectangles. It checks byte equality across undo
 and tool replay and reports medians over nine runs after warmup. The SVG
 probe checks the patched tree against a fresh render and rejects unrelated
 mutations. Its timings exclude browser paint, IPC and file I/O. Use `--smoke`
-for a single pass with 100 rectangles.
+for a single pass with 100 rectangles and ten leaves per Design workload.
 
 ## Engine comparison
 
@@ -66,7 +66,7 @@ bundles that revision's TypeScript model, editor commands, tool interpreter
 and picker in memory. The normal benchmark and product build use the
 current engine alone.
 
-Each engine receives the same document, a grid of rectangles in a frame
+The original controls give each engine the same grid of rectangles in a frame
 rotated by 90 degrees. The harness alternates execution order and checks
 picked IDs, preview positions and the exact saved bytes after a gesture,
 undo and tool replay. Open includes parsing and materializing the model
@@ -77,9 +77,93 @@ position. It excludes host authorization, media, archival and disk writes.
 The timings measure individual operations in headless Chromium. Desktop
 input-to-paint latency and frame rates require separate measurements.
 
+### Paths, rich text and nested layout
+
+[The Design workloads](../../test/benchmarks/canvas/workloads.mjs) use a
+rotated parent and count leaves, excluding container frames. Run
+`node test/benchmarks/canvas/run.mjs --baseline --features` to select them.
+
+- Each path has 12 outer cubic segments, a four-segment hole, even-odd fill
+  and a stroke. The phase varies by layer.
+- Each text frame wraps a unique two-paragraph label with four styled runs.
+  Both models use their own browser text measurer. Both measurement caches
+  start empty on each open.
+- Each layout card contains three levels of horizontal and vertical
+  allocation, nine fill children and one absolutely positioned child.
+  The absolute child can move without the flow placing it back.
+
+The benchmark moves one leaf by 12 world pixels. It checks 1,000 varying
+preview positions and times one scene update separately. Commit and undo
+include reading the full manifest. The harness checks the saved position,
+compares the two engines' committed bytes and requires exact restoration
+of the input. No initial serialized read primes either model.
+
+The following measurements compare `ba529dfeec` and the updated engine on
+macOS, Apple M5, Chromium 149.0.7827.55. Both revisions used the same
+extended harness and byte-identical input files. Three pairs ran the
+full `--baseline` command with order reversed for the middle pair. Values
+in milliseconds are the median of three run medians, each with one warmup
+and nine samples. P0 TS is the control from the updated runs.
+
+| Workload      | Leaves | Engine |    Open | Drag ×1000 | Projection | Commit |  Undo |
+| ------------- | -----: | ------ | ------: | ---------: | ---------: | -----: | ----: |
+| paths         |    100 | P0 TS  |   1.405 |      0.045 |      0.015 |  1.030 | 0.420 |
+| paths         |    100 | before |  22.840 |      0.050 |      0.230 |  0.795 | 0.665 |
+| paths         |    100 | after  |   3.415 |      0.045 |      0.030 |  0.750 | 0.080 |
+| rich text     |    100 | P0 TS  |   6.315 |      0.050 |      0.025 |  0.735 | 0.095 |
+| rich text     |    100 | before |   6.500 |      0.050 |      0.020 |  0.315 | 0.095 |
+| rich text     |    100 | after  |   5.930 |      0.045 |      0.020 |  0.180 | 0.030 |
+| nested layout |    100 | P0 TS  |   4.025 |      0.050 |      0.035 |  4.870 | 0.080 |
+| nested layout |    100 | before |   2.230 |      0.045 |      0.025 |  1.475 | 0.080 |
+| nested layout |    100 | after  |   1.200 |      0.045 |      0.025 |  0.185 | 0.025 |
+| paths         |    500 | P0 TS  |   5.970 |      0.045 |      0.115 |  5.010 | 2.230 |
+| paths         |    500 | before | 112.410 |      0.060 |      0.290 |  3.770 | 3.375 |
+| paths         |    500 | after  |  15.615 |      0.040 |      0.055 |  3.600 | 0.440 |
+| rich text     |    500 | P0 TS  |  55.425 |      0.080 |      0.110 | 79.230 | 0.455 |
+| rich text     |    500 | before |  31.535 |      0.060 |      0.045 | 26.860 | 0.470 |
+| rich text     |    500 | after  |  29.005 |      0.055 |      0.060 |  0.835 | 0.115 |
+| nested layout |    500 | P0 TS  |  17.475 |      0.050 |      0.135 | 20.050 | 0.380 |
+| nested layout |    500 | before |  10.020 |      0.055 |      0.040 |  7.025 | 0.370 |
+| nested layout |    500 | after  |   4.840 |      0.045 |      0.040 |  0.640 | 0.100 |
+
+#### Bottlenecks and tradeoffs
+
+A separate 500-leaf probe measured seven samples after three warmups.
+
+- **Paths.** Building the pane took 98.945 ms before and 2.535 ms after.
+  Passing control points once per contour replaced 9,792,495 bytes of
+  sampled JSON with 155,557 bytes of metadata and 400,000 bytes of doubles.
+  The index bounds enclose the control hull and stroke tolerance. Exact
+  sampling now runs on the first candidate hit. In the main benchmark,
+  the first pick on the front path rose from 0.005 to 0.120 ms (P0 TS
+  0.070 ms). Repeated Rust picks were below the timer resolution. Opening
+  still costs more than P0. The host reader took 5.280 ms and the Rust
+  writer took another 5.740 ms to ingest the rich document. P0 builds
+  neither a second writer representation nor a pane index.
+- **Text.** The browser batches DOM writes before reading metrics.
+  Opening still measures 500 distinct labels. Moving one now measures
+  one label instead of 500. Repeated full scans previously evicted the
+  working set from the 256-entry text cache. A font refresh still reflows
+  all history roots.
+- **Layout.** The allocation pass reuses unchanged fixed dimensions and
+  skips redundant cross-axis resizing. The model retains unrelated resolved
+  branches during edits. The single move's writer input fell from 95,239
+  to 1,429 bytes.
+- **Serialization.** A store can reuse the previous encoding of each
+  unchanged rich record at the same table position. This costs up to one
+  set of rich record bytes per working copy plus slot metadata. A layer
+  identity change forces re-encoding. Undo still returns the full file.
+
+The browser module grew from 606,561 to 624,389 bytes (2.9%). Results
+for the original rectangle controls were mixed. Whiteboard commit went
+from 0.480 to 0.540 ms at 1,000 rectangles and from 4.880 to 5.420 ms at
+10,000. Undo improved across all eight controls. All SVG probes reported
+24 mutations and zero unrelated changes. These scenarios measure the
+model and pane in Chromium and exclude pointer dispatch, paint and file I/O.
+
 ### Undo and browser module size
 
-The following measurements compare `08bf19c5c8` with the updated encoder and
+These earlier measurements compare `08bf19c5c8` with the updated encoder and
 browser build on macOS, Apple M5, Chromium 149.0.7827.55. Three pairs ran
 the unchanged `--baseline` command, reversing order in the middle pair.
 Each result is the median of three run medians in milliseconds, with one
@@ -191,8 +275,8 @@ and zero unrelated changes in each run. A few microseconds separate some
 drag results. Individual 10,000-rectangle runs reached 0.110 ms for
 Slides and 0.105 ms for Whiteboard. The 1,000-rectangle Slides median
 still exceeded P0 by 0.005 ms. Small-document undo also remained slower
-than P0. These results cover one rotated frame with plain leaves. Complex
-paths, font layout, overlapping objects and playback need separate workloads.
+than P0. These results cover one rotated frame with plain leaves. Overlapping
+objects and playback need separate workloads.
 
 #### Where open and drag time went
 

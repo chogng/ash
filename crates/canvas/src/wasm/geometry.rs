@@ -74,3 +74,13 @@ pub fn polygon_winding(values: &[f64], x: f64, y: f64) -> Result<i32, JsError> {
     }
     Ok(scene::winding(points, [x, y]))
 }
+
+#[wasm_bindgen(js_name = flattenCubic)]
+pub fn flatten_cubic(controls: &[f64], tolerance: f64) -> Result<Vec<f64>, JsError> {
+    let (points, remainder) = controls.as_chunks::<2>();
+    if !remainder.is_empty() {
+        return Err(SceneError::InvalidScene.into());
+    }
+    let curve = points.try_into().map_err(|_| SceneError::InvalidScene)?;
+    Ok(scene::flatten_cubic(curve, tolerance).into_flattened())
+}

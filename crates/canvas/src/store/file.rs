@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
+use std::sync::Weak;
 
 use serde::Serialize;
 use serde::Serializer;
@@ -117,49 +118,35 @@ impl Index {
     }
 }
 
-/// Stream shared layers directly into the ordered v2 table on save.
-struct Objects<'a>(&'a [Arc<Layer>]);
-impl Serialize for Objects<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_map(self.0.iter().map(|layer| (layer.id(), layer)))
-    }
+/// Retain only the last write's rich records. A weak pointer is an exact
+/// identity check without keeping a removed layer or history root alive.
+#[derive(Default)]
+pub(super) struct TableCache {
+    entries: Vec<(Weak<Layer>, Box<[u8]>)>,
 }
 
-struct Composition<'a>(&'a Root);
-impl Serialize for Composition<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let fields = self.0.header["artifacts"][self.0.artifact()]
-            .as_object()
-            .unwrap();
-        let mut map = serializer.serialize_map(Some(fields.len() + 1))?;
-        for (key, value) in fields {
-            map.serialize_entry(key, value)?;
-        }
-        map.serialize_entry("objects", &Objects(&self.0.layers))?;
-        map.end()
-    }
-}
-
-struct Artifacts<'a>(&'a Root);
-
-impl Serialize for Artifacts<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_map(std::iter::once((self.0.artifact(), Composition(self.0))))
-    }
-}
-
-impl Serialize for Root {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        let fields = self.header.as_object().unwrap();
-        let mut map = serializer.serialize_map(Some(fields.len()))?;
-        for (key, value) in fields {
-            if key == "artifacts" {
-                map.serialize_entry(key, &Artifacts(self))?;
-            } else {
-                map.serialize_entry(key, value)?;
+impl TableCache {
+    fn write(&mut self, writer: &mut codec::Writer, layers: &[Arc<Layer>]) {
+        let mut slot = 0;
+        for layer in layers {
+            if matches!(layer.as_ref(), Layer::Primitive { .. }) {
+                writer.field(layer.id(), layer);
+                continue;
             }
+            if slot == self.entries.len() {
+                self.entries.push((Weak::new(), Box::default()));
+            }
+            let (saved, bytes) = &mut self.entries[slot];
+            let current = Arc::downgrade(layer);
+            if saved.ptr_eq(&current) {
+                writer.reuse(layer.id(), bytes);
+            } else {
+                *saved = current;
+                *bytes = writer.field(layer.id(), layer).into();
+            }
+            slot += 1;
         }
-        map.end()
+        self.entries.truncate(slot);
     }
 }
 
@@ -180,8 +167,36 @@ impl Root {
         })
     }
 
-    pub fn encode(&self) -> String {
-        codec::encode(self)
+    pub(super) fn encode(&self, mut cache: Option<&mut TableCache>) -> String {
+        let artifact = self.artifact();
+        codec::Writer::encode(|writer| {
+            for (key, value) in self.header.as_object().unwrap() {
+                if key == "artifacts" {
+                    writer.object_field(key, |writer| {
+                        writer.object_field(artifact, |writer| {
+                            for (name, field) in value[artifact].as_object().unwrap() {
+                                writer.field(name, field);
+                            }
+                            writer.object_field("objects", |writer| {
+                                self.write_layers(writer, cache.take())
+                            });
+                        });
+                    });
+                } else {
+                    writer.field(key, value);
+                }
+            }
+        })
+    }
+
+    fn write_layers(&self, writer: &mut codec::Writer, cache: Option<&mut TableCache>) {
+        if let Some(cache) = cache {
+            cache.write(writer, &self.layers);
+        } else {
+            for layer in &self.layers {
+                writer.field(layer.id(), layer);
+            }
+        }
     }
 
     pub(super) fn locked(&self, id: &str, include_self: bool) -> bool {
@@ -581,7 +596,7 @@ fn share<T: PartialEq>(previous: Option<&Arc<T>>, value: T) -> Arc<T> {
 /// Standalone codec for export, Save As and compatibility checks. Live writes use a checked root.
 pub fn encode_projection(input: &str) -> Result<String, Error> {
     let data = serde_json::from_str(input).map_err(|_| invalid())?;
-    Ok(Root::resolve(data, None, false, None)?.encode())
+    Ok(Root::resolve(data, None, false, None)?.encode(None))
 }
 
 pub(super) fn valid_color(color: &str) -> bool {

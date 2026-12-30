@@ -17,9 +17,10 @@ use thiserror::Error;
 
 use drag::Drag;
 pub use drag::parent_delta;
+use path::Curves;
 use path::Point;
 use path::Region;
-pub use path::{project_segment, winding};
+pub use path::{flatten_cubic, project_segment, winding};
 
 #[derive(Debug, Error, PartialEq)]
 pub enum SceneError {
@@ -184,6 +185,13 @@ struct Node {
 }
 
 impl Node {
+    fn bind(&mut self, curves: &mut Curves<'_>) -> Result<(), SceneError> {
+        for region in self.regions.iter_mut().flatten() {
+            region.bind(curves)?;
+        }
+        Ok(())
+    }
+
     fn valid(&self) -> bool {
         self.frame.width > 0.0
             && self.frame.height > 0.0
@@ -291,12 +299,21 @@ pub struct Scene {
 
 impl Scene {
     pub fn open(input: &str) -> Result<Self, SceneError> {
-        let nodes: Vec<Node> = serde_json::from_str(input).map_err(|_| SceneError::InvalidScene)?;
+        let mut nodes: Vec<Node> =
+            serde_json::from_str(input).map_err(|_| SceneError::InvalidScene)?;
+        for node in &mut nodes {
+            node.bind(&mut Curves::default())?;
+        }
         Self::build(nodes, None)
     }
 
     /// A pane adds its own contours and index to the model's resolved frames.
     pub fn from_frames(frames: &FrameTree, extras: &str) -> Result<Self, SceneError> {
+        Self::from_curves(frames, extras, &[])
+    }
+
+    pub fn from_curves(frames: &FrameTree, extras: &str, data: &[f64]) -> Result<Self, SceneError> {
+        let mut curves = Curves::new(data);
         #[derive(Deserialize, Default)]
         #[serde(default)]
         struct Properties {
@@ -316,7 +333,7 @@ impl Scene {
                 .next_if(|(i, _)| *i == slot)
                 .map(|(_, p)| p)
                 .unwrap_or_default();
-            nodes.push(Node {
+            let mut node = Node {
                 parent: frame.parent,
                 frame: frame.local,
                 content_width: frame.content_width,
@@ -326,11 +343,14 @@ impl Scene {
                 clip: properties.clip,
                 atomic: properties.atomic,
                 regions: properties.regions,
-            });
+            };
+            node.bind(&mut curves)?;
+            nodes.push(node);
         }
         if extras.next().is_some() {
             return Err(SceneError::InvalidScene);
         }
+        curves.finish()?;
         Self::build(nodes, Some(frames))
     }
 
@@ -379,11 +399,17 @@ impl Scene {
 
     /// Validate the whole delta before replacing placements or touching the index.
     pub fn patch(&mut self, input: &str) -> Result<Vec<f64>, SceneError> {
+        self.patch_curves(input, &[])
+    }
+
+    pub fn patch_curves(&mut self, input: &str, data: &[f64]) -> Result<Vec<f64>, SceneError> {
+        let mut curves = Curves::new(data);
         let edits: Vec<(usize, Node)> =
             serde_json::from_str(input).map_err(|_| SceneError::InvalidScene)?;
         let mut dirty = BTreeSet::new();
         let mut replacements = BTreeMap::new();
-        for (slot, node) in edits {
+        for (slot, mut node) in edits {
+            node.bind(&mut curves)?;
             let old = self.nodes.get(slot).ok_or(SceneError::InvalidScene)?;
             if !node.valid() || old.kind != node.kind || old.parent != node.parent {
                 return Err(SceneError::InvalidScene);
@@ -397,6 +423,7 @@ impl Scene {
                 return Err(SceneError::InvalidScene);
             }
         }
+        curves.finish()?;
         let node_at = |i: usize| replacements.get(&i).unwrap_or(&self.nodes[i]);
         let mut pending = BTreeMap::new();
         for slot in dirty {

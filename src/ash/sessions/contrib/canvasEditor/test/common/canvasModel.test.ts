@@ -689,6 +689,29 @@ test('Canvas page references reject unknown, ambiguous and executable link targe
 
 const rowLayout: CanvasAutoLayout = { direction: 'horizontal', gap: 10, padding: { top: 5, right: 20, bottom: 15, left: 10 }, align: 'center', justify: 'start', width: 'fixed', height: 'fixed' };
 
+test('Nested fill allocation retains unrelated cards and responds to parent resizes', () => {
+	using model = new CanvasModel();
+	const commands = new DocumentCommands(model);
+	const fill = { width: 'fill', height: 'fill' } as const;
+	const badge = { ...layoutRectangle(12, 18), layoutPositioning: 'absolute' } as const;
+	const tile = { ...layoutRectangle(), sizing: fill };
+	const row = { ...layoutFrame([badge, tile], rowLayout), sizing: fill };
+	const card = layoutFrame([row], rowLayout);
+	const other = layoutFrame([layoutRectangle()], rowLayout);
+	model.replace(documentFromShapes([layoutFrame([card, other])]));
+	const initial = model.serialized;
+	const sibling = model.getShapeEntry(other.id)!.shape;
+	const width = model.getShapeEntry(tile.id)!.shape.width;
+	commands.updateShape({ ...badge, x: 24 });
+	assert.equal(model.getShapeEntry(other.id)!.shape, sibling);
+	assert.equal(model.getShapeEntry(badge.id)!.shape.x, 24);
+	commands.updateShape({ ...model.getShapeEntry(card.id)!.shape, width: card.width + 80 });
+	assert.equal(model.getShapeEntry(tile.id)!.shape.width, width + 80);
+	model.undo();
+	model.undo();
+	assert.equal(model.serialized, initial);
+});
+
 test('Design auto layout wraps siblings, reflows edits and round trips one undoable document', () => {
 	using model = new CanvasModel();
 	const commands = new DocumentCommands(model);

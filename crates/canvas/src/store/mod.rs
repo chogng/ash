@@ -9,6 +9,7 @@ mod tests;
 mod tools;
 
 use std::collections::BTreeSet;
+use std::sync::Mutex;
 use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
@@ -48,6 +49,7 @@ pub struct Prepared<T> {
 }
 
 pub struct Store<T> {
+    encoded: Mutex<file::TableCache>,
     current: State<T>,
     undo: Vec<State<T>>,
     redo: Vec<State<T>>,
@@ -63,6 +65,7 @@ impl<T> Store<T> {
 
     fn from_root(root: Root, projection: T) -> Self {
         Self {
+            encoded: Mutex::default(),
             current: State { root, projection },
             undo: Vec::new(),
             redo: Vec::new(),
@@ -108,7 +111,9 @@ impl<T> Store<T> {
     }
 
     pub fn serialized(&self) -> String {
-        self.current.root.encode()
+        self.current
+            .root
+            .encode(Some(&mut self.encoded.lock().unwrap()))
     }
     pub fn can_undo(&self) -> bool {
         !self.undo.is_empty()

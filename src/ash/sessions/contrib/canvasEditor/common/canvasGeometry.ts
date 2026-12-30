@@ -82,21 +82,10 @@ export function projectToSegment(point: CanvasPoint, a: CanvasPoint, b: CanvasPo
 
 /** Adapt to the curve in design pixels. The length check also catches a curve doubling back along its chord. */
 export function flattenCubicBezier(curve: CubicBezier, tolerance: number): CanvasPoint[] {
-	const result = [curve[0]];
-	const visit = (segment: CubicBezier, depth: number): void => {
-		const [a, b, c, d] = segment;
-		const chord = Math.hypot(d.x - a.x, d.y - a.y);
-		const polygon = Math.hypot(b.x - a.x, b.y - a.y) + Math.hypot(c.x - b.x, c.y - b.y) + Math.hypot(d.x - c.x, d.y - c.y);
-		if (depth >= 12 || polygon - chord <= tolerance * .4 &&
-			projectToSegment(b, a, d).distance <= tolerance && projectToSegment(c, a, d).distance <= tolerance) {
-			result.push(d);
-			return;
-		}
-		const [left, right] = splitCubicBezier(...segment);
-		visit(left, depth + 1);
-		visit(right, depth + 1);
-	};
-	visit(curve, 0);
+	const [a, b, c, d] = curve;
+	const points = canvasRuntime().flattenCubic(new Float64Array([a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y]), tolerance);
+	const result: CanvasPoint[] = [];
+	for (let i = 0; i < points.length; i += 2) result.push({ x: points[i], y: points[i + 1] });
 	return result;
 }
 

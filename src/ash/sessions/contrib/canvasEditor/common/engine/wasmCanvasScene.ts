@@ -4,14 +4,33 @@ import type { CanvasPoint } from '../canvasGeometry.js';
 import { snapshotShapeEntries, type CanvasShape } from '../model/canvasDocument.js';
 import { CanvasFrameSet, canvasShapeEntries, canvasSlotIndex, canvasSlots, type ShapeEntry } from '../model/canvasShapes.js';
 import { canvasPathFillContours, type CanvasPathContour } from '../model/canvasVector.js';
-import { canvasEndpointContours, canvasStrokeLayers, canvasVariableStrokeContours, sampleCanvasContour } from '../model/canvasVectorStroke.js';
+import { canvasEndpointContours, canvasStrokeLayers, canvasVariableStrokeContours } from '../model/canvasVectorStroke.js';
 
 
 type Path = Extract<CanvasShape, { kind: 'path'; }>;
 type Contours = (shape: CanvasShape) => readonly CanvasPathContour[] | undefined;
 
-function region(path: Path) {
-	const points = (contour: CanvasPathContour) => sampleCanvasContour(path, contour).map(({ x, y }) => [x, y]);
+// Fill and stroke often share a contour. Transfer its cubic controls once in
+// design pixels. Rust indexes their hull and samples only actual hit candidates.
+function region(path: Path, curves: number[]) {
+	const ranges = new Map<CanvasPathContour, { start: number; end: number; }>();
+	const points = (contour: CanvasPathContour) => {
+		if (!contour.nodes.length) return [];
+		const known = ranges.get(contour);
+		if (known) return known;
+		const start = curves.length;
+		const { nodes, closed } = contour;
+		curves.push(nodes[0].x * path.width, nodes[0].y * path.height);
+		for (let i = 0; i < nodes.length - (closed ? 0 : 1); i++) {
+			const { outgoing } = nodes[i];
+			const next = nodes[(i + 1) % nodes.length];
+			curves.push(outgoing.x * path.width, outgoing.y * path.height,
+				next.incoming.x * path.width, next.incoming.y * path.height, next.x * path.width, next.y * path.height);
+		}
+		const range = { start, end: curves.length };
+		ranges.set(contour, range);
+		return range;
+	};
 	return {
 		evenOdd: path.fillRule === 'evenodd',
 		fill: canvasPathFillContours(path).map(points),
@@ -22,39 +41,39 @@ function region(path: Path) {
 	};
 }
 
-function regions(shape: CanvasShape, resolve?: Contours) {
+function regions(shape: CanvasShape, curves: number[], resolve?: Contours) {
 	if (shape.kind === 'path') {
-		const result = [region(shape)];
+		const result = [region(shape, curves)];
 		for (const contours of [canvasVariableStrokeContours(shape), canvasEndpointContours(shape)]) {
 			if (contours.length) result.push(region({
 				...shape, network: undefined, nodes: contours[0].nodes, closed: true, subpaths: contours.slice(1),
 				strokeWidth: 0, widthPoints: undefined, strokeAlignment: 'center', fillRule: 'nonzero',
-			}));
+			}, curves));
 		}
 		return result;
 	}
 	if (shape.kind === 'group' && shape.booleanOperation && resolve) {
 		const contours = resolve(shape);
 		if (!contours) return undefined;
-		return contours.length ? [region({ ...shape, kind: 'path', nodes: contours[0].nodes, closed: contours[0].closed, subpaths: contours.slice(1), strokeWidth: 0 })] : [];
+		return contours.length ? [region({ ...shape, kind: 'path', nodes: contours[0].nodes, closed: contours[0].closed, subpaths: contours.slice(1), strokeWidth: 0 }, curves)] : [];
 	}
 	return undefined;
 }
 
-function properties(shape: CanvasShape, resolve?: Contours) {
+function properties(shape: CanvasShape, curves: number[], resolve?: Contours) {
 	const clip = shape.kind === 'frame' && shape.clip;
 	const atomic = shape.kind === 'frame' && (!!shape.instance || shape.component?.kind === 'main');
-	const contours = regions(shape, resolve);
+	const contours = regions(shape, curves, resolve);
 	if (!shape.locked && shape.visible !== false && !clip && !atomic && !contours) return undefined;
 	return { locked: shape.locked, hidden: shape.visible === false, clip, atomic, regions: contours };
 }
 
-function project(shape: CanvasShape, parent: number | undefined, resolve?: Contours) {
+function project(shape: CanvasShape, parent: number | undefined, curves: number[], resolve?: Contours) {
 	const { kind, x, y, width, height, rotation } = shape;
 	return {
 		kind, parent, frame: [x, y, width, height, rotation],
 		contentWidth: shape.kind === 'group' ? shape.contentWidth : undefined,
-		...properties(shape, resolve),
+		...properties(shape, curves, resolve),
 	};
 }
 
@@ -92,6 +111,7 @@ export class WasmCanvasScene extends Disposable {
 		const { flat, parents } = slots;
 		let entries: readonly ShapeEntry[];
 		const changed: number[] = [];
+		const curves: number[] = [];
 		const rebuild = !this.scene || resolve !== this.contours || flat.length !== this.entries.length || flat.some((shape, i) => {
 			const previous = this.entries[i].shape;
 			if (this.parents[i] !== parents[i]) return true;
@@ -107,16 +127,16 @@ export class WasmCanvasScene extends Disposable {
 			const extras = [];
 			for (let i = 0; i < flat.length; i++) {
 				const shape = flat[i];
-				const extra = properties(shape, resolve);
+				const extra = properties(shape, curves, resolve);
 				if (extra) extras.push([i, extra]);
 			}
 			this.slots = shared?.byId ?? canvasSlotIndex(flat);
-			this.scene = new (canvasRuntime().CanvasScene)(frames, JSON.stringify(extras));
+			this.scene = new (canvasRuntime().CanvasScene)(frames, JSON.stringify(extras), Float64Array.from(curves));
 			entries = snapshotShapeEntries(shapes, () => canvasShapeEntries(slots, frames.geometry()));
 		} else {
 			if (version !== this.version) this.cancelDrag();
-			const patches = changed.map(i => [i, project(flat[i], parents[i], resolve)]);
-			const geometry = patches.length ? this.scene!.patch(JSON.stringify(patches)) : undefined;
+			const patches = changed.map(i => [i, project(flat[i], parents[i], curves, resolve)]);
+			const geometry = patches.length ? this.scene!.patch(JSON.stringify(patches), Float64Array.from(curves)) : undefined;
 			entries = snapshotShapeEntries(shapes, () => geometry ? canvasShapeEntries(slots, geometry, this.entries) : this.entries);
 		}
 		this.roots = shapes;

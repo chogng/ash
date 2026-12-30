@@ -48,7 +48,11 @@ export interface CanvasTextProperties extends CanvasTextStyle {
 	readonly maxLines?: number;
 }
 export type CanvasTextShape = Extract<CanvasShape, { kind: 'text'; }>;
-export type CanvasTextMeasurer = (shape: CanvasTextShape, width: number | undefined) => { width: number; height: number; };
+export interface CanvasTextMeasurer {
+	(shape: CanvasTextShape, width: number | undefined): { width: number; height: number; };
+	/** Measure the initial unconstrained requests together when the host supports batching. */
+	batch?(shapes: readonly CanvasTextShape[]): ReadonlyMap<CanvasTextShape, { width: number; height: number; }>;
+}
 export const canvasTextStyleKeys = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'fill', 'lineHeight', 'lineHeightUnit', 'letterSpacing', 'letterSpacingUnit', 'textDecoration', 'textLink', 'textCase', 'textAlign', 'textDirection', 'textWrap', 'textTrim', 'paragraphSpacing', 'paragraphIndent', 'listType', 'fontFeatures', 'fontVariations'] as const;
 export const canvasTextKeys = [...canvasTextStyleKeys, 'textRuns', 'textAutoResize', 'textVerticalAlign', 'textTruncate', 'maxLines'] as const;
 const choices: Partial<Record<keyof CanvasTextProperties, readonly string[]>> = {

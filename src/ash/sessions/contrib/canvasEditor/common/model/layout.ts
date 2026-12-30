@@ -1,6 +1,6 @@
 import { WeakCachedFunction } from '../../../../../base/common/cache.js';
 import { canvasInput, canvasRuntime } from '../engine/canvasRuntime.js';
-import type { CanvasTextMeasurer } from './canvasText.js';
+import type { CanvasTextMeasurer, CanvasTextShape } from './canvasText.js';
 import { moveCanvasShape, type CanvasAutoLayout, type CanvasConstraint, type CanvasGrid, type CanvasGridTrack, type CanvasShape } from './canvasDocument.js';
 
 type Axis = 'width' | 'height';
@@ -24,8 +24,43 @@ export function withManualCanvasSize(shape: CanvasShape, axis: Axis | 'both'): C
 
 /** Resolve at the history boundary so canvas, hit testing, files and exports share one geometry. */
 export function resolveCanvasLayout(shapes: readonly CanvasShape[], previous: readonly CanvasShape[] = [], measureText?: CanvasTextMeasurer): readonly CanvasShape[] {
+	if (measureText?.batch) {
+		const text: CanvasTextShape[] = [];
+		const visit = (shape: CanvasShape) => {
+			if (shape.kind === 'frame' || shape.kind === 'group') shape.children.forEach(visit);
+			if (shape.kind === 'text' && shape.textAutoResize && shape.textAutoResize !== 'none') text.push(shape);
+		};
+		shapes.forEach(visit);
+		if (text.length > 1) {
+			const sizes = measureText.batch(text);
+			const measure: CanvasTextMeasurer = (shape, width) => {
+				// Constraints and fill allocations can request a different width.
+				const initial = shape.textAutoResize === 'width' ? undefined : shape.width;
+				return (width === initial ? sizes.get(shape) : undefined) ?? measureText(shape, width);
+			};
+			return layoutRoots(shapes, previous, { measureText: measure, reuse: false });
+		}
+	}
+	return layoutRoots(shapes, previous, { measureText, reuse: false });
+}
+
+/** Only edits have a fully resolved previous tree. Opening and font refresh
+ * must visit all layers even when the previous references are identical. */
+export function resolveCanvasEditLayout(shapes: readonly CanvasShape[], previous: readonly CanvasShape[], measureText?: CanvasTextMeasurer): readonly CanvasShape[] {
+	return layoutRoots(shapes, previous, { measureText, reuse: true });
+}
+
+interface LayoutContext {
+	readonly measureText?: CanvasTextMeasurer;
+	readonly reuse: boolean;
+}
+
+function layoutRoots(shapes: readonly CanvasShape[], previous: readonly CanvasShape[], context: LayoutContext): readonly CanvasShape[] {
 	const before = previousSiblings(previous);
-	return layoutSiblings(shapes, (shape, index) => layoutShape(shape, before(shape, index), {}, measureText));
+	return layoutSiblings(shapes, (shape, index) => {
+		const old = before(shape, index);
+		return context.reuse && shape === old ? shape : layoutShape(shape, old, {}, context);
+	});
 }
 
 // Most edits retain paint order. Build an ID lookup only after a move or insertion.
@@ -69,8 +104,8 @@ function constrain(position: number, size: number, oldSize: number, newSize: num
 	}
 }
 
-function layoutShape(input: CanvasShape, previous?: CanvasShape, imposed: Dimensions = {}, measureText?: CanvasTextMeasurer): CanvasShape {
-	const shape = layoutContents(input, previous, imposed, measureText);
+function layoutShape(input: CanvasShape, previous: CanvasShape | undefined, imposed: Dimensions, context: LayoutContext): CanvasShape {
+	const shape = layoutContents(input, previous, imposed, context);
 	if (shape.kind !== 'frame' && shape.kind !== 'group') { return shape; }
 	// Fixed layers must leave auto layout before they can be pinned. Paint order is canonical.
 	if (!shape.children.some(child => child.scrollPosition === 'fixed')) return shape;
@@ -78,11 +113,12 @@ function layoutShape(input: CanvasShape, previous?: CanvasShape, imposed: Dimens
 	return { ...shape, children: [...children.filter(child => child.scrollPosition !== 'fixed'), ...children.filter(child => child.scrollPosition === 'fixed')] };
 }
 
-function layoutContents(input: CanvasShape, previous?: CanvasShape, imposed: Dimensions = {}, measureText?: CanvasTextMeasurer): CanvasShape {
+function layoutContents(input: CanvasShape, previous: CanvasShape | undefined, imposed: Dimensions, context: LayoutContext): CanvasShape {
+	const { measureText } = context;
 	const width = limit(input, 'width', imposed.width ?? input.width), height = limit(input, 'height', imposed.height ?? input.height);
 	const shape = width === input.width && height === input.height ? input : { ...input, width, height };
 	if (shape.kind === 'group') {
-		const children = resolveCanvasLayout(shape.children, previous?.kind === 'group' ? previous.children : [], measureText);
+		const children = layoutRoots(shape.children, previous?.kind === 'group' ? previous.children : [], context);
 		return children === shape.children ? shape : { ...shape, children };
 	}
 	if (shape.kind === 'text' && measureText && shape.textAutoResize && shape.textAutoResize !== 'none') {
@@ -106,22 +142,32 @@ function layoutContents(input: CanvasShape, previous?: CanvasShape, imposed: Dim
 			const [y, height] = constrain(child.y, child.height, oldFrame.height, frame.height, child.constraints?.vertical ?? 'start');
 			resized = { ...moveCanvasShape(child, x, y), width, height };
 		}
-		return layoutShape(resized, old, {}, measureText);
+		// A former flow child can have an imposed size and needs a fresh measurement.
+		if (context.reuse && resized === old && (!oldFrame?.autoLayout || old.layoutPositioning === 'absolute')) return resized;
+		return layoutShape(resized, old, {}, context);
 	};
 	if (!layout) {
 		const children = layoutSiblings(shape.children, (child, index) => freeChild(child, index, shape));
 		return children === shape.children ? shape : { ...shape, children };
 	}
 	const visible = shape.children.filter(inCanvasLayout);
-	const measured = visible.map((child, index) => layoutShape(child, before(child, index), {}, measureText));
+	const measured = visible.map((child, index) => layoutShape(child, before(child, index), {}, context));
 	// Each allocation starts from the input tree, not an already resized subtree: free-frame
 	// constraints and animation offsets must be applied only once to the final dimensions.
-	const resize = (index: number, size: Dimensions): CanvasShape => layoutShape(visible[index], before(visible[index], index), size, measureText);
+	const resize = (index: number, size: Dimensions): CanvasShape => {
+		const child = visible[index];
+		// An unchanged fixed allocation reuses the measured subtree. Hug axes
+		// and auto-resizing text can change behavior when a size is imposed.
+		const fixed = (axis: Axis) => size[axis] === undefined || (size[axis] === child[axis] && (child.kind !== 'frame' || child.autoLayout?.[axis] !== 'hug'));
+		if (child.kind !== 'text' && fixed('width') && fixed('height')) return measured[index];
+		return layoutShape(child, before(child, index), size, context);
+	};
 	const result = layout.direction === 'grid' && layout.grid
 		? layoutGrid({ ...shape, children: visible }, layout, layout.grid, measured, imposed, resize)
 		: layoutFlow({ ...shape, children: visible }, layout, measured, imposed, resize);
 	const resolved = new Map(result.children.map(child => [child.id, child]));
-	return { ...result, children: shape.children.map((child, index) => resolved.get(child.id) ?? (child.layoutPositioning === 'absolute' ? freeChild(child, index, result) : child)) };
+	const children = layoutSiblings(shape.children, (child, index) => resolved.get(child.id) ?? (child.layoutPositioning === 'absolute' ? freeChild(child, index, result) : child));
+	return children === shape.children && result.width === shape.width && result.height === shape.height ? shape : { ...result, children };
 }
 
 function offset(alignment: 'start' | 'center' | 'end' | 'space-between', available: number): number {
@@ -200,7 +246,7 @@ function layoutFlow(shape: Frame, layout: CanvasAutoLayout, measured: readonly C
 	let crossCursor = crossStart + (layout.wrap ? offset(layout.align, dimensions[cross] - naturalCross) : 0);
 	for (const [lineIndex, line] of lines.entries()) {
 		for (const index of line) {
-			if (fills(children[index], cross)) { allocations[index][cross] = lineSizes[lineIndex]; children[index] = resize(index, allocations[index]); }
+			if (layout.wrap && fills(children[index], cross)) { allocations[index][cross] = lineSizes[lineIndex]; children[index] = resize(index, allocations[index]); }
 		}
 		const remaining = Math.max(0, availableMain - Math.max(0, line.length - 1) * layout.gap - line.reduce((sum, index) => sum + children[index][main], 0));
 		let cursor = mainStart + offset(layout.justify, remaining);

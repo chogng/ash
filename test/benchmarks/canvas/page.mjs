@@ -5,6 +5,8 @@ import { renderCanvasShape } from '../../../src/ash/sessions/contrib/canvasEdito
 import { canvasKinds, canvasModes } from '../../../src/ash/sessions/contrib/canvasEditor/common/canvasKinds.ts';
 import { parseCanvasDocument, serializeCanvasDocument } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts';
 import { DocumentCommands } from '../../../src/ash/sessions/contrib/canvasEditor/common/commands/documentCommands.ts';
+import { clearCanvasTextMeasurements, measureCanvasText } from '../../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasTextRendering.ts';
+import { featureInput, workloads } from './workloads.mjs';
 
 const template = parseCanvasDocument(JSON.stringify(fixture));
 const [frame] = template.shapes;
@@ -84,16 +86,81 @@ function measure(kind, initial, ts) {
 	}
 }
 
-export async function compare(size, rounds, baseline) {
+function measureFeature(initial, ts) {
+	const engine = ts ?? { CanvasModel, parseCanvasDocument, DocumentCommands, measureCanvasText, clearCanvasTextMeasurements };
+	engine.clearCanvasTextMeasurements();
+	const start = performance.now();
+	using document = new engine.CanvasModel(canvasModes.design, engine.measureCanvasText);
+	document.replace(engine.parseCanvasDocument(initial));
+	using scene = ts ? undefined : new WasmCanvasScene();
+	const roots = document.value.shapes;
+	const entries = document.shapeEntries;
+	scene?.update(roots, document.version);
+	const opened = performance.now();
+	const slot = entries.findIndex(entry => !entry.shape.children);
+	const target = entries[slot];
+	const picks = {};
+	if (target.shape.kind === 'path') {
+		// Probe the frontmost path away from its hole. Include the first
+		// request for precise geometry as well as a repeat on the same pane.
+		const top = entries.at(-1);
+		const { x, y, width, height } = top.world;
+		const point = { x: x + width / 2, y: y + height / 2 + width / 4 };
+		for (const key of ['firstHit', 'repeatHit']) {
+			const picking = performance.now();
+			const hit = scene ? scene.hit(point, false, false) : ts.hitTestCanvasShapes(roots, point);
+			picks[key] = performance.now() - picking;
+			if (hit !== top.shape) throw new Error('Curve picking diverged');
+		}
+	}
+	const shapes = [target.shape];
+	const version = document.version;
+	if (scene && !scene.beginDrag(version, shapes)) throw new Error('Cannot start drag');
+	const moving = performance.now();
+	const previews = Array.from({ length: 1000 }, (_, i) => {
+		const delta = { x: (i + 1) * 12 / 1000, y: 0 };
+		if (scene) return scene.preview(version, shapes, delta)[0];
+		const local = ts.canvasParentDelta(target, delta);
+		return { ...target.shape, x: target.shape.x + local.x, y: target.shape.y + local.y };
+	});
+	const movedAt = performance.now();
+	if (previews.some(({ x, y }, i) => !(Math.abs(x - 20) < 1e-8 && Math.abs(y - (30 - (i + 1) * 12 / 1000)) < 1e-8))) throw new Error('Gesture diverged');
+	const last = previews.at(-1);
+	const replaceFirst = siblings => {
+		const [first, ...rest] = siblings;
+		return [first.children ? { ...first, children: replaceFirst(first.children) } : last, ...rest];
+	};
+	const preview = replaceFirst(roots);
+	const projectedAt = performance.now();
+	const placed = scene ? scene.update(preview, version) : ts.getCanvasShapeEntries(preview);
+	const projected = performance.now();
+	if (placed[slot].shape !== last || !(Math.abs(placed[slot].world.x - target.world.x - 12) < 1e-8 && Math.abs(placed[slot].world.y - target.world.y) < 1e-8)) throw new Error('Stale projection');
+	if (scene && !scene.endDrag(version)) throw new Error('Expired drag');
+	const commit = performance.now();
+	new engine.DocumentCommands(document).updateShapes([last]);
+	const moved = document.serialized;
+	const gesture = performance.now();
+	document.undo();
+	const undone = document.serialized;
+	const restored = performance.now();
+	if (undone !== initial || moved === initial) throw new Error('Edit or undo diverged');
+	const saved = JSON.parse(moved);
+	const layer = saved.artifacts[saved.artifactOrder[0]].objects[target.shape.id];
+	if (layer.x !== last.x || layer.y !== last.y) throw new Error('Commit diverged from preview');
+	return { moved, open: opened - start, drag1000: movedAt - moving, projection: projected - projectedAt, commit: gesture - commit, undo: restored - gesture, ...picks };
+}
+
+export function compare(size, rounds, baseline, features = false) {
 	const results = [];
-	for (const kind of canvasKinds) {
-		const initial = input(kind, size);
+	for (const kind of features ? workloads : canvasKinds) {
+		const initial = features ? featureInput(kind, size, template) : input(kind, size);
 		const engines = baseline ? ['P0 TS', 'Rust/WASM'] : ['Rust/WASM'];
 		const samples = new Map(engines.map(name => [name, []]));
 		for (let i = 0; i <= rounds; i++) {
 			let expected;
 			for (const name of engines.reverse()) {
-				const { moved, ...times } = measure(kind, initial, name === 'P0 TS' ? baseline : undefined);
+				const ts = name === 'P0 TS' ? baseline : undefined;
+				const { moved, ...times } = features ? measureFeature(initial, ts) : measure(kind, initial, ts);
 				if (expected && expected !== moved) throw new Error('Saved bytes differ from P0');
 				expected = moved;
 				if (i) samples.get(name).push(times);

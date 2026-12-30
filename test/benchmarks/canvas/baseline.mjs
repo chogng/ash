@@ -14,6 +14,9 @@ export async function bundleBaseline() {
 		stdin: {
 			contents: [
 				"export { DocumentCommands } from './common/commands/documentCommands.js';",
+				"export { CanvasModel } from './common/model/canvasModel.js';",
+				"export { parseCanvasDocument } from './common/model/canvasDocument.js';",
+				"export { measureCanvasText, clearCanvasTextMeasurements } from './browser/rendering/canvasTextRendering.js';",
 				"export { ExistingDocument } from './test/common/existingDocument.js';",
 				"export { hitTestCanvasShapes } from './common/model/hitTest.js';",
 				"export { getCanvasShapeEntries, canvasParentDelta } from './common/model/canvasShapes.js';",

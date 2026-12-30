@@ -26,11 +26,15 @@ pub struct CanvasScene(Scene);
 #[wasm_bindgen]
 impl CanvasScene {
     #[wasm_bindgen(constructor)]
-    pub fn new(frames: &CanvasFrames, extras: &str) -> Result<CanvasScene, JsError> {
-        Ok(Self(Scene::from_frames(&frames.0, extras)?))
+    pub fn new(
+        frames: &CanvasFrames,
+        extras: &str,
+        curves: &[f64],
+    ) -> Result<CanvasScene, JsError> {
+        Ok(Self(Scene::from_curves(&frames.0, extras, curves)?))
     }
-    pub fn patch(&mut self, input: &str) -> Result<Vec<f64>, JsError> {
-        Ok(self.0.patch(input)?)
+    pub fn patch(&mut self, input: &str, curves: &[f64]) -> Result<Vec<f64>, JsError> {
+        Ok(self.0.patch_curves(input, curves)?)
     }
     pub fn hit(&self, x: f64, y: f64, deep: bool, contours: bool) -> Option<usize> {
         self.0.hit([x, y], deep, contours)

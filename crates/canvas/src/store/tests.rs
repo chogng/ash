@@ -415,3 +415,36 @@ fn packed_replacement_matches_normal_writes_and_rejects_inconsistent_frames_atom
     assert!(store.undo(&base).unwrap());
     assert_eq!(store.serialized(), FIXTURE);
 }
+
+#[test]
+fn shared_rich_layers_keep_exact_saved_bytes_across_reordering_and_history() {
+    let mut input = projection(30);
+    let mut label = input["shapes"][0]["children"][0].clone();
+    label["kind"] = json!("text");
+    label["text"] = json!("quoted \"value\"");
+    label["fontSize"] = json!(16);
+    let mut other = label.clone();
+    other["id"] = json!("11223344-1234-4888-9555-123456789011");
+    other["text"] = json!("other");
+    input["shapes"][0]["children"] = json!([label, other]);
+    let mut store = Store::open(&input.to_string(), ()).unwrap();
+    let first = super::encode_projection(&input.to_string()).unwrap();
+    assert_eq!(store.serialized(), first);
+    let children = input["shapes"][0]["children"].as_array_mut().unwrap();
+    children[0]["text"] = json!("updated");
+    children.reverse();
+    let change = store
+        .prepare(&store.version(), &input.to_string(), ())
+        .unwrap();
+    store.commit(change, None).unwrap();
+    let second = super::encode_projection(&input.to_string()).unwrap();
+    assert_eq!(store.serialized(), second);
+    store.undo(&store.version()).unwrap();
+    assert_eq!(store.serialized(), first);
+    store.redo(&store.version()).unwrap();
+    assert_eq!(store.serialized(), second);
+    store
+        .replace(&store.version(), &projection(30).to_string(), ())
+        .unwrap();
+    assert_eq!(store.serialized(), FIXTURE);
+}

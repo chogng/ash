@@ -78,23 +78,68 @@ export function renderCanvasTextFrame(document: Document, shape: CanvasTextShape
 
 const measurements = new LRUCache<string, { width: number; height: number; }>(256);
 export function clearCanvasTextMeasurements(): void { measurements.clear(); }
-/** Browser font shaping and line breaking, including fallback fonts, determine document geometry. */
-export const measureCanvasText: CanvasTextMeasurer = (shape, width) => {
-	const key = JSON.stringify([shape.text, width, ...canvasTextKeys.map(key => shape[key])]);
-	const cached = measurements.get(key); if (cached) { return cached; }
+function measurementKey(shape: CanvasTextShape, width: number | undefined) {
+	return JSON.stringify([shape.text, width, ...canvasTextKeys.map(key => shape[key])]);
+}
+
+function measurementElement(shape: CanvasTextShape, width: number | undefined) {
 	const element = renderCanvasText(mainWindow.document, { ...shape, textTruncate: !!shape.textTruncate && !!shape.maxLines });
 	Object.assign(element.style, { position: 'fixed', left: '-100000px', top: '0', visibility: 'hidden', pointerEvents: 'none', width: width === undefined ? 'max-content' : `${width}px` });
 	element.setAttribute('aria-hidden', 'true');
+	return element;
+}
+
+function readMeasurement(element: HTMLElement, shape: CanvasTextShape, width: number | undefined, key: string) {
+	const bounds = element.getBoundingClientRect();
+	if (!bounds.height) return fallbackMeasurement(shape, width);
+	const result = { width: Math.max(0.001, bounds.width), height: Math.max(0.001, bounds.height) };
+	if (mainWindow.document.fonts?.status !== 'loading') measurements.set(key, result);
+	return result;
+}
+
+/** Browser font shaping and line breaking, including fallback fonts, determine document geometry. */
+export const measureCanvasText: CanvasTextMeasurer = (shape, width) => {
+	const key = measurementKey(shape, width);
+	const cached = measurements.get(key);
+	if (cached) return cached;
+	const element = measurementElement(shape, width);
 	mainWindow.document.body.append(element);
 	try {
-		const bounds = element.getBoundingClientRect();
-		// DOM-less tests supply no layout engine. Production always takes measured font metrics.
-		if (!bounds.height) { return fallbackMeasurement(shape, width); }
-		const result = { width: Math.max(0.001, bounds.width), height: Math.max(0.001, bounds.height) };
-		if (mainWindow.document.fonts?.status !== 'loading') { measurements.set(key, result); }
-		return result;
+		return readMeasurement(element, shape, width, key);
 	} finally { element.remove(); }
 };
+
+// Attach a bounded group before reading any bounds. Alternating DOM writes
+// and reads otherwise forces one synchronous layout per uncached text layer.
+measureCanvasText.batch = shapes => {
+	const sizes = new Map<CanvasTextShape, { width: number; height: number; }>();
+	const batchSize = 64;
+	for (let i = 0; i < shapes.length; i += batchSize) {
+		const pending = new Map<string, { element: HTMLElement; width: number | undefined; items: CanvasTextShape[]; }>();
+		for (const shape of shapes.slice(i, i + batchSize)) {
+			const width = shape.textAutoResize === 'width' ? undefined : shape.width;
+			const key = measurementKey(shape, width);
+			const cached = measurements.get(key);
+			if (cached) { sizes.set(shape, cached); continue; }
+			const existing = pending.get(key);
+			if (existing) existing.items.push(shape);
+			else pending.set(key, { element: measurementElement(shape, width), width, items: [shape] });
+		}
+		if (!pending.size) continue;
+		const elements = Array.from(pending.values(), item => item.element);
+		try {
+			mainWindow.document.body.append(...elements);
+			for (const [key, { element, width, items }] of pending) {
+				const size = readMeasurement(element, items[0], width, key);
+				for (const shape of items) sizes.set(shape, size);
+			}
+		} finally {
+			for (const element of elements) element.remove();
+		}
+	}
+	return sizes;
+};
+
 function fallbackMeasurement(shape: CanvasTextShape, width: number | undefined): { width: number; height: number; } {
 	const lines = shape.text.split('\n');
 	const lineHeight = shape.lineHeight === undefined ? shape.fontSize * 1.2 : shape.lineHeightUnit === 'percent' ? shape.fontSize * shape.lineHeight / 100 : shape.lineHeight;

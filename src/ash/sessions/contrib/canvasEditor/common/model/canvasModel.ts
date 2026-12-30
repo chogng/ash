@@ -13,7 +13,7 @@ import { documentFromShapes, getChangedCanvasOverrides, snapshotCanvasValue, sna
 import { resolveCanvasComponents } from './components.js';
 import { detachEditedBindings, emptyCanvasResources, getCanvasLibraryShapes, resolveCanvasResources, type CanvasResources } from './canvasResources.js';
 import { reconcileInteractionLinks } from './canvasInteractions.js';
-import { resolveCanvasLayout } from './layout.js';
+import { resolveCanvasEditLayout, resolveCanvasLayout } from './layout.js';
 import { resolveSceneCharts } from './canvasSceneChart.js';
 
 /** A stable tree only needs new records for changed nodes. Rust retains the ownership edges. */
@@ -235,7 +235,9 @@ export class CanvasModel extends Disposable {
 		// another binding and layout pass after component expansion.
 		const hasInstance = (shape: CanvasShape): boolean => (shape.kind === 'frame' || shape.kind === 'group')
 			&& (shape.kind === 'frame' && !!shape.instance || shape.children.some(hasInstance));
-		if (!shapes.some(hasInstance)) return resolveCanvasLayout(shapes, previous ?? shapes, this.measureText);
+		if (!shapes.some(hasInstance)) {
+			return previous ? resolveCanvasEditLayout(shapes, previous, this.measureText) : resolveCanvasLayout(shapes, shapes, this.measureText);
+		}
 		if (previous) shapes = resolveCanvasLayout(shapes, previous, this.measureText);
 		const library = resolveCanvasResources(getCanvasLibraryShapes(resources), resources);
 		const instances = resolveCanvasComponents(shapes, library, this.measureText);
