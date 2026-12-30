@@ -17,7 +17,7 @@ test('Ash Chat and Code control the lifetime of a share for an unsigned recipien
 	const electron = application as ElectronApplication;
 	const { sessionId, threadId, title, request, reply, privateContext } = await seedNativeChatShare(application, workbench, testWorkspace.directory);
 	const settings = await readUserSettings(workbench.page);
-	await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'sessions.share.serviceUrl': origin }), settings.revision);
+	await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'ashCloud.serverUrl': origin }), settings.revision);
 	const share = (target: Page) => target.getByRole('toolbar', { name: '会话操作', exact: true }).getByRole('button', { name: '分享', exact: true });
 	const row = (target: Page) => target.locator(`[data-item="ash:${sessionId}"] .ash-sessions-list-item`);
 	let page = await workbench.openAgentsWindow('electron');

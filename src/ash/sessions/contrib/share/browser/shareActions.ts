@@ -12,6 +12,10 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { URI } from '../../../../base/common/uri.js';
 import { getNLSLanguage, localize, localize2 } from '../../../../nls.js';
+import { ashCloudSection, ashCloudServer, cloudOrigin } from '../../../../platform/ashCloud/common/ashCloud.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import { OpenSettingsCommandId } from '../../../../workbench/contrib/preferences/common/preferences.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
@@ -82,6 +86,10 @@ export async function share(accessor: ServicesAccessor, source: IShareSource): P
 
 /** Inspecting the draft and exporting files never create or update a public copy. */
 async function showShareDialog(accessor: ServicesAccessor, source: IShareSource): Promise<void> {
+	const configuration = accessor.get(IConfigurationService);
+	const server = cloudOrigin(configuration.getValue(ashCloudServer));
+	const commands = accessor.get(ICommandService);
+	let connect = false;
 	const provider = accessor.get(IShareService).getShareProvider(source);
 	const dialogs = accessor.get(IDialogService);
 	const clipboard = accessor.get(IClipboardService);
@@ -92,7 +100,7 @@ async function showShareDialog(accessor: ServicesAccessor, source: IShareSource)
 	const document = container.ownerDocument;
 	const navigator = getWindow(container).navigator;
 	const { title } = source;
-	const current = () => source.isCurrent?.() ?? true;
+	const current = () => server === cloudOrigin(configuration.getValue(ashCloudServer)) && source.isCurrent?.() !== false;
 	const canRender = () => source.canRender?.() ?? true;
 	let link: IShareLink | undefined;
 	let resolved = false;
@@ -195,8 +203,12 @@ async function showShareDialog(accessor: ServicesAccessor, source: IShareSource)
 			},
 		})), menus));
 	}
-	const create = localize('sessions.share.create', 'Create and copy link');
+	const create = server ? localize('sessions.share.create', 'Create and copy link') : localize('sessions.cloud.connect', 'Connect to Ash Cloud');
 	const primary = button(footer, create, Lxicon.link, async () => {
+		if (!server) {
+			connect = closeAfterAction = true;
+			return;
+		}
 		if (!resolved) return loadLink();
 		if (link?.expiresAt && link.expiresAt <= Date.now()) {
 			link = await provider.getShareLink();
@@ -242,6 +254,12 @@ async function showShareDialog(accessor: ServicesAccessor, source: IShareSource)
 
 	function refresh() {
 		if (!resolved) return;
+		if (!server) {
+			audience.textContent = create;
+			detail.textContent = localize('sessions.cloud.setup', 'Choose a server in Settings before creating a share link.');
+			primary.enabled = true;
+			return;
+		}
 		expiry.hidden = false;
 		statusIcon.replaceChildren();
 		appendIcon(link && !source.accessDetail ? Lxicon.browserExplore : Lxicon.lock, statusIcon);
@@ -291,4 +309,5 @@ async function showShareDialog(accessor: ServicesAccessor, source: IShareSource)
 	}).catch(() => { /* Keep the document icon if the preview is unavailable. */ });
 	try { await dialog.show(); }
 	finally { controller.abort(); }
+	if (connect) await commands.executeCommand(OpenSettingsCommandId, { section: ashCloudSection });
 }

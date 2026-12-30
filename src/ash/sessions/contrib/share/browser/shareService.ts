@@ -5,8 +5,9 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
+import { ashCloudServer, cloudOrigin, privateChatOrigin } from '../../../../platform/ashCloud/common/ashCloud.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { buildPrivateShareLink, parseShareOrigin, shareId, shareModeHeader, shareReaderHeader } from '../../../../platform/share/common/shareLink.js';
+import { buildPrivateShareLink, shareId, shareModeHeader, shareReaderHeader } from '../../../../platform/share/common/shareLink.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import {
 	shareCreationWindow, shareDefaultDays, shareMaxBytes, shareMaxPages, shareVersion, type IShareFile, type IShareLink, type IShareProvider,
@@ -54,11 +55,8 @@ export interface IShareService {
 	revoke(saved: SavedShare): Promise<void>;
 }
 
-export const shareServiceUrl = 'sessions.share.serviceUrl';
-export const defaultShareOrigin = 'https://ash-share.ash-studio.workers.dev';
-
 export function configuredOrigin(value: unknown): string {
-	const origin = parseShareOrigin(value);
+	const origin = cloudOrigin(value);
 	if (!origin) throw new TypeError(localize('sessions.share.invalidOrigin', 'Enter an HTTPS service origin or an HTTP loopback origin for local testing.'));
 	return origin;
 }
@@ -117,7 +115,8 @@ export class ShareService extends Disposable implements IShareService {
 		const { resource, privateOrigin } = source;
 		return {
 			getShareLink: () => this.getShareLink(resource, privateOrigin),
-			provideShare: seconds => this.provideShare(source, seconds === shareDefaultDays * 86400 ? undefined : seconds),
+		const server = this.server;
+			provideShare: seconds => this.provideShare(source, server, seconds === shareDefaultDays * 86400 ? undefined : seconds),
 			update: source.immutable || privateOrigin ? undefined : async link => {
 				const body = await render(source);
 				if (!body) return;
@@ -129,11 +128,31 @@ export class ShareService extends Disposable implements IShareService {
 	}
 
 	private async run<T>(resource: URI, privateOrigin: string | undefined, operation: (db: IndexedDB, key: string, handle?: Handle) => Promise<T>): Promise<T> {
-		const key = JSON.stringify([privateOrigin, resource.toString()]);
+		const server = this.server;
+		if (!server || privateOrigin && privateOrigin !== privateChatOrigin(server)) throw unavailable();
+		const origin = privateOrigin ?? server;
+		const key = JSON.stringify([privateOrigin, resource.toString(), server]);
+	private get server(): string | undefined {
+		return cloudOrigin(this.configuration.getValue(ashCloudServer));
+	}
+
 		return this.storage.run('ash-share:' + key, async db => {
-			const handle: Handle | undefined = await db.runInTransaction(store, 'readonly', entries => entries.get(key));
+			let handle: Handle | undefined = await db.runInTransaction(store, 'readonly', entries => entries.get(key));
+			if (!handle) {
+				// Recover existing links only when this exact server has been selected.
+				const legacy = JSON.stringify([privateOrigin, resource.toString()]);
+				const previous: Handle | undefined = await db.runInTransaction(store, 'readonly', entries => entries.get(legacy));
+				if (previous?.origin === origin) {
+					handle = previous;
+					await db.runInTransaction(store, 'readwrite', entries => {
+						entries.delete(legacy);
+						return entries.put(previous, key);
+					});
+				}
+			}
+			if (this.server !== server) throw conflict();
 			if (handle && (!shareId.test(handle.id) || handle.resource !== resource.toString() || handle.private !== !!privateOrigin
-				|| parseShareOrigin(handle.origin) !== handle.origin || (privateOrigin && handle.origin !== privateOrigin)
+				|| handle.origin !== origin
 				|| !(handle.key instanceof CryptoKey) || handle.key.extractable || handle.key.algorithm.name !== 'HMAC' || !handle.key.usages.includes('sign'))) {
 				throw new Error(localize('sessions.share.invalidKey', 'The key for managing this link is unavailable in this profile.'));
 			}
@@ -154,6 +173,8 @@ export class ShareService extends Disposable implements IShareService {
 			if (handle.private && body) headers.set(shareReaderHeader, await shareCredential(handle, 'reader'));
 			const response = await fetch(url, { ...options, method, headers, body: body?.content });
 			if (response.headers.get('X-Ash-Share-Protocol') !== '1' || (response.headers.get(shareModeHeader) === 'private') !== handle.private) throw unavailable();
+			const server = this.server;
+			if (!server || handle.origin !== (handle.private ? privateChatOrigin(server) : server)) throw conflict();
 			return response;
 		} catch { throw unavailable(); }
 	}
@@ -191,14 +212,16 @@ export class ShareService extends Disposable implements IShareService {
 	getShareLink(resource: URI, privateOrigin?: string, refresh = false): Promise<IShareLink | undefined> {
 		return this.run(resource, privateOrigin, (db, key, handle) => this.read(db, key, handle, refresh));
 	}
+		if (!this.server) return Promise.resolve(undefined);
 
-	private provideShare(source: IShareSource, seconds?: number): Promise<IShareLink | undefined> {
+	private async provideShare(source: IShareSource, server: string | undefined, seconds?: number): Promise<IShareLink | undefined> {
+		if (!server || server !== this.server) throw unavailable();
 		const { resource, privateOrigin } = source;
 		// Resolve and create under one lock. Copying a link must never overwrite an existing snapshot.
 		return this.run(resource, privateOrigin, async (db, key, saved) => {
 			const existing = await this.read(db, key, saved);
 			if (existing) return existing;
-			const origin = configuredOrigin(privateOrigin ?? this.configuration.getValue(shareServiceUrl));
+			const origin = privateOrigin ?? server;
 			if (privateOrigin) {
 				const health = await fetch(origin + '/health', {
 					credentials: 'omit', redirect: 'error', cache: 'no-store', signal: AbortSignal.timeout(30_000), referrerPolicy: 'no-referrer',
@@ -206,7 +229,7 @@ export class ShareService extends Disposable implements IShareService {
 				if (!health?.ok || health.headers.get(shareModeHeader) !== 'private' || health.headers.get('X-Ash-Share-Protocol') !== '1') throw unavailable();
 			}
 			const body = await render(source);
-			if (!body) return undefined;
+			if (!body || server !== this.server) return undefined;
 			let handle = saved;
 			if (!handle || handle.state || !canRetry(handle)) {
 				handle = { ...await createShareHandle(), resource: resource.toString(), origin, private: !!privateOrigin, title: source.title };
@@ -241,9 +264,12 @@ export class ShareService extends Disposable implements IShareService {
 	async listShares(scheme: string): Promise<SavedShare[]> {
 		const db = await this.storage.open();
 		const records: Handle[] = await db.runInTransaction(store, 'readonly', entries => entries.getAll());
+		const server = this.server;
+		if (!server) return [];
 		return records.flatMap(({ id, resource, title, private: restricted, origin }) => {
 			const uri = URI.parse(resource);
 			return uri.scheme === scheme ? [{ id, resource: uri, title, privateOrigin: restricted ? origin : undefined }] : [];
+			if (origin !== (restricted ? privateChatOrigin(server) : server)) return [];
 		});
 	}
 

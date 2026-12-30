@@ -82,6 +82,8 @@ import { browserViewChannel } from '../../platform/browserView/electron-main/bro
 import { isBrowserFavicon } from '../../platform/browserView/common/browserHistory.js';
 import { BrowserViewMainService, IBrowserViewMainService } from '../../platform/browserView/electron-main/browserViewMainService.js';
 import { artifactFilesChannel } from '../../platform/artifactCatalog/common/artifactFiles.js';
+import { ashCloudChannel } from '../../platform/ashCloud/common/ashCloud.js';
+import { AshCloudChannel } from '../../platform/ashCloud/electron-main/ashCloudChannel.js';
 import { ArtifactProjectsChannel } from '../../platform/artifactCatalog/electron-main/artifactProjectsChannel.js';
 import { artifactProjectsChannel } from '../../platform/artifactCatalog/common/artifactProjects.js';
 import { ArtifactFilesChannel } from '../../platform/artifactCatalog/electron-main/artifactFilesChannel.js';
@@ -760,6 +762,9 @@ export class AshApplication extends Disposable {
 		const invitationStorage = { scope: StorageScope.APPLICATION, id: 'application' };
 		this.windowServices.registerInstance(IApplicationStorageMainService, storage);
 		this.windowServices.registerInstance(IEncryptionMainService, new EncryptionMainService(safeStorage));
+		this.mainProcessIpcServer.registerChannel(ashCloudChannel, this.windowServices.createInstance(
+			AshCloudChannel, (context: string) => this.isSessionsWindowContext(context), !!launch.useInMemorySecretStorage,
+		));
 		const browserPasswords = this._register(this.windowServices.createInstance(BrowserPasswordMainService, !!launch.useInMemorySecretStorage));
 		this.windowServices.registerInstance(IBrowserPasswordMainService, browserPasswords);
 		this.mainProcessIpcServer.registerChannel('browserPasswords', browserPasswordChannel(browserPasswords));

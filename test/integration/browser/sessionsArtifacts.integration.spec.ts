@@ -6812,6 +6812,7 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 		const operations: string[] = [];
 		const uploads: { path: string; content: string; }[][] = [];
 		let owner: string | undefined, endpoint = '', expiresAt: number | undefined = Date.now() + 7 * 86_400_000;
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('ashCloud.serverUrl', 'https://ash-cloud.example.test'));
 		await page.route('https://*/v1/shares/**', async route => {
 			const request = route.request();
 			const method = request.method();
@@ -6987,6 +6988,7 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 
 test('Design uses the common Share panel for export and only enables creation with visible content', async ({ page }) => {
 	const requests: string[] = [];
+	await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('ashCloud.serverUrl', 'https://ash-cloud.example.test'));
 	await page.route('https://*/v1/shares/**', route => {
 		requests.push(route.request().method());
 		return route.abort();
@@ -7012,6 +7014,7 @@ test('Design uses the common Share panel for export and only enables creation wi
 
 test('Share exports the selected Docs draft from the library without creating a link', { tag: '@artifact-examples' }, async ({ page }) => {
 	const requests: string[] = [];
+	await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('ashCloud.serverUrl', 'https://ash-cloud.example.test'));
 	await page.route('https://*/v1/shares/**', route => {
 		requests.push(route.request().method());
 		return route.abort();
@@ -7037,6 +7040,7 @@ test('Share keeps the chosen lifetime on retry and never publishes just by openi
 	await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 	const operations: string[] = [];
 	let endpoint: string | undefined;
+	await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('ashCloud.serverUrl', 'https://ash-cloud.example.test'));
 	await page.route('https://*/v1/shares/**', async route => {
 		const request = route.request();
 		const uri = new URL(request.url());
@@ -7073,6 +7077,7 @@ test('Share keeps the chosen lifetime on retry and never publishes just by openi
 
 test('Deleting a shared design requires confirmation and removes its public website', { tag: '@artifact-examples' }, async ({ page }) => {
 	const operations: string[] = [];
+	await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('ashCloud.serverUrl', 'https://ash-cloud.example.test'));
 	await page.route('https://*/v1/shares/**', async route => {
 		const method = route.request().method();
 		operations.push(method);

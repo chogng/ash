@@ -263,6 +263,7 @@ suite('Artifacts catalog', () => {
 			await route.fulfill({ status: 201, headers, json: { version: 'a'.repeat(64), sharedAt: Date.now(), expiresAt: Date.now() + 7 * 86_400_000 } });
 		});
 		await openSessionsPage(page, 'artifacts&artifactExamples&locale=zh-CN');
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('ashCloud.serverUrl', 'https://ash-cloud.example.test'));
 		await page.locator('.ash-sessions-navigation').getByRole('button', { name: '资源库', exact: true }).click();
 		const home = page.locator('.ash-library');
 		const menu = page.locator('.ash-library-card-menu');

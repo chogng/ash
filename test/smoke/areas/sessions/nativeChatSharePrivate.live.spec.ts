@@ -30,7 +30,9 @@ test('Ash opens a private share link as a read-only snapshot in a second desktop
 	const sender = application as ElectronApplication;
 	const chat = await seedNativeChatShare(application, workbench, testWorkspace.directory);
 	const settings = await readUserSettings(workbench.page);
-	await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'sessions.chat.privateShareServiceUrl': origin }), settings.revision);
+	const server = new URL(origin!);
+	server.port = String(Number(server.port || 443) - 1);
+	await writeUserSettings(workbench.page, JSON.stringify({ ...JSON.parse(settings.content), 'ashCloud.serverUrl': server.origin, 'ashCloud.privateChat': true }), settings.revision);
 	const senderPage = await workbench.openAgentsWindow('electron');
 	await trustTestCertificate(sender, origin!);
 	await senderPage.locator(`[data-item="ash:${chat.sessionId}"] .ash-sessions-list-item`).click();

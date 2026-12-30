@@ -7,6 +7,23 @@ suite('Share chat actions', () => {
 	const browserTests = useBrowserTests();
 	checkSessionsErrors(browserTests);
 
+	test('Share guides unconfigured clients to Ash Cloud without uploading', async () => {
+		const { page } = browserTests;
+		const requests: string[] = [];
+		await page.route('https://*/v1/**', route => {
+			requests.push(route.request().url());
+			return route.abort();
+		});
+		await openSessionsPage(page, 'multiHost&emptyEditorArea&locale=en&themeReply=Local');
+		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
+		await page.locator('.ash-sessions-titlebar-more:visible').click();
+		await page.getByRole('menuitem', { name: 'Share chat', exact: true }).click();
+		await page.getByRole('button', { name: 'Connect to Ash Cloud', exact: true }).click();
+		await expect(page.getByRole('button', { name: 'Enter address', exact: true })).toBeVisible();
+		expect(requests).toEqual([]);
+	});
+
 	test('Share previews a chat before sharing and reopens the existing link without uploading again', async () => {
 		const { page, context } = browserTests;
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -29,6 +46,7 @@ suite('Share chat actions', () => {
 			await route.fulfill({ headers, json: { version: 'a'.repeat(64), expiresAt: Date.now() + 7 * 86_400_000 } });
 		});
 		await openSessionsPage(page, 'multiHost&emptyEditorArea&locale=en&themeReply=Review%20complete');
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('ashCloud.serverUrl', 'https://ash-cloud.example.test'));
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
 		const titlebar = page.locator('[data-part="titlebar"]');
@@ -49,6 +67,14 @@ suite('Share chat actions', () => {
 		await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(url);
 		await page.keyboard.press('Escape');
 		await expect(dialog).toBeHidden();
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('ashCloud.serverUrl', 'https://other-cloud.example.test'));
+		await more.click();
+		await share.click();
+		await expect(dialog.getByRole('button', { name: 'Create and copy link', exact: true })).toBeVisible();
+		expect(requests).toHaveLength(1);
+		await page.keyboard.press('Escape');
+		await expect(dialog).toBeHidden();
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('ashCloud.serverUrl', 'https://ash-cloud.example.test'));
 		await more.click();
 		await share.click();
 		await expect(dialog.getByRole('button', { name: 'Copy link', exact: true })).toBeVisible();
@@ -69,7 +95,7 @@ suite('Share chat actions', () => {
 	test('Share keeps private chat links in Ash and checks the service before sending the snapshot', async () => {
 		const { page, context } = browserTests;
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-		const origin = 'https://private.example.test';
+		const origin = 'https://private.example.test:8877';
 		const operations: string[] = [];
 		let privateMode = false;
 		let reader = '';
@@ -98,7 +124,8 @@ suite('Share chat actions', () => {
 			});
 		});
 		await openSessionsPage(page, 'multiHost&emptyEditorArea&locale=en&themeReply=Internal%20reply');
-		await page.evaluate(value => window.ashSessionsIntegration.updateConfiguration('sessions.chat.privateShareServiceUrl', value), origin);
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('ashCloud.serverUrl', 'https://private.example.test:8876'));
+		await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('ashCloud.privateChat', true));
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		await page.locator('.ash-sessions-list:visible').getByRole('button', { name: 'Task from Host A', exact: true }).click();
 		await page.locator('.ash-sessions-titlebar-more:visible').press('Enter');

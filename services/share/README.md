@@ -17,46 +17,32 @@ Anyone with a public link can view and save the shared content without signing i
 
 ## Protocol and storage
 
-The default public origin is `https://ash-share.ash-studio.workers.dev`. Set `sessions.share.serviceUrl` to select a different HTTPS origin or a loopback HTTP service. Ash stores the management key and link metadata in the local profile's `ash-share` IndexedDB database. The public URL contains no owner credential. Keep the profile until revocation.
+Open **Settings → Ash Cloud** in the Agent Window. Select a trusted LAN server or enter its HTTPS address. Ash uses `ashCloud.serverUrl` for Share, Sites and Files. An empty setting leaves publishing disabled. Local export remains available. Share stores the per-link owner key in the profile's `ash-share` IndexedDB database. Switching servers keeps existing links on their original server. Select that same server and profile to manage them.
 
 - `GET /s/<id>/` and `GET /s/<id>/<slug>/` serve public content. Reads check expiration and return 404 after expiry or revocation. Responses use `no-store`. Recipients may retain their own copies.
 - `PUT /v1/shares/<id>` accepts a JSON array of at most 64 HTML files and 4 MiB total, or a transcript with media type `application/vnd.ash.chat+json` limited to 2,000 messages and 1 MiB. Creation accepts `?ttl=<seconds>`, with zero for permanent links. Repeating the same request preserves the deadline and URL.
 - All management requests use the owner credential. `GET` returns metadata. Updates to HTML files and `PATCH ?ttl=<seconds>` require the current version in `If-Match`. `DELETE` removes the content. A short-lived marker prevents late writes from restoring a revoked link during its 15-minute creation window.
-- One SQLite-backed Durable Object per address owns the manifest, content and expiry alarm. The alarm removes expired data even when Ash is closed. Cloudflare maintains its own [recovery history](https://developers.cloudflare.com/durable-objects/api/sqlite-storage-api/#pitr-point-in-time-recovery-api).
-- The Worker limits writes to 20 per client IP per minute per Cloudflare location. Monitor [Worker usage](https://developers.cloudflare.com/workers/platform/limits/) and [Durable Object usage](https://developers.cloudflare.com/durable-objects/platform/pricing/).
 
 ## Deployment
 
-Run `wrangler deploy --config services/share/wrangler.jsonc` from the repository root. Verify `GET /health` returns 204 with `X-Ash-Share-Protocol: 1`. The same Worker serves both formats.
+Install Ash Cloud on one trusted host and run `ash-cloud start --data-dir /path/to/private-data --lan 192.168.1.10` with its actual private IPv4 address. Keep that directory private across restarts. Desktop discovery uses local IPv4 multicast on UDP 48876. Verify the address and trust the installation's `ash-cloud-ca.crt` on each participating device. Share uses the base HTTPS port (8876 by default). Add the server admin key through Settings for Sites and Files. Keep the key out of settings JSON.
 
-## Private-network service
-
-Run the same Worker on a network-accessible internal host using `workerd` and the private configuration. The service stores snapshots on the host in `data/` and keeps the public HTML route disabled. Build the bundle once, then copy the bundle and configuration to the internal host. The running service does not require a Cloudflare account or Internet access.
-
-```sh
-mkdir -p .build/share-private/data
-cp services/share/private.capnp .build/share-private/
-pnpm exec esbuild services/share/worker.ts --bundle --platform=browser --format=esm --outfile=.build/share-private/worker.mjs
-cd .build/share-private
-workerd serve private.capnp
-```
-
-Put the loopback listener behind an HTTPS proxy on a private interface reachable by both devices. Use a certificate trusted by both devices, keep the `data/` directory across restarts, and configure `sessions.chat.privateShareServiceUrl` on the publisher with the proxy origin. HTTP on `127.0.0.1` works for local tests. `GET /health` on the private service includes `X-Ash-Share-Mode: private`.
+For private chat links, enable `ashCloud.privateChat`. The publisher checks the private listener on the next port for `X-Ash-Share-Mode: private` before uploading.
 
 Use **Share** to create an `ash://share/` link. The receiving device opens it in Ash's read-only transcript editor. The link carries a read-only credential, so send it to the intended recipient. The issuer changes expiration and revokes from the same Ash commands as web shares. Revocation and expiration stop further downloads from the service.
 
 ## Verification
 
-Run a local Worker in a separate terminal with `wrangler dev --local --config services/share/wrangler.jsonc --ip 127.0.0.1 --port 8876`. Use Node 24 and the repository's esbuild to run the runtime and in-memory tests.
+Run the Rust server on loopback. The older Worker implementation in this directory remains a protocol test fixture. The desktop client has no hosted default or fallback.
 
 ```sh
 pnpm exec esbuild services/share/worker.test.ts --bundle --platform=node --format=esm | node --input-type=module -
 pnpm exec esbuild services/share/chat.test.ts --bundle --platform=node --format=esm | node --input-type=module -
 ```
 
-Set `ASH_SHARE_TEST_ORIGIN` for the Worker runtime test only when creating temporary public test shares is intended. Browser integration tests intercept requests. The optional desktop tests create synthetic shares and check access from an isolated recipient profile.
+Set `ASH_SHARE_TEST_ORIGIN` for the runtime test only when creating temporary public test shares is intended. Browser integration tests intercept requests. The optional desktop tests create synthetic shares and check access from an isolated recipient profile.
 
 ```sh
-ASH_NATIVE_SHARE_TEST_ORIGIN=https://ash-share.ash-studio.workers.dev pnpm run smoketest-no-compile test/smoke/areas/sessions/nativeSharePublic.live.spec.ts
-ASH_PRIVATE_SHARE_TEST_ORIGIN=http://127.0.0.1:8791 pnpm run smoketest-no-compile test/smoke/areas/sessions/nativeChatSharePrivate.live.spec.ts
+ASH_NATIVE_SHARE_TEST_ORIGIN=http://127.0.0.1:8876 pnpm run smoketest-no-compile test/smoke/areas/sessions/nativeSharePublic.live.spec.ts
+ASH_PRIVATE_SHARE_TEST_ORIGIN=http://127.0.0.1:8877 pnpm run smoketest-no-compile test/smoke/areas/sessions/nativeChatSharePrivate.live.spec.ts
 ```

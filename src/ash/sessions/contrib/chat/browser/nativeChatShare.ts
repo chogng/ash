@@ -5,34 +5,19 @@ import {
 	chatShareMaxBytes, chatShareMaxMessages, chatShareMediaType, chatSharePageLabels, type ChatShareSnapshot,
 } from '../../../../platform/chat/common/chatShare.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { ConfigurationScope, Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
+import { ashCloudPrivateChat, ashCloudServer, cloudOrigin, privateChatOrigin } from '../../../../platform/ashCloud/common/ashCloud.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
-import { Registry } from '../../../../platform/registry/common/platform.js';
 import { toPortableMarkdown } from '../../../../workbench/contrib/chat/browser/widget/chatClipboard.js';
 import { LocalChatSessionUri } from '../../../../workbench/contrib/chat/common/model/chatUri.js';
 import { IChatService } from '../../../../workbench/services/chat/common/chatService.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { share } from '../../share/browser/shareActions.js';
-import { configuredOrigin, IShareService, type IShareSource } from '../../share/browser/shareService.js';
+import { IShareService, type IShareSource } from '../../share/browser/shareService.js';
 
-const privateServiceSetting = 'sessions.chat.privateShareServiceUrl';
 const encoder = new TextEncoder();
-
-Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
-	key: privateServiceSetting,
-	defaultValue: '',
-	scope: ConfigurationScope.APPLICATION_MACHINE,
-	parse: (value: unknown) => value === '' ? '' : configuredOrigin(value),
-	setting: {
-		valueType: 'text',
-		placeholder: 'https://share.example.internal',
-		title: localize('sessions.chat.privateShareServiceTitle', 'Ash private share service'),
-		description: localize('sessions.chat.privateShareServiceDescription', 'Use this private HTTPS service for native Ash share links opened in Ash. Leave empty to use the web share service.'),
-	},
-});
 
 /** Prepare the selected branch once so the shared snapshot matches the preview. */
 export class NativeChatShare extends Disposable {
@@ -48,8 +33,9 @@ export class NativeChatShare extends Disposable {
 	) { super(); }
 
 	async open(sessionId: string, threadId: string): Promise<void> {
-		const privateSetting = this.configuration.getValue<string>(privateServiceSetting);
-		const privateOrigin = privateSetting ? configuredOrigin(privateSetting) : undefined;
+		const server = cloudOrigin(this.configuration.getValue(ashCloudServer));
+		const restricted = this.configuration.getValue<boolean>(ashCloudPrivateChat);
+		const privateOrigin = server && restricted ? privateChatOrigin(server) : undefined;
 		const resource = LocalChatSessionUri.forSession(sessionId, threadId);
 		const link = await this.shares.getShareLink(resource, privateOrigin, true);
 		// A saved link remains manageable when the original conversation is offline.
@@ -63,7 +49,8 @@ export class NativeChatShare extends Disposable {
 			accessDetail: privateOrigin
 				? localize('sessions.chat.privateSharePreviewDetail', 'Anyone with the link and access to the private network can open a read-only snapshot of “{0}” in Ash.', title)
 				: undefined,
-			isCurrent: () => !this.isDisposed && (this.configuration.getValue<string>(privateServiceSetting) || undefined) === privateOrigin,
+			isCurrent: () => !this.isDisposed && this.configuration.getValue<boolean>(ashCloudPrivateChat) === restricted
+				&& cloudOrigin(this.configuration.getValue(ashCloudServer)) === server,
 			canRender: () => !!snapshot,
 			render: async () => {
 				if (!snapshot || !connection) throw new Error(localize('sessions.chat.shareExpired', 'The share link is already unavailable.'));

@@ -761,15 +761,15 @@ export const SettingsNavigation = [
 			},
 			{
 				id: 'chat-sharing',
-				label: localize('settings.chatSharing.label', 'Sharing'),
+				label: 'Ash Cloud',
 				description: '',
 				presentation: 'general',
 				groups: [
 					{
 						id: 'chat-share-services',
-						label: localize('settings.chatSharing.label', 'Sharing'),
+						label: 'Ash Cloud',
 						description: '',
-						settings: ['sessions.share.serviceUrl', 'sessions.chat.privateShareServiceUrl'],
+						settings: ['ashCloud.serverUrl', 'ashCloud.privateChat'],
 					},
 				],
 			},
