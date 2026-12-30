@@ -1,3 +1,4 @@
+import { localize } from '../../../../nls.js';
 import type { ArtifactEditorToolbarOptions } from '../../artifact/browser/artifactEditorToolbar.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { createCanvasShareSource } from './canvasShare.js';
@@ -74,7 +75,7 @@ export class CanvasWorkspace extends Disposable {
 	private activeWorkspace: IContextKey<CanvasWorkspaceId | undefined> | undefined;
 	private initialFrame: string | undefined;
 	protected get ownerDocument(): Document { return this.domNode.ownerDocument; }
-	public get title(): string { return this.document.name; }
+	public get title(): string { return this.document.isReadOnly ? localize('sessions.canvas.readOnly', '{0} (Read-only)', this.document.name) : this.document.name; }
 	public get onDidChangeTitle() { return Event.any(this.document.onDidChangeLabel, this.document.onDidChangeContent); }
 	public get artifactKind() { return this.document.kind; }
 
@@ -238,10 +239,12 @@ export function canvasVersions(document: CanvasWorkingCopy): ArtifactVersionTarg
 		lines: content => JSON.stringify(JSON.parse(content), undefined, 2).split('\n'),
 		capture() {
 			const expected = document.model.version;
+			let generation = document.writeGeneration;
 			return {
 				content: document.model.serialized,
 				check() {
-					if (document.isDisposed || document.hasExternalChange || document.isBusy || document.model.version !== expected) throw versionConflict();
+					generation ??= document.writeGeneration;
+					if (document.isDisposed || document.hasExternalChange || document.isBusy || generation !== document.writeGeneration || document.model.version !== expected) throw versionConflict();
 				},
 				async save() {
 					if (!await document.flushAutoSave()) throw new Error(document.saveStatus);

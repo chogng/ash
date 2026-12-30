@@ -1,12 +1,12 @@
 # Ash Canvas engine
 
-**Implementation status.** Stage 3 routes edits in Design, Whiteboard, Slides
-and Motion through one [Rust store](../crates/canvas/src/store/mod.rs) per
-working copy. [CanvasModel](../src/ash/sessions/contrib/canvasEditor/common/model/canvasModel.ts)
-adapts commands and exposes the immutable projection. The earlier Rust
-subset is a comparison fixture. The [stage 2 switch](#stage-2-comparison)
-only selects the per-pane view. The ownership diagram and rollout gates
-below also describe future work, including cross-window ownership.
+**Implementation status.** Stage 4 enables the Rust scene and edit store by
+default in Whiteboard, Design, Slides and Motion. Each working copy owns one
+[Rust store](../crates/canvas/src/store/mod.rs) shared by panes and bound tools.
+[CanvasModel](../src/ash/sessions/contrib/canvasEditor/common/model/canvasModel.ts)
+exposes an immutable projection. Each pane has its own [scene](#pane-scene).
+[Writer ownership](#multiple-windows) follows the saved package across
+windows. The original Rust subset remains a comparison fixture.
 See the [Canvist study](research/canvist.md) for the original experiments.
 
 ## Decision
@@ -62,7 +62,7 @@ does not confer write authority.
 | Rust view                      | Scope, camera, selection, tool, snap state, gesture, transient text and playback sample                                                             | References a document handle. Can produce edits and frames. Cannot persist a change directly.                              |
 | Browser pane and contributions | Focus, pointer capture, shortcuts, menus, accessible DOM, localization, inspector, clipboard, IME, animation scheduling and platform media decoders | Translate input, display query results, execute effects. Derive enabled controls from Rust capabilities.                   |
 | Working copy and artifact host | Resource identity, references, binding and grants, approved assets, dirty reporting, save queue, backup, recovery, share and export                 | Hold the document handle, serialize submissions, invoke file services and record versions. Delegate undo and redo to Rust. |
-| App Server                     | Caller and turn authorization, typed tool interface, host dispatch and routing to the proposed write coordinator                                    | Keep the existing renderer connection. No pointer messages or second editable copy.                                        |
+| App Server                     | Caller and turn authorization, typed tool interface, host dispatch and connection-bound artifact write claims                                       | Keep the existing renderer connection. No pointer messages or second editable copy.                                        |
 | Native consumer                | Validation, import checks, batch computation or export on an immutable snapshot                                                                     | Return a result tagged with the input version. Any proposed edit must go through the live owner.                           |
 
 [CanvasWorkingCopyService](../src/ash/sessions/contrib/canvasEditor/browser/canvasWorkingCopyService.ts)
@@ -70,7 +70,9 @@ already lets a pane or a bound tool acquire the document in one renderer.
 A tool with no open pane uses a transient reference without mounting a widget.
 Closing one pane disposes its view, capture and surface. The document survives
 while another reference, dirty recovery or an outstanding save needs it.
-Closing the last owner releases media and Rust handles after recovery or save.
+The final pane or tool reference drains outstanding saves and releases its claim.
+An edited copy can retain media and undo history until window disposal. A
+later acquisition checks the saved revision before reusing that history.
 A native client may freely edit a private, detached document. Writes back to
 an Ash resource require the same ownership and persistence checks.
 
@@ -258,15 +260,13 @@ checks equal persisted content and artifact digests for the two edit paths.
 
 ## Views and rendering
 
-### Stage 2 comparison
+### Pane scene
 
-In the Agent Window developer console, set
-`document.documentElement.dataset.ashCanvas = 'rust'` before opening a canvas.
-The viewport reports `data-canvas-engine="rust"` while the comparison is
-active. Reloading the window restores the default. This document-local flag
-leaves the trusted Desktop entry URL intact.
-A scene projection failure leaves the existing SVG view in control.
-The switch does not change the file format, undo owner or tool permissions.
+[CanvasEditorWidget](../src/ash/sessions/contrib/canvasEditor/browser/widget/canvasEditorWidget.ts)
+creates a WASM scene from the initialized canvas runtime. The viewport
+reports `data-canvas-engine="rust"` without a developer setting. A projection
+failure falls back to the existing SVG view for that pane. Either view uses
+the same document, undo owner, file format and tool permissions.
 
 [The pane adapter](../src/ash/sessions/contrib/canvasEditor/browser/engine/wasmCanvasScene.ts)
 feeds the active slide, board or sampled motion scene into Rust. It retains
@@ -395,30 +395,39 @@ and version recovery.
 
 ### Multiple windows
 
-Current working-copy reuse is renderer-local. A disk revision catches
-conflicting saves too late to coordinate two live histories. For shared
-desktop resources, introduce an exclusive write claim before enabling Rust
-writes across windows.
+Each saved package admits a single writer. Opening the package directory or
+its manifest uses the same key. Unsaved drafts have independent IDs. Open
+and Save As reserve the destination before replacing the current binding.
+A copy releases the destination after saving and keeps the original binding.
 
-- Key the claim by profile and canonical storage resource. Resolve aliases
-  before acquisition. Give unsaved documents independent temporary IDs.
-  Reserve the destination before publishing a copy or moving an identity.
-- A shared resource coordinator behind App Server grants a generation bound
-  to the renderer connection. A second window can focus the owner or inspect a labeled saved
-  snapshot. A bound request in a different window fails with an ownership
-  conflict until the owner can serve it under the original caller's grants.
-- Enforce the generation at the storage write boundary together with the
-  file revision. A renderer-side precheck alone leaves a race. Drain pending
-  writes before handoff. On disconnect, suspend new writes, retain local
-  recovery and reconcile the generation and saved revision on reconnect.
-  A replacement owner must resolve abandoned dirty recovery first.
-- Use [the protocol registry](../crates/app-server-protocol/src/protocol/registry.rs),
-  `just generate-protocol` and the [existing client](../src/ash/platform/agentHost/browser/appServerProtocolClient.ts)
-  for claim, release and invalidation. Keep Main a transparent transport.
-  Stage 3 retains the existing conditional file writes and external-change
-  checks. The local store cannot guarantee exclusive ownership across
-  renderers. Browser hosts need equivalent storage-level exclusion across
-  tabs before supporting shared live writes.
+- On desktop, [the local client](../src/ash/platform/artifactCatalog/browser/appServerArtifactWrites.ts)
+  normalizes the profile URI to the storage resource. The
+  [Rust registry](../crates/artifact-catalog/src/writers.rs) grants a fresh
+  generation through `artifactCatalog/claimWrite` to a local Product Host
+  connection. `artifactCatalog/releaseWrite` checks both the connection and
+  generation. Closing the connection retires all its claims.
+- [The desktop profile mount](../src/ash/platform/artifactCatalog/electron-main/artifactFilesChannel.ts)
+  binds the generation to the renderer IPC subscription in the same queue as
+  file operations and library relocation. It rejects stale writes and
+  overlapping replacement or removal. Managed deletion checks the manifest
+  revision before removing the package. Other file providers rely on their
+  own conditional writes alongside the connection claim.
+- [The web host](../src/ash/platform/artifactCatalog/browser/webArtifactWrites.ts)
+  holds an exclusive Web Lock per origin and normalized package until release
+  or tab termination. A host without Web Locks cannot claim a writer.
+- A competing pane displays a read-only saved snapshot. Tool submissions
+  require a live claim and recheck the generation after asynchronous work.
+  A focus change, reopen or reconnect can retry the claim. A clean copy
+  reloads changed content and media with a new history. Dirty content stays
+  local if the disk revision changed. Closing a conflicted canvas offers to
+  save a separate package. Cancellation or a failed save keeps the edits
+  open. A backup includes the saved base
+  revision so recovery cannot silently overwrite a newer manifest. Older
+  backups without a revision remain readable.
+- The manifest is published last, after media verification, using the saved
+  revision or exclusive creation. Failed saves retain the dirty copy.
+  The claim coordinates Ash windows. External editors and filesystem aliases
+  still require provider-level revision checks.
 
 ## CanvasEditor migration
 
@@ -509,7 +518,7 @@ history. If recovery cannot be verified, preserve the original session and
 disable cutover for new opens. After retirement, rollback uses a compatible
 prior build and the same backup path.
 
-The [stage 0 through 3 checks](../crates/canvas/README.md#verification) cover
+The [stage 0 through 4 checks](../crates/canvas/README.md#verification) cover
 the basic document and view boundaries. The full rollout still requires these gates.
 
 - **Rust and binding tests.** Run `just verify ash-canvas`, `just dependencies`,

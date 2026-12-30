@@ -1,3 +1,5 @@
+mod writers;
+
 use ash_sqlite::Database;
 use ash_sqlite::Migration;
 use ash_sqlite::Migrator;
@@ -9,6 +11,7 @@ use std::path::Path;
 use std::path::PathBuf;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
+pub use writers::ArtifactWriters;
 
 const MIGRATOR: Migrator<'_> = Migrator::new(
     "artifact-catalog",

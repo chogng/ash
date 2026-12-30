@@ -1383,6 +1383,12 @@ fn route_client_method(method: ClientMethod) -> ClientRoute {
                 FilesystemSyntaxSyncMethod::TextDocumentConfirmRename,
             )))
         }
+        ClientMethod::ArtifactClaimWrite => ClientRoute::Domain(DomainRoute::FilesystemSyntax(
+            FilesystemSyntaxMethod::Sync(FilesystemSyntaxSyncMethod::ArtifactClaimWrite),
+        )),
+        ClientMethod::ArtifactReleaseWrite => ClientRoute::Domain(DomainRoute::FilesystemSyntax(
+            FilesystemSyntaxMethod::Sync(FilesystemSyntaxSyncMethod::ArtifactReleaseWrite),
+        )),
         ClientMethod::ArtifactCatalogRemoveDocument => {
             ClientRoute::Domain(DomainRoute::FilesystemSyntax(FilesystemSyntaxMethod::Sync(
                 FilesystemSyntaxSyncMethod::ArtifactCatalogRemoveDocument,

@@ -18,8 +18,10 @@
   them into the manifest. A sparse write retains ownership and shares unchanged
   layer records. A structural edit rebuilds the table. Maintenance rewrites
   validate the affected current and historical roots before modifying any.
-- [The scene switch](../../docs/canvas-engine.md#stage-2-comparison) only
-  changes the view. All panes of one working copy share a single history.
+- [The Rust scene](../../docs/canvas-engine.md#pane-scene) runs by default in
+  Whiteboard, Design, Slides and Motion. Panes share the working copy's
+  history. [Package ownership](../../docs/canvas-engine.md#multiple-windows)
+  prevents competing windows from publishing separate edit histories.
 
 ## First scenario comparison fixture
 

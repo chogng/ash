@@ -43,7 +43,7 @@ import { resolveCanvasConnectors } from '../../common/model/canvasConnectors.js'
 import { CanvasEditorActions, getCanvasMode } from '../canvasEditorActions.js';
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import { CanvasEditorView } from './canvasEditorView.js';
-import { loadCanvasBindings } from '../engine/wasmCanvasDocument.js';
+import { canvasRuntime } from '../../common/engine/canvasRuntime.js';
 import { WasmCanvasScene } from '../engine/wasmCanvasScene.js';
 import { getCanvasVectorContours } from '../rendering/canvasVectorGeometry.js';
 import { CanvasTextEditor } from './canvasTextEditor.js';
@@ -200,12 +200,15 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			this.render();
 		}));
 		const updateRestoring = () => {
-			this.domNode.inert = workingCopy.isRestoring;
+			this.domNode.inert = workingCopy.isRestoring || workingCopy.isReadOnly;
 			this.domNode.setAttribute('aria-busy', String(workingCopy.isRestoring));
 		};
 		updateRestoring();
+		if (ownerDocument.defaultView) this._register(addDisposableListener(ownerDocument.defaultView, 'focus', () => {
+			if (workingCopy.isReadOnly) void workingCopy.retryWriteAccess();
+		}));
 		this._register(workingCopy.onDidChange(event => {
-			if (this.domNode.inert !== workingCopy.isRestoring) { updateRestoring(); }
+			updateRestoring();
 			if (workingCopy.isBusy) { this.input.cancelGesture(); }
 			if (event.message !== undefined) {
 				if (workingCopy.needsSaveRetry) { this.notifications.error(event.message); }
@@ -219,11 +222,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			}
 		}));
 		this.input = this._register(new CanvasEditorInputController(this, this.camera, this.tools));
-		if (ownerDocument.documentElement.dataset.ashCanvas === 'rust') {
-			void loadCanvasBindings().then(({ CanvasScene }) => {
-				if (!this.isDisposed) this.setSceneEngine(new WasmCanvasScene(CanvasScene));
-			}, error => console.warn('Canvas WASM initialization failed', error));
-		}
+		this.setSceneEngine(new WasmCanvasScene(canvasRuntime().CanvasScene));
 
 		this._register(onDidChangeLanguage(() => {
 			this.toolbar.actions.setAriaLabel(localize('sessions.artifacts.canvasTools', 'Canvas tools'));
@@ -768,9 +767,8 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 
 	public get isGesturing(): boolean { return this.input.isGesturing; }
 
-	/** Development comparison switch. A new view never replaces the working copy. */
+	/** Scene handles belong to the pane and never replace its working copy. */
 	public setSceneEngine(engine: WasmCanvasScene | undefined): void {
-		// Initial WASM loading may finish during a legacy gesture. Keep that gesture's owner until release.
 		if (this.sceneEngine.value) this.input.cancelGesture();
 		this.sceneEngine.value = engine;
 		if (engine) this.canvasDomNode.dataset.canvasEngine = 'rust';

@@ -86,6 +86,28 @@ pub struct ArtifactCatalogRemoveDocumentResult {
     pub removed: bool,
 }
 
+/// A profile-qualified storage identity supplied by the trusted product host.
+/// Claims coordinate writers. They grant no filesystem permissions.
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArtifactClaimWriteParams {
+    pub resource: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactClaimWriteResult {
+    /// Null if another working copy already holds this resource.
+    pub generation: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArtifactReleaseWriteParams {
+    pub resource: String,
+    pub generation: String,
+}
+
 /// Invalidation only: subscribe before listing, and reread this namespace when
 /// notified. Broadcast to initialized ProductHost connections after changes.
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

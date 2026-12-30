@@ -2207,6 +2207,7 @@ impl AppServer {
         let id = connection.connection_id;
         self.request_scheduler.cancel_connection(id);
         self.request_cancellations.cancel_connection(id);
+        self.artifact_catalog_processor.connection_closed(id);
         self.terminal_processor().release_command_terminals(id);
         connection.wire_log.lock().unwrap().close();
         connection.tcp_streams.close_all();

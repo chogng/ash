@@ -11,7 +11,7 @@ import { mainWindow } from '../../../../base/browser/window.js';
 import { throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { raceCancellationError, SequencerByKey } from '../../../../base/common/async.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
-import { Disposable, DisposableMap, DisposableStore, ImmortalReference, type IReference } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, toDisposable, type IReference } from '../../../../base/common/lifecycle.js';
 import { generateUuid, isUUID } from '../../../../base/common/uuid.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { FileKind, FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
@@ -57,6 +57,7 @@ export const ICanvasWorkingCopyService = createServiceIdentifier<ICanvasWorkingC
 export class CanvasWorkingCopyService extends Disposable implements ICanvasWorkingCopyService {
 	declare readonly _serviceBrand: undefined;
 	private readonly draftHome: URI;
+	private readonly references = new WeakMap<CanvasWorkingCopy, number>();
 	private readonly pending = new SequencerByKey<string>();
 	private readonly documents = observableValue<ReadonlyMap<CanvasWorkspaceId | typeof legacySitesResource, CanvasWorkingCopy>>(this, new Map());
 	private readonly lifetimes = this._register(new DisposableMap<CanvasWorkingCopy, DisposableStore>());
@@ -100,7 +101,7 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 		}));
 		if (lifecycle.registerWindowReuseBlocker) {
 			this._register(lifecycle.registerWindowReuseBlocker(() => this.managedDocuments.some(document =>
-				document.isDirty || document.needsSaveRetry || document.isRestoring || document.isBusy)));
+				document.isDirty || document.needsSaveRetry || document.isFileBusy)));
 		}
 		this._register(lifecycle.onBeforeShutdown(event => event.veto(this.confirmDiscard(), 'unsavedArtifacts')));
 		this._register(lifecycle.onWillShutdown(event => event.join(async () => {
@@ -142,7 +143,16 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 		const input = await this.lookup(target);
 		if (signal) throwIfCancelled(signal);
 		if (!input || this.isDisposed) return undefined;
-		if ('mode' in input) return new ImmortalReference(this.getDocument(input.mode));
+		if ('mode' in input) {
+			return this.pending.queue(input.mode, async () => {
+				if (signal) throwIfCancelled(signal);
+				if (this.isDisposed) return undefined;
+				const document = this.getDocument(input.mode);
+				if (document.isReadOnly) await document.retryWriteAccess();
+				if (document.isDisposed) return undefined;
+				return this.retain(input.mode, document);
+			});
+		}
 		const { kind, id } = input;
 		return this.pending.queue(id, async () => {
 			if (signal) throwIfCancelled(signal);
@@ -161,10 +171,29 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 				if (this.isDisposed || document.needsSaveRetry || !document.savedRevision) return undefined;
 				pending.delete(document);
 				this.addArtifactDocument(id, document, false);
-			}
+			} else if (document.isReadOnly) await document.retryWriteAccess();
 			if (document.isDisposed) return undefined;
-			return Object.assign(this.copies.acquire(document), { object: document });
+			return this.retain(id, document);
 		});
+	}
+
+	private retain(key: string, document: CanvasWorkingCopy): IReference<CanvasWorkingCopy> {
+		const reference = document.artifactKind ? this.copies.acquire(document) : undefined;
+		this.references.set(document, (this.references.get(document) ?? 0) + 1);
+		return Object.assign(toDisposable(() => {
+			reference?.dispose();
+			const count = this.references.get(document)! - 1;
+			this.references.set(document, count);
+			if (!count) this.releaseIdleWriter(key, document);
+		}), { object: document });
+	}
+
+	// A library preview or retained undo stack must not hold a package open for editing.
+	private releaseIdleWriter(key: string, document: CanvasWorkingCopy): void {
+		if (document.isDisposed) return;
+		void this.pending.queue(key, async () => {
+			if (!this.references.get(document)) await document.releaseWriteAccess();
+		}).catch(error => this.log.warn('artifacts', 'Failed to release canvas writer', error));
 	}
 
 	public async resolveArtifact(target: URI | string): Promise<CanvasArtifact | undefined> {
@@ -307,7 +336,9 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 
 	/** A Library visit may restore an existing standalone file, but cannot create a blank workspace. */
 	public observeDocument(mode: CanvasWorkspaceId): IObservable<CanvasWorkingCopy | undefined> {
-		if (!this.documents.get().has(mode) && readArtifactState(this.storage, canvasActiveDocumentKey(mode))) this.getDocument(mode);
+		if (!this.documents.get().has(mode) && readArtifactState(this.storage, canvasActiveDocumentKey(mode))) {
+			this.releaseIdleWriter(mode, this.getDocument(mode));
+		}
 		return this.documents.map(documents => documents.get(mode));
 	}
 

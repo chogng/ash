@@ -1,3 +1,5 @@
+import { IArtifactWriteService } from '../../../platform/artifactCatalog/common/artifactWrites.js';
+import { WebArtifactWrites } from '../../../platform/artifactCatalog/browser/webArtifactWrites.js';
 import { artifactFilesRoot } from '../../../platform/artifactCatalog/common/artifactFiles.js';
 import { dirname } from '../../../base/common/resources.js';
 import { OperatingSystem } from '../../../base/common/platform.js';
@@ -230,7 +232,8 @@ const fileProvider: IFileSystemProvider = {
 	createDirectory: async target => { directories.add(target.toString()); return { resource: target, kind: FileKind.Directory, sizeBytes: 0, readonly: false, modifiedAtMillis: undefined }; },
 	createFile: unexpected, copy: unexpected, rename: unexpected, delete: unexpected,
 	writeFile: async (resource: URI, bytes: Uint8Array, options: IFileWriteOptions): Promise<IFileWriteResult> => {
-		if (!options.overwrite) {
+		// Both a new manifest and immutable media use exclusive creation.
+		if (resource.path.includes('/assets/')) {
 			binaryFiles.set(resource.toString(), bytes);
 			return { revision: 'binary', stat: { resource, kind: FileKind.File, sizeBytes: bytes.length, readonly: false, modifiedAtMillis: undefined } };
 		}
@@ -4926,6 +4929,164 @@ class AutoSaveFixture extends Disposable {
 	async readActive(): Promise<ReturnType<typeof parseCanvasDocument>> { return parseCanvasDocument((await this.files.readFile(URI.joinPath(this.activeResource, 'manifest.json'))).content); }
 }
 
+for (const kind of ['whiteboard', 'design', 'slides', 'motion'] as const) {
+	test('Rust canvas is the default and hands a saved ' + kind + ' package to the next window', async () => {
+		using fixture = new AutoSaveFixture();
+		fixture.child.registerInstance(IArtifactWriteService, new WebArtifactWrites(navigator.locks));
+		const id = generateUuid();
+		const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), kind, id + '.ash-design');
+		const frame: CanvasShape = { id: generateUuid(), kind: 'frame', clip: true, children: [], fill: '#ffffff', x: 0, y: 0, width: 300, height: 180, rotation: 0 };
+		using owner = fixture.child.createInstance(CanvasWorkingCopy, { kind, id, resource, shapes: [frame] });
+		assert.equal(await owner.flushAutoSave(), true);
+		using scope = contextKeys.createScoped(browser.window.document.createElement('section'));
+		fixture.child.registerInstance(IContextKeyService, scope);
+		using editor = fixture.child.createInstance(CanvasEditorWidget, browser.window.document, owner);
+		assert.equal(editor.canvasDomNode.dataset.canvasEngine, 'rust');
+		using reader = fixture.child.createInstance(CanvasWorkingCopy, { kind, id, resource });
+		await reader.ready;
+		assert.equal(reader.isReadOnly, true);
+		assert.equal(reader.isDirty, false);
+		assert.equal(reader.model.serialized, owner.model.serialized);
+		assert.throws(() => reader.model.setTitle('Blocked'), /another window/);
+		await assert.rejects(reader.deleteManagedArtifact(unexpected), /Read-only/);
+		using pending = owner.model.prepareToolEdit(owner.model.version, kind, [{ type: 'update', id: frame.id, fields: { x: 30 } }], new Map());
+		await owner.commitToolEdit(pending, new Map());
+		owner.model.setTitle('Saved before handoff');
+		assert.ok(await owner.flushAutoSave());
+		const saved = owner.model.serialized;
+		await reader.retryWriteAccess();
+		assert.ok(reader.isReadOnly);
+		editor.dispose();
+		owner.dispose();
+		await reader.retryWriteAccess();
+		assert.equal(reader.isReadOnly, false);
+		assert.equal(reader.model.serialized, saved);
+		assert.equal(reader.model.canUndo, false);
+		assert.equal(reader.model.getShapeEntry(frame.id)?.shape.x, 30);
+		reader.model.setTitle('Next window');
+		assert.ok(await reader.flushAutoSave());
+		const reopened = parseCanvasDocument((await fixture.files.readFile(reader.savedResource!)).content);
+		assert.equal(reopened.title, 'Next window');
+		assert.equal(reopened.documentId, id);
+	});
+}
+
+test('Closing the last canvas reference drains the save and releases ownership while retaining local undo', async () => {
+	using fixture = new AutoSaveFixture();
+	const writers = new WebArtifactWrites(navigator.locks);
+	fixture.child.registerInstance(IArtifactWriteService, writers);
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	const copy = copies.createArtifactDocument('design', []);
+	using first = await copies.acquire(copy.resource);
+	using second = await copies.acquire(copy.resource);
+	assert.ok(first && second);
+	new DocumentCommands(copy.model).addShape('rectangle', { x: 10, y: 20 });
+	assert.ok(await copy.flushAutoSave());
+	const root = dirname(copy.savedResource!);
+	first.dispose();
+	assert.equal(await writers.acquire(root), undefined);
+	copy.model.setTitle('Last edit');
+	second.dispose();
+	await copies.resolveArtifact(copy.resource);
+	assert.equal(copy.isDirty, false);
+	assert.equal(copy.isReadOnly, true);
+	using next = await writers.acquire(root);
+	assert.ok(next);
+	assert.equal(parseCanvasDocument((await fixture.files.readFile(copy.savedResource!)).content).title, 'Last edit');
+	next.dispose();
+	using reopened = await copies.acquire(copy.resource);
+	assert.equal(reopened?.object, copy);
+	assert.equal(copy.isReadOnly, false);
+	assert.equal(copy.model.canUndo, true);
+});
+
+test('Standalone canvas ownership follows the pane across a close and reopen', async () => {
+	using fixture = new AutoSaveFixture();
+	fixture.child.registerInstance(IArtifactWriteService, new WebArtifactWrites(navigator.locks));
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	const copy = copies.getDocument(CanvasWorkspaceId.Design);
+	using first = await copies.acquire(copy.resource);
+	assert.ok(first);
+	copy.model.setTitle('Window one');
+	assert.ok(await copy.flushAutoSave());
+	first.dispose();
+	using second = await copies.acquire(copy.resource);
+	assert.ok(second);
+	assert.equal(copy.isReadOnly, false, 'Same window reopens for editing');
+	assert.equal(copy.model.canUndo, true);
+	second.dispose();
+	using next = fixture.createDocument();
+	await next.ready;
+	await next.retryWriteAccess();
+	assert.equal(next.isReadOnly, false, 'Second window takes over after close');
+	assert.equal(next.model.value.title, 'Window one');
+	next.model.setTitle('Window two');
+	assert.ok(await next.flushAutoSave());
+	next.dispose();
+	using back = await copies.acquire(copy.resource);
+	assert.equal(back?.object.model.value.title, 'Window two');
+	assert.equal(copy.model.canUndo, false);
+});
+
+test('A backup from an earlier save cannot replace a newer revision on reopen', async () => {
+	using fixture = new AutoSaveFixture();
+	const copy = fixture.createDocument();
+	copy.model.setTitle('First');
+	assert.ok(await copy.flushAutoSave());
+	copy.model.setTitle('Unsaved');
+	const backup = copy.backup();
+	copy.model.setTitle('Latest');
+	assert.ok(await copy.flushAutoSave());
+	const reopened = fixture.createDocument();
+	await reopened.ready;
+	assert.throws(() => reopened.restoreBackup(backup));
+	assert.equal(reopened.model.value.title, 'Latest');
+	assert.equal(reopened.isDirty, false);
+});
+
+test('Reconnecting a writer checks the saved revision and keeps a dirty backup on conflict', async () => {
+	using fixture = new AutoSaveFixture();
+	using disconnected = new Emitter<void>();
+	using reconnected = new Emitter<void>();
+	let connected = true;
+	let confirmed = false;
+	fixture.child.registerInstance(IDialogService, { ...services.get(IDialogService), confirm: async () => ({ confirmed }) });
+	fixture.child.registerInstance(IArtifactWriteService, {
+		onDidReconnect: reconnected.event,
+		async acquire() {
+			if (!connected) return undefined;
+			return Object.assign(toDisposable(() => { }), { valid: true, onDidLose: disconnected.event });
+		},
+	});
+	const document = fixture.createDocument();
+	document.model.setTitle('Baseline');
+	assert.ok(await document.flushAutoSave());
+	document.model.setTitle('Offline edit');
+	connected = false;
+	disconnected.fire();
+	assert.ok(document.isReadOnly);
+	assert.equal(await document.flushAutoSave(), false);
+	const backup = document.backup();
+	const external = serializeCanvasDocument({ ...document.model.value, title: 'Another owner' });
+	await fixture.files.writeFile({ resource: document.savedResource!, content: external });
+	connected = true;
+	reconnected.fire();
+	await document.retryWriteAccess();
+	assert.ok(document.isReadOnly);
+	assert.ok(document.hasExternalChange);
+	assert.equal(document.backup(), backup);
+	assert.equal(await document.flushAutoSave(), false);
+	assert.equal((await fixture.files.readFile(document.savedResource!)).content, external);
+	assert.equal(await document.confirmDiscard(), true);
+	assert.equal(document.backup(), backup);
+	confirmed = true;
+	assert.equal(await document.confirmDiscard(), false);
+	const recovered = await fixture.files.readFile(fixture.copyResource.joinPathSegment('manifest.json'));
+	assert.equal(parseCanvasDocument(recovered.content).title, 'Offline edit');
+	assert.equal((await fixture.files.readFile(document.savedResource!)).content, external);
+	assert.equal(document.isDirty, false);
+});
+
 test('Direct canvas opens share one model and read only the requested package', async () => {
 	using fixture = new AutoSaveFixture();
 	const { prepareArtifactFixtures, fixtureCanvasIds } = await import('./fixtures/artifactExamples.contribution.js');
@@ -5917,6 +6078,15 @@ test('Design retains failed edits, refuses to close on failure and retries witho
 
 test('Design autosave preserves an externally changed package instead of overwriting it', async () => {
 	using fixture = new AutoSaveFixture();
+	let recoveryPrompt = false;
+	fixture.child.registerInstance(IDialogService, {
+		...services.get(IDialogService),
+		async confirm(options) {
+			assert.equal(options.primaryButton, 'Save a copy');
+			recoveryPrompt = true;
+			return { confirmed: false };
+		},
+	});
 	const document = fixture.createDocument();
 	new DocumentCommands(document.model).addShape('rectangle', { x: 0, y: 0 });
 	await document.flushAutoSave();
@@ -5929,6 +6099,7 @@ test('Design autosave preserves an externally changed package instead of overwri
 	assert.equal(document.model.value.shapes.length, 2);
 	assert.equal(document.isDirty, true);
 	assert.equal(await document.confirmDiscard(), true);
+	assert.equal(recoveryPrompt, true);
 	assert.equal(fixture.confirmations, 0);
 });
 

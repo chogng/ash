@@ -109,7 +109,13 @@ use crate::protocol::artifact_catalog::ArtifactCatalogRemoveDocumentParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::artifact_catalog::ArtifactCatalogRemoveDocumentResult;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::artifact_catalog::ArtifactClaimWriteParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::artifact_catalog::ArtifactClaimWriteResult;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::artifact_catalog::ArtifactRegistrationDto;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::artifact_catalog::ArtifactReleaseWriteParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::artifact_catalog::ArtifactResourceDto;
 #[cfg(any(test, feature = "export"))]
@@ -5799,6 +5805,8 @@ client_methods! {
     BackupDiscard => "backup/discard" { params: BackupDiscardParams, response: (), serialization: None, },
     // The owning SQLite transaction serializes registration across connections and processes.
     ArtifactCatalogRegister => "artifactCatalog/register" { params: ArtifactCatalogRegisterParams, response: ArtifactCatalogRegisterResult, serialization: None, },
+    ArtifactClaimWrite => "artifactCatalog/claimWrite" { params: ArtifactClaimWriteParams, response: ArtifactClaimWriteResult, serialization: None, },
+    ArtifactReleaseWrite => "artifactCatalog/releaseWrite" { params: ArtifactReleaseWriteParams, response: (), serialization: None, },
     ArtifactCatalogRemoveDocument => "artifactCatalog/removeDocument" { params: ArtifactCatalogRemoveDocumentParams, response: ArtifactCatalogRemoveDocumentResult, serialization: None, },
     ArtifactCatalogList => "artifactCatalog/list" { params: ArtifactCatalogListParams, response: ArtifactCatalogListResult, serialization: None, },
     FsReadBinaryFile => "fs/readBinaryFile" {
@@ -7288,6 +7296,9 @@ typescript_bindings! {
     BackupMoveResult,
     BackupRevisionDto,
     ArtifactSourceDto,
+    ArtifactClaimWriteParams,
+    ArtifactClaimWriteResult,
+    ArtifactReleaseWriteParams,
     ArtifactRegistrationDto,
     ArtifactResourceDto,
     ArtifactCatalogRegisterParams,

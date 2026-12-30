@@ -45,7 +45,7 @@ export class CanvasModel extends Disposable implements ICanvasDocument {
 	private document: CanvasDocument;
 	private content?: string;
 
-	constructor(mode: CanvasWorkspaceId = CanvasWorkspaceId.Design, public readonly measureText?: CanvasTextMeasurer) {
+	constructor(mode: CanvasWorkspaceId = CanvasWorkspaceId.Design, public readonly measureText?: CanvasTextMeasurer, private readonly checkWrite?: () => void) {
 		super();
 		this.document = documentFromShapes([], { documentId: generateUuid(), artifactId: generateUuid(), mode, createdAt: Date.now() });
 		const { CanvasStore } = canvasRuntime();
@@ -113,6 +113,7 @@ export class CanvasModel extends Disposable implements ICanvasDocument {
 	}
 
 	public changeIdentity(documentId: string): void {
+		this.checkWrite?.();
 		this.rewriteHistory(document => snapshotCanvasValue({ ...document, documentId }), documentId);
 	}
 
@@ -154,8 +155,8 @@ export class CanvasModel extends Disposable implements ICanvasDocument {
 		this.rewriteHistory(document => documentFromShapes(resolveCanvasLayout(document.shapes, document.shapes, this.measureText), document, document.assets));
 	}
 
-	public undo(base = this.version): void { if (this.store.undo(base)) this.publish('edit'); }
-	public redo(base = this.version): void { if (this.store.redo(base)) this.publish('edit'); }
+	public undo(base = this.version): void { this.checkWrite?.(); if (this.store.undo(base)) this.publish('edit'); }
+	public redo(base = this.version): void { this.checkWrite?.(); if (this.store.redo(base)) this.publish('edit'); }
 
 	/** Rebuild only the path to the changed object, then commit through the normal history boundary. */
 	public replaceShape(shape: CanvasShape, assets?: readonly CanvasAsset[], undoGroup?: object): void {
@@ -269,6 +270,7 @@ export class CanvasModel extends Disposable implements ICanvasDocument {
 	}
 
 	public commitEdit(edit: CanvasWrite, undoGroup?: object, beforeNotify?: () => void): boolean {
+		this.checkWrite?.();
 		let group: string | undefined;
 		if (undoGroup) {
 			group = this.groups.get(undoGroup) ?? generateUuid();

@@ -6,6 +6,7 @@ import { test } from 'mocha';
 import { DeferredPromise } from '../../../../base/common/async.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../base/common/network.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { URI } from '../../../../base/common/uri.js';
 import { ConfigurationService } from '../../../configuration/common/configurationService.js';
 import { DiskFileSystemProviderClient } from '../../../files/common/diskFileSystemProviderClient.js';
@@ -78,6 +79,51 @@ test('Artifact storage keeps profile URIs and routes pending saves across reloca
 		await assert.rejects(restored.client.writeFile(resource, Uint8Array.of(3), { create: true, overwrite: true }));
 		await assert.rejects(readFile(target), { code: 'ENOENT' });
 		assert.deepEqual([...await readFile(source)], [1]);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test('The artifact mount fences writes, deletes and delayed releases by IPC owner and generation', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'ash-artifact-writers-'));
+	try {
+		using lifetime = new DisposableStore();
+		const profile = URI.file(directory);
+		const files = lifetime.add(new FileService());
+		lifetime.add(files.registerProvider('file', lifetime.add(new DiskFileSystemProvider([profile]))));
+		const configuration = lifetime.add(new ConfigurationService(URI.joinPath(profile, 'settings.json'), files, new NullPolicyService(), new NullLoggerService()));
+		await configuration.initialize();
+		const channel = lifetime.add(new ArtifactFilesChannel(profile, () => true, async () => undefined, configuration));
+		const root = URI.joinPath(profile, artifactFolder, 'design', 'a.ash-design');
+		const resource = root.joinPathSegment('manifest.json');
+		const acquire = async (owner: string, generation: string) => {
+			const ready = new DeferredPromise<boolean>();
+			const listener = lifetime.add(channel.listen<boolean>(owner, 'writeFence', { resource: root.toString(), generation })(ok => { void ready.complete(ok); }));
+			return await ready.p ? listener : undefined;
+		};
+		const write = (owner: string, generation?: string, revision?: string) => channel.call<{ revision: string; }>(owner, 'writeFile', {
+			resource: resource.toString(), bytes: 'e30=', options: { create: true, overwrite: true, writeGeneration: generation, expectedRevision: revision },
+		});
+		const generation = generateUuid();
+		const first = await acquire('first', generation);
+		assert.ok(first);
+		assert.equal(await acquire('second', generateUuid()), undefined);
+		const saved = await write('first', generation);
+		await assert.rejects(write('second', generation, saved.revision), { name: 'FileRevisionConflictError' });
+		await assert.rejects(write('first', undefined, saved.revision), { name: 'FileRevisionConflictError' });
+		await assert.rejects(channel.call('second', 'delete', { resource: root.toString(), missing: 'ignore', mode: 'recursive' }));
+		first.dispose();
+		await assert.rejects(write('first', generation, saved.revision), { name: 'FileRevisionConflictError' });
+		const next = generateUuid();
+		assert.ok(await acquire('second', next));
+		first.dispose();
+		await assert.rejects(write('second', generation, saved.revision), { name: 'FileRevisionConflictError' });
+		await assert.rejects(write('second', next, 'stale'), { name: 'FileRevisionConflictError' });
+		const written = await write('second', next, saved.revision);
+		const remove = (expectedRevision: string) => channel.call('second', 'deleteOwned', { resource: root.toString(), generation: next, expectedRevision });
+		await assert.rejects(remove('stale'), { name: 'FileRevisionConflictError' });
+		await remove(written.revision);
+		await assert.rejects(readFile(resource.fsPath), { code: 'ENOENT' });
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}

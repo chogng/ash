@@ -19,6 +19,8 @@ pub(super) enum FilesystemSyntaxMethod {
 
 pub(super) enum FilesystemSyntaxSyncMethod {
     TextDocumentConfirmRename,
+    ArtifactClaimWrite,
+    ArtifactReleaseWrite,
     ArtifactCatalogRemoveDocument,
     FsCancelBinaryRead,
     DiffCompute,
@@ -124,6 +126,12 @@ fn dispatch_sync(
                 })?;
             result(&())
         }
+        FilesystemSyntaxSyncMethod::ArtifactClaimWrite => server
+            .artifact_catalog_processor
+            .claim_write(connection, &request.params),
+        FilesystemSyntaxSyncMethod::ArtifactReleaseWrite => server
+            .artifact_catalog_processor
+            .release_write(connection, &request.params),
         FilesystemSyntaxSyncMethod::ArtifactCatalogRemoveDocument => server
             .artifact_catalog_processor
             .remove_document(connection.authority, &request.params, &server.updates),

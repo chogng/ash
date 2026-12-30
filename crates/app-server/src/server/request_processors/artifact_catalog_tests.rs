@@ -580,3 +580,44 @@ async fn stage_turns(database: &Path, context: Option<&str>) -> ThreadController
     }
     threads
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn artifact_catalog_write_claims_follow_the_connection_and_ignore_stale_release() {
+    let server = crate::tests::server().await;
+    let mut first = server.product_host_connection();
+    let mut second = server.product_host_connection();
+    let mut denied = server.open_connection(ConnectionAuthority::Browser);
+    for connection in [&mut first, &mut second, &mut denied] {
+        crate::tests::initialize(&server, connection).await;
+    }
+    let resource = "profile/Artifacts/design/document.ash-design";
+    let request = |id| json!({"jsonrpc":"2.0","id":id,"method":"artifactCatalog/claimWrite","params":{"resource":resource}});
+    let release = |id, generation: &Value| json!({"jsonrpc":"2.0","id":id,"method":"artifactCatalog/releaseWrite","params":{"resource":resource,"generation":generation}});
+    let denied_result = crate::tests::call(&server, &mut denied, request(2)).await;
+    assert!(denied_result.get("error").is_some(), "{denied_result}");
+    let result = crate::tests::call(&server, &mut first, request(2)).await;
+    let generation = &result["result"]["generation"];
+    assert!(generation.is_string(), "{result}");
+    let _ = crate::tests::call(&server, &mut second, release(2, generation)).await;
+    assert_eq!(
+        crate::tests::call(&server, &mut second, request(3)).await["result"],
+        json!({"generation":null})
+    );
+    server.close_connection(first).await;
+    let acquired = crate::tests::call(&server, &mut second, request(4)).await;
+    let current = &acquired["result"]["generation"];
+    assert!(current.is_string());
+    assert_ne!(current, generation);
+    let _ = crate::tests::call(&server, &mut second, release(5, generation)).await;
+    assert_eq!(
+        crate::tests::call(&server, &mut second, request(6)).await["result"],
+        json!({"generation":null})
+    );
+    let _ = crate::tests::call(&server, &mut second, release(7, current)).await;
+    assert!(
+        crate::tests::call(&server, &mut second, request(8)).await["result"]["generation"]
+            .is_string()
+    );
+    server.close_connection(second).await;
+    server.close_connection(denied).await;
+}

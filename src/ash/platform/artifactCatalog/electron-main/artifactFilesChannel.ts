@@ -3,9 +3,12 @@ import { dirname, join } from 'node:path';
 import { SequencerByKey } from '../../../base/common/async.js';
 import { CancellationToken, throwIfCancelled } from '../../../base/common/cancellation.js';
 import { Emitter, Event } from '../../../base/common/event.js';
-import { Disposable, DisposableStore, MutableDisposable } from '../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { extUriBiasedIgnorePathCase } from '../../../base/common/resources.js';
 import { URI } from '../../../base/common/uri.js';
+import { isRecord } from '../../../base/common/types.js';
+import { isUUID } from '../../../base/common/uuid.js';
+import { FileRevisionConflictError } from '../../files/common/files.js';
 import type { IServerChannel } from '../../../base/parts/ipc/common/ipc.js';
 import { IConfigurationService, ConfigurationTarget } from '../../configuration/common/configuration.js';
 import { DiskFileSystemProvider } from '../../files/node/diskFileSystemProvider.js';
@@ -23,6 +26,8 @@ export class ArtifactFilesChannel extends Disposable implements IServerChannel<s
 	private readonly mounted = this._register(new MutableDisposable<DisposableStore>());
 	private readonly remounted = this._register(new Emitter<void>());
 	private readonly changes = this._register(new Emitter<readonly string[] | undefined>());
+	// A storage subscription fences in-flight writes from a retired renderer generation.
+	private readonly fences = new Map<string, { root: URI; context: string; generation: string; }>();
 	private disk!: ArtifactDiskChannel;
 	private root: URI;
 
@@ -60,6 +65,27 @@ export class ArtifactFilesChannel extends Disposable implements IServerChannel<s
 	listen<T>(context: string, event: string, value?: unknown): Event<T> {
 		if (!this.accepts(context)) throw new Error('Unavailable artifact storage');
 		if (event === 'fileChange') return this.changes.event as Event<T>;
+		if (event === 'writeFence') {
+			const { root, generation } = this.fenceRequest(value);
+			const key = extUriBiasedIgnorePathCase.getComparisonKey(root);
+			return (listener, thisArgs, disposables) => {
+				const fence = { root, generation, context };
+				let cancelled = false;
+				const subscription = toDisposable(() => {
+					cancelled = true;
+					if (this.fences.get(key) === fence) this.fences.delete(key);
+				});
+				if (Array.isArray(disposables)) disposables.push(subscription);
+				else disposables?.add(subscription);
+				void this.queue.queue('files', async () => {
+					if (cancelled) return;
+					const available = this.accepts(context) && !this.isDisposed && !this.overlap(root);
+					if (available) this.fences.set(key, fence);
+					listener.call(thisArgs, available as T);
+				});
+				return subscription;
+			};
+		}
 		if (event !== 'watch') throw new TypeError('Unknown artifact storage event');
 		return (listener, thisArgs, disposables) => {
 			const lifetime = new DisposableStore();
@@ -71,6 +97,50 @@ export class ArtifactFilesChannel extends Disposable implements IServerChannel<s
 			else disposables?.add(lifetime);
 			return lifetime;
 		};
+	}
+
+	private fenceRequest(value: unknown) {
+		if (!isRecord(value) || typeof value.resource !== 'string' || typeof value.generation !== 'string' || !isUUID(value.generation)) {
+			throw new TypeError('Invalid write generation');
+		}
+		const root = URI.parse(value.resource, true);
+		if (root.query || root.fragment || !root.path.endsWith('.ash-design') || !extUriBiasedIgnorePathCase.isEqualOrParent(root, this.logicalRoot)
+			|| root.path.split('/').some(segment => segment === '..' || segment === '.' || segment.includes('\\'))) {
+			throw new TypeError('Invalid artifact package');
+		}
+		return { root, generation: value.generation };
+	}
+
+	private overlap(resource: URI) {
+		for (const fence of this.fences.values()) {
+			if (extUriBiasedIgnorePathCase.isEqualOrParent(resource, fence.root) || extUriBiasedIgnorePathCase.isEqualOrParent(fence.root, resource)) return fence;
+		}
+		return undefined;
+	}
+
+	/** Check the generation inside the same queue as the provider's conditional write. */
+	private async operation<T>(context: string, command: string, value: unknown, token: CancellationToken): Promise<T> {
+		if (!this.accepts(context)) throw new Error('Unavailable artifact storage');
+		if (command === 'deleteOwned') {
+			const { root, generation } = this.fenceRequest(value);
+			const fence = this.fences.get(extUriBiasedIgnorePathCase.getComparisonKey(root));
+			if (!fence || fence.context !== context || fence.generation !== generation || !isRecord(value) || typeof value.expectedRevision !== 'string') throw new FileRevisionConflictError(root);
+			const manifest = root.joinPathSegment('manifest.json');
+			const read = await this.disk.call<{ revision: string; }>(context, 'readFile', { resource: manifest.toString() }, token);
+			if (read.revision !== value.expectedRevision || this.overlap(root) !== fence) throw new FileRevisionConflictError(root);
+			return this.disk.call<T>(context, 'delete', { resource: root.toString(), missing: 'error', mode: 'recursive' }, token);
+		}
+		if (isRecord(value) && typeof value.resource === 'string') {
+			const resource = URI.parse(value.resource);
+			if (command === 'writeFile') {
+				const generation = isRecord(value.options) ? value.options.writeGeneration : undefined;
+				const fence = this.overlap(resource);
+				if (generation !== fence?.generation || fence && fence.context !== context) throw new FileRevisionConflictError(resource);
+			}
+			if ((command === 'delete' || command === 'rename' || command === 'createFile') && this.overlap(resource)) throw new FileRevisionConflictError(resource);
+			if ((command === 'rename' || command === 'copy') && typeof value.target === 'string' && this.overlap(URI.parse(value.target))) throw new FileRevisionConflictError(resource);
+		}
+		return this.disk.call<T>(context, command, value, token);
 	}
 
 	// Project operations must see one complete library even during a concurrent relocation.
@@ -85,7 +155,7 @@ export class ArtifactFilesChannel extends Disposable implements IServerChannel<s
 
 	async call<T>(context: string, command: string, value?: unknown, token = CancellationToken.None): Promise<T> {
 		if (!this.accepts(context)) throw new Error('Unavailable artifact storage');
-		if (command !== 'relocate') return this.withDirectory(() => this.disk.call<T>(context, command, value, token));
+		if (command !== 'relocate') return this.withDirectory(() => this.operation<T>(context, command, value, token));
 		if (value !== undefined) throw new TypeError('Unexpected relocation arguments');
 		const source = this.root;
 		const selected = await this.choose(context, dirname(source.fsPath));

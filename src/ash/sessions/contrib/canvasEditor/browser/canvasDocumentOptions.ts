@@ -107,7 +107,7 @@ export function getCanvasExportActions(document: CanvasWorkingCopy, currentPage?
 	const defaults: IAction[] = [];
 	if (offersCanvasCopy(document)) defaults.push({
 		id: 'sessions.artifacts.canvas.exportCopy', label: document.copyTitle.value, tooltip: '',
-		get enabled() { return !document.isBusy; }, run: () => document.saveCopy(),
+		get enabled() { return !document.isDisposed && !document.isFileBusy; }, run: async () => { await document.saveCopy(); },
 	});
 	defaults.push({
 		id: 'sessions.artifacts.canvas.exportSvg', label: localize('sessions.design.export', 'Export SVG'), tooltip: '',

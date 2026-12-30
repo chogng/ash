@@ -940,6 +940,7 @@ dependencies = [
  "serde_json",
  "sqlx",
  "tempfile",
+ "uuid",
 ]
 
 [[package]]

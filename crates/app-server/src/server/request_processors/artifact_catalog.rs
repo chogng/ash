@@ -1,4 +1,5 @@
 use super::ConnectionAuthority;
+use super::ConnectionState;
 use super::RpcError;
 use super::UpdateBroker;
 use super::decode;
@@ -10,6 +11,9 @@ use ash_app_server_protocol::protocol::artifact_catalog::ArtifactCatalogRegister
 use ash_app_server_protocol::protocol::artifact_catalog::ArtifactCatalogRegisterResult;
 use ash_app_server_protocol::protocol::artifact_catalog::ArtifactCatalogRemoveDocumentParams;
 use ash_app_server_protocol::protocol::artifact_catalog::ArtifactCatalogRemoveDocumentResult;
+use ash_app_server_protocol::protocol::artifact_catalog::ArtifactClaimWriteParams;
+use ash_app_server_protocol::protocol::artifact_catalog::ArtifactClaimWriteResult;
+use ash_app_server_protocol::protocol::artifact_catalog::ArtifactReleaseWriteParams;
 use ash_app_server_protocol::protocol::artifact_catalog::ArtifactResourceDto;
 use ash_app_server_protocol::protocol::artifact_catalog::ArtifactSourceDto;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
@@ -25,6 +29,7 @@ use std::sync::Arc;
 
 #[derive(Clone, Default)]
 pub(super) struct ArtifactCatalogRequestProcessor {
+    writers: Arc<ash_artifact_catalog::ArtifactWriters>,
     store: Option<Arc<SqliteArtifactCatalog>>,
     documents: Option<Arc<ash_documents::Documents>>,
 }
@@ -35,6 +40,7 @@ impl ArtifactCatalogRequestProcessor {
         documents: Option<Arc<ash_documents::Documents>>,
     ) -> Self {
         Self {
+            writers: Arc::default(),
             store: Some(store),
             documents,
         }
@@ -89,6 +95,48 @@ impl ArtifactCatalogRequestProcessor {
             ArtifactRegistrationOutcome::Existing(file) => file,
         };
         result(&ArtifactCatalogRegisterResult { file: record(file) })
+    }
+
+    pub(super) fn claim_write(
+        &self,
+        connection: &ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        if connection.authority != ConnectionAuthority::ProductHost {
+            return Err(permission_required());
+        }
+        let params: ArtifactClaimWriteParams = decode(params)?;
+        let generation = self
+            .writers
+            .claim(connection.connection_id, params.resource)
+            .map_err(artifact_catalog_error)?;
+        // Close may race a request that has already passed dispatch.
+        if connection.is_closed() {
+            self.connection_closed(connection.connection_id);
+            return Err(unavailable());
+        }
+        result(&ArtifactClaimWriteResult { generation })
+    }
+
+    pub(super) fn release_write(
+        &self,
+        connection: &ConnectionState,
+        params: &Value,
+    ) -> Result<Value, RpcError> {
+        if connection.authority != ConnectionAuthority::ProductHost {
+            return Err(permission_required());
+        }
+        let params: ArtifactReleaseWriteParams = decode(params)?;
+        self.writers.release(
+            connection.connection_id,
+            &params.resource,
+            &params.generation,
+        );
+        result(&())
+    }
+
+    pub(super) fn connection_closed(&self, owner: u64) {
+        self.writers.disconnect(owner);
     }
 
     pub(super) fn remove_document(

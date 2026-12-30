@@ -41,6 +41,8 @@ import { BrowserHostService } from '../../workbench/services/host/browser/browse
 import { ILanguagePackStore } from '../../platform/languagePacks/common/languagePackStore.js';
 import { BrowserLanguagePackStore } from '../../platform/languagePacks/browser/languagePackStore.js';
 import { InstantiationType, registerSingleton } from '../../platform/instantiation/common/extensions.js';
+import { IArtifactWriteService } from '../../platform/artifactCatalog/common/artifactWrites.js';
+import { WebArtifactWrites } from '../../platform/artifactCatalog/browser/webArtifactWrites.js';
 import { ServiceCollection } from '../../platform/instantiation/common/serviceCollection.js';
 import { SyncDescriptor } from '../../platform/instantiation/common/descriptors.js';
 import { IWorkbenchEnvironmentService } from '../../workbench/services/environment/common/environmentService.js';
@@ -72,7 +74,7 @@ export class SessionsBrowserMain extends Disposable {
 			const browserFiles = host?.webWorkspaceClient ? undefined : this._register(new HTMLFileSystemProvider(ownerWindow.indexedDB, ownerWindow));
 			const workbench = await createSessionsWorkbench({
 				beforeRestore,
-				serviceCollection: new ServiceCollection([
+				serviceCollection: new ServiceCollection([IArtifactWriteService, new WebArtifactWrites(ownerWindow.navigator.locks)], [
 					IWorkbenchEnvironmentService,
 					new SyncDescriptor(BrowserWorkbenchEnvironmentService, [
 						ownerWindow.location,

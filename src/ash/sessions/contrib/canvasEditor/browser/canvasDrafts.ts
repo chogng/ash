@@ -11,6 +11,7 @@ import { artifactUnavailable, mismatchedEdit, registerArtifactDraftProvider, rev
 import { basename } from '../../../../base/common/resources.js';
 import { openArtifactCommands } from '../../artifact/common/artifactWorkspace.js';
 import { canvasKinds, canvasModes, type CanvasKind } from '../common/canvasKinds.js';
+import { canvasWriteConflict } from './canvasWriteAccess.js';
 import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
 import { getCanvasDocumentOptions } from './canvasDocumentOptions.js';
 import { createCanvasShareSource } from './canvasShare.js';
@@ -78,13 +79,17 @@ for (const kind of canvasKinds) {
 			const document = reference?.object;
 			if (!document || document.artifactKind !== kind) throw artifactUnavailable();
 			await document.ready;
+			if (document.isReadOnly) await document.retryWriteAccess();
+			if (document.isReadOnly) throw canvasWriteConflict();
+			let generation = document.writeGeneration;
 			if (kind === 'slides') await document.loadAllPages();
 			signal.throwIfAborted();
 			const current = document.model.value;
 			const { content, version } = freezeCanvasDocument(document.model);
 			// Undo can restore the identical object while the caller is awaiting media or archival.
 			const checkVersion = () => {
-				if (document.isDisposed || document.isBusy || document.hasExternalChange || document.model.version !== version) throw revisionConflict();
+				generation ??= document.writeGeneration;
+				if (document.isDisposed || document.isBusy || generation !== document.writeGeneration || document.hasExternalChange || document.model.version !== version) throw revisionConflict();
 			};
 			return await run({
 				content, format: 'ash-canvas-json', inspect: kind === 'design' || kind === 'slides' ? designView(content, current.resources) : undefined,

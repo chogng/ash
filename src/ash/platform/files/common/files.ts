@@ -91,6 +91,8 @@ export enum FileSystemProviderCapabilities {
 
 /** Selects creation or replacement and optionally checks the stored content revision. */
 export interface IFileWriteOptions {
+	/** A mounted provider may require its active storage generation in addition to the file revision. */
+	readonly writeGeneration?: string;
 	/** Explicit user retry; providers must reject it unless they own system elevation. */
 	readonly writeElevated?: boolean;
 	/** Explicit retry that makes an existing file writable without system elevation. */

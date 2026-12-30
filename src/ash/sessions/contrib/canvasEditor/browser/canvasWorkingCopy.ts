@@ -20,7 +20,9 @@ import { URI } from '../../../../base/common/uri.js';
 import { localize, localize2, type ILocalizedString } from '../../../../nls.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { ConfirmResult, IDialogService, IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { FileKind, FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
+import { IArtifactWriteService } from '../../../../platform/artifactCatalog/common/artifactWrites.js';
+import { CanvasWriteAccess, canvasWriteConflict } from './canvasWriteAccess.js';
+import { FileKind, FileNotFoundError, FileRevisionConflictError, IFileService } from '../../../../platform/files/common/files.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { canvasPreviewScene, documentFromShapes, maxSceneDuration, minSceneDuration, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAssetVersion, type CanvasVideoSource, type CanvasDocument, type CanvasShape } from '../common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../common/model/canvasShapes.js';
@@ -95,6 +97,10 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public readonly typeId = 'artifactCanvas';
 	public readonly backupKind = 'structuredDocument' as const;
 	public readonly backupContentType = 'application/vnd.ash.design+json';
+	private readonly access: CanvasWriteAccess;
+	private recovery?: Promise<void>;
+	public get isReadOnly(): boolean { return this.access.readOnly; }
+	public get writeGeneration() { return this.access.generation; }
 	private externalChange = false;
 	private externalCheckVersion = 0;
 	private readonly externalChangeEmitter = this._register(new Emitter<void>());
@@ -144,6 +150,8 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public get isRestoring(): boolean { return this.restoring; }
 	private get activeDocumentKey(): string { return canvasActiveDocumentKey(this.resource.path.slice(1)); }
 	public get saveStatus(): string {
+		if (this.isDirty && this.hasExternalChange) return localize('sessions.canvas.saveConflict', 'The saved canvas has changed. Save a copy to keep your edits.');
+		if (this.isReadOnly) return localize('sessions.canvas.savedSnapshot', 'Read-only. Reopen this canvas when the other window has finished editing.');
 		if (this.restoreFailed) { return localize('sessions.design.restoreFailed', 'Could not restore the design. Retry to reopen your saved work.'); }
 		if (this.restoring) { return localize('sessions.design.restoring', 'Restoring design…'); }
 		if (this.autoSaveError) { return localize('sessions.design.autoSaveFailed', 'Could not save changes. Your changes are still in the canvas.'); }
@@ -171,13 +179,22 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		super();
 		this.artifact = typeof input === 'string' ? undefined : input;
 		this.mode = input === legacySitesResource ? CanvasWorkspaceId.Design : typeof input === 'string' ? input : canvasModes[input.kind];
-		this.model = this._register(new CanvasModel(this.mode, measureCanvasText));
+		const writes = this.services.invokeFunction(accessor => accessor.getOptional(IArtifactWriteService));
+		this.access = this._register(new CanvasWriteAccess(writes, () => {
+			this.autoSaveTimer.clear();
+			this.changeEmitter.fire({ message: this.saveStatus });
+			this.labelChange.fire();
+		}));
+		if (writes) this._register(writes.onDidReconnect(() => { if (this.writeGeneration) void this.retryWriteAccess(); }));
+		this.model = this._register(new CanvasModel(this.mode, measureCanvasText, () => {
+			if (this.isReadOnly) throw canvasWriteConflict();
+		}));
 		if (this.artifact?.shapes) {
 			if (this.artifact.media) this.installMedia(this.artifact.media);
 			this.model.replace(documentFromShapes(this.artifact.shapes, { ...this.model.value, documentId: this.artifact.id, ...(this.artifact.title !== undefined && { title: this.artifact.title }), ...(this.artifact.resources && { resources: this.artifact.resources }) }, this.artifact.assets));
 		}
 		this.resource = typeof input === 'string' ? URI.from({ scheme: 'ash-artifacts', path: `/${input}` }) : managedArtifactResource(input.kind, input.id);
-		if (mainWindow.document.fonts) { this._register(addDisposableListener(mainWindow.document.fonts, 'loadingdone', () => { clearCanvasTextMeasurements(); this.model.refreshTextLayout(); })); }
+		if (mainWindow.document.fonts) { this._register(addDisposableListener(mainWindow.document.fonts, 'loadingdone', () => { clearCanvasTextMeasurements(); if (!this.isReadOnly) this.model.refreshTextLayout(); })); }
 		this.savedContent = this.artifact?.shapes?.length || this.artifact?.resources ? '' : this.model.serialized;
 		this.draftHome = artifactFilesRoot(profiles.currentProfile.location);
 		this._register(this.model.onDidChange(kind => { if (kind === 'replace') { this.libraryUpdates.clear(); } if (!isCanvasVectorGeometryReady() && this.model.shapeEntries.some(({ shape }) => shape.kind === 'group' && shape.booleanOperation)) { void loadCanvasVectorGeometry().then(() => { if (!this.isDisposed) { this.changeEmitter.fire({}); } }, error => { if (!this.isDisposed) { this.changeEmitter.fire({ message: String(error) }); } }); } this.contentChange.fire(); this.dirtyChange.fire(); }));
@@ -206,7 +223,8 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		const filename = this.file && !extUri.isEqualOrParent(this.file.resource, this.draftHome) ? basename(this.file.resource) : undefined;
 		return canvasDocumentName(this.model.value, this.artifactKind, filename);
 	}
-	public get isBusy(): boolean { return this.restoring || this.restoreFailed || (this.isFileOperationRunning && !this.autoSaveRunning); }
+	public get isFileBusy(): boolean { return this.restoring || this.restoreFailed || (this.isFileOperationRunning && !this.autoSaveRunning); }
+	public get isBusy(): boolean { return this.isReadOnly || this.isFileBusy; }
 	public get isDirty(): boolean {
 		const value = this.model.value;
 		if (this.artifact && !this.file && !value.shapes.length && !value.commentPins?.length && !value.assets.length && !value.background && !value.resources) return false;
@@ -287,7 +305,15 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		if (this.isDisposed || this.isBusy) throw new Error(this.saveStatus);
 		this.isFileOperationRunning = true;
 		try {
-			if (this.file) await this.files.delete(this.artifact.resource, 'ignore', 'recursive');
+			if (this.file) {
+				const lease = this.access.generation;
+				if (lease?.deletePackage) await lease.deletePackage(this.file.revision);
+				else {
+					const latest = await this.files.readFile(this.file.resource.joinPathSegment('manifest.json'));
+					if (this.isDisposed || this.isReadOnly || latest.revision !== this.file.revision) throw versionConflict();
+					await this.files.delete(this.artifact.resource, 'ignore', 'recursive');
+				}
+			}
 			// Unpublish and dispose the copy while writes are locked, before history cleanup yields.
 			retire();
 			try { await new ArtifactVersionHistory(this.files, this.draftHome, this.resource).remove(); }
@@ -303,12 +329,16 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	}
 	public backup(): string {
 		const document = this.model.value;
-		return JSON.stringify({ manifest: this.model.serialized, media: Object.fromEntries(document.assets.flatMap(asset => assetFiles(asset).map(version => [version.sha256, encodeBase64(VSBuffer.wrap(this.readMedia(version)))]))) });
+		return JSON.stringify({ manifest: this.model.serialized, baseRevision: this.file?.revision, media: Object.fromEntries(document.assets.flatMap(asset => assetFiles(asset).map(version => [version.sha256, encodeBase64(VSBuffer.wrap(this.readMedia(version)))]))) });
 	}
 	public restoreBackup(content: string): void {
+		if (this.isReadOnly) throw canvasWriteConflict();
+		if (this.isRestoring || this.restoreFailed) throw versionConflict();
 		const value: unknown = JSON.parse(content);
-		if (!isRecord(value) || typeof value.manifest !== 'string' || !isRecord(value.media) || Object.keys(value).some(key => key !== 'manifest' && key !== 'media')) { throw new TypeError(localize('sessions.design.invalidBackup', 'Invalid design backup')); }
+		if (!isRecord(value) || typeof value.manifest !== 'string' || !isRecord(value.media) || (value.baseRevision !== undefined && typeof value.baseRevision !== 'string') || Object.keys(value).some(key => key !== 'manifest' && key !== 'media' && key !== 'baseRevision')) { throw new TypeError(localize('sessions.design.invalidBackup', 'Invalid design backup')); }
 		const document = parseCanvasDocument(value.manifest);
+		if (this.artifact && document.documentId !== this.artifact.id) throw versionConflict();
+		if (this.file && value.baseRevision !== undefined && this.file.revision !== value.baseRevision) throw versionConflict();
 		if (document.mode !== this.mode) { throw new TypeError(localize('sessions.artifacts.wrongMode', 'This document belongs to {0}. Open it in that Artifacts mode.', getArtifactTitle(document.mode))); }
 		const media = new Map<string, Uint8Array>();
 		for (const asset of document.assets) {
@@ -541,7 +571,23 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 
 	/** Returns a shutdown/open veto, including a cancelled or failed save. */
 	public async confirmDiscard(): Promise<boolean> {
-		if (this.automaticallySaves) { return !(await this.flushAutoSave()); }
+		if (this.automaticallySaves) {
+			if (await this.flushAutoSave()) return false;
+			if ((!this.isReadOnly && !this.hasExternalChange) || !this.isDirty || !this.file) return true;
+			const version = this.model.version;
+			const { confirmed } = await this.dialogs.confirm({
+				message: localize('sessions.canvas.saveBeforeClose', 'Save your edits in a separate copy before closing?'),
+				detail: localize('sessions.canvas.saveBeforeCloseDetail', 'The original canvas cannot be updated from this window.'),
+				primaryButton: this.copyTitle.value,
+			});
+			if (!confirmed || this.isDisposed || this.model.version !== version) return true;
+			if (!await this.saveCopy() || this.model.version !== version) return true;
+			// Only discard the local overlay after the recovery package is durable.
+			this.autoSaveError = false;
+			if (this.access.coordinated) this.access.suspend();
+			this.model.replace(parseCanvasDocument(this.savedContent));
+			return false;
+		}
 		if (this.isFileOperationRunning) { return true; }
 		if (!this.isDirty) { return false; }
 		this.isFileOperationRunning = true;
@@ -560,7 +606,8 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 
 	public async openDocument(): Promise<void> {
 		if (this.artifact) { return; }
-		if (await this.confirmDiscard()) { return; }
+		// Opening another document must leave a failed save in place for retry.
+		if (this.automaticallySaves ? !await this.flushAutoSave() : await this.confirmDiscard()) { return; }
 		this.isFileOperationRunning = true;
 		this.changeEmitter.fire({});
 		try {
@@ -583,6 +630,10 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		if (!isPackage && this.workspaceOptions?.packageRequiredMessage) {
 			throw new TypeError(this.workspaceOptions.packageRequiredMessage.value);
 		}
+		const root = isPackage ? selected : dirname(selected);
+		const attached = isPackage || basename(selected) === 'manifest.json';
+		using reserved = attached ? await this.access.reserve(root) : undefined;
+		this.lifetime.signal.throwIfAborted();
 		const read = await this.files.readFile(isPackage ? selected.joinPathSegment('manifest.json') : selected);
 		this.lifetime.signal.throwIfAborted();
 		const document = parseCanvasDocument(read.content);
@@ -590,25 +641,27 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		if (this.artifact && document.documentId !== this.artifact.id) {
 			throw new TypeError(localize('sessions.design.invalidDocument', 'Invalid design document'));
 		}
-		const root = isPackage ? selected : dirname(selected);
 		const media = await this.readDocumentMedia(document, root);
 		if (this.isDisposed) { return; }
 		this.model.replace(document, () => {
-			this.file = isPackage || basename(selected) === 'manifest.json' ? { resource: root, revision: read.revision } : undefined;
+			if (reserved) reserved.adopt();
+			else this.access.clear();
+			this.file = attached ? { resource: root, revision: read.revision } : undefined;
 			this.media = media;
 			this.savedContent = this.automaticallySaves && !this.file ? '' : this.model.serialized;
 			this.setExternalChange(false);
 			this.labelChange.fire();
 		});
-		this.changeEmitter.fire({ message: localize('sessions.design.opened', 'Opened {0}', basename(isPackage ? selected : read.resource)) });
+		this.changeEmitter.fire({ message: this.isReadOnly ? this.saveStatus : localize('sessions.design.opened', 'Opened {0}', basename(isPackage ? selected : read.resource)) });
 	}
 
 	/** Saved manifests share immutable, hash-verified media in the artifact package. */
 	public async restoreVersion(content: string, expected: string): Promise<void> {
 		const document = parseCanvasDocument(content);
 		if (!this.artifact || document.mode !== this.mode || document.documentId !== this.artifact.id || this.model.version !== expected || document.artifactId !== this.model.value.artifactId) throw versionConflict();
+		const generation = this.writeGeneration;
 		const media = await this.readDocumentMedia(document, this.artifact.resource);
-		if (this.isDisposed || this.isBusy || this.hasExternalChange || this.model.version !== expected) throw versionConflict();
+		if (this.isDisposed || this.isBusy || generation !== this.writeGeneration || this.hasExternalChange || this.model.version !== expected) throw versionConflict();
 		this.model.replace(document, () => this.installMedia(media));
 		if (!await this.flushAutoSave()) throw new Error(this.saveStatus);
 	}
@@ -635,10 +688,10 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		return this.persistDocument(target, false, !!this.artifact);
 	}
 
-	public async saveCopy(): Promise<void> {
+	public async saveCopy(): Promise<boolean> {
 		await this.ready;
 		await this.autoSavePromise;
-		if (this.isBusy) { return; }
+		if (this.isFileBusy || this.isDisposed) { return false; }
 		const resource = await this.fileDialogs.showSaveDialog({
 			title: this.copyTitle.value,
 			defaultUri: this.workspace.getWorkspace().folders[0]?.uri.joinPathSegment(getCanvasDocumentOptions(this.kind)?.copyFilename ?? 'design.ash-design'),
@@ -646,8 +699,9 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		});
 		if (resource && !this.isDisposed) {
 			await this.autoSavePromise;
-			await this.persistDocument(resource, false, true);
+			return this.persistDocument(resource, false, true);
 		}
+		return false;
 	}
 
 	private async persistDocument(target?: URI, automatic = false, copyOnly = false, pinned?: CanvasWorkingCopy['pinnedSave']): Promise<boolean> {
@@ -658,13 +712,24 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			const resource = target ?? this.file?.resource ?? await this.fileDialogs.showSaveDialog({ title: this.workspaceOptions?.saveTitle?.value ?? localize('sessions.artifacts.save', 'Save document'), defaultUri: this.workspace.getWorkspace().folders[0]?.uri.joinPathSegment(`${this.mode}.ash-design`), filters: [{ name: localize('sessions.design.fileType', 'Ash design'), extensions: ['ash-design'] }] });
 			if (!resource || this.isDisposed) { return false; }
 			const currentResource = this.artifact?.resource ?? this.file?.resource;
+			if (this.isReadOnly && currentResource && extUri.isEqual(currentResource, resource)) throw canvasWriteConflict();
 			if (copyOnly && currentResource && extUri.isEqual(currentResource, resource)) {
 				throw new Error(localize('sessions.design.copySameLocation', 'Choose a different location for the copy.'));
 			}
+			using reserved = await this.access.reserve(resource);
+			reserved.check();
 			const isCopy = copyOnly || !!this.file && !extUri.isEqual(this.file.resource, resource);
+			const manifest = resource.joinPathSegment('manifest.json');
+			let expectedRevision = this.file && extUri.isEqual(this.file.resource, resource) ? this.file.revision : undefined;
+			const first = this.artifact && !this.file && !copyOnly;
+			if (!first && expectedRevision === undefined) {
+				try { expectedRevision = (await this.files.readFile(manifest)).revision; }
+				catch (error) { if (!(error instanceof FileNotFoundError)) { throw error; } }
+			}
 			if (isCopy) await this.loadAllPages();
 			const snapshot = isCopy ? documentFromShapes(this.model.value.shapes, { ...this.model.value, documentId: generateUuid() }, this.model.value.assets) : pinned?.document ?? this.model.value;
 			const content = isCopy ? serializeCanvasDocument(snapshot) : pinned?.content ?? this.model.serialized;
+			reserved.check();
 			await this.files.createDirectory(resource);
 			await this.files.createDirectory(resource.joinPathSegment('assets'));
 			for (const asset of snapshot.assets) {
@@ -677,24 +742,18 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 					catch (error) { if (!(error instanceof FileNotFoundError)) { throw error; } }
 					if (exists) {
 						if (await artifactDigest((await this.files.readFileBytes(target)).bytes) !== version.sha256) { throw new Error(localize('sessions.design.mediaCorrupt', 'Media content does not match its saved version: {0}', asset.name)); }
-					} else { await this.files.writeFileBytes(target, bytes); }
+					} else { await this.files.writeFileBytes(target, bytes, { create: true, overwrite: false, ...reserved.check() }); }
 				}
 			}
-			const manifest = resource.joinPathSegment('manifest.json');
-			let expectedRevision = this.file && extUri.isEqual(this.file.resource, resource) ? this.file.revision : undefined;
-			const first = this.artifact && !this.file && !copyOnly;
-			if (!first && expectedRevision === undefined) {
-				try { expectedRevision = (await this.files.readFile(manifest)).revision; }
-				catch (error) { if (!(error instanceof FileNotFoundError)) { throw error; } }
-			}
-			const result = first
-				? await this.files.writeFile({ resource: manifest, content }, { create: true, overwrite: false })
-				: await this.files.writeFile({ resource: manifest, content, expectedRevision });
+			const result = await this.files.writeFile({ resource: manifest, content, expectedRevision }, {
+				create: expectedRevision === undefined, overwrite: expectedRevision !== undefined, ...reserved.check(),
+			});
 			if (this.isDisposed) { return false; }
 			if (copyOnly) {
 				this.changeEmitter.fire({ message: localize('sessions.design.saved', 'Saved {0}', basename(resource)) });
 				return true;
 			}
+			reserved.adopt();
 			this.file = { resource, revision: result.revision };
 			this.labelChange.fire();
 			this.setExternalChange(false);
@@ -707,6 +766,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			if (this.isDirty) { this.scheduleAutoSave(); }
 			return !this.isDirty;
 		} catch (error) {
+			if (error instanceof FileRevisionConflictError && this.file && !copyOnly && (!target || extUri.isEqual(target, this.file.resource))) this.setExternalChange(true);
 			if (automatic) {
 				this.autoSaveError = true;
 				this.changeEmitter.fire({ message: this.saveStatus, autoSave: automatic });
@@ -719,11 +779,63 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	}
 
 	private scheduleAutoSave(): void {
-		if (!this.automaticallySaves || this.restoring || this.restoreFailed || this.isDisposed) { return; }
+		if (!this.automaticallySaves || this.isReadOnly || this.restoring || this.restoreFailed || this.isDisposed) { return; }
 		this.autoSaveTimer.value = disposableWindowTimeout(mainWindow, () => {
 			this.autoSaveTimer.clear();
 			void this.flushAutoSave();
 		}, 250);
+	}
+
+	/** Reconcile the saved revision before resuming after a disconnect or owner handoff. */
+	public async releaseWriteAccess(): Promise<void> {
+		if (this.isDisposed || !this.access.coordinated) return;
+		await this.ready;
+		if (this.isDisposed || this.isReadOnly || this.restoreFailed || !await this.flushAutoSave()) return;
+		if (!this.isDisposed && this.file && !this.isDirty && !this.isFileOperationRunning) this.access.suspend();
+	}
+
+	public retryWriteAccess(): Promise<void> {
+		if (!this.isReadOnly || this.isDisposed || !this.file) return Promise.resolve();
+		return this.recovery ??= this.recoverOwnership().finally(() => { this.recovery = undefined; });
+	}
+
+	private async recoverOwnership(): Promise<void> {
+		await this.ready;
+		await this.autoSavePromise;
+		const file = this.file;
+		if (!file || this.isDisposed || !this.isReadOnly || this.isFileOperationRunning) return;
+		try {
+			using reserved = await this.access.reserve(file.resource);
+			if (!reserved.lease?.valid) return;
+			const latest = await this.files.readFile(file.resource.joinPathSegment('manifest.json'));
+			if (this.isDisposed || this.file !== file) return;
+			reserved.check();
+			if (latest.revision !== file.revision) {
+				if (this.isDirty) { this.setExternalChange(true); return; }
+				const next = parseCanvasDocument(latest.content);
+				if (next.documentId !== this.model.value.documentId || next.mode !== this.mode) throw versionConflict();
+				const media = await this.readDocumentMedia(next, file.resource);
+				if (this.isDisposed || this.file !== file || this.isDirty) return;
+				reserved.check();
+				this.model.replace(next, () => {
+					this.file = { resource: file.resource, revision: latest.revision };
+					this.media = media;
+					this.savedContent = this.model.serialized;
+					reserved.adopt();
+				});
+			} else {
+				reserved.adopt();
+			}
+			this.setExternalChange(false);
+			if (this.isDirty || this.autoSaveError) this.scheduleAutoSave();
+		} catch {
+			// Keep the current projection and its backup available for a later retry.
+		} finally {
+			if (!this.isDisposed) {
+				this.labelChange.fire();
+				this.changeEmitter.fire({ message: this.saveStatus });
+			}
+		}
 	}
 
 	/** Pin the accepted tool root before listeners can submit another user edit. */
@@ -744,6 +856,11 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		this.autoSaveTimer.clear();
 		await this.ready;
 		if (this.isDisposed) { return false; }
+		if (this.isReadOnly) {
+			if (!this.isDirty && !this.autoSaveError) return true;
+			await this.retryWriteAccess();
+			if (this.isReadOnly || this.isDisposed) return false;
+		}
 		if (this.restoreFailed) {
 			const active = this.artifact?.resource.toString() ?? readArtifactState(this.storage, this.activeDocumentKey);
 			if (active) { await this.restoreAutoSavedDocument(active); }
@@ -753,7 +870,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		if (!this.automaticallySaves || this.isDisposed) { return !this.isDirty; }
 		const operation = async (): Promise<boolean> => {
 			while (this.fileOperation) { await this.fileOperation.p; }
-			while (!this.isDisposed && this.automaticallySaves && (this.pinnedSave || this.isDirty || this.autoSaveError)) {
+			while (!this.isDisposed && !this.isReadOnly && this.automaticallySaves && (this.pinnedSave || this.isDirty || this.autoSaveError)) {
 				this.autoSaveRunning = true;
 				const resource = this.file?.resource ?? this.artifact?.resource ?? URI.joinPath(this.draftHome, `${this.model.value.documentId}.ash-design`);
 				const pinned = this.pinnedSave;
