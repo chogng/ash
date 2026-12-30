@@ -123,7 +123,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public readonly onDidChangeContent = this.contentChange.event;
 	public readonly onDidChangeDirty = this.dirtyChange.event;
 	private file: { resource: URI; revision: string; } | undefined;
-	private savedContent: string;
+	private readonly saved = this._register(new MutableDisposable<ReturnType<CanvasModel['checkpoint']>>());
 	private fileOperation: DeferredPromise<void> | undefined;
 	private get isFileOperationRunning(): boolean { return this.fileOperation !== undefined; }
 	private set isFileOperationRunning(running: boolean) {
@@ -195,7 +195,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		}
 		this.resource = typeof input === 'string' ? URI.from({ scheme: 'ash-artifacts', path: `/${input}` }) : managedArtifactResource(input.kind, input.id);
 		if (mainWindow.document.fonts) { this._register(addDisposableListener(mainWindow.document.fonts, 'loadingdone', () => { clearCanvasTextMeasurements(); if (!this.isReadOnly) this.model.refreshTextLayout(); })); }
-		this.savedContent = this.artifact?.shapes?.length || this.artifact?.resources ? '' : this.model.serialized;
+		if (!this.artifact?.shapes?.length && !this.artifact?.resources) this.saved.value = this.model.checkpoint();
 		this.draftHome = artifactFilesRoot(profiles.currentProfile.location);
 		this._register(this.model.onDidChange(kind => { if (kind === 'replace') { this.libraryUpdates.clear(); } if (!isCanvasVectorGeometryReady() && this.model.shapeEntries.some(({ shape }) => shape.kind === 'group' && shape.booleanOperation)) { void loadCanvasVectorGeometry().then(() => { if (!this.isDisposed) { this.changeEmitter.fire({}); } }, error => { if (!this.isDisposed) { this.changeEmitter.fire({ message: String(error) }); } }); } this.contentChange.fire(); this.dirtyChange.fire(); }));
 		this._register(this.onDidChange(() => this.dirtyChange.fire()));
@@ -229,7 +229,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public get isDirty(): boolean {
 		const value = this.model.value;
 		if (this.artifact && !this.file && !value.shapes.length && !value.commentPins?.length && !value.assets.length && !value.background && !value.resources) return false;
-		return this.model.serialized !== this.savedContent;
+		return !this.saved.value?.matches();
 	}
 
 	private readonly pageReads = new TaskQueue();
@@ -507,7 +507,12 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 
 	public async save(signal: AbortSignal): Promise<void> { signal.throwIfAborted(); if (this.automaticallySaves) { await this.flushAutoSave(); } else { await this.saveDocument(); } }
 	public async saveAs(resource: URI, signal: AbortSignal): Promise<void> { signal.throwIfAborted(); await this.saveDocument(resource); }
-	public async revert(signal: AbortSignal): Promise<void> { signal.throwIfAborted(); this.model.replace(parseCanvasDocument(this.savedContent)); }
+	private restoreSavedDocument(): void {
+		const saved = this.saved.value;
+		if (saved) this.model.replace(saved.document);
+	}
+
+	public async revert(signal: AbortSignal): Promise<void> { signal.throwIfAborted(); this.restoreSavedDocument(); }
 
 	public async exportDocument(output?: 'png' | CanvasExport): Promise<void> {
 		await this.ready;
@@ -586,7 +591,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			// Only discard the local overlay after the recovery package is durable.
 			this.autoSaveError = false;
 			if (this.access.coordinated) this.access.suspend();
-			this.model.replace(parseCanvasDocument(this.savedContent));
+			this.restoreSavedDocument();
 			return false;
 		}
 		if (this.isFileOperationRunning) { return true; }
@@ -649,7 +654,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			else this.access.clear();
 			this.file = attached ? { resource: root, revision: read.revision } : undefined;
 			this.media = media;
-			this.savedContent = this.automaticallySaves && !this.file ? '' : this.model.serialized;
+			this.saved.value = this.automaticallySaves && !this.file ? undefined : this.model.checkpoint();
 			this.setExternalChange(false);
 			this.labelChange.fire();
 		});
@@ -760,7 +765,8 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			this.setExternalChange(false);
 			if (isCopy) { this.model.changeIdentity(snapshot.documentId); }
 			await this.rememberDocument();
-			this.savedContent = content;
+			if (this.isDisposed) { return false; }
+			this.saved.value = this.model.checkpoint({ document: snapshot, content });
 			this.autoSaveError = false;
 			this.changeEmitter.fire(automatic ? { autoSave: true } : { message: localize('sessions.design.saved', 'Saved {0}', basename(resource)) });
 			// The first save can attach the file after a later edit has already arrived.
@@ -822,7 +828,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 				this.model.replace(next, () => {
 					this.file = { resource: file.resource, revision: latest.revision };
 					this.media = media;
-					this.savedContent = this.model.serialized;
+					this.saved.value = this.model.checkpoint();
 					reserved.adopt();
 				});
 			} else {

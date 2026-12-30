@@ -29,14 +29,15 @@ try {
 	});
 	await page.goto('http://localhost/');
 	const smoke = process.argv.includes('--smoke');
+	const saved = process.argv.includes('--saved');
 	console.log({ cpu: cpus()[0].model, chromium: browser.version(), wasmBytes: wasm.length, baseline: historical?.baseline });
-	for (const features of process.argv.includes('--features') ? [true] : [false, true]) {
+	for (const features of saved || process.argv.includes('--features') ? [true] : [false, true]) {
 		const sizes = features ? [100, 500] : [1000, 10000];
 		for (const size of smoke ? [features ? 10 : 100] : sizes) {
-			const rows = await page.evaluate(async ({ size, rounds, historical, features }) => {
+			const rows = await page.evaluate(async ({ size, rounds, historical, features, saved }) => {
 				const { compare } = await import('/page.js');
-				return compare(size, rounds, historical ? await import('/baseline.js') : undefined, features);
-			}, { size, rounds: smoke ? 1 : 9, historical: !!baseline, features });
+				return compare(size, rounds, historical ? await import('/baseline.js') : undefined, features, saved);
+			}, { size, rounds: smoke ? 1 : 9, historical: !!baseline, features, saved });
 			console.table(rows);
 			if (!features) console.log(await page.evaluate(async size => (await import('/page.js')).compareScene(size), size));
 		}

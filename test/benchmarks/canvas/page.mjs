@@ -150,7 +150,36 @@ function measureFeature(initial, ts) {
 	return { moved, open: opened - start, drag1000: movedAt - moving, projection: projected - projectedAt, commit: gesture - commit, undo: restored - gesture, ...picks };
 }
 
-export function compare(size, rounds, baseline, features = false) {
+// Exercise the working copy's saved-state policy separately. Both older
+// engines captured the serialized manifest on open and compared it on edits.
+// Include a real export so deferring that work cannot hide its cost.
+function measureSaved(initial, ts) {
+	const engine = ts ?? { CanvasModel, parseCanvasDocument, DocumentCommands, measureCanvasText, clearCanvasTextMeasurements };
+	engine.clearCanvasTextMeasurements();
+	const start = performance.now();
+	using document = new engine.CanvasModel(canvasModes.design, engine.measureCanvasText);
+	document.replace(engine.parseCanvasDocument(initial));
+	using saved = document.checkpoint?.();
+	const content = saved ? undefined : document.serialized;
+	const dirty = () => saved ? !saved.matches() : document.serialized !== content;
+	using scene = ts ? undefined : new WasmCanvasScene();
+	const target = document.shapeEntries.find(entry => !entry.shape.children).shape;
+	scene?.update(document.value.shapes, document.version);
+	if (dirty()) throw new Error('Opened file is dirty');
+	const opened = performance.now();
+	new engine.DocumentCommands(document).updateShapes([{ ...target, y: 18 }]);
+	if (!dirty()) throw new Error('Edit was lost');
+	const edited = performance.now();
+	const moved = document.serialized;
+	const exported = performance.now();
+	document.undo();
+	if (dirty()) throw new Error('Undo did not restore the checkpoint');
+	const undone = performance.now();
+	if (document.serialized !== initial || moved === initial) throw new Error('Saved bytes diverged');
+	return { moved, open: opened - start, edit: edited - opened, firstExport: exported - edited, throughExport: exported - start, undo: undone - exported };
+}
+
+export function compare(size, rounds, baseline, features = false, saved = false) {
 	const results = [];
 	for (const kind of features ? workloads : canvasKinds) {
 		const initial = features ? featureInput(kind, size, template) : input(kind, size);
@@ -160,7 +189,7 @@ export function compare(size, rounds, baseline, features = false) {
 			let expected;
 			for (const name of engines.reverse()) {
 				const ts = name === 'P0 TS' ? baseline : undefined;
-				const { moved, ...times } = features ? measureFeature(initial, ts) : measure(kind, initial, ts);
+				const { moved, ...times } = saved ? measureSaved(initial, ts) : features ? measureFeature(initial, ts) : measure(kind, initial, ts);
 				if (expected && expected !== moved) throw new Error('Saved bytes differ from P0');
 				expected = moved;
 				if (i) samples.get(name).push(times);

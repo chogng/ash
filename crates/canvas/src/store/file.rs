@@ -98,7 +98,7 @@ impl Serialize for Layer {
     }
 }
 
-#[derive(Clone, PartialEq)]
+#[derive(Clone)]
 pub(super) struct Root {
     header: Arc<Value>,
     layers: Vec<Arc<Layer>>,
@@ -106,7 +106,14 @@ pub(super) struct Root {
     index: Arc<Index>,
 }
 
-#[derive(PartialEq)]
+// Ownership is derived from the ordered records. Comparing the index again
+// would walk every ID, even if an edit reused the whole table.
+impl PartialEq for Root {
+    fn eq(&self, other: &Self) -> bool {
+        self.header == other.header && self.same_layers(other, Layer::eq)
+    }
+}
+
 struct Index {
     slots: HashMap<String, usize>,
     parents: Vec<Option<usize>>,
@@ -159,7 +166,34 @@ impl TableCache {
     }
 }
 
+// Compare persisted bytes only for records with different identities. A
+// packed path can be edited back to its original values as an ordinary
+// record. Value equality alone also ignores the order of object fields.
+fn same_layer_bytes(a: &Layer, b: &Layer) -> bool {
+    if let (Layer::Path(left), Layer::Path(right)) = (a, b)
+        && left.shares_geometry(right)
+    {
+        return codec::Writer::same_value(&left.fields, &right.fields);
+    }
+    codec::Writer::same_value(a, b)
+}
+
 impl Root {
+    fn same_layers(&self, other: &Self, equal: impl Fn(&Layer, &Layer) -> bool) -> bool {
+        self.layers.len() == other.layers.len()
+            && self
+                .layers
+                .iter()
+                .zip(&other.layers)
+                .all(|(a, b)| Arc::ptr_eq(a, b) || equal(a, b))
+    }
+
+    pub(super) fn same_file(&self, other: &Self) -> bool {
+        self.same_layers(other, same_layer_bytes)
+            && (Arc::ptr_eq(&self.header, &other.header)
+                || codec::Writer::same_value(self.header.as_ref(), other.header.as_ref()))
+    }
+
     pub(super) fn shared_paths(&self) -> Vec<(usize, Arc<[Region]>)> {
         self.layers
             .iter()
@@ -308,6 +342,28 @@ impl Root {
             validate_shape(&change, assets)?;
             if let Some(children) = children {
                 change["children"] = children.clone();
+            }
+            // A null node list borrows both contours from the checked base.
+            // Full writes and newly drawn paths can still use ordinary JSON.
+            if slot.kind() == "path" && change.get("nodes") == Some(&Value::Null) {
+                let old = slot.record().ok_or_else(invalid)?;
+                if old.get("network").is_some()
+                    || change.get("network").is_some()
+                    || !change["subpaths"].is_null()
+                    || old.get("subpaths").is_some() != change.get("subpaths").is_some()
+                {
+                    return Err(invalid());
+                }
+                change["nodes"] = old.get("nodes").ok_or_else(invalid)?.clone();
+                if let Some(subpaths) = old.get("subpaths") {
+                    change["subpaths"] = subpaths.clone();
+                }
+                if let Layer::Path(path) = slot.as_ref() {
+                    if change != path.fields {
+                        *slot = Arc::new(Layer::Path(path.with_fields(change)));
+                    }
+                    continue;
+                }
             }
             *slot = layer(Some(slot), change);
         }

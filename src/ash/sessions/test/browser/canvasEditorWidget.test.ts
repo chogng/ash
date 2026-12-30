@@ -6053,6 +6053,27 @@ test('Design automatically saves an untitled draft and restores its document and
 	assert.equal((await fixture.readActive()).shapes.length, 2);
 });
 
+test('Design compares the saved document across edits, undo, redo and revert', async () => {
+	using fixture = new AutoSaveFixture();
+	const document = fixture.createDocument();
+	await document.ready;
+	document.model.setTitle('Original');
+	assert.equal(await document.flushAutoSave(), true);
+	document.model.setTitle('Modified');
+	assert.equal(document.isDirty, true);
+	document.model.undo();
+	assert.equal(document.isDirty, false);
+	document.model.redo();
+	assert.equal(document.isDirty, true);
+	document.model.setTitle('Original');
+	assert.equal(document.isDirty, false);
+	document.model.setTitle('Discard');
+	await document.revert(new AbortController().signal);
+	assert.equal(document.model.value.title, 'Original');
+	assert.equal(document.isDirty, false);
+	assert.equal(document.model.canUndo, false);
+});
+
 test('Design drains edits made during saving without interrupting editing or asking for a path', async () => {
 	using fixture = new AutoSaveFixture();
 	const document = fixture.createDocument();

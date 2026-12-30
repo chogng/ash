@@ -492,6 +492,80 @@ function parsePoint(value: unknown): CanvasPoint {
 	return { x: value.x, y: value.y };
 }
 
+const pathOptions = Object.entries({ fillRule: ['nonzero', 'evenodd'], strokeCap: ['butt', 'round', 'square'], strokeAlignment: ['center', 'inside', 'outside'], strokeJoin: ['miter', 'round', 'bevel'] });
+// Scalar styles and contours are fully owned by the reader. Other path
+// properties can contain caller-owned data and need the general snapshot.
+const contourKeys = ['nodes', 'closed', 'strokeWidth', 'subpaths', 'cornerSmoothing', 'stroke', ...pathOptions.map(([key]) => key)];
+const simplePathKeys = new Set(['id', 'kind', 'x', 'y', 'width', 'height', 'rotation', 'fill', ...contourKeys]);
+
+function parseNodes(value: unknown): readonly CanvasPathNode[] {
+	if (!Array.isArray(value) || value.length < 2 || value.length > 10000) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
+	// Parsing owns these new records. Freeze them here so the immutable
+	// projection can share both the primary contour and its subpaths.
+	let plain = true;
+	const nodes = value.map((node: unknown): CanvasPathNode => {
+		if (!isRecord(node)) throw new TypeError(localize('sessions.design.invalidPathNode', 'Invalid design path node'));
+		// The common anchor has no optional vertex fields. Avoid copying it
+		// through a rest object, while preserving noncanonical key order.
+		const keys = Object.keys(node);
+		if (keys.length === 4 && keys[0] === 'x' && keys[1] === 'y' && isFiniteNumber(node.x) && isFiniteNumber(node.y)) {
+			return Object.freeze({ x: node.x, y: node.y, incoming: Object.freeze(parsePoint(node.incoming)), outgoing: Object.freeze(parsePoint(node.outgoing)) });
+		}
+		plain = false;
+		const { incoming, outgoing, ...vertex } = node;
+		if (!isCanvasVertex(vertex)) throw new TypeError(localize('sessions.design.invalidPathNode', 'Invalid design path node'));
+		return Object.freeze({ ...vertex, incoming: Object.freeze(parsePoint(incoming)), outgoing: Object.freeze(parsePoint(outgoing)) });
+	});
+	if (plain) plainContours.add(nodes);
+	snapshots.add(nodes);
+	return Object.freeze(nodes);
+}
+
+function parsePath(value: Record<string, unknown>, geometry: CanvasShapeGeometry): Extract<CanvasShape, { kind: 'path'; }> {
+	if ((!value.network && typeof value.closed !== 'boolean') || !isFiniteNumber(value.strokeWidth) || value.strokeWidth < 0) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
+	const properties: Record<string, unknown> = {};
+	if (value.connector !== undefined) {
+		const connector = value.connector;
+		if (!isRecord(connector) || typeof connector.from !== 'string' || !isUUID(connector.from) || typeof connector.to !== 'string' || !isUUID(connector.to) || connector.from === connector.to || Object.keys(connector).length !== 2 || value.network || value.closed || value.subpaths) {
+			throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path'));
+		}
+		properties.connector = { from: connector.from, to: connector.to };
+	}
+	if (value.cornerSmoothing !== undefined) { if (!isFiniteNumber(value.cornerSmoothing) || value.cornerSmoothing < 0 || value.cornerSmoothing > 1) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } properties.cornerSmoothing = value.cornerSmoothing; }
+	for (const [key, options] of pathOptions) {
+		if (value[key] !== undefined) { if (!isCanvasOption(value[key], options)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } properties[key] = value[key]; }
+	}
+	if (value.stroke !== undefined) { if (!isCanvasColor(value.stroke)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } properties.stroke = value.stroke; }
+	if (value.dashArray !== undefined) { if (!Array.isArray(value.dashArray) || value.dashArray.length > 32 || value.dashArray.some(n => !isFiniteNumber(n) || n < .01)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } properties.dashArray = value.dashArray; }
+	if (value.widthPoints !== undefined) {
+		const ids = new Set<string>();
+		if (!Array.isArray(value.widthPoints) || value.widthPoints.length > 1000) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
+		properties.widthPoints = value.widthPoints.map(point => {
+			if (!isRecord(point) || Object.keys(point).some(key => !['id', 'contour', 'position', 'width', 'slope'].includes(key)) || typeof point.id !== 'string' || !isUUID(point.id) || ids.has(point.id) || !Number.isInteger(point.contour) || Number(point.contour) < 0 || !isFiniteNumber(point.position) || point.position < 0 || point.position > 1 || !isFiniteNumber(point.width) || point.width < 0 || point.width > 10000 || point.slope !== undefined && !isFiniteNumber(point.slope)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
+			ids.add(point.id); return { id: point.id, contour: Number(point.contour), position: point.position, width: point.width, ...(point.slope !== undefined ? { slope: point.slope } : {}) };
+		});
+	}
+	if (value.subpaths !== undefined) {
+		if (!Array.isArray(value.subpaths) || value.subpaths.length > 1000) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
+		const contours = value.subpaths.map((contour): CanvasPathContour => {
+			if (!isRecord(contour) || typeof contour.closed !== 'boolean' || Object.keys(contour).some(key => !['nodes', 'closed', 'fill'].includes(key))) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
+			if (contour.fill !== undefined && !isCanvasColor(contour.fill)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
+			return Object.freeze({ nodes: parseNodes(contour.nodes), closed: contour.closed, ...(contour.fill ? { fill: contour.fill as string } : {}) });
+		});
+		snapshots.add(contours);
+		properties.subpaths = Object.freeze(contours);
+	}
+	let shape: Extract<CanvasShape, { kind: 'path'; }>;
+	if (value.network !== undefined) {
+		if (value.subpaths !== undefined || value.nodes !== undefined && (!Array.isArray(value.nodes) || value.nodes.length) || value.closed !== undefined && value.closed !== false) { throw new TypeError(localize('sessions.design.invalidNetwork', 'Invalid vector network')); }
+		shape = { ...geometry, ...properties, kind: 'path', network: parseCanvasVectorNetwork(value.network), nodes: [], closed: false, strokeWidth: value.strokeWidth };
+	} else { shape = { ...geometry, ...properties, kind: 'path', nodes: parseNodes(value.nodes), closed: value.closed as boolean, strokeWidth: value.strokeWidth }; }
+	const contourCount = shape.network ? canvasNetworkStrokeContours(shape.network).length : 1 + (shape.subpaths?.length ?? 0);
+	if (shape.widthPoints?.some(point => point.contour >= contourCount)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
+	if (shape.nodes.length + (shape.subpaths?.reduce((sum, contour) => sum + contour.nodes.length, 0) ?? 0) > 10000) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
+	return shape;
+}
+
 function parseShape(value: unknown, ids: Set<string>, readObject?: (id: unknown) => CanvasShape): CanvasShape {
 	if (!isRecord(value) || typeof value.id !== 'string' || (!readObject && (!isUUID(value.id) || ids.has(value.id)))
 		|| !isFiniteNumber(value.x) || !isFiniteNumber(value.y) || !isFiniteNumber(value.rotation)
@@ -507,6 +581,12 @@ function parseShape(value: unknown, ids: Set<string>, readObject?: (id: unknown)
 		const shape = Object.freeze({ id, x, y, width, height, rotation, fill, kind });
 		snapshots.add(shape);
 		return shape;
+	}
+	if (value.kind === 'path' && Object.keys(value).every(key => simplePathKeys.has(key))) {
+		const { id, x, y, width, height, rotation, fill } = value;
+		const shape = parsePath(value, { id, x, y, width, height, rotation, fill });
+		snapshots.add(shape);
+		return Object.freeze(shape);
 	}
 	if ((value.sourceId !== undefined && (typeof value.sourceId !== 'string' || !isUUID(value.sourceId))) || (value.overrides !== undefined && (!Array.isArray(value.overrides) || new Set(value.overrides).size !== value.overrides.length || value.overrides.some(field => !isCanvasOverride(field))))) { throw new TypeError(localize('sessions.design.invalidComponent', 'Invalid component or instance')); }
 	if (value.blendMode !== undefined && value.blendMode !== 'pass-through' && !canvasBlendModes.includes(value.blendMode as CanvasBlendMode)) { throw new TypeError(localize('sessions.design.invalidPaint', 'Invalid design fill, gradient, or blend mode')); }
@@ -527,67 +607,11 @@ function parseShape(value: unknown, ids: Set<string>, readObject?: (id: unknown)
 			keys.push('text', ...canvasTextKeys);
 			shape = { ...geometry, ...parseCanvasTextProperties(value), kind: 'text', text: value.text, fontSize: value.fontSize };
 			break;
-		case 'path': {
-			if ((!value.network && typeof value.closed !== 'boolean') || !isFiniteNumber(value.strokeWidth) || value.strokeWidth < 0) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
-			const parseNodes = (value: unknown): readonly CanvasPathNode[] => {
-				if (!Array.isArray(value) || value.length < 2 || value.length > 10000) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
-				// Parsing owns these new records. Freeze them here so the immutable
-				// projection can share both the primary contour and its subpaths.
-				let plain = true;
-				const nodes = value.map((node: unknown): CanvasPathNode => {
-					if (!isRecord(node)) throw new TypeError(localize('sessions.design.invalidPathNode', 'Invalid design path node'));
-					// The common anchor has no optional vertex fields. Avoid copying it
-					// through a rest object, while preserving noncanonical key order.
-					const keys = Object.keys(node);
-					if (keys.length === 4 && keys[0] === 'x' && keys[1] === 'y' && isFiniteNumber(node.x) && isFiniteNumber(node.y)) {
-						return Object.freeze({ x: node.x, y: node.y, incoming: Object.freeze(parsePoint(node.incoming)), outgoing: Object.freeze(parsePoint(node.outgoing)) });
-					}
-					plain = false;
-					const { incoming, outgoing, ...vertex } = node;
-					if (!isCanvasVertex(vertex)) throw new TypeError(localize('sessions.design.invalidPathNode', 'Invalid design path node'));
-					return Object.freeze({ ...vertex, incoming: Object.freeze(parsePoint(incoming)), outgoing: Object.freeze(parsePoint(outgoing)) });
-				});
-				if (plain) plainContours.add(nodes);
-				snapshots.add(nodes);
-				return Object.freeze(nodes);
-			};
-			keys.push('nodes', 'closed', 'strokeWidth', 'subpaths', 'network', 'fillRule', 'strokeCap', 'strokeAlignment', 'cornerSmoothing', 'strokeJoin', 'stroke', 'dashArray', 'widthPoints');
-			const properties: Record<string, unknown> = {};
-			if (value.connector !== undefined) {
-				const connector = value.connector;
-				if (!isRecord(connector) || typeof connector.from !== 'string' || !isUUID(connector.from) || typeof connector.to !== 'string' || !isUUID(connector.to) || connector.from === connector.to || Object.keys(connector).length !== 2 || value.network || value.closed || value.subpaths) {
-					throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path'));
-				}
-				keys.push('connector');
-				properties.connector = { from: connector.from, to: connector.to };
-			}
-			if (value.cornerSmoothing !== undefined) { if (!isFiniteNumber(value.cornerSmoothing) || value.cornerSmoothing < 0 || value.cornerSmoothing > 1) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } properties.cornerSmoothing = value.cornerSmoothing; }
-			for (const [key, options] of Object.entries({ fillRule: ['nonzero', 'evenodd'], strokeCap: ['butt', 'round', 'square'], strokeAlignment: ['center', 'inside', 'outside'], strokeJoin: ['miter', 'round', 'bevel'] })) {
-				if (value[key] !== undefined) { if (!isCanvasOption(value[key], options)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } properties[key] = value[key]; }
-			}
-			if (value.stroke !== undefined) { if (!isCanvasColor(value.stroke)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } properties.stroke = value.stroke; }
-			if (value.dashArray !== undefined) { if (!Array.isArray(value.dashArray) || value.dashArray.length > 32 || value.dashArray.some(n => !isFiniteNumber(n) || n < .01)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } properties.dashArray = value.dashArray; }
-			if (value.widthPoints !== undefined) {
-				const ids = new Set<string>();
-				if (!Array.isArray(value.widthPoints) || value.widthPoints.length > 1000) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
-				properties.widthPoints = value.widthPoints.map(point => {
-					if (!isRecord(point) || Object.keys(point).some(key => !['id', 'contour', 'position', 'width', 'slope'].includes(key)) || typeof point.id !== 'string' || !isUUID(point.id) || ids.has(point.id) || !Number.isInteger(point.contour) || Number(point.contour) < 0 || !isFiniteNumber(point.position) || point.position < 0 || point.position > 1 || !isFiniteNumber(point.width) || point.width < 0 || point.width > 10000 || point.slope !== undefined && !isFiniteNumber(point.slope)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
-					ids.add(point.id); return { id: point.id, contour: Number(point.contour), position: point.position, width: point.width, ...(point.slope !== undefined ? { slope: point.slope } : {}) };
-				});
-			}
-			if (value.subpaths !== undefined) {
-				if (!Array.isArray(value.subpaths) || value.subpaths.length > 1000) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
-				properties.subpaths = value.subpaths.map(contour => { if (!isRecord(contour) || typeof contour.closed !== 'boolean' || Object.keys(contour).some(key => !['nodes', 'closed', 'fill'].includes(key))) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } if (contour.fill !== undefined && !isCanvasColor(contour.fill)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); } return { nodes: parseNodes(contour.nodes), closed: contour.closed, ...(contour.fill ? { fill: contour.fill as string } : {}) }; });
-			}
-			if (value.network !== undefined) {
-				if (value.subpaths !== undefined || value.nodes !== undefined && (!Array.isArray(value.nodes) || value.nodes.length) || value.closed !== undefined && value.closed !== false) { throw new TypeError(localize('sessions.design.invalidNetwork', 'Invalid vector network')); }
-				shape = { ...geometry, ...properties, kind: 'path', network: parseCanvasVectorNetwork(value.network), nodes: [], closed: false, strokeWidth: value.strokeWidth };
-			} else { shape = { ...geometry, ...properties, kind: 'path', nodes: parseNodes(value.nodes), closed: value.closed as boolean, strokeWidth: value.strokeWidth }; }
-			const contourCount = shape.network ? canvasNetworkStrokeContours(shape.network).length : 1 + (shape.subpaths?.length ?? 0);
-			if (shape.widthPoints?.some(point => point.contour >= contourCount)) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
-			if (shape.nodes.length + (shape.subpaths?.reduce((sum, contour) => sum + contour.nodes.length, 0) ?? 0) > 10000) { throw new TypeError(localize('sessions.design.invalidPath', 'Invalid design path')); }
+		case 'path':
+			keys.push(...contourKeys, 'network', 'dashArray', 'widthPoints');
+			if (value.connector !== undefined) keys.push('connector');
+			shape = parsePath(value, geometry);
 			break;
-		}
 		case 'image': {
 			if (typeof value.assetId !== 'string' || !isUUID(value.assetId) || typeof value.assetVersionId !== 'string' || !isUUID(value.assetVersionId) || !isRecord(value.crop)) { throw new TypeError(localize('sessions.design.invalidImage', 'Invalid design image')); }
 			const crop = value.crop;

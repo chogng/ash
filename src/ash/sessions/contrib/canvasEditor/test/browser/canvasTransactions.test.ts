@@ -366,6 +366,35 @@ test('Packed and rich siblings preserve precision, optional fields and history t
 	assert.deepEqual(scene.update(model.value.shapes, model.version), before);
 });
 
+test('A sparse edit retains changed parent fields alongside changed leaves', async () => {
+	using model = open('design', await fixture);
+	using saved = model.checkpoint();
+	const root = model.value.shapes[0];
+	assert.ok(root.kind === 'frame');
+	model.applyEdit([{ ...root, name: 'Moving frame', children: [{ ...root.children[0], y: 18 }] }]);
+	assert.equal(saved.matches(), false);
+	assert.equal(model.serialized, serializeCanvasDocument(model.value));
+	assert.equal(model.getShapeEntry(frame)?.shape.name, 'Moving frame');
+	assert.equal(model.getShapeEntry(child)?.shape.y, 18);
+	model.undo();
+	assert.equal(saved.matches(), true);
+	assert.equal(model.serialized, await fixture);
+});
+
+test('A completed write uses its pinned document even when another edit arrived', async () => {
+	using model = open('design', await fixture);
+	const written = { document: model.value, content: model.serialized };
+	move(model);
+	using saved = model.checkpoint(written);
+	assert.equal(saved.matches(), false);
+	model.undo();
+	assert.equal(saved.matches(), true);
+	model.redo();
+	assert.equal(saved.matches(), false);
+	model.replace(parseCanvasDocument(written.content));
+	assert.equal(saved.matches(), true);
+});
+
 test('Reopened curves share picking geometry and keep exact bytes through a tool edit', () => {
 	const node = (x: number, y: number) => ({ x, y, incoming: { x, y }, outgoing: { x, y } });
 	const square = (a: number, b: number) => [node(a, a), node(a, b), node(b, b), node(b, a)];
@@ -397,4 +426,25 @@ test('Reopened curves share picking geometry and keep exact bytes through a tool
 	assert.equal(model.serialized, serializeCanvasDocument(model.value));
 	model.undo();
 	assert.equal(model.serialized, initial.content);
+
+	using saved = model.checkpoint();
+	const first = model.value.shapes[0];
+	assert.ok(first.kind === 'path');
+	assert.ok(Object.isFrozen(first.subpaths?.[0]));
+	assert.ok(Object.isFrozen(first.nodes[0].outgoing));
+	const commands = new DocumentCommands(model);
+	commands.updateShapes([{ ...first, y: 42 }]);
+	assert.equal(saved.matches(), false);
+	assert.equal(model.serialized, serializeCanvasDocument(model.value));
+	commands.updateShapes([first]);
+	assert.equal(saved.matches(), true);
+	assert.equal(model.serialized, initial.content);
+	const changed = { ...first, nodes: [node(.125, .125), ...first.nodes.slice(1)] };
+	commands.updateShapes([changed]);
+	commands.updateShapes([{ ...model.getShapeEntry(child)!.shape, x: 12 }]);
+	assert.equal(saved.matches(), false);
+	assert.equal(model.serialized, serializeCanvasDocument(model.value));
+	model.undo();
+	model.undo();
+	assert.equal(saved.matches(), true);
 });
