@@ -15,9 +15,8 @@ export const creationIcons: Record<ChatCreationKind, Icon> = {
 	motion: Lxicon.motionLarge,
 };
 
-export function getArtifactTitle(kind: ChatCreationKind | 'project'): string {
+export function getArtifactTitle(kind: ChatCreationKind): string {
 	switch (kind) {
-		case 'project': return localize({ bundle: 'ash.sessions', key: 'sessions.projects.kind' }, 'Project');
 		case 'docs': return localize('sessions.artifacts.docs', 'Docs');
 		case 'slides': return localize('sessions.artifacts.slides.title', 'Slides');
 		case 'design': return localize('sessions.artifacts.design.title', 'Design');
@@ -28,10 +27,10 @@ export function getArtifactTitle(kind: ChatCreationKind | 'project'): string {
 	}
 }
 
-export function getArtifactIcon(kind: ChatCreationKind | 'project'): Icon {
-	return kind === 'project' ? Lxicon.code : creationIcons[kind];
+export function getArtifactIcon(kind: ChatCreationKind): Icon {
+	return creationIcons[kind];
 }
 
-export function appendArtifactIcon(kind: ChatCreationKind | 'project', container: HTMLElement): void {
+export function appendArtifactIcon(kind: ChatCreationKind, container: HTMLElement): void {
 	appendIcon(getArtifactIcon(kind), container).classList.add('ash-artifact-kind-icon');
 }

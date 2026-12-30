@@ -30,9 +30,10 @@ test.describe('Artifacts conversation ownership', () => {
 		await workbench.quickaccess.runCommand('workbench.action.chat.open');
 		const profile = await application.evaluate(() => process.env.ASH_HOME!);
 		const clientIdPath = join(profile, 'artifact-catalog', 'client-id');
-		const proof = join(testWorkspace.directory, 'artifact-proof.docx');
-		const { docx } = await import('../../../../src/ash/sessions/contrib/docs/test/browser/docsFixture.js');
-		await writeFile(proof, docx());
+		const proof = join(testWorkspace.directory, 'artifact-proof.md');
+		const contents = 'Synthetic session artifact';
+		const matchesContents = (text: string) => text.replace(/\s+/gu, ' ').trim() === contents;
+		await writeFile(proof, contents);
 		const title = '会话产物验证';
 		const connection = await connectProfile(application, undefined, testWorkspace.directory, ide);
 		try {
@@ -52,7 +53,7 @@ test.describe('Artifacts conversation ownership', () => {
 					id: createHash('sha256').update(proof).digest('hex'),
 					resource: URI.file(proof).toString(),
 					title: '验证文件',
-					contentType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+					contentType: 'text/markdown',
 					source: {
 						providerId: 'local-agent-host', accountId: null, sessionId: session.sessionId,
 						threadId: session.threads[0]!.threadId, itemId: 'fixture-output', partId: 'markdown',
@@ -66,12 +67,12 @@ test.describe('Artifacts conversation ownership', () => {
 		const artifacts = (page: Page) => page.locator('.ash-session-artifacts:visible').getByRole('button', { name: '产物（1）', exact: true });
 		await artifacts(ide).press('Enter');
 		await ide.getByRole('menuitem', { name: '验证文件', exact: true }).press('Enter');
-		await workbench.editors.groupAt(0).editor.waitForEditorContents(text => text.replace(/\s+/gu, ' ').trim() === 'Synthetic session artifact');
+		await workbench.editors.groupAt(0).editor.waitForEditorContents(matchesContents);
 
 		const agents = await workbench.openAgentsWindow(target.kind);
 		const mode = agents.locator('.ash-window-mode-control');
 		await mode.getByRole('button', { name: 'Code', exact: true }).click();
-		const creationPage = agents.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
+		const creationPage = agents.locator('[data-action-id="sessions.open.artifacts"] > .ash-sessions-activity-item');
 		await expect(creationPage).toHaveCount(0);
 		await agents.locator('.ash-sessions-list-item').filter({ hasText: title }).click();
 		const entry = artifacts(agents);
@@ -83,7 +84,7 @@ test.describe('Artifacts conversation ownership', () => {
 		await expect(entry).toBeFocused();
 		await entry.press('Enter');
 		await file.press('Enter');
-		await new Editor(agents.locator('[data-part="editor"]')).waitForEditorContents(text => text.replace(/\s+/gu, ' ').trim() === 'Synthetic session artifact');
+		await new Editor(agents.locator('[data-part="editor"]')).waitForEditorContents(matchesContents);
 
 		await mode.getByRole('button', { name: 'Ash', exact: true }).click();
 		await expect(agents.locator('.ash-session-artifacts:visible')).toHaveCount(0);

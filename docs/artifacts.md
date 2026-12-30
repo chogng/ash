@@ -43,22 +43,13 @@ directly selects a root on restart without copying data.
 Catalog identity and the client ID (`artifact-catalog/client-id`) stay with
 the profile. The following paths are relative to the artifact root.
 
-| Path                                                      | Owner or contents                                                  |
-| --------------------------------------------------------- | ------------------------------------------------------------------ |
-| `documents/<source digest>.docx` and `documents/imports/` | Published replies and pending registration receipts                |
-| `docs/<id>/`                                              | New and imported documents                                         |
-| `projects/<id>/project.json`                              | Project metadata and, for a linked project, its original directory |
-| `projects/<id>/files/`                                    | Files of an independent project copy                               |
-| `tables/<id>.json`                                        | Sheets and data artifacts                                          |
-| `history/<resource digest>/`                              | Revisions keyed by logical resource                                |
-| `<kind>/<id>.ash-design/` or `<id>.ash-design/`           | Managed or standalone canvas package, including versioned media    |
-
-[Project handoff](../src/ash/sessions/contrib/artifactProjects/electron-browser/artifactProjectService.ts)
-retains the original path for linked projects. An explicit copy filters files
-before transfer, rejects unsupported links and special files, and cleans up on
-failure. Code must finish binding the requested folder before selecting a
-[task](../src/ash/workbench/contrib/tasks/README.md). A stale selection must
-not run after a workspace change. A preview owns only the task it started.
+| Path                                                      | Owner or contents                                               |
+| --------------------------------------------------------- | --------------------------------------------------------------- |
+| `documents/<source digest>.docx` and `documents/imports/` | Published replies and pending registration receipts             |
+| `docs/<id>/`                                              | New and imported documents                                      |
+| `tables/<id>.json`                                        | Sheets and data artifacts                                       |
+| `history/<resource digest>/`                              | Revisions keyed by logical resource                             |
+| `<kind>/<id>.ash-design/` or `<id>.ash-design/`           | Managed or standalone canvas package, including versioned media |
 
 ## Retention and recovery
 
@@ -71,14 +62,13 @@ failed read cannot prove that a session was deleted.
 Bound tool edits record before and after versions. Restoring a version checks
 the current revision, saves the current state and appends a new entry. Canvas
 recovery verifies media digests. [Published replies](../src/ash/sessions/contrib/docs/browser/docsVersions.ts)
-keep distinct identities even when titles match. Source files referenced by
-a linked project are outside the version store.
+keep distinct identities even when titles match.
 
 ## Regression coverage
 
 [Catalog tests](../crates/app-server/src/server/request_processors/artifact_catalog_tests.rs)
 exercise access and registration. Check [import replay](../src/ash/sessions/contrib/docs/test/browser/docsImport.test.ts),
 [storage changes](../src/ash/sessions/test/browser/artifactStorageSettings.test.ts),
-[project cards](../src/ash/sessions/test/browser/artifactProjectCatalog.test.ts)
+[session outputs](../src/ash/sessions/test/browser/chatWidgetModel.test.ts)
 and [desktop document recovery](../test/smoke/areas/sessions/document-artifacts.spec.ts)
 at their respective boundaries.

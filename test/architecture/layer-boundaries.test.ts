@@ -461,7 +461,7 @@ test('The Artifacts catalog, documents, spreadsheets and dashboards are independ
 	const contributions = join(sourceRoot, 'sessions/contrib');
 	const canvas = join(contributions, 'canvasEditor') + sep;
 	const violations: string[] = [];
-	for (const name of ['artifact', 'artifactProjects', 'docs', 'sheets', 'data']) {
+	for (const name of ['artifact', 'docs', 'sheets', 'data']) {
 		for (const file of productionTypeScriptFiles(join(contributions, name))) {
 			for (const target of localImports(file)) {
 				if (target.startsWith(canvas)) violations.push(sourceName(file) + ' -> ' + sourceName(target));
@@ -491,7 +491,7 @@ test('Share and Ash Cloud load independently of each other and their content sou
 test("Artifacts host consumes mode contracts and modes do not import each other's implementations", () => {
 	const contributions = join(sourceRoot, 'sessions/contrib');
 	const shared = ['share', 'artifact', 'canvasEditor'].map(name => join(contributions, name));
-	const modes = ['docs', 'design', 'whiteboard', 'slides', 'sheets', 'data', 'motion', 'artifactProjects'];
+	const modes = ['docs', 'design', 'whiteboard', 'slides', 'sheets', 'data', 'motion'];
 	const roots = modes.map(mode => join(contributions, mode));
 	const violations: string[] = [];
 	for (const file of productionTypeScriptFiles(join(contributions, 'appTools'))) {

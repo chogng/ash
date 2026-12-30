@@ -992,9 +992,11 @@ test('Code sends a restored draft as written when it contains a legacy Chat crea
 
 test('compact Chat submits its host approval setting and respects an explicit conversation choice', async () => {
 	const f = fixture('Cowork'); using resources = f.resources;
-	const execution: IAgentExecutionSettingsService = { ...f.execution, read: async () => ({
-		revision: 1, settings: { approvalMode: 'auto', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' },
-	}) };
+	const execution: IAgentExecutionSettingsService = {
+		...f.execution, read: async () => ({
+			revision: 1, settings: { approvalMode: 'auto', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' },
+		})
+	};
 	using model = new AshChatModel({ kind: 'session', active: { session: f.session, threadId: 'A' } }, 'compact',
 		f.sessions, f.chat, f.prompts, f.models, execution, f.configuration, f.storage, f.commands, f.contextKeys, undefined);
 	await model.initialize();
@@ -1745,6 +1747,29 @@ test('Chat keeps the original artifact without inserting folder changes between 
 	assert.equal(f.model.items.find(item => item.files)?.files?.[0].resource, uri);
 	await f.model.selectThread({ session: copySession(session, { workspace: { authorityId: 'local', root: '/old' } }), threadId: 'A' });
 	assert.deepEqual(types(), ['agentMessage', 'agentMessage']);
+});
+
+test('Continuing Chat in Code keeps the same published file and its original thread', async () => {
+	const f = fixture('Cowork', async threadId => ({ ...messageHistory(threadId, 3, 'Report'), updates: [] }));
+	using resources = f.resources;
+	const file: ISessionArtifact = {
+		id: 'report', itemId: 'shared-id', chat: 'A', type: SessionArtifactType.File,
+		label: 'Report', isArtifact: true, uri: 'file:///workspace/report.md',
+	};
+	f.artifacts.set([file]);
+	await f.model.initialize();
+	const expected = [{ resource: file.uri, label: file.label }];
+	assert.deepEqual(f.model.items.flatMap(item => item.files ?? []), expected);
+
+	f.contextKeys.setContext(AgentWindowModeContext.key, 'code');
+	const active = { session: f.session, threadId: 'A' };
+	using code = new ChatWidgetModel({ selection: { kind: 'session', active } }, f.chat, f.sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys);
+	await code.initialize();
+	assert.deepEqual(code.items.flatMap(item => item.files ?? []), expected);
+	assert.equal(isCodeArtifactThread(f.storage, f.session.sessionId, active.threadId), false);
+	await code.selectThread({ session: f.session, threadId: 'B' });
+	assert.deepEqual(code.items.flatMap(item => item.files ?? []), []);
+	assert.deepEqual(f.artifacts.get(), [file]);
 });
 
 for (const mode of ['Code', 'Cowork'] as const) test(`${mode} observes multiple published files for one response`, async () => {

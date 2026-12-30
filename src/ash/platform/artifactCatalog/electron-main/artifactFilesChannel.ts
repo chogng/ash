@@ -120,6 +120,9 @@ export class ArtifactFilesChannel extends Disposable implements IServerChannel<s
 
 	/** Check the generation inside the same queue as the provider's conditional write. */
 	private async operation<T>(context: string, command: string, value: unknown, token: CancellationToken): Promise<T> {
+		if (!extUriBiasedIgnorePathCase.isEqual(this.root, this.logicalRoot) && !(await lstat(this.directory)).isDirectory()) {
+			throw new Error('Artifact directory unavailable');
+		}
 		if (!this.accepts(context)) throw new Error('Unavailable artifact storage');
 		if (command === 'deleteOwned') {
 			const { root, generation } = this.fenceRequest(value);
@@ -143,19 +146,9 @@ export class ArtifactFilesChannel extends Disposable implements IServerChannel<s
 		return this.disk.call<T>(context, command, value, token);
 	}
 
-	// Project operations must see one complete library even during a concurrent relocation.
-	withDirectory<T>(operation: (root: string) => Promise<T>): Promise<T> {
-		return this.queue.queue('files', async () => {
-			if (!extUriBiasedIgnorePathCase.isEqual(this.root, this.logicalRoot) && !(await lstat(this.directory)).isDirectory()) {
-				throw new Error('Artifact directory unavailable');
-			}
-			return operation(this.directory);
-		});
-	}
-
 	async call<T>(context: string, command: string, value?: unknown, token = CancellationToken.None): Promise<T> {
 		if (!this.accepts(context)) throw new Error('Unavailable artifact storage');
-		if (command !== 'relocate') return this.withDirectory(() => this.operation<T>(context, command, value, token));
+		if (command !== 'relocate') return this.queue.queue('files', () => this.operation<T>(context, command, value, token));
 		if (value !== undefined) throw new TypeError('Unexpected relocation arguments');
 		const source = this.root;
 		const selected = await this.choose(context, dirname(source.fsPath));

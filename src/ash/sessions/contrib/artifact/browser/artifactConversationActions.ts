@@ -1,6 +1,4 @@
 import type { IConversationHost } from '../../../browser/windowContributions.js';
-import { ISessionFolderAuthorizationService } from '../../../../workbench/services/sessions/common/sessionFolderAuthorizationService.js';
-import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uriIdentity.js';
 import { AppServerAvailableContext } from '../../../../workbench/common/contextkeys.js';
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
@@ -10,13 +8,9 @@ import { IChatWidgetService, type IChatWidget } from '../../../../workbench/cont
 import type { ChatContextAttachment } from '../../../../workbench/services/chat/common/chatContextService.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
-import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { IWorkspaceContextService, type IWorkspace } from '../../../../platform/workspace/common/workspace.js';
-import { URI } from '../../../../base/common/uri.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { handoffArtifactToCodeCommand } from '../common/artifactWorkspace.js';
@@ -66,34 +60,7 @@ export async function appendArtifactToChatDraft(accessor: ServicesAccessor, text
 
 export function registerConversationCommands(services: InstantiationService, lifetime: DisposableStore, host: IConversationHost): void {
 	lifetime.add(CommandsRegistry.register(handoffArtifactToCodeCommand, async (accessor, value) => {
-		if (URI.isUri(value) && value.scheme === 'file' && !value.authority && value.path.startsWith('/') && !value.query && !value.fragment) {
-			const context = accessor.get(IContextKeyService);
-			const commands = accessor.get(ICommandService);
-			const revision = host.sessionsView.navigationRevision;
-			const mode = context.getValue(AgentWindowModeContext.key);
-			const controller = new AbortController();
-			using navigation = host.sessionsView.onDidChange(() => {
-				if (host.sessionsView.navigationRevision !== revision) controller.abort();
-			});
-			using modes = context.onDidChangeContext(() => {
-				if (context.getValue(AgentWindowModeContext.key) !== mode) controller.abort();
-			});
-			if (!context.getValue(AppServerAvailableContext.key) || services.get(IConfigurationService).getValue<boolean>(ChatAIDisabledSettingId)) return;
-			if (!await accessor.get(ISessionFolderAuthorizationService).authorize([value.fsPath], controller.signal) || lifetime.isDisposed || controller.signal.aborted) return;
-			await commands.executeCommand('sessions.open.code', 'conversation');
-			if (lifetime.isDisposed || context.getValue(AgentWindowModeContext.key) !== 'code') return;
-			const workspace = services.get(IWorkspaceContextService);
-			const matches = (folder: IWorkspace['folders'][number]) => services.get(IUriIdentityService).extUri.isEqual(folder.uri, value);
-			if (!workspace.getWorkspace().folders.some(matches)) {
-				host.sessionsView.openNewSession(undefined, { providerId: LOCAL_AGENT_HOST_PROVIDER_ID, workspace: { type: 'local', root: value.fsPath } });
-			}
-			const target = await workspace.getCompleteWorkspace?.() ?? workspace.getWorkspace();
-			if (lifetime.isDisposed || context.getValue(AgentWindowModeContext.key) !== 'code' || !target.folders.some(matches)) return;
-			host.conversation.focus();
-			return true;
-		}
-		if (!value || typeof value !== 'object' || !('name' in value) || !('content' in value)
-			|| typeof value.name !== 'string' || !value.name.trim() || typeof value.content !== 'string') {
+		if (!isRecord(value) || typeof value.name !== 'string' || !value.name.trim() || typeof value.content !== 'string') {
 			throw new TypeError('Invalid artifact attachment');
 		}
 		if (!accessor.get(IContextKeyService).getValue(AppServerAvailableContext.key)

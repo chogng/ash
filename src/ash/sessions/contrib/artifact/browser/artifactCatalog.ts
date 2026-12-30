@@ -7,7 +7,6 @@ import { IFileService } from '../../../../platform/files/common/files.js';
 import type { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ArtifactIdentity } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
 import type { ShareTarget } from '../../share/browser/shareActions.js';
-import type { Icon } from '../../../../base/common/icon.js';
 import type { URI } from '../../../../base/common/uri.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 
@@ -15,7 +14,7 @@ import type { ChatCreationKind } from '../../../../workbench/services/sessions/c
 export interface ArtifactCard {
 	readonly shareSource?: ShareTarget;
 	readonly title: string;
-	readonly kind: ChatCreationKind | 'project';
+	readonly kind: ChatCreationKind;
 	readonly detail: string;
 	/** The default frame shows the full preview. A page shows the top of a taller document. */
 	readonly previewLayout?: 'frame' | 'page';
@@ -38,14 +37,11 @@ export interface ArtifactCard {
 	readonly rename?: (title: string) => Promise<void>;
 	readonly duplicate?: (title: string) => Promise<void>;
 	readonly delete?: () => Promise<void>;
-	readonly showDetailWithDate?: boolean;
 	readonly folder?: string;
-	readonly contextActions?: readonly { readonly id: string; readonly label: string; readonly icon: Icon; readonly args: readonly unknown[]; }[];
 	readonly command: { readonly id: string; readonly args: readonly unknown[]; };
 }
 
 export interface ArtifactCatalogSource {
-	readonly filterKind?: ArtifactCard['kind'];
 	readonly cards: IObservable<readonly ArtifactCard[]>;
 	readonly activeWorkspaceKey?: IObservable<string | undefined>;
 	readonly isRestoring?: IObservable<boolean>;
@@ -59,7 +55,7 @@ export function registerArtifactCatalogSource(create: CreateCatalogSource, type?
 	artifactCatalogSources.push({ create, type });
 }
 
-/** Pins need only the requested identities. Standalone workspaces and projects have no pin identity. */
+/** Pins need only the requested identities. Standalone workspaces have no pin identity. */
 export function createArtifactCatalogSources(instantiation: IInstantiationService, selection?: readonly ArtifactIdentity[]): readonly ArtifactCatalogSource[] {
 	return artifactCatalogSources.flatMap(({ create, type }) => {
 		const ids = selection?.filter(item => item.type === type).map(item => item.id);
@@ -77,7 +73,7 @@ export function createLibraryArtifactCatalog(services: IInstantiationService): A
 }
 
 export function artifactCardId(card: ArtifactCard): string {
-	return card.resource?.toString() ?? card.workspaceKey ?? card.artifactResource ?? `${card.kind}:${card.title}`;
+	return card.resource?.toString() ?? card.workspaceKey ?? `${card.kind}:${card.title}`;
 }
 
 /** Read-only catalog projection. File metadata is cached, never written on opening or browsing. */

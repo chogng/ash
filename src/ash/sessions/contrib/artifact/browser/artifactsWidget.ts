@@ -204,7 +204,6 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 			new SubmenuAction('artifacts.type', localize('sessions.artifacts.type', 'Type'), [
 				typeChoice('any', localize('sessions.artifacts.anyType', 'Any')),
 				...chatCreationKinds.map(kind => typeChoice(kind, getArtifactTitle(kind))),
-				...this.catalog.sources.flatMap(source => source.filterKind ? [typeChoice(source.filterKind, getArtifactTitle(source.filterKind))] : []),
 			]),
 			...(folders.length ? [new SubmenuAction('artifacts.folder', folderLabel, [
 				choice('artifacts.folder.all', localize('sessions.artifacts.allFolders', 'All folders'), this.folders.currentId === undefined, () => { this.folders.currentId = undefined; }),

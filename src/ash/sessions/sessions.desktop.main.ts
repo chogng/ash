@@ -7,8 +7,6 @@ import '../workbench/contrib/screenshotTool/electron-browser/screenshotTool.cont
 import '../workbench/contrib/debug/electron-browser/extensionHostDebugService.js';
 import { registerDevelopmentProject } from '../workbench/contrib/extensions/electron-browser/developmentProject.contribution.js';
 import { ISessionsWorkspaceContextService } from '../workbench/contrib/sessions/browser/workspaceFolderManagement.js';
-import './contrib/terminal/electron-browser/projectTasks.contribution.js';
-import './contrib/artifactProjects/electron-browser/artifactProjects.contribution.js';
 import './contrib/projects/electron-browser/projectMaterialFiles.contribution.js';
 import '../platform/ashCloud/electron-browser/ashCloudHost.js';
 import './contrib/preferences/electron-browser/worktreeSettings.contribution.js';

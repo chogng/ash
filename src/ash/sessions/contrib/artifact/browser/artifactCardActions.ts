@@ -1,4 +1,4 @@
-import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
+import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun } from '../../../../base/common/observable.js';
@@ -7,7 +7,7 @@ import { localize, localize2 } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { MenusRegistry, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { parseArtifactKey } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
-import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { ContextKeyExpr, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -68,7 +68,6 @@ export class ArtifactCardActions {
 
 	constructor(
 		@IInstantiationService instantiation: IInstantiationService,
-		@ICommandService private readonly commands: ICommandService,
 		@IArtifactPinService private readonly pins: IArtifactPinService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
@@ -142,13 +141,9 @@ export class ArtifactCardActions {
 	}
 
 	getActions(card: ArtifactCard, actions: readonly IAction[]): readonly IAction[] {
-		const extra = card.contextActions?.map(action => ({
-			id: action.id, label: action.label, tooltip: '', enabled: true, icon: action.icon,
-			run: () => this.commands.executeCommand(action.id, ...action.args),
-		})) ?? [];
-		return Separator.join(extra, actions.map(action =>
+		return actions.map(action =>
 			action instanceof SubmenuItemAction && action.item.submenu === Menus.ArtifactCardMoveTo
 				? new SubmenuAction(action.id, action.label, this.folders.actions(artifactCardId(card)), action.icon)
-				: action));
+				: action);
 	}
 }

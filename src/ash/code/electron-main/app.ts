@@ -84,8 +84,6 @@ import { BrowserViewMainService, IBrowserViewMainService } from '../../platform/
 import { artifactFilesChannel } from '../../platform/artifactCatalog/common/artifactFiles.js';
 import { ashCloudChannel } from '../../platform/ashCloud/common/ashCloud.js';
 import { AshCloudChannel } from '../../platform/ashCloud/electron-main/ashCloudChannel.js';
-import { ArtifactProjectsChannel } from '../../platform/artifactCatalog/electron-main/artifactProjectsChannel.js';
-import { artifactProjectsChannel } from '../../platform/artifactCatalog/common/artifactProjects.js';
 import { ArtifactFilesChannel } from '../../platform/artifactCatalog/electron-main/artifactFilesChannel.js';
 import { projectMaterialFilesChannel } from '../../platform/projects/common/projectMaterialFiles.js';
 import { ProjectMaterialFilesChannel } from '../../platform/projects/electron-main/projectMaterialFilesChannel.js';
@@ -738,8 +736,6 @@ export class AshApplication extends Disposable {
 			},
 		));
 		this.mainProcessIpcServer.registerChannel(artifactFilesChannel, artifactFiles);
-		const sessionsOwner = (context: string) => this.sessionsByContext.get(context)?.windowState?.window;
-		this.mainProcessIpcServer.registerChannel(artifactProjectsChannel, new ArtifactProjectsChannel(artifactFiles, sessionsOwner));
 		this.mainProcessIpcServer.registerChannel(projectMaterialFilesChannel, this._register(this.windowServices.createInstance(
 			ProjectMaterialFilesChannel, URI.file(this.profileRoot), writableProjectFileExtensions,
 			(context: string) => this.isSessionsWindowContext(context),

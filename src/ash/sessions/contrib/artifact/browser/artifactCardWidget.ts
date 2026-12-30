@@ -80,12 +80,12 @@ export class ArtifactCardWidget extends LibraryItem {
 	}
 
 	updateDate(): void {
-		const { modifiedAt, createdAt, showDetailWithDate, detail, folder } = this.card;
+		const { modifiedAt, createdAt, folder } = this.card;
 		const timestamp = modifiedAt ?? createdAt;
 		const dateTime = timestamp === undefined ? '' : new Date(timestamp).toISOString();
 		if (this.date.dateTime !== dateTime) this.date.dateTime = dateTime;
 		const formatted = artifactDate(timestamp);
-		const label = (showDetailWithDate ? detail + ' · ' : '') + (this.showFolder && folder ? folder + ' · ' : '') + formatted.label;
+		const label = (this.showFolder && folder ? folder + ' · ' : '') + formatted.label;
 		if (this.date.textContent !== label) this.date.textContent = label;
 		if (this.date.title !== formatted.title) this.date.title = formatted.title;
 	}
