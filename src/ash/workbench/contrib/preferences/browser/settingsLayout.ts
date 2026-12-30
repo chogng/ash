@@ -905,7 +905,7 @@ export const SettingsNavigation = [
 						id: 'review-comments',
 						label: localize({ bundle: 'ash.settings', key: 'github.reviewComments.label' }, 'Review comments'),
 						description: '',
-						settings: [...commentSettings],
+						settings: ['chat.experimental.agentsWindowEditorComments', ...commentSettings],
 					},
 				],
 			},
