@@ -42,6 +42,7 @@ Registry.as<IConfigurationMigrationRegistry>(WorkbenchExtensions.ConfigurationMi
 }]);
 
 export interface INativeChatModelPreferencesService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeModels: Event<void>;
 	getDefaultNewChatModel(models: readonly ModelCatalogEntry[]): ModelRef | undefined;
 	rememberSelectedModel(model: ModelRef | undefined): void;
@@ -52,6 +53,7 @@ export interface INativeChatModelPreferencesService {
 export const INativeChatModelPreferencesService = createServiceIdentifier<INativeChatModelPreferencesService>('nativeChatModelPreferencesService');
 
 export class NativeChatModelPreferencesService extends Disposable implements INativeChatModelPreferencesService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeModels = this.changed.event;
 

@@ -5,6 +5,7 @@ import { IStorageService, StorageScope } from '../../../../platform/storage/comm
 
 /** Stores application-scoped accessible-view visibility history. */
 export interface IAccessibleViewInformationService {
+	readonly _serviceBrand: undefined;
 	hasShownAccessibleView(viewId: string): boolean;
 }
 
@@ -12,6 +13,7 @@ export const IAccessibleViewInformationService = createServiceIdentifier<IAccess
 
 /** Reads durable accessible-view history without owning accessible-view UI. */
 export class AccessibleViewInformationService extends Disposable implements IAccessibleViewInformationService {
+	declare readonly _serviceBrand: undefined;
 	constructor(private readonly storageService: IStorageService) {
 		super();
 	}

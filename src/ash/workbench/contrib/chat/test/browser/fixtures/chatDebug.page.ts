@@ -54,7 +54,7 @@ declare global {
 }
 
 const resources = new DisposableStore();
-const extensionThemes = resources.add(new ExtensionColorThemeService(createBuiltinExtensionFixture(), { subscribe: () => ({ dispose() { } }) }));
+const extensionThemes = resources.add(new ExtensionColorThemeService(createBuiltinExtensionFixture(), { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) }));
 await extensionThemes.start();
 const root = document.querySelector<HTMLElement>('#root')!;
 setIconResolver(document, getIconDefinition);
@@ -84,6 +84,7 @@ const rejectLiveRead = async (): Promise<never> => { throw new Error('Imported t
 services.registerSingleton(IDiffService, () => services.createInstance(DiffService));
 services.registerInstance(IChatSessionNavigationService, { getActiveConversation: () => undefined, openConversation: async () => { } } as unknown as IChatSessionNavigationService);
 services.registerInstance(IChatDebugService, {
+		_serviceBrand: undefined,
 		onDidChangeAvailableSessionResources: Event.None,
 		getAvailableSessionResources: () => [URI.parse('ash-agent-trace:/catalog-fixture')], getHistoricalSessionTitle: () => 'Catalog fixture',
 		readSession: async sessionId => ({ sessionId, access: 'workspace' as const, title: 'Catalog fixture', status: 'active', manager: { status: 'idle', statusChangedAtUnixMs: 0 }, threads: [{ threadId: 'root', title: 'Root', status: 'active' }] }),

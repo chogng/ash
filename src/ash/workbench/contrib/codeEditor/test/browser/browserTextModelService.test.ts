@@ -497,6 +497,7 @@ for (const editDuringSaveAs of [false, true]) {
 test('Stanza text model save tolerates its final reference closing before I/O completes', async () => {
 	const pending = deferred<void>();
 	const textFiles: ITextFileService = {
+		_serviceBrand: undefined,
 		onDidSave: Event.None,
 		onDidChangeFiles: inertFileChanges,
 		async resolve(request) {
@@ -583,6 +584,7 @@ for (const initialText of [undefined, 'bootstrap']) {
 		const release = new DeferredPromise<void>();
 		let delayRead = false;
 		using models = uriIdentityServices.createInstance(BrowserTextModelService, new BrowserTextResourceStore({
+			_serviceBrand: undefined,
 			onDidSave: Event.None,
 			onDidChangeFiles: files.onDidChangeFiles,
 			resolve: async (request: TextResourceResolveRequest) => {
@@ -623,6 +625,7 @@ for (const completionFails of [false, true]) {
 		let fail = completionFails;
 		const failure = new Error('backup completion failed');
 		using models = uriIdentityServices.createInstance(BrowserTextModelService, new BrowserTextResourceStore({
+			_serviceBrand: undefined,
 			onDidSave: Event.None,
 			onDidChangeFiles: files.onDidChangeFiles,
 			resolve: async (request: TextResourceResolveRequest) => {
@@ -831,6 +834,7 @@ test('failed background file checks preserve clean and dirty editor states', asy
 	const failure = new Error('File service is unavailable');
 	let unavailable = false;
 	const textFiles: ITextFileService = {
+		_serviceBrand: undefined,
 		onDidSave: Event.None,
 		onDidChangeFiles: changes.event,
 		resolve: async () => {
@@ -868,6 +872,7 @@ test('a background read that overlaps local edits leaves the saved revision and 
 	const proceed = deferred<void>();
 	let delayRead = false;
 	using models = uriIdentityServices.createInstance(BrowserTextModelService, new BrowserTextResourceStore({
+		_serviceBrand: undefined,
 		onDidSave: Event.None,
 		onDidChangeFiles: textFiles.onDidChangeFiles,
 		resolve: async (request: TextResourceResolveRequest) => {
@@ -1143,6 +1148,7 @@ test('recovery completion still runs after publication even when cancellation ar
 });
 
 class TestTextFileService implements ITextFileService {
+	declare readonly _serviceBrand: undefined;
 	readonly onDidSave = Event.None;
 	resolveCount = 0;
 	readonly savedTexts: string[] = [];

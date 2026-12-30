@@ -14,6 +14,7 @@ export type IAutomationDialogResult =
 	| { readonly kind: 'update'; readonly id: string; readonly value: IUpdateAutomationOptions; };
 
 export interface IAutomationDialogService {
+	readonly _serviceBrand: undefined;
 	showAutomationDialog(options: IShowAutomationDialogOptions): Promise<IAutomationDialogResult | undefined>;
 }
 

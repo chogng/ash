@@ -134,6 +134,7 @@ suite('Builtin dictation ownership', () => {
 		services.registerInstance(IVoiceCodeTranscriptionBackendService, createTestDictationBackend(owner, { start: options.start ?? ((_options, onTranscript, onEnded) => start(onTranscript, onEnded)) }));
 		const cues: string[] = [];
 		services.registerInstance(IAccessibilitySignalService, {
+			_serviceBrand: undefined,
 			playSignal: async signal => { cues.push(signal.settingsKey); },
 			playSignalLoop: () => Disposable.None,
 		});
@@ -212,7 +213,7 @@ suite('Builtin dictation ownership', () => {
 		const requested = new DeferredPromise<AbortSignal>();
 		const response = new DeferredPromise<string>();
 		const calls: unknown[] = [];
-		fixture.services.get(IVoiceCodeTranscriptionBackendService)!.cleanup = async (text, model, signal) => {
+		fixture.services.get(IVoiceCodeTranscriptionBackendService).cleanup = async (text, model, signal) => {
 			calls.push([text, model]);
 			await requested.complete(signal);
 			if (scenario === 'failure') throw new Error('unavailable');
@@ -297,7 +298,7 @@ suite('Builtin dictation ownership', () => {
 		const packet = new DeferredPromise<void>();
 		const accepted = new DeferredPromise<void>();
 		const chunks: number[][] = [];
-		Object.assign(fixture.services.get(IVoiceCodeTranscriptionBackendService)!, {
+		Object.assign(fixture.services.get(IVoiceCodeTranscriptionBackendService), {
 			pushAudio: async (_resource: string, audio: string) => {
 				chunks.push([...decodeBase64(audio).buffer]); void packet.complete(); await accepted.p;
 			}
@@ -389,7 +390,7 @@ suite('Builtin dictation ownership', () => {
 	test('a disconnected cloud owner is unavailable before microphone acquisition', async () => {
 		using owner = new DisposableStore();
 		const fixture = await services(owner, async () => assert.fail('Unexpected capture'));
-		Object.assign(fixture.services.get(IVoiceCodeTranscriptionBackendService)!, { isConnected: false });
+		Object.assign(fixture.services.get(IVoiceCodeTranscriptionBackendService), { isConnected: false });
 		assert.equal(fixture.speech.isConfigured, false);
 		await assert.rejects(fixture.speech.start(captureWindow), /unavailable/);
 		assert.deepEqual(fixture.audio.requests, []);

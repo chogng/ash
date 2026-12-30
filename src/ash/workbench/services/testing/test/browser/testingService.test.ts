@@ -115,6 +115,7 @@ function task(id: string, label: string, group: IWorkspaceTask['group']): IWorks
 }
 
 class FakeTaskService extends Disposable implements ITaskService {
+	declare readonly _serviceBrand: undefined;
 	start(): never { throw new Error('Agent task start is outside this fixture'); }
 	async describe(): Promise<never> { throw new Error('Agent task description is outside this fixture'); }
 	getRun(): undefined { return undefined; }
@@ -155,6 +156,7 @@ class FakeTaskRun extends Disposable implements ITaskRun {
 }
 
 const noExecution: ITestExecutionService = {
+	_serviceBrand: undefined,
 	onDidUpdate: Event.None, onDidDisconnect: Event.None,
 	discover: async () => { throw new Error('Unexpected test discovery'); },
 	run: async () => { throw new Error('Unexpected test execution'); },

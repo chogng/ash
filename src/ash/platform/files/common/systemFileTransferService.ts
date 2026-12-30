@@ -3,6 +3,7 @@ import { createServiceIdentifier } from '../../instantiation/common/instantiatio
 
 /** Pastes system file-manager entries into a granted workspace directory. */
 export interface ISystemFileTransferService {
+	readonly _serviceBrand: undefined;
 	pasteSystemFiles(directory: URI, moveRequested: boolean): Promise<boolean>;
 }
 

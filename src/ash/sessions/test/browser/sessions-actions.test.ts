@@ -83,7 +83,7 @@ test('Dev Container removal confirms the selected workspace and rechecks Code mo
 		removeContainer: async (value: string) => { removed.push(value); },
 	} as unknown as IDevContainerAgentHostService);
 	services.registerInstance(IQuickInputService, { pick: async (items: IQuickPickItem[]) => items[0] } as unknown as IQuickInputService);
-	services.registerInstance(IProgressService, { withProgress: (_options, run) => run({ report() { } }) });
+	services.registerInstance(IProgressService, { _serviceBrand: undefined, withProgress: (_options, run) => run({ report() { } }) });
 	let confirmed = false;
 	let switchMode = false;
 	services.registerInstance(IDialogService, {
@@ -720,6 +720,7 @@ test('The project appearance command uses the project revision and the shared lo
 });
 
 class TestQuickInputService implements IQuickInputService {
+	declare readonly _serviceBrand: undefined;
 	readonly pick = quickInputServiceTestControls.pick;
 	readonly quickAccess = quickInputServiceTestControls.quickAccess;
 	readonly onShow = quickInputServiceTestControls.onShow;

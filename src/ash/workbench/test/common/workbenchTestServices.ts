@@ -5,6 +5,7 @@ import { DEVELOPMENT_DIR_PERMISSIONS, type IWorkspaceTrustInfo, type IWorkspaceT
 
 /** Explicit, initially trusted window for tests unrelated to backend authorization. */
 export class TestWorkspaceTrustManagementService extends Disposable implements IWorkspaceTrustManagementService {
+	declare readonly _serviceBrand: undefined;
 	readonly onDidChangeTrust = Event.None as Event<boolean>;
 	readonly onDidChangeTrustedFolders = Event.None;
 	readonly workspaceResolved = Promise.resolve();

@@ -6,6 +6,7 @@ import { BackupError, type IBackupContent, type IBackupRecord, type IBackupServi
 
 /** Uses the renderer's existing connection; backups survive that connection's lifetime. */
 export class AppServerBackupService implements IBackupService {
+	declare readonly _serviceBrand: undefined;
 	constructor(private readonly client: AppServerProtocolClient, private readonly clientId: string) { }
 
 	async getWorkspaces(): Promise<readonly IBackupWorkspace[]> {

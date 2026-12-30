@@ -19,6 +19,7 @@ export interface IBlockedSession {
 }
 
 export interface IBlockedSessionsIndicatorService {
+	readonly _serviceBrand: undefined;
 	readonly blockedSessions: IObservable<readonly IBlockedSession[]>;
 	ignore(items: readonly IBlockedSession[]): (() => void) | undefined;
 }

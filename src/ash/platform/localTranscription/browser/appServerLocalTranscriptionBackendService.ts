@@ -7,6 +7,7 @@ import type { DictationModelStage, DictationModelStatus } from '../../../../../.
 /** Converts only this domain's messages on the renderer's existing connection. */
 export function createAppServerLocalTranscriptionBackendService(client: AppServerProtocolClient): ILocalTranscriptionBackendService {
 	return {
+		_serviceBrand: undefined,
 		get isConnected() { return client.state === 'ready'; },
 		onDidDisconnect: listener => client.onStateChange(state => {
 			if (state !== 'ready') { listener(); }

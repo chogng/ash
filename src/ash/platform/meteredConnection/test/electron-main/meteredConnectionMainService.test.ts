@@ -104,7 +104,7 @@ suite('Desktop metered connection policy', () => {
 	test('required configuration and network dependencies fail during service creation', () => {
 		using services = new InstantiationService();
 		assert.throws(() => services.createInstance(MeteredConnectionMainService), /configurationService/);
-		assert.throws(() => services.createInstance(UpdateMainService, async () => { }, { isPackaged: false }), /meteredConnectionService/);
+		assert.throws(() => services.createInstance(UpdateMainService, async () => { }, { isPackaged: false, getPath: () => '', getVersion: () => '1', getAppPath: () => '', quit() { }, relaunch() { } }), /meteredConnectionService/);
 	});
 
 	test('the application setting validates values and presents its Chinese labels', async () => {

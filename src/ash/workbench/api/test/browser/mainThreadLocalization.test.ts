@@ -11,8 +11,10 @@ suite('MainThreadLocalization', () => {
 
 	function create(resources: Record<string, string>, pack?: URI): MainThreadLocalization {
 		return new MainThreadLocalization({ ...createEmptyTestLanguagePacks(), getBuiltInExtensionTranslationsUri: async () => pack }, {
+			_serviceBrand: undefined,
 			list: async () => ({ generation: 7, diagnostics: [], extensions: [{ id: 'example.test', name: 'test', publisher: 'example', version: '1.0.0', displayName: 'Test', sourceKind: 'builtIn', manifestSha256: 'sha256:' + 'a'.repeat(64), packageSha256: 'sha256:' + 'b'.repeat(64), manifestJson: JSON.stringify({ l10n: 'l10n' }) }] }),
 			resources: {
+				_serviceBrand: undefined,
 				readExtensionResourceBytes: async () => { throw new Error('Unused binary resource'); },
 				readExtensionResource: async (uri: URI) => {
 					const request = extensionResourceRequest(uri)!;

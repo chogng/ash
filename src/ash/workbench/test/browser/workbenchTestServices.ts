@@ -75,6 +75,7 @@ import { TestWorkspaceTrustManagementService } from '../common/workbenchTestServ
 export function registerTestTerminalLifecycleServices(services: InstantiationService): void {
 	if (!services.has(IWorkspaceTrustManagementService)) services.registerSingleton(IWorkspaceTrustManagementService, () => new TestWorkspaceTrustManagementService());
 	if (!services.has(IWorkspaceTrustRequestService)) services.registerInstance(IWorkspaceTrustRequestService, {
+		_serviceBrand: undefined,
 		onDidInitiateWorkspaceTrustRequest: Event.None, onDidInitiateWorkspaceTrustRequestOnStartup: Event.None,
 		requestWorkspaceTrust: async () => { throw new Error('Terminal tests must supply any expected trust decision'); },
 		requestWorkspaceTrustOnStartup() { }, completeWorkspaceTrustRequest: async () => { }, cancelWorkspaceTrustRequest() { },
@@ -95,6 +96,7 @@ export function registerTestTerminalCreationServices(services: InstantiationServ
 	} as unknown as IExtensionService);
 	if (!services.has(IHostService)) services.registerInstance(IHostService, new TestHostService());
 	if (!services.has(ISearchService)) services.registerInstance(ISearchService, {
+		_serviceBrand: undefined,
 		registerSearchResultProvider: () => { throw new Error('Terminal creation fixture does not register search providers'); },
 		fileSearch: async () => ({ results: [], messages: [] }),
 		textSearch: async () => { throw new Error('Terminal creation fixture does not search file contents'); },
@@ -160,6 +162,7 @@ export function workbenchInstantiationService(owner?: Pick<DisposableStore, 'add
 	}
 	services.registerInstance(IStorageService, storage);
 	services.registerInstance(IDefaultLogLevelsService, {
+		_serviceBrand: undefined,
 		defaultLogLevels: { default: DEFAULT_LOG_LEVEL, extensions: [] }, onDidChangeDefaultLogLevels: Event.None,
 		getDefaultLogLevel: () => DEFAULT_LOG_LEVEL,
 		setDefaultLogLevel: async () => { throw new Error('Default log persistence is outside this fixture'); },
@@ -191,6 +194,7 @@ export function registerTestWorkbenchInteractionServices(owner: DisposableStore,
 	// Service scenarios have no UI Parts. The real view owner returns null for
 	// unregistered views; Web/Electron scenarios exercise their actual containers.
 	const panes: IPaneCompositePartService = {
+		_serviceBrand: undefined,
 		getOrCreatePaneComposite: () => undefined,
 		getProgressIndicator: () => undefined,
 		onDidPaneCompositeOpen: Event.None, onDidPaneCompositeClose: Event.None,

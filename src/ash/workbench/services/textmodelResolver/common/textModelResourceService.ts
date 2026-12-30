@@ -88,6 +88,7 @@ export interface TextModelAcquireOptions {
 
 /** Resolves resource identities to reference-counted text models and their persisted baseline. */
 export interface ITextModelResourceService<TInput extends TextModelInput = TextModelInput, TReference extends TextModelReference = TextModelReference> extends IDisposable {
+	readonly _serviceBrand: undefined;
 	acquire(input: TInput, signal: AbortSignal, options?: TextModelAcquireOptions): Promise<TReference>;
 }
 

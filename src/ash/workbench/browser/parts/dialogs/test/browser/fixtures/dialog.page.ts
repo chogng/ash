@@ -119,6 +119,7 @@ const hover = commandResources.add(new HoverService(
 	commandResources.add(new InMemoryConfigurationService()),
 	commandResources.add(new BrowserContextViewService(document.body)),
 	{
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 		showContextMenu() { }, hideContextMenu() { },
 	},
@@ -148,6 +149,7 @@ window.ashDialogIntegration = {
 		cancelDirectoryPermission = () => { client.state = 'stopped'; changes.fire('stopped'); };
 		const unexpected = async (): Promise<never> => { throw new Error('Unexpected directory management request'); };
 		const trust: IWorkspaceTrustApi = {
+			_serviceBrand: undefined,
 			onDidChangeTrust: Event.None,
 			listDirectories: unexpected, setDirectoryPermissions: unexpected, forgetDirectory: unexpected,
 			readWorkspaceDirectory: unexpected, persistGrant: unexpected,
@@ -355,6 +357,7 @@ window.ashDialogIntegration = {
 		services.registerInstance(IStorageService, commandResources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'dialog', flushInterval: 0 })));
 		services.registerInstance(IQuickInputService, commandResources.add(new TestQuickInputService({ container: document.body, instantiationService: services })));
 		services.registerInstance(IPreferencesService, {
+			_serviceBrand: undefined,
 			openSettings: async () => { throw new Error('Unexpected settings request'); },
 			openUserSettings: async () => { throw new Error('Unexpected user settings request'); },
 			openGlobalKeybindingSettings: async () => { throw new Error('Unexpected keybindings request'); },

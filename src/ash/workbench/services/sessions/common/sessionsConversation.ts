@@ -6,6 +6,7 @@ export type SessionsConversationKind = 'code' | 'chat';
 
 /** Entry navigation selects the conversation UI before revealing or focusing its Part. */
 export interface ISessionsConversationService {
+	readonly _serviceBrand: undefined;
 	readonly hasDesktopChatSource: IObservable<boolean>;
 	isDraftMounted(draftId: string): boolean;
 	openInNewWindow(selection: { readonly kind: 'session'; readonly active: IActiveSessionThread; } | { readonly kind: 'untitled'; readonly session: ISessionComposerState; }): Promise<void>;

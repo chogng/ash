@@ -43,6 +43,7 @@ export interface ImageEditorOptions {
 export type ImageEditorCapture = (signal: AbortSignal) => Promise<VSBuffer | undefined>;
 /** One registration owner; platform capture adapters borrow providers for individual interactions. */
 export interface IImageEditorService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	readonly available: boolean;
 	readonly canAttach: boolean;

@@ -101,8 +101,8 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 		@IChatWindowService private readonly chatWindows: IChatWindowService,
 		@IContextKeyService contextKeyService: IContextKeyService,
 		@IEditorGroupsService editorGroups: IEditorGroupsService,
-		@IOpenerService private readonly openerService: IOpenerService | undefined,
-		@IEditorService editorService: IEditorService | undefined,
+		@IOpenerService private readonly openerService: IOpenerService,
+		@IEditorService editorService: IEditorService,
 		@ISessionProviderScopeService private readonly providerScopes: ISessionProviderScopeService,
 		@ISessionsListModelService private readonly listModel: ISessionsListModelService,
 		@IViewsService viewsService: IViewsService,
@@ -440,7 +440,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 		let model: ChatWidgetModel | undefined;
 		let pane: ChatWidget<ChatWidgetModel> | undefined;
 		try {
-			model = services.createInstance(ChatWidgetModel, this.chatService, { selection, discoverAgentChoices: true }, this.sessionService);
+			model = services.createInstance(ChatWidgetModel, { selection, discoverAgentChoices: true });
 			const conversation = model;
 			const log = services.getOptional(ILogService);
 			if (log) resources.add(logSessionHistoryBinding(log, model.onDidFinishHistoryBinding));
@@ -449,7 +449,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 				const input = await createTurnMultiDiffEditorInput(this.chatService, { session: { sessionId }, threadId }, { turnId }, undefined, signal);
 				if (!signal.aborted) await editor.openEditor(input, { pinned: true });
 			});
-			pane = services.createInstance<ChatWidget<ChatWidgetModel>>(ChatWidget,
+			pane = services.createInstance(ChatWidget<ChatWidgetModel>,
 				this.paneHost,
 				`ash-chat-pane-${++chatPaneInstanceId}`,
 				model,

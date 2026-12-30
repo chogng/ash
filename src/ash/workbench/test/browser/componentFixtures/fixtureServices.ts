@@ -19,6 +19,7 @@ export const isolatedOpener: IOpenerService = {
 
 export function menuHost(store: DisposableStore, container: HTMLElement) {
 	return store.add(new ContextMenuHandler(store.add(new BrowserContextViewService(container.ownerDocument.body)), {
+		_serviceBrand: undefined,
 		inChordMode: false, onDidUpdateKeybindings: Event.None,
 		getKeybindings: () => [], enableKeybindingHoldMode: () => undefined, registerSchemaContribution: () => Disposable.None,
 		resolveKeybinding() { throw new Error('No keybinding in this fixture'); },

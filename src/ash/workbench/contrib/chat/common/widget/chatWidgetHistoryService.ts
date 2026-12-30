@@ -30,12 +30,12 @@ export class ChatHistoryNavigator<TDraft> extends Disposable {
 		return true;
 	}
 
-	constructor(@IMessageHistoryService private readonly history: IMessageHistoryService | undefined) {
+	constructor(@IMessageHistoryService private readonly history: IMessageHistoryService) {
 		super();
 		this._register(toDisposable(() => { this.reset(); this.operations.clearPending(); }));
 	}
 
-	get available(): boolean { return this.history !== undefined; }
+	get available(): boolean { return this.history.isAvailable; }
 	get active(): boolean { return this.navigation !== undefined; }
 
 	invalidatePending(): void { this.generation++; }
@@ -53,17 +53,17 @@ export class ChatHistoryNavigator<TDraft> extends Disposable {
 
 	async record(text: string, kind: MessageHistoryKind): Promise<void> {
 		this.reset();
-		if (text.trim()) await this.history?.append({ text, kind, ...(this.scope === undefined ? {} : { scope: this.scope }) });
+		if (text.trim()) await this.history.append({ text, kind, ...(this.scope === undefined ? {} : { scope: this.scope }) });
 	}
 
 	previous(draft: TDraft): Promise<ChatHistoryNavigationResult<TDraft> | undefined> {
-		if (!this.history) return Promise.resolve(undefined);
+		if (!this.available) return Promise.resolve(undefined);
 		const generation = this.generation;
 		return this.operations.scheduleSkipIfCleared(async () => {
 			if (this.isDisposed || generation !== this.generation) return undefined;
 			const navigation = this.navigation ??= { draft, entries: [], index: -1, before: undefined, loaded: false };
 			if (navigation.index + 1 >= navigation.entries.length && (!navigation.loaded || navigation.before !== undefined)) {
-				const page = await this.history!.read({ before: navigation.before, text: '', limit: 40, ...(this.scope === undefined ? {} : { scope: this.scope }) });
+				const page = await this.search('', navigation.before);
 				if (this.isDisposed || generation !== this.generation || this.navigation !== navigation) return undefined;
 				navigation.entries.push(...page.entries);
 				navigation.before = page.nextBefore;
@@ -90,6 +90,6 @@ export class ChatHistoryNavigator<TDraft> extends Disposable {
 	}
 
 	search(text: string, before?: string): Promise<MessageHistoryPage> {
-		return this.history?.read({ text, before, limit: 40, ...(this.scope === undefined ? {} : { scope: this.scope }) }) ?? Promise.resolve({ entries: [] });
+		return this.history.read({ text, before, limit: 40, ...(this.scope === undefined ? {} : { scope: this.scope }) }, 'navigation');
 	}
 }

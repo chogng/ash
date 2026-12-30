@@ -65,6 +65,7 @@ export interface ISessionsListRecentItem {
 type SessionsListRecentSource = IObservable<readonly ISessionsListRecentItem[]>;
 
 export interface ISessionsListModelService {
+	readonly _serviceBrand: undefined;
 	readonly windowScope: SessionsWindowScopeController;
 	readonly recentItems: SessionsListRecentSource;
 	registerRecentItems(items: SessionsListRecentSource): IDisposable;
@@ -119,6 +120,7 @@ const pinnedSessionPrefix = 'sessions.list.pinned.';
 
 /** Owns profile-local list filters, pins, and manual row order. */
 export class SessionsListModelService implements ISessionsListModelService {
+	declare readonly _serviceBrand: undefined;
 	readonly windowScope = new SessionsWindowScopeController();
 	private readonly recentSources = observableValue<readonly SessionsListRecentSource[]>(this, []);
 	readonly recentItems = derived(reader => this.recentSources.read(reader).flatMap(items => items.read(reader)));
@@ -163,6 +165,8 @@ export class SessionsListModelService implements ISessionsListModelService {
 
 	private readonly workerSessions?: IObservable<ReadonlySet<string>>;
 
+	constructor(storage: IStorageService);
+	constructor(storage: IStorageService, services: IInstantiationService);
 	constructor(@IStorageService private readonly storage: IStorageService, @IInstantiationService services?: IInstantiationService) {
 		for (const key of [sortModeKey, sortDirectionKey, groupingKey]) storage.remove(key, StorageScope.PROFILE);
 		for (const key of storage.keys(StorageScope.PROFILE, StorageTarget.MACHINE)) {

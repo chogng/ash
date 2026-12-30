@@ -67,6 +67,7 @@ export interface IAutomationStore {
 }
 
 export interface IAutomationService extends IAutomationStore {
+	readonly _serviceBrand: undefined;
 	readonly availableProviders: IObservable<readonly IAutomationProviderDescriptor[]>;
 	canCreateAutomation(providerId: string | undefined): boolean;
 }

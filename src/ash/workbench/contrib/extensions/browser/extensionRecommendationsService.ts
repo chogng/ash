@@ -31,6 +31,7 @@ const recentDuration = 7 * 24 * 60 * 60 * 1000;
 
 /** Derives recommendations from the current editors, language catalog and workspace declarations. */
 export class ExtensionRecommendationsService extends Disposable implements IExtensionRecommendationsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeRecommendations = this.changed.event;
 	private readonly watches = this._register(new DisposableStore());

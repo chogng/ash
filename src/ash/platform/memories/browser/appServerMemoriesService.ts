@@ -13,6 +13,7 @@ import type { IMemoriesService, Memory, MemoryConversationSource, MemoryNamespac
 const modelMemoryFeatures = { chat: 'chatMemories', code: 'memories' } as const;
 
 export class AppServerMemoriesService extends Disposable implements IMemoriesService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
 	private readonly ownChanges = new Set<number>();

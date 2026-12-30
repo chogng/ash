@@ -13,7 +13,7 @@ import { InstantiationService } from '../../../../../../platform/instantiation/c
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
 import { IChatSessionNavigationService } from '../../../../../services/chat/common/chatSessionNavigationService.js';
 import type { ChatContextAttachment } from '../../../../../services/chat/common/chatContextService.js';
-import { ChatAttachmentWidgetRegistry, IChatAttachmentWidgetRegistry, type ChatAttachmentWidgetFactory, type IChatAttachmentWidgetInstance } from '../../../browser/attachments/chatAttachmentWidgetRegistry.js';
+import { ChatAttachmentWidgetRegistry, IChatAttachmentWidgetRegistry, type ChatAttachmentWidgetFactory } from '../../../browser/attachments/chatAttachmentWidgetRegistry.js';
 import { ChatReferenceAttachmentWidgetContribution } from '../../../browser/attachments/chatReferenceAttachmentWidget.contribution.js';
 import { ChatReferenceAttachmentWidget, DefaultChatAttachmentWidget, ElementChatAttachmentWidget, SCMHistoryItemAttachmentWidget, SCMHistoryItemChangeAttachmentWidget, FileAttachmentWidget, ImageAttachmentWidget, PromptFileAttachmentWidget, TerminalCommandAttachmentWidget, ToolSetOrToolItemAttachmentWidget } from '../../../browser/attachments/chatAttachmentWidgets.js';
 import { IResourceIconRenderer } from '../../../../../browser/labels.js';
@@ -67,13 +67,14 @@ suite('Registered Chat reference attachments', () => {
 		const result = fixture(resources);
 		result.services.registerInstance(ICommandService, commands);
 		result.services.registerInstance(IThemeService, { onDidColorThemeChange: Event.None } as unknown as IThemeService);
-		result.services.registerInstance(IResourceIconRenderer, { onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
+		result.services.registerInstance(IResourceIconRenderer, { _serviceBrand: undefined, onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
 		const views = resources.add(new BrowserContextViewService(document.body));
 		result.services.registerInstance(IContextViewService, views);
 		const contextKeys = resources.add(new ContextKeyService());
 		result.services.registerInstance(IContextKeyService, contextKeys);
 		const menus: IContextMenuMenuDelegate[] = [];
 		result.services.registerInstance(IContextMenuService, {
+			_serviceBrand: undefined,
 			contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 			showContextMenu: menu => { menus.push(menu); }, hideContextMenu() { },
 		});
@@ -147,7 +148,7 @@ suite('Registered Chat reference attachments', () => {
 			const { services, container, menus } = specializedFixture(resources);
 			services.registerInstance(IOpenerService, { open: async () => { assert.fail('Resource gestures must not activate the source'); } } as unknown as IOpenerService);
 			const resource = URI.parse(kind === 'directory' ? 'file:///workspace/folder' : 'file:///workspace/source.ts#3,2-4,5');
-			using widget = services.createInstance<IChatAttachmentWidgetInstance>(type, {
+			using widget = services.createInstance(type, {
 				...attachment, kind, resource, resolve: async () => {
 					assert.equal(kind, 'image', 'Only image preview initialization acquires captured content');
 					return { name: 'image', content: 'data:image/png;base64,Y2FwdHVyZWQ=' };
@@ -179,7 +180,7 @@ suite('Registered Chat reference attachments', () => {
 		using resources = new DisposableStore();
 		const { services, container, menus } = specializedFixture(resources);
 		using file = services.createInstance(FileAttachmentWidget, { ...attachment, kind: 'file', resource: URI.parse('inmemory:/saved-content') }, { supportsDeletion: false, shouldFocusClearButton: false }, container);
-		using image = services.createInstance(ImageAttachmentWidget, { ...attachment, kind: 'image', resource: undefined, resolve: async () => ({ name: 'image', content: 'data:image/png;base64,Y2FwdHVyZWQ=' }) }, { supportsDeletion: false, shouldFocusClearButton: false }, container);
+		using image = services.createInstance(ImageAttachmentWidget, { ...attachment, resource: undefined, resolve: async () => ({ name: 'image', content: 'data:image/png;base64,Y2FwdHVyZWQ=' }) }, { supportsDeletion: false, shouldFocusClearButton: false }, container);
 		await Promise.resolve();
 		for (const widget of [file, image]) {
 			assert.equal(widget.element.querySelector('button')!.draggable, false);
@@ -193,7 +194,7 @@ suite('Registered Chat reference attachments', () => {
 		using resources = new DisposableStore();
 		const { services, container } = specializedFixture(resources);
 		const pending = new DeferredPromise<{ name: string; content: string; }>();
-		using widget = services.createInstance(ImageAttachmentWidget, { ...attachment, kind: 'image', resolve: () => pending.p }, { supportsDeletion: true, shouldFocusClearButton: false }, container);
+		using widget = services.createInstance(ImageAttachmentWidget, { ...attachment, resolve: () => pending.p }, { supportsDeletion: true, shouldFocusClearButton: false }, container);
 		const buttons = widget.element.querySelectorAll<HTMLButtonElement>('button');
 		const thumbnail = widget.element.querySelector('img')!;
 		assert.equal(buttons[0]!.disabled, true);
@@ -222,7 +223,7 @@ suite('Registered Chat reference attachments', () => {
 		}));
 		let reads = 0;
 		const url = 'data:image/png;base64,Y2FwdHVyZWQ=';
-		using widget = services.createInstance(ImageAttachmentWidget, { ...attachment, kind: 'image', resolve: async () => { reads++; return { name: 'saved.png', content: url }; } }, { supportsDeletion: false, shouldFocusClearButton: false }, container);
+		using widget = services.createInstance(ImageAttachmentWidget, { ...attachment, resolve: async () => { reads++; return { name: 'saved.png', content: url }; } }, { supportsDeletion: false, shouldFocusClearButton: false }, container);
 		await Promise.resolve();
 		const thumbnail = widget.element.querySelector('img')!;
 		const source = widget.element.querySelector<HTMLButtonElement>('button')!;
@@ -267,7 +268,7 @@ suite('Registered Chat reference attachments', () => {
 		using resources = new DisposableStore();
 		const { services, container } = specializedFixture(resources);
 		using widget = services.createInstance(ImageAttachmentWidget, {
-			...attachment, kind: 'image', name: 'saved.png', resolve: async () => {
+			...attachment, name: 'saved.png', resolve: async () => {
 				if (failure === 'resolve') throw new Error('Snapshot unavailable');
 				return { name: 'saved.png', content: failure === 'format' ? 'https://example.invalid/image.png' : 'data:image/png;base64,Y2FwdHVyZWQ=' };
 			}
@@ -314,7 +315,7 @@ suite('Registered Chat reference attachments', () => {
 		using resources = new DisposableStore();
 		const { services, container } = specializedFixture(resources);
 		services.registerInstance(IOpenerService, { open: async () => true } as unknown as IOpenerService);
-		using widget = services.createInstance<IChatAttachmentWidgetInstance & Pick<FileAttachmentWidget, 'setHoverMessage' | 'hideHover'>>(type, attachment, { supportsDeletion: true, shouldFocusClearButton: false }, container);
+		using widget = services.createInstance(type, attachment, { supportsDeletion: true, shouldFocusClearButton: false }, container);
 		const source = widget.element.querySelector<HTMLButtonElement>('button')!;
 		widget.setHoverMessage(new MarkdownString().appendCodeblock('plaintext', '<button onclick="captured()">First captured preview</button>'));
 		assert.match(source.title, /First captured preview/u);
@@ -364,7 +365,7 @@ suite('Registered Chat reference attachments', () => {
 		const { services, container, errors } = specializedFixture(resources, { executeCommand: (...args: unknown[]) => { calls.push(args); return pending.p; } } as unknown as ICommandService);
 		const resource = SCMHistoryItemUri.toUri({ repositoryId: 'repo:original', revision: 'captured:commit', baseRevision: 'captured:parent', ...(change ? { path: 'src/file.ts' } : {}) });
 		const type = change ? SCMHistoryItemChangeAttachmentWidget : SCMHistoryItemAttachmentWidget;
-		using widget = services.createInstance<IChatAttachmentWidgetInstance>(type, { ...attachment, kind: change ? 'scmHistoryItemChange' : 'scmHistoryItem', resource }, { supportsDeletion: true, shouldFocusClearButton: true }, container);
+		using widget = services.createInstance(type, { ...attachment, kind: change ? 'scmHistoryItemChange' : 'scmHistoryItem', resource }, { supportsDeletion: true, shouldFocusClearButton: true }, container);
 		let opened = 0;
 		resources.add(widget.onDidOpen(() => { opened++; }));
 		const buttons = widget.element.querySelectorAll<HTMLButtonElement>('button');
@@ -383,7 +384,7 @@ suite('Registered Chat reference attachments', () => {
 		await pending.error(new Error('Removed source'));
 		await new Promise<void>(resolve => setTimeout(resolve, 0));
 		assert.deepEqual(errors, []);
-		using legacy = services.createInstance<IChatAttachmentWidgetInstance>(type, { ...attachment, resource: undefined }, { supportsDeletion: false, shouldFocusClearButton: false }, container);
+		using legacy = services.createInstance(type, { ...attachment, resource: undefined }, { supportsDeletion: false, shouldFocusClearButton: false }, container);
 		assert.equal(legacy.element.querySelectorAll('button').length, 1);
 	});
 
@@ -405,7 +406,7 @@ suite('Registered Chat reference attachments', () => {
 		let requests = 0;
 		const { services, container, errors } = specializedFixture(resources, { executeCommand: () => { requests++; return pending.p; } } as unknown as ICommandService);
 		services.registerInstance(IOpenerService, { open: () => { requests++; return pending.p; } } as unknown as IOpenerService);
-		using widget = services.createInstance<IChatAttachmentWidgetInstance>(type, attachment, { supportsDeletion: true, shouldFocusClearButton: true }, container);
+		using widget = services.createInstance(type, attachment, { supportsDeletion: true, shouldFocusClearButton: true }, container);
 		const buttons = widget.element.querySelectorAll<HTMLButtonElement>('button');
 		assert.equal(document.activeElement, buttons[1]);
 		let removed = 0;
@@ -426,7 +427,7 @@ suite('Registered Chat reference attachments', () => {
 		assert.equal(requests, 1);
 		assert.equal(removed, 3);
 		assert.deepEqual(errors, []);
-		using readonly = services.createInstance<IChatAttachmentWidgetInstance>(type, attachment, { supportsDeletion: false, shouldFocusClearButton: false }, container);
+		using readonly = services.createInstance(type, attachment, { supportsDeletion: false, shouldFocusClearButton: false }, container);
 		assert.equal(readonly.element.querySelectorAll('button').length, 1);
 	});
 
@@ -463,7 +464,7 @@ suite('Registered Chat reference attachments', () => {
 	test('other attachment widgets fail creation when their required source service is absent', () => {
 		using services = new InstantiationService();
 		for (const type of [DefaultChatAttachmentWidget, PromptFileAttachmentWidget, ToolSetOrToolItemAttachmentWidget]) {
-			assert.throws(() => services.createInstance<IChatAttachmentWidgetInstance>(type, attachment, { supportsDeletion: true, shouldFocusClearButton: false }, document.createElement('div')), /Unknown service: (?:openerService|commandService)/u);
+			assert.throws(() => services.createInstance(type, attachment, { supportsDeletion: true, shouldFocusClearButton: false }, document.createElement('div')), /Unknown service: (?:openerService|commandService)/u);
 		}
 	});
 

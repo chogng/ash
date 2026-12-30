@@ -21,7 +21,7 @@ import { ILocalGitService } from '../../../platform/git/common/localGitService.j
 import { ISessionsListModelService, SessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import { ISessionDraftsService, SessionDraftsService } from '../../../workbench/contrib/sessions/browser/sessionDraftsService.js';
 import { IChatEntitlementService } from '../../../workbench/services/chat/common/chatEntitlementService.js';
-import { IAgentConnection, IAgentVoiceService, IAgentHostInputCompletionService, IAgentSessionService, IAgentThreadService, IAgentTurnService } from '../../../platform/agentHost/common/agentService.js';
+import { IAgentConnection, IAgentVoiceService, NullAgentVoiceService, IAgentHostInputCompletionService, IAgentSessionService, IAgentThreadService, IAgentTurnService } from '../../../platform/agentHost/common/agentService.js';
 import { ISessionsProvidersService, SessionsProvidersService } from '../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsRecentWorkspacesService, SessionsRecentWorkspacesService } from '../../../workbench/contrib/sessions/browser/sessionsRecentWorkspacesService.js';
 import { IArtifactCatalogService } from '../../../workbench/services/artifactCatalog/common/artifactCatalogService.js';
@@ -87,7 +87,7 @@ import { initializeTestLocalization } from '../../../workbench/services/localiza
 import { formatNlsMessage, resetNlsResolver, setNlsResolver } from '../../../nls.js';
 import { AccessibleViewRegistry } from '../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../platform/accessibility/browser/accessibleView.js';
-import type { ServicesAccessor } from '../../../platform/instantiation/common/instantiation.js';
+import { type ServicesAccessor } from '../../../platform/instantiation/common/instantiation.js';
 import { IAccountService } from '../../../platform/accounts/common/accountService.js';
 import { AppServerAccountService } from '../../../workbench/services/accounts/browser/appServerAccountService.js';
 import { IAgentModelsService, type ModelCatalogEntry } from '../../../platform/models/common/agentModels.js';
@@ -98,14 +98,14 @@ import { ChatAIDisabledSettingId } from '../../../platform/chat/common/chatSetti
 import { ChatContextKeys } from '../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../workbench/common/contributions.js';
 import { registerTestVoiceInputServices } from '../../../workbench/test/common/testDictationServices.js';
-import { IVoiceCodeTranscriptionBackendService } from '../../../platform/dictation/common/dictation.js';
+import { IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService } from '../../../platform/dictation/common/dictation.js';
 import { IVoiceCodeTranscriptionClient, VoiceCodeTranscriptionClient } from '../../../workbench/contrib/chat/browser/speechToText/voiceCodeTranscriptionClient.js';
 import { IVoiceInputModeService, VoiceInputModeService } from '../../../workbench/contrib/chat/browser/voiceInputMode/voiceInputMode.js';
 import { ISpeechService } from '../../../workbench/contrib/speech/common/speechService.js';
 import { SpeechService } from '../../../workbench/contrib/speech/browser/speechService.js';
 import { createTestEditorServices } from '../../../workbench/test/common/testEditorServices.js';
 import { IGitHubService as ISessionsGitHubService } from '../../../workbench/contrib/sessions/browser/github/githubService.js';
-import { IApprovalEnvironmentService } from '../../../platform/approvalEnvironment/common/approvalEnvironmentService.js';
+import { IApprovalEnvironmentService, NullApprovalEnvironmentService } from '../../../platform/approvalEnvironment/common/approvalEnvironmentService.js';
 import { IFileTextModelService } from '../../../workbench/services/textmodelResolver/common/textModelResourceService.js';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
@@ -219,7 +219,7 @@ function createInputServices(
 	services.registerInstance<IBrowserViewWorkbenchService | undefined>(IBrowserViewWorkbenchService, undefined);
 	services.registerInstance(ILocalGitService, createDisconnectedLocalGitService(unavailableOperation));
 	services.registerInstance(ISessionFolderTrustRetryService, new SessionFolderTrustRetryService());
-	services.registerInstance(ISessionFolderAuthorizationService, { isTrusted: async () => true, authorize: async () => true });
+	services.registerInstance(ISessionFolderAuthorizationService, { _serviceBrand: undefined, isTrusted: async () => true, authorize: async () => true });
 	services.registerInstance(IWorkspacesService, { onDidChangeRecentlyOpened: Event.None, getRecentlyOpened: async () => ({ workspaces: [] }) } as unknown as IWorkspacesService);
 	services.registerInstance(IProjectService, { onDidChange: Event.None, list: async () => [] } as unknown as IProjectService);
 	services.registerInstance(IFileDialogService, {
@@ -230,13 +230,14 @@ function createInputServices(
 	services.registerInstance(IEditorService, { ...emptyEditorServiceState, openEditor: async () => { }, focusActiveEditor() { } });
 	services.registerInstance(IEditorGroupsService, emptyEditorGroupsService);
 	services.registerInstance(ISearchService, {
+		_serviceBrand: undefined,
 		registerSearchResultProvider: () => { throw new Error('Search registration is outside this composer fixture'); },
 		fileSearch: async () => ({ results: [], messages: [] }),
 		textSearch: async () => { throw new Error('Text search is outside this composer fixture'); },
 	});
 	services.registerInstance(IHostService, new TestHostService());
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-	services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	services.registerInstance(IContextViewService, contextView);
 	services.registerInstance(IMenuService, menus ?? new MenuService(inputResources.add(new CommandService(services)), services.get(IContextKeyService)));
 	services.registerInstance(IContextMenuService, contextMenus ?? { showContextMenu: () => { }, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None } as unknown as IContextMenuService);
@@ -249,13 +250,13 @@ function createInputServices(
 	services.registerSingleton(IActionWidgetService, () => services.createInstance(ActionWidgetService));
 	services.registerInstance(ILanguageModelsService, modelsFor(chat));
 	services.registerSingleton(ILanguageModelToolsService, () => createTestLanguageModelToolsService());
-	services.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
+	services.registerInstance(IAgentExecutionSettingsService, { _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
 	services.registerInstance(IAppServerSkillApi, skillServices.get(chat)!);
 	services.registerInstance(IAccessibleViewService, unavailableAccessibleViewService);
-	services.registerInstance(IVoiceCodeTranscriptionBackendService, undefined);
+	services.registerInstance(IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService);
 	// The editor parent contains product descriptors, but the host boundary belongs to this scope.
 	services.registerSingleton(IVoiceCodeTranscriptionClient, () => services.createInstance(VoiceCodeTranscriptionClient));
-	services.registerInstance(IAgentVoiceService, undefined);
+	services.registerInstance(IAgentVoiceService, NullAgentVoiceService);
 	services.registerInstance(IAgentHostInputCompletionService, createDisconnectedAgentHostInputCompletionService());
 	services.registerSingleton(ISpeechService, () => services.createInstance(SpeechService));
 	services.registerSingleton(IChatSpeechToTextService, () => services.createInstance(ChatSpeechToTextService));
@@ -306,7 +307,7 @@ function createSessionChatViewPane(...args: SessionChatViewPaneTestArguments): I
 	services.registerInstance(IEditorGroupsService, args[18]);
 	if (args[19]) services.registerInstance(IOpenerService, args[19]);
 	if (args[20]) services.registerInstance(IEditorService, args[20]);
-	services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
+	services.registerInstance(ISessionProviderScopeService, { _serviceBrand: undefined } as ISessionProviderScopeService);
 	services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
 	services.registerSingleton(ISessionGroupsService, () => services.createInstance(SessionGroupsService));
 	registerTestChatHistory(services);
@@ -355,7 +356,7 @@ class SessionsManagementService extends BaseSessionsManagementService {
 	constructor(api: IWorkbenchHost, artifactCatalog = createTestArtifactCatalogService(), backend?: IChatService) {
 		const services = inputResources.add(new InstantiationService());
 		services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-		services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+		services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 		services.registerInstance(IAgentConnection, api);
 		services.registerInstance(IArtifactCatalogService, artifactCatalog);
 		if (!services.has(IDocsService)) services.registerInstance(IDocsService, createTestDocsService());
@@ -480,7 +481,7 @@ test('Chat Markdown links route resource, command, and external targets through 
 test('a Chat host opens web links in its own surface while mail links keep the shared opener', async () => {
 	const web: string[] = [];
 	const external: string[] = [];
-	const opener = { open: async (target: string) => { external.push(target); return true; } } as IOpenerService;
+	const opener = { _serviceBrand: undefined, open: async (target: string) => { external.push(target); return true; } } as IOpenerService;
 	const openWebLink = async (resource: URI) => { web.push(resource.toString()); };
 	for (const target of ['https://example.test/docs#intro', 'http://localhost:3000/', 'mailto:help@example.test']) {
 		await openChatMarkdownLink(target, opener, undefined, undefined, undefined, openWebLink);
@@ -512,7 +513,7 @@ test('Chat loads an Ash remote workspace image through the file service', async 
 		using contextKeys = new ContextKeyService();
 		const services = new InstantiationService();
 		services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-		services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+		services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 		using commands = new CommandService(services);
 		const menuService = new MenuService(commands, contextKeys);
 		const contextMenuService = { showContextMenu: () => undefined } as unknown as IContextMenuService;
@@ -571,7 +572,7 @@ test('Chat contribution registers the Chat view in its dedicated Part', () => {
 test('registered Chat host rejects missing service registrations before creating a view', () => {
 	using services = new InstantiationService();
 	const descriptor = ViewsRegistry.getViews(CHAT_VIEW_CONTAINER_ID).find(view => view.id === CHAT_VIEW_ID)!.ctorDescriptor;
-	assert.throws(() => services.createInstance(descriptor, browserEnvironment.window.document.body, { id: CHAT_VIEW_ID, title: 'Chat' }), /chatService/u);
+	assert.throws(() => services.createInstance(descriptor.ctor, ...descriptor.staticArguments, browserEnvironment.window.document.body, { id: CHAT_VIEW_ID, title: 'Chat' }), /chatService/u);
 });
 
 for (const [query, submission] of [
@@ -776,7 +777,7 @@ test('Chat title and history switching retain conversations and drafts', async (
 	services.registerInstance(IViewDescriptorService, viewDescriptors);
 	services.registerInstance(IPaneCompositePartService, testChatPartService);
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-	services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	using configuration = new WorkbenchConfigurationService();
 	await configuration.updateValue(AGENT_SESSIONS_PRESENTATION_SETTING, AgentSessionsPresentation.List);
 	services.registerInstance(IConfigurationService, configuration);
@@ -819,13 +820,13 @@ test('Chat title and history switching retain conversations and drafts', async (
 	services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
 	services.registerSingleton(ISessionGroupsService, () => services.createInstance(SessionGroupsService));
 	services.registerInstance(ILanguageModelsService, modelsFor(chat));
-	services.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
+	services.registerInstance(IAgentExecutionSettingsService, { _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
 	services.registerInstance(IAppServerSkillApi, skillServices.get(chat)!);
 	services.registerInstance(IQuickInputService, quickInput);
 	services.registerInstance(IDialogService, testDialogService());
 	services.registerInstance(IContextKeyService, contextKeys);
 	const navigationDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
-	services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
+	services.registerInstance(ISessionProviderScopeService, { _serviceBrand: undefined } as ISessionProviderScopeService);
 	services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(navigationDescriptor));
 	using commands = new CommandService(services);
 	const menuService = new MenuService(commands, contextKeys);
@@ -1285,8 +1286,9 @@ async function sessionsInputFixture(send: ChatInputDelegate['send'] = async () =
 		services.registerInstance(INotificationService, notices);
 		services.registerInstance(ILifecycleService, { onWillShutdown: Event.None } as unknown as ILifecycleService);
 		services.registerSingleton(IChatTipService, () => services.createInstance(ChatTipService));
-		services.registerInstance(IApprovalEnvironmentService, undefined);
+		services.registerInstance(IApprovalEnvironmentService, NullApprovalEnvironmentService);
 		services.registerInstance(ISessionsGitHubService, {
+			_serviceBrand: undefined,
 			onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], initialize() { },
 			attachIssue: async () => { }, detachIssue: async () => { }, attachPullRequest: async () => { throw new Error('Unexpected PR attachment'); }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { },
 		});
@@ -1312,8 +1314,8 @@ async function sessionsWidgetFixture(send: (text: string, signal?: AbortSignal) 
 		fixture.disposeInput();
 		fixture.services.registerSingleton(ISessionsProvidersService, () => new SessionsProvidersService());
 		fixture.services.registerSingleton(ISessionsRecentWorkspacesService, () => fixture.services.createInstance(SessionsRecentWorkspacesService));
-		fixture.services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
-		fixture.services.registerInstance(ISessionChangesService, {} as ISessionChangesService);
+		fixture.services.registerInstance(ISessionProviderScopeService, { _serviceBrand: undefined } as ISessionProviderScopeService);
+		fixture.services.registerInstance(ISessionChangesService, { _serviceBrand: undefined } as ISessionChangesService);
 		fixture.services.registerInstance(ISessionContext, fixture.model);
 		fixture.services.registerInstance(ILayoutService, inputResources.add(new BrowserLayoutService({ root: document.body })));
 		fixture.model.send = async (text, _skills, _contexts, options) => send(text, options?.signal);
@@ -2013,14 +2015,15 @@ for (const background of [false, true]) test(background
 		editorServices.registerInstance<IBrowserViewWorkbenchService | undefined>(IBrowserViewWorkbenchService, undefined);
 		editorServices.registerInstance(IFileDialogService, { showOpenDialog: async () => { throw new Error('Unexpected folder browser'); } } as unknown as IFileDialogService);
 		editorServices.registerInstance(IRemoteConnectionService, editorResources.add(new RemoteConnectionService(UnavailableRemoteConnectionApi)));
-		editorServices.registerInstance(ISessionChangesService, {} as ISessionChangesService);
+		editorServices.registerInstance(ISessionChangesService, { _serviceBrand: undefined } as ISessionChangesService);
 		editorServices.registerInstance(ILocalGitService, createDisconnectedLocalGitService(unavailableOperation));
 		editorServices.registerInstance(ISessionFolderTrustRetryService, new SessionFolderTrustRetryService());
-		editorServices.registerInstance(ISessionFolderAuthorizationService, { isTrusted: async () => true, authorize: async () => true });
+		editorServices.registerInstance(ISessionFolderAuthorizationService, { _serviceBrand: undefined, isTrusted: async () => true, authorize: async () => true });
 		editorServices.registerInstance(ILayoutService, editorResources.add(new BrowserLayoutService({ root: dom.window.document.body })));
 		editorServices.registerInstance(IWorkspacesService, { onDidChangeRecentlyOpened: Event.None, getRecentlyOpened: async () => ({ workspaces: [] }) } as unknown as IWorkspacesService);
 		editorServices.registerInstance(IProjectService, { onDidChange: Event.None, list: async () => [] } as unknown as IProjectService);
 		editorServices.registerInstance(ISearchService, {
+			_serviceBrand: undefined,
 			registerSearchResultProvider: () => { throw new Error('Search registration is outside this composer fixture'); },
 			fileSearch: async () => ({ results: [], messages: [] }),
 			textSearch: async () => { throw new Error('Text search is outside this composer fixture'); },
@@ -2031,6 +2034,7 @@ for (const background of [false, true]) test(background
 		editorServices.registerInstance(IAgentHostInputCompletionService, createDisconnectedAgentHostInputCompletionService());
 		editorServices.registerInstance(IAgentThreadService, createDisconnectedAgentThreadService(async operation => { throw new Error(operation); }));
 		editorServices.registerInstance(ISessionsGitHubService, {
+			_serviceBrand: undefined,
 			onDidChange: Event.None,
 			getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { },
 			initialize() { },
@@ -2038,9 +2042,9 @@ for (const background of [false, true]) test(background
 			detachPullRequest: async () => { throw new Error('Unexpected PR removal'); },
 			invokePullRequestArtifact: async () => { throw new Error('Unexpected PR artifact action'); },
 		});
-		editorServices.registerInstance(IVoiceCodeTranscriptionBackendService, undefined);
+		editorServices.registerInstance(IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService);
 		editorServices.registerSingleton(IVoiceCodeTranscriptionClient, () => editorServices.createInstance(VoiceCodeTranscriptionClient));
-		editorServices.registerInstance(IAgentVoiceService, undefined);
+		editorServices.registerInstance(IAgentVoiceService, NullAgentVoiceService);
 		editorServices.registerSingleton(ISpeechService, () => editorServices.createInstance(SpeechService));
 		editorServices.registerSingleton(IChatSpeechToTextService, () => editorServices.createInstance(ChatSpeechToTextService));
 		editorServices.registerSingleton(IVoiceInputModeService, () => editorServices.createInstance(VoiceInputModeService));
@@ -2082,16 +2086,17 @@ for (const background of [false, true]) test(background
 		using chat = createChatService(fake.api);
 		editorServices.registerInstance(ILanguageModelsService, modelsFor(chat));
 		editorServices.registerSingleton(ISessionGitActionsService, () => editorServices.createInstance(SessionGitActionsService));
-		editorServices.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
+		editorServices.registerInstance(IAgentExecutionSettingsService, { _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
 		editorServices.registerInstance(IContextMenuService, { showContextMenu: () => undefined } as unknown as IContextMenuService);
 		editorServices.registerInstance(IDialogService, testDialogService());
 		editorServices.registerInstance(IChatService, chat);
 		editorServices.registerInstance(IConfigurationService, configurationServices.get(chat)!);
 		editorServices.registerSingleton(IPromptsService, () => editorServices.createInstance(PromptsService));
-		editorServices.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read'); } });
+		editorServices.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read'); } });
 		editorServices.registerInstance(IAppServerSkillApi, fake.api.skills);
 		editorServices.registerSingleton(ISCMService, () => editorServices.createInstance(SCMService));
 		editorServices.registerInstance(ISessionProviderScopeService, {
+			_serviceBrand: undefined,
 			onDidChange: Event.None, onDidChangeScopes: Event.None,
 			getScopes: () => [], getScope: () => { throw new Error('Unexpected host routing'); }, getProviderScope: () => { throw new Error('Unexpected host routing'); },
 			createScope: () => editorServices.createChild(),
@@ -2264,7 +2269,7 @@ test('an empty Session list opens an untitled session and persists it on its fir
 	const api = fake.api;
 	const services = new InstantiationService();
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-	services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	using sessions = new SessionsManagementService(api);
 	using contextKeys = new ContextKeyService();
 	using viewDescriptors = new TestViewDescriptorService({
@@ -2392,7 +2397,7 @@ test('the New Chat slash command opens an untitled session', async () => {
 	const services = new InstantiationService();
 	services.registerInstance(IConfigurationService, inputResources.add(new WorkbenchConfigurationService()));
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-	services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	using sessions = new SessionsManagementService(fake.api);
 	using contextKeys = new ContextKeyService();
 	using viewDescriptors = new TestViewDescriptorService({
@@ -2409,7 +2414,7 @@ test('the New Chat slash command opens an untitled session', async () => {
 		getViewWithId: () => undefined,
 	} as unknown as IViewsService);
 	const navigationDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
-	services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
+	services.registerInstance(ISessionProviderScopeService, { _serviceBrand: undefined } as ISessionProviderScopeService);
 	services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(navigationDescriptor));
 	using commands = new CommandService(services);
 	const menuService = new MenuService(commands, contextKeys);
@@ -2475,7 +2480,7 @@ test('first Turn rejection keeps the prepared session as an input draft', async 
 	});
 	const services = new InstantiationService();
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-	services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	using sessions = new SessionsManagementService(fake.api);
 	using contextKeys = new ContextKeyService();
 	using viewDescriptors = new TestViewDescriptorService({
@@ -2657,7 +2662,7 @@ test('Chat history selects an active Thread through Quick Pick', async () => {
 	services.registerInstance(IStorageService, storage);
 	services.registerInstance(IConfigurationService, inputResources.add(new WorkbenchConfigurationService()));
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-	services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	using sessions = new SessionsManagementService(api);
 	using chat = createChatService(api);
 	services.registerInstance(IChatService, chat);
@@ -2670,7 +2675,7 @@ test('Chat history selects an active Thread through Quick Pick', async () => {
 	let focusedView: string | undefined;
 	services.registerInstance(ISessionsManagementService, sessions);
 	const navigationDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
-	services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
+	services.registerInstance(ISessionProviderScopeService, { _serviceBrand: undefined } as ISessionProviderScopeService);
 	services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(navigationDescriptor));
 	registerTestChatHistory(services);
 	services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
@@ -2755,24 +2760,26 @@ for (const [locale, wording] of [['en', 'archive'], ['en', 'done'], ['zh-CN', 'a
 			const calls: { id: string; target: unknown; }[] = [];
 			services.registerInstance(ISessionsManagementService, sessions);
 			const navigationDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
-			services.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
+			services.registerInstance(ISessionProviderScopeService, { _serviceBrand: undefined } as ISessionProviderScopeService);
 			services.registerSingleton(IChatSessionNavigationService, () => services.createInstance(navigationDescriptor));
 			registerTestChatHistory(services);
 			services.registerSingleton(ISessionSectionOrderService, () => services.createInstance(SessionSectionOrderService));
 			services.registerSingleton(ISessionGroupsService, () => services.createInstance(SessionGroupsService));
 			services.registerInstance(IConfigurationService, configuration);
 			services.registerInstance(IStorageService, storage);
-			services.registerInstance(IViewsService, {} as IViewsService);
+			services.registerInstance(IViewsService, { _serviceBrand: undefined } as IViewsService);
 			services.registerInstance(INotificationService, notifications);
 			services.registerInstance(IQuickInputService, {
 				...quickInputServiceTestControls, input: async () => undefined,
 				createQuickPick: <T extends IQuickPickItem>() => picker as IQuickPick<T>,
 			});
 			services.registerInstance(ICommandService, {
+				_serviceBrand: undefined,
 				onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None,
 				executeCommand: async <T>(id: string, target: unknown): Promise<T> => { calls.push({ id, target }); return undefined as T; },
 			});
 			services.registerInstance(IContextMenuService, {
+				_serviceBrand: undefined,
 				contextMenuStyle: 'system', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 				showContextMenu: delegate => { menu = delegate as IContextMenuDelegate; }, hideContextMenu() { },
 			});
@@ -2867,7 +2874,7 @@ test('ViewsService resolves, opens, and focuses contributed views', async () => 
 	const { IViewDescriptorService } = await import('../../../workbench/common/views.js');
 	using services = new InstantiationService();
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-	services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	services.registerInstance(IViewDescriptorService, descriptors);
 	services.registerInstance(IContextKeyService, contextKeys);
 	services.registerInstance(IConfigurationService, inputResources.add(new WorkbenchConfigurationService()));
@@ -2875,6 +2882,7 @@ test('ViewsService resolves, opens, and focuses contributed views', async () => 
 	using enablement = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.chatSetup']);
 	enablement.advance(WorkbenchPhase.BlockStartup);
 	services.registerInstance(IPaneCompositePartService, {
+		_serviceBrand: undefined,
 		getProgressIndicator: () => undefined,
 		onDidPaneCompositeOpen: Event.None,
 		onDidPaneCompositeClose: Event.None,
@@ -3418,20 +3426,22 @@ function createWidgetModel(chat: IChatService, selection: import('../../../workb
 	services.registerInstance(ICommandService, inputResources.add(new CommandService(services)));
 	services.registerInstance(IContextKeyService, inputResources.add(new ContextKeyService()));
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-	services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	services.registerInstance(ILanguageModelsService, modelsFor(chat));
 	services.registerInstance(IAgentExecutionSettingsService, execution ?? { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
 	services.registerInstance(IAppServerSkillApi, skillServices.get(chat)!);
 	services.registerInstance(IConfigurationService, configuration ?? configurationServices.get(chat) ?? inputResources.add(new WorkbenchConfigurationService()));
 	services.registerInstance(IStorageService, chatStorages.get(chat)!);
-	return services.createInstance(ChatWidgetModel, chat, { selection }, sessions);
+	services.registerInstance(IChatService, chat);
+	services.registerInstance(ISessionsManagementService, sessions);
+	return services.createInstance(ChatWidgetModel, { selection });
 }
 function createChatService(api: IWorkbenchHost, configurationService?: WorkbenchConfigurationService, storageService?: InstanceType<typeof BrowserStorageService>): ChatService {
 	const storage = storageService ?? createTestStorage();
 	if (!storageService) testStorages.push(storage);
 	const services = inputResources.add(new InstantiationService());
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-	services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	registerChatBackend(services, api, IConfigurationService);
 	services.registerInstance(IAccountService, inputResources.add(new AppServerAccountService(api.accounts, api.events)));
 	const configuration = configurationService ?? inputResources.add(new WorkbenchConfigurationService());
@@ -3458,7 +3468,7 @@ function registerChatBackend(services: InstantiationService, api: IWorkbenchHost
 	if (omitted !== ITurnChangesApi) { services.registerInstance(ITurnChangesApi, api.turnChanges); }
 	if (omitted !== IAppServerSkillApi) { services.registerInstance(IAppServerSkillApi, api.skills); }
 	if (omitted !== IServerEventApi) { services.registerInstance(IServerEventApi, api.events); }
-	if (omitted !== IAgentExecutionSettingsService) { services.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } }); }
+	if (omitted !== IAgentExecutionSettingsService) { services.registerInstance(IAgentExecutionSettingsService, { _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } }); }
 }
 
 test('Chat backend assembly consumes domain events without a raw protocol event service', () => {
@@ -3476,7 +3486,7 @@ for (const dependency of [IAgentModelsService, IAgentSessionService, IAgentThrea
 	test(`Chat rejects missing ${dependency.description} before allocating listeners`, () => {
 		using services = new InstantiationService();
 		services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-		services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+		services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 		registerChatBackend(services, fakeApi().api, dependency);
 		assert.throws(() => services.createInstance(ChatService), { message: `Unknown service: ${dependency.description}` });
 	});
@@ -3783,10 +3793,10 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		using commands = new CommandService(services);
 		services.registerInstance(ICommandService, commands);
 		services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-		services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+		services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 		services.registerInstance(IAppServerSkillApi, api.skills);
 		services.registerInstance(ILanguageModelsService, modelsFor(chat));
-		services.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
+		services.registerInstance(IAgentExecutionSettingsService, { _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
 		using configuration = new WorkbenchConfigurationService();
 		using storage = createTestStorage();
 		services.registerInstance(IConfigurationService, configuration);
@@ -3797,7 +3807,9 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		services.registerInstance(IContextKeyService, inputResources.add(new ContextKeyService()));
 		services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 		if (!services.has(IDocsService)) services.registerInstance(IDocsService, createTestDocsService());
-		using widget = kind === 'Code' ? services.createInstance(ChatWidgetModel, chat, { selection }, sessions) : createSessionAshChatModel(services, chat, selection, sessions);
+		services.registerInstance(IChatService, chat);
+		services.registerInstance(ISessionsManagementService, sessions);
+		using widget = kind === 'Code' ? services.createInstance(ChatWidgetModel, { selection }) : createSessionAshChatModel(services, chat, selection, sessions);
 		await widget.initialize();
 		assert.deepEqual(scopes, ['session-1']);
 		changed.fire();
@@ -3883,11 +3895,11 @@ test('Chat and Code keep independent defaults and model choices for the same dra
 	using commands = new CommandService(services);
 	services.registerInstance(ICommandService, commands);
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-	services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	services.registerInstance(IConfigurationService, configuration);
 	services.registerInstance(IStorageService, storage);
 	services.registerInstance(ILanguageModelsService, modelsFor(chat));
-	services.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
+	services.registerInstance(IAgentExecutionSettingsService, { _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
 	services.registerInstance(IAppServerSkillApi, skillServices.get(chat)!);
 	using preferences = services.createInstance(NativeChatModelPreferencesService);
 	assert.equal(storage.get(NativeChatModelPreferences.selectedModelStorageKey, StorageScope.PROFILE), 'auto');
@@ -4390,10 +4402,10 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		using commands = new CommandService(services);
 		services.registerInstance(ICommandService, commands);
 		services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-		services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+		services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 		services.registerInstance(IAppServerSkillApi, fake.api.skills);
 		services.registerInstance(ILanguageModelsService, modelsFor(chat));
-		services.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
+		services.registerInstance(IAgentExecutionSettingsService, { _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
 		services.registerInstance(IConfigurationService, configuration);
 		using storage = createTestStorage();
 		services.registerInstance(IStorageService, storage);
@@ -4403,7 +4415,9 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		services.registerInstance(IContextKeyService, inputResources.add(new ContextKeyService()));
 		services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 		if (!services.has(IDocsService)) services.registerInstance(IDocsService, createTestDocsService());
-		using widget = kind === 'Code' ? services.createInstance(ChatWidgetModel, chat, { selection }, sessions) : createSessionAshChatModel(services, chat, selection, sessions);
+		services.registerInstance(IChatService, chat);
+		services.registerInstance(ISessionsManagementService, sessions);
+		using widget = kind === 'Code' ? services.createInstance(ChatWidgetModel, { selection }) : createSessionAshChatModel(services, chat, selection, sessions);
 		await widget.initialize();
 		assert.deepEqual({ catalog: sessions.active?.session.model.get(), picker: widget.inputState.selectedModel }, { catalog: rootModel, picker: rootModel });
 		await widget.send('Continue the root');
@@ -4429,10 +4443,10 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		using commands = new CommandService(services);
 		services.registerInstance(ICommandService, commands);
 		services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-		services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+		services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 		services.registerInstance(IAppServerSkillApi, fake.api.skills);
 		services.registerInstance(ILanguageModelsService, modelsFor(chat));
-		services.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
+		services.registerInstance(IAgentExecutionSettingsService, { _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
 		using configuration = new WorkbenchConfigurationService();
 		using storage = createTestStorage();
 		services.registerInstance(IConfigurationService, configuration);
@@ -4443,7 +4457,9 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		services.registerInstance(IContextKeyService, inputResources.add(new ContextKeyService()));
 		services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 		if (!services.has(IDocsService)) services.registerInstance(IDocsService, createTestDocsService());
-		using widget = kind === 'Code' ? services.createInstance(ChatWidgetModel, chat, { selection }, sessions) : createSessionAshChatModel(services, chat, selection, sessions);
+		services.registerInstance(IChatService, chat);
+		services.registerInstance(ISessionsManagementService, sessions);
+		using widget = kind === 'Code' ? services.createInstance(ChatWidgetModel, { selection }) : createSessionAshChatModel(services, chat, selection, sessions);
 		await widget.initialize();
 		await widget.selectModel(manualModel);
 		persisted[0] = copySession(persisted[0]!, { model: nextModel });
@@ -4571,13 +4587,13 @@ test('Compact Chat restores the preferred effort when the connection supports it
 	let source: IChatViewSource | undefined;
 	using contribution = new ChatWorkspaceContribution(
 		constObservable([]),
-		{} as IAgentWindowService, services.get(IStorageService), view, sessions,
+		{ _serviceBrand: undefined } as IAgentWindowService, services.get(IStorageService), view, sessions,
 		{ registerOpener: () => Disposable.None } as unknown as IOpenerService,
 		{ registerSource: (_id: string, value: IChatViewSource) => { source = value; return Disposable.None; } } as unknown as IChatViewFactory,
-		{ records: constObservable([]), activity: constObservable(undefined), watch: () => { throw new Error('Unexpected watch'); }, write: async () => { throw new Error('Unexpected write'); } },
+		{ _serviceBrand: undefined, records: constObservable([]), activity: constObservable(undefined), watch: () => { throw new Error('Unexpected watch'); }, write: async () => { throw new Error('Unexpected write'); } },
 	);
 	assert.ok(source);
-	using widget = services.createInstance(source.model, view.compactPane);
+	using widget = services.createInstance(source.model.ctor, ...source.model.staticArguments, view.compactPane);
 	assert.ok(widget instanceof AshChatModel);
 	await widget.initialize();
 	await widget.selectModel(first);
@@ -4913,6 +4929,7 @@ test('Code permission icon follows the mode and warns when Auto overrides a Manu
 	using changed = new Emitter<void>();
 	let defaultMode: 'auto' | 'manual' = 'auto';
 	using fixture = await sessionsInputFixture(undefined, undefined, undefined, {
+		_serviceBrand: undefined,
 		onDidChange: changed.event,
 		read: async () => ({ revision: 1, settings: { approvalMode: defaultMode, commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }),
 		configure: async () => { },
@@ -5081,6 +5098,7 @@ function testLayoutService(chatVisible = true): IWorkbenchLayoutService {
 }
 
 const testChatPartService = {
+	_serviceBrand: undefined,
 	getPartId: (location: ViewContainerLocation): WorkbenchPartId => {
 		switch (location) {
 			case ViewContainerLocation.Sidebar: return 'sidebar';
@@ -5780,6 +5798,7 @@ function currentQuickPickItems(quickInput: IQuickInputService): readonly IQuickP
 
 function testDialogService(): IDialogService {
 	return {
+		_serviceBrand: undefined,
 		onWillShowDialog: Event.None,
 		onDidShowDialog: Event.None,
 		about: async () => { throw new Error('Unexpected about dialog'); },
@@ -5960,7 +5979,7 @@ test('reconnection keeps a draft and blocks submission until thread subscription
 		listAgents: async () => [], selectAgent: () => { },
 		openModelSettings: async () => { }, resolveInteraction: async () => { },
 	};
-	using part = services.createInstance(ChatInputPart, document.body, delegate, {} as IContextMenuService, contextView, unavailableAccessibleViewService, notifications, ChatInputEditors, [], { agentPicker: 'visible', modelPickerPosition: 'leading' });
+	using part = services.createInstance(ChatInputPart, document.body, delegate, { _serviceBrand: undefined } as IContextMenuService, contextView, unavailableAccessibleViewService, notifications, ChatInputEditors, [], { agentPicker: 'visible', modelPickerPosition: 'leading' });
 	using changed = model.onDidChange(() => part.render(model.inputState));
 	part.render(model.inputState);
 	part.appendToDraft('Keep this draft');
@@ -6118,7 +6137,7 @@ test('ChatWidgetModel inherits profile approval and preserves a conversation ove
 	using sessions = new SessionsManagementService(fake.api);
 	using changed = new Emitter<void>();
 	let mode: import('../../../platform/agentHost/common/approvalModes.js').ApprovalMode = 'auto';
-	const execution: IAgentExecutionSettingsService = { onDidChange: changed.event, read: async () => ({ revision: 1, settings: { approvalMode: mode, commandFileAccess: 'readOnly', commandNetworkAccess: 'denied' } }), configure: async () => { } };
+	const execution: IAgentExecutionSettingsService = { _serviceBrand: undefined, onDidChange: changed.event, read: async () => ({ revision: 1, settings: { approvalMode: mode, commandFileAccess: 'readOnly', commandNetworkAccess: 'denied' } }), configure: async () => { } };
 	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions, execution);
 	await model.initialize();
 	assert.equal(model.inputState.approvalMode, 'auto');
@@ -6182,9 +6201,9 @@ for (const locale of ['en', 'zh-CN']) for (const kind of ['Code', 'Cowork'] as c
 		await model.initialize();
 		using contextView = new BrowserContextViewService(document.body);
 		const services = createInputServices(contextView, chat);
-		const createInput = (container: HTMLElement, delegate: ChatInputDelegate) => services.createInstance(ChatInputPart, container, delegate, {} as IContextMenuService, contextView, unavailableAccessibleViewService, notifications, ChatInputEditors, [], { agentPicker: 'visible' as const, modelPickerPosition: 'leading' as const });
+		const createInput = (container: HTMLElement, delegate: ChatInputDelegate) => services.createInstance(ChatInputPart, container, delegate, { _serviceBrand: undefined } as IContextMenuService, contextView, unavailableAccessibleViewService, notifications, ChatInputEditors, [], { agentPicker: 'visible' as const, modelPickerPosition: 'leading' as const });
 		using widget = kind === 'Code'
-			? new ChatWidget(document.body, 'goal-banner', model, () => { }, {} as IContextMenuService, contextView, services.get(ICommandService), unavailableAccessibleViewService, notifications, undefined, undefined, undefined, createInput, undefined, services, testDialogService(), services.get(IQuickInputService), services.get(IChatWidgetService), services.get(IContextKeyService), services.get(IVoiceModeOnboardingService), services.get(IConfigurationService))
+			? new ChatWidget(document.body, 'goal-banner', model, () => { }, { _serviceBrand: undefined } as IContextMenuService, contextView, services.get(ICommandService), unavailableAccessibleViewService, notifications, undefined, undefined, undefined, createInput, undefined, services, testDialogService(), services.get(IQuickInputService), services.get(IChatWidgetService), services.get(IContextKeyService), services.get(IVoiceModeOnboardingService), services.get(IConfigurationService))
 			: services.createInstance(NativeChatWidget, document.body, 'goal-banner', model, () => { }, createInput);
 		widget.setVisible(true);
 		const banner = widget.domNode.querySelector<HTMLDivElement>('.ash-chat-goal-banner')!;
@@ -6222,9 +6241,9 @@ for (const kind of ['Code', 'Cowork'] as const) test(`${kind} widget submits inl
 	await model.initialize();
 	using contextView = new BrowserContextViewService(document.body);
 	const services = createInputServices(contextView, chat);
-	const createInput = (container: HTMLElement, delegate: ChatInputDelegate) => services.createInstance(ChatInputPart, container, delegate, {} as IContextMenuService, contextView, unavailableAccessibleViewService, notifications, ChatInputEditors, [], { agentPicker: 'visible' as const, modelPickerPosition: 'leading' as const });
+	const createInput = (container: HTMLElement, delegate: ChatInputDelegate) => services.createInstance(ChatInputPart, container, delegate, { _serviceBrand: undefined } as IContextMenuService, contextView, unavailableAccessibleViewService, notifications, ChatInputEditors, [], { agentPicker: 'visible' as const, modelPickerPosition: 'leading' as const });
 	using widget = kind === 'Code'
-		? new ChatWidget(document.body, 'ordered-snapshots', model, () => { }, {} as IContextMenuService, contextView, services.get(ICommandService), unavailableAccessibleViewService, notifications, undefined, undefined, undefined, createInput, undefined, services, testDialogService(), services.get(IQuickInputService), services.get(IChatWidgetService), services.get(IContextKeyService), services.get(IVoiceModeOnboardingService), services.get(IConfigurationService))
+		? new ChatWidget(document.body, 'ordered-snapshots', model, () => { }, { _serviceBrand: undefined } as IContextMenuService, contextView, services.get(ICommandService), unavailableAccessibleViewService, notifications, undefined, undefined, undefined, createInput, undefined, services, testDialogService(), services.get(IQuickInputService), services.get(IChatWidgetService), services.get(IContextKeyService), services.get(IVoiceModeOnboardingService), services.get(IConfigurationService))
 		: services.createInstance(NativeChatWidget, document.body, 'ordered-snapshots', model, () => { }, createInput);
 	widget.setVisible(true);
 	const first = new DeferredPromise<{ name: string; content: string; }>();
@@ -6262,10 +6281,10 @@ test('Chat footer permission changes use the current model and confirm full acce
 	const dialogs = { ...testDialogService(), confirm: async () => { confirmations++; return { confirmed }; } };
 	const delegates: ChatInputDelegate[] = [];
 	using widget = new ChatWidget(document.body, 'footer-permissions', model, () => { },
-		{} as IContextMenuService, contextView, services.get(ICommandService), unavailableAccessibleViewService, notifications,
+		{ _serviceBrand: undefined } as IContextMenuService, contextView, services.get(ICommandService), unavailableAccessibleViewService, notifications,
 		undefined, undefined, undefined, (container, delegate) => {
 			delegates.push(delegate);
-			return services.createInstance(ChatInputPart, container, delegate, {} as IContextMenuService, contextView, unavailableAccessibleViewService, notifications, ChatInputEditors, [], { agentPicker: 'visible', modelPickerPosition: 'leading' });
+			return services.createInstance(ChatInputPart, container, delegate, { _serviceBrand: undefined } as IContextMenuService, contextView, unavailableAccessibleViewService, notifications, ChatInputEditors, [], { agentPicker: 'visible', modelPickerPosition: 'leading' });
 		}, undefined, services, dialogs, services.get(IQuickInputService), services.get(IChatWidgetService), services.get(IContextKeyService), services.get(IVoiceModeOnboardingService), services.get(IConfigurationService));
 	const delegate = delegates[0]!;
 	assert.ok(delegate.selectApprovalMode);
@@ -6382,7 +6401,7 @@ test('New chat Turns let the backend inherit permission when the default read fa
 	using chat = createChatService(fake.api);
 	using sessions = new SessionsManagementService(fake.api);
 	using model = createWidgetModel(chat, { kind: 'untitled', session: sessions.createNewSession().composer! }, sessions,
-		{ onDidChange: Event.None, read: async () => { throw new Error('temporarily unavailable'); }, configure: async () => { } });
+		{ _serviceBrand: undefined, onDidChange: Event.None, read: async () => { throw new Error('temporarily unavailable'); }, configure: async () => { } });
 	await model.initialize();
 	await model.send('Inherit server permissions');
 	assert.equal(fake.turnStartRequests.at(-1)?.approvalMode, undefined);
@@ -6482,6 +6501,7 @@ class TestChatAuxiliaryWindow extends Disposable implements IAuxiliaryWindow {
 }
 
 class TestChatAuxiliaryWindows extends Disposable implements IAuxiliaryWindowService {
+	declare readonly _serviceBrand: undefined;
 	readonly onDidOpenWindow = Event.None;
 	readonly windows: TestChatAuxiliaryWindow[] = [];
 	opening: Promise<void> | undefined;
@@ -6549,7 +6569,7 @@ async function createNavigationInputPane(configurationSource = '{}', configurati
 	const layout = testLayoutService();
 	commandServices.registerInstance(IWorkbenchLayoutService, layout);
 	const viewServices = resources.add(inputServices.createChild());
-	viewServices.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
+	viewServices.registerInstance(ISessionProviderScopeService, { _serviceBrand: undefined } as ISessionProviderScopeService);
 	viewServices.registerInstance(IChatService, chat);
 	commandServices.registerInstance(IChatService, chat);
 	viewServices.registerInstance(ISessionsManagementService, sessions);
@@ -6566,7 +6586,7 @@ async function createNavigationInputPane(configurationSource = '{}', configurati
 	if (editorGroups) viewServices.registerInstance(IEditorGroupsService, editorGroups);
 	const descriptor = ViewsRegistry.getViews(CHAT_VIEW_CONTAINER_ID).find(view => view.id === CHAT_VIEW_ID)!.ctorDescriptor;
 	const mount = registerTestChatViewHost(resources, viewServices, layout, () => commandServices.get(IEditorGroupsService).activeGroup.focus());
-	const pane = viewServices.createInstance(descriptor, dom.window.document.body, { id: CHAT_VIEW_ID, title: 'Chat' });
+	const pane = viewServices.createInstance(descriptor.ctor, ...descriptor.staticArguments, dom.window.document.body, { id: CHAT_VIEW_ID, title: 'Chat' });
 	assert.ok(pane instanceof SessionChatViewPane);
 	mount(pane);
 	resources.add(pane);
@@ -6754,6 +6774,7 @@ test('chat content width follows the projected title and body into the editor', 
 test('a configuration failure opens Models settings from the conversation without resending the request', async () => {
 	const error = { code: 'modelConfiguration' as const, message: 'Model or provider configuration is missing or invalid', retryable: false };
 	const f = await createNavigationInputPane('{}', undefined, {
+		_serviceBrand: undefined,
 		subscribe: async ({ threadId }) => {
 			const { thread, transcript } = navigationThreadSnapshot(threadId);
 			return {
@@ -6851,7 +6872,7 @@ test('late Chat initialization failure cannot freeze a new explicit selection', 
 	using storage = createTestStorage();
 	storage.store('chat.viewState', JSON.stringify({ version: 1, drafts: [] }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	const pending = new DeferredPromise<void>();
-	const fixture = await createNavigationInputPane('{}', undefined, {}, storage, pending.p);
+	const fixture = await createNavigationInputPane('{}', undefined, { _serviceBrand: undefined }, storage, pending.p);
 	using resources = fixture.resources;
 	const next = fixture.sessions.createNewSession().composer!;
 	fixture.sessions.selectUntitledSession(next.untitledSessionId);
@@ -6865,7 +6886,7 @@ test('failed stored Chat selection remains recoverable and a new selection resum
 	using storage = createTestStorage();
 	const original = JSON.stringify({ version: 1, drafts: [], active: { kind: 'session', sessionId: 'missing-session', threadId: 'missing-thread' } });
 	storage.store('chat.viewState', original, StorageScope.WORKSPACE, StorageTarget.MACHINE);
-	const fixture = await createNavigationInputPane('{}', undefined, {}, storage);
+	const fixture = await createNavigationInputPane('{}', undefined, { _serviceBrand: undefined }, storage);
 	using resources = fixture.resources;
 	await nextTask();
 	assert.equal(storage.get('chat.viewState', StorageScope.WORKSPACE), original);
@@ -6883,7 +6904,7 @@ for (const locale of ['en', 'zh-CN']) test(`Independent Chat editor tabs retain 
 		const snapshot = runningNavigationSnapshot();
 		let editor: ChatEditor | undefined;
 		const group = { inputs: [] as ChatEditorInput[], closeEditor: async () => { editor?.clearInput(); group.inputs = []; return true; } };
-		const fixture = await createNavigationInputPane('{}', undefined, { subscribe: async () => { subscriptions++; return snapshot; } }, undefined, undefined,
+		const fixture = await createNavigationInputPane('{}', undefined, { _serviceBrand: undefined, subscribe: async () => { subscriptions++; return snapshot; } }, undefined, undefined,
 			{ ...emptyEditorGroupsService, groups: [group] } as unknown as IEditorGroupsService);
 		using resources = fixture.resources;
 		const { pane, sessions, input, chatPane, dom, fake, inputServices, configuration } = fixture;
@@ -7049,7 +7070,7 @@ for (const retire of ['clear', 'dispose', 'supersede', 'abort'] as const) test(`
 
 test('Chat editor cancellation during catalog restoration leaves the original composer in its view', async () => {
 	const initialization = new DeferredPromise<void>();
-	const fixture = await createNavigationInputPane('{}', undefined, {}, undefined, initialization.p);
+	const fixture = await createNavigationInputPane('{}', undefined, { _serviceBrand: undefined }, undefined, initialization.p);
 	using resources = fixture.resources;
 	const { pane, sessions, dom, inputServices, input, fake } = fixture;
 	const host = dom.window.document.createElement('div');
@@ -7078,6 +7099,7 @@ test('an independent draft editor keeps its widget when the first submission mat
 		return { ...value, thread: { ...value.thread, sessionId }, transcript: { ...value.transcript, sessionId }, updates: [] };
 	};
 	const fixture = await createNavigationInputPane('{}', undefined, {
+		_serviceBrand: undefined,
 		read: async ({ sessionId, threadId }) => snapshot(sessionId, threadId),
 		subscribe: async ({ sessionId, threadId }) => snapshot(sessionId, threadId),
 	});
@@ -7150,7 +7172,7 @@ for (const locale of ['en', 'zh-CN']) test(`Chat editor borrows one composer and
 		assert.equal(resolutions, 1);
 		await storage.flush();
 		pane.dispose();
-		const restored = await createNavigationInputPane('{}', undefined, {}, storage);
+		const restored = await createNavigationInputPane('{}', undefined, { _serviceBrand: undefined }, storage);
 		using restoredResources = restored.resources;
 		await waitFor(() => restored.sessions.active?.threadId === beforeThread);
 		assert.deepEqual((await restored.pane.captureActiveDraft())!.draft, draft);
@@ -7184,6 +7206,7 @@ for (const locale of ['en', 'zh-CN']) {
 			let subscriptions = 0;
 			const pending = new DeferredPromise<import('../../../platform/agentHost/common/agent.js').ThreadSubscription>();
 			const fixture = await createNavigationInputPane('{}', undefined, {
+				_serviceBrand: undefined,
 				subscribe: async () => {
 					subscriptions++;
 					if (subscriptions === 1) throw new Error('History fixture unavailable');
@@ -7227,6 +7250,7 @@ test('archived Chat shows its transcript and blocks the composer in Chinese', as
 	initializeTestLocalization('zh-CN');
 	try {
 		const fixture = await createNavigationInputPane('{}', undefined, {
+			_serviceBrand: undefined,
 			subscribe: async ({ threadId }) => {
 				const snapshot = navigationThreadSnapshot(threadId);
 				return { ...snapshot, thread: { ...snapshot.thread, status: 'archived' }, updates: [] };
@@ -7465,7 +7489,7 @@ for (const kind of ['session', 'untitled'] as const) {
 			dom.window.document.body.append(editor);
 			layout.showPart('editor');
 			layout.hasFocus = partId => partId === 'chat' && title.contains(dom.window.document.activeElement);
-			commandServices.registerInstance(IEditorGroupsService, { activeGroup: { focus: () => editor.focus() } } as IEditorGroupsService);
+			commandServices.registerInstance(IEditorGroupsService, { _serviceBrand: undefined, activeGroup: { focus: () => editor.focus() } } as IEditorGroupsService);
 			const input = pane.element.querySelector<HTMLTextAreaElement>('.ash-chat:not([hidden]) .ash-chat-textarea-input')!;
 			typeChatText(dom.window, input, 'Keep the final chat draft');
 			const selection = { active: sessions.active, untitled: sessions.activeUntitledSession, drafts: sessions.untitledSessions.length };
@@ -7493,7 +7517,7 @@ for (const kind of ['session', 'untitled'] as const) {
 test('Chat restores opened tabs and leaves closed sessions available in the catalog', async () => {
 	using tracking = installDisposableTracker(new DisposableTracker());
 	using storage = createTestStorage();
-	const fixture = await createNavigationInputPane('{}', undefined, {}, storage);
+	const fixture = await createNavigationInputPane('{}', undefined, { _serviceBrand: undefined }, storage);
 	const { pane, sessions, dom } = fixture;
 	const draft = sessions.createNewSession().composer!;
 	const input = pane.element.querySelector<HTMLTextAreaElement>('.ash-chat:not([hidden]) .ash-chat-textarea-input')!;
@@ -7505,7 +7529,7 @@ test('Chat restores opened tabs and leaves closed sessions available in the cata
 	const saved = JSON.parse(storage.get('chat.viewState', StorageScope.WORKSPACE)!);
 	assert.deepEqual(saved.opened, [`untitled:${draft.untitledSessionId}`]);
 	fixture.resources.dispose();
-	const reopened = await createNavigationInputPane('{}', undefined, {}, storage);
+	const reopened = await createNavigationInputPane('{}', undefined, { _serviceBrand: undefined }, storage);
 	using resources = reopened.resources;
 	await waitFor(() => reopened.pane.element.querySelector<HTMLTextAreaElement>('.ash-chat:not([hidden]) .ash-chat-textarea-input')?.value === 'Restore this open draft');
 	assert.equal(chatTitleContent(reopened.pane).querySelectorAll('[role=tab]').length, 1);
@@ -7516,14 +7540,14 @@ test('Chat restores opened tabs and leaves closed sessions available in the cata
 
 test('Chat restores the selected fork of an inactive session tab', async () => {
 	using storage = createTestStorage();
-	const fixture = await createNavigationInputPane('{}', undefined, {}, storage);
+	const fixture = await createNavigationInputPane('{}', undefined, { _serviceBrand: undefined }, storage);
 	fixture.sessions.selectThread('session-1', 'thread-2');
 	const draft = fixture.sessions.createNewSession().composer!;
 	await fixture.pane.captureActiveDraft();
 	const saved = JSON.parse(storage.get('chat.viewState', StorageScope.WORKSPACE)!);
 	assert.equal(saved.threads['session:session-1'], 'thread-2');
 	fixture.resources.dispose();
-	const reopened = await createNavigationInputPane('{}', undefined, {}, storage);
+	const reopened = await createNavigationInputPane('{}', undefined, { _serviceBrand: undefined }, storage);
 	using resources = reopened.resources;
 	assert.equal(reopened.sessions.activeUntitledSession?.untitledSessionId, draft.untitledSessionId);
 	chatTitleContent(reopened.pane).querySelector<HTMLButtonElement>('.ash-tab-label')!.click();
@@ -7752,7 +7776,7 @@ test('List mode opens a right sidebar at the width boundary without replacing th
 
 test('Sessions separator resizes with the keyboard, keeps its preferred width and restores it with the view', async () => {
 	using storage = createTestStorage();
-	const fixture = await createNavigationInputPane('{}', undefined, {}, storage);
+	const fixture = await createNavigationInputPane('{}', undefined, { _serviceBrand: undefined }, storage);
 	const { pane, commands, dom, input } = fixture;
 	const body = pane.element.querySelector<HTMLElement>('.ash-chat-body')!;
 	const sidebar = body.querySelector<HTMLElement>('.ash-chat-sessions-sidebar')!;
@@ -7778,7 +7802,7 @@ test('Sessions separator resizes with the keyboard, keeps its preferred width an
 	assert.equal(sidebar.style.flexBasis, '');
 	assert.equal(dom.window.document.activeElement, input);
 	fixture.resources.dispose();
-	const restored = await createNavigationInputPane(JSON.stringify({ [AGENT_SESSIONS_PRESENTATION_SETTING]: AgentSessionsPresentation.List }), undefined, {}, storage);
+	const restored = await createNavigationInputPane(JSON.stringify({ [AGENT_SESSIONS_PRESENTATION_SETTING]: AgentSessionsPresentation.List }), undefined, { _serviceBrand: undefined }, storage);
 	using resources = restored.resources;
 	restored.pane.layout(600, 0, 900);
 	const restoredSidebar = restored.pane.element.querySelector<HTMLElement>('.ash-chat-sessions-sidebar')!;
@@ -7814,7 +7838,7 @@ test('Sessions separator constrains both columns and gives focus back when colla
 
 test('dragging Sessions past the snap threshold persists stacked layout without replacing the composer', async () => {
 	using storage = createTestStorage();
-	const fixture = await createNavigationInputPane('{}', undefined, {}, storage);
+	const fixture = await createNavigationInputPane('{}', undefined, { _serviceBrand: undefined }, storage);
 	using resources = fixture.resources;
 	const { pane, commands, dom, input, configuration } = fixture;
 	pane.layout(600, 0, 900);
@@ -7849,7 +7873,7 @@ test('dragging Sessions past the snap threshold persists stacked layout without 
 	assert.equal(body.classList.contains('sessions-side-by-side'), false);
 	await assert.rejects(configuration.updateValue(ChatConfiguration.ChatViewSessionsOrientation, 'diagonal'), /Invalid session list orientation/);
 	resources.dispose();
-	const restored = await createNavigationInputPane(snapshot.source, undefined, {}, storage);
+	const restored = await createNavigationInputPane(snapshot.source, undefined, { _serviceBrand: undefined }, storage);
 	using restoredResources = restored.resources;
 	restored.pane.layout(600, 0, 950);
 	assert.equal(restored.pane.element.querySelector('.ash-chat-body')!.classList.contains('sessions-side-by-side'), false);
@@ -7960,7 +7984,7 @@ for (const text of ['', 'Private request for A']) {
 }
 
 test('Stop cancels a queue request still resolving an attachment and keeps the next draft', async () => {
-	const fixture = await createNavigationInputPane('{}', undefined, { subscribe: async () => runningNavigationSnapshot() });
+	const fixture = await createNavigationInputPane('{}', undefined, { _serviceBrand: undefined, subscribe: async () => runningNavigationSnapshot() });
 	using resources = fixture.resources;
 	const { fake, inputServices, chatPane, dom, input } = fixture;
 	const widget = inputServices.get(IChatWidgetService).getAllWidgets().find(candidate => candidate.domNode === chatPane);
@@ -8387,10 +8411,10 @@ for (const kind of ['Chat', 'Cowork']) {
 		using commands = new CommandService(services);
 		services.registerInstance(ICommandService, commands);
 		services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-		services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => [] });
+		services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => [] });
 		services.registerInstance(IAppServerSkillApi, fake.api.skills);
 		services.registerInstance(ILanguageModelsService, modelsFor(chat));
-		services.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'readOnly', commandNetworkAccess: 'denied' } }), configure: async () => { } });
+		services.registerInstance(IAgentExecutionSettingsService, { _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'readOnly', commandNetworkAccess: 'denied' } }), configure: async () => { } });
 		services.registerInstance(IConfigurationService, configuration);
 		using storage = createTestStorage();
 		services.registerInstance(IStorageService, storage);
@@ -8400,7 +8424,9 @@ for (const kind of ['Chat', 'Cowork']) {
 		services.registerInstance(IContextKeyService, inputResources.add(new ContextKeyService()));
 		services.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 		if (!services.has(IDocsService)) services.registerInstance(IDocsService, createTestDocsService());
-		using model = kind === 'Chat' ? services.createInstance(ChatWidgetModel, chat, { selection }, sessions) : createSessionAshChatModel(services, chat, selection, sessions);
+		services.registerInstance(IChatService, chat);
+		services.registerInstance(ISessionsManagementService, sessions);
+		using model = kind === 'Chat' ? services.createInstance(ChatWidgetModel, { selection }) : createSessionAshChatModel(services, chat, selection, sessions);
 		await model.initialize();
 		await configuration.updateValue(ChatAIDisabledSettingId, true);
 		assert.equal(model.inputState.aiDisabled, true);
@@ -8513,7 +8539,7 @@ test('IDE item organization retains the background composer and never submits it
 	f.commandServices.registerSingleton(ISessionGroupsService, () => f.commandServices.createInstance(SessionGroupsService));
 	f.commandServices.registerSingleton(IAgentSessionActionsService, () => f.commandServices.createInstance(actionsDescriptor));
 	const navDescriptor = getSingletonServiceDescriptors().find(([id]) => id === IChatSessionNavigationService)![1];
-	f.commandServices.registerInstance(ISessionProviderScopeService, {} as ISessionProviderScopeService);
+	f.commandServices.registerInstance(ISessionProviderScopeService, { _serviceBrand: undefined } as ISessionProviderScopeService);
 	f.commandServices.registerSingleton(IChatSessionNavigationService, () => f.commandServices.createInstance(navDescriptor));
 	await f.commands.executeCommand('sessions.list.togglePin', { untitledSessionId: draft.untitledSessionId });
 	await nextTask();
@@ -8600,6 +8626,7 @@ for (const locale of ['en', 'zh-CN']) for (const state of ['pagination', 'pagina
 			let subscriptions = 0;
 			let recovered = false;
 			const fixture = await createNavigationInputPane('{}', undefined, {
+				_serviceBrand: undefined,
 				subscribe: async ({ threadId }) => {
 					if (++subscriptions === 1 && state === 'recovery') {
 						throw new Error('Synthetic initial history failure');
@@ -8629,7 +8656,7 @@ for (const locale of ['en', 'zh-CN']) for (const state of ['pagination', 'pagina
 
 			// Another document retains a history button as its active element. Only
 			// the registry's requested target may select a provider or receive focus.
-			const peer = await createNavigationInputPane('{}', undefined, { subscribe: async () => { throw new Error('Other window history'); } });
+			const peer = await createNavigationInputPane('{}', undefined, { _serviceBrand: undefined, subscribe: async () => { throw new Error('Other window history'); } });
 			using peerResources = peer.resources;
 			const peerStatus = peer.chatPane.querySelector<HTMLElement>('.ash-chat-history-status')!;
 			await waitFor(() => !peerStatus.hidden);

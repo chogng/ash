@@ -1,7 +1,7 @@
 import { isHotReloadEnabled } from '../../../base/common/hotReload.js';
 import { Disposable, DisposableStore, MutableDisposable } from '../../../base/common/lifecycle.js';
 import { constObservable, observableValue, type IObservable, type ISettableObservable } from '../../../base/common/observable.js';
-import type { IInstantiationService } from '../../instantiation/common/instantiation.js';
+import type { GetLeadingNonServiceArgs, IInstantiationService } from '../../instantiation/common/instantiation.js';
 
 type WidgetConstructor = new (...args: never[]) => DomWidget;
 const widgets = new Map<string, ISettableObservable<WidgetConstructor>>();
@@ -20,8 +20,13 @@ export abstract class DomWidget extends Disposable {
 	}
 
 	/** Resolves decorated dependencies in the original service scope for every replacement. */
-	public static instantiateObservable<T extends DomWidget>(this: new (...args: never[]) => T, instantiationService: IInstantiationService, store: DisposableStore, ...params: unknown[]): IObservable<T> {
-		return createWidgetObservable(this, store, constructor => instantiationService.createInstance(constructor as unknown as new (...args: unknown[]) => T, ...params));
+	public static instantiateObservable<Ctor extends new (...args: any[]) => DomWidget>(
+		this: Ctor,
+		instantiationService: IInstantiationService,
+		store: DisposableStore,
+		...params: GetLeadingNonServiceArgs<ConstructorParameters<Ctor>>
+	): IObservable<InstanceType<Ctor>> {
+		return createWidgetObservable(this, store, constructor => instantiationService.createInstance(constructor as Ctor, ...params));
 	}
 
 	/** Called by the development transform; the identity includes the module path and class name. */

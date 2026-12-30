@@ -24,7 +24,6 @@ import { EmptyFileEditorInput } from '../../../workbench/contrib/sessions/browse
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
-import { IAccessibilityService } from '../../../platform/accessibility/common/accessibility.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { IAuxiliaryWindowService } from '../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { DesktopMainEditorPart } from './desktopEditorPart.js';
@@ -41,7 +40,6 @@ export class EditorParts extends WorkbenchEditorParts {
 		container: HTMLElement,
 		options: IEditorPartOptions,
 		@IAuxiliaryWindowService windows: IAuxiliaryWindowService,
-		@IAccessibilityService accessibility: IAccessibilityService,
 		@IStorageService storage: IStorageService,
 		@IInstantiationService services: IInstantiationService,
 		@IConfigurationService configuration: IConfigurationService,
@@ -56,7 +54,7 @@ export class EditorParts extends WorkbenchEditorParts {
 		} satisfies IEditorPartOptions));
 		main.setGroupVisible(main.activeGroup.id, false);
 		scope.registerInstance(IEditorPart, main);
-		super(main, windows, undefined, accessibility, storage, services, configuration);
+		super(main, windows, undefined, storage, services, configuration);
 		pending.delete(resources);
 		this._register(resources);
 		this._register(this.onDidChangeEditors(event => {

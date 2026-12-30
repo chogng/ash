@@ -43,6 +43,7 @@ interface ClosedEditor {
 
 /** Owns editor and location history and its command availability. */
 export class HistoryService extends Disposable implements IHistoryService {
+	declare readonly _serviceBrand: undefined;
 	private readonly recentlyOpened = new Map<string, IResourceEditorInput>();
 	private readonly recentlyClosed: ClosedEditor[] = [];
 	private readonly reopenQueue = new TaskQueue();

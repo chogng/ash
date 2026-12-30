@@ -10,6 +10,7 @@ import { IArtifactIntegrationRegistry } from './artifactIntegrationRegistry.js';
 export const IArtifactIntegrationService = createServiceIdentifier<IArtifactIntegrationService>('artifactIntegrationService');
 
 export interface IArtifactIntegrationService {
+	readonly _serviceBrand: undefined;
 	invoke(
 		authority: string,
 		runtimeId: string,
@@ -23,6 +24,7 @@ export interface IArtifactIntegrationService {
 
 /** Resolves a recorded artifact to a registered provider for one explicit invocation. */
 export class ArtifactIntegrationService extends Disposable implements IArtifactIntegrationService {
+	declare readonly _serviceBrand: undefined;
 	private readonly execution = this._register(new ArtifactExecutionService());
 
 	constructor(@IArtifactIntegrationRegistry private readonly registry: IArtifactIntegrationRegistry) {

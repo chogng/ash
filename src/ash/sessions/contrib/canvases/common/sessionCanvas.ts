@@ -6,6 +6,7 @@ import type { ICanvasDefinition } from '../../../../workbench/contrib/canvases/c
 export const ISessionCanvasRegistryService = createServiceIdentifier<ISessionCanvasRegistryService>('sessionCanvasRegistryService');
 
 export interface ISessionCanvasRegistryService {
+	readonly _serviceBrand: undefined;
 	readonly availableCanvases: IObservable<readonly ICanvasDefinition[]>;
 	openCanvas(owner: ICanvasOwner, canvas: ICanvasDefinition): Promise<void>;
 }

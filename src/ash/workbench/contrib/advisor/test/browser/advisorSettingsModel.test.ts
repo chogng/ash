@@ -37,7 +37,7 @@ test('Advisor marks its saved model, Disable when disabled and its saved value w
 		let saved: AdvisorConfig = { model: model.model, enabled: true, maxCalls: 3, maxOutputTokens: 2048 };
 		let modelVisible = true;
 		const { content, domNode } = advisorRenderer(resources, document,
-			{ readAdvisorDefault: async () => saved } as IChatService,
+			{ _serviceBrand: undefined, readAdvisorDefault: async () => saved } as IChatService,
 			{ onDidChangeModels: Event.None, listModelCatalog: async () => [model, { ...model, model: { provider: 'custom', model: 'audio' }, displayName: 'Audio only', inputModalities: ['audio'] }], isModelVisible: () => modelVisible } as unknown as ILanguageModelsService);
 		const button = domNode.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!;
 		// jsdom has no layout; model the painted trigger without making hidden or detached targets visible.
@@ -229,6 +229,7 @@ function advisorRenderer(resources: DisposableStore, document: Document, chat: I
 	const handler = resources.add(new ContextMenuHandler(views, { lookupKeybinding: () => undefined } as unknown as IKeybindingService,
 		{ error: (message: string) => assert.fail(message) } as unknown as INotificationService));
 	const menus = {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 		showContextMenu: delegate => { if ('getAnchor' in delegate && delegate.getActions) handler.showContextMenu({ ...delegate, getActions: delegate.getActions }); },
 		hideContextMenu: () => handler.hideContextMenu(),

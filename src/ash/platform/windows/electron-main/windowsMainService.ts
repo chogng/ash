@@ -276,6 +276,7 @@ class ManagedWindowHost<TWindow extends IWorkbenchWindow<TWindow>> extends Dispo
 
 /** Owns window operations for the live Workbench windows of one Electron app. */
 export class WindowsMainService<TWindow extends IWorkbenchWindow<TWindow>> extends Disposable implements IWindowsMainService {
+	declare readonly _serviceBrand: undefined;
 	private readonly workbenchWindows = this._register(new DisposableMap<number, CodeWindow<TWindow>>());
 	private readonly managedWindows = this._register(new DisposableMap<string, ManagedWindowHost<TWindow>>());
 	private readonly fileRequests = this._register(new DisposableMap<number, WindowFileRequest>());

@@ -148,7 +148,7 @@ setup(() => notifications.model.clear());
 suiteTeardown(() => notifications.dispose());
 services.registerSingleton(IUriIdentityService, () => services.createInstance(UriIdentityService));
 const colorContextView = new ContextView(browser.window.document.body);
-services.registerInstance(IContextViewService, Object.assign(colorContextView, { container: browser.window.document.body }));
+services.registerInstance(IContextViewService, Object.assign(colorContextView, { _serviceBrand: undefined, container: browser.window.document.body }));
 const contextKeys = new ContextKeyService();
 const configuration = new WorkbenchConfigurationService();
 const theme = new TestThemeService(lightColorTheme);
@@ -177,6 +177,7 @@ services.registerInstance(IOpenerService, { _serviceBrand: undefined, open: asyn
 const unexpected = async (): Promise<never> => { throw new Error('Unexpected service call'); };
 let contextMenu: IContextMenuDelegate | undefined;
 services.registerInstance(IContextMenuService, {
+	_serviceBrand: undefined,
 	contextMenuStyle: 'custom' as const,
 	onDidShowContextMenu: AshEvent.None,
 	onDidHideContextMenu: AshEvent.None,
@@ -193,13 +194,15 @@ services.registerInstance(IContextMenuService, {
 	hideContextMenu: () => { contextMenu?.onHide?.(true); contextMenu = undefined; },
 });
 services.registerInstance(IFileDialogService, {
+	_serviceBrand: undefined,
 	pickFolderAndOpen: async () => { throw new Error('Unexpected folder open'); },
 	pickWorkspaceAndOpen: async () => { throw new Error('Unexpected workspace open'); },
 	pickFileToSave: unexpected, showSaveConfirm: async () => saveDecision, showSaveDialog: async () => resource, showOpenDialog: async () => [resource]
 });
-services.registerInstance(IDialogService, { onWillShowDialog: AshEvent.None, onDidShowDialog: AshEvent.None, info: unexpected, warn: unexpected, error: async message => { errors.push(message); }, confirm: unexpected, prompt: unexpected, input: unexpected, about: unexpected });
-services.registerInstance(IAssetService, { getCatalog: unexpected, updateEntry: unexpected, createCollection: unexpected, deleteCollection: unexpected, importImage: unexpected, getVersion: unexpected, readVersion: unexpected });
+services.registerInstance(IDialogService, { _serviceBrand: undefined, onWillShowDialog: AshEvent.None, onDidShowDialog: AshEvent.None, info: unexpected, warn: unexpected, error: async message => { errors.push(message); }, confirm: unexpected, prompt: unexpected, input: unexpected, about: unexpected });
+services.registerInstance(IAssetService, { _serviceBrand: undefined, getCatalog: unexpected, updateEntry: unexpected, createCollection: unexpected, deleteCollection: unexpected, importImage: unexpected, getVersion: unexpected, readVersion: unexpected });
 services.registerInstance(IAgentWindowService, {
+	_serviceBrand: undefined,
 	...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected, runForCurrentEntry: unexpected,
 	conversationEditors: [], isConversationEditor: () => false, isConversationBrowserGroup: () => false, resolveConversationBrowserTarget: () => undefined, openConversationBrowser: unexpected, activeSidebarFile: constObservable(undefined), openSidebarFile: unexpected, openSidebarConversation: unexpected, openSessionWorkspaceFile: unexpected,
 	open: unexpected, openEntry: unexpected, whenCustomViewReady: unexpected, replaceEditorResource: unexpected, restore: unexpected,
@@ -238,7 +241,7 @@ const fileProvider: IFileSystemProvider = {
 	},
 };
 services.registerSingleton(IFileService, () => createTestFileService(fileProvider));
-services.registerInstance(ILifecycleService, { startupKind: StartupKind.NewWindow, phase: LifecyclePhase.Ready, onDidChangePhase: AshEvent.None, willShutdown: false, onBeforeShutdown: AshEvent.None, onBeforeShutdownError: AshEvent.None, onShutdownVeto: AshEvent.None, onWillShutdown: AshEvent.None, onDidShutdownError: AshEvent.None, onDidShutdown: AshEvent.None, when: async () => { }, shutdown: async () => { } });
+services.registerInstance(ILifecycleService, { _serviceBrand: undefined, startupKind: StartupKind.NewWindow, phase: LifecyclePhase.Ready, onDidChangePhase: AshEvent.None, willShutdown: false, onBeforeShutdown: AshEvent.None, onBeforeShutdownError: AshEvent.None, onShutdownVeto: AshEvent.None, onWillShutdown: AshEvent.None, onDidShutdownError: AshEvent.None, onDidShutdown: AshEvent.None, when: async () => { }, shutdown: async () => { } });
 
 suiteTeardown(() => {
 	colorContextView.dispose();
@@ -255,7 +258,7 @@ interface ProjectedTransform { panX: number; panY: number; scale: number; }
 
 function createPropertiesPane(instantiation: InstantiationService, host: HTMLElement, kind: 'design' | 'slides' | 'motion') {
 	const [view] = SessionsViewRegistry.getViews(artifactPropertiesContainerId(kind));
-	const pane = instantiation.createInstance(view.ctorDescriptor, host, { id: view.id, title: view.title });
+	const pane = instantiation.createInstance(view.ctorDescriptor.ctor, ...view.ctorDescriptor.staticArguments, host, { id: view.id, title: view.title });
 	assert.ok(pane instanceof CanvasPropertiesViewPane);
 	pane.setVisible(true);
 	return pane;
@@ -1678,6 +1681,7 @@ test('Design imports backend identity and content and replaces only the current 
 	}));
 	let imports = 0;
 	child.registerInstance(IAssetService, {
+		_serviceBrand: undefined,
 		getCatalog: unexpected, updateEntry: unexpected, createCollection: unexpected, deleteCollection: unexpected,
 		importImage: async request => { imports++; assert.deepEqual(request.bytes, original); assert.equal(request.source.toString(), source.toString()); return backend; },
 		getVersion: unexpected,
@@ -1724,7 +1728,7 @@ test('Design reuses the exact Library version without importing again or duplica
 	using child = services.createChild();
 	const bytes = new Uint8Array([1, 2, 3]);
 	const version = { assetId: generateUuid(), versionId: generateUuid(), name: 'Library image', source: URI.file('/image.png'), sha256: createHash('sha256').update(bytes).digest('hex'), mediaType: 'image/png' as const, size: bytes.length, width: 100, height: 60 };
-	child.registerInstance(IAssetService, { getCatalog: unexpected, updateEntry: unexpected, createCollection: unexpected, deleteCollection: unexpected, importImage: unexpected, getVersion: unexpected, readVersion: async selected => { assert.equal(selected, version); return bytes; } });
+	child.registerInstance(IAssetService, { _serviceBrand: undefined, getCatalog: unexpected, updateEntry: unexpected, createCollection: unexpected, deleteCollection: unexpected, importImage: unexpected, getVersion: unexpected, readVersion: async selected => { assert.equal(selected, version); return bytes; } });
 	using controller = child.createInstance(CanvasWorkingCopy, CanvasWorkspaceId.Design);
 	await controller.adoptAssetVersion(version, { x: 200, y: 200 });
 	await controller.adoptAssetVersion(version, { x: 400, y: 400 });
@@ -1754,7 +1758,7 @@ class ArtifactFixture extends Disposable {
 		if (!child.has(IArtifactCatalogService)) child.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 		if (!child.has(IDocsService)) child.registerInstance(IDocsService, createTestDocsService());
 		child.registerInstance(INotificationService, notifications);
-		child.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => 'Press Alt+F1 for help.', show: () => { throw new Error('Unexpected accessible view'); }, disableHint: unexpected, showAccessibleViewHelp: () => { throw new Error('Unexpected accessible view'); }, dispose() { }, [Symbol.dispose]() { } });
+		child.registerInstance(IAccessibleViewService, { _serviceBrand: undefined, getOpenAriaHint: () => 'Press Alt+F1 for help.', show: () => { throw new Error('Unexpected accessible view'); }, disableHint: unexpected, showAccessibleViewHelp: () => { throw new Error('Unexpected accessible view'); }, dispose() { }, [Symbol.dispose]() { } });
 		const storage = this._register(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: generateUuid(), flushInterval: 0 }));
 		child.registerInstance(IStorageService, storage);
 		this.copies = this._register(registerCanvasWorkingCopies(child));
@@ -1765,6 +1769,7 @@ class ArtifactFixture extends Disposable {
 			get activePane() { return { page: fixture.page }; },
 		} as unknown as import('../../../workbench/browser/parts/editor/editorPart.js').IEditorPart);
 		child.registerInstance(IAgentWindowService, {
+			_serviceBrand: undefined,
 			...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected, runForCurrentEntry: unexpected,
 			conversationEditors: [], isConversationEditor: () => false, isConversationBrowserGroup: () => false, resolveConversationBrowserTarget: () => undefined, openConversationBrowser: unexpected, activeSidebarFile: constObservable(undefined), openSidebarFile: unexpected, openSidebarConversation: unexpected, openSessionWorkspaceFile: unexpected,
 			open: unexpected,
@@ -1970,6 +1975,7 @@ test('Design Ask Ash captures only the selected characters and rejects a changed
 		setConversationVisible: async () => reveal(),
 	});
 	child.registerInstance(IChatSessionNavigationService, {
+		_serviceBrand: undefined,
 		get revision() { return revision; },
 		getActiveConversation: () => undefined,
 		appendToActiveDraft: (text, _media, attachment) => drafts.push({ text, attachment }),
@@ -4810,6 +4816,7 @@ class AutoSaveFixture extends Disposable {
 		this.child.registerInstance(IFileService, this.files);
 		this.child.registerInstance(IStorageService, this.storage);
 		this.child.registerInstance(IFileDialogService, {
+			_serviceBrand: undefined,
 			pickFolderAndOpen: async () => { throw new Error('Unexpected folder open'); },
 			pickWorkspaceAndOpen: async () => { throw new Error('Unexpected workspace open'); },
 
@@ -6350,6 +6357,7 @@ test('Sheets and Data commands restore their own editor and reject each other’
 	fixture.child.registerInstance(IArtifactDraftService, draftService);
 	const entries: import('../../../workbench/services/sessions/common/agentWindowService.js').IAgentWindowEntry[] = [];
 	fixture.child.registerInstance(IAgentWindowService, {
+		_serviceBrand: undefined,
 		...Disposable.None, conversationBrowserContext: constObservable(undefined), closeConversationEditor: unexpected, setConversationVisible: unexpected, runForCurrentEntry: unexpected,
 		conversationEditors: [], isConversationEditor: () => false, isConversationBrowserGroup: () => false, resolveConversationBrowserTarget: () => undefined, openConversationBrowser: unexpected, activeSidebarFile: constObservable(undefined), openSidebarFile: unexpected, openSidebarConversation: unexpected, openSessionWorkspaceFile: unexpected,
 		open: unexpected, replaceEditorResource: unexpected, restore: unexpected,
@@ -6822,6 +6830,7 @@ for (const kind of ['slides', 'design', 'whiteboard', 'motion'] as const) test(`
 	const group = { name: 'Trip', id: 'trip', assetIds: new Set([image.id]) };
 	const pins = new Map<string, string>();
 	using access = new ArtifactAssetContextService({
+		_serviceBrand: undefined,
 		getChatDefaultCollectionId: async id => pins.get(id),
 		snapshot: async () => ({ assets: [image, other], collections: [group], pins }),
 	});
@@ -7121,7 +7130,7 @@ async function artifactCleanupFixture() {
 	child.registerInstance(ICanvasWorkingCopyService, canvases);
 	child.registerInstance(IEditorPart, { groups: [], domNode: browser.window.document.body } as unknown as import('../../../workbench/browser/parts/editor/editorPart.js').IEditorPart);
 	child.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
-	child.registerInstance(IArtifactPinService, { has: () => false, setPinned: () => { } });
+	child.registerInstance(IArtifactPinService, { _serviceBrand: undefined, has: () => false, setPinned: () => { } });
 	const backups = new InMemoryWorkingCopyBackupService('artifacts');
 	child.registerInstance(IWorkingCopyBackupService, backups);
 	const deleted = new Emitter<string>();

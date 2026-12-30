@@ -73,7 +73,7 @@ export function createCodeEditorServices(disposables: Pick<DisposableStore, 'add
 /** Completes an existing test scope without replacing its explicit service overrides. */
 export function registerCodeEditorServices(services: InstantiationService): void {
 	if (!services.has(IAccessibilitySignalService)) {
-		services.registerInstance(IAccessibilitySignalService, { playSignal: async () => { }, playSignalLoop: () => Disposable.None });
+		services.registerInstance(IAccessibilitySignalService, { _serviceBrand: undefined, playSignal: async () => { }, playSignalLoop: () => Disposable.None });
 	}
 	if (!services.has(IClipboardService)) {
 		services.registerSingleton(IClipboardService, () => new BrowserClipboardService(undefined));

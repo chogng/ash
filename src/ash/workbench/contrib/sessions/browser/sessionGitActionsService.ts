@@ -14,6 +14,7 @@ import { readLocalRepositories, type LocalRepository } from '../../../services/g
 import { ISessionsService } from './sessionsService.js';
 
 export interface ISessionGitActionsService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	readonly repositoryRoot: URI | undefined;
 	readonly canSync: boolean;
@@ -29,6 +30,7 @@ export const ISessionGitActionsService = createServiceIdentifier<ISessionGitActi
 
 /** Owns repository selection and Git operations shared by the rail and Changes. */
 export class SessionGitActionsService extends Disposable implements ISessionGitActionsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = Event.any(this.changed.event, CommandsRegistry.onDidChangeCommands);
 	private readonly picker = this._register(new DisposableStore());

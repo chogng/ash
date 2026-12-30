@@ -11,6 +11,7 @@ import type { IImageOpeningApplication, ImageOpenExtension } from '../../../../p
 
 /** Opens an empty Workbench through the window host and its unload lifecycle. */
 export interface IHostService {
+	readonly _serviceBrand: undefined;
 	readonly hasFocus: boolean;
 	/** Enumerates this host's windows using the native registry roles where available. */
 	getWindows(options: { readonly includeAuxiliaryWindows: boolean; }): Promise<readonly IWorkbenchWindowInfo[]>;

@@ -13,7 +13,7 @@ import { Position, type IPosition } from '../../../common/core/position.js';
 import { CursorColumns } from '../../../common/core/cursorColumns.js';
 import { Range, type IRange } from '../../../common/core/range.js';
 import { TextModel } from '../../../common/model/textModel.js';
-import { type ICursorStateComputer, type IIdentifiedSingleEditOperation, type IModelDecoration, type IModelDecorationsChangeAccessor, type IModelDeltaDecoration } from '../../../common/model.js';
+import { type ITextModel, type ICursorStateComputer, type IIdentifiedSingleEditOperation, type IModelDecoration, type IModelDecorationsChangeAccessor, type IModelDeltaDecoration } from '../../../common/model.js';
 import { type IModelContentChangedEvent, type IModelDecorationsChangedEvent } from '../../../common/textModelEvents.js';
 import { EditorType, Handler, ScrollType, type CompositionTypePayload, type ICommand, type IEditorAction, type ICodeEditorViewState, type IEditorDecorationsCollection, type IEditorModel, type IEditorViewState, type IModelChangedEvent, type INewScrollPosition, type ReplacePreviousCharPayload, type TypePayload, type IContentSizeChangedEvent } from '../../../common/editorCommon.js';
 import { VerticalRevealType } from '../../../common/viewEvents.js';
@@ -62,7 +62,7 @@ export interface EditorSectionHeaderOptions {
 /** Internal services and host callbacks used while constructing one code editor widget. */
 export interface CodeEditorWidgetOptions extends IEditorConstructionOptions {
 	readonly container: HTMLElement;
-	readonly model: TextModel | null;
+	readonly model: ITextModel | null;
 	readonly ownerId?: string;
 	readonly editorWorkerFactory?: VersionedEditorWorkerFactory;
 	readonly completionWorkerFactory?: LanguageCompletionWorkerFactory;
@@ -1342,7 +1342,7 @@ class EditorDecorationsCollection implements IEditorDecorationsCollection {
 	}
 }
 
-function validateOptions(options: CodeEditorWidgetOptions): void {
+function validateOptions(options: CodeEditorWidgetOptions): asserts options is CodeEditorWidgetOptions & { readonly model: TextModel | null; } {
 	if (!options || typeof options !== 'object' || !isHTMLElement(options.container) || (options.model !== null && !(options.model instanceof TextModel))) {
 		throw new TypeError('Code editor widget requires a container and a text model or null');
 	}

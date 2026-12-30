@@ -5,6 +5,7 @@ import type { ITaskDescription, ITaskRun, IWorkspaceTask, TaskProvider, TaskProv
 
 /** Discovers workspace tasks and executes only a caller-selected task. */
 export interface ITaskService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	readonly tasks: readonly IWorkspaceTask[];
 	readonly activeRuns: readonly ITaskRun[];
 	readonly lastRun: ITaskRun | undefined;

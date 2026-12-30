@@ -11,6 +11,7 @@ import { createDecorator } from '../../instantiation/common/instantiation.js';
 
 /** The window type is supplied by the Electron host, including in-process test hosts. */
 export interface IDialogMainService<TWindow = BrowserWindow> {
+	readonly _serviceBrand: undefined;
 	perform(window: TWindow, operation: NativeDialogOperation): Promise<MessageBoxReturnValue | void>;
 	showMessageBox(options: MessageBoxOptions, window?: TWindow): Promise<MessageBoxReturnValue>;
 	showOpenDialog(options: OpenDialogOptions, window?: TWindow): Promise<OpenDialogReturnValue>;
@@ -28,6 +29,7 @@ export interface ISystemDialogApi {
 
 /** Owns system dialog ordering and cancellation across Electron windows. */
 export class DialogMainService extends Disposable implements IDialogMainService {
+	declare readonly _serviceBrand: undefined;
 	private readonly queues = new SequencerByKey<number>();
 	private readonly fileDialogLocks = new Map<number, Set<number>>();
 	private readonly active = new Map<number, Map<number, AbortController>>();

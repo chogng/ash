@@ -52,6 +52,7 @@ interface TaskInstance {
 
 /** Owns workspace task discovery and delegates execution to the selected task system. */
 export abstract class AbstractTaskService extends Disposable implements ITaskService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changeTasksEmitter = this._register(new Emitter<readonly IWorkspaceTask[]>());
 	private taskSystem: TerminalTaskSystem | undefined;
 	private readonly retainedRuns = new Map<string, { run: ITaskRun; completedAt?: number; dispatch?: { controller: AbortController; operation: Promise<ITaskRun>; }; }>();

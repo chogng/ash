@@ -146,6 +146,7 @@ if (new URLSearchParams(location.search).has('inline-breakpoint')) {
 let activeInput: IResourceEditorInput | undefined;
 const openedSources: unknown[] = [];
 const editors: IEditorService = {
+	_serviceBrand: undefined,
 	save: async () => { throw new Error('Saving is outside this fixture'); },
 	saveAll: async () => { throw new Error('Saving is outside this fixture'); },
 	onDidActiveEditorChange: Event.None, onDidVisibleEditorsChange: Event.None, get activeEditor() { return activeInput; }, visibleEditors: [], activeEditorPane: undefined, visibleEditorPanes: [],

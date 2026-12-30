@@ -13,6 +13,7 @@ import { SkillManagementConflictError, type IAgentSkill, type IPromptsService, t
 
 /** Owns discovered Prompt identities and readable snapshots; Rust owns catalog and enablement. */
 export class PromptsService extends Disposable implements IPromptsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeSkills = this.changed.event;
 	private readonly references = new ResourceMap<{ readonly reference: SkillReference; readonly sessionId: string | undefined; }>();

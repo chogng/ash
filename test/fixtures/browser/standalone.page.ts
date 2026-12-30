@@ -3017,6 +3017,7 @@ window.ashStandaloneIntegration = {
 		const services = actionPreviewResources.add(parent.createChild());
 		const snapshots = actionPreviewResources.add(uriIdentityServices.createInstance(BrowserTextModelService, actionPreviewResources.add(new MemoryResourceStore([])), {}));
 		services.registerInstance(ITextModelResourceService, {
+			_serviceBrand: undefined,
 			acquire: async (input, signal) => input.resource.toString() === callerModel.uri.toString() ? ({
 				resource: callerModel.uri, model: callerModel, isDirty: false, hasExternalChange: false,
 				onDidChangeDirty: EventUtils.None, onDidChangeExternalChange: EventUtils.None,
@@ -3042,12 +3043,13 @@ window.ashStandaloneIntegration = {
 			onModelAdded: EventUtils.None,
 		});
 		services.registerInstance(IWorkingCopyService, actionPreviewResources.add(uriIdentityServices.createInstance(BrowserWorkingCopyService)));
-		services.registerInstance(IResourceIconRenderer, { onDidChangeResourceIcons: EventUtils.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
+		services.registerInstance(IResourceIconRenderer, { _serviceBrand: undefined, onDidChangeResourceIcons: EventUtils.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
 		services.registerInstance(IFileService, files);
 		services.registerInstance(IUriIdentityService, uriIdentityServices.get(IUriIdentityService));
 		services.registerSingleton(IWorkingCopyFileService, () => services.createInstance(WorkingCopyFileService));
 		services.registerInstance(IDialogService, new TestDialogService());
 		services.registerInstance(IEditorService, {
+			_serviceBrand: undefined,
 			save: async () => { throw new Error('Saving is outside this fixture'); },
 			saveAll: async () => { throw new Error('Saving is outside this fixture'); },
 			onDidActiveEditorChange: EventUtils.None, onDidVisibleEditorsChange: EventUtils.None,
@@ -3342,6 +3344,7 @@ window.ashStandaloneIntegration = {
 		services.registerInstance(IStorageService, scrollGeometryResources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'standalone', flushInterval: 0 })));
 		services.registerInstance(IQuickInputService, inputs);
 		services.registerInstance(IPreferencesService, {
+			_serviceBrand: undefined,
 			openSettings: async () => { throw new Error('Unexpected settings request'); },
 			openUserSettings: async () => { throw new Error('Unexpected user settings request'); },
 			openGlobalKeybindingSettings: async () => { throw new Error('Unexpected keybindings request'); },

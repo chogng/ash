@@ -60,6 +60,7 @@ services.registerInstance(IContextKeyService, resources.add(new ContextKeyServic
 services.registerInstance(IConfigurationService, resources.add(new InMemoryConfigurationService()));
 services.registerInstance(ILayoutService, resources.add(new BrowserLayoutService({ root })));
 services.registerInstance(IContextMenuService, {
+	_serviceBrand: undefined,
 	contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 	showContextMenu() { throw new Error('Unexpected Quick Input context menu'); }, hideContextMenu() { },
 });
@@ -74,6 +75,7 @@ let state: AgentVoiceSessionState | undefined = parameters.has('connected') ? {
 } : undefined;
 const controls: string[] = [];
 const voice: AgentVoiceService = {
+	_serviceBrand: undefined,
 	isAvailable: true, get state() { return state; }, onDidChange: changed.event, onDidRequestTask: Event.None,
 	getOptions: async () => [], start: async () => { throw new Error('The floating window must use the original Chat controller to start.'); },
 	stop: async () => { controls.push('stop'); if (state) state = { ...state, state: 'ended' }; changed.fire(); },
@@ -90,6 +92,7 @@ services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undef
 registerTestVoiceInputServices(services, false);
 const navigations: string[] = [];
 services.registerInstance(IChatSessionNavigationService, {
+	_serviceBrand: undefined,
 	createNewConversation: () => { throw new Error('Unexpected draft creation'); },
 	revision: 0,
 	getConversations: () => [{ sessionId: 'session', threadId: 'thread', title: 'Original Chat' }, { sessionId: 'second', threadId: 'second-thread', title: 'Other Chat' }],

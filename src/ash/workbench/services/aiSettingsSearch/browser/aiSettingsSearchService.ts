@@ -4,6 +4,7 @@ import type { AppServerProtocolClient } from '../../../../platform/agentHost/bro
 import type { IAiSettingsSearchService, SettingsSearchDocument } from '../common/aiSettingsSearch.js';
 
 export class AiSettingsSearchService implements IAiSettingsSearchService {
+	declare readonly _serviceBrand: undefined;
 	constructor(private readonly connection: AppServerProtocolClient) { }
 
 	onDidChange(listener: () => void): IDisposable {

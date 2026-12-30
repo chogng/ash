@@ -191,6 +191,7 @@ test('ExplorerView opens workspace files on single click', async () => {
 	using iconChanges = new Emitter<void>();
 	let fileIconTheme = { ...noFileIconTheme, hasFileIcons: true };
 	const resourceIconRenderer: IResourceIconRenderer = {
+		_serviceBrand: undefined,
 		onDidChangeResourceIcons: iconChanges.event,
 		getFileIconTheme: () => fileIconTheme,
 		renderFileIcon: (resource, container) => {
@@ -199,6 +200,7 @@ test('ExplorerView opens workspace files on single click', async () => {
 		},
 	};
 	const hoverService: IHoverService = {
+		_serviceBrand: undefined,
 		setupDelayedHover() { throw new Error('Unexpected delayed hover registration'); },
 		setupHover: () => {
 			hoverCreations += 1;
@@ -219,6 +221,7 @@ test('ExplorerView opens workspace files on single click', async () => {
 		using explorerService = new ExplorerService(workspaceContextService, fileService, configurationService);
 		using contextKeyService = new ContextKeyService();
 		const accessibleViewService: IAccessibleViewService = {
+			_serviceBrand: undefined,
 			show: () => false,
 			getOpenAriaHint: () => 'Press Alt+F1 for accessibility help.', disableHint: async () => { }, showAccessibleViewHelp: () => { },
 			dispose() { },
@@ -276,7 +279,7 @@ test('ExplorerView opens workspace files on single click', async () => {
 		using labels = new LabelService(workspaceContextService, paths, testAppServerApi(createDisconnectedRendererApi()));
 		services.registerInstance(ILabelService, labels);
 		services.registerInstance(IPathService, paths);
-		services.registerInstance(IProgressService, { withProgress: (_options, task) => task({ report() { } }) });
+		services.registerInstance(IProgressService, { _serviceBrand: undefined, withProgress: (_options, task) => task({ report() { } }) });
 		using storageService = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: workspaceContextService.getWorkspace().id, flushInterval: 0, onError: () => { } });
 		using commands = new CommandService(services);
 		services.registerInstance(IContextKeyService, contextKeyService);

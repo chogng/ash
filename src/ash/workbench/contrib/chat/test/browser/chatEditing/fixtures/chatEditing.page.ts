@@ -129,10 +129,10 @@ services.registerInstance(IDialogService, resources.add(new DialogService()));
 services.registerInstance(IWorkingCopyFileService, resources.add(services.createInstance(WorkingCopyFileService)));
 services.registerInstance(IBulkEditService, resources.add(services.createInstance(BulkEditService)));
 services.registerInstance(IStorageService, resources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'chat-editing', flushInterval: 0 })));
-services.registerInstance(ILogService, { trace() { }, debug() { }, info() { }, warn() { }, error() { } });
+services.registerInstance(ILogService, { _serviceBrand: undefined, trace() { }, debug() { }, info() { }, warn() { }, error() { } });
 const lifecycle = resources.add(services.createInstance(BrowserLifecycleService, { ownerWindow: window, onError: (error: unknown) => console.error(error) }));
 services.registerInstance(ILifecycleService, lifecycle);
-services.registerInstance(IAccessibilitySignalService, { playSignal: async () => { }, playSignalLoop: () => Disposable.None });
+services.registerInstance(IAccessibilitySignalService, { _serviceBrand: undefined, playSignal: async () => { }, playSignalLoop: () => Disposable.None });
 const notifications = resources.add(new TestNotificationService());
 services.registerInstance(INotificationService, notifications);
 resources.add(notifications.model.onDidAdd(item => { document.querySelector('#error')!.textContent = item.message; }));
@@ -153,6 +153,7 @@ let canRedo = false;
 const opened: string[] = [];
 const restoring = (parameters.has('restoreSlow') || parameters.has('historySlow')) ? new DeferredPromise<void>() : undefined;
 services.registerInstance(IChatSessionNavigationService, {
+	_serviceBrand: undefined,
 	createNewConversation: () => { throw new Error('Unexpected draft creation'); },
 	get revision() { return navigationRevision; },
 	getActiveConversation: () => activeChat,

@@ -189,12 +189,14 @@ class SessionsKeyboardShortcutsDialog extends Disposable {
 }
 
 interface ISessionsKeyboardShortcutsService {
+	readonly _serviceBrand: undefined;
 	show(): Promise<void>;
 }
 
 const ISessionsKeyboardShortcutsService = createServiceIdentifier<ISessionsKeyboardShortcutsService>('sessionsKeyboardShortcutsService');
 
 class SessionsKeyboardShortcutsService extends Disposable implements ISessionsKeyboardShortcutsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly active = this._register(new MutableDisposable<SessionsKeyboardShortcutsDialog>());
 
 	constructor(

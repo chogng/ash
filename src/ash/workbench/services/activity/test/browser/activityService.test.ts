@@ -141,7 +141,7 @@ test('Activity Bar badge menu uses Chinese labels and restores independent visib
 			activityHoverOptions: { position: () => HoverPosition.RIGHT }, viewDescriptorService: views,
 			location: ViewContainerLocation.Sidebar, ariaLabel: 'Views', orientation: 'vertical', storageService: storage,
 			contextMenuProvider: { showContextMenu: delegate => { actions = delegate.getActions(); } },
-			localizationService: { whenReady: Promise.resolve(), translate: (bundle, key, fallback) => catalog.bundles[bundle]?.[key] ?? fallback },
+			localizationService: { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (bundle, key, fallback) => catalog.bundles[bundle]?.[key] ?? fallback },
 		}, activity);
 
 		let measurements = 0;
@@ -168,7 +168,7 @@ test('Activity Bar badge menu uses Chinese labels and restores independent visib
 			activityHoverOptions: { position: () => HoverPosition.RIGHT }, viewDescriptorService: views,
 			location: ViewContainerLocation.Sidebar, ariaLabel: 'Views', orientation: 'vertical', storageService: restoredStorage,
 			contextMenuProvider: { showContextMenu: delegate => { actions = delegate.getActions(); } },
-			localizationService: { whenReady: Promise.resolve(), translate: (bundle, key, fallback) => catalog.bundles[bundle]?.[key] ?? fallback },
+			localizationService: { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (bundle, key, fallback) => catalog.bundles[bundle]?.[key] ?? fallback },
 		}, restoredActivity);
 
 		using updated = restoredActivity.showViewContainerActivity('badge-first', { badge: new NumberBadge(8, () => 'Latest activity') });

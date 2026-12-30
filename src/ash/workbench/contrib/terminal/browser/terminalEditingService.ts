@@ -6,6 +6,7 @@ import { ITerminalService, type ITerminalEditingService, type ITerminalInstance 
 
 /** Owns the temporary rename interaction; the instance owns the resulting title. */
 export class TerminalEditingService extends Disposable implements ITerminalEditingService {
+	declare readonly _serviceBrand: undefined;
 	private editing: ITerminalInstance | undefined;
 	private current: CancellationTokenSource | undefined;
 	constructor(@ITerminalService private readonly terminals: ITerminalService, @IQuickInputService private readonly quickInput: IQuickInputService) { super(); }

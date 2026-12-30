@@ -70,8 +70,8 @@ export class ProjectChatInput extends Disposable {
 			if (hint) status(hint);
 		}));
 		try {
-			this.widget = this._register(scope.createInstance<ChatWidget<typeof model>>(
-				ChatWidget, this.element, `ash-project-chat-${model.untitledSessionId ?? generateUuid()}`, model, newChat,
+			this.widget = this._register(scope.createInstance(
+				ChatWidget<typeof model>, this.element, `ash-project-chat-${model.untitledSessionId ?? generateUuid()}`, model, newChat,
 				menus, contextViews, commands, accessibleViews, notifications, opener, editors, undefined,
 				(container: HTMLElement, delegate: ChatInputDelegate) => inputFactory.create(container, local ? delegate : {
 					...delegate, voiceConversation: undefined, responseProgressInTranscript: false,

@@ -33,6 +33,7 @@ export type PinnedCanvasTarget = IPinnedCanvas | ICanvasReference;
 export const IPinnedCanvasService = createServiceIdentifier<IPinnedCanvasService>('pinnedCanvasService');
 
 export interface IPinnedCanvasService {
+	readonly _serviceBrand: undefined;
 	readonly enabled: IObservable<boolean>;
 	readonly entries: IObservable<readonly IPinnedCanvas[]>;
 	readonly selected: IObservable<IPinnedCanvas | undefined>;

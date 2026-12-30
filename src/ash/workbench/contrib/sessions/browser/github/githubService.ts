@@ -32,6 +32,7 @@ import type { IResolvedSessionPullRequest } from './pullRequestIconStatus.js';
 import type { IResolvedSessionIssue } from '../../common/github/types.js';
 
 export interface IGitHubService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	getSessionPullRequests(sessionId: SessionId): readonly IResolvedSessionPullRequest[];
 	watchSessionPullRequests(sessionIds: readonly SessionId[]): IDisposable;
@@ -51,6 +52,7 @@ const pullRequestBatchSize = 2;
 
 /** Resolves live Issue and PR state from durable references and execution-directory branches. */
 export class GitHubService extends Disposable implements IGitHubService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
 	private readonly requests = new Map<SessionId, { readonly directory: string; readonly values: readonly IResolvedSessionPullRequest[]; }>();

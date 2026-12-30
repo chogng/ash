@@ -83,6 +83,7 @@ export interface IAuxiliaryWindow extends Disposable {
 }
 
 export interface IAuxiliaryWindowService extends Disposable {
+	readonly _serviceBrand: undefined;
 	readonly onDidOpenWindow: Event<IAuxiliaryWindow>;
 	open(options?: AuxiliaryWindowOpenOptions): Promise<IAuxiliaryWindow>;
 	getWindow(id: number): IAuxiliaryWindow | undefined;
@@ -92,6 +93,7 @@ export const IAuxiliaryWindowService = createServiceIdentifier<IAuxiliaryWindowS
 
 /** Browser implementation used by both the web and Electron renderer workbenches. */
 export class BrowserAuxiliaryWindowService extends Disposable implements IAuxiliaryWindowService {
+	declare readonly _serviceBrand: undefined;
 	private readonly windows = this._register(new DisposableMap<number, AuxiliaryWindow>());
 	private readonly windowListeners = this._register(new DisposableMap<number, IDisposable>());
 	private readonly openEmitter = this._register(new Emitter<IAuxiliaryWindow>());

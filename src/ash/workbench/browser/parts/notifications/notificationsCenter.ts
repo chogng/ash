@@ -27,6 +27,7 @@ import { runPrimaryNotificationAction } from './notificationsActions.js';
 import { NotificationsList } from './notificationsList.js';
 
 export interface INotificationsCenter {
+	readonly _serviceBrand: undefined;
 	readonly model: NotificationsModel;
 	show(notificationId?: number): void;
 	runNotificationAction(id: number, action: INotificationAction, primary: boolean): Promise<void>;
@@ -39,6 +40,7 @@ export const NotificationsFocusedContext = new RawContextKey<boolean>('notificat
 
 /** One window's notification presentation and history controls. */
 export class NotificationsCenter extends Disposable implements INotificationsCenter {
+	declare readonly _serviceBrand: undefined;
 	private readonly panel: HTMLElement;
 	private readonly title: HTMLElement;
 	private readonly list: HTMLElement;

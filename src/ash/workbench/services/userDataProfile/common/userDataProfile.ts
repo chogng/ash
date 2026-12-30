@@ -2,6 +2,7 @@ import { createDecorator } from '../../../../platform/instantiation/common/insta
 import type { IUserDataProfile } from '../../../../platform/userDataProfile/common/userDataProfile.js';
 
 export interface IUserDataProfileService {
+	readonly _serviceBrand: undefined;
 	readonly currentProfile: IUserDataProfile;
 }
 

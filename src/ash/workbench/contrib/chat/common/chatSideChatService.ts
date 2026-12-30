@@ -35,11 +35,13 @@ export interface IChatSideChatProvider {
 export const IChatSideChatService = createDecorator<IChatSideChatService>('chatSideChatService');
 
 export interface IChatSideChatService extends IChatSideChatProvider {
+	readonly _serviceBrand: undefined;
 	registerProvider(provider: IChatSideChatProvider): IDisposable;
 }
 
 /** Hosts provide navigation and execution; this registry owns only provider lifetimes. */
 export class ChatSideChatService extends Disposable implements IChatSideChatService {
+	declare readonly _serviceBrand: undefined;
 	private readonly providers = observableValue<readonly IChatSideChatProvider[]>(this, []);
 
 	registerProvider(provider: IChatSideChatProvider): IDisposable {

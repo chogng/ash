@@ -22,6 +22,7 @@ interface BrowserDialogPresentation extends Pick<
 
 /** Presents a workbench dialog in the container owned by its caller. */
 export class BrowserDialogHandler implements IDialogHandler {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		private readonly container: HTMLElement,
 		private readonly presentation?: BrowserDialogPresentation,

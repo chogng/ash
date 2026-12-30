@@ -18,6 +18,7 @@ export enum RecommendationsNotificationResult {
 
 /** Optional, contextual suggestions; installation continues through the normal package review. */
 export interface IExtensionRecommendationNotificationService {
+	readonly _serviceBrand: undefined;
 	readonly ignoredRecommendations: readonly string[];
 	hasToIgnoreRecommendationNotifications(): boolean;
 	promptImportantExtensionsInstallNotification(recommendations: IExtensionRecommendations): Promise<RecommendationsNotificationResult>;

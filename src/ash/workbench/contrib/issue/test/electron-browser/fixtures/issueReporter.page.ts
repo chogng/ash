@@ -103,6 +103,7 @@ const accounts = resources.add(new Emitter<AccountState>());
 const accountState = (): AccountState => ({ revision: 1n, accounts: transport.signedIn ? [{ provider: 'github', accountId: '42', displayName: 'Test account', status: 'ready', credentialRevision: 1n }] : [] });
 let releaseAccountRead: (() => void) | undefined;
 services.registerInstance(IAccountService, {
+	_serviceBrand: undefined,
 	readRateLimits: async () => { throw new Error('Unexpected subscription limit query'); },
 	onDidChangeAccounts: accounts.event, onDidCompleteLogin: Event.None, read: async () => {
 		const snapshot = accountState();
@@ -110,12 +111,13 @@ services.registerInstance(IAccountService, {
 		return snapshot;
 	}, startLogin: async () => { throw new Error('Use GitHub connection'); }, cancelLogin: async () => { }, logout: async () => { transport.signedIn = false; accounts.fire(accountState()); }
 });
-services.registerInstance(IGitHubConnectionService, { isConnecting: false, connect: async () => { transport.signedIn = true; transport.accountCatalog = [{ id: '42', host: 'github.com', login: 'Test account', status: 'ready', credentialRevision: '1' }]; accounts.fire(accountState()); }, cancel: async () => { } });
-services.registerInstance(IAccessibleViewService, { show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } });
+services.registerInstance(IGitHubConnectionService, { _serviceBrand: undefined, isConnecting: false, connect: async () => { transport.signedIn = true; transport.accountCatalog = [{ id: '42', host: 'github.com', login: 'Test account', status: 'ready', credentialRevision: '1' }]; accounts.fire(accountState()); }, cancel: async () => { } });
+services.registerInstance(IAccessibleViewService, { _serviceBrand: undefined, show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } });
 const opened: string[] = [];
 services.registerInstance(IOpenerService, { open: async target => { opened.push(String(target)); return true; } } as IOpenerService);
 let pane: IEditorPane | undefined;
 services.registerInstance(IEditorService, {
+	_serviceBrand: undefined,
 	save: async () => { throw new Error('Saving is outside this fixture'); },
 	saveAll: async () => { throw new Error('Saving is outside this fixture'); },
 	onDidActiveEditorChange: Event.None, onDidVisibleEditorsChange: Event.None, activeEditor: undefined, visibleEditors: [], activeEditorPane: undefined, visibleEditorPanes: [],

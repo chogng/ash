@@ -16,6 +16,7 @@ test('Workbench collaboration routes an empty endpoint to its App Server service
 	const expected = new Error('opened by App Server service');
 	let received: RoomOpenInput | undefined;
 	const appServer: ICollabService = {
+		_serviceBrand: undefined,
 		dispose: () => undefined,
 		[Symbol.dispose]: () => undefined,
 		open: input => {

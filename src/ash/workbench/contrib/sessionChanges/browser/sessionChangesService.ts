@@ -26,6 +26,7 @@ import { SessionChangesEditorInput } from './sessionChangesEditorInput.js';
 
 /** Editor preferences and tab counts are presentation state; captures are always read from ChatService. */
 export class SessionChangesService extends Disposable implements ISessionChangesService {
+	declare readonly _serviceBrand: undefined;
 	private readonly counts = new Map<string, number>();
 	private readonly decorationsChanged = this._register(new Emitter<readonly URI[]>());
 

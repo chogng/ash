@@ -14,6 +14,7 @@ const MAX_IDLE_POLL_MILLIS = 20;
 
 /** Searches only resources granted to the browser file provider, without a process or a server path. */
 export class FileContentSearchService implements IContentSearchService {
+	declare readonly _serviceBrand: undefined;
 	constructor(private readonly files: Pick<IFileService, 'readDirectory' | 'readFileBytes'>) { }
 
 	async search(folder: IWorkspaceFolder, query: IContentSearchQuery, options: IContentSearchOptions = {}): Promise<IContentSearchComplete> {
@@ -79,6 +80,7 @@ export class FileContentSearchService implements IContentSearchService {
 
 /** Pulls bounded backend batches and exposes one cancellable renderer search. */
 export class BrowserContentSearchService implements IContentSearchService {
+	declare readonly _serviceBrand: undefined;
 	private readonly api: IContentSearchApi;
 
 	constructor(api: IContentSearchApi) {

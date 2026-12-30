@@ -135,12 +135,13 @@ if (new URLSearchParams(location.search).has('applicationMenu')) {
 	lifetime.add(MenusRegistry.appendMenuItem(editMenu, { command: { id: 'fixture.edit', title: 'Edit item' } }));
 	const host = document.body.insertBefore(document.createElement('div'), document.body.firstChild);
 	host.classList.add('ash-workbench-titlebar');
-	services.registerInstance(ILocalizationService, { whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback });
+	services.registerInstance(ILocalizationService, { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback });
 	lifetime.add(services.createInstance(BrowserMenubarControl, host, { applicationMenuId: rootMenu, titlebarMenuId: titlebarMenu }));
 	lifetime.add(toDisposable(() => host.remove()));
 }
 services.registerInstance(IHoverService, lifetime.add(new HoverService(services.get(IConfigurationService), views, menus)));
 services.registerInstance(IAccessibleViewService, {
+	_serviceBrand: undefined,
 	show: () => false, getOpenAriaHint: () => undefined,
 	disableHint: async () => { }, showAccessibleViewHelp() { }, dispose() { }, [Symbol.dispose]() { },
 });
@@ -153,7 +154,7 @@ class Editors extends TestEditorService {
 	}
 }
 services.registerInstance(IEditorService, new Editors());
-services.registerInstance(IProgressService, { withProgress: (_options, task) => task({ report() { } }) });
+services.registerInstance(IProgressService, { _serviceBrand: undefined, withProgress: (_options, task) => task({ report() { } }) });
 services.registerInstance(IExplorerService, lifetime.add(services.createInstance(ExplorerService)));
 lifetime.add(bindTestColorTheme(services.get(IThemeService), document.body));
 const explorer = lifetime.add(services.createInstance(ExplorerView, document.getElementById('explorer')!, { id: VIEW_ID, title: 'Explorer' }));

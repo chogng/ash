@@ -40,6 +40,7 @@ for (const mode of ['paste', 'drop'] as const) {
 		registerCodeEditorServices(services);
 		const opened: IOpenSettingsOptions[] = [];
 		services.registerInstance(IPreferencesService, {
+			_serviceBrand: undefined,
 			openSettings: async () => { },
 			openGlobalKeybindingSettings: async () => { },
 			openUserSettings: async options => { opened.push(options!); },

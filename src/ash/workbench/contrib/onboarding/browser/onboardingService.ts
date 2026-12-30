@@ -14,6 +14,7 @@ import { onboardingTargetRegistry } from './spotlight/onboardingTarget.js';
 const shownPrefix = 'onboarding.shown.';
 
 export class OnboardingScenarioService extends Disposable implements IOnboardingScenarioService {
+	declare readonly _serviceBrand: undefined;
 	private readonly active = this._register(new MutableDisposable<CancellationTokenSource>());
 	private readonly presentation: SpotlightPresentation;
 	private pending: Promise<void> = Promise.resolve();

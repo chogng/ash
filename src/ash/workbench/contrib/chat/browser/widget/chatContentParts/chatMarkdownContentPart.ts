@@ -51,6 +51,7 @@ import { localize } from '../../../../../../nls.js';
 
 /** Only windows with a local theme renderer opt in to interactive theme previews. */
 export const IChatThemePreview = createServiceIdentifier<{
+	readonly _serviceBrand: undefined;
 	renderThemeCard(source: string, document: Document, lifetime: DisposableStore, modDraft?: boolean): HTMLElement | undefined;
 }>('chatThemePreview');
 

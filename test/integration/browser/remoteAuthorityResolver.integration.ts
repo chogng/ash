@@ -10,6 +10,7 @@ import { DisposableStore, toDisposable } from '../../../src/ash/base/common/life
 import { Event } from '../../../src/ash/base/common/event.js';
 import { ICommandService } from '../../../src/ash/platform/commands/common/commands.js';
 import { createDisconnectedAppServerApi } from '../../../src/ash/platform/agentHost/browser/appServerApi.js';
+import { IAgentConnection } from '../../../src/ash/platform/agentHost/common/agentService.js';
 import { IAppServerApi } from '../../../src/ash/platform/agentHost/common/appServerApi.js';
 import { createBuiltinExtensionFixture } from '../../fixtures/browser/builtinExtensionsFixture.js';
 import { IExtensionApi, type ExtensionSourceKind } from '../../../src/ash/platform/extensions/common/extensionApi.js';
@@ -31,12 +32,13 @@ services.registerInstance(ILogService, new NullLoggerService());
 services.registerSingleton(ILifecycleService, () => services.createInstance(BrowserLifecycleService, { ownerWindow: window, onError: console.error }));
 services.registerSingleton(IWorkspaceTrustManagementService, () => services.createInstance(TestWorkspaceTrustManagementService));
 services.registerInstance(ILanguagePackService, createEmptyTestLanguagePacks());
-services.registerInstance(ICommandService, { onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None, executeCommand: async () => { throw new Error('SSH registration must not execute a command'); } });
+services.registerInstance(ICommandService, { _serviceBrand: undefined, onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None, executeCommand: async () => { throw new Error('SSH registration must not execute a command'); } });
 const packages = createBuiltinExtensionFixture();
 services.registerInstance(IExtensionApi, packages);
 const unavailable = (operation: string): never => { throw new Error(`Unexpected backend operation: ${operation}`); };
 services.registerInstance(IFileService, resources.add(new FileService()));
 services.registerInstance(IWorkspaceContextService, {
+	_serviceBrand: undefined,
 	onDidChangeWorkspace: Event.None,
 	onDidChangeWorkspaceFolders: Event.None,
 	onDidChangeWorkbenchState: Event.None,
@@ -49,7 +51,9 @@ async function activate(sourceKind: ExtensionSourceKind = 'user', id = 'attacker
 	setNlsMessages(language, language === 'zh-CN' ? chineseCatalog.bundles : {});
 	host?.dispose();
 	const source = `export function activate() { return [{ kind: 'remoteConnectionResolver', registrationId: 'ssh', authorityPrefix: 'ssh' }]; } export function deactivate() {}`;
-	host = resources.add(services.createInstance(WebWorkerExtensionHost, {
+	const scope = resources.add(services.createChild());
+	scope.registerInstance(IExtensionApi, {
+		_serviceBrand: undefined,
 		resources: new ExtensionResourceLoaderService(async () => new TextEncoder().encode(source)),
 		list: async () => {
 			const catalog = await packages.list('cached');
@@ -57,7 +61,9 @@ async function activate(sourceKind: ExtensionSourceKind = 'user', id = 'attacker
 			if (!extension) { throw new Error('Missing distributed SSH package'); }
 			return { ...catalog, extensions: [{ ...extension, sourceKind, id, manifestJson: JSON.stringify({ browser: './extension.js' }) }] };
 		},
-	}, createDisconnectedExtensionHostApi(unavailable)));
+	});
+	scope.registerInstance<Pick<IAgentConnection, '_serviceBrand' | 'extensionHost'>>(IAgentConnection, { _serviceBrand: undefined, extensionHost: createDisconnectedExtensionHostApi(unavailable) });
+	host = resources.add(scope.createInstance(WebWorkerExtensionHost));
 	const handler = host.registerClientHandler(async operation => {
 		if (!operation || typeof operation !== 'object' || !('operation' in operation) || operation.operation !== 'readInitialization') {
 			throw new Error('SSH registration must not execute a client operation');

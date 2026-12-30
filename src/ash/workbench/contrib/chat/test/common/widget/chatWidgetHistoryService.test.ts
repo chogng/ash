@@ -1,15 +1,30 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { ChatHistoryNavigator } from '../../../common/widget/chatWidgetHistoryService.js';
-import type { IMessageHistoryService, MessageHistoryEntry, MessageHistoryPage, MessageHistoryQuery } from '../../../../../../platform/messageHistory/common/messageHistory.js';
+import { NullMessageHistoryService, type IMessageHistoryService, type MessageHistoryEntry, type MessageHistoryPage, type MessageHistoryQuery } from '../../../../../../platform/messageHistory/common/messageHistory.js';
 
 function entry(id: string, text = `Input ${id}`): MessageHistoryEntry {
 	return { id, text, kind: 'agent', submittedAtMs: 1 };
 }
 
 function service(read: IMessageHistoryService['read']): IMessageHistoryService {
-	return { read, append: async submission => ({ ...submission, id: 'new', submittedAtMs: 1 }), clear: async () => { } };
+	return { _serviceBrand: undefined, isAvailable: true, read, append: async submission => ({ ...submission, id: 'new', submittedAtMs: 1 }), clear: async () => { } };
 }
+
+test('explicit history operations report an unavailable host', async () => {
+	assert.equal(await NullMessageHistoryService.append({ text: 'input', kind: 'agent' }), undefined);
+	await assert.rejects(NullMessageHistoryService.read({ text: '', limit: 1 }), /Input history is unavailable/);
+	await assert.rejects(NullMessageHistoryService.clear(), /Input history is unavailable/);
+});
+
+test('a host without history skips recording and leaves the draft untouched', async () => {
+	using navigator = new ChatHistoryNavigator<string>({ ...NullMessageHistoryService });
+	assert.equal(navigator.available, false);
+	await navigator.record('input', 'agent');
+	assert.equal(await navigator.previous('draft'), undefined);
+	assert.equal(navigator.active, false);
+	assert.deepEqual(await navigator.search('input'), { entries: [] });
+});
 
 test('Chat history pages older inputs and restores the exact draft after reaching the newest entry', async () => {
 	const reads: MessageHistoryQuery[] = [];

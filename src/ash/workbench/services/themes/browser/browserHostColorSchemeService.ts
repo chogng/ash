@@ -4,6 +4,7 @@ import type { IHostColorSchemeService } from '../common/hostColorSchemeService.j
 
 /** Owns the browser's appearance queries for one window. */
 export class BrowserHostColorSchemeService extends Disposable implements IHostColorSchemeService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeColorScheme = this.changed.event;
 	private readonly darkQuery: MediaQueryList;

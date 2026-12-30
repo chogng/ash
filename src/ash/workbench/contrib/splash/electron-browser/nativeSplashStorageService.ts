@@ -4,6 +4,7 @@ import { WINDOW_SPLASH_SAVE_CHANNEL, type IPartsSplash } from '../../../../platf
 import { ISplashStorageService } from '../browser/splash.js';
 
 class NativeSplashStorageService implements ISplashStorageService {
+	declare readonly _serviceBrand: undefined;
 	saveWindowSplash(splash: IPartsSplash): Promise<void> {
 		return invoke<void>(WINDOW_SPLASH_SAVE_CHANNEL, splash);
 	}

@@ -37,6 +37,7 @@ function fixture() {
 	let available = true;
 	let state: AgentVoiceSessionState | undefined;
 	const voice: AgentVoiceService = {
+		_serviceBrand: undefined,
 		get isAvailable() { return available; }, get state() { return state; },
 		onDidChange: changes.event, onDidRequestTask: Event.None,
 		getOptions: async () => [], start: async () => { throw new Error('Unexpected connection'); },

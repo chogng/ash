@@ -153,7 +153,7 @@ test('Definition Quick Fix leaves block scalar boundaries for the author to edit
 });
 
 const emptyPrompts = { findAgentSkills: async () => { throw new Error('Unexpected Skill catalog read'); } } as unknown as IPromptsService;
-const emptyInstructions = { isAvailable: false, list: async () => { throw new Error('Unexpected Instructions catalog read'); } };
+const emptyInstructions = { _serviceBrand: undefined, isAvailable: false, list: async () => { throw new Error('Unexpected Instructions catalog read'); } };
 
 
 test('Agent Skill value completion uses visible enabled names, removes duplicates and replaces the full token', async () => {
@@ -182,7 +182,7 @@ test('Agent Skill value completion uses visible enabled names, removes duplicate
 
 test('Agent Instructions completion keeps a valid boolean-shaped name as a YAML string', async () => {
 	using tools = createTestLanguageModelToolsService({ isAvailable: false, read: async () => { throw new Error('Unexpected tool read'); } });
-	const provider = new PromptHeaderAutocompletion(tools, emptyPrompts, { isAvailable: true, list: async () => [{ name: 'true', path: '/true', scope: 'directory', description: 'Project style.' }] });
+	const provider = new PromptHeaderAutocompletion(tools, emptyPrompts, { _serviceBrand: undefined, isAvailable: true, list: async () => [{ name: 'true', path: '/true', scope: 'directory', description: 'Project style.' }] });
 	using model = new TextModel('---\ninstructions: [tr]\n---\nBody', { resource: agent, languageId: 'markdown' });
 	const result = await provider.provideCompletionItems(model, new Position(2, 18), { triggerKind: CompletionTriggerKind.Invoke }, CancellationToken.None);
 	assert.deepEqual(result?.suggestions.map(item => [item.label, item.insertText]), [['true', '"true"']]);
@@ -209,6 +209,7 @@ test('Cancelling Agent reference completion cancels the Skill catalog read and d
 test('Agent model completion inserts an exact catalog reference and validation requires a provider', async () => {
 	using tools = createTestLanguageModelToolsService({ isAvailable: false, read: async () => { throw new Error('Unexpected tool read'); } });
 	const provider = new PromptHeaderAutocompletion(tools, emptyPrompts, emptyInstructions, {
+		_serviceBrand: undefined,
 		listModels: async () => [{ model: { provider: 'custom', model: 'vendor/reviewer' }, displayName: 'Reviewer', longContext: null }],
 	});
 	for (const [line, start, expected] of [

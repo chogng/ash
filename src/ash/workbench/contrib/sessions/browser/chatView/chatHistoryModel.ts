@@ -15,6 +15,7 @@ import { sessionManagementLabel } from '../views/sessionsListHelpers.js';
 
 /** Projects the existing owner once for both presentations, retaining no second catalog or selection. */
 export class ChatHistoryModel extends Disposable implements IAgentSessionsService, IAgentSessionsModel {
+	declare readonly _serviceBrand: undefined;
 	readonly model: IAgentSessionsModel = this;
 	private records = new WeakMap<ISession, { revision: number; active: boolean; selected?: string; record: IAgentSession; }>();
 	private membership: Map<string, IAgentSession['group']> | undefined;

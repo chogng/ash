@@ -183,15 +183,15 @@ const accounts = resources.add(new Emitter<AccountState>());
 const loggedOut: { provider: string; accountId?: string; }[] = [];
 const browserHosts: (string | undefined)[] = [];
 const initialAccount: AccountState = { revision: 1n, accounts: [{ provider: 'github', accountId: 'alice', credentialRevision: 1n, status: 'ready' }, { provider: 'chatgpt-subscription', accountId: 'codex', displayName: 'Existing Codex account', credentialRevision: 1n, status: 'ready' }] };
-services.registerInstance(IAppServerRemoteAgentService, { connectionState: 'connected', connection: { kind: 'local', generation: 1 }, onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' }), rollbackRuntime: async () => ({ kind: 'cancelled' }) });
-services.registerInstance(IAccountService, { readRateLimits: async () => { throw new Error('Unexpected subscription limit query'); }, onDidChangeAccounts: accounts.event, onDidCompleteLogin: Event.None, read: async () => initialAccount, startLogin: async () => { throw new Error('Not used'); }, cancelLogin: async () => { }, logout: async (provider, accountId) => { loggedOut.push({ provider, accountId }); transport.accountCatalog = transport.accountCatalog.filter(account => account.id !== accountId); accounts.fire({ revision: 2n, accounts: transport.accountCatalog.map(account => ({ provider: 'github', accountId: account.id, credentialRevision: BigInt(account.credentialRevision), status: 'ready' })) }); } });
-services.registerInstance(IGitHubConnectionService, { isConnecting: false, connect: async host => { browserHosts.push(host); }, cancel: async () => { } });
+services.registerInstance(IAppServerRemoteAgentService, { _serviceBrand: undefined, connectionState: 'connected', connection: { kind: 'local', generation: 1 }, onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' }), rollbackRuntime: async () => ({ kind: 'cancelled' }) });
+services.registerInstance(IAccountService, { _serviceBrand: undefined, readRateLimits: async () => { throw new Error('Unexpected subscription limit query'); }, onDidChangeAccounts: accounts.event, onDidCompleteLogin: Event.None, read: async () => initialAccount, startLogin: async () => { throw new Error('Not used'); }, cancelLogin: async () => { }, logout: async (provider, accountId) => { loggedOut.push({ provider, accountId }); transport.accountCatalog = transport.accountCatalog.filter(account => account.id !== accountId); accounts.fire({ revision: 2n, accounts: transport.accountCatalog.map(account => ({ provider: 'github', accountId: account.id, credentialRevision: BigInt(account.credentialRevision), status: 'ready' })) }); } });
+services.registerInstance(IGitHubConnectionService, { _serviceBrand: undefined, isConnecting: false, connect: async host => { browserHosts.push(host); }, cancel: async () => { } });
 services.registerInstance(ILogService, new NullLoggerService());
 const accountPolicies = resources.add(services.createInstance(AccountPolicyService));
 services.registerInstance(IAccountPolicyService, accountPolicies);
 services.registerSingleton(IManagedSettingsUpdateService, () => services.createInstance(ManagedSettingsUpdateService));
 await accountPolicies.updatePolicyDefinitions({ ChatDefaultModel: { type: 'string', managedSettings: { model: { type: 'string' } } } });
-services.registerInstance(IAccessibleViewService, { show: () => true, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } });
+services.registerInstance(IAccessibleViewService, { _serviceBrand: undefined, show: () => true, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } });
 services.registerInstance(ITextModelResourceService, resources.add(uriIdentityServices.createInstance(BrowserTextModelService, { onDidChange: Event.None, resolve: async request => ({ resource: request.resource, text: request.bootstrapText!, revision: undefined }), save: async () => { throw new Error('Review snapshots are read-only'); } } satisfies ITextResourceStore, {})));
 const dialogs = resources.add(new DialogService()); services.registerInstance(IDialogService, dialogs); services.registerInstance(IDialogsModel, dialogs.model); services.registerInstance(IWorkbenchDialogHandler, new BrowserDialogHandler(document.body));
 resources.add(new DialogHandlerContribution(dialogs.model, services.get(IWorkbenchDialogHandler)));
@@ -203,6 +203,7 @@ services.registerInstance(IWebWorkerService, new WebWorkerService());
 let pane: EditorPane | undefined;
 services.registerInstance(IEditorPart, { get activePane() { return pane; } } as IEditorPart);
 services.registerInstance(IEditorService, {
+	_serviceBrand: undefined,
 	save: async () => { throw new Error('Saving is outside this fixture'); },
 	saveAll: async () => { throw new Error('Saving is outside this fixture'); },
 	onDidActiveEditorChange: Event.None, onDidVisibleEditorsChange: Event.None, activeEditor: undefined, visibleEditors: [], activeEditorPane: undefined, visibleEditorPanes: [], openEditor: async input => {

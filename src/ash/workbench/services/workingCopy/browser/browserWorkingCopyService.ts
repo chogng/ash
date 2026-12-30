@@ -7,6 +7,7 @@ import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uri
 
 /** Browser registry for editor-domain working copies. */
 export class BrowserWorkingCopyService extends Disposable implements IWorkingCopyService {
+	declare readonly _serviceBrand: undefined;
 	private readonly autoSaveOwners = new Map<IWorkingCopy, number>();
 	private readonly autoSaveChanged = this._register(new Emitter<void>());
 	readonly onDidChangeAutoSave = this.autoSaveChanged.event;

@@ -167,11 +167,13 @@ function setupTerminalFixtureServices(services: import('../../../src/ash/platfor
 	if (!services.has(IHostService)) services.registerInstance(IHostService, new TestHostService());
 	// Filename discovery is an explicit boundary of the terminal-only fixture.
 	if (!services.has(ISearchService)) services.registerInstance(ISearchService, {
+		_serviceBrand: undefined,
 		registerSearchResultProvider: () => { throw new Error('Terminal fixture does not register search providers'); },
 		fileSearch: async () => ({ results: [], messages: [] }),
 		textSearch: async () => { throw new Error('Terminal fixture does not search file contents'); },
 	});
 	if (!services.has(IWorkbenchEnvironmentService)) services.registerInstance(IWorkbenchEnvironmentService, {
+		_serviceBrand: undefined,
 		isBuilt: true, argvResource: URI.from({ scheme: 'vscode-userdata', path: '/user/argv.json' }),
 		webviewExternalEndpoint: 'http://{{uuid}}.localhost',
 		expectsTerminalTransfer: new URLSearchParams(location.search).has('transfer'),
@@ -189,13 +191,14 @@ function setupTerminalFixtureServices(services: import('../../../src/ash/platfor
 	if (!services.has(ITerminalQuickFixService)) services.registerInstance(ITerminalQuickFixService, lifetime.add(services.createInstance(TerminalQuickFixService)));
 	if (!services.has(ITerminalLinkProviderService)) services.registerSingleton(ITerminalLinkProviderService, () => services.createInstance(TerminalLinkProviderService));
 	if (!services.has(IEnvironmentVariableService)) services.registerSingleton(IEnvironmentVariableService, () => services.createInstance(EnvironmentVariableService));
-	if (!services.has(IHoverService)) services.registerInstance(IHoverService, lifetime.add(new HoverService(services.get(IConfigurationService), lifetime.add(new BrowserContextViewService(document.body)), { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } })));
-	services.registerInstance(ITerminalContributionService, { terminalProfiles: [], onDidChangeTerminalProfiles: Event.None, ...Disposable.None });
+	if (!services.has(IHoverService)) services.registerInstance(IHoverService, lifetime.add(new HoverService(services.get(IConfigurationService), lifetime.add(new BrowserContextViewService(document.body)), { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } })));
+	services.registerInstance(ITerminalContributionService, { _serviceBrand: undefined, terminalProfiles: [], onDidChangeTerminalProfiles: Event.None, ...Disposable.None });
 	services.registerInstance(IExtensionService, { getExtensionPointContributions: () => [], currentCatalog: { generation: 0, extensions: [], diagnostics: [] }, onDidChange: Event.None, activateByEvent: async () => { } } as unknown as IExtensionService);
 	const api = createDisconnectedRendererApi();
 	registerTestWorkbenchHostServices(services, { ...api,  appServer: { ...api.appServer, operatingSystem: OperatingSystem.Linux, userHome: '/home/test' , isAvailable: true } });
 	if (!services.has(IWorkspaceContextService)) services.registerInstance(IWorkspaceContextService, lifetime.add(new TestWorkspaceService({ id: 'terminal-paths', folders: [] })));
 	if (!services.has(IViewsService)) services.registerInstance(IViewsService, {
+		_serviceBrand: undefined,
 		getViewProgressIndicator: () => undefined,
 		registerView() { throw new Error('This fixture does not host an editor view'); },
 		registerViewOpener() { throw new Error('This fixture does not host an editor view'); },
@@ -282,6 +285,7 @@ const widgetServices = store.add(createCodeEditorServices(store).createChild());
 widgetServices.registerInstance(IStorageService, store.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'terminal-integration', flushInterval: 0 })));
 widgetServices.registerInstance(IFileService, store.add(new FileService()));
 widgetServices.registerInstance(IEditorService, {
+	_serviceBrand: undefined,
 	onDidActiveEditorChange: Event.None,
 	onDidVisibleEditorsChange: Event.None,
 	activeEditor: undefined,
@@ -303,7 +307,7 @@ if (new URLSearchParams(location.search).has('find') || new URLSearchParams(loca
 widgetServices.registerInstance(IThemeService, themeService);
 widgetServices.registerInstance(ITerminalLogService, new NullLoggerService());
 widgetServices.registerInstance(ITerminalConfigurationService, store.add(widgetServices.createInstance(TerminalConfigurationService)));
-widgetServices.registerInstance(IHoverService, store.add(new HoverService(widgetServices.get(IConfigurationService), store.add(new BrowserContextViewService(document.body)), { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } })));
+widgetServices.registerInstance(IHoverService, store.add(new HoverService(widgetServices.get(IConfigurationService), store.add(new BrowserContextViewService(document.body)), { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } })));
 instance.attachToElement(document.querySelector<HTMLElement>('#terminal')!);
 const widget = instance.xterm!;
 widget.setVisible(true);
@@ -498,6 +502,7 @@ if (new URLSearchParams(location.search).has('pane') || new URLSearchParams(loca
 			pane.setVisible(visible && selected);
 		};
 		const legacyTerminals: ITerminalService = {
+			_serviceBrand: undefined,
 			importTerminalState: async () => { throw new Error('This fixture does not transfer terminals'); },
 			moveToEditor: async () => { throw new Error('This fixture does not open terminal editors'); },
 			moveToTerminalView: async () => { throw new Error('This fixture has only a terminal view'); },
@@ -545,6 +550,7 @@ if (new URLSearchParams(location.search).has('pane') || new URLSearchParams(loca
 		services.registerInstance(IPreferencesService, { openSettings: async (options: import('../../../src/ash/workbench/services/preferences/common/preferences.js').IOpenSettingsOptions) => { menuEffects.settings.push(options); } } as unknown as IPreferencesService);
 		services.registerInstance(INotificationService, lifetime.add(new TestNotificationService()));
 		services.registerInstance(IWorkspaceContextService, {
+			_serviceBrand: undefined,
 			onDidChangeWorkspace: workspaceChanged.event,
 			onDidChangeWorkspaceFolders: Event.None,
 			onDidChangeWorkbenchState: Event.None,
@@ -552,6 +558,7 @@ if (new URLSearchParams(location.search).has('pane') || new URLSearchParams(loca
 		});
 		services.registerInstance(IConfigurationService, lifetime.add(new WorkbenchConfigurationService()));
 		services.registerInstance(ITerminalProcessService, {
+			_serviceBrand: undefined,
 			operatingSystem: new URLSearchParams(location.search).get('os') === 'windows' ? OperatingSystem.Windows : OperatingSystem.Linux,
 			onConnectionState: Event.None, getConnectionState: async () => 'ready',
 			listProfiles: async () => { profiles++; await pending; return availableProfiles; },
@@ -626,7 +633,7 @@ if (new URLSearchParams(location.search).has('pane') || new URLSearchParams(loca
 			const [{ EditorPart }, { EditorParts, IEditorPartsService }, { AuxiliaryBrowserTitlebarPart }, { BrowserAuxiliaryWindowService }, { EditorService }, { TerminalEditorService }, { createTestEditorServices }, { UriIdentityService }] = windowModules;
 			services.registerInstance(IUriIdentityService, lifetime.add(services.createInstance(UriIdentityService)));
 			const editorServices = lifetime.add(createTestEditorServices(services.get(IConfigurationService), services));
-			editorServices.registerInstance(ILocalizationService, { whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback });
+			editorServices.registerInstance(ILocalizationService, { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback });
 			const host = document.createElement('div');
 			document.body.append(host);
 			lifetime.add(toDisposable(() => host.remove()));
@@ -637,7 +644,7 @@ if (new URLSearchParams(location.search).has('pane') || new URLSearchParams(loca
 				const titlebar = editorServices.createInstance(AuxiliaryBrowserTitlebarPart, container, 'Ash Code', part, () => { }, 'actions-only');
 				container.prepend(titlebar.container);
 				return { titlebar, part };
-			}, editorServices.get(IAccessibilityService), editorServices.get(IStorageService)));
+			}));
 			const editors = lifetime.add(new EditorService(parts));
 			services.registerInstance(IEditorPartsService, parts);
 			services.registerInstance(IEditorService, editors);
@@ -674,6 +681,7 @@ if (new URLSearchParams(location.search).has('pane') || new URLSearchParams(loca
 		});
 		services.registerInstance(IWorkbenchLayoutService, paneLayout);
 		const pane = lifetime.add(new TerminalViewPane(root, { id: 'terminal', title: 'Terminal' }, terminals, paneLayout, {
+			_serviceBrand: undefined,
 			onDidChangeWorkspace: workspaceChanged.event,
 			onDidChangeWorkspaceFolders: Event.None,
 			onDidChangeWorkbenchState: Event.None,
@@ -791,6 +799,7 @@ if (new URLSearchParams(location.search).has('assembly')) {
 		const written = new Set<string>();
 		let nextProcess = 1;
 		const processes: import('../../../src/ash/platform/terminal/common/terminal.js').ITerminalProcessService = {
+			_serviceBrand: undefined,
 			getProcessInfo: async () => ({ ready: { pid: 1234, cwd: '/backend/workspace' }, cwd: '/backend/current', rows: 24, cols: 80 }),
 			getConnectionState: async () => 'ready',
 			onConnectionState: () => Disposable.None,
@@ -993,6 +1002,7 @@ if (new URLSearchParams(location.search).has('stream')) {
 	if (overflow) await widgetServices.get(IConfigurationService).updateValue('terminal.integrated.scrollback', 5000);
 	const profile = { profileId: 'shell', title: 'Shell', isDefault: true };
 	const processes: import('../../../src/ash/platform/terminal/common/terminal.js').ITerminalProcessService = {
+		_serviceBrand: undefined,
 		operatingSystem: reviveHistory || new URLSearchParams(location.search).get('os') === 'windows' ? OperatingSystem.Windows : undefined,
 		getProcessInfo: async () => ({ ready: { pid: 1234, cwd: '/workspace' }, cwd: '/workspace/current', rows: 24, cols: 80 }),
 		setAutoReplies: async () => { }, sendSignal: async () => { }, resolveProfile: async (profile: import('../../../src/ash/platform/terminal/common/terminal.js').TerminalProcessProfileSelection) => ({ profile: profile.type === 'custom' ? { profileId: `custom:${profile.name}`, title: profile.name, isDefault: false } : instance.profile, executable: profile.type === 'custom' ? profile.path.at(-1)! : '/bin/sh', args: profile.type === 'custom' ? (typeof profile.args === 'string' ? profile.args : [...profile.args]) : [] }), getEnvironment: async () => ({}), listProfiles: async () => [profile],
@@ -1230,6 +1240,7 @@ if (new URLSearchParams(location.search).has('input')) {
 	let sequence = 0;
 	const profile = { profileId: 'shell', title: 'Shell', isDefault: true };
 	const processes: import('../../../src/ash/platform/terminal/common/terminal.js').ITerminalProcessService = {
+		_serviceBrand: undefined,
 		operatingSystem: OperatingSystem.Linux,
 		getProcessInfo: async options => ({ ready: { pid: processPids.get(options.terminalId) ?? 1234, cwd: '/workspace' }, cwd: '/workspace/current', rows: 24, cols: 80 }),
 		setAutoReplies: async () => { }, sendSignal: async () => { }, resolveProfile: async (profile: import('../../../src/ash/platform/terminal/common/terminal.js').TerminalProcessProfileSelection) => ({ profile: profile.type === 'custom' ? { profileId: `custom:${profile.name}`, title: profile.name, isDefault: false } : instance.profile, executable: profile.type === 'custom' ? profile.path.at(-1)! : '/bin/sh', args: profile.type === 'custom' ? (typeof profile.args === 'string' ? profile.args : [...profile.args]) : [] }), getEnvironment: async () => ({}), listProfiles: async () => [profile],
@@ -1344,7 +1355,7 @@ if (new URLSearchParams(location.search).has('input')) {
 		AppServerAvailableContext.bindTo(services.get(IContextKeyService)).set(true);
 		const { IEmbedderTerminalService } = await import('../../../src/ash/workbench/services/terminal/common/embedderTerminalService.js');
 		const { TerminalMainContribution } = await import('../../../src/ash/workbench/contrib/terminal/browser/terminalMainContribution.js');
-		services.registerInstance(IEmbedderTerminalService, { onDidCreateTerminal: Event.None, createTerminal: () => { } });
+		services.registerInstance(IEmbedderTerminalService, { _serviceBrand: undefined, onDidCreateTerminal: Event.None, createTerminal: () => { } });
 		store.add(services.createInstance(TerminalMainContribution));
 	}
 	const terminals = services.get(ITerminalService);

@@ -9,6 +9,7 @@ import type { AssetCatalog, AssetCollection, AssetImport, AssetVersion, IAssetSe
 
 /** Only this adapter handles generated DTOs; the backend owns all committed content and metadata. */
 export class AppServerAssetService implements IAssetService {
+	declare readonly _serviceBrand: undefined;
 	constructor(private readonly connection: AppServerProtocolClient) { }
 
 	public async getCatalog(): Promise<AssetCatalog> {

@@ -24,7 +24,7 @@ import type { IChatSessionNavigationService } from '../../../workbench/services/
 import type { ISessionsListModelService } from '../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
 import type { ISessionGroupsService } from '../../../workbench/contrib/sessions/browser/sessionGroupsService.js';
 import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
-import { ASH_CHAT_SOURCE } from '../../../workbench/services/sessions/common/chatWorkspace.js';
+import { ASH_CHAT_SOURCE, SHOW_ASH_CHAT_COMMAND } from '../../../workbench/services/sessions/common/chatWorkspace.js';
 import { WELCOME_COMPLETE_KEY } from '../../../workbench/services/sessions/common/welcome.js';
 import { CustomViewService } from '../../services/customView/browser/customViewService.js';
 import { ICustomViewService } from '../../../workbench/contrib/sessions/browser/customView.js';
@@ -61,6 +61,7 @@ function createView(sessions: ISessionsManagementService, storage: IStorageServi
 
 function observePaneMounts(view: SessionsService, mounted: string[]) {
 	return view.attachPart({
+		_serviceBrand: undefined,
 		onDidFocusPane: Event.None,
 		prepareChatSource() { },
 		updatePanes(panes, active) { if (panes.length) mounted.push(active?.chatSource ?? 'code'); },
@@ -585,6 +586,24 @@ test('deleting the last visible session opens a draft without uncovering a custo
 	assert.equal(custom.activeCustomView.get()?.id, 'automations');
 	await view.reopenLastClosedItem();
 	assert.equal(view.codeHost.selection.get()?.kind, 'untitled');
+});
+
+test('opening a native Chat validates the thread before revealing it and preserves the Code selection', async () => {
+	using sessions = new FakeSessionService([session('code', 'root'), session('chat', 'message', 'chat')]);
+	using storage = createTestStorage();
+	using view = createView(sessions, storage);
+	await view.initialize();
+	const code = view.codeHost.selection.get();
+	const opened: (string | undefined)[] = [];
+	using command = CommandsRegistry.register(SHOW_ASH_CHAT_COMMAND, () => {
+		const selection = view.chatSelection.get();
+		opened.push(selection?.kind === 'thread' ? selection.threadId : undefined);
+	});
+	await assert.rejects(view.openAshChat('code', 'root'), /unavailable/);
+	await assert.rejects(view.openAshChat('chat', 'missing'), /unavailable/);
+	await view.openAshChat('chat', 'message');
+	assert.deepEqual(opened, ['message']);
+	assert.equal(view.codeHost.selection.get(), code);
 });
 
 test('active chat follows the visible mode and retains the session when switching threads', async () => {
@@ -1471,6 +1490,7 @@ test('an unavailable catalog restores local drafts and preserves unresolved conv
 });
 
 class FakeSessionService implements ISessionsManagementService {
+	declare readonly _serviceBrand: undefined;
 	getSessions() { return [...this.sessions]; }
 	getSession(resource: string | import('../../../base/common/uri.js').URI): ISession | undefined {
 		return this.sessions.find(session => typeof resource === 'string' ? session.sessionId === resource : session.resource.toString() === resource.toString());

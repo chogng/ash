@@ -39,6 +39,7 @@ import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
 
 /** Browser Workbench owner of terminal instances and their process lifecycle. */
 export class TerminalService extends Disposable implements ITerminalService {
+	declare readonly _serviceBrand: undefined;
 	readonly whenConnected: Promise<void>;
 	private connected = false;
 	private readonly processService: ITerminalProcessService;

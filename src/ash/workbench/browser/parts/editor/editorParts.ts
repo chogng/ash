@@ -12,8 +12,7 @@ import { DisposableMap, Disposable, DisposableStore, toDisposable, type IDisposa
 import { rot } from '../../../../base/common/numbers.js';
 import { IInstantiationService, createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { type IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import type { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
+import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../services/editor/common/editorService.js';
 import type { ApplyEditorWorkingSetOptions, EditorWorkingSet, EditorWorkingSetTarget, StartupEditorRestoration } from '../../../services/editor/common/editorWorkingSet.js';
 import type { EditorGroupId, EditorIdentifier, EditorPartChangeEvent, EditorPartState } from '../../../services/editor/common/editorState.js';
@@ -65,6 +64,7 @@ export const IEditorPartsService = createServiceIdentifier<IEditorPartsService>(
 
 /** Coordinates one primary EditorPart and zero or more auxiliary-window parts. */
 export class EditorParts extends Disposable implements IEditorPartsService {
+	declare readonly _serviceBrand: undefined;
 	private static readonly stateStorageKey = 'editorparts.state';
 	private static readonly windowStateStorageKey = 'auxiliaryEditorWindowState';
 	private readonly editorChangeEmitter = this._register(new Emitter<EditorPartChangeEvent>());
@@ -91,8 +91,7 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 		readonly mainPart: IEditorPart,
 		private readonly windows: IAuxiliaryWindowService,
 		private readonly createPart: AuxiliaryEditorPartFactory | undefined,
-		private readonly accessibility: IAccessibilityService,
-		private readonly storage: IStorageService,
+		@IStorageService private readonly storage: IStorageService,
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 	) {
@@ -313,7 +312,7 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 		}
 		let handle: AuxiliaryEditorPart;
 		try {
-			handle = this.instantiationService.createInstance(AuxiliaryEditorPart, auxiliaryWindow, creation, this.accessibility);
+			handle = this.instantiationService.createInstance(AuxiliaryEditorPart, auxiliaryWindow, creation);
 		} catch (error) {
 			creation.titlebar.dispose();
 			creation.part.dispose();

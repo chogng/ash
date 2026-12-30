@@ -7,6 +7,7 @@ import type { ITraceSettingsService } from '../common/traceSettingsService.js';
 
 export function createAppServerTraceSettingsApi(connection: AppServerProtocolClient): ITraceSettingsService {
 	return {
+		_serviceBrand: undefined,
 		onDidChange: (listener, thisArgs, disposables) => {
 			const subscription = connection.onNotification(event => {
 				if (event.method === 'config/changed') { listener.call(thisArgs); }
@@ -26,5 +27,5 @@ export function createAppServerTraceSettingsApi(connection: AppServerProtocolCli
 }
 
 export function createDisconnectedTraceSettingsApi(unavailable: UnavailableOperation): ITraceSettingsService {
-	return { onDidChange: Event.None, read: () => unavailable('traceSettings.read'), configure: () => unavailable('traceSettings.configure') };
+	return { _serviceBrand: undefined, onDidChange: Event.None, read: () => unavailable('traceSettings.read'), configure: () => unavailable('traceSettings.configure') };
 }

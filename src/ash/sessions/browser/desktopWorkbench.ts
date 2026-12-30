@@ -365,6 +365,7 @@ class SessionsPartView extends PartView<SessionsPartId> {
 export class DesktopWorkbenchLayout
 	extends BrowserLayoutService
 	implements IAgentWorkbenchLayoutService {
+	declare readonly _serviceBrand: undefined;
 	private readonly views = new Map<SessionsPartId, SessionsPartView>();
 	private grid!: SerializableGrid<ISerializableView>;
 	private readonly gridHandle = this._register(new MutableDisposable<SerializableGrid<ISerializableView>>());

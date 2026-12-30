@@ -148,6 +148,7 @@ test('Open File command opens every file selected by the dialog', async () => {
 		const opened: URI[] = [];
 		const services = createFileActionServices();
 		services.registerInstance(IFileDialogService, {
+			_serviceBrand: undefined,
 			pickFolderAndOpen: async () => { throw new Error('Unexpected folder open'); },
 			pickWorkspaceAndOpen: async () => { throw new Error('Unexpected workspace open'); },
 
@@ -183,6 +184,7 @@ test('Open File in the Agent Window can choose another file after a permission d
 	services.registerInstance(IContextKeyService, context);
 	const unexpectedDialog = async () => assert.fail('Only the Open File picker should be used');
 	services.registerInstance(IFileDialogService, {
+		_serviceBrand: undefined,
 		pickFolderAndOpen: unexpectedDialog,
 		pickWorkspaceAndOpen: unexpectedDialog,
 		pickFileToSave: unexpectedDialog,
@@ -331,6 +333,7 @@ test('Explorer copy and cut paste selected files with conflict names', async () 
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerInstance(IExplorerService, explorer);
 	services.registerInstance(IClipboardService, {
+		_serviceBrand: undefined,
 		readText: async () => '',
 		triggerPaste: () => undefined,
 		read: async () => [],
@@ -342,7 +345,7 @@ test('Explorer copy and cut paste selected files with conflict names', async () 
 		writeResources: async (resources, operation) => { resourceClipboard = { resources: [...resources], operation }; },
 		hasResources: async () => resourceClipboard.resources.length > 0,
 	});
-	services.registerInstance(ISystemFileTransferService, { pasteSystemFiles: async () => false });
+	services.registerInstance(ISystemFileTransferService, { _serviceBrand: undefined, pasteSystemFiles: async () => false });
 	services.registerInstance(IFileService, {
 		stat: async (resource: URI) => { if (!existing.has(resource.path)) throw new FileNotFoundError(resource); return { resource, kind: FileKind.File, sizeBytes: 0, readonly: false, modifiedAtMillis: undefined }; },
 		hasCapability: () => true,
@@ -379,6 +382,7 @@ test('Explorer paste keeps copy and cut operations across windows', async () => 
 	let pasteDestination = destination;
 	let clipboardResources: IClipboardResources = { resources: [], operation: 'copy' };
 	const clipboard = {
+		_serviceBrand: undefined,
 		readText: async () => '',
 		triggerPaste: () => undefined,
 		read: async () => [],
@@ -407,7 +411,7 @@ test('Explorer paste keeps copy and cut operations across windows', async () => 
 	secondServices.registerInstance(IWorkspaceContextService, workspace);
 	secondServices.registerInstance(IExplorerService, second);
 	secondServices.registerInstance(IClipboardService, clipboard);
-	secondServices.registerInstance(ISystemFileTransferService, { pasteSystemFiles: async () => false });
+	secondServices.registerInstance(ISystemFileTransferService, { _serviceBrand: undefined, pasteSystemFiles: async () => false });
 	secondServices.registerInstance(IFileService, {
 		stat: async (resource: URI) => {
 			if (resource.toString() === source.toString()) return { resource, kind: FileKind.File, sizeBytes: 3, readonly: false, modifiedAtMillis: undefined };
@@ -449,6 +453,7 @@ test('Explorer cut across nested workspace roots copies before deleting the sour
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerInstance(IExplorerService, explorer);
 	services.registerInstance(IClipboardService, {
+		_serviceBrand: undefined,
 		readText: async () => '',
 		triggerPaste: () => undefined,
 		read: async () => [],
@@ -460,7 +465,7 @@ test('Explorer cut across nested workspace roots copies before deleting the sour
 		writeResources: async (resources, operation) => { clipboardResources = { resources, operation }; },
 		hasResources: async () => clipboardResources.resources.length > 0,
 	});
-	services.registerInstance(ISystemFileTransferService, { pasteSystemFiles: async () => false });
+	services.registerInstance(ISystemFileTransferService, { _serviceBrand: undefined, pasteSystemFiles: async () => false });
 	services.registerInstance(IFileService, {
 		stat: async (resource: URI) => { throw new FileNotFoundError(resource); },
 		hasCapability: () => false,
@@ -501,6 +506,7 @@ test('Explorer paste forwards copy and move requests to the system file transfer
 			readResources: async () => ({ resources: [], operation: 'copy' }),
 		} as unknown as IClipboardService);
 		services.registerInstance(ISystemFileTransferService, {
+			_serviceBrand: undefined,
 			pasteSystemFiles: async (directory, moveRequested) => { pastes.push({ directory: directory.path, moveRequested }); return true; },
 		});
 		services.registerInstance(IFileService, {} as FileServiceContract);
@@ -552,7 +558,7 @@ test('Explorer paste imports exact bytes from the system file list', async () =>
 		services.registerInstance(IClipboardService, {
 			readResources: async () => ({ resources: [], operation: 'copy' }),
 		} as unknown as IClipboardService);
-		services.registerInstance(ISystemFileTransferService, { pasteSystemFiles: async directory => { attemptedTransfers.push(directory.path); return false; } });
+		services.registerInstance(ISystemFileTransferService, { _serviceBrand: undefined, pasteSystemFiles: async directory => { attemptedTransfers.push(directory.path); return false; } });
 		services.registerInstance(IFileService, {
 			stat: async (resource: URI) => { throw new FileNotFoundError(resource); },
 			importFile: async (resource: URI, contents: AsyncIterable<Uint8Array>) => {
@@ -591,6 +597,7 @@ test('Copy Path commands copy the active file and its workspace-relative path', 
 		using explorer = createExplorerService(workspace);
 		services.registerInstance(IExplorerService, explorer);
 		services.registerInstance(IClipboardService, {
+			_serviceBrand: undefined,
 			readText: async () => copied.at(-1) ?? '',
 			triggerPaste: () => undefined,
 			read: async () => [],
@@ -703,6 +710,7 @@ test('desktop download streams bounded chunks and cancels from translated progre
 					return { value: bufferToStream(contents), resource, kind: FileKind.File, sizeBytes: contents.byteLength, readonly: true };
 				},
 			} as FileServiceContract, {
+				_serviceBrand: undefined,
 				withProgress: (options, task, onCancel) => {
 					assert.equal(options.title, '正在下载 payload.bin');
 					assert.equal(options.cancellable, true);
@@ -710,7 +718,7 @@ test('desktop download streams bounded chunks and cancels from translated progre
 					return task({ report() { } });
 				},
 			});
-			await download.download(resource, document, { save: (name, transfer) => saveFileDownload(channel, name, transfer) });
+			await download.download(resource, document, { _serviceBrand: undefined, save: (name, transfer) => saveFileDownload(channel, name, transfer) });
 			assert.deepEqual(operations, interrupted ? ['downloadChunk', 'cancelDownload'] : ['downloadChunk', 'downloadChunk', 'finishDownload']);
 			assert.deepEqual(chunks.map(chunk => chunk.byteLength), interrupted ? [FILE_DOWNLOAD_CHUNK_BYTES] : [FILE_DOWNLOAD_CHUNK_BYTES, 1]);
 			assert.deepEqual(VSBuffer.concat(chunks).buffer, contents.slice(0, interrupted ? FILE_DOWNLOAD_CHUNK_BYTES : undefined).buffer);
@@ -1287,7 +1295,7 @@ function createFileActionServices(os: OperatingSystem = OperatingSystem.Linux): 
 	const services = configurations.add(new InstantiationService(registrations));
 	registerTestWorkbenchHostServices(services, { ...host, appServer: { ...host.appServer, operatingSystem: os, isAvailable: true } });
 	services.registerInstance(IConfigurationService, configurations.add(new InMemoryConfigurationService()));
-	services.registerInstance(IProgressService, { withProgress: (_options, task) => task({ report() { } }) });
+	services.registerInstance(IProgressService, { _serviceBrand: undefined, withProgress: (_options, task) => task({ report() { } }) });
 	services.registerSingleton(IWorkingCopyService, () => services.createInstance(BrowserWorkingCopyService));
 	return services;
 }

@@ -59,6 +59,7 @@ test('Chat widget targeting belongs to one window and releases each registered f
 });
 
 class Voice extends Disposable implements IAgentVoiceService {
+	declare readonly _serviceBrand: undefined;
 	readonly changes = this._register(new Emitter<void>()); readonly onDidChange = this.changes.event;
 	readonly tasks = this._register(new Emitter<AgentVoiceTaskRequest>()); readonly onDidRequestTask = this.tasks.event;
 	isAvailable = true; state: AgentVoiceSessionState | undefined; stops = 0; starts = 0; rejected = 0;

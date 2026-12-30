@@ -8,6 +8,7 @@ import { LifecyclePhase, StartupKind, ShutdownVetoError, type IBeforeShutdownErr
 
 /** Owns window startup progress and shutdown coordination independently of its host. */
 export abstract class AbstractLifecycleService extends Disposable implements ILifecycleService {
+	declare readonly _serviceBrand: undefined;
 	private readonly phaseChanged = this._register(new Emitter<LifecyclePhase>());
 	private readonly beforeShutdownEmitter = this._register(new Emitter<IBeforeShutdownEvent>());
 	private readonly beforeShutdownErrorEmitter = this._register(new Emitter<IBeforeShutdownErrorEvent>());

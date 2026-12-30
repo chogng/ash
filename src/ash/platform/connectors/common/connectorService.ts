@@ -68,6 +68,7 @@ export type ConnectorChatRequest =
 
 /** Frontend-owned projection of external-service connection state. */
 export interface IConnectorService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<number>;
 	list(): Promise<ConnectorCatalogView>;
 	requestChatSession(target: ChatSessionTarget, packageDigest: string, request: ConnectorChatRequest | ChatArchiveRequest | DocumentProviderRequest, signal: AbortSignal): Promise<JsonValue>;

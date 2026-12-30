@@ -11,7 +11,7 @@ import { Emitter, Event } from '../../../src/ash/base/common/event.js';
 import { DeferredPromise } from '../../../src/ash/base/common/async.js';
 import { DisposableStore, toDisposable } from '../../../src/ash/base/common/lifecycle.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
-import { createServiceIdentifier } from '../../../src/ash/platform/instantiation/common/instantiation.js';
+import { type BrandedService, createServiceIdentifier } from '../../../src/ash/platform/instantiation/common/instantiation.js';
 import { IAgentExecutionSettingsService } from '../../../src/ash/platform/agentHost/common/agentExecutionSettingsService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../src/ash/platform/storage/common/storage.js';
 import { registerWorkbenchServiceContribution } from '../../../src/ash/workbench/test/browser/workbenchServiceContributions.js';
@@ -89,7 +89,7 @@ export function installMultiHostSessionsFixture(): {
 	const discussions = params.has('discussions');
 	const addressableAgents = params.has('addressableAgents');
 	registerWorkbenchServiceContribution({
-		service: createServiceIdentifier<object>('test.multiHostSessionsFixture'),
+		service: createServiceIdentifier<BrandedService>('test.multiHostSessionsFixture'),
 		dependencies: [ISessionsProvidersService, ISessionsManagementService, ISessionsService],
 		install: context => {
 			services = context.container;
@@ -206,7 +206,7 @@ export function installMultiHostSessionsFixture(): {
 					listModelProviders: async () => [], readApprovalReviewModel: async () => ({ type: 'automatic' }),
 				} as unknown as ILanguageModelsService);
 				child.registerInstance(IPromptsService, { onDidChangeSkills: Event.None, onDidChangeHooks: Event.None, findAgentSkills: async () => skills, getHooks: async () => [], dispose() { }, [Symbol.dispose]() { } } as unknown as IPromptsService);
-				child.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
+				child.registerInstance(IAgentExecutionSettingsService, { _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
 				const automation = name === 'Host A' && (new URL(location.href).searchParams.has('search') || new URL(location.href).searchParams.has('automations')) ? globalThis.ashWebWorkbenchHost?.api.automation : undefined;
 				const pullRequestNumbers = name === 'Host B' && params.has('linkedPullRequest') ? [7] : [];
 				const repository = { host: 'github.com', owner: 'team', name: 'repo' };
@@ -240,6 +240,7 @@ export function installMultiHostSessionsFixture(): {
 						remotes: [{ name: 'origin', identity: { provider: 'github', host: repository.host, owner: repository.owner, repository: repository.name } }],
 					}] : [] },
 					completions: sideChatHostSwitch ? {
+						_serviceBrand: undefined,
 						onDidChangeConnection: Event.None,
 						getTriggerCharacters: () => ['$'],
 						complete: async ({ text, offset }) => {
@@ -254,6 +255,7 @@ export function installMultiHostSessionsFixture(): {
 					} : host.completions,
 					automation,
 					agentCapabilities: {
+						_serviceBrand: undefined,
 						isAvailable: true,
 						onDidChange: Event.None,
 						read: async () => ({
@@ -264,13 +266,15 @@ export function installMultiHostSessionsFixture(): {
 					github: {
 						...host.github,
 						...(params.has('changesPR') ? {
+							_serviceBrand: undefined,
 							readRepository: async () => ({ defaultBranch: 'main', fullName: 'team/repo', allowAutoMerge: true, allowSquashMerge: true, allowRebaseMerge: false, allowMergeCommit: false }),
 							listPullRequests: async () => ({ items: [], nextPage: null }),
-						} : {}),
+						} : { _serviceBrand: undefined }),
 						listAccounts: async () => pullRequestNumbers.length || params.has('changesPR') ? [{ id: 'github', host: repository.host, login: 'owner', status: 'ready', credentialRevision: 1n }] : [],
 						listSessionPullRequests: async () => pullRequestNumbers.map(number => ({ repository, number, isArtifact: true })),
 						listSessionIssues: async () => [],
 						...(pullRequestNumbers.length ? {
+							_serviceBrand: undefined,
 							readPullRequest: async (_repository, number) => ({
 								number, title: 'Fixture PR', body: '', url: `https://github.com/team/repo/pull/${number}`,
 								state: 'open', draft: false,
@@ -280,7 +284,7 @@ export function installMultiHostSessionsFixture(): {
 							onDidChangeSessionPullRequests: Event.None,
 							readPullRequestChecks: async () => ({ status: 'pending' }),
 							listReviewThreads: async () => ({ threads: [], nextCursor: null }),
-						} : {}),
+						} : { _serviceBrand: undefined }),
 					},
 				});
 				const automations = automation ? lifetime.add(child.createInstance(AgentHostAutomationStore, name, observableValue<'connected'>('searchFixtureConnection', 'connected'))) : undefined;
@@ -439,7 +443,7 @@ export function installMultiHostSessionsFixture(): {
 				lifetime.add(toDisposable(() => registrations.delete(name)));
 			}
 			context.blockRestorationUntil(services.get(ISessionsManagementService).initialize());
-			return {};
+			return { _serviceBrand: undefined };
 		},
 	});
 	return {

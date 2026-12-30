@@ -7,6 +7,7 @@ import { createDecorator } from '../../../../platform/instantiation/common/insta
 export const IAgentHostFileSystemService = createDecorator<IAgentHostFileSystemService>('agentHostFileSystemService');
 
 export interface IAgentHostFileSystemService {
+	readonly _serviceBrand: undefined;
 	/** Registers a host scope's connection without transferring its ownership. */
 	registerAuthority(authority: string, connection: IRemoteFilesystemConnection): IDisposable;
 }
@@ -16,6 +17,7 @@ export interface IAgentHostFileSystemService {
  * runtime that created them owns their backend connections and disposal.
  */
 export class AgentHostFileSystemService extends Disposable implements IAgentHostFileSystemService {
+	declare readonly _serviceBrand: undefined;
 	private readonly authorities = this._register(new DisposableStore());
 
 	constructor(

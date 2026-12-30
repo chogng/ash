@@ -19,6 +19,7 @@ import { ScreenshotCommandId, ScreenshotShortcutId, ScreenshotGlobalShortcutSett
 import type { IImageEditorService } from '../../../../services/imageEditor/common/imageEditorService.js';
 
 class TestScreenshotToolService implements IScreenshotToolService {
+	declare readonly _serviceBrand: undefined;
 	isSupported = true;
 	readonly accessibilityHelp = '';
 	async edit(): Promise<never> { return assert.fail('Checking a shortcut must not open the editor'); }

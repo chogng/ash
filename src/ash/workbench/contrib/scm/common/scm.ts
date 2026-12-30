@@ -116,6 +116,7 @@ export interface ISCMRepository extends IDisposable {
 }
 
 export interface ISCMService {
+	readonly _serviceBrand: undefined;
 	readonly repositories: Iterable<ISCMRepository>;
 	readonly onDidAddRepository: Event<ISCMRepository>;
 	readonly onDidRemoveRepository: Event<ISCMRepository>;
@@ -126,6 +127,7 @@ export interface ISCMService {
 export const ISCMService = createServiceIdentifier<ISCMService>('scm');
 
 export interface ISCMViewService {
+	readonly _serviceBrand: undefined;
 	readonly activeRepository: ISCMRepository | undefined;
 	readonly onDidChangeActiveRepository: Event<ISCMRepository | undefined>;
 	selectRepository(id: string | undefined): void;

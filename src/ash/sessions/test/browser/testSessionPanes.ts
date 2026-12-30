@@ -14,7 +14,7 @@ export function testSessionPanes(input: { code?: Read; compact?: Read; reference
 		return (values ?? []).map(value => ({ selection: derived(() => value) }));
 	});
 	return {
-		codeHost: { selection }, compactPane: { selection: compact, reference: input.reference }, codePanes,
+		_serviceBrand: undefined, codeHost: { selection }, compactPane: { selection: compact, reference: input.reference }, codePanes,
 		async openChatVersion() { }, closeChatPane() { },
-	} as unknown as Pick<ISessionsService, 'codeHost' | 'compactPane' | 'codePanes' | 'openChatVersion' | 'closeChatPane'>;
+	} as unknown as Pick<ISessionsService, '_serviceBrand' | 'codeHost' | 'compactPane' | 'codePanes' | 'openChatVersion' | 'closeChatPane'>;
 }

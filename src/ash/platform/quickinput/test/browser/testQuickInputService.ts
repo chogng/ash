@@ -24,6 +24,7 @@ export class TestQuickInputService extends QuickInputService {
 			open() { throw new Error('Unexpected Quick Input link'); },
 		} as unknown as IOpenerService);
 		if (!scope.has(IContextMenuService)) scope.registerInstance(IContextMenuService, {
+			_serviceBrand: undefined,
 			contextMenuStyle: 'custom',
 			onDidShowContextMenu: Event.None,
 			onDidHideContextMenu: Event.None,
@@ -42,6 +43,7 @@ export class TestQuickInputService extends QuickInputService {
 
 /** Unused service controls fail loudly in headless tests of input/pick consumers. */
 export const quickInputServiceTestControls: Omit<IQuickInputService, 'input' | 'createQuickPick'> = {
+	_serviceBrand: undefined,
 	pick: QuickInputService.prototype.pick,
 	createQuickTree() { throw new Error('Unexpected Quick Tree'); },
 	createQuickWidget() { throw new Error('Unexpected Quick Widget'); },
@@ -57,6 +59,7 @@ export const quickInputServiceTestControls: Omit<IQuickInputService, 'input' | '
 
 /** Scope-local storage for tests that do not supply a persistence adapter. */
 class TestStorageService implements IStorageService {
+	declare readonly _serviceBrand: undefined;
 	readonly onDidChangeValue = Event.None;
 	readonly onWillSaveState = Event.None;
 	private readonly entries = new Map<string, { value: string; target: StorageTarget; }>();

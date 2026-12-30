@@ -36,6 +36,7 @@ function getCanvasOwner(selection: SessionsViewSelection): ICanvasOwner | undefi
 
 /** Session selection remains authoritative while Code or a product page covers its chat widget. */
 export class SessionCanvasContextService extends Disposable implements ICanvasContextService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChangeVisibility = this.changed.event;
 	private readonly removed = this._register(new Emitter<ICanvasOwner>());
@@ -126,6 +127,7 @@ export class SessionCanvasContextService extends Disposable implements ICanvasCo
 
 /** The focused conversation determines both listing and dispatch; delayed definitions never choose another owner. */
 export class SessionCanvasRegistryService extends Disposable implements ISessionCanvasRegistryService {
+	declare readonly _serviceBrand: undefined;
 	readonly availableCanvases;
 	private readonly current;
 	constructor(@ICanvasContextService contexts: ICanvasContextService,

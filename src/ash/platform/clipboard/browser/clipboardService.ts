@@ -5,6 +5,7 @@ import { getWindowById } from '../../../base/browser/window.js';
 
 /** Browser Clipboard API adapter with explicit availability failure. */
 export class BrowserClipboardService extends Disposable implements IClipboardService {
+	declare readonly _serviceBrand: undefined;
 	// Browsers have no system find pasteboard; this term belongs to the window service scope.
 	private findText = '';
 	private readonly typedText = new Map<string, string>();

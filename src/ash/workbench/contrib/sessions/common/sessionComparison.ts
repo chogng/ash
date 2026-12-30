@@ -62,6 +62,7 @@ export interface ISessionComparisonSynthesisDraft {
 }
 
 export interface ISessionComparisonService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	getComparison(id: string): ISessionComparison | undefined;
 	list(): readonly ISessionComparison[];

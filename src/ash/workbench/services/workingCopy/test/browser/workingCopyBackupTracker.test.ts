@@ -810,6 +810,7 @@ class TestWorkingCopy extends Disposable implements IWorkingCopy {
 }
 
 class MemoryBackups extends Disposable implements IWorkingCopyBackupService {
+	declare readonly _serviceBrand: undefined;
 	private readonly values = new Map<string, WorkingCopyBackup>();
 	async list(): Promise<readonly WorkingCopyBackup[]> { return [...this.values.values()]; }
 	async resolve(resource: URI): Promise<WorkingCopyBackup | undefined> { return this.values.get(resource.toString()); }

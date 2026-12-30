@@ -151,6 +151,7 @@ suite('Sessions Canvas actions', () => {
 		const live = observableValue<readonly ICanvas[]>('live canvases', [board, preview]);
 		const shownInFixedPage = observableValue<URI | undefined>('fixed Canvas', board.resource);
 		const contexts: ICanvasContextService = {
+			_serviceBrand: undefined,
 			contexts: constObservable([{
 				owner, canvases: live, definitionProvider: {
 					onDidChangeDefinitions: Event.None,
@@ -173,6 +174,7 @@ suite('Sessions Canvas actions', () => {
 		services.registerInstance(ICanvasContextService, contexts);
 		services.registerInstance(ICanvasService, service);
 		resources.add(registerSessionCanvasActions(service, {
+			_serviceBrand: undefined,
 			availableCanvases: constObservable([definition]),
 			openCanvas: async owner => { opened.push(owner.chat); },
 		}, contexts));

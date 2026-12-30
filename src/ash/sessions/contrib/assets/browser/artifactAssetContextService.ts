@@ -32,6 +32,7 @@ interface TurnAssetContext extends ArtifactAssetTurnTarget {
 
 export const IArtifactAssetContextService = createServiceIdentifier<IArtifactAssetContextService>('artifactAssetContextService');
 export interface IArtifactAssetContextService {
+	readonly _serviceBrand: undefined;
 	prepare(target: ArtifactAssetTurnTarget, text: string, signal: AbortSignal | undefined, assetIds?: readonly string[]): Promise<string | undefined>;
 	resolve(caller: ArtifactCaller): Promise<ResolvedArtifactAsset[]>;
 	resolveImages(caller: ArtifactCaller, ids: ReadonlySet<string>): Promise<ArtifactImageAsset[]>;
@@ -58,9 +59,10 @@ function resolveMembership(snapshot: AssetLibrarySnapshot, references: readonly 
 
 /** Tracks which library assets are bound to each artifact turn and resolves live items on tool calls. */
 export class ArtifactAssetContextService extends Disposable implements IArtifactAssetContextService {
+	declare readonly _serviceBrand: undefined;
 	private readonly contexts = new LRUCache<string, TurnAssetContext>(64);
 
-	constructor(@IAssetLibraryService private readonly library: Pick<IAssetLibraryService, 'snapshot' | 'getChatDefaultCollectionId'>) {
+	constructor(@IAssetLibraryService private readonly library: Pick<IAssetLibraryService, '_serviceBrand' | 'snapshot' | 'getChatDefaultCollectionId'>) {
 		super();
 	}
 

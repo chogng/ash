@@ -14,7 +14,7 @@ test('Compatibility presentation follows backend state without fetching, grantin
 	assert.throws(() => services.createInstance(ManagedSettingsUpdateService), /Unknown service.*accountPolicyService/);
 	using changes = new Emitter<AccountPolicyRefreshState>();
 	let state: AccountPolicyRefreshState = { phase: 'failed', failure: GitHubErrorCode.ManagedSettingsUpdateRequired, retainsPolicy: true };
-	services.registerInstance(IAccountPolicyService, { get state() { return state; }, onDidChangeState: changes.event, refresh: async () => assert.fail('Presentation must not refresh policy') });
+	services.registerInstance(IAccountPolicyService, { _serviceBrand: undefined, get state() { return state; }, onDidChangeState: changes.event, refresh: async () => assert.fail('Presentation must not refresh policy') });
 	const service = services.createInstance(ManagedSettingsUpdateService);
 	const info = service.updateInfo.get();
 	assert.deepEqual(info, {
@@ -41,7 +41,7 @@ test('Compatibility presentation follows backend state without fetching, grantin
 test('Compatibility presentation resolves the client language on read', () => {
 	using services = new InstantiationService();
 	using changes = new Emitter<AccountPolicyRefreshState>();
-	services.registerInstance(IAccountPolicyService, { state: { phase: 'failed', failure: GitHubErrorCode.ManagedSettingsUpdateRequired, retainsPolicy: false }, onDidChangeState: changes.event, refresh: async () => assert.fail('Unexpected refresh') });
+	services.registerInstance(IAccountPolicyService, { _serviceBrand: undefined, state: { phase: 'failed', failure: GitHubErrorCode.ManagedSettingsUpdateRequired, retainsPolicy: false }, onDidChangeState: changes.event, refresh: async () => assert.fail('Unexpected refresh') });
 	const service = services.createInstance(ManagedSettingsUpdateService);
 	setNlsMessages('zh-CN', messages);
 	try {

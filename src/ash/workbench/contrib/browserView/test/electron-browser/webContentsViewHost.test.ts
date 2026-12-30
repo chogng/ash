@@ -295,7 +295,7 @@ function fixture(): DisposableStore & {
 		dom, service, events, menuShown, menuHidden, visible, bounds, focused, errors,
 		model: (id: string) => store.add(instantiation.createInstance(BrowserViewModel, {
 			id, host: { windowId: 1 }, owner: { type: 'user' }, session: { scope: BrowserViewStorageScope.Workspace },
-			state: { targetId: id, url: 'https://example.test/', title: id, loading: false, visible: false, canGoBack: false, canGoForward: false },
+			state: { targetId: id, isDevToolsOpen: false, url: 'https://example.test/', title: id, loading: false, visible: false, canGoBack: false, canGoForward: false },
 		})),
 		host: (left: number) => {
 			const container = dom.window.document.createElement('div');

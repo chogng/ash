@@ -251,6 +251,7 @@ export interface ITerminalView extends IView {
 
 /** Workbench service contract for terminal instances and active-instance selection. */
 export interface ITerminalService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	readonly whenConnected: Promise<void>;
 	readonly instances: readonly ITerminalInstance[];
 	readonly activeInstance: ITerminalInstance | undefined;
@@ -295,6 +296,7 @@ export interface ITerminalGroup extends IDisposable {
 }
 
 export interface ITerminalGroupService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	readonly groups: readonly ITerminalGroup[];
 	readonly activeGroup: ITerminalGroup | undefined;
 	readonly onDidChangeGroups: Event<void>;
@@ -323,6 +325,7 @@ export interface TerminalEditorSplitOptions {
 
 /** Editor operations for the same window-owned terminal instances. */
 export interface ITerminalEditorService {
+	readonly _serviceBrand: undefined;
 	openEditor(instance: ITerminalInstance, editorOptions?: TerminalEditorLocation): Promise<void>;
 	getInstanceFromInput(input: TerminalEditorInput): ITerminalInstance | undefined;
 	splitInstance(instanceToSplit: ITerminalInstance, options?: TerminalEditorSplitOptions): Promise<ITerminalInstance>;
@@ -333,12 +336,14 @@ export const ITerminalEditorService = createServiceIdentifier<ITerminalEditorSer
 
 /** Temporary title editing, separate from the instance's title state. */
 export interface ITerminalEditingService {
+	readonly _serviceBrand: undefined;
 	getEditingTerminal(): ITerminalInstance | undefined;
 	rename(instance: ITerminalInstance): Promise<void>;
 }
 export const ITerminalEditingService = createServiceIdentifier<ITerminalEditingService>('terminalEditingService');
 
 export interface ITerminalConfigurationService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	readonly config: Readonly<ITerminalConfiguration>;
 	readonly defaultLocation: TerminalLocation;
 	readonly onConfigChanged: Event<void>;

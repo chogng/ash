@@ -10,6 +10,7 @@ import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
 import type { IProjectService, Project, ProjectAppearance, ProjectMaterial, ProjectScope, ProjectSummary } from '../common/projectService.js';
 
 export class AppServerProjectService implements IProjectService {
+	declare readonly _serviceBrand: undefined;
 	public readonly onDidChange: Event<void>;
 
 	constructor(private readonly connection: AppServerProtocolClient) {

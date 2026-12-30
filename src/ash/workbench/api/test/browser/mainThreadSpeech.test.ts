@@ -19,6 +19,7 @@ import { MainThreadSpeech } from '../../browser/mainThreadSpeech.js';
 
 interface Read { readonly request: ExtensionHostInvocationRequest; readonly signal: AbortSignal; readonly result: DeferredPromise<JsonValue>; }
 class Host extends Disposable implements IExtensionHostApi {
+	declare readonly _serviceBrand: undefined;
 	private readonly invocationEvent = this._register(new Emitter<ExtensionHostInvocationRequest>());
 	public readonly onDidInvoke = this.invocationEvent.event;
 	private readonly readEvent = this._register(new Emitter<Read>());
@@ -204,6 +205,7 @@ suite('MainThreadSpeech admitted provider lifecycle', () => {
 		using owner = new DisposableStore(); const host = owner.add(new Host());
 		const manifestJson = JSON.stringify({ publisher: 'public', name: 'recognition', version: '1', displayName: 'Public recognition' });
 		const extensions = owner.add(new TestExtensionService({
+			_serviceBrand: undefined,
 			list: async () => ({ generation: 1, diagnostics: [], extensions: [{ id: 'public.recognition', publisher: 'public', name: 'recognition', version: '1', displayName: 'Public recognition', sourceKind: 'user', manifestJson, manifestSha256: `sha256:${createHash('sha256').update(manifestJson).digest('hex')}`, packageSha256: `sha256:${'a'.repeat(64)}` }] }),
 			resources: new ExtensionResourceLoaderService(async () => assert.fail('Metadata must not read extension resources')),
 		})); await extensions.start();

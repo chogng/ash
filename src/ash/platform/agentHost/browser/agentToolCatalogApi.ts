@@ -6,6 +6,7 @@ import { Event } from '../../../base/common/event.js';
 
 export function createAppServerAgentToolCatalogApi(connection: AppServerProtocolClient): IAgentToolCatalogApi {
 	return {
+		_serviceBrand: undefined,
 		isAvailable: true,
 		onDidChangeTools: (listener, thisArgs, disposables) => {
 			const subscription = connection.onNotification(event => {
@@ -26,5 +27,5 @@ export function createAppServerAgentToolCatalogApi(connection: AppServerProtocol
 }
 
 export function createDisconnectedAgentToolCatalogApi(unavailable: UnavailableOperation): IAgentToolCatalogApi {
-	return { isAvailable: false, onDidChangeTools: Event.None, read: () => unavailable('agentToolCatalog.read') };
+	return { _serviceBrand: undefined, isAvailable: false, onDidChangeTools: Event.None, read: () => unavailable('agentToolCatalog.read') };
 }

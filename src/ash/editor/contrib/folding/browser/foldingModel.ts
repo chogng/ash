@@ -40,6 +40,7 @@ export type CollapseMemento = readonly FoldingLineMemento[];
  * is deleted.
  */
 export class EditorFoldingModel extends Disposable {
+	declare readonly _serviceBrand: undefined;
 	private readonly changeEmitter = this._register(new Emitter<void>());
 	private readonly willChangeFoldState = this._register(new Emitter<void>());
 	private records: readonly EditorFoldingRegionRecord[] = Object.freeze([]);

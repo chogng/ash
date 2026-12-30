@@ -26,7 +26,7 @@ suite('Chat context budget', () => {
 		initializeTestLocalization('en');
 		contextViews = new BrowserContextViewService(environment.window.document.body);
 		commands = [];
-		const commandService: ICommandService = { onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None, executeCommand: async <T>(id: string, ...args: readonly unknown[]): Promise<T> => { commands.push({ id, args: [...args] }); return undefined as T; } };
+		const commandService: ICommandService = { _serviceBrand: undefined, onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None, executeCommand: async <T>(id: string, ...args: readonly unknown[]): Promise<T> => { commands.push({ id, args: [...args] }); return undefined as T; } };
 		widget = new ChatContextUsageWidget(environment.window.document.body, 'ring', contextViews, commandService);
 		// jsdom has no layout; the focus-restoration guard needs a rendered anchor.
 		Object.defineProperty(widget.domNode, 'getClientRects', {

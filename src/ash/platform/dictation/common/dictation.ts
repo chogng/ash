@@ -1,5 +1,5 @@
 import type { ModelRef } from '../../models/common/agentModels.js';
-import type { Event } from '../../../base/common/event.js';
+import { Event } from '../../../base/common/event.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 
 export type SpeechInstructionKind = 'voice' | 'dictation';
@@ -14,7 +14,7 @@ export interface SpeechInstructionsDocument {
 export class SpeechInstructionsConflictError extends Error { }
 
 /** A host provides authenticated transcription transport without choosing the user's backend. */
-export const IVoiceCodeTranscriptionBackendService = createServiceIdentifier<IVoiceCodeTranscriptionBackendService | undefined>('voiceCodeTranscriptionBackendService');
+export const IVoiceCodeTranscriptionBackendService = createServiceIdentifier<IVoiceCodeTranscriptionBackendService>('voiceCodeTranscriptionBackendService');
 
 export type DictationBackend =
 	| { readonly type: 'local'; readonly modelId: string; }
@@ -28,6 +28,7 @@ export interface IDictationInputOptions {
 
 /** Host operations for capture and its Profile instruction resources; wire types remain in the adapter. */
 export interface IVoiceCodeTranscriptionBackendService {
+	readonly _serviceBrand: undefined;
 	readonly isConnected: boolean;
 	readonly onDidChangeConnection: Event<void>;
 	readonly onDidTranscribe: Event<{ readonly resourceId: string; readonly text: string; readonly isFinal: boolean; }>;
@@ -41,3 +42,23 @@ export interface IVoiceCodeTranscriptionBackendService {
 	stop(resourceId: string): Promise<string | undefined>;
 	cancel(resourceId: string): Promise<void>;
 }
+
+async function unavailable(): Promise<never> {
+	throw new Error('Dictation is unavailable on this host');
+}
+
+export const NullVoiceCodeTranscriptionBackendService: IVoiceCodeTranscriptionBackendService = {
+	_serviceBrand: undefined,
+	isConnected: false,
+	onDidChangeConnection: Event.None,
+	onDidTranscribe: Event.None,
+	onDidEnd: Event.None,
+	cleanup: unavailable,
+	readInstructions: unavailable,
+	writeInstructions: unavailable,
+	getOptions: unavailable,
+	start: unavailable,
+	pushAudio: unavailable,
+	stop: async () => undefined,
+	cancel: async () => { },
+};

@@ -260,7 +260,7 @@ const contexts = resources.add(new ContextKeyService());
 services.registerInstance(IContextKeyService, contexts);
 const storage = resources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'composite', backend: window.localStorage, flushInterval: 0 }));
 services.registerInstance(IStorageService, storage);
-services.registerInstance(ILocalizationService, { whenReady: Promise.resolve(), translate: (_bundle, _key, source) => source });
+services.registerInstance(ILocalizationService, { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (_bundle, _key, source) => source });
 services.registerInstance(IViewDescriptorService, resources.add(services.createInstance(ViewDescriptorService, { registry })));
 services.registerSingleton(IActivityService, () => services.createInstance(ActivityService));
 const commands = resources.add(new CommandService(services));
@@ -272,6 +272,7 @@ const agentEvents = [{ eventId: 'event-1', sequence: 1, recordedAt: 1, event: { 
 services.registerInstance(IMenuService, new MenuService(commands, contexts));
 // The content-focus fixtures reject menus; Problems and Output exercise real menus.
 if (!new URLSearchParams(location.search).has('problems') && !new URLSearchParams(location.search).has('output')) services.registerInstance(IContextMenuService, {
+	_serviceBrand: undefined,
 	contextMenuStyle: 'custom',
 	onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 	showContextMenu: () => { throw new Error('Unexpected context menu'); }, hideContextMenu() { },
@@ -284,6 +285,7 @@ if (new URLSearchParams(location.search).has('output')) {
 		// The product entry admits the declared editor features, including link detection.
 		await import('../../../../../editor/editor.code.all.js');
 		services.registerInstance(ICommandService, {
+			_serviceBrand: undefined,
 			onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None, executeCommand: async <T>(id: string, ...args: unknown[]) => {
 				if (id === 'workbench.action.chat.openAgentDebugPanelForSession') { openedAgentEvents.push(args[0]); return undefined as T; }
 				return commands.executeCommand<T>(id, ...args);
@@ -291,6 +293,7 @@ if (new URLSearchParams(location.search).has('output')) {
 		});
 		services.registerInstance(ISessionsService, { ...testSessionPanes({ grid: (reader?: IReader) => ({ activeSelection: agentSession.read(reader), visibleSelections: [] }), code: () => { return agentSession.get(); } }),  } as unknown as ISessionsService);
 		services.registerInstance(IChatDebugService, {
+		_serviceBrand: undefined,
 		onDidChangeAvailableSessionResources: Event.None,
 		getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
 		readSession: async sessionId => ({ sessionId, access: 'workspace' as const, title: 'Catalog fixture', status: 'active', manager: { status: 'idle', statusChangedAtUnixMs: 0 }, threads: [{ threadId: 'root', title: 'Root', status: 'active' }] }),
@@ -311,6 +314,7 @@ if (new URLSearchParams(location.search).has('output')) {
 		services.registerSingleton(IDefaultLogLevelsService, () => services.createInstance(DefaultLogLevelsService, initialLogLevels));
 	} else {
 		services.registerInstance(IDefaultLogLevelsService, {
+			_serviceBrand: undefined,
 			defaultLogLevels: { default: LogLevel.Info, extensions: [] }, onDidChangeDefaultLogLevels: Event.None,
 			getDefaultLogLevel: () => LogLevel.Info, setDefaultLogLevel: async () => { throw new Error('Unexpected default log persistence'); },
 		});
@@ -347,7 +351,7 @@ if (new URLSearchParams(location.search).has('output')) {
 		await import('../../../../browser/media/style.css');
 		resources.add(bindTestColorTheme(services.get(IThemeService), document.documentElement));
 	}
-	services.registerInstance(IAccessibleViewService, { ...toDisposable(() => { }), show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { } });
+	services.registerInstance(IAccessibleViewService, { _serviceBrand: undefined, ...toDisposable(() => { }), show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { } });
 	const output = services.get(IOutputService);
 	if (windowLogger) services.get(IDefaultLogLevelsService).getDefaultLogLevel();
 	const channel = resources.add(output.createChannel({ id: 'window', label: 'Window', kind: 'log', logger: windowLogger ? { label: 'Workbench', control: windowLogger } : undefined }));
@@ -479,7 +483,7 @@ const models = resources.add(uriIdentityServices.createInstance(BrowserTextModel
 modelServices.registerInstance(IFileTextModelService, models);
 modelServices.registerInstance(ITextModelResourceService, models);
 if (new URLSearchParams(location.search).has('chatLinks')) {
-	modelServices.registerInstance(IAppServerApi, { isAvailable: true, connectionGeneration: 1, onConnectionState: Event.None, getConnectionState: async () => 'ready', getSlashCommands: async () => [] } as IAppServerApi);
+	modelServices.registerInstance(IAppServerApi, { _serviceBrand: undefined, isAvailable: true, connectionGeneration: 1, onConnectionState: Event.None, getConnectionState: async () => 'ready', getSlashCommands: async () => [] } as IAppServerApi);
 }
 const editorServices = resources.add(createTestEditorServices(undefined, modelServices));
 editorServices.registerInstance(IViewDescriptorService, services.get(IViewDescriptorService));

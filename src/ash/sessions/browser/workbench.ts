@@ -12,7 +12,7 @@ import { BufferCollabService } from '../../workbench/services/collab/browser/buf
 import { ICollabService } from '../../workbench/services/collab/common/collabService.js';
 import { CollabService } from '../../workbench/services/collab/browser/collabService.js';
 import { AppServerCollabService } from '../../workbench/services/collab/browser/appServerCollabService.js';
-import { ISymphonyBackendService } from '../../platform/symphony/common/symphonyService.js';
+import { ISymphonyBackendService, NullSymphonyBackendService } from '../../platform/symphony/common/symphonyService.js';
 import { IRemoteAgentHostService, NullRemoteAgentHostService } from '../../platform/agentHost/common/remoteAgentHostService.js';
 import { StatusbarService } from '../../workbench/browser/parts/statusbar/statusbarPart.js';
 import { ILanguageServerStatusService } from '../../workbench/services/language/common/languageServerStatusService.js';
@@ -29,7 +29,7 @@ import { ActivityService } from '../../workbench/services/activity/browser/activ
 import { ProgressService } from '../../workbench/services/progress/browser/progressService.js';
 import { IProgressService } from '../../platform/progress/common/progress.js';
 import { IRemoteConnectionApi, IRemoteConnectionService, RemoteConnectionService, UnavailableRemoteConnectionApi } from '../../platform/remote/common/remoteConnectionService.js';
-import { IDebugAdapterProcessService } from '../../platform/debug/common/debugAdapterProcessService.js';
+import { IDebugAdapterProcessService, NullDebugAdapterProcessService } from '../../platform/debug/common/debugAdapterProcessService.js';
 import { ITestExecutionService } from '../../platform/testing/common/testExecutionService.js';
 import { SystemOutputService } from '../../workbench/services/output/browser/systemOutputService.js';
 import { AppServerLanguageServerStatusService } from '../../workbench/services/language/browser/appServerLanguageServerStatusService.js';
@@ -43,7 +43,7 @@ import { IOutputService } from '../../workbench/services/output/common/output.js
 import { IStatusbarService } from '../../workbench/services/statusbar/browser/statusbar.js';
 import type { IConfigurationModel } from '../../platform/configuration/common/configuration.js';
 import { ICallService } from '../../platform/call/common/callService.js';
-import { IAgentVoiceService, IAgentConnection } from '../../platform/agentHost/common/agentService.js';
+import { IAgentVoiceService, NullAgentVoiceService, IAgentConnection } from '../../platform/agentHost/common/agentService.js';
 import { BrowserAuxiliaryWindowService, IAuxiliaryWindowService } from '../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import '../../editor/common/services/languageFeatureDebounce.js';
 import { IInlineCompletionsService, InlineCompletionsService } from '../../editor/browser/services/inlineCompletionsService.js';
@@ -51,7 +51,7 @@ import { IMarkerDecorationsService } from '../../editor/common/services/markerDe
 import { MarkerDecorationsService } from '../../editor/common/services/markerDecorationsService.js';
 import { ILanguageServerService } from '../../platform/language/common/languageServerService.js';
 import { INetworkDiagnosticsService } from '../../platform/networkDiagnostics/common/networkDiagnosticsService.js';
-import { IMessageHistoryService } from '../../platform/messageHistory/common/messageHistory.js';
+import { IMessageHistoryService, NullMessageHistoryService } from '../../platform/messageHistory/common/messageHistory.js';
 import { GlobalExtensionEnablementService } from '../../platform/extensionManagement/common/extensionEnablementService.js';
 import { IGlobalExtensionEnablementService } from '../../platform/extensionManagement/common/extensionManagement.js';
 import { withEnabledBuiltInExtensions } from '../../platform/extensions/browser/extensionApi.js';
@@ -92,7 +92,7 @@ import { IExtensionRecommendationsService } from '../../workbench/services/exten
 import { ExtensionRecommendationsService } from '../../workbench/contrib/extensions/browser/extensionRecommendationsService.js';
 import { IAssetService } from '../../platform/assets/common/assetService.js';
 import { IPdfService } from '../../platform/pdf/common/pdfService.js';
-import { IApprovalEnvironmentService } from '../../platform/approvalEnvironment/common/approvalEnvironmentService.js';
+import { IApprovalEnvironmentService, NullApprovalEnvironmentService } from '../../platform/approvalEnvironment/common/approvalEnvironmentService.js';
 import { WorkbenchConfiguration } from '../../workbench/common/configuration.js';
 import { AppServerAvailableContext, AuxiliaryBarVisibleContext, EditorAreaVisibleContext, IsSessionsWindowContext, SessionsCodeEditorContext, SideBarVisibleContext, WorkspaceFolderCountContext } from '../../workbench/common/contextkeys.js';
 import { EditorPanes } from '../../workbench/browser/editor.js';
@@ -129,7 +129,7 @@ import { ICustomViewGridPartService } from '../services/customView/browser/custo
 import { SessionsService } from '../../workbench/contrib/sessions/browser/sessionsService.js';
 import { registerSessionsServices } from '../services/sessions/browser/sessionsServices.registration.js';
 import '../../workbench/contrib/quickaccess/browser/quickAccess.contribution.js';
-import { IVoiceCodeTranscriptionBackendService } from '../../platform/dictation/common/dictation.js';
+import { IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService } from '../../platform/dictation/common/dictation.js';
 import '../../workbench/browser/style.js';
 import './media/style.css';
 import './media/workbench.css';
@@ -170,8 +170,6 @@ import { IModelService } from '../../editor/common/services/model.js';
 import { ModelService } from '../../editor/common/services/modelService.js';
 import { ITextResourcePropertiesService } from '../../editor/common/services/textResourceConfiguration.js';
 import '../../workbench/services/textresourceProperties/common/textResourcePropertiesService.js';
-import { ISessionsPartService } from '../../workbench/services/sessions/browser/sessionsPartService.js';
-import { ISessionsConversationService } from '../../workbench/services/sessions/common/sessionsConversation.js';
 import { ChatTipService, IChatTipService } from '../../workbench/contrib/chat/browser/chatTipService.js';
 import { ConversationCoveredContext, AgentWindowModeContext, SessionsPartHiddenContext } from '../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { IAccessibilityService } from '../../platform/accessibility/common/accessibility.js';
@@ -307,9 +305,7 @@ import { SessionsConfiguration, type SessionsBackgroundColor } from '../../workb
 import { getSessionsWindowColorOverrides } from '../../workbench/contrib/sessions/common/theme.js';
 import { SessionsManagementService } from '../../workbench/contrib/sessions/browser/sessionsManagementService.js';
 import { ISessionsManagementService } from '../../workbench/contrib/sessions/common/sessionsManagement.js';
-import { getSessionWindowMode } from '../../workbench/services/sessions/common/session.js';
 import { AGENT_WINDOW_MODE_STORAGE_KEY, IAgentWindowService, type AgentWindowMode } from '../../workbench/services/sessions/common/agentWindowService.js';
-import { SHOW_ASH_CHAT_COMMAND } from '../../workbench/services/sessions/common/chatWorkspace.js';
 import { isArtifactLink } from '../../platform/artifactIntegrations/common/artifactLink.js';
 import { ITerminalProcessService } from '../../platform/terminal/common/terminal.js';
 import { ISessionEditorWorkingSetService } from '../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
@@ -318,12 +314,10 @@ import { ISnippetsService } from '../../workbench/contrib/snippets/browser/snipp
 import { ITerminalProfileService } from '../../workbench/contrib/terminal/common/terminal.js';
 import { AuxiliaryBarPart } from './parts/auxiliaryBarPart.js';
 import { ActivityBar } from './parts/activitybar/activityBarPart.js';
-import { SessionActivityBar } from '../../workbench/contrib/sessions/browser/parts/sessionActivityBar.js';
 import type { PaneCompositePart } from '../../workbench/browser/parts/paneCompositePart.js';
 import { PaneCompositePartService } from '../../workbench/browser/parts/paneCompositePartService.js';
 import { IPaneCompositePartService } from '../../workbench/services/panecomposite/browser/panecomposite.js';
-import { SessionsPart } from '../../workbench/browser/parts/sessions/sessionsPart.js';
-import { SessionsGridContent, type SessionsGridContentOptions } from '../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js';
+import { registerSessionsParts, type SessionsParts } from './parts/sessionsParts.js';
 import { SidebarPart } from './parts/sidebarPart.js';
 import { ITitleService } from '../../workbench/services/title/browser/titleService.js';
 import { getSessionsTitlebarPart, type TitlebarPart } from './parts/titlebarPart.js';
@@ -379,9 +373,8 @@ export abstract class Workbench extends Disposable {
 	private layoutService!: IAgentWorkbenchLayoutService & IDisposable;
 	private lifecycleService!: ILifecycleService;
 	private sessionsView!: SessionsService;
-	private sessionsPart!: SessionsPart<SessionsGridContent>;
+	private sessionsParts!: SessionsParts;
 	private showConversation!: (mode?: AgentWindowMode) => Promise<void>;
-	private openAshChat!: (sessionId: string, threadId: string) => Promise<void>;
 	private openLinkedArtifact!: (resource: string) => Promise<boolean>;
 	private _whenRestored!: Promise<void>;
 	/** Saved session layouts are restored before the host completes startup. */
@@ -423,19 +416,7 @@ export abstract class Workbench extends Disposable {
 
 		const features = services.get(IWindowContributions);
 		const { titlebar, sidebar } = this.createNavigationParts(services, options);
-		const notifications = services.get(INotificationService);
 		const commandService = services.get(ICommandService);
-		this.openAshChat = async (sessionId, threadId) => {
-			const catalog = services.get(ISessionsManagementService);
-			const session = await catalog.readCatalog(sessionId);
-			if (!session || getSessionWindowMode(session) !== 'chat' || session.backendSessionId !== undefined || session.isArchived.get() !== false
-				|| !session.chats.get().some(thread => thread.threadId === threadId && thread.isArchived.get() === false)) {
-				throw new Error(localize('chat.sessionLink.missing', 'This chat is unavailable on this connection.'));
-			}
-			await catalog.prepareThread(sessionId, threadId);
-			this.sessionsView.selectChatThread(sessionId, threadId);
-			await commandService.executeCommand(SHOW_ASH_CHAT_COMMAND);
-		};
 		const contextKeys = services.get(IContextKeyService);
 		this.showConversation = (mode = contextKeys.getValue<AgentWindowMode>(AgentWindowModeContext.key)) => mode === 'code'
 			? commandService.executeCommand('sessions.open.code', 'conversation')
@@ -444,16 +425,16 @@ export abstract class Workbench extends Disposable {
 
 		this.createActivityBar(services, sidebar, !!options.api.agentHosts);
 
-		this.sessionsPart = this.createSessionsPart(services);
+		this.sessionsParts = registerSessionsParts(services, this._store);
 		const conversationHost: IConversationHost = {
-			sessionsView: view, sessionsPart: this.sessionsPart, layoutService: layout,
-			showConversation: this.showConversation, openAshChat: this.openAshChat,
+			sessionsView: view, conversation: this.sessionsParts.mainContent, layoutService: layout,
+			showConversation: this.showConversation,
 		};
 		features.registerConversation(services, this._store, providerId, conversationHost);
 		const editor = this.createEditorParts(services, titlebar, languageDiagnosticsService);
 		const browsers = this.registerEditorServices(services, options, editor, ownerWindow);
 		features.registerShell(services, this._store, layout,
-			() => this.sessionsPart.content.adjustChatContentWidth(this.domNode), options.openIdeExtensions);
+			() => this.sessionsParts.mainContent.adjustChatContentWidth(this.domNode), options.openIdeExtensions);
 		const { auxiliarybar, customViewPart, extensionHostReady } = this.createViewParts(services, options, sidebar, editor);
 		const hostReady = options.beforeRestore?.(services, this._store);
 
@@ -477,7 +458,7 @@ export abstract class Workbench extends Disposable {
 			if (!await this.openLinkedArtifact(options.artifact)) throw new Error(localize({ bundle: 'ash.artifacts', key: 'linkWorkspace' }, 'The artifact’s original workspace is unavailable.'));
 			return;
 		}
-		if (options.conversation && options.mode === 'chat') return this.openAshChat(options.conversation.sessionId, options.conversation.threadId);
+		if (options.conversation && options.mode === 'chat') return this.sessionsView.openAshChat(options.conversation.sessionId, options.conversation.threadId);
 		if (!options.conversation && !options.draft) {
 			if (options.mode) await this.showConversation(options.mode);
 			return;
@@ -497,11 +478,11 @@ export abstract class Workbench extends Disposable {
 		await this.showConversation('code');
 		if (options.conversation?.handoffId) {
 			// The receiver must be able to render a pending interaction before acknowledging.
-			if (await this.sessionsPart.content.didActiveCodeHistoryFail()) throw canceled();
+			if (await this.sessionsParts.mainContent.didActiveCodeHistoryFail()) throw canceled();
 			const selected = this.sessionsView.codeHost.selection.get();
 			if (selected?.kind !== 'session' || selected.active.session.sessionId !== options.conversation.sessionId || selected.active.threadId !== options.conversation.threadId) throw canceled();
 		}
-		if (options.draft) this.sessionsPart.content.restoreDraft(options.draft);
+		if (options.draft) this.sessionsParts.mainContent.restoreDraft(options.draft);
 	}
 
 	shutdown(reason: ShutdownReason): Promise<void> {
@@ -596,7 +577,7 @@ export abstract class Workbench extends Disposable {
 		services.registerInstance(IChatTipService, this._register(services.createInstance(ChatTipService)));
 		const lifecycleService = this._register(options.createLifecycleService(services));
 		services.registerInstance(ILifecycleService, lifecycleService);
-		services.registerInstance(IExtensionHostApi, options.extensionHost ?? this._register(services.createInstance(WebWorkerExtensionHost, enabledExtensions, options.api.extensionHost)));
+		services.registerInstance(IExtensionHostApi, options.extensionHost ?? this._register(services.createInstance(WebWorkerExtensionHost)));
 		this._register(lifecycleService.onWillShutdown(event => {
 			// Drain navigation and working-set updates before sending the final storage snapshot.
 			event.join(() => storage.flush(WillSaveStateReason.SHUTDOWN).catch(error => logger.error('storage', 'Could not save Sessions state during shutdown', error)), 'Sessions storage flush');
@@ -623,9 +604,9 @@ export abstract class Workbench extends Disposable {
 		services.registerInstance(IContentSearchConfigurationService, options.api.contentSearchConfiguration);
 		if (options.api.aiSettingsSearch) services.registerInstance(IAiSettingsSearchService, options.api.aiSettingsSearch);
 		if (!services.has(ITelemetryService)) { services.registerInstance(ITelemetryService, NullTelemetryService); }
-		services.registerInstance(IApprovalEnvironmentService, options.api.approvalEnvironment);
-		services.registerInstance(IVoiceCodeTranscriptionBackendService, options.api.dictation);
-		services.registerInstance(IAgentVoiceService, options.api.agentVoice);
+		services.registerInstance(IApprovalEnvironmentService, options.api.approvalEnvironment ?? NullApprovalEnvironmentService);
+		services.registerInstance(IVoiceCodeTranscriptionBackendService, options.api.dictation ?? NullVoiceCodeTranscriptionBackendService);
+		services.registerInstance(IAgentVoiceService, options.api.agentVoice ?? NullAgentVoiceService);
 		if (options.api.channels) services.registerInstance(IChannelService, options.api.channels);
 		if (options.api.calls) services.registerInstance(ICallService, options.api.calls);
 		const localTranscription = options.api.localTranscription ?? this._register(new NullLocalTranscriptionService());
@@ -678,14 +659,14 @@ export abstract class Workbench extends Disposable {
 		services.registerInstance(AppServerApiId, options.api.appServer);
 		Object.assign(services.get(IWorkbenchEnvironmentService), { userHome: options.api.localUserHome, userRoamingDataHome: options.api.userDataHome });
 		services.registerInstance(IAgentConnection, options.api);
-		services.registerInstance(ISymphonyBackendService, options.api.symphony);
+		services.registerInstance(ISymphonyBackendService, options.api.symphony ?? NullSymphonyBackendService);
 		services.registerInstance(IRemoteAgentHostService, options.api.agentHosts ?? new NullRemoteAgentHostService());
 		services.registerSingleton(IAgentHostConnectionsService, () => services.createInstance(AgentHostConnectionsService));
-		services.registerInstance(IMessageHistoryService, options.api.messageHistory);
+		services.registerInstance(IMessageHistoryService, options.api.messageHistory ?? NullMessageHistoryService);
 		services.registerInstance(IExtensionResourceLoaderService, enabledExtensions.resources);
 		services.registerInstance(IExtensionApi, enabledExtensions);
 		services.registerInstance(IExtensionBackendApi, options.api.extensionBackend);
-		services.registerInstance(IDebugAdapterProcessService, options.api.debugAdapter);
+		services.registerInstance(IDebugAdapterProcessService, options.api.debugAdapter ?? NullDebugAdapterProcessService);
 		services.registerInstance(ITestExecutionService, options.api.testing);
 		services.registerInstance(IRemoteConnectionApi, options.api.remoteConnections ?? UnavailableRemoteConnectionApi);
 		services.registerSingleton(IRemoteConnectionService, () => services.createInstance(RemoteConnectionService));
@@ -715,6 +696,7 @@ export abstract class Workbench extends Disposable {
 		const chat = this._register(primaryHostServices.createInstance(ChatService));
 		registerSessionsServices(services, view, this._store);
 		services.registerInstance(ISessionsWorkspaceContextService, {
+			_serviceBrand: undefined,
 			getHostWorkspace: options.workspace,
 			bindLocalWorkspaceFolder: options.bindLocalWorkspaceFolder,
 			updateWorkspace: (next, resolvedWorkspace) => configurationService.updateWorkspace(next, resolvedWorkspace),
@@ -738,7 +720,7 @@ export abstract class Workbench extends Disposable {
 		const languageService = services.get(ILanguageService);
 		const enabledExtensions = services.get(IExtensionApi);
 		const ownerDocument = options.container.ownerDocument;
-		services.registerInstance(IPluginManagementService, this._register(services.createInstance(AppServerPluginManagementService, options.api.plugins, options.api.events)));
+		services.registerInstance(IPluginManagementService, this._register(services.createInstance(AppServerPluginManagementService, options.api.plugins)));
 		if (!options.api.appServer.isAvailable) services.registerInstance(IFileSearchService, this._register(services.createInstance(BrowserFileSearchService)));
 		services.registerInstance(ISystemFileTransferService, files);
 		services.registerInstance(IResourceIconRenderer, themeService);
@@ -920,7 +902,7 @@ export abstract class Workbench extends Disposable {
 		services.registerInstance(IContextKeyService, contextKeys);
 		if (options.initialAgentWindowMode) AgentWindowModeContext.bindTo(contextKeys).set(options.initialAgentWindowMode);
 		const layout = this._register(services.createInstance(layoutConstructor, this.domNode, {
-			focus: () => this.sessionsPart?.focus(),
+			focus: () => this.sessionsParts?.mainPart.focus(),
 			auxiliaryWindows: services.get(IAuxiliaryWindowService),
 			legacyWindowMode: options.nativeHostApi
 				? options.initialAgentWindowMode ?? (services.get(IStorageService).get(AGENT_WINDOW_MODE_STORAGE_KEY, StorageScope.WORKSPACE) === 'code' ? 'code' : 'chat')
@@ -1099,47 +1081,6 @@ export abstract class Workbench extends Disposable {
 		updateActivityBarHelpHint();
 	}
 
-	private createSessionsPart(services: InstantiationService): SessionsPart<SessionsGridContent> {
-		const layout = this.layoutService;
-		const view = this.sessionsView;
-		const conversationVisible = observableFromEvent(this, layout.onDidChangePartVisibility, () => layout.isPartVisible('sessions'));
-		const createNewSession = () => view.openNewSession();
-		const contentOptions: SessionsGridContentOptions = {
-			...services.get(IWindowContributions).createPanes(services, this._store, createNewSession),
-			createSessionActivityBar: container => services.createInstance(
-				SessionActivityBar,
-				container,
-				layout.sessionActivityBarColumn,
-				conversationVisible,
-				() => this.sessionsPart?.focus(),
-			),
-			returnToGrid: selection => {
-				if (selection.kind === 'session' && getSessionWindowMode(selection.active.session) === 'chat'
-					&& selection.active.session.backendSessionId === undefined && CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND)) {
-					void this.openAshChat(selection.active.session.sessionId, selection.active.threadId).catch(onUnexpectedError);
-				} else {
-					view.activateSelection(selection);
-				}
-			},
-			markVisibleThreadViewed: entry => view.markVisibleThreadViewed(entry),
-			closeSelection: selection => {
-				view.closeVisibleSelection(selection);
-				this.sessionsPart?.focus();
-			},
-			createNewSession,
-		};
-		const sessionsPart = this._register(services.createInstance(
-			SessionsPart<SessionsGridContent>,
-			this.domNode,
-			SessionsGridContent.ID,
-			contentOptions,
-		));
-		services.registerInstance(ISessionsConversationService, sessionsPart.content);
-		services.registerInstance(ISessionsPartService, sessionsPart.content);
-		this._register(view.attachPart(services.get(ISessionsPartService)));
-		return sessionsPart;
-	}
-
 	private createEditorParts(
 		services: InstantiationService,
 		titlebar: TitlebarPart,
@@ -1190,8 +1131,8 @@ export abstract class Workbench extends Disposable {
 		const contextKeys = services.get(IContextKeyService);
 		const fileService = services.get(IFileService);
 		const openerService = services.get(IOpenerService);
-		const editors = this._register(services.createInstance(SessionsEditorService, editor));
 		services.registerInstance(IEditorPartsService, editor);
+		const editors = this._register(services.createInstance(SessionsEditorService));
 		services.registerInstance(IEditorPart, editor);
 		services.registerInstance(IEditorGroupsService, editor);
 		this._register(new EditorContextKeyController(contextKeys, editor, EditorPanes, services.get(ILanguageService)));
@@ -1257,7 +1198,7 @@ export abstract class Workbench extends Disposable {
 		const parts = new Map<SessionsPartId, Part>([
 			['titlebar', titlebar],
 			['sidebar', sidebar],
-			['sessions', this.sessionsPart],
+			['sessions', this.sessionsParts.mainPart],
 			['editor', editor.mainPart],
 			['auxiliarybar', auxiliarybar],
 			['customview', customview],

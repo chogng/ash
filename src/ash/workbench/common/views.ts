@@ -596,6 +596,7 @@ export interface IViewContainersChangeEvent {
  * per-window visibility state.
  */
 export interface IViewDescriptorService {
+	readonly _serviceBrand: undefined;
 	registerViews(containerId: string, views: readonly IViewDescriptor[]): IDisposable;
 	readonly viewContainers: readonly IViewContainerDescriptor[];
 	readonly onDidChangeViewContainers: Event<IViewContainersChangeEvent>;

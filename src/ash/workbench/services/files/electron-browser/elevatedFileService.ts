@@ -5,6 +5,7 @@ import { IElevatedFileService } from '../common/elevatedFileService.js';
 
 /** Rust owns the write and OS authorization process; the renderer owns no privileged filesystem state. */
 export class ElectronElevatedFileService implements IElevatedFileService {
+	declare readonly _serviceBrand: undefined;
 	constructor(@IFileService private readonly files: IFileService) { }
 
 	public isSupported(resource: URI): boolean {

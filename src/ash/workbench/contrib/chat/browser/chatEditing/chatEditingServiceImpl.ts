@@ -38,6 +38,7 @@ interface EntryReview {
 }
 
 export class ChatEditingService extends Disposable implements IChatEditingService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
 	private readonly reviews = this._register(new DisposableMap<string, IModifiedFileEntry>());

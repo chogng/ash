@@ -67,7 +67,7 @@ import { LogService } from '../../../src/ash/platform/log/common/logServiceImpl.
 import { DialogService } from '../../../src/ash/workbench/services/dialogs/common/dialogService.js';
 import { BrowserDialogHandler } from '../../../src/ash/workbench/browser/parts/dialogs/dialogHandler.js';
 import { DialogHandlerContribution } from '../../../src/ash/workbench/browser/parts/dialogs/dialog.web.contribution.js';
-import { IAgentVoiceService } from '../../../src/ash/platform/agentHost/common/agentService.js';
+import { IAgentVoiceService, NullAgentVoiceService } from '../../../src/ash/platform/agentHost/common/agentService.js';
 import { IChatInputNoticeHubService } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/chatInputNoticeHub.js';
 import { IChatInputNotificationService, ChatInputNotificationSeverity } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/chatInputNotificationService.js';
 import { AgentsVoiceStorageKeys } from '../../../src/ash/workbench/contrib/agentsVoice/common/agentsVoice.js';
@@ -142,7 +142,7 @@ import { IChatWidgetService, type IChatWidget, unwrapChatResponseActionContext }
 import { ChatCopyActionRendering } from '../../../src/ash/workbench/contrib/chat/browser/actions/chatCopyActions.js';
 import { IPreferencesService } from '../../../src/ash/workbench/services/preferences/common/preferences.js';
 import { SpeechService } from '../../../src/ash/workbench/contrib/speech/browser/speechService.js';
-import { IVoiceCodeTranscriptionBackendService } from '../../../src/ash/platform/dictation/common/dictation.js';
+import { IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService } from '../../../src/ash/platform/dictation/common/dictation.js';
 import { IDialogService } from '../../../src/ash/platform/dialogs/common/dialogs.js';
 import { ILanguageModelsService } from '../../../src/ash/workbench/contrib/chat/common/languageModels.js';
 import { IChatSessionNavigationService } from '../../../src/ash/workbench/services/chat/common/chatSessionNavigationService.js';
@@ -216,7 +216,7 @@ services.registerSingleton(IChatOutputPartStateCache, () => new ChatOutputPartSt
 services.registerInstance(IAccessibilityService, resources.add(new AccessibilityService({
 	root: document.body, contextKeyService: services.get(IContextKeyService), configurationService: services.get(IConfigurationService),
 })));
-services.registerInstance(IInstructionService, { isAvailable: false, list: async () => [] });
+services.registerInstance(IInstructionService, { _serviceBrand: undefined, isAvailable: false, list: async () => [] });
 services.registerInstance(IContentSearchService, new FileContentSearchService(services.get(IFileService)));
 services.registerSingleton(ISearchService, () => services.createInstance(SearchService));
 // This fixture hosts standalone editors rather than tabbed Workbench groups.
@@ -263,6 +263,7 @@ if (builtinBackend) {
 	};
 	const cancel = async (resourceId: string) => { retiredBuiltinResource = resourceId; builtinOperations.push('cancel'); };
 	services.registerInstance(IVoiceCodeTranscriptionBackendService, {
+		_serviceBrand: undefined,
 		cleanup: async () => { throw new Error('Unexpected dictation cleanup'); },
 		readInstructions: async () => { throw new Error('This transcript fixture does not provide Profile instructions'); },
 		writeInstructions: async () => { throw new Error('This transcript fixture does not provide Profile instructions'); },
@@ -271,6 +272,7 @@ if (builtinBackend) {
 		pushAudio: async (_resourceId, audio) => { builtinOperations.push(`audio:${atob(audio).length}`); },
 	});
 	services.registerInstance(ILocalTranscriptionBackendService, {
+		_serviceBrand: undefined,
 		isConnected: true, onDidDisconnect: Event.None, onDidTranscribe: builtinTranscripts.event, onDidEnd: Event.None, onDidChangeModels: Event.None, onDidChangeModelStatus: modelStatus.event,
 		getModelCacheInfo: async () => ({ directory: '/fixture/models', version: 1 }),
 		getModelStatus: async model => ({ model, available: true, sizeBytes: 1024 }), listModels: async () => [],
@@ -286,7 +288,7 @@ if (builtinBackend) {
 	services.registerSingleton(ILocalTranscriptionModelService, () => services.get(ILocalTranscriptionService) as LocalTranscriptionService);
 	services.registerSingleton(IVoiceCodeTranscriptionClient, () => services.createInstance(VoiceCodeTranscriptionClient));
 } else {
-	services.registerInstance(IVoiceCodeTranscriptionBackendService, undefined);
+	services.registerInstance(IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService);
 }
 services.registerInstance(IPreferencesService, { openSettings: async () => { throw new Error('Unexpected introduction settings'); } } as unknown as IPreferencesService);
 registerTestVoiceInputServices(services);
@@ -312,6 +314,7 @@ if (services.has(ICodeHighlightingService)) {
 services.registerSingleton(IDiffService, () => services.createInstance(DiffService));
 const skillResourceRequests: unknown[] = [];
 const prompts = resources.add(new PromptsService({
+	_serviceBrand: undefined,
 	onDidChangeSkills: Event.None,
 	list: async () => ({ generation: 1, skills: [{ id: { source: 'user:review', name: 'review' }, description: 'Review', contentDigest: `sha256:${'a'.repeat(64)}`, sourceKind: 'user', enabled: true, compatible: true }] }),
 	read: async () => { throw new Error('Unexpected management read'); }, registerSource: async () => { throw new Error('Unexpected skill source registration'); }, setEnabled: async () => { },
@@ -322,7 +325,7 @@ const prompts = resources.add(new PromptsService({
 		if (path === 'references/nested/checks.md') return 'Nested reference.';
 		throw new Error('Skill resource unavailable');
 	},
-}, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } }));
+}, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } }));
 services.registerInstance(IPromptsService, prompts);
 if (!services.has(IChatEntitlementService)) services.registerSingleton(IChatEntitlementService, () => services.createInstance(getSingletonServiceDescriptors().find(([id]) => id === IChatEntitlementService)![1]));
 const promptContributions = resources.add(WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['chat.promptLanguageFeatures', 'chatResponseResourceWorkbenchContribution', 'workbench.contrib.chatSetup']));
@@ -364,6 +367,7 @@ services.registerInstance(IEditorPart, { get activePane() { return { getControl:
 let mediaPreview: ImagePreviewEditor | MediaPreview | undefined;
 let mediaPreviewRoot: HTMLElement | undefined;
 services.registerInstance(IEditorService, {
+	_serviceBrand: undefined,
 	onDidActiveEditorChange: Event.None, onDidVisibleEditorsChange: Event.None,
 	get activeEditor() { return { resource: activeResource }; },
 	activeEditorPane: undefined, visibleEditorPanes: [],
@@ -374,7 +378,7 @@ services.registerInstance(IEditorService, {
 			mediaPreviewRoot?.remove();
 			const previewServices = resources.add(services.createChild());
 			previewServices.registerInstance(IAccessibleViewService, accessibleView);
-			previewServices.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', showContextMenu() { }, hideContextMenu() { }, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None });
+			previewServices.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', showContextMenu() { }, hideContextMenu() { }, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None });
 			mediaPreviewRoot = document.createElement('section');
 			mediaPreviewRoot.style.cssText = 'height:240px;width:600px';
 			document.body.append(mediaPreviewRoot);
@@ -422,6 +426,7 @@ const appServices = resources.add(services.createChild());
 if (new URLSearchParams(location.search).has('sentImageViewer')) {
 	ChatContextKeys.imagePreviewPresentation.bindTo(appServices.get(IContextKeyService)).set('popup');
 	appServices.registerInstance(IHostService, {
+		_serviceBrand: undefined,
 		hasFocus: true, onDidChangeFocus: Event.None, getWindows: async () => [], focus: async () => { }, setWindowDimmed: async () => { },
 		openWindow: async () => { }, restart: async () => { }, reload: async () => { }, getScreenshot: async () => undefined,
 		showToast: async () => ({ supported: false, clicked: false }),
@@ -625,6 +630,7 @@ let voiceSession: AgentVoiceSessionState | undefined;
 let chosenVoice: AgentVoiceSelection | undefined;
 const voiceControls: string[] = [];
 const voiceFixture: IAgentVoiceService = {
+	_serviceBrand: undefined,
 	isAvailable: true, get state() { return voiceSession; }, onDidChange: voiceChanges.event, onDidRequestTask: voiceTasks.event,
 	getOptions: async () => new URLSearchParams(location.search).has('noVoiceProvider') ? [] : [{
 		connectionId: 'fixture', name: 'Voice fixture', defaultModel: 'other-speech',
@@ -945,6 +951,7 @@ const readSnapshot: ExtensionHostFleetSnapshot = {
 	}]
 };
 const readApi: IExtensionHostApi = {
+	_serviceBrand: undefined,
 	onDidChange: Event.None, onConnectionState: Event.None, isAvailable: async () => true, getConnectionState: async () => 'ready',
 	list: async () => {
 		if (!new URLSearchParams(location.search).has('mermaid')) { return readSnapshot; }
@@ -1123,6 +1130,7 @@ window.ashChatTranscriptIntegration = {
 	prepareMessageFork: () => {
 		const commands = services.get(ICommandService);
 		appServices.registerInstance(ICommandService, {
+			_serviceBrand: undefined,
 			onWillExecuteCommand: commands.onWillExecuteCommand,
 			onDidExecuteCommand: commands.onDidExecuteCommand,
 			async executeCommand<T>(id: string, ...args: readonly unknown[]): Promise<T> {
@@ -1149,6 +1157,7 @@ window.ashChatTranscriptIntegration = {
 		const source = { sessionId: 'source', threadId: 'original' };
 		appServices.registerSingleton(ICommandService, () => appServices.createInstance(StandaloneCommandService));
 		appServices.registerInstance(IChatSessionNavigationService, {
+			_serviceBrand: undefined,
 			revision: 0,
 			getActiveConversation: () => source,
 			openConversation: async (_sessionId, threadId) => { checkpointDestinations.push(threadId); },
@@ -1169,6 +1178,7 @@ window.ashChatTranscriptIntegration = {
 	messageCheckpointState: () => ({ requests: checkpointRestores, opened: checkpointDestinations }),
 	captureMessageRowCommands: () => {
 		appServices.registerInstance(ICommandService, {
+			_serviceBrand: undefined,
 			onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None,
 			async executeCommand<T>(id: string, ...args: readonly unknown[]): Promise<T> {
 				messageRowCommands.push({ id, args: args.map(unwrapChatResponseActionContext) });
@@ -1490,6 +1500,7 @@ window.ashChatTranscriptIntegration = {
 			openConversation: async () => { if (!requestEditMode) throw new Error('Unexpected conversation navigation'); },
 		} as unknown as IChatSessionNavigationService);
 		chatServices.registerInstance(IChatService, {
+			_serviceBrand: undefined,
 			rewriteRequest: async options => {
 				if (!requestEditMode || options.text === undefined) { throw new Error('Unexpected request edit'); }
 				requestEdits.push({ ...options, text: options.text });
@@ -1507,8 +1518,8 @@ window.ashChatTranscriptIntegration = {
 				return true;
 			},
 		} as unknown as IOpenerService);
-		if (!builtinBackend) chatServices.registerInstance(IVoiceCodeTranscriptionBackendService, undefined);
-		chatServices.registerInstance(IAgentVoiceService, voice ? voiceFixture : undefined);
+		if (!builtinBackend) chatServices.registerInstance(IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService);
+		chatServices.registerInstance(IAgentVoiceService, voice ? voiceFixture : NullAgentVoiceService);
 		registerTestVoiceInputServices(chatServices);
 		composerServices = chatServices;
 		if (new URLSearchParams(location.search).has('voiceOnboarding')) {
@@ -1522,6 +1533,7 @@ window.ashChatTranscriptIntegration = {
 		}
 		chatServices.registerInstance(IDialogService, { confirm: async () => ({ confirmed: false }) } as unknown as IDialogService);
 		const contextMenus: IContextMenuService = new URLSearchParams(location.search).has('realMenus') ? services.get(IContextMenuService) : {
+			_serviceBrand: undefined,
 			contextMenuStyle: 'custom', hideContextMenu() { }, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 			showContextMenu(delegate) {
 				if ('getActions' in delegate) document.body.dataset.chatContextActions = delegate.getActions?.().map(action => action.id).join(' ');
@@ -1679,7 +1691,7 @@ window.ashChatTranscriptIntegration = {
 	openChatAuxiliaryWindow: async () => {
 		const scope = resources.add(services.createChild());
 		scope.registerInstance(IAccessibleViewService, accessibleView);
-		scope.registerInstance(ILifecycleService, { willShutdown: false } as ILifecycleService);
+		scope.registerInstance(ILifecycleService, { _serviceBrand: undefined, willShutdown: false } as ILifecycleService);
 		const windows = resources.add(scope.createInstance(BrowserAuxiliaryWindowService, window, document.body));
 		registerTestChatWindowParts(resources, scope, document.body, windows);
 		scope.registerSingleton(IChatWindowService, () => scope.createInstance(ChatWindowService, undefined));
@@ -1716,7 +1728,7 @@ window.ashChatTranscriptIntegration = {
 		const lifecycleServices = resources.add(services.createChild());
 		lifecycleServices.registerInstance(IUserDataProfileService, new UserDataProfileService());
 		lifecycleServices.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
-		lifecycleServices.registerInstance(IProgressService, { withProgress: (_options, task) => task({ report() { } }) });
+		lifecycleServices.registerInstance(IProgressService, { _serviceBrand: undefined, withProgress: (_options, task) => task({ report() { } }) });
 		lifecycleServices.registerInstance(ISecretStorageService, resources.add(new BaseSecretStorageService()));
 		lifecycleServices.registerInstance(IProjectService, { onDidChange: Event.None, list: async () => [] } as unknown as IProjectService);
 		lifecycleCommands = resources.add(new CommandService(lifecycleServices));
@@ -1734,8 +1746,8 @@ window.ashChatTranscriptIntegration = {
 		lifecycleServices.registerInstance(ITeamsManagementService, new TeamsManagementService(new AppServerTeamsProvider(disconnected.teams)));
 		let catalog: AgentSession[] = [{ sessionId: 'lifecycle', access: 'workspace', title: 'Synthetic task', status: 'active', manager: { status: 'idle', statusChangedAtUnixMs: 0 }, threads: [{ threadId: 'lifecycle', title: 'Root', status: 'active' }, { threadId: 'lifecycle-child', title: 'Child', parentThreadId: 'lifecycle', status: 'active' }] }];
 		const read = () => ({ session: catalog[0]!, agentTree: { roots: [] } });
-		lifecycleServices.registerInstance(IAppServerApi, { isAvailable: true, connectionGeneration: 1, getConnectionState: async () => 'ready', getSlashCommands: async () => [], onConnectionState: () => Disposable.None });
-		lifecycleServices.registerInstance(IServerEventApi, { subscribe: () => Disposable.None });
+		lifecycleServices.registerInstance(IAppServerApi, { _serviceBrand: undefined, isAvailable: true, connectionGeneration: 1, getConnectionState: async () => 'ready', getSlashCommands: async () => [], onConnectionState: () => Disposable.None });
+		lifecycleServices.registerInstance(IServerEventApi, { _serviceBrand: undefined, subscribe: () => Disposable.None });
 		lifecycleServices.registerInstance(IAgentModelsService, disconnected.model);
 		lifecycleServices.registerInstance(IAgentTurnService, disconnected.turn);
 		lifecycleServices.registerInstance(IAgentSessionService, {
@@ -1767,6 +1779,7 @@ window.ashChatTranscriptIntegration = {
 		await lifecycleSessions.initialize();
 		lifecycleServices.registerInstance(ISessionsManagementService, lifecycleSessions);
 		lifecycleServices.registerInstance(IChatSessionNavigationService, {
+			_serviceBrand: undefined,
 			createNewConversation: () => { lifecycleSessions!.createNewSession(); },
 			revision: 0,
 			getConversations: () => [], appendToActiveDraft: () => { }, captureActiveDraft: async () => undefined,

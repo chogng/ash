@@ -18,6 +18,7 @@ interface RestoreWorkingCopyOptions {
 export const IWorkingCopyBackupRestorer = createDecorator<IWorkingCopyBackupRestorer>('workingCopyBackupRestorer');
 
 export interface IWorkingCopyBackupRestorer {
+	readonly _serviceBrand: undefined;
 	findWorkingCopy(backup: WorkingCopyBackup): IWorkingCopy | undefined;
 	restoreBackup(backup: WorkingCopyBackup, options: RestoreWorkingCopyOptions): Promise<boolean>;
 	restoreWorkingCopy(backup: WorkingCopyBackup, copy: IWorkingCopy, canRestore?: () => boolean): Promise<boolean>;
@@ -25,6 +26,7 @@ export interface IWorkingCopyBackupRestorer {
 
 /** Restores into a live owner first, opening an editor only when a draft has no live copy. */
 export class WorkingCopyBackupRestorer extends Disposable implements IWorkingCopyBackupRestorer {
+	declare readonly _serviceBrand: undefined;
 	private readonly restores = new SequencerByKey<string>();
 
 	constructor(

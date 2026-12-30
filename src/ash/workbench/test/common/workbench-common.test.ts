@@ -129,16 +129,16 @@ test('workbench context keys describe the current workspace', () => {
 });
 
 test('workbench contributions start once at their declared phases', async () => {
-	const serviceId = createServiceIdentifier<string>('testService');
+	const serviceId = createServiceIdentifier<{ readonly _serviceBrand: undefined; readonly value: string; }>('testService');
 	const services = new InstantiationService();
-	services.registerInstance(serviceId, 'ready');
+	services.registerInstance(serviceId, { _serviceBrand: undefined, value: 'ready' });
 	const registry = new WorkbenchContributionRegistry();
 	const calls: string[] = [];
 	using startupRegistration = registry.register(
 		'test.startup',
 		WorkbenchPhase.BlockStartup,
 		(accessor) => {
-			calls.push(`startup:${accessor.get(serviceId)}`);
+			calls.push(`startup:${accessor.get(serviceId).value}`);
 			return toDisposable(() => calls.push('dispose:startup'));
 		},
 	);
@@ -294,23 +294,24 @@ test('timed-out idle batches finish cheap contributions within one slice and sti
 });
 
 test('a constructor contribution resolves window services at its phase and releases its own instance', async () => {
-	const service = createServiceIdentifier<string>('test.contributionWindow');
+	interface IWindowService { readonly _serviceBrand: undefined; readonly name: string; }
+	const IWindowService = createServiceIdentifier<IWindowService>('test.contributionWindow');
 	const id = 'test.constructorContribution';
 	const calls: string[] = [];
 
 	class WindowContribution extends Disposable {
-		constructor(@service windowName: string) {
+		constructor(@IWindowService window: IWindowService) {
 			super();
-			calls.push(`start:${windowName}`);
-			this._register(toDisposable(() => calls.push(`dispose:${windowName}`)));
+			calls.push(`start:${window.name}`);
+			this._register(toDisposable(() => calls.push(`dispose:${window.name}`)));
 		}
 	}
 
 	registerWorkbenchContribution2(id, WindowContribution, WorkbenchPhase.BlockRestore);
 	using main = new InstantiationService();
-	main.registerInstance(service, 'main');
+	main.registerInstance(IWindowService, { _serviceBrand: undefined, name: 'main' });
 	using auxiliary = main.createChild();
-	auxiliary.registerInstance(service, 'auxiliary');
+	auxiliary.registerInstance(IWindowService, { _serviceBrand: undefined, name: 'auxiliary' });
 	using mainHost = WorkbenchContributionsRegistry.createHost(main, error => { throw error; }, [id]);
 	using auxiliaryHost = WorkbenchContributionsRegistry.createHost(auxiliary, error => { throw error; }, [id]);
 

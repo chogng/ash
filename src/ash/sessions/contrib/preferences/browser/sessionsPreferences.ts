@@ -310,6 +310,7 @@ for (const [section, title] of sessionSettingsActions) {
 
 /** Routes Agent Window preferences and coordinates close requests with the mounted pane. */
 export class SessionsPreferences extends Disposable implements IPreferencesService {
+	declare readonly _serviceBrand: undefined;
 	private page: SettingsPage | undefined;
 	private readonly gitInstructions = this._register(new MutableDisposable<GitInstructionsSettings>());
 	private readonly editorRequests = new TaskQueue();
@@ -1849,6 +1850,7 @@ registerSettingsSection({
 type InstructionKind = 'commit' | 'pullRequest';
 
 class GitInstructionsSettings extends Disposable implements ManagementFormModel {
+	declare readonly _serviceBrand: undefined;
 	readonly categoryId = 'git';
 	readonly groupId = null;
 	get title(): string { return localize('sessions.git.instructions', 'Commit message'); }
@@ -2286,6 +2288,7 @@ const ISettingsAccounts = createServiceIdentifier<AccountSettings>('sessionsSett
 
 /** Projects identity, authentication actions and quota; the account service owns authentication. */
 class AccountSettings extends Disposable {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
 	private readonly request = this._register(new MutableDisposable());

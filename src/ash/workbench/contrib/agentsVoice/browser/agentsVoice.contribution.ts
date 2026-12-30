@@ -86,20 +86,20 @@ registerWorkbenchContribution('workbench.contrib.agentsVoice', WorkbenchPhase.Bl
 	}));
 	const voice = accessor.get(IAgentVoiceService);
 	const update = () => {
-		connected.set(voice?.state?.state === 'connected');
-		connecting.set(voice?.state?.state === 'connecting');
-		listening.set(voice?.state?.state === 'connected' && voice.state.listening);
-		muted.set(voice?.state?.state === 'connected' && voice.state.muted);
-		pushToTalk.set(voice?.state?.inputMode === 'pushToTalk' && !voice.state.muted);
+		connected.set(voice.state?.state === 'connected');
+		connecting.set(voice.state?.state === 'connecting');
+		listening.set(voice.state?.state === 'connected' && voice.state.listening);
+		muted.set(voice.state?.state === 'connected' && voice.state.muted);
+		pushToTalk.set(voice.state?.inputMode === 'pushToTalk' && !voice.state.muted);
 	};
-	if (voice) lifetime.add(voice.onDidChange(update));
+	lifetime.add(voice.onDidChange(update));
 	update();
 	return lifetime;
 });
 
 registerAction2(class ToggleVoiceMute extends Action2 {
 	constructor() { super({ id: AGENTS_VOICE_TOGGLE_MUTE_COMMAND_ID, title: localize2('agentsVoice.command.mute', 'Voice: Toggle Microphone Mute'), f1: true, precondition: AGENTS_VOICE_CONNECTED.isEqualTo(true) }); }
-	async run(accessor: ServicesAccessor): Promise<void> { const voice = accessor.get(IAgentVoiceService); if (voice?.state?.state === 'connected') await voice.setMuted(!voice.state.muted); }
+	async run(accessor: ServicesAccessor): Promise<void> { const voice = accessor.get(IAgentVoiceService); if (voice.state?.state === 'connected') await voice.setMuted(!voice.state.muted); }
 });
 
 registerAction2(class PushToTalk extends Action2 {
@@ -113,7 +113,7 @@ registerAction2(class PushToTalk extends Action2 {
 	async run(accessor: ServicesAccessor): Promise<void> {
 		const release = accessor.get(IKeybindingService).enableKeybindingHoldMode(this.desc.id);
 		const voice = accessor.get(IAgentVoiceService);
-		if (!release || !voice) return;
+		if (!release || !voice.isAvailable) return;
 		const id = generateUuid();
 		// Register release before awaiting the receipt: a quick tap must still close a late hold.
 		try { await Promise.all([voice.pttDown(id), release.then(() => voice.pttUp(id))]); } finally { await voice.pttUp(id); }
@@ -132,5 +132,5 @@ registerAction2(class DisconnectVoice extends Action2 {
 			precondition: ContextKeyExpr.or(AGENTS_VOICE_CONNECTED.isEqualTo(true), AGENTS_VOICE_CONNECTING.isEqualTo(true)),
 		});
 	}
-	async run(accessor: ServicesAccessor): Promise<void> { await accessor.get(IAgentVoiceService)?.stop(); }
+	async run(accessor: ServicesAccessor): Promise<void> { await accessor.get(IAgentVoiceService).stop(); }
 });

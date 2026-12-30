@@ -32,7 +32,7 @@ export class CloudSandboxPortsContribution extends Disposable {
 				const id = binding.getEnvironmentId(session, reader);
 				return id === CLOUD_SANDBOX_ON_DEMAND_ENVIRONMENT_ID ? undefined : id;
 			};
-			const adapter = instantiation.createInstance(CloudSandboxPortsProvider, resolve, isWeb ? undefined : backend.relay, backend.api);
+			const adapter = instantiation.createInstance(CloudSandboxPortsProvider, isWeb ? undefined : backend.relay, backend.api, resolve);
 			store.add(ports.registerProvider(adapter));
 			store.add(adapter);
 			bindings.set(provider, store);

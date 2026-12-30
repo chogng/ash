@@ -18,6 +18,7 @@ import { IAppServerApi } from '../../../../platform/agentHost/common/appServerAp
 
 /** Formats resources using their execution owner's path conventions. */
 export class LabelService extends Disposable implements ILabelService {
+	declare readonly _serviceBrand: undefined;
 	private readonly formatterChangeEmitter = this._register(new Emitter<IFormatterChangeEvent>());
 	private readonly formatters = new Map<string, ResourceLabelFormatter[]>();
 

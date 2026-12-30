@@ -102,9 +102,7 @@ export function registerChatActions(): void {
 		}
 
 		async run(accessor: ServicesAccessor): Promise<void> {
-			const history = accessor.get(IMessageHistoryService);
-			if (!history) throw new Error(localize('chat.history.unavailable', 'Input history is unavailable on this connection.'));
-			await history.clear();
+			await accessor.get(IMessageHistoryService).clear();
 		}
 	});
 	MenusRegistry.appendMenuItem(MenuId.ChatTitle, {

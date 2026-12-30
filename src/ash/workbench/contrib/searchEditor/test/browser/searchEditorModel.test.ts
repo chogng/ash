@@ -108,6 +108,7 @@ test('generated Search Editor content stays clean, while manual edits and saved 
 	using history = services.createInstance(SearchHistoryService);
 	services.registerInstance(ISearchHistoryService, history);
 	services.registerInstance(ISearchService, {
+		_serviceBrand: undefined,
 		registerSearchResultProvider: () => { throw new Error('Unexpected provider registration'); },
 		fileSearch: async () => { throw new Error('Unexpected file search'); },
 		textSearch: async (query, _token, progress) => {

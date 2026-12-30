@@ -38,7 +38,6 @@ export function registerChatDeveloperActions(): void {
 			const configuration = accessor.get(IConfigurationService);
 			if (configuration.getValue<boolean>(ChatAIDisabledSettingId)) return;
 			const history = accessor.get(IMessageHistoryService);
-			if (!history) throw new Error(localize('chat.history.unavailable', 'Input history is unavailable on this connection.'));
 			const log = accessor.get(ILogService);
 			let before: string | undefined;
 			do {

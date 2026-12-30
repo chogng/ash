@@ -75,6 +75,7 @@ interface Browse {
 
 /** Owns composer placements, preview and persistence in the Agent Window. */
 export class ConversationScenes extends Disposable implements IModSurfaceService {
+	declare readonly _serviceBrand: undefined;
 	private readonly scenes = new Map<string, InstalledScene>();
 	private readonly mounted = new Map<HTMLElement, { scene: InstalledScene | string; backdrop: SceneBackdrop; }>();
 	private readonly inherited = new Set<HTMLElement>();

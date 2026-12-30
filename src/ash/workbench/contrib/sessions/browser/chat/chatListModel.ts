@@ -215,6 +215,7 @@ export interface ChatListSource {
 }
 
 export interface IChatListCatalog {
+	readonly _serviceBrand: undefined;
 	readonly sources: readonly ChatListSource[];
 	readonly forks?: Pick<ChatListForks, 'project'>;
 	attach(window: Window & typeof globalThis, isVisible: () => boolean): IDisposable;
@@ -231,6 +232,7 @@ export function getSelectedChatListEntry(catalog: IChatListCatalog, reader: IRea
 }
 
 export class ChatListCatalog extends Disposable implements IChatListCatalog {
+	declare readonly _serviceBrand: undefined;
 	readonly sources: readonly ChatListSource[];
 	readonly forks: ChatListForks;
 	private readonly windows = this._register(new DisposableMap<Window, IDisposable & { readonly views: Set<() => boolean>; }>());
@@ -503,6 +505,7 @@ interface ProjectMembership {
 }
 
 export interface IChatWorkspaceListModel extends SessionsCatalogListInput {
+	readonly _serviceBrand: undefined;
 	attach(window: Window & typeof globalThis, isVisible: () => boolean): IDisposable;
 }
 
@@ -510,6 +513,7 @@ export const IChatWorkspaceListModel = createServiceIdentifier<IChatWorkspaceLis
 
 /** Projects the shared conversation catalog for both Chat and Projects navigation. */
 export class ChatWorkspaceListModel extends Disposable implements IChatWorkspaceListModel {
+	declare readonly _serviceBrand: undefined;
 	private readonly membership = new Map<string, ProjectMembership>();
 	private readonly membershipVersion = observableValue(this, 0);
 	private readonly opening = this._register(new MutableDisposable());

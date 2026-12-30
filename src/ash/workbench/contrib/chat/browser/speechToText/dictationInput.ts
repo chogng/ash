@@ -23,12 +23,12 @@ export interface DictationMenuOptions {
 	readonly languages: IDictationInputOptions['languages'];
 }
 
-export async function readDictationOptions(window: Window & typeof globalThis, configuration: IConfigurationService, backend: IVoiceCodeTranscriptionBackendService | undefined, speech: ISpeechService): Promise<DictationMenuOptions | undefined> {
+export async function readDictationOptions(window: Window & typeof globalThis, configuration: IConfigurationService, backend: IVoiceCodeTranscriptionBackendService, speech: ISpeechService): Promise<DictationMenuOptions | undefined> {
 	if (speech.hasSpeechProvider) return undefined;
 	// Language discovery can fail independently of the window's microphone list.
 	const [microphones, languages] = await Promise.all([
 		readDictationMicrophones(window, configuration),
-		backend?.isConnected ? backend.getOptions(dictationBackend(configuration)).then(options => options.languages, () => []) : [],
+		backend.isConnected ? backend.getOptions(dictationBackend(configuration)).then(options => options.languages, () => []) : [],
 	]);
 	return { microphones, languages };
 }

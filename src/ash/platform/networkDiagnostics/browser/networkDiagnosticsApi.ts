@@ -7,6 +7,7 @@ import type { INetworkDiagnosticsService, NetworkSnapshot } from '../common/netw
 
 export function createAppServerNetworkDiagnosticsApi(connection: AppServerProtocolClient): INetworkDiagnosticsService {
 	return {
+		_serviceBrand: undefined,
 		read: async () => snapshot(await appServerRequest(connection, 'network/read', {})),
 		configureHttp: async (httpMode, expectedRevision) => {
 			await appServerRequest(connection, 'network/http/configure', { commandId: generateUuid(), expectedRevision, httpMode });
@@ -20,6 +21,7 @@ export function createAppServerNetworkDiagnosticsApi(connection: AppServerProtoc
 
 export function createDisconnectedNetworkDiagnosticsApi(unavailable: UnavailableOperation): INetworkDiagnosticsService {
 	return {
+		_serviceBrand: undefined,
 		read: () => unavailable('network.read'),
 		configureHttp: () => unavailable('network.configureHttp'),
 		run: () => unavailable('network.run'),

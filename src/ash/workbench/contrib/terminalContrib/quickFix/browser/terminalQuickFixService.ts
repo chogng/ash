@@ -7,6 +7,7 @@ import type { ITerminalQuickFix, ITerminalQuickFixProvider, ITerminalQuickFixSer
 
 /** Selectors are admitted with the extension and evaluated by its original runtime. */
 export class TerminalQuickFixService extends Disposable implements ITerminalQuickFixService {
+	declare readonly _serviceBrand: undefined;
 	private readonly providers = new Map<string, { readonly provider: ITerminalQuickFixProvider; readonly controller: AbortController; }>();
 	registerQuickFixProvider(id: string, provider: ITerminalQuickFixProvider): IDisposable {
 		if (this.isDisposed) throw new CancellationError();

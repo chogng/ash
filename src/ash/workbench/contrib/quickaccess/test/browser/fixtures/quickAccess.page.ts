@@ -187,6 +187,7 @@ if (parameters.has('fileSearch')) {
 	services.registerSingleton(IFileSearchService, () => services.createInstance(BrowserFileSearchService));
 	const provider = resources.add(services.createInstance(AgentHostFileSearchProvider));
 	services.registerInstance(ISearchService, {
+		_serviceBrand: undefined,
 		registerSearchResultProvider: () => { throw new Error('Filename fixture does not register search providers'); },
 		fileSearch: provider.fileSearch.bind(provider),
 		textSearch: async () => { throw new Error('Filename fixture must not search contents'); },
@@ -245,6 +246,7 @@ services.registerInstance(IQuickInputService, quickInput);
 const keybindingRequests: { textual: boolean; query?: string; pickerVisible: boolean; }[] = [];
 let shortcutPreferences: IPreferencesService | undefined;
 services.registerInstance(IPreferencesService, {
+	_serviceBrand: undefined,
 	openSettings: async () => { throw new Error('Unexpected settings request'); },
 	openUserSettings: async () => { throw new Error('Unexpected user settings request'); },
 	openGlobalKeybindingSettings: async (textual, options) => {

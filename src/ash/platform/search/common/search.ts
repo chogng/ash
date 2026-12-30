@@ -49,6 +49,7 @@ export interface IContentSearchOptions {
 
 /** Renderer-facing directory search lifecycle independent of Electron IPC. */
 export interface IContentSearchService {
+	readonly _serviceBrand: undefined;
 	search(directory: IWorkspaceFolder, query: IContentSearchQuery, options?: IContentSearchOptions): Promise<IContentSearchComplete>;
 }
 
@@ -63,6 +64,7 @@ export interface ContentSearchConfiguration {
 
 /** Backend-owned indexed search preference; Current content searches always use ripgrep. */
 export interface IContentSearchConfigurationService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeConfig: Event<void>;
 	read(): Promise<ContentSearchConfiguration>;
 	configure(engine: ContentSearchEngine, expectedRevision: number): Promise<void>;

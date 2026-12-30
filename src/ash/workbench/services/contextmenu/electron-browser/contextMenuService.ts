@@ -58,6 +58,7 @@ interface ISystemMenuPopup {
 /** Desktop implementation backed by Electron's system Menu. */
 export class NativeContextMenuService extends Disposable
 	implements IContextMenuService {
+	declare readonly _serviceBrand: undefined;
 	readonly contextMenuStyle = 'system';
 	private readonly _onDidShowContextMenu = this._register(new Emitter<void>());
 	private readonly _onDidHideContextMenu = this._register(new Emitter<void>());
@@ -321,6 +322,7 @@ function normalizeCoordinate(value: number): number {
 
 /** Uses the chosen menu style while keeping menus clear of right-hand triggers. */
 export class ElectronContextMenuService extends Disposable implements IContextMenuService {
+	declare readonly _serviceBrand: undefined;
 	get contextMenuStyle(): 'custom' | 'system' { return this.usesSystemMenu ? 'system' : 'custom'; }
 	private readonly _onDidShowContextMenu = this._register(new Emitter<void>());
 	private readonly _onDidHideContextMenu = this._register(new Emitter<void>());

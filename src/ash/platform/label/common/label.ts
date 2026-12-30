@@ -29,6 +29,7 @@ export interface IFormatterChangeEvent {
 
 /** Window-scoped resource formatting, including execution paths requested without prefixes. */
 export interface ILabelService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeFormatters: Event<IFormatterChangeEvent>;
 	getUriLabel(resource: URI, options?: IUriLabelOptions): string;
 	getUriBasenameLabel(resource: URI): string;

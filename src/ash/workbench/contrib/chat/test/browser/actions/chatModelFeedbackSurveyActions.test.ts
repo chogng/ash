@@ -38,6 +38,7 @@ class Fixture extends Disposable {
 		this.services.registerInstance(IConfigurationService, { getValue: () => this.disabled } as unknown as IConfigurationService);
 		const fixture = this;
 		this.services.registerInstance(IChatWidgetService, {
+			_serviceBrand: undefined,
 			get lastFocusedWidget() { return fixture.widget; },
 			getWidgetByInputUri: () => undefined,
 			getAllWidgets: () => [...(fixture.widget ? [fixture.widget] : []), ...fixture.additionalWidgets],
@@ -48,6 +49,7 @@ class Fixture extends Disposable {
 		this.services.registerInstance(INotificationService, { info: (text: string) => this.notices.push(text) } as unknown as INotificationService);
 		this.services.registerInstance(IEditorService, { openEditor: async (input: { resource: { toString(): string; }; }) => { if (this.failOpen) throw new Error('Editor unavailable'); this.opened.push(input.resource.toString()); } } as unknown as IEditorService);
 		this.services.registerInstance(IIssueReporterService, {
+			_serviceBrand: undefined,
 			read: async () => ({ reportIssueUrl: 'https://example.invalid/ash/issues', version: 'fixture', os: 'fixture', arch: 'fixture' }),
 			searchGitHubIssues: async () => { throw new Error('No search requested'); },
 			submitIssue: async () => { this.submissions++; throw new Error('No submission requested'); },

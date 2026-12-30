@@ -1,7 +1,7 @@
 import { localize } from '../../../../../../nls.js';
 import { IMcpServerManagementService } from '../../../../../../platform/mcp/common/mcpServerManagementService.js';
 import { ILanguageModelToolsService } from '../../../../chat/common/tools/languageModelToolsService.js';
-import { IAgentHostInputCompletionService, IAgentThreadService, IAgentVoiceService, IAgentConnection } from '../../../../../../platform/agentHost/common/agentService.js';
+import { IAgentHostInputCompletionService, IAgentThreadService, IAgentVoiceService, NullAgentVoiceService, IAgentConnection } from '../../../../../../platform/agentHost/common/agentService.js';
 import { IInstructionService, type IInstructionImports } from '../../../../../../platform/instructions/common/instructionService.js';
 import { buildAgentHostSessionWorkspace } from '../../../common/agentHostSessionWorkspace.js';
 import { parseSessionIdentity, sessionIdentity, sessionWorkspaceUri } from '../../../../../services/sessions/common/session.js';
@@ -24,6 +24,7 @@ import { SessionScopedPromptsService } from './sessionScopedPromptsService.js';
 
 /** Captured at host-scope composition, before the window installs its routing facades. */
 export class SessionProviderServices extends Disposable implements ISessionProviderServices {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		@IChatService readonly chat: IChatService,
 		@ILanguageModelsService readonly models: ILanguageModelsService,
@@ -36,6 +37,7 @@ export class SessionProviderServices extends Disposable implements ISessionProvi
 
 /** Owns service bindings only; the registry and host retain provider and connection ownership. */
 export class SessionProviderScopeService extends Disposable implements ISessionProviderScopeService {
+	declare readonly _serviceBrand: undefined;
 	private readonly bindings = new Map<ISessionsProvider, { scope: ISessionProviderScope; lifetime: DisposableStore; }>();
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
@@ -64,13 +66,14 @@ export class SessionProviderScopeService extends Disposable implements ISessionP
 		const child = this.instantiation.createChild();
 		child.registerInstance(IAgentThreadService, scope.thread);
 		child.registerInstance(IAgentHostInputCompletionService, this.bindInputCompletions(scope));
-		// An absent optional host port must mask the ambient window's voice service.
-		child.registerInstance(IAgentVoiceService, createSessionVoiceService(scope));
+		// A conversation must never fall back to another host's microphone.
+		child.registerInstance(IAgentVoiceService, createSessionVoiceService(scope) ?? NullAgentVoiceService);
 		const instructions = scope.services.host.instructions;
 		const workspace = this.providers.getProvider(scope.providerId)!.currentWorkspace();
 		const resourceWorkspace = workspace.type === 'local' || workspace.type === 'ssh' || workspace.type === 'provider'
 			? buildAgentHostSessionWorkspace(workspace) : undefined;
 		child.registerInstance(IInstructionService, {
+			_serviceBrand: undefined,
 			get isAvailable() { try { scope.assertCurrent(); return instructions.isAvailable; } catch { return false; } },
 			captureImports: instructions.captureImports ? sessionId => captureInstructionImports(scope, sessionId) : undefined,
 			list: async sessionId => {

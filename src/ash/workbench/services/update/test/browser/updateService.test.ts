@@ -11,8 +11,9 @@ import { BrowserUpdateService, type IUpdateProvider, type IUpdate } from '../../
 
 function createServices(provider?: IUpdateProvider, restart = async (): Promise<void> => { }): InstantiationService {
 	const services = new InstantiationService();
-	services.registerInstance(IBrowserWorkbenchEnvironmentService, { isBuilt: true, argvResource: URI.from({ scheme: Schemas.vscodeUserData, path: '/user/argv.json' }), webviewExternalEndpoint: 'https://{{uuid}}.example.test', options: { updateProvider: provider } });
+	services.registerInstance(IBrowserWorkbenchEnvironmentService, { _serviceBrand: undefined, isBuilt: true, argvResource: URI.from({ scheme: Schemas.vscodeUserData, path: '/user/argv.json' }), webviewExternalEndpoint: 'https://{{uuid}}.example.test', options: { updateProvider: provider } });
 	services.registerInstance(IHostService, {
+		_serviceBrand: undefined,
 		focus: async () => { },
 		setWindowDimmed: async () => { },
 		getWindows: async () => [], reload: async () => { throw new Error('Unexpected reload in this fixture'); }, hasFocus: true, onDidChangeFocus: Event.None, restart, async openWindow() { }, showToast: async () => ({ supported: false, clicked: false }), async getScreenshot() { return undefined; }
@@ -72,6 +73,6 @@ test('Web updates without a provider stay quiet and late checks cannot revive a 
 test('Web update creation requires the registered environment and lifecycle host', () => {
 	using services = new InstantiationService();
 	assert.throws(() => services.createInstance(BrowserUpdateService), /Unknown service/);
-	services.registerInstance(IBrowserWorkbenchEnvironmentService, { isBuilt: true, argvResource: URI.from({ scheme: Schemas.vscodeUserData, path: '/user/argv.json' }), webviewExternalEndpoint: '', options: {} });
+	services.registerInstance(IBrowserWorkbenchEnvironmentService, { _serviceBrand: undefined, isBuilt: true, argvResource: URI.from({ scheme: Schemas.vscodeUserData, path: '/user/argv.json' }), webviewExternalEndpoint: '', options: {} });
 	assert.throws(() => services.createInstance(BrowserUpdateService), /Unknown service: hostService/);
 });

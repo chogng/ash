@@ -141,12 +141,12 @@ export class ChatSpeechToTextService extends Disposable implements IChatSpeechTo
 	public get isConfigured(): boolean {
 		if (this.speech.hasSpeechProvider) return true;
 		try {
-			return dictationBackend(this.configuration).type === 'local' ? this.localTranscription.isSupported && this.localModels.isSupported : this.backend?.isConnected === true;
+			return dictationBackend(this.configuration).type === 'local' ? this.localTranscription.isSupported && this.localModels.isSupported : this.backend.isConnected === true;
 		} catch { return false; }
 	}
 
 	constructor(
-		@IVoiceCodeTranscriptionBackendService private readonly backend: IVoiceCodeTranscriptionBackendService | undefined,
+		@IVoiceCodeTranscriptionBackendService private readonly backend: IVoiceCodeTranscriptionBackendService,
 		@ISpeechService private readonly speech: ISpeechService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
@@ -157,7 +157,7 @@ export class ChatSpeechToTextService extends Disposable implements IChatSpeechTo
 		@ILocalTranscriptionModelService private readonly localModels: ILocalTranscriptionModelService,
 	) {
 		super();
-		if (backend) this._register(backend.onDidChangeConnection(() => this.stateChanged.fire(this.state)));
+		this._register(backend.onDidChangeConnection(() => this.stateChanged.fire(this.state)));
 		this._register(localModels.onDidChangeModels(() => this.stateChanged.fire(this.state)));
 		this._register(configuration.onDidChangeConfiguration(event => {
 			if (Object.values(DictationConfiguration).some(key => event.affectsConfiguration(key)) || event.affectsConfiguration('dictation.showTranscript')) this.stateChanged.fire(this.state);
@@ -476,7 +476,7 @@ export class ChatSpeechToTextService extends Disposable implements IChatSpeechTo
 	}
 
 	private async cleanupTranscript(recording: Recording, text: string): Promise<string> {
-		if (!this.backend?.isConnected || !text.trim() || text.length > 4000 ||
+		if (!this.backend.isConnected || !text.trim() || text.length > 4000 ||
 			!this.configuration.getValue<boolean>(DictationConfiguration.llmCleanup) ||
 			this.configuration.getValue<boolean>(ChatAIDisabledSettingId)) return text;
 

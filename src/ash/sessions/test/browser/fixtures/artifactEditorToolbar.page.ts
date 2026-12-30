@@ -58,6 +58,7 @@ services.registerInstance(IMenuService, services.createInstance(MenuService));
 services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body)));
 services.registerInstance(INotificationService, resources.add(new TestNotificationService()));
 services.registerInstance(IKeybindingService, {
+	_serviceBrand: undefined,
 	inChordMode: false, onDidUpdateKeybindings: Event.None,
 	getKeybindings: () => [], enableKeybindingHoldMode: () => undefined, registerSchemaContribution: () => Disposable.None,
 	resolveKeybinding() { throw new Error('No keybinding in this fixture'); },

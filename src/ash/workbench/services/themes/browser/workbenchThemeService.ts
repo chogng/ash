@@ -57,6 +57,7 @@ interface IWindowColorOverrides {
 
 /** Owns active theme selection and its window-scoped visual resources. */
 export class WorkbenchThemeService extends Disposable implements IWorkbenchThemeService, IResourceIconRenderer {
+	declare readonly _serviceBrand: undefined;
 	private readonly colorThemeChange = this._register(new Emitter<IColorTheme>());
 	private colorTheme: IColorTheme;
 	private readonly previews = new Map<object, IColorTheme>();
@@ -371,6 +372,7 @@ interface ThemeSource extends IUserThemeSource {
 
 /** Owns user theme resources and registration independently of the filesystem host. */
 class UserThemeResources extends Disposable implements IUserThemeService {
+	declare readonly _serviceBrand: undefined;
 	public readonly available = true;
 	private readonly registration = this._register(WorkbenchThemesRegistry.registerColorThemes([]));
 	private sources = new Map<string, ThemeSource>();

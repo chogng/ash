@@ -27,6 +27,7 @@ export interface IWorkingCopyFileOperationParticipant {
 }
 
 export interface IWorkingCopyFileService {
+	readonly _serviceBrand: undefined;
 	readonly onWillRunWorkingCopyFileOperation: Event<WorkingCopyFileEvent>;
 	readonly onDidRunWorkingCopyFileOperation: Event<WorkingCopyFileEvent>;
 	readonly onDidFailWorkingCopyFileOperation: Event<WorkingCopyFileEvent>;
@@ -41,6 +42,7 @@ export interface IWorkingCopyFileService {
 }
 
 export class WorkingCopyFileService extends Disposable implements IWorkingCopyFileService {
+	declare readonly _serviceBrand: undefined;
 	private correlationId = 0;
 	private readonly participants = new Set<IWorkingCopyFileOperationParticipant>();
 	private readonly willRun = this._register(new Emitter<WorkingCopyFileEvent>());

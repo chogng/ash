@@ -39,6 +39,7 @@ export interface KeybindingsSchemaContribution {
 
 /** Provides resolved shortcuts for command presentation and dispatch. */
 export interface IKeybindingService {
+	readonly _serviceBrand: undefined;
 	readonly inChordMode: boolean;
 	readonly onDidUpdateKeybindings: Event<void>;
 	getKeybindings(): readonly ResolvedKeybindingItem[];

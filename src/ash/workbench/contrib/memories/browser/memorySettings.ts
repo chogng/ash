@@ -15,6 +15,7 @@ export const IMemorySettingsNavigation = createServiceIdentifier<MemorySettingsN
 
 /** Hands a chat action to the memory component in the same window's Settings. */
 export class MemorySettingsNavigation {
+	declare readonly _serviceBrand: undefined;
 	private pending: MemorySettingsRequest | undefined;
 	private focusedSave: (() => Promise<void>) | undefined;
 

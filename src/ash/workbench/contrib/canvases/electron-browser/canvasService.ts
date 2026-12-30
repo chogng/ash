@@ -34,6 +34,7 @@ interface LiveCanvas {
 
 /** Projects Main-owned pages. Closing an editor never closes or serializes the native page. */
 export class CanvasService extends Disposable implements ICanvasService {
+	declare readonly _serviceBrand: undefined;
 	private readonly live = new Map<string, LiveCanvas>();
 	private readonly onDidChangeLive = this._register(new Emitter<void>());
 	private readonly liveChanged = observableSignalFromEvent(this, this.onDidChangeLive.event);

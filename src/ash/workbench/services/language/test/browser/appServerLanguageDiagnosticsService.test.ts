@@ -30,7 +30,7 @@ function createDiagnosticsService(api: FakeLanguageApi, events: FakeServerEvents
 	using services = new InstantiationService();
 	using defaultTrust = new TestWorkspaceTrustManagementService();
 	services.registerInstance(IServerEventApi, events);
-	services.registerInstance(ITextFileService, { onDidSave: saves, onDidChangeFiles: Event.None, resolve: async () => { throw new Error('unexpected resolve'); }, save: async () => { throw new Error('unexpected save'); } });
+	services.registerInstance(ITextFileService, { _serviceBrand: undefined, onDidSave: saves, onDidChangeFiles: Event.None, resolve: async () => { throw new Error('unexpected resolve'); }, save: async () => { throw new Error('unexpected save'); } });
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerInstance(IConfigurationService, workspace);
 	services.registerInstance(IWorkspaceTrustManagementService, trust ?? Object.assign(defaultTrust, {
@@ -252,6 +252,7 @@ test('App Server diagnostics synchronize Shell documents using the grammar langu
 });
 
 class FakeServerEvents implements IServerEventApi {
+	declare readonly _serviceBrand: undefined;
 	private listener: ((event: ServerNotification) => void) | undefined;
 	subscribe(listener: (event: ServerNotification) => void) { this.listener = listener; return { dispose: () => { this.listener = undefined; } }; }
 	fire(event: ServerNotification): void { this.listener?.(event); }

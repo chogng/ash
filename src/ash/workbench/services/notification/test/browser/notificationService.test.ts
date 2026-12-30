@@ -727,6 +727,7 @@ class NotificationsPresentation extends Disposable {
 		this.services.registerInstance(IOpenerService, { open: async () => true } as unknown as IOpenerService);
 		const presentation = this;
 		this.services.registerInstance(IHostService, {
+			_serviceBrand: undefined,
 			focus: async () => { },
 			setWindowDimmed: async () => { },
 			getWindows: async () => [],
@@ -747,6 +748,7 @@ class NotificationsPresentation extends Disposable {
 		this.views = this._register(new BrowserContextViewService(root));
 		this.services.registerInstance(IContextViewService, this.views);
 		this.services.registerInstance(IKeybindingService, {
+			_serviceBrand: undefined,
 			inChordMode: false, onDidUpdateKeybindings: Event.None,
 			getKeybindings: () => [],
 			enableKeybindingHoldMode: () => undefined, registerSchemaContribution: () => Disposable.None,

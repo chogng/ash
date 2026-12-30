@@ -9,6 +9,7 @@ import type { ITerminalConfigurationService } from './terminal.js';
 
 /** Derives screen options from the configuration system's validated effective values. */
 export class TerminalConfigurationService extends Disposable implements ITerminalConfigurationService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onConfigChanged = this.changed.event;
 

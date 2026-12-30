@@ -2,7 +2,6 @@ import { addDisposableListener } from '../../../../../base/browser/dom.js';
 import { ActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
 import type { Button } from '../../../../../base/browser/ui/button/button.js';
 import type { IAction } from '../../../../../base/common/actions.js';
-import { Event } from '../../../../../base/common/event.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { autorun, constObservable, observableFromEvent, type IObservable } from '../../../../../base/common/observable.js';
 import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
@@ -34,7 +33,7 @@ export class VoiceInputModeActionViewItem extends ActionViewItem {
 		action: IAction,
 		private readonly options: IVoiceInputModePillOptions | undefined,
 		@IVoiceInputModeService private readonly modes: IVoiceInputModeService,
-		@IAgentVoiceService private readonly voice: IAgentVoiceService | undefined,
+		@IAgentVoiceService private readonly voice: IAgentVoiceService,
 		@IChatSpeechToTextService private readonly dictation: IChatSpeechToTextService,
 		@ICommandService private readonly commands: ICommandService,
 		@IKeybindingService private readonly keybindings: IKeybindingService,
@@ -56,7 +55,7 @@ export class VoiceInputModeActionViewItem extends ActionViewItem {
 		const muteHover = this.setupHover(mute.element, '');
 		this.buttons.push(dictation, power, mute);
 		const capture = observableFromEvent(this, this.dictation.onDidChangeState, () => this.dictation.state);
-		const connection = observableFromEvent(this, this.voice?.onDidChange ?? Event.None, () => this.voice?.state);
+		const connection = observableFromEvent(this, this.voice.onDidChange, () => this.voice.state);
 		const ownsDictationInput = this.options?.isDictationActive ?? this.options?.isActive ?? constObservable(true);
 		this._register(showDictationMicFeedback(dictation.element, ownsDictationInput, this.dictation, this.accessibility));
 		this._register(autorun(reader => {

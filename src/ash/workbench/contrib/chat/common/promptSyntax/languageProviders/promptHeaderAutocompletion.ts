@@ -20,11 +20,18 @@ export class PromptHeaderAutocompletion implements CompletionProviderRegistratio
 	public readonly languageIds = ['markdown'];
 	private readonly parser = new PromptFileParser();
 
+	constructor(toolsService: ILanguageModelToolsService, prompts: IPromptsService, instructions: IInstructionService);
+	constructor(
+		toolsService: ILanguageModelToolsService,
+		prompts: IPromptsService,
+		instructions: IInstructionService,
+		models: Pick<ILanguageModelsService, '_serviceBrand' | 'listModels'>,
+	);
 	constructor(
 		@ILanguageModelToolsService private readonly toolsService: ILanguageModelToolsService,
 		@IPromptsService private readonly prompts: IPromptsService,
 		@IInstructionService private readonly instructions: IInstructionService,
-		@ILanguageModelsService private readonly models?: Pick<ILanguageModelsService, 'listModels'>,
+		@ILanguageModelsService private readonly models?: Pick<ILanguageModelsService, '_serviceBrand' | 'listModels'>,
 	) { }
 
 	public async provideCompletionItems(document: ITextModel, position: Position, context: CompletionContext, cancellation: CancellationToken): Promise<CompletionCandidateList | undefined> {

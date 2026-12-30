@@ -22,6 +22,7 @@ type SlashCommandHandler = (prompt: string, sessionResource: URI, options?: ICha
 export const IChatSlashCommandService = createDecorator<IChatSlashCommandService>('chatSlashCommandService');
 
 export interface IChatSlashCommandService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeCommands: import('../../../../../base/common/event.js').Event<void>;
 	registerSlashCommand(data: IChatSlashCommandData, handler: SlashCommandHandler): IDisposable;
 	getCommands(): readonly IChatSlashCommandData[];
@@ -30,6 +31,7 @@ export interface IChatSlashCommandService {
 
 /** Owns contributed client commands; input catalogs project this registry for parsing and completion. */
 export class ChatSlashCommandService extends Disposable implements IChatSlashCommandService {
+	declare readonly _serviceBrand: undefined;
 	private readonly commands = new Map<string, { readonly data: IChatSlashCommandData; readonly handler: SlashCommandHandler; }>();
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChangeCommands = this.changed.event;

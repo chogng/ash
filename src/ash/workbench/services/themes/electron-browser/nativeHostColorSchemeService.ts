@@ -7,6 +7,7 @@ import type { IHostColorSchemeService } from '../common/hostColorSchemeService.j
 
 /** The initial scheme is read before Workbench creation; subsequent changes arrive from Main. */
 export class NativeHostColorSchemeService extends Disposable implements IHostColorSchemeService {
+	declare readonly _serviceBrand: undefined;
 	private revision = 0;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeColorScheme = this.changed.event;

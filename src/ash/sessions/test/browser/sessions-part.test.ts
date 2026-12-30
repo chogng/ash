@@ -23,7 +23,7 @@ import { ISessionChangesService } from '../../../workbench/services/sessions/com
 import { ISessionProviderScopeService } from '../../../workbench/contrib/sessions/browser/sessionProviderScope.js';
 import { IChatSpeechToTextService, ChatSpeechToTextService } from '../../../workbench/contrib/chat/browser/speechToText/chatSpeechToTextService.js';
 import { createDisconnectedRendererApi } from '../../../workbench/browser/rendererApi.js';
-import { IAgentHostInputCompletionService, IAgentThreadService, IAgentVoiceService } from '../../../platform/agentHost/common/agentService.js';
+import { IAgentHostInputCompletionService, IAgentThreadService, IAgentVoiceService, NullAgentVoiceService } from '../../../platform/agentHost/common/agentService.js';
 import { ILanguageModelToolsService } from '../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
 import { createTestLanguageModelToolsService } from '../../../workbench/contrib/chat/test/common/tools/testLanguageModelToolsService.js';
 import { ISessionGitActionsService, SessionGitActionsService } from '../../../workbench/contrib/sessions/browser/sessionGitActionsService.js';
@@ -66,7 +66,7 @@ import { TestHostService } from '../../../workbench/services/host/test/browser/t
 import type { IWebWorkspaceClient } from '../../../workbench/services/workspaces/browser/appServerWebWorkspaceClient.js';
 import { registerTestVoiceInputServices } from '../../../workbench/test/common/testDictationServices.js';
 import { registerTestExtensionService } from '../../../workbench/test/common/testExtensionServices.js';
-import { IVoiceCodeTranscriptionBackendService } from '../../../platform/dictation/common/dictation.js';
+import { IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService } from '../../../platform/dictation/common/dictation.js';
 import { ISpeechService } from '../../../workbench/contrib/speech/common/speechService.js';
 import { SpeechService } from '../../../workbench/contrib/speech/browser/speechService.js';
 import { observableValue } from '../../../base/common/observable.js';
@@ -115,7 +115,7 @@ import { ChatTipService, IChatTipService } from '../../../workbench/contrib/chat
 import { ILifecycleService } from '../../../workbench/services/lifecycle/common/lifecycle.js';
 import { BrowserLifecycleService } from '../../../workbench/services/lifecycle/browser/lifecycleService.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
-import type { SessionsGridContentOptions } from '../../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js';
+import { IWindowContributions } from '../../browser/windowContributions.js';
 import { IChatWidgetService } from '../../../workbench/contrib/chat/browser/chat.js';
 import { ChatConfiguration } from '../../../workbench/contrib/chat/common/constants.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
@@ -145,9 +145,8 @@ for (const [name, value] of Object.entries({
 	Object.defineProperty(globalThis, name, { configurable: true, value });
 }
 Object.defineProperty(browserEnvironment.window, 'ResizeObserver', { configurable: true, value: globalThis.ResizeObserver });
-const { SessionsPartContentRegistry } = await import('../../../workbench/browser/parts/sessions/sessionsPartContent.js');
 await import('../../browser/parts/sessionsPartContent.registration.js');
-const { SessionsPart } = await import('../../../workbench/browser/parts/sessions/sessionsPart.js');
+const { registerSessionsParts } = await import('../../browser/parts/sessionsParts.js');
 const { SessionsGridContent } = await import('../../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js');
 const { registerTitleService } = await import('../../browser/titleService.js');
 await import('../../contrib/canvasEditor/browser/canvasEditor.contribution.js');
@@ -171,6 +170,7 @@ test('custom views use the initial chat content width unless explicitly sized or
 	using services = createTestEditorServices();
 	using events = new Emitter<void>();
 	const contextMenus: IContextMenuService = {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom', onDidShowContextMenu: events.event, onDidHideContextMenu: events.event,
 		showContextMenu() { }, hideContextMenu() { },
 	};
@@ -190,17 +190,7 @@ test('custom views use the initial chat content width unless explicitly sized or
 	}
 });
 
-test('Sessions part content registrations reject duplicate kinds and release only their own kind', () => {
-	const id = 'test.sessions.grid';
-	using registration = SessionsPartContentRegistry.register({ id, ctor: SessionsGridContent });
-	assert.equal(SessionsPartContentRegistry.get(id), SessionsGridContent);
-	assert.throws(() => SessionsPartContentRegistry.register({ id, ctor: SessionsGridContent }), /already registered/);
-	registration.dispose();
-	assert.equal(SessionsPartContentRegistry.get(id), undefined);
-	assert.equal(SessionsPartContentRegistry.get(SessionsGridContent.ID), SessionsGridContent);
-});
-
-test('SessionsPart hosts and disposes retained Chat and Code content', async () => {
+test('SessionsParts connects and disposes retained Chat and Code content through the window services', async () => {
 	const dom = browserEnvironment;
 	using windowLifetime = toDisposable(() => {
 		// jsdom.close() does not dispatch the browser lifecycle that retires window monitors.
@@ -216,6 +206,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	let nextUntitledSessionId = 0;
 	let activeUntitledSessionId: string | undefined;
 	const sessionService: ISessionsManagementService = {
+		_serviceBrand: undefined,
 		getSessions: () => [],
 		getSession: id => catalog.find(session => session.sessionId === id),
 		pendingArchives: observableValue<ReadonlySet<string>>('pending archives', new Set()),
@@ -311,6 +302,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	const transcriptUpdates = resources.add(new Emitter<import('../../../workbench/services/chat/common/chatService.js').ThreadTranscriptUpdateEnvelope>());
 	const ready = resources.add(new Emitter<void>());
 	const chatService: IChatService & ILanguageModelsService = {
+		_serviceBrand: undefined,
 		rewriteRequest: async () => { throw new Error('Unexpected request rewrite'); },
 		renameThread: async () => { throw new Error('Unexpected rename'); },
 		configureAdvisor: async () => { },
@@ -393,6 +385,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	};
 	const contextMenuEvents = resources.add(new Emitter<void>());
 	const contextMenuService: IContextMenuService = {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom' as const,
 		onDidShowContextMenu: contextMenuEvents.event,
 		onDidHideContextMenu: contextMenuEvents.event,
@@ -400,6 +393,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		hideContextMenu() { },
 	};
 	const contextViewService: IContextViewService = {
+		_serviceBrand: undefined,
 		container: dom.window.document.body,
 		show() { return false; },
 		hide() { },
@@ -408,6 +402,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	const commandEvents = resources.add(new Emitter<ICommandEvent>());
 	let workspaceChangesReads = 0;
 	const commandService: ICommandService = {
+		_serviceBrand: undefined,
 		onWillExecuteCommand: commandEvents.event,
 		onDidExecuteCommand: commandEvents.event,
 		async executeCommand<T>(id: string) {
@@ -420,19 +415,20 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	};
 	const editorRoot = createCodeEditorServices(resources);
 	registerTestWorkbenchHostServices(editorRoot, createDisconnectedRendererApi());
-	editorRoot.registerInstance(IVoiceCodeTranscriptionBackendService, undefined);
+	editorRoot.registerInstance(IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService);
 	registerTestExtensionService(resources, editorRoot);
 	const services = resources.add(editorRoot.createChild());
 
 	services.registerInstance(IHostService, new TestHostService());
 	registerTestWorkbenchHostServices(services, createDisconnectedRendererApi());
-	services.registerInstance(IAgentVoiceService, createDisconnectedRendererApi().agentVoice);
+	services.registerInstance(IAgentVoiceService, createDisconnectedRendererApi().agentVoice ?? NullAgentVoiceService);
 	services.registerInstance(IAgentThreadService, createDisconnectedRendererApi().thread);
 	services.registerSingleton(ILanguageModelToolsService, () => createTestLanguageModelToolsService());
 	services.registerSingleton(IPathService, () => services.createInstance(BrowserPathService));
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-	services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	services.registerInstance(ISessionsGitHubService, {
+		_serviceBrand: undefined,
 		onDidChange: Event.None,
 		getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { },
 		initialize() { },
@@ -441,10 +437,10 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		invokePullRequestArtifact: async () => { throw new Error('Unexpected PR artifact action'); },
 	});
 	services.registerInstance(ILanguageModelsService, chatService);
-	services.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
+	services.registerInstance(IAgentExecutionSettingsService, { _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
 	services.registerInstance(IChatService, chatService);
 	services.registerInstance(IEditorService, { ...emptyEditorServiceState, openEditor: async () => { assert.fail('Unexpected editor navigation'); }, focusActiveEditor: () => { } });
-	services.registerInstance(IAppServerSkillApi, { onDidChangeSkills: ready.event, readTextResource: async () => { throw new Error('No Skill body in this test fixture'); }, list: async () => ({ generation: 0, skills: [] }), read: async () => ({ revision: 0, catalog: { generation: 0, skills: [] }, diagnostics: [] }), registerSource: async () => { throw new Error('Unexpected skill source registration'); }, setEnabled: async () => { } });
+	services.registerInstance(IAppServerSkillApi, { _serviceBrand: undefined, onDidChangeSkills: ready.event, readTextResource: async () => { throw new Error('No Skill body in this test fixture'); }, list: async () => ({ generation: 0, skills: [] }), read: async () => ({ revision: 0, catalog: { generation: 0, skills: [] }, diagnostics: [] }), registerSource: async () => { throw new Error('Unexpected skill source registration'); }, setEnabled: async () => { } });
 	services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { throw new Error('Unexpected conversation navigation'); } } as unknown as IChatSessionNavigationService);
 	services.registerSingleton(ISpeechService, () => services.createInstance(SpeechService));
 	services.registerSingleton(IChatSpeechToTextService, () => services.createInstance(ChatSpeechToTextService));
@@ -504,6 +500,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	const popupLayoutError = new Error('Popup layout failed after mounting');
 	let failPopupLayout = false;
 	services.registerInstance(IAuxiliaryWindowService, resources.add(new class extends Disposable {
+		declare readonly _serviceBrand: undefined;
 		readonly onDidOpenWindow = Event.None;
 		private readonly windows = new Map<number, IAuxiliaryWindow>();
 		async open() {
@@ -556,6 +553,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	paneServices.registerInstance(IRemoteConnectionService, resources.add(new RemoteConnectionService(UnavailableRemoteConnectionApi)));
 	const openedChanges: { resource: string; groupId: number | undefined; }[] = [];
 	paneServices.registerInstance(ISessionChangesService, {
+		_serviceBrand: undefined,
 		openChangesEditor: async (resource: URI, _options: unknown, group?: { groupId: number; }) => {
 			openedChanges.push({ resource: resource.toString(), groupId: group?.groupId });
 			return undefined;
@@ -563,14 +561,17 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	} as ISessionChangesService);
 	paneServices.registerInstance(ILocalGitService, createDisconnectedLocalGitService(unavailableOperation));
 	paneServices.registerInstance(ISessionFolderTrustRetryService, new SessionFolderTrustRetryService());
-	paneServices.registerInstance(ISessionFolderAuthorizationService, { isTrusted: async () => true, authorize: async () => true });
-	paneServices.registerInstance(ILayoutService, { activeContainer: dom.window.document.body } as ILayoutService);
+	paneServices.registerInstance(ISessionFolderAuthorizationService, { _serviceBrand: undefined, isTrusted: async () => true, authorize: async () => true });
+	paneServices.registerInstance(ILayoutService, Object.assign(services.get(ILayoutService), {
+		onDidChangePartVisibility: Event.None, isPartVisible: () => true,
+	}));
 	paneServices.registerInstance(IEditorGroupsService, emptyEditorGroupsService);
 	paneServices.registerInstance(IAgentHostInputCompletionService, createDisconnectedAgentHostInputCompletionService());
 	paneServices.registerSingleton(ILanguageModelToolsService, () => createTestLanguageModelToolsService());
 
 
 	paneServices.registerInstance(ISearchService, {
+		_serviceBrand: undefined,
 		registerSearchResultProvider: () => { throw new Error('Search registration is outside this composer fixture'); },
 		fileSearch: async () => ({ results: [], messages: [] }),
 		textSearch: async () => { throw new Error('Text search is outside this composer fixture'); },
@@ -582,38 +583,46 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 		openEditor: async () => { throw new Error('Unexpected editor navigation'); }, focusActiveEditor: () => { },
 	});
 	paneServices.registerInstance(ISessionProviderScopeService, {
+		_serviceBrand: undefined,
 		onDidChange: Event.None, onDidChangeScopes: Event.None,
 		getScopes: () => [], getScope: () => { throw new Error('Unexpected host routing'); }, getProviderScope: () => { throw new Error('Unexpected host routing'); },
 		createScope: () => paneServices.createChild(),
 	});
 	paneServices.registerInstance(IImageEditorService, resources.add(paneServices.createInstance(BrowserImageEditorService)));
-	const cowork = resources.add(paneServices.createInstance(NativeChatPaneFactory));
 	paneServices.registerInstance(ISessionsChatViewStateService, new SessionsChatViewStateService());
 	using composerContribution = paneServices.createInstance(SharedChatInputComposerContribution);
 	paneServices.registerSingleton(IChatViewFactory, () => paneServices.createInstance(ChatViewFactory));
 	const chatWindowRegistration = getSingletonServiceDescriptors().find(([id]) => id === IChatWindowService);
 	assert.ok(chatWindowRegistration);
 	paneServices.registerCollection(new ServiceCollection(chatWindowRegistration));
-	const contentOptions: SessionsGridContentOptions = {
-		createChatPane: (container, panelId, selection) => cowork.createPane(container, panelId, selection, () => { viewService.openNewSession(); }),
-		returnToGrid: selection => viewService.activateSelection(selection),
-		markVisibleThreadViewed: entry => viewService.markVisibleThreadViewed(entry),
-		closeSelection: selection => viewService.closeVisibleSelection(selection),
-		createNewSession: () => { viewService.openNewSession(); },
-	};
-	using part = paneServices.createInstance(
-		SessionsPart<InstanceType<typeof SessionsGridContent>>,
-		dom.window.document.body,
-		SessionsGridContent.ID,
-		contentOptions,
-	);
-	const { content } = part;
-	using chatWindowRegistrationLifetime = registerSessionsChatWindows(paneServices, content, part.domNode.ownerDocument);
-	paneServices.registerInstance(ISessionsConversationService, content);
-	using commands = new CommandService(paneServices);
-	paneServices.registerInstance(ISessionsPartService, content);
+	const partsRegistration = getSingletonServiceDescriptors().find(([id]) => id === ISessionsPartService);
+	assert.ok(partsRegistration);
+	assert.equal(partsRegistration[1].supportsDelayedInstantiation, false);
+	paneServices.registerCollection(new ServiceCollection(partsRegistration));
+	assert.throws(() => paneServices.get(ISessionsPartService), /sessions.windowContributions/);
+	const comparisonControls = dom.window.document.createElement('section');
+	paneServices.registerInstance(IWindowContributions, {
+		_serviceBrand: undefined,
+		createPanes(scope, lifetime, createNewSession) {
+			const nativeChat = lifetime.add(scope.createInstance(NativeChatPaneFactory));
+			return {
+				createChatPane: (container, panelId, selection) => nativeChat.createPane(container, panelId, selection, createNewSession),
+				createComparisonControls: container => {
+					container.prepend(comparisonControls);
+					return toDisposable(() => comparisonControls.remove());
+				},
+			};
+		},
+	} as IWindowContributions);
+	using partsLifetime = new DisposableStore();
+	const parts = registerSessionsParts(paneServices, partsLifetime);
+	const { mainPart: part, mainContent: content } = parts;
 	const grid = paneServices.get(ISessionsPartService);
-	using partListener = viewService.attachPart(grid);
+	assert.equal(grid, parts);
+	assert.equal(part.getContent(SessionsGridContent), content);
+	assert.equal(paneServices.get(ISessionsConversationService), content);
+	using chatWindowRegistrationLifetime = registerSessionsChatWindows(paneServices, part.domNode.ownerDocument);
+	using commands = new CommandService(paneServices);
 	const [left, right] = viewService.codePanes.get();
 	assert.ok(grid.getViewOfPane(left));
 	const originalView = grid.getViewOfPane(right);
@@ -632,6 +641,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	using contributedSource = sources.registerSource('test-source', sourceView);
 	viewService.setChatSource(ASH_CHAT_SOURCE);
 	assert.equal(viewService.activePane.get(), viewService.compactPane);
+	assert.ok(comparisonControls.parentElement?.classList.contains('desktop-chat-source'));
 	assert.equal(grid.getViewOfPane(right), undefined);
 	const compactView = grid.getViewOfPane(viewService.compactPane);
 	assert.ok(compactView);
@@ -640,6 +650,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	assert.notEqual(grid.getActiveSessionView(), compactView);
 	assert.equal(grid.getViewOfPane(viewService.compactPane), undefined);
 	contributedSource.dispose();
+	assert.equal(comparisonControls.parentElement?.classList.contains('desktop-chat-source'), false);
 	assert.equal(viewService.activePane.get(), right);
 	assert.equal(grid.getActiveSessionView(), originalView);
 	viewService.setChatSource(ASH_CHAT_SOURCE);
@@ -797,7 +808,7 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 
 	failPopupLayout = false;
 	pendingPopup = new DeferredPromise<void>();
-	const opening = commands.executeCommand('sessions.openInNewWindow', selected);
+	const opening = commands.executeCommand('sessions.openInNewWindow', { untitledSessionId: selected.session.untitledSessionId });
 	const duplicate = commands.executeCommand('sessions.openInNewWindow', selected);
 	await Promise.resolve();
 	assert.equal(openedPopups.length, 2);
@@ -1079,9 +1090,10 @@ test('SessionsPart hosts and disposes retained Chat and Code content', async () 
 	render(thirdSession);
 	assert.equal(dom.window.document.activeElement, outside);
 	outside.remove();
-	partListener.dispose();
+	partsLifetime.dispose();
 	assert.throws(() => viewService.setChatSource(ASH_CHAT_SOURCE), /not attached/);
-	part.dispose();
+	assert.equal(parts.isDisposed, true);
+	assert.equal(part.isDisposed, true);
 	assert.equal(content.isDisposed, true);
 	assert.equal(part.domNode.isConnected, false);
 	assert.equal(paneServices.get(IChatWidgetService).getAllWidgets().filter(widget => widget instanceof NewChatWidget).length, 0);

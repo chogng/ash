@@ -12,6 +12,7 @@ export interface ISecretStorageProvider {
 }
 
 export interface ISecretStorageService extends ISecretStorageProvider {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeSecret: Event<string>;
 }
 
@@ -20,6 +21,7 @@ export const ISecretStorageService = createServiceIdentifier<ISecretStorageServi
 /** Ephemeral host credentials survive renderer reloads, and disappear with their window.
  * Profile credentials remain with the shared backend's existing secret store. */
 export class BaseSecretStorageService extends Disposable implements ISecretStorageService {
+	declare readonly _serviceBrand: undefined;
 	readonly type = 'in-memory' as const;
 	private readonly values = new Map<string, string>();
 	private readonly changed = this._register(new Emitter<string>());
@@ -84,6 +86,7 @@ export function secretStorageMessage(status: SecretStorageStatus): string {
 
 /** Profile storage health and system authorization; credentials stay with their domain. */
 export interface ISecretStorageStatusService {
+	readonly _serviceBrand: undefined;
 	readState(): Promise<SecretStorageState>;
 	/** User gesture only: the operating system may ask for authorization. */
 	authorizeAccess(): Promise<SecretStorageState>;

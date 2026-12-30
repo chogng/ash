@@ -39,17 +39,17 @@ export class VoiceInputModeService extends Disposable implements IVoiceInputMode
 		@IConfigurationService configuration: IConfigurationService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IChatSpeechToTextService dictation: IChatSpeechToTextService,
-		@IAgentVoiceService voice: IAgentVoiceService | undefined,
+		@IAgentVoiceService voice: IAgentVoiceService,
 	) {
 		super();
 		this.selectedMode = observableFromEvent(this, storage.onDidChangeValue, () =>
 			storage.get(selectionKey, StorageScope.PROFILE) === 'dictation' ? 'dictation' : 'voice');
 		const enabled = (): boolean => configuration.getValue<boolean>(ChatAIDisabledSettingId) !== true;
-		this.voiceAvailable = observableFromEvent(this, Event.any(configuration.onDidChangeConfiguration, voice?.onDidChange ?? Event.None), () =>
-			enabled() && voice?.isAvailable === true);
+		this.voiceAvailable = observableFromEvent(this, Event.any(configuration.onDidChangeConfiguration, voice.onDidChange), () =>
+			enabled() && voice.isAvailable);
 		this.dictationAvailable = observableFromEvent(this, Event.any(configuration.onDidChangeConfiguration, dictation.onDidChangeState), () =>
 			enabled() && dictation.isConfigured);
-		this.handsFree = observableFromEvent(this, voice?.onDidChange ?? Event.None, () => voice?.state?.inputMode !== 'pushToTalk');
+		this.handsFree = observableFromEvent(this, voice.onDidChange, () => voice.state?.inputMode !== 'pushToTalk');
 		const selected = CHAT_VOICE_INPUT_MODE.bindTo(contextKeys);
 		this._register(toDisposable(() => selected.reset()));
 		this._register(autorun(reader => selected.set(this.selectedMode.read(reader))));

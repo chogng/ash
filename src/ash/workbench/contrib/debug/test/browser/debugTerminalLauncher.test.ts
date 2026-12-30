@@ -93,6 +93,7 @@ suite('DAP terminal availability', () => {
 			const submitted = new DeferredPromise<void>();
 			const calls: string[] = [];
 			const processes: ITerminalProcessService = {
+				_serviceBrand: undefined,
 				operatingSystem: OperatingSystem.Linux,
 				setAutoReplies: async () => { }, sendSignal: async () => { }, resolveProfile: resolveTerminalProfile,
 				getConnectionState: async () => 'ready', onConnectionState: Event.None,
@@ -130,6 +131,7 @@ suite('DAP terminal availability', () => {
 			using resources = new DisposableStore();
 			const calls: string[] = [];
 			const processes: ITerminalProcessService = {
+				_serviceBrand: undefined,
 				operatingSystem: OperatingSystem.Linux,
 				setAutoReplies: async () => { }, sendSignal: async () => { }, resolveProfile: resolveTerminalProfile,
 				getConnectionState: async () => 'crashed',
@@ -169,6 +171,7 @@ suite('DAP terminal launch policies through execution owners', () => {
 		const closes: string[] = [];
 		const disposed = new DeferredPromise<void>();
 		const processes: ITerminalProcessService = {
+			_serviceBrand: undefined,
 			operatingSystem: os, onConnectionState: connection.event, getConnectionState: async () => 'ready',
 			getProcessInfo: async () => ({ ready: { pid: 42, cwd: '/workspace' }, cwd: '/workspace', rows: 24, cols: 80 }),
 			getEnvironment: async () => ({ HOME: '/execution/home', SOURCE: 'execution value' }),
@@ -309,6 +312,7 @@ async function launchWithTerminalRequest(terminals: ITerminalService, argumentsV
 	const workspace = options.workspace ?? resources.add(new TestWorkspaceService({ id: 'test', uri: URI.file('/workspace') }));
 	const unexpectedProcess = async (): Promise<never> => { throw new Error('Fake terminal must not access a PTY'); };
 	const terminalProcesses: ITerminalProcessService = options.terminalProcesses ?? {
+		_serviceBrand: undefined,
 		operatingSystem: OperatingSystem.Linux, onConnectionState: Event.None, getConnectionState: async () => 'ready',
 		getProcessInfo: async () => ({ ready: { pid: 42, cwd: '/workspace' }, cwd: '/workspace', rows: 24, cols: 80 }),
 		getEnvironment: async () => ({}), listProfiles: async () => options.profiles ?? [{ profileId: 'shell', title: 'Shell', isDefault: true }], setAutoReplies: async () => { }, sendSignal: async () => { }, resolveProfile: resolveTerminalProfile,
@@ -322,7 +326,7 @@ async function launchWithTerminalRequest(terminals: ITerminalService, argumentsV
 		[IStorageService, storage],
 		[IDebugAdapterProcessService, processes],
 		[ITerminalService, terminals],
-		[ITaskService, {} as ITaskService],
+		[ITaskService, { _serviceBrand: undefined } as ITaskService],
 		[IAdapterManager, adapters],
 		[ILogService, new NullLoggerService()],
 	));
@@ -331,10 +335,10 @@ async function launchWithTerminalRequest(terminals: ITerminalService, argumentsV
 	services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
 	registerTestExtensionService(resources, services);
 	if (!services.has(IEditorService)) services.registerInstance(IEditorService, { ...emptyEditorServiceState, activeEditor: options.activeResource ? { resource: options.activeResource } : undefined, openEditor: async () => { }, focusActiveEditor() { } } as unknown as import('../../../../services/editor/common/editorService.js').IEditorService);
-	if (!services.has(IEditorGroupsService)) services.registerInstance(IEditorGroupsService, {} as IEditorGroupsService);
-	services.registerInstance(ITerminalContributionService, { terminalProfiles: [], onDidChangeTerminalProfiles: Event.None, ...Disposable.None });
+	if (!services.has(IEditorGroupsService)) services.registerInstance(IEditorGroupsService, { _serviceBrand: undefined } as IEditorGroupsService);
+	services.registerInstance(ITerminalContributionService, { _serviceBrand: undefined, terminalProfiles: [], onDidChangeTerminalProfiles: Event.None, ...Disposable.None });
 	services.registerSingleton(ITerminalProfileService, () => services.createInstance(TerminalProfileService));
-	services.registerInstance(IEnvironmentVariableService, { collections: new Map(), mergedCollection: new MergedEnvironmentVariableCollection(new Map()), onDidChangeCollections: Event.None, refreshCollections: async () => { }, set: () => { }, delete: () => { }, registerCollectionProvider: () => Disposable.None });
+	services.registerInstance(IEnvironmentVariableService, { _serviceBrand: undefined, collections: new Map(), mergedCollection: new MergedEnvironmentVariableCollection(new Map()), onDidChangeCollections: Event.None, refreshCollections: async () => { }, set: () => { }, delete: () => { }, registerCollectionProvider: () => Disposable.None });
 	services.registerSingleton(ITerminalProfileResolverService, () => services.createInstance(BrowserTerminalProfileResolverService));
 	services.registerSingleton(ILifecycleService, () => services.createInstance(DebugTerminalLifecycle, undefined));
 	services.registerSingleton(ITextFileService, () => createTestTextFileService(services.get(IFileService), services.get(IConfigurationService)));

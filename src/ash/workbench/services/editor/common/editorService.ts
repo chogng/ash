@@ -36,6 +36,7 @@ export interface ISaveEditorsResult {
 
 /** Resource-oriented editor operations available to Workbench contributions. */
 export interface IEditorService {
+	readonly _serviceBrand: undefined;
 	readonly onDidActiveEditorChange: Event<void>;
 	readonly onDidVisibleEditorsChange: Event<void>;
 	readonly activeEditor: IResourceEditorInput | undefined;

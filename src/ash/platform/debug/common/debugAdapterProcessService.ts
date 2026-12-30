@@ -1,3 +1,4 @@
+import { Event } from '../../../base/common/event.js';
 import { type IDisposable } from '../../../base/common/lifecycle.js';
 import { type AppServerConnectionState } from '../../agentHost/common/appServerApi.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
@@ -52,6 +53,9 @@ export interface IDebugAdapterProcessReadResult {
 
 /** Platform contract for connection-owned Rust DAP clients and their transports. */
 export interface IDebugAdapterProcessService {
+	readonly _serviceBrand: undefined;
+	/** Whether this host supports the service, independent of the current connection state. */
+	readonly isAvailable: boolean;
 	readWorkspaceState(workspaceId: string, legacy?: DebugWorkspaceState): Promise<DebugWorkspaceResult>;
 	editWorkspaceState(workspaceId: string, revision: number, edits: readonly DebugWorkspaceEdit[]): Promise<DebugWorkspaceResult>;
 
@@ -81,8 +85,8 @@ export interface IDebugAdapterProcessService {
 /** Request pairing and deadlines belong to the Rust client, independently of view reads. */
 export type DebugAdapterResponseResult = { readonly state: 'pending'; } | { readonly state: 'complete'; readonly response: unknown; } | { readonly state: 'failed'; readonly message: string; };
 
-/** Debug composition registers its selected capability; undefined means the host cannot launch DAP processes. */
-export const IDebugAdapterProcessService = createServiceIdentifier<IDebugAdapterProcessService | undefined>('debugAdapterProcessService');
+/** Hosts without a DAP process backend register NullDebugAdapterProcessService. */
+export const IDebugAdapterProcessService = createServiceIdentifier<IDebugAdapterProcessService>('debugAdapterProcessService');
 
 export interface DebugSessionInitializeOptions {
 	readonly publicId: string;
@@ -233,3 +237,34 @@ export interface DebugConsoleEntry {
 	readonly data: unknown;
 }
 export interface DebugConsoleSnapshot { readonly revision: number; readonly entries: readonly DebugConsoleEntry[]; }
+
+async function unavailable(): Promise<never> {
+	throw new Error('This host does not provide the Code debug adapter capability');
+}
+
+export const NullDebugAdapterProcessService: IDebugAdapterProcessService = {
+	_serviceBrand: undefined,
+	isAvailable: false,
+	readWorkspaceState: unavailable,
+	editWorkspaceState: unavailable,
+	prepareSession: unavailable,
+	reserveSession: unavailable,
+	manageSession: unavailable,
+	readConsole: unavailable,
+	start: unavailable,
+	send: unavailable,
+	read: unavailable,
+	close: async () => { },
+	initializeSession: unavailable,
+	completeConfiguration: unavailable,
+	setExceptionBreakpoints: unavailable,
+	setBreakpoints: unavailable,
+	readBreakpoints: unavailable,
+	startInspection: unavailable,
+	readInspection: unavailable,
+	startRequest: unavailable,
+	readResponse: unavailable,
+	acceptInput: unavailable,
+	getConnectionState: async () => 'stopped',
+	onConnectionState: Event.None,
+};

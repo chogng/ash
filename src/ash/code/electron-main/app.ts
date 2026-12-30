@@ -2496,6 +2496,7 @@ export class AshApplication extends Disposable {
 			return ProxyChannel.toService<IPlaywrightService>(browserClient.getChannel('playwright'));
 		});
 		browserServices.registerInstance(IPlaywrightService, {
+			_serviceBrand: undefined,
 			getObservation: async (...args) => playwright.value.getObservation(...args),
 			performAction: async (...args) => playwright.value.performAction(...args),
 			// Cancellation and direct-CDP cleanup must not start an unused worker.

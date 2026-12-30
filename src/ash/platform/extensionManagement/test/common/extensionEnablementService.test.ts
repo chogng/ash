@@ -53,7 +53,7 @@ test('disabled built-ins leave installed execution policy and immutable package 
 		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'one', flushInterval: 0 });
 		using enablement = new GlobalExtensionEnablementService(storage);
 		const catalog = normalizeExtensionCatalog({ generation: 7, diagnostics: [], extensions: ['ash.git', 'user.language'].map((id, index) => ({ id, name: id, publisher: 'test', version: '1', displayName: id, sourceKind: index === 0 ? 'builtIn' : 'user', manifestJson: '{}', manifestSha256: 'sha256:' + 'a'.repeat(64), packageSha256: 'sha256:' + 'b'.repeat(64) })) });
-		const packages = withEnabledBuiltInExtensions({ list: async () => catalog, resources: new ExtensionResourceLoaderService(async request => new TextEncoder().encode(request.path)) }, enablement);
+		const packages = withEnabledBuiltInExtensions({ _serviceBrand: undefined, list: async () => catalog, resources: new ExtensionResourceLoaderService(async request => new TextEncoder().encode(request.path)) }, enablement);
 		let changes = 0;
 		using listener = packages.onDidChange!(() => changes++);
 		await enablement.disableExtension({ id: 'ash.git' });

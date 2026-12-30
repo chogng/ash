@@ -15,6 +15,7 @@ import type {
 export class CommandService
 	extends Disposable
 	implements ICommandService {
+	declare readonly _serviceBrand: undefined;
 	private readonly accessor: ServicesAccessor;
 	private readonly registry: CommandRegistry;
 	private readonly _onWillExecuteCommand = this._register(new Emitter<ICommandEvent>());

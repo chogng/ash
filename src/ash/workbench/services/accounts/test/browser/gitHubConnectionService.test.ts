@@ -24,6 +24,7 @@ for (const host of ['github.com', 'ghe.example']) {
 		const startResult = new Promise<AccountLoginChallenge>(resolve => { finishStart = resolve; });
 		const methods: AccountLoginMethod[] = [];
 		const accounts: IAccountService = {
+			_serviceBrand: undefined,
 			readRateLimits: async () => { throw new Error('Unexpected subscription limit query'); },
 			onDidChangeAccounts: Event.None,
 			onDidCompleteLogin: completed.event,
@@ -40,10 +41,12 @@ for (const host of ['github.com', 'ghe.example']) {
 		const dialogs = disposables.add(new DialogService());
 		services.registerInstance(IDialogService, dialogs);
 		services.registerInstance(ILocalizationService, {
+			_serviceBrand: undefined,
 			whenReady: Promise.resolve(),
 			translate: (_bundle: string, _key: string, fallback: string) => fallback,
 		});
 		services.registerInstance(ILogService, {
+			_serviceBrand: undefined,
 			trace() { }, debug() { }, info() { }, warn() { }, error() { },
 		});
 		const connection = disposables.add(services.createInstance(GitHubConnectionService));

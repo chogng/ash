@@ -35,6 +35,7 @@ export interface AgentToolCatalog {
 
 /** Catalog adapter contract. Tool consumers use ILanguageModelToolsService. */
 export interface IAgentToolCatalogApi {
+	readonly _serviceBrand: undefined;
 	readonly isAvailable: boolean;
 	/** A Session ID limits invalidation to that Session; an absent ID invalidates all views. */
 	readonly onDidChangeTools: Event<string | void>;

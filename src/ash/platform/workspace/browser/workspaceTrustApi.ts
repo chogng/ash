@@ -8,6 +8,7 @@ import type { IWorkspaceTrustApi, WorkspaceTrustCommandResult, WorkspaceTrustPer
 
 export function createDisconnectedWorkspaceTrustApi(unavailable: UnavailableOperation): IWorkspaceTrustApi {
 	return {
+		_serviceBrand: undefined,
 		onDidChangeTrust: Event.None,
 		readWorkspaceDirectory: () => unavailable('workspaceTrust.readWorkspaceDirectory'),
 		readDirectory: () => unavailable('workspaceTrust.readDirectory'),
@@ -28,6 +29,7 @@ export function createAppServerWorkspaceTrustApi(connection: AppServerProtocolCl
 		return { revision: result.revision, generation: result.generation, disposition: result.disposition };
 	};
 	return {
+		_serviceBrand: undefined,
 		onDidChangeTrust: (listener, thisArgs, disposables) => {
 			const subscription = connection.onNotification(event => {
 				if (event.method === 'config/changed') { listener.call(thisArgs, undefined); }

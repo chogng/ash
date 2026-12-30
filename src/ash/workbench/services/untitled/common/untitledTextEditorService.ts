@@ -21,6 +21,7 @@ export interface IExistingUntitledTextEditorOptions extends INewUntitledTextEdit
 
 /** Owns unsaved text identities and their references to the shared text model owner. */
 export interface IUntitledTextEditorService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	readonly onDidCreate: Event<IUntitledTextEditorModel>;
 	readonly onDidChangeLabel: Event<IUntitledTextEditorModel>;
 	readonly onWillDispose: Event<IUntitledTextEditorModel>;
@@ -36,6 +37,7 @@ export interface IUntitledTextEditorService extends IDisposable {
 export const IUntitledTextEditorService = createServiceIdentifier<IUntitledTextEditorService>('untitledTextEditorService');
 
 export class UntitledTextEditorService extends Disposable implements IUntitledTextEditorService {
+	declare readonly _serviceBrand: undefined;
 	private readonly drafts: UntitledFileWorkingCopyManager<UntitledTextEditorModel>;
 	private readonly created = this._register(new Emitter<IUntitledTextEditorModel>());
 	private readonly labelChanged = this._register(new Emitter<IUntitledTextEditorModel>());

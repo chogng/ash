@@ -18,6 +18,7 @@ export function createTestLanguagePackStore(overrides: Partial<ILanguagePackStor
 	let entries: readonly LanguagePackIndexEntry[] = [];
 	const catalogs = new Map<string, LanguagePackCatalog>();
 	return {
+		_serviceBrand: undefined,
 		read: async locale => catalogs.get(locale),
 		write: async catalog => { catalogs.set(catalog.locale, catalog); },
 		readIndex: async () => entries,
@@ -33,6 +34,7 @@ export function createTestLanguagePackStore(overrides: Partial<ILanguagePackStor
 
 export function createEmptyTestLanguagePacks(): ILanguagePackService {
 	return {
+		_serviceBrand: undefined,
 		onDidChange: Event.None, whenReady: Promise.resolve(), catalogs: productLanguagePackCatalogs,
 		getCatalog: async locale => productLanguagePackCatalogs.find(catalog => catalog.locale.toLowerCase() === locale.toLowerCase()),
 		getInstalledLanguages: async () => [], refresh: async () => { },
@@ -51,6 +53,7 @@ export function createTestLocaleService(configuration: IConfigurationService, la
 	services.registerInstance(ILanguagePackService, languagePacks);
 	services.registerInstance(ILanguagePackStore, createTestLanguagePackStore(store));
 	services.registerInstance(IHostService, {
+		_serviceBrand: undefined,
 		focus: async () => { }, setWindowDimmed: async () => { }, getWindows: async () => [], hasFocus: true, onDidChangeFocus: Event.None,
 		reload: async () => { throw new Error('Unexpected reload'); }, restart: async () => { throw new Error('Unexpected restart'); },
 		setDisplayLanguage, openWindow: async () => { }, showToast: async () => ({ supported: false, clicked: false }), getScreenshot: async () => undefined

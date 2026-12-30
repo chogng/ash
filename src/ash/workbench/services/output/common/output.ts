@@ -81,6 +81,7 @@ export interface IOutputChannel extends IDisposable {
 
 /** Window-scoped registry, active selection, and reveal intent for Output. */
 export interface IOutputService {
+	readonly _serviceBrand: undefined;
 	readonly filters: IOutputViewFilters;
 	readonly channels: readonly IOutputChannel[];
 	readonly activeChannel: IOutputChannel | undefined;

@@ -20,6 +20,7 @@ suite('Terminal extension point production pipeline', () => {
 		const manifestSha256 = `sha256:${createHash('sha256').update(manifestJson).digest('hex')}`;
 		let installed = true;
 		const api: IExtensionApi = {
+			_serviceBrand: undefined,
 			resources: new ExtensionResourceLoaderService(async () => assert.fail('The terminal declaration must not read executable resources')),
 			list: async () => ({ generation: installed ? 1 : 2, diagnostics: [], extensions: installed ? [{ id: 'acme.shell', name: 'shell', publisher: 'acme', version: '1.0.0', displayName: 'Shell', sourceKind: 'user', manifestSha256, packageSha256: `sha256:${'a'.repeat(64)}`, manifestJson }] : [] }),
 		};

@@ -22,6 +22,7 @@ export interface McpServerStatusSnapshot {
 
 /** Reads backend-owned lifecycle state without inferring it from installed packages or tool availability. */
 export interface IMcpServerStatusService {
+	readonly _serviceBrand: undefined;
 	readonly isAvailable: boolean;
 	/** The backend provides snapshots, so callers read again when opened or explicitly refreshed. */
 	read(): Promise<McpServerStatusSnapshot>;

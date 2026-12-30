@@ -5,6 +5,7 @@ import { workspaceResourceFromPath } from '../../../../platform/workspace/common
 export const IEditSessionsStorageService = createDecorator<IEditSessionsStorageService>('editSessionsStorageService');
 
 export interface IEditSessionsStorageService {
+	readonly _serviceBrand: undefined;
 	read(repositoryId: string): Promise<EditSessionSlot>;
 	write(repositoryId: string, session: EditSession, expectedRevision: string | undefined): Promise<void>;
 	clear(repositoryId: string, expectedRevision: string): Promise<boolean>;

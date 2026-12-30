@@ -642,6 +642,7 @@ test('Rust session sends one snapshot followed by ordered UTF-16 deltas, includi
 	const opened = new Promise<void>(resolve => release = resolve);
 	const result = (revision: number): SyntaxQueryResult => ({ revision, rows: [], facts: null, brackets: [], parseMs: 1, queryMs: 1, incremental: true });
 	const api: ISyntaxApi = {
+		_serviceBrand: undefined,
 		isAvailable: true, onDidChangeConnection: Event.None,
 		generation: 1,
 		async open(params, analysis) { calls.push({ kind: 'open', params: { ...params, analysis } }); await opened; },
@@ -680,6 +681,7 @@ test('Rust session fails a replaced connection without replaying the old documen
 	let generation = 1;
 	let closed = 0;
 	const api: ISyntaxApi = {
+		_serviceBrand: undefined,
 		isAvailable: true, onDidChangeConnection: Event.None,
 		get generation() { return generation; },
 		async open() { }, async update() { },
@@ -701,6 +703,7 @@ test('Rust session composes an input burst and pipelines highlighting without wa
 	const calls: string[] = [];
 	const releases: (() => void)[] = [];
 	const api: ISyntaxApi = {
+		_serviceBrand: undefined,
 		isAvailable: true, onDidChangeConnection: Event.None,
 		generation: 1,
 		async open() { },
@@ -738,6 +741,7 @@ test('Rust input batches preserve Unicode, overlapping edits, multiple cursors, 
 	let text = '', revision = 0;
 	const updates: number[] = [];
 	const api: ISyntaxApi = {
+		_serviceBrand: undefined,
 		isAvailable: true, onDidChangeConnection: Event.None, generation: 1,
 		async open(params) { text = params.text; revision = params.revision; },
 		async update(params) {
@@ -785,6 +789,7 @@ test('Rust session drops cancelled intermediate queries and unsent edits on disp
 	using model = new TextModel('abc');
 	const calls: string[] = [];
 	const api: ISyntaxApi = {
+		_serviceBrand: undefined,
 		isAvailable: true, onDidChangeConnection: Event.None, generation: 1,
 		async open() { }, async update() { calls.push('update'); },
 		async query(params) { calls.push(`query-${params.revision}`); return { revision: params.revision, rows: [], facts: null, brackets: [], parseMs: 0, queryMs: 0, incremental: true }; },
@@ -818,6 +823,7 @@ test('Rust facts apply text shifts and splices, and recover from a cancelled uno
 	const delta = (revision: number, facts: NonNullable<SyntaxQueryResult['facts']>): SyntaxQueryResult => ({ revision, facts, rows: [], brackets: [], parseMs: 0, queryMs: 0, incremental: true });
 	const empty = { start: 0, deleteCount: 0, items: [] };
 	const api: ISyntaxApi = {
+		_serviceBrand: undefined,
 		isAvailable: true, onDidChangeConnection: Event.None,
 		generation: 1, async open() { }, async update() { }, async close() { },
 		async query(params, signal) { requested.push(params.factsRevision); await Promise.resolve(); signal.throwIfAborted(); return replies.shift()!; },
@@ -880,6 +886,7 @@ test('a large Rust document paints a bounded prefix without certifying it as acc
 	const closed: string[] = [];
 	const full = new DeferredPromise<void>();
 	const api: ISyntaxApi = {
+		_serviceBrand: undefined,
 		isAvailable: true, onDidChangeConnection: Event.None, generation: 1,
 		async open(params) { opened.push([params.documentId, params.text.length]); },
 		async close(params) { closed.push(params.documentId); },
@@ -911,6 +918,7 @@ test('a slow prefix can paint while the full Rust document is opening', async ()
 	const opening = new DeferredPromise<void>();
 	const full = new DeferredPromise<void>();
 	const api: ISyntaxApi = {
+		_serviceBrand: undefined,
 		isAvailable: true, onDidChangeConnection: Event.None, generation: 1,
 		async open(params) {
 			if (params.documentId === 'slow') {
@@ -1201,6 +1209,7 @@ test('an independent structure query waits for acknowledged text without blockin
 	const entered = new DeferredPromise<void>();
 	const calls: string[] = [];
 	const api: ISyntaxApi = {
+		_serviceBrand: undefined,
 		isAvailable: true, generation: 1, onDidChangeConnection: Event.None,
 		async open() { }, async update() { await acknowledged.p; },
 		async query(params, signal) {

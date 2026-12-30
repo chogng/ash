@@ -250,6 +250,7 @@ export interface ExtensionUpdatesSnapshot {
 
 /** Frontend Extensions business capability, independent of distribution and package internals. */
 export interface IExtensionManagementService {
+	readonly _serviceBrand: undefined;
 	recommendationEnvironment(): Promise<ExtensionsRecommendationEnvironment>;
 	searchPage(query: string, options: ExtensionsSearchOptions & { readonly sourceId: string; readonly pageSize: number; readonly cursor?: string; readonly forceRefresh?: boolean; }): Promise<ExtensionsSearchPage>;
 	readonly onDidChangeInstalled: Event<void>;

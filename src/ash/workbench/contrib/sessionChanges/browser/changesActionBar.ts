@@ -29,6 +29,7 @@ interface ChangesBarAction extends IAction {
 export const IChangesPullRequestService = createDecorator<IChangesPullRequestService>('changesPullRequestService');
 
 export interface IChangesPullRequestService {
+	readonly _serviceBrand: undefined;
 	getActions(resource: URI, state: IObservable<IChangesPickerState>, lifetime: DisposableStore): IObservable<readonly IAction[]>;
 }
 

@@ -97,7 +97,9 @@
 	flex: 1 1 20ch;
 }
 
-.ash-workbench-sessions.desktop-chat-source .ash-session-comparison-controls {
+.ash-workbench-sessions
+	.desktop-chat-source
+	> .ash-session-comparison-controls {
 	display: none;
 }
 

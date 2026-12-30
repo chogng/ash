@@ -125,6 +125,7 @@ suite('Tasks command catalog and async service lifetime', () => {
 			const focused: string[] = [];
 			const errors: string[] = [];
 			const tasks: ITaskService = {
+				_serviceBrand: undefined,
 				rerun: async () => undefined,
 				get tasks() { return catalog; }, runs: [], start: () => { throw new Error('Not used'); }, describe: async () => { throw new Error('Not used'); }, getRun: () => undefined, activeRuns: [], lastRun: undefined,
 				onDidChangeTasks: changes.event, onDidStartTask: Event.None, onDidChangeTaskRun: Event.None,

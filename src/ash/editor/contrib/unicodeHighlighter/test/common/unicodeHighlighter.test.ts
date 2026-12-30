@@ -22,6 +22,7 @@ test('ASCII documents do not start a Unicode worker, while unsafe edits still pr
 	using decorations = new TextDecorationCollection<UnicodeHighlight>(model);
 	let requests = 0;
 	const worker: IVersionedEditorWorkerClient = {
+		_serviceBrand: undefined,
 		dispose() { },
 		[Symbol.dispose]() { this.dispose(); },
 		textualSuggest: async () => undefined,
@@ -55,6 +56,7 @@ test('Unicode controller dispatches the latest synchronous version after attach 
 	using decorations = new TextDecorationCollection<UnicodeHighlight>(model);
 	const versions: number[] = [];
 	const worker: IVersionedEditorWorkerClient = {
+		_serviceBrand: undefined,
 		dispose() { },
 		[Symbol.dispose]() { this.dispose(); },
 		textualSuggest: async () => undefined,
@@ -87,6 +89,7 @@ test('typing coalesces Unicode scans and ignores a result from an earlier revisi
 		using decorations = new TextDecorationCollection<UnicodeHighlight>(model);
 		const versions: number[] = [];
 		const worker: IVersionedEditorWorkerClient = {
+			_serviceBrand: undefined,
 			dispose() { },
 			[Symbol.dispose]() { this.dispose(); },
 			textualSuggest: async () => undefined,

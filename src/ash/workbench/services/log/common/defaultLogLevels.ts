@@ -18,6 +18,7 @@ import { localize } from '../../../../nls.js';
 export type DefaultLogLevels = Readonly<{ default: LogLevel; extensions: [string, LogLevel][]; }>;
 export const IDefaultLogLevelsService = createDecorator<IDefaultLogLevelsService>('IDefaultLogLevelsService');
 export interface IDefaultLogLevelsService {
+	readonly _serviceBrand: undefined;
 	readonly defaultLogLevels: DefaultLogLevels;
 	readonly onDidChangeDefaultLogLevels: Event<DefaultLogLevels>;
 	getDefaultLogLevel(extensionId?: string): LogLevel;
@@ -46,6 +47,7 @@ export function parseDefaultLogLevels(value: unknown, fallback: DefaultLogLevels
 }
 
 export class DefaultLogLevelsService extends Disposable implements IDefaultLogLevelsService {
+	declare readonly _serviceBrand: undefined;
 	private state: DefaultLogLevels;
 	private readonly initialized = new WeakSet<ILogger>();
 	private readonly changed = this._register(new Emitter<DefaultLogLevels>());

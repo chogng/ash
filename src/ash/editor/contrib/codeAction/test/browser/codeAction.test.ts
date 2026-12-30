@@ -173,7 +173,7 @@ for (const outcome of ['complete', 'canceled', 'error'] as const) {
 		const container = dom.window.document.querySelector<HTMLElement>('main')!;
 		using services = new InstantiationService();
 		const cues: string[] = [];
-		services.registerInstance(IAccessibilitySignalService, { playSignal: async signal => { cues.push(signal.settingsKey); }, playSignalLoop: () => { throw new Error('Unexpected loop'); } });
+		services.registerInstance(IAccessibilitySignalService, { _serviceBrand: undefined, playSignal: async signal => { cues.push(signal.settingsKey); }, playSignalLoop: () => { throw new Error('Unexpected loop'); } });
 		using editor = createTestCodeEditor({
 			instantiationService: services,
 			container, model, ariaLabel: 'test.ts',

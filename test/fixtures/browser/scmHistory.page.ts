@@ -73,7 +73,7 @@ themes.setColorTheme(lightColorTheme);
 resources.add(bindTestColorTheme(themes, root));
 services.registerInstance(ILayoutService, { mainContainer: root } as ILayoutService);
 services.registerInstance(ICommandService, resources.add(new CommandService(services)));
-services.registerInstance(IProgressService, { withProgress: (_options, task) => task({ report() { } }) });
+services.registerInstance(IProgressService, { _serviceBrand: undefined, withProgress: (_options, task) => task({ report() { } }) });
 services.registerInstance(IMenuService, services.createInstance(MenuService));
 services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
 services.registerInstance(IContextMenuService, resources.add(services.createInstance(BrowserContextMenuService)));

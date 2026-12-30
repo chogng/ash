@@ -26,6 +26,7 @@ interface CanvasSource { readonly url: string; readonly title?: string; readonly
 
 export const IAgentHostCanvasCollection = createServiceIdentifier<IAgentHostCanvasCollection>('agentHostCanvasCollection');
 export interface IAgentHostCanvasCollection extends IAgentCanvasHost {
+	readonly _serviceBrand: undefined;
 	listProviderCanvases(providerId: string): Promise<readonly ICanvasDefinition[] | undefined>;
 	listCanvases(sessionId: string, threadId: string, signal: AbortSignal, providerId?: string): ReturnType<IAgentCanvasHost['listCanvases']>;
 	openCanvasSource(request: IAgentCanvasOpenRequest, signal: AbortSignal, providerId?: string): ReturnType<IAgentCanvasHost['openCanvasSource']>;
@@ -45,6 +46,7 @@ export interface IAgentHostCanvasCollection extends IAgentCanvasHost {
 
 /** A read projection of Main's live pages and the admitted extension fleet. Providers own their web applications. */
 export class AgentHostCanvasCollection extends Disposable implements IAgentHostCanvasCollection {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	private readonly providers = new Map<string, ICanvasProvider>();
 	private readonly suspended = new Map<string, { readonly definition: ICanvasDefinition; readonly providerId: string; }>();

@@ -79,6 +79,7 @@ class ExportFixture extends Disposable {
 		} as IChatSessionNavigationService);
 		this.services.registerInstance(IOutputService, { get channels() { return fixture.channels; } } as unknown as IOutputService);
 		this.services.registerInstance(IChatDebugService, {
+			_serviceBrand: undefined,
 			onDidChangeAvailableSessionResources: Event.None,
 			getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
 			readSession: async sessionId => ({ sessionId, access: 'workspace' as const, title: 'Catalog fixture', status: 'active', manager: { status: 'idle', statusChangedAtUnixMs: 0 }, threads: [{ threadId: 'root', title: 'Root', status: 'active' }] }),
@@ -102,6 +103,7 @@ class ExportFixture extends Disposable {
 			},
 		} as IAppServerApi);
 		this.services.registerInstance(IProgressService, {
+			_serviceBrand: undefined,
 			withProgress: async (_options, task, onDidCancel) => {
 				this.cancel = onDidCancel;
 				return await task({ report: () => { } });
@@ -113,6 +115,7 @@ class ExportFixture extends Disposable {
 			}
 		};
 		this.services.registerInstance(INotificationService, {
+			_serviceBrand: undefined,
 			onDidChangeFilter: Event.None, setFilter: () => { throw new Error('Unexpected filter change'); }, getFilter: () => NotificationsFilter.OFF, getFilters: () => [], removeFilter: () => { }, status: () => ({ close() { } }),
 			notify: () => { throw new Error('Unexpected notification'); },
 			info: message => recordNotification('info', message),

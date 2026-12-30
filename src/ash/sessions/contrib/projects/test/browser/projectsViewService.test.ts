@@ -51,6 +51,7 @@ class ProjectsFixture extends Disposable {
 		} as ISessionEditorWorkingSetService);
 		const scopes = new Map<string, string>();
 		this.services.registerInstance(IProjectService, {
+			_serviceBrand: undefined,
 			addSession: async (project, sessionId) => {
 				const saved = { ...project, sessionIds: [...project.sessionIds, sessionId], sessionCount: project.sessionCount + 1, revision: project.revision + 1 };
 				this.projects = this.projects.map(value => value.id === project.id ? saved : value);
@@ -311,6 +312,7 @@ suite('Projects browsing', () => {
 		const unused = async (): Promise<never> => assert.fail('Duplication must not move or remove the original');
 		fixture.services.registerInstance(IFileService, files);
 		fixture.services.registerInstance(IProjectMaterialFileService, {
+			_serviceBrand: undefined,
 			directory: constObservable(directory), copies, removeCopy: unused, readCopyForTransfer: unused,
 		});
 		const material = { kind: 'file' as const, name: 'Title', resource: URI.file('/unavailable/paper.pdf'), sizeBytes: 5 };
@@ -354,6 +356,7 @@ suite('Projects browsing', () => {
 		};
 		const unused = async (): Promise<never> => assert.fail('Unexpected team operation');
 		fixture.services.registerInstance(ITeamsManagementService, {
+			_serviceBrand: undefined,
 			teams: constObservable([]), read: async id => id === 'source' ? source : destination,
 			addMember: async (team, name, responsibility, role) => destination = {
 				...team, members: [...team.members, { agentId: 'new-advisor', name, responsibility, role: role! }],
@@ -375,6 +378,7 @@ suite('Projects browsing', () => {
 		let fail = true;
 		const unused = async (): Promise<never> => assert.fail('Unexpected memory operation');
 		fixture.services.registerInstance(IMemoriesService, {
+			_serviceBrand: undefined,
 			onDidChange: fixture.changed.event,
 			scopes: unused, readModelMemoryEnabled: unused, setModelMemoryEnabled: unused, setPolicy: unused, readReference: unused, update: unused,
 			list: async (scope, _query, cursor) => {

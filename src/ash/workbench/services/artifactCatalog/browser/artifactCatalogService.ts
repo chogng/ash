@@ -25,6 +25,7 @@ function sameFile(left: ArtifactResource, right: ArtifactResource): boolean {
 
 /** Observable profile catalog. Registering metadata never creates or saves content. */
 export class ArtifactCatalogService extends Disposable implements IArtifactCatalogService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private readonly entries = observableValue<readonly ArtifactResource[]>(this, []);

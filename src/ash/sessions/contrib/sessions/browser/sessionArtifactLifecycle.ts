@@ -42,6 +42,7 @@ async function missing(files: IFileService, resource: URI): Promise<boolean> {
 
 /** Capture ownership before the provider removes the session. A mode switch never transfers ownership. */
 export class SessionArtifactLifecycle extends Disposable implements ISessionArtifactLifecycle {
+	declare readonly _serviceBrand: undefined;
 	private readonly mutations = new Set<string>();
 	private readonly profile: URI;
 	private readonly home: URI;

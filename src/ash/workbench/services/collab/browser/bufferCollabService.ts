@@ -9,6 +9,7 @@ import { IBufferCollabService, type BufferCollabProfile } from '../common/buffer
 import { BufferCollabSession } from './bufferCollabSession.js';
 
 export class BufferCollabService extends Disposable implements IBufferCollabService {
+	declare readonly _serviceBrand: undefined;
 	private readonly sessions = new Map<TextModel, { session: BufferCollabSession; lifetime: DisposableStore; connecting: Promise<void>; }>();
 	private readonly changed = this._register(new Emitter<TextModel>());
 	readonly onDidChange = this.changed.event;

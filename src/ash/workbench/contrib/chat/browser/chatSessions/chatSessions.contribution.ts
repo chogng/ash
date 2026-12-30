@@ -141,6 +141,7 @@ interface PendingSession {
 }
 
 export class ChatSessionsService extends Disposable implements IChatSessionsService {
+	declare readonly _serviceBrand: undefined;
 	readonly itemControllers = observableValue<readonly IChatSessionItemController[]>(this, []);
 	private readonly providers = new Map<string, IChatSessionContentProvider>();
 	private readonly sessions = new ResourceMap<{ session: IChatSession; listeners: DisposableStore; }>();

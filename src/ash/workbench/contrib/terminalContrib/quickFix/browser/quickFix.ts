@@ -17,6 +17,7 @@ export interface ITerminalQuickFixProvider {
 }
 export const ITerminalQuickFixService = createDecorator<ITerminalQuickFixService>('terminalQuickFixService');
 export interface ITerminalQuickFixService {
+	readonly _serviceBrand: undefined;
 	registerQuickFixProvider(id: string, provider: ITerminalQuickFixProvider): IDisposable;
 	provideTerminalQuickFixes(instance: ITerminalInstance, command: ITerminalCommand, signal: AbortSignal): Promise<readonly ITerminalQuickFix[]>;
 }

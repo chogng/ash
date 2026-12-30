@@ -92,6 +92,7 @@ interface ChangeSetList { readonly changeSets: readonly TurnChangeSetSummary[]; 
 
 /** Transport-neutral access to the App Server Turn change ledger. */
 export interface ITurnChangesApi {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<TurnChangesUpdate>;
 	list(params: ThreadTarget): Promise<ChangeSetList>;
 	summary(params: ThreadTarget): Promise<ThreadChangesSummary>;

@@ -93,6 +93,7 @@ class FakeCollabApi implements ICollabApi {
 }
 
 class FakeServerEvents implements IServerEventApi {
+	declare readonly _serviceBrand: undefined;
 	private readonly listeners = new Set<(event: ServerNotification) => void>();
 
 	subscribe(listener: (event: ServerNotification) => void): { dispose(): void; } {

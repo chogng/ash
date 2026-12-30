@@ -43,7 +43,7 @@ suite('AgentHostInputCompletions', () => {
 		let triggers = ['/', '$', '@', '#'];
 		const accepted: unknown[] = [];
 		services.registerInstance(ILanguageFeaturesService, features);
-		services.registerInstance(IAgentHostInputCompletionService, { complete, onDidChangeConnection: connection.event, getTriggerCharacters: () => triggers });
+		services.registerInstance(IAgentHostInputCompletionService, { _serviceBrand: undefined, complete, onDidChangeConnection: connection.event, getTriggerCharacters: () => triggers });
 		services.registerInstance(IWorkspaceContextService, { getWorkspace: () => workspace, onDidChangeWorkspace: changes.event } as unknown as IWorkspaceContextService);
 		const widget = {
 			input: {

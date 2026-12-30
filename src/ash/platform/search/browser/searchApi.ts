@@ -24,6 +24,7 @@ export function createAppServerContentSearchApi(connection: AppServerProtocolCli
 
 export function createAppServerContentSearchConfigurationApi(connection: AppServerProtocolClient): IContentSearchConfigurationService {
 	return {
+		_serviceBrand: undefined,
 		onDidChangeConfig: (listener, thisArgs, disposables) => {
 			const subscription = connection.onNotification(event => {
 				if (event.method === 'config/changed') { listener.call(thisArgs); }
@@ -44,6 +45,7 @@ export function createAppServerContentSearchConfigurationApi(connection: AppServ
 
 export function createDisconnectedContentSearchConfigurationApi(unavailable: UnavailableOperation): IContentSearchConfigurationService {
 	return {
+		_serviceBrand: undefined,
 		onDidChangeConfig: Event.None,
 		read: () => unavailable('contentSearchConfiguration.read'),
 		configure: () => unavailable('contentSearchConfiguration.configure'),

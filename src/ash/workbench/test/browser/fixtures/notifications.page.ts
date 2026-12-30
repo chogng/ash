@@ -89,6 +89,7 @@ services.registerInstance(IStorageService, resources.add(new BrowserStorageServi
 const focusChanges = resources.add(new Emitter<boolean>());
 let focused = true;
 services.registerInstance(IHostService, {
+	_serviceBrand: undefined,
 	focus: async () => { },
 	setWindowDimmed: async () => { },
 	getWindows: async () => [],
@@ -108,6 +109,7 @@ services.registerInstance(ICommandService, resources.add(new CommandService(serv
 services.registerInstance(IMenuService, services.createInstance(MenuService));
 services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
 services.registerInstance(IKeybindingService, {
+	_serviceBrand: undefined,
 	inChordMode: false, onDidUpdateKeybindings: Event.None,
 	getKeybindings: () => [], enableKeybindingHoldMode: () => undefined, registerSchemaContribution: () => Disposable.None,
 	resolveKeybinding() { throw new Error('No keybinding in this fixture'); },
@@ -129,6 +131,7 @@ services.registerInstance(IViewDescriptorService, resources.add(services.createI
 // This host exercises notification progress and owns no pane composite Parts.
 const unexpectedPaneOperation = (): never => { throw new Error('Unexpected pane operation in the notification fixture'); };
 services.registerInstance(IPaneCompositePartService, {
+	_serviceBrand: undefined,
 	onDidPaneCompositeOpen: Event.None,
 	onDidPaneCompositeClose: Event.None,
 	getOrCreatePaneComposite: unexpectedPaneOperation,

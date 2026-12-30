@@ -25,6 +25,7 @@ function fixture() {
 	let retired = false;
 	let active = { ...state };
 	const backend: IAgentVoiceService = {
+		_serviceBrand: undefined,
 		isAvailable: true, get state() { return active; }, onDidChange: changed.event, onDidRequestTask: tasks.event,
 		async getOptions() { calls.push('options'); return [{ connectionId: 'model-connection', name: 'Remote', defaultModel: 'model', models: [] }]; },
 		async start(source, selection, signal) { calls.push({ source, selection, signal }); return { ...active, ...source }; },

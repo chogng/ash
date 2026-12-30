@@ -26,6 +26,7 @@ suite('InlineEditInputBox', () => {
 			},
 			onFinish: (value, success, restoreFocus) => { finished.push({ value, success, restoreFocus }); },
 		}, { ...inlineRenameOptions, ariaLabel: 'Name', keepDraftOnBlurAfterError }, {
+			_serviceBrand: undefined,
 			contextMenuStyle: 'custom',
 			onDidShowContextMenu: Event.None,
 			onDidHideContextMenu: Event.None,

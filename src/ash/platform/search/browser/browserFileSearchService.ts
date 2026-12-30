@@ -14,6 +14,7 @@ const inventoryLifetime = 15_000;
 
 /** Discovers only browser-granted resources when this runtime has no App Server. */
 export class BrowserFileSearchService extends Disposable implements IFileSearchService {
+	declare readonly _serviceBrand: undefined;
 	private readonly inventories = new Map<string, {
 		readonly resources: DisposableStore;
 		readonly paths: { path: string; resource: URI; }[];
@@ -23,8 +24,8 @@ export class BrowserFileSearchService extends Disposable implements IFileSearchS
 	}>();
 
 	constructor(
-		@IFileService private readonly files: Pick<IFileService, 'readDirectory' | 'stat' | 'watch' | 'onDidChangeFiles' | 'onDidChangeFileSystemProviderRegistrations'>,
-		@IWorkspaceContextService workspace: Pick<IWorkspaceContextService, 'onDidChangeWorkspace' | 'onDidChangeWorkspaceFolders'>,
+		@IFileService private readonly files: Pick<IFileService, '_serviceBrand' | 'readDirectory' | 'stat' | 'watch' | 'onDidChangeFiles' | 'onDidChangeFileSystemProviderRegistrations'>,
+		@IWorkspaceContextService workspace: Pick<IWorkspaceContextService, '_serviceBrand' | 'onDidChangeWorkspace' | 'onDidChangeWorkspaceFolders'>,
 	) {
 		super();
 		this._register(files.onDidChangeFileSystemProviderRegistrations(() => this.clearInventories()));

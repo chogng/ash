@@ -31,7 +31,7 @@ export class NativeChatPaneFactory extends Disposable {
 			model = this.instantiateModel(scope, selection);
 			const inputModel = model;
 			const inputs = scope.createInstance(ReplyChatInputFactory);
-			const pane = scope.createInstance<NativeChatWidget<AshChatModel>>(NativeChatWidget, container, panelId, model, createNewSession,
+			const pane = scope.createInstance(NativeChatWidget<AshChatModel>, container, panelId, model, createNewSession,
 				(inputContainer: HTMLElement, delegate: ChatInputDelegate) => inputs.createSessionInput(inputContainer, delegate, inputModel, owner));
 			owner.add(scope.createInstance(SessionArtifacts, pane, model));
 			return new ScopedSessionConversationPane(pane, owner, model);

@@ -80,7 +80,7 @@ import { extensionMenuId } from '../../../src/ash/workbench/services/actions/com
 import { Lxicon } from '../../../src/ash/base/common/lxicons.js';
 import { setIconResolver } from '../../../src/ash/base/browser/ui/lxicons/lxicon.js';
 import { getIconDefinition } from '../../../src/ash/platform/theme/common/iconRegistry.js';
-import { IMessageHistoryService, type MessageHistoryEntry, type MessageHistoryQuery } from '../../../src/ash/platform/messageHistory/common/messageHistory.js';
+import { IMessageHistoryService, NullMessageHistoryService, type MessageHistoryEntry, type MessageHistoryQuery } from '../../../src/ash/platform/messageHistory/common/messageHistory.js';
 import '../../../src/ash/workbench/contrib/chat/browser/chat.shared.contribution.js';
 import { ILanguageModelToolsService } from '../../../src/ash/workbench/contrib/chat/common/tools/languageModelToolsService.js';
 import { IInstructionService } from '../../../src/ash/platform/instructions/common/instructionService.js';
@@ -163,7 +163,7 @@ import { TestNotificationService } from './notificationFixture.js';
 import { IConfigurationService } from '../../../src/ash/platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../src/ash/platform/configuration/common/inMemoryConfigurationService.js';
 import { ILanguageModelsService } from '../../../src/ash/workbench/contrib/chat/common/languageModels.js';
-import { IVoiceCodeTranscriptionBackendService } from '../../../src/ash/platform/dictation/common/dictation.js';
+import { IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService } from '../../../src/ash/platform/dictation/common/dictation.js';
 import { ISpeechService } from '../../../src/ash/workbench/contrib/speech/common/speechService.js';
 import { SpeechService } from '../../../src/ash/workbench/contrib/speech/browser/speechService.js';
 import { createTestDictationBackend, installTestDictationAudio, registerTestVoiceInputServices } from '../../../src/ash/workbench/test/common/testDictationServices.js';
@@ -294,6 +294,7 @@ services.registerInstance(IFileDialogService, {
 } as unknown as IFileDialogService);
 services.registerSingleton(IWebviewService, () => services.createInstance(WebviewService));
 services.registerInstance(IAppServerRemoteAgentService, {
+	_serviceBrand: undefined,
 	connection: undefined, connectionState: undefined,
 	onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None,
 	reconnect: async () => { throw new Error('This fixture has no remote connection'); },
@@ -318,6 +319,8 @@ const historyData = (query: MessageHistoryQuery) => {
 	return { entries, nextBefore: matches.length > 2 ? entries.at(-1)!.id : undefined };
 };
 services.registerInstance(IMessageHistoryService, historyEnabled ? {
+	_serviceBrand: undefined,
+	isAvailable: true,
 	append: async submission => {
 		historyWrites.push(submission.text);
 		const entry = { ...submission, id: String(Number(historyEntries[0]?.id ?? 0) + 1), submittedAtMs: 4 };
@@ -333,15 +336,15 @@ services.registerInstance(IMessageHistoryService, historyEnabled ? {
 		return historyData(query);
 	},
 	clear: async () => { historyEntries = []; },
-} : undefined);
+} : NullMessageHistoryService);
 const destinations = document.createElement('output');
 destinations.setAttribute('aria-label', 'Opened sources');
 destinations.textContent = '[]';
 document.body.append(destinations);
 const recordDestination = (value: unknown): void => { destinations.textContent = JSON.stringify([...JSON.parse(destinations.textContent!), value]); };
 services.registerInstance(IThemeService, theme);
-services.registerInstance(IResourceIconRenderer, { onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
-services.registerInstance(IOpenerService, { open: async (resource, options) => { recordDestination({ resource: resource.toString(), options }); return true; } } as IOpenerService);
+services.registerInstance(IResourceIconRenderer, { _serviceBrand: undefined, onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
+services.registerInstance(IOpenerService, { _serviceBrand: undefined, open: async (resource, options) => { recordDestination({ resource: resource.toString(), options }); return true; } } as IOpenerService);
 services.registerInstance(ICommandService, { executeCommand: async (id: string, resource?: unknown) => { if (id === 'history.showPrevious' || id === 'history.showNext' || id === 'ash.chat.input.attach' || id === AGENTS_VOICE_TOGGLE_MUTE_COMMAND_ID || id === 'workbench.action.chat.askInSideChat' || id === 'workbench.action.chat.submit' || id === 'workbench.action.chat.cancel' || id === 'workbench.action.chat.queueMessage' || id === 'workbench.action.chat.steerWithMessage' || id === 'git.getRepositoryContexts' || id === 'editor.action.openLink' || id === 'editor.action.showHover' || id === 'editor.action.selectAll' || id === 'workbench.action.chat.attachSelection' || id === 'workbench.action.screenshot.capture' || id === 'workbench.action.chat.attachScreenshot' || id === 'undo' || id === 'redo') { return CommandsRegistry.getCommand(id)!(services, resource); } recordDestination({ command: id, ...(resource !== undefined ? { resource: URI.isUri(resource) ? resource.toString() : resource } : {}) }); } } as unknown as ICommandService);
 services.registerInstance(IImageResizeService, services.createInstance(ImageResizeService));
 const contextKeys = resources.add(new ContextKeyService());
@@ -402,6 +405,7 @@ const footerStatus = new URLSearchParams(location.search).has('footerStatus')
 const png = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DQAAAEgQGALFXOsAAAAABJRU5ErkJggg=='), character => character.charCodeAt(0));
 let screenshotClipboard: Uint8Array | undefined;
 services.registerInstance(IClipboardService, {
+	_serviceBrand: undefined,
 	triggerPaste: () => undefined,
 	read: async () => [],
 	readFindText: async () => '',
@@ -420,9 +424,10 @@ services.registerInstance(IHostService, {
 	hasFocus: true, onDidChangeFocus: Event.None, restart: async () => { }, reload: async () => { }, openWindow: async () => { },
 	showToast: async () => ({ supported: false, clicked: false }),
 	...(new URLSearchParams(location.search).has('imageApp') ? {
+		_serviceBrand: undefined,
 		openImage: async () => { throw new Error('Unexpected external image open'); },
 		listImageOpeningApplications: async () => [{ id: 'photos', name: 'Photos', isDefault: true, icon: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' }],
-	} : {}),
+	} : { _serviceBrand: undefined }),
 	async getScreenshot() {
 		screenshotCalls++;
 		screenshotVisibleOverlays.push([...document.querySelectorAll('dialog[open], [role="dialog"]')].filter(element => element.checkVisibility()).length);
@@ -464,6 +469,7 @@ services.registerInstance(ISessionProviderScopeService, {
 services.registerSingleton(ILanguageModelToolsService, () => createToolsService(!scopedTools && !new URLSearchParams(location.search).has('noTools')));
 const instructionWaiters: (() => void)[] = [];
 services.registerInstance(IInstructionService, {
+	_serviceBrand: undefined,
 	isAvailable: !new URLSearchParams(location.search).has('noInstructions'),
 	list: async sessionId => {
 		if (sessionId !== 'active-session') { throw new Error('Unexpected instruction session'); }
@@ -481,6 +487,7 @@ const referenceConversations = () => [
 	{ providerId: 'local', sessionId: 'previous-session', threadId: 'previous-thread', title: 'Earlier design' },
 ];
 services.registerInstance(IChatSessionNavigationService, {
+	_serviceBrand: undefined,
 	createNewConversation: () => { throw new Error('Unexpected draft creation'); },
 	revision: 0,
 	getActiveConversation: () => ({ sessionId: 'active-session', threadId: 'active-thread' }),
@@ -538,7 +545,7 @@ services.registerSingleton(IDiffProviderFactoryService, () => services.createIns
 services.registerSingleton(IDiffService, () => services.createInstance(DiffService));
 services.registerSingleton(ILinkPresentationService, () => services.createInstance(LinkPresentationService));
 services.registerSingleton(ISessionSummaryHoverService, () => services.createInstance(SessionSummaryHoverService));
-services.registerInstance(ILabelService, { getUriLabel: resource => resource.scheme === 'file' ? resource.fsPath : resource.toString() } as ILabelService);
+services.registerInstance(ILabelService, { _serviceBrand: undefined, getUriLabel: resource => resource.scheme === 'file' ? resource.fsPath : resource.toString() } as ILabelService);
 services.registerSingleton(IContextMenuService, () => new BrowserContextMenuService(
 	services.get(IMenuService), contextKeys,
 	{ lookupKeybinding: () => undefined } as unknown as IKeybindingService,
@@ -615,6 +622,7 @@ if (hiddenSelectedModel) {
 }
 let automatic = false;
 services.registerInstance(ILanguageModelsService, {
+	_serviceBrand: undefined,
 	readApprovalReviewModel: async () => ({ type: 'automatic' }),
 	setApprovalReviewModel: async () => { },
 	onDidChangeModels: modelChanged.event,
@@ -674,6 +682,7 @@ let voiceStarts = 0;
 let voiceStops = 0;
 let dictationCancelled = 0;
 const voice: IAgentVoiceService = {
+	_serviceBrand: undefined,
 	get isAvailable() { return voiceAvailable; }, get state() { return voiceState; },
 	onDidChange: voiceChanges.event, onDidRequestTask: Event.None,
 	getOptions: async () => [],
@@ -717,7 +726,7 @@ services.registerInstance(IVoiceCodeTranscriptionBackendService, dictationFixtur
 			cancel: async () => { dictationCancelled++; finishDictation?.({ text: '' }); },
 		};
 	},
-}) : undefined);
+}) : NullVoiceCodeTranscriptionBackendService);
 services.registerSingleton(IImageEditorService, () => services.createInstance(BrowserImageEditorService));
 services.registerSingleton(IScreenshotToolService, () => services.createInstance(ScreenshotToolService));
 services.registerSingleton(ISpeechService, () => services.createInstance(SpeechService));
@@ -726,7 +735,7 @@ const notifications = resources.add(new TestNotificationService());
 services.registerInstance(INotificationService, notifications);
 const quickInput = resources.add(new TestQuickInputService({ instantiationService: services, container: document.body }));
 services.registerInstance(IQuickInputService, quickInput);
-services.registerInstance(IHistoryService, { getHistory: () => [{ resource: URI.file('/workspace/closed.ts') }], remove() { }, goBack: async () => { }, goForward: async () => { }, reopenLastClosedEditor: async () => { } } satisfies IHistoryService);
+services.registerInstance(IHistoryService, { _serviceBrand: undefined, getHistory: () => [{ resource: URI.file('/workspace/closed.ts') }], remove() { }, goBack: async () => { }, goForward: async () => { }, reopenLastClosedEditor: async () => { } } satisfies IHistoryService);
 const openedEditors = document.createElement('output');
 openedEditors.setAttribute('aria-label', 'Opened editor count');
 openedEditors.textContent = '0';
@@ -822,13 +831,13 @@ const root = URI.file('/workspace');
 services.registerInstance(IWorkspaceContextService, resources.add(new TestWorkspaceService({ id: 'workspace', folders: [{ id: 'workspace', index: 0, uri: root, name: 'workspace' }] })));
 const terminalHost = document.createElement('div');
 document.body.append(terminalHost);
-services.registerInstance(IAccessibilitySignalService, { playSignal: async () => { }, playSignalLoop: () => Disposable.None });
+services.registerInstance(IAccessibilitySignalService, { _serviceBrand: undefined, playSignal: async () => { }, playSignalLoop: () => Disposable.None });
 if (hasContextSources) services.registerInstance(ITerminalConfigurationService, resources.add(services.createInstance(TerminalConfigurationService)));
 if (hasContextSources) {
 	services.registerInstance(ILoggerService, resources.add(new NullLoggerService()));
 	services.registerSingleton(ITerminalLogService, () => services.createInstance(TerminalLogService));
 }
-if (hasContextSources) services.registerInstance(IHoverService, resources.add(new HoverService(services.get(IConfigurationService), services.get(IContextViewService), { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } })));
+if (hasContextSources) services.registerInstance(IHoverService, resources.add(new HoverService(services.get(IConfigurationService), services.get(IContextViewService), { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } })));
 const terminalScreen = hasContextSources ? resources.add(services.createInstance(XtermTerminal, terminalHost, terminalInstance)) : undefined;
 terminalScreen?.write(`\x1b[32m${terminalSource}\x1b[0m\r\n`);
 const terminalInstances = hasContextSources ? [terminalInstance] : [];
@@ -914,6 +923,7 @@ services.registerInstance(IFileSearchService, resources.add(services.createInsta
 const hostInputCompletions = new URLSearchParams(location.search).has('hostInputCompletions');
 const hostCompletionRequests: { text: string; offset: number; }[] = [];
 services.registerInstance(IAgentHostInputCompletionService, {
+	_serviceBrand: undefined,
 	onDidChangeConnection: Event.None, getTriggerCharacters: () => hostInputCompletions ? ['@', '#'] : [],
 	complete: async (request, signal) => {
 		if (!hostInputCompletions) return [];
@@ -939,8 +949,9 @@ services.registerInstance(IAgentHostInputCompletionService, {
 });
 // Attachment Quick Access uses the same file-query owner as Search. This fixture
 // has no shared file models or content query scenario.
-services.registerInstance(IContentSearchService, { search: async () => { throw new Error('Chat context fixture does not run content searches'); } });
+services.registerInstance(IContentSearchService, { _serviceBrand: undefined, search: async () => { throw new Error('Chat context fixture does not run content searches'); } });
 services.registerInstance(IFileTextModelService, {
+	_serviceBrand: undefined,
 	...Disposable.None,
 	onDidChangeEncoding: Event.None, onModelAdded: Event.None, onModelRemoved: Event.None, onModelLanguageChanged: Event.None,
 	onDidRequestLanguageFeatures: Event.None,
@@ -967,6 +978,7 @@ resources.add(notifications.model.onDidAdd(item => { errorOutput.textContent = i
 
 if (new URLSearchParams(location.search).has('contextHover') || new URLSearchParams(location.search).has('inlineCode')) {
 	const hover = services.has(IHoverService) ? services.get(IHoverService) : resources.add(new HoverService(services.get(IConfigurationService), services.get(IContextViewService), {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom',
 		showContextMenu: () => { }, hideContextMenu: () => { }, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 	}));
@@ -1088,6 +1100,7 @@ part = resources.add(inputServices.createInstance(ChatInputPart, document.queryS
 	renderCompactControls: draftProject ? (hosts: ChatInputControlHosts) => {
 		inputServices.registerInstance(IProjectService, createDisconnectedRendererApi().projects);
 		inputServices.registerInstance(IProjectsViewService, {
+			_serviceBrand: undefined,
 			state: constObservable<ProjectsState>({
 				scope: 'chat',
 				projects: [{ id: 'notes', name: 'Notes', revision: 1, archived: false, sessionCount: 0 }],
@@ -1104,7 +1117,7 @@ part = resources.add(inputServices.createInstance(ChatInputPart, document.queryS
 		} satisfies ChatDraftProjectPickerSource);
 	} : undefined,
 	agentPicker: cowork || sessionsComposer ? 'hidden' : 'visible',
-	modelPickerPosition: sessionsComposer ? 'inline' : cowork ? 'trailing' : 'leading',
+	modelPickerPosition: sessionsComposer ? 'inline' : 'leading',
 	configureModelInMenu: new URLSearchParams(location.search).has('modelMenuConfiguration'),
 	chatModelSlider,
 	renderSecondaryToolbar: !cowork && !sessionsComposer,

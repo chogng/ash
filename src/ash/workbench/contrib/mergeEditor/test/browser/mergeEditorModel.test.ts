@@ -8,6 +8,7 @@ import { MergeEditorModel } from '../../browser/model/mergeEditorModel.js';
 
 const computer = new DefaultLinesDiffComputer();
 const diffService: IDiffService = {
+	_serviceBrand: undefined,
 	createComputationService: () => ({
 		onDidChange: Event.None,
 		computeDiff: async (original, modified, options) => {

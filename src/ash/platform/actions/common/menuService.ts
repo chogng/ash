@@ -29,10 +29,13 @@ import {
 
 /** Resolves registered menu contributions for one workbench context. */
 export class MenuService implements IMenuService {
+	declare readonly _serviceBrand: undefined;
 	private readonly hidden: MenuHiddenStates;
 	private readonly commandService: ICommandService;
 	private readonly contextKeyService: IContextKeyService;
 
+	constructor(commandService: ICommandService, contextKeyService: IContextKeyService, storage: IStorageService);
+	constructor(commandService: ICommandService, contextKeyService: IContextKeyService);
 	constructor(
 		@ICommandService commandService: ICommandService,
 		@IContextKeyService contextKeyService: IContextKeyService,

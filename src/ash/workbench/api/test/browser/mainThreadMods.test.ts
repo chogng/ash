@@ -57,6 +57,7 @@ test('Mod commands belong to the declared worker, dispatch only explicit events 
 	} as unknown as IExtensionHostApi, {
 		getExtensionPointContributions: () => [{ description: { id: 'test.mod', sourceKind: 'builtIn', packageSha256: 'digest' }, value: [{ id: 'counter', commands: ['count'] }] }],
 	} as unknown as IExtensionService, slash, {
+		_serviceBrand: undefined,
 		slots: ['abovePrompt'], registerSlot: () => { throw new Error('Unexpected slot registration'); },
 		registerHomeEffect: () => { throw new Error('Unexpected home effect'); },
 		capture: () => async placement => { placed.push(placement); },
@@ -115,6 +116,7 @@ test('dynamic Mod choices use the owning registration, discard UI effects and st
 			value: [{ id: 'places', commands: [command] }],
 		}],
 	} as unknown as IExtensionService, slash, {
+		_serviceBrand: undefined,
 		slots: ['abovePrompt'], registerSlot: () => { throw new Error('Unexpected slot registration'); },
 		registerHomeEffect: () => { throw new Error('Unexpected home effect'); },
 		capture: () => { throw new Error('Completion must not place a view'); },
@@ -204,6 +206,7 @@ test('an attested plugin can show only one view and loses it when access is with
 	} as unknown as IExtensionHostApi, {
 		getExtensionPointContributions: () => enabled ? [{ description, value: [{ id: 'counter', commands: [command] }] }] : [],
 	} as unknown as IExtensionService, slash, {
+		_serviceBrand: undefined,
 		slots: ['pane', 'titlebar', 'statusLine'], registerSlot: () => { throw new Error('Unexpected slot registration'); },
 		registerHomeEffect: () => { throw new Error('Unexpected home effect'); },
 		capture: () => async placement => { placements.push(placement); },

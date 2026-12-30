@@ -516,6 +516,7 @@ function createFixture(text: string, anchor = new Position((0) + 1, (0) + 1), ac
 }
 
 class TestHistoryStorageService implements IStorageService {
+	declare readonly _serviceBrand: undefined;
 	public readonly onDidChangeValue = Event.None;
 	public readonly onWillSaveState = Event.None;
 

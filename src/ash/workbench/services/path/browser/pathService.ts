@@ -14,6 +14,7 @@ import { IWorkspaceContextService } from '../../../../platform/workspace/common/
 
 /** Reads connection-owned host facts without caching a second copy of them. */
 export class BrowserPathService implements IPathService {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		@IAppServerApi private readonly appServer: IAppServerApi,
 		@IWorkbenchEnvironmentService private readonly environment: IWorkbenchEnvironmentService,

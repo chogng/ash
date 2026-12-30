@@ -8,6 +8,7 @@ import { localize } from '../../../../nls.js';
 import type { ArtifactCard, ArtifactCatalogSource } from '../../artifact/browser/artifactCatalog.js';
 
 export interface IArtifactProjectService extends ArtifactCatalogSource {
+	readonly _serviceBrand: undefined;
 	save(folder: URI, mode: 'link' | 'copy'): Promise<boolean>;
 	folder(id: string): Promise<URI>;
 }
@@ -15,6 +16,7 @@ export interface IArtifactProjectService extends ArtifactCatalogSource {
 export const IArtifactProjectService = createServiceIdentifier<IArtifactProjectService>('projectArtifacts');
 
 export class ArtifactProjectService implements IArtifactProjectService {
+	declare readonly _serviceBrand: undefined;
 	private readonly channel;
 	readonly cards = observableValue<readonly ArtifactCard[]>('projectCards', []);
 	readonly error = observableValue<string | undefined>('projectError', undefined);

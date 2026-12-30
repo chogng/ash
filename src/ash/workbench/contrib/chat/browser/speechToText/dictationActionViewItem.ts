@@ -94,7 +94,7 @@ export class DictationControls extends Disposable {
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IKeybindingService private readonly keybindings: IKeybindingService,
 		@IContextMenuService private readonly contextMenus: IContextMenuService,
-		@IVoiceCodeTranscriptionBackendService private readonly backend: IVoiceCodeTranscriptionBackendService | undefined,
+		@IVoiceCodeTranscriptionBackendService private readonly backend: IVoiceCodeTranscriptionBackendService,
 		@ISpeechService private readonly speechProviders: ISpeechService,
 		@IChatSpeechToTextService private readonly speech: IChatSpeechToTextService,
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,

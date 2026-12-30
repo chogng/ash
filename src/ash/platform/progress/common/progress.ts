@@ -66,11 +66,12 @@ export const emptyProgressRunner = Object.freeze<IProgressRunner>({
 });
 
 /** Progress in the editor group that created the pane. */
-export interface IEditorProgressService extends IProgressIndicator { }
+export interface IEditorProgressService extends IProgressIndicator { readonly _serviceBrand: undefined; }
 export const IEditorProgressService = createServiceIdentifier<IEditorProgressService>('editorProgressService');
 
 /** Presentation follows the producer's Promise; cancellation requests do not settle it. */
 export interface IProgressService {
+	readonly _serviceBrand: undefined;
 	withProgress<R>(
 		options: IProgressOptions | IProgressWindowOptions | IProgressNotificationOptions | IProgressCompositeOptions,
 		task: (progress: IProgress<IProgressStep>) => Promise<R>,

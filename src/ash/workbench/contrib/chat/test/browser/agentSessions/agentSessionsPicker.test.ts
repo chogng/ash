@@ -41,6 +41,7 @@ test('Workbench history renders a borrowed host catalog without Session services
 		});
 		let items = [entry('host-a', 'Alpha', 'Build A'), entry('host-b', 'Alpha', 'Build B')];
 		services.registerInstance(IAgentSessionsService, {
+			_serviceBrand: undefined,
 			getSession: resource => items.find(item => item.resource.toString() === resource.toString()),
 			model: {
 				onDidChangeSessions: changes.event,

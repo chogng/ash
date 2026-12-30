@@ -42,6 +42,7 @@ test('Workbench text search reads current models, suppresses zero-match disk res
 	services.registerSingleton(IFileSearchService, () => new BrowserFileSearchService(fixture.files, workspace));
 	services.registerInstance(IFileTextModelService, fixture.models);
 	services.registerInstance(IContentSearchService, {
+		_serviceBrand: undefined,
 		async search(folder, _query, options) {
 			options?.onProgress?.([{ ...content, dirId: folder.id }]);
 			return { resultCount: 1, limitHit: false, error: undefined };
@@ -73,7 +74,7 @@ test('Workbench model results obey includes, parent excludes, case and multiline
 	using reference = await fixture.models.acquire({ resource: nested }, new AbortController().signal);
 	using workspace = new TestWorkspaceService({ id: 'workspace', folders: folders.slice(0, 1) });
 	using discovery = new BrowserFileSearchService(fixture.files, workspace);
-	using service = createSearchService({ async search() { return { resultCount: 0, limitHit: false, error: undefined }; } }, workspace, fixture.models, discovery);
+	using service = createSearchService({ _serviceBrand: undefined, async search() { return { resultCount: 0, limitHit: false, error: undefined }; } }, workspace, fixture.models, discovery);
 	const builder = new QueryBuilder();
 	const textQuery = builder.text({ pattern: 'first\nsecond', isRegExp: true, isCaseSensitive: true }, [folders[0]!.uri], { includePattern: 'src/**' });
 	const result = new SearchResultImpl(folders);
@@ -115,6 +116,7 @@ test('an exact Workbench budget remains complete when no additional occurrence e
 	using workspace = new TestWorkspaceService({ id: 'workspace', folders: folders.slice(0, 1) });
 	using discovery = new BrowserFileSearchService(fixture.files, workspace);
 	using service = createSearchService({
+		_serviceBrand: undefined,
 		async search(_folder, _query, options) {
 			options?.onProgress?.([content]);
 			return { resultCount: 1, limitHit: false, error: undefined };
@@ -129,7 +131,7 @@ test('whole-word model search excludes longer and Unicode-adjacent words', async
 	using reference = await fixture.models.acquire({ resource }, new AbortController().signal);
 	using workspace = new TestWorkspaceService({ id: 'workspace', folders: folders.slice(0, 1) });
 	using discovery = new BrowserFileSearchService(fixture.files, workspace);
-	using service = createSearchService({ async search() { return { resultCount: 0, limitHit: false, error: undefined }; } }, workspace, fixture.models, discovery);
+	using service = createSearchService({ _serviceBrand: undefined, async search() { return { resultCount: 0, limitHit: false, error: undefined }; } }, workspace, fixture.models, discovery);
 	const complete = await service.textSearch(new QueryBuilder().text({ ...pattern, isWordMatch: true }, [folders[0]!.uri]));
 	assert.deepEqual(complete.results[0]!.results!.flatMap(match => match.rangeLocations.map(location => location.source.startColumn)), [8, 32]);
 });
@@ -140,6 +142,7 @@ test('overlapping roots count and publish a source occurrence once', async () =>
 	using workspace = new TestWorkspaceService({ id: 'workspace', folders: [folders[0]!, nested] });
 	using discovery = new BrowserFileSearchService(fixture.files, workspace);
 	using service = createSearchService({
+		_serviceBrand: undefined,
 		async search(folder, _query, options) {
 			options?.onProgress?.([{ ...content, path: folder.id === 'first' ? 'src/main.ts' : 'main.ts' }]);
 			return { resultCount: 1, limitHit: false, error: undefined };
@@ -178,7 +181,7 @@ test('Workbench search requires model registration and localizes an empty worksp
 	using fixture = new BulkEditTestServices([]);
 	using workspace = new TestWorkspaceService({ id: 'empty', folders: [] });
 	using services = new InstantiationService();
-	services.registerInstance(IContentSearchService, { async search() { assert.fail('no directory to search'); } });
+	services.registerInstance(IContentSearchService, { _serviceBrand: undefined, async search() { assert.fail('no directory to search'); } });
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerSingleton(IFileSearchService, () => new BrowserFileSearchService(fixture.files, workspace));
 	assert.throws(() => services.createInstance(SearchService), /fileTextModelService/);
@@ -201,7 +204,7 @@ test('explicit open resources search outside the workspace without disk access a
 	using outsideReference = await fixture.models.acquire({ resource: outside, initialText: 'needle' }, new AbortController().signal);
 	using workspace = new TestWorkspaceService({ id: 'empty', folders: [] });
 	using discovery = new BrowserFileSearchService(fixture.files, workspace);
-	using service = createSearchService({ async search() { assert.fail('extra resources must only read existing models'); } }, workspace, fixture.models, discovery);
+	using service = createSearchService({ _serviceBrand: undefined, async search() { assert.fail('extra resources must only read existing models'); } }, workspace, fixture.models, discovery);
 	const textQuery = new QueryBuilder().text(pattern, [], { extraFileResources: [draft, outside], maxResults: 3 });
 	const result = new SearchResultImpl([]);
 	const complete = await service.textSearch(textQuery, CancellationToken.None, progress => {
@@ -230,6 +233,7 @@ test('Workbench file search ranks all roots before its global limit and keeps gl
 	using workspace = new TestWorkspaceService({ id: 'workspace', folders });
 	const calls: string[] = [];
 	const provider: IFileSearchService = {
+		_serviceBrand: undefined,
 		async fuzzy(directory, query) {
 			calls.push(directory.target.type === 'workspace' ? directory.target.dirId : 'session');
 			assert.equal(query.query, 'main');
@@ -243,7 +247,7 @@ test('Workbench file search ranks all roots before its global limit and keeps gl
 			return { matches: [{ path: 'main.ts', resource: URI.joinPath(directory.resource, 'main.ts') }], totalMatches: 1 };
 		},
 	};
-	using service = createSearchService({ async search() { assert.fail('file query must not search contents'); } }, workspace, fixture.models, provider);
+	using service = createSearchService({ _serviceBrand: undefined, async search() { assert.fail('file query must not search contents'); } }, workspace, fixture.models, provider);
 	const complete = await service.fileSearch(new QueryBuilder().file(folders.map(folder => folder.uri), { filePattern: ' main ', sortByScore: true, maxResults: 2 }));
 	assert.deepEqual(complete.results.map(file => file.resource.toString()), [URI.joinPath(folders[1]!.uri, 'main.ts').toString(), resource.toString()]);
 	assert.equal(complete.limitHit, true);
@@ -262,6 +266,7 @@ test('Workbench file search deduplicates overlapping roots and cancellation reje
 	let pending = false;
 	let calls = 0;
 	const provider: IFileSearchService = {
+		_serviceBrand: undefined,
 		async glob() { assert.fail('fuzzy query must not use glob'); },
 		async fuzzy(directory, _query, signal) {
 			calls++;
@@ -270,7 +275,7 @@ test('Workbench file search deduplicates overlapping roots and cancellation reje
 			return { matches: [{ path, score: 10, resource: URI.joinPath(directory.resource, path) }], totalMatches: 1 };
 		},
 	};
-	using service = createSearchService({ async search() { assert.fail(); } }, workspace, fixture.models, provider);
+	using service = createSearchService({ _serviceBrand: undefined, async search() { assert.fail(); } }, workspace, fixture.models, provider);
 	const fileQuery = new QueryBuilder().file(workspace.getWorkspace().folders.map(folder => folder.uri), { filePattern: 'main', sortByScore: true, maxResults: 1 });
 	const complete = await service.fileSearch(fileQuery);
 	assert.equal(complete.results.length, 1);
@@ -307,6 +312,7 @@ suite('Workbench text search scope lifetime', () => {
 			});
 			using discovery = new BrowserFileSearchService(fixture.files, workspace);
 			using service = createSearchService({
+				_serviceBrand: undefined,
 				async search(folder, _query, options) {
 					if (folder.id === 'first') { oldStarted.complete(options!); return response.p; }
 					assert.equal(folder.id, nested ? 'current' : 'replacement');
@@ -343,6 +349,7 @@ suite('Workbench text search scope lifetime', () => {
 			let progress = 0;
 			using discovery = new BrowserFileSearchService(fixture.files, workspace);
 			using service = createSearchService({
+				_serviceBrand: undefined,
 				async search(folder, _query, options) {
 					directories.push(folder.id);
 					started.complete(options!);
@@ -410,6 +417,7 @@ suite('Workbench text search scope lifetime', () => {
 			const backend = new BrowserContentSearchService(api);
 			using discovery = new BrowserFileSearchService(fixture.files, workspace);
 			using service = createSearchService({
+				_serviceBrand: undefined,
 				search(folder, query, options) { signal = options?.signal; return backend.search(folder, query, options); },
 			}, workspace, fixture.models, discovery);
 			const pending = service.textSearch(query());
@@ -450,7 +458,7 @@ test('Workbench filename constraints reach the backend before glob and fuzzy bud
 	for (const path of paths) await files.writeFile({ resource: URI.joinPath(folders[0]!.uri, path), content: 'not searched' }, { create: true, overwrite: false });
 	using workspace = new TestWorkspaceService({ id: 'workspace', folders: [folders[0]!] });
 	using discovery = new BrowserFileSearchService(files, workspace);
-	using service = createSearchService({ async search() { assert.fail('filename queries do not search contents'); } }, workspace, fixture.models, discovery);
+	using service = createSearchService({ _serviceBrand: undefined, async search() { assert.fail('filename queries do not search contents'); } }, workspace, fixture.models, discovery);
 	for (const shouldGlobMatchFilePattern of [false, true]) {
 		const query = new QueryBuilder().file([folders[0]!.uri], {
 			filePattern: shouldGlobMatchFilePattern ? '**/*needle*' : 'needle',

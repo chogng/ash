@@ -1,5 +1,6 @@
 import { RunOnceScheduler } from '../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
+import { createSingleCallFunction } from '../../../../../base/common/functional.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { localize, localize2 } from '../../../../../nls.js';
@@ -36,17 +37,15 @@ class SpeechInstructionsContribution extends Disposable implements IFileSystemPr
 
 	constructor(
 		@IFileService files: IFileService,
-		@IVoiceCodeTranscriptionBackendService private readonly backend: IVoiceCodeTranscriptionBackendService | undefined,
+		@IVoiceCodeTranscriptionBackendService private readonly backend: IVoiceCodeTranscriptionBackendService,
 		@IContextKeyService context: IContextKeyService,
 		@IWorkingCopyService workingCopies: IWorkingCopyService,
 	) {
 		super();
 		const key = available.bindTo(context);
 		this._register(toDisposable(() => key.reset()));
-		const update = () => key.set(!!backend?.isConnected);
-		update();
-		if (backend) {
-			this._register(backend.onDidChangeConnection(update));
+		// Keep the provider and existing working copies alive across reconnects.
+		const registerProvider = createSingleCallFunction(() => {
 			this._register(files.registerProvider(scheme, this));
 			// Markdown and plain text editors share the existing working-copy registry.
 			const track = (copy: IWorkingCopy) => {
@@ -55,7 +54,14 @@ class SpeechInstructionsContribution extends Disposable implements IFileSystemPr
 			this._register(workingCopies.onDidRegister(track));
 			this._register(workingCopies.onDidUnregister(copy => this.editorWatches.deleteAndDispose(copy)));
 			workingCopies.getAll().forEach(track);
-		}
+		});
+		const update = () => {
+			const connected = backend.isConnected;
+			if (connected) registerProvider();
+			key.set(connected);
+		};
+		this._register(backend.onDidChangeConnection(update));
+		update();
 	}
 
 	private kind(resource: URI): SpeechInstructionKind {
@@ -68,7 +74,7 @@ class SpeechInstructionsContribution extends Disposable implements IFileSystemPr
 
 	private async read(resource: URI): Promise<SpeechInstructionsDocument> {
 		const kind = this.kind(resource);
-		if (this.disposed || !this.backend?.isConnected) throw new FileSystemProviderError(localize('chat.speechInstructions.unavailable', 'The speech backend is disconnected.'), FileSystemProviderErrorCode.Unavailable);
+		if (this.disposed || !this.backend.isConnected) throw new FileSystemProviderError(localize('chat.speechInstructions.unavailable', 'The speech backend is disconnected.'), FileSystemProviderErrorCode.Unavailable);
 		return this.backend.readInstructions(kind);
 	}
 
@@ -100,7 +106,7 @@ class SpeechInstructionsContribution extends Disposable implements IFileSystemPr
 		if (options.expectedRevision !== undefined && options.expectedRevision !== current.revision) throw new FileRevisionConflictError(resource);
 		signal?.throwIfAborted();
 		try {
-			const revision = await this.backend!.writeInstructions(this.kind(resource), text, current.revision);
+			const revision = await this.backend.writeInstructions(this.kind(resource), text, current.revision);
 			if (!this.disposed) this.changes.fire({ resources: [resource] });
 			return { stat: this.metadata(resource, text), revision };
 		} catch (error) {
@@ -164,7 +170,7 @@ export function registerConfigureSpeechInstructionsActions(): void {
 				});
 			}
 			override async run(accessor: ServicesAccessor): Promise<void> {
-				if (accessor.get(IConfigurationService).getValue<boolean>(ChatAIDisabledSettingId) || !accessor.get(IVoiceCodeTranscriptionBackendService)?.isConnected) return;
+				if (accessor.get(IConfigurationService).getValue<boolean>(ChatAIDisabledSettingId) || !accessor.get(IVoiceCodeTranscriptionBackendService).isConnected) return;
 				const files = accessor.get(IFileService);
 				const editor = accessor.get(IEditorService);
 				const resource = URI.from({ scheme, path: `/${kind}.md` });

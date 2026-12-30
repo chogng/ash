@@ -43,6 +43,7 @@ test('launch creation requires the window service and resolves folders and file 
 		let opened: IOpenConfiguration | undefined;
 		using services = new InstantiationService();
 		services.registerInstance(IWindowsMainService, {
+			_serviceBrand: undefined,
 			...unusedDevelopmentWindows,
 			open: async configuration => {
 				opened = configuration;
@@ -64,7 +65,7 @@ test('waiting launches release their marker after file completion, failure or ap
 	try {
 		let finish!: () => void;
 		using services = new InstantiationService();
-		services.registerInstance(IWindowsMainService, { ...unusedDevelopmentWindows, open: async () => ({ whenClosed: new Promise<void>(() => { }), whenFilesClosed: new Promise<void>(resolve => { finish = resolve; }) }) });
+		services.registerInstance(IWindowsMainService, { _serviceBrand: undefined, ...unusedDevelopmentWindows, open: async () => ({ whenClosed: new Promise<void>(() => { }), whenFilesClosed: new Promise<void>(resolve => { finish = resolve; }) }) });
 		using launch = services.createInstance(LaunchMainService);
 		const marker = join(root, 'marker');
 		await writeFile(marker, '');
@@ -79,7 +80,7 @@ test('waiting launches release their marker after file completion, failure or ap
 		launch.dispose();
 		await assert.rejects(access(marker), { code: 'ENOENT' });
 		using failingServices = new InstantiationService();
-		failingServices.registerInstance(IWindowsMainService, { ...unusedDevelopmentWindows, open: async () => { throw new Error('Open failed'); } });
+		failingServices.registerInstance(IWindowsMainService, { _serviceBrand: undefined, ...unusedDevelopmentWindows, open: async () => { throw new Error('Open failed'); } });
 		using failing = failingServices.createInstance(LaunchMainService);
 		await writeFile(marker, '');
 		await assert.rejects(failing.start(request), /Open failed/);

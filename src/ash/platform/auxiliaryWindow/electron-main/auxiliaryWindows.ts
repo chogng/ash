@@ -9,6 +9,7 @@ import type { TitleBarStyleConfiguration } from '../../window/common/window.js';
 export const IAuxiliaryWindowsMainService = createServiceIdentifier<IAuxiliaryWindowsMainService>('auxiliaryWindowsMainService');
 
 export interface IAuxiliaryWindowsMainService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeWindowState: Event<{ readonly parentId: number; readonly event: IAuxiliaryWindowStateEvent; }>;
 	readonly onDidChangeWindowClientSize: Event<{ readonly parentId: number; readonly event: IWindowClientSizeEvent; }>;
 	createWindow(details: HandlerDetails, titleBarStyle: TitleBarStyleConfiguration, zoomLevel?: number, alwaysOnTop?: boolean): BrowserWindowConstructorOptions;

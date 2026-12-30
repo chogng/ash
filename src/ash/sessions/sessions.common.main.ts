@@ -1,5 +1,6 @@
 import '../workbench/contrib/sessions/providers/remoteAgentHost/browser/cloudSandboxPorts.contribution.js';
 import { registerSessionPortsView } from '../workbench/contrib/sessions/browser/sessionPorts/sessionPorts.contribution.js';
+import './browser/parts/sessionsParts.js';
 import './browser/parts/sessionsPartContent.registration.js';
 import './contrib/providers/agentHost/browser/agentHost.contribution.js';
 import '../workbench/contrib/screenshotTool/browser/screenshotTool.contribution.js';

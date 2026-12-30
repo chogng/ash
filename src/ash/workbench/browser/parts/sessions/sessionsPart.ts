@@ -1,35 +1,39 @@
 import './media/sessionsPart.css';
 import type { IDimension } from '../../../../base/browser/dom.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
 import { Part } from '../../part.js';
-import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { type ISessionsPartContent, SessionsPartContentRegistry } from './sessionsPartContent.js';
+import { type ISessionsPartContent, type ISessionsPartContentHost, SessionsPartContentRegistry } from './sessionsPartContent.js';
 
 /** Hosts the conversation content selected by the window. */
-export class SessionsPart<TContent extends ISessionsPartContent> extends Part {
-	readonly content: TContent;
+export class SessionsPart extends Part implements ISessionsPartContentHost {
+	readonly content: ISessionsPartContent;
+	private lastLayout: IDimension | undefined;
+	private partVisible = true;
+	private contentVisible = true;
 
 	constructor(
 		container: HTMLElement,
 		contentId: string,
-		options: unknown,
 		@IInstantiationService services: IInstantiationService,
 		@IThemeService themeService: IThemeService,
 		@IStorageService storageService: IStorageService,
 	) {
 		super(container, 'sessions', themeService, storageService);
 		try {
-			const ctor = SessionsPartContentRegistry.get(contentId);
-			if (!ctor) throw new Error(`Unknown Sessions part content: ${contentId}`);
-			this.content = this._register(services.createInstance(ctor, {
-				container: this.domNode,
-				contentArea: this.contentDomNode,
-			}, options) as TContent);
+			const descriptor = SessionsPartContentRegistry.get(contentId);
+			if (!descriptor) throw new Error(`Unknown Sessions part content: ${contentId}`);
+			this.content = this._register(services.createInstance(descriptor.ctor, this));
+			this.content.render(this.contentDomNode);
 		} catch (error) {
 			this.dispose();
 			throw error;
 		}
+	}
+
+	getContent<T extends ISessionsPartContent>(kind: abstract new (...args: never[]) => T): T | undefined {
+		return this.content instanceof kind ? this.content : undefined;
 	}
 
 	override get minimumWidth(): number {
@@ -37,12 +41,25 @@ export class SessionsPart<TContent extends ISessionsPartContent> extends Part {
 	}
 
 	override layout(dimension: IDimension): void {
+		this.lastLayout = dimension;
 		this.content.layout(dimension);
 	}
 
+	requestLayout(): void {
+		if (this.lastLayout) this.layout(this.lastLayout);
+	}
+
+	setContentVisible(visible: boolean): void {
+		if (this.contentVisible === visible) return;
+		this.contentVisible = visible;
+		if (this.partVisible) this.content.setVisible(visible);
+	}
+
 	override setVisible(visible: boolean): void {
+		if (this.partVisible === visible) return;
+		this.partVisible = visible;
 		super.setVisible(visible);
-		this.content.setContentVisible(visible);
+		if (this.contentVisible) this.content.setVisible(visible);
 	}
 
 	focus(): void {

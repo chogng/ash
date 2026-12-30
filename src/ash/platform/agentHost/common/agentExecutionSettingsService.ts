@@ -15,6 +15,7 @@ export interface ExecutionSettingsSnapshot {
 
 /** Backend profile defaults; directory grants and per-Turn approval remain separate authorities. */
 export interface IAgentExecutionSettingsService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	read(): Promise<ExecutionSettingsSnapshot>;
 	configure(settings: ExecutionSettings, expectedRevision: number): Promise<void>;

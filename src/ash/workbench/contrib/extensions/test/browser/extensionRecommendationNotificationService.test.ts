@@ -51,6 +51,7 @@ function fixture(options: { builtIn?: string[]; syntaxOnly?: boolean; confirmIns
 	services.registerInstance(IDialogService, { confirm: async () => ({ confirmed: options.confirmInstall ?? false }) } as unknown as IDialogService);
 	services.registerInstance(IExtensionService, { currentCatalog: { extensions: options.builtIn?.map(id => ({ id })) ?? [], generation: 1, diagnostics: [] } } as unknown as IExtensionService);
 	services.registerInstance(IWorkspaceExtensionsConfigService, {
+		_serviceBrand: undefined,
 		onDidChangeExtensionsConfigs: Event.None, refresh() { },
 		getExtensionsConfigs: async () => options.excluded ? [{ resource: URI.file('/fixture/.ash/extensions.json'), recommendations: [], unwantedRecommendations: ['ASH.SAMPLE'] }] : [],
 	});

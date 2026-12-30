@@ -18,6 +18,7 @@ import { readComparisonEvidence, startSessionComparison } from '../../chat/brows
 
 /** Executes model evaluation against the initiating App Tools connection's Sessions scope. */
 export class ModelEvaluationToolContribution implements IModelEvaluationTools {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@ISessionsManagementService private readonly sessions: ISessionsManagementService,

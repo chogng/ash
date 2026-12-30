@@ -20,6 +20,7 @@ const maxContentBytes = 512 * 1024;
 
 /** Agent operations use the same model and save path as manual editing. */
 export class ArtifactHost implements IArtifactHost {
+	declare readonly _serviceBrand: undefined;
 	private readonly createdDocs = new LRUCache<string, string>(128);
 
 	constructor(

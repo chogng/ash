@@ -165,6 +165,7 @@ const models = disposables.add(uriIdentityServices.createInstance(BrowserTextMod
 disposables.add(new TreeSitterSyntaxProviders(languageFeaturesService));
 let syntaxAnalysisCount = 0;
 disposables.add(new AppServerSyntaxProviders(languageFeaturesService, {
+	_serviceBrand: undefined,
 	isAvailable: true, onDidChangeConnection: Event.None,
 	generation: 1,
 	open: async () => { },

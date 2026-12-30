@@ -49,7 +49,7 @@ export class SessionChatInputToolbar extends Disposable {
 		@IOpenerService private readonly opener: IOpenerService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
-		@IBrowserViewWorkbenchService browserViews: IBrowserViewWorkbenchService | undefined,
+		@IBrowserViewWorkbenchService browserViews: IBrowserViewWorkbenchService,
 	) {
 		super();
 		this.element = h(container.ownerDocument, 'div');

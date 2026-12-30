@@ -137,6 +137,7 @@ export interface BrowserTextModelServiceOptions {
 
 /** Shares text models by provider-aware resource identity while references are open. */
 export class BrowserTextModelService extends Disposable implements IFileTextModelService {
+	declare readonly _serviceBrand: undefined;
 	private readonly stored: StoredFileWorkingCopyManager<TextModelEntry>;
 	private readonly untitled = new FileWorkingCopyManager<TextModelEntry>(
 		(left, right) => this.uriIdentity.extUri.isEqual(left, right),

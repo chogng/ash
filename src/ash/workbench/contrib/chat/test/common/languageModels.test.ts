@@ -206,6 +206,7 @@ function catalogFixture(resources: DisposableStore, omitAccounts = false) {
 		readDiscovery: undefined as ((connection: string) => Promise<ModelListResult['models']>) | undefined,
 	};
 	services.registerInstance(IAppServerApi, {
+		_serviceBrand: undefined,
 		isAvailable: true,
 		get connectionGeneration() { return source.generation; },
 		getConnectionState: async () => 'ready',
@@ -215,7 +216,7 @@ function catalogFixture(resources: DisposableStore, omitAccounts = false) {
 	if (!omitAccounts) {
 		services.registerInstance(IAccountService, resources.add(new AppServerAccountService({
 			read: async () => { source.accountReads++; return source.readAccount ? source.readAccount() : source.account; },
-		} as IAccountApi, { subscribe: events.event })));
+		} as IAccountApi, { _serviceBrand: undefined, subscribe: events.event })));
 	}
 	services.registerInstance(IAgentModelsService, {
 		...modelCatalogApi(
@@ -233,6 +234,7 @@ function catalogFixture(resources: DisposableStore, omitAccounts = false) {
 		setModel: async () => { source.configWrites++; },
 	});
 	services.registerInstance(ILanguageModelsConfigurationService, {
+		_serviceBrand: undefined,
 		onDidChangeModels: Event.None,
 		removeProviderPreferences: async () => { },
 		isModelVisible: () => true,

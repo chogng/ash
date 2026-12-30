@@ -10,6 +10,7 @@ import { IMenuService } from '../../common/actions.js';
 export function createTestMenuToolbarServices(menus: IMenuService, contextMenus: IContextMenuProvider, parent?: InstantiationService): InstantiationService {
 	const presentations = getSingletonServiceDescriptors().find(([id]) => id === IActionViewItemService)!;
 	const registrations = new ServiceCollection(presentations, [IMenuService, menus], [IContextMenuService, {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom',
 		onDidShowContextMenu: Event.None,
 		onDidHideContextMenu: Event.None,

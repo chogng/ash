@@ -94,6 +94,7 @@ class Connection extends Disposable {
 
 /** Playwright and element operations stay outside Main and renderer lifetimes. */
 export class PlaywrightService extends Disposable implements IPlaywrightService {
+	declare readonly _serviceBrand: undefined;
 	private readonly connections = this._register(new DisposableMap<string, Connection>());
 	private readonly operations = new Map<string, { readonly sessionId: string; readonly cancellation: AbortController; }>();
 	constructor(@IInstantiationService private readonly instantiationService: IInstantiationService) { super(); }

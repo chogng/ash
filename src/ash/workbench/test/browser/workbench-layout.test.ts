@@ -604,6 +604,7 @@ test('Activity Bar badge setting applies on startup and preserves per-icon choic
 		const { ILocalizationService } =
 			await import('../../../workbench/services/localization/common/localizationService.js');
 		harness.services.registerInstance(ILocalizationService, {
+			_serviceBrand: undefined,
 			whenReady: Promise.resolve(),
 			translate: (_bundle, _key, fallback) => fallback,
 		});
@@ -1032,6 +1033,7 @@ test('Auxiliary Bar commands restore dimensions, hidden Parts and Panel maximiza
 		const context = resources.add(new ContextKeyService());
 		resources.add(createTestWorkbenchContextKeysHandler(context, { layoutService: harness.layout }));
 		harness.services.registerInstance(IPaneCompositePartService, {
+			_serviceBrand: undefined,
 			getProgressIndicator: () => undefined,
 			onDidPaneCompositeOpen: BaseEvent.None,
 			onDidPaneCompositeClose: BaseEvent.None,
@@ -2233,12 +2235,14 @@ test('Panel presents its destinations as tabs and active commands as a toolbar',
 	panelServices.registerInstance(IContextKeyService, contextKeys);
 	panelServices.registerInstance(IStorageService, paneStorage);
 	panelServices.registerInstance(PanelLocalizationService, {
+		_serviceBrand: undefined,
 		whenReady: Promise.resolve(),
 		translate: (_bundle, _key, source) => source,
 	});
 	panelServices.registerInstance(IMenuService, menuService);
 	assert.throws(() => panelServices.createInstance(PanelPart, dom.window.document.body), /contextMenuService/);
 	panelServices.registerInstance(IContextMenuService, {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom',
 		...contextMenuProvider,
 		onDidShowContextMenu: BaseEvent.None,
@@ -2371,12 +2375,14 @@ test('Transient view navigation follows its active session and ignores stale res
 	services.registerInstance(IContextKeyService, context);
 	services.registerInstance(IViewDescriptorService, descriptors);
 	services.registerInstance(PanelLocalizationService, {
+		_serviceBrand: undefined,
 		whenReady: Promise.resolve(),
 		translate: (_bundle, _key, fallback) => fallback,
 	});
 	const commands = resources.add(new CommandService(services));
 	services.registerInstance(IMenuService, new MenuService(commands, context));
 	services.registerInstance(IContextMenuService, {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom',
 		showContextMenu() { },
 		hideContextMenu() { },
@@ -2881,12 +2887,14 @@ test('Auxiliary Bar retains its View and exposes container selection as a standa
 	auxiliaryServices.registerInstance(IViewDescriptorService, viewDescriptors);
 	auxiliaryServices.registerInstance(IContextKeyService, contextKeys);
 	auxiliaryServices.registerInstance(PanelLocalizationService, {
+		_serviceBrand: undefined,
 		whenReady: Promise.resolve(),
 		translate: (_bundle, _key, fallback) => fallback,
 	});
 	const commands = disposables.add(new CommandService(auxiliaryServices));
 	auxiliaryServices.registerInstance(IMenuService, new MenuService(commands, contextKeys));
 	auxiliaryServices.registerInstance(IContextMenuService, {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom',
 		showContextMenu() { },
 		hideContextMenu() { },
@@ -3066,6 +3074,7 @@ test('titlebar layout commands toggle shell regions', async () => {
 	services.registerInstance(IWorkbenchLayoutService, harness.layout);
 	const openedPanels: unknown[][] = [];
 	services.registerInstance(IPaneCompositePartService, {
+		_serviceBrand: undefined,
 		getProgressIndicator: () => undefined,
 		onDidPaneCompositeOpen: BaseEvent.None,
 		onDidPaneCompositeClose: BaseEvent.None,
@@ -3341,12 +3350,14 @@ test('Pane composite service reveals retained Parts and publishes visibility cha
 	services.registerInstance(IViewDescriptorService, descriptors);
 	services.registerInstance(IStorageService, paneStorage);
 	services.registerInstance(ILocalizationService, {
+		_serviceBrand: undefined,
 		whenReady: Promise.resolve(),
 		translate: (_bundle, _key, source) => source,
 	});
 	const commands = resources.add(new CommandService(services));
 	services.registerInstance(IMenuService, new MenuService(commands, context));
 	services.registerInstance(IContextMenuService, {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom',
 		showContextMenu() { },
 		hideContextMenu() { },

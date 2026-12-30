@@ -6,6 +6,7 @@ import type { IClipboardItem, IClipboardResources, IClipboardService } from '../
 
 /** Electron main-process adapter for the system clipboard. */
 export class ElectronMainClipboardService implements IClipboardService {
+	declare readonly _serviceBrand: undefined;
 	private static readonly fileFormat = 'web application/x-ash-resources';
 	constructor(private readonly window: BrowserWindow) { }
 

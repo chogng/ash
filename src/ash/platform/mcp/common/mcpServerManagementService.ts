@@ -44,6 +44,7 @@ export interface ISessionMcpServerManagement {
 }
 
 export interface IMcpServerManagementService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	readonly sessionServers?: ISessionMcpServerManagement;
 	readonly isOAuthAvailable: boolean;
 	login(serverId: string, options?: McpOAuthLoginOptions, signal?: AbortSignal): Promise<void>;

@@ -2,6 +2,7 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 import type { ICustomViewDescriptor } from '../../../../workbench/contrib/sessions/browser/customView.js';
 
 export interface ICustomViewGridPartService {
+	readonly _serviceBrand: undefined;
 	setView(descriptor: ICustomViewDescriptor | undefined): void;
 	focusActiveView(): void;
 }

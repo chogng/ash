@@ -67,14 +67,13 @@ export class VoiceCodeTranscriptionClient extends Disposable implements IVoiceCo
 	private session: { backend: DictationBackend; language: string | null; resourceId: string; claimed: boolean; operations: Promise<void>; error?: string; } | undefined;
 	private active: TranscriptionTurn | undefined;
 	private release = Promise.resolve();
-	public get isConnected(): boolean { return this.connected && !!this.backend?.isConnected; }
+	public get isConnected(): boolean { return this.connected && this.backend.isConnected; }
 
 	constructor(
-		@IVoiceCodeTranscriptionBackendService private readonly backend: IVoiceCodeTranscriptionBackendService | undefined,
+		@IVoiceCodeTranscriptionBackendService private readonly backend: IVoiceCodeTranscriptionBackendService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 	) {
 		super();
-		if (!backend) return;
 		this._register(backend.onDidTranscribe(result => {
 			const turn = this.active;
 			if (!turn || turn.resourceId !== result.resourceId) return;
@@ -115,7 +114,7 @@ export class VoiceCodeTranscriptionClient extends Disposable implements IVoiceCo
 			// A cancelled caller can leave immediately; a replacement still waits for backend release.
 			await raceCancellationError(this.release, connecting.signal);
 			if (connecting.signal.aborted) throw canceled();
-			if (this.isDisposed || !this.backend?.isConnected) throw new Error(localize('dictation.connectionUnavailable', 'Dictation connection is unavailable'));
+			if (this.isDisposed || !this.backend.isConnected) throw new Error(localize('dictation.connectionUnavailable', 'Dictation connection is unavailable'));
 			// The host already authenticates this renderer and resolves provider credentials.
 			// Browser bearer credentials never replace the host's account authority.
 			this.connected = true;
@@ -135,7 +134,7 @@ export class VoiceCodeTranscriptionClient extends Disposable implements IVoiceCo
 			backend, language, resourceId, claimed: false, operations: this.release.then(() => {
 				if (this.session !== session) throw canceled();
 				this.requireConnection();
-				return this.backend!.start(resourceId, { backend, language });
+				return this.backend.start(resourceId, { backend, language });
 			})
 		};
 		this.session = session;
@@ -161,9 +160,9 @@ export class VoiceCodeTranscriptionClient extends Disposable implements IVoiceCo
 		const turn: TranscriptionTurn = { id: turnId, resourceId: primed ? session.resourceId : generateUuid(), operations: primed ? session.operations : this.release, started: primed ? session.operations : this.release, accepted: primed, queuedBytes: 0, revision: 0, text: '', stopping: false };
 		this.active = turn;
 		if (!primed) this.enqueue(turn, async () => {
-			await this.backend!.start(turn.resourceId, { backend: session.backend, language: session.language });
+			await this.backend.start(turn.resourceId, { backend: session.backend, language: session.language });
 			turn.accepted = true;
-			if (this.active !== turn) await this.backend!.cancel(turn.resourceId);
+			if (this.active !== turn) await this.backend.cancel(turn.resourceId);
 		});
 		turn.started = turn.operations;
 	}
@@ -177,7 +176,7 @@ export class VoiceCodeTranscriptionClient extends Disposable implements IVoiceCo
 		}
 		turn.queuedBytes += audio.length;
 		this.enqueue(turn, async () => {
-			try { await this.backend!.pushAudio(turn.resourceId, audio); }
+			try { await this.backend.pushAudio(turn.resourceId, audio); }
 			finally { turn.queuedBytes -= audio.length; }
 		});
 	}
@@ -187,7 +186,7 @@ export class VoiceCodeTranscriptionClient extends Disposable implements IVoiceCo
 		if (turn.stopping) return;
 		turn.stopping = true;
 		this.enqueue(turn, async () => {
-			const text = await this.backend!.stop(turn.resourceId);
+			const text = await this.backend.stop(turn.resourceId);
 			if (this.active !== turn) return;
 			if (turn.error) throw new Error(turn.error);
 			turn.text = text ?? turn.text;
@@ -231,7 +230,7 @@ export class VoiceCodeTranscriptionClient extends Disposable implements IVoiceCo
 	private fail(turn: TranscriptionTurn, error: unknown): void {
 		if (this.active !== turn) return;
 		this.active = undefined;
-		this.release = this.backend!.cancel(turn.resourceId).catch(() => undefined);
+		this.release = this.backend.cancel(turn.resourceId).catch(() => undefined);
 		this.errors.fire({ detail: dictationError(String(error)) ?? String(error), turnId: turn.id, terminal: true });
 	}
 

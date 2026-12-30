@@ -16,6 +16,7 @@ import { IExtensionManagementService } from '../../../../../platform/extensionMa
 
 /** Backend registries own catalogs and trust; this renderer retains source metadata and disposable page continuations. */
 export class CustomizationMarketplaceWorkbenchService extends Disposable implements ICustomizationMarketplaceService {
+	declare readonly _serviceBrand: undefined;
 	private metadata: readonly ICustomizationMarketplaceSourceInfo[] = [];
 	private readonly catalog = this._register(new MutableDisposable<CustomizationMarketplaceService>());
 	private readonly shutdown = new CancellationTokenSource();

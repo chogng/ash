@@ -6,6 +6,7 @@ import type { ITerminalLogService } from './terminal.js';
 
 /** Terminal diagnostics share the host's authenticated sinks and persistence queue. */
 export class TerminalLogService extends Disposable implements ITerminalLogService {
+	declare readonly _serviceBrand: undefined;
 	private readonly logger: ILogger;
 	readonly onDidChangeLogLevel;
 	readonly onDidDispose;

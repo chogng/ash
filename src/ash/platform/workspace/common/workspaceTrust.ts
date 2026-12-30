@@ -38,6 +38,7 @@ export interface WorkspaceTrustCommandResult {
 
 /** Mechanical access to Rust authorization; it does not store a second trust list. */
 export interface IWorkspaceTrustApi {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeTrust: Event<void>;
 	/** Reads the effective grant of an existing workspace directory without management authority. */
 	readWorkspaceDirectory(dirId: string): Promise<readonly WorkspaceTrustPermission[] | undefined>;
@@ -89,6 +90,7 @@ export interface IWorkspaceTrustUriInfo {
 }
 
 export interface IWorkspaceTrustManagementService {
+	readonly _serviceBrand: undefined;
 	/** Published after the effective permissions and transition participants have settled. */
 	readonly onDidChangeTrust: Event<boolean>;
 	/** Invalidates permission projections, including changes that preserve the trust boolean. */
@@ -131,6 +133,7 @@ export interface WorkspaceTrustRequestOptions {
 }
 
 export interface IWorkspaceTrustRequestService {
+	readonly _serviceBrand: undefined;
 	readonly onDidInitiateWorkspaceTrustRequest: Event<WorkspaceTrustRequestOptions | undefined>;
 	readonly onDidInitiateWorkspaceTrustRequestOnStartup: Event<void>;
 	requestWorkspaceTrust(options?: WorkspaceTrustRequestOptions): Promise<boolean | undefined>;

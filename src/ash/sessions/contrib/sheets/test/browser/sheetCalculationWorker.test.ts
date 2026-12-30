@@ -23,7 +23,7 @@ test('Prewarming starts one empty worker, transfers ownership once and disposes 
 				dispose() { closed++; }, [Symbol.dispose]() { this.dispose(); },
 			});
 		},
-	}, { onDidRetainWindow: retained.event });
+	}, { _serviceBrand: undefined, onDidRetainWindow: retained.event });
 	startup.prepare();
 	startup.prepare();
 	const client = startup.take();

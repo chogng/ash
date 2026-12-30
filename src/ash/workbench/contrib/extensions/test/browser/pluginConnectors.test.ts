@@ -58,6 +58,7 @@ test('GitHub plugin connector tracks GitHub.com accounts, login actions and its 
 		listAccounts: async () => ++reads === 1 ? initial.promise : accounts,
 	} as Partial<IGitHubService> as IGitHubService);
 	services.registerInstance(IGitHubConnectionService, {
+		_serviceBrand: undefined,
 		get isConnecting() { return connecting; },
 		connect: async () => { connecting = true; actions.push('connect'); },
 		cancel: async () => { connecting = false; actions.push('cancel'); },
@@ -455,6 +456,7 @@ test('a standalone MCP server previews without activation and switches to its ow
 	services.registerInstance(INotificationService, notifications);
 	const reader = { getPackageIcon: async () => undefined } as Partial<IExtensionManagementService> as IExtensionManagementService;
 	const connections = new PluginConnections(services, reader, {} as IConnectorService, {
+		_serviceBrand: undefined,
 		isAvailable: true, read: async () => {
 			statusReads++;
 			return {

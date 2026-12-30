@@ -73,6 +73,7 @@ export const ICanvasContextService = createServiceIdentifier<ICanvasContextServi
 
 /** Window presentation policy; the native browser service owns live page membership. */
 export interface ICanvasContextService {
+	readonly _serviceBrand: undefined;
 	readonly contexts: IObservable<readonly ICanvasContext[]>;
 	readonly onDidRemoveOwner: Event<ICanvasOwner>;
 	readonly workingSets?: ICanvasWorkingSets;
@@ -90,6 +91,7 @@ export interface ICanvasContextService {
 export const ICanvasService = createServiceIdentifier<ICanvasService>('sessionCanvasService');
 
 export interface ICanvasService {
+	readonly _serviceBrand: undefined;
 	readonly enabled: IObservable<boolean>;
 	readonly reopenableCanvases: IObservable<readonly ICanvasReopenTarget[]>;
 	isOwnerPresentable(reference: ICanvasReference, reader?: IReader): boolean;

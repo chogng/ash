@@ -12,6 +12,7 @@ export interface PaneCompositeEvent {
 
 /** Window-scoped operations for the Parts that retain registered view containers. */
 export interface IPaneCompositePartService {
+	readonly _serviceBrand: undefined;
 	readonly onDidPaneCompositeOpen: Event<PaneCompositeEvent>;
 	readonly onDidPaneCompositeClose: Event<PaneCompositeEvent>;
 	/** Retain a container without selecting it, revealing its Part or moving focus. */

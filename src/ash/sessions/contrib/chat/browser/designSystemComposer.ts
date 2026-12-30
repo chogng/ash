@@ -28,8 +28,8 @@ interface Item extends IQuickPickItem {
 export class DesignSystemComposer extends ButtonActionViewItem {
 	constructor(
 		id: string,
-		private readonly input: () => ChatInputPart | undefined,
 		private readonly model: AshChatModel,
+		private readonly input: () => ChatInputPart | undefined,
 		@IDesignSystemService private readonly profiles: IDesignSystemService,
 		@IDesignSystemContextService private readonly context: IDesignSystemContextService,
 		@IQuickInputService private readonly quickInput: IQuickInputService,

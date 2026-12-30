@@ -28,7 +28,7 @@ import { TestExtensionService } from '../../../src/ash/workbench/test/common/tes
 import { ExtensionResourceLoaderService } from '../../../src/ash/platform/extensionResourceLoader/browser/extensionResourceLoaderService.js';
 import { MainThreadSpeech } from '../../../src/ash/workbench/api/browser/mainThreadSpeech.js';
 import type { IExtensionHostApi, ExtensionHostFleetSnapshot, JsonValue } from '../../../src/ash/platform/extensions/common/extensionHostApi.js';
-import { IMessageHistoryService } from '../../../src/ash/platform/messageHistory/common/messageHistory.js';
+import { IMessageHistoryService, NullMessageHistoryService } from '../../../src/ash/platform/messageHistory/common/messageHistory.js';
 import { IQuickInputService } from '../../../src/ash/platform/quickinput/common/quickInput.js';
 import { TestQuickInputService } from '../../../src/ash/platform/quickinput/test/browser/testQuickInputService.js';
 import '../../../src/ash/workbench/contrib/chat/browser/chat.shared.contribution.js';
@@ -44,7 +44,7 @@ import { TextModel } from '../../../src/ash/editor/common/model/textModel.js';
 import { IContextViewService } from '../../../src/ash/platform/contextview/browser/contextView.js';
 import { IAccessibleViewService } from '../../../src/ash/platform/accessibility/browser/accessibleView.js';
 import { registerTestVoiceInputServices, createTestDictationBackend, installTestDictationAudio } from '../../../src/ash/workbench/test/common/testDictationServices.js';
-import { IVoiceCodeTranscriptionBackendService } from '../../../src/ash/platform/dictation/common/dictation.js';
+import { IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService } from '../../../src/ash/platform/dictation/common/dictation.js';
 import { ISpeechService, SPEECH_LANGUAGE_CONFIG } from '../../../src/ash/workbench/contrib/speech/common/speechService.js';
 import '../../../src/ash/base/browser/ui/button/button.css';
 import '../../../src/ash/base/browser/ui/inputbox/inputbox.css';
@@ -155,6 +155,7 @@ const services = resources.add(new InstantiationService());
 services.registerInstance(IAgentHostInputCompletionService, createDisconnectedAgentHostInputCompletionService());
 services.registerInstance(IFileService, resources.add(new FileService()));
 services.registerInstance(ISearchService, {
+	_serviceBrand: undefined,
 	registerSearchResultProvider: () => { throw new Error('Dictation fixture does not register search providers'); },
 	fileSearch: async () => ({ results: [], messages: [] }),
 	textSearch: async () => { throw new Error('Dictation fixture does not search file contents'); },
@@ -165,6 +166,7 @@ services.registerInstance(IChatService, {
 	readThread: async () => { throw new Error('Dictation fixture does not read chat threads'); },
 } as unknown as IChatService);
 services.registerInstance(IChatSessionNavigationService, {
+	_serviceBrand: undefined,
 	createNewConversation: async () => { throw new Error('Dictation fixture does not create conversations'); },
 	revision: 0,
 	getActiveConversation: () => undefined,
@@ -186,10 +188,11 @@ let credentialStorageMode: SecretStorageMode | undefined;
 let credentialStorageType: SecretStorageState['storageType'];
 const credentialOperations: string[] = [];
 let credentialSettings = false;
-services.registerInstance(IMessageHistoryService, undefined);
+services.registerInstance(IMessageHistoryService, NullMessageHistoryService);
 services.registerSingleton(IQuickInputService, () => new TestQuickInputService({ instantiationService: services, container: document.body }));
 services.registerInstance(IConfigurationService, configuration);
 services.registerInstance(ISecretStorageStatusService, {
+	_serviceBrand: undefined,
 	readState: async () => ({ status: credentialStorage, mode: credentialStorageMode, storageType: credentialStorageType }),
 	authorizeAccess: async () => { credentialOperations.push('authorize'); credentialStorage = 'available'; credentialStorageType = undefined; return { status: credentialStorage, mode: credentialStorageMode }; },
 });
@@ -197,6 +200,7 @@ const dialogs = resources.add(new DialogService());
 resources.add(new DialogHandlerContribution(dialogs.model, new BrowserDialogHandler(document.body)));
 services.registerInstance(IDialogService, dialogs);
 services.registerInstance(ILanguageModelsService, {
+	_serviceBrand: undefined,
 	onDidChangeModels: modelChanges.event,
 	listModels: async () => [], listModelCatalog: async () => [], refreshModels: async () => [],
 	listAdvisorModels: async () => [], listModelProviders: async () => credentialSettings ? [{ connection: 'openai', provider: 'openai', displayName: 'OpenAI API', access: 'apiKey', active: true, configured: true, ready: true, apiKeyPolicy: 'required', apiKeyConfigured: true }] : [], listCustomModelProviders: async () => [],
@@ -266,7 +270,7 @@ services.registerInstance(IChatAttachmentResolveService, {
 	resolveImageEditorAttachContext: unexpectedAttachment,
 	resolveImageAttachContext: unexpectedAttachment,
 });
-services.registerInstance(IResourceIconRenderer, { onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
+services.registerInstance(IResourceIconRenderer, { _serviceBrand: undefined, onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
 setARIAContainer(document.body);
 const inputContainer = document.createElement('div');
 inputContainer.style.width = '600px';
@@ -284,6 +288,7 @@ let activationReady = Promise.resolve();
 let releaseSpeechActivation!: () => void;
 const speechManifest = JSON.stringify({ name: 'speech', publisher: 'example', version: '1.0.0', contributes: { speechProviders: [{ name: 'example.recognition', description: 'Recognition' }] } });
 const speechExtensions = resources.add(new TestExtensionService({
+	_serviceBrand: undefined,
 	list: async () => {
 		if (!declaredSpeech) return { generation: 1, extensions: [], diagnostics: [] };
 		const digest = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(speechManifest)))].map(value => value.toString(16).padStart(2, '0')).join('');
@@ -299,7 +304,7 @@ transcriptionBackend.pushAudio = async (_resourceId, audio) => {
 	if (!audio || atob(audio).length % 2 !== 0) throw new Error('Invalid PCM16 from renderer');
 	audioPackets++;
 };
-services.registerInstance(IVoiceCodeTranscriptionBackendService, new URLSearchParams(location.search).has('extensionOnly') ? undefined : transcriptionBackend);
+services.registerInstance(IVoiceCodeTranscriptionBackendService, new URLSearchParams(location.search).has('extensionOnly') ? NullVoiceCodeTranscriptionBackendService : transcriptionBackend);
 services.registerSingleton(ISpeechService, () => services.createInstance(SpeechService));
 if (!services.has(IChatSpeechToTextService)) services.registerSingleton(IChatSpeechToTextService, () => services.createInstance(ChatSpeechToTextService));
 registerTestVoiceInputServices(services);
@@ -308,7 +313,7 @@ services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undef
 const dictationSettingsServices = resources.add(services.createChild());
 dictationSettingsServices.registerInstance(IConfigurationService, resources.add(new WorkbenchConfigurationService({ source: '{"dictation.backend":"local"}' })));
 const dictationContent = createContributedSettingsSection(dictationSettingsServices, resources, root, 'workbench', localDictationModelsSection);
-const dictationRenderer = resources.add(dictationSettingsServices.createInstance(SettingsRenderer, root, {}));
+const dictationRenderer = resources.add(dictationSettingsServices.createInstance(SettingsRenderer, root, { onStatus() { } }));
 const dictationTree = resources.add(new SettingsTreeModel<ISetting | SettingsSectionReference>());
 resources.add(dictationRenderer.registerPages([dictationContent]));
 resources.add(dictationRenderer.createTree(root, { model: dictationTree, rootClassName: 'ash-settings-content-tree', groupClassName: 'ash-settings-content-group', groupDescriptionClassName: 'ash-settings-group-description', itemsClassName: 'ash-configuration-settings-list' }));
@@ -355,6 +360,7 @@ const speechSnapshot = (admitted: boolean): ExtensionHostFleetSnapshot => ({
 	}]
 });
 const speechApi: IExtensionHostApi = {
+	_serviceBrand: undefined,
 	onDidChange: Event.None, onConnectionState: Event.None,
 	getConnectionState: async () => 'ready', isAvailable: async () => true,
 	list: async () => speechSnapshot(true), start: async () => speechSnapshot(true), reconcile: async () => speechSnapshot(true), activateByEvent: async () => speechSnapshot(true),
@@ -456,6 +462,7 @@ window.ashTableIntegration = {
 		let engine: 'tgrep' | 'ripgrep' = 'tgrep';
 		let revision = 1;
 		services.registerInstance(IContentSearchConfigurationService, {
+			_serviceBrand: undefined,
 			onDidChangeConfig: Event.None,
 			read: async () => ({ revision, engine }),
 			configure: async (next, expected) => {

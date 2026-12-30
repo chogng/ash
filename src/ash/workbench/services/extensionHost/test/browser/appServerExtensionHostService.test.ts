@@ -99,6 +99,8 @@ import { QuickDiffService } from '../../../../contrib/scm/common/quickDiffServic
 import { IDecorationsService } from '../../../decorations/common/decorations.js';
 import { IExtensionApi } from '../../../../../platform/extensions/common/extensionApi.js';
 import { IExtensionBackendApi } from '../../../../../platform/extensions/common/extensionBackendApi.js';
+import { IAgentHostInputCompletionService } from '../../../../../platform/agentHost/common/agentService.js';
+import { createDisconnectedAgentHostInputCompletionService } from '../../../../../platform/agentHost/browser/appServerAgentService.js';
 import { IAppServerApi, IServerEventApi } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { IStatusbarService, StatusbarAlignment } from '../../../statusbar/browser/statusbar.js';
 import { createExtensionHostLanguageProviderBatch } from '../../../../api/browser/extensionHostLanguageBridge.js';
@@ -155,6 +157,7 @@ test('a missing tree container isolates one registration while the fleet commits
 	treeServices.registerSingleton(IMarkdownRendererService, () => treeServices.createInstance(MarkdownRendererService));
 	treeServices.registerSingleton(IThemeService, () => new TestThemeService(lightColorTheme));
 	treeServices.registerInstance(IContextMenuService, {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom',
 		onDidShowContextMenu: Event.None,
 		onDidHideContextMenu: Event.None,
@@ -162,6 +165,7 @@ test('a missing tree container isolates one registration while the fleet commits
 		hideContextMenu() { },
 	});
 	treeServices.registerInstance(IResourceIconRenderer, {
+		_serviceBrand: undefined,
 		onDidChangeResourceIcons: Event.None,
 		getFileIconTheme: () => noFileIconTheme,
 		renderFileIcon: () => assert.fail('Unexpected tree icon render'),
@@ -197,6 +201,7 @@ for (const stopBeforeReady of [false, true]) test(`provider activation waits for
 	const catalog = deferred<Awaited<ReturnType<IExtensionApi['list']>>>();
 	let requested = false;
 	using services = createServices(api, languages, new ProviderSink<TaskProvider>(), new ProviderSink<TestProfileProvider>(), undefined, undefined, undefined, {
+		_serviceBrand: undefined,
 		list: () => { requested = true; return catalog.promise; },
 		resources: new ExtensionResourceLoaderService(async () => assert.fail('Unexpected extension resource')),
 	});
@@ -1084,6 +1089,7 @@ test('extension API resets output for a new process and ignores stale output eve
 class FixtureLifecycleService extends AbstractLifecycleService { }
 
 class FakeExtensionHostApi implements IExtensionHostApi {
+	declare readonly _serviceBrand: undefined;
 	async start(): Promise<ExtensionHostFleetSnapshot> { throw new Error('Startup is outside this fixture'); }
 	public clientHandler: ExtensionClientHandler | undefined;
 	public registerClientHandler(handler: Parameters<IExtensionHostApi['registerClientHandler']>[0]): { dispose(): void; } {
@@ -1231,6 +1237,7 @@ function acquireFile(services: InstantiationService, text: string, resource: URI
 function createServices(api: IExtensionHostApi, languages: ILanguageFeaturesService, tasks: ProviderSink<TaskProvider>, tests: ProviderSink<TestProfileProvider>, output?: IOutputService, debug = new ProviderSink<IDebugConfigurationProvider>(), remote?: { connections: IRemoteConnectionApi; confirm: IDialogService['confirm']; }, extensionApi?: IExtensionApi): InstantiationService {
 	const services = workbenchInstantiationService(undefined, undefined, {
 		dialogService: {
+			_serviceBrand: undefined,
 			onWillShowDialog: Event.None, onDidShowDialog: Event.None,
 			confirm: remote?.confirm ?? (() => assert.fail('Unexpected Remote confirmation')),
 			info: () => assert.fail('Unexpected dialog'), warn: () => assert.fail('Unexpected dialog'), error: () => assert.fail('Unexpected dialog'),
@@ -1252,6 +1259,7 @@ function createServices(api: IExtensionHostApi, languages: ILanguageFeaturesServ
 	services.registerInstance(ITerminalProcessService, { onConnectionState: Event.None, listProfiles: async () => [] } as unknown as ITerminalProcessService);
 	services.registerInstance(ITerminalService, { ...Disposable.None } as unknown as ITerminalService);
 	services.registerInstance(ITerminalGroupService, {
+		_serviceBrand: undefined,
 		...Disposable.None,
 		groups: [], activeGroup: undefined, onDidChangeGroups: Event.None,
 		createGroup: () => assert.fail('Unexpected terminal group creation'),
@@ -1275,11 +1283,12 @@ function createServices(api: IExtensionHostApi, languages: ILanguageFeaturesServ
 	// These registrations exercise host callbacks without opening editor UI.
 	services.registerInstance(IEditorService, { ...emptyEditorServiceState, openEditor: async () => assert.fail('Unexpected editor open') });
 	services.registerInstance(IEditorPart, { groups: [], activeGroup: undefined, onDidChangeEditors: Event.None } as unknown as IEditorPart);
-	services.registerInstance(IFileDialogService, { pickFolderAndOpen: async () => assert.fail('Unexpected folder open'), pickWorkspaceAndOpen: async () => assert.fail('Unexpected workspace open'), pickFileToSave: async () => undefined, showOpenDialog: async () => assert.fail('Unexpected folder picker'), showSaveDialog: async () => undefined, showSaveConfirm: async () => 2 });
+	services.registerInstance(IFileDialogService, { _serviceBrand: undefined, pickFolderAndOpen: async () => assert.fail('Unexpected folder open'), pickWorkspaceAndOpen: async () => assert.fail('Unexpected workspace open'), pickFileToSave: async () => undefined, showOpenDialog: async () => assert.fail('Unexpected folder picker'), showSaveDialog: async () => undefined, showSaveConfirm: async () => 2 });
 	services.registerInstance(IWorkingCopyService, { get: () => assert.fail('Unexpected working copy request') } as unknown as IWorkingCopyService);
 	services.registerInstance(IViewsService, { openView: async () => assert.fail('Unexpected view open') } as unknown as IViewsService);
 	services.registerInstance(IViewDescriptorService, services.resources.add(new TestViewDescriptorService({ registry: services.resources.add(new WorkbenchViewRegistry()) }, services.get(IContextKeyService))));
 	services.registerInstance(IPaneCompositePartService, {
+		_serviceBrand: undefined,
 		onDidPaneCompositeOpen: Event.None, onDidPaneCompositeClose: Event.None,
 		getProgressIndicator: () => undefined,
 		getActivePaneComposite: () => undefined, getLastActivePaneCompositeId: () => undefined,
@@ -1297,15 +1306,16 @@ function createServices(api: IExtensionHostApi, languages: ILanguageFeaturesServ
 		list: async () => ({ generation: 1, extensions: [], diagnostics: [] }),
 		resources: new ExtensionResourceLoaderService(async () => assert.fail('Unexpected extension resource request')),
 	});
-	services.registerInstance(IExtensionBackendApi, { request: async () => assert.fail('Unexpected extension backend request') });
-	services.registerInstance(IAppServerApi, { isAvailable: true, connectionGeneration: 1, getConnectionState: () => api.getConnectionState(), getSlashCommands: async () => [], onConnectionState: listener => api.onConnectionState(listener) });
-	services.registerInstance(IServerEventApi, { subscribe: () => toDisposable(() => { }) });
+	services.registerInstance(IExtensionBackendApi, { _serviceBrand: undefined, request: async () => assert.fail('Unexpected extension backend request') });
+	services.registerInstance(IAppServerApi, { _serviceBrand: undefined, isAvailable: true, connectionGeneration: 1, getConnectionState: () => api.getConnectionState(), getSlashCommands: async () => [], onConnectionState: listener => api.onConnectionState(listener) });
+	services.registerInstance(IServerEventApi, { _serviceBrand: undefined, subscribe: () => toDisposable(() => { }) });
 	services.registerInstance(ISCMService, services.resources.add(new SCMService()));
 	services.registerSingleton(ISCMViewService, () => services.createInstance(SCMViewService));
 	services.registerInstance(IQuickDiffService, services.resources.add(new QuickDiffService()));
 	services.registerInstance(IMultiDiffSourceResolverService, services.resources.add(new MultiDiffSourceResolverService()));
-	services.registerInstance(IDecorationsService, { onDidChangeDecorations: Event.None, registerDecorationsProvider: () => toDisposable(() => { }), getDecoration: () => undefined });
+	services.registerInstance(IDecorationsService, { _serviceBrand: undefined, onDidChangeDecorations: Event.None, registerDecorationsProvider: () => toDisposable(() => { }), getDecoration: () => undefined });
 	services.registerInstance(IHostService, {
+		_serviceBrand: undefined,
 		focus: async () => { },
 		setWindowDimmed: async () => { },
 		getWindows: async () => [],
@@ -1358,6 +1368,7 @@ for (const language of ['en', 'zh-CN']) test(`dormant package commands appear in
 	const api = new FakeExtensionHostApi({ ...initial, extensions: [{ ...runtime, activation: { ...runtime.activation!, commands: [{ command: 'acme.lazy', title: '%command.install%' }] } }] });
 	using languages = new LanguageFeaturesService();
 	using services = createServices(api, languages, new ProviderSink<TaskProvider>(), new ProviderSink<TestProfileProvider>(), undefined, undefined, undefined, {
+		_serviceBrand: undefined,
 		list: async () => ({ generation: 1, extensions: [], diagnostics: [] }),
 		resources: new ExtensionResourceLoaderService(async request => {
 			assert.equal(request.extensionId, 'acme.demo');
@@ -1386,6 +1397,7 @@ test('stopping while dormant command titles load prevents late palette publicati
 	let requested = false;
 	using languages = new LanguageFeaturesService();
 	using services = createServices(api, languages, new ProviderSink<TaskProvider>(), new ProviderSink<TestProfileProvider>(), undefined, undefined, undefined, {
+		_serviceBrand: undefined,
 		list: async () => ({ generation: 1, extensions: [], diagnostics: [] }),
 		resources: new ExtensionResourceLoaderService(() => { requested = true; return messages.promise; }),
 	});
@@ -1826,7 +1838,7 @@ test('the running extension receives only its language bundle and clears it on r
 	using services = createServices(api, languages, new ProviderSink<TaskProvider>(), new ProviderSink<TestProfileProvider>());
 	const uri = URI.from({ scheme: 'data', path: 'application/json,' + JSON.stringify({ contents: { bundle: { Run: '运行' }, package: {} } }) });
 	services.get(ILanguagePackService).getBuiltInExtensionTranslationsUri = async id => id === 'acme.demo' ? uri : undefined;
-	using bridge = services.createInstance(MainThreadConfiguration, 1_000, assert.fail);
+	using bridge = services.createInstance(MainThreadConfiguration, 1_000, error => assert.fail(String(error)));
 	bridge.update(api.current);
 	setNlsMessages('zh-CN', {});
 	await waitFor(() => api.invocations.length === 2);
@@ -2065,6 +2077,7 @@ test('chat sessions replace content for a reused URI when the host replaces a re
 		contributes: { chatSessions: [{ id: 'demo', displayName: 'Demo', icon: '$(file)' }] },
 	});
 	const extensionApi: IExtensionApi = {
+		_serviceBrand: undefined,
 		resources: new ExtensionResourceLoaderService(async () => assert.fail()),
 		list: async () => ({
 			generation: 1, diagnostics: [], extensions: [{
@@ -2074,6 +2087,7 @@ test('chat sessions replace content for a reused URI when the host replaces a re
 		}),
 	};
 	using services = createServices(api, languages, new ProviderSink<TaskProvider>(), new ProviderSink<TestProfileProvider>(), undefined, undefined, undefined, extensionApi);
+	services.registerInstance(IAgentHostInputCompletionService, createDisconnectedAgentHostInputCompletionService());
 	services.registerCollection(new ServiceCollection(...getSingletonServiceDescriptors().filter(([id]) => id === IChatSessionsService)));
 	await services.get(IExtensionService).start();
 	using host = services.createInstance(AppServerExtensionHostService, new CommandRegistry(), 1_000);
@@ -2102,6 +2116,7 @@ test('terminal link registrations reach the shared owner and retire callbacks wi
 	using languages = new LanguageFeaturesService();
 	const manifestJson = JSON.stringify({ name: 'demo', publisher: 'acme', version: '1.0.0' });
 	const extensionApi: IExtensionApi = {
+		_serviceBrand: undefined,
 		resources: new ExtensionResourceLoaderService(async () => assert.fail('Unexpected extension resource request')),
 		list: async () => ({ generation: 1, diagnostics: [], extensions: [{ id: 'acme.demo', name: 'demo', publisher: 'acme', version: '1.0.0', displayName: 'Demo', sourceKind: 'user', manifestSha256: `sha256:${createHash('sha256').update(manifestJson).digest('hex')}`, packageSha256: DIGEST, manifestJson }] }),
 	};
@@ -2159,6 +2174,7 @@ suite('Extension terminal environment reader lifecycle', () => {
 		const manifestJson = JSON.stringify({ name: 'demo', publisher: 'acme', version: '1.0.0' });
 		const manifestSha256 = `sha256:${createHash('sha256').update(manifestJson).digest('hex')}`;
 		const extensionApi: IExtensionApi = {
+			_serviceBrand: undefined,
 			resources: new ExtensionResourceLoaderService(async () => assert.fail('Unexpected extension resource request')),
 			list: async () => ({ generation: 1, diagnostics: [], extensions: [{ id: 'acme.demo', name: 'demo', publisher: 'acme', version: '1.0.0', displayName: 'Demo', sourceKind: 'user', manifestSha256, packageSha256: DIGEST, manifestJson }] }),
 		};
@@ -2195,6 +2211,7 @@ suite('Extension terminal trusted runtime binding', () => {
 		const descriptor = { id: 'acme.demo', name: 'demo', publisher: 'acme', version: '1.0.0', displayName: 'Demo', sourceKind: 'plugin' as const, manifestSha256: `sha256:${createHash('sha256').update(manifestJson).digest('hex')}`, packageSha256: `sha256:${'c'.repeat(64)}`, manifestJson };
 		let catalog: Awaited<ReturnType<IExtensionApi['list']>> = { generation: 1, diagnostics: [], extensions: [descriptor] };
 		const extensionApi: IExtensionApi = {
+			_serviceBrand: undefined,
 			resources: new ExtensionResourceLoaderService(async () => assert.fail('Unexpected extension resource request')),
 			list: async () => catalog,
 		};
@@ -2259,6 +2276,7 @@ suite('Extension terminal trusted runtime binding', () => {
 		const manifestJson = JSON.stringify({ name: 'demo', publisher: 'acme', version: '1.0.0' });
 		const manifestSha256 = `sha256:${createHash('sha256').update(manifestJson).digest('hex')}`;
 		const extensionApi: IExtensionApi = {
+			_serviceBrand: undefined,
 			resources: new ExtensionResourceLoaderService(async () => assert.fail('Unexpected extension resource request')),
 			list: async () => ({ generation: 1, diagnostics: [], extensions: [{ id: 'acme.demo', name: 'demo', publisher: 'acme', version: '1.0.0', displayName: 'Demo', sourceKind: 'plugin', manifestSha256, packageSha256: scenario.catalogDigest, manifestJson, runtimeBinding: { runtimeId: scenario.runtimeId, packageDigest: scenario.runtimeDigest } }] }),
 		};
@@ -2298,6 +2316,7 @@ suite('Extension terminal profile registration lifecycle', () => {
 		const manifestJson = JSON.stringify({ name: 'demo', publisher: 'acme', version: '1.0.0', contributes: { terminal: { profiles: [{ id: 'shell', title: 'Extension Shell' }] } } });
 		const manifestSha256 = `sha256:${createHash('sha256').update(manifestJson).digest('hex')}`;
 		const extensionApi: IExtensionApi = {
+			_serviceBrand: undefined,
 			resources: new ExtensionResourceLoaderService(async () => assert.fail('Unexpected extension resource request')),
 			list: async () => ({ generation: 1, diagnostics: [], extensions: [{ id: 'acme.demo', name: 'demo', publisher: 'acme', version: '1.0.0', displayName: 'Demo', sourceKind: 'user', manifestSha256, packageSha256: DIGEST, manifestJson }] }),
 		};
@@ -2362,6 +2381,7 @@ suite('Extension terminal profile registration lifecycle', () => {
 		const manifestJson = JSON.stringify({ name: 'demo', publisher: 'acme', version: '1.0.0', contributes: { terminalProfiles: [{ id: 'shell', title: 'Extension Shell', icon: 'terminal-git-bash' }] } });
 		const manifestSha256 = `sha256:${createHash('sha256').update(manifestJson).digest('hex')}`;
 		const extensionApi: IExtensionApi = {
+			_serviceBrand: undefined,
 			resources: new ExtensionResourceLoaderService(async () => assert.fail('Unexpected extension resource request')),
 			list: async () => ({ generation: 1, diagnostics: [], extensions: [{ id: 'acme.demo', name: 'demo', publisher: 'acme', version: '1.0.0', displayName: 'Demo', sourceKind: 'user', manifestSha256, packageSha256: DIGEST, manifestJson }] }),
 		};
@@ -2454,6 +2474,7 @@ test('terminal completion and quick fix registrations bind the original instance
 	using languages = new LanguageFeaturesService();
 	const manifestJson = JSON.stringify({ name: 'demo', publisher: 'acme', version: '1.0.0' });
 	const extensionApi: IExtensionApi = {
+		_serviceBrand: undefined,
 		resources: new ExtensionResourceLoaderService(async () => assert.fail('Unexpected extension resource request')),
 		list: async () => ({ generation: 1, diagnostics: [], extensions: [{ id: 'acme.demo', name: 'demo', publisher: 'acme', version: '1.0.0', displayName: 'Demo', sourceKind: 'user', manifestSha256: `sha256:${createHash('sha256').update(manifestJson).digest('hex')}`, packageSha256: DIGEST, manifestJson }] }),
 	};

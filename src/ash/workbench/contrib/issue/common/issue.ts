@@ -31,6 +31,7 @@ export interface IssueReporterState {
 }
 
 export interface IIssueFormService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<IssueReporterState>;
 	readonly state: IssueReporterState;
 	initialize(data: IssueReporterData): Promise<void>;
@@ -43,6 +44,7 @@ export interface IIssueFormService {
 }
 
 export interface IWorkbenchIssueService {
+	readonly _serviceBrand: undefined;
 	openReporter(dataOverrides?: Partial<IssueReporterData>): Promise<void>;
 }
 

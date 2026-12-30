@@ -9,6 +9,7 @@ export function createAppServerExecutionSettingsService(
 	connection: AppServerProtocolClient
 ): IAgentExecutionSettingsService {
 	return {
+		_serviceBrand: undefined,
 		onDidChange: (listener, thisArgs, disposables) => {
 			const subscription = connection.onNotification((event) => {
 				if (event.method === 'config/changed') {
@@ -40,6 +41,7 @@ export function createDisconnectedExecutionSettingsService(
 	unavailable: UnavailableOperation
 ): IAgentExecutionSettingsService {
 	return {
+		_serviceBrand: undefined,
 		onDidChange: Event.None,
 		read: () => unavailable('executionSettings.read'),
 		configure: () => unavailable('executionSettings.configure')

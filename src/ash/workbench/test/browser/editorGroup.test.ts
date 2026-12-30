@@ -52,7 +52,7 @@ test('EditorGroupView retains its dirty pane when a disabled editor fails to reo
 		let recoveryPending = false;
 		using services = createTestEditorServices(undefined, undefined, dom.window.document);
 		using group = services.createInstance(EditorGroupView, dom.window.document.body, {
-			registry, onOpenError: () => { errors++; }, onWillCloseEditor: () => { confirmations++; return !dirty && !recoveryPending; },
+			registry, onOpenError: async () => { errors++; }, onWillCloseEditor: async () => { confirmations++; return !dirty && !recoveryPending; },
 		});
 		await group.openEditor({ resource }, { pinned: true });
 		registration.dispose();

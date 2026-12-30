@@ -1416,9 +1416,9 @@ export class ArkdownEditor extends Disposable {
 			this.sourceEditor = this._register(this.instantiation.createInstance(CodeEditorWidget, {
 				container: this.source, model: this.model, readOnly: this.readOnly,
 				ariaLabel: localize({ bundle: 'ash.arkdown', key: 'markdownSource' }, 'Markdown source'),
-				wordWrap: this.configuration.getValue('editor.wordWrap'),
-				fontSize: this.configuration.getValue('editor.fontSize'),
-				fontFamily: this.configuration.getValue('editor.fontFamily'),
+				wordWrap: this.configuration.getValue<'bounded' | 'off' | 'on' | 'wordWrapColumn'>('editor.wordWrap'),
+				fontSize: this.configuration.getValue<number>('editor.fontSize'),
+				fontFamily: this.configuration.getValue<string>('editor.fontFamily'),
 			}));
 		}
 		return this.sourceEditor;

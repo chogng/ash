@@ -8,6 +8,7 @@ export interface WorkbenchTextDownload {
 
 /** Window-host operations available without exposing the Workbench DOM root. */
 export interface IWorkbenchHostService {
+	readonly _serviceBrand: undefined;
 	downloadText(download: WorkbenchTextDownload): void;
 	/** Opens the local profile TOML when this window's host provides an editor. */
 }

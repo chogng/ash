@@ -37,6 +37,7 @@ test('Configure Editors menu opens filtered settings and is hidden in the modal 
 	const opened: (IOpenSettingsOptions | undefined)[] = [];
 	using services = new InstantiationService();
 	services.registerInstance(IPreferencesService, {
+		_serviceBrand: undefined,
 		openSettings: async options => { opened.push(options); },
 		openUserSettings: async () => assert.fail('Unexpected JSON settings'),
 		openGlobalKeybindingSettings: async () => assert.fail('Unexpected keyboard shortcuts'),
@@ -247,6 +248,7 @@ test('Close Workspace delegates an empty window to the host and follows workspac
 	const requests: unknown[] = [];
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerInstance(IHostService, {
+		_serviceBrand: undefined,
 		focus: async () => { },
 		setWindowDimmed: async () => { },
 		getWindows: async () => [], reload: async () => { throw new Error('Unexpected reload in this fixture'); }, hasFocus: true, onDidChangeFocus: Event.None, restart: async () => { }, openWindow: async options => { requests.push(options); }, showToast: async () => ({ supported: false, clicked: false }), getScreenshot: async () => undefined

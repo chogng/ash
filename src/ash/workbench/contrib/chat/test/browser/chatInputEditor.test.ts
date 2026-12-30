@@ -856,6 +856,7 @@ test('Reference icons borrow the file theme, refresh with it and leave non-file 
 	using changed = new Emitter<void>();
 	let version = 'first';
 	services.registerInstance(IResourceIconRenderer, {
+		_serviceBrand: undefined,
 		onDidChangeResourceIcons: changed.event,
 		getFileIconTheme: () => ({ ...noFileIconTheme, hasFileIcons: true }),
 		renderFileIcon: (resource, container) => { container.dataset.fileIcon = `${resource.path}:${version}`; },
@@ -1669,8 +1670,9 @@ function createChatInputServices(
 ): ReturnType<typeof createCodeEditorServices> {
 	const services = createCodeEditorServices(resources);
 	services.registerInstance(IEditorService, { ...emptyEditorServiceState, openEditor, focusActiveEditor() { } });
-	services.registerInstance(IResourceIconRenderer, { onDidChangeResourceIcons: AshEvent.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
+	services.registerInstance(IResourceIconRenderer, { _serviceBrand: undefined, onDidChangeResourceIcons: AshEvent.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
 	services.registerInstance(IChatSessionNavigationService, {
+		_serviceBrand: undefined,
 		createNewConversation: () => { throw new Error('Unexpected draft creation'); },
 		revision: 0,
 		getConversations: () => [],

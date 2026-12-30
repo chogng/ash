@@ -20,6 +20,7 @@ export interface ModelDiagnosticSummary {
 
 /** Model catalog, provider credentials and picker preferences shared by both windows. */
 export interface ILanguageModelsService {
+	readonly _serviceBrand: undefined;
 	readModelAvailability(model: ModelRef | undefined): Promise<ModelSelectionAvailability>;
 	readApprovalReviewModel(): Promise<ApprovalReviewModelSelection>;
 	setApprovalReviewModel(selection: ApprovalReviewModelSelection): Promise<void>;
@@ -53,6 +54,7 @@ export interface ILanguageModelsService {
 export const ILanguageModelsService = createServiceIdentifier<ILanguageModelsService>('languageModelsService');
 
 export class LanguageModelsService extends Disposable implements ILanguageModelsService {
+	declare readonly _serviceBrand: undefined;
 	public readApprovalReviewModel(): Promise<ApprovalReviewModelSelection> { return this.modelApi.readApprovalReviewModel(); }
 	public async setApprovalReviewModel(selection: ApprovalReviewModelSelection): Promise<void> {
 		await this.modelApi.setApprovalReviewModel(selection);

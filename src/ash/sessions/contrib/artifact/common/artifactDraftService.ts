@@ -97,6 +97,7 @@ export interface DraftCatalog {
 }
 
 export interface IArtifactDraftService {
+	readonly _serviceBrand: undefined;
 	forKind(kind: DraftKind): DraftCatalog;
 	create<K extends DraftKind>(kind: K, content?: ArtifactDraftModels[K]['content'], title?: string): Promise<ArtifactDraftModels[K]>;
 	save(draft: ArtifactDraft): Promise<void>;

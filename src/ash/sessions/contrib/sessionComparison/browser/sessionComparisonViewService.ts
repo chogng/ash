@@ -8,10 +8,12 @@ import { ISessionsManagementService } from '../../../../workbench/contrib/sessio
 export const ISessionComparisonViewService = createServiceIdentifier<ISessionComparisonViewService>('sessionComparisonViewService');
 
 export interface ISessionComparisonViewService {
+	readonly _serviceBrand: undefined;
 	open(comparisonId: string): Promise<void>;
 }
 
 export class SessionComparisonViewService implements ISessionComparisonViewService {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		@ISessionComparisonService private readonly comparisons: ISessionComparisonService,
 		@ISessionGroupsService private readonly groups: ISessionGroupsService,

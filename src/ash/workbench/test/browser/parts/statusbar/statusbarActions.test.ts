@@ -29,6 +29,7 @@ class StatusbarFixture extends Disposable {
 		this.services.registerInstance(ILayoutService, this._register(new BrowserLayoutService({ root: this.document.body, focus: () => this.editor.focus() })));
 		this.services.registerInstance(IContextKeyService, this._register(new ContextKeyService()));
 		this.services.registerInstance(IContextMenuService, {
+			_serviceBrand: undefined,
 			contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 			showContextMenu: delegate => { this.menus.push(delegate as IContextMenuDelegate); }, hideContextMenu() { },
 		});

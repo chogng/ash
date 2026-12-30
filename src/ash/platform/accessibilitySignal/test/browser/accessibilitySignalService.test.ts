@@ -26,6 +26,7 @@ suite('Accessibility signals', () => {
 		let support = AccessibilitySupport.Disabled;
 		const announcements: string[] = [];
 		const accessibility: IAccessibilityService = {
+			_serviceBrand: undefined,
 			onDidChangeScreenReaderOptimized: changed.event,
 			onDidChangeReducedMotion: Event.None, onDidChangeReducedTransparency: Event.None, onDidChangeLinkUnderlines: Event.None,
 			alwaysUnderlineAccessKeys: async () => false,

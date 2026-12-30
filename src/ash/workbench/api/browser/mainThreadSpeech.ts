@@ -20,6 +20,8 @@ interface SynthesisCompletion { complete(): void; fail(error: unknown): void; }
 /** Binds standard Speech providers to the original admitted Host registrations and incarnation. */
 export class MainThreadSpeech extends Disposable {
 	private readonly bindings = this._register(new DisposableMap<string, Binding>());
+	constructor(timeout: number, api: IExtensionHostApi, speech: ISpeechService);
+	constructor(timeout: number, api: IExtensionHostApi, speech: ISpeechService, extensions: IExtensionService);
 	constructor(
 		private readonly timeout: number,
 		@IExtensionHostApi private readonly api: IExtensionHostApi,

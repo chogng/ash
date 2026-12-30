@@ -173,4 +173,4 @@ test('Skill diagnostic hover uses the actual quoted key range when the key inclu
 });
 
 const emptyPrompts = { findAgentSkills: async () => { throw new Error('Unexpected Skill catalog read'); } } as unknown as IPromptsService;
-const emptyInstructions = { isAvailable: false, list: async () => { throw new Error('Unexpected Instructions catalog read'); } };
+const emptyInstructions = { _serviceBrand: undefined, isAvailable: false, list: async () => { throw new Error('Unexpected Instructions catalog read'); } };

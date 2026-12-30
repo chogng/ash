@@ -63,6 +63,7 @@ export interface EditorCloseOptions {
 
 /** Observable editor groups and their operations, independent of browser presentation. */
 export interface IEditorGroupsService {
+	readonly _serviceBrand: undefined;
 	readonly whenReady: Promise<void>;
 	readonly onDidChangeGroups: Event<void>;
 	readonly onDidAddGroup: Event<EditorGroupState>;

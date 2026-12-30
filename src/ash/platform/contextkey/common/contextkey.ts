@@ -43,6 +43,7 @@ export interface IContextKey<T extends ContextKeyValue> {
 
 /** Evaluates and publishes context values for one context. */
 export interface IContextKeyService extends Context {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeContext: Event<ContextKeyChangeEvent>;
 
 	contextMatchesRules(

@@ -44,6 +44,7 @@ import { ITeamsManagementService } from '../../../../../workbench/services/teams
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 
 class AgentHost implements ISessionHost {
+	declare readonly _serviceBrand: undefined;
 	registerPrimary(services: InstantiationService, options: IWorkbenchOptions, lifetime: DisposableStore) {
 		const primaryHostServices = lifetime.add(services.createChild());
 		services.registerInstance(IAgentModelsService, options.api.model);
@@ -59,7 +60,7 @@ class AgentHost implements ISessionHost {
 		services.registerInstance(IAppServerSkillApi, options.api.skills);
 		primaryHostServices.registerSingleton(IPromptsService, () => primaryHostServices.createInstance(PromptsService));
 		if (!services.has(ISessionFolderAuthorizationService)) {
-			services.registerInstance(ISessionFolderAuthorizationService, { isTrusted: async () => true, authorize: async () => true });
+			services.registerInstance(ISessionFolderAuthorizationService, { _serviceBrand: undefined, isTrusted: async () => true, authorize: async () => true });
 		}
 		const folderAuthorization = services.get(ISessionFolderAuthorizationService);
 		const provider = lifetime.add(primaryHostServices.createInstance(AppServerSessionsProvider, {

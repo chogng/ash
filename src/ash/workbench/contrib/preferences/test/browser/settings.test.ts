@@ -3,7 +3,7 @@ import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { Schemas } from '../../../../../base/common/network.js';
 import { mock } from 'node:test';
 import { FileUserDataProvider } from '../../../../../platform/userData/common/fileUserDataProvider.js';
-import { IAgentVoiceService } from '../../../../../platform/agentHost/common/agentService.js';
+import { IAgentVoiceService, NullAgentVoiceService } from '../../../../../platform/agentHost/common/agentService.js';
 import '../../../agentsVoice/browser/agentsVoice.contribution.js';
 import { IWorkbenchHostService } from '../../../../services/host/common/workbenchHostService.js';
 import { IChatWidgetService } from '../../../chat/browser/chat.js';
@@ -65,7 +65,7 @@ import { IFileTextModelService } from '../../../../services/textmodelResolver/co
 import { IPreferencesService, type ISetting } from '../../../../services/preferences/common/preferences.js';
 import type { IRegisteredConfiguration } from '../../../../../platform/configuration/common/configurationRegistry.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
-import { IVoiceCodeTranscriptionBackendService } from '../../../../../platform/dictation/common/dictation.js';
+import { IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService } from '../../../../../platform/dictation/common/dictation.js';
 import { ISpeechService } from '../../../speech/common/speechService.js';
 import { SpeechService } from '../../../speech/browser/speechService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
@@ -256,6 +256,7 @@ await import('../../../../electron-browser/desktop.contribution.js');
 await import('../../../externalUriOpener/common/externalUriOpener.contribution.js');
 
 const localizationService: ILocalizationService = {
+	_serviceBrand: undefined,
 	whenReady: Promise.resolve(),
 	translate: (_bundle, _key, fallback) => fallback,
 };
@@ -270,6 +271,7 @@ test('Sandbox diagnostics localize Chinese readiness and preserve backend reason
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	using panel = new SandboxDiagnosticsModel(
 		{
+			_serviceBrand: undefined,
 			isAvailable: true,
 			onDidChange: Event.None,
 			read: async () => ({
@@ -293,9 +295,10 @@ test('Sandbox diagnostics localize Chinese readiness and preserve backend reason
 				],
 			}),
 		},
-		{ onDidChangeConnectionState: Event.None, onDidChangeConnection: Event.None } as IAppServerRemoteAgentService,
-		{ onDidChangeTrust: Event.None } as IWorkspaceTrustApi,
+		{ _serviceBrand: undefined, onDidChangeConnectionState: Event.None, onDidChangeConnection: Event.None } as IAppServerRemoteAgentService,
+		{ _serviceBrand: undefined, onDidChangeTrust: Event.None } as IWorkspaceTrustApi,
 		{
+			_serviceBrand: undefined,
 			whenReady: Promise.resolve(),
 			translate: (bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters),
 		},
@@ -316,6 +319,7 @@ test('Sandbox diagnostics refresh after runtime installation and stop reading wh
 	let reads = 0;
 	const panel = new SandboxDiagnosticsModel(
 		{
+			_serviceBrand: undefined,
 			isAvailable: true,
 			onDidChange: changed.event,
 			read: async () => {
@@ -336,9 +340,10 @@ test('Sandbox diagnostics refresh after runtime installation and stop reading wh
 				};
 			},
 		},
-		{ onDidChangeConnectionState: Event.None, onDidChangeConnection: Event.None } as IAppServerRemoteAgentService,
-		{ onDidChangeTrust: Event.None } as IWorkspaceTrustApi,
+		{ _serviceBrand: undefined, onDidChangeConnectionState: Event.None, onDidChangeConnection: Event.None } as IAppServerRemoteAgentService,
+		{ _serviceBrand: undefined, onDidChangeTrust: Event.None } as IWorkspaceTrustApi,
 		{
+			_serviceBrand: undefined,
 			whenReady: Promise.resolve(),
 			translate: (_bundle, _key, fallback, parameters) => formatNlsMessage(fallback, parameters),
 		},
@@ -429,18 +434,21 @@ test('Chinese Grep settings explain indexed Grep in the control and accessibilit
 	services.registerInstance(ConfigurationServiceId, resources.add(new WorkspaceService()));
 	services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
 	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
-	services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
+	services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
 	services.registerInstance(RemoteAgentServiceId, {
+		_serviceBrand: undefined,
 		connectionState: 'connected',
 		onDidChangeConnectionState: Event.None,
 		onDidChangeConnection: Event.None,
 	} as IAppServerRemoteAgentService);
 	services.registerInstance(IContentSearchConfigurationService, {
+		_serviceBrand: undefined,
 		onDidChangeConfig: Event.None,
 		read: async () => ({ revision: 1, engine: 'tgrep' }),
 		configure: async () => { },
 	});
 	services.registerInstance(IAccessibleViewService, {
+		_serviceBrand: undefined,
 		show: () => true,
 		getOpenAriaHint: () => undefined,
 		disableHint: async () => { },
@@ -487,6 +495,7 @@ test('Grep settings discard retired reads and save through the current backend r
 	const model = resources.add(
 		new GrepSettingsModel(
 			{
+				_serviceBrand: undefined,
 				onDidChangeConfig: changes.event,
 				read: () => {
 					const read = new DeferredPromise<{ revision: number; engine: 'tgrep' | 'ripgrep'; }>();
@@ -1008,6 +1017,7 @@ for (const locale of ['en', 'zh-CN']) {
 				configurationService: configuration, contextViewProvider: contextView,
 				contextMenuProvider: { showContextMenu() { } },
 				clipboardService: {
+					_serviceBrand: undefined,
 					triggerPaste() { }, read: async () => [],
 					readText: async () => '', writeText: async () => { },
 					readFindText: async () => '', writeFindText: async () => { },
@@ -1082,6 +1092,7 @@ for (const locale of ['en', 'zh-CN']) {
 						},
 					},
 					clipboardService: {
+						_serviceBrand: undefined,
 						triggerPaste: () => undefined,
 						read: async () => [],
 						readText: async () => '',
@@ -1171,6 +1182,7 @@ test('File exclusion Settings show defaults, persist disabled rules and reset th
 				},
 			},
 			clipboardService: {
+				_serviceBrand: undefined,
 				triggerPaste: () => undefined,
 				read: async () => [],
 				readText: async () => '',
@@ -1299,6 +1311,7 @@ test('URL rule suggestions follow extension registration without changing saved 
 			configurationService: configuration,
 			contextViewProvider: contextView,
 			clipboardService: {
+				_serviceBrand: undefined,
 				readText: async () => '',
 				writeText: async () => { },
 				triggerPaste: () => undefined,
@@ -1369,6 +1382,7 @@ test('Configured markers follow explicit local user overrides and expose one acc
 				contextViewProvider: contextView,
 				contextMenuProvider: { showContextMenu() { } },
 				clipboardService: {
+					_serviceBrand: undefined,
 					triggerPaste: () => undefined,
 					read: async () => [],
 					readText: async () => '',
@@ -1541,6 +1555,7 @@ test('Copy Setting as JSON reads the latest local user values and preserves fals
 					},
 				},
 				clipboardService: {
+					_serviceBrand: undefined,
 					triggerPaste: () => undefined,
 					read: async () => [],
 					readText: async () => '',
@@ -1631,6 +1646,7 @@ test('Copy Setting as JSON uses the current window default and reports clipboard
 				},
 			},
 			clipboardService: {
+				_serviceBrand: undefined,
 				triggerPaste: () => undefined,
 				read: async () => [],
 				readText: async () => '',
@@ -1729,6 +1745,7 @@ test('Chinese setting actions, search filters and pending saves expose translate
 				contextViewProvider: contextView,
 				contextMenuProvider,
 				clipboardService: {
+					_serviceBrand: undefined,
 					triggerPaste: () => undefined,
 					read: async () => [],
 					readText: async () => '',
@@ -1989,6 +2006,7 @@ test('editor line height displays pixels and preserves automatic settings until 
 		contextViewProvider: resources.add(new BrowserContextViewService(root)),
 		contextMenuProvider: { showContextMenu: delegate => { actions = delegate.getActions(); } },
 		clipboardService: {
+			_serviceBrand: undefined,
 			triggerPaste: () => undefined,
 			read: async () => [],
 			readText: async () => '',
@@ -2637,7 +2655,7 @@ test('Settings search categories follow matched settings for text and ID filters
 
 test('Models Settings requires a separately registered secret storage status service', () => {
 	using services = new InstantiationService();
-	services.registerInstance(ILanguageModelsService, {} as ILanguageModelsService);
+	services.registerInstance(ILanguageModelsService, { _serviceBrand: undefined } as ILanguageModelsService);
 	using resources = new DisposableStore();
 	assert.throws(() => createContributedSettingsSection(services, resources, h(browserEnvironment.window.document, 'div'), 'workbench', languageModelSettings), /Unknown service: secretStorageStatusService/);
 });
@@ -2684,6 +2702,7 @@ test('Models Settings keeps loading API connections when the model catalog chang
 	const services = disposables.add(new InstantiationService());
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 	services.registerInstance(IAppServerHookApi, {
+		_serviceBrand: undefined,
 		onDidChangeHooks: Event.None,
 		list: async () => {
 			throw new Error('Unexpected Hook read in Skill fixture');
@@ -2696,12 +2715,14 @@ test('Models Settings keeps loading API connections when the model catalog chang
 	services.registerInstance(ChatServiceId, chat);
 	services.registerInstance(INotificationService, disposables.add(new TestNotificationService()));
 	services.registerInstance(ILanguageModelsService, chat as unknown as ILanguageModelsService);
-	services.registerInstance(IDialogService, {} as IDialogService);
+	services.registerInstance(IDialogService, { _serviceBrand: undefined } as IDialogService);
 	services.registerInstance(ISecretStorageStatusService, {
+		_serviceBrand: undefined,
 		readState: async () => ({ status: 'available' }),
 		authorizeAccess: async () => ({ status: 'available' }),
 	});
 	services.registerInstance(IAgentExecutionSettingsService, {
+		_serviceBrand: undefined,
 		onDidChange: Event.None,
 		read: async () => ({
 			revision: 1,
@@ -2711,6 +2732,7 @@ test('Models Settings keeps loading API connections when the model catalog chang
 	});
 	services.registerInstance(IContextViewService, disposables.add(new BrowserContextViewService(root)));
 	services.registerInstance(IAccessibleViewService, {
+		_serviceBrand: undefined,
 		show: () => true,
 		getOpenAriaHint: () => undefined,
 		disableHint: async () => { },
@@ -2720,7 +2742,7 @@ test('Models Settings keeps loading API connections when the model catalog chang
 	});
 	services.registerSingleton(ICommandService, () => new CommandService(services));
 	services.registerSingleton(IContextKeyService, () => new ContextKeyService());
-	services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
+	services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
 	const panel = createContributedSettingsSection(services, disposables, root, 'workbench', languageModelSettings) as SettingsPageRenderer<SettingsSectionReference>;
 	const modelTree = disposables.add(new SettingsTreeModel<SettingsSectionReference>());
 	disposables.add(
@@ -2794,6 +2816,7 @@ test('Models Settings sorts enabled models on entry and keeps their order until 
 	const enabled = new Set<string>(['Third']);
 	const changed = resources.add(new Emitter<void>());
 	const models: ILanguageModelsService = {
+		_serviceBrand: undefined,
 		readApprovalReviewModel: async () => ({ type: 'automatic' }),
 		setApprovalReviewModel: async () => { },
 		setModelPreferences: async () => { },
@@ -2833,18 +2856,21 @@ test('Models Settings sorts enabled models on entry and keeps their order until 
 	const services = resources.add(new InstantiationService());
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 	services.registerInstance(IAppServerHookApi, {
+		_serviceBrand: undefined,
 		onDidChangeHooks: Event.None,
 		list: async () => {
 			throw new Error('Unexpected Hook read in Skill fixture');
 		},
 	});
 	services.registerInstance(ILanguageModelsService, models);
-	services.registerInstance(IDialogService, {} as IDialogService);
+	services.registerInstance(IDialogService, { _serviceBrand: undefined } as IDialogService);
 	services.registerInstance(ISecretStorageStatusService, {
+		_serviceBrand: undefined,
 		readState: async () => ({ status: 'available' }),
 		authorizeAccess: async () => ({ status: 'available' }),
 	});
 	services.registerInstance(IAgentExecutionSettingsService, {
+		_serviceBrand: undefined,
 		onDidChange: Event.None,
 		read: async () => ({
 			revision: 1,
@@ -2855,6 +2881,7 @@ test('Models Settings sorts enabled models on entry and keeps their order until 
 	services.registerInstance(ConfigurationServiceId, resources.add(new WorkspaceService()));
 	services.registerInstance(INotificationService, resources.add(new TestNotificationService()));
 	services.registerInstance(IAccessibleViewService, {
+		_serviceBrand: undefined,
 		show: () => true,
 		getOpenAriaHint: () => undefined,
 		disableHint: async () => { },
@@ -2864,7 +2891,7 @@ test('Models Settings sorts enabled models on entry and keeps their order until 
 	});
 	services.registerSingleton(ICommandService, () => new CommandService(services));
 	services.registerSingleton(IContextKeyService, () => new ContextKeyService());
-	services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
+	services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
 	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
 	const content = createContributedSettingsSection(services, resources, root, 'workbench', languageModelSettings) as SettingsPageRenderer<SettingsSectionReference>;
 	const tree = resources.add(new SettingsTreeModel<SettingsSectionReference>());
@@ -3038,6 +3065,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	let menuActions: readonly IAction[] = [];
 	let hideMenu: ((didCancel: boolean) => void) | undefined;
 	const clipboardService: IClipboardService = {
+		_serviceBrand: undefined,
 		readText: async () => '',
 		triggerPaste: () => undefined,
 		read: async () => [],
@@ -3053,6 +3081,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 		},
 	};
 	const contextMenuProvider: ContextMenuService = {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom' as const,
 		onDidShowContextMenu: Event.None,
 		onDidHideContextMenu: Event.None,
@@ -3066,6 +3095,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	const languagePacksChanged = disposables.add(new Emitter<void>());
 	const catalogs = [...productLanguagePackCatalogs];
 	const languagePacks: ILanguagePackService = {
+		_serviceBrand: undefined,
 		onDidChange: languagePacksChanged.event,
 		getBuiltInExtensionTranslationsUri: async () => undefined,
 		whenReady: Promise.resolve(),
@@ -3192,6 +3222,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	const firstHookRead = new DeferredPromise<void>();
 	let nextHooksRead: Promise<readonly HookSource[]> | undefined;
 	const hooksBackend: IAppServerHookApi = {
+		_serviceBrand: undefined,
 		onDidChangeHooks: hooksChanged.event,
 		list: async sessionId => {
 			hookReads++;
@@ -3208,8 +3239,8 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	services.registerInstance(IAgentSessionService, { onDidChangeSession: Event.None, onDidDeleteSession: Event.None, readRoleCatalog: async () => ({ agents: [], diagnostics: [] }) } as unknown as IAgentSessionService);
 	services.registerInstance(IAppServerHookApi, hooksBackend);
 	services.registerInstance(INotificationService, disposables.add(new TestNotificationService()));
-	services.registerInstance(IVoiceCodeTranscriptionBackendService, undefined);
-	services.registerInstance(IAgentVoiceService, undefined);
+	services.registerInstance(IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService);
+	services.registerInstance(IAgentVoiceService, NullAgentVoiceService);
 	services.registerInstance(ConfigurationServiceId, configuration);
 	services.registerInstance(IContextKeyService, disposables.add(new ContextKeyService()));
 	services.registerInstance(IExtensionService, disposables.add(new TestExtensionService()));
@@ -3223,6 +3254,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	const skillMutations: unknown[][] = [];
 	const skillId = { source: 'directory:skill-source:test', name: 'review' };
 	services.registerInstance(IAppServerSkillApi, {
+		_serviceBrand: undefined,
 		onDidChangeSkills: skillsChanged.event,
 		readTextResource: async () => {
 			throw new Error('No Skill body in this test fixture');
@@ -3257,9 +3289,11 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 		},
 	});
 	services.registerInstance(IExtensionManagementService, {
+		_serviceBrand: undefined,
 		onDidChangeInstalled: Event.None,
 	} as IExtensionManagementService);
 	services.registerInstance(ILanguageServerService, {
+		_serviceBrand: undefined,
 		onDidChangeConfig: AshEvent.None,
 		readEnablement: async () => undefined,
 		setEnabled: async () => { throw new Error('Unexpected language server enablement change'); },
@@ -3268,7 +3302,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 		configure: async () => { },
 		removeConfiguration: async () => { },
 	});
-	services.registerInstance(ICodeEditorService, { getActiveCodeEditor: () => null } as ICodeEditorService);
+	services.registerInstance(ICodeEditorService, { _serviceBrand: undefined, getActiveCodeEditor: () => null } as ICodeEditorService);
 	services.registerInstance(IDialogService, disposables.add(new DialogService()));
 	services.registerInstance(ClipboardServiceId, clipboardService);
 	services.registerInstance(IContextMenuService, contextMenuProvider);
@@ -3280,6 +3314,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	disposables.add(CommandsRegistry.register('git.updateAutoFetchPeriod', async (_accessor, value) => gitService.setAutoFetchPeriod(value as number)));
 	disposables.add(CommandsRegistry.register('git.updateRebaseWhenSync', async (_accessor, value) => gitService.setRebaseWhenSync(value as boolean)));
 	services.registerInstance(IServerEventApi, {
+		_serviceBrand: undefined,
 		subscribe: listener => autoFetchChanged.event(() => listener({ method: 'config/changed', params: { revision: 1, generation: 1 } })),
 	});
 	services.registerInstance(ChatServiceId, chatService);
@@ -3291,10 +3326,12 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	services.registerInstance(ILanguageModelsService, chatService as unknown as ILanguageModelsService);
 	services.registerInstance(IBrowserPasswordService, UnavailableBrowserPasswordService);
 	services.registerInstance(ISecretStorageStatusService, {
+		_serviceBrand: undefined,
 		readState: async () => ({ status: 'available' }),
 		authorizeAccess: async () => ({ status: 'available' }),
 	});
 	services.registerInstance(IAgentExecutionSettingsService, {
+		_serviceBrand: undefined,
 		onDidChange: Event.None,
 		read: async () => ({
 			revision: 1,
@@ -3313,6 +3350,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	assert.throws(() => descriptor.create({ instantiationService: services }), /Unknown service: preferencesService/);
 	let capabilityReads = 0;
 	services.registerInstance(IAgentCapabilitiesService, {
+		_serviceBrand: undefined,
 		isAvailable: true,
 		onDidChange: Event.None,
 		read: async () => {
@@ -3368,6 +3406,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	const connectionIdentityChanged = disposables.add(new Emitter<RemoteAgentConnection>());
 	let connectionIdentity: RemoteAgentConnection = { kind: 'local', generation: 1 };
 	services.registerInstance(ITraceSettingsService, {
+		_serviceBrand: undefined,
 		onDidChange: Event.None,
 		read: async () => ({ revision: 1, configured: null, recording: { type: 'disabled' } }),
 		configure: async () => { },
@@ -3377,6 +3416,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	const requestedSettings = new DeferredPromise<string[]>();
 	const suggestedSettings = new DeferredPromise<string[]>();
 	services.registerInstance(IAiSettingsSearchService, {
+		_serviceBrand: undefined,
 		onDidChange: Event.None,
 		isEnabled: async () => true,
 		search(query, documents) {
@@ -3386,6 +3426,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 		},
 	});
 	services.registerInstance(IFileDialogService, {
+		_serviceBrand: undefined,
 		pickFolderAndOpen: async () => {
 			throw new Error('Unexpected folder open');
 		},
@@ -3398,6 +3439,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 		showSaveConfirm: async () => 2,
 	});
 	services.registerInstance(RemoteAgentServiceId, {
+		_serviceBrand: undefined,
 		onDidChangeConnectionState: connectionChanged.event,
 		onDidChangeConnection: connectionIdentityChanged.event,
 		connectionState: 'connected',
@@ -3418,6 +3460,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	let rejectSearchSave = false;
 	const searchWrites: { engine: string; expectedRevision: number; }[] = [];
 	services.registerInstance(IContentSearchConfigurationService, {
+		_serviceBrand: undefined,
 		onDidChangeConfig: Event.None,
 		read: async () => ({ revision: grepRevision, engine: searchEngine }),
 		configure: async (engine, expectedRevision) => {
@@ -3431,12 +3474,14 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 		},
 	});
 	services.registerInstance(INetworkDiagnosticsService, {
+		_serviceBrand: undefined,
 		read: async () => ({ revision: 0, httpMode: 'http2', targets: [] }),
 		configureHttp: async () => { },
 		run: async () => ({ network: { revision: 0, httpMode: 'http2', targets: [] }, checks: [] }),
 	});
 	const prompts: string[] = [];
 	services.registerInstance(IChatSessionNavigationService, {
+		_serviceBrand: undefined,
 		createNewConversation: () => { throw new Error('Unexpected draft creation'); },
 		revision: 0,
 		getActiveConversation: () => ({ sessionId: 'session-hooks', threadId: 'thread-hooks' }),
@@ -3451,6 +3496,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 		},
 	});
 	services.registerInstance(IAccessibleViewService, {
+		_serviceBrand: undefined,
 		show: () => true,
 		getOpenAriaHint: () => undefined,
 		disableHint: async () => { },
@@ -3512,6 +3558,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	services.registerInstance(IPreferencesService, preferences);
 	services.registerInstance(IOpenerService, { open: async () => true } as unknown as IOpenerService);
 	services.registerInstance(IAccountService, {
+		_serviceBrand: undefined,
 		readRateLimits: async () => { throw new Error('Unexpected subscription limit query'); },
 		onDidChangeAccounts: Event.None,
 		onDidCompleteLogin: Event.None,
@@ -3524,22 +3571,26 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	});
 	services.registerInstance(IGitHubService, { listAccounts: async () => [] } as unknown as IGitHubService);
 	services.registerInstance(IAccountPolicyService, {
+		_serviceBrand: undefined,
 		state: { phase: 'idle' },
 		onDidChangeState: Event.None,
 		refresh: async () => { },
 	});
 	services.registerSingleton(IManagedSettingsUpdateService, () => services.createInstance(ManagedSettingsUpdateService));
 	services.registerInstance(IGitHubConnectionService, {
+		_serviceBrand: undefined,
 		isConnecting: false,
 		connect: async () => { },
 		cancel: async () => { },
 	});
 	services.registerInstance(IGitHubReviewModel, disposables.add(services.createInstance(GitHubReviewModel)));
 	services.registerInstance(IWorkbenchHostService, {
+		_serviceBrand: undefined,
 		downloadText: () => assert.fail('Unexpected download'),
 	});
 
 	services.registerInstance(IKeybindingService, {
+		_serviceBrand: undefined,
 		inChordMode: false,
 		onDidUpdateKeybindings: Event.None,
 		getKeybindings: () => [],
@@ -3551,6 +3602,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 		lookupKeybinding: () => undefined,
 	});
 	services.registerInstance(IHostService, {
+		_serviceBrand: undefined,
 		focus: async () => { },
 		setWindowDimmed: async () => { },
 		getWindows: async () => [],
@@ -4472,6 +4524,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 	const bodyReads: number[] = [];
 	let personalPolicy = { scope: memoryScope, revision: 1, reading: false, saving: false };
 	services.registerInstance(IMemoriesService, {
+		_serviceBrand: undefined,
 		onDidChange: Event.None,
 		readModelMemoryEnabled: async () => ({ chat: true, code: false }),
 		scopes: async threadId => [{
@@ -4651,6 +4704,7 @@ test('Local model Settings rows share translated snapshots and keep preparation 
 	services.registerInstance(IDialogService, resources.add(new DialogService()));
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 	services.registerInstance(IAppServerHookApi, {
+		_serviceBrand: undefined,
 		onDidChangeHooks: Event.None,
 		list: async () => {
 			throw new Error('Unexpected Hook read in Skill fixture');
@@ -4697,10 +4751,10 @@ test('Local model Settings rows share translated snapshots and keep preparation 
 	resources.add(toDisposable(() => root.remove()));
 	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
 	services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
-	services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
+	services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
 	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 	const content = createContributedSettingsSection(services, resources, root, 'workbench', localDictationModelsSection);
-	const renderer = resources.add(services.createInstance(SettingsRenderer, root, {}));
+	const renderer = resources.add(services.createInstance(SettingsRenderer, root, { onStatus() { } }));
 	const model = resources.add(new SettingsTreeModel<ISetting | SettingsSectionReference>());
 	resources.add(renderer.registerPages([content]));
 	resources.add(renderer.createTree(root, { model, rootClassName: 'settings', groupClassName: 'settings-group', groupDescriptionClassName: 'settings-description', itemsClassName: 'settings-items' }));
@@ -4796,6 +4850,7 @@ test('Models Settings separates its model, subscription and API cards and saves 
 	const services = disposables.add(new InstantiationService());
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 	services.registerInstance(IAppServerHookApi, {
+		_serviceBrand: undefined,
 		onDidChangeHooks: Event.None,
 		list: async () => {
 			throw new Error('Unexpected Hook read in Skill fixture');
@@ -4804,12 +4859,14 @@ test('Models Settings separates its model, subscription and API cards and saves 
 	services.registerInstance(ChatServiceId, chat);
 	services.registerInstance(INotificationService, disposables.add(new TestNotificationService()));
 	services.registerInstance(ILanguageModelsService, chat as unknown as ILanguageModelsService);
-	services.registerInstance(IDialogService, {} as IDialogService);
+	services.registerInstance(IDialogService, { _serviceBrand: undefined } as IDialogService);
 	services.registerInstance(ISecretStorageStatusService, {
+		_serviceBrand: undefined,
 		readState: async () => ({ status: 'available' }),
 		authorizeAccess: async () => ({ status: 'available' }),
 	});
 	services.registerInstance(IAgentExecutionSettingsService, {
+		_serviceBrand: undefined,
 		onDidChange: Event.None,
 		read: async () => ({
 			revision: 1,
@@ -4820,6 +4877,7 @@ test('Models Settings separates its model, subscription and API cards and saves 
 	services.registerInstance(IContextViewService, disposables.add(new BrowserContextViewService(root)));
 	services.registerInstance(ConfigurationServiceId, configuration);
 	services.registerInstance(IAccessibleViewService, {
+		_serviceBrand: undefined,
 		show: () => true,
 		getOpenAriaHint: () => undefined,
 		disableHint: async () => { },
@@ -4829,7 +4887,7 @@ test('Models Settings separates its model, subscription and API cards and saves 
 	});
 	services.registerSingleton(ICommandService, () => new CommandService(services));
 	services.registerSingleton(IContextKeyService, () => new ContextKeyService());
-	services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
+	services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
 	const content = createContributedSettingsSection(services, disposables, root, 'workbench', languageModelSettings) as SettingsPageRenderer<SettingsSectionReference>;
 	const modelTree = disposables.add(new SettingsTreeModel<SettingsSectionReference>());
 	disposables.add(
@@ -5009,6 +5067,7 @@ function createSettingWidget(
 	services.registerInstance(ConfigurationServiceId, options.configurationService);
 	services.registerInstance(IContextViewService, options.contextViewProvider);
 	services.registerInstance(IContextMenuService, {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom' as const,
 		...options.contextMenuProvider,
 		onDidShowContextMenu: Event.None,
@@ -5033,6 +5092,7 @@ test('Chinese editor tab styles link to Modern UI and retain keyboard focus acro
 	const widget = resources.add(createSettingWidget(resources, root, descriptor, {
 		configurationService: resources.add(new WorkspaceService()),
 		clipboardService: {
+			_serviceBrand: undefined,
 			triggerPaste() { },
 			read: async () => [],
 			readText: async () => '',
@@ -5078,6 +5138,7 @@ test('Settings widgets require their scoped clipboard registration and clean up 
 	services.registerInstance(ConfigurationServiceId, configuration);
 	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
 	services.registerInstance(IContextMenuService, {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom' as const,
 		showContextMenu() { },
 		hideContextMenu() { },
@@ -5098,6 +5159,7 @@ test('Models Settings keeps checks silent and removes the recovery row after exp
 	services.registerInstance(ConfigurationServiceId, resources.add(new WorkspaceService()));
 	services.registerInstance(INotificationService, resources.add(new TestNotificationService()));
 	services.registerInstance(IAccessibleViewService, {
+		_serviceBrand: undefined,
 		show: () => true,
 		getOpenAriaHint: () => undefined,
 		disableHint: async () => { },
@@ -5117,6 +5179,7 @@ test('Models Settings keeps checks silent and removes the recovery row after exp
 	};
 	const mutations: string[] = [];
 	services.registerInstance(ISecretStorageStatusService, {
+		_serviceBrand: undefined,
 		readState: async () => state,
 		authorizeAccess: async () => {
 			mutations.push('authorize');
@@ -5126,7 +5189,7 @@ test('Models Settings keeps checks silent and removes the recovery row after exp
 	});
 	services.registerSingleton(ICommandService, () => new CommandService(services));
 	services.registerSingleton(IContextKeyService, () => new ContextKeyService());
-	services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
+	services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
 	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
 	const content = createContributedSettingsSection(services, resources, root, 'workbench', languageModelSettings) as SettingsPageRenderer<SettingsSectionReference>;
 	content.setVisible(true);
@@ -5158,6 +5221,7 @@ test('segmentedIcons select setting renders equal-width icon options, updates la
 	services.registerInstance(ClipboardServiceId, resources.add(new BrowserClipboardService(undefined)));
 	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
 	services.registerInstance(IContextMenuService, {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom' as const,
 		showContextMenu() { },
 		hideContextMenu() { },

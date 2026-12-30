@@ -14,6 +14,7 @@ import { appServerRequest, voidResult } from './appServerRequest.js';
 
 export function createDisconnectedAppServerApi(unavailable: UnavailableOperation, isAvailable = false): IAppServerApi {
 	return {
+		_serviceBrand: undefined,
 		isAvailable,
 		connectionGeneration: 0,
 		getConnectionState: () => Promise.resolve('stopped'),
@@ -32,11 +33,12 @@ export function createDisconnectedResourceApi(unavailable: UnavailableOperation)
 }
 
 export function createDisconnectedServerEventApi(): IServerEventApi {
-	return { subscribe: inertSubscription };
+	return { _serviceBrand: undefined, subscribe: inertSubscription };
 }
 
 export function createAppServerAppServerApi(connection: AppServerProtocolClient, recovery?: IAppServerConnectionRecovery): IAppServerApi {
 	return {
+		_serviceBrand: undefined,
 		isAvailable: true,
 		get connectionGeneration() { return connection.generation; },
 		recovery,
@@ -62,7 +64,7 @@ export function createAppServerResourceApi(connection: AppServerProtocolClient):
 }
 
 export function createAppServerServerEventApi(connection: AppServerProtocolClient): IServerEventApi {
-	return { subscribe: (listener) => connection.onNotification(listener) };
+	return { _serviceBrand: undefined, subscribe: (listener) => connection.onNotification(listener) };
 }
 
 /** Consumes a resource from its opening connection and releases it on every terminal path. */
@@ -111,11 +113,12 @@ export async function readAppServerResource(api: IResourceApi, resource: Resourc
 }
 
 export function createDisconnectedSkillOperations(unavailable: UnavailableOperation): IAppServerSkillApi {
-	return { onDidChangeSkills: Event.None, list: () => unavailable('skills.list'), read: () => unavailable('skills.read'), setEnabled: () => unavailable('skills.setEnabled'), registerSource: () => unavailable('skills.registerSource'), readTextResource: () => unavailable('skills.readTextResource') };
+	return { _serviceBrand: undefined, onDidChangeSkills: Event.None, list: () => unavailable('skills.list'), read: () => unavailable('skills.read'), setEnabled: () => unavailable('skills.setEnabled'), registerSource: () => unavailable('skills.registerSource'), readTextResource: () => unavailable('skills.readTextResource') };
 }
 
 export function createAppServerSkillOperations(connection: AppServerProtocolClient): IAppServerSkillApi {
 	return {
+		_serviceBrand: undefined,
 		onDidChangeSkills: Event.any(
 			(listener, thisArgs) => connection.onNotification(event => { if (event.method === 'skills/changed' || event.method === 'config/changed') listener.call(thisArgs); }),
 			(listener, thisArgs) => connection.onStateChange(state => { if (state === 'ready') listener.call(thisArgs); }),
@@ -228,6 +231,7 @@ function boundedText(value: unknown, owner: string, maximum: number): string {
 
 export function createAppServerHookOperations(connection: AppServerProtocolClient): IAppServerHookApi {
 	return {
+		_serviceBrand: undefined,
 		onDidChangeHooks: (listener, thisArgs) => connection.onNotification(event => {
 			if (event.method === 'config/changed' || event.method === 'hook/project/changed') listener.call(thisArgs);
 		}),
@@ -323,5 +327,5 @@ export function createAppServerHookOperations(connection: AppServerProtocolClien
 }
 
 export function createDisconnectedHookOperations(unavailable: UnavailableOperation): IAppServerHookApi {
-	return { onDidChangeHooks: Event.None, list: () => unavailable('hooks.list') };
+	return { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: () => unavailable('hooks.list') };
 }

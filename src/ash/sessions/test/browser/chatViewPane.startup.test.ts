@@ -21,7 +21,7 @@ import { ILifecycleService } from '../../../workbench/services/lifecycle/common/
 import { IChatSpeechToTextService, ChatSpeechToTextService } from '../../../workbench/contrib/chat/browser/speechToText/chatSpeechToTextService.js';
 import { TestConfigurationFiles } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { IAgentExecutionSettingsService } from '../../../platform/agentHost/common/agentExecutionSettingsService.js';
-import { IAgentVoiceService } from '../../../platform/agentHost/common/agentService.js';
+import { IAgentVoiceService, NullAgentVoiceService } from '../../../platform/agentHost/common/agentService.js';
 import { ICommandService } from '../../../platform/commands/common/commands.js';
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
 import { IViewsService } from '../../../workbench/services/views/common/viewsService.js';
@@ -60,7 +60,7 @@ import type { ApprovalMode, IActiveSessionThread, ISession, ISessionComposerStat
 import { ISessionsManagementService, type SessionsManagementState } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { IDialogService } from '../../../platform/dialogs/common/dialogs.js';
-import { IVoiceCodeTranscriptionBackendService } from '../../../platform/dictation/common/dictation.js';
+import { IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService } from '../../../platform/dictation/common/dictation.js';
 import { ISpeechService } from '../../../workbench/contrib/speech/common/speechService.js';
 import { SpeechService } from '../../../workbench/contrib/speech/browser/speechService.js';
 
@@ -93,8 +93,9 @@ test('opens a local Chat conversation before the backend session request settles
 	using layoutService = new VisibleAuxiliarybarLayoutService({ root: document.body });
 	using contextViewService = new BrowserContextViewService(document.body);
 	using services = createTestEditorServices();
-	services.registerSingleton(ICommandService, () => services.createInstance(CommandService));
+	services.registerSingleton(ICommandService, () => new CommandService(services));
 	services.registerInstance(IKeybindingService, {
+		_serviceBrand: undefined,
 		inChordMode: false,
 		onDidUpdateKeybindings: Event.None,
 		getKeybindings: () => [],
@@ -112,16 +113,17 @@ test('opens a local Chat conversation before the backend session request settles
 	services.registerInstance(ILifecycleService, { onWillShutdown: Event.None } as unknown as ILifecycleService);
 	services.registerInstance(IEditorService, { ...emptyEditorServiceState, focusActiveEditor() { }, openEditor: async () => { } });
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-	services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	services.registerSingleton(IActionWidgetService, () => services.createInstance(ActionWidgetService));
-	services.registerInstance(IVoiceCodeTranscriptionBackendService, undefined);
-	services.registerInstance(IAgentVoiceService, undefined);
+	services.registerInstance(IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService);
+	services.registerInstance(IAgentVoiceService, NullAgentVoiceService);
 	services.registerInstance(IDialogService, { confirm: async () => ({ confirmed: false }) } as unknown as IDialogService);
 	services.registerSingleton(ISpeechService, () => services.createInstance(SpeechService));
 	services.registerSingleton(IChatSpeechToTextService, () => services.createInstance(ChatSpeechToTextService));
 	registerTestVoiceInputServices(services);
 	const chat = unavailableChatService();
 	services.registerInstance(IChatSessionNavigationService, {
+		_serviceBrand: undefined,
 		createNewConversation: () => { throw new Error('Unexpected draft creation'); },
 		revision: 0,
 		getConversations: () => [], getActiveConversation: () => undefined,
@@ -130,8 +132,8 @@ test('opens a local Chat conversation before the backend session request settles
 		openConversation: async () => { throw new Error('Navigation is outside this startup fixture'); },
 	});
 	services.registerInstance(ILanguageModelsService, chat);
-	services.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
-	services.registerInstance(IAppServerSkillApi, { onDidChangeSkills: Event.None, readTextResource: async () => { throw new Error('No Skill body in this test fixture'); }, list: () => new Promise(() => { }), read: () => new Promise(() => { }), registerSource: async () => { throw new Error('Unexpected skill source registration'); }, setEnabled: () => new Promise(() => { }) });
+	services.registerInstance(IAgentExecutionSettingsService, { _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
+	services.registerInstance(IAppServerSkillApi, { _serviceBrand: undefined, onDidChangeSkills: Event.None, readTextResource: async () => { throw new Error('No Skill body in this test fixture'); }, list: () => new Promise(() => { }), read: () => new Promise(() => { }), registerSource: async () => { throw new Error('Unexpected skill source registration'); }, setEnabled: () => new Promise(() => { }) });
 	services.registerInstance(IContextViewService, contextViewService);
 	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 	services.registerInstance(IMenuService, emptyMenuService());
@@ -191,6 +193,7 @@ test('opens a local Chat conversation before the backend session request settles
 });
 
 class PendingSessionService implements ISessionsManagementService {
+	declare readonly _serviceBrand: undefined;
 	getSessions() { return []; }
 	getSession() { return undefined; }
 	readonly pendingArchives = observableValue<ReadonlySet<string>>(this, new Set());
@@ -277,6 +280,7 @@ class PendingSessionService implements ISessionsManagementService {
 }
 
 class VisibleAuxiliarybarLayoutService extends BrowserLayoutService implements IWorkbenchLayoutService {
+	declare readonly _serviceBrand: undefined;
 	private readonly _onDidChangePartVisibility = this._register(new Emitter<WorkbenchPartVisibilityChangeEvent>());
 
 	readonly onDidChangePartVisibility = this._onDidChangePartVisibility.event;
@@ -307,6 +311,7 @@ function unavailableChatService(): IChatService & ILanguageModelsService {
 	const pending = new Promise<never>(() => { });
 	const neverEvent = <T>(): Event<T> => () => toDisposable(() => { });
 	return {
+		_serviceBrand: undefined,
 		rewriteRequest: async () => { throw new Error('Unexpected request rewrite'); },
 		renameThread: async () => { throw new Error('Unexpected rename'); },
 		configureAdvisor: async () => { },
@@ -395,6 +400,7 @@ function emptyMenuService(): IMenuService {
 		getActions: () => [],
 	}) satisfies IMenu;
 	return {
+		_serviceBrand: undefined,
 		createMenu: () => menu,
 		getMenuActions: () => [],
 	};

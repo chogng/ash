@@ -423,6 +423,7 @@ const harness = {
 		}
 		if (kind === 'encoding') {
 			services.registerInstance(ITextFileService, {
+				_serviceBrand: undefined,
 				onDidChangeFiles: Event.None, onDidSave: Event.None,
 				resolve: async request => ({ resource: request.resource, text: 'after\nshared', revision: 'encoding-revision', encoding: 'cp950', source: TextFileContentSource.FileSystem }),
 				save: async () => ({ revision: 'encoding-revision' }),
@@ -431,6 +432,7 @@ const harness = {
 		if (kind === 'git') {
 			services.registerInstance(INotificationService, { error: (message: string) => gitGutterCalls.push({ error: message }), info: () => { } } as unknown as INotificationService);
 			services.registerInstance(ITextFileService, {
+				_serviceBrand: undefined,
 				onDidChangeFiles: Event.None, onDidSave: Event.None,
 				resolve: async request => ({ resource: request.resource, text: `src/first.ts revision ${titleGitStatus.revision}\nshared`, revision: 'file-revision', encoding: titleGitEncoding, source: TextFileContentSource.FileSystem }),
 				save: async request => { gitGutterCalls.push({ save: request }); return { revision: 'saved' }; },

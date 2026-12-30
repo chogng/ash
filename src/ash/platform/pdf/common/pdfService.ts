@@ -123,6 +123,7 @@ export interface IPdfDocument extends IDisposable {
 
 export const IPdfService = createServiceIdentifier<IPdfService>('pdfService');
 export interface IPdfService {
+	readonly _serviceBrand: undefined;
 	open(bytes: Uint8Array, signal: AbortSignal): Promise<IPdfDocument>;
 	snapshotRevision?(acquire: (owner: IResourceApi) => Promise<IFileReadSnapshot | undefined>, signal: AbortSignal): Promise<string | undefined>;
 	openSnapshot?(acquire: (owner: IResourceApi) => Promise<IFileReadSnapshot | undefined>, signal: AbortSignal): Promise<{ document: IPdfDocument; revision: string; } | undefined>;

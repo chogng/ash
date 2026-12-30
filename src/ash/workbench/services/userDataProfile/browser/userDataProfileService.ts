@@ -4,6 +4,7 @@ import type { IUserDataProfileService } from '../common/userDataProfile.js';
 
 /** Owns the UI profile identity independently of the connected workspace or backend. */
 export class UserDataProfileService implements IUserDataProfileService {
+	declare readonly _serviceBrand: undefined;
 	public readonly currentProfile = Object.freeze({
 		id: 'default',
 		isDefault: true,

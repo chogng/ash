@@ -76,6 +76,7 @@ export function parseOnboardingTryoutLink(href: string): string | undefined {
 }
 
 export interface IOnboardingTryoutService {
+	readonly _serviceBrand: undefined;
 	getTryouts(): readonly IOnboardingTryout[];
 	run(id: string, token?: CancellationToken): Promise<OnboardingOutcome>;
 	openLink(href: string, token?: CancellationToken): Promise<OnboardingOutcome>;

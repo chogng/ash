@@ -69,7 +69,7 @@ function fixture() {
 		}
 	} as unknown as IInstantiationService;
 	const view = new CreatePullRequestContextView(instantiation,
-		{ container: document.body, show: () => true, hide: () => { }, layout: () => { } } as IContextViewService,
+		{ _serviceBrand: undefined, container: document.body, show: () => true, hide: () => { }, layout: () => { } } as IContextViewService,
 		{ ...testSessionPanes({ code: () => ({ kind: 'session', active: { session, threadId: 'qualified-thread' } }) }), onDidChange: Event.None } as unknown as ISessionsService,
 		{} as IQuickInputService,
 		{ getScope: () => scope, onDidChangeScopes: Event.None } as unknown as ISessionProviderScopeService,

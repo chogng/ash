@@ -190,6 +190,7 @@ test('Quick Diff passes its standard one-second computation limit to the diff pr
 	using configuration = new InMemoryConfigurationService();
 	const limits: number[] = [];
 	using modelService = new QuickDiffModelService(quickDiffService, {
+		_serviceBrand: undefined,
 		createComputationService: () => ({
 			onDidChange: Event.None,
 			async computeDiff(_original: ITextModel, _modified: ITextModel, options: IDocumentDiffProviderOptions, _token: CancellationToken) {

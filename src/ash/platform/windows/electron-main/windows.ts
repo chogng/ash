@@ -13,6 +13,7 @@ export interface IOpenConfiguration {
 }
 
 export interface IWindowsMainService {
+	readonly _serviceBrand: undefined;
 	openExtensionDevelopmentHostWindow(owner: number, project: DevelopmentLaunch, report: (event: DevelopmentEvent) => void): Promise<void>;
 	closeExtensionDevelopmentHostWindow(owner: number, sessionId?: string): Promise<void>;
 	requestExtensionHostDebug(owner: number, request: DevelopmentRequest): Promise<unknown>;

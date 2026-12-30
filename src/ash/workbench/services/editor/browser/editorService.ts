@@ -13,6 +13,7 @@ import type { EditorPartChangeEvent, EditorPartState } from '../common/editorSta
 
 /** Projects the Editor Part into the resource-oriented Workbench editor contract. */
 export class EditorService extends Disposable implements IEditorService {
+	declare readonly _serviceBrand: undefined;
 	private readonly activeEditorChangeEmitter = this._register(new Emitter<void>());
 	private readonly visibleEditorsChangeEmitter = this._register(new Emitter<void>());
 	private activeEditorSignature: string;

@@ -113,6 +113,7 @@ const locale = new URL(location.href).searchParams.get('locale') ?? 'en';
 setNlsMessages(locale, locale === 'zh-CN' ? chineseCatalog.bundles : {});
 const services = new InstantiationService();
 services.registerInstance(IEditorProgressService, {
+	_serviceBrand: undefined,
 	show: () => emptyProgressRunner,
 	async showWhile(promise) { await Promise.allSettled([promise]); },
 });
@@ -168,6 +169,7 @@ const revision = URI.file('/fixture/revision.pdf');
 let saveTarget: URI | undefined = reviewCopy;
 const unexpectedDialog = async (): Promise<never> => { throw new Error('Unexpected file dialog'); };
 services.registerInstance(IFileDialogService, {
+	_serviceBrand: undefined,
 	pickFolderAndOpen: unexpectedDialog,
 	pickWorkspaceAndOpen: unexpectedDialog,
 	pickFileToSave: unexpectedDialog,

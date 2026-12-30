@@ -74,6 +74,7 @@ test('Remote runtime rollback appears in the Command Palette only for SSH contex
 });
 
 class TestRemoteAgentService extends Disposable implements IAppServerRemoteAgentService {
+	declare readonly _serviceBrand: undefined;
 	private readonly stateEmitter = this._register(new Emitter<RemoteConnectionState>());
 	private readonly connectionEmitter = this._register(new Emitter<RemoteAgentConnection>());
 	connectionState: RemoteConnectionState | undefined;
@@ -96,6 +97,7 @@ class TestRemoteAgentService extends Disposable implements IAppServerRemoteAgent
 }
 
 const TestRemoteConnectionApi: IRemoteConnectionApi = {
+	_serviceBrand: undefined,
 	available: true,
 	list: async () => [],
 	save: async connection => connection,

@@ -939,6 +939,7 @@ test('EditorPart passes Workbench file services to pane factories', async () => 
 	const dom = new JSDOM('<!doctype html><body></body>');
 	const registry = new EditorPaneRegistry();
 	const textFileService = {
+		_serviceBrand: undefined,
 		onDidSave: Event.None,
 		onDidChangeFiles: () => ({ dispose() { }, [Symbol.dispose]() { } }),
 		resolve: async () => {
@@ -3632,6 +3633,7 @@ test('EditorPart restoration notifies active group subscribers and rebinds the r
 		);
 		using services = createTestEditorServices(undefined, undefined, dom.window.document);
 		services.registerInstance(ILocalizationService, {
+			_serviceBrand: undefined,
 			whenReady: Promise.resolve(),
 			translate: (_bundle, _key, fallback) => fallback,
 		});
@@ -4136,13 +4138,12 @@ for (const closeEmptyGroups of [true, false]) {
 				contextKeyService: services.get(IContextKeyService),
 				configurationService: configuration,
 			});
+			services.registerInstance(IAccessibilityService, accessibility);
 			using parts = services.createInstance(
 				EditorParts,
 				editor,
 				windows,
 				(container: HTMLElement) => createAuxiliaryPart(container, registry),
-				accessibility,
-				storage,
 			);
 			await parts.restoreSavedState(true);
 			const file = input('/project/session.ts');
@@ -4219,7 +4220,8 @@ test('Part grid chrome targets its default editor while overlays preserve the la
 	using main = createEditorPart(document.body, {}, services);
 	using windows = new TestAuxiliaryWindowService();
 	using accessibility = new AccessibilityService({ root: document.body, contextKeyService: services.get(IContextKeyService), configurationService: services.get(IConfigurationService) });
-	using parts = services.createInstance(EditorParts, main, windows, undefined, accessibility, services.get(IStorageService));
+	services.registerInstance(IAccessibilityService, accessibility);
+	using parts = services.createInstance(EditorParts, main, windows, undefined);
 	using popup = new TestAuxiliaryWindow();
 	const owner = popup.container.ownerDocument;
 	const grid = owner.createElement('div');
@@ -4254,7 +4256,8 @@ test('embedded editor cards route reviews separately and retain document tabs in
 	using review = createEditorPart(document.body, { registry, editorLimit: 1 }, services);
 	using windows = new TestAuxiliaryWindowService();
 	using accessibility = new AccessibilityService({ root: document.body, contextKeyService: services.get(IContextKeyService), configurationService: services.get(IConfigurationService) });
-	using parts = services.createInstance(EditorParts, main, windows, undefined, accessibility, services.get(IStorageService));
+	services.registerInstance(IAccessibilityService, accessibility);
+	using parts = services.createInstance(EditorParts, main, windows, undefined);
 	let reveals = 0;
 	using registration = parts.registerEditorPart(review, input => input.resource.scheme === 'ash-session-changes', () => reveals++);
 	const file = input('/project/source.ts');
@@ -4305,6 +4308,7 @@ test('EditorParts session persistence keeps one active group when every group is
 		contextKeyService: services.get(IContextKeyService),
 		configurationService: services.get(IConfigurationService),
 	});
+	services.registerInstance(IAccessibilityService, accessibility);
 	using parts = services.createInstance(
 		EditorParts,
 		editor,
@@ -4312,8 +4316,6 @@ test('EditorParts session persistence keeps one active group when every group is
 		() => {
 			throw new Error('No auxiliary window expected');
 		},
-		accessibility,
-		services.get(IStorageService),
 	);
 	const first = editor.activeGroup;
 	const second = editor.addGroup(first.id, GroupDirection.RIGHT);
@@ -6719,6 +6721,7 @@ test('compact window commands hide chrome only in their target and restore navig
 		using services = new InstantiationService();
 		const { ILayoutService } = await import('../../../../../../platform/layout/browser/layoutService.js');
 		services.registerInstance(ILayoutService, {
+			_serviceBrand: undefined,
 			activeContainer: firstWindow.container,
 		} as import('../../../../../../platform/layout/browser/layoutService.js').ILayoutService);
 		using commands = new CommandService(services);
@@ -6994,6 +6997,7 @@ test('BrowserAuxiliaryWindowService opens, registers, mirrors styles, and releas
 	services.registerInstance(IConfigurationService, configuration);
 	services.registerInstance(ILanguageService, languages);
 	services.registerInstance(IHostColorSchemeService, {
+		_serviceBrand: undefined,
 		dark: false,
 		highContrast: false,
 		onDidChangeColorScheme: Event.None,
@@ -7429,6 +7433,7 @@ class TestWorkingCopy extends Disposable implements IWorkingCopy {
 }
 
 class TestFileDialogService implements IFileDialogService {
+	declare readonly _serviceBrand: undefined;
 	async pickFolderAndOpen(): Promise<void> {
 		throw new Error('Unexpected folder open');
 	}
@@ -7458,6 +7463,7 @@ class TestFileDialogService implements IFileDialogService {
 }
 
 class TestAuxiliaryWindowService extends Disposable implements IAuxiliaryWindowService {
+	declare readonly _serviceBrand: undefined;
 	private readonly openEmitter = this._register(new Emitter<IAuxiliaryWindow>());
 	readonly onDidOpenWindow = this.openEmitter.event;
 	lastWindow: TestAuxiliaryWindow | undefined;
@@ -7534,6 +7540,7 @@ function nextTask(): Promise<void> {
 }
 
 class TestKeybindingService implements IKeybindingService {
+	declare readonly _serviceBrand: undefined;
 	public enableKeybindingHoldMode(): Promise<void> | undefined {
 		return undefined;
 	}
@@ -7894,13 +7901,14 @@ function createEditorParts(
 	main: ConstructorParameters<typeof EditorParts>[0],
 	windows: ConstructorParameters<typeof EditorParts>[1],
 	factory: ConstructorParameters<typeof EditorParts>[2],
-	accessibility: ConstructorParameters<typeof EditorParts>[3],
-	storage: ConstructorParameters<typeof EditorParts>[4],
+	accessibility: IAccessibilityService,
+	storage: IStorageService,
 ): InstanceType<typeof EditorParts> {
 	const services = editorTestServices.add(
 		createTestEditorServices(undefined, undefined, main.domNode.ownerDocument, storage),
 	);
-	const parts = services.createInstance(EditorParts, main, windows, factory, accessibility, storage);
+	services.registerInstance(IAccessibilityService, accessibility);
+	const parts = services.createInstance(EditorParts, main, windows, factory);
 	services.registerSingleton(ICodeEditorService, () => new CodeEditorService(parts));
 	services.registerSingleton(ICommandService, () => new CommandService(services));
 	registerCodeEditorServices(services);
@@ -8126,16 +8134,15 @@ suite('Auxiliary editor lifecycle', () => {
 					await ready.promise;
 					return open();
 				};
+				services.registerInstance(IAccessibilityService, {
+					onDidChangeScreenReaderOptimized: Event.None,
+					isScreenReaderOptimized: () => false,
+				} as unknown as IAccessibilityService);
 				using parts = services.createInstance(
 					EditorParts,
 					main,
 					windows,
 					(container: HTMLElement) => createAuxiliaryPart(container, registry, services),
-					{
-						onDidChangeScreenReaderOptimized: Event.None,
-						isScreenReaderOptimized: () => false,
-					} as unknown as IAccessibilityService,
-					services.get(IStorageService),
 				);
 				services.registerSingleton(ICodeEditorService, () => new CodeEditorService(parts));
 				services.registerSingleton(ICommandService, () => new CommandService(services));
@@ -8177,6 +8184,10 @@ suite('Auxiliary editor lifecycle', () => {
 				using main = services.createInstance(EditorPart, dom.window.document.body, { registry });
 				using windows = new TestAuxiliaryWindowService();
 				let failedPart: import('../../editorPart.js').IEditorPart | undefined;
+				services.registerInstance(IAccessibilityService, {
+					onDidChangeScreenReaderOptimized: Event.None,
+					isScreenReaderOptimized: () => false,
+				} as unknown as IAccessibilityService);
 				using parts = services.createInstance(
 					EditorParts,
 					main,
@@ -8190,11 +8201,6 @@ suite('Auxiliary editor lifecycle', () => {
 						};
 						return creation;
 					},
-					{
-						onDidChangeScreenReaderOptimized: Event.None,
-						isScreenReaderOptimized: () => false,
-					} as unknown as IAccessibilityService,
-					services.get(IStorageService),
 				);
 				await assert.rejects(parts.createAuxiliaryEditorPart(), /failed/i);
 				assert.equal(windows.lastWindow?.isDisposed, true);

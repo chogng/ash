@@ -17,7 +17,7 @@ test('Account limits preserve absent fields and identity through the domain adap
 			assert.equal(receivedSignal, signal);
 			return expected;
 		},
-	} as IAccountApi, { subscribe: Event.None });
+	} as IAccountApi, { _serviceBrand: undefined, subscribe: Event.None });
 	const result = await service.readRateLimits(expected.provider, expected.accountId, signal);
 	assert.deepEqual(result, { ...expected, xai: null });
 	assert.notEqual(result.limits[0], expected.limits[0]);
@@ -28,7 +28,7 @@ test('Account limits reject a reply for another account or provider', async () =
 	for (const identity of [{ provider: 'other', accountId: 'one' }, { provider: 'chatgpt-subscription', accountId: 'two' }]) {
 		using service = new AppServerAccountService({
 			readRateLimits: async () => ({ ...identity, plan: null, limits: [], credits: null }),
-		} as unknown as IAccountApi, { subscribe: Event.None });
+		} as unknown as IAccountApi, { _serviceBrand: undefined, subscribe: Event.None });
 		await assert.rejects(service.readRateLimits('chatgpt-subscription', 'one'), /does not match/);
 	}
 });

@@ -6,6 +6,7 @@ import { CustomViewGridPart } from './customViewGridPart.js';
 
 /** Owns the window's grid part. Editor-backed views are mounted by the editor service. */
 export class CustomViewGridParts extends Disposable implements ICustomViewGridPartService {
+	declare readonly _serviceBrand: undefined;
 	readonly mainPart: CustomViewGridPart;
 
 	constructor(container: HTMLElement, @IInstantiationService instantiation: IInstantiationService) {

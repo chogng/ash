@@ -13,6 +13,7 @@ export interface IDebugVisualization {
 }
 
 export interface IDebugVisualizerService {
+	readonly _serviceBrand: undefined;
 	getVisualizers(session: IDebugSession, variable: IDebugVariable): readonly IDebugVisualization[];
 }
 
@@ -20,6 +21,7 @@ export const IDebugVisualizerService = createServiceIdentifier<IDebugVisualizerS
 
 /** Resolves bounded paused variable trees and command-backed Ash extension visualizers. */
 export class DebugVisualizerService implements IDebugVisualizerService {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		@IDebugService private readonly debug: IDebugService,
 		@IExtensionService private readonly extensions: IExtensionService,

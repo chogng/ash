@@ -5,6 +5,7 @@ export type { LocalizationKey } from '../../../../nls.js';
 export type { LocalizationParameters } from '../../../../nls.js';
 
 export interface ILocalizationService {
+	readonly _serviceBrand: undefined;
 	readonly whenReady: Promise<void>;
 	translate(bundle: string, key: string, fallback: string, parameters?: LocalizationParameters): string;
 }

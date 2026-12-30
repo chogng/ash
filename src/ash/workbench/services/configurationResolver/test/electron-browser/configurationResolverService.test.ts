@@ -196,7 +196,7 @@ suite('ConfigurationResolverService', () => {
 			const extension = { id: 'acme.fixture', name: 'fixture', publisher: 'acme', version: '1.0.0', displayName: 'Fixture', sourceKind: 'plugin' as const, extensionLocation: location.toString(), manifestJson, manifestSha256: `sha256:${createHash('sha256').update(manifestJson).digest('hex')}`, packageSha256: `sha256:${'b'.repeat(64)}` };
 			let enabled = true;
 			let scans = 0;
-			const extensions = owner.add(new TestExtensionService({ list: async () => ({ generation: ++scans, extensions: enabled ? [extension] : [], diagnostics: [] }), resources: new ExtensionResourceLoaderService(async () => { throw new Error('No resource acquisition expected'); }) }));
+			const extensions = owner.add(new TestExtensionService({ _serviceBrand: undefined, list: async () => ({ generation: ++scans, extensions: enabled ? [extension] : [], diagnostics: [] }), resources: new ExtensionResourceLoaderService(async () => { throw new Error('No resource acquisition expected'); }) }));
 			services.registerInstance(IExtensionService, extensions);
 			const resolver = services.get(IConfigurationResolverService);
 			const expected = os === OperatingSystem.Windows ? 'C:\\Extensions\\installed folder' : '/extensions/installed folder';
@@ -219,7 +219,7 @@ suite('ConfigurationResolverService', () => {
 		services.registerSingleton(ICommandService, () => new CommandService(services));
 		const entered = new DeferredPromise<void>();
 		const catalog = new DeferredPromise<{ generation: number; extensions: []; diagnostics: []; }>();
-		const extensions = owner.add(new TestExtensionService({ list: () => { void entered.complete(undefined); return catalog.p; }, resources: new ExtensionResourceLoaderService(async () => { throw new Error('No resource acquisition expected'); }) }));
+		const extensions = owner.add(new TestExtensionService({ _serviceBrand: undefined, list: () => { void entered.complete(undefined); return catalog.p; }, resources: new ExtensionResourceLoaderService(async () => { throw new Error('No resource acquisition expected'); }) }));
 		services.registerInstance(IExtensionService, extensions);
 		let calls = 0;
 		using command = CommandsRegistry.register('resolver.test.afterExtensions', () => { calls++; return 'started'; });
@@ -235,6 +235,7 @@ suite('ConfigurationResolverService', () => {
 	test('uses folder names for selectors and reads the current workspace at each call', async () => {
 		let folders: readonly IWorkspaceFolder[] = [{ id: 'server', uri: createSshRemoteWorkspaceUri('build', '/srv/server'), name: 'Server', index: 0 }];
 		const workspace: IWorkspaceContextService = {
+			_serviceBrand: undefined,
 			onDidChangeWorkspace: Event.None,
 			onDidChangeWorkspaceFolders: Event.None,
 			onDidChangeWorkbenchState: Event.None,
@@ -480,6 +481,7 @@ test('ConfigurationResolverService retires a pending configured command on works
 test('ConfigurationResolverService reads selected Remote environment once and resolves nested command references once', async () => {
 	const folder: IWorkspaceFolder = { id: 'server', name: 'Server', uri: createSshRemoteWorkspaceUri('build', '/srv/project'), index: 1 };
 	const workspace: IWorkspaceContextService = {
+		_serviceBrand: undefined,
 		onDidChangeWorkspace: Event.None,
 		onDidChangeWorkspaceFolders: Event.None,
 		onDidChangeWorkbenchState: Event.None,

@@ -129,6 +129,7 @@ export const ICodeReviewService = createServiceIdentifier<CodeReviewService>('co
 
 /** Owns local drafts and the immutable comparison reviewed by each submitted request. */
 export class CodeReviewService extends Disposable {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<string>());
 	private readonly sending = new Set<string>();
 	private readonly conversationCache = new Map<string, readonly CodeReviewConversation[]>();

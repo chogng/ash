@@ -119,6 +119,7 @@ function fixture(remoteConnections: readonly RemoteConnectionDefinition[] = targ
 	const registry = lifetime.add(new SessionsProvidersService());
 	services.registerInstance(ISessionsProvidersService, registry);
 	services.registerInstance(IRemoteConnectionApi, {
+		_serviceBrand: undefined,
 		available: true, list: async () => remoteConnections,
 		save: async value => value, update: async (_name, value) => value,
 		remove: async () => undefined, connect: async () => { throw new Error('Additional hosts must not open another window'); },
@@ -137,6 +138,7 @@ function fixture(remoteConnections: readonly RemoteConnectionDefinition[] = targ
 	const sessionDirectoryRequests: unknown[] = [];
 	services.registerInstance(IConfigurationService, lifetime.add(new InMemoryConfigurationService()));
 	services.registerInstance(ILanguageModelsConfigurationService, {
+		_serviceBrand: undefined,
 		onDidChangeModels: Event.None, getDefaultNewChatModel: () => undefined,
 		rememberSelectedModel: () => { }, removeProviderPreferences: async () => { },
 		isModelVisible: () => true, setModelVisible: async () => { },
@@ -169,6 +171,7 @@ function fixture(remoteConnections: readonly RemoteConnectionDefinition[] = targ
 	registerTestWorkbenchHostServices(services, {
 		...renderer,
 		agentHosts: {
+			_serviceBrand: undefined,
 			isAvailable: true,
 			get connections() { return [...hosts.values()]; },
 			onDidChangeConnections: hostChanges.event,

@@ -9,6 +9,7 @@ import type { IGitHubConnectionService } from '../common/gitHubConnectionService
 
 /** Coordinates one GitHub login across the Welcome editor and account menu. */
 export class GitHubConnectionService extends Disposable implements IGitHubConnectionService {
+	declare readonly _serviceBrand: undefined;
 	private isStarting = false;
 	private cancelRequested = false;
 	private loginId: string | undefined;

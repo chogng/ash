@@ -8,11 +8,13 @@ export const ISessionsChatViewStateService = createServiceIdentifier<ISessionsCh
 
 /** Window-local presentation state for the durable conversation identified by a Chat resource. */
 export interface ISessionsChatViewStateService {
+	readonly _serviceBrand: undefined;
 	get(resource: URI): IChatWidgetViewState | undefined;
 	set(resource: URI, state: IChatWidgetViewState): void;
 }
 
 export class SessionsChatViewStateService implements ISessionsChatViewStateService {
+	declare readonly _serviceBrand: undefined;
 	private readonly states = new LRUCache<string, IChatWidgetViewState>(CHAT_WIDGET_VIEW_STATE_CACHE_LIMIT);
 
 	get(resource: URI): IChatWidgetViewState | undefined {

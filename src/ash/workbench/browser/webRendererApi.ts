@@ -115,6 +115,7 @@ export function createRendererHost(connection: AppServerProtocolClient, connecto
 		const resource = createAppServerResourceApi(connection);
 		const capabilities = mergeWorkbenchHostCapabilities(contributions.map(contribution => contribution(connection, appServer)));
 		return {
+			_serviceBrand: undefined,
 			appServer,
 			tcp: new AppServerTcpService(connection),
 			contextResourceHost,

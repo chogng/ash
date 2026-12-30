@@ -17,6 +17,7 @@ export type DiffEditorViewMode = 'inline' | 'sideBySide' | 'automatic';
 
 /** Operations on the active comparison, shared by command palette and keybindings. */
 export interface IDiffEditorCommandsService {
+	readonly _serviceBrand: undefined;
 	toggleRenderSideBySide(): Promise<void>;
 	setViewMode(mode: DiffEditorViewMode): Promise<void>;
 	navigateInDiffEditor(next: boolean): void;
@@ -27,6 +28,7 @@ export interface IDiffEditorCommandsService {
 }
 
 export class DiffEditorCommandsService implements IDiffEditorCommandsService {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		@IEditorPart private readonly editorPart: IEditorPart,
 		@IEditorService private readonly editorService: IEditorService,

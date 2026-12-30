@@ -9,6 +9,7 @@ export interface ISessionsProvidersChangeEvent {
 }
 
 export interface ISessionsProvidersService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeProviders: Event<ISessionsProvidersChangeEvent>;
 	/** Publishes net registration changes after the outermost synchronous update. */
 	batchProviderChanges<T>(fn: () => T): T;
@@ -21,6 +22,7 @@ export const ISessionsProvidersService = createServiceIdentifier<ISessionsProvid
 
 /** Registrations borrow providers. The host that creates each provider owns its disposal. */
 export class SessionsProvidersService extends Disposable implements ISessionsProvidersService {
+	declare readonly _serviceBrand: undefined;
 	private readonly providers = new Map<string, ISessionsProvider>();
 	private providersBeforeBatch: ReadonlyMap<string, ISessionsProvider> | undefined;
 	private readonly changed = this._register(new Emitter<ISessionsProvidersChangeEvent>());

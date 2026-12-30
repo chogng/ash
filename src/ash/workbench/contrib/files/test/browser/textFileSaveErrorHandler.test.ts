@@ -48,6 +48,7 @@ test('only a supported system permission error offers an explicit elevated retry
 	let retries = 0;
 	let messages = 0;
 	const dialogs: IDialogService = {
+		_serviceBrand: undefined,
 		onWillShowDialog: Event.None, onDidShowDialog: Event.None,
 		info: async () => { }, warn: async () => { }, error: async () => { messages++; }, about: async () => { },
 		confirm: async () => ({ confirmed: false }),
@@ -57,7 +58,7 @@ test('only a supported system permission error offers an explicit elevated retry
 		},
 		input: async () => ({ confirmed: false }),
 	};
-	const handler = new TextFileSaveErrorHandler(dialogs, { isSupported: () => true, writeFileElevated: async () => { throw new Error('Handler must use the model save callback'); } });
+	const handler = new TextFileSaveErrorHandler(dialogs, { _serviceBrand: undefined, isSupported: () => true, writeFileElevated: async () => { throw new Error('Handler must use the model save callback'); } });
 	const resource = URI.file('/project/notes.txt');
 	const permission = createFileSystemProviderError('localized by provider', FileSystemProviderErrorCode.NoPermissions);
 	setNlsMessages('zh-CN', productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!.bundles);
@@ -80,11 +81,12 @@ test('declining elevated retry preserves the failed save and never starts a writ
 	const { FileSystemProviderErrorCode, createFileSystemProviderError } = await import('../../../../../platform/files/common/files.js');
 	let retries = 0;
 	const dialogs: IDialogService = {
+		_serviceBrand: undefined,
 		onWillShowDialog: Event.None, onDidShowDialog: Event.None,
 		info: async () => { }, warn: async () => { }, error: async () => { }, about: async () => { },
 		confirm: async () => ({ confirmed: false }), prompt: async () => ({}), input: async () => ({ confirmed: false }),
 	};
-	const handler = new TextFileSaveErrorHandler(dialogs, { isSupported: () => true, writeFileElevated: async () => { throw new Error('Unexpected write'); } });
+	const handler = new TextFileSaveErrorHandler(dialogs, { _serviceBrand: undefined, isSupported: () => true, writeFileElevated: async () => { throw new Error('Unexpected write'); } });
 	assert.equal(await handler.onSaveError(createFileSystemProviderError('system denied', FileSystemProviderErrorCode.NoPermissions), URI.file('/project/notes.txt'), async () => { retries++; }), false);
 	assert.equal(retries, 0);
 });
@@ -95,12 +97,13 @@ test('read-only overwrite uses ordinary permissions before an explicit administr
 	const requests: import('../../../../common/editor.js').ISaveOptions[] = [];
 	const choices: string[][] = [];
 	const dialogs: IDialogService = {
+		_serviceBrand: undefined,
 		onWillShowDialog: Event.None, onDidShowDialog: Event.None,
 		info: async () => { }, warn: async () => { }, error: async () => { }, about: async () => { },
 		confirm: async () => ({ confirmed: false }), input: async () => ({ confirmed: false }),
 		prompt: async ({ buttons = [] }) => { choices.push(buttons.map(button => button.label)); return { result: await buttons[0]!.run({}) }; },
 	};
-	const handler = new TextFileSaveErrorHandler(dialogs, { isSupported: () => true, writeFileElevated: async () => { throw new Error('Unexpected service write'); } });
+	const handler = new TextFileSaveErrorHandler(dialogs, { _serviceBrand: undefined, isSupported: () => true, writeFileElevated: async () => { throw new Error('Unexpected service write'); } });
 	const result = await handler.onSaveError(createFileSystemProviderError('locked', FileSystemProviderErrorCode.FileWriteLocked), URI.file('/project/notes.txt'), async options => {
 		requests.push(options);
 		if (options.unlock) { throw createFileSystemProviderError('system denied', FileSystemProviderErrorCode.NoPermissions); }
@@ -117,6 +120,7 @@ test('save recovery can cancel Save As or explicitly revert without requesting e
 	let reverted = 0;
 	const choices: string[][] = [];
 	const dialogs: IDialogService = {
+		_serviceBrand: undefined,
 		onWillShowDialog: Event.None, onDidShowDialog: Event.None,
 		info: async () => { }, warn: async () => { }, error: async () => { }, about: async () => { },
 		confirm: async () => ({ confirmed: false }), input: async () => ({ confirmed: false }),

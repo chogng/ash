@@ -293,6 +293,7 @@ export interface IMenu extends IDisposable {
 }
 
 export interface IMenuService {
+	readonly _serviceBrand: undefined;
 	resetHiddenStates?(menuIds?: readonly MenuId[]): void;
 
 	createMenu(

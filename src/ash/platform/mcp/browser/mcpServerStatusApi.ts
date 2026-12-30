@@ -6,6 +6,7 @@ import type { IMcpServerStatusService } from '../common/mcpServerStatusService.j
 
 export function createAppServerMcpServerStatusApi(connection: AppServerProtocolClient): IMcpServerStatusService {
 	return {
+		_serviceBrand: undefined,
 		get isAvailable() { return connection.capabilities?.mcp === true; },
 		read: async () => {
 			if (!connection.capabilities?.mcp) {
@@ -29,5 +30,5 @@ export function createAppServerMcpServerStatusApi(connection: AppServerProtocolC
 }
 
 export function createDisconnectedMcpServerStatusApi(unavailable: UnavailableOperation): IMcpServerStatusService {
-	return { isAvailable: false, read: () => unavailable('mcpServerStatus.read') };
+	return { _serviceBrand: undefined, isAvailable: false, read: () => unavailable('mcpServerStatus.read') };
 }

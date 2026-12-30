@@ -10,6 +10,7 @@ function worktreeSource(checkout: ISessionWorkspace, source: ISessionWorkspace |
 
 /** Resolves names for Sessions presentations while retaining the Thread's execution directory. */
 export class SessionsWorkspaceFolderLabelService implements IWorkspaceFolderLabelService {
+	declare readonly _serviceBrand: undefined;
 	getWorkspaceFolderLabel(checkout: ISessionWorkspace, source: ISessionWorkspace | null | undefined): string {
 		return basename(sessionWorkspaceUri(worktreeSource(checkout, source) ?? checkout));
 	}

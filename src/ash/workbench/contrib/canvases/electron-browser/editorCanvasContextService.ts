@@ -16,6 +16,7 @@ import { IChatSessionNavigationService } from '../../../services/chat/common/cha
 
 /** The Editor Window presents canvases for its visible chat widgets. */
 export class EditorCanvasContextService extends Disposable implements ICanvasContextService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChangeVisibility = this.changed.event;
 	private readonly removed = this._register(new Emitter<ICanvasOwner>());

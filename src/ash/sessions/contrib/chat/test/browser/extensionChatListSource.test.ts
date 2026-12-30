@@ -39,6 +39,7 @@ function fixture(services: InstantiationService) {
 		openEntry: async (value: IAgentWindowEntry) => { entry = value; active.set(value.id, undefined); },
 	} as unknown as IAgentWindowService);
 	services.registerInstance(IChatViewFactory, {
+		_serviceBrand: undefined,
 		onDidUnregisterSource: Event.None,
 		registerSource(id, view) {
 			if (typeof view === 'function') assert.fail();

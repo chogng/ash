@@ -17,6 +17,7 @@ export interface WorkingCopyBackup {
 
 /** Durable, workspace-scoped crash backups for dirty working copies. */
 export interface IWorkingCopyBackupService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	/** The caller can exclude backup identities already being recovered by an editor. */
 	list(exclude?: ReadonlySet<string>): Promise<readonly WorkingCopyBackup[]>;
 	/** A typed restore prefers its own record and may recover a legacy untyped draft. */
@@ -36,6 +37,7 @@ export const IWorkingCopyBackupService = createServiceIdentifier<IWorkingCopyBac
 
 /** Keeps recovery semantics intact in an ephemeral Workbench host. */
 export class InMemoryWorkingCopyBackupService extends Disposable implements IWorkingCopyBackupService {
+	declare readonly _serviceBrand: undefined;
 	private readonly workspaces = new Map<string, Map<string, WorkingCopyBackup>>();
 	private readonly legacyClaims = new Map<string, WorkingCopyBackup>();
 	constructor(private workspaceId: string) { super(); }

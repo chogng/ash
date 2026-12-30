@@ -33,6 +33,7 @@ interface SharedThreadSubscription {
 }
 /** App Server-backed implementation of the frontend Chat service. */
 export class ChatService extends Disposable implements IChatService {
+	declare readonly _serviceBrand: undefined;
 	private readonly submitted = this._register(new Emitter<IChatRequestSubmittedEvent>());
 	readonly onDidSubmitRequest = this.submitted.event;
 	private readonly _onDidChangeInteractionOffer = this._register(new Emitter<ChatInteractionOfferChange>());

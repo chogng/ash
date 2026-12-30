@@ -25,6 +25,7 @@ export class IssueReporterError extends Error {
 
 /** Product reporting operations. The host owns the target, network policy and credentials. */
 export interface IIssueReporterService {
+	readonly _serviceBrand: undefined;
 	read(): Promise<IssueReporterContext>;
 	searchGitHubIssues(title: string, signal: AbortSignal): Promise<readonly ISimilarIssue[]>;
 	submitIssue(title: string, body: string): Promise<CreatedIssue>;

@@ -22,6 +22,7 @@ export function registerDesktopDetailsTestServices(resources: DisposableStore, s
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(IMenuService, new MenuService(commands, services.get(IContextKeyService)));
 	services.registerInstance(IContextMenuService, {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 		showContextMenu() { }, hideContextMenu() { },
 	});

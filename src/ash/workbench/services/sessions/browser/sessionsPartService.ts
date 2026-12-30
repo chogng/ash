@@ -12,6 +12,7 @@ export const ISessionsPartService = createServiceIdentifier<ISessionsPartService
 
 /** The window owns the views. SessionsService supplies the panes and owns activation. */
 export interface ISessionsPartService {
+	readonly _serviceBrand: undefined;
 	/** Create the source view before navigation commits, so factory errors reach the caller. */
 	prepareChatSource(pane: ISessionGridPane): void;
 	readonly onDidFocusPane: Event<string>;

@@ -50,7 +50,7 @@ function setup(resources: DisposableStore, configuration = provider) {
 	services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
 	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 	services.registerInstance(IConfigurationService, { onDidChangeConfiguration: Event.None } as unknown as IConfigurationService);
-	services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
+	services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
 	const card = resources.add(services.createInstance(ProviderSettingsModel, configuration, false, false));
 	const renderer = resources.add(services.createInstance(ManagementFormRenderer, { container: document.body }, card, AccessibleViewProviderId.ChatModelConfiguration, AccessibilityVerbositySettingId.ChatModelConfiguration));
 	const element = renderer.renderSection();

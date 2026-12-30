@@ -85,6 +85,7 @@ export async function resolveDraftForEdit<K extends DraftKind>(store: IArtifactD
 }
 
 export class ArtifactDraftService extends Disposable implements IArtifactDraftService {
+	declare readonly _serviceBrand: undefined;
 	private readonly stores = new Map<DraftKind, DraftStore>();
 
 	constructor(@IInstantiationService private readonly instantiation: IInstantiationService) { super(); }

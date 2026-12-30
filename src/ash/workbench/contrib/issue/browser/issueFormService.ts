@@ -7,6 +7,7 @@ import { IssueType, type IIssueFormService, type IssueReporterData, type IssueRe
 import { IssueReporterModel } from './issueReporterModel.js';
 
 export class IssueFormService extends Disposable implements IIssueFormService {
+	declare readonly _serviceBrand: undefined;
 	private readonly model = this._register(new IssueReporterModel());
 	readonly onDidChange = this.model.onDidChange;
 	private initialization: Promise<void> | undefined;

@@ -25,6 +25,7 @@ import { ConfigurationResolverExpression } from '../common/configurationResolver
 
 /** Workspace stays the sole owner of folder identity; each resolution reads its current folders. */
 export class ConfigurationResolverService extends Disposable implements IConfigurationResolverService {
+	declare readonly _serviceBrand: undefined;
 	private readonly contributedVariables = new Map<string, () => Promise<string | undefined>>();
 	public get resolvableVariables(): ReadonlySet<string> { return new Set([...executionVariableNames, ...this.contributedVariables.keys()]); }
 	private workspaceGeneration = 0;

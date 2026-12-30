@@ -7,6 +7,7 @@ export const IPathService = createServiceIdentifier<IPathService>('pathService')
 
 /** Selects path semantics for the filesystem that owns a resource. */
 export interface IPathService {
+	readonly _serviceBrand: undefined;
 	readonly path: Promise<IPath>;
 	/** Actual ambient home, absent when the connection has no OS user directory. */
 	readonly resolvedUserHome: URI | undefined;

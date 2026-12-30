@@ -115,7 +115,7 @@ function createFixture(listConnectors?: IConnectorService['list'], host?: ChatIn
 		onAttachSkill: (skill: any) => { attachedSkills.push(skill); },
 		onSelectProject: (id: string) => { selectedProjects.push(id); },
 		getSkills: () => [
-			{ name: 'Unit Testing', skill: { name: 'Unit Testing' } as any },
+			{ name: 'Unit Testing', description: '', source: 'test', skill: { name: 'Unit Testing' } as any },
 		],
 	}));
 

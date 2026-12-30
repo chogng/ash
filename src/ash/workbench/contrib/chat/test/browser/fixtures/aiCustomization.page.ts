@@ -57,24 +57,26 @@ let editOutcome: 'success' | 'failure' | 'cancelled' = 'success';
 let pending: DeferredPromise<readonly HookSource[]> | undefined;
 let sources: readonly HookSource[] = [{ namespace: 'directory:fixture', configPath: '/fixture/.ash/hooks.toml', pausedEvents: [], hooks: [{ id: 'directory:fixture:hook:review', event: 'preToolUse', enabled: true, program: '/synthetic/review', args: ['<img src=x onerror="throw 1">'], toolNames: ['shell-command'] }] }];
 services.registerInstance(IAppServerHookApi, {
+	_serviceBrand: undefined,
 	onDidChangeHooks: Event.None,
 	list: async () => { reads++; if (pending) return pending.p; if (readFailure) throw new Error('fixture catalog failed'); return sources; },
 });
 services.registerInstance(IAppServerSkillApi, createDisconnectedRendererApi().skills);
-services.registerInstance(IWorkbenchHostService, { downloadText: () => { throw new Error('Unexpected download'); } });
+services.registerInstance(IWorkbenchHostService, { _serviceBrand: undefined, downloadText: () => { throw new Error('Unexpected download'); } });
 services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 services.registerInstance(IWorkspaceContextService, workspace);
-services.registerInstance(IAppServerRemoteAgentService, { connection: { kind: 'local', generation: 1 }, connectionState: 'connected', onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' }), rollbackRuntime: async () => ({ kind: 'cancelled' }) });
+services.registerInstance(IAppServerRemoteAgentService, { _serviceBrand: undefined, connection: { kind: 'local', generation: 1 }, connectionState: 'connected', onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' }), rollbackRuntime: async () => ({ kind: 'cancelled' }) });
 services.registerInstance(IChatSessionNavigationService, { getActiveConversation: () => undefined } as IChatSessionNavigationService);
 services.registerInstance(ILocalizationService, {
+	_serviceBrand: undefined,
 	whenReady: Promise.resolve(), translate: (bundle, key, fallback, parameters) => formatNlsMessage(catalogs[bundle]?.[key] ?? fallback, parameters),
 });
 services.registerInstance(IContextViewService, views);
 services.registerInstance(IContextKeyService, keys);
-services.registerInstance(IAccessibleViewService, { ...toDisposable(() => { }), getOpenAriaHint: () => undefined, show: () => false, disableHint: async () => { }, showAccessibleViewHelp: () => { } });
+services.registerInstance(IAccessibleViewService, { _serviceBrand: undefined, ...toDisposable(() => { }), getOpenAriaHint: () => undefined, show: () => false, disableHint: async () => { }, showAccessibleViewHelp: () => { } });
 services.registerInstance(IThemeService, theme);
 services.registerInstance(IStorageService, { onWillSaveState: Event.None } as IStorageService);
-services.registerInstance(ITextFileService, { onDidSave: saved.event, onDidChangeFiles: Event.None, resolve: async () => { throw new Error('Unexpected text resolve'); }, save: async () => { throw new Error('Unexpected persistence'); } });
+services.registerInstance(ITextFileService, { _serviceBrand: undefined, onDidSave: saved.event, onDidChangeFiles: Event.None, resolve: async () => { throw new Error('Unexpected text resolve'); }, save: async () => { throw new Error('Unexpected persistence'); } });
 const workingCopyServices = resources.add(new TestUriIdentityServices());
 services.registerInstance(IWorkingCopyService, resources.add(workingCopyServices.createInstance(BrowserWorkingCopyService)));
 services.registerInstance(IFileService, { stat: async () => ({}), hasProvider: () => true } as unknown as IFileService);

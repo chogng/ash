@@ -9,7 +9,7 @@ import type { IPluginManagementApi } from '../../../../../platform/extensionMana
 import { AppServerPluginManagementService } from '../../browser/appServerPluginManagementService.js';
 import { ExtensionUiTarget } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
 
-function fixture(events: IServerEventApi = { subscribe: () => ({ dispose() { } }) }) {
+function fixture(events: IServerEventApi = { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) }) {
 	const copies: string[] = [];
 	const removed: string[] = [];
 	const cancellations: string[] = [];
@@ -59,7 +59,7 @@ function fixture(events: IServerEventApi = { subscribe: () => ({ dispose() { } }
 
 test('local actions announce their committed revision before returning and coalesce the broadcast in either order', async () => {
 	let notify: Parameters<IServerEventApi['subscribe']>[0] | undefined;
-	const f = fixture({ subscribe(listener) { notify = listener; return { dispose() { notify = undefined; } }; } });
+	const f = fixture({ _serviceBrand: undefined, subscribe(listener) { notify = listener; return { dispose() { notify = undefined; } }; } });
 	using service = f.service;
 	const plugin = { id: 'example/notes', version: '1.0.0', digest: 'digest', displayName: 'Notes', permissions: [], hasEditorExtensions: false, enabled: false, granted: true, effective: false, revoked: false };
 	const seen: number[] = [];

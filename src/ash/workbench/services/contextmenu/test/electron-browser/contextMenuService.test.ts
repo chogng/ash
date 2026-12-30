@@ -51,6 +51,7 @@ test('system menus retain scoped shortcut hints, chord labels and delegate overr
 		lifetime.add(registry.registerKeybindingRule({ command, keybinding, when: ContextKeyExpr.has('explorerFocus') }));
 	}
 	const keybindings = {
+		_serviceBrand: undefined,
 		inChordMode: false, onDidUpdateKeybindings: Event.None,
 		getKeybindings: () => [], enableKeybindingHoldMode: () => undefined,
 		registerSchemaContribution: () => Disposable.None,
@@ -66,7 +67,7 @@ test('system menus retain scoped shortcut hints, chord labels and delegate overr
 		async close() { },
 	};
 	const services = lifetime.add(new InstantiationService());
-	services.registerInstance(IMenuService, {} as IMenuService);
+	services.registerInstance(IMenuService, { _serviceBrand: undefined } as IMenuService);
 	services.registerInstance(IContextKeyService, contexts);
 	services.registerInstance(IKeybindingService, keybindings);
 	services.registerInstance(INotificationService, lifetime.add(new TestNotificationService()));
@@ -112,6 +113,7 @@ test('Electron context menus run the selected action with its delegate context',
 	};
 	using contextKeyService = new ContextKeyService();
 	const keybindingService = {
+		_serviceBrand: undefined,
 		inChordMode: false,
 		registerSchemaContribution: () => Disposable.None,
 		getKeybindings: () => [],
@@ -128,7 +130,7 @@ test('Electron context menus run the selected action with its delegate context',
 		},
 	} as unknown as INotificationService;
 	using services = new InstantiationService();
-	services.registerInstance(IMenuService, {} as IMenuService);
+	services.registerInstance(IMenuService, { _serviceBrand: undefined } as IMenuService);
 	services.registerInstance(IContextKeyService, contextKeyService);
 	services.registerInstance(IKeybindingService, keybindingService);
 	services.registerInstance(INotificationService, notificationService);
@@ -176,6 +178,7 @@ test('Electron context menus position element and point anchors in CSS pixels', 
 	};
 	using contextKeyService = new ContextKeyService();
 	const keybindingService = {
+		_serviceBrand: undefined,
 		inChordMode: false,
 		registerSchemaContribution: () => Disposable.None,
 		getKeybindings: () => [],
@@ -187,7 +190,7 @@ test('Electron context menus position element and point anchors in CSS pixels', 
 		lookupKeybinding() { return undefined; },
 	} satisfies IKeybindingService;
 	using services = new InstantiationService();
-	services.registerInstance(IMenuService, {} as IMenuService);
+	services.registerInstance(IMenuService, { _serviceBrand: undefined } as IMenuService);
 	services.registerInstance(IContextKeyService, contextKeyService);
 	services.registerInstance(IKeybindingService, keybindingService);
 	services.registerInstance(INotificationService, { error: (error: unknown) => { throw error; } } as unknown as INotificationService);
@@ -235,6 +238,7 @@ test('macOS switches context menu implementation when the menu style changes', a
 	};
 	let activeView: ContextViewOptions | undefined;
 	const contextView = {
+		_serviceBrand: undefined,
 		container: environment.window.document.body,
 		show(options: ContextViewOptions) {
 			activeView = options;
@@ -255,6 +259,7 @@ test('macOS switches context menu implementation when the menu style changes', a
 	registry.registerConfiguration({ key: 'window.titleBarStyle', defaultValue: 'custom', parse: value => value });
 	using configurationService = new InMemoryConfigurationService(registry);
 	const keybindingService = {
+		_serviceBrand: undefined,
 		inChordMode: false,
 		registerSchemaContribution: () => Disposable.None,
 		getKeybindings: () => [],
@@ -267,7 +272,7 @@ test('macOS switches context menu implementation when the menu style changes', a
 	} satisfies IKeybindingService;
 	using services = new InstantiationService();
 	services.registerInstance(IConfigurationService, configurationService);
-	services.registerInstance(IMenuService, {} as IMenuService);
+	services.registerInstance(IMenuService, { _serviceBrand: undefined } as IMenuService);
 	services.registerInstance(IContextKeyService, contextKeyService);
 	services.registerInstance(IKeybindingService, keybindingService);
 	services.registerInstance(IContextViewService, contextView);
@@ -321,9 +326,9 @@ test('Electron context menus reject missing window services without retaining re
 	using tracking = installDisposableTracker(tracker);
 	assert.throws(() => services.createInstance(ElectronContextMenuService, api, 'configuration'), /configurationService/);
 	services.registerInstance(IConfigurationService, configuration);
-	services.registerInstance(IMenuService, {} as IMenuService);
+	services.registerInstance(IMenuService, { _serviceBrand: undefined } as IMenuService);
 	services.registerInstance(IContextKeyService, contextKeys);
-	services.registerInstance(IKeybindingService, {} as IKeybindingService);
+	services.registerInstance(IKeybindingService, { _serviceBrand: undefined } as IKeybindingService);
 	assert.throws(() => services.createInstance(ElectronContextMenuService, api, 'configuration'), /contextViewService/);
 	tracker.assertNoLeaks();
 });
@@ -390,6 +395,7 @@ class SystemMenuFixture extends Disposable {
 		services.registerInstance(ICommandService, commands);
 		services.registerInstance(IMenuService, services.createInstance(MenuService));
 		services.registerInstance(IKeybindingService, {
+			_serviceBrand: undefined,
 			inChordMode: false, onDidUpdateKeybindings: Event.None,
 			getKeybindings: () => [],
 			enableKeybindingHoldMode: () => undefined, registerSchemaContribution: () => Disposable.None,

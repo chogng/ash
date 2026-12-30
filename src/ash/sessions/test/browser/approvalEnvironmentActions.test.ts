@@ -15,7 +15,7 @@ import { Emitter, Event } from '../../../base/common/event.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { IQuickInputService, type IQuickInputService as QuickInput, type IQuickPick, type IQuickPickItem } from '../../../platform/quickinput/common/quickInput.js';
-import { IApprovalEnvironmentService, type IApprovalEnvironmentService as EnvironmentService, type ReviewEnvironmentScanOptions, type ReviewEnvironmentInput } from '../../../platform/approvalEnvironment/common/approvalEnvironmentService.js';
+import { IApprovalEnvironmentService, NullApprovalEnvironmentService, type ReviewEnvironmentScope, type IApprovalEnvironmentService as EnvironmentService, type ReviewEnvironmentScanOptions, type ReviewEnvironmentInput } from '../../../platform/approvalEnvironment/common/approvalEnvironmentService.js';
 import { INotificationService } from '../../../platform/notification/common/notification.js';
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
 import { ISessionsManagementService } from '../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -33,9 +33,18 @@ import { IDialogService } from '../../../platform/dialogs/common/dialogs.js';
 
 const scanOptions: ReviewEnvironmentScanOptions = { recentCommands: false, shellHistory: false, otherRepositories: false, summarizeWithModel: false, history: { sessions: 50, commandsPerSession: 200, days: null } };
 
+function openReview(root: string, onRead?: (scope: ReviewEnvironmentScope) => void): EnvironmentService['open'] {
+	return async resolveScope => {
+		const scope = await resolveScope();
+		if (!scope) return undefined;
+		onRead?.(scope);
+		return { scope, profile: { root, revision: 0, entries: [], scanOptions } };
+	};
+}
+
 test('shared Guardian command reports an unavailable capability without resolving a project or opening a picker', async () => {
 	using services = new InstantiationService();
-	services.registerInstance(IApprovalEnvironmentService, undefined);
+	services.registerInstance(IApprovalEnvironmentService, { ...NullApprovalEnvironmentService });
 	services.registerInstance(IQuickInputService, {
 		...quickInputServiceTestControls,
 		createQuickPick() { assert.fail('an unavailable capability must not open a picker'); }, input: async () => undefined,
@@ -145,7 +154,8 @@ test('Chinese environment preparation keeps scan scope explicit and saves only r
 	const scans: ReviewEnvironmentScanOptions[] = [];
 	const writes: Array<{ root: string; entries: readonly ReviewEnvironmentInput[]; }> = [];
 	const service: EnvironmentService = {
-		read: async scope => { assert.equal((scope as { root: string; }).root, '/chosen'); return { root: '/chosen', revision: 0, entries: [], scanOptions }; },
+		_serviceBrand: undefined,
+		open: openReview('/chosen', scope => assert.deepEqual(scope, { type: 'directory', root: '/chosen' })),
 		scan: async (scope, id, options) => { assert.equal((scope as { root: string; }).root, '/chosen'); scans.push(options); return { root: '/chosen', id, baseRevision: 0, history: { sessionsAvailable: 120, sessionsScanned: 100, commandsAvailable: 1000, commandsScanned: 800, factsAvailable: 80, factsIncluded: 40 }, entries: [{ id: 'historical', kind: 'fact', title: 'curl', content: 'curl\nhttps://staging.example.com', source: { id: 'source', kind: 'recentCommand', label: 'thread-old:7:1000', revision: '123456789', command: { occurrences: 10, sessionCount: 2, samples: [{ sessionId: 'session-old', threadId: 'thread-old', turnId: 'turn-old', sequence: 7, recordedAtUnixMs: 1000 }] } }, accepted: false, current: true }] }; },
 		cancel: async () => { assert.fail('a completed scan must not be cancelled'); },
 		save: async (scope, _id, revision, entries, draftId) => { assert.equal(revision, 0); assert.ok(draftId); writes.push({ root: (scope as { root: string; }).root, entries }); return { root: '/chosen', revision: 1, entries: [], scanOptions }; },
@@ -174,7 +184,8 @@ test('closing a running environment scan calls the backend cancellation API and 
 	let cancel: (() => void) | undefined;
 	let cancelledId: string | undefined;
 	services.registerInstance(IApprovalEnvironmentService, {
-		read: async () => ({ root: '/chosen', revision: 0, entries: [], scanOptions }),
+		_serviceBrand: undefined,
+		open: openReview('/chosen'),
 		scan: async (_scope, id) => new Promise((_resolve, reject) => { cancel = () => reject(new Error(`cancelled ${id}`)); }),
 		cancel: async id => { cancelledId = id; cancel!(); },
 		save: async () => { assert.fail('cancelled drafts must not be saved'); },
@@ -202,7 +213,8 @@ test('rescanning replaces untouched observations while retaining explicit edits 
 		const choices = ['Scan project…', 'Continue — generate draft', ...(edited ? ['package.json', 'Edit description…'] : []), 'Scan project…', 'Continue — generate draft', edited ? 'package.json' : 'Build summary', 'Accept as project background', 'Save accepted entries'];
 		let scans = 0;
 		services.registerInstance(IApprovalEnvironmentService, {
-			read: async () => ({ root: '/chosen', revision: 0, entries: [], scanOptions }),
+			_serviceBrand: undefined,
+			open: openReview('/chosen'),
 			scan: async (_scope, id) => ({ root: '/chosen', id, baseRevision: 0, entries: [{ id: 'package', kind: 'fact', title: ++scans === 1 ? 'package.json' : 'Build summary', content: scans === 1 ? 'pnpm build' : 'pnpm build on Node', source: { id: 'source', kind: 'projectFile', label: 'package.json', revision: 'same-version' }, accepted: false, current: true }] }),
 			cancel: async () => { assert.fail('completed scans must not be cancelled'); },
 			save: async (_scope, _id, _revision, entries) => {
@@ -233,7 +245,8 @@ test('review preparation refuses explicit, window and durable remote targets bef
 		registerSessionActions(services, context);
 		services.registerInstance(IQuickInputService, { ...quickInputServiceTestControls, createQuickPick() { assert.fail('remote scopes do not open project preparation'); }, input: async () => undefined } satisfies QuickInput);
 		services.registerInstance(IApprovalEnvironmentService, {
-			read: async () => { assert.fail('remote root must not be read by the local backend'); },
+			_serviceBrand: undefined,
+			open: openReview('', () => assert.fail('remote root must not be read by the local backend')),
 			scan: async () => { assert.fail('remote root must not be scanned'); }, cancel: async () => { assert.fail('no scan started'); },
 			save: async () => { assert.fail('remote root must not be saved'); },
 		} satisfies EnvironmentService);
@@ -265,7 +278,8 @@ test('shared Guardian command resolves the requesting branch without changing th
 	} as unknown as ISessionsManagementService);
 	const reads: unknown[] = [];
 	services.registerInstance(IApprovalEnvironmentService, {
-		read: async scope => { reads.push(scope); return { root: '/branch', revision: 1, entries: [], scanOptions }; },
+		_serviceBrand: undefined,
+		open: openReview('/branch', scope => reads.push(scope)),
 		scan: async () => { assert.fail('opening a review does not scan'); }, cancel: async () => { assert.fail('no scan started'); },
 		save: async () => { assert.fail('closing a review does not save'); },
 	} satisfies EnvironmentService);
@@ -297,7 +311,8 @@ test('Guardian rejects an unavailable or non-filesystem branch instead of using 
 		services.registerInstance(INotificationService, {} as INotificationService);
 		services.registerInstance(IQuickInputService, { ...quickInputServiceTestControls, createQuickPick() { assert.fail('unavailable branches do not open a picker'); }, input: async () => undefined } satisfies QuickInput);
 		services.registerInstance(IApprovalEnvironmentService, {
-			read: async () => { assert.fail('unavailable branches must not reach the backend'); },
+			_serviceBrand: undefined,
+			open: openReview('', () => assert.fail('unavailable branches must not reach the backend')),
 			scan: async () => { assert.fail('no scan started'); }, cancel: async () => { assert.fail('no scan started'); }, save: async () => { assert.fail('no review opened'); },
 		} satisfies EnvironmentService);
 		using commands = new CommandService(services);
@@ -314,7 +329,8 @@ test('multiple project review selection binds the selected local folder and canc
 		services.registerInstance(INotificationService, {} as INotificationService);
 		const reads: unknown[] = [];
 		services.registerInstance(IApprovalEnvironmentService, {
-			read: async scope => { reads.push(scope); return { root: '/selected', revision: 1, entries: [], scanOptions }; },
+			_serviceBrand: undefined,
+			open: openReview('/selected', scope => reads.push(scope)),
 			scan: async () => { assert.fail('selection does not start a scan'); }, cancel: async () => { assert.fail('no scan started'); },
 			save: async () => { assert.fail('selection does not save a profile'); },
 		} satisfies EnvironmentService);

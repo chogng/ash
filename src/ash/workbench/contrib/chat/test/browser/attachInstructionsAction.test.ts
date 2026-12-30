@@ -20,11 +20,13 @@ function setup(resources: DisposableStore, initial: RemoteAgentConnection, resou
 	const quick = resources.add(new TestQuickInputService({ container: document.body, contextKeyService: keys }));
 	let connection = initial;
 	const pick = new ChatInstructionsPickerPick('instruction-session', {
+		_serviceBrand: undefined,
 		isAvailable: true, list: async sessionId => {
 			assert.equal(sessionId, 'instruction-session');
 			return [{ name: 'A synthetic instruction', path, scope: 'user', resource }];
 		}
 	}, quick, {
+		_serviceBrand: undefined,
 		get connection() { return connection; }, connectionState: 'connected',
 		onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None,
 		reconnect: async () => ({ kind: 'alreadyConnected' }), rollbackRuntime: async () => ({ kind: 'cancelled' }),

@@ -1,11 +1,9 @@
 import { Event } from '../../../../../base/common/event.js';
 import type { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import type { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
-import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
 import { createDisconnectedAppServerApi } from '../../../../../platform/agentHost/browser/appServerApi.js';
 import { unavailableOperation } from '../../../../../platform/agentHost/browser/disconnectedAppServer.js';
 import { IAppServerApi } from '../../../../../platform/agentHost/common/appServerApi.js';
-import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { EditorPart } from '../../../../browser/parts/editor/editorPart.js';
 import { EditorParts, IEditorPartsService } from '../../../../browser/parts/editor/editorParts.js';
 import { BrowserTitleService } from '../../../../browser/parts/titlebar/titlebarPart.js';
@@ -24,6 +22,6 @@ export function registerTestChatWindowParts(lifetime: DisposableStore, services:
 	}), undefined));
 	services.registerSingleton(IEditorPartsService, accessor => {
 		const main = lifetime.add(services.createInstance(EditorPart, root, {}));
-		return services.createInstance(EditorParts, main, auxiliary, undefined, accessor.get(IAccessibilityService), accessor.get(IStorageService));
+		return services.createInstance(EditorParts, main, auxiliary, undefined);
 	});
 }

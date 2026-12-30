@@ -6,6 +6,7 @@ import type { LanguagePackIndexEntry } from '../common/languagePackContract.js';
 
 /** The browser profile owns these resources independently of App Server availability. */
 export class BrowserLanguagePackStore implements ILanguagePackStore {
+	declare readonly _serviceBrand: undefined;
 	public async read(locale: string): Promise<LanguagePackCatalog | undefined> {
 		const value = await this.transact('readonly', store => store.get(locale));
 		if (value === undefined) { return undefined; }

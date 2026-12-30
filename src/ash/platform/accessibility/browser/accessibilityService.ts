@@ -17,6 +17,7 @@ export interface AccessibilityServiceOptions {
 
 /** Applies accessibility policy, reduced-motion state, and live announcements to one Workbench. */
 export class AccessibilityService extends Disposable implements IAccessibilityService {
+	declare readonly _serviceBrand: undefined;
 	private readonly accessibilityModeEnabledContext: IContextKey<boolean>;
 	private readonly root: HTMLElement;
 	private readonly configurationService: IConfigurationService;

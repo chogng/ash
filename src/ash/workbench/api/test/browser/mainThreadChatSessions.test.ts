@@ -146,6 +146,7 @@ test('connected sessions require consent, bind a single operation and retire lat
 	let calls = 0;
 	let invoked = 0;
 	const connectors: IConnectorService = {
+		_serviceBrand: undefined,
 		onDidChange: changed.event,
 		list: async () => ({ generation: 4, packageIssues: new Map(), connectors: [connector] }),
 		connectOAuth: async (target, generation) => {

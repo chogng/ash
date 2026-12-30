@@ -278,7 +278,7 @@ const baseHost = createDisconnectedRendererApi();
 const hostEvents = resources.add(new Emitter<Parameters<Parameters<IWorkbenchHost['events']['subscribe']>[0]>[0]>());
 resources.add(accountsChanged.event(() => hostEvents.fire({ method: 'account/updated', params: {} } as never)));
 const host: IWorkbenchHost = {
-	...baseHost, automation: resources.add(new AppServerAutomationService(client)), github: new AppServerGitHubService(client), events: { subscribe: hostEvents.event },
+	...baseHost, automation: resources.add(new AppServerAutomationService(client)), github: new AppServerGitHubService(client), events: { _serviceBrand: undefined, subscribe: hostEvents.event },
 	appServer: { ...baseHost.appServer, getConnectionState: async () => 'ready', onConnectionState: listener => client.onStateChange(listener) },
 	localGit: {
 		...baseHost.localGit, readRepositoryContexts: async () => Promise.all(git.repositories.map(async repository => ({
@@ -320,6 +320,7 @@ toolbarServices.registerInstance(IContextViewService, resources.add(new BrowserC
 toolbarServices.registerInstance(IEditorService, { openEditor: async input => { opened.push(input.resource.toString()); } } as IEditorService);
 toolbarServices.registerInstance<IBrowserViewWorkbenchService | undefined>(IBrowserViewWorkbenchService, undefined);
 toolbarServices.registerInstance(IKeybindingService, {
+	_serviceBrand: undefined,
 	inChordMode: false, onDidUpdateKeybindings: Event.None,
 	getKeybindings: () => [], enableKeybindingHoldMode: () => undefined, registerSchemaContribution: () => toDisposable(() => {}),
 	resolveKeybinding() { throw new Error('No keybinding in this fixture'); },
@@ -344,7 +345,7 @@ if (inputStack) {
 }
 const listStorage = resources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'github-list', flushInterval: 0 }));
 const listProjects = { onDidChange: Event.None, list: async () => [] } as unknown as IProjectService;
-const list = resources.add(new TestSessionsList(main, 'Sessions', 'code', management, sessions, github, { getGroups: () => [], onDidChange: Event.None } as unknown as ISessionGroupsService, listStorage, listProjects, {} as ICommandService, {} as IContextMenuService, listCustomViews, listMenus, listNotifications, new SessionsListModelService(listStorage), new SessionSectionOrderService(listStorage), { blockedSessions: constObservable([]), ignore: () => undefined }, { confirm: () => { throw new Error('Unexpected confirmation'); } } as unknown as IDialogService, new NullLoggerService(), resources.add(new ProjectsViewService(listProjects, listStorage, toolbarServices))));
+const list = resources.add(new TestSessionsList(main, 'Sessions', 'code', management, sessions, github, { getGroups: () => [], onDidChange: Event.None } as unknown as ISessionGroupsService, listStorage, listProjects, {} as ICommandService, {} as IContextMenuService, listCustomViews, listMenus, listNotifications, new SessionsListModelService(listStorage), new SessionSectionOrderService(listStorage), { _serviceBrand: undefined, blockedSessions: constObservable([]), ignore: () => undefined }, { confirm: () => { throw new Error('Unexpected confirmation'); } } as unknown as IDialogService, new NullLoggerService(), resources.add(new ProjectsViewService(listProjects, listStorage, toolbarServices))));
 const submissions: Record<string, unknown>[] = [];
 if (new URL(location.href).searchParams.has('checks')) {
 	transport.failingChecks = true;

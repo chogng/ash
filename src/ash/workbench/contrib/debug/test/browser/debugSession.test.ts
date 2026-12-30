@@ -554,6 +554,8 @@ test('DebugSession localizes a backend terminal snapshot during initialization',
 });
 
 class FakeDebugAdapterProcessService implements IDebugAdapterProcessService {
+	readonly isAvailable = true;
+	declare readonly _serviceBrand: undefined;
 	declare prepareSession: IDebugAdapterProcessService['prepareSession'];
 	declare reserveSession: IDebugAdapterProcessService['reserveSession'];
 	declare manageSession: IDebugAdapterProcessService['manageSession'];

@@ -21,6 +21,7 @@ test('Remote connection IPC exposes only credential-free canonical catalog opera
 	const calls: unknown[] = [];
 	const build = { name: 'build', host: 'build-linux', workspace: '/srv/project' };
 	const service: IRemoteConnectionApi = {
+		_serviceBrand: undefined,
 		available: true,
 		list: async () => [build],
 		save: async connection => { calls.push(['save', connection]); return connection; },
@@ -69,6 +70,7 @@ function route(routes: readonly { readonly channel: string; readonly validate: (
 
 function testService(): IRemoteConnectionApi {
 	return {
+		_serviceBrand: undefined,
 		available: true,
 		list: async () => [],
 		save: async connection => connection,

@@ -115,10 +115,11 @@ async function fixture(wording: 'archive' | 'done', archived = false, catalog?: 
 	await sessions.initialize();
 	const configuration = resources.add(new WorkbenchConfigurationService({ source: JSON.stringify({ [ChatSessionArchiveActionWordingSettingId]: wording }) }));
 	services.registerInstance(IConfigurationService, configuration);
-	services.registerInstance(IProgressService, { withProgress: (_options, run) => run({ report() { } }) });
+	services.registerInstance(IProgressService, { _serviceBrand: undefined, withProgress: (_options, run) => run({ report() { } }) });
 	services.registerInstance(ISessionsManagementService, sessions);
 	const opened: string[] = [];
 	services.registerInstance(IChatSessionNavigationService, {
+		_serviceBrand: undefined,
 		createNewConversation: () => { throw new Error('Unexpected draft creation'); },
 		revision: 0,
 		getConversations: () => [], appendToActiveDraft: () => { }, captureActiveDraft: async () => undefined,
@@ -528,7 +529,7 @@ test('catalog deletion rejects a stale account identity and delegates a confirme
 		defaultIcon: Lxicon.chatSession, open: async () => { }, remove: async () => { deleted.push('current-account'); },
 	};
 	const snapshot = observableValue<ChatListSnapshot>('catalog', { entries: [entry] });
-	using current = await fixture('archive', false, { sources: [{ snapshot }], attach: () => Disposable.None });
+	using current = await fixture('archive', false, { _serviceBrand: undefined, sources: [{ snapshot }], attach: () => Disposable.None });
 	let confirmations = 0;
 	current.services.registerInstance(IDialogService, {
 		confirm: async () => { confirmations++; return { confirmed: true }; },
@@ -638,6 +639,7 @@ test('sidebar destination commands act on the captured chat and reread the proje
 	const projectRequests: unknown[][] = [];
 	const project: Project = { id: 'project', name: 'Test project', revision: 9, archived: false, description: '', materials: [], sessionIds: [], createdAtMs: 1, updatedAtMs: 1, sessionCount: 0 };
 	current.services.registerInstance(IProjectService, {
+		_serviceBrand: undefined,
 		onDidChange: Event.None,
 		list: async (...args) => { projectRequests.push(args); return [{ ...project, revision: 1 }]; },
 		read: async (...args) => { projectRequests.push(args); return project; },
@@ -757,6 +759,7 @@ for (const action of ['sessions.list.togglePin', 'agentSession.rename', 'agentSe
 		const project: Project = { id: 'project', name: 'Project', revision: 1, archived: false, description: '', materials: [], sessionIds: [], createdAtMs: 1, updatedAtMs: 1, sessionCount: 0 };
 		const linked: string[] = [];
 		services.registerInstance(IProjectService, {
+			_serviceBrand: undefined,
 			onDidChange: Event.None, list: async () => [project], read: async () => project,
 			addSession: async (value, id) => { linked.push(id); return value; },
 			moveSession: async () => { throw new Error('Unexpected project membership transfer'); },
@@ -819,6 +822,7 @@ for (const operation of ['archive', 'delete'] as const) {
 		const actions: string[] = [];
 		let confirmed = false;
 		current.services.registerInstance(ISessionArtifactLifecycle, {
+			_serviceBrand: undefined,
 			prepare: async (ids, action) => {
 				assert.deepEqual(ids, ['first']);
 				assert.equal(action, operation);

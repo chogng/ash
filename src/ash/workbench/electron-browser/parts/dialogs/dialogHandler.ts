@@ -12,6 +12,7 @@ import { BrowserDialogHandler } from '../../../browser/parts/dialogs/dialogHandl
 
 /** Presents the workbench's queued dialogs in their owning Electron window. */
 export class NativeDialogHandler implements IDialogHandler {
+	declare readonly _serviceBrand: undefined;
 	private readonly browser: BrowserDialogHandler;
 
 	constructor(private readonly host: Pick<INativeHostApi, 'showMessageBox' | 'setWindowDimmed'>, container: HTMLElement) {

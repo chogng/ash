@@ -18,6 +18,7 @@ export interface BrowserPasswordState {
 }
 /** The settings client gets metadata and mutations, never saved password values. */
 export interface IBrowserPasswordService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	readState(): Promise<BrowserPasswordState>;
 	update(id: string, username: string, password: string): Promise<void>;
@@ -27,6 +28,7 @@ export interface IBrowserPasswordService {
 
 /** Web hosts explicitly lack the Desktop password vault. Bootstrap supplies this capability. */
 export const UnavailableBrowserPasswordService: IBrowserPasswordService = {
+	_serviceBrand: undefined,
 	onDidChange: Event.None,
 	readState: async () => ({ available: false, entries: [], corrupted: 0 }),
 	update: async () => { throw new Error('Browser password storage unavailable'); },

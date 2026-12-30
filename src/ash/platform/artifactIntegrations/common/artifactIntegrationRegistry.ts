@@ -6,6 +6,7 @@ import type { IArtifactIntegration } from './artifactIntegration.js';
 export const IArtifactIntegrationRegistry = createServiceIdentifier<IArtifactIntegrationRegistry>('artifactIntegrationRegistry');
 
 export interface IArtifactIntegrationRegistry {
+	readonly _serviceBrand: undefined;
 	readonly integrations: IObservable<readonly IRegisteredArtifactIntegration[]>;
 	register(integration: IArtifactIntegration, runtimeId: string): IDisposable;
 }
@@ -16,6 +17,7 @@ export interface IRegisteredArtifactIntegration {
 }
 
 export class ArtifactIntegrationRegistry extends Disposable implements IArtifactIntegrationRegistry {
+	declare readonly _serviceBrand: undefined;
 	private readonly registrations = observableValue<readonly IRegisteredArtifactIntegration[]>(this, []);
 	readonly integrations = this.registrations;
 

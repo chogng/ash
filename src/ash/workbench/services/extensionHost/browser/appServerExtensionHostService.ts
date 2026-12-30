@@ -26,6 +26,7 @@ type RefreshAction = 'list' | 'reconcile';
 
 /** Owns one coherent frontend projection of the App Server Extension Host fleet. */
 export class AppServerExtensionHostService extends Disposable implements IExtensionHostService {
+	declare readonly _serviceBrand: undefined;
 	private readonly stateEmitter = this._register(new Emitter<ExtensionHostState>());
 	private readonly changeEmitter = this._register(new Emitter<ExtensionHostSnapshot>());
 	private readonly failureEmitter = this._register(new Emitter<ExtensionHostFailure>());

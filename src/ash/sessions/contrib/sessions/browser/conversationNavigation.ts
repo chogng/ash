@@ -25,8 +25,7 @@ export function registerConversationNavigation(services: InstantiationService, l
 	const commandService = services.get(ICommandService);
 	const notificationService = services.get(INotificationService);
 	const providerScopes = services.get(ISessionProviderScopeService);
-	const sessionsPart = host.sessionsPart;
-	const content = sessionsPart.content;
+	const content = host.conversation;
 	view.setDraftRetention(id => content.isDraftMounted(id) || services.get(IChatWindowService).hasWindowsToRestore
 		|| services.get(ISessionEditorWorkingSetService).hasDraftEditors(id));
 	const contextKeys = services.get(IContextKeyService);
@@ -36,9 +35,10 @@ export function registerConversationNavigation(services: InstantiationService, l
 	const conversationLinks = services.createInstance(SessionConversationLinks, primaryProviderId);
 	const focusConversation = (sessionId: string, threadId: string): void => {
 		const selected = view.codeHost.content.get();
-		if (selected.kind === 'chat' && selected.session.sessionId === sessionId && selected.chat.threadId === threadId) sessionsPart.focus();
+		if (selected.kind === 'chat' && selected.session.sessionId === sessionId && selected.chat.threadId === threadId) content.focus();
 	};
 	services.registerInstance(IChatSessionNavigationService, {
+		_serviceBrand: undefined,
 		openToolResult: async (sourceSessionId, target, signal, options) => {
 			const scope = providerScopes.getScope(sourceSessionId);
 			const revision = view.navigationRevision;
@@ -74,7 +74,7 @@ export function registerConversationNavigation(services: InstantiationService, l
 			const created = await commandService.executeCommand<ISessionComposerState | undefined>(NEW_SESSION_ACTION_ID, options.providerId);
 			if (!created) return false;
 			if (options?.agent) sessions.setUntitledSessionAgent(created.untitledSessionId, options.agent);
-			if (options?.focus) sessionsPart.focus();
+			if (options?.focus) content.focus();
 			return true;
 		},
 		showConversationHistory: () => commandService.executeCommand(SHOW_SESSIONS_PICKER_COMMAND_ID),
@@ -110,7 +110,7 @@ export function registerConversationNavigation(services: InstantiationService, l
 			const append = () => {
 				content.appendToDraft(text, media);
 				if (context) content.addContext(context);
-				sessionsPart.focus();
+				content.focus();
 			};
 			// Opening the Chat entry replaces a side-by-side editor. A mounted composer already owns the draft.
 			if (layout.isPartVisible('sessions') && (isAgentSessionVisible() || isCompactChat())) {
@@ -133,7 +133,7 @@ export function registerConversationNavigation(services: InstantiationService, l
 			}
 			if (isCompactChat() && !isAgentSessionVisible()) {
 				const session = await sessions.readCatalog(sessionId);
-				if (session && getSessionWindowMode(session) === 'chat' && session.backendSessionId === undefined) await host.openAshChat(sessionId, threadId);
+				if (session && getSessionWindowMode(session) === 'chat' && session.backendSessionId === undefined) await view.openAshChat(sessionId, threadId);
 				else await view.openThread(sessionId, threadId, { reveal: 'code' });
 				return;
 			}

@@ -369,6 +369,7 @@ test('Chat tips use injected Markdown opening and share dismissal across compose
 	const dismissed = resources.add(new Emitter<void>());
 	let visible = true;
 	const tips = {
+		_serviceBrand: undefined,
 		onDidChangeTips: dismissed.event,
 		registerTipProvider: () => toDisposable(() => { }),
 		getWelcomeTip: () => visible ? { id: 'documentation', content: new MarkdownString('[Docs](https://example.com/tip)') } : undefined,
@@ -405,6 +406,7 @@ suite('Chat hidden response resources', () => {
 		using resources = new DisposableStore();
 		const services = resources.add(createChatListTestServices(resources));
 		services.registerInstance(IAccessibilityService, {
+			_serviceBrand: undefined,
 			onDidChangeScreenReaderOptimized: Event.None,
 			onDidChangeReducedMotion: Event.None,
 			onDidChangeReducedTransparency: Event.None,
@@ -800,7 +802,7 @@ test('Skill diagnostic contribution handles open, edits, language changes and di
 	using resources = new DisposableStore();
 	const services = resources.add(createChatListTestServices(resources));
 	services.registerInstance(IPathService, createTestPathService({}, services.get(IWorkspaceContextService)));
-	services.registerInstance(IInstructionService, { isAvailable: false, list: async () => [] });
+	services.registerInstance(IInstructionService, { _serviceBrand: undefined, isAvailable: false, list: async () => [] });
 	const models = services.get(IModelService);
 	const languages = services.get(ILanguageService);
 	resources.add(languages.registerLanguage({ id: 'markdown' }));
@@ -811,7 +813,7 @@ test('Skill diagnostic contribution handles open, edits, language changes and di
 	markers.changeOne('other', uri, [{ startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 2, severity: MarkerSeverity.Warning, message: 'existing' }]);
 	services.registerInstance(ILanguageModelsService, { listModelCatalog: async () => [] } as unknown as ILanguageModelsService);
 	services.registerSingleton(ILanguageModelToolsService, () => createTestLanguageModelToolsService({ isAvailable: true, read: async () => ({ tools: [{ name: 'read_file', description: 'Read authorized files', source: 'local', sourceDetails: ['Ash'], exposure: 'direct', authority: 'directoryRead' }, { name: 'internal_tool', description: 'Internal', source: 'local', sourceDetails: [], exposure: 'hidden', authority: 'providerDefined' }], sourceGroups: [] }) }));
-	services.registerInstance(IPromptsService, resources.add(new PromptsService({ onDidChangeSkills: Event.None, list: async () => ({ generation: 1, skills: [] }), read: async () => ({ revision: 0, catalog: { generation: 1, skills: [] }, diagnostics: [] }), registerSource: async () => { throw new Error('Unexpected skill source registration'); }, setEnabled: async () => { }, readTextResource: async () => { throw new Error('No discovered Skill'); } }, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } })));
+	services.registerInstance(IPromptsService, resources.add(new PromptsService({ _serviceBrand: undefined, onDidChangeSkills: Event.None, list: async () => ({ generation: 1, skills: [] }), read: async () => ({ revision: 0, catalog: { generation: 1, skills: [] }, diagnostics: [] }), registerSource: async () => { throw new Error('Unexpected skill source registration'); }, setEnabled: async () => { }, readTextResource: async () => { throw new Error('No discovered Skill'); } }, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } })));
 	using contribution = services.createInstance(PromptLanguageFeaturesProvider);
 	assert.equal(markers.read({ resource: uri, owner: MARKERS_OWNER_ID }).length, 0);
 	using editor = createTestCodeEditor({ container: document.createElement('div'), instantiationService: services, model });
@@ -839,7 +841,7 @@ test('Skill diagnostics follow shared editor bindings and cancel validation afte
 	using resources = new DisposableStore();
 	const services = resources.add(createChatListTestServices(resources));
 	services.registerInstance(IPathService, createTestPathService({}, services.get(IWorkspaceContextService)));
-	services.registerInstance(IInstructionService, { isAvailable: false, list: async () => [] });
+	services.registerInstance(IInstructionService, { _serviceBrand: undefined, isAvailable: false, list: async () => [] });
 	const models = services.get(IModelService);
 	const languages = services.get(ILanguageService);
 	resources.add(languages.registerLanguage({ id: 'markdown' }));
@@ -980,6 +982,7 @@ test('Skill resource content provider shares readonly models and cancels a late 
 	let delayed: AbortSignal | undefined;
 	const calls: unknown[] = [];
 	const prompts = resources.add(new PromptsService({
+		_serviceBrand: undefined,
 		onDidChangeSkills: Event.None,
 		list: async () => ({ generation: 1, skills: [{ id: { source: 'user:review', name: 'review' }, description: 'Review', contentDigest: `sha256:${'a'.repeat(64)}`, sourceKind: 'user', enabled: true, compatible: true }] }),
 		read: async () => { throw new Error('Unexpected management read'); }, registerSource: async () => { throw new Error('Unexpected skill source registration'); }, setEnabled: async () => { },
@@ -988,9 +991,9 @@ test('Skill resource content provider shares readonly models and cancels a late 
 			if (path === 'references/late.md') { delayed = signal; return pending.p; }
 			return path === 'SKILL.md' ? '---\nname: review\ndescription: Review changes\n---\n[Guide](references/guide.md)' : 'Read the guide.';
 		},
-	}, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } }));
+	}, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } }));
 	services.registerInstance(IPromptsService, prompts);
-	services.registerInstance(IInstructionService, { isAvailable: false, list: async () => [] });
+	services.registerInstance(IInstructionService, { _serviceBrand: undefined, isAvailable: false, list: async () => [] });
 	using contribution = services.createInstance(PromptLanguageFeaturesProvider);
 	const [skill] = await prompts.findAgentSkills(CancellationToken.None, 'session');
 	const resolver = services.get(ITextModelService);
@@ -1077,10 +1080,12 @@ suite('Chat message copy ownership', () => {
 		const resource = URI.parse('ash-chat-session:/session/thread');
 		services.registerInstance(IQuickInputService, { input: async () => 'How does this work?' } as unknown as IQuickInputService);
 		services.registerInstance(IChatSideChatService, {
+			_serviceBrand: undefined,
 			canAskInSideChat: target => target === resource,
 			askInSideChat: async (target, query, selection, options) => { sideQuestions.push({ target, query, selection, options }); },
 		} as IChatSideChatService);
 		services.registerInstance(IContextMenuService, {
+			_serviceBrand: undefined,
 			contextMenuStyle: 'custom',
 			onDidShowContextMenu: Event.None,
 			onDidHideContextMenu: Event.None,

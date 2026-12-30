@@ -25,6 +25,7 @@ test('Binary file editor opens a bounded read-only text preview', async () => {
 	let opened: IResourceEditorInput | undefined;
 	let openOptions: EditorOpenOptions | undefined;
 	const dialogs: IDialogService = {
+		_serviceBrand: undefined,
 		onWillShowDialog: Event.None,
 		onDidShowDialog: Event.None,
 		about: async () => { throw new Error('Unexpected about dialog'); },

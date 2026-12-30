@@ -22,6 +22,7 @@ export interface ExtensionRecommendationsSnapshot {
 }
 
 export interface IExtensionRecommendationsService {
+	readonly _serviceBrand: undefined;
 	readonly target: ExtensionUiTarget;
 	readonly onDidChangeRecommendations: Event<void>;
 	getWorkspaceRecommendations(): Promise<ExtensionRecommendationsSnapshot>;
@@ -42,6 +43,7 @@ export function hasLanguageAssetsOnly(item: ExtensionsInstalledPackage): boolean
 export function extensionRecommendationKey(id: string): string { return id.toLowerCase().replace(/@[^@]+$/u, ''); }
 
 export interface IExtensionIgnoredRecommendationsService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeIgnoredRecommendations: Event<void>;
 	readonly onDidChangeGlobalIgnoredRecommendation: Event<{ readonly extensionId: string; readonly isRecommended: boolean; }>;
 	readonly ignoredRecommendations: readonly string[];

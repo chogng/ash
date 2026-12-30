@@ -97,12 +97,12 @@ class AgentsFixture extends DisposableStore {
 	create(): { setVisible(visible: boolean): void; dispose(): void; } {
 		const resources = this.add(new DisposableStore());
 		this.services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(this.root)));
-		this.services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
+		this.services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
 		const section = getSettingsSections('sessions').find(section => section.id === AgentDefinitionsSettingsId);
 		assert.ok(section && 'model' in section);
 		const roles = resources.add(this.services.createInstance(section.model));
 		const form = resources.add(this.services.createInstance(ManagementFormRenderer, this.root, roles, section.accessibleViewProviderId, section.accessibilityVerbositySettingId));
-		const renderer = resources.add(this.services.createInstance(SettingsRenderer, this.root, {}));
+		const renderer = resources.add(this.services.createInstance(SettingsRenderer, this.root, { onStatus() { } }));
 		const teams = createContributedSettingsSection(this.services, resources, this.root, 'sessions', teamsSettingsSection, { requestItemReveal: request => renderer.requestItemReveal(request) });
 		resources.add(renderer.registerPages([form, teams]));
 		const tree = resources.add(renderer.createTree(this.root, {

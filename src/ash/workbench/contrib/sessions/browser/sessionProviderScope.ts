@@ -8,6 +8,7 @@ import type { IPromptsService } from '../../chat/common/promptSyntax/service/pro
 import type { ILanguageModelToolsService } from '../../chat/common/tools/languageModelToolsService.js';
 
 export interface ISessionProviderServices {
+	readonly _serviceBrand: undefined;
 	readonly chat: IChatService;
 	readonly models: ILanguageModelsService;
 	readonly prompts: IPromptsService;
@@ -28,6 +29,7 @@ export interface ISessionProviderScope {
 }
 
 export interface ISessionProviderScopeService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: import('../../../../base/common/event.js').Event<void>;
 	readonly onDidChangeScopes: import('../../../../base/common/event.js').Event<void>;
 	getScopes(): readonly ISessionProviderScope[];

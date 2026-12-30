@@ -12,6 +12,7 @@ import type { IProgressIndicator } from '../../../../platform/progress/common/pr
 
 /** Descriptors own view identity, Parts own instances, and this service observes their runtime visibility and focus. */
 export class ViewsService extends Disposable implements IViewsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly viewOpeners = new Map<string, () => Promise<void>>();
 	private readonly editorViews = new Map<string, { readonly view: IView; readonly descriptor: IViewDescriptor; readonly open: () => Promise<void>; readonly close: () => void; }>();
 	private readonly editorViewListeners = this._register(new DisposableMap<string, DisposableStore>());

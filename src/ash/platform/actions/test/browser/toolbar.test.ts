@@ -576,6 +576,7 @@ test('menu toolbar applies custom primary groups and submenu inlining', async ()
 		[Symbol.dispose]() { },
 	};
 	const menuService = {
+		_serviceBrand: undefined,
 		createMenu: () => menu,
 		getMenuActions: () => groups,
 	} as import('../../../../platform/actions/common/actions.js').IMenuService;
@@ -961,6 +962,7 @@ test('More Actions opens an anchored Menu with actionable list items', async () 
 		menus,
 		contexts,
 		{
+			_serviceBrand: undefined,
 			inChordMode: false,
 			registerSchemaContribution: () => Disposable.None,
 			getKeybindings: () => [],

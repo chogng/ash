@@ -67,6 +67,7 @@ function registerHistoryServices(services: InstantiationService, resources: Disp
 	services.registerInstance(IStorageService, resources.add(new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'commands', flushInterval: 0 })));
 	services.registerInstance(IQuickInputService, resources.add(new TestQuickInputService({ container: dom.window.document.body, instantiationService: services })));
 	services.registerInstance(IPreferencesService, {
+		_serviceBrand: undefined,
 		openSettings: async () => { throw new Error('Unexpected settings request'); },
 		openUserSettings: async () => { throw new Error('Unexpected user settings request'); },
 		openGlobalKeybindingSettings: async () => { throw new Error('Unexpected keybindings request'); },

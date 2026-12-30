@@ -3,6 +3,7 @@ import type { IEditorService } from '../../services/editor/common/editorService.
 
 /** Empty editor defaults for tests without dirty documents or save participants. */
 export const emptyEditorServiceState = Object.freeze({
+	_serviceBrand: undefined,
 	onDidActiveEditorChange: Event.None,
 	onDidVisibleEditorsChange: Event.None,
 	activeEditor: undefined,

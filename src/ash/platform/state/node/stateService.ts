@@ -19,6 +19,7 @@ function isFileNotFound(error: unknown): boolean {
  * preventing an interrupted write from leaving a partially written JSON file.
  */
 export class StateService implements IStateService {
+	declare readonly _serviceBrand: undefined;
 	private readonly filePath: string;
 	private readonly temporaryFilePath: string;
 	private items: Record<string, unknown> = Object.create(null);

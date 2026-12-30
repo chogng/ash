@@ -40,6 +40,7 @@ export const IModSurfaceService = createServiceIdentifier<IModSurfaceService>('m
 
 /** Capture the invoking pane before a worker round trip. No document or session identity crosses the bridge. */
 export interface IModSurfaceService {
+	readonly _serviceBrand: undefined;
 	registerHomeEffect(effect: ModHomeEffect): IDisposable;
 	readonly slots: readonly ModSlot[];
 	registerSlot(name: `host.${string}`, mount: ModSlotMount): IDisposable;

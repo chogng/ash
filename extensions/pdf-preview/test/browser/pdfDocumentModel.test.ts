@@ -22,6 +22,7 @@ test('A writable PDF saves to the original even when opened with a read-only hin
 	using store = new DisposableStore();
 	const files = await createFiles(store);
 	using model = new PdfDocumentModel({ resource, readOnly: true }, files, pdf, {
+		_serviceBrand: undefined,
 		async showSaveDialog() { assert.fail('A writable PDF saves directly'); },
 	});
 	await model.open();
@@ -40,6 +41,7 @@ test('PDF snapshots can be annotated and saved without changing the source', asy
 	const copy = URI.file('/reviewed.pdf');
 	let target: URI | undefined;
 	using model = new PdfDocumentModel({ resource, readOnly: true, initialBytes: source }, files, pdf, {
+		_serviceBrand: undefined,
 		async showSaveDialog(options) {
 			assert.equal(options.defaultUri?.path, '/paper.pdf');
 			return target;
@@ -63,6 +65,7 @@ test('Cancels active and queued preview reads while leaving the working copy edi
 	const started = new DeferredPromise<void>();
 	const renders: [number, number][] = [];
 	using model = await openPdf(files, {
+		_serviceBrand: undefined,
 		async open(bytes, signal) {
 			const document = await pdf.open(bytes, signal);
 			const page = document.page.bind(document);
@@ -108,6 +111,7 @@ test('Discarding a closing PDF cancels queued rendering and deletes its durable 
 	const started = new DeferredPromise<void>();
 	const requests: string[] = [];
 	using model = await openPdf(files, {
+		_serviceBrand: undefined,
 		async open(bytes) {
 			requests.push('open');
 			return new class extends TestPdfDocument {
@@ -154,6 +158,7 @@ test('PDF reconnect replays a committed edit once when its image read is interru
 	let opens = 0;
 	const pageRequests: (PdfHistoryRaster['kind'] | 'page')[] = [];
 	const reconnectingPdf: IPdfService = {
+		_serviceBrand: undefined,
 		async open(bytes) {
 			const openedIn = generation;
 			opens++;
@@ -212,6 +217,7 @@ test('PDF reconnect reopens an uncached clean file only at its original revision
 	let generation = 0;
 	const snapshots: TestPdfDocument[] = [];
 	using model = await openPdf(files, {
+		_serviceBrand: undefined,
 		async open(bytes) {
 			const openedIn = generation;
 			const snapshot = new class extends TestPdfDocument {
@@ -241,6 +247,7 @@ test('A large PDF captures its original snapshot only when the first edit needs 
 	await files.writeFileBytes(resource, original, { create: false, overwrite: true });
 	let exports = 0;
 	using model = await openPdf(files, {
+		_serviceBrand: undefined,
 		async open(bytes, signal) {
 			const document = await pdf.open(bytes, signal);
 			document.export = async () => {
@@ -426,6 +433,7 @@ test('PDF save retains the draft when recovery cannot reopen the original bytes'
 	const annotated = await files.readFileBytes(resource);
 	const error = new Error('Cannot reopen backup source');
 	const failingPdf: IPdfService = {
+		_serviceBrand: undefined,
 		async open(bytes, signal): Promise<IPdfDocument> {
 			if (new TextDecoder().decode(bytes) === '[]') throw error;
 			return pdf.open(bytes, signal);
@@ -522,6 +530,7 @@ test('PDF preserves the last recoverable draft when checkpoint export fails and 
 	const files = await createFiles(store);
 	const error = new Error('Checkpoint export failed');
 	const pdfWithExportFailure: IPdfService = {
+		_serviceBrand: undefined,
 		async open(bytes, signal): Promise<IPdfDocument> {
 			const document = await pdf.open(bytes, signal);
 			const exportBytes = document.export.bind(document);
@@ -571,6 +580,7 @@ async function createFiles(store: DisposableStore): Promise<FileService> {
 
 async function openPdf(files: FileService, pdfService: IPdfService = pdf): Promise<PdfDocumentModel> {
 	const model = new PdfDocumentModel({ resource }, files, pdfService, {
+		_serviceBrand: undefined,
 		async showSaveDialog() { throw new Error('Writable PDFs save directly'); },
 	});
 	try {
@@ -584,6 +594,7 @@ async function openPdf(files: FileService, pdfService: IPdfService = pdf): Promi
 }
 
 const pdf: IPdfService = {
+	_serviceBrand: undefined,
 	async open(bytes): Promise<IPdfDocument> {
 		return new TestPdfDocument(JSON.parse(new TextDecoder().decode(bytes)));
 	},

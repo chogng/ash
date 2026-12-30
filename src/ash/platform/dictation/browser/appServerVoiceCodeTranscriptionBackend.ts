@@ -8,6 +8,7 @@ import { SpeechInstructionsConflictError, type IVoiceCodeTranscriptionBackendSer
 /** Converts transcription operations on the renderer's existing App Server connection. */
 export function createAppServerVoiceCodeTranscriptionBackend(client: AppServerProtocolClient): IVoiceCodeTranscriptionBackendService {
 	return {
+		_serviceBrand: undefined,
 		get isConnected() { return client.state === 'ready'; },
 		async cleanup(text, model, signal) {
 			const generation = client.generation;

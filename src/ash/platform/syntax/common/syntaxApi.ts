@@ -180,6 +180,7 @@ export interface SyntaxFactsDelta {
 
 /** Transport-neutral entry point for bounded, authoritative source syntax analysis. */
 export interface ISyntaxApi {
+	readonly _serviceBrand: undefined;
 	readonly generation: number;
 	/** Only an initialized connection can own a Rust syntax document. */
 	readonly isAvailable: boolean;

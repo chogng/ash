@@ -299,6 +299,7 @@ export interface IBrowserViewInfo {
  * serializable commands and state only.
  */
 export interface IBrowserViewService {
+	readonly _serviceBrand: undefined;
 	controlPage(id: string, command: import('./browserPage.js').BrowserPageCommand): Promise<void>;
 	respondToPasswordSave(id: string, requestId: string, save: boolean): Promise<void>;
 	respondToPasswordFill(id: string, requestId: string, accountId: string | null): Promise<void>;

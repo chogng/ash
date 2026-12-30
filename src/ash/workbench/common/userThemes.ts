@@ -25,6 +25,7 @@ export interface IUserThemeDeleteResult {
 
 /** Window capability for reading, creating, replacing, and reloading user themes. */
 export interface IUserThemeService {
+	readonly _serviceBrand: undefined;
 	readonly available: boolean;
 	/** The profile resource URI, retaining the provider that owns theme files. */
 	readonly directory: URI | undefined;
@@ -44,6 +45,7 @@ export const IUserThemeService = createServiceIdentifier<IUserThemeService>('use
 
 /** Browser-host fallback used when the host cannot persist user theme files. */
 export const UnavailableUserThemeService: IUserThemeService = Object.freeze({
+	_serviceBrand: undefined,
 	available: false,
 	directory: undefined,
 	issues: Object.freeze([]),

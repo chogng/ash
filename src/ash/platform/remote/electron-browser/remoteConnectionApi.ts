@@ -10,6 +10,7 @@ import type { RemoteConnectionDefinition } from '../common/remoteConnectionServi
 /** Renderer adapter for the Electron Main-owned named Remote connection lifecycle. */
 export function createRemoteConnectionApi(): IRemoteConnectionApi {
 	return {
+		_serviceBrand: undefined,
 		available: true,
 		list: () => invoke<readonly RemoteConnectionDefinition[]>(REMOTE_CONNECTION_LIST_CHANNEL),
 		save: connection => invoke<RemoteConnectionDefinition>(REMOTE_CONNECTION_SAVE_CHANNEL, { connection }),

@@ -45,6 +45,7 @@ export type IManagedHover = IBaseManagedHover;
  * callers retain ownership of the returned managed Hover handles.
  */
 export interface IHoverService extends IHoverDelegate {
+	readonly _serviceBrand: undefined;
 	setupHover(options: HoverSetupOptions): IManagedHover;
 	showHover(options: HoverSetupOptions): IManagedHover;
 	/** Shows and focuses the registration on the target or its nearest registered ancestor. */
@@ -73,6 +74,7 @@ interface HoverServiceOptions {
 
 /** Browser implementation of the window-scoped Workbench Hover policy. */
 export class HoverService extends Disposable implements IHoverService {
+	declare readonly _serviceBrand: undefined;
 	private readonly managedHovers = new Set<ManagedHover>();
 	private readonly configurationService: IConfigurationService;
 	private readonly contextViewService: IContextViewService;

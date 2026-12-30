@@ -12,10 +12,12 @@ const bundle = JSON.parse(readFileSync(new URL('../../.build/builtin/fixture.jso
 const catalog = normalizeExtensionCatalog(bundle.catalog);
 // Test-only bootstrap reads the same prepared fixture used by isolated browser scenarios.
 const api: IExtensionApi = {
+	_serviceBrand: undefined,
 	list: async () => catalog,
 	resources: new ExtensionResourceLoaderService(async (request: ExtensionResourceRequest) => decodeBase64(bundle.resources[request.extensionId][request.path]).buffer),
 };
 const themes = new ExtensionColorThemeService(api, {
+	_serviceBrand: undefined,
 	subscribe: () => ({ dispose() { } }),
 });
 await themes.start();

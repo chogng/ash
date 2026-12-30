@@ -57,7 +57,7 @@ import { emptyEditorServiceState } from '../../../../test/common/testEditorServi
 import { IMenuService } from '../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { IMessageHistoryService } from '../../../../../platform/messageHistory/common/messageHistory.js';
+import { IMessageHistoryService, NullMessageHistoryService } from '../../../../../platform/messageHistory/common/messageHistory.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { registerTestVoiceInputServices, createTestDictationBackend, installTestDictationAudio, type TestDictationCapture } from '../../../../test/common/testDictationServices.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
@@ -78,7 +78,7 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { ILanguageModelsService } from '../../common/languageModels.js';
 import { IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
-import { IVoiceCodeTranscriptionBackendService } from '../../../../../platform/dictation/common/dictation.js';
+import { IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService } from '../../../../../platform/dictation/common/dictation.js';
 import { Event as AshEvent, Emitter } from '../../../../../base/common/event.js';
 import { ILocalTranscriptionModelService, ILocalTranscriptionService, DictationModelState, LocalTranscriptionModelState, type ILocalTranscriptionModelStatus, type ILocalTranscriptionModelSnapshot } from '../../../../../platform/localTranscription/common/localTranscription.js';
 import { Severity } from '../../../../../platform/notification/common/notification.js';
@@ -147,7 +147,7 @@ function inputPart(notifications: TestNotificationService, dictation?: TestDicta
 		if (telemetry) services.registerInstance(ITelemetryService, telemetry);
 		services.registerSingleton(IConfigurationService, () => new TestConfigurationService({ source: dictation ? '{"dictation.backend":"cloud"}' : '{}' }));
 		if (localTranscription) { services.registerInstance(ILocalTranscriptionService, localTranscription); services.registerInstance(ILocalTranscriptionModelService, localTranscription); }
-		services.registerInstance(IVoiceCodeTranscriptionBackendService, service);
+		services.registerInstance(IVoiceCodeTranscriptionBackendService, service ?? NullVoiceCodeTranscriptionBackendService);
 		services.registerSingleton(ISpeechService, () => services.createInstance(SpeechService));
 		services.registerSingleton(IChatSpeechToTextService, () => services.createInstance(ChatSpeechToTextService));
 		registerTestVoiceInputServices(services);
@@ -177,7 +177,7 @@ function inputPart(notifications: TestNotificationService, dictation?: TestDicta
 	if (!partServices.has(IImageEditorService)) partServices.registerSingleton(IImageEditorService, () => partServices.createInstance(BrowserImageEditorService));
 	if (!partServices.has(IEditorService)) partServices.registerInstance(IEditorService, { ...emptyEditorServiceState, openEditor: async () => { }, focusActiveEditor() { } });
 	if (!partServices.has(IAgentEditorCommentsBridge)) partServices.registerSingleton(IAgentEditorCommentsBridge, () => new AgentEditorCommentsBridge());
-	if (!partServices.has(IMessageHistoryService)) partServices.registerInstance(IMessageHistoryService, undefined);
+	if (!partServices.has(IMessageHistoryService)) partServices.registerInstance(IMessageHistoryService, NullMessageHistoryService);
 	if (!partServices.has(IQuickInputService)) partServices.registerSingleton(IQuickInputService, () => new TestQuickInputService({ container: document.body }));
 	partServices.registerInstance(IOpenerService, { open: async () => true } as unknown as IOpenerService);
 	if (!partServices.has(IMarkdownRendererService)) partServices.registerSingleton(IMarkdownRendererService, () => partServices.createInstance(MarkdownRendererService));
@@ -203,6 +203,7 @@ function inputPart(notifications: TestNotificationService, dictation?: TestDicta
 	}));
 	partServices.registerSingleton(IActionWidgetService, () => partServices.createInstance(ActionWidgetService));
 	partServices.registerInstance(ILanguageModelsService, {
+		_serviceBrand: undefined,
 		readApprovalReviewModel: async () => ({ type: 'automatic' }),
 		setApprovalReviewModel: async () => { },
 		onDidChangeModels: AshEvent.None,
@@ -245,7 +246,7 @@ function inputPart(notifications: TestNotificationService, dictation?: TestDicta
 	part = partServices.createInstance(ObservableInputPart, container, { executeServerCommand: async () => { throw new Error('Unexpected server command in Code input fixture'); }, ...delegate } as ChatInputDelegate, {} as IContextMenuService, { container: document.body } as IContextViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService, notifications, ChatInputEditors, [], { layout, agentPicker: 'visible', modelPickerPosition: 'leading' });
 	registerCodeEditorServices(partServices);
 	if (!partServices.has(IAgentHostInputCompletionService)) {
-		partServices.registerInstance(IAgentHostInputCompletionService, { onDidChangeConnection: AshEvent.None, getTriggerCharacters: () => [], complete: async () => [] });
+		partServices.registerInstance(IAgentHostInputCompletionService, { _serviceBrand: undefined, onDidChangeConnection: AshEvent.None, getTriggerCharacters: () => [], complete: async () => [] });
 	}
 	part.codeEditorsForTest = partServices.get(ICodeEditorService);
 	part.inputNotificationsForTest = partServices.get(IChatInputNotificationService);

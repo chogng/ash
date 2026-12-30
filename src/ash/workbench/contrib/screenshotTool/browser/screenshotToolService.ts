@@ -29,6 +29,7 @@ export function getScreenshotAccessibilityHelp(agentWindow = false): string {
 
 /** Owns screenshot presentation, configuration and request cancellation independently of extension providers. */
 export class ScreenshotToolService extends Disposable implements IScreenshotToolService {
+	declare readonly _serviceBrand: undefined;
 	private readonly interactionLifetime = this._register(new MutableDisposable());
 	get isSupported(): boolean { return !this.isDisposed; }
 	private get agentWindow(): boolean {

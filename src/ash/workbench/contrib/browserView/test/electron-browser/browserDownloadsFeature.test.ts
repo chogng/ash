@@ -122,6 +122,7 @@ function createFixture(modal = false) {
 	IsSessionsWindowContext.bindTo(contexts).set(true);
 	services.registerInstance(IContextKeyService, contexts);
 	services.registerInstance(IBrowserDownloadService, {
+		_serviceBrand: undefined,
 		onDidChange: changed.event, getState: async () => ({ directory: '/tmp', items }), configure: async () => { }, chooseDirectory: async () => undefined,
 		perform: async (id, action) => {
 			operations.push(action);

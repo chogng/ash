@@ -40,10 +40,10 @@ function fixture(invoke: IExtensionHostApi['invoke'], providers?: JsonValue[], r
 	const decorations = { registerDecorationsProvider(value: IDecorationsProvider) { decorationProviders.add(value); return { dispose: () => decorationProviders.delete(value) }; } } as unknown as IDecorationsService;
 	const contexts = lifetime.add(new ContextKeyService());
 	const commands = new CommandRegistry();
-	const timeline = lifetime.add(new TimelineService(contexts, {} as IViewsService, new NullLoggerService()));
-	const connection = { recovery } as IAppServerApi;
+	const timeline = lifetime.add(new TimelineService(contexts, { _serviceBrand: undefined } as IViewsService, new NullLoggerService()));
+	const connection = { _serviceBrand: undefined, recovery } as IAppServerApi;
 	const workspace = { getWorkspace: () => ({ folders: workspaceFolders }), onDidChangeWorkspace: Event.None } as unknown as IWorkspaceContextService;
-	const bridge = lifetime.add(new MainThreadSCM(10_000, error => errors.push(error), commands, { invoke, reconcile } as IExtensionHostApi, scm, view, {} as ICommandService, resolvers, quickDiff, decorations, contexts, timeline, { activeGroup: { inputs: [] } } as unknown as IEditorPart, connection, workspace));
+	const bridge = lifetime.add(new MainThreadSCM(10_000, error => errors.push(error), commands, { _serviceBrand: undefined, invoke, reconcile } as IExtensionHostApi, scm, view, { _serviceBrand: undefined } as ICommandService, resolvers, quickDiff, decorations, contexts, timeline, { activeGroup: { inputs: [] } } as unknown as IEditorPart, connection, workspace));
 	bridge.update(fleet(providers));
 	return { lifetime, scm, view, bridge, quickDiff, decorationProviders, errors, contexts, commands, timeline };
 }

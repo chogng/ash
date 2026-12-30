@@ -15,6 +15,7 @@ import { getArtifactIcon } from '../../../../workbench/contrib/sessions/browser/
 import { createArtifactCatalogSources } from './artifactCatalog.js';
 
 export interface IArtifactPinService {
+	readonly _serviceBrand: undefined;
 	has(identity: ArtifactIdentity, reader?: IReader): boolean;
 	setPinned(identity: ArtifactIdentity, pinned: boolean): void;
 }
@@ -25,6 +26,7 @@ const storageKey = 'sessions.artifacts.pinned';
 
 /** Stores sidebar shortcuts by identity. Titles and open targets come from the live catalog. */
 export class ArtifactPinService extends Disposable implements IArtifactPinService {
+	declare readonly _serviceBrand: undefined;
 	private readonly keys = observableValue<ReadonlySet<string>>(this, new Set());
 
 	constructor(

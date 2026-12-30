@@ -29,6 +29,7 @@ export interface DiscussionTurn {
 
 /** Runs only locally submitted requests. Received messages and Bot outputs never trigger another turn. */
 export class DiscussionTurns extends Disposable {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private readonly jobs = new Set<DiscussionTurn>();

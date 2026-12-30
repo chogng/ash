@@ -110,10 +110,10 @@ test('the window tracks the conversation separator even while no title action is
 	{
 		using contribution = new SessionsTitleBarContribution(
 			services.get(IActionViewItemService), layout, contextKeys, sessions,
-			{ activeCustomView: constObservable(undefined) },
-			{ sources: [], attach: () => toDisposable(() => { }) },
-			{ hasDesktopChatSource: covered },
-			{ blockedSessions: constObservable([]) },
+			{ _serviceBrand: undefined, activeCustomView: constObservable(undefined) },
+			{ _serviceBrand: undefined, sources: [], attach: () => toDisposable(() => { }) },
+			{ _serviceBrand: undefined, hasDesktopChatSource: covered },
+			{ _serviceBrand: undefined, blockedSessions: constObservable([]) },
 		);
 		assert.equal(root.classList.contains('has-session-title'), false);
 		title.set('Release notes');
@@ -332,6 +332,7 @@ test('Sessions titlebar initializes localized actions and closes the application
 	using fileCommand = MenusRegistry.appendMenuItem(Menus.MenubarFileMenu, { command: { id: 'test.sessions.titlebar', title: 'Test command' } });
 	using fileMenu = MenusRegistry.appendMenuItem(Menus.MenubarMainMenu, { title: 'File', submenu: Menus.MenubarFileMenu });
 	const contextMenus: IContextMenuService = {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom' as const,
 		onDidShowContextMenu: Event.None,
 		onDidHideContextMenu: Event.None,

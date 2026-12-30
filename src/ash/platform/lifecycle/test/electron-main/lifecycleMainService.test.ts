@@ -41,6 +41,7 @@ class TestWindow {
 function createStateService(): IStateService {
 	const items = new Map<string, unknown>();
 	return {
+		_serviceBrand: undefined,
 		getItem: key => items.get(key),
 		setItem: (key, value) => { items.set(key, value); },
 		removeItem: key => { items.delete(key); },

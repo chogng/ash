@@ -10,6 +10,7 @@ import { APP_SERVER_METHODS } from '../../../../../.build/protocol/typescript/in
 
 export function createAppServerFileSearchApi(connection: AppServerProtocolClient): IFileSearchService {
 	return {
+		_serviceBrand: undefined,
 		glob: async (directory, query, signal) => {
 			const found = await runSearch(connection, signal,
 				operationId => appServerRequest(connection, 'file/search/glob', { operationId, target: directory.target, includePatterns: [...query.includePatterns], excludePatterns: [...query.excludePatterns], requiredPattern: query.requiredPattern, maxResults: query.maxResults }),
@@ -27,7 +28,7 @@ export function createAppServerFileSearchApi(connection: AppServerProtocolClient
 }
 
 export function createDisconnectedFileSearchApi(unavailable: UnavailableOperation): IFileSearchService {
-	return { glob: () => unavailable('fileSearch.glob'), fuzzy: () => unavailable('fileSearch.fuzzy') };
+	return { _serviceBrand: undefined, glob: () => unavailable('fileSearch.glob'), fuzzy: () => unavailable('fileSearch.fuzzy') };
 }
 
 async function runSearch<T>(connection: AppServerProtocolClient, signal: AbortSignal | undefined, start: (operationId: string) => Promise<T>, cancelRequest: (operationId: string) => Promise<unknown>): Promise<T> {

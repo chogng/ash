@@ -31,6 +31,7 @@ const QUICK_DIFF_MAX_COMPUTATION_TIME_MS = 1_000;
 
 /** Reference-counted owner of Quick Diff models shared by decorations and editor controllers. */
 export class QuickDiffModelService extends Disposable implements IQuickDiffModelService {
+	declare readonly _serviceBrand: undefined;
 	private readonly entries = new WeakMap<TextModel, SharedModelEntry>();
 	private readonly liveEntries = new Set<SharedModelEntry>();
 

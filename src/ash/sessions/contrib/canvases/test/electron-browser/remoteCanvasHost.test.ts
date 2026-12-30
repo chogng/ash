@@ -41,6 +41,7 @@ test('remote Canvas refreshes borrow one connection fleet and callbacks preserve
 		}]
 	});
 	const runtime: IExtensionHostApi = {
+		_serviceBrand: undefined,
 		isAvailable: async () => true,
 		start: async () => { assert.equal(activeStarts++, 0, 'Only one fleet may be forked in a connection generation'); starts++; return snapshot(); },
 		list: async () => snapshot(), reconcile: async () => snapshot(), activateByEvent: async () => snapshot(),

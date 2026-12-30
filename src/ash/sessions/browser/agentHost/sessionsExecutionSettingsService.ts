@@ -5,6 +5,7 @@ import { ISessionProviderScopeService } from '../../../workbench/contrib/session
 
 /** Backend defaults belong to the host selected by the conversation, independently of directory trust. */
 export class SessionsExecutionSettingsService extends Disposable implements IAgentExecutionSettingsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly listeners = this._register(new DisposableStore());
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;

@@ -52,6 +52,7 @@ let nextTextDecorationId = 1;
  * collection.
  */
 export class TextDecorationCollection<TMetadata> extends Disposable {
+	declare readonly _serviceBrand: undefined;
 	private readonly changeEmitter =
 		this._register(new Emitter<TextDecorationChange<TMetadata>>());
 	private readonly entries =

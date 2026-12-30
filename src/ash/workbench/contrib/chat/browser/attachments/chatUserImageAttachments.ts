@@ -11,6 +11,7 @@ export interface IChatUserImageAttachmentEvent {
 	readonly gesture: ChatImageAttachGesture;
 }
 export interface IChatUserImageAttachmentService {
+	readonly _serviceBrand: undefined;
 	readonly onDidAttachImages: Event<IChatUserImageAttachmentEvent>;
 	didAttachImages(event: IChatUserImageAttachmentEvent): void;
 }
@@ -23,6 +24,7 @@ export function getAddedImageIds(before: readonly ChatContextAttachment[], after
 }
 
 export class ChatUserImageAttachmentService extends Disposable implements IChatUserImageAttachmentService {
+	declare readonly _serviceBrand: undefined;
 	private readonly attached = this._register(new Emitter<IChatUserImageAttachmentEvent>());
 	public readonly onDidAttachImages = this.attached.event;
 	public didAttachImages(event: IChatUserImageAttachmentEvent): void {

@@ -34,6 +34,7 @@ export type ISessionPane = IDisposable & Pick<ISessionChatView, 'element' | 'set
 	& Partial<Pick<ISessionChatView, 'input'>>;
 
 export interface ISessionPaneFactory {
+	readonly _serviceBrand: undefined;
 	readonly onDidUnregisterSource: Event<string>;
 	createChatView(sourceId: string, container: HTMLElement, pane?: ChatVersionPane): ISessionPane;
 	createSessionChatView(container: HTMLElement, options: {

@@ -10,6 +10,7 @@ import { AutomationDialog } from './automationDialog.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 
 export class AutomationDialogService extends Disposable implements IAutomationDialogService {
+	declare readonly _serviceBrand: undefined;
 	private readonly active = this._register(new MutableDisposable<AutomationDialog>());
 	private queue: Promise<unknown> = Promise.resolve();
 

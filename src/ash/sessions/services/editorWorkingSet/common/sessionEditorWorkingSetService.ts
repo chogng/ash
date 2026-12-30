@@ -43,6 +43,7 @@ export interface ISessionEditorWorkingSetHost {
 export const ISessionEditorWorkingSetService = createServiceIdentifier<ISessionEditorWorkingSetService>('sessionEditorWorkingSetService');
 
 export interface ISessionEditorWorkingSetService {
+	readonly _serviceBrand: undefined;
 	readonly restoreState: IObservable<ISessionEditorWorkingSetRestoreState>;
 	readonly isRestoringEditors: boolean;
 	readonly activeWorkingSetId?: string;

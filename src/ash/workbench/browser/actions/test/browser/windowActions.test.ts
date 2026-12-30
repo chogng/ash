@@ -26,6 +26,7 @@ async function openAbout(
 	using dialogs = new DialogService();
 	services.registerInstance(IDialogService, dialogs);
 	services.registerInstance(IAppServerRemoteAgentService, {
+		_serviceBrand: undefined,
 		connection,
 		connectionState,
 		onDidChangeConnectionState: Event.None,
@@ -34,6 +35,7 @@ async function openAbout(
 		rollbackRuntime: () => assert.fail('About must not change the runtime'),
 	});
 	services.registerInstance(IAppServerApi, {
+		_serviceBrand: undefined,
 		isAvailable: true,
 		connectionGeneration: 1,
 		operatingSystem,

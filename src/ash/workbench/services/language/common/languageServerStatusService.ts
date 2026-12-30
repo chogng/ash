@@ -3,6 +3,7 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 
 /** Window presentation of the backend-owned language server lifecycle. */
 export interface ILanguageServerStatusService {
+	readonly _serviceBrand: undefined;
 	open(): Promise<void>;
 	getAccessibleContent(): string;
 }

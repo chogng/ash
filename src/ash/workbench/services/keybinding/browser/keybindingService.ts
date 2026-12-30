@@ -100,6 +100,7 @@ export interface WorkbenchKeybindingServiceOptions {
 export class WorkbenchKeybindingService
 	extends Disposable
 	implements IKeybindingService, IKeyboardShortcutTroubleshootingService {
+	declare readonly _serviceBrand: undefined;
 	private userBindings: readonly IUserFriendlyKeybinding[] = [];
 	private readonly userRegistration = this._register(new MutableDisposable<IDisposable>());
 	private readonly registry: KeybindingRegistry;

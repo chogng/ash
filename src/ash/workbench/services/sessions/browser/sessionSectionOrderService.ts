@@ -4,6 +4,7 @@ import { IStorageService, StorageScope } from '../../../../platform/storage/comm
 import { readStoredOrder, resolveSectionOrder, storeReorderedIds } from '../common/sessionsListStorage.js';
 
 export interface ISessionSectionOrderService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	getOrder(scope: string, visibleIds: readonly string[]): readonly string[];
 	reorder(scope: string, visibleIds: readonly string[], id: string, targetId: string, position?: 'before' | 'after'): void;
@@ -14,6 +15,7 @@ export const ISessionSectionOrderService = createServiceIdentifier<ISessionSecti
 const sectionOrderPrefix = 'sessions.list.sectionOrder.';
 
 export class SessionSectionOrderService implements ISessionSectionOrderService {
+	declare readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 
 	constructor(@IStorageService private readonly storage: IStorageService) {

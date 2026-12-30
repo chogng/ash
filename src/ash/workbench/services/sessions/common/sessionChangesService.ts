@@ -22,6 +22,7 @@ export interface SessionCommitCandidate {
 
 /** Owns Changes editor identity, opening preferences and reconstructable tab decoration. */
 export interface ISessionChangesService {
+	readonly _serviceBrand: undefined;
 	getChangesEditorResource(sessionResource: URI): URI;
 	getSessionResource(editorResource: URI): URI | undefined;
 	openChangesEditor(sessionResource: URI, options?: ISessionChangesEditorOptions, group?: EditorOpenTarget): Promise<IEditorGroup | undefined>;

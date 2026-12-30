@@ -66,6 +66,7 @@ export interface ICustomViewOpenOptions {
 }
 
 export interface ICustomViewService {
+	readonly _serviceBrand: undefined;
 	readonly activeCustomView: IObservable<ICustomViewDescriptor | undefined>;
 	readonly activeCustomViewOpen: IObservable<ICustomViewOpenRequest | undefined>;
 	registerCustomView(descriptor: ICustomViewDescriptor, options?: { readonly restore?: boolean; }): IDisposable;

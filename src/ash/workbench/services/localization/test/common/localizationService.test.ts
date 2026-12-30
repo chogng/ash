@@ -989,6 +989,7 @@ suite('Workbench localization', () => {
 
 	function createExtensions(): IExtensionManagementService {
 		return {
+			_serviceBrand: undefined,
 			updates: async () => { throw new Error('This fixture does not exercise extension updates'); },
 			setUpdatePolicy: async () => { throw new Error('This fixture does not exercise extension updates'); },
 			checkForUpdates: async () => { throw new Error('This fixture does not exercise extension updates'); },

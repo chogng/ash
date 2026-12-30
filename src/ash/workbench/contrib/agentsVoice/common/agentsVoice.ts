@@ -21,6 +21,7 @@ export const IAgentsVoiceWindowService = createDecorator<IAgentsVoiceWindowServi
 
 /** Owns only the floating controls. Closing the window does not end its Chat's media session. */
 export interface IAgentsVoiceWindowService {
+	readonly _serviceBrand: undefined;
 	readonly isOpen: boolean;
 	readonly onDidChangeOpen: Event<boolean>;
 	openWindow(): Promise<void>;

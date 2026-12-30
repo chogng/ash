@@ -32,6 +32,7 @@ let quickChatId = 0;
 
 /** Window-owned overlay. Conversation state and the retained editor belong to its Chat view. */
 export class QuickChatService extends Disposable implements IQuickChatService {
+	declare readonly _serviceBrand: undefined;
 	private readonly closed = this._register(new Emitter<void>());
 	readonly onDidClose = this.closed.event;
 	private readonly retiredSession = this._register(new MutableDisposable());

@@ -6,6 +6,7 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
  * layout mapping and keybinding resolution.
  */
 export interface IKeyboardShortcutTroubleshootingService {
+	readonly _serviceBrand: undefined;
 	readonly enabled: boolean;
 	readonly onDidLog: Event<string>;
 	toggle(): boolean;

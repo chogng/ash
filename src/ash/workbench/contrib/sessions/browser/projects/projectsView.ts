@@ -38,6 +38,7 @@ export function selectedProjectSummary(state: ProjectsState): ProjectSummary | u
 
 /** Projects navigation and view state for the current Agent Window mode. */
 export interface IProjectsViewService {
+	readonly _serviceBrand: undefined;
 	readonly state: IObservable<ProjectsState>;
 	readonly pageWorkingSet: IObservable<IPageWorkingSet>;
 	setSortOrder(sortOrder: ProjectSortOrder): void;

@@ -26,11 +26,11 @@ function setup(resources: DisposableStore, github: GitHubService): { services: I
 	const notifications = resources.add(new TestNotificationService());
 	const signIns: string[] = [];
 	services.registerInstance(IGitHubService, github);
-	services.registerInstance(IAccountService, { readRateLimits: async () => { throw new Error('Unexpected subscription limit query'); }, onDidChangeAccounts: accounts.event, onDidCompleteLogin: Event.None, read: async () => ({ revision: 1n, accounts: [] }), startLogin: async () => { throw new Error('Use connection service'); }, cancelLogin: async () => { }, logout: async () => { } });
+	services.registerInstance(IAccountService, { _serviceBrand: undefined, readRateLimits: async () => { throw new Error('Unexpected subscription limit query'); }, onDidChangeAccounts: accounts.event, onDidCompleteLogin: Event.None, read: async () => ({ revision: 1n, accounts: [] }), startLogin: async () => { throw new Error('Use connection service'); }, cancelLogin: async () => { }, logout: async () => { } });
 	services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
 	services.registerInstance(ILogService, new NullLoggerService());
 	services.registerInstance(INotificationService, notifications);
-	services.registerInstance(IGitHubConnectionService, { isConnecting: false, connect: async () => { signIns.push('github'); }, cancel: async () => { } });
+	services.registerInstance(IGitHubConnectionService, { _serviceBrand: undefined, isConnecting: false, connect: async () => { signIns.push('github'); }, cancel: async () => { } });
 	services.registerInstance(IOpenerService, { _serviceBrand: undefined, open: async () => true, registerOpener: () => Disposable.None, registerValidator: () => Disposable.None, registerExternalOpener: () => Disposable.None, registerExternalUriResolver: () => Disposable.None, setDefaultExternalOpener() { }, resolveExternalUri: async resource => ({ resolved: resource, dispose() { }, [Symbol.dispose]() { } }) });
 	const links = resources.add(services.createInstance(LinkPresentationService));
 	services.registerInstance(ILinkPresentationService, links);

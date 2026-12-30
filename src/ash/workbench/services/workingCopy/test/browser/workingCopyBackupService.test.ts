@@ -376,6 +376,7 @@ test('invalid workspace replacement retains the current backup scope', async () 
 });
 
 class VersionedBackups implements IBackupService {
+	declare readonly _serviceBrand: undefined;
 	private sequence = 0;
 	private readonly records = new Map<string, IBackupRecord>();
 	private readonly workspaces = new Map<string, IBackupWorkspace>();

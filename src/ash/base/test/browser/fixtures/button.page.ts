@@ -47,6 +47,7 @@ const themes = { light: lightColorTheme, dark: darkColorTheme, hcDark: highContr
 const theme = resources.add(new TestThemeService(lightColorTheme));
 resources.add(bindTestColorTheme(theme, document.body));
 const keybindings: IKeybindingService = {
+	_serviceBrand: undefined,
 	inChordMode: false, onDidUpdateKeybindings: Event.None,
 	getKeybindings: () => [], enableKeybindingHoldMode: () => undefined, registerSchemaContribution: () => Disposable.None,
 	resolveKeybinding() { throw new Error('No keybinding in this fixture'); },

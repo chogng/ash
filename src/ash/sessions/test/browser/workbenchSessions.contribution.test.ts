@@ -167,7 +167,7 @@ test('Sessions registers its regular Workbench service and starts its catalog', 
 	services.registerInstance(IAgentSessionService, api.session);
 	services.registerInstance(IAgentModelsService, api.model);
 	services.registerInstance(IAgentTurnService, api.turn);
-	services.registerInstance(IAppServerApi, { isAvailable: true, connectionGeneration: 1, getConnectionState: async () => 'ready', getSlashCommands: async () => [], onConnectionState: Event.None });
+	services.registerInstance(IAppServerApi, { _serviceBrand: undefined, isAvailable: true, connectionGeneration: 1, getConnectionState: async () => 'ready', getSlashCommands: async () => [], onConnectionState: Event.None });
 	using workspace = new TestWorkspaceService({ id: 'empty-window' });
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerInstance(IQuickInputService, {} as IQuickInputService);
@@ -285,7 +285,7 @@ test('Agent Host retains a chat Git branch across catalog reads and retires it o
 				return [{ id: path, label: 'repo', path: '', rootPath: path, remotes: [], head: { type: 'detached', name: '' }, targetBranch: path === '/worktree' ? 'main' : 'feature' }];
 			}
 		},
-		events: { subscribe: listener => notifications.event(listener) },
+		events: { _serviceBrand: undefined, subscribe: listener => notifications.event(listener) },
 	};
 	services.registerInstance(IAgentConnection, host);
 	services.registerInstance(IAppServerApi, host.appServer);

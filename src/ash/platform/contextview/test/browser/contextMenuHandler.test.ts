@@ -21,6 +21,7 @@ test('context menus focus the container unless first-item selection is requested
 		const { ContextMenuHandler } = await import('../../browser/contextMenuHandler.js');
 		let options: ContextViewOptions | undefined;
 		const contextView: IContextViewService = {
+			_serviceBrand: undefined,
 			container: dom.window.document.body,
 			show(value) { options = value; return true; },
 			hide() { options?.onHide?.(ContextViewHideReason.Programmatic); options = undefined; },
@@ -61,12 +62,14 @@ test('a context menu that cannot be shown releases its execution resources', asy
 	const tracker = new DisposableTracker();
 	using installation = installDisposableTracker(tracker);
 	const contextView = {
+		_serviceBrand: undefined,
 		container: dom.window.document.body,
 		show() { return false; },
 		hide() { },
 		layout() { },
 	} as IContextViewService;
 	const keybindings = {
+		_serviceBrand: undefined,
 		inChordMode: false,
 		registerSchemaContribution: () => Disposable.None,
 		getKeybindings: () => [],

@@ -20,6 +20,7 @@ test('File editor tracker reloads clean visible files after window focus and kee
 	let revision = 1;
 	let reads = 0;
 	const textFiles: ITextFileService = {
+		_serviceBrand: undefined,
 		onDidSave: Event.None,
 		onDidChangeFiles: Event.None,
 		resolve: async request => {

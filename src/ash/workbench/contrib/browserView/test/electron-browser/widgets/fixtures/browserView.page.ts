@@ -113,6 +113,7 @@ services.registerInstance(IEditorPart, { groups: [], get activePane() { return e
 services.registerInstance(IEditorService, { get activeEditor() { return editor.input; } } as IEditorService);
 services.registerInstance(IExternalUriOpenerService, { _serviceBrand: undefined, registerExternalOpenerProvider: () => toDisposable(() => { }), getOpener: async () => undefined });
 services.registerInstance(IBrowserViewWorkbenchService, {
+	_serviceBrand: undefined,
 	onDidChangeBrowserViews: Event.None,
 	initialize: async () => { },
 	getKnownBrowserView: () => undefined, getKnownBrowserViews: () => new Map(),
@@ -154,6 +155,7 @@ let downloadItems: BrowserDownload[] = [
 	{ id: '00000000-0000-0000-0000-000000000002', filename: 'archive.zip', url: 'https://example.test/archive.zip', path: '/tmp/archive.zip', time: 1, receivedBytes: 200, totalBytes: 1000, state: 'progressing' },
 ];
 services.registerInstance(IBrowserDownloadService, {
+	_serviceBrand: undefined,
 	onDidChange: downloadChanges.event, getState: async () => ({ directory: '/tmp', items: downloadItems }),
 	configure: async () => { }, chooseDirectory: async () => '/tmp',
 	perform: async (id, action) => {

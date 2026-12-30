@@ -113,6 +113,7 @@ export interface WorkbenchLayoutOptions {
  * owner throughout startup. Layout completion events follow Grid and Part layout.
  */
 export class WorkbenchLayout extends BrowserLayoutService implements IWorkbenchLayoutService {
+	declare readonly _serviceBrand: undefined;
 	private readonly views = new Map<WorkbenchPartId, PartView>();
 	private grid!: SerializableGrid<PartView>;
 	private readonly gridHandle = this._register(new MutableDisposable<SerializableGrid<PartView>>());

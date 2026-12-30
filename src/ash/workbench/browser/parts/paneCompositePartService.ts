@@ -12,6 +12,7 @@ import type { IProgressIndicator } from '../../../platform/progress/common/progr
 
 /** Parts own instances and selection; this service owns opening, focus and location routing. */
 export class PaneCompositePartService extends Disposable implements IPaneCompositePartService {
+	declare readonly _serviceBrand: undefined;
 	private readonly opened = this._register(new Emitter<PaneCompositeEvent>());
 	private readonly closed = this._register(new Emitter<PaneCompositeEvent>());
 	public readonly onDidPaneCompositeOpen = this.opened.event;
@@ -69,7 +70,7 @@ export class PaneCompositePartService extends Disposable implements IPaneComposi
 				...(container.mergeViewWithContainerWhenSingleView === false ? { paneHeaders: 'visible' as const } : {}),
 			};
 			const created = container.ctorDescriptor
-				? this.instantiation.createInstance(container.ctorDescriptor, part.domNode, options)
+				? this.instantiation.createInstance(container.ctorDescriptor.ctor, ...container.ctorDescriptor.staticArguments, part.domNode, options)
 				: this.instantiation.createInstance(PaneComposite, part.domNode, options);
 			if (!(created instanceof PaneComposite)) { throw new TypeError(`View container did not create a PaneComposite: ${container.id}`); }
 			composite = created;

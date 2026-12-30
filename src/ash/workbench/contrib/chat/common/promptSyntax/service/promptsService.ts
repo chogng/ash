@@ -24,6 +24,7 @@ export interface SkillManagementSnapshot {
 
 /** Current production Prompt operations; other upstream Prompt types are not implemented yet. */
 export interface IPromptsService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeSkills: Event<void>;
 	readonly onDidChangeHooks: Event<void>;
 	/** Reads authoritative TOML declarations, including disabled and legacy Hooks. */

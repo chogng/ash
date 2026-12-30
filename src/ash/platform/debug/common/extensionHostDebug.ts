@@ -26,6 +26,7 @@ export const IExtensionHostDebugService = createServiceIdentifier<IExtensionHost
 /** The IDE controls sessions. Only their designated development window can
  * receive a project and send diagnostics back to the launching session. */
 export interface IExtensionHostDebugService {
+	readonly _serviceBrand: undefined;
 	readonly onDidReceiveEvent: Event<DevelopmentEvent>;
 	readonly onReload: Event<string>;
 	openExtensionDevelopmentHostWindow(project: DevelopmentLaunch): Promise<void>;

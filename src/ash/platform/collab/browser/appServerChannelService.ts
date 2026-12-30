@@ -10,6 +10,7 @@ import type { ChannelConnection } from '../../../../../.build/protocol/typescrip
 import type { ChannelMessageAction, ChannelMessagePage, DiscussionReference, ChannelReference, ChannelResourceAccess, ChannelChange, ChannelConnect, ChannelFailure, ChannelInvitation, ChannelRole, ChannelSpace, IChannelService } from '../common/channelService.js';
 
 export class AppServerChannelService extends Disposable implements IChannelService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
 	public space: ChannelSpace | undefined;

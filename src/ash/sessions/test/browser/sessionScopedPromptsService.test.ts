@@ -20,6 +20,7 @@ class HostFixture extends Disposable {
 	readonly calls: unknown[] = [];
 	current = true;
 	readonly backend = {
+		_serviceBrand: undefined,
 		onDidChangeSkills: Event.None,
 		setEnabled: async () => { throw new Error('Unexpected Skill enablement change'); },
 		registerSource: async () => { throw new Error('Unexpected Skill source registration'); },
@@ -27,7 +28,7 @@ class HostFixture extends Disposable {
 		read: async (sessionId?: string) => { this.calls.push(['read', sessionId]); return { revision: 1, catalog, diagnostics: [] }; },
 		readTextResource: async (_reference: unknown, path: string, _signal: AbortSignal, sessionId?: string) => { this.calls.push(['body', path, sessionId]); return content; },
 	} as IAppServerSkillApi;
-	readonly prompts = this._register(new PromptsService(this.backend, { onDidChangeHooks: Event.None, list: async () => [] }));
+	readonly prompts = this._register(new PromptsService(this.backend, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => [] }));
 	readonly scope: ISessionProviderScope;
 	readonly scoped: SessionScopedPromptsService;
 
@@ -44,6 +45,7 @@ class HostFixture extends Disposable {
 
 function windowPrompts(hosts: readonly HostFixture[], selected: HostFixture): SessionsPromptsService {
 	return new SessionsPromptsService({
+		_serviceBrand: undefined,
 		onDidChange: Event.None, onDidChangeScopes: Event.None,
 		getScopes: () => hosts.map(host => host.scope),
 		createScope: () => { throw new Error('Unexpected provider scope creation'); },

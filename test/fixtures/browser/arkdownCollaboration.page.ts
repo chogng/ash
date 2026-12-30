@@ -52,6 +52,7 @@ let viewerNext = false;
 let duplicateRequests = 0;
 let submitAttempts=0, refreshes=0, probes=0, rejected=false, expired=false;
 const transport: ICollabService = {
+	_serviceBrand: undefined,
 	dispose() { }, [Symbol.dispose]() { },
 	async open<TDocument, TTransaction>(input: RoomOpenInput<TDocument, TTransaction>): Promise<RejoinableRoom<TDocument, TTransaction>> {
 		if (!online) throw new Error('Offline');

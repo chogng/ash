@@ -37,6 +37,7 @@ await import('../../browser/modernUI.contribution.js');
 class TestLifecycleService extends AbstractLifecycleService { }
 
 class TestWorkbenchLayoutService extends BrowserLayoutService implements IWorkbenchLayoutServiceContract {
+	declare readonly _serviceBrand: undefined;
 	public readonly styles: WorkbenchLayoutStyle[] = [];
 	public readonly onDidChangePartVisibility = Event.None;
 	readonly onDidChangePanelPosition = Event.None;
@@ -67,6 +68,7 @@ class TestWorkbenchLayoutService extends BrowserLayoutService implements IWorkbe
 }
 
 class TestAuxiliaryWindowService extends Disposable implements IAuxiliaryWindowServiceContract {
+	declare readonly _serviceBrand: undefined;
 	private readonly openEmitter = this._register(new Emitter<IAuxiliaryWindow>());
 	public readonly onDidOpenWindow = this.openEmitter.event;
 
@@ -302,7 +304,7 @@ async function createWindowMaterialFixture(store: DisposableStore, setWindowMate
 	const accessibility = store.add(new AccessibilityService({ root, contextKeyService: contexts, configurationService: config }));
 	const log = store.add(new NullLoggerService());
 	const zoom = store.add(new Emitter<number>());
-	const host = { setWindowMaterial, onDidChangeZoomLevel: zoom.event };
+	const host = { _serviceBrand: undefined, setWindowMaterial, onDidChangeZoomLevel: zoom.event };
 	const setting = SessionsConfiguration.sidebarMica;
 	const material = store.add(new WindowMaterialContribution(setting, host, layout, config, themes, accessibility, log));
 	const active = () => doc.documentElement.dataset.windowMaterial;

@@ -18,6 +18,7 @@ export interface IWorkingCopyHistoryEntryDescriptor {
 }
 
 export interface IWorkingCopyHistoryService {
+	readonly _serviceBrand: undefined;
 	readonly onDidAddEntry: Event<{ readonly entry: IWorkingCopyHistoryEntry; }>;
 	addEntry(descriptor: IWorkingCopyHistoryEntryDescriptor, token: CancellationToken): Promise<IWorkingCopyHistoryEntry>;
 	getEntries(resource: URI, token: CancellationToken): Promise<readonly IWorkingCopyHistoryEntry[]>;

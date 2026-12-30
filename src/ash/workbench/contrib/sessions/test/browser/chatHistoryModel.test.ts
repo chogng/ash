@@ -52,7 +52,7 @@ function fixture(drafts: readonly ISessionComposerState[] = [], view?: Pick<ISes
 	services.registerInstance(IStorageService, { get: (key: string) => key === 'sessions.inputDraft:ash-chat:untitled:chat' ? 'stored' : undefined, getBoolean: () => pinned, keys: () => [], remove: () => { }, onDidChangeValue: storageChanged.event } as unknown as IStorageService);
 	services.registerSingleton(ISessionsListModelService, () => services.createInstance(SessionsListModelService));
 	services.registerInstance(ISessionGroupsService, { getGroups() { return groups; }, onDidChange: groupChanged.event } as ISessionGroupsService);
-	services.registerInstance(ICommandService, { onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None, executeCommand: async () => { throw new Error('Unexpected mutation'); } });
+	services.registerInstance(ICommandService, { _serviceBrand: undefined, onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None, executeCommand: async () => { throw new Error('Unexpected mutation'); } });
 	services.registerSingleton(ISessionDraftsService, () => services.createInstance(SessionDraftsService, view, constObservable(false)));
 	const catalog = resources.add(services.createInstance(ChatHistoryModel));
 	return Object.assign(resources, {

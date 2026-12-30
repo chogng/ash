@@ -393,8 +393,9 @@ function createProviders(languages: LanguageFeaturesService, api: FakeLanguageAp
 	services.registerInstance(ILanguageFeaturesService, languages);
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerInstance(IConfigurationService, workspace);
-	services.registerInstance(ILanguageServerLifecycleService, { start() { }, withActivity: (_document, _signal, operation) => operation() });
+	services.registerInstance(ILanguageServerLifecycleService, { _serviceBrand: undefined, start() { }, withActivity: (_document, _signal, operation) => operation() });
 	services.registerInstance(ILanguageDiagnosticsService, {
+		_serviceBrand: undefined,
 		onDidChangeDiagnostics: options.diagnosticChanges ?? Event.None,
 		isAwaitingServerDiagnostics: options.isAwaitingServerDiagnostics ?? (() => false),
 		getDiagnostics: () => undefined,
@@ -974,6 +975,7 @@ test('App Server language providers register only while directory permissions al
 });
 
 class FakeServerEvents implements IServerEventApi {
+	declare readonly _serviceBrand: undefined;
 	readonly capabilityNotifications: Extract<ServerNotification, { method: 'language/serverCapabilities'; }>['params'][] = [];
 	private listener: ((event: ServerNotification) => void) | undefined;
 	subscribe(listener: (event: ServerNotification) => void) { this.listener = listener; return { dispose: () => { this.listener = undefined; } }; }

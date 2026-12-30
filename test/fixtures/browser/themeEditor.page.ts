@@ -42,8 +42,6 @@ import { IUserThemeService } from '../../../src/ash/workbench/common/userThemes.
 import { IConfigurationService } from '../../../src/ash/platform/configuration/common/configuration.js';
 import { TestConfigurationService as WorkbenchConfigurationService } from '../../../src/ash/workbench/services/configuration/test/common/testServices.js';
 import { ITextFileService } from '../../../src/ash/workbench/services/textfile/common/textfiles.js';
-import { IStorageService } from '../../../src/ash/platform/storage/common/storage.js';
-import { IAccessibilityService } from '../../../src/ash/platform/accessibility/common/accessibility.js';
 import { IAccessibleViewService } from '../../../src/ash/platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewService } from '../../../src/ash/workbench/contrib/accessibility/browser/accessibleView.js';
 import { BrowserLayoutService, ILayoutService } from '../../../src/ash/platform/layout/browser/layoutService.js';
@@ -94,7 +92,7 @@ const extensionApi = {
 		return { ...catalog, extensions: catalog.extensions.map(extension => themeSourceRoot && extension.id === 'vscode.theme-defaults' ? { ...extension, extensionLocation: installedThemeSources ? themeSourceRoot.toString() : 'file:///prepared/theme-defaults', ...(installedThemeSources ? { sourceKind: 'user' as const } : {}) } : extension) };
 	},
 };
-const extensions = resources.add(new ExtensionColorThemeService(extensionApi, { subscribe: () => toDisposable(() => { }) }));
+const extensions = resources.add(new ExtensionColorThemeService(extensionApi, { _serviceBrand: undefined, subscribe: () => toDisposable(() => { }) }));
 await extensions.start();
 const extensionService = resources.add(new TestExtensionService({
 	...extensionApi,
@@ -165,7 +163,7 @@ services.registerSingleton(IKeybindingService, () => resources.add(services.crea
 services.registerSingleton(IAccessibleViewService, () => services.createInstance(AccessibleViewService));
 services.registerSingleton(ICodeEditorService, () => services.createInstance(CodeEditorService), { instantiation: InstantiationType.Delayed });
 registerCodeEditorServices(services);
-services.registerInstance(ILocalizationService, { whenReady: Promise.resolve(), translate: (_bundle, key, fallback) => localize(key, fallback) });
+services.registerInstance(ILocalizationService, { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (_bundle, key, fallback) => localize(key, fallback) });
 const store = new BrowserTextResourceStore(textFiles);
 const models = resources.add(services.createInstance(BrowserTextModelService, store, {}));
 services.registerInstance(IFileTextModelService, models);
@@ -189,6 +187,7 @@ const users = resources.add(await loadUserThemes(services, URI.file('/themes')))
 services.registerInstance(IUserThemeService, users);
 await themes.setColorTheme('aurora', 'themePicker');
 services.registerInstance(IFileDialogService, {
+	_serviceBrand: undefined,
 	pickFolderAndOpen: async () => { throw new Error('Unexpected folder open'); },
 	pickWorkspaceAndOpen: async () => { throw new Error('Unexpected workspace open'); },
 
@@ -208,7 +207,7 @@ const parts = resources.add(services.createInstance(EditorParts, main, windows, 
 	const titlebar = services.createInstance(AuxiliaryBrowserTitlebarPart, container, 'Ash Code', part, () => { }, 'actions-only');
 	container.prepend(titlebar.container);
 	return { titlebar, part };
-}, services.get(IAccessibilityService), services.get(IStorageService)));
+}));
 services.registerInstance(IEditorPartsService, parts);
 services.registerInstance(IEditorPart, parts);
 services.registerInstance(IEditorService, resources.add(new EditorService(parts)));

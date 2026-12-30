@@ -38,6 +38,7 @@ export interface CanvasArtifact {
 }
 
 export interface ICanvasWorkingCopyService {
+	readonly _serviceBrand: undefined;
 	readonly managedDocuments: readonly CanvasWorkingCopy[];
 	readonly artifacts: IObservable<ReadonlyMap<string, CanvasArtifact>>;
 	readonly isRestoring: IObservable<boolean>;
@@ -54,6 +55,7 @@ export interface ICanvasWorkingCopyService {
 export const ICanvasWorkingCopyService = createServiceIdentifier<ICanvasWorkingCopyService>('artifactCanvasWorkingCopyService');
 
 export class CanvasWorkingCopyService extends Disposable implements ICanvasWorkingCopyService {
+	declare readonly _serviceBrand: undefined;
 	private readonly draftHome: URI;
 	private readonly pending = new SequencerByKey<string>();
 	private readonly documents = observableValue<ReadonlyMap<CanvasWorkspaceId | typeof legacySitesResource, CanvasWorkingCopy>>(this, new Map());

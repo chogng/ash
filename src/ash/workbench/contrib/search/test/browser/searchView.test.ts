@@ -519,7 +519,7 @@ for (const operation of ['replace', 'undo'] as const) {
 		try {
 			using store = new DisposableStore();
 			const services = createServices(store, browser, { search: async (_query, options) => { searches++; options?.onProgress?.(matches); return { resultCount: 2, limitHit: false, error: undefined }; } }, undefined, undefined,
-				{ replace: async (_matches, _query, _replacement, options) => { signal = options.signal; return operation === 'replace' ? replacement.p : result; } });
+				{ _serviceBrand: undefined, replace: async (_matches, _query, _replacement, options) => { signal = options.signal; return operation === 'replace' ? replacement.p : result; } });
 			const { SearchView } = await import('../../browser/searchView.js');
 			using view = services.createInstance(SearchView, browser.window.document.body, { id: SEARCH_VIEW_ID, title: 'Search' });
 			registerView(services, view);
@@ -858,9 +858,10 @@ function createServices(store: DisposableStore, browser: JSDOM, search: ViewSear
 	const configuration = configured ?? store.add(new WorkbenchConfigurationService());
 	const services = store.add(new InstantiationService());
 	services.registerInstance(ICommandService, store.add(new CommandService(services)));
-	const menus: IContextMenuService = { contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } };
+	const menus: IContextMenuService = { _serviceBrand: undefined, contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } };
 	const contextView = store.add(new BrowserContextViewService(browser.window.document.body));
 	services.registerInstance(ContentSearchServiceId, {
+		_serviceBrand: undefined,
 		search: (folder, query, options) => search.search(query, {
 			...options, onProgress: matches => options?.onProgress?.(matches.filter(match => match.dirId === folder.id)),
 		}),
@@ -890,6 +891,7 @@ function registerView(services: InstantiationService, view: SearchView): void {
 	view.setVisible(true);
 	view.element.ownerDocument.body.append(view.element);
 	services.registerInstance(IViewsService, {
+		_serviceBrand: undefined,
 		getViewProgressIndicator: () => view.getProgressIndicator(),
 		registerView() { throw new Error('This fixture does not host an editor view'); },
 		registerViewOpener() { throw new Error('This fixture does not host an editor view'); },

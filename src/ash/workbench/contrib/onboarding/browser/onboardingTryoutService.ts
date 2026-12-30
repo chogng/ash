@@ -9,6 +9,7 @@ import { type IOnboardingTryout, type IOnboardingTryoutService, onboardingTryout
 import { localize } from '../../../../nls.js';
 
 export class OnboardingTryoutService implements IOnboardingTryoutService {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		@IOnboardingScenarioService private readonly onboarding: IOnboardingScenarioService,
 		@ICommandService private readonly commands: ICommandService,

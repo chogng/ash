@@ -83,14 +83,15 @@ class ImageFixture extends Disposable {
 		registerTestComponentServices(this.services, this.browser.window.document);
 		this.services.registerInstance(IWebWorkerService, new WebWorkerService());
 		this.services.registerInstance(IEditorService, {
+			_serviceBrand: undefined,
 			onDidActiveEditorChange: Event.None, onDidVisibleEditorsChange: Event.None,
 			activeEditor: undefined, activeEditorPane: undefined, visibleEditors: [], visibleEditorPanes: [],
 			openEditor: async input => { this.opened.push(input); }, focusActiveEditor: () => { },
 			save: unexpected, saveAll: unexpected,
 		});
 		this.services.registerInstance(IContextKeyService, this._register(new ContextKeyService()));
-		this.services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
-		this.services.registerInstance(IAccessibleViewService, { show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose: () => { }, [Symbol.dispose]: () => { } });
+		this.services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
+		this.services.registerInstance(IAccessibleViewService, { _serviceBrand: undefined, show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose: () => { }, [Symbol.dispose]: () => { } });
 		this.preview = this._register(EditorPanes.getEditorPanes().find(pane => pane.id === IMAGE_PREVIEW_EDITOR_ID)!.create({ instantiationService: this.services }) as ImagePreviewEditor);
 		this.preview.create(this.browser.window.document.body);
 		const viewport = this.browser.window.document.querySelector('.ash-image-viewer')!;

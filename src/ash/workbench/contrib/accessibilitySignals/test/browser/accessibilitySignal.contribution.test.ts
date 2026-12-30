@@ -31,7 +31,7 @@ suite('Accessibility signal production contributions', () => {
 	function services(owner: DisposableStore): { services: InstantiationService; cues: string[]; } {
 		const services = owner.add(new InstantiationService());
 		const cues: string[] = [];
-		services.registerInstance(IAccessibilitySignalService, { playSignal: async signal => { cues.push(signal.settingsKey); }, playSignalLoop: () => Disposable.None });
+		services.registerInstance(IAccessibilitySignalService, { _serviceBrand: undefined, playSignal: async signal => { cues.push(signal.settingsKey); }, playSignalLoop: () => Disposable.None });
 		return { services, cues };
 	}
 

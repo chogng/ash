@@ -141,6 +141,7 @@ class ProjectChatFixture extends Disposable {
 			isModelVisible: () => true,
 		} as unknown as ILanguageModelsService;
 		const execution: IAgentExecutionSettingsService = {
+			_serviceBrand: undefined,
 			onDidChange: Event.None,
 			read: async () => ({
 				revision: 1,

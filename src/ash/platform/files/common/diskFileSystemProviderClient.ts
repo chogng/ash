@@ -45,6 +45,7 @@ export interface ILocalFileDownload {
 
 /** Publishes a downloaded file at a location chosen by the desktop user. */
 export interface IDesktopFileDownloadService {
+	readonly _serviceBrand: undefined;
 	save(name: string, transfer: (target: ILocalFileDownload) => Promise<void>): Promise<void>;
 }
 

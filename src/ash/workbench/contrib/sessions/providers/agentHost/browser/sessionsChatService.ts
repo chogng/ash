@@ -10,6 +10,7 @@ type EventValue<T> = T extends Event<infer V> ? V : never;
 
 /** Routes window Chat calls to the Session's exact host and qualifies backend events. */
 export class SessionsChatService extends Disposable implements IChatService {
+	declare readonly _serviceBrand: undefined;
 	// Chat models use offer identity to reject responses after replacement or reconnection.
 	// Qualifying IDs must preserve that identity without retaining retired host scopes/offers.
 	private readonly scopedOffers = new WeakMap<ISessionProviderScope, WeakMap<AgentInteractionOffer, AgentInteractionOffer>>();

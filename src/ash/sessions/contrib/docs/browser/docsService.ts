@@ -21,6 +21,7 @@ import { createDocsPackage } from './docsWriter.js';
 
 /** Publishes each reply as DOCX once. The catalog retains metadata; working copies own later edits. */
 export class DocsService extends Disposable implements IDocsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private readonly home: URI;

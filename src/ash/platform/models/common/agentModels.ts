@@ -238,6 +238,7 @@ export type ModelInvalidation =
 	| { readonly reason: 'catalog'; readonly scope?: { readonly connection: string; readonly identity: string | null; }; };
 
 export interface IAgentModelsService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeModels: Event<ModelInvalidation>;
 	readModelAvailability(model: ModelRef | undefined): Promise<ModelSelectionAvailability>;
 	readDefaults(): Promise<AgentModelDefaults>;

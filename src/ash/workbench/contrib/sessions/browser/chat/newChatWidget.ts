@@ -147,7 +147,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 		toolbar.setVisible(this.visible);
 		this._register(this.onDidChangeVisibility(() => toolbar.setVisible(this.visible)));
 		parent.insertBefore(toolbar.element, inputContainer);
-		const activities = this._register(instantiationService.createInstance(SessionBackgroundActivitiesControl, parent, model));
+		const activities = this._register(instantiationService.createInstance(SessionBackgroundActivitiesControl, model, parent));
 		parent.insertBefore(activities.element, inputContainer);
 		this._register(instantiationService.createInstance(SessionArtifacts, this, model));
 		const tipAnchor = h(parent.ownerDocument, 'div', { className: 'ash-sessions-chat-tip-anchor' });

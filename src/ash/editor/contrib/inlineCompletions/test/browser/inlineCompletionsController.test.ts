@@ -75,7 +75,7 @@ test('Registered editor commands retrigger inline completions after their edit',
 	TriggerInlineEditCommandsRegistry.registerCommand(commandId);
 	using services = new InstantiationService();
 	const cues: string[] = [];
-	services.registerInstance(IAccessibilitySignalService, { playSignal: async signal => { cues.push(signal.settingsKey); }, playSignalLoop: () => { throw new Error('Unexpected loop'); } });
+	services.registerInstance(IAccessibilitySignalService, { _serviceBrand: undefined, playSignal: async signal => { cues.push(signal.settingsKey); }, playSignalLoop: () => { throw new Error('Unexpected loop'); } });
 	const telemetry = registerCompletionTelemetry(services);
 	using contexts = new ContextKeyService();
 	services.registerInstance(IContextKeyService, contexts);
@@ -132,7 +132,7 @@ test('inline completion acceptance applies additional edits and undoes atomicall
 	using service = new InlineCompletionsService();
 	using services = new InstantiationService();
 	const cues: string[] = [];
-	services.registerInstance(IAccessibilitySignalService, { playSignal: async signal => { cues.push(signal.settingsKey); }, playSignalLoop: () => { throw new Error('Unexpected loop'); } });
+	services.registerInstance(IAccessibilitySignalService, { _serviceBrand: undefined, playSignal: async signal => { cues.push(signal.settingsKey); }, playSignalLoop: () => { throw new Error('Unexpected loop'); } });
 	const telemetry = registerCompletionTelemetry(services);
 	services.registerInstance(IContextKeyService, new ContextKeyService());
 	assert.throws(() => services.createInstance(InlineCompletionsController, editorFor(model, selections), viewport, model, providers, undefined, (error: unknown) => { throw error; }), /Unknown service/);

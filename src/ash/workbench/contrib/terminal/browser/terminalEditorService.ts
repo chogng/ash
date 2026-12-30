@@ -15,6 +15,7 @@ export function canSplitTerminalInstance(instance: ITerminalInstance | undefined
 
 /** Coordinates editor membership while leaving terminal state with its original owner. */
 export class TerminalEditorService extends Disposable implements ITerminalEditorService {
+	declare readonly _serviceBrand: undefined;
 	private readonly groups = this._register(new DisposableMap<number, DisposableStore>());
 	private readonly backgroundOpens = new Map<ITerminalInstance, number>();
 

@@ -112,7 +112,7 @@ function createServices(owner: DisposableStore, useInstances = false, openEditor
 		close: async (options: ITerminalProcessCloseOptions) => { closed.push(options); },
 	} as unknown as ITerminalProcessService;
 	services.registerInstance(IConfigurationService, configuration);
-	services.registerInstance(ITerminalContributionService, { terminalProfiles: [], onDidChangeTerminalProfiles: Event.None, ...Disposable.None });
+	services.registerInstance(ITerminalContributionService, { _serviceBrand: undefined, terminalProfiles: [], onDidChangeTerminalProfiles: Event.None, ...Disposable.None });
 	services.registerInstance(IExtensionService, { ...Disposable.None, getExtensionPointContributions: () => [], currentCatalog: { generation: 0, extensions: [], diagnostics: [] }, onDidChange: Event.None, activateByEvent: async () => { } } as unknown as IExtensionService);
 	services.registerInstance(IConfigurationResolverService, { resolveWithEnvironment: async (env, folder, value) => value.replaceAll('${workspaceFolder}', folder?.uri.path ?? '').replace(/\$\{env:([^}]+)\}/g, (_match: string, key: string) => env[key] ?? '') } as IConfigurationResolverService);
 	services.registerInstance(IWorkspaceContextService, workspace);
@@ -173,7 +173,7 @@ suite('Terminal configuration and interactive profiles', () => {
 		owner.add(toDisposable(resetNlsResolver));
 		initializeTestLocalization(locale);
 		const { services, configuration, profiles, connection, launches } = createServices(owner, true);
-		services.registerInstance(IEmbedderTerminalService, { onDidCreateTerminal: Event.None, createTerminal: () => { } });
+		services.registerInstance(IEmbedderTerminalService, { _serviceBrand: undefined, onDidCreateTerminal: Event.None, createTerminal: () => { } });
 		await configuration.updateValue('terminal.integrated.agentHostProfile.windows', {
 			path: '/agent/shell', args: ['--login'], env: { AGENT: 'configured' },
 		});
@@ -200,7 +200,7 @@ suite('Terminal configuration and interactive profiles', () => {
 	test('Ash Code uses a contributed profile and retires an in-flight CLI launch with its connection', async () => {
 		using owner = new DisposableStore();
 		const { services, profiles, connection } = createServices(owner, true);
-		services.registerInstance(IEmbedderTerminalService, { onDidCreateTerminal: Event.None, createTerminal: () => { } });
+		services.registerInstance(IEmbedderTerminalService, { _serviceBrand: undefined, onDidCreateTerminal: Event.None, createTerminal: () => { } });
 		using contribution = services.createInstance(TerminalMainContribution);
 		await profiles.profilesReady;
 		const profile = profiles.contributedProfiles.find(profile => profile.extensionIdentifier === 'ash.code');
@@ -232,7 +232,7 @@ suite('Terminal configuration and interactive profiles', () => {
 	for (const retirement of ['connection', 'workspace', 'dispose']) test(`agent host profile releases a terminal after ${retirement} retirement`, async () => {
 		using owner = new DisposableStore();
 		const { services, profiles, connection, workspace } = createServices(owner, true);
-		services.registerInstance(IEmbedderTerminalService, { onDidCreateTerminal: Event.None, createTerminal: () => { } });
+		services.registerInstance(IEmbedderTerminalService, { _serviceBrand: undefined, onDidCreateTerminal: Event.None, createTerminal: () => { } });
 		using contribution = services.createInstance(TerminalMainContribution);
 		await profiles.profilesReady;
 		const provider = profiles.getContributedProfileProvider('ash.agent-host', 'local')!;

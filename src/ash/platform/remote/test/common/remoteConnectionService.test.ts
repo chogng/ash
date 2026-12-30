@@ -8,6 +8,7 @@ const connection = { name: 'build', host: 'build-linux', workspace: '/srv/projec
 function createServices(): InstantiationService {
 	const services = new InstantiationService();
 	services.registerInstance(IRemoteConnectionApi, {
+		_serviceBrand: undefined,
 		available: true, list: async () => [connection], save: async value => value, update: async (_name, value) => value,
 		remove: async () => undefined, connect: async () => assert.fail('Resolution must not connect'),
 	});
@@ -81,6 +82,7 @@ test('disposing a selector or its window service cancels a pending catalog read'
 		let readStarted!: () => void;
 		const reading = new Promise<void>(resolve => { readStarted = resolve; });
 		services.registerInstance(IRemoteConnectionApi, {
+			_serviceBrand: undefined,
 			available: true,
 			list: () => { readStarted(); return new Promise(resolve => { finish = resolve; }); },
 			save: async value => value, update: async (_name, value) => value,

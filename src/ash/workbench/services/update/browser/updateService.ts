@@ -45,6 +45,7 @@ export function createWebUpdateProvider(document: Document): IUpdateProvider | u
 
 /** Uses the shared update contract without downloading a desktop package. */
 export class BrowserUpdateService extends Disposable implements IUpdateService {
+	declare readonly _serviceBrand: undefined;
 	readonly state = 'idle';
 	readonly onDidChangeState = Event.None;
 	private checking: Promise<UpdateCheckResult> | undefined;

@@ -86,6 +86,7 @@ class RepositoryFixture extends Disposable {
 			readRepositoryBlob: async (_repository, sha) => { this.blobRequests.push(sha); return { sha, bytes: await this.readBlob() }; },
 		});
 		this.services.registerInstance(IAccountService, {
+			_serviceBrand: undefined,
 			readRateLimits: async () => { throw new Error('Unexpected subscription limit query'); },
 			onDidChangeAccounts: this.accountChanges.event, onDidCompleteLogin: Event.None,
 			read: async () => ({ revision: 1n, accounts: [] }),
@@ -99,6 +100,7 @@ class RepositoryFixture extends Disposable {
 		this.services.registerInstance(IWorkingCopyService, models.workingCopies);
 		const fixture = this;
 		this.services.registerInstance(IChatWidgetService, {
+			_serviceBrand: undefined,
 			onDidChangeWidgets: Event.None,
 			onDidChangeFocusedSession: Event.None,
 			get lastFocusedWidget() { return fixture.currentWidget; },
@@ -109,7 +111,7 @@ class RepositoryFixture extends Disposable {
 		const workspace = this._register(new TestWorkspaceService({ id: 'local', folders: [{ id: 'native', index: 0, name: 'native', uri: URI.file('/native') }] }));
 		this.services.registerInstance(IWorkspaceContextService, workspace);
 		this.services.registerInstance(IFileTextModelService, models.models);
-		this.services.registerInstance(IContentSearchService, { async search() { throw new Error('Filename search must not read file contents'); } });
+		this.services.registerInstance(IContentSearchService, { _serviceBrand: undefined, async search() { throw new Error('Filename search must not read file contents'); } });
 		this.services.registerSingleton(IFileSearchService, () => this.services.createInstance(BrowserFileSearchService));
 		this.search = this._register(this.services.createInstance(SearchService));
 		this.services.registerInstance(ISearchService, this.search);

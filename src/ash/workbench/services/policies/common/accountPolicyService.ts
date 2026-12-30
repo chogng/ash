@@ -23,6 +23,7 @@ export type AccountPolicyRefreshState = {
 
 /** Window-owned UI projection of provider policy; observations do not grant or withhold execution. */
 export interface IAccountPolicyService {
+	readonly _serviceBrand: undefined;
 	readonly state: AccountPolicyRefreshState;
 	readonly onDidChangeState: Event<AccountPolicyRefreshState>;
 	/** Reads the provider's shared result; an explicit retry requests a new backend attempt. */

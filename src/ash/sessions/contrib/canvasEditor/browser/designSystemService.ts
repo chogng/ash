@@ -43,6 +43,7 @@ export interface DesignSystemCatalog {
 
 export const IDesignSystemService = createServiceIdentifier<IDesignSystemService>('designSystemService');
 export interface IDesignSystemService {
+	readonly _serviceBrand: undefined;
 	readonly catalog: IObservable<DesignSystemCatalog | undefined>;
 	load(refresh?: boolean): Promise<DesignSystemCatalog>;
 	save(source: DesignSystemSource, replacing?: CanvasLibrary, signal?: AbortSignal): Promise<DesignSystem>;
@@ -142,6 +143,7 @@ export function checkDesignSystemVersion(catalog: DesignSystemCatalog, expected:
 /** The catalog and personal default are one revision-checked profile file. Serialize local changes
  * and reread before each mutation so another window's edits cannot be silently overwritten. */
 export class DesignSystemService extends Disposable implements IDesignSystemService {
+	declare readonly _serviceBrand: undefined;
 	readonly catalog = observableValue<DesignSystemCatalog | undefined>(this, undefined);
 	private readonly queue = new TaskQueue();
 	private readonly file: URI;

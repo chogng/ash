@@ -58,7 +58,7 @@ export class SidebarPart extends PaneCompositePart {
 		@IThemeService themeService: IThemeService,
 		@IStorageService storageService: IStorageService,
 		@IActivityService activityService: IActivityService,
-		@IWorkbenchLayoutService private readonly layoutService: Pick<IWorkbenchLayoutService, 'getSideBarPosition'>,
+		@IWorkbenchLayoutService private readonly layoutService: Pick<IWorkbenchLayoutService, '_serviceBrand' | 'getSideBarPosition'>,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 		@IInstantiationService instantiationService: IInstantiationService,
 	) {

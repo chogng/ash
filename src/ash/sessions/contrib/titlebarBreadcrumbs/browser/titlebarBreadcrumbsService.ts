@@ -42,12 +42,14 @@ export interface TitlebarBreadcrumbsProvider {
 export const ITitlebarBreadcrumbsService = createServiceIdentifier<ITitlebarBreadcrumbsService>('titlebarBreadcrumbsService');
 
 export interface ITitlebarBreadcrumbsService {
+	readonly _serviceBrand: undefined;
 	readonly activeProvider: IObservable<TitlebarBreadcrumbsProvider | undefined>;
 	registerProvider(provider: TitlebarBreadcrumbsProvider): IDisposable;
 }
 
 /** Select one source for the window, even when a custom view covers a retained editor. */
 export class TitlebarBreadcrumbsService implements ITitlebarBreadcrumbsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly providers = observableValue<readonly { provider: TitlebarBreadcrumbsProvider; matches: IObservable<boolean>; }[]>(this, []);
 	readonly activeProvider = derived(reader => {
 		for (const { provider, matches } of this.providers.read(reader)) {

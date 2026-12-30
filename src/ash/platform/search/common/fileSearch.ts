@@ -34,6 +34,7 @@ export interface FileSearchResult {
 
 /** Cancellable path discovery within one workspace folder, independent of transport DTOs. */
 export interface IFileSearchService {
+	readonly _serviceBrand: undefined;
 	glob(directory: FileSearchDirectory, query: FileSearchQuery, signal?: AbortSignal): Promise<FileSearchResult>;
 	/** Returns the best matching paths first, reusing the configured backend's directory view. */
 	fuzzy(directory: FileSearchDirectory, query: FileFuzzyQuery, signal?: AbortSignal): Promise<FileSearchResult>;

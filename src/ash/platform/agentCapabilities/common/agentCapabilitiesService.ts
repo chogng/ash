@@ -24,6 +24,7 @@ export interface SandboxDiagnostic {
 
 /** Ash environment diagnostics and connection support, independent of the tool catalog. */
 export interface IAgentCapabilitiesService {
+	readonly _serviceBrand: undefined;
 	readonly isAvailable: boolean;
 	/** Invalidates diagnostics after backend tool or permission policy installation. */
 	readonly onDidChange: Event<void>;

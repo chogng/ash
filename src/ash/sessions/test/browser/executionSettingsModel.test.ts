@@ -32,10 +32,11 @@ function ready(model: ExecutionSettingsModel): Promise<void> {
 
 test('execution settings preserve an unsaved default while saving an aliased directory and retain discovery capabilities', async () => {
 	let settings: ExecutionSettings = { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' };
-	const execution: IAgentExecutionSettingsService = { onDidChange: Event.None, read: async () => ({ revision: 1, settings }), configure: async draft => { settings = draft; } };
+	const execution: IAgentExecutionSettingsService = { _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings }), configure: async draft => { settings = draft; } };
 	let permissions: readonly WorkspaceTrustPermission[] = ['readFiles', 'loadInstructions', 'discoverSkills'];
 	let forgotten = false;
 	const directories: IWorkspaceTrustApi = {
+		_serviceBrand: undefined,
 		readWorkspaceDirectory: async () => { throw new Error('Settings manage profile grants, not active directory permissions'); },
 		onDidChangeTrust: Event.None,
 		createGrant: async () => { throw new Error('Unexpected grant preparation'); },
@@ -45,9 +46,9 @@ test('execution settings preserve an unsaved default while saving an aliased dir
 		setDirectoryPermissions: async (_path, granted, revision) => { assert.equal(revision, 1); permissions = granted; return { revision: 2, generation: 2, disposition: 'updated' }; },
 		forgetDirectory: async dir => { assert.equal(dir, 'same-directory'); forgotten = true; return { revision: 3, generation: 3, disposition: 'updated' }; },
 	};
-	const capabilities: IAgentCapabilitiesService = { isAvailable: true, onDidChange: Event.None, read: async () => ({ directoryGrantsReadable: true, sandboxBackends: [], sandboxDiagnostics: [], localProcessSandboxConfigured: true }) };
-	const remote = { connectionState: 'connected', onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None } as IAppServerRemoteAgentService;
-	using model = createModel(execution, directories, capabilities, remote, {} as IDialogService, { translate: (_bundle, _key, fallback) => fallback } as ILocalizationService);
+	const capabilities: IAgentCapabilitiesService = { _serviceBrand: undefined, isAvailable: true, onDidChange: Event.None, read: async () => ({ directoryGrantsReadable: true, sandboxBackends: [], sandboxDiagnostics: [], localProcessSandboxConfigured: true }) };
+	const remote = { _serviceBrand: undefined, connectionState: 'connected', onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None } as IAppServerRemoteAgentService;
+	using model = createModel(execution, directories, capabilities, remote, { _serviceBrand: undefined } as IDialogService, { _serviceBrand: undefined, translate: (_bundle, _key, fallback) => fallback } as ILocalizationService);
 	const initialized = ready(model); model.setVisible(true); await initialized;
 	const approval = field(model, 'approval'); assert.equal(approval.kind, 'select'); if (approval.kind === 'select') approval.setValue('auto');
 	const path = field(model, 'directory'); if (path.kind === 'text') path.setValue('/alias');
@@ -65,10 +66,10 @@ test('execution settings preserve an unsaved default while saving an aliased dir
 
 function executionFixture(execution: IAgentExecutionSettingsService) {
 	return createModel(execution,
-		{ onDidChangeTrust: Event.None } as IWorkspaceTrustApi,
-		{ read: async () => ({ directoryGrantsReadable: false }) } as IAgentCapabilitiesService,
-		{ connectionState: 'connected', onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None } as IAppServerRemoteAgentService,
-		{} as IDialogService, { translate: (_bundle, _key, fallback) => fallback } as ILocalizationService);
+		{ _serviceBrand: undefined, onDidChangeTrust: Event.None } as IWorkspaceTrustApi,
+		{ _serviceBrand: undefined, read: async () => ({ directoryGrantsReadable: false }) } as IAgentCapabilitiesService,
+		{ _serviceBrand: undefined, connectionState: 'connected', onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None } as IAppServerRemoteAgentService,
+		{ _serviceBrand: undefined } as IDialogService, { _serviceBrand: undefined, translate: (_bundle, _key, fallback) => fallback } as ILocalizationService);
 }
 const manualDefaults: ExecutionSettings = { approvalMode: 'manual', commandFileAccess: 'readOnly', commandNetworkAccess: 'denied' };
 
@@ -76,6 +77,7 @@ test('a directory revision conflict preserves the draft and never silently retri
 	const precise = Object.freeze(['readFiles', 'discoverSkills', 'useLanguageServices'] as const);
 	const writes: unknown[] = [];
 	const trust: IWorkspaceTrustApi = {
+		_serviceBrand: undefined,
 		readWorkspaceDirectory: async () => { throw new Error('Settings manage profile grants, not active directory permissions'); },
 		onDidChangeTrust: Event.None,
 		readDirectory: async () => ({ dir: 'canonical', permissions: precise }),
@@ -89,11 +91,11 @@ test('a directory revision conflict preserves the draft and never silently retri
 		persistGrant: async () => { throw new Error('Unexpected host write'); },
 	};
 	using model = createModel(
-		{ onDidChange: Event.None, read: async () => ({ revision: 3, settings: manualDefaults }), configure: async () => { } },
+		{ _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 3, settings: manualDefaults }), configure: async () => { } },
 		trust,
-		{ isAvailable: true, onDidChange: Event.None, read: async () => ({ directoryGrantsReadable: true, tools: [], sourceGroups: [], sandboxBackends: [], sandboxDiagnostics: [], localProcessSandboxConfigured: true }) },
-		{ connectionState: 'connected', onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None } as IAppServerRemoteAgentService,
-		{} as IDialogService, { translate: (_bundle, _key, fallback) => fallback } as ILocalizationService,
+		{ _serviceBrand: undefined, isAvailable: true, onDidChange: Event.None, read: async () => ({ directoryGrantsReadable: true, tools: [], sourceGroups: [], sandboxBackends: [], sandboxDiagnostics: [], localProcessSandboxConfigured: true }) },
+		{ _serviceBrand: undefined, connectionState: 'connected', onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None } as IAppServerRemoteAgentService,
+		{ _serviceBrand: undefined } as IDialogService, { _serviceBrand: undefined, translate: (_bundle, _key, fallback) => fallback } as ILocalizationService,
 	);
 	const initialized = ready(model);
 	model.setVisible(true);
@@ -119,7 +121,7 @@ test('a directory revision conflict preserves the draft and never silently retri
 });
 
 test('Execution defaults reject a failed save, retain its draft and require an explicit refresh', async () => {
-	using model = executionFixture({ onDidChange: Event.None, read: async () => ({ revision: 7, settings: manualDefaults }), configure: async () => { throw new Error('revision conflict'); } });
+	using model = executionFixture({ _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 7, settings: manualDefaults }), configure: async () => { throw new Error('revision conflict'); } });
 	const initialized = ready(model); model.setVisible(true); await initialized;
 	const approval = field(model, 'approval'); if (approval.kind === 'select') approval.setValue('auto');
 	const save = field(model, 'save'); if (save.kind === 'action') await save.run();
@@ -134,7 +136,7 @@ test('Execution defaults reject a failed save, retain its draft and require an e
 test('Execution settings ignore a late read from the previously hidden page', async () => {
 	const old = new DeferredPromise<{ revision: number; settings: ExecutionSettings; }>();
 	let reads = 0;
-	using model = executionFixture({ onDidChange: Event.None, read: () => ++reads === 1 ? old.p : Promise.resolve({ revision: 2, settings: { ...manualDefaults, approvalMode: 'auto' } }), configure: async () => { } });
+	using model = executionFixture({ _serviceBrand: undefined, onDidChange: Event.None, read: () => ++reads === 1 ? old.p : Promise.resolve({ revision: 2, settings: { ...manualDefaults, approvalMode: 'auto' } }), configure: async () => { } });
 	model.setVisible(true); await Promise.resolve(); model.setVisible(false);
 	const initialized = ready(model); model.setVisible(true); await initialized;
 	await old.complete({ revision: 1, settings: manualDefaults });
@@ -147,7 +149,7 @@ test('A backend change received during execution-default loading is reread befor
 	using updates = new Emitter<void>();
 	const old = new DeferredPromise<{ revision: number; settings: ExecutionSettings; }>();
 	let reads = 0;
-	using model = executionFixture({ onDidChange: updates.event, read: () => ++reads === 1 ? old.p : Promise.resolve({ revision: 2, settings: { ...manualDefaults, approvalMode: 'auto' } }), configure: async () => { } });
+	using model = executionFixture({ _serviceBrand: undefined, onDidChange: updates.event, read: () => ++reads === 1 ? old.p : Promise.resolve({ revision: 2, settings: { ...manualDefaults, approvalMode: 'auto' } }), configure: async () => { } });
 	model.setVisible(true);
 	await Promise.resolve();
 	updates.fire();
@@ -181,7 +183,7 @@ test('switching hosts retires an in-flight directory edit before a same-id grant
 	});
 	let selected = scope('first', true);
 	using model = new ExecutionSettingsModel({ getScope: () => selected, onDidChange: selection.event, onDidChangeScopes: Event.None } as unknown as ISessionProviderScopeService,
-		{} as IDialogService, { translate: (_bundle, _key, fallback) => fallback } as ILocalizationService);
+		{ _serviceBrand: undefined } as IDialogService, { _serviceBrand: undefined, translate: (_bundle, _key, fallback) => fallback } as ILocalizationService);
 	const initialized = ready(model); model.setVisible(true); await initialized;
 	const path = field(model, 'directory'); if (path.kind === 'text') path.setValue('/same');
 	const save = field(model, 'save-directory'); assert.equal(save.kind, 'action');
@@ -215,7 +217,7 @@ test('a host switch during confirmation cannot apply the old defaults to either 
 	});
 	let selected = scope('first');
 	using model = new ExecutionSettingsModel({ getScope: () => selected, onDidChange: selection.event, onDidChangeScopes: Event.None } as unknown as ISessionProviderScopeService,
-		{ confirm: () => confirmation.p } as unknown as IDialogService, { translate: (_bundle, _key, fallback) => fallback } as ILocalizationService);
+		{ confirm: () => confirmation.p } as unknown as IDialogService, { _serviceBrand: undefined, translate: (_bundle, _key, fallback) => fallback } as ILocalizationService);
 	const initialized = ready(model); model.setVisible(true); await initialized;
 	const approval = field(model, 'approval'); if (approval.kind === 'select') approval.setValue('bypassPermissions');
 	const save = field(model, 'save'); const saving = save.kind === 'action' ? save.run() : undefined;
@@ -232,7 +234,7 @@ test('execution accessibility help explains host changes in Chinese', async () =
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsMessages(chinese.locale, chinese.bundles);
 	try {
-		using model = executionFixture({ onDidChange: Event.None, read: async () => ({ revision: 1, settings: manualDefaults }), configure: async () => { } });
+		using model = executionFixture({ _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings: manualDefaults }), configure: async () => { } });
 		assert.ok(model.help.includes('切换会话宿主会丢弃草稿'));
 	} finally { resetNlsResolver(); }
 });

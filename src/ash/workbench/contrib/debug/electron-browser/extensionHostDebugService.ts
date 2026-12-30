@@ -6,6 +6,7 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
 import { invoke, subscribe } from '../../../../platform/ipc/electron-browser/rendererIpc.js';
 
 class ExtensionHostDebugService extends Disposable implements IExtensionHostDebugService {
+	declare readonly _serviceBrand: undefined;
 	private readonly events = this._register(new Emitter<DevelopmentEvent>());
 	readonly onDidReceiveEvent = this.events.event;
 	private readonly reloads = this._register(new Emitter<string>());

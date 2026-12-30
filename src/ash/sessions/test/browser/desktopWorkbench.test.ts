@@ -109,7 +109,7 @@ test('opening Files creates one tab and reuses its owned AuxiliaryBarPart', asyn
 	services.registerInstance(INotificationService, resources.add(new TestNotificationService()));
 	services.registerInstance(IOpenerService, { open: async () => false } as unknown as IOpenerService);
 	services.registerInstance(IEditorService, { openEditor: async () => { } } as unknown as IEditorService);
-	services.registerInstance(ISessionFileSearchService, { show: () => undefined });
+	services.registerInstance(ISessionFileSearchService, { _serviceBrand: undefined, show: () => undefined });
 	using editor = services.createInstance(DesktopMainEditorPart, browserEnvironment.window.document.body, {});
 	let created = 0;
 	class TestDetailsView extends ViewPane {
@@ -131,7 +131,7 @@ test('opening Files creates one tab and reuses its owned AuxiliaryBarPart', asyn
 	services.registerInstance(IPaneCompositePartService, resources.add(new PaneCompositePartService(
 		new Map([[ViewContainerLocation.AuxiliaryBar, auxiliary]]),
 		{ showPart: () => assert.fail('Editor details must not reveal the outer grid leaf') } as unknown as import('../../../workbench/services/layout/browser/layoutService.js').IWorkbenchLayoutService,
-		services.get(IViewDescriptorService), services, { whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback },
+		services.get(IViewDescriptorService), services, { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback },
 	)));
 	assert.equal(created, 0);
 	const group = editor.activeGroup;
@@ -1362,6 +1362,7 @@ class TestLayoutAuxiliaryWindow extends Disposable implements IAuxiliaryWindow {
 }
 
 class TestLayoutAuxiliaryWindows extends Disposable implements IAuxiliaryWindowService {
+	declare readonly _serviceBrand: undefined;
 	readonly onDidOpenWindow = Event.None;
 	readonly windows: TestLayoutAuxiliaryWindow[] = [];
 	opening: Promise<void> | undefined;
@@ -1380,6 +1381,7 @@ function registerAuxiliaryViewServices(services: import('../../../platform/insta
 	services.registerInstance(IAuxiliaryWindowService, windows);
 	services.registerInstance(INotificationService, notifications);
 	services.registerInstance(IAccessibleViewService, {
+		_serviceBrand: undefined,
 		show: () => false, getOpenAriaHint: () => undefined, async disableHint() { },
 		showAccessibleViewHelp() { }, dispose() { }, [Symbol.dispose]() { },
 	});

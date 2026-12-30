@@ -70,7 +70,7 @@ import { DialogService } from '../../../../../services/dialogs/common/dialogServ
 import { ILanguageServerService } from '../../../../../../platform/language/common/languageServerService.js';
 import type { IExtensionManagementApi } from '../../../../../../platform/extensionManagement/common/extensionManagementApi.js';
 import { IExtensionManagementService, OPEN_EXTENSIONS_COMMAND_ID, type ExtensionsInstalledPackage, type ExtensionsOpenOptions } from '../../../../../../platform/extensionManagement/common/extensionManagementService.js';
-import { IAppServerHookApi, IAppServerSkillApi } from '../../../../../../platform/agentHost/common/appServerApi.js';
+import { IAppServerHookApi, IAppServerSkillApi, IServerEventApi } from '../../../../../../platform/agentHost/common/appServerApi.js';
 import { IWorkspaceContextService } from '../../../../../../platform/workspace/common/workspace.js';
 import { IEditorService } from '../../../../../services/editor/common/editorService.js';
 import { ILanguagePackService } from '../../../../../../platform/languagePacks/common/languagePacks.js';
@@ -146,7 +146,7 @@ const services = disposables.add(new InstantiationService());
 services.registerInstance(IClipboardService, disposables.add(new BrowserClipboardService(navigator.clipboard)));
 services.registerInstance(INotificationService, disposables.add(new TestNotificationService()));
 services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
-services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 let activeSessionId: string | undefined;
 services.registerInstance(IChatSessionNavigationService, { getActiveConversation: () => activeSessionId ? { sessionId: activeSessionId, threadId: 'fixture-thread' } : undefined } as IChatSessionNavigationService);
 const changed = disposables.add(new Emitter<void>());
@@ -223,6 +223,7 @@ async function waitForIcon(id: string): Promise<IconResult> {
 	return result ?? 'success';
 }
 services.registerInstance(IExtensionApi, {
+	_serviceBrand: undefined,
 	list: async () => ({
 		generation: 1, diagnostics: [], extensions: [
 			...(await builtinPackages.list('cached')).extensions,
@@ -400,7 +401,7 @@ const api: IExtensionManagementApi = {
 	uninstall: async params => { requests.push(['uninstall', params]); installed = installed.filter(entry => entry.installationId !== params.installationId); generation++; changed.fire(); },
 	acquireCapability: async () => { throw new Error('unused'); }, releaseCapability: async () => { }, openResource: async () => { throw new Error('unused'); },
 };
-services.registerInstance(IExtensionManagementService, disposables.add(new AppServerExtensionManagementService(api, { subscribe: listener => changed.event(() => listener({ method: 'extensions/changed', params: { instanceId: 'fixture', generation } })) })));
+services.registerInstance(IExtensionManagementService, disposables.add(new AppServerExtensionManagementService(api, { _serviceBrand: undefined, subscribe: listener => changed.event(() => listener({ method: 'extensions/changed', params: { instanceId: 'fixture', generation } })) })));
 services.registerInstance(IConfigurationService, {
 	getValue: (key: string) => key === 'chat.customizations.marketplace.enabled' ? discoveryEnabled : key === ChatAIDisabledSettingId ? aiDisabled : key !== 'workbench.view.alwaysShowHeaderActions',
 	onDidChangeConfiguration: configurationChanged.event,
@@ -425,6 +426,7 @@ const builtInSkills = new URLSearchParams(location.search).has('builtInSkills') 
 }] : [];
 const skillChanges = disposables.add(new Emitter<void>());
 services.registerInstance(IAppServerSkillApi, {
+	_serviceBrand: undefined,
 	onDidChangeSkills: skillChanges.event,
 	readTextResource: async (_reference, _path, signal) => { instructionSignal = signal; if (holdInstructions) { return new Promise<string>(resolve => { completeInstructions = resolve; }); } return '---\r\nname: review\r\ndescription: Review changes\r\nmetadata:\r\n  author: Acme\r\n  version: "2.1.0"\r\n  updated-at: "2026-10-20"\r\n---\r\n# Review\r\nReview changes carefully.'; },
 	list: async () => ({ generation: 1, skills: [] }),
@@ -436,6 +438,7 @@ let connectorGeneration = 1;
 let connectorEntries: ConnectorView[] = [];
 let failConnectorList = false;
 services.registerInstance(IConnectorService, {
+	_serviceBrand: undefined,
 	onDidChange: connectorChanges.event,
 	list: async () => {
 		managementReads.connectors++;
@@ -469,6 +472,7 @@ services.registerInstance(IConnectorService, {
 	requestChatSession: async () => { throw new Error('Unexpected chat session'); },
 });
 services.registerInstance(ILanguageServerService, {
+	_serviceBrand: undefined,
 	onDidChangeConfig: Event.None,
 	readEnablement: async () => undefined,
 	setEnabled: async () => { throw new Error('Unexpected language server enablement change'); },
@@ -536,11 +540,12 @@ services.registerInstance(ILocalGitService, {
 	cancel: async operationId => { requests.push(['gitCancel', operationId]); cancelHeldGitClone?.(); },
 });
 services.registerInstance(ILogService, new NullLoggerService());
-services.registerSingleton(IPluginManagementService, () => disposables.add(services.createInstance(AppServerPluginManagementService, pluginApi, { subscribe: (listener: (event: ServerNotification) => void) => pluginEvents.event(listener) })));
-services.registerInstance(ILanguagePackService, { onDidChange: Event.None, whenReady: Promise.resolve(), catalogs: [], getCatalog: async () => undefined, getInstalledLanguages: async () => [], refresh: async () => { }, getBuiltInExtensionTranslationsUri: async () => undefined });
-services.registerInstance(ILocalizationService, { whenReady: Promise.resolve(), translate: (bundle, key, text, parameters) => localize({ bundle, key }, text, ...Object.keys(parameters ?? {}).sort().map(key => parameters![key]!)) });
+services.registerInstance(IServerEventApi, { _serviceBrand: undefined, subscribe: listener => pluginEvents.event(listener) });
+services.registerSingleton(IPluginManagementService, () => disposables.add(services.createInstance(AppServerPluginManagementService, pluginApi)));
+services.registerInstance(ILanguagePackService, { _serviceBrand: undefined, onDidChange: Event.None, whenReady: Promise.resolve(), catalogs: [], getCatalog: async () => undefined, getInstalledLanguages: async () => [], refresh: async () => { }, getBuiltInExtensionTranslationsUri: async () => undefined });
+services.registerInstance(ILocalizationService, { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (bundle, key, text, parameters) => localize({ bundle, key }, text, ...Object.keys(parameters ?? {}).sort().map(key => parameters![key]!)) });
 services.registerInstance(IAppServerRemoteAgentService, { onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None } as IAppServerRemoteAgentService);
-services.registerInstance(IAccessibleViewService, { show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } });
+services.registerInstance(IAccessibleViewService, { _serviceBrand: undefined, show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } });
 services.registerInstance(ICodeEditorService, { getActiveCodeEditor: () => ({ getModel: () => ({ getLanguageId: () => 'typescriptreact' }) }) } as unknown as ICodeEditorService);
 const themeName = new URLSearchParams(location.search).get('theme');
 const themeService = disposables.add(new TestThemeService(themeName === 'light' ? lightColorTheme : themeName === 'hc' ? highContrastDarkColorTheme : darkColorTheme));
@@ -564,6 +569,7 @@ let pane: ExtensionEditor | undefined;
 let editorAbort = new AbortController();
 disposables.add(toDisposable(() => { editorAbort.abort(); pane?.dispose(); }));
 services.registerInstance(IEditorService, {
+	_serviceBrand: undefined,
 	onDidActiveEditorChange: Event.None,
 	onDidVisibleEditorsChange: Event.None,
 	visibleEditors: [],
@@ -782,7 +788,7 @@ function prepareSettings(): void {
 	settingServices.registerInstance(IConfigurationService, settingsConfiguration);
 	settingServices.registerInstance(IContextViewService, services.get(IContextViewService));
 	settingServices.registerInstance(IClipboardService, services.get(IClipboardService));
-	settingServices.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
+	settingServices.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
 	settingServices.registerInstance(IHoverService, disposables.add(new HoverService(settingsConfiguration, settingServices.get(IContextViewService), settingServices.get(IContextMenuService))));
 	const layout = createSettingsLayout(new DefaultSettings(registry).all).filter(entry => entry.id.startsWith('extension.'));
 	const model = disposables.add(new SettingsTreeModel<ISetting>());
@@ -915,6 +921,7 @@ window.ashSandboxIntegration = {
 		const host = document.createElement('section'); host.id = 'sandbox-settings'; document.body.append(host);
 		const child = disposables.add(services.createChild());
 		child.registerInstance(IAgentExecutionSettingsService, {
+			_serviceBrand: undefined,
 			onDidChange: sandboxChanged.event,
 			read: async () => ({ revision: sandboxRevision, settings: { ...sandboxDefaults } }),
 			configure: async (settings, revision) => {
@@ -929,7 +936,7 @@ window.ashSandboxIntegration = {
 			if (node.element.kind === 'item' && 'rendererId' in node.element.value) host.append(renderer.renderItem(node.element.value));
 		}
 		renderer.setVisible(true);
-		const diagnosticModel = disposables.add(new SandboxDiagnosticsModel({ isAvailable: true, onDidChange: Event.None, read: async () => ({ localProcessSandboxConfigured: true, sandboxBackends: ['windows'], directoryGrantsReadable: false, sandboxDiagnostics: [], sandboxPolicy: { profile: ':readOnly', fileSystem: 'readOnly', network: 'denied', hostRead: 'grantedRoots', managedConstraints: true, pathRuleCount: 1 } }) }, child.get(IAppServerRemoteAgentService), { onDidChangeTrust: Event.None } as IWorkspaceTrustApi, child.get(ILocalizationService), child.get(IAgentExecutionSettingsService)));
+		const diagnosticModel = disposables.add(new SandboxDiagnosticsModel({ _serviceBrand: undefined, isAvailable: true, onDidChange: Event.None, read: async () => ({ localProcessSandboxConfigured: true, sandboxBackends: ['windows'], directoryGrantsReadable: false, sandboxDiagnostics: [], sandboxPolicy: { profile: ':readOnly', fileSystem: 'readOnly', network: 'denied', hostRead: 'grantedRoots', managedConstraints: true, pathRuleCount: 1 } }) }, child.get(IAppServerRemoteAgentService), { onDidChangeTrust: Event.None } as IWorkspaceTrustApi, child.get(ILocalizationService), child.get(IAgentExecutionSettingsService)));
 		const diagnostics = disposables.add(child.createInstance(ManagementFormRenderer, { container: host, loadOnMount: true }, diagnosticModel, AccessibleViewProviderId.SandboxSettings, AccessibilityVerbositySettingId.SandboxSettings));
 		host.append(diagnostics.renderSection());
 		diagnostics.setVisible(true);

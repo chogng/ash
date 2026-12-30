@@ -13,7 +13,7 @@ import { StatusbarAlignment } from '../../../services/statusbar/browser/statusba
 const source = { extensionId: 'acme.status', activationGeneration: 1, incarnation: 1 };
 const entry = (value: number): ExtensionStatusBarEntry => ({ id: 'item', text: `Status ${value}`, tooltip: 'Run status', ariaLabel: 'Run extension status', alignment: 'right', priority: 1.5, command: { command: 'acme.run', arguments: [{ value }] } });
 function commandService(callback: (...args: unknown[]) => Promise<void>): ICommandService {
-	return { onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None, executeCommand: async <T>(id: string, ...args: readonly unknown[]) => { await callback(id, ...args); return undefined as T; } };
+	return { _serviceBrand: undefined, onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None, executeCommand: async <T>(id: string, ...args: readonly unknown[]) => { await callback(id, ...args); return undefined as T; } };
 }
 function snapshot(incarnation = 1, entries: readonly ExtensionStatusBarEntry[] = [entry(0)]) {
 	return normalizeExtensionHostSnapshot({

@@ -43,8 +43,8 @@ function fixture(scope: 'chat' | 'code' = 'code') {
 	const results = observableValue<readonly SearchResult[]>('contributed', []);
 	const github = { onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => Disposable.None } as unknown as IGitHubService;
 	const snapshot = observableValue<ChatListSnapshot>('chats', { entries: [] });
-	const chats: IChatListCatalog = { sources: [{ snapshot }], attach: () => Disposable.None };
-	const draftService = { drafts: observableValue<readonly IPendingSessionItem[]>('drafts', []) };
+	const chats: IChatListCatalog = { _serviceBrand: undefined, sources: [{ snapshot }], attach: () => Disposable.None };
+	const draftService = { _serviceBrand: undefined, drafts: observableValue<readonly IPendingSessionItem[]>('drafts', []) };
 	return { sessions, projects, projectState, automations, results, github, chats, snapshot, draftService };
 }
 

@@ -22,7 +22,7 @@ test('The Sessions browser menu opens only the viewed conversation and its deleg
 	using window = toDisposable(() => dom.window.close());
 	using services = new InstantiationService();
 	using pagesChanged = new Emitter<void>();
-	using contextChanged = new Emitter<void>();
+	using contextChanged = new Emitter<undefined>();
 	const usage = { outputTokens: 0, inputTokens: 0 };
 	const node = (threadId: string, origin: AgentTreeNode['origin'], children: AgentTreeNode[] = []): AgentTreeNode => ({
 		threadId, origin, children, title: threadId, threadSequence: 1, membershipStatus: 'active', executionStatus: 'idle', usage, joins: [],
@@ -59,7 +59,7 @@ test('The Sessions browser menu opens only the viewed conversation and its deleg
 	await menu!.onSelect(items[2]!.item!);
 	assert.deepEqual(opened, [{ page: 'Page nested', target: { groupId: 2 } }]);
 	context.threadId = 'fork';
-	contextChanged.fire();
+	contextChanged.fire(undefined);
 	assert.equal(button.getAttribute('aria-label'), 'Browsers (1)');
 	button.focus();
 	pages.delete('fork');

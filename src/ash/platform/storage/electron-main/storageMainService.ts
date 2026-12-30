@@ -10,6 +10,7 @@ export const IApplicationStorageMainService = createServiceIdentifier<IApplicati
 
 /** The application owns this writer; domain participants enqueue their final keys before it closes. */
 export interface IApplicationStorageMainService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeStorage: Event<IStorageSnapshot>;
 	readonly onWillSaveState: Event<IWillSaveStateEvent>;
 	initialize(): Promise<void>;
@@ -24,6 +25,7 @@ export interface IApplicationStorageMainService extends IDisposable {
 
 /** One Desktop writer merges key mutations; renderer snapshots never replace an entire scope. */
 export class StorageMainService extends Disposable implements IApplicationStorageMainService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changes = this._register(new Emitter<IStorageSnapshot>());
 	public readonly onDidChangeStorage = this.changes.event;
 	private readonly saving = this._register(new Emitter<IWillSaveStateEvent>());

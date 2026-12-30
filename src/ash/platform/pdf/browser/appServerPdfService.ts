@@ -29,6 +29,7 @@ function wireOperation(operation: PdfProcessOperation) {
 
 /** Generated transport values stay at this adapter; viewers consume only PDF domain values. */
 export class AppServerPdfService implements IPdfService {
+	declare readonly _serviceBrand: undefined;
 	constructor(private readonly connection: AppServerProtocolClient, private readonly resource?: IResourceApi, private readonly readLocalRaster?: PdfLocalRasterReader) { }
 
 	/** Check an existing editor against storage without streaming the entire PDF to the renderer. */

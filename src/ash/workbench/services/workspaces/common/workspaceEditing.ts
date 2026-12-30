@@ -10,6 +10,7 @@ export interface ISetFolderLocationOptions {
 
 /** Edits workspace metadata through its owning host; directory authorization remains separate. */
 export interface IWorkspaceEditingService {
+	readonly _serviceBrand: undefined;
 	validateFolders(folders: readonly URI[]): void;
 	addFolders(folders: readonly { readonly uri: URI; readonly name?: string; }[]): Promise<void>;
 	removeFolders(folders: readonly URI[]): Promise<void>;

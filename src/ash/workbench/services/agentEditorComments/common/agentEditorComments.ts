@@ -22,6 +22,7 @@ export const IAgentEditorCommentsBridge = createServiceIdentifier<IAgentEditorCo
 
 /** Routes editor actions to the owner of a live review document. */
 export interface IAgentEditorCommentsBridge {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeComments: Event<URI>;
 	registerProvider(resource: URI, provider: IAgentEditorCommentsProvider): IDisposable;
 	acceptsComments(resource: URI): boolean;
@@ -31,6 +32,7 @@ export interface IAgentEditorCommentsBridge {
 }
 
 export class AgentEditorCommentsBridge extends Disposable implements IAgentEditorCommentsBridge {
+	declare readonly _serviceBrand: undefined;
 	private readonly change = this._register(new Emitter<URI>());
 	readonly onDidChangeComments = this.change.event;
 	private readonly providers = new Map<string, { readonly provider: IAgentEditorCommentsProvider; readonly listener: IDisposable; }>();

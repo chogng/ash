@@ -35,7 +35,7 @@ suite('Saved website password settings', () => {
 		const node = document.createElement('div'); document.body.append(node); store.add(toDisposable(() => node.remove()));
 		const updates: unknown[] = []; const deleted: string[] = [];
 		const state: BrowserPasswordState = { available: true, corrupted: 0, entries: [{ id: 'test-account', origin: 'https://example.test', username: 'test-user', scope: 'global' }] };
-		const service: IBrowserPasswordService = { onDidChange: changed.event, readState: async () => state, update: async (...args) => { updates.push(args); }, delete: async id => { deleted.push(id); }, clear: async () => { deleted.push('*'); } };
+		const service: IBrowserPasswordService = { _serviceBrand: undefined, onDidChange: changed.event, readState: async () => state, update: async (...args) => { updates.push(args); }, delete: async id => { deleted.push(id); }, clear: async () => { deleted.push('*'); } };
 		const dialogs = store.add(new DialogService());
 		const configuration = store.add(new InMemoryConfigurationService());
 		const services = store.add(new InstantiationService());

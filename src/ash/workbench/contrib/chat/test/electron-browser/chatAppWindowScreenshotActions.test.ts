@@ -60,15 +60,15 @@ suite('App window screenshot commands', () => {
 		services.registerInstance(IKeybindingService, { onDidUpdateKeybindings: Event.None, lookupKeybinding: () => resolveKeybinding(Keybinding.single(logicalKey('s', { ctrlKey: true, shiftKey: true }))) } as unknown as IKeybindingService);
 		services.registerInstance(ICommandService, { executeCommand: async (id: string) => { calls.push(id); } } as unknown as ICommandService);
 		services.registerInstance(INotificationService, { info: () => { calls.push('unsupported'); }, error: () => { calls.push('error'); } } as unknown as INotificationService);
-		services.registerInstance(IScreenCaptureSetupService, { show: async () => { calls.push('setup'); } });
+		services.registerInstance(IScreenCaptureSetupService, { _serviceBrand: undefined, show: async () => { calls.push('setup'); } });
 		services.registerInstance(INativeHostService, { focusWindow: async () => { calls.push('focus'); } } as INativeHostApi);
 		services.registerInstance(IViewsService, { openView: async () => { calls.push('open'); } } as unknown as IViewsService);
 		services.registerInstance(IChatSessionNavigationService, {} as IChatSessionNavigationService);
 		services.registerInstance(IChatWidgetService, { onDidChangeWidgets: Event.None, lastFocusedWidget: widget, getAllWidgets: () => [widget] } as unknown as IChatWidgetService);
-		services.registerInstance(IChatUserImageAttachmentService, { onDidAttachImages: Event.None, didAttachImages() { } });
+		services.registerInstance(IChatUserImageAttachmentService, { _serviceBrand: undefined, onDidAttachImages: Event.None, didAttachImages() { } });
 		services.registerInstance(IStorageService, { get: () => undefined, onDidChangeValue: Event.None } as unknown as IStorageService);
 		services.registerInstance(ILogService, { error() { } } as unknown as ILogService);
-		services.registerInstance(IAppWindowScreenshotService, { hasCaptured: false, onDidChangeHasCaptured: Event.None, getPermission: async () => 'granted', requestPermission: async () => { }, capture: async options => { calls.push(options?.pick ? 'pick' : 'capture'); return { kind: 'captured', target: 'frontmost', window: { sourceId: 'window:42:0', title: 'Synthetic app' }, image: { dataUrl: 'data:image/png;base64,AQ==', width: 1, height: 1 } }; } });
+		services.registerInstance(IAppWindowScreenshotService, { _serviceBrand: undefined, hasCaptured: false, onDidChangeHasCaptured: Event.None, getPermission: async () => 'granted', requestPermission: async () => { }, capture: async options => { calls.push(options?.pick ? 'pick' : 'capture'); return { kind: 'captured', target: 'frontmost', window: { sourceId: 'window:42:0', title: 'Synthetic app' }, image: { dataUrl: 'data:image/png;base64,AQ==', width: 1, height: 1 } }; } });
 		services.registerInstance(IImageResizeService, {
 			_serviceBrand: undefined,
 			resizeImage: async bytes => { assert.ok(bytes instanceof Uint8Array); return bytes; },

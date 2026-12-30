@@ -32,6 +32,7 @@ export type AppWindowScreenshotResult =
 export type AppWindowScreenshotPermission = 'granted' | 'notGranted' | 'restricted' | 'notRequired';
 
 export interface IAppWindowScreenshotService {
+	readonly _serviceBrand: undefined;
 	readonly hasCaptured: boolean;
 	readonly onDidChangeHasCaptured: Event<void>;
 	getPermission(): Promise<AppWindowScreenshotPermission>;
@@ -47,6 +48,7 @@ export function getAppWindowLabel(window: INativeAppWindow): string {
 
 /** Owns app-window selection and acquisition; the caller chooses whether to copy or edit the result. */
 export class AppWindowScreenshotService implements IAppWindowScreenshotService {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		@INativeHostService private readonly native: INativeHostApi,
 		@IQuickInputService private readonly quickInput: IQuickInputService,

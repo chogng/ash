@@ -10,6 +10,7 @@ import { IHostService } from '../../host/browser/host.js';
 
 /** Shared editing rules; runtime adapters submit operations to their host's single workspace owner. */
 export abstract class AbstractWorkspaceEditingService extends Disposable implements IWorkspaceEditingService {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		@IWorkspaceContextService protected readonly workspace: IWorkspaceContextService,
 		@IFileDialogService protected readonly dialogs: IFileDialogService,

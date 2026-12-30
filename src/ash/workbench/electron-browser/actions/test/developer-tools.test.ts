@@ -198,6 +198,7 @@ test('desktop commands are available from the command palette', async () => {
 	const services = new InstantiationService();
 	let toggles = 0;
 	services.registerInstance(INativeHostService, {
+		_serviceBrand: undefined,
 		onDidSuspendOS: () => ({ dispose() { } }),
 		onDidResumeOS: () => ({ dispose() { } }),
 		showToast: async () => ({ supported: false, clicked: false }),
@@ -262,6 +263,7 @@ test('desktop commands are available from the command palette', async () => {
 	});
 	let folderOpens = 0;
 	services.registerInstance(IFileDialogService, {
+		_serviceBrand: undefined,
 		pickFolderAndOpen: async () => { folderOpens++; },
 		pickWorkspaceAndOpen: async () => { },
 		pickFileToSave: async () => undefined, showOpenDialog: async () => undefined, showSaveDialog: async () => undefined, showSaveConfirm: async () => 2,

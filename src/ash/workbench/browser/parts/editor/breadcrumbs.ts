@@ -7,6 +7,7 @@ import type { EditorBreadcrumbsControl } from './breadcrumbsControl.js';
 import { localize } from '../../../../nls.js';
 
 export interface IBreadcrumbsService {
+	readonly _serviceBrand: undefined;
 	register(group: EditorGroupId, control: EditorBreadcrumbsControl): IDisposable;
 	getWidget(group: EditorGroupId): EditorBreadcrumbsControl | undefined;
 }
@@ -15,6 +16,7 @@ export const IBreadcrumbsService = createServiceIdentifier<IBreadcrumbsService>(
 
 /** Keeps the visible breadcrumb control associated with its editor group. */
 export class BreadcrumbsService implements IBreadcrumbsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly controls = new Map<EditorGroupId, EditorBreadcrumbsControl>();
 
 	register(group: EditorGroupId, control: EditorBreadcrumbsControl): IDisposable {

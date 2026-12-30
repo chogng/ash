@@ -2,8 +2,8 @@ import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import { Action2, registerAction2 } from '../../../../../platform/actions/common/actions.js';
-import { IApprovalEnvironmentService, type ReviewEnvironmentEntry, type ReviewEnvironmentHistoryCoverage, type ReviewEnvironmentScanOptions } from '../../../../../platform/approvalEnvironment/common/approvalEnvironmentService.js';
-import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
+import { IApprovalEnvironmentService, type ReviewEnvironmentEntry, type ReviewEnvironmentHistoryCoverage, type ReviewEnvironmentScanOptions, type ReviewEnvironmentScope } from '../../../../../platform/approvalEnvironment/common/approvalEnvironmentService.js';
+import { IInstantiationService, type ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
@@ -23,23 +23,14 @@ class PrepareApprovalEnvironment extends Action2 {
 	}
 	override async run(accessor: ServicesAccessor, model: IChatWidgetModel, argument = ''): Promise<void> {
 		if (argument.trim() && argument.trim() !== 'setup') { throw new Error(localize('approvalEnvironment.commandUsage', 'Use /guardian or /guardian setup to prepare review background.')); }
-		const input = accessor.get(IQuickInputService);
 		const service = accessor.get(IApprovalEnvironmentService);
-		if (!service) { throw new Error(localize('approvalEnvironment.unavailable', 'Review environment preparation or the selected model is unavailable.')); }
-		const notifications = accessor.get(INotificationService);
-		const sessions = accessor.get(IAgentSessionActionsService);
+		const instantiation = accessor.get(IInstantiationService);
 		const taskModel = model.inputState.selectedModel;
-		const targets = sessions.getReviewEnvironmentTargets(model, accessor.get(IWorkspaceContextService).getWorkspace());
-		if (!targets.length) { throw new Error(localize('approvalEnvironment.noProject', 'Choose a project for this chat before preparing its review environment.')); }
-		let target = targets[0]!;
-		if (targets.length > 1) {
-			const selected = await pick(input, localize('approvalEnvironment.project', 'Choose the project to prepare'), targets.map((target, index) => ({ id: String(index), label: target.label, description: target.description })));
-			if (!selected) { return; }
-			target = targets[Number(selected.id)]!;
-		}
-		if (target.scope.type === 'remote') { throw new Error(localize('approvalEnvironment.remoteUnsupported', 'Preparing a review environment for a remote project is not supported yet. No project files were scanned.')); }
-		const scope = target.scope;
-		const profile = await service.read(scope);
+		const review = await service.open(() => instantiation.invokeFunction(selectScope, model));
+		if (!review) return;
+		const { scope, profile } = review;
+		const input = instantiation.get(IQuickInputService);
+		const notifications = instantiation.get(INotificationService);
 		const root = profile.root;
 		let entries = [...profile.entries];
 		let revision = profile.revision;
@@ -121,6 +112,21 @@ class PrepareApprovalEnvironment extends Action2 {
 			}
 		}
 	}
+}
+
+async function selectScope(accessor: ServicesAccessor, model: IChatWidgetModel): Promise<ReviewEnvironmentScope | undefined> {
+	const input = accessor.get(IQuickInputService);
+	const sessions = accessor.get(IAgentSessionActionsService);
+	const targets = sessions.getReviewEnvironmentTargets(model, accessor.get(IWorkspaceContextService).getWorkspace());
+	if (!targets.length) { throw new Error(localize('approvalEnvironment.noProject', 'Choose a project for this chat before preparing its review environment.')); }
+	let target = targets[0]!;
+	if (targets.length > 1) {
+		const selected = await pick(input, localize('approvalEnvironment.project', 'Choose the project to prepare'), targets.map((target, index) => ({ id: String(index), label: target.label, description: target.description })));
+		if (!selected) { return; }
+		target = targets[Number(selected.id)]!;
+	}
+	if (target.scope.type === 'remote') { throw new Error(localize('approvalEnvironment.remoteUnsupported', 'Preparing a review environment for a remote project is not supported yet. No project files were scanned.')); }
+	return target.scope;
 }
 
 function sourceKey(entry: ReviewEnvironmentEntry): string { return `${entry.source.id}:${entry.source.revision}`; }

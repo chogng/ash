@@ -18,6 +18,7 @@ type ProfileDefinition = ITerminalProfileObject | (IExtensionTerminalProfile & P
 
 /** Owns catalog and provider lifetimes; executable resolution and PTYs stay on the execution host. */
 export class TerminalProfileService extends Disposable implements ITerminalProfileService {
+	declare readonly _serviceBrand: undefined;
 	private readonly catalogs = new Map<string | undefined, readonly ITerminalProfile[]>();
 	private revision = 0;
 	private readonly requests = new Map<string | undefined, Promise<void>>();

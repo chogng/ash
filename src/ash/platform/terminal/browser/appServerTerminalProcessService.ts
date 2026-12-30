@@ -16,6 +16,7 @@ import type {
 
 /** App Server implementation of the terminal process service. */
 export class AppServerTerminalProcessService implements ITerminalProcessService {
+	declare readonly _serviceBrand: undefined;
 	constructor(private readonly connection: AppServerProtocolClient, private readonly appServerApi: IAppServerApi) { }
 
 	get operatingSystem() { return this.connection.operatingSystem; }

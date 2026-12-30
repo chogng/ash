@@ -6,6 +6,7 @@ import type { AgentCapabilitiesSnapshot, IAgentCapabilitiesService } from '../co
 
 export function createAppServerAgentCapabilitiesApi(connection: AppServerProtocolClient): IAgentCapabilitiesService {
 	return {
+		_serviceBrand: undefined,
 		isAvailable: true,
 		onDidChange: (listener, thisArgs, disposables) => {
 			const subscription = connection.onNotification(event => {
@@ -33,5 +34,5 @@ export function createAppServerAgentCapabilitiesApi(connection: AppServerProtoco
 }
 
 export function createDisconnectedAgentCapabilitiesApi(unavailable: UnavailableOperation): IAgentCapabilitiesService {
-	return { isAvailable: false, onDidChange: Event.None, read: () => unavailable('agentCapabilities.read') };
+	return { _serviceBrand: undefined, isAvailable: false, onDidChange: Event.None, read: () => unavailable('agentCapabilities.read') };
 }

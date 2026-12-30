@@ -26,7 +26,7 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions account menu opens settings
 	try {
 		using resources = new DisposableStore();
 		const services = resources.add(new InstantiationService());
-		const commands = resources.add(services.createInstance(CommandService));
+		const commands = resources.add(new CommandService(services));
 		services.registerInstance(ICommandService, commands);
 		const contextKeys = resources.add(new ContextKeyService());
 		services.registerInstance(IContextKeyService, contextKeys);
@@ -41,6 +41,7 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions account menu opens settings
 		let actions: readonly IAction[] = [];
 		let hide: (() => void) | undefined;
 		services.registerInstance(IContextMenuService, {
+			_serviceBrand: undefined,
 			contextMenuStyle: 'custom',
 			onDidShowContextMenu: Event.None,
 			onDidHideContextMenu: Event.None,

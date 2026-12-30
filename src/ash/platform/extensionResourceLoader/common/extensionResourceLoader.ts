@@ -5,6 +5,7 @@ import { createDecorator } from '../../instantiation/common/instantiation.js';
 export const IExtensionResourceLoaderService = createDecorator<IExtensionResourceLoaderService>('extensionResourceLoaderService');
 
 export interface IExtensionResourceLoaderService {
+	readonly _serviceBrand: undefined;
 	readExtensionResource(uri: URI): Promise<string>;
 	readExtensionResourceBytes(resource: URI | ExtensionResourceRequest): Promise<Uint8Array>;
 }

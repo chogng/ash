@@ -117,7 +117,7 @@ let clipboardFailure = false;
 const instantiation = store.add(new InstantiationService());
 instantiation.registerInstance(IOpenerService, { open: async () => true } as unknown as IOpenerService);
 instantiation.registerInstance(IMarkdownRendererService, { _serviceBrand: undefined, render: renderMarkdown, setDefaultCodeBlockRenderer() { } });
-instantiation.registerInstance(IResourceIconRenderer, { onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
+instantiation.registerInstance(IResourceIconRenderer, { _serviceBrand: undefined, onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
 instantiation.registerInstance(ITreeViewsDnDService, new TreeViewsDnDService<VSDataTransfer>());
 const commands = store.add(new CommandService(instantiation));
 instantiation.registerInstance(ICommandService, commands);
@@ -129,6 +129,7 @@ let hideTreeViewMenu: ((didCancel: boolean) => void) | undefined;
 let resultMenus: BrowserContextMenuService;
 // Existing toolbar scenarios retain their action; result menus exercise the production menu host.
 const menus: IContextMenuService = {
+	_serviceBrand: undefined,
 	contextMenuStyle: 'custom',
 	onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 	showContextMenu: delegate => {
@@ -179,6 +180,7 @@ instantiation.registerInstance(IDialogService, editing.dialogs);
 instantiation.registerInstance(ISearchHistoryService, store.add(instantiation.createInstance(SearchHistoryService)));
 instantiation.registerInstance(IReplaceService, instantiation.createInstance(ReplaceService));
 instantiation.registerInstance(IEditorService, {
+	_serviceBrand: undefined,
 	save: async () => { throw new Error('Saving is outside this fixture'); },
 	saveAll: async () => { throw new Error('Saving is outside this fixture'); },
 	onDidActiveEditorChange: Event.None, onDidVisibleEditorsChange: Event.None, activeEditor: undefined, visibleEditors: [], activeEditorPane: undefined, visibleEditorPanes: [],
@@ -186,6 +188,7 @@ instantiation.registerInstance(IEditorService, {
 	focusActiveEditor() { },
 });
 instantiation.registerInstance(IContentSearchService, {
+	_serviceBrand: undefined,
 	search: async (folder, query, options) => {
 		if (folder.id === 'first') { queries.push(query); }
 		if (folder.id === 'second' && query.text === 'slow') { return { resultCount: 0, limitHit: false, error: undefined }; }
@@ -250,7 +253,7 @@ instantiation.get(IContextKeyService).setContext('fixture.explorerActive', true)
 registry.registerStaticViews('fixture.explorer', [{ id: 'fixture.explorer.view', title: 'Files', when: ContextKeyExpr.has('fixture.explorerActive'), ctorDescriptor: new SyncDescriptor(FixtureView) }]);
 const host = document.querySelector<HTMLElement>('#search')!;
 instantiation.registerInstance(IThemeService, theme);
-instantiation.registerInstance(ILocalizationService, { whenReady: Promise.resolve(), translate: (bundle, key, fallback) => localize({ bundle, key }, fallback) });
+instantiation.registerInstance(ILocalizationService, { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (bundle, key, fallback) => localize({ bundle, key }, fallback) });
 const descriptors = store.add(instantiation.createInstance(ViewDescriptorService, { registry }));
 instantiation.registerInstance(IViewDescriptorService, descriptors);
 instantiation.registerSingleton(IActivityService, () => instantiation.createInstance(ActivityService));
@@ -260,7 +263,7 @@ const layout = store.add(instantiation.createInstance(WorkbenchLayout, host, {
 	defaultLayout: { force: true, parts: { sidebar: true, auxiliarybar: false, panel: false } },
 }));
 instantiation.registerInstance(IWorkbenchLayoutService, layout);
-const sidebar = store.add(instantiation.createInstance(SidebarPart, layout.domNode, {
+const sidebar: SidebarPart = store.add(instantiation.createInstance(SidebarPart, layout.domNode, {
 	viewDescriptorService: descriptors, contextKeyService: instantiation.get(IContextKeyService),
 	localizationService: instantiation.get(ILocalizationService),
 	compositeBarContextMenuProvider: menus,

@@ -70,6 +70,7 @@ export interface IChatEditReviewSession extends IDisposable {
 
 /** Owns pending reviews and their chat attribution for this document connection. */
 export interface IChatEditingService {
+	readonly _serviceBrand: undefined;
 	readonly entries: readonly IModifiedFileEntry[];
 	readonly editingSessionsObs: IObservable<readonly IChatEditReviewSession[]>;
 	readonly onDidChange: Event<void>;

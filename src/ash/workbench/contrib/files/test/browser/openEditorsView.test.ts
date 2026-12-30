@@ -53,6 +53,7 @@ test('Open Editors follows editor groups, dirty state, activation, and close', a
 		},
 	} as unknown as IEditorPart;
 	const accessibility: IAccessibleViewService = {
+		_serviceBrand: undefined,
 		show: () => false,
 		getOpenAriaHint: () => 'Press Alt+F1 for accessibility help.', disableHint: async () => { }, showAccessibleViewHelp: () => { },
 		dispose() { },

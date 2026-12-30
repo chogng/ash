@@ -69,10 +69,12 @@ resources.add(bindTestColorTheme(themes, document.body));
 services.registerInstance(IClipboardService, resources.add(new BrowserClipboardService(navigator.clipboard)));
 services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
 services.registerInstance(IAccessibleViewService, {
+	_serviceBrand: undefined,
 	show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { },
 	dispose: () => { }, [Symbol.dispose]: () => { },
 });
 services.registerInstance(IContextMenuService, {
+	_serviceBrand: undefined,
 	contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 	showContextMenu: delegate => { document.querySelector('#menu')!.textContent = delegate.getActions?.().map(action => action.label).join(', ') ?? ''; },
 	hideContextMenu: () => { },
@@ -89,6 +91,7 @@ let current: EditorPane | undefined;
 let activeInput: IResourceEditorInput | undefined;
 const active = resources.add(new Emitter<void>());
 services.registerInstance(IEditorService, {
+	_serviceBrand: undefined,
 	onDidActiveEditorChange: active.event, onDidVisibleEditorsChange: active.event,
 	get activeEditor() { return activeInput; }, get activeEditorPane() { return current; },
 	get visibleEditors() { return activeInput ? [activeInput] : []; }, get visibleEditorPanes() { return current ? [current] : []; },

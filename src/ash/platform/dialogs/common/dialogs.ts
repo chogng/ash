@@ -156,6 +156,7 @@ export function getDialogOutcome(request: DialogRequest, buttonIndex: number, ca
  * Implementations must observe `signal` and settle as cancelled after abort.
  */
 export interface IDialogHandler {
+	readonly _serviceBrand: undefined;
 	showDialog(
 		request: DialogRequest,
 		signal: AbortSignal,
@@ -164,6 +165,7 @@ export interface IDialogHandler {
 
 /** Window-scoped access to modal workbench dialogs. */
 export interface IDialogService {
+	readonly _serviceBrand: undefined;
 	readonly onWillShowDialog: Event<void>;
 	readonly onDidShowDialog: Event<void>;
 	info(message: string, detail?: string): Promise<void>;
@@ -180,6 +182,7 @@ export const IDialogService =
 
 /** Selects a file path for an editor Save As operation. */
 export interface IFileDialogService {
+	readonly _serviceBrand: undefined;
 	pickFolderAndOpen(options?: IPickAndOpenOptions): Promise<void>;
 	pickWorkspaceAndOpen(options?: IPickAndOpenOptions): Promise<void>;
 	pickFileToSave(defaultUri: URI): Promise<URI | undefined>;

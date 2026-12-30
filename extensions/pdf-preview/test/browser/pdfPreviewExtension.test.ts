@@ -31,6 +31,7 @@ test('Only the built-in PDF package registers the Agent Window file and attachme
 	using adapters = new AdapterManager();
 	using extensions = new AppServerExtensionService({
 		api: {
+			_serviceBrand: undefined,
 			list: async () => ({ generation: 1, diagnostics: [], extensions: [{ ...descriptor, sourceKind }] }),
 			resources: new ExtensionResourceLoaderService(request => readFile('extensions/pdf-preview/' + request.path)),
 		},

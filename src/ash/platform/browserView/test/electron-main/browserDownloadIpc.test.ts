@@ -7,6 +7,7 @@ import { browserDownloadsChannel } from '../../electron-main/browserDownloadIpc.
 test('download IPC accepts record IDs and rejects arbitrary filesystem operations', async () => {
 	const operations: string[] = [];
 	const service: IBrowserDownloadService = {
+		_serviceBrand: undefined,
 		onDidChange: Event.None, getState: async () => ({ directory: '/tmp', items: [] }),
 		configure: async () => { }, chooseDirectory: async () => undefined,
 		perform: async (id, action) => { operations.push(id + ':' + action); },

@@ -309,6 +309,7 @@ export interface IBackgroundShellSnapshot {
 
 /** Platform contract for creating and communicating with terminal processes. */
 export interface ITerminalProcessService {
+	readonly _serviceBrand: undefined;
 	/** Reads bounded snapshots without acquiring input, attaching a PTY, or retaining the process. */
 	backgroundShells?(source: IBackgroundShellSource, commandSessionId: string | undefined, signal: AbortSignal): Promise<IBackgroundShellSnapshot>;
 	stopBackgroundShell?(source: IBackgroundShellSource, commandSessionId: string): Promise<boolean>;

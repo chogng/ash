@@ -5,6 +5,8 @@ import { localize } from '../../../nls.js';
 import type { IMessageHistoryService, MessageHistoryEntry, MessageHistoryPage, MessageHistoryQuery, MessageHistorySubmission } from '../common/messageHistory.js';
 
 export class AppServerMessageHistoryService implements IMessageHistoryService {
+	declare readonly _serviceBrand: undefined;
+	readonly isAvailable = true;
 	constructor(private readonly client: AppServerProtocolClient) { }
 
 	async append(submission: MessageHistorySubmission): Promise<MessageHistoryEntry> {

@@ -20,6 +20,7 @@ export interface RemoteConnectionsOptions {
 
 /** Uses the shared Rust catalog while keeping connection startup in Electron Main. */
 export class RemoteConnections implements IRemoteConnectionApi {
+	declare readonly _serviceBrand: undefined;
 	readonly available = true;
 	private readonly runCommand: RunRemoteCommand;
 	private connectScheduled = false;

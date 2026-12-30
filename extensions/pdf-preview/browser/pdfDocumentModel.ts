@@ -81,7 +81,7 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 		private readonly input: IPdfEditorInput,
 		@IFileService private readonly files: IFileService,
 		@IPdfService private readonly pdf: IPdfService,
-		@IFileDialogService private readonly dialogs: Pick<IFileDialogService, 'showSaveDialog'>,
+		@IFileDialogService private readonly dialogs: Pick<IFileDialogService, '_serviceBrand' | 'showSaveDialog'>,
 	) {
 		super();
 		this._register(toDisposable(() => { this.lifetime.abort(); this.document?.dispose(); }));

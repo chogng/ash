@@ -51,6 +51,7 @@ export function projectFolders(project: ProjectSummary | Project): URI[] {
 
 /** The backend owns durable projects. Consumers retain only disposable UI projections. */
 export interface IProjectService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	list(scope: ProjectScope): Promise<readonly ProjectSummary[]>;
 	read(id: string, scope?: ProjectScope): Promise<Project>;

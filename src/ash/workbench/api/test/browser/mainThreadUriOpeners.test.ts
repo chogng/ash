@@ -40,6 +40,7 @@ function snapshot(incarnation = 1): ExtensionHostFleetSnapshot {
 }
 
 class ExtensionHost extends Disposable implements IExtensionHostApi {
+	declare readonly _serviceBrand: undefined;
 	public registerClientHandler(): { dispose(): void; } { throw new Error('Client calls are outside this fixture'); }
 	private readonly changed = this._register(new Emitter<number>());
 	private readonly connection = this._register(new Emitter<AppServerConnectionState>());
@@ -73,7 +74,7 @@ class Fixture extends DisposableStore {
 	constructor() {
 		super();
 		this.services.registerInstance(IExtensionHostApi, this.api);
-		this.services.registerInstance(IPreferencesService, { openSettings: async () => { }, openGlobalKeybindingSettings: async () => { }, openUserSettings: async () => { } });
+		this.services.registerInstance(IPreferencesService, { _serviceBrand: undefined, openSettings: async () => { }, openGlobalKeybindingSettings: async () => { }, openUserSettings: async () => { } });
 		this.services.get(IExternalUriOpenerService);
 		this.bridge = this.add(this.services.createInstance(MainThreadUriOpeners, 1_000));
 	}

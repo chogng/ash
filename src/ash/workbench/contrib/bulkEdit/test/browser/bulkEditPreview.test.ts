@@ -143,6 +143,7 @@ for (const outcome of ['accept', 'conflict', 'cancel', 'dispose', 'abort', 'repl
 		services.registerSingleton(IUriIdentityService, () => services.createInstance(UriIdentityService));
 		services.registerSingleton(IWorkingCopyFileService, () => services.createInstance(WorkingCopyFileService));
 		services.registerInstance(IDialogService, {
+			_serviceBrand: undefined,
 			onWillShowDialog: EventUtils.None, onDidShowDialog: EventUtils.None,
 			confirm: async () => ({ confirmed: true }),
 			info: async () => { }, warn: async () => { }, error: async () => { },
@@ -240,6 +241,7 @@ for (const outcome of ['accept', 'conflict', 'cancel', 'dispose', 'abort', 'repl
 }
 
 class PreviewTextModelService extends Disposable implements IFileTextModelService {
+	declare readonly _serviceBrand: undefined;
 	readonly onDidChangeEncoding = Event.None;
 	getEncodingSupport() { return undefined; }
 	hasPendingSaveRecovery(): boolean { return false; }
@@ -360,6 +362,7 @@ class PreviewFileService extends Disposable implements IFileSystemProvider {
 function emptyWorkingCopies(): IWorkingCopyService {
 	const emptyEvent = () => toDisposable(() => undefined);
 	return {
+		_serviceBrand: undefined,
 		onDidRegister: emptyEvent,
 		onDidUnregister: emptyEvent,
 		onDidChangeDirty: emptyEvent,

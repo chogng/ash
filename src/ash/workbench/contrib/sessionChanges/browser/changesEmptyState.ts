@@ -1,7 +1,7 @@
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
-import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { SessionsEmptyState, type ISessionsEmptyStateOptions } from '../../../browser/parts/sessions/sessionsEmptyState.js';
 import { Menus } from '../../sessions/browser/menus.js';
@@ -14,7 +14,7 @@ export class ChangesEmptyState extends Disposable {
 
 	constructor(
 		container: HTMLElement,
-		contextKeyService: IContextKeyService,
+		@IContextKeyService contextKeyService: IContextKeyService,
 		@IInstantiationService instantiation: IInstantiationService,
 	) {
 		super();

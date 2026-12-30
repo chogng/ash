@@ -30,6 +30,7 @@ interface AppServerUpdateReceiver {
 
 /** App Server transport adapter for server-ordered collaboration contract. */
 export class AppServerCollabService extends Disposable implements ICollabService {
+	declare readonly _serviceBrand: undefined;
 	private readonly connections = new Map<string, Set<AppServerUpdateReceiver>>();
 
 	constructor(private readonly api: ICollabApi, events: IServerEventApi) {

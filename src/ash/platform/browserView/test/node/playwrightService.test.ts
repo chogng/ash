@@ -47,6 +47,7 @@ suite('Playwright session lifetime', () => {
 			socket.addEventListener('message', receive);
 			using services = new InstantiationService();
 			services.registerInstance(IBrowserViewGroupService, {
+				_serviceBrand: undefined,
 				createGroup: async () => 'live-group', destroyGroup: async () => { socket.close(); },
 				onDynamicCDPMessage: () => messages.event, onDynamicDidDestroy: () => destroyed.event,
 				sendCDPMessage: async (_id, message) => {
@@ -103,6 +104,7 @@ suite('Playwright session lifetime', () => {
 		const destroyed = promiseWithResolvers<string>();
 		using services = new InstantiationService();
 		services.registerInstance(IBrowserViewGroupService, {
+			_serviceBrand: undefined,
 			createGroup: async () => { started.resolve(); return created.promise; },
 			destroyGroup: async id => { destroyed.resolve(id); },
 			onDynamicDidDestroy: () => Event.None,

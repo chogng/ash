@@ -7,6 +7,7 @@ import { Event } from '../../../base/common/event.js';
 
 export function createDisconnectedSyntaxApi(unavailable: UnavailableOperation): ISyntaxApi {
 	return {
+		_serviceBrand: undefined,
 		generation: 0,
 		isAvailable: false,
 		onDidChangeConnection: Event.None,
@@ -22,6 +23,7 @@ export function createDisconnectedSyntaxApi(unavailable: UnavailableOperation): 
 export function createAppServerSyntaxApi(connection: AppServerProtocolClient): ISyntaxApi {
 	let operation = 0;
 	return {
+		_serviceBrand: undefined,
 		get generation() { return connection.generation; },
 		get isAvailable() { return connection.state === 'ready'; },
 		onDidChangeConnection: (listener, thisArgs, disposables) => {

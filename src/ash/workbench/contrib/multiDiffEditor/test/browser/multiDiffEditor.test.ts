@@ -91,11 +91,12 @@ await import('../../../../../editor/contrib/diffEditorBreadcrumbs/browser/contri
 const { MultiDiffGoToFileAction } = await import('../../browser/multiDiffEditorActions.js');
 
 function registerMultiDiffTestServices(services: InstantiationService): InstantiationService {
-	if (!services.has(IDiffService)) services.registerInstance(IDiffService, { createComputationService: () => new PaneTestDiffComputationService() });
+	if (!services.has(IDiffService)) services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => new PaneTestDiffComputationService() });
 	if (!services.has(IEditorService)) services.registerInstance(IEditorService, { openEditor: async () => assert.fail('Unexpected editor open') } as unknown as IEditorService);
 	if (!services.has(IViewsService)) services.registerInstance(IViewsService, { focusView: async () => assert.fail('Unexpected view focus') } as unknown as IViewsService);
-	if (!services.has(IResourceIconRenderer)) services.registerInstance(IResourceIconRenderer, { onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
+	if (!services.has(IResourceIconRenderer)) services.registerInstance(IResourceIconRenderer, { _serviceBrand: undefined, onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
 	if (!services.has(IResourceLabelService)) services.registerInstance(IResourceLabelService, {
+		_serviceBrand: undefined,
 		createGroup: () => new ResourceLabels(DEFAULT_LABELS_CONTAINER, {
 			workspaceContextService: services.get(IWorkspaceContextService),
 			resourceIconRenderer: services.get(IResourceIconRenderer),
@@ -113,6 +114,7 @@ function registerMultiDiffTestServices(services: InstantiationService): Instanti
 
 function registerDialogs(services: InstantiationService, owner: DisposableStore, sourceResolver?: IMultiDiffSourceResolver): void {
 	services.registerInstance(IDialogService, {
+		_serviceBrand: undefined,
 		onWillShowDialog: Event.None,
 		onDidShowDialog: Event.None,
 		about: async () => { throw new Error('Unexpected about dialog'); },
@@ -170,6 +172,7 @@ test('Stanza multi-diff pane resolves visible comparisons and releases the compl
 	const seenLimits: number[] = [];
 	services.registerInstance(ITextModelResourceService, models);
 	services.registerInstance(IDiffService, {
+		_serviceBrand: undefined,
 		createComputationService: () => new PaneTestDiffComputationService(options => {
 			seenOptions.push(options.ignoreTrimWhitespace);
 			seenLimits.push(options.maxComputationTimeMs);
@@ -181,6 +184,7 @@ test('Stanza multi-diff pane resolves visible comparisons and releases the compl
 	services.registerInstance(IMenuService, menus);
 	services.registerInstance(IContextKeyService, contexts);
 	services.registerInstance(IContextMenuService, {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 		showContextMenu(options) { contextMenus.push(options.getActions!().map(action => action.label)); },
 		hideContextMenu() { },
@@ -438,6 +442,7 @@ test('collapsed snapshots cancel offscreen statistics and reuse only unchanged r
 	const requests: string[] = [];
 	const pending: AbortSignal[] = [];
 	services.registerInstance(IDiffService, {
+		_serviceBrand: undefined,
 		createComputationService: () => Object.assign(new PaneTestDiffComputationService(), {
 			async computeLineStatistics(_before: string, after: string, _options: IDocumentDiffProviderOptions, signal: AbortSignal) {
 				requests.push(after);
@@ -488,6 +493,7 @@ test('Multi-diff pane acquires text models as files enter the viewport and relea
 	const acquired: string[] = [];
 	const released: string[] = [];
 	const trackedModels: ITextModelResourceService = {
+		_serviceBrand: undefined,
 		async acquire(input: TextModelInput, signal: AbortSignal): Promise<TextModelReference> {
 			const reference = await models.acquire(input, signal);
 			acquired.push(input.resource.toString());
@@ -571,6 +577,7 @@ test('Multi-diff evicts unused snapshots, reloads them for navigation and bounds
 	const acquired: string[] = [];
 	const released: string[] = [];
 	const trackedModels: ITextModelResourceService = {
+		_serviceBrand: undefined,
 		async acquire(input: TextModelInput, signal: AbortSignal): Promise<TextModelReference> {
 			const reference = await models.acquire(input, signal);
 			acquired.push(input.resource.toString());
@@ -638,6 +645,7 @@ test('Multi-diff pane keeps available files open when one comparison fails to lo
 	const services = createCodeEditorServices(resources);
 	registerDialogs(services, resources);
 	const partialModels: ITextModelResourceService = {
+		_serviceBrand: undefined,
 		acquire: (input, signal) => input.resource.path.includes('/broken/')
 			? Promise.reject(new Error('Unavailable'))
 			: models.acquire(input, signal),
@@ -686,6 +694,7 @@ for (const cancellation of ['signal', 'clear'] as const) {
 		let deliver: ((reference: TextModelReference) => void) | undefined;
 		const requested: string[] = [];
 		const delayedModels: ITextModelResourceService = {
+			_serviceBrand: undefined,
 			acquire: async (input, signal) => {
 				requested.push(input.resource.toString());
 				if (input.resource.toString() !== originalInput.resource.toString()) return models.acquire(input, signal);
@@ -897,6 +906,7 @@ async function waitForPane(predicate: () => boolean): Promise<void> {
 }
 
 class BootstrapTextFiles implements ITextFileService {
+	declare readonly _serviceBrand: undefined;
 	readonly onDidSave = Event.None;
 	readonly onDidChangeFiles = () => ({ dispose() { }, [Symbol.dispose]() { } });
 
@@ -978,6 +988,7 @@ suite('Multi-diff extension source lifecycle', () => {
 	let acquired = 0;
 	let released = 0;
 	const tracked: ITextModelResourceService = {
+		_serviceBrand: undefined,
 		async acquire(input, signal) {
 			const reference = await models.acquire(input, signal);
 			acquired++;

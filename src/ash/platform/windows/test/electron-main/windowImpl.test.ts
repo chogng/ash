@@ -35,6 +35,7 @@ setup(() => {
 		return new ThemeMainService({
 			shouldUseDarkColors: false, shouldUseHighContrastColors: false, on: () => { }, removeListener: () => { },
 		}, {
+			_serviceBrand: undefined,
 			getItem: key => state.get(key), setItem: (key, value) => { state.set(key, value); }, removeItem: key => { state.delete(key); },
 			flush: async () => { }, close: async () => { },
 		});
@@ -48,6 +49,7 @@ setup(() => {
 	});
 	windowServices.registerInstance(IDialogMainService, dialogs);
 	lifecycle = new LifecycleMainService<TestWindow>(() => { }, () => { }, {
+		_serviceBrand: undefined,
 		getItem: () => undefined, setItem: () => { }, removeItem: () => { }, flush: async () => { }, close: async () => { },
 	}, 'test');
 	// The test host supplies the same domain contract with a synthetic window.

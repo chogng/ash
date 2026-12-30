@@ -8,6 +8,7 @@ const ignoredKey = 'extensionsAssistant/ignored_recommendations';
 
 /** Global user choices are stored once; workspace exclusions remain owned by their configuration files. */
 export class ExtensionIgnoredRecommendationsService extends Disposable implements IExtensionIgnoredRecommendationsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeIgnoredRecommendations = this.changed.event;
 	private readonly globalChanged = this._register(new Emitter<{ extensionId: string; isRecommended: boolean; }>());

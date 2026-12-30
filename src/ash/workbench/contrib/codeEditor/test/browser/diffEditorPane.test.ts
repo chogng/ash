@@ -373,6 +373,7 @@ for (const failedSide of ['original', 'modified'] as const) {
 			let sibling: ReturnType<typeof models.acquire> | undefined;
 			using pane = container.createInstance(DiffEditorPane, resourceStore, {
 				modelService: {
+					_serviceBrand: undefined,
 					acquire: (input: IResourceEditorInput, signal: AbortSignal) => {
 						const side = input.resource.path.includes('original') ? 'original' : 'modified';
 						started.push(side);
@@ -421,6 +422,7 @@ for (const phase of ['acquisition', 'computation']) {
 			const acquired: ITextModel[] = [];
 			using pane = container.createInstance(DiffEditorPane, resourceStore, {
 				modelService: {
+					_serviceBrand: undefined,
 					acquire: async (input: IResourceEditorInput, signal: AbortSignal) => {
 						const reference = await models.acquire(input, signal);
 						acquired.push(reference.model);
@@ -769,6 +771,7 @@ test('Diff collapse command toggles hidden unchanged regions and follows setting
 });
 
 class BootstrapTextFiles implements ITextFileService {
+	declare readonly _serviceBrand: undefined;
 	readonly onDidSave = Event.None;
 	readonly onDidChangeFiles = () => ({ dispose() { }, [Symbol.dispose]() { } });
 

@@ -103,6 +103,7 @@ export class QuickDiffEditorController extends Disposable implements IQuickDiffE
 
 /** Tracks the last focused Quick Diff-capable editor for commands and keybindings. */
 export class QuickDiffEditorControllerService extends Disposable implements IQuickDiffEditorControllerService {
+	declare readonly _serviceBrand: undefined;
 	private readonly controllers = new Set<IQuickDiffEditorController>();
 	private _activeController: IQuickDiffEditorController | undefined;
 

@@ -6,12 +6,10 @@ import type { URI } from '../../../../../base/common/uri.js';
 import { LocalChatSessionUri } from '../../../chat/common/model/chatUri.js';
 import { ChatView } from './chatView.js';
 import { ISessionsChatViewStateService } from './chatViewStateService.js';
-import { IChatService } from '../../../../services/chat/common/chatService.js';
 import { ISessionProviderScopeService } from '../sessionProviderScope.js';
 import { ChatWidgetModel, type ChatWidgetSelection, type IChatWidgetRequestHandler } from './chatWidgetModel.js';
 import { SessionInfoRail } from '../parts/sessionInfoRail.js';
 import type { ISessionsConversationPane } from '../parts/sessionView.js';
-import { ISessionsManagementService } from '../../common/sessionsManagement.js';
 import { ISessionsService } from '../sessionsService.js';
 import { ISessionContext } from '../../../../services/sessions/browser/sessionContext.js';
 import { NewChatInSessionWidget } from './newChatInSessionWidget.js';
@@ -42,8 +40,6 @@ export class NewChatView extends ChatView<NewChatWidget> implements ISessionsCon
 		container: HTMLElement,
 		options: INewChatViewOptions,
 		@ISessionProviderScopeService providerScopes: ISessionProviderScopeService,
-		@IChatService chatService: IChatService,
-		@ISessionsManagementService sessions: ISessionsManagementService,
 		@ISessionsChatViewStateService private readonly viewStateService: ISessionsChatViewStateService,
 	) {
 		const { selection, panelId, createNewSession, onDidChangeInfo } = options;
@@ -54,10 +50,10 @@ export class NewChatView extends ChatView<NewChatWidget> implements ISessionsCon
 				selection.kind === 'untitled' ? selection.session.providerId : undefined,
 			));
 			const view = scope.getOptional(ISessionsService);
-			const model = scope.createInstance(options.model ?? ChatWidgetModel, chatService, {
+			const model = scope.createInstance(options.model ?? ChatWidgetModel, {
 				selection, requestHandler: options.requestHandler,
 				recoverMissingThread: view?.recoverMissingThread.bind(view),
-			}, sessions);
+			});
 			try {
 				scope.registerInstance(ISessionContext, model);
 				const hosts = scope.getOptional(ISessionHostService);

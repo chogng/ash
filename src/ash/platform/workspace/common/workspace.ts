@@ -158,6 +158,7 @@ export interface IWorkspaceFoldersChangeEvent {
 
 /** Live workspace identity available to workbench contributions. */
 export interface IWorkspaceContextService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeWorkspace: Event<IWorkspaceChangeEvent>;
 	readonly onDidChangeWorkspaceFolders: Event<IWorkspaceFoldersChangeEvent>;
 	readonly onDidChangeWorkbenchState: Event<WorkbenchState>;

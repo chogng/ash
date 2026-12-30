@@ -7,9 +7,13 @@ import type { IApprovalEnvironmentService, ReviewEnvironmentDraft, ReviewEnviron
 
 /** Mechanical transport adapter; profile state and source verification stay in the backend. */
 export class AppServerApprovalEnvironmentService implements IApprovalEnvironmentService {
+	declare readonly _serviceBrand: undefined;
 	constructor(private readonly client: AppServerProtocolClient) { }
-	async read(scope: ReviewEnvironmentScope): Promise<ReviewEnvironmentProfile> {
-		return profile(await this.client.request(APP_SERVER_METHODS['approval/environment/read'], { scope }).catch(explain));
+	async open(resolveScope: () => Promise<ReviewEnvironmentScope | undefined>) {
+		const scope = await resolveScope();
+		if (!scope) return undefined;
+		const result = await this.client.request(APP_SERVER_METHODS['approval/environment/read'], { scope }).catch(explain);
+		return { scope, profile: profile(result) };
 	}
 	async scan(scope: ReviewEnvironmentScope, operationId: string, options: ReviewEnvironmentScanOptions, model?: ReviewEnvironmentModel): Promise<ReviewEnvironmentDraft> {
 		return draft(await this.client.request(APP_SERVER_METHODS['approval/environment/scan'], { scope, operationId, options, model }).catch(explain));

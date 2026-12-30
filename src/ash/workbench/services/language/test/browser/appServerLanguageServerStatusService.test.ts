@@ -248,6 +248,7 @@ test('language-server lifecycle is projected from the backend state machine', as
 });
 
 class FakeServerEvents implements IServerEventApi {
+	declare readonly _serviceBrand: undefined;
 	private listener: ((event: ServerNotification) => void) | undefined;
 	subscribe(listener: (event: ServerNotification) => void) { this.listener = listener; return { dispose: () => { this.listener = undefined; } }; }
 	fire(event: ServerNotification): void { this.listener?.(event); }
@@ -286,6 +287,7 @@ function createService(services: ReturnType<typeof workbenchInstantiationService
 	if (options.workspace) scope.registerInstance(IWorkspaceContextService, options.workspace);
 	else scope.registerSingleton(IWorkspaceContextService, () => new TestWorkspaceService({ id: 'empty', folders: [] }));
 	scope.registerInstance(ILanguageServerService, {
+		_serviceBrand: undefined,
 		onDidChangeConfig: Event.None,
 		readEnablement: async () => undefined,
 		setEnabled: async () => { throw new Error('Unexpected language server enablement change'); },
@@ -295,7 +297,7 @@ function createService(services: ReturnType<typeof workbenchInstantiationService
 		removeConfiguration: async () => { throw new Error('Configuration is outside this management fixture'); },
 	});
 	scope.registerInstance(IContextViewService, services.resources.add(new BrowserContextViewService(browserEnvironment.window.document.body)));
-	scope.registerInstance(IAccessibleViewService, { ...Disposable.None, show: () => true, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp() { } });
+	scope.registerInstance(IAccessibleViewService, { _serviceBrand: undefined, ...Disposable.None, show: () => true, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp() { } });
 	return scope.createInstance(AppServerLanguageServerStatusService);
 }
 

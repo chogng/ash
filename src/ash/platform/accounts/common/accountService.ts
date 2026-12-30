@@ -130,6 +130,7 @@ export interface AccountLoginCompletion {
 
 /** Frontend account state and provider-scoped authentication commands. */
 export interface IAccountService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeAccounts: Event<AccountState>;
 	readonly onDidCompleteLogin: Event<AccountLoginCompletion>;
 	read(): Promise<AccountState>;

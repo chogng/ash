@@ -53,6 +53,7 @@ export interface ExtensionHostFailure extends ExtensionRuntimeFailure {
  * the runtime implementation.
  */
 export interface IExtensionHostService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	readonly state: ExtensionHostState;
 	readonly currentSnapshot: ExtensionHostSnapshot;
 	readonly onDidChangeState: Event<ExtensionHostState>;

@@ -53,7 +53,7 @@ function services(
 	linkPresentation?: { service: ILinkPresentationService; hover: Pick<IHoverService, 'setupHover'>; },
 ): InstantiationService {
 	const instance = new InstantiationService(new ServiceCollection([IOpenerService, opener]));
-	instance.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', showContextMenu() { }, hideContextMenu() { }, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None });
+	instance.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', showContextMenu() { }, hideContextMenu() { }, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None });
 	instance.registerInstance(IAccessibilityService, { status: (message: string) => assert.fail(message) } as unknown as IAccessibilityService);
 	instance.registerInstance(IClipboardService, { writeText: () => assert.fail('Unexpected clipboard write') } as unknown as IClipboardService);
 	instance.registerInstance(INotificationService, { error: (error: unknown) => assert.fail(String(error)) } as unknown as INotificationService);
@@ -91,7 +91,7 @@ suite('Shared chat Markdown rendering', () => {
 	test('a streaming theme waits for the complete recipe before mounting the card', () => {
 		using scope = services();
 		const render = mock.fn(() => document.createElement('article'));
-		scope.registerInstance(IChatThemePreview, { renderThemeCard: render });
+		scope.registerInstance(IChatThemePreview, { _serviceBrand: undefined, renderThemeCard: render });
 		const source = '```ash-theme\n{"palette":["#abcdef"]}';
 		using part = scope.createInstance(ChatMarkdownContentPart, {
 			ownerDocument: document, markdown: source, fillInIncompleteTokens: true, synchronousInitialRender: true,

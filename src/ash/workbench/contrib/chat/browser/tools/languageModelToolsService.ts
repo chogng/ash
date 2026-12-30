@@ -164,6 +164,7 @@ class ToolCatalogView extends Disposable implements ILanguageModelToolCatalog {
 }
 
 export class LanguageModelToolsService extends ToolCatalogView implements ILanguageModelToolsService {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		@IAgentToolCatalogApi api: IAgentToolCatalogApi,
 		@IAppServerApi appServer: IAppServerApi,

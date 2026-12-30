@@ -26,6 +26,7 @@ export const IBrowserPasswordMainService = createDecorator<BrowserPasswordMainSe
 
 /** One profile vault; pages own transient submissions, and the application storage owns disk writes. */
 export class BrowserPasswordMainService extends Disposable implements IBrowserPasswordService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private turn: Promise<void> = Promise.resolve();

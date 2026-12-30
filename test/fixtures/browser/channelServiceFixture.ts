@@ -5,6 +5,7 @@ import type { ChannelMessage, ChannelMessageAction, DiscussionReference, Channel
 
 /** UI-only authority fixture. Persistence and cross-host authorization are tested against Rust/HTTP. */
 export class ChannelServiceFixture extends Disposable implements IChannelService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	busy = false;

@@ -33,6 +33,7 @@ import {
 } from '../../../../../../workbench/services/dialogs/common/dialogService.js';
 
 class TestDialogHandler implements IDialogHandler {
+	declare readonly _serviceBrand: undefined;
 	readonly calls: Array<{
 		readonly request: DialogRequest;
 		readonly signal: AbortSignal;

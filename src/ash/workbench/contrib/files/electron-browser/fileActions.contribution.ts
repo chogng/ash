@@ -21,6 +21,7 @@ export const REVEAL_IN_OS_COMMAND_ID = 'revealFileInOS';
 export const REVEAL_ACTIVE_FILE_IN_OS_COMMAND_ID = 'workbench.action.files.revealActiveFileInWindows';
 
 class DesktopFileDownloadService implements IDesktopFileDownloadService {
+	declare readonly _serviceBrand: undefined;
 	constructor(@IMainProcessService private readonly main: IMainProcessService) { }
 
 	save(name: string, transfer: (target: ILocalFileDownload) => Promise<void>): Promise<void> {

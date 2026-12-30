@@ -7,6 +7,7 @@ import type { IDocsService } from '../../contrib/docs/common/docs.js';
 /** Explicit fixtures for compositions without retained resources or document imports. */
 export function createTestArtifactCatalogService(): IArtifactCatalogService {
 	return {
+		_serviceBrand: undefined,
 		refresh: async () => { }, trackAccount: () => toDisposable(() => { }),
 		onDidChange: Event.None, files: [], loading: false, error: undefined,
 		observeSessionFiles: () => constObservable([]),
@@ -19,6 +20,7 @@ export function createTestArtifactCatalogService(): IArtifactCatalogService {
 
 export function createTestDocsService(): IDocsService {
 	return {
+		_serviceBrand: undefined,
 		onDidChange: Event.None, drafts: [], error: undefined,
 		refreshDrafts: async () => { },
 		recoverImports: async () => { }, isProfileDocumentPath: () => false,

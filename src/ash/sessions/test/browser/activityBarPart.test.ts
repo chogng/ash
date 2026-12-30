@@ -52,13 +52,13 @@ const { TestConfigurationService: WorkbenchConfigurationService } = await import
 test('Sessions common entry registers the shared speech service for unavailable capture hosts', async () => {
 	const { getSingletonServiceDescriptors } = await import('../../../platform/instantiation/common/extensions.js');
 	const { ServiceCollection } = await import('../../../platform/instantiation/common/serviceCollection.js');
-	const { IVoiceCodeTranscriptionBackendService } = await import('../../../platform/dictation/common/dictation.js');
+	const { IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService } = await import('../../../platform/dictation/common/dictation.js');
 	const { ISpeechService } = await import('../../../workbench/contrib/speech/common/speechService.js');
 	const registrations = getSingletonServiceDescriptors().filter(([id]) => id === ISpeechService);
 	assert.equal(registrations.length, 1);
 	const { IExtensionService } = await import('../../../workbench/services/extensions/common/extensionService.js');
 	using services = new InstantiationService(new ServiceCollection(...registrations, [IExtensionService, undefined], [IConfigurationService, undefined], [IContextKeyService, undefined]));
-	services.registerInstance(IVoiceCodeTranscriptionBackendService, undefined);
+	services.registerInstance(IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService);
 	const speech = services.get(ISpeechService);
 	assert.equal(speech.hasSpeechProvider, false);
 	await assert.rejects(speech.createSpeechToTextSession(CancellationToken.None), /No speech extension provider/);
@@ -130,6 +130,7 @@ test('New Chat is selected only while the current page shows a new draft', async
 	ownerDocument.body.replaceChildren();
 	const executedActions: string[] = [];
 	const contextMenu: IContextMenuService = {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom' as const,
 		onDidShowContextMenu: Event.None,
 		onDidHideContextMenu: Event.None,
@@ -229,7 +230,7 @@ test('navigation order survives a new window and includes new menu contributions
 	using configuration = new WorkbenchConfigurationService();
 	using contextViews = new BrowserContextViewService(document.body);
 	let shownActions: readonly IAction[] = [];
-	const contextMenu: IContextMenuService = { contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu(delegate) { shownActions = delegate.getActions!(); }, hideContextMenu() { } };
+	const contextMenu: IContextMenuService = { _serviceBrand: undefined, contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu(delegate) { shownActions = delegate.getActions!(); }, hideContextMenu() { } };
 	using hovers = new HoverService(configuration, contextViews, contextMenu);
 	using services = new InstantiationService();
 	services.registerInstance(IConfigurationService, configuration);
@@ -278,7 +279,7 @@ test('sidebar maturity stays with the navigation button as its contribution chan
 	using services = new InstantiationService();
 	using storage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'sidebar-maturity', flushInterval: 0 });
 	services.registerInstance(IStorageService, storage);
-	services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
+	services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
 	using menuServices = registerMenus(services);
 	const context = services.get(IContextKeyService);
 	const id = 'test.maturity';
@@ -308,7 +309,7 @@ test('sidebar maturity stays with the navigation button as its contribution chan
 test('sidebar order and visibility are scoped to each mode and restored in a new window', () => {
 	using configuration = new WorkbenchConfigurationService();
 	using contextViews = new BrowserContextViewService(document.body);
-	const menus: IContextMenuService = { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } };
+	const menus: IContextMenuService = { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } };
 	using hovers = new HoverService(configuration, contextViews, menus);
 	using services = new InstantiationService();
 	services.registerInstance(IConfigurationService, configuration);
@@ -358,7 +359,7 @@ test('workspace mode controls switch retained pages, bind shortcuts and show com
 	ownerDocument.body.replaceChildren();
 	using configuration = new WorkbenchConfigurationService();
 	using views = new BrowserContextViewService(ownerDocument.body);
-	const contextMenus: IContextMenuService = { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } };
+	const contextMenus: IContextMenuService = { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } };
 	const bindings = new Map([
 		[OPEN_AGENT_WINDOW_CHAT_MODE_COMMAND, resolveKeybinding(Keybinding.single(logicalKey('ArrowLeft', { ctrlKey: true, altKey: true })), OperatingSystem.Windows)],
 		[OPEN_AGENT_WINDOW_CODE_MODE_COMMAND, resolveKeybinding(Keybinding.single(logicalKey('ArrowRight', { ctrlKey: true, altKey: true })), OperatingSystem.Windows)],

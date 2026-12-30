@@ -6,6 +6,7 @@ import { NotificationsModel } from '../../../common/notifications.js';
 
 /** Window-scoped service; notification presentation belongs to the Workbench parts. */
 export class NotificationService extends Disposable implements INotificationService {
+	declare readonly _serviceBrand: undefined;
 	readonly model = this._register(new NotificationsModel());
 	private readonly filterChanges = this._register(new Emitter<void>());
 	readonly onDidChangeFilter = this.filterChanges.event;

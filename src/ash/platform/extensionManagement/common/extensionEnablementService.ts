@@ -6,6 +6,7 @@ import type { IExtensionIdentifier, IGlobalExtensionEnablementService } from './
 const disabledExtensionsKey = 'extensionsIdentifiers/disabled';
 
 export class GlobalExtensionEnablementService extends Disposable implements IGlobalExtensionEnablementService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changes = this._register(new Emitter<{ readonly source?: string; }>());
 	public readonly onDidChangeEnablement = this.changes.event;
 

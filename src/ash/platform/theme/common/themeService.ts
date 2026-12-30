@@ -202,6 +202,7 @@ export const noFileIconTheme: IFileIconTheme = Object.freeze({ hasFileIcons: fal
 
 /** Window-scoped access to the active frontend color theme. */
 export interface IThemeService {
+	readonly _serviceBrand: undefined;
 	readonly onDidColorThemeChange: Event<IColorTheme>;
 	readonly onDidProductIconThemeChange: Event<IProductIconTheme>;
 	readonly onDidFileIconThemeChange: Event<IFileIconTheme>;

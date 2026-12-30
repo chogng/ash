@@ -9,6 +9,7 @@ import { productLanguages } from '../../../../../../.build/desktop/localization/
 export type LocaleId = string;
 
 export interface ILocaleService {
+	readonly _serviceBrand: undefined;
 	readonly locale: LocaleId;
 	readonly whenReady: Promise<void>;
 	setLocale(languagePackItem: ILanguagePackItem): Promise<void>;

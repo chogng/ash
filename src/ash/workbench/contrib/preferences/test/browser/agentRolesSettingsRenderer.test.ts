@@ -66,13 +66,13 @@ class RolesFixture extends DisposableStore {
 		this.services.registerInstance(IContextKeyService, this.add(new ContextKeyService()));
 		this.services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => 'Accessibility help' } as unknown as IAccessibleViewService);
 		this.services.registerInstance(IContextViewService, this.add(new BrowserContextViewService(this.root)));
-		this.services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
+		this.services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
 		const section = getSettingsSections('workbench').find(section => section.id === AgentDefinitionsSettingsId);
 		assert.ok(section && 'model' in section);
 		const roles = this.add(this.services.createInstance(section.model));
 		const openResource = async (resource: URI) => { await this.services.get(IEditorService).openEditor({ resource }); };
 		this.form = this.add(this.services.createInstance(ManagementFormRenderer, { container: this.root, openResource }, roles, section.accessibleViewProviderId, section.accessibilityVerbositySettingId));
-		this.renderer = this.add(this.services.createInstance(SettingsRenderer, this.root, {}));
+		this.renderer = this.add(this.services.createInstance(SettingsRenderer, this.root, { onStatus() { } }));
 		this.add(this.renderer.registerPages([this.form]));
 		this.add(this.renderer.createTree(this.root, {
 			model: this.model, rootClassName: 'settings', groupClassName: 'settings-group', groupDescriptionClassName: 'settings-description', itemsClassName: 'settings-items',

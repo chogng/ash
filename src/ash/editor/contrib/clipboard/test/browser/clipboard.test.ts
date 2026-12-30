@@ -420,6 +420,7 @@ test('clipboard actions contribute the standard editor and simple-editor menu co
 });
 
 class MemoryClipboardService implements IClipboardServiceContract {
+	declare readonly _serviceBrand: undefined;
 	triggerPaste(_targetWindowId: number): Promise<void> | undefined { return undefined; }
 	async read(): Promise<readonly { type: string; data: Uint8Array; }[]> { return [{ type: 'text/plain', data: new TextEncoder().encode(await this.readText()) }]; }
 	async readFindText(): Promise<string> { return ''; }
@@ -436,6 +437,7 @@ class MemoryClipboardService implements IClipboardServiceContract {
 }
 
 class DeferredClipboardService implements IClipboardServiceContract {
+	declare readonly _serviceBrand: undefined;
 	triggerPaste(_targetWindowId: number): Promise<void> | undefined { return undefined; }
 	async read(): Promise<readonly { type: string; data: Uint8Array; }[]> { return [{ type: 'text/plain', data: new TextEncoder().encode(await this.readText()) }]; }
 	async readFindText(): Promise<string> { return ''; }

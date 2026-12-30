@@ -23,6 +23,7 @@ type TestCatalog = Omit<AgentToolCatalog, 'sourceGroups'> & {
 test('tool inventory, draft and bound pickers request distinct backend catalogs', async () => {
 	const reads: unknown[] = [];
 	using service = new LanguageModelToolsService({
+		_serviceBrand: undefined,
 		isAvailable: true,
 		onDidChangeTools: Event.None,
 		read: async (session, target) => {
@@ -44,6 +45,7 @@ test('a Session invalidation refreshes only its catalog and keeps the Composer t
 	const reads: (string | undefined)[] = [];
 	let mcpEnabled = true;
 	using service = new LanguageModelToolsService({
+		_serviceBrand: undefined,
 		isAvailable: true,
 		onDidChangeTools: invalidated.event,
 		read: async sessionId => {
@@ -89,6 +91,7 @@ test('Tool catalog service requires its transport API and reads current backend 
 	};
 	let reads = 0;
 	services.registerInstance(IAgentToolCatalogApi, {
+		_serviceBrand: undefined,
 		isAvailable: true,
 		onDidChangeTools: Event.None,
 		read: async () => { reads++; return catalog; },
@@ -127,6 +130,7 @@ test('Tool catalog read failures propagate and a later read can recover', async 
 	services.registerInstance(IAppServerApi, createDisconnectedAppServerApi(unavailableOperation));
 	let fail = true;
 	services.registerInstance(IAgentToolCatalogApi, {
+		_serviceBrand: undefined,
 		isAvailable: true,
 		onDidChangeTools: Event.None,
 		read: async () => {
@@ -157,6 +161,7 @@ test('Backend invalidation refreshes the single catalog and collapses changes du
 	});
 	let reads = 0;
 	using service = new LanguageModelToolsService({
+		_serviceBrand: undefined,
 		isAvailable: true, onDidChangeTools: invalidated.event,
 		read: async () => { reads++; return reads === 2 ? late.p : catalog(reads === 1 ? 'first' : 'current'); },
 	}, createDisconnectedAppServerApi(unavailableOperation));
@@ -238,7 +243,7 @@ for (const retire of ['disconnect', 'dispose'] as const) {
 		using changed = new Emitter<'ready' | 'crashed'>();
 		const pending = new DeferredPromise<TestCatalog>();
 		let reads = 0;
-		using service = new LanguageModelToolsService({ isAvailable: true, onDidChangeTools: Event.None, read: () => { reads++; return pending.p; } }, {
+		using service = new LanguageModelToolsService({ _serviceBrand: undefined, isAvailable: true, onDidChangeTools: Event.None, read: () => { reads++; return pending.p; } }, {
 			...createDisconnectedAppServerApi(unavailableOperation),
 			onConnectionState: listener => changed.event(listener),
 		});
@@ -265,6 +270,7 @@ test('Tool sets observe actual snapshot replacement and a retired connection can
 		toolSets: [], profiles: [], sourceGroups: [{ id: 'directory', source: 'local', sourceId: '', tools: [name] }],
 	});
 	using service = new LanguageModelToolsService({
+		_serviceBrand: undefined,
 		isAvailable: true,
 		onDidChangeTools: Event.None,
 		read: async () => { reads++; return reads === 2 ? pending.p : catalog(reads === 1 ? 'first' : 'current'); },
@@ -293,6 +299,7 @@ test('Tool sets observe actual snapshot replacement and a retired connection can
 
 test('Capability sets compose catalog members without changing provider references', async () => {
 	using service = new LanguageModelToolsService({
+		_serviceBrand: undefined,
 		isAvailable: true, onDidChangeTools: Event.None,
 		read: async () => ({
 			tools: [

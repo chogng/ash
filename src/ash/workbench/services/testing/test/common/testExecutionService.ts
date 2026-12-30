@@ -5,6 +5,7 @@ import { type ITestExecutionService, type TestDebugLaunch, type TestItem, type T
 
 /** Controlled backend boundary; notifications intentionally precede start responses. */
 export class TestExecutionService extends Disposable implements ITestExecutionService {
+	declare readonly _serviceBrand: undefined;
 	readonly updates = this._register(new Emitter<TestUpdate>());
 	readonly disconnected = this._register(new Emitter<void>());
 	readonly onDidUpdate = this.updates.event;

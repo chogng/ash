@@ -44,6 +44,7 @@ export interface PluginCatalogView {
 }
 
 export interface IPluginManagementService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<number>;
 	list(): Promise<PluginCatalogView>;
 	/** Path is relative to the selected authorized directory; installation does not activate it. */

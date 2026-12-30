@@ -6,6 +6,7 @@ export const ISnippetsService = createDecorator<ISnippetsService>('snippetServic
 
 /** Owns the active snippet definitions independently of their completion consumers. */
 export interface ISnippetsService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	getSnippetsSync(languageId: string): Snippet[];
 }

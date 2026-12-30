@@ -179,6 +179,7 @@ test('Start Plan choices send separate region login methods', async () => {
 
 function accountFixture(state: AccountState, operations: string[]): IAccountService {
 	return {
+		_serviceBrand: undefined,
 		readRateLimits: async () => { throw new Error('Unexpected subscription limit query'); },
 		onDidChangeAccounts: Event.None,
 		onDidCompleteLogin: Event.None,
@@ -214,6 +215,7 @@ class AccountActionEnvironment extends Disposable {
 }
 
 class TestQuickInputService implements IQuickInputService {
+	declare readonly _serviceBrand: undefined;
 	readonly pick = quickInputServiceTestControls.pick;
 	readonly quickAccess = quickInputServiceTestControls.quickAccess;
 	readonly onShow = quickInputServiceTestControls.onShow;

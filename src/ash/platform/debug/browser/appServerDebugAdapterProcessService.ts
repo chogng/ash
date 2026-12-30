@@ -8,6 +8,8 @@ import { localize } from '../../../nls.js';
 
 /** App Server adapter for App Server-owned DAP processes. */
 export class AppServerDebugAdapterProcessService implements IDebugAdapterProcessService {
+	declare readonly _serviceBrand: undefined;
+	readonly isAvailable = true;
 	private readonly sessions = new Map<string, { readonly sessionId: string; readonly dirId?: string; }>();
 	constructor(private readonly connection: AppServerProtocolClient, private readonly appServer: IAppServerApi) { }
 

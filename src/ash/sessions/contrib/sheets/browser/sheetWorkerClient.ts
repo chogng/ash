@@ -80,13 +80,14 @@ export const ISheetWorkerStartup = createServiceIdentifier<SheetWorkerStartup>('
 /** Start loading the runtime alongside the draft. The spare owns no worksheet
  * data and expires if the editor only needs local calculation. */
 export class SheetWorkerStartup extends Disposable {
+	declare readonly _serviceBrand: undefined;
 	private readonly spare = this._register(new MutableDisposable<SheetPort>());
 	private readonly expiry = this._register(new RunOnceScheduler(() => this.spare.clear(), 30_000));
 	readonly onWillReleaseWorkers: Event<void>;
 
 	constructor(
 		@IWebWorkerService private readonly workers: IWebWorkerService,
-		@ILifecycleService lifecycle: Pick<ILifecycleService, 'onDidRetainWindow'>,
+		@ILifecycleService lifecycle: Pick<ILifecycleService, '_serviceBrand' | 'onDidRetainWindow'>,
 	) {
 		super();
 		this.onWillReleaseWorkers = lifecycle.onDidRetainWindow ?? Event.None;

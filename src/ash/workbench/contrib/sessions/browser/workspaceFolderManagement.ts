@@ -13,6 +13,7 @@ export const ISessionsWorkspaceContextService = createServiceIdentifier<ISession
 
 /** Host workspace and publication of the Explorer's window-local workspace projection. */
 export interface ISessionsWorkspaceContextService {
+	readonly _serviceBrand: undefined;
 	getHostWorkspace(): IWorkspace;
 	bindLocalWorkspaceFolder?(folder: IWorkspaceFolder): Promise<boolean>;
 	updateWorkspace(workspace: IWorkspace, resolvedWorkspace?: Promise<IWorkspace>): void;

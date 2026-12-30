@@ -30,17 +30,17 @@ const manifest = { ashFrontend: { capabilities: { 'git.repository': { methods: {
 function fixture(sourceKind = 'builtIn', request?: IExtensionBackendApi['request'], progress?: IProgressService, editor?: ICodeEditor, editorPart?: IEditorPart, recovery?: IAppServerConnectionRecovery) {
 	const calls: { method: string; params: unknown; }[] = [];
 	const extensions = { list: async () => ({ extensions: [{ id: 'ash.git', sourceKind, manifestJson: JSON.stringify(manifest) }] }) } as unknown as IExtensionApi;
-	const backend = { request: async (method, params, signal) => { calls.push({ method, params }); if (request) return request(method, params, signal); return { revision: 1, git: { autofetch: 'off', autofetchPeriod: 180 }, gitConfigured: true, providers: { token: 'private' } }; } } satisfies IExtensionBackendApi;
-	const connection = { isAvailable: true, getConnectionState: async () => 'ready', getSlashCommands: async () => [], connectionGeneration: 1, onConnectionState: Event.None, recovery } satisfies IAppServerApi;
+	const backend = { _serviceBrand: undefined, request: async (method, params, signal) => { calls.push({ method, params }); if (request) return request(method, params, signal); return { revision: 1, git: { autofetch: 'off', autofetchPeriod: 180 }, gitConfigured: true, providers: { token: 'private' } }; } } satisfies IExtensionBackendApi;
+	const connection = { _serviceBrand: undefined, isAvailable: true, getConnectionState: async () => 'ready', getSlashCommands: async () => [], connectionGeneration: 1, onConnectionState: Event.None, recovery } satisfies IAppServerApi;
 	const notifications = new Emitter<ServerNotification>();
-	const events: IServerEventApi = { subscribe: listener => notifications.event(listener) };
+	const events: IServerEventApi = { _serviceBrand: undefined, subscribe: listener => notifications.event(listener) };
 	const folders = recovery ? [{ id: 'fixture', name: 'Workspace', uri: URI.file('/workspace') }] : [];
 	const workspace = { getWorkspace: () => ({ folders }), onDidChangeWorkspace: Event.None } as unknown as IWorkspaceContextService;
 	const configurationChanges = new Emitter<IConfigurationChangeEvent>();
 	const configuration = { onDidChangeConfiguration: configurationChanges.event } as unknown as IConfigurationService;
 	const editors = editorPart ?? { activeGroup: { activeInput: { resource: URI.file('/file.ts') } }, groups: [{ inputs: [{ resource: URI.file('/file.ts') }] }], onDidChangeEditors: Event.None } as unknown as IEditorPart;
 	const codeEditors = { listCodeEditors: () => editor ? [editor] : [], onCodeEditorAdd: Event.None, onCodeEditorRemove: Event.None } as unknown as ICodeEditorService;
-	return { bridge: new MainThreadExtensionBackend(extensions, backend, connection, events, workspace, configuration, progress ?? { withProgress: async (_options, task) => task({ report() { } }) }, editors, codeEditors), calls, notifications, configurationChanges };
+	return { bridge: new MainThreadExtensionBackend(extensions, backend, connection, events, workspace, configuration, progress ?? { _serviceBrand: undefined, withProgress: async (_options, task) => task({ report() { } }) }, editors, codeEditors), calls, notifications, configurationChanges };
 }
 
 test('Git discovery observes directory recovery even when the protocol connection stays ready', async () => {

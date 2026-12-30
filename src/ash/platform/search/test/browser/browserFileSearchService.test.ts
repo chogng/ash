@@ -10,7 +10,7 @@ import { isCancellationError } from '../../../../base/common/errors.js';
 
 const folder = { target: { type: 'workspace' as const, dirId: 'browser-folder' }, resource: URI.file('/@browser/granted') };
 
-const workspace = { onDidChangeWorkspace: Event.None, onDidChangeWorkspaceFolders: Event.None };
+const workspace = { _serviceBrand: undefined, onDidChangeWorkspace: Event.None, onDidChangeWorkspaceFolders: Event.None };
 const fileEvents = {
 	onDidChangeFiles: Event.None,
 	onDidChangeFileSystemProviderRegistrations: Event.None,
@@ -23,6 +23,7 @@ test('browser fuzzy rankings reuse the eligible inventory, respect grants and ex
 	let reads = 0;
 	let granted = true;
 	using service = new BrowserFileSearchService({
+		_serviceBrand: undefined,
 		...fileEvents, onDidChangeFiles: changes.event,
 		async stat(resource) { if (!granted) throw new Error('revoked'); return fileEvents.stat(resource); },
 		async readDirectory(directory) {
@@ -47,6 +48,7 @@ test('browser fuzzy results expire with workspace scope and only four exact rank
 	let reads = 0;
 	let watches = 0;
 	using service = new BrowserFileSearchService({
+		_serviceBrand: undefined,
 		...fileEvents,
 		watch() { watches++; return toDisposable(() => { watches--; }); },
 		async readDirectory(directory) {
@@ -67,6 +69,7 @@ test('browser fuzzy results expire with workspace scope and only four exact rank
 
 test('browser path discovery filters before truncation without reading file contents', async () => {
 	using service = new BrowserFileSearchService({
+		_serviceBrand: undefined,
 		...fileEvents,
 		async readDirectory(directory) {
 			const entries: [string, FileKind][] = directory.path === folder.resource.path ? [['root.txt', FileKind.File], ['src', FileKind.Directory]] : [['中文.txt', FileKind.File], ['skip.txt', FileKind.File], ['link.txt', FileKind.SymbolicLink]];
@@ -84,6 +87,7 @@ test('browser path discovery stops a superseded directory scan', async () => {
 	const controller = new AbortController();
 	let reads = 0;
 	using service = new BrowserFileSearchService({
+		_serviceBrand: undefined,
 		...fileEvents,
 		async readDirectory(directory) {
 			reads++;
@@ -97,6 +101,7 @@ test('browser path discovery stops a superseded directory scan', async () => {
 
 test('browser fuzzy discovery ranks before truncation and matches case and Unicode', async () => {
 	using service = new BrowserFileSearchService({
+		_serviceBrand: undefined,
 		...fileEvents,
 		async readDirectory(directory) {
 			return ['a_l_p_h_a.bin', 'ALPHA.bin', '中文.bin'].map(name => ({ resource: URI.joinPath(directory, name), name, kind: FileKind.File }));
@@ -112,6 +117,7 @@ test('browser fuzzy discovery skips generated directories and stops cancelled sc
 	const controller = new AbortController();
 	const visited: string[] = [];
 	using service = new BrowserFileSearchService({
+		_serviceBrand: undefined,
 		...fileEvents,
 		async readDirectory(directory) {
 			visited.push(directory.path);
@@ -126,6 +132,7 @@ test('browser fuzzy discovery skips generated directories and stops cancelled sc
 
 test('browser fuzzy discovery uses strongest matches, all tokens and deterministic path ties', async () => {
 	using service = new BrowserFileSearchService({
+		_serviceBrand: undefined,
 		...fileEvents,
 		async readDirectory(directory) {
 			return ['a--xb-two.ts', 'a---ab-two.ts', 'a---ab-one.ts', 'ab-other.ts'].map(name => ({ resource: URI.joinPath(directory, name), name, kind: FileKind.File }));
@@ -135,6 +142,7 @@ test('browser fuzzy discovery uses strongest matches, all tokens and determinist
 	assert.deepEqual(result.matches.map(item => item.path), ['a---ab-two.ts']);
 	assert.equal(result.totalMatches, 2);
 	using tied = new BrowserFileSearchService({
+		_serviceBrand: undefined,
 		...fileEvents,
 		async readDirectory(directory) {
 			return ['ab-z.ts', 'ab-a.ts'].map(name => ({ resource: URI.joinPath(directory, name), name, kind: FileKind.File }));
@@ -145,6 +153,7 @@ test('browser fuzzy discovery uses strongest matches, all tokens and determinist
 
 test('browser filename filters intersect before glob limiting and fuzzy ranking', async () => {
 	using service = new BrowserFileSearchService({
+		_serviceBrand: undefined,
 		...fileEvents,
 		async readDirectory(directory) {
 			const entries: [string, FileKind][] = directory.path === folder.resource.path

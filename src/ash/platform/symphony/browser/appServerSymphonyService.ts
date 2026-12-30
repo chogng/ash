@@ -11,6 +11,8 @@ import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
 import type { SymphonyIssueEditor, SymphonyIssueTarget, SymphonyIssueUpdate, SymphonyIssueSettingChange, SymphonyAutomation, SymphonyTaskTarget, ISymphonyBackend, ISymphonyProjectCatalog, SymphonyConversation, SymphonyControl, SymphonyDisplayOptions, SymphonyProjectDetails, SymphonyProjectRecord, SymphonySnapshot, SymphonySubmitMode, SymphonyPullTarget, SymphonyWorkflow } from '../common/symphonyService.js';
 
 export class AppServerSymphonyService extends Disposable implements ISymphonyBackend {
+	declare readonly _serviceBrand: undefined;
+	readonly isAvailable = true;
 	private readonly changed = this._register(new Emitter<void>());
 	private readonly catalog: AppServerSymphonyProjects;
 	public readonly onDidChange = this.changed.event;

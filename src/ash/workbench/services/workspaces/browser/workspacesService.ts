@@ -11,6 +11,7 @@ import { basename } from '../../../../base/common/resources.js';
 
 /** Browser history stays in the browser profile; Desktop uses its Main-process owner. */
 export class BrowserWorkspacesService extends Disposable implements IWorkspacesService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeRecentlyOpened = this.changed.event;
 	private recentlyOpened: IRecentlyOpened;

@@ -9,6 +9,7 @@ export interface IScreenshotToolOptions {
 
 /** Owns Ash's frozen-desktop selection and annotation workflow; hosts only present its view. */
 export interface IScreenshotToolService {
+	readonly _serviceBrand: undefined;
 	readonly isSupported: boolean;
 	readonly accessibilityHelp: string;
 	/** Only an explicit attachment returns pixels to the caller. Copy, save, pin and cancel finish in the tool. */

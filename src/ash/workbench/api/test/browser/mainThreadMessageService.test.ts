@@ -18,7 +18,7 @@ import { MainThreadMessageService } from '../../browser/mainThreadMessageService
 function createServices(): InstantiationService {
 	const services = new InstantiationService();
 	services.registerSingleton(INotificationService, () => new TestNotificationService());
-	services.registerSingleton(ICommandService, () => services.createInstance(CommandService));
+	services.registerSingleton(ICommandService, () => new CommandService(services));
 	services.registerInstance(IExtensionApi, {
 		list: async () => ({ generation: 1, diagnostics: [], extensions: [{ id: 'fixture.git', displayName: 'Git' }] }),
 	} as unknown as import('../../../../platform/extensions/common/extensionApi.js').IExtensionApi);
@@ -91,6 +91,7 @@ test('extension notifications resolve manifest source labels in the client langu
 	});
 	Object.assign(services.get(IExtensionApi), {
 		resources: {
+			_serviceBrand: undefined,
 			readExtensionResourceBytes: async () => { throw new Error('Unused binary resource'); },
 			readExtensionResource: async uri => {
 				if (extensionResourceRequest(uri)?.path === 'package.nls.zh-cn.json') {

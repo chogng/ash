@@ -4,6 +4,7 @@ import type { IPartsSplash } from '../../../../platform/theme/common/themeServic
 import { ISplashStorageService, browserSplashStorageKey } from './splash.js';
 
 class BrowserSplashStorageService implements ISplashStorageService {
+	declare readonly _serviceBrand: undefined;
 	constructor(@ILayoutService private readonly layoutService: ILayoutService) { }
 
 	async saveWindowSplash(splash: IPartsSplash): Promise<void> {

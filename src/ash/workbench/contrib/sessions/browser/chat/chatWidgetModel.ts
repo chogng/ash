@@ -1,4 +1,4 @@
-import { getSessionById, type ISessionsManagementService, hasSelectedCodeWorkspace } from '../../common/sessionsManagement.js';
+import { getSessionById, ISessionsManagementService, hasSelectedCodeWorkspace } from '../../common/sessionsManagement.js';
 import { IConversationTaskResults } from './conversationTaskResults.js';
 import { SessionEditorHost } from '../../../../services/sessions/browser/sessionHost.js';
 import { SessionModelSelection } from './sessionModelSelection.js';
@@ -12,7 +12,7 @@ import { ChatInteractivity, isInlineFollowUp } from '../../../../services/sessio
 import { findLast, findLastIdx } from '../../../../../base/common/arraysFind.js';
 import { equals } from '../../../../../base/common/arrays.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
-import { ChatHistoryAnchorError, ChatRequestQueueKind, ChatThreadNotFoundError, isTaskSlashCommand, type ChatContextUsage, type AgentInteractionDecision, type ChatAgent, type ChatSubmissionOptions, type IChatService, type ModelCatalogEntry, type SkillSelectorDefinition, type SlashCommandDefinition, type TaskSlashCommandName, type Thread, type ThreadGoal, type ThreadTranscriptEntry, type ThreadTranscriptUpdateEnvelope, type ThreadUpdateEnvelope, type Turn, type TurnInteraction, type ApprovalMode, type ThreadHistoryBoundary, type ThreadRead, type ThreadSnapshotHistory } from '../../../../services/chat/common/chatService.js';
+import { ChatHistoryAnchorError, ChatRequestQueueKind, ChatThreadNotFoundError, isTaskSlashCommand, type ChatContextUsage, type AgentInteractionDecision, type ChatAgent, type ChatSubmissionOptions, IChatService, type ModelCatalogEntry, type SkillSelectorDefinition, type SlashCommandDefinition, type TaskSlashCommandName, type Thread, type ThreadGoal, type ThreadTranscriptEntry, type ThreadTranscriptUpdateEnvelope, type ThreadUpdateEnvelope, type Turn, type TurnInteraction, type ApprovalMode, type ThreadHistoryBoundary, type ThreadRead, type ThreadSnapshotHistory } from '../../../../services/chat/common/chatService.js';
 import { isCodeWorkflowSlashCommand } from '../../../chat/common/slashCommands.js';
 import { updateAdvisorConfig } from '../../../../services/chat/common/advisor.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
@@ -110,6 +110,7 @@ interface IChatWidgetModelOptions {
  * entries arrive already assembled by App Server and are applied by stable ID.
  */
 export class ChatWidgetModel extends Disposable {
+	declare readonly _serviceBrand: undefined;
 	protected readonly chatService: IChatService;
 	private readonly sessionService: ISessionsManagementService;
 	private readonly resourceProtection?: SessionResourceProtection;
@@ -246,7 +247,45 @@ export class ChatWidgetModel extends Disposable {
 		return composer?.generation === this.composerGeneration && composer.threadId === this.threadId ? composer.untitledSessionId : undefined;
 	}
 
-	constructor(chatService: IChatService, { selection, requestHandler, discoverAgentChoices, recoverMissingThread }: IChatWidgetModelOptions, sessionService: ISessionsManagementService, @IPromptsService private readonly skills: IPromptsService, @ILanguageModelsService private readonly languageModels: ILanguageModelsService, @IAgentExecutionSettingsService private readonly execution: IAgentExecutionSettingsService, @IConfigurationService private readonly configuration: IConfigurationService, @IStorageService private readonly storage: IStorageService, @ICommandService private readonly reviewCommands: ICommandService, @IContextKeyService private readonly contextKeys?: IContextKeyService, @IInstantiationService services?: IInstantiationService) {
+	constructor(
+		options: IChatWidgetModelOptions,
+		chatService: IChatService,
+		sessionService: ISessionsManagementService,
+		skills: IPromptsService,
+		languageModels: ILanguageModelsService,
+		execution: IAgentExecutionSettingsService,
+		configuration: IConfigurationService,
+		storage: IStorageService,
+		reviewCommands: ICommandService,
+		contextKeys?: IContextKeyService,
+		services?: IInstantiationService,
+	);
+	constructor(
+		options: IChatWidgetModelOptions,
+		chatService: IChatService,
+		sessionService: ISessionsManagementService,
+		skills: IPromptsService,
+		languageModels: ILanguageModelsService,
+		execution: IAgentExecutionSettingsService,
+		configuration: IConfigurationService,
+		storage: IStorageService,
+		reviewCommands: ICommandService,
+		contextKeys: IContextKeyService,
+		services: IInstantiationService,
+	);
+	constructor(
+		{ selection, requestHandler, discoverAgentChoices, recoverMissingThread }: IChatWidgetModelOptions,
+		@IChatService chatService: IChatService,
+		@ISessionsManagementService sessionService: ISessionsManagementService,
+		@IPromptsService private readonly skills: IPromptsService,
+		@ILanguageModelsService private readonly languageModels: ILanguageModelsService,
+		@IAgentExecutionSettingsService private readonly execution: IAgentExecutionSettingsService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
+		@IStorageService private readonly storage: IStorageService,
+		@ICommandService private readonly reviewCommands: ICommandService,
+		@IContextKeyService private readonly contextKeys?: IContextKeyService,
+		@IInstantiationService services?: IInstantiationService,
+	) {
 		super();
 		this.chatService = chatService;
 		const agentSessions = services?.getOptional(IAgentSessionService);

@@ -29,6 +29,7 @@ import { registerOpenAgentsWindowCommand } from '../../electron-browser/openAgen
 import { OpenAgentsWindowSystemWideKeybindingTip } from '../../electron-browser/openAgentsWindowKeybindingTip.js';
 
 class TestKeybindingService extends Disposable implements IKeybindingService {
+	declare readonly _serviceBrand: undefined;
 	public enableKeybindingHoldMode(): Promise<void> | undefined { return undefined; }
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidUpdateKeybindings = this.changed.event;
@@ -74,6 +75,7 @@ class Fixture extends Disposable {
 		super();
 		this.resource.bindings = bindings;
 		const host: INativeHostApi = {
+			_serviceBrand: undefined,
 			onDidSuspendOS: () => ({ dispose() { } }),
 			onDidResumeOS: () => ({ dispose() { } }),
 			showToast: async () => ({ supported: false, clicked: false }),
@@ -157,6 +159,7 @@ class Fixture extends Disposable {
 		const tips = this._register(this.services.createInstance(ChatTipService));
 		this.services.registerInstance(IChatTipService, tips);
 		this.services.registerInstance(IKeybindingEditingService, {
+			_serviceBrand: undefined,
 			addKeybinding: async (item, key, when, systemWide) => {
 				assert.equal(item.command, OPEN_AGENTS_WINDOW_COMMAND_ID);
 				assert.equal(systemWide, true);

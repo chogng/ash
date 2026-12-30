@@ -18,8 +18,8 @@ export class SessionBackgroundActivitiesControl extends Disposable {
 	private owner: string | undefined;
 
 	constructor(
-		container: HTMLElement,
 		private readonly model: ChatWidgetModel,
+		container: HTMLElement,
 		@IChatSessionNavigationService private readonly navigation: IChatSessionNavigationService,
 		@INotificationService private readonly notifications: INotificationService,
 	) {

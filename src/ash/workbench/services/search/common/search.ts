@@ -10,6 +10,7 @@ export const ISearchService = createDecorator<ISearchService>('searchService');
 export const enum SearchProviderType { file }
 
 export interface ISearchService {
+	readonly _serviceBrand: undefined;
 	registerSearchResultProvider(scheme: string, type: SearchProviderType, provider: ISearchResultProvider): IDisposable;
 	fileSearch(query: IFileQuery, token?: CancellationToken): Promise<ISearchComplete>;
 	textSearch(query: ITextQuery, token?: CancellationToken, onProgress?: (result: ISearchProgressItem) => void): Promise<ISearchComplete>;

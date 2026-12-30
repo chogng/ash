@@ -77,7 +77,7 @@ function fixture(overrides: Partial<IGitHubService> = {}, gitOverrides: Partial<
 	const catalog: ISession[] = [session];
 	const base = createDisconnectedRendererApi();
 	const host: IWorkbenchHost = {
-		...base, github, events: { subscribe: hostEvents.event },
+		...base, github, events: { _serviceBrand: undefined, subscribe: hostEvents.event },
 		localGit: {
 			...base.localGit, readRepositoryContexts: async () => Promise.all(git.repositories.map(async repository => ({
 				id: repository.id, label: repository.label, path: repository.path, rootPath: repository.root.fsPath,
@@ -216,7 +216,7 @@ suite('Session GitHub associations', () => {
 		try {
 			const host: IWorkbenchHost = {
 				...context.host,
-				events: { subscribe: Event.None },
+				events: { _serviceBrand: undefined, subscribe: Event.None },
 				github: {
 					...context.host.github, onDidChangeSessionPullRequests: changed.event,
 					listSessionPullRequests: async id => { calls.push(`remote:list:${id}`); return []; },
@@ -256,7 +256,7 @@ suite('Session GitHub associations', () => {
 		const writes: string[] = [];
 		using context = fixture({ attachSessionPullRequest: async id => { writes.push(`primary:${id}`); } });
 		const scope = context.addHost('remote', {
-			...context.host, events: { subscribe: Event.None }, github: {
+			...context.host, events: { _serviceBrand: undefined, subscribe: Event.None }, github: {
 				...context.host.github, listAccounts: () => { void started.complete(); return accounts.p; },
 				attachSessionPullRequest: async id => { writes.push(`remote:${id}`); },
 			},
@@ -276,7 +276,7 @@ suite('Session GitHub associations', () => {
 		const writes: string[] = [];
 		using context = fixture();
 		const scope = context.addHost('remote', {
-			...context.host, events: { subscribe: Event.None }, github: {
+			...context.host, events: { _serviceBrand: undefined, subscribe: Event.None }, github: {
 				...context.host.github, listAccounts: () => accounts.p,
 				attachSessionPullRequest: async id => { writes.push(id); },
 			},
@@ -293,13 +293,13 @@ suite('Session GitHub associations', () => {
 		const writes: string[] = [];
 		using context = fixture();
 		const scope = context.addHost('remote', {
-			...context.host, events: { subscribe: Event.None }, github: {
+			...context.host, events: { _serviceBrand: undefined, subscribe: Event.None }, github: {
 				...context.host.github, listAccounts: () => accounts.p,
 				attachSessionPullRequest: async id => { writes.push(id); },
 			},
 		});
 		const attaching = context.service.attachPullRequest(scope.identity('session'), pullRequest.url);
-		context.addHost('third', { ...context.host, events: { subscribe: Event.None } });
+		context.addHost('third', { ...context.host, events: { _serviceBrand: undefined, subscribe: Event.None } });
 		await accounts.complete([{ id: 'account', host: 'github.com', login: 'user', status: 'ready', credentialRevision: 1n }]);
 		await attaching;
 		assert.deepEqual(writes, ['session']);

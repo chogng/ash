@@ -103,6 +103,7 @@ export interface IAgentWindowSidebarFileOpenOptions extends IAgentWindowSidebarF
 }
 
 export interface IAgentWindowService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	/** Serialize with navigation and skip the operation if the invoking entry has changed. */
 	runForCurrentEntry(operation: () => Promise<void>): Promise<void>;
 	/** Reveal the mode's conversation in the current window. */

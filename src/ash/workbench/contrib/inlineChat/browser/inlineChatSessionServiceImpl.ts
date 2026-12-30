@@ -24,6 +24,7 @@ export function parseReply(text: string): InlineChatReply {
 }
 
 export class InlineChatSessionService implements IInlineChatSessionService {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		@IChatService private readonly chat: IChatService,
 		@ISessionsManagementService private readonly sessions: ISessionsManagementService,

@@ -7,6 +7,7 @@ import type { ITestExecutionService, TestSnapshot, TestUpdate } from '../common/
 
 /** Converts the generated protocol at the boundary of the shared testing contract. */
 export class AppServerTestExecutionService implements ITestExecutionService {
+	declare readonly _serviceBrand: undefined;
 	public readonly onDidUpdate: Event<TestUpdate>;
 	public readonly onDidDisconnect: Event<void>;
 

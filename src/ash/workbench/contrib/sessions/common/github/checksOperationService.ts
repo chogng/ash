@@ -4,6 +4,7 @@ import { Disposable } from '../../../../../base/common/lifecycle.js';
 
 /** Window-scoped submission guards survive disposal of the visible Checks surface. */
 export interface IChecksOperationService {
+	readonly _serviceBrand: undefined;
 	isBlocked(key: string, reader?: IReader): boolean;
 	tryStart(key: string): boolean;
 	markUncertain(key: string): void;
@@ -13,6 +14,7 @@ export interface IChecksOperationService {
 export const IChecksOperationService = createServiceIdentifier<IChecksOperationService>('checksOperationService');
 
 export class ChecksOperationService extends Disposable implements IChecksOperationService {
+	declare readonly _serviceBrand: undefined;
 	private readonly operations = observableValue<ReadonlyMap<string, 'writing' | 'uncertain'>>(this, new Map());
 
 	public isBlocked(key: string, reader?: IReader): boolean {

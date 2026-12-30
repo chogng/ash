@@ -7,6 +7,7 @@ import { type EditSession, type EditSessionSlot, editSessionSizeLimit, type IEdi
 
 /** The latest saved handoff in each local repository belongs to the current Ash profile. */
 export class EditSessionsWorkbenchService implements IEditSessionsStorageService {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		@IFileService private readonly files: IFileService,
 		@IUserDataProfileService private readonly profiles: IUserDataProfileService,

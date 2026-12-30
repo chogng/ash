@@ -38,7 +38,7 @@ export class SidebarPart extends WorkbenchSidebarPart {
 		@IActivityService activityService: IActivityService,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IThemeService themeService: IThemeService,
-		@IWorkbenchLayoutService layoutService: Pick<IWorkbenchLayoutService, 'getSideBarPosition'>,
+		@IWorkbenchLayoutService layoutService: Pick<IWorkbenchLayoutService, '_serviceBrand' | 'getSideBarPosition'>,
 		@IConfigurationService configurationService: IConfigurationService,
 		@IUpdateService updateService: IUpdateService,
 		@IHoverService hoverService: IHoverService,

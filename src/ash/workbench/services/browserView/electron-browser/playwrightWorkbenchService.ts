@@ -8,6 +8,7 @@ import { decodeAppServerServerRequestResult } from '../../../../../../.build/pro
 
 /** Main retains authorization and page ordering before dispatching to the shared process. */
 class PlaywrightChannelClient extends AbstractDisposable implements IPlaywrightService {
+	declare readonly _serviceBrand: undefined;
 	private readonly channel: IChannel;
 	private readonly operations = new Map<string, string>();
 	private readonly sessions = new Set<string>();

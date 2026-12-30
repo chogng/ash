@@ -151,7 +151,7 @@ suite('Session Changes opening and capture contract', () => {
 		const restored = EditorInputSerializers.deserialize(JSON.parse(JSON.stringify(EditorInputSerializers.serialize(request.input)))) as SessionChangesEditorInput;
 		assert.equal(restored.resource.toString(), editor.toString());
 		assert.deepEqual(restored.changesetSelection, { kind: 'id', id: 'capture' });
-		using modelChanged = new Emitter<void>();
+		using modelChanged = new Emitter<undefined>();
 		const owner = services.get(ISessionsManagementService).sessions[0]!.getChat('thread')!;
 		const captures = chatTurnChanges(owner)!;
 		captures.accept([details.summary]);
@@ -213,7 +213,7 @@ suite('Session Changes opening and capture contract', () => {
 		assert.equal(captures.summaries[0]?.revision, 4);
 		currentDetails = details;
 		model.composerGeneration++;
-		modelChanged.fire();
+		modelChanged.fire(undefined);
 		assert.equal(observedFiles, 0);
 		await file?.review();
 		await turn.review();

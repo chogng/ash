@@ -8,6 +8,7 @@ import { sessionWorkspaceUri } from '../../../services/sessions/common/session.j
 
 /** The last folder selected for each provider, scoped to the current profile. */
 export interface ISessionsRecentWorkspacesService {
+	readonly _serviceBrand: undefined;
 	getSelected(providerId: string, current: SessionWorkspaceSelection): SessionExecutionTarget | undefined;
 	setSelected(providerId: string, target: SessionExecutionTarget): void;
 }
@@ -15,6 +16,7 @@ export interface ISessionsRecentWorkspacesService {
 export const ISessionsRecentWorkspacesService = createServiceIdentifier<ISessionsRecentWorkspacesService>('sessionsRecentWorkspacesService');
 
 export class SessionsRecentWorkspacesService implements ISessionsRecentWorkspacesService {
+	declare readonly _serviceBrand: undefined;
 	constructor(@IStorageService private readonly storage: IStorageService) { }
 
 	public getSelected(providerId: string, current: SessionWorkspaceSelection): SessionExecutionTarget | undefined {

@@ -418,6 +418,7 @@ test('published files move between a reply footer pill and a menu without losing
 	}));
 	let menu: Parameters<IContextMenuService['showContextMenu']>[0] | undefined;
 	services.registerInstance(IContextMenuService, {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 		hideContextMenu() { },
 		showContextMenu: delegate => { menu = delegate; },

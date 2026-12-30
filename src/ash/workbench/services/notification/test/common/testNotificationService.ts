@@ -13,6 +13,7 @@ export class TestNotificationService extends NotificationService {
 }
 
 class NotificationTestStorage extends Disposable implements IStorageService {
+	declare readonly _serviceBrand: undefined;
 	private readonly entries = new Map<string, { value: string; target: StorageTarget; }>();
 	private readonly changes = this._register(new Emitter<IStorageValueChangeEvent>());
 	readonly onDidChangeValue = this.changes.event;

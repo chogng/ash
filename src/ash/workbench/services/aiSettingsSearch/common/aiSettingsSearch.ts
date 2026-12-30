@@ -8,6 +8,7 @@ export interface SettingsSearchDocument {
 
 /** Supplements the local Settings filter with ranked IDs from the current profile. */
 export interface IAiSettingsSearchService {
+	readonly _serviceBrand: undefined;
 	onDidChange(listener: () => void): IDisposable;
 	isEnabled(): Promise<boolean>;
 	search(query: string, documents: SettingsSearchDocument[], signal: AbortSignal): Promise<readonly string[]>;

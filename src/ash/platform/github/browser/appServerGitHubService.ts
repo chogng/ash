@@ -21,6 +21,7 @@ type GitHubMethod = Exclude<Extract<AppServerMethod, `github/${string}`>, 'githu
 enum RequestKind { Read, Write }
 
 export class AppServerGitHubService implements IGitHubService {
+	declare readonly _serviceBrand: undefined;
 	// Reference writes publish catalog-only invalidation. Thread progress also
 	// changes the Session, but must not restart GitHub reads during every turn.
 	public readonly onDidChangeSessionPullRequests: Event<string> = listener => this.connection.onNotification(notification => {
@@ -374,6 +375,7 @@ export class AppServerGitHubService implements IGitHubService {
 export function createDisconnectedGitHubService(): IGitHubService {
 	const unavailable = async (): Promise<never> => { throw new GitHubError(GitHubErrorCode.Unavailable); };
 	return {
+		_serviceBrand: undefined,
 		onDidChangeSessionIssues: Event.None, listSessionIssues: unavailable, attachSessionIssue: unavailable, detachSessionIssue: unavailable,
 		onDidChangeSessionPullRequests: Event.None, listSessionPullRequests: unavailable, attachSessionPullRequest: unavailable, detachSessionPullRequest: unavailable,
 		listAccounts: unavailable, listNotifications: unavailable, markNotificationRead: unavailable, markNotificationsRead: unavailable, createFork: unavailable, connectToken: unavailable, requestedReviewers: unavailable, changeReviewers: unavailable, updateReviewComment: unavailable, deleteReviewComment: unavailable,

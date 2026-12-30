@@ -341,6 +341,7 @@ function commandFixture() {
 	services.registerInstance(ILocalTranscriptionModelService, {} as ILocalTranscriptionModelService);
 	services.registerInstance(ISpeechService, { hasSpeechProvider: true } as ISpeechService);
 	services.registerInstance(ICommandService, {
+		_serviceBrand: undefined,
 		onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None,
 		executeCommand: async id => { throw new Error(`Unexpected command: ${id}`); },
 	});

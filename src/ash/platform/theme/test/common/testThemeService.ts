@@ -4,6 +4,7 @@ import { Colors } from '../../common/colorRegistry.js';
 import { noFileIconTheme, defaultProductIconTheme, type IColorTheme, type IThemeService } from '../../common/themeService.js';
 
 export class TestThemeService extends Disposable implements IThemeService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<IColorTheme>());
 	public readonly onDidColorThemeChange = this.changed.event;
 	public readonly onDidProductIconThemeChange = Event.None;

@@ -16,7 +16,7 @@ import { CommandsRegistry } from '../../../../../../platform/commands/common/com
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { ILogService } from '../../../../../../platform/log/common/log.js';
-import { IMessageHistoryService, type MessageHistoryQuery } from '../../../../../../platform/messageHistory/common/messageHistory.js';
+import { IMessageHistoryService, NullMessageHistoryService, type MessageHistoryQuery } from '../../../../../../platform/messageHistory/common/messageHistory.js';
 import { IChatService, type ThreadRead } from '../../../../../services/chat/common/chatService.js';
 import { IChatSessionNavigationService } from '../../../../../services/chat/common/chatSessionNavigationService.js';
 import { IEditorService } from '../../../../../services/editor/common/editorService.js';
@@ -53,14 +53,16 @@ function fixture(resources: DisposableStore, options: { readonly history?: IMess
 	} as unknown as IChatSessionNavigationService);
 	services.registerInstance(IChatService, { readThread: async (sessionId: string, threadId: string) => { reads.push([sessionId, threadId]); return read(); } } as unknown as IChatService);
 	services.registerInstance(ILogService, { info: (event: string, value: string) => logs.push({ event, value: JSON.parse(value) }) } as unknown as ILogService);
-	services.registerInstance(IMessageHistoryService, options.history === null ? undefined : options.history ?? {
+	services.registerInstance(IMessageHistoryService, options.history === null ? NullMessageHistoryService : options.history ?? {
+		...NullMessageHistoryService,
+		isAvailable: true,
 		read: async (query: MessageHistoryQuery) => {
 			queries.push(query);
 			return query.before === undefined
 				? { entries: [{ id: '3', text: 'sent', kind: 'agent', submittedAtMs: 3 }, { id: '2', text: 'terminal', kind: 'shell', submittedAtMs: 2 }], nextBefore: '2' }
 				: { entries: [{ id: '1', text: '/config', kind: 'command', submittedAtMs: 1 }] };
 		},
-	} as unknown as IMessageHistoryService);
+	});
 	services.registerInstance(IUntitledTextEditorService, {
 		create: (options: INewUntitledTextEditorOptions) => {
 			created.push(options);
@@ -107,7 +109,7 @@ suite('Chat developer commands', () => {
 		using resources = new DisposableStore();
 		const unavailable = fixture(resources, { history: null });
 		await assert.rejects(unavailable.run('logInputHistory'), /Input history is unavailable/);
-		const failed = fixture(resources, { history: { read: async () => { throw new Error('Profile read failed'); } } as unknown as IMessageHistoryService });
+		const failed = fixture(resources, { history: { ...NullMessageHistoryService, isAvailable: true, read: async () => { throw new Error('Profile read failed'); } } });
 		await assert.rejects(failed.run('logInputHistory'), /Profile read failed/);
 		assert.deepEqual([...unavailable.logs, ...failed.logs], []);
 	});

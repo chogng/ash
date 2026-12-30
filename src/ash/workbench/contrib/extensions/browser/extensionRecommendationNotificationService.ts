@@ -19,6 +19,7 @@ const ignoredWorkspaceKey = 'extensionsAssistant/workspaceRecommendationsIgnore'
 
 /** Owns notification suppression and lifetime, while catalogs retain package and installation state. */
 export class ExtensionRecommendationNotificationService extends Disposable implements IExtensionRecommendationNotificationService {
+	declare readonly _serviceBrand: undefined;
 	private readonly attempted = new Set<string>();
 	private readonly prompted = new Set<string>();
 	private readonly notifications = this._register(new DisposableStore());

@@ -58,6 +58,7 @@ test('loads packaged theme and inherited token rules with one source request', a
 	const contribution = { id: 'Sample', label: 'Sample', uiTheme: 'vs-dark', path: 'themes/child.json' };
 	const requests: unknown[] = [];
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => ({ generation: 7, diagnostics: [], extensions: [] }),
 		resources: new ExtensionResourceLoaderService(async () => { throw new Error('Unexpected resource request'); }),
 		readColorThemeSources: async request => { requests.push(request); return sources; },
@@ -89,6 +90,7 @@ test('dedicated renderer loads extension themes and retains the last valid regis
 	let installed = true;
 	let themeDocument = JSON.stringify({ colors: { 'editor.background': '#123456' } });
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => ({
 			generation, diagnostics: [], extensions: installed ? [{
 				id: 'ash.example', name: 'example', publisher: 'ash', version: '1.0.0', displayName: 'Example', sourceKind: 'user',
@@ -103,7 +105,7 @@ test('dedicated renderer loads extension themes and retains the last valid regis
 		}),
 	};
 	let listener: Parameters<IServerEventApi['subscribe']>[0] | undefined;
-	const events: IServerEventApi = { subscribe: callback => { listener = callback; return { dispose: () => { listener = undefined; } }; } };
+	const events: IServerEventApi = { _serviceBrand: undefined, subscribe: callback => { listener = callback; return { dispose: () => { listener = undefined; } }; } };
 	const themeId = 'extension-ash-example-example';
 	{
 		using service = new ExtensionColorThemeService(api, events);
@@ -140,6 +142,7 @@ test('the renderer loads a portable Extensions theme and rejects invalid declara
 	let generation = 1;
 	const descriptor = { id: 'registry.example', name: 'example', publisher: 'registry', version: '1.0.0', displayName: 'Example', sourceKind: 'registry' as const, packageSha256: `sha256:${'a'.repeat(64)}` };
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => {
 			const manifestJson = JSON.stringify({ ...contents as object, name: descriptor.name, publisher: descriptor.publisher, version: descriptor.version });
 			return { generation, diagnostics: [], extensions: [{ ...descriptor, manifestJson, manifestSha256: `sha256:${createHash('sha256').update(manifestJson).digest('hex')}` }] };
@@ -151,7 +154,7 @@ test('the renderer loads a portable Extensions theme and rejects invalid declara
 	};
 	const themeId = 'extension-registry-example-portable';
 	{
-		using service = new ExtensionColorThemeService(api, { subscribe: () => ({ dispose() { } }) });
+		using service = new ExtensionColorThemeService(api, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) });
 		await service.start();
 		assert.equal(WorkbenchThemesRegistry.getColorTheme(themeId)?.getColorCss(editorBackground), '#123456');
 		for (const invalid of [
@@ -184,6 +187,7 @@ test('a missing or denied checkout theme resource falls back to one complete pac
 	});
 	const packageReads: string[] = [];
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => ({
 			generation: 7, diagnostics: [], extensions: [{
 				id: extensionId, name: 'checkout-theme', publisher: 'ash', version: '1.0.0', displayName: 'Checkout Theme', sourceKind: 'builtIn',
@@ -202,8 +206,9 @@ test('a missing or denied checkout theme resource falls back to one complete pac
 	let deniedPath: string | undefined = 'theme.json';
 	let denial = FileSystemProviderErrorCode.NoPermissions;
 	let checkoutTheme = '{"include":"./checkout-base.json","colors":{"editor.background":"#654321"}}';
-	using service = new ExtensionColorThemeService(api, { subscribe: () => ({ dispose() { } }) }, { [extensionId]: 'file:///checkout' });
+	using service = new ExtensionColorThemeService(api, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) }, { [extensionId]: 'file:///checkout' });
 	service.watchSourceSaves({
+		_serviceBrand: undefined,
 		onDidSave: Event.None,
 		onDidChangeFiles: Event.None,
 		async resolve({ resource }) {
@@ -240,6 +245,7 @@ test('only reads the profile and workspace themes before background themes are r
 	const reads: string[] = [];
 	const release = new DeferredPromise<void>();
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => ({
 			generation: 1, diagnostics: [], extensions: [{
 				id: 'ash.startup-theme', name: 'startup-theme', publisher: 'ash', version: '1.0.0', displayName: 'Startup themes', sourceKind: 'user',
@@ -251,7 +257,7 @@ test('only reads the profile and workspace themes before background themes are r
 			return new TextEncoder().encode('{"colors":{"editor.background":"#123456"}}');
 		}),
 	};
-	using service = new ExtensionColorThemeService(api, { subscribe: () => ({ dispose() { } }) });
+	using service = new ExtensionColorThemeService(api, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) });
 	await service.start({ preferences: Promise.resolve([ids[0]]), loadRemainingAfter: release.p });
 	assert.ok(WorkbenchThemesRegistry.getColorTheme(ids[0]));
 	assert.equal(WorkbenchThemesRegistry.getColorTheme(ids[1]), undefined);
@@ -276,6 +282,7 @@ test('independent themes load concurrently with includes and publish once in man
 	let peak = 0;
 	const reads: string[] = [];
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => ({
 			generation: 1, diagnostics: [], extensions: [{
 				id: 'ash.parallel-theme', name: 'parallel-theme', publisher: 'ash', version: '1.0.0', displayName: 'Parallel themes', sourceKind: 'user',
@@ -294,7 +301,7 @@ test('independent themes load concurrently with includes and publish once in man
 		}),
 	};
 	const ids = Array.from({ length: 12 }, (_, index) => `extension-ash-parallel-theme-theme-${index}`);
-	using service = new ExtensionColorThemeService(api, { subscribe: () => ({ dispose() { } }) });
+	using service = new ExtensionColorThemeService(api, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) });
 	const loading = service.start();
 	await firstBatch.p;
 	assert.equal(reads.length, 8);
@@ -317,6 +324,7 @@ test('disposing during theme reads drains admitted tasks without reading their i
 	const release = new DeferredPromise<void>();
 	const reads: string[] = [];
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => ({
 			generation: 1, diagnostics: [], extensions: [{
 				id: 'ash.disposed-theme', name: 'disposed-theme', publisher: 'ash', version: '1.0.0', displayName: 'Disposed themes', sourceKind: 'user',
@@ -330,7 +338,7 @@ test('disposing during theme reads drains admitted tasks without reading their i
 			return new TextEncoder().encode('{"include":"./base.json"}');
 		}),
 	};
-	using service = new ExtensionColorThemeService(api, { subscribe: () => ({ dispose() { } }) });
+	using service = new ExtensionColorThemeService(api, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) });
 	const loading = service.start();
 	await firstBatch.p;
 	service.dispose();

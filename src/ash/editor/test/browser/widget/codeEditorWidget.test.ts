@@ -42,6 +42,7 @@ const { EditorWorker } = await import('../../../common/services/editorWebWorker.
 await import('../../../contrib/inPlaceReplace/browser/inPlaceReplace.js');
 
 const enabledAccessibilityService: IAccessibilityService = {
+	_serviceBrand: undefined,
 	onDidChangeScreenReaderOptimized: EditorEvent.None,
 	onDidChangeReducedMotion: EditorEvent.None,
 	onDidChangeReducedTransparency: EditorEvent.None,
@@ -1383,7 +1384,7 @@ test('format actions share the model worker and release the save hook on detach'
 	});
 	using services = new InstantiationService();
 	const cues: string[] = [];
-	services.registerInstance(IAccessibilitySignalService, { playSignal: async signal => { cues.push(signal.settingsKey); }, playSignalLoop: () => { throw new Error('Unexpected loop'); } });
+	services.registerInstance(IAccessibilitySignalService, { _serviceBrand: undefined, playSignal: async signal => { cues.push(signal.settingsKey); }, playSignalLoop: () => { throw new Error('Unexpected loop'); } });
 	using editor = createTestCodeEditor({
 		instantiationService: services,
 		container: requiredElement(dom.window.document, 'main'), model,

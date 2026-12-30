@@ -14,6 +14,7 @@ import type { IViewsService } from '../../../../services/views/common/viewsServi
 import '../../../localHistory/browser/localHistory.contribution.js';
 
 const views: IViewsService = {
+	_serviceBrand: undefined,
 	getViewProgressIndicator: () => undefined,
 	registerView() { throw new Error('This fixture does not host an editor view'); },
 	registerViewOpener() { throw new Error('This fixture does not host an editor view'); },
@@ -29,7 +30,7 @@ test('LocalHistoryTimeline pages the existing snapshots, refreshes on save, and 
 	using changed = new Emitter<{ entry: IWorkingCopyHistoryEntry; }>();
 	const uri = URI.file('/main.ts');
 	const entries: IWorkingCopyHistoryEntry[] = [3, 2, 1].map(timestamp => ({ id: String(timestamp), timestamp, workingCopy: { resource: uri, name: 'main.ts' }, location: URI.file(`/history/${timestamp}`) }));
-	const history: IWorkingCopyHistoryService = { onDidAddEntry: changed.event, getEntries: async () => entries, addEntry: async () => { throw new Error('The timeline must not create history entries'); } };
+	const history: IWorkingCopyHistoryService = { _serviceBrand: undefined, onDidAddEntry: changed.event, getEntries: async () => entries, addEntry: async () => { throw new Error('The timeline must not create history entries'); } };
 	using provider = new LocalHistoryTimeline(timeline, history, configuration);
 	assert.equal(context.getValue('timelineHasProvider'), true);
 	const first = await provider.provideTimeline(uri, { limit: 2 }, CancellationToken.None);

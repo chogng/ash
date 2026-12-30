@@ -29,6 +29,7 @@ interface ContextKeyState {
 abstract class AbstractContextKeyService
 	extends Disposable
 	implements IContextKeyService {
+	declare readonly _serviceBrand: undefined;
 	private readonly values = new Map<string, ContextKeyValue>();
 	private readonly emitter = this._register(new Emitter<ContextKeyChangeEvent>());
 	private readonly parent: AbstractContextKeyService | undefined;

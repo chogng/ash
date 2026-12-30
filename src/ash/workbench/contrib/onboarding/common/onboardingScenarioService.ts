@@ -6,6 +6,7 @@ import type { IOnboardingStep, OnboardingOutcome } from './onboardingScenario.js
 export const ONBOARDING_ENABLED_CONFIG = 'onboarding.enabled';
 
 export interface IOnboardingScenarioService {
+	readonly _serviceBrand: undefined;
 	/** Feature-owned inline hints share the automatic guide gates and profile state. */
 	readonly onDidChangeNudges: Event<void>;
 	shouldShowNudge(id: string): boolean;

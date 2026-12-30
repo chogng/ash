@@ -24,6 +24,7 @@ export interface IPreparedChatConversation {
 
 /** Conversation destinations exposed by the session owner to workbench contributions. */
 export interface IChatSessionNavigationService {
+	readonly _serviceBrand: undefined;
 	/** Resolves backend-local result coordinates through the originating Session's host. */
 	openToolResult?(sourceSessionId: string, target: ToolResultPresentation, signal: AbortSignal, options?: { readonly sideBySide?: boolean; }): Promise<void>;
 	readonly revision: number;

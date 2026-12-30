@@ -20,6 +20,7 @@ const states = new Set(['completed', 'cancelled', 'interrupted', 'deleted']);
 
 /** Owns browser download records and file mutations across all Desktop windows. */
 export class BrowserDownloadMainService extends Disposable implements IBrowserDownloadService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changes = this._register(new Emitter<void>());
 	readonly onDidChange = this.changes.event;
 	private readonly items = new Map<string, BrowserDownload>();

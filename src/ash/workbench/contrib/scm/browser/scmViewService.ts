@@ -8,6 +8,7 @@ import { ISCMService, type ISCMRepository, type ISCMViewService } from '../commo
 
 /** Owns SCM selection; explicit choices remain until the active resource changes. */
 export class SCMViewService extends Disposable implements ISCMViewService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changeEmitter = this._register(new Emitter<ISCMRepository | undefined>());
 	public readonly onDidChangeActiveRepository = this.changeEmitter.event;
 	private selectedId: string | undefined;

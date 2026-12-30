@@ -75,6 +75,7 @@ test('the Rust LLDB package contributes debugger metadata and settings without a
 	{
 		using service = new AppServerExtensionService({
 			api: {
+				_serviceBrand: undefined,
 				list: async () => ({ generation: 1, extensions: [entry], diagnostics: [] }),
 				resources: new ExtensionResourceLoaderService(async request => new Uint8Array(await readFile(`extensions/debug-lldb/${request.path}`))),
 			}
@@ -269,6 +270,7 @@ test('activates declarations without fetching legacy TextMate grammar resources'
 		diagnostics: [],
 	});
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => catalog,
 		resources: new ExtensionResourceLoaderService(async request => {
 			throw new Error(`Legacy grammar resource must not be read: ${request.path}`);
@@ -309,7 +311,7 @@ test('disposes extension activation without leaking registrations', () => {
 	const tracker = new DisposableTracker();
 	using installation = installDisposableTracker(tracker);
 	{
-		using service = new AppServerExtensionService({ api: { list: async () => emptyCatalog(1), resources: new ExtensionResourceLoaderService(async () => new Uint8Array()) }, }, createEmptyTestLanguagePacks(), adapters);
+		using service = new AppServerExtensionService({ api: { _serviceBrand: undefined, list: async () => emptyCatalog(1), resources: new ExtensionResourceLoaderService(async () => new Uint8Array()) }, }, createEmptyTestLanguagePacks(), adapters);
 	}
 	tracker.assertNoLeaks();
 });
@@ -328,6 +330,7 @@ test('reads each generation-scoped resource once while preparing one catalog', a
 	});
 	let reads = 0;
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => Object.freeze({ generation: 7, extensions: Object.freeze([themedDescriptor]), diagnostics: Object.freeze([]) }),
 		resources: new ExtensionResourceLoaderService(async () => { reads += 1; return new TextEncoder().encode('{"colors":{},"semanticTokenColors":{}}'); }),
 	};
@@ -363,6 +366,7 @@ test('loads an extension theme include through its package resources', async () 
 	]);
 	const reads: string[] = [];
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => ({ generation: 1, extensions: [themedDescriptor], diagnostics: [] }),
 		resources: new ExtensionResourceLoaderService(async request => {
 			reads.push(request.path);
@@ -411,6 +415,7 @@ test('theme and editor checks share only a matching catalog descriptor and retry
 
 test('rejects a catalog whose canonical manifest digest does not match', async () => {
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => Object.freeze({ generation: 1, extensions: Object.freeze([Object.freeze({ ...descriptor, manifestSha256: `sha256:${'0'.repeat(64)}` })]), diagnostics: Object.freeze([]) }),
 		resources: new ExtensionResourceLoaderService(async () => new Uint8Array()),
 	};
@@ -423,6 +428,7 @@ test('rejects a catalog whose canonical manifest digest does not match', async (
 test('startup reads the authoritative snapshot while an explicit reload rescans sources', async () => {
 	const modes: string[] = [];
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async mode => { modes.push(mode); return emptyCatalog(modes.length); },
 		resources: new ExtensionResourceLoaderService(async () => new Uint8Array()),
 	};
@@ -438,6 +444,7 @@ test('concurrent startup readiness checks share the current transaction without 
 	const first = deferred<ExtensionCatalog>();
 	const modes: string[] = [];
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async mode => { modes.push(mode); return modes.length === 1 ? first.promise : emptyCatalog(2); },
 		resources: new ExtensionResourceLoaderService(async () => new Uint8Array()),
 	};
@@ -458,6 +465,7 @@ test('enablement updates cannot downgrade a queued source refresh', async () => 
 	const first = deferred<ExtensionCatalog>();
 	const modes: string[] = [];
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		onDidChange: changes.event,
 		list: async mode => { modes.push(mode); return modes.length === 1 ? first.promise : emptyCatalog(2); },
 		resources: new ExtensionResourceLoaderService(async () => new Uint8Array()),
@@ -478,6 +486,7 @@ test('coalesces concurrent reload requests into one queued follow-up refresh', a
 	const first = deferred<ExtensionCatalog>();
 	let listCalls = 0;
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: () => {
 			listCalls += 1;
 			return listCalls === 1 ? first.promise : Promise.resolve(emptyCatalog(2));
@@ -504,6 +513,7 @@ test('a superseded failed reload does not reject a caller after the latest catal
 	let rejectFirst: (error: Error) => void = () => { throw new Error('First catalog request was not started'); };
 	let requests = 0;
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: () => ++requests === 1 ? new Promise((_resolve, reject) => { rejectFirst = reject; }) : Promise.resolve(emptyCatalog(2)),
 		resources: new ExtensionResourceLoaderService(async () => new Uint8Array()),
 	};
@@ -522,6 +532,7 @@ test('queued reloads report the final failure and retain the last committed cata
 	let requests = 0;
 	const finalFailure = new Error('Latest resource is unavailable');
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: () => {
 			requests++;
 			if (requests === 1) return Promise.resolve(emptyCatalog(1));
@@ -546,12 +557,14 @@ test('reloads declarations for Plugin activation and Extensions installation cha
 	const modes: string[] = [];
 	let listener: ((event: ServerNotification) => void) | undefined;
 	const eventApi: IServerEventApi = {
+		_serviceBrand: undefined,
 		subscribe(next) {
 			listener = next;
 			return { dispose: () => { listener = undefined; } };
 		},
 	};
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async mode => { modes.push(mode); return emptyCatalog(++generation); },
 		resources: new ExtensionResourceLoaderService(async () => new Uint8Array()),
 	};
@@ -584,6 +597,7 @@ test('dispose suppresses a queued reload and ignores the in-flight result', asyn
 	const first = deferred<ExtensionCatalog>();
 	let listCalls = 0;
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: () => {
 			listCalls += 1;
 			return first.promise;
@@ -604,6 +618,7 @@ test('preserves the last active catalog when refreshed theme materialization fai
 	const extension = descriptorWithManifest({ name: 'demo', publisher: 'ash', version: '1.0.0', contributes: { themes: [{ id: 'demo', label: 'Demo', path: 'theme.json', uiTheme: 'vs-dark' }] } });
 	let generation = 1;
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => ({ generation, extensions: [extension], diagnostics: [] }),
 		resources: new ExtensionResourceLoaderService(async () => new TextEncoder().encode(generation === 1 ? '{"colors":{},"semanticTokenColors":{}}' : 'invalid theme')),
 	};
@@ -633,6 +648,7 @@ test('publishes one coherent contribution generation to registry listeners', asy
 		diagnostics: Object.freeze([]),
 	});
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => catalog,
 		resources: new ExtensionResourceLoaderService(async () => new TextEncoder().encode('{"colors":{},"semanticTokenColors":{}}')),
 	};
@@ -662,6 +678,7 @@ test('resolves extension language first-line patterns after file content is avai
 test('treats an in-flight load cancelled by disposal as normal shutdown', async () => {
 	let rejectList: ((error: Error) => void) | undefined;
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: () => new Promise((_resolve, reject) => { rejectList = reject; }),
 		resources: new ExtensionResourceLoaderService(async () => new Uint8Array()),
 	};
@@ -689,6 +706,7 @@ test('loads icon manifests and fonts through generation-bound resources and revo
 	let fail = false;
 	const requests: string[] = [];
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => ({ generation, extensions: [entry], diagnostics: [] }),
 		resources: new ExtensionResourceLoaderService(async request => {
 			assert.equal(request.generation, generation);
@@ -805,6 +823,7 @@ test('publishes editor declarations while optional package assets are blocked', 
 	const reads: string[] = [];
 	using service = new AppServerExtensionService({
 		api: {
+			_serviceBrand: undefined,
 			list: async () => ({ generation: 1, extensions: [entry], diagnostics: [] }),
 			resources: new ExtensionResourceLoaderService(async ({ path }) => {
 				reads.push(path);
@@ -852,6 +871,7 @@ test('serves localized editor selectors and defaults from the exact built-in dec
 		using configuration = new WorkbenchConfigurationService();
 		using service = new AppServerExtensionService({
 			api: {
+				_serviceBrand: undefined,
 				list: async () => ({ generation, extensions: [extension], diagnostics: [] }),
 				resources: new ExtensionResourceLoaderService(async request => {
 					reads.push(request);
@@ -897,6 +917,7 @@ test('prepares extension resources with bounded concurrency and commits in catal
 	let peak = 0;
 	const reads: string[] = [];
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => ({ generation: 1, extensions: entries, diagnostics: [] }),
 		resources: new ExtensionResourceLoaderService(async request => {
 			reads.push(request.extensionId);
@@ -934,6 +955,7 @@ test('themes in one package prepare their includes concurrently without exposing
 	let peak = 0;
 	const reads: string[] = [];
 	const api: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => ({ generation: 1, extensions: [entry], diagnostics: [] }),
 		resources: new ExtensionResourceLoaderService(async ({ path }) => {
 			reads.push(path);
@@ -976,6 +998,7 @@ test('failed or disposed resource preparation stops admitting packages and obser
 		let reads = 0;
 		const failure = new Error('Package resource unavailable');
 		const api: IExtensionApi = {
+			_serviceBrand: undefined,
 			list: async () => ({ generation, extensions: generation === 1 ? [entries[0]!] : entries, diagnostics: [] }),
 			resources: new ExtensionResourceLoaderService(async request => {
 				if (generation === 2) {
@@ -1030,7 +1053,7 @@ test('extension theme contributions activate together, retain the last valid cat
 			icons: { 'test-extension-alias': { description: 'Extension icon', default: 'add' } },
 		}
 	});
-	using service = new AppServerExtensionService({ api: { list: async () => ({ generation, extensions: contributed ? [manifest()] : [], diagnostics: [] }), resources: new ExtensionResourceLoaderService(async () => { throw new Error('Unexpected resource'); }) }, }, createEmptyTestLanguagePacks(), adapters);
+	using service = new AppServerExtensionService({ api: { _serviceBrand: undefined, list: async () => ({ generation, extensions: contributed ? [manifest()] : [], diagnostics: [] }), resources: new ExtensionResourceLoaderService(async () => { throw new Error('Unexpected resource'); }) }, }, createEmptyTestLanguagePacks(), adapters);
 	await service.start();
 	for (const [type, expected] of [['hcDark', '#fedcba'], ['hcLight', '#aabbcc']]) {
 		const contrast = parseUserColorTheme(JSON.stringify({ name: 'Extension contrast', type, colors: {} }));
@@ -1063,7 +1086,7 @@ test('the packaged browser catalog activates Markdown grammar and configuration 
 	const bundle = JSON.parse(await readFile('.build/builtin/fixture.json', 'utf8'));
 	using languages = new LanguageFeaturesService();
 	using languageService = new LanguageService();
-	using service = new AppServerExtensionService({ api: { list: async () => bundle.catalog, resources: new ExtensionResourceLoaderService(async request => Uint8Array.from(Buffer.from(bundle.resources[request.extensionId][request.path], 'base64'))) }, languageService, languageConfigurationService: languages.languageConfigurationService }, createEmptyTestLanguagePacks(), adapters);
+	using service = new AppServerExtensionService({ api: { _serviceBrand: undefined, list: async () => bundle.catalog, resources: new ExtensionResourceLoaderService(async request => Uint8Array.from(Buffer.from(bundle.resources[request.extensionId][request.path], 'base64'))) }, languageService, languageConfigurationService: languages.languageConfigurationService }, createEmptyTestLanguagePacks(), adapters);
 	using snippets = new SnippetsService(service);
 	await service.start();
 	assert.equal(languageService.guessLanguageIdByFilepathOrFirstLine(URI.file('/notes/draft.md')), 'markdown');
@@ -1086,6 +1109,7 @@ test('the Rust package defaults to on-demand analysis and preserves explicit set
 		using languages = new LanguageFeaturesService();
 		using service = new AppServerExtensionService({
 			api: {
+				_serviceBrand: undefined,
 				list: async () => ({ generation: 1, extensions: [entry], diagnostics: [] }),
 				resources: new ExtensionResourceLoaderService(request => {
 					if (!resources.has(request.path)) throw new Error(`Missing case-sensitive Rust resource: ${request.path}`);
@@ -1126,6 +1150,7 @@ test('extension configuration defaults refresh, reject invalid replacements and 
 	using configuration = new WorkbenchConfigurationService();
 	using service = new AppServerExtensionService({
 		api: {
+			_serviceBrand: undefined,
 			list: async () => ({ generation, diagnostics: [], extensions: present ? [descriptorWithManifest({ name: 'demo', publisher: 'ash', version: '1.0.0', contributes: { configurationDefaults: { '[markdown]': { 'extensionDefault.wrap': value } } } })] : [] }),
 			resources: new ExtensionResourceLoaderService(async () => { throw new Error('No resources'); }),
 		}
@@ -1165,7 +1190,7 @@ test('extension configuration activates in the canonical owner and rolls back ot
 	const registry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 	const source = '{"extensionConfiguration.value":"user value"}';
 	using configuration = new WorkbenchConfigurationService({ source: source });
-	using service = new AppServerExtensionService({ api: { list: async () => ({ generation, extensions: present ? [manifest()] : [], diagnostics: [] }), resources: new ExtensionResourceLoaderService(async () => { throw new Error('No contribution resources'); }) }, }, createEmptyTestLanguagePacks(), adapters);
+	using service = new AppServerExtensionService({ api: { _serviceBrand: undefined, list: async () => ({ generation, extensions: present ? [manifest()] : [], diagnostics: [] }), resources: new ExtensionResourceLoaderService(async () => { throw new Error('No contribution resources'); }) }, }, createEmptyTestLanguagePacks(), adapters);
 	await service.start();
 	assert.deepEqual({ value: configuration.getValue('extensionConfiguration.value'), count: configuration.getValue('extensionConfiguration.count') }, { value: 'user value', count: 1 });
 	using locale = toDisposable(resetNlsResolver);
@@ -1206,7 +1231,7 @@ test('declarative extension problem contributions activate, roll back failed rel
 			problemMatchers: [{ name: 'extension-service-matcher', owner: 'extension-service', pattern: invalid ? '$missing-pattern' : '$extension-service-pattern', background: { beginsPattern: '^BUILD$', endsPattern: '^READY$' } }],
 		},
 	});
-	using service = new AppServerExtensionService({ api: { list: async () => ({ generation, extensions: present ? [manifest()] : [], diagnostics: [] }), resources: new ExtensionResourceLoaderService(async () => { throw new Error('Matcher declarations have no resources'); }) }, }, createEmptyTestLanguagePacks(), adapters);
+	using service = new AppServerExtensionService({ api: { _serviceBrand: undefined, list: async () => ({ generation, extensions: present ? [manifest()] : [], diagnostics: [] }), resources: new ExtensionResourceLoaderService(async () => { throw new Error('Matcher declarations have no resources'); }) }, }, createEmptyTestLanguagePacks(), adapters);
 	await service.start();
 	using markers = new MarkerService();
 	using collector = new WatchingProblemCollector(parseProblemMatchers(['$extension-service-matcher']), URI.file('/workspace'), markers, 'extension-service', () => false);
@@ -1248,7 +1273,7 @@ for (const [targetPlatform, extensionLocation, selected, expectedProgram] of [
 		let present = true;
 		let generation = 1;
 		using service = new AppServerExtensionService({
-			api: { list: async () => normalizeExtensionCatalog({ generation, extensions: present ? [{ ...descriptor, extensionLocation, targetPlatform, manifestJson, manifestSha256: digestText(manifestJson) }] : [], diagnostics: [] }), resources: new ExtensionResourceLoaderService(async () => { throw Error('Debugger metadata must not read a resource'); }) },
+			api: { _serviceBrand: undefined, list: async () => normalizeExtensionCatalog({ generation, extensions: present ? [{ ...descriptor, extensionLocation, targetPlatform, manifestJson, manifestSha256: digestText(manifestJson) }] : [], diagnostics: [] }), resources: new ExtensionResourceLoaderService(async () => { throw Error('Debugger metadata must not read a resource'); }) },
 
 		}, createEmptyTestLanguagePacks(), adapters);
 		await service.reload();
@@ -1279,7 +1304,7 @@ test('catalog refresh preserves an unchanged declarative Debug owner and retires
 	let generation = 1;
 	let entry = descriptor;
 	let present = true;
-	using service = new AppServerExtensionService({ api: { list: async () => ({ generation, extensions: present ? [entry] : [], diagnostics: [] }), resources: new ExtensionResourceLoaderService(async () => new TextEncoder().encode('{"scopeName":"source.demo","patterns":[]}')) }, }, createEmptyTestLanguagePacks(), adapters);
+	using service = new AppServerExtensionService({ api: { _serviceBrand: undefined, list: async () => ({ generation, extensions: present ? [entry] : [], diagnostics: [] }), resources: new ExtensionResourceLoaderService(async () => new TextEncoder().encode('{"scopeName":"source.demo","patterns":[]}')) }, }, createEmptyTestLanguagePacks(), adapters);
 	await service.start();
 	const original = adapters.get('demo');
 	assert.ok(original);
@@ -1304,6 +1329,7 @@ test('window package support filters disabled declarations without changing shar
 		const agentOnly = { ...descriptor, id: 'ash.agent-only', name: 'agent-only', sourceKind: 'registry' as const };
 		const catalog = { generation: 7, diagnostics: [], extensions: [descriptor, agentOnly] };
 		const packages: IExtensionApi = {
+			_serviceBrand: undefined,
 			list: async () => catalog,
 			resources: new ExtensionResourceLoaderService(async () => { throw new Error('No resource should load'); }),
 		};
@@ -1331,7 +1357,7 @@ test('profile disablement retires declarative settings and welcome content witho
 				viewsWelcome: [{ view: 'test.enablement.scm', contents: 'Enablement welcome' }],
 			}
 		});
-		const api = withEnabledBuiltInExtensions({ list: async () => ({ generation: 1, diagnostics: [], extensions: [entry] }), resources: new ExtensionResourceLoaderService(async () => { throw new Error('No contribution resource'); }) }, enablement);
+		const api = withEnabledBuiltInExtensions({ _serviceBrand: undefined, list: async () => ({ generation: 1, diagnostics: [], extensions: [entry] }), resources: new ExtensionResourceLoaderService(async () => { throw new Error('No contribution resource'); }) }, enablement);
 		using service = new AppServerExtensionService({ api, }, createEmptyTestLanguagePacks(), adapters);
 		const registry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 		await service.start();
@@ -1393,6 +1419,7 @@ test('common project language packages register resources and localize English a
 	for (const locale of ['en', 'zh-CN']) {
 		initializeTestLocalization(locale);
 		const api: IExtensionApi = {
+			_serviceBrand: undefined,
 			list: async () => ({ generation: 1, extensions, diagnostics: [] }),
 			resources: new ExtensionResourceLoaderService(request => readFile(`extensions/${request.extensionId.slice('ash.'.length)}/${request.path}`)),
 		};
@@ -1430,6 +1457,7 @@ test('Plugin executable binding survives catalog projection and refresh without 
 	const manifestJson = JSON.stringify({ publisher: 'ash', name: 'demo', version: '1.0.0' });
 	using service = new AppServerExtensionService({
 		api: {
+			_serviceBrand: undefined,
 			list: async () => normalizeExtensionCatalog({ generation: 1, diagnostics: [], extensions: [{ ...descriptor, sourceKind: 'plugin', manifestJson, manifestSha256: digestText(manifestJson), runtimeBinding }] }),
 			resources: new ExtensionResourceLoaderService(async () => { throw new Error('No contribution resources'); }),
 		}

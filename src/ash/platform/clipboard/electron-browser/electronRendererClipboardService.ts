@@ -5,6 +5,7 @@ import { getWindowById, mainWindow } from '../../../base/browser/window.js';
 
 /** Reads and writes the shared desktop clipboard through Electron Main. */
 export class ElectronRendererClipboardService implements IClipboardService {
+	declare readonly _serviceBrand: undefined;
 	public triggerPaste(targetWindowId: number): Promise<void> | undefined {
 		const target = getWindowById(targetWindowId)?.window;
 		if (!target || target.closed) return undefined;

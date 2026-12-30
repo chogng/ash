@@ -993,6 +993,7 @@ test('HoverService resolves delayed content and position once at display time', 
 });
 
 class TestContextMenuService extends Disposable implements IContextMenuService {
+	declare readonly _serviceBrand: undefined;
 	readonly contextMenuStyle = 'custom';
 	private readonly _onDidShowContextMenu = this._register(new Emitter<void>());
 	private readonly _onDidHideContextMenu = this._register(new Emitter<void>());

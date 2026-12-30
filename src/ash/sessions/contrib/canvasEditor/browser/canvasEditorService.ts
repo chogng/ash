@@ -28,12 +28,14 @@ export function getFocusedCanvasEditor(accessor: ServicesAccessor): CanvasEditor
 
 /** Layers and properties follow the most recently focused visible editor in the window. */
 export interface ICanvasEditorService {
+	readonly _serviceBrand: undefined;
 	readonly activeEditor: IObservable<CanvasEditorWidget | undefined>;
 	setActiveEditor(editor: CanvasEditorWidget): void;
 	removeEditor(editor: CanvasEditorWidget): void;
 }
 
 export class CanvasEditorService extends Disposable implements ICanvasEditorService {
+	declare readonly _serviceBrand: undefined;
 	private readonly visible = new Set<CanvasEditorWidget>();
 	private readonly active = observableValue<CanvasEditorWidget | undefined>(this, undefined);
 	public readonly activeEditor: IObservable<CanvasEditorWidget | undefined> = this.active;

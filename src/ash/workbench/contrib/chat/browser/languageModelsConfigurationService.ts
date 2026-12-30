@@ -16,6 +16,7 @@ export const ChatModelPreferences = Object.freeze({ selectedModelStorageKey: 'ch
 const visibilityKey = 'chatModelVisibility';
 
 export class LanguageModelsConfigurationService extends Disposable implements ILanguageModelsConfigurationService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeModels = this.changed.event;
 	private hiddenModels: ReadonlySet<string>;

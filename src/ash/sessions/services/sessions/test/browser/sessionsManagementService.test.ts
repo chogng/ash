@@ -2004,6 +2004,7 @@ function sessionHost(initial: SessionDto[], tree?: AgentTreeNodeProjection, work
 	let connectionGeneration = 1;
 	let catalogSubscribed = false;
 	const appServer: IAppServerApi = {
+		_serviceBrand: undefined,
 		isAvailable: true,
 		get connectionGeneration() { return connectionGeneration; },
 		getConnectionState: async () => connectionState,
@@ -2028,6 +2029,7 @@ function sessionHost(initial: SessionDto[], tree?: AgentTreeNodeProjection, work
 	let listCount = 0;
 	let readCatalogCount = 0;
 	const api: IAgentSessionService = {
+		_serviceBrand: undefined,
 		onDidChangeSession: sessionEvents.onDidChangeSession,
 		onDidDeleteSession: sessionEvents.onDidDeleteSession,
 		async collectDebugLogs() { throw new Error('Session management does not collect debug logs'); },
@@ -2078,6 +2080,7 @@ function sessionHost(initial: SessionDto[], tree?: AgentTreeNodeProjection, work
 		},
 	};
 	const turn: IAgentTurnService = {
+		_serviceBrand: undefined,
 		onDidChangeQueue: Event.None,
 		enqueue: async () => { throw new Error('Queue is unavailable in this fixture'); },
 		listQueued: async () => ({ messages: [] }),

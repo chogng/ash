@@ -7,6 +7,7 @@ type EventValue<T> = T extends Event<infer V> ? V : never;
 
 /** Shared commands resolve their captured frontend Session identity through the same provider scope as Chat. */
 export class SessionsAgentThreadService extends Disposable implements IAgentThreadService {
+	declare readonly _serviceBrand: undefined;
 	private readonly listeners = this._register(new DisposableStore());
 	private readonly onDidChangeConnectionEmitter = this._register(new Emitter<EventValue<IAgentThreadService['onDidChangeConnection']>>());
 	readonly onDidChangeConnection = this.onDidChangeConnectionEmitter.event;

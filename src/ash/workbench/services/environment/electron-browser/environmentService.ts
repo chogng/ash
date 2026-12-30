@@ -5,6 +5,7 @@ import { Schemas } from '../../../../base/common/network.js';
 import type { IWorkbenchEnvironmentService } from '../common/environmentService.js';
 
 export class ElectronWorkbenchEnvironmentService implements IWorkbenchEnvironmentService {
+	declare readonly _serviceBrand: undefined;
 	readonly argvResource = URI.from({ scheme: Schemas.vscodeUserData, path: '/user/argv.json' });
 	readonly logLevel?: string;
 	readonly initialLogLevel?: LogLevel;

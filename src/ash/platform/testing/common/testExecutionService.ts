@@ -54,6 +54,7 @@ export interface TestSnapshot {
 
 /** Execution and results belong to the backend; subscribe before starting an operation ID. */
 export interface ITestExecutionService {
+	readonly _serviceBrand: undefined;
 	readonly onDidUpdate: Event<TestUpdate>;
 	readonly onDidDisconnect: Event<void>;
 	discover(operationId: string, dirId: string): Promise<void>;

@@ -16,6 +16,7 @@ import type { IRectangle } from '../../../base/common/layout.js';
 export class BrowserContextViewService
 	extends Disposable
 	implements IContextViewService {
+	declare readonly _serviceBrand: undefined;
 	readonly container: HTMLElement;
 	private readonly contextView: ContextView;
 

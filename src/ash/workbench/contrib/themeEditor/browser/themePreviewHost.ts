@@ -149,6 +149,7 @@ console.log(describeTheme(palette));
 	let findText = '';
 	let clipboardResources: IClipboardResources = { resources: [], operation: 'copy' };
 	const clipboard: IClipboardService = {
+		_serviceBrand: undefined,
 		triggerPaste: () => undefined,
 		read: async () => [{ type: 'text/plain', data: new TextEncoder().encode(clipboardText) }],
 		readText: async () => clipboardText,
@@ -161,6 +162,7 @@ console.log(describeTheme(palette));
 		hasResources: async () => clipboardResources.resources.length > 0,
 	};
 	const serviceCollection = new ServiceCollection([IClipboardService, clipboard], [IHostService, {
+		_serviceBrand: undefined,
 		hasFocus: true, onDidChangeFocus: Event.None, getWindows: async () => [],
 		focus: async () => { }, setWindowDimmed: async () => { },
 		showToast: async () => ({ supported: false, clicked: false }),

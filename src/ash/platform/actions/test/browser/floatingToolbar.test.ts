@@ -19,6 +19,7 @@ suite('FloatingToolbar', () => {
 			using context = new ContextKeyService();
 			const menuId = MenuId.for('test.floatingToolbar.dynamic');
 			const menus = new MenuService({
+				_serviceBrand: undefined,
 				onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None,
 				async executeCommand() { throw new Error('Unexpected command'); },
 			}, context);
@@ -67,6 +68,7 @@ suite('FloatingToolbar', () => {
 			using scope = contexts.createScoped(host);
 			const calls: unknown[][] = [];
 			const menus = new MenuService({
+				_serviceBrand: undefined,
 				onWillExecuteCommand: Event.None,
 				onDidExecuteCommand: Event.None,
 				async executeCommand<T>(id: string, ...args: unknown[]) {

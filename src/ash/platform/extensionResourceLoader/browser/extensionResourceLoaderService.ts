@@ -5,6 +5,7 @@ import { localize } from '../../../nls.js';
 
 /** The source callbacks bind one renderer's browser snapshot or backend connection; this service owns no transport. */
 export class ExtensionResourceLoaderService implements IExtensionResourceLoaderService {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		private readonly readInstalled: (request: ExtensionResourceRequest) => Promise<Uint8Array>,
 	) { }

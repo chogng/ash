@@ -11,6 +11,7 @@ import { WindowMode, type IWindowBounds } from '../../window/electron-main/windo
 import { WorkbenchState } from '../../workspace/common/workspace.js';
 
 export class AuxiliaryWindowsMainService extends Disposable implements IAuxiliaryWindowsMainService {
+	declare readonly _serviceBrand: undefined;
 	private readonly stateChanged = this._register(new Emitter<{ readonly parentId: number; readonly event: IAuxiliaryWindowStateEvent; }>());
 	readonly onDidChangeWindowState = this.stateChanged.event;
 	private readonly clientSizeChanged = this._register(new Emitter<{ readonly parentId: number; readonly event: IWindowClientSizeEvent; }>());

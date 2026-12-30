@@ -9,6 +9,7 @@ import { DESKTOP_UPDATE_POLICY_SETTING, type DesktopUpdatePolicy, type IUpdateSe
 
 /** Desktop renderer adapter for the local signed update host. */
 export class ElectronUpdateService extends Disposable implements IUpdateService {
+	declare readonly _serviceBrand: undefined;
 	private readonly updates: IChannel;
 	private readonly stateChanges = this._register(new Emitter<UpdateState>());
 	readonly onDidChangeState = this.stateChanges.event;

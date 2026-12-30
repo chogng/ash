@@ -222,6 +222,7 @@ class TestTunnelService extends Disposable implements ITunnelService {
 }
 
 class TestRemoteAgentService extends Disposable implements IAppServerRemoteAgentService {
+	declare readonly _serviceBrand: undefined;
 	private readonly stateEmitter = this._register(new Emitter<RemoteConnectionState>());
 	private readonly connectionEmitter = this._register(new Emitter<RemoteAgentConnection>());
 	readonly onDidChangeConnectionState = this.stateEmitter.event;

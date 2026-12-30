@@ -71,6 +71,7 @@ test('registered menubar service publishes the controller menu through Main and 
 			run: () => { throw new Error('Native clipboard actions must use the focused responder'); },
 		}));
 		services.registerInstance(IMenuService, {
+			_serviceBrand: undefined,
 			createMenu: id => ({
 				onDidChange: Event.None,
 				getActions: () => id === MenuId.MenubarMainMenu ? [['navigation', [

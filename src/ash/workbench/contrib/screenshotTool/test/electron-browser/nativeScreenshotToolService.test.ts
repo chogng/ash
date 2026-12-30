@@ -37,7 +37,7 @@ suite('Desktop screenshot permission entry', () => {
 		services.registerInstance(IFileDialogService, {} as IFileDialogService);
 		services.registerInstance(IFileService, {} as IFileService);
 		services.registerInstance(ILayoutService, {} as ILayoutService);
-		services.registerInstance(IScreenCaptureSetupService, { show: async (options, signal) => { setups.push({ title: options.title, signal }); } });
+		services.registerInstance(IScreenCaptureSetupService, { _serviceBrand: undefined, show: async (options, signal) => { setups.push({ title: options.title, signal }); } });
 		class Acquisition extends NativeScreenshotToolService {
 			protected override openEditor(_options: unknown, signal: AbortSignal): Promise<VSBuffer | undefined> { return images.capture!(signal); }
 		}

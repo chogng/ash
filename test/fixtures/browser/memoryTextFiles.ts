@@ -10,6 +10,7 @@ import type { TextFileSaveRequest } from "../../../src/ash/workbench/services/te
 
 /** Browser-only in-memory text-file service used by editor integration pages. */
 export class MemoryTextFiles implements ITextFileService {
+	declare readonly _serviceBrand: undefined;
 	readonly onDidSave = Event.None;
 	private readonly changes = new Emitter<IFileChangeEvent>();
 	private readonly contents = new Map<string, string>();

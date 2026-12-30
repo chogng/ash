@@ -106,6 +106,7 @@ export async function createLanguageExtensions(options: Omit<AppServerExtensionS
 	return new AppServerExtensionService({
 		...options,
 		api: {
+			_serviceBrand: undefined,
 			list: async () => ({ generation: 1, diagnostics: [], extensions: descriptors }),
 			resources: new ExtensionResourceLoaderService(async request => {
 				const path = request.path.replace(/^\.\//u, '');

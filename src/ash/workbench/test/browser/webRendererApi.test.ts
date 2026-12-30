@@ -586,6 +586,7 @@ test('GitHub rejects the old refresh contract before issuing a request', async (
 const connectorHostServices = {
 	externalOpener: { openExternal: async () => true },
 	clipboardService: {
+		_serviceBrand: undefined,
 		triggerPaste: () => undefined,
 		read: async () => [],
 		readFindText: async () => '',
@@ -679,10 +680,15 @@ test('review environment adapter preserves scope, provenance, cancellation, and 
 	const scope = { type: 'thread' as const, threadId: 'own-thread' };
 	const entry = { id: 'entry-1', kind: 'fact' as const, title: 'Build', content: 'pnpm build', source: { id: 'source-1', kind: 'projectFile' as const, label: 'package.json', revision: 'sha256-version' }, accepted: false, current: true };
 	const defaults = { recentCommands: false, shellHistory: false, otherRepositories: false, summarizeWithModel: false, history: { sessions: 50, commandsPerSession: 200, days: null } };
-	const read = environment.read(scope);
+	const before = transport.requests.length;
+	assert.equal(await environment.open(async () => undefined), undefined);
+	assert.equal(transport.requests.length, before);
+	const read = environment.open(async () => scope);
+	await Promise.resolve();
+	assert.equal(transport.requests.at(-1)?.method, 'approval/environment/read');
 	assert.deepEqual(transport.requests.at(-1)?.params, { scope });
 	transport.respondAt(-1, { root: '/own-worktree', scanOptions: defaults, profile: { revision: 3, entries: [entry], observations: [] } });
-	assert.deepEqual(await read, { root: '/own-worktree', scanOptions: defaults, revision: 3, entries: [entry] });
+	assert.deepEqual(await read, { scope, profile: { root: '/own-worktree', scanOptions: defaults, revision: 3, entries: [entry] } });
 	const options = { ...defaults, summarizeWithModel: true };
 	const model = { provider: 'openai', model: 'task-model' };
 	const scan = environment.scan(scope, 'scan-id', options, model);

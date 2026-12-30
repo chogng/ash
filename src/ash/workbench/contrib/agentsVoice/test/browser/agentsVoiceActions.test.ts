@@ -22,6 +22,7 @@ test('Voice push to talk shortcut suppresses repeats and releases on keyup and w
 	AGENTS_VOICE_CONNECTED.bindTo(contexts).set(true); AGENTS_VOICE_PUSH_TO_TALK.bindTo(contexts).set(true);
 	const controls: { type: string; id: string; }[] = [];
 	services.registerInstance(IAgentVoiceService, {
+		_serviceBrand: undefined,
 		isAvailable: true, state: { resourceId: 'media', sessionId: 'session', threadId: 'thread', state: 'connected', mediaEpoch: 1, sequence: 1, inputSequence: 0, inputMode: 'pushToTalk', muted: false, listening: false, usageMilliseconds: 0 },
 		onDidChange: Event.None, onDidRequestTask: Event.None,
 		getOptions: async () => [], start: async () => { throw new Error('Unexpected start'); }, stop: async () => { throw new Error('Unexpected stop'); }, interrupt: async () => { throw new Error('Unexpected interrupt'); }, rejectTask: async () => { throw new Error('Unexpected task'); },

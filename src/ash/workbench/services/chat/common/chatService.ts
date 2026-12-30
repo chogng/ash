@@ -320,6 +320,7 @@ export function getAcceptedChatRequest(turn: Turn) {
 }
 
 export interface IChatService {
+	readonly _serviceBrand: undefined;
 	/** Sends the accepted or edited request from its checkpoint in a separate Thread. */
 	rewriteRequest(options: RewriteChatRequestOptions): Promise<{ readonly sessionId: SessionId; readonly threadId: ThreadId; }>;
 	renameThread(sessionId: SessionId, threadId: ThreadId, title: string): Promise<void>;

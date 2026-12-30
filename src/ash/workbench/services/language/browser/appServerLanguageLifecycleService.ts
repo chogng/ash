@@ -28,6 +28,7 @@ interface Server {
 
 /** Keeps syntax/editor lifetimes independent from optional language-server processes. */
 export class AppServerLanguageLifecycleService extends Disposable implements ILanguageServerLifecycleService {
+	declare readonly _serviceBrand: undefined;
 	private readonly entries = new Map<string, Server>();
 	private readonly editorListeners = this._register(new DisposableMap<ICodeEditor, IDisposable>());
 	private started = false;

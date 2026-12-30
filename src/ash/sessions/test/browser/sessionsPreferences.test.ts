@@ -1,3 +1,4 @@
+import { NullSymphonyBackendService } from '../../../platform/symphony/common/symphonyService.js';
 import { createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { testSessionPanes } from './testSessionPanes.js';
 import { testSessionLookup } from '../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
@@ -13,7 +14,7 @@ import '../../contrib/automations/browser/automations.contribution.js';
 import '../../contrib/preferences/electron-browser/deviceStorageSettings.contribution.js';
 import '../../contrib/preferences/electron-browser/worktreeSettings.contribution.js';
 import '../../../workbench/contrib/terminal/common/terminalConfiguration.js';
-import { IAgentVoiceService } from '../../../platform/agentHost/common/agentService.js';
+import { IAgentVoiceService, NullAgentVoiceService } from '../../../platform/agentHost/common/agentService.js';
 import '../../../workbench/contrib/agentsVoice/browser/agentsVoice.contribution.js';
 import { IMemoriesService } from '../../../platform/memories/common/memoriesService.js';
 import { IMemorySettingsNavigation, MemorySettingsNavigation, OPEN_MEMORIES_COMMAND_ID } from '../../../workbench/contrib/memories/browser/memorySettings.js';
@@ -378,18 +379,18 @@ test('Sessions preferences opens preferences and service controls in one localiz
 			modelDefaults = { ...modelDefaults, ...update, revision: revision + 1 };
 		},
 	} as IAgentModelsService);
-	services.registerInstance(ISecretStorageStatusService, { readState: async () => ({ status: 'available' }), authorizeAccess: async () => ({ status: 'available' }) });
-	services.registerInstance(IAgentExecutionSettingsService, { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
+	services.registerInstance(ISecretStorageStatusService, { _serviceBrand: undefined, readState: async () => ({ status: 'available' }), authorizeAccess: async () => ({ status: 'available' }) });
+	services.registerInstance(IAgentExecutionSettingsService, { _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
 	services.registerInstance(IConfigurationService, configuration);
 	using themes = new TestThemeService(lightColorTheme);
 	services.registerInstance(IThemeService, themes);
 	services.registerInstance(ILocalTranscriptionModelService, transcription);
 	services.registerInstance(ILocalTranscriptionService, transcription);
-	const { IVoiceCodeTranscriptionBackendService } = await import('../../../platform/dictation/common/dictation.js');
+	const { IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService } = await import('../../../platform/dictation/common/dictation.js');
 	const { ISpeechService } = await import('../../../workbench/contrib/speech/common/speechService.js');
 	const { SpeechService } = await import('../../../workbench/contrib/speech/browser/speechService.js');
-	services.registerInstance(IVoiceCodeTranscriptionBackendService, undefined);
-	services.registerInstance(IAgentVoiceService, undefined);
+	services.registerInstance(IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService);
+	services.registerInstance(IAgentVoiceService, NullAgentVoiceService);
 	services.registerSingleton(IExtensionService, () => new TestExtensionService());
 	using speech = services.createInstance(SpeechService);
 	services.registerInstance(ISpeechService, speech);
@@ -409,6 +410,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const copied: string[] = [];
 	const openedDirectories: string[] = [];
 	services.registerInstance(ClipboardService, {
+		_serviceBrand: undefined,
 		triggerPaste: () => undefined,
 		read: async () => [],
 		readText: async () => '', writeText: async text => { copied.push(text); }, readFindText: async () => '',
@@ -417,6 +419,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		readResources: async () => ({ resources: [], operation: 'copy' }), writeResources: async () => { }, hasResources: async () => false,
 	} satisfies IClipboardService);
 	services.registerInstance(IKeybindingService, {
+		_serviceBrand: undefined,
 		inChordMode: false, onDidUpdateKeybindings: Event.None, getKeybindings: () => [],
 		enableKeybindingHoldMode: () => undefined,
 		registerSchemaContribution: () => Disposable.None,
@@ -429,7 +432,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const { HoverService, IHoverService } = await import('../../../platform/hover/browser/hoverService.js');
 	services.registerSingleton(IHoverService, () => new HoverService(configuration, windowContextView, services.get(ContextMenus)));
 	services.registerInstance(AccessibleView, accessibleView);
-	services.registerInstance(IAppServerSkillApi, { onDidChangeSkills: Event.None, readTextResource: async () => { throw new Error('No Skill body in this test fixture'); }, list: async () => ({ generation: 0, skills: [] }), read: async () => ({ revision: 0, catalog: { generation: 0, skills: [] }, diagnostics: [] }), registerSource: async () => { throw new Error('Unexpected skill source registration'); }, setEnabled: async () => { } });
+	services.registerInstance(IAppServerSkillApi, { _serviceBrand: undefined, onDidChangeSkills: Event.None, readTextResource: async () => { throw new Error('No Skill body in this test fixture'); }, list: async () => ({ generation: 0, skills: [] }), read: async () => ({ revision: 0, catalog: { generation: 0, skills: [] }, diagnostics: [] }), registerSource: async () => { throw new Error('Unexpected skill source registration'); }, setEnabled: async () => { } });
 	const documentAccess = new Set<string>();
 	services.registerInstance(IDocumentControlService, {
 		onDidChange: Event.None,
@@ -452,10 +455,12 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		input: unsupportedExtensionAction,
 	});
 	services.registerInstance(IGlobalExtensionEnablementService, {
+		_serviceBrand: undefined,
 		onDidChangeEnablement: Event.None, getDisabledExtensions: () => [],
 		enableExtension: unsupportedExtensionAction, disableExtension: unsupportedExtensionAction,
 	});
 	services.registerInstance(IPluginManagementService, {
+		_serviceBrand: undefined,
 		onDidChange: Event.None, list: async () => ({ revision: 0, activationGeneration: 0, packages: [] }),
 		installLocal: unsupportedExtensionAction, installArchive: unsupportedExtensionAction, exportArchive: unsupportedExtensionAction,
 		installFromGit: unsupportedExtensionAction, enable: unsupportedExtensionAction, disable: unsupportedExtensionAction,
@@ -500,6 +505,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	});
 	let hookReads = 0;
 	services.registerInstance(IAppServerHookApi, {
+		_serviceBrand: undefined,
 		onDidChangeHooks: Event.None,
 		list: async () => {
 			hookReads++;
@@ -510,18 +516,19 @@ test('Sessions preferences opens preferences and service controls in one localiz
 			}];
 		},
 	});
-	services.registerInstance(ITextFileService, { onDidSave: Event.None, onDidChangeFiles: Event.None, resolve: async () => assert.fail('Unexpected text file read'), save: async () => assert.fail('Unexpected text file save') });
+	services.registerInstance(ITextFileService, { _serviceBrand: undefined, onDidSave: Event.None, onDidChangeFiles: Event.None, resolve: async () => assert.fail('Unexpected text file read'), save: async () => assert.fail('Unexpected text file save') });
 	using workingCopyServices = new TestUriIdentityServices();
 	using workingCopies = workingCopyServices.createInstance(BrowserWorkingCopyService);
 	services.registerInstance(IWorkingCopyService, workingCopies);
-	services.registerInstance(IWorkbenchHostService, { downloadText: () => assert.fail('Unexpected download') });
+	services.registerInstance(IWorkbenchHostService, { _serviceBrand: undefined, downloadText: () => assert.fail('Unexpected download') });
 	using workspace = new TestWorkspaceService({ id: 'sessions-preferences', folders: [] });
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerInstance(IPathService, createTestPathService({}, workspace));
-	services.registerInstance(IAppServerRemoteAgentService, { connectionState: 'connected', connection: { kind: 'local', generation: 1 }, onDidChangeConnectionState: Event.None, onDidChangeConnection: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' }), rollbackRuntime: async () => ({ kind: 'cancelled' }) });
+	services.registerInstance(IAppServerRemoteAgentService, { _serviceBrand: undefined, connectionState: 'connected', connection: { kind: 'local', generation: 1 }, onDidChangeConnectionState: Event.None, onDidChangeConnection: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' }), rollbackRuntime: async () => ({ kind: 'cancelled' }) });
 	let grepRevision = 7;
 	let grepEngine: ContentSearchEngine = 'tgrep';
 	services.registerInstance(IContentSearchConfigurationService, {
+		_serviceBrand: undefined,
 		onDidChangeConfig: Event.None,
 		read: async () => ({ revision: grepRevision, engine: grepEngine }),
 		configure: async (engine, expectedRevision) => {
@@ -537,6 +544,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	let downloaded = false;
 	let lspEnablement: LanguageServerEnablement = { revision: 11, enabled: true, worktreesEnabled: false };
 	services.registerInstance(ILanguageServerService, {
+		_serviceBrand: undefined,
 		onDidChangeConfig: lspChanged.event,
 		onDidChangeInventory: inventoryChanged.event,
 		readEnablement: async () => lspEnablement,
@@ -580,6 +588,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	let selectedFolder: URI | undefined;
 	const folderPickerRequests: IOpenDialogOptions[] = [];
 	services.registerInstance(IFileDialogService, {
+		_serviceBrand: undefined,
 		pickFolderAndOpen: async () => { throw new Error('Unexpected folder open'); },
 		pickWorkspaceAndOpen: async () => { throw new Error('Unexpected workspace open'); },
 		showOpenDialog: async options => {
@@ -588,10 +597,10 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		},
 		showSaveDialog: async () => undefined, pickFileToSave: async () => undefined, showSaveConfirm: async () => 2
 	});
-	services.registerInstance(IChatSessionNavigationService, { createNewConversation: () => { throw new Error('Unexpected draft creation'); }, revision: 0, getActiveConversation: () => undefined, getConversations: () => [], captureActiveDraft: async () => undefined, openConversation: async () => { }, startVoiceConversation: async () => { throw new Error('Unexpected voice start'); }, appendToActiveDraft: () => { } });
+	services.registerInstance(IChatSessionNavigationService, { _serviceBrand: undefined, createNewConversation: () => { throw new Error('Unexpected draft creation'); }, revision: 0, getActiveConversation: () => undefined, getConversations: () => [], captureActiveDraft: async () => undefined, openConversation: async () => { }, startVoiceConversation: async () => { throw new Error('Unexpected voice start'); }, appendToActiveDraft: () => { } });
 	using storage = new BrowserStorageService({ ownerWindow: window as unknown as Window, workspaceId: 'sessions-preferences', flushInterval: 0 });
 	services.registerInstance(IStorageService, storage);
-	using symphony = new SymphonyService(undefined, storage, notifications);
+	using symphony = new SymphonyService(NullSymphonyBackendService, storage, notifications);
 	services.registerInstance(ISymphonyService, symphony);
 	services.registerInstance(IUriIdentityService, workingCopyServices.get(IUriIdentityService));
 	const { ITrustedDomainService } = await import('../../../workbench/contrib/url/common/trustedDomainService.js');
@@ -638,6 +647,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		remove: async () => assert.fail('Unexpected external archive deletion'),
 	});
 	services.registerInstance(IChatListCatalog, {
+		_serviceBrand: undefined,
 		sources: [{
 			snapshot: constObservable({ entries: [] }),
 			archives: {
@@ -696,7 +706,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	} as IEditorService);
 	services.registerInstance(IFileService, { hasProvider: () => false } as unknown as IFileService);
 	const projectFilesProfile = URI.file('/profile');
-	services.registerInstance(IWorkbenchEnvironmentService, { isBuilt: false, argvResource: URI.file('/argv.json'), userRoamingDataHome: projectFilesProfile, webviewExternalEndpoint: '' });
+	services.registerInstance(IWorkbenchEnvironmentService, { _serviceBrand: undefined, isBuilt: false, argvResource: URI.file('/argv.json'), userRoamingDataHome: projectFilesProfile, webviewExternalEndpoint: '' });
 	let storageReads = 0;
 	let cacheCleanups = 0;
 	const revealedStoragePaths: string[] = [];
@@ -776,7 +786,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		},
 		cleanWorktree: async () => assert.fail('Settings does not clean up worktrees'),
 	});
-	services.registerInstance(ILocalizationService, { whenReady: Promise.resolve(), translate: (bundle, key, fallback) => localize({ bundle, key }, fallback) });
+	services.registerInstance(ILocalizationService, { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (bundle, key, fallback) => localize({ bundle, key }, fallback) });
 	const languagePacks = createEmptyTestLanguagePacks();
 	services.registerInstance(ILanguagePackService, languagePacks);
 	using locale = createTestLocaleService(configuration, languagePacks);
@@ -803,6 +813,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const modelMemoryEnabled = { chat: true, code: false };
 	const unusedMemoryOperation = async (): Promise<never> => { throw new Error('Unexpected memory operation'); };
 	services.registerInstance(IMemoriesService, {
+		_serviceBrand: undefined,
 		onDidChange: Event.None,
 		readModelMemoryEnabled: async () => ({ ...modelMemoryEnabled }),
 		scopes: async () => [],
@@ -831,6 +842,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		]
 	};
 	services.registerInstance(IAccountService, {
+		_serviceBrand: undefined,
 		readRateLimits: async (provider, accountId) => {
 			quotaReads.push(provider);
 			return {
@@ -855,13 +867,13 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		},
 	});
 	services.registerInstance(IGitHubService, { listAccounts: async () => [] } as unknown as IGitHubService);
-	services.registerInstance(IAccountPolicyService, { state: { phase: 'idle' }, onDidChangeState: Event.None, refresh: async () => { } });
+	services.registerInstance(IAccountPolicyService, { _serviceBrand: undefined, state: { phase: 'idle' }, onDidChangeState: Event.None, refresh: async () => { } });
 	services.registerSingleton(IManagedSettingsUpdateService, () => services.createInstance(ManagedSettingsUpdateService));
-	services.registerInstance(IGitHubConnectionService, { isConnecting: false, connect: async () => { }, cancel: async () => { } });
+	services.registerInstance(IGitHubConnectionService, { _serviceBrand: undefined, isConnecting: false, connect: async () => { }, cancel: async () => { } });
 	using githubReview = services.createInstance(GitHubReviewModel);
 	services.registerInstance(IGitHubReviewModel, githubReview);
 	services.registerInstance(IOpenerService, { open: async () => true } as unknown as IOpenerService);
-	services.registerInstance(IAgentCapabilitiesService, { isAvailable: true, onDidChange: Event.None, read: async () => ({ localProcessSandboxConfigured: false, sandboxBackends: [], directoryGrantsReadable: false, sandboxDiagnostics: [] }) });
+	services.registerInstance(IAgentCapabilitiesService, { _serviceBrand: undefined, isAvailable: true, onDidChange: Event.None, read: async () => ({ localProcessSandboxConfigured: false, sandboxBackends: [], directoryGrantsReadable: false, sandboxDiagnostics: [] }) });
 	services.registerSingleton(ILanguageModelToolsService, () => createTestLanguageModelToolsService({
 		isAvailable: true,
 		read: async () => ({

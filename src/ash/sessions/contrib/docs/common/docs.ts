@@ -19,6 +19,7 @@ export function isLocalDocx(resource: URI): boolean {
 
 /** Docs creation and import recovery, independent of catalog membership and editor state. */
 export interface IDocsService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	readonly drafts: readonly URI[];
 	refreshDrafts(): Promise<void>;

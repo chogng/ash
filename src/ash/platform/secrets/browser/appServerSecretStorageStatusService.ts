@@ -7,6 +7,7 @@ import { SecretStorageError, type ISecretStorageStatusService, type SecretStorag
 
 export function createAppServerSecretStorageStatusService(connection: AppServerProtocolClient): ISecretStorageStatusService {
 	return {
+		_serviceBrand: undefined,
 		readState: () => storageState(appServerRequest(connection, 'secrets/status', {})),
 		authorizeAccess: () => storageState(appServerRequest(connection, 'secrets/authorize', {})),
 	};
@@ -19,6 +20,7 @@ async function storageState(operation: Promise<SecretStorageStatusResult>): Prom
 
 export function createDisconnectedSecretStorageStatusService(unavailable: UnavailableOperation): ISecretStorageStatusService {
 	return {
+		_serviceBrand: undefined,
 		readState: () => unavailable('secrets.status'),
 		authorizeAccess: () => unavailable('secrets.authorize'),
 	};

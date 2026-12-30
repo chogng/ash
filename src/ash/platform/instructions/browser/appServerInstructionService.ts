@@ -11,6 +11,7 @@ export function createAppServerInstructionService(connection: AppServerProtocolC
 	const resource = (path: string): URI => typeof remoteHost === 'string' ? createSshRemoteWorkspaceUri(remoteHost, path)
 		: remoteHost ? URI.from({ scheme: Schemas.ashRemote, authority: remoteHost.authority, path }) : URI.file(path);
 	return {
+		_serviceBrand: undefined,
 		isAvailable: true,
 		captureImports(sessionId) {
 			const generation = connection.generation;
@@ -72,7 +73,7 @@ export function createAppServerInstructionService(connection: AppServerProtocolC
 }
 
 export function createDisconnectedInstructionService(unavailable: UnavailableOperation): IInstructionService {
-	return { isAvailable: false, list: () => unavailable('instructions/list') };
+	return { _serviceBrand: undefined, isAvailable: false, list: () => unavailable('instructions/list') };
 }
 
 function importItem(item: { readonly source: string; readonly target: string; readonly content: string; readonly status: InstructionImportItem['status']; readonly message: string | null; }): InstructionImportItem {

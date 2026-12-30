@@ -91,6 +91,7 @@ export interface INotificationHandle {
 
 /** Window-scoped notification service. */
 export interface INotificationService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeFilter: Event<void>;
 	setFilter(filter: NotificationsFilter | INotificationSourceFilter): void;
 	getFilter(source?: INotificationSource): NotificationsFilter;

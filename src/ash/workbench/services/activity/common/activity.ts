@@ -31,6 +31,7 @@ export class NumberBadge implements IBadge {
 }
 
 export interface IActivityService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeActivity: Event<string | IViewContainerDescriptor>;
 	readonly onDidChangeViewTitleBadge: Event<string>;
 	showViewTitleBadge(viewId: string, badge: IViewTitleBadge): IDisposable;

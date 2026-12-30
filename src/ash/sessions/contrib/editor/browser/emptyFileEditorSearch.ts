@@ -36,6 +36,7 @@ interface SearchOptions {
 }
 
 export interface ISessionFileSearchService {
+	readonly _serviceBrand: undefined;
 	show(options: SearchOptions): IQuickPick<IQuickPickItem> | undefined;
 }
 
@@ -43,6 +44,7 @@ export const ISessionFileSearchService = createServiceIdentifier<ISessionFileSea
 
 /** Captures the current session directory for the entire Quick Access request. */
 export class SessionFileSearchService extends Disposable implements ISessionFileSearchService {
+	declare readonly _serviceBrand: undefined;
 	private readonly active = this._register(new MutableDisposable<DisposableStore>());
 
 	constructor(

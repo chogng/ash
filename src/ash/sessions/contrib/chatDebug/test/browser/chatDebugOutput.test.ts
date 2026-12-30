@@ -54,6 +54,7 @@ function setup(resources: DisposableStore) {
 	const diagnosticReads: number[] = [];
 	let readOverride: ((sessionId: string) => Promise<AgentTracePage>) | undefined;
 	owner.registerInstance(IChatDebugService, {
+		_serviceBrand: undefined,
 		onDidChangeAvailableSessionResources: Event.None,
 		getAvailableSessionResources: () => [], getHistoricalSessionTitle: () => undefined,
 		readSession: async sessionId => ({ sessionId, access: 'workspace' as const, title: 'Catalog fixture', status: 'active', manager: { status: 'idle', statusChangedAtUnixMs: 0 }, threads: [{ threadId: 'root', title: 'Root', status: 'active' }] }),

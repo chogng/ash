@@ -3,7 +3,7 @@ import { installedPackage } from './appServerExtensionManagementService.js';
 import { decodeBase64, encodeBase64, VSBuffer } from '../../../../base/common/buffer.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
-import type { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
+import { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
 import type { IPluginManagementApi } from '../../../../platform/extensionManagement/common/pluginManagementApi.js';
 import type { DevelopmentPluginSource, IPluginManagementService, PluginCatalogView, PluginInstallation, PluginPackageView } from '../../../../platform/extensionManagement/common/pluginManagementService.js';
 import { ILocalGitService } from '../../../../platform/git/common/localGitService.js';
@@ -14,6 +14,7 @@ import type { IWorkspaceFolder } from '../../../../platform/workspace/common/wor
 import { type ExtensionsInstalledPackage, ExtensionUiTarget } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 
 export class AppServerPluginManagementService extends Disposable implements IPluginManagementService {
+	declare readonly _serviceBrand: undefined;
 	private readonly _onDidChange = this._register(new Emitter<number>());
 	readonly onDidChange = this._onDidChange.event;
 	private readonly gitInstalls = this._register(new DisposableStore());
@@ -21,7 +22,7 @@ export class AppServerPluginManagementService extends Disposable implements IPlu
 
 	constructor(
 		private readonly api: IPluginManagementApi,
-		events: IServerEventApi,
+		@IServerEventApi events: IServerEventApi,
 		@ILocalGitService private readonly git: ILocalGitService,
 		@IFileService private readonly files: IFileService,
 		@ILogService private readonly log: ILogService,

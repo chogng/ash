@@ -48,6 +48,7 @@ export interface AgentToolManager {
 
 /** App Server connection lifecycle visible to a renderer host. */
 export interface IAppServerApi {
+	readonly _serviceBrand: undefined;
 	readonly agentTools?: AgentToolManager;
 	/** Stable host support, independent of a temporary connection failure. */
 	readonly isAvailable: boolean;
@@ -88,6 +89,7 @@ export interface ResourceReleaseParams extends ResourceMetadataParams { }
 
 /** Canonical App Server notification stream. */
 export interface IServerEventApi {
+	readonly _serviceBrand: undefined;
 	subscribe(listener: (event: ServerNotification) => void): DisposableHandle;
 }
 
@@ -142,6 +144,7 @@ export interface SkillManagementSnapshot {
 
 /** Mechanical backend access; Workbench Prompt service owns discovery and readable URIs. */
 export interface IAppServerSkillApi {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeSkills: Event<void>;
 	list(reload: SkillCatalogReload, sessionId?: string): Promise<SkillCatalog>;
 	read(sessionId?: string): Promise<SkillManagementSnapshot>;
@@ -223,6 +226,7 @@ export interface ClaudeHookImportCommand {
 
 /** Backend Hook declarations and invalidations; Prompt service owns their frontend consumption. */
 export interface IAppServerHookApi {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeHooks: Event<void>;
 	list(sessionId?: string): Promise<readonly HookSource[]>;
 	/** Captures the owning Profile and configuration revision before the review opens. */

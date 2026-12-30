@@ -92,6 +92,8 @@ export function installDebugClientFixture<T extends TransportFixture>(transport:
 	const workspaces = new Map<string, { snapshot: DebugWorkspaceSnapshot; receipt?: string; }>();
 	const emptyWorkspace = (): DebugWorkspaceSnapshot => ({ revision: 0, state: { breakpoints: [], functionBreakpoints: [], dataBreakpoints: [], watchExpressions: [], exceptionBreakpoints: {} } });
 	const managed: IDebugAdapterProcessService = {
+		_serviceBrand: undefined,
+		isAvailable: true,
 		prepareSession: async (id, noDebug) => {
 			const relation = relations.get(id);
 			if (!relation || relation.ended) throw new Error('Fixture session admission ended');

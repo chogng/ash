@@ -49,6 +49,7 @@ suite('Conversation links', () => {
 		const announcements: string[] = [];
 		services.registerInstance(IAccessibilityService, { status: message => { announcements.push(message); } } as IAccessibilityService);
 		services.registerInstance(IAppServerApi, {
+			_serviceBrand: undefined,
 			isAvailable: true,
 			get connectionGeneration() { return generation; },
 			getConnectionState: async () => 'ready',

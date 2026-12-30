@@ -4,6 +4,7 @@ import type { LanguagePackIndexEntry } from './languagePackContract.js';
 
 /** Local UI resources remain available before connecting to any backend. */
 export interface ILanguagePackStore {
+	readonly _serviceBrand: undefined;
 	read(locale: string): Promise<LanguagePackCatalog | undefined>;
 	write(catalog: LanguagePackCatalog): Promise<void>;
 	readIndex(): Promise<readonly LanguagePackIndexEntry[]>;

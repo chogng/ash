@@ -9,6 +9,7 @@ import { TerminalGroup } from './terminalGroup.js';
 
 /** Owns panel membership and retains panel selection while an editor terminal has focus. */
 export class TerminalGroupService extends Disposable implements ITerminalGroupService {
+	declare readonly _serviceBrand: undefined;
 	private readonly instanceLifetimes = this._register(new DisposableMap<ITerminalInstance, DisposableStore>());
 	private readonly groupLifetimes = this._register(new DisposableMap<ITerminalGroup, DisposableStore>());
 	private readonly recentGroups: ITerminalGroup[] = [];

@@ -173,6 +173,7 @@ suite('Desktop metered connection renderer', () => {
 			});
 			let attempts = 0;
 			services.registerInstance(IUpdateService, {
+				_serviceBrand: undefined,
 				state: 'idle', onDidChangeState: AshEvent.None,
 				async checkAutomatically() { attempts++; return undefined; },
 				async checkForUpdates() { throw new Error('Unexpected manual check'); },

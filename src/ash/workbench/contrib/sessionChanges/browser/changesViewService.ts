@@ -90,6 +90,7 @@ interface StoredChangesState {
 
 /** A conversation owns its comparison selection. Each repository keeps its own base. */
 export class ChangesViewService extends Disposable implements IChangesViewService {
+	declare readonly _serviceBrand: undefined;
 	private readonly reviewed = observableValue<ReadonlySet<string>>(this, new Set());
 	public readonly reviewedFilesObs = this.reviewed;
 

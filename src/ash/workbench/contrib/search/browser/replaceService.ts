@@ -14,6 +14,7 @@ import type { SearchMatch } from './searchTreeModel/searchResult.js';
 
 /** Validates search results against current model text and delegates versioned edits, preview and undo. */
 export class ReplaceService implements IReplaceService {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		@ITextModelResourceService private readonly models: ITextModelResourceService,
 		@IBulkEditService private readonly bulkEdits: IBulkEditService,

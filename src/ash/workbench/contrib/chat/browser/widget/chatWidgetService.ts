@@ -8,6 +8,7 @@ import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
 
 /** Window-scoped input targeting. Models and media remain owned by each registered widget. */
 export class ChatWidgetService extends Disposable implements IChatWidgetService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChangeWidgets = this.changed.event;
 	private readonly focusedSessionChanged = this._register(new Emitter<void>());

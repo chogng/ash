@@ -329,7 +329,7 @@ test('Debug configuration selection survives refresh and opens the selected work
 	}
 });
 
-const contextMenus: IContextMenuService = { contextMenuStyle: 'custom' as const, onDidShowContextMenu: CommonEvent.None, onDidHideContextMenu: CommonEvent.None, showContextMenu() { }, hideContextMenu() { } };
+const contextMenus: IContextMenuService = { _serviceBrand: undefined, contextMenuStyle: 'custom' as const, onDidShowContextMenu: CommonEvent.None, onDidHideContextMenu: CommonEvent.None, showContextMenu() { }, hideContextMenu() { } };
 
 test('Debug title disposal cancels pending configuration creation', async () => {
 	const browser = new JSDOM('<!doctype html><body></body>');

@@ -310,6 +310,7 @@ export function hasCopyScopeCapability(provider: IFileSystemProvider): provider 
 
 /** Routes file operations through explicitly registered resource schemes. */
 export interface IFileService {
+	readonly _serviceBrand: undefined;
 	retainPathIdentity(resource: URI): IDisposable;
 	/** Uniform providers need no asynchronous preparation. */
 	resolvePathIdentity(resource: URI, signal?: AbortSignal): Promise<void> | undefined;

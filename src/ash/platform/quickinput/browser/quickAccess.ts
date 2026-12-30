@@ -1,6 +1,7 @@
 import { Disposable, DisposableStore, MutableDisposable, isDisposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { CancellationTokenSource } from '../../../base/common/cancellation.js';
 import { Emitter } from '../../../base/common/event.js';
+import { SyncDescriptor } from '../../instantiation/common/descriptors.js';
 import { IInstantiationService } from '../../instantiation/common/instantiation.js';
 import { IQuickInputService, type IQuickPick, type IQuickPickItem } from '../common/quickInput.js';
 import { QuickAccessRegistry, type IQuickAccessController, type IQuickAccessOptions, type IQuickAccessProviderDescriptor } from '../common/quickAccess.js';
@@ -67,7 +68,8 @@ export class QuickAccessController extends Disposable implements IQuickAccessCon
 			const cancellation = new CancellationTokenSource();
 			lifetime.add(toDisposable(() => cancellation.dispose(true)));
 			try {
-				const instance = this.instantiationService.createInstance(next.ctor);
+				const providerDescriptor = typeof next.ctor === 'function' ? new SyncDescriptor(next.ctor) : next.ctor;
+				const instance = this.instantiationService.createInstance(providerDescriptor);
 				if (isDisposable(instance)) lifetime.add(instance);
 				lifetime.add(instance.provide(picker, cancellation.token, options?.providerOptions));
 				provider.value = lifetime;

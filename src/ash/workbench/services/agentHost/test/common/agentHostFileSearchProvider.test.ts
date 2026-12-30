@@ -23,6 +23,7 @@ test('Agent Host filename search cancels before an uncooperative backend complet
 	const response = new DeferredPromise<FileSearchResult>();
 	const started = new DeferredPromise<AbortSignal>();
 	services.registerInstance(IFileSearchService, {
+		_serviceBrand: undefined,
 		async fuzzy(directory, _query, signal) {
 			assert.deepEqual(directory, { resource: folder.uri, target: { type: 'workspace', dirId: folder.id } });
 			started.complete(signal!);
@@ -52,6 +53,7 @@ test('Agent Host filename provider disposal retires pending queries without disp
 	const response = new DeferredPromise<FileSearchResult>();
 	const started = new DeferredPromise<AbortSignal>();
 	const backend: IFileSearchService = {
+		_serviceBrand: undefined,
 		async fuzzy(_directory, _query, signal) { started.complete(signal!); return response.p; },
 		async glob() { assert.fail('fuzzy query'); },
 	};
@@ -78,6 +80,7 @@ test('Agent Host filename search rejects unavailable dependencies and unauthoriz
 	services.registerInstance(IWorkspaceContextService, workspace);
 	assert.throws(() => services.createInstance(AgentHostFileSearchProvider), /fileSearchService/);
 	services.registerInstance(IFileSearchService, {
+		_serviceBrand: undefined,
 		async fuzzy() { assert.fail('invalid roots must not start backend work'); },
 		async glob() { assert.fail('invalid roots must not start backend work'); },
 	});
@@ -93,6 +96,7 @@ test('Agent Host filename search keeps an explicit Session directory across wind
 	const target = { type: 'session', sessionId: 'session', path: '/session' } as const;
 	const resource = URI.joinPath(root, 'fixture.ts');
 	services.registerInstance(IFileSearchService, {
+		_serviceBrand: undefined,
 		async fuzzy(directory, _query, signal) {
 			assert.deepEqual(directory, { resource: root, target });
 			workspace.updateWorkspace({ id: 'new', folders: [] });
@@ -131,6 +135,7 @@ for (const kind of ['fuzzy', 'glob'] as const) {
 				return newResponse.p;
 			};
 			services.registerInstance(IFileSearchService, {
+				_serviceBrand: undefined,
 				fuzzy: (directory, _query, signal) => search(directory, signal),
 				glob: (directory, _query, signal) => search(directory, signal),
 			});
@@ -178,6 +183,7 @@ for (const nested of [false, true]) {
 		const newStarted = new DeferredPromise<AbortSignal>();
 		const replacement = { ...folder, id: 'replacement' };
 		services.registerInstance(IFileSearchService, {
+			_serviceBrand: undefined,
 			async fuzzy(directory, _query, signal) {
 				if (directory.target.type === 'workspace' && directory.target.dirId === folder.id) {
 					oldStarted.complete(signal!);

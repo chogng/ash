@@ -12,6 +12,7 @@ import type { Timeline, TimelineProvider, TimelineChangeEvent } from '../../comm
 import { TimelineService } from '../../common/timelineService.js';
 
 const views: IViewsService = {
+	_serviceBrand: undefined,
 	getViewProgressIndicator: () => undefined,
 	registerView() { throw new Error('This fixture does not host an editor view'); },
 	registerViewOpener() { throw new Error('This fixture does not host an editor view'); },

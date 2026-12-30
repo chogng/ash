@@ -4,6 +4,7 @@ import { associatedEditorId } from '../common/editorConfiguration.js';
 import { IEditorResolverService } from '../common/editorResolverService.js';
 
 export class EditorResolverService implements IEditorResolverService {
+	declare readonly _serviceBrand: undefined;
 	readonly getEditors: IEditorResolverService['getEditors'] = (input, context, options) =>
 		context.registry.getEditorPanesForInput(withLanguage(input, context.getLanguageId), options);
 

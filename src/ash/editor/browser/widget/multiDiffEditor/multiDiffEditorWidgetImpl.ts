@@ -83,7 +83,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 	private hideUnchangedRegionsEnabled: boolean;
 	private readonly hideUnchangedRegionsEmitter = this._register(new Emitter<void>());
 	public readonly onDidChangeHideUnchangedRegions = this.hideUnchangedRegionsEmitter.event;
-	private editorOptions: Pick<DiffEditorWidgetOptions, 'lineHeight' | 'fontFamily' | 'fontSize' | 'fontLigatures' | 'showLineNumbers' | 'showInlineChanges' | 'loopChanges' | 'wordWrapColumn'>;
+	private editorOptions: Pick<IMultiDiffEditorWidgetOptions, 'lineHeight' | 'fontFamily' | 'fontSize' | 'fontLigatures' | 'showLineNumbers' | 'showInlineChanges' | 'loopChanges' | 'wordWrapColumn'>;
 	private rowLayouts = new WeakMap<ReviewModel, DiffRowLayout>();
 	private lineHeight: number;
 	private readonly overscanRowCount: number;

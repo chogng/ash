@@ -7,6 +7,7 @@ export const ITerminalLinkProviderService = createDecorator<ITerminalLinkProvide
 
 /** Window-owned providers shared by existing and future terminal instances. */
 export interface ITerminalLinkProviderService {
+	readonly _serviceBrand: undefined;
 	readonly linkProviders: ReadonlySet<ITerminalExternalLinkProvider>;
 	readonly onDidAddLinkProvider: Event<ITerminalExternalLinkProvider>;
 	readonly onDidRemoveLinkProvider: Event<ITerminalExternalLinkProvider>;

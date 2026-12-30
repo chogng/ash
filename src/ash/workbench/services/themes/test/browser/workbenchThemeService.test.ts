@@ -271,7 +271,7 @@ test('theme service creation requires the host telemetry registration', () => {
 		using languages = new LanguageService();
 		services.registerInstance(ILanguageService, languages);
 		using hostChanged = new Emitter<void>();
-		services.registerInstance(IHostColorSchemeService, { dark: false, highContrast: false, onDidChangeColorScheme: hostChanged.event });
+		services.registerInstance(IHostColorSchemeService, { _serviceBrand: undefined, dark: false, highContrast: false, onDidChangeColorScheme: hostChanged.event });
 		assert.throws(() => services.createInstance(WorkbenchThemeService, browser.window.document.body), /telemetryService/);
 	} finally { browser.window.close(); }
 });

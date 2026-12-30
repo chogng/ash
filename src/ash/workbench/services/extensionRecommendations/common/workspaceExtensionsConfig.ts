@@ -18,6 +18,7 @@ export interface WorkspaceExtensionsConfig {
 }
 
 export interface IWorkspaceExtensionsConfigService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeExtensionsConfigs: Event<void>;
 	getExtensionsConfigs(): Promise<readonly WorkspaceExtensionsConfig[]>;
 	refresh(): void;
@@ -27,6 +28,7 @@ export const IWorkspaceExtensionsConfigService = createServiceIdentifier<IWorksp
 
 /** Reads workspace declarations; invalid edits retain the last valid declaration in that scope. */
 export class WorkspaceExtensionsConfigService extends Disposable implements IWorkspaceExtensionsConfigService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeExtensionsConfigs = this.changed.event;
 	private readonly watches = this._register(new DisposableMap<string>());

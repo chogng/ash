@@ -4,6 +4,7 @@ import { type ISCMService, type ISCMProvider, type ISCMRepository } from './scm.
 
 /** Owns the Workbench repository registry; each provider owns its history state. */
 export class SCMService extends Disposable implements ISCMService {
+	declare readonly _serviceBrand: undefined;
 	private readonly repositoryMap = new Map<string, ISCMRepository>();
 	private readonly addEmitter = this._register(new Emitter<ISCMRepository>());
 	private readonly removeEmitter = this._register(new Emitter<ISCMRepository>());

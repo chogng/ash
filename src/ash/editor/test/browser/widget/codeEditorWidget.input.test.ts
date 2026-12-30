@@ -39,6 +39,7 @@ const { InstantiationService } = await import('../../../../platform/instantiatio
 const { ILogService, NullLoggerService } = await import('../../../../platform/log/common/log.js');
 
 const enabledAccessibilityService: IAccessibilityService = {
+	_serviceBrand: undefined,
 	onDidChangeScreenReaderOptimized: EditorEvent.None,
 	onDidChangeReducedMotion: EditorEvent.None,
 	onDidChangeReducedTransparency: EditorEvent.None,

@@ -23,7 +23,7 @@ test('Header definition navigation uses only discovered Skill resources, preserv
 	using model = new TextModel('---\nskills: [review]\n---\nBody', { resource, languageId: 'markdown' });
 	const target = URI.parse('private://skill/review/SKILL.md?source=user&digest=sha256:pinned');
 	const prompts = { findAgentSkills: async () => [{ name: 'review', uri: target }, { name: 'other', uri: URI.file('/unrelated') }] } as unknown as IPromptsService;
-	const provider = new PromptHeaderDefinitionProvider(prompts, { isAvailable: false, list: async () => [] }, {} as IPathService);
+	const provider = new PromptHeaderDefinitionProvider(prompts, { _serviceBrand: undefined, isAvailable: false, list: async () => [] }, {} as IPathService);
 	const token = CancellationToken.None;
 	assert.deepEqual(await provider.provideDefinition(request(model, 2, 12, token).model, request(model, 2, 12, token).position, token), [{ uri: target, range: start }]);
 	assert.deepEqual(await provider.provideDefinition(request(model, 4, 2, token).model, request(model, 4, 2, token).position, token), []);
@@ -34,6 +34,7 @@ test('Instruction navigation preserves catalog-owned resources and rejects ambie
 	const owned = URI.parse('ash-remote://source-host/user/instructions/style.md');
 	const paths = { fileURI: async () => URI.parse('ash-remote://another-host/wrong/style.md') } as unknown as IPathService;
 	const provider = new PromptHeaderDefinitionProvider({} as IPromptsService, {
+		_serviceBrand: undefined,
 		isAvailable: true,
 		list: async () => [
 			{ name: 'style', path: '/private/path', scope: 'user', resource: owned },
@@ -48,6 +49,7 @@ test('Instruction host paths resolve through the owning path service', async () 
 	using model = new TextModel('---\ninstructions: [style]\n---\nBody', { resource, languageId: 'markdown' });
 	const target = URI.file('/project/.ash/instructions/style.md');
 	const provider = new PromptHeaderDefinitionProvider({} as IPromptsService, {
+		_serviceBrand: undefined,
 		isAvailable: true, list: async () => [{ name: 'style', path: target.fsPath, scope: 'directory' }],
 	}, { fileURI: async (path: string) => { assert.equal(path, target.fsPath); return target; } } as unknown as IPathService);
 	const token = CancellationToken.None;
@@ -57,7 +59,7 @@ test('Instruction host paths resolve through the owning path service', async () 
 test('A cancelled header definition request ignores a late catalog result', async () => {
 	using model = new TextModel('---\nrequiredSkills: [review]\n---\nBody', { resource, languageId: 'markdown' });
 	const pending = new DeferredPromise<readonly IAgentSkill[]>();
-	const provider = new PromptHeaderDefinitionProvider({ findAgentSkills: () => pending.p } as unknown as IPromptsService, { isAvailable: false, list: async () => [] }, {} as IPathService);
+	const provider = new PromptHeaderDefinitionProvider({ findAgentSkills: () => pending.p } as unknown as IPromptsService, { _serviceBrand: undefined, isAvailable: false, list: async () => [] }, {} as IPathService);
 	const controller = new CancellationTokenSource();
 	const result = provider.provideDefinition(request(model, 2, 20, controller.token).model, request(model, 2, 20, controller.token).position, controller.token);
 	controller.dispose(true);
@@ -73,6 +75,6 @@ test('Header definition provider is assembled with all required domain registrat
 	services.registerInstance(IPromptsService, {} as IPromptsService);
 	services.registerInstance(IPathService, {} as IPathService);
 	assert.throws(() => services.createInstance(PromptHeaderDefinitionProvider), /Unknown service: instructionService/u);
-	services.registerInstance(IInstructionService, { isAvailable: false, list: async () => [] });
+	services.registerInstance(IInstructionService, { _serviceBrand: undefined, isAvailable: false, list: async () => [] });
 	assert.ok(services.createInstance(PromptHeaderDefinitionProvider) instanceof PromptHeaderDefinitionProvider);
 });

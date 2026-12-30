@@ -45,6 +45,7 @@ export interface IWillShutdownEvent {
 
 /** Owns startup milestones and coordinates shutdown before window resources are disposed. */
 export interface ILifecycleService {
+	readonly _serviceBrand: undefined;
 	readonly startupKind: StartupKind;
 	phase: LifecyclePhase;
 	/** Publishes the current startup milestone synchronously to window contributions. */

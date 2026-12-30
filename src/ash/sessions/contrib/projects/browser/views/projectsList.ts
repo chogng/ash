@@ -98,7 +98,7 @@ export class ProjectsList extends Disposable {
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IProjectDialogService projectDialogs: IProjectDialogService,
 		@IContextMenuService private readonly menus: IContextMenuService,
-		@ISymphonyBackendService private readonly scheduler: ISymphonyBackend | undefined,
+		@ISymphonyBackendService private readonly scheduler: ISymphonyBackend,
 		@INotificationService private readonly notifications: INotificationService,
 		@IContextKeyService context: IContextKeyService,
 	) {
@@ -413,7 +413,7 @@ export class ProjectsList extends Disposable {
 				...(localProject && scheduled && {
 					[scheduled.has(key) ? 'unschedule' : 'schedule']: async () => {
 						try {
-							await this.scheduler?.projects?.setIncluded(localProject, !scheduled.has(key));
+							await this.scheduler.projects?.setIncluded(localProject, !scheduled.has(key));
 						} catch (error) { this.notifications.error(String(error)); }
 					},
 				}),

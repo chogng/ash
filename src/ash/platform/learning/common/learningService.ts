@@ -110,6 +110,7 @@ export interface LearningQuery {
 }
 
 export interface ILearningService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	read(space: LearningSpace, query?: LearningQuery): Promise<LearningView>;
 	write(space: LearningSpace, expectedRevision: number, action: LearningAction): Promise<{ page: string | null; revision: number; }>;

@@ -24,6 +24,7 @@ export type ResolvedEditor<T> =
 export const IEditorResolverService = createDecorator<IEditorResolverService>('editorResolverService');
 
 export interface IEditorResolverService {
+	readonly _serviceBrand: undefined;
 	getEditors<T>(input: IResourceEditorInput, context: EditorResolverContext<T>, options?: { readonly includeExplicit?: boolean; }): readonly T[];
 	resolveEditor<T extends EditorInputFactory>(input: IResourceEditorInput, options: EditorOpenOptions, context: EditorResolverContext<T>): ResolvedEditor<T> | Promise<ResolvedEditor<T>>;
 }

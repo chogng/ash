@@ -63,6 +63,7 @@ export function createNativeHostApi(mainProcessService: IMainProcessService): IN
 	const colors = mainProcessService.getChannel('colorScheme');
 	const power = mainProcessService.getChannel('powerMonitor');
 	return {
+		_serviceBrand: undefined,
 		async showToast(options, token) {
 			if (token.isCancellationRequested) return { supported: true, clicked: false };
 			const pending = invoke<unknown>(SHOW_TOAST_CHANNEL, options);

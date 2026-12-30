@@ -35,6 +35,7 @@ test('Remote window context owns routes, projections, and Workspace tunnel clean
 		uri: URI.parse('ash-remote://ssh+build-linux/workspace/one'),
 	});
 	const connections: IRemoteConnectionApi = {
+		_serviceBrand: undefined,
 		available: true,
 		list: async () => [],
 		save: async connection => connection,
@@ -128,6 +129,7 @@ test('Remote window context scopes verified rollback to its own supervisor', asy
 		supervisor,
 		workspaceContext,
 		connections: {
+			_serviceBrand: undefined,
 			available: true,
 			list: async () => [],
 			save: async connection => connection,

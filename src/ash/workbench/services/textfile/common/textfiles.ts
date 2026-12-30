@@ -14,6 +14,7 @@ export interface IEncodingSupport {
 
 /** Resource-content boundary used by text editors independently of their model implementation. */
 export interface ITextFileService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeFiles: Event<IFileChangeEvent>;
 	readonly onDidSave: Event<ITextFileSaveEvent>;
 	/** Checks provider presence without reading document contents. */

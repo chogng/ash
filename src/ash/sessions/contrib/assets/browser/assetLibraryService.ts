@@ -87,6 +87,7 @@ interface CollectionIndex {
 
 export const IAssetLibraryService = createServiceIdentifier<IAssetLibraryService>('assetLibraryService');
 export interface IAssetLibraryService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	snapshot(): Promise<AssetLibrarySnapshot>;
 	getAsset(id: string): Promise<SavedAsset | undefined>;
@@ -110,6 +111,7 @@ const indexKey = 'collections';
 /** Only explicit saves appear here. Keep the original bytes and metadata together in one
  * transaction, independently of the lifetime of a chat attachment, file or artifact. */
 export class AssetLibraryService extends Disposable implements IAssetLibraryService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private readonly name: string;

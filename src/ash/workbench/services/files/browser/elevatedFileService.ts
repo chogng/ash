@@ -5,6 +5,7 @@ import { IElevatedFileService } from '../common/elevatedFileService.js';
 
 /** Browser directory handles confer user-selected access, never OS administrator rights. */
 export class BrowserElevatedFileService implements IElevatedFileService {
+	declare readonly _serviceBrand: undefined;
 	public isSupported(_resource: URI): boolean { return false; }
 
 	public async writeFileElevated(resource: URI, _value: VSBuffer): Promise<IFileWriteResult> {

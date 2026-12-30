@@ -53,6 +53,7 @@ class BrowseCache<T> {
 
 /** App Server adapter and owner of path-free Renderer browse snapshots. */
 export class AppServerExtensionManagementService extends Disposable implements IExtensionManagementService {
+	declare readonly _serviceBrand: undefined;
 	private readonly browseSnapshots = new BrowseCache<ExtensionsBrowseSnapshot>();
 	private readonly icons = new BrowseCache<string | undefined>();
 	private readonly firstPages = new BrowseCache<ExtensionsSearchPage>();

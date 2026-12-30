@@ -35,7 +35,7 @@ export function createTestWorkbenchContextKeysHandler(contextKeyService: IContex
 		services.workingCopyService ?? emptyWorkingCopyService,
 		services.openFolderWorkspaceSupported ?? false,
 		services.browserLocalFolderSupported ?? false,
-		{ isBuilt: services.isBuilt ?? true, argvResource: URI.from({ scheme: Schemas.vscodeUserData, path: '/user/argv.json' }), webviewExternalEndpoint: 'https://{{uuid}}.example.test' },
+		{ _serviceBrand: undefined, isBuilt: services.isBuilt ?? true, argvResource: URI.from({ scheme: Schemas.vscodeUserData, path: '/user/argv.json' }), webviewExternalEndpoint: 'https://{{uuid}}.example.test' },
 	);
 }
 
@@ -60,6 +60,7 @@ const emptyGroup: IEditorGroup = Object.freeze({
 });
 
 const emptyWorkspaceContextService: IWorkspaceContextService = Object.freeze({
+	_serviceBrand: undefined,
 	onDidChangeWorkspace: Event.None,
 	onDidChangeWorkspaceFolders: Event.None,
 	onDidChangeWorkbenchState: Event.None,
@@ -70,6 +71,7 @@ const emptyWorkspaceContextService: IWorkspaceContextService = Object.freeze({
 });
 
 export const emptyEditorGroupsService: IEditorGroupsService = Object.freeze({
+	_serviceBrand: undefined,
 	whenReady: Promise.resolve(),
 	onDidChangeGroups: Event.None,
 	onDidAddGroup: Event.None,
@@ -91,6 +93,7 @@ const emptyEditorService: IEditorService = Object.freeze({
 });
 
 const emptyLayoutService: IWorkbenchLayoutService = Object.freeze({
+	_serviceBrand: undefined,
 	onDidLayoutMainContainer: Event.None,
 	onDidLayoutContainer: Event.None,
 	onDidLayoutActiveContainer: Event.None,
@@ -130,6 +133,7 @@ const emptyLayoutService: IWorkbenchLayoutService = Object.freeze({
 });
 
 const emptyWorkingCopyService: IWorkingCopyService = Object.freeze({
+	_serviceBrand: undefined,
 	onDidRegister: Event.None,
 	onDidUnregister: Event.None,
 	onDidChangeDirty: Event.None,

@@ -34,6 +34,7 @@ export interface NetworkDiagnostics {
 
 /** Backend-owned application transport settings and a point-in-time connectivity report. */
 export interface INetworkDiagnosticsService {
+	readonly _serviceBrand: undefined;
 	read(): Promise<NetworkSnapshot>;
 	configureHttp(mode: HttpCompatibilityMode, expectedRevision: number): Promise<void>;
 	/** The bounded backend probe runs to completion; connection closure terminates its work. */

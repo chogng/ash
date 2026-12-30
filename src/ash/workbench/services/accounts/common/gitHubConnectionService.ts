@@ -2,6 +2,7 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 
 /** Window-scoped GitHub account connection and authorization presentation. */
 export interface IGitHubConnectionService {
+	readonly _serviceBrand: undefined;
 	readonly isConnecting: boolean;
 	connect(host?: string): Promise<void>;
 	cancel(): Promise<void>;

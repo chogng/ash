@@ -79,6 +79,7 @@ const declarativeEditingCommands = new Set([
 
 /** Activates Rust-discovered declarative extensions without materializing legacy grammar resources. */
 export class AppServerExtensionService extends Disposable implements IExtensionService {
+	declare readonly _serviceBrand: undefined;
 	private readonly colorContributions = this._register(new ColorExtensionPoint());
 	private readonly iconContributions = this._register(new IconExtensionPoint());
 	private readonly tokenContributions = this._register(new TokenClassificationExtensionPoint());

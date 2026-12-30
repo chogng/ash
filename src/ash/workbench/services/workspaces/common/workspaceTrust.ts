@@ -27,6 +27,7 @@ import { IRemoteAuthorityResolverService } from '../../../../platform/remote/com
 
 /** Projects Rust's effective directory capabilities into the window's trust lifecycle. */
 export class WorkspaceTrustManagementService extends Disposable implements IWorkspaceTrustManagementService {
+	declare readonly _serviceBrand: undefined;
 	private readonly change = this._register(new Emitter<boolean>());
 	public readonly onDidChangeTrust = this.change.event;
 	private readonly foldersChanged = this._register(new Emitter<void>());
@@ -248,6 +249,7 @@ export class WorkspaceTrustManagementService extends Disposable implements IWork
 
 /** One pending decision per workspace; UI listeners present it without owning its completion. */
 export class WorkspaceTrustRequestService extends Disposable implements IWorkspaceTrustRequestService {
+	declare readonly _serviceBrand: undefined;
 	private readonly requests = this._register(new Emitter<WorkspaceTrustRequestOptions | undefined>());
 	public readonly onDidInitiateWorkspaceTrustRequest = this.requests.event;
 	private readonly startupRequests = this._register(new Emitter<void>());

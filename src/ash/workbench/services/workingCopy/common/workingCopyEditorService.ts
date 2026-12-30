@@ -19,6 +19,7 @@ interface IResourceDraftProvider {
 export const IWorkingCopyEditorService = createDecorator<IWorkingCopyEditorService>('workingCopyEditorService');
 
 export interface IWorkingCopyEditorService {
+	readonly _serviceBrand: undefined;
 	/** File operations must account for closed drafts even when their editor is disabled. */
 	registerDraftProvider(provider: IResourceDraftProvider): IDisposable;
 	hasDraft(resource: URI): Promise<boolean>;
@@ -29,6 +30,7 @@ export interface IWorkingCopyEditorService {
 
 /** Maps a backup's domain to an editor input. The restoring host chooses its destination. */
 export class WorkingCopyEditorService extends Disposable implements IWorkingCopyEditorService {
+	declare readonly _serviceBrand: undefined;
 	private readonly draftProviders = new Set<IResourceDraftProvider>();
 	private readonly handlers = new Set<IWorkingCopyEditorHandler>();
 

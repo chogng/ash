@@ -79,7 +79,7 @@ export class MainThreadComments extends Disposable {
 
 	constructor(
 		private readonly timeout: number,
-		@IExtensionHostApi private readonly runtime: Pick<IExtensionHostApi, 'invoke'>,
+		@IExtensionHostApi private readonly runtime: Pick<IExtensionHostApi, '_serviceBrand' | 'invoke'>,
 		@ICommentService private readonly comments: ICommentService,
 	) { super(); }
 

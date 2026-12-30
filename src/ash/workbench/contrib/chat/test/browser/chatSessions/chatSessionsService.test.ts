@@ -26,6 +26,7 @@ test('native completions resolve the draft provider and convert UTF-16 offsets t
 	const uri = URI.file('/project/main.ts');
 	const text = '中文\n😀 #ma';
 	using sessions = new ChatSessionsService({
+		_serviceBrand: undefined,
 		onDidChangeConnection: Event.None,
 		getAllTriggerCharacters: () => ['#', '$'],
 		getTriggerCharacters: (_session, draft) => draft === 'remote' ? ['#'] : ['$'],

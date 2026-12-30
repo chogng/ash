@@ -104,6 +104,7 @@ test('Memento preserves state for extension editor identifiers', () => {
 });
 
 class TestStorageService extends Disposable implements IStorageService {
+	declare readonly _serviceBrand: undefined;
 	private readonly _onDidChangeValue = this._register(new Emitter<IStorageValueChangeEvent>());
 	private readonly _onWillSaveState = this._register(new Emitter<IWillSaveStateEvent>());
 	private readonly values = new Map<string, string>();

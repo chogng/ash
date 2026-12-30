@@ -19,6 +19,7 @@ interface SystemTheme {
 
 /** Main owns system appearance and the saved frame color used before a renderer loads. */
 export class ThemeMainService extends Disposable implements IThemeMainService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<IColorScheme>());
 	public readonly onDidChangeColorScheme = this.changed.event;
 	private scheme: IColorScheme;

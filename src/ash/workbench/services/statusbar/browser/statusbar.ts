@@ -74,6 +74,7 @@ export interface IStatusbarStyleOverride {
 }
 
 export interface IStatusbarService {
+	readonly _serviceBrand: undefined;
 	/** Resolves the live status bar in a Workbench window without duplicating its view state. */
 	getPart(container: HTMLElement): IStatusbarEntryContainer;
 	readonly onDidChangeStyle: Event<void>;

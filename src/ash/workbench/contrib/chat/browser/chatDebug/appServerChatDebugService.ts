@@ -9,6 +9,7 @@ import type { AgentTracePage, AgentTraceDiagnosticPage, AgentTraceGraph } from '
 
 /** Borrows the canonical transport. Parsers load only when evidence is requested. */
 export class AppServerChatDebugService extends Disposable implements IChatDebugService {
+	declare readonly _serviceBrand: undefined;
 	private readonly availableSessionsChanged = this._register(new Emitter<void>());
 	readonly onDidChangeAvailableSessionResources = this.availableSessionsChanged.event;
 	private available: readonly URI[] = [];

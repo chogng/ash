@@ -24,7 +24,7 @@ import { registerSingleton, InstantiationType } from '../../../../../platform/in
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../common/contributions.js';
 
-export interface IBrowserDownloadsView { show(anchor?: HTMLElement): Promise<void>; }
+export interface IBrowserDownloadsView { readonly _serviceBrand: undefined; show(anchor?: HTMLElement): Promise<void>; }
 export const IBrowserDownloadsView = createServiceIdentifier<IBrowserDownloadsView>('browserDownloadsView');
 const text = {
 	title: () => localize({ bundle: 'ash', key: 'downloads.title' }, 'Downloads'),
@@ -37,6 +37,7 @@ const text = {
 
 /** A window-owned view of Main's download records; no file paths are accepted as commands. */
 export class BrowserDownloadsView extends Disposable implements IBrowserDownloadsView {
+	declare readonly _serviceBrand: undefined;
 	private readonly popup = this._register(new MutableDisposable<DisposableStore>());
 	private revision = 0;
 	constructor(

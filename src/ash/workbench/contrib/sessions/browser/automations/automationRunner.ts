@@ -8,6 +8,7 @@ import type { IAutomationRunner, IAutomationRunOperation, IAutomationRunDispatch
 
 /** Manual dispatch and observation only. Session creation and scheduling remain host operations. */
 export class AutomationRunner implements IAutomationRunner {
+	declare readonly _serviceBrand: undefined;
 
 	constructor(@IAutomationService private readonly automations: IAutomationService, @INotificationService private readonly notifications: INotificationService) { }
 

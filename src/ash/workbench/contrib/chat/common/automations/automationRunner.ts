@@ -14,6 +14,7 @@ export interface IAutomationRunOperation {
 }
 
 export interface IAutomationRunner {
+	readonly _serviceBrand: undefined;
 	runOnce(automation: IAutomationDescriptor, token?: CancellationToken): IAutomationRunOperation;
 }
 

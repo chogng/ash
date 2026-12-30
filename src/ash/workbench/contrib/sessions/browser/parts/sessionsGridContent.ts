@@ -17,11 +17,10 @@ import { observeElementSize } from '../../../../../base/browser/observer.js';
 import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import type { ISessionGridPane } from '../../../../services/sessions/browser/sessionGridPane.js';
-import type { ISessionView, ISessionsPartService } from '../../../../services/sessions/browser/sessionsPartService.js';
+import type { ISessionView } from '../../../../services/sessions/browser/sessionsPartService.js';
 import { ChatVersionPane, ISessionsService } from '../sessionsService.js';
 import type { ISessionsPartContent, ISessionsPartContentHost } from '../../../../browser/parts/sessions/sessionsPartContent.js';
 import { type SessionsViewSelection, sessionViewSelectionKey } from '../../../../services/sessions/browser/visibleSessions.js';
-import type { SessionRecencyEntry } from '../../../../services/sessions/browser/sessionsRecencyHistory.js';
 import { IChatWindowService, type IChatWindowContent, type IChatWindowMount } from '../../../chatWindow/browser/chatWindow.js';
 import { getSessionChatResource } from '../sessionsChatWindowProvider.js';
 import { ISessionPaneFactory, SessionView, type ISessionPane, type ISessionsConversationPane } from './sessionView.js';
@@ -29,11 +28,11 @@ import { SessionGridLayout } from '../../../../browser/parts/sessions/sessionGri
 import { bindSessionGridLayoutStorage, loadSessionGridLayout } from '../../../../browser/parts/sessions/sessionGridState.js';
 import { Direction, type IView } from '../../../../../base/browser/ui/grid/grid.js';
 import { combinedDisposable, Disposable, DisposableMap, type IDisposable, setDisposableOwner, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { observableValue } from '../../../../../base/common/observable.js';
+import { autorun, observableValue } from '../../../../../base/common/observable.js';
 import { localize } from '../../../../../nls.js';
 import { WELCOME_COMPLETE_KEY } from '../../../../services/sessions/common/welcome.js';
 import { getMainChat, getSessionWindowMode, type SessionId } from '../../../../services/sessions/common/session.js';
-import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import { createServiceIdentifier, IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import type { IOpenAgentsWindowOptions } from '../../../../../platform/native/common/nativeHost.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
@@ -48,19 +47,20 @@ function chatPaneKey(pane: ISessionGridPane): string {
 	return pane instanceof ChatVersionPane ? pane.id : pane.chatSource!;
 }
 
-export interface SessionsGridContentOptions {
+/** Composition and navigation supplied by the window hosting this grid. */
+export interface ISessionsGridDelegate {
+	readonly _serviceBrand: undefined;
 	readonly createChatPane: (
 		container: HTMLElement,
 		panelId: string,
 		selection: SessionsViewSelection,
 	) => ISessionsConversationPane;
 	readonly returnToGrid: (selection: SessionsViewSelection) => void;
-	readonly markVisibleThreadViewed: (entry: SessionRecencyEntry) => void;
-	readonly closeSelection: (selection: SessionsViewSelection) => void;
-	readonly createNewSession: () => void;
 	readonly createComparisonControls?: (container: HTMLElement) => IDisposable;
 	readonly createSessionActivityBar?: (container: HTMLElement) => IDisposable;
 }
+
+export const ISessionsGridDelegate = createServiceIdentifier<ISessionsGridDelegate>('sessionsGridDelegate');
 
 export type AgentSessionView = SessionView<SessionsViewSelection, ISessionsConversationPane>;
 
@@ -68,9 +68,10 @@ const sessionInfoAvailable = new RawContextKey<boolean>('sessions.infoAvailable'
 const sessionInfoVisible = new RawContextKey<boolean>('sessions.infoVisible', false);
 
 /** Hosts the shared session grid and its visible SessionViews. */
-export class SessionsGridContent extends Disposable implements ISessionsPartContent, ISessionsPartService, ISessionsConversationService {
+export class SessionsGridContent extends Disposable implements ISessionsPartContent, ISessionsConversationService {
+	declare readonly _serviceBrand: undefined;
 	static readonly ID = 'workbench.sessions.grid';
-	private readonly content: HTMLElement;
+	private content!: HTMLElement;
 	private readonly chatViews = this._register(new DisposableMap<string, SessionView<string, ISessionPane>>());
 	private desktopPanes: readonly ISessionGridPane[] = [];
 	private readonly renderedSource = observableValue<ISessionGridPane | undefined>(this, undefined);
@@ -79,8 +80,8 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		const pane = this.renderedSource.get();
 		return pane && this.chatViews.get(chatPaneKey(pane));
 	}
-	private readonly grid: SessionGridLayout;
-	private readonly empty: SessionsChatEmptyView;
+	private grid!: SessionGridLayout;
+	private empty!: SessionsChatEmptyView;
 	private readonly entries = new Map<string, AgentSessionView>();
 	// Keep only the last two displaced, materialized conversations. Their hidden lists
 	// retain rendered rows and reading position until remounted or evicted.
@@ -104,21 +105,22 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 
 	constructor(
 		private readonly host: ISessionsPartContentHost,
-		private readonly options: SessionsGridContentOptions,
-		@IInstantiationService private readonly services: IInstantiationService,
-		@IStorageService storageService: IStorageService,
-		@ILifecycleService lifecycle: ILifecycleService,
+		@ISessionsGridDelegate private readonly delegate: ISessionsGridDelegate,
+		@ISessionsService private readonly sessions: ISessionsService,
+		@IInstantiationService services: IInstantiationService,
+		@IStorageService private readonly storageService: IStorageService,
+		@ILifecycleService private readonly lifecycle: ILifecycleService,
 		@IChatWindowService private readonly chatWindows: IChatWindowService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@ISessionsManagementService private readonly sessionService: ISessionsManagementService,
 		@INotificationService private readonly notifications: INotificationService,
 		@ISessionPaneFactory private readonly chatViewsFactory: ISessionPaneFactory,
-		@IConfigurationService configuration: IConfigurationService,
-		@ICommandService commands: ICommandService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
+		@ICommandService private readonly commands: ICommandService,
 	) {
 		super();
 		this._register(chatViewsFactory.onDidUnregisterSource(id => {
-			if (this.renderedSource.get()?.chatSource === id) services.get(ISessionsService).setChatSource(undefined);
+			if (this.renderedSource.get()?.chatSource === id) sessions.setChatSource(undefined);
 			for (const [key, view] of this.chatViews) {
 				if (view.currentSelection === id) this.chatViews.deleteAndDispose(key);
 			}
@@ -172,23 +174,31 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 				when: ContextKeyExpr.has('sessions.splitActive'),
 			}));
 		}
-		this.content = h(host.contentArea.ownerDocument, 'section');
+	}
+
+	render(contentArea: HTMLElement): void {
+		const { storageService, sessionService, delegate } = this;
+		this.content = h(contentArea.ownerDocument, 'section');
 		this.content.className = 'ash-sessions-chat-view';
 		this._register(this.trackViewed(this.content.ownerDocument, () => this.markActiveViewViewed()));
-		this._register(registerSessionSwipeNavigation(this.content, configuration, commands));
-		host.contentArea.append(this.content);
+		this._register(registerSessionSwipeNavigation(this.content, this.configuration, this.commands));
+		contentArea.append(this.content);
 		this.empty = this._register(
 			new SessionsChatEmptyView(this.content, () =>
 				storageService.getBoolean(WELCOME_COMPLETE_KEY, StorageScope.PROFILE, false),
 			),
 		);
 		this.grid = this._register(new SessionGridLayout(this.content, this.empty, loadSessionGridLayout(storageService)));
-		this._register(bindSessionGridLayoutStorage(storageService, this.grid, lifecycle));
-		if (options.createComparisonControls) {
-			this._register(options.createComparisonControls(host.contentArea));
+		this._register(bindSessionGridLayoutStorage(storageService, this.grid, this.lifecycle));
+		if (delegate.createComparisonControls) {
+			this._register(delegate.createComparisonControls(contentArea));
+			this._register(autorun(reader => {
+				contentArea.classList.toggle('desktop-chat-source', this.hasDesktopChatSource.read(reader));
+				this.host.requestLayout();
+			}));
 		}
-		if (options.createSessionActivityBar) {
-			this._register(options.createSessionActivityBar(this.content));
+		if (delegate.createSessionActivityBar) {
+			this._register(delegate.createSessionActivityBar(this.content));
 		}
 		this._register(observeElementSize(this.grid.element, ({ width, height }) => {
 			if (width && height) this.grid.layout(width, height);
@@ -232,7 +242,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			contentWidth: this.chatContentWidth,
 			createPane: (_kind, container, _panelId, source) => this.chatViewsFactory.createChatView(source, container, version),
 			activateSelection: () => this.focusPaneEmitter.fire(pane.id),
-			closeSelection: version && (() => this.services.get(ISessionsService).closeChatPane(version)),
+			closeSelection: version && (() => this.sessions.closeChatPane(version)),
 		});
 		this.chatViews.set(key, view);
 	}
@@ -245,7 +255,6 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		}
 		this.desktopPanes = panes;
 		this.renderedSource.set(pane, undefined);
-		this.host.container.classList.toggle('desktop-chat-source', !!pane);
 		if (pane) {
 			this.reconcileGrid();
 			this.updateContentVisibility();
@@ -324,7 +333,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			getResource: () => getSessionChatResource(view.currentSelection),
 			release: () => this.releaseWindowView(view),
 			didReturn: () => {
-				if (view.currentSelection.kind === 'untitled' || this.canRetainView(view)) this.options.returnToGrid(view.currentSelection);
+				if (view.currentSelection.kind === 'untitled' || this.canRetainView(view)) this.delegate.returnToGrid(view.currentSelection);
 			},
 			setVisible: visible => { if (!view.isDisposed) view.setVisible(visible); },
 			layout: ({ width, height }) => view.layout(width, height),
@@ -399,7 +408,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		if (document.hidden || !document.hasFocus()) return;
 		if (selection?.kind === 'session') {
 			const { session, threadId } = selection.active;
-			this.options.markVisibleThreadViewed({ sessionId: session.sessionId, threadId });
+			this.sessions.markVisibleThreadViewed({ sessionId: session.sessionId, threadId });
 		}
 	}
 
@@ -708,14 +717,17 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 				const pane = this.mountedPanes.get(sessionViewSelectionKey(selected));
 				if (pane) this.focusPaneEmitter.fire(pane.id);
 			},
-			closeSelection: this.options.closeSelection,
+			closeSelection: selected => {
+				this.sessions.closeVisibleSelection(selected);
+				this.focus();
+			},
 		});
 		setDisposableOwner(view, this);
 		this.entries.set(id, view);
 		return view;
 	}
 
-	setContentVisible(visible: boolean): void {
+	setVisible(visible: boolean): void {
 		this.visible = visible;
 		this.updateContentVisibility();
 		this.markActiveViewViewed();
@@ -761,10 +773,9 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		panelId: string,
 		selection: SessionsViewSelection,
 	): ISessionsConversationPane {
-		const options = this.options;
-		if (kind === 'chat') return options.createChatPane(container, panelId, selection);
+		if (kind === 'chat') return this.delegate.createChatPane(container, panelId, selection);
 		return this.chatViewsFactory.createSessionChatView(container, {
-			panelId, selection, createNewSession: options.createNewSession, onDidChangeInfo: () => this.updateInfoContext(),
+			panelId, selection, createNewSession: () => this.sessions.openNewSession(), onDidChangeInfo: () => this.updateInfoContext(),
 		});
 	}
 }

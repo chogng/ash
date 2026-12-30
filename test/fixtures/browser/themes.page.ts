@@ -144,6 +144,7 @@ window.tokenizeWithSyntax = async () => {
 const resources = new DisposableStore();
 const uriIdentityServices = resources.add(new TestUriIdentityServices());
 const extensionThemes = resources.add(new ExtensionColorThemeService(createBuiltinExtensionFixture(), {
+	_serviceBrand: undefined,
 	subscribe: () => ({ dispose() { } }),
 }));
 await extensionThemes.start();
@@ -309,6 +310,7 @@ const hash = 'sha256:' + Array.from(new Uint8Array(digest), byte => byte.toStrin
 const urls: Record<string, string> = { 'icons/vs-seti-icon-theme.json': themeUrl, 'icons/seti.woff': fontUrl, 'product-icons/theme.json': productThemeUrl, 'product-icons/font.woff2': productFontUrl };
 const extensions = resources.add(new AppServerExtensionService({
 	api: {
+		_serviceBrand: undefined,
 		list: async () => ({
 			generation: 1, diagnostics: [], extensions: [{
 				id: 'ash.theme-seti', name: manifest.name, publisher: manifest.publisher, version: manifest.version,

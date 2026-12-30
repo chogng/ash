@@ -5,6 +5,7 @@ import type { ISecretStorageService } from '../../../../platform/secrets/common/
 
 /** The trusted IPC context selects the window's memory store; callers cannot select another window. */
 export class SecretStorageService extends Disposable implements ISecretStorageService {
+	declare readonly _serviceBrand: undefined;
 	readonly type = 'in-memory' as const;
 	private readonly channel: IChannel;
 	readonly onDidChangeSecret;

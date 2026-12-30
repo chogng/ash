@@ -92,6 +92,7 @@ test('Built-in media declarations activate from the package catalog, localize, r
 	using adapters = new AdapterManager();
 	using service = new AppServerExtensionService({
 		api: {
+			_serviceBrand: undefined,
 			list: async () => ({ generation, extensions: included ? [{ ...descriptor, sourceKind }] : [], diagnostics: [] }),
 			resources: new ExtensionResourceLoaderService(async request => {
 				assert.equal(request.extensionId, descriptor.id);
@@ -181,6 +182,7 @@ class MediaFixture extends Disposable {
 		}));
 		registerTestComponentServices(this.services, this.browser.window.document);
 		this.services.registerInstance(IEditorService, {
+			_serviceBrand: undefined,
 			onDidActiveEditorChange: Event.None, onDidVisibleEditorsChange: Event.None,
 			activeEditor: undefined, activeEditorPane: undefined, visibleEditors: [], visibleEditorPanes: [],
 			openEditor: async input => { this.opened.push(input); }, focusActiveEditor: () => { },
@@ -189,7 +191,7 @@ class MediaFixture extends Disposable {
 		this.configuration = this._register(new InMemoryConfigurationService());
 		this.services.registerInstance(IConfigurationService, this.configuration);
 		this.services.registerInstance(IContextKeyService, this._register(new ContextKeyService()));
-		this.services.registerInstance(IAccessibleViewService, { show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, ...toDisposable(() => { }) });
+		this.services.registerInstance(IAccessibleViewService, { _serviceBrand: undefined, show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, ...toDisposable(() => { }) });
 		const id = kind === 'audio' ? AUDIO_PREVIEW_EDITOR_ID : VIDEO_PREVIEW_EDITOR_ID;
 		this.preview = this._register(getBuiltinEditorPaneFactory('ash.media-preview', id)!.create({ instantiationService: this.services }, kind === 'audio' ? 'Audio preview' : 'Video preview') as MediaPreview);
 		this.preview.create(this.browser.window.document.body);

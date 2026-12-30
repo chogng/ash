@@ -52,6 +52,7 @@ interface TerminalRecord {
 
 /** Retains PTY leases across connection and backend replacement while the execution host remains alive. */
 export class ReconnectableTerminalProcessService extends Disposable implements ITerminalProcessService {
+	declare readonly _serviceBrand: undefined;
 	readonly commandSession?: (target: IAgentCommandTerminalTarget) => IAgentCommandTerminal;
 	readonly backgroundShells?: ITerminalProcessService['backgroundShells'];
 	readonly stopBackgroundShell?: ITerminalProcessService['stopBackgroundShell'];

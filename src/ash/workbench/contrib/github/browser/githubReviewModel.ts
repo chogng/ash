@@ -31,6 +31,7 @@ export type IGitHubReviewModel = GitHubReviewModel;
 
 /** Window-owned drafts survive closing a review tab, but never cross a GitHub account change. */
 export class GitHubReviewModel extends Disposable {
+	declare readonly _serviceBrand: undefined;
 	private readonly change = this._register(new Emitter<void>());
 	public readonly onDidChange = this.change.event;
 	private operation = new CancellationTokenSource();

@@ -40,6 +40,7 @@ const commands = resources.add(new CommandService(services));
 services.registerInstance(ICommandService, commands);
 services.registerInstance(IMenuService, new MenuService(commands, contexts));
 const contextMenus: IContextMenuService = {
+	_serviceBrand: undefined,
 	contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 	showContextMenu() { }, hideContextMenu() { },
 };

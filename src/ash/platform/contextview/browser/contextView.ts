@@ -24,6 +24,7 @@ import {
  * overlays are mounted and which platform, theme, and typography they inherit.
  */
 export interface IContextViewService extends IContextViewProvider {
+	readonly _serviceBrand: undefined;
 	readonly container: HTMLElement;
 	/** Default icon placement for menus opened in this host. */
 	readonly menuIconPlacement?: IMenuOptions['iconPlacement'];
@@ -42,6 +43,7 @@ export type IContextMenuMenuDelegate = {
 
 /** Window-scoped context-menu service. */
 export interface IContextMenuService extends IContextMenuProvider {
+	readonly _serviceBrand: undefined;
 	/** The menu implementation selected by this service. */
 	readonly contextMenuStyle: 'custom' | 'system';
 	readonly onDidShowContextMenu: Event<void>;

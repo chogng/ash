@@ -220,7 +220,7 @@ export class CodeBlockPart extends Disposable {
 			lineDecorationsWidth: 0,
 			folding: false,
 			overviewRulerLanes: 0,
-			padding: { top: 8, bottom: 8, left: 8, right: 8 },
+			padding: { top: 8, bottom: 8 },
 			scrollBeyondLastLine: false,
 			contributions: [],
 		}));

@@ -79,7 +79,7 @@ suite('Agent Debug Logs editor', () => {
 					readSession: async (sessionId: string) => ({ sessionId, title: sessionId, manager: { status: 'idle' }, threads: [{ threadId: 'root' }] }),
 				} as unknown as IChatDebugService);
 				services.registerInstance(IChatSessionNavigationService, { openConversation: open } as unknown as IChatSessionNavigationService);
-				services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+				services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 				registerCodeEditorServices(services);
 				using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 				pane.create(dom.window.document.body);
@@ -141,7 +141,7 @@ suite('Agent Debug Logs editor', () => {
 				readTraceGraph: () => ++graphReads === 1 ? firstGraph.p : Promise.resolve(graph('Newest graph')),
 			} as unknown as IChatDebugService);
 			services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
-			services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+			services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 			registerCodeEditorServices(services);
 			using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 			pane.create(dom.window.document.body);
@@ -165,7 +165,7 @@ suite('Agent Debug Logs editor', () => {
 		try {
 			using services = new InstantiationService();
 			const actions: IAction[] = [];
-			services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
+			services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
 			using configuration = new InMemoryConfigurationService();
 			using context = new ContextKeyService();
 			services.registerInstance(IConfigurationService, configuration);
@@ -189,7 +189,7 @@ suite('Agent Debug Logs editor', () => {
 				...services.get(IChatService),
 			} as unknown as IChatDebugService);
 			services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
-			services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+			services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 			registerCodeEditorServices(services);
 			using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 			pane.create(dom.window.document.body);
@@ -211,7 +211,7 @@ suite('Agent Debug Logs editor', () => {
 		try {
 			using services = new InstantiationService();
 			const actions: IAction[] = [];
-			services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
+			services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
 			using configuration = new InMemoryConfigurationService();
 			using context = new ContextKeyService();
 			using changes = new Emitter<{ sessionId: string; agentTreeChanged: boolean; }>();
@@ -260,7 +260,7 @@ suite('Agent Debug Logs editor', () => {
 				...services.get(IChatService),
 			} as unknown as IChatDebugService);
 			services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
-			services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+			services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 			registerCodeEditorServices(services);
 			using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 			pane.create(dom.window.document.body);
@@ -287,7 +287,7 @@ suite('Agent Debug Logs editor', () => {
 		try {
 			using services = new InstantiationService();
 			const actions: IAction[] = [];
-			services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
+			services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
 			using configuration = new InMemoryConfigurationService();
 			using context = new ContextKeyService();
 			const requested = new DeferredPromise<void>();
@@ -310,7 +310,7 @@ suite('Agent Debug Logs editor', () => {
 				...services.get(IChatService),
 			} as unknown as IChatDebugService);
 			services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
-			services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+			services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 			registerCodeEditorServices(services);
 			using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 			pane.create(dom.window.document.body);
@@ -334,7 +334,7 @@ suite('Agent Debug Logs editor', () => {
 		try {
 			using services = new InstantiationService();
 			const actions: IAction[] = [];
-			services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
+			services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
 			using configuration = new InMemoryConfigurationService();
 			using context = new ContextKeyService();
 			using updates = new Emitter<ThreadUpdateEnvelope>();
@@ -367,7 +367,7 @@ suite('Agent Debug Logs editor', () => {
 				...services.get(IChatService),
 			} as unknown as IChatDebugService);
 			services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
-			services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+			services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 			registerCodeEditorServices(services);
 			using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 			pane.create(dom.window.document.body);
@@ -398,7 +398,7 @@ suite('Agent Debug Logs editor', () => {
 		try {
 			using services = new InstantiationService();
 			const actions: IAction[] = [];
-			services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
+			services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
 			using configuration = new InMemoryConfigurationService();
 			using context = new ContextKeyService();
 			using updates = new Emitter<ThreadUpdateEnvelope>();
@@ -423,7 +423,7 @@ suite('Agent Debug Logs editor', () => {
 				...services.get(IChatService),
 			} as unknown as IChatDebugService);
 			services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
-			services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+			services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 			registerCodeEditorServices(services);
 			using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 			pane.create(dom.window.document.body);
@@ -451,7 +451,7 @@ suite('Agent Debug Logs editor', () => {
 			try {
 				using services = new InstantiationService();
 				const actions: IAction[] = [];
-				services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
+				services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
 				using configuration = new InMemoryConfigurationService();
 				using context = new ContextKeyService();
 				const reading = new DeferredPromise<void>();
@@ -490,7 +490,7 @@ suite('Agent Debug Logs editor', () => {
 					...services.get(IChatService),
 				} as unknown as IChatDebugService);
 				services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
-				services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+				services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 				registerCodeEditorServices(services);
 				using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 				pane.create(dom.window.document.body);
@@ -548,7 +548,7 @@ suite('Agent Debug Logs editor', () => {
 			try {
 				using services = new InstantiationService();
 				const actions: IAction[] = [];
-				services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
+				services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
 				using configuration = new InMemoryConfigurationService();
 				using context = new ContextKeyService();
 				services.registerInstance(IConfigurationService, configuration);
@@ -562,7 +562,7 @@ suite('Agent Debug Logs editor', () => {
 					...services.get(IChatService),
 				} as unknown as IChatDebugService);
 				services.registerInstance(IChatSessionNavigationService, { getActiveConversation: () => undefined, openConversation: async () => { } } as unknown as IChatSessionNavigationService);
-				services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+				services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 				registerCodeEditorServices(services);
 				using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 				pane.create(dom.window.document.body);
@@ -613,7 +613,7 @@ suite('Agent Debug Logs editor', () => {
 			try {
 				using services = new InstantiationService();
 				const actions: IAction[] = [];
-				services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
+				services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
 				using configuration = new InMemoryConfigurationService();
 				using context = new ContextKeyService();
 				const payload = new DeferredPromise<unknown>();
@@ -667,7 +667,7 @@ suite('Agent Debug Logs editor', () => {
 					...services.get(IChatService),
 				} as unknown as IChatDebugService);
 				services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
-				services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+				services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 				registerCodeEditorServices(services);
 				using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 				pane.create(dom.window.document.body);
@@ -722,7 +722,7 @@ suite('Agent Debug Logs editor', () => {
 		try {
 			using services = new InstantiationService();
 			const actions: IAction[] = [];
-			services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
+			services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
 			services.registerInstance(IConfigurationService, new InMemoryConfigurationService());
 			services.registerInstance(IContextKeyService, new ContextKeyService());
 			services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
@@ -740,7 +740,7 @@ suite('Agent Debug Logs editor', () => {
 				...services.get(IChatService),
 			} as unknown as IChatDebugService);
 			services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
-			services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+			services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 			registerCodeEditorServices(services);
 			using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 			pane.create(dom.window.document.body);
@@ -759,7 +759,7 @@ suite('Agent Debug Logs editor', () => {
 		try {
 			using services = new InstantiationService();
 			const actions: IAction[] = [];
-			services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
+			services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { }, showContextMenu: delegate => { actions.splice(0, actions.length, ...(delegate.getActions?.() ?? [])); } });
 			services.registerInstance(IConfigurationService, new InMemoryConfigurationService());
 			services.registerInstance(IContextKeyService, new ContextKeyService());
 			services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
@@ -771,7 +771,7 @@ suite('Agent Debug Logs editor', () => {
 				...services.get(IChatService),
 			} as unknown as IChatDebugService);
 			services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
-			services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+			services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 			registerCodeEditorServices(services);
 			using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 			pane.create(dom.window.document.body);
@@ -807,7 +807,7 @@ suite('Agent Debug Logs editor', () => {
 				...services.get(IChatService),
 			} as unknown as IChatDebugService);
 			services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
-			services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+			services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 			registerCodeEditorServices(services);
 			using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 			pane.create(dom.window.document.body); measureTreeViewport(dom.window.document);
@@ -842,7 +842,7 @@ suite('Agent Debug Logs editor', () => {
 				...services.get(IChatService),
 			} as unknown as IChatDebugService);
 			services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
-			services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+			services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 			registerCodeEditorServices(services);
 			using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 			pane.create(dom.window.document.body); measureTreeViewport(dom.window.document);
@@ -898,7 +898,7 @@ suite('Agent Debug Logs editor', () => {
 					...services.get(IChatService),
 				} as unknown as IChatDebugService);
 				services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
-				services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+				services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 				registerCodeEditorServices(services);
 				using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 				pane.create(dom.window.document.body); measureTreeViewport(dom.window.document);
@@ -950,7 +950,7 @@ suite('Agent Debug Logs editor', () => {
 				...services.get(IChatService),
 			} as unknown as IChatDebugService);
 			services.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
-			services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+			services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 			registerCodeEditorServices(services);
 			using pane = registerTestComponentServices(services).createInstance(ChatDebugEditor);
 			pane.create(dom.window.document.body); measureTreeViewport(dom.window.document);

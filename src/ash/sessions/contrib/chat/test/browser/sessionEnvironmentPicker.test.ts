@@ -307,6 +307,7 @@ test('Reselecting a disconnected environment recovers its exact host without cha
 	let state: IRemoteAgentHostConnectionInfo['state'] = 'crashed';
 	const reconnected: string[] = [];
 	using fixture = environmentHarness({
+		_serviceBrand: undefined,
 		isAvailable: false,
 		connect: async () => assert.fail('The retained connection must be reused'),
 		listWSLDistros: async () => [],

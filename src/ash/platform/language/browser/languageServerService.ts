@@ -18,6 +18,7 @@ export function createAppServerLanguageServerService(connection: AppServerProtoc
 			return subscription;
 		};
 	return {
+		_serviceBrand: undefined,
 		onDidChangeInventory: changes(event => event.method === 'extensions/changed' || event.method === 'language/serverState'
 			|| event.method === 'language/serverProgress' && event.params.token === 'ash.language-server.download' && event.params.done),
 		onDidChangeConfig: changes(event => event.method === 'config/changed'),
@@ -48,6 +49,7 @@ export function createAppServerLanguageServerService(connection: AppServerProtoc
 
 export function createDisconnectedLanguageServerService(unavailable: UnavailableOperation): ILanguageServerService {
 	return {
+		_serviceBrand: undefined,
 		onDidChangeConfig: Event.None,
 		readEnablement: () => unavailable('languageServers.readEnablement'),
 		setEnabled: () => unavailable('languageServers.setEnabled'),

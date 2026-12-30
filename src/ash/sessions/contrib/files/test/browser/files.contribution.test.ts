@@ -51,7 +51,7 @@ test('Sessions remote download preserves selected file bytes and reports read fa
 	using services = new InstantiationService();
 	using notifications = new TestNotificationService();
 	services.registerInstance(INotificationService, notifications);
-	services.registerInstance(IProgressService, { withProgress: (_options, task) => task({ report() { } }) });
+	services.registerInstance(IProgressService, { _serviceBrand: undefined, withProgress: (_options, task) => task({ report() { } }) });
 	services.registerInstance(IEditorGroupsService, { getGroup: () => group } as unknown as IEditorGroupsService);
 	const reads: URI[] = [];
 	const downloads: string[] = [];

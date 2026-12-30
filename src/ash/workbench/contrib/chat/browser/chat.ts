@@ -267,6 +267,7 @@ export interface IChatFindController {
 }
 
 export interface IChatWidgetService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeWidgets: Event<void>;
 	/** Fires when focus moves between chats or the focused chat changes sessions. */
 	readonly onDidChangeFocusedSession: Event<void>;
@@ -286,6 +287,7 @@ export interface IQuickChatOpenOptions {
 }
 
 export interface IQuickChatService {
+	readonly _serviceBrand: undefined;
 	readonly onDidClose: Event<void>;
 	readonly enabled: boolean;
 	readonly focused: boolean;
@@ -321,6 +323,7 @@ export interface IChatPasteTarget {
 }
 
 export interface IChatPasteTargetService {
+	readonly _serviceBrand: undefined;
 	registerTarget(inputUri: URI, target: IChatPasteTarget): IDisposable;
 	getTarget(inputUri: URI): IChatPasteTarget | undefined;
 }

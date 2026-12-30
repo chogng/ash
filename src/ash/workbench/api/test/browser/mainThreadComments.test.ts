@@ -24,6 +24,7 @@ test('Comment bridge checks registration lifetime, rejects invalid ranges and ig
 	};
 	const snapshot = { id: 'test', label: 'Test', revision: 1, threads: [thread], submit: true, ranges: true };
 	const runtime = {
+		_serviceBrand: undefined,
 		invoke: async (request): Promise<JsonValue> => {
 			const data = (request.payload as { data: Record<string, JsonValue>; }).data;
 			if (data.action === 'ranges') return { ranges: [range], fileComments: true };
@@ -34,7 +35,7 @@ test('Comment bridge checks registration lifetime, rejects invalid ranges and ig
 			}
 			return snapshot;
 		},
-	} satisfies Pick<IExtensionHostApi, 'invoke'>;
+	} satisfies Pick<IExtensionHostApi, '_serviceBrand' | 'invoke'>;
 	using bridge = new MainThreadComments(30000, runtime, comments);
 	const fleet = {
 		generation: 1, extensions: [{

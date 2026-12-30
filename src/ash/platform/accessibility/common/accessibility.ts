@@ -82,6 +82,7 @@ export const AccessibilityConfiguration = Object.freeze({
 
 /** Window-scoped accessibility behavior consumed by editors and Workbench Parts. */
 export interface IAccessibilityService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeScreenReaderOptimized: Event<void>;
 	readonly onDidChangeReducedMotion: Event<void>;
 	readonly onDidChangeReducedTransparency: Event<void>;

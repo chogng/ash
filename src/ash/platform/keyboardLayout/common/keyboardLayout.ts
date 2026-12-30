@@ -60,6 +60,7 @@ export interface IKeyboardMapper {
 
 /** Supplies the active keyboard mapper to the Workbench keybinding service. */
 export interface IKeyboardLayoutService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeKeyboardLayout: Event<void>;
 
 	getRawKeyboardMapping(): IKeyboardMapping | undefined;

@@ -101,11 +101,12 @@ test('DomWidget replacements resolve decorated services in the same scope and re
 	enableHotReload();
 	const dom = new JSDOM('<!doctype html>');
 	try {
-		const ILabelService = createDecorator<{ readonly label: string; }>('domWidget.test.label');
-		const dependency = { label: 'service' };
+		interface ILabelService { readonly _serviceBrand: undefined; readonly label: string; }
+		const ILabelService = createDecorator<ILabelService>('domWidget.test.label');
+		const dependency: ILabelService = { _serviceBrand: undefined, label: 'service' };
 		class Initial extends DomWidget {
 			public readonly element = dom.window.document.createElement('div');
-			constructor(public readonly suffix: string, @ILabelService public readonly service: { readonly label: string; }) {
+			constructor(public readonly suffix: string, @ILabelService public readonly service: ILabelService) {
 				super();
 				this.element.textContent = `${service.label}:${suffix}`;
 			}

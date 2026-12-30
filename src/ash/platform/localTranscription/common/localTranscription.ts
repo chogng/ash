@@ -105,6 +105,7 @@ export interface ILocalTranscriptionService {
 
 /** Connection-scoped backend operations; resource IDs never escape the frontend service. */
 export interface ILocalTranscriptionBackendService {
+	readonly _serviceBrand: undefined;
 	readonly isConnected: boolean;
 	readonly onDidDisconnect: Event<void>;
 	readonly onDidTranscribe: Event<ILocalTranscriptionResult & { readonly resourceId: string; }>;

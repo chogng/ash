@@ -39,10 +39,11 @@ function fixture(resources: DisposableStore, source = '{}') {
 	services.registerInstance(IConfigurationService, workspace);
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerInstance(IModelService, { _serviceBrand: undefined, getModels: () => models, getModel: () => null, createModel: () => { throw new Error('unused'); }, updateModel() { }, destroyModel() { }, getCreationOptions: () => { throw new Error('unused'); }, onModelAdded: added.event, onModelRemoved: removed.event, onModelLanguageChanged: Event.None });
-	services.registerInstance(IServerEventApi, { subscribe: listener => notifications.event(listener) });
-	services.registerInstance(ILogService, { trace() { }, debug() { }, info() { }, warn() { }, error() { } });
+	services.registerInstance(IServerEventApi, { _serviceBrand: undefined, subscribe: listener => notifications.event(listener) });
+	services.registerInstance(ILogService, { _serviceBrand: undefined, trace() { }, debug() { }, info() { }, warn() { }, error() { } });
 	const capabilities = () => notifications.fire({ method: 'language/serverCapabilities', params: { server: 'rust-analyzer', languageIds: ['rust'], features: ['hover'], completionTriggerCharacters: [], onTypeFormattingTriggerCharacters: [], signatureHelpTriggerCharacters: [], signatureHelpRetriggerCharacters: [] } });
 	const serverService: ILanguageServerService = {
+		_serviceBrand: undefined,
 		onDidChangeConfig: Event.None,
 		readEnablement: async () => undefined,
 		setEnabled: async () => { throw new Error('Unexpected language server enablement change'); },

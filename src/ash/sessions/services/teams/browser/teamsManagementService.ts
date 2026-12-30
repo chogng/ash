@@ -36,6 +36,7 @@ function softwareDevelopmentTeam(): Extract<TeamCommand, { type: 'create'; }> {
 
 /** Owns Team catalog state and user commands in the Agents window. */
 export class TeamsManagementService implements ITeamsManagementService {
+	declare readonly _serviceBrand: undefined;
 	private readonly currentTeams = observableValue<readonly Team[]>('teams', []);
 	private refreshVersion = 0;
 	readonly teams: IObservable<readonly Team[]> = this.currentTeams;

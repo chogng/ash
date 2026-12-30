@@ -7,6 +7,7 @@ type ActivityTarget = { readonly viewId: string; } | { readonly containerId: str
 
 /** Window-owned activities; presentation and badge visibility belong to their consumers. */
 export class ActivityService extends Disposable implements IActivityService {
+	declare readonly _serviceBrand: undefined;
 	private readonly containerListeners = this._register(new DisposableMap<string, IDisposable>());
 	private readonly activities = new Map<symbol, { readonly target: ActivityTarget; readonly activity: IActivity; }>();
 	private readonly activityChanged = this._register(new Emitter<string | IViewContainerDescriptor>());

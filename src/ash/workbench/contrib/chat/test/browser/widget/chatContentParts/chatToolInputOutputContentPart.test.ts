@@ -40,6 +40,7 @@ function toolItem(activity?: ChatToolCallBinding['activity']): IChatListItem {
 function createToolTestServices(resources: DisposableStore) {
 	const services = resources.add(createTestEditorServices(undefined, createCodeEditorServices(resources)));
 	services.registerInstance(IAccessibleViewService, {
+		_serviceBrand: undefined,
 		...Disposable.None, getOpenAriaHint: () => undefined, show: () => false,
 		disableHint: async () => { }, showAccessibleViewHelp() { },
 	});

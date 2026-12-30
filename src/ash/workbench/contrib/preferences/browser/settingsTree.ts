@@ -654,6 +654,7 @@ async function showSettingsFormDialog(instantiation: IInstantiationService, owne
 		const content = h(document, 'div');
 		const contextView = resources.add(new ContextView(content));
 		const contextViewService: IContextViewService = {
+			_serviceBrand: undefined,
 			container: content,
 			show: options => contextView.show(options),
 			hide: reason => contextView.hide(reason),

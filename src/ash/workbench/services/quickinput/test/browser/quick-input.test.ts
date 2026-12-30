@@ -70,6 +70,7 @@ import { ThemeIcon } from '../../../../../base/common/themables.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 
 const contextMenus: IContextMenuService = {
+	_serviceBrand: undefined,
 	contextMenuStyle: 'custom',
 	onDidShowContextMenu: Event.None,
 	onDidHideContextMenu: Event.None,
@@ -1000,6 +1001,7 @@ test('Quick Input keeps clicks inside the picker and passes outside clicks to th
 
 function emptyKeybindingService(): KeybindingService {
 	return {
+		_serviceBrand: undefined,
 		inChordMode: false,
 		onDidUpdateKeybindings: () => ({
 			dispose() { },
@@ -1026,6 +1028,7 @@ function registerCommandPaletteServices(services: InstantiationService, containe
 	services.registerInstance(IConfigurationService, resources.add(new InMemoryConfigurationService()));
 	services.registerInstance(IStorageService, resources.add(new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'commands', flushInterval: 0 })));
 	services.registerInstance(IPreferencesService, {
+		_serviceBrand: undefined,
 		openSettings: async () => { throw new Error('Unexpected settings request'); },
 		openUserSettings: async () => { throw new Error('Unexpected user settings request'); },
 		openGlobalKeybindingSettings: async () => { throw new Error('Unexpected keybindings request'); },

@@ -19,6 +19,7 @@ import { PullRequestFollowUpWidget } from '../../../../workbench/contrib/session
 
 /** Each visible Changes editor owns its repository selection, forms and in-flight artifact picker. */
 export class ChangesPullRequestService implements IChangesPullRequestService {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@ISessionsService private readonly sessions: ISessionsService,

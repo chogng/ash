@@ -472,7 +472,7 @@ class MultiDiffEditorSession extends Disposable {
 			this.editor = this._register(instantiationService.createInstance(MultiDiffEditorWidget, {
 				container: this.editorDomNode,
 				model: this.model,
-				preview: !options.attachEditor && configuration.getValue(CodeEditorConfiguration.diffReviewPreview),
+				preview: !options.attachEditor && configuration.getValue<boolean>(CodeEditorConfiguration.diffReviewPreview),
 				attachEditor: options.attachEditor && ((item: IDocumentDiffItem, editor: DiffEditorWidget) => {
 					const input = this.entries.get(item.id)?.input;
 					return input && options.attachEditor!(input, editor);

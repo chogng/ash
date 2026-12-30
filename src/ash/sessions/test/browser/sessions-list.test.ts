@@ -107,7 +107,7 @@ const listMenus = new MenuService(listCommands, menuContexts);
 suiteTeardown(() => menuContexts.dispose());
 const listContextMenus = { showContextMenu() { } } as unknown as IContextMenuService;
 const listDialogs = { confirm: () => { throw new Error('Unexpected confirmation'); } } as unknown as IDialogService;
-const noAttention = { blockedSessions: constObservable([]), ignore: () => undefined };
+const noAttention = { _serviceBrand: undefined, blockedSessions: constObservable([]), ignore: () => undefined };
 const chatCatalogAccessibility: SessionsCatalogAccessibility = {
 	verbositySetting: AccessibilityVerbositySettingId.Chat,
 	hint: () => '',
@@ -1450,7 +1450,7 @@ test('Chat restores focus to a fork draft across refreshes and opens it from ano
 	const chatSelected = ChatNavigationSelectedContext.bindTo(context);
 	chatSelected.set(false);
 	const list = new TestSessionsList(dom.window.document.body, 'Sessions', 'chat', sessionService, viewService,
-		{ onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } },
+		{ _serviceBrand: undefined, onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } },
 		emptyGroups, storage, emptyProjects, commands, contextMenus, listCustomViews, new MenuService(commands, context), listNotifications,
 		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, context);
 	const forkButtons = () => [...list.domNode.querySelectorAll<HTMLButtonElement>('[data-item^="untitled:"] .ash-sessions-list-item')];
@@ -1557,7 +1557,7 @@ for (const mode of ['chat', 'code'] as const) {
 
 				} as unknown as ISessionsService;
 				const listModel = new SessionsListModelService(storage);
-				using list = new TestSessionsList(dom.window.document.body, 'Sessions', mode, management, view, { onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } }, emptyGroups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications, listModel, new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
+				using list = new TestSessionsList(dom.window.document.body, 'Sessions', mode, management, view, { _serviceBrand: undefined, onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } }, emptyGroups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications, listModel, new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
 				const assertRows = (): void => {
 					const rows = [...list.domNode.querySelectorAll<HTMLElement>('[data-item]')].map(row => row.dataset.item);
 					assert.deepEqual(rows, sessions.map(session => `session:${session.sessionId}`));
@@ -1649,7 +1649,7 @@ test('SessionsList updates passive status without changing row identity or selec
 			});
 		},
 	} as IHoverService;
-	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'chat', sessionService, viewService, { onDidChange: Event.None, getSessionPullRequests: () => { pullRequestReads++; return [request]; }, watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } }, emptyGroups, storage, emptyProjects, commands, contextMenus, listCustomViews, new MenuService(commands, menuContexts), listNotifications, listModel, new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, menuContexts, hoverService);
+	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'chat', sessionService, viewService, { _serviceBrand: undefined, onDidChange: Event.None, getSessionPullRequests: () => { pullRequestReads++; return [request]; }, watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } }, emptyGroups, storage, emptyProjects, commands, contextMenus, listCustomViews, new MenuService(commands, menuContexts), listNotifications, listModel, new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, menuContexts, hoverService);
 	const button = list.domNode.querySelector<HTMLButtonElement>('.ash-sessions-list-item')!;
 	button.focus();
 	const viewport = list.domNode.querySelector<HTMLDivElement>('.ash-sessions-list-items > .ash-scrollbar-viewport')!;
@@ -1833,7 +1833,7 @@ test('The keyboard menu uses project actions locally and targets the original ne
 		},
 	} as ICommandService;
 	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'code', management, view,
-		{ onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } },
+		{ _serviceBrand: undefined, onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } },
 		emptyGroups, storage, {
 		...emptyProjects, list: async () => [
 			{ id: 'shared', name: 'Shared', revision: 1, archived: false, sessionCount: 1, sessionIds: ['target'], folders: [] },
@@ -1973,7 +1973,7 @@ for (const outcome of ['confirmed', 'cancelled', 'failed', 'disposed'] as const)
 	let menu: IContextMenuDelegate | undefined;
 	const commands = { executeCommand: () => pending.p } as unknown as ICommandService;
 	using list = new TestSessionsList(dom.window.document.body, 'Sessions', 'chat', sessions, views,
-		{ onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } },
+		{ _serviceBrand: undefined, onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } },
 		emptyGroups, storage, emptyProjects, commands,
 		{ showContextMenu: (delegate: IContextMenuDelegate) => { menu = delegate; } } as IContextMenuService, listCustomViews, new MenuService(commands, menuContexts), listNotifications, new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences, menuContexts);
 	const row = list.domNode.querySelector<HTMLElement>('[data-item="untitled:feedback"]')!;
@@ -2616,6 +2616,7 @@ test('scheduled cards isolate provider threads, retire one-time delivery before 
 	} as unknown as IAutomationService;
 	using services = new InstantiationService();
 	services.registerInstance(IAutomationRunner, {
+		_serviceBrand: undefined,
 		runOnce(automation) {
 			assert.equal(automation.enabled, false);
 			calls.push('send');

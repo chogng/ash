@@ -214,6 +214,7 @@ export interface GitHubLabel { readonly name: string; readonly color: string; }
 
 /** GitHub business operations use the account grant owned by the backend login service. */
 export interface IGitHubService {
+	readonly _serviceBrand: undefined;
 	/** Binds sandbox operations to the selected account without exporting its credential. */
 	createCloudSandbox?(accountId: string): import('../../agentHost/common/cloudSandboxAgentHost.js').ICloudSandboxBackend;
 	readonly onDidChangeSessionPullRequests: Event<string>;

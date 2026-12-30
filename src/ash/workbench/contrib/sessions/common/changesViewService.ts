@@ -26,6 +26,7 @@ export interface IChangesPickerState {
 }
 
 export interface IChangesViewService {
+	readonly _serviceBrand: undefined;
 	getSelection(resource: URI): ChangesSelection;
 	setSelection(resource: URI, selection: ChangesSelection): void;
 	getBaseBranch(resource: URI, repositoryId: string): string | undefined;

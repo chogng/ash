@@ -308,7 +308,7 @@ export class ExtensionSettingBinding extends Disposable implements SettingValueB
 	private generation = 0;
 	readonly id: string;
 	readonly defaultValue: unknown;
-	constructor(private readonly configuration: IRegisteredConfiguration,
+	constructor(private readonly configuration: Pick<IRegisteredConfiguration, 'key' | 'defaultValue' | 'extensionBinding' | 'parse'>,
 		@ICommandService private readonly commands: ICommandService,
 		@IServerEventApi events: IServerEventApi,
 		@ILogService private readonly log: ILogService) {

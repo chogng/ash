@@ -11,6 +11,7 @@ export const MATCH_WINDOW_ZOOM_LABEL = 'Match Window';
 export const IBrowserZoomService = createServiceIdentifier<IBrowserZoomService>('browserZoomService');
 export interface IBrowserZoomChangeEvent { readonly host: string | undefined; readonly isInMemoryChange: boolean; }
 export interface IBrowserZoomService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeZoom: Event<IBrowserZoomChangeEvent>;
 	getEffectiveZoomIndex(host: string | undefined, isInMemory: boolean): number;
 	setHostZoomIndex(host: string, zoomIndex: number, isInMemory: boolean): void;
@@ -21,6 +22,7 @@ const storageKey = 'browserView.zoomPerHost';
 
 /** One window owner for host preferences; ephemeral pages never write persistent zoom overrides. */
 export class BrowserZoomService extends Disposable implements IBrowserZoomService {
+	declare readonly _serviceBrand: undefined;
 	private readonly ephemeral = new Map<string, number>();
 	private readonly changed = this._register(new Emitter<IBrowserZoomChangeEvent>());
 	public readonly onDidChangeZoom = this.changed.event;

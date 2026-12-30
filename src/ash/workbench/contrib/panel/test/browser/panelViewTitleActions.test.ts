@@ -18,6 +18,7 @@ test('Output projects channel selection and active-channel clearing into the Pan
 	browser.window.HTMLCanvasElement.prototype.getContext = () => null;
 	let shownActions: readonly IAction[] = [];
 	const contextMenus: IContextMenuService = {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom' as const,
 		onDidShowContextMenu: Event.None,
 		onDidHideContextMenu: Event.None,
@@ -37,7 +38,7 @@ test('Output projects channel selection and active-channel clearing into the Pan
 		const overrides = outputResources.add(outputScope.createChild());
 		overrides.registerInstance(IContextMenuService, contextMenus);
 		const services = createCodeEditorServices(outputResources, overrides);
-		services.registerInstance(IAccessibleViewService, { ...toDisposable(() => { }), show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { } });
+		services.registerInstance(IAccessibleViewService, { _serviceBrand: undefined, ...toDisposable(() => { }), show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { } });
 		using pane = services.createInstance(OutputViewPane, browser.window.document.body, { id: 'ash.output.test', title: 'Output' });
 		const titleActions = pane.partTitleProjection?.actions;
 		assert.ok(titleActions);

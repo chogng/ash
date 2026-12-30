@@ -26,8 +26,8 @@ import { PromptLanguageFeaturesProvider } from '../../browser/promptSyntax/promp
 for (const end of ['disposed', 'created'] as const) test(`Skill text content provider releases a read when the contribution is ${end}`, async () => {
 	using resources = new DisposableStore();
 	const services = resources.add(new InstantiationService());
-	services.registerInstance(IPathService, { resolvedUserHome: undefined } as IPathService);
-	services.registerInstance(IInstructionService, { isAvailable: false, list: async () => [] });
+	services.registerInstance(IPathService, { _serviceBrand: undefined, resolvedUserHome: undefined } as IPathService);
+	services.registerInstance(IInstructionService, { _serviceBrand: undefined, isAvailable: false, list: async () => [] });
 	services.registerInstance(IFileService, resources.add(new FileService()));
 	services.registerInstance(ILanguageModelsService, { listModelCatalog: async () => [] } as unknown as ILanguageModelsService);
 	services.registerSingleton(ILanguageModelToolsService, () => createTestLanguageModelToolsService({ isAvailable: false, read: async () => { throw new Error('No capability read expected'); } }));
@@ -36,7 +36,7 @@ for (const end of ['disposed', 'created'] as const) test(`Skill text content pro
 	resources.add(languages.registerLanguage({ id: 'markdown' }));
 	const pending = new DeferredPromise<string>();
 	let signal: AbortSignal | undefined;
-	const prompts = resources.add(new PromptsService({ onDidChangeSkills: Event.None, list: async () => ({ generation: 1, skills: [] }), read: async () => ({ revision: 0, catalog: { generation: 1, skills: [{ id: { source: 'user:test', name: 'review' }, contentDigest: `sha256:${'a'.repeat(64)}`, description: 'Review', sourceKind: 'user', enabled: true, compatible: true }] }, diagnostics: [] }), registerSource: async () => { throw new Error('Unexpected skill source registration'); }, setEnabled: async () => { }, readTextResource: (_ref, _path, current) => { signal = current; return pending.p; } }, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } }));
+	const prompts = resources.add(new PromptsService({ _serviceBrand: undefined, onDidChangeSkills: Event.None, list: async () => ({ generation: 1, skills: [] }), read: async () => ({ revision: 0, catalog: { generation: 1, skills: [{ id: { source: 'user:test', name: 'review' }, contentDigest: `sha256:${'a'.repeat(64)}`, description: 'Review', sourceKind: 'user', enabled: true, compatible: true }] }, diagnostics: [] }), registerSource: async () => { throw new Error('Unexpected skill source registration'); }, setEnabled: async () => { }, readTextResource: (_ref, _path, current) => { signal = current; return pending.p; } }, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } }));
 	const { catalog } = await prompts.readSkillManagement();
 	services.registerInstance(IPromptsService, prompts);
 	let provider: ITextModelContentProvider | undefined;
@@ -52,10 +52,11 @@ for (const end of ['disposed', 'created'] as const) test(`Skill text content pro
 				return model;
 			},
 		} as unknown as IModelService,
-		{} as IMarkerService,
+		{ _serviceBrand: undefined } as IMarkerService,
 		services,
 		languages,
 		{
+			_serviceBrand: undefined,
 			registerTextModelContentProvider: (_scheme, value) => {
 				provider = value;
 				return toDisposable(() => { provider = undefined; });

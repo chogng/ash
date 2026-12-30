@@ -12,6 +12,7 @@ export interface IChatTip {
 }
 
 export interface IChatTipService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeTips: Event<void | 'reset'>;
 	registerTipProvider(provider: IChatTipProvider): IDisposable;
 	getWelcomeTip(currentId?: string, offset?: -1 | 0 | 1, allowedIds?: readonly string[]): IChatTip | undefined;
@@ -32,6 +33,7 @@ const LegacyDismissedTipKey = 'chat.dismissedWelcomeTip';
 
 /** Owns welcome-tip eligibility and the user's profile-scoped dismissal. */
 export class ChatTipService extends Disposable implements IChatTipService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void | 'reset'>());
 	public readonly onDidChangeTips = this.changed.event;
 	private readonly providers = new Set<IChatTipProvider>();

@@ -491,6 +491,7 @@ export interface IViewModel {
 
 /** Code Workbench owner for launch, workspace facades and host interactions. */
 export interface IDebugService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	getConfigurationManager(): IConfigurationManager;
 	/** Retained console output and evaluation, owned for the Debug service lifetime. */
 	readonly replModel: IReplModel;
@@ -594,6 +595,7 @@ export interface DebugAdapterFactory {
 }
 
 export interface IAdapterManager extends IDisposable {
+	readonly _serviceBrand: undefined;
 	registerFactories(factories: readonly DebugAdapterFactory[]): DebugAdapterFactoryRegistration;
 	readonly factories: readonly DebugAdapterFactory[];
 	readonly onDidChange: Event<readonly DebugAdapterFactory[]>;

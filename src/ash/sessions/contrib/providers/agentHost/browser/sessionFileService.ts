@@ -8,6 +8,7 @@ import type { IAgentConnection } from '../../../../../platform/agentHost/common/
 
 /** Adds Session-scoped search to the shared filesystem provider; file routing never uses selection. */
 export class SessionFileService extends AgentHostFileSystemProvider implements IFileSearchService, IContentSearchService {
+	declare readonly _serviceBrand: undefined;
 	private readonly fileSearch: IFileSearchService;
 	private readonly contentSearch: IContentSearchService;
 	constructor(

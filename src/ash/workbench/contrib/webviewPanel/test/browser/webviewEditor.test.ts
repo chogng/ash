@@ -25,6 +25,7 @@ function createEditor(store: DisposableStore, options: {
 	const models = parent.get(IFileTextModelService);
 	const services = store.add(parent.createChild());
 	services.registerInstance(ITextModelResourceService, {
+		_serviceBrand: undefined,
 		...noneDisposable,
 		acquire: options.acquire ?? ((input, signal) => models.acquire(input, signal)),
 	});

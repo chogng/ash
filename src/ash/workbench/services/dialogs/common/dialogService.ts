@@ -21,6 +21,7 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
  */
 export class DialogService extends Disposable
 	implements IDialogService {
+	declare readonly _serviceBrand: undefined;
 	readonly model = this._register(new DialogsModel());
 	readonly onWillShowDialog: Event<void> = (listener, thisArgs, disposables) =>
 		this.model.onWillShowDialog(() => listener.call(thisArgs, undefined), undefined, disposables);

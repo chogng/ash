@@ -67,6 +67,7 @@ let createPreviewDraft: (() => void) | undefined;
 serviceCollection.set(IImageResizeService, new SyncDescriptor(ImageResizeService));
 serviceCollection.set(IVoiceModeOnboardingService, new SyncDescriptor(VoiceModeOnboardingService));
 serviceCollection.set(IChatSessionNavigationService, {
+	_serviceBrand: undefined,
 	createNewConversation: () => {
 		if (!createPreviewDraft) throw chatUnavailable();
 		createPreviewDraft();
@@ -129,7 +130,7 @@ class ChatPreviewPane extends ChatViewPane {
 			},
 			getSession: resource => model.sessions.find(session => session.resource.toString() === resource.toString()),
 		};
-		scope.registerInstance(IAgentSessionsService, { model, getSession: resource => model.getSession(resource) });
+		scope.registerInstance(IAgentSessionsService, { _serviceBrand: undefined, model, getSession: resource => model.getSession(resource) });
 	}
 
 	public initialize(): void {
@@ -331,6 +332,7 @@ const workbench = resources.add(
 		},
 		// Webviews are not part of the sample. The disconnected host supplies no remote resources.
 		environmentService: {
+			_serviceBrand: undefined,
 			isBuilt: true,
 			webviewExternalEndpoint: 'https://{{uuid}}.invalid',
 			argvResource: URI.from({ scheme: Schemas.vscodeUserData, path: '/user/argv.json' }),

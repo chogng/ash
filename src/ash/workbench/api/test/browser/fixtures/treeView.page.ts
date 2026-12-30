@@ -71,7 +71,7 @@ services.registerInstance(INotificationService, resources.add(new TestNotificati
 const commands: unknown[][] = [];
 services.registerInstance(IOpenerService, { open: async () => true } as unknown as IOpenerService);
 services.registerInstance(IMarkdownRendererService, { _serviceBrand: undefined, render: renderMarkdown, setDefaultCodeBlockRenderer() { } });
-services.registerInstance(IResourceIconRenderer, { onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
+services.registerInstance(IResourceIconRenderer, { _serviceBrand: undefined, onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
 services.registerInstance(ITreeViewsDnDService, new TreeViewsDnDService<VSDataTransfer>());
 const iconReads: string[] = [];
 services.registerInstance(IFileService, { readFileBytes: async (resource: import('../../../../../base/common/uri.js').URI) => {

@@ -16,6 +16,7 @@ export function createTestLanguageModelToolsService(api: { readonly isAvailable:
 	isAvailable: false, read: async () => ({ tools: [], sourceGroups: [] }),
 }): LanguageModelToolsService {
 	return new LanguageModelToolsService({
+		_serviceBrand: undefined,
 		isAvailable: api.isAvailable,
 		onDidChangeTools: api.onDidChangeTools ?? Event.None,
 		read: async sessionId => {

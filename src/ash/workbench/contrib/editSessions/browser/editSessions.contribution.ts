@@ -66,6 +66,7 @@ function isBinary(content: string | null): boolean {
 }
 
 class EditSessionsContribution extends Disposable {
+	declare readonly _serviceBrand: undefined;
 	private operation: AbortController | undefined;
 
 	constructor(

@@ -26,6 +26,7 @@ import { ChatMarkdownRichContentBuilder } from '../../../../../contrib/chat/comm
 import { DataChannelService, LinkPresentationService } from '../../../browser/dataChannelService.js';
 
 class ExtensionHost extends Disposable implements IExtensionHostApi {
+	declare readonly _serviceBrand: undefined;
 	public registerClientHandler(): { dispose(): void; } { throw new Error('Client calls are outside this fixture'); }
 	private readonly changes = this._register(new Emitter<number>());
 	private readonly connection = this._register(new Emitter<AppServerConnectionState>());
@@ -95,7 +96,7 @@ services.registerSingleton(ISessionSummaryHoverService, () => services.createIns
 const bridge = resources.add(services.createInstance(MainThreadDataChannels, 1_000));
 await bridge.start();
 const editorServices = createCodeEditorServices(resources, services);
-editorServices.registerInstance(IPreferencesService, { openSettings: async () => { }, openGlobalKeybindingSettings: async () => { }, openUserSettings: async () => { } });
+editorServices.registerInstance(IPreferencesService, { _serviceBrand: undefined, openSettings: async () => { }, openGlobalKeybindingSettings: async () => { }, openUserSettings: async () => { } });
 const uriBridge = resources.add(editorServices.createInstance(MainThreadUriOpeners, 1_000));
 await uriBridge.start();
 await editorServices.get(IConfigurationService).updateValue('workbench.externalUriOpeners', { 'https://example.com': 'extension:test.links:browser' });

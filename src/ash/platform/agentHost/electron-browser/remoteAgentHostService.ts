@@ -47,6 +47,7 @@ interface HostScope {
 
 /** Owns additional window connections; disposing a scope never stops the shared server. */
 export class RemoteAgentHostService extends Disposable implements IRemoteAgentHostService {
+	declare readonly _serviceBrand: undefined;
 	readonly isAvailable = true;
 	private readonly hostChanges = this._register(new Emitter<void>());
 	readonly onDidChangeConnections = this.hostChanges.event;
@@ -169,6 +170,7 @@ export class RemoteAgentHostService extends Disposable implements IRemoteAgentHo
 			};
 			api = {
 				...api, appServer: {
+					_serviceBrand: undefined,
 					isAvailable: connectionApi.isAvailable,
 					get connectionGeneration() { return connectionApi.connectionGeneration; },
 					get operatingSystem() { return connectionApi.operatingSystem; },

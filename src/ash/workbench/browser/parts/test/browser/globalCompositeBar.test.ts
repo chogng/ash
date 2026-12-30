@@ -82,6 +82,7 @@ test('Activity Bar global actions open account and management menus', async () =
 	let placement: Pick<IContextMenuDelegate, 'anchorAlignment' | 'anchorAxisAlignment'> = {};
 	let sideBarLocation: SideBarLocation = 'left';
 	const contextMenu: IContextMenuService = {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom' as const,
 		onDidShowContextMenu: Event.None,
 		onDidHideContextMenu: Event.None,
@@ -103,6 +104,7 @@ test('Activity Bar global actions open account and management menus', async () =
 	};
 	const loggedOutProviders: string[] = [];
 	const accountService: IAccountService = {
+		_serviceBrand: undefined,
 		readRateLimits: async () => { throw new Error('Unexpected subscription limit query'); },
 		onDidChangeAccounts: accountsChanged.event,
 		onDidCompleteLogin: Event.None,
@@ -113,6 +115,7 @@ test('Activity Bar global actions open account and management menus', async () =
 	};
 	services.registerInstance(AccountServiceId, accountService);
 	services.registerInstance(SecretStorageStatusServiceId, {
+		_serviceBrand: undefined,
 		readState: async () => ({ status: 'available' }),
 		authorizeAccess: async () => { throw new Error('Unexpected authorization'); },
 	});
@@ -126,11 +129,12 @@ test('Activity Bar global actions open account and management menus', async () =
 	const localizationChanged = disposables.add(new Emitter<void>());
 	let manageLabel = 'Manage';
 	const localization: ILocalizationService = {
+		_serviceBrand: undefined,
 		whenReady: Promise.resolve(),
 		translate: (_bundle, key, fallback, parameters) => key === 'workbench.manage' ? manageLabel : formatNlsMessage(fallback, parameters),
 	};
 	services.registerInstance(LocalizationServiceId, localization);
-	const logService: ILogService = { trace() { }, debug() { }, info() { }, warn() { }, error() { } };
+	const logService: ILogService = { _serviceBrand: undefined, trace() { }, debug() { }, info() { }, warn() { }, error() { } };
 	services.registerInstance(LogServiceId, logService);
 	const storage = disposables.add(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'test', backend: browser.window.localStorage, flushInterval: 0 }));
 	services.registerInstance(StorageServiceId, storage);
@@ -245,16 +249,16 @@ function accountReadServices(disposables: InstanceType<typeof DisposableStore>, 
 	services.registerInstance(ICommandService, commands);
 	const contextKeys = disposables.add(new ContextKeyService());
 	services.registerInstance(IMenuService, new MenuService(commands, contextKeys));
-	services.registerInstance(ContextMenuServiceId, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
+	services.registerInstance(ContextMenuServiceId, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
 	services.registerInstance(ConfigurationServiceId, { getValue: () => 'left' } as unknown as IConfigurationService);
 	const failure = new Error('AccountUnavailable');
 	const unexpected = async (): Promise<never> => { throw new Error('Unexpected account or storage mutation'); };
 	const changes = disposables.add(new Emitter<AccountState>());
 	let reads = 0;
-	const accounts: IAccountService = { readRateLimits: async () => { throw new Error('Unexpected subscription limit query'); }, onDidChangeAccounts: changes.event, onDidCompleteLogin: Event.None, read: async () => { reads++; throw failure; }, startLogin: unexpected, cancelLogin: unexpected, logout: unexpected };
+	const accounts: IAccountService = { _serviceBrand: undefined, readRateLimits: async () => { throw new Error('Unexpected subscription limit query'); }, onDidChangeAccounts: changes.event, onDidCompleteLogin: Event.None, read: async () => { reads++; throw failure; }, startLogin: unexpected, cancelLogin: unexpected, logout: unexpected };
 	services.registerInstance(AccountServiceId, accounts);
-	services.registerInstance(GitHubConnectionServiceId, { isConnecting: false, connect: unexpected, cancel: unexpected });
-	services.registerInstance(LocalizationServiceId, { whenReady: Promise.resolve(), translate: (_bundle, _key, fallback, parameters) => formatNlsMessage(fallback, parameters) });
+	services.registerInstance(GitHubConnectionServiceId, { _serviceBrand: undefined, isConnecting: false, connect: unexpected, cancel: unexpected });
+	services.registerInstance(LocalizationServiceId, { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (_bundle, _key, fallback, parameters) => formatNlsMessage(fallback, parameters) });
 	services.registerInstance(LogServiceId, log);
 	const storage = disposables.add(new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: 'account-read-failure', backend: browser.window.localStorage, flushInterval: 0 }));
 	services.registerInstance(StorageServiceId, storage);
@@ -262,7 +266,7 @@ function accountReadServices(disposables: InstanceType<typeof DisposableStore>, 
 	services.registerInstance(ILifecycleService, lifecycle);
 	const notifications = disposables.add(new NotificationService(storage));
 	services.registerInstance(INotificationService, notifications);
-	if (readState) services.registerInstance(SecretStorageStatusServiceId, { readState, authorizeAccess: unexpected });
+	if (readState) services.registerInstance(SecretStorageStatusServiceId, { _serviceBrand: undefined, readState, authorizeAccess: unexpected });
 	return {
 		services, failure, accounts, changes, lifecycle, notifications, idle, reads: () => reads,
 		async restore() { lifecycle.phase = LifecyclePhase.Restored; await Promise.resolve(); idle.run(); }

@@ -148,7 +148,7 @@ services.registerInstance(IStorageService, resources.add(new BrowserStorageServi
 services.registerInstance(ILogService, new NullLoggerService());
 
 const hiddenParts: string[] = [];
-const layout = Object.assign({ activeContainer: root } as ILayoutService, { hidePart(id: string) { hiddenParts.push(id); } });
+const layout = Object.assign({ _serviceBrand: undefined, activeContainer: root } as ILayoutService, { hidePart(id: string) { hiddenParts.push(id); } });
 services.registerInstance(ILayoutService, parameters.has('hosts') ? resources.add(new BrowserLayoutService({ root })) : layout);
 
 const contexts = resources.add(new ContextKeyService());
@@ -311,6 +311,7 @@ const disconnected = createDisconnectedRendererApi();
 const endpointChanges = resources.add(new Emitter<void>());
 const endpoints = new Map<string, IRemoteAgentHostConnectionInfo>();
 services.registerInstance(ILanguageModelsConfigurationService, {
+	_serviceBrand: undefined,
 	onDidChangeModels: Event.None, getDefaultNewChatModel: () => undefined, rememberSelectedModel: () => { },
 	removeProviderPreferences: async () => { },
 		isModelVisible: () => true, setModelVisible: async () => { },
@@ -318,6 +319,7 @@ services.registerInstance(ILanguageModelsConfigurationService, {
 const renderer: IWorkbenchHost = parameters.has('hosts') ? {
 	...disconnected, automation: backend,
 	agentHosts: {
+			_serviceBrand: undefined,
 			isAvailable: true,
 		get connections() { return [...endpoints.values()]; },
 		onDidChangeConnections: endpointChanges.event,
@@ -475,6 +477,7 @@ if (parameters.has('hosts')) {
 	services.registerInstance(IAgentHostFileSystemService, resources.add(services.createInstance(AgentHostFileSystemService, files, undefined)));
 	services.registerInstance(IQuickInputService, resources.add(services.createInstance(QuickInputService)));
 	services.registerInstance(IRemoteConnectionApi, {
+		_serviceBrand: undefined,
 		available: true, list: async () => hostTargets,
 		save: async value => value, update: async (_name, value) => value, remove: async () => undefined,
 		connect: async () => { throw new Error('The Agents host picker must retain this window'); },
@@ -533,7 +536,7 @@ resources.add(autorun(reader => {
 
 resources.add(addDisposableListener(window, 'resize', () => part.layout({ width: innerWidth, height: innerHeight })));
 
-services.registerInstance(IAgentWindowService, {} as IAgentWindowService);
+services.registerInstance(IAgentWindowService, { _serviceBrand: undefined } as IAgentWindowService);
 const host = resources.add(WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['sessions.contrib.automationsCustomView', 'sessions.titlebar.breadcrumbs']));
 
 host.advance(WorkbenchPhase.BlockRestore);

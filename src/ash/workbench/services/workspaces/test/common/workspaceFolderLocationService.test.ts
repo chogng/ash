@@ -135,8 +135,10 @@ test('Desktop folder location command switches from the primary location and bac
 	const first = original.folders[0]!;
 	const badges = new Map<string, IViewTitleBadge>();
 	using contribution = new FolderLocationTitleBadgeContribution(locations, context, {
+		_serviceBrand: undefined,
 		getUriBasenameLabel: uri => uri.path.split('/').at(-1)!, onDidChangeFormatters: Event.None,
 	}, {
+		_serviceBrand: undefined,
 		showViewTitleBadge(id, badge) {
 			badges.set(id, badge);
 			return toDisposable(() => { if (badges.get(id) === badge) badges.delete(id); });

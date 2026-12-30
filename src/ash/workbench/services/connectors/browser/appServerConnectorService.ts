@@ -7,6 +7,7 @@ import type { IConnectorApi } from '../../../../platform/connectors/common/conne
 import type { DocumentProviderRequest, ChatArchiveRequest, ChatSessionTarget, ConnectorCatalogView, ConnectorChatRequest, ConnectorState, ConnectorView, IConnectorService } from '../../../../platform/connectors/common/connectorService.js';
 
 export class AppServerConnectorService extends Disposable implements IConnectorService {
+	declare readonly _serviceBrand: undefined;
 	private readonly _onDidChange = this._register(new Emitter<number>());
 	readonly onDidChange = this._onDidChange.event;
 

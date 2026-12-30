@@ -47,6 +47,7 @@ function fixture(workspace: IWorkspace = { id: 'empty', folders: [] }, lifecycle
 	let connectionState: AppServerConnectionState = 'ready';
 	const trustReads: string[] = [];
 	services.registerInstance(IAppServerApi, {
+		_serviceBrand: undefined,
 		isAvailable: true, connectionGeneration: 1, getConnectionState: async () => connectionState,
 		getSlashCommands: async () => [], onConnectionState: () => Disposable.None,
 	});

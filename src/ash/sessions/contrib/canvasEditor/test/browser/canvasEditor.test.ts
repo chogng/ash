@@ -30,20 +30,24 @@ test('A standalone canvas offers SVG export without Code, Motion or interaction 
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(INotificationService, notifications);
 	services.registerInstance(IMenuService, services.createInstance(MenuService));
-	services.registerInstance(IContextViewService, Object.assign(contextView, { container: document.body }));
+	services.registerInstance(IContextViewService, Object.assign(contextView, { _serviceBrand: undefined, container: document.body }));
 	services.registerInstance(IContextMenuService, {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 		showContextMenu: unexpected, hideContextMenu: () => { },
 	});
 	services.registerInstance(IFileDialogService, {
+		_serviceBrand: undefined,
 		pickFolderAndOpen: unexpected, pickWorkspaceAndOpen: unexpected, pickFileToSave: unexpected,
 		showSaveConfirm: unexpected, showSaveDialog: unexpected, showOpenDialog: unexpected,
 	});
 	services.registerInstance(IDialogService, {
+		_serviceBrand: undefined,
 		onWillShowDialog: Event.None, onDidShowDialog: Event.None, info: unexpected,
 		warn: unexpected, error: unexpected, confirm: unexpected, prompt: unexpected, input: unexpected, about: unexpected,
 	});
 	services.registerInstance(IAssetService, {
+		_serviceBrand: undefined,
 		getCatalog: unexpected, updateEntry: unexpected, createCollection: unexpected, deleteCollection: unexpected,
 		importImage: unexpected, getVersion: unexpected, readVersion: unexpected,
 	});

@@ -12,6 +12,7 @@ export interface IPrimarySessionHost {
 }
 
 export interface ISessionHost {
+	readonly _serviceBrand: undefined;
 	registerPrimary(services: InstantiationService, options: IWorkbenchOptions, lifetime: DisposableStore): IPrimarySessionHost;
 }
 

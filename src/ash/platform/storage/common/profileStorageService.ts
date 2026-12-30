@@ -6,6 +6,7 @@ export const desktopStorageChannelName = 'desktopStorage';
 
 /** Desktop projects use a direct child of the configured working directory. */
 export interface IProjectFolderService {
+	readonly _serviceBrand: undefined;
 	preview(name: string, start: number): Promise<string>;
 	ensure(id: string, name: string, start: number): Promise<string>;
 }

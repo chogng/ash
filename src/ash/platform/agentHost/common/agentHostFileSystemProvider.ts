@@ -92,6 +92,7 @@ const MAX_TRANSIENT_PATH_RULES = 4096;
  * Routes resource URIs to backend-authorized directories independently of the visible Workspace.
  */
 export class AgentHostFileSystemProvider extends Disposable implements IFileSystemProviderWithFileReadStreamCapability, IFileSystemProviderWithPathIdentity, IFileSystemProviderWithCopyScope, ISystemFileTransferService {
+	declare readonly _serviceBrand: undefined;
 	// Unknown rules preserve spelling; confirmed rules are applied per directory below.
 	public get capabilities(): FileSystemProviderCapabilities {
 		const capabilities = FileSystemProviderCapabilities.FileReadWrite | FileSystemProviderCapabilities.FileReadStream

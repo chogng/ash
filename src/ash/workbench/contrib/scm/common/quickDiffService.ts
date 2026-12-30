@@ -10,6 +10,7 @@ interface ProviderRegistration {
 
 /** Window-scoped provider registry and visibility owner for Quick Diff. */
 export class QuickDiffService extends Disposable implements IQuickDiffService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changeEmitter = this._register(new Emitter<URI | undefined>());
 	private readonly registrations: ProviderRegistration[] = [];
 	private readonly hiddenProviders = new Set<string>();

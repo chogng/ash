@@ -19,6 +19,7 @@ import type { IDialogService, IConfirmationDialogOptions } from '../../../../../
 import type { IEditorService } from '../../../../services/editor/common/editorService.js';
 
 export class TestEditorService implements IEditorService {
+	declare readonly _serviceBrand: undefined;
 	public readonly onDidActiveEditorChange = Event.None;
 	public readonly onDidVisibleEditorsChange = Event.None;
 	public readonly activeEditor = undefined;
@@ -35,6 +36,7 @@ export class TestEditorService implements IEditorService {
 }
 
 export class TestDialogService implements IDialogService {
+	declare readonly _serviceBrand: undefined;
 	public readonly onWillShowDialog = Event.None;
 	public readonly onDidShowDialog = Event.None;
 	public confirmed = true;
@@ -50,6 +52,7 @@ export class TestDialogService implements IDialogService {
 }
 
 export class BulkEditTestServices extends Disposable {
+	declare readonly _serviceBrand: undefined;
 	private readonly uriIdentityServices = this._register(new TestUriIdentityServices());
 	public readonly store: MemoryResourceStore;
 	public readonly models: BrowserTextModelService;
@@ -129,6 +132,7 @@ export class MemoryResourceStore implements ITextResourceStore {
 }
 
 export class MemoryFileService implements IFileSystemProvider {
+	declare readonly _serviceBrand: undefined;
 	readonly onDidChangeFileSystemProviderRegistrations = Event.None;
 	public readonly capabilities = FileSystemProviderCapabilities.FileReadWrite | FileSystemProviderCapabilities.FileFolderCopy | FileSystemProviderCapabilities.PathCaseSensitive;
 	public readonly onDidChangeCapabilities = Event.None;

@@ -31,6 +31,7 @@ interface DecorationStyle {
 
 /** Resolves provider data independently of labels; labels own only their style handles. */
 export class DecorationsService extends Disposable implements IDecorationsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly providers = new Set<ProviderState>();
 	private readonly changed = this._register(new Emitter<IResourceDecorationChangeEvent>());
 	private readonly styles = new Map<string, DecorationStyle>();

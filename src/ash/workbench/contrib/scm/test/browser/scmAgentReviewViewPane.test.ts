@@ -44,7 +44,7 @@ function fixture() {
 		rootUri: URI.file('/workspace/repository'), label: 'Git', activeRepositoryName: 'repository',
 		historyProvider: { provideHistoryItemRefs: () => references },
 	} as unknown as ISCMProvider;
-	services.registerInstance(ISCMViewService, { activeRepository: { ...Disposable.None, id: 'repository', provider }, onDidChangeActiveRepository: Event.None, selectRepository() { } });
+	services.registerInstance(ISCMViewService, { _serviceBrand: undefined, activeRepository: { ...Disposable.None, id: 'repository', provider }, onDidChangeActiveRepository: Event.None, selectRepository() { } });
 	services.registerInstance(IContextMenuService, { showContextMenu(value) { menu = value as IContextMenuDelegate; } } as IContextMenuService);
 	services.registerInstance(IQuickInputService, quickInput);
 	services.registerInstance(IAgentSessionService, {

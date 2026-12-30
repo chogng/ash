@@ -492,7 +492,7 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 		@ICommandService private readonly commands: ICommandService,
 		@ILocalTranscriptionModelService private readonly localTranscription: ILocalTranscriptionModelService,
 		@ISpeechService private readonly speechProviders: ISpeechService,
-		@IVoiceCodeTranscriptionBackendService private readonly backend: IVoiceCodeTranscriptionBackendService | undefined,
+		@IVoiceCodeTranscriptionBackendService private readonly backend: IVoiceCodeTranscriptionBackendService,
 		@IChatSpeechToTextService private readonly speech: IChatSpeechToTextService,
 		@INotificationService private readonly notifications: INotificationService,
 	) {
@@ -535,7 +535,7 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 			localize('dictation.instructions.description', 'Specify names, terminology and formatting for AI cleanup. OpenAI transcription also receives these instructions with the audio.'),
 			() => [{
 				id: 'edit', kind: 'action', label: localize('dictation.instructions.edit', 'Edit instructions'),
-				enabled: !!this.backend?.isConnected && !this.configuration.getValue<boolean>(ChatAIDisabledSettingId),
+				enabled: this.backend.isConnected && !this.configuration.getValue<boolean>(ChatAIDisabledSettingId),
 				run: async () => {
 					const edit = () => this.commands.executeCommand<void>(CONFIGURE_DICTATION_INSTRUCTIONS_ACTION_ID);
 					if (context.runAfterClose) return context.runAfterClose(edit);
@@ -548,7 +548,7 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 
 		const mediaDevices = this.window.navigator.mediaDevices;
 		if (mediaDevices) this._register(addDisposableListener(mediaDevices, 'devicechange', () => this.refresh()));
-		if (backend) this._register(backend.onDidChangeConnection(() => { this.refresh(); this.changed.fire(); }));
+		this._register(backend.onDidChangeConnection(() => { this.refresh(); this.changed.fire(); }));
 		this._register(configuration.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(ChatAIDisabledSettingId)) this.changed.fire();
 			const backendChanged = event.affectsConfiguration(DictationConfiguration.backend) || event.affectsConfiguration(DictationConfiguration.cloudProvider);
@@ -667,7 +667,7 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 
 	private async readLanguages(backend: DictationBackend, version: number): Promise<void> {
 		try {
-			const options = backend.type !== 'local' && !this.speechProviders.hasSpeechProvider && this.backend?.isConnected
+			const options = backend.type !== 'local' && !this.speechProviders.hasSpeechProvider && this.backend.isConnected
 				? await this.backend.getOptions(backend)
 				: undefined;
 			if (!this.isCurrent(version)) return;
@@ -688,7 +688,7 @@ class DictationSettingsModel extends Disposable implements SettingsCompositionMo
 		try {
 			const providers = await this.chat.listModelProviders();
 			if (backend.type === 'codex') {
-				status = this.backend?.isConnected && providers.some(provider => provider.connection === 'chatgpt-subscription' && provider.ready)
+				status = this.backend.isConnected && providers.some(provider => provider.connection === 'chatgpt-subscription' && provider.ready)
 					? localize('dictation.subscription.available', 'Available with your Codex login.')
 					: localize('dictation.subscription.unavailable', 'Unavailable. Check your Codex login in Models.');
 			} else {

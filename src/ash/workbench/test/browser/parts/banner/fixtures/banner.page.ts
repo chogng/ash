@@ -95,7 +95,7 @@ const dialogHandler = new URLSearchParams(location.search).has('native')
 resources.add(new DialogHandlerContribution(dialogs.model, dialogHandler));
 services.registerInstance(IDialogService, dialogs);
 services.registerInstance(IDialogsModel, dialogs.model);
-services.registerInstance(ILocalizationService, { whenReady: Promise.resolve(), translate: (bundle, key, fallback, parameters) => formatNlsMessage(new URLSearchParams(location.search).has('zh') ? (settingsChinese as Record<string, Record<string, string>>)[bundle]?.[key] ?? fallback : fallback, parameters) });
+services.registerInstance(ILocalizationService, { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (bundle, key, fallback, parameters) => formatNlsMessage(new URLSearchParams(location.search).has('zh') ? (settingsChinese as Record<string, Record<string, string>>)[bundle]?.[key] ?? fallback : fallback, parameters) });
 const commands = resources.add(new CommandService(services));
 services.registerInstance(ICommandService, commands);
 services.registerInstance(ICodeEditorService, resources.add(new StandaloneCodeEditorService()));
@@ -105,7 +105,7 @@ const layout = resources.add(services.createInstance(WorkbenchLayout, root, { wo
 services.registerInstance(IWorkbenchLayoutService, layout);
 const contextView = resources.add(new BrowserContextViewService(root, layout));
 services.registerInstance(IContextViewService, contextView);
-const contextMenu = { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } } as const;
+const contextMenu = { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } } as const;
 services.registerInstance(IContextMenuService, contextMenu);
 services.registerInstance(IHoverService, resources.add(new HoverService(services.get(IConfigurationService), contextView, contextMenu)));
 services.registerInstance(INotificationService, resources.add(new TestNotificationService()));
@@ -177,10 +177,11 @@ const recovery: IAppServerConnectionRecovery & { status: IAppServerConnectionRec
 		}
 	},
 };
-services.registerInstance(IAppServerApi, { isAvailable: true, get connectionGeneration() { return connectionGeneration; }, getConnectionState: async () => 'ready', getSlashCommands: async () => [], onConnectionState: () => ({ dispose() { } }), recovery });
+services.registerInstance(IAppServerApi, { _serviceBrand: undefined, isAvailable: true, get connectionGeneration() { return connectionGeneration; }, getConnectionState: async () => 'ready', getSlashCommands: async () => [], onConnectionState: () => ({ dispose() { } }), recovery });
 const permissionChanges = resources.add(new Emitter<void>());
-services.registerInstance(IAgentCapabilitiesService, { isAvailable: true, onDidChange: Event.None, read: async () => ({ directoryGrantsReadable: managementAllowed, localProcessSandboxConfigured: false, sandboxBackends: [], sandboxDiagnostics: [] }) });
+services.registerInstance(IAgentCapabilitiesService, { _serviceBrand: undefined, isAvailable: true, onDidChange: Event.None, read: async () => ({ directoryGrantsReadable: managementAllowed, localProcessSandboxConfigured: false, sandboxBackends: [], sandboxDiagnostics: [] }) });
 services.registerInstance(IWorkspaceTrustApi, {
+	_serviceBrand: undefined,
 	onDidChangeTrust: permissionChanges.event,
 	readWorkspaceDirectory: async () => effectiveKnown ? granted : undefined,
 	readDirectory: async path => ({ dir: path, permissions: savedPermissions }),
@@ -200,6 +201,7 @@ const trustRequests = resources.add(services.createInstance(WorkspaceTrustReques
 services.registerInstance(IWorkspaceTrustRequestService, trustRequests);
 let trustPane: EditorPane | undefined;
 services.registerInstance(IEditorService, {
+	_serviceBrand: undefined,
 	async openEditor(input) {
 		managementMode = true;
 		if (!trustPane) {

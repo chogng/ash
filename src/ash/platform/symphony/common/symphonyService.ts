@@ -1,6 +1,7 @@
 import type { CancellationToken } from '../../../base/common/cancellation.js';
+import { localize } from '../../../nls.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
-import type { Event } from '../../../base/common/event.js';
+import { Event } from '../../../base/common/event.js';
 import type { URI } from '../../../base/common/uri.js';
 
 export type SymphonyGrouping = 'none' | 'status' | 'assignee' | 'creator' | 'priority' | 'project' | 'milestone' | 'label' | 'workflow';
@@ -161,6 +162,9 @@ export interface SymphonySnapshot { readonly issueSettings?: SymphonyIssueSettin
 
 /** Profile-owned scheduling exposed through the window's existing App Server connection. */
 export interface ISymphonyBackend {
+	readonly _serviceBrand: undefined;
+	/** Whether this host supports the service, independent of the current connection state. */
+	readonly isAvailable: boolean;
 	readonly onDidChange: Event<void>;
 	readonly projects?: ISymphonyProjectCatalog;
 	read(): Promise<SymphonySnapshot>;
@@ -175,4 +179,26 @@ export interface ISymphonyBackend {
 	messages(id: string): Promise<{ readonly conversation: SymphonyConversation; readonly description: string; readonly messages: readonly SymphonyMessage[]; }>;
 }
 
-export const ISymphonyBackendService = createServiceIdentifier<ISymphonyBackend | undefined>('symphonyBackendService');
+export const ISymphonyBackendService = createServiceIdentifier<ISymphonyBackend>('symphonyBackendService');
+
+async function unavailable(): Promise<never> {
+	throw new Error(localize('symphony.backendUnavailable', 'This host does not support the built-in Symphony scheduler.'));
+}
+
+export const NullSymphonyBackendService: ISymphonyBackend = {
+	_serviceBrand: undefined,
+	isAvailable: false,
+	onDidChange: Event.None,
+	async read() {
+		throw new Error(localize('symphony.unavailable', 'Connect Ash to an App Server with Symphony support to schedule tasks.'));
+	},
+	readIssue: unavailable,
+	updateIssue: unavailable,
+	publish: unavailable,
+	submit: unavailable,
+	control: unavailable,
+	updateIssueSetting: async () => { },
+	enable: unavailable,
+	pull: unavailable,
+	messages: unavailable,
+};

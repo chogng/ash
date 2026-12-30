@@ -241,6 +241,7 @@ export class AccessibleContentProvider extends AbstractDisposable implements IAc
 }
 
 export interface IAccessibleViewService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	/** An explicit feature target keeps auxiliary-window help in its owning document. */
 	show(type: AccessibleViewType, target?: HTMLElement): boolean;
 	getOpenAriaHint(verbositySettingKey: string): string | undefined;

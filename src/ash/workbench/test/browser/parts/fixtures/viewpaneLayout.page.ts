@@ -99,6 +99,7 @@ const services = resources.add(new InstantiationService());
 const scopeHost = createDisconnectedRendererApi();
 const providerScope: ISessionProviderScope = { providerId: 'fixture', services: { host: scopeHost } as unknown as ISessionProviderServices, thread: scopeHost.thread, identity: value => value, backendIdentity: value => value, assertCurrent() { } };
 services.registerInstance(ISessionProviderScopeService, {
+	_serviceBrand: undefined,
 	onDidChange: Event.None, onDidChangeScopes: Event.None, getScopes: () => [providerScope],
 	getScope: () => providerScope, getProviderScope: () => providerScope, createScope: () => services.createChild(),
 });
@@ -119,9 +120,10 @@ registerCodeEditorServices(replServices);
 const debugViewModel = resources.add(new ViewModel());
 services.registerInstance(IStorageService, storage);
 services.registerInstance(ILogService, new NullLoggerService());
-services.registerSingleton(ICustomViewService, () => services.createInstance(CustomViewService));
+services.registerSingleton(ICustomViewService, () => services.createInstance(CustomViewService, undefined));
 const commands: string[] = [];
 const editors: IEditorService = {
+	_serviceBrand: undefined,
 	activeEditor: undefined, visibleEditors: [], activeEditorPane: undefined, visibleEditorPanes: [], onDidActiveEditorChange: Event.None, onDidVisibleEditorsChange: Event.None,
 	openEditor: async () => { throw new Error('Editor opening is outside this fixture'); }, focusActiveEditor: () => { },
 	save: async () => { throw new Error('Saving is outside this fixture'); }, saveAll: async () => { throw new Error('Saving is outside this fixture'); },

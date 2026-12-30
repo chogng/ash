@@ -21,6 +21,7 @@ export interface IBrowserViewGroupFilter {
 }
 
 export interface IBrowserViewGroupService {
+	readonly _serviceBrand: undefined;
 	createGroup(filter: IBrowserViewGroupFilter): Promise<string>;
 	/** Detaches the automation connection; Main retains the pages. */
 	destroyGroup(groupId: string): Promise<void>;

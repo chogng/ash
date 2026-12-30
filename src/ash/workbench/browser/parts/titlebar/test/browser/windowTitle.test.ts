@@ -60,7 +60,7 @@ function createContext(resources: DisposableStore): TestContext {
 	const contextKeys = resources.add(new ContextKeyService());
 	services.registerInstance(IConfigurationService, configuration);
 	services.registerInstance(IContextKeyService, contextKeys);
-	services.registerInstance(ILocalizationService, { whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback });
+	services.registerInstance(ILocalizationService, { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback });
 	return { dom, services, workspace, workingCopies, labels, editors, configuration, contextKeys };
 }
 

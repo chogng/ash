@@ -126,6 +126,7 @@ suite('Terminal Quick Access', () => {
 		} as unknown as ITerminalService);
 		services.registerInstance(ITerminalGroupService, { async showPanel() { } } as ITerminalGroupService);
 		services.registerInstance(ITerminalEditorService, {
+			_serviceBrand: undefined,
 			async openEditor() { throw new Error('This scenario reveals panel terminals'); },
 			getInstanceFromInput() { throw new Error('Quick Access uses instance identity'); },
 			async splitInstance() { throw new Error('Quick Access does not split terminals'); },
@@ -133,6 +134,7 @@ suite('Terminal Quick Access', () => {
 			getInstanceFromResource() { throw new Error('Quick Access uses instance identity'); },
 		});
 		services.registerInstance(ITerminalEditingService, {
+			_serviceBrand: undefined,
 			async rename() { throw new Error('This scenario renames through the instance owner'); },
 			getEditingTerminal() { return undefined; },
 		});

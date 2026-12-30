@@ -54,7 +54,8 @@ import { GeneralShellType, PosixShellType, type TerminalShellType } from '../../
 import { OperatingSystem } from '../../../../../base/common/platform.js';
 import { createSshRemoteWorkspaceUri } from '../../../../../platform/remote/common/remote.js';
 import { IPathService } from '../../../../../platform/path/common/pathService.js';
-import type { Constructor, SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
+import type { GetLeadingNonServiceArgs } from '../../../../../platform/instantiation/common/instantiation.js';
+import type { Constructor, SyncDescriptor0 } from '../../../../../platform/instantiation/common/descriptors.js';
 import { AhpTerminalCommandSource } from '../../browser/ahpTerminalCommandSource.js';
 import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
@@ -126,12 +127,13 @@ for (const decision of [true, false, undefined]) {
 		});
 		services.registerInstance(IWorkspaceTrustManagementService, trust);
 		services.registerInstance(IWorkspaceTrustRequestService, {
+			_serviceBrand: undefined,
 			onDidInitiateWorkspaceTrustRequest: Event.None, onDidInitiateWorkspaceTrustRequestOnStartup: Event.None,
 			requestWorkspaceTrust: async () => { requested.resolve(); return response.promise; },
 			requestWorkspaceTrustOnStartup() { }, completeWorkspaceTrustRequest: async () => { }, cancelWorkspaceTrustRequest() { },
 		});
 		registerTestTerminalCreationServices(services);
-		services.registerInstance(ITerminalContributionService, { ...Disposable.None, terminalProfiles: [], onDidChangeTerminalProfiles: Event.None });
+		services.registerInstance(ITerminalContributionService, { _serviceBrand: undefined, ...Disposable.None, terminalProfiles: [], onDidChangeTerminalProfiles: Event.None });
 		services.registerInstance(IConfigurationResolverService, { resolveWithEnvironment: async (_environment, _folder, value) => value } as IConfigurationResolverService);
 		services.registerSingleton(IEnvironmentVariableService, () => services.createInstance(EnvironmentVariableService));
 		services.registerSingleton(ITerminalService, () => services.createInstance(TerminalService));
@@ -933,6 +935,7 @@ suite('Terminal process identity and raw input', () => {
 });
 
 class TestTerminalProcessService implements ITerminalProcessService {
+	declare readonly _serviceBrand: undefined;
 	operatingSystem = OperatingSystem.Linux;
 	shellType: TerminalShellType;
 	readonly signalCalls: Array<{ terminalId: string; dirId?: string; signal: TerminalProcessSignal; }> = [];
@@ -1152,9 +1155,11 @@ function terminalServices(processService: ITerminalProcessService, workspace: IW
 	// Fail the instance factory after PTY acquisition. Path resolution is also a
 	// creation-service dependency and must remain usable before that boundary.
 	const services = new class extends InstantiationService {
-		public override createInstance<T>(descriptor: Constructor<T> | SyncDescriptor<T>, ...args: unknown[]): T {
+		public override createInstance<T>(descriptor: SyncDescriptor0<T>): T;
+		public override createInstance<Ctor extends Constructor<unknown>, R extends InstanceType<Ctor>>(ctor: Ctor, ...args: GetLeadingNonServiceArgs<ConstructorParameters<Ctor>>): R;
+		public override createInstance(descriptor: Constructor<unknown> | SyncDescriptor0<unknown>, ...args: unknown[]): unknown {
 			if (Object.is(descriptor, TerminalInstance)) instanceFactoryFailure?.();
-			return super.createInstance(descriptor, ...args);
+			return typeof descriptor === 'function' ? super.createInstance(descriptor, ...args) : super.createInstance(descriptor);
 		}
 	}(new ServiceCollection([ITerminalProcessService, processService], [IWorkspaceContextService, workspace]));
 	if (storage) services.registerInstance(IStorageService, storage);
@@ -1944,7 +1949,7 @@ suite('TerminalService lifecycle', () => {
 		const processes = new TestTerminalProcessService([]);
 		using workspace = folderWorkspaceContext();
 		using services = terminalServices(processes, workspace);
-		services.registerInstance(ITerminalContributionService, { ...Disposable.None, terminalProfiles: [], onDidChangeTerminalProfiles: Event.None });
+		services.registerInstance(ITerminalContributionService, { _serviceBrand: undefined, ...Disposable.None, terminalProfiles: [], onDidChangeTerminalProfiles: Event.None });
 		using environmentVariables = services.createInstance(EnvironmentVariableService);
 		services.registerInstance(IEnvironmentVariableService, environmentVariables);
 		services.registerInstance(IConfigurationResolverService, { resolveWithEnvironment: async (_environment: unknown, _folder: unknown, value: string) => value } as unknown as IConfigurationResolverService);
@@ -2841,7 +2846,7 @@ test('detected Windows profiles use their shell executable names in terminal tit
 		const create = processes.create.bind(processes);
 		processes.create = async (...args) => ({ ...await create(...args), profile });
 		using services = terminalServices(processes, folderWorkspaceContext());
-		services.registerInstance(ITerminalContributionService, { ...Disposable.None, terminalProfiles: [], onDidChangeTerminalProfiles: Event.None });
+		services.registerInstance(ITerminalContributionService, { _serviceBrand: undefined, ...Disposable.None, terminalProfiles: [], onDidChangeTerminalProfiles: Event.None });
 		services.registerInstance(IConfigurationResolverService, { resolveWithEnvironment: async (_environment, _folder, value) => value } as IConfigurationResolverService);
 		services.registerSingleton(IEnvironmentVariableService, () => services.createInstance(EnvironmentVariableService));
 		const terminals = services.get(ITerminalService);
@@ -2863,7 +2868,7 @@ test('configured shell titles use the executable unless overrideName explicitly 
 	const processes = new TestTerminalProcessService([]);
 	processes.operatingSystem = OperatingSystem.Windows;
 	using services = terminalServices(processes, folderWorkspaceContext());
-	services.registerInstance(ITerminalContributionService, { ...Disposable.None, terminalProfiles: [], onDidChangeTerminalProfiles: Event.None });
+	services.registerInstance(ITerminalContributionService, { _serviceBrand: undefined, ...Disposable.None, terminalProfiles: [], onDidChangeTerminalProfiles: Event.None });
 	services.registerInstance(IConfigurationResolverService, { resolveWithEnvironment: async (_environment, _folder, value) => value } as IConfigurationResolverService);
 	services.registerSingleton(IEnvironmentVariableService, () => services.createInstance(EnvironmentVariableService));
 	await services.get(IConfigurationService).updateValue('terminal.integrated.profiles.windows', {
@@ -3057,7 +3062,7 @@ suite('TerminalService process revival after exit', () => {
 
 function revivalServices(...args: Parameters<typeof terminalServices>): InstantiationService {
 	const services = terminalServices(...args);
-	services.registerInstance(ITerminalContributionService, { terminalProfiles: [], onDidChangeTerminalProfiles: Event.None, ...Disposable.None });
+	services.registerInstance(ITerminalContributionService, { _serviceBrand: undefined, terminalProfiles: [], onDidChangeTerminalProfiles: Event.None, ...Disposable.None });
 	services.registerSingleton(IEnvironmentVariableService, () => services.createInstance(EnvironmentVariableService));
 	services.registerInstance(IConfigurationResolverService, { resolveWithEnvironment: async (_env, _folder, value) => value } as IConfigurationResolverService);
 	return services;

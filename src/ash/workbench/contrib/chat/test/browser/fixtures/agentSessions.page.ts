@@ -86,7 +86,7 @@ const model = {
 	getSession: (resource: URI) => items.find(item => item.resource.toString() === resource.toString()),
 	refresh: async () => { refreshCount++; items = items.map(item => item.id === 'session-1' ? { ...item, label: 'Refreshed Session' } : item); changed.fire(); },
 };
-services.registerInstance(IAgentSessionsService, { model, getSession: resource => model.getSession(resource) });
+services.registerInstance(IAgentSessionsService, { _serviceBrand: undefined, model, getSession: resource => model.getSession(resource) });
 const instance = resources.add(new MutableDisposable<DisposableStore>());
 let control: AgentSessionsControl;
 function createControl(): void {
@@ -133,6 +133,7 @@ const historyItems: readonly IAgentSession[] = ['Alpha', 'Beta'].map(label => ({
 	open: () => { historyActions.push(`open:${label}`); },
 }));
 services.registerInstance(ICommandService, {
+	_serviceBrand: undefined,
 	onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None,
 	executeCommand: async <T>(id: string, target: unknown): Promise<T> => {
 		historyActions.push(`${id === 'sessions.list.togglePin' ? 'pin' : id}:${target}`);

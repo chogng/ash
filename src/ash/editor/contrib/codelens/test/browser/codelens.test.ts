@@ -421,6 +421,7 @@ class FixedTextMeasurer implements TextMeasurer {
 }
 
 class TestStorageService implements IStorageService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changeEmitter = new Emitter<IStorageValueChangeEvent>();
 	private readonly willSaveEmitter = new Emitter<IWillSaveStateEvent>();
 	private readonly values = new Map<string, string>();

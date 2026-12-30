@@ -1,7 +1,7 @@
 import { IScreenshotToolService } from '../../contrib/screenshotTool/browser/screenshotTool.js';
 import { ChatUserImageAttachmentService, IChatUserImageAttachmentService } from '../../contrib/chat/browser/attachments/chatUserImageAttachments.js';
 import { ICommandService } from '../../../platform/commands/common/commands.js';
-import { IAgentVoiceService } from '../../../platform/agentHost/common/agentService.js';
+import { IAgentVoiceService, NullAgentVoiceService } from '../../../platform/agentHost/common/agentService.js';
 import { IVoiceInputModeService, VoiceInputModeService } from '../../contrib/chat/browser/voiceInputMode/voiceInputMode.js';
 import { CommandService } from '../../services/commands/common/commandService.js';
 import { ILocalTranscriptionService, ILocalTranscriptionModelService } from '../../../platform/localTranscription/common/localTranscription.js';
@@ -26,7 +26,7 @@ import { DictationOnboardingService, IDictationOnboardingService } from '../../c
 import { IVoiceModeOnboardingService, VoiceModeOnboardingService } from '../../contrib/agentsVoice/browser/voiceModeOnboarding.js';
 import { AgentsVoiceStorageKeys } from '../../contrib/agentsVoice/common/agentsVoice.js';
 import { IVoiceCodeTranscriptionClient, VoiceCodeTranscriptionClient } from '../../contrib/chat/browser/speechToText/voiceCodeTranscriptionClient.js';
-import { IVoiceCodeTranscriptionBackendService, type DictationBackend, type IDictationInputOptions } from '../../../platform/dictation/common/dictation.js';
+import { IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService, type DictationBackend, type IDictationInputOptions } from '../../../platform/dictation/common/dictation.js';
 import { ITelemetryService } from '../../../platform/telemetry/common/telemetry.js';
 import { NullTelemetryService } from '../../../platform/telemetry/common/telemetryUtils.js';
 import { DisposableStore, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
@@ -48,6 +48,7 @@ export function createTestDictationBackend(owner: DisposableStore, capture: Test
 	const ended = owner.add(new Emitter<{ resourceId: string; error?: string; }>());
 	const sessions = new Map<string, { handle: Promise<TestDictationSession>; text?: string; cancelling?: Promise<void>; }>();
 	return {
+		_serviceBrand: undefined,
 		isConnected: true, onDidChangeConnection: Event.None, onDidTranscribe: transcript.event, onDidEnd: ended.event,
 		cleanup: async () => { throw new Error('Unexpected dictation cleanup'); },
 		readInstructions: async () => { throw new Error('This recording fixture does not provide Profile instructions'); },
@@ -147,10 +148,11 @@ export function installTestDictationAudio(target: Window & typeof globalThis): I
 /** Test profile storage is isolated from the browser's persistent user profile. */
 export function registerTestVoiceInputServices(services: InstantiationService, voiceIntroductionSeen = true): void {
 	if (!services.has(IScreenshotToolService)) services.registerInstance(IScreenshotToolService, {
+		_serviceBrand: undefined,
 		isSupported: false, accessibilityHelp: '',
 		capture: async () => undefined, edit: async () => undefined, show: async () => { },
 	});
-	if (!services.has(IAgentVoiceService)) services.registerInstance(IAgentVoiceService, undefined);
+	if (!services.has(IAgentVoiceService)) services.registerInstance(IAgentVoiceService, NullAgentVoiceService);
 	if (!services.has(IVoiceInputModeService)) services.registerSingleton(IVoiceInputModeService, () => services.createInstance(VoiceInputModeService));
 	if (!services.has(IChatInputNoticeHubService)) services.registerSingleton(IChatInputNoticeHubService, () => services.createInstance(ChatInputNoticeHubService));
 	if (!services.has(IChatInputNotificationService)) services.registerSingleton(IChatInputNotificationService, () => services.createInstance(ChatInputNotificationService));
@@ -158,7 +160,7 @@ export function registerTestVoiceInputServices(services: InstantiationService, v
 	if (!services.has(IVoiceModeOnboardingService)) services.registerSingleton(IVoiceModeOnboardingService, () => services.createInstance(VoiceModeOnboardingService));
 	if (!services.has(ICommandService)) services.registerSingleton(ICommandService, () => new CommandService(services));
 	if (!services.has(ILogService)) services.registerInstance(ILogService, new NullLoggerService());
-	if (!services.has(IVoiceCodeTranscriptionBackendService)) services.registerInstance(IVoiceCodeTranscriptionBackendService, undefined);
+	if (!services.has(IVoiceCodeTranscriptionBackendService)) services.registerInstance(IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService);
 	if (!services.has(IVoiceCodeTranscriptionClient)) services.registerSingleton(IVoiceCodeTranscriptionClient, () => services.createInstance(VoiceCodeTranscriptionClient));
 	if (!services.has(ITelemetryService)) services.registerInstance(ITelemetryService, NullTelemetryService);
 	if (!services.has(INotificationService)) services.registerSingleton(INotificationService, () => new TestNotificationService());

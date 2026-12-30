@@ -41,6 +41,7 @@ export function createLearningFixture(): ILearningService {
 	let page: LearningPage | undefined;
 	let method = skillReview();
 	const profile: ILearningService = {
+		_serviceBrand: undefined,
 		onDidChange: changed.event,
 		async read(space, query): Promise<LearningView> {
 			const personal = space.mode === 'chat' && !space.project;

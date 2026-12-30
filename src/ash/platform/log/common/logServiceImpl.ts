@@ -13,6 +13,7 @@ export interface LogServiceOptions {
 
 /** Multiplexes structured entries to runtime-selected sinks. */
 export class LogService extends AbstractLoggerService<LogService> implements ILogServiceHost, ILogger, ILoggerService {
+	declare readonly _serviceBrand: undefined;
 	private level: LogLevel;
 	private readonly disposed = this._register(new Emitter<void>());
 	readonly onDidDispose = this.disposed.event;

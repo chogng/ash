@@ -5,6 +5,7 @@ import type { IKeybindingService } from '../../common/keybinding.js';
 /** Presentation tests have no shortcut rules; unexpected resolution must fail the test. */
 export function createLabelKeybindingService(): IKeybindingService {
 	return {
+		_serviceBrand: undefined,
 		inChordMode: false,
 		onDidUpdateKeybindings: Event.None,
 		getKeybindings: () => [],

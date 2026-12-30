@@ -202,7 +202,7 @@ suite('SCM attachment source commands', () => {
 			}
 		} as unknown as ISCMRepository;
 		services.registerInstance(ISCMService, { getRepository: id => id === repository.id ? repository : undefined } as ISCMService);
-		services.registerInstance(IProgressService, { withProgress: (_options, task) => task({ report() { } }) });
+		services.registerInstance(IProgressService, { _serviceBrand: undefined, withProgress: (_options, task) => task({ report() { } }) });
 		services.registerInstance(IEditorService, { openEditor: async (...args: unknown[]) => { opened.push(args); } } as unknown as IEditorService);
 		const source = SCMHistoryItemUri.toUri({ repositoryId: repository.id, revision: 'captured:tip', baseRevision: 'captured:parent', ...(changeSource ? { path: change.path } : {}) });
 		await commands.executeCommand(changeSource ? 'workbench.scm.action.graph.openFile' : 'workbench.scm.action.graph.viewChanges', URI.parse(source.toString()), 'Captured label');
@@ -274,7 +274,7 @@ suite('SCM attachment source commands', () => {
 		} as unknown as ISCMRepository;
 		let current: ISCMRepository | undefined = repository;
 		services.registerInstance(ISCMService, { getRepository: () => current } as unknown as ISCMService);
-		services.registerInstance(IProgressService, { withProgress: (_options, task) => task({ report() { } }) });
+		services.registerInstance(IProgressService, { _serviceBrand: undefined, withProgress: (_options, task) => task({ report() { } }) });
 		services.registerInstance(IEditorService, { openEditor: async () => { assert.fail('Retired source opened an editor'); } } as unknown as IEditorService);
 		const source = SCMHistoryItemUri.toUri({ repositoryId: repository.id, revision: 'captured', ...(changeSource ? { path: change.path } : {}) });
 		const operation = commands.executeCommand(changeSource ? 'workbench.scm.action.graph.openFile' : 'workbench.scm.action.graph.viewChanges', source, 'Saved', lifetime.token);
@@ -314,7 +314,7 @@ suite('SCM history Open Changes', () => {
 				}
 			} as unknown as ISCMRepository;
 			services.registerInstance(ISCMService, { getRepository: () => repository } as unknown as ISCMService);
-			services.registerInstance(IProgressService, { withProgress: (_options, task) => task({ report() { } }) });
+			services.registerInstance(IProgressService, { _serviceBrand: undefined, withProgress: (_options, task) => task({ report() { } }) });
 			services.registerInstance(IEditorService, {
 				openEditor: async input => {
 					assert.ok(isMultiDiffEditorInput(input)); opened.push(input);
@@ -376,6 +376,7 @@ suite('SCM history Open Changes', () => {
 			} as unknown as ISCMRepository;
 			services.registerInstance(ISCMService, { getRepository: () => repository } as unknown as ISCMService);
 			services.registerInstance(IProgressService, {
+				_serviceBrand: undefined,
 				async withProgress(options, task) {
 					assert.deepEqual(options, { location: 'ash.gitGraph', delay: 100 });
 					progressActive = true;

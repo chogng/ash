@@ -91,7 +91,7 @@ test('mutations serialize per port and uncertain results cause a fresh read', as
 			throw new CloudSandboxRequestError(503, 'unconfirmed', undefined, undefined, 'indeterminate');
 		},
 	});
-	using adapter = new CloudSandboxPortsProvider(() => 'one', undefined, api, configuration, new ConsoleLogger());
+	using adapter = new CloudSandboxPortsProvider(undefined, api, () => 'one', configuration, new ConsoleLogger());
 	const machine = adapter.getPorts(resource, undefined)!;
 	machine.refresh();
 	await tick();
@@ -123,7 +123,7 @@ test('only the expected sandbox origin can receive relay credentials and control
 		},
 		async close(_, id) { closed.push(id); },
 	};
-	using adapter = new CloudSandboxPortsProvider(() => 'one', relay, backend(), configuration, new ConsoleLogger());
+	using adapter = new CloudSandboxPortsProvider(relay, backend(), () => 'one', configuration, new ConsoleLogger());
 	const machine = adapter.getPorts(resource, undefined)!;
 	machine.refresh();
 	await tick();

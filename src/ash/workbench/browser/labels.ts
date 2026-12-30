@@ -58,6 +58,7 @@ export interface IResourceLabelsContainer {
 
 /** Renders a resource icon using the active Workbench file icon theme. */
 export interface IResourceIconRenderer {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeResourceIcons: Event<void>;
 	getFileIconTheme(): IFileIconTheme;
 	renderFileIcon(resource: URI, container: HTMLElement, classes?: readonly string[]): void;
@@ -80,6 +81,7 @@ export interface ResourceLabelServices {
 }
 
 export interface IResourceLabelService {
+	readonly _serviceBrand: undefined;
 	createGroup(): ResourceLabels;
 }
 
@@ -193,6 +195,7 @@ export class ResourceLabels extends Disposable {
 
 /** Assembles label groups; each consumer owns its group's listeners and labels. */
 export class ResourceLabelService implements IResourceLabelService {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		@IWorkspaceContextService private readonly workspaceContextService: IWorkspaceContextService,
 		@IResourceIconRenderer private readonly resourceIconRenderer: IResourceIconRenderer,

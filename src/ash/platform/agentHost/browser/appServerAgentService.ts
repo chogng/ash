@@ -73,6 +73,7 @@ import type { TurnChangeSetSummary as TurnChangeSetSummaryDto, TurnChangesReadRe
 
 export function createDisconnectedAgentSessionService(unavailable: UnavailableOperation): IAgentSessionService {
 	return {
+		_serviceBrand: undefined,
 		onDidChangeSession: Event.None,
 		onDidDeleteSession: Event.None,
 		collectDebugLogs: () => unavailable('session.collectDebugLogs'),
@@ -101,6 +102,7 @@ export function createDisconnectedAgentSessionService(unavailable: UnavailableOp
 
 export function createDisconnectedAgentThreadService(unavailable: UnavailableOperation): IAgentThreadService {
 	return {
+		_serviceBrand: undefined,
 		canCreateSideChat: () => false,
 		createSideChat: () => unavailable('thread.createSideChat'),
 		fork: () => unavailable('thread.fork'),
@@ -139,6 +141,7 @@ export function createDisconnectedAgentThreadService(unavailable: UnavailableOpe
 
 export function createDisconnectedAgentTurnService(unavailable: UnavailableOperation): IAgentTurnService {
 	return {
+		_serviceBrand: undefined,
 		onDidChangeQueue: Event.None,
 		enqueue: () => unavailable('queue.enqueue'),
 		listQueued: () => unavailable('queue.list'),
@@ -174,6 +177,7 @@ export function createAppServerAgentSessionService(connection: AppServerProtocol
 		};
 	};
 	return {
+		_serviceBrand: undefined,
 		canObserveRuntimeEngineAvailability,
 		canChangeDirectory: options => (!remoteHost || (!options?.replace && connection.capabilities?.contracts.bindPublishedSessionDirectory?.version === 1))
 			&& connection.capabilities?.contracts.bindSessionDirectory?.version === 1
@@ -452,6 +456,7 @@ async function readToolResource(connection: AppServerProtocolClient, source: Par
 
 export function createAppServerAgentThreadService(connection: AppServerProtocolClient, remoteHost?: string | { readonly authority: string; }, snapshots?: IAgentHostResourceService): IAgentThreadService {
 	return {
+		_serviceBrand: undefined,
 		setRecapPresence: async params => {
 			await appServerRequest(connection, 'session/request', sessionRequest(params, { type: 'setRecapPresence', threadId: params.threadId, surface: params.surface, focused: params.focused }));
 		},
@@ -722,6 +727,7 @@ function queueFailure(error: unknown): never {
 
 export function createAppServerAgentTurnService(connection: AppServerProtocolClient, snapshots?: IAgentHostResourceService): IAgentTurnService {
 	return {
+		_serviceBrand: undefined,
 		onDidChangeQueue: Event.any<{ readonly sessionId: string; readonly threadId?: string; } | void>((listener, thisArgs) => connection.onNotification(event => {
 			if (event.method === 'queue/changed') listener.call(thisArgs, event.params.target);
 		})),
@@ -1304,6 +1310,7 @@ function normalizeArtifactJson(json: string): string {
 
 /** Media resources remain attached to their original connection and are never restarted implicitly. */
 export class AppServerAgentVoiceService extends Disposable implements IAgentVoiceService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
 	private readonly tasks = this._register(new Emitter<AgentVoiceTaskRequest>());
@@ -1500,11 +1507,12 @@ async function withHostResourceInput<T>(connection: AppServerProtocolClient, sna
 }
 
 export function createDisconnectedAgentHostInputCompletionService(): IAgentHostInputCompletionService {
-	return { onDidChangeConnection: Event.None, getTriggerCharacters: () => [], complete: async () => [] };
+	return { _serviceBrand: undefined, onDidChangeConnection: Event.None, getTriggerCharacters: () => [], complete: async () => [] };
 }
 
 export function createAppServerAgentHostInputCompletionService(connection: AppServerProtocolClient): IAgentHostInputCompletionService {
 	return {
+		_serviceBrand: undefined,
 		onDidChangeConnection: Event.any<void>((listener, thisArgs) => connection.onStateChange(() => listener.call(thisArgs))),
 		getTriggerCharacters: () => connection.capabilities?.inputCompletions?.version === 1 ? connection.capabilities.inputCompletions.triggerCharacters : [],
 		complete: async (request, signal) => {
@@ -1556,6 +1564,7 @@ export function createAppServerAgentHostInputCompletionService(connection: AppSe
 
 export function createDisconnectedTurnChangesApi(unavailable: UnavailableOperation): ITurnChangesApi {
 	return {
+		_serviceBrand: undefined,
 		onDidChange: Event.None,
 		list: () => unavailable('turnChanges.list'),
 		summary: () => unavailable('turnChanges.summary'),
@@ -1575,6 +1584,7 @@ export function createDisconnectedTurnChangesApi(unavailable: UnavailableOperati
 export function createAppServerTurnChangesApi(connection: AppServerProtocolClient): ITurnChangesApi {
 	const changes = (result: { readonly changeSets: readonly TurnChangeSetSummaryDto[]; }) => ({ changeSets: result.changeSets.map(toSummary) });
 	return {
+		_serviceBrand: undefined,
 		onDidChange: Event.any<TurnChangesUpdate>((listener, thisArgs) => connection.onNotification(event => {
 			if (event.method === 'turnChanges/changed') listener.call(thisArgs, { sessionId: event.params.sessionId, threadId: event.params.threadId, ...changes(event.params) });
 		})),

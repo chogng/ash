@@ -16,6 +16,7 @@ export function createSessionVoiceService(scope: ISessionProviderScope): IAgentV
 		return result;
 	};
 	return {
+		_serviceBrand: undefined,
 		get isAvailable() { return current() && backend.isAvailable; },
 		get state() { const state = current() ? backend.state : undefined; return state && identity(state); },
 		onDidChange: (listener, thisArgs, disposables) => backend.onDidChange(() => {

@@ -6,6 +6,7 @@ import type { IExtensionBackendApi } from '../common/extensionBackendApi.js';
 
 export function createExtensionBackendApi(connection: AppServerProtocolClient): IExtensionBackendApi {
 	return {
+		_serviceBrand: undefined,
 		async request(method, params, signal) {
 			signal.throwIfAborted();
 			if (!Object.hasOwn(APP_SERVER_METHODS, method)) { throw new TypeError('Unknown extension backend route'); }

@@ -88,6 +88,7 @@ export interface IRemoteAgentHostConnectionInfo {
 }
 
 export interface IRemoteAgentHostService {
+	readonly _serviceBrand: undefined;
 	readonly isAvailable: boolean;
 	readonly connections: readonly IRemoteAgentHostConnectionInfo[];
 	readonly onDidChangeConnections: Event<void>;
@@ -102,6 +103,7 @@ export const IRemoteAgentHostService = createDecorator<IRemoteAgentHostService>(
 
 /** Explicit runtime availability for windows without native remote-host acquisition. */
 export class NullRemoteAgentHostService implements IRemoteAgentHostService {
+	declare readonly _serviceBrand: undefined;
 	readonly isAvailable = false;
 	readonly connections = [];
 	readonly onDidChangeConnections = Event.None;

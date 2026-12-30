@@ -19,6 +19,7 @@ export function isExecutionVariable(reference: string): boolean {
 
 /** Resolves execution data without changing the source configuration. */
 export interface IConfigurationResolverService {
+	readonly _serviceBrand: undefined;
 	readonly resolvableVariables: ReadonlySet<string>;
 	resolveWithEnvironment(environment: Readonly<Record<string, string | undefined>>, folder: Pick<IWorkspaceFolder, 'uri' | 'name'> | undefined, value: string): Promise<string>;
 	resolveAsync<T>(folder: Pick<IWorkspaceFolder, 'uri' | 'name'> | undefined, config: T): Promise<T extends ConfigurationResolverExpression<infer R> ? R : T>;

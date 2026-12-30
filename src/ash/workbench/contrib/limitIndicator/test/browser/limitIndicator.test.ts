@@ -48,6 +48,7 @@ test('real color and folding limits retain separate Configure actions in one lan
 	} as IContextMenuService);
 	const commands: unknown[][] = [];
 	services.registerInstance(ICommandService, {
+		_serviceBrand: undefined,
 		onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None,
 		executeCommand: async <T>(id: string, ...args: unknown[]): Promise<T> => { commands.push([id, ...args]); return undefined as T; },
 	});

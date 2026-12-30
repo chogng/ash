@@ -52,7 +52,7 @@ import { installHookTemplate } from '../../browser/promptSyntax/hookActions.js';
 const document = browserEnvironment.window.document;
 const source: HookSource = { namespace: 'directory:fixture', configPath: '/fixture/.ash/hooks.toml', pausedEvents: [], hooks: [{ id: 'directory:fixture:hook:test', event: 'preToolUse', enabled: false, program: '/synthetic/check', args: ['two words'], toolNames: [] }] };
 
-function setup(resources: DisposableStore, read: () => Promise<readonly HookSource[]>, localization: ILocalizationService = { whenReady: Promise.resolve(), translate: (_bundle, _key, fallback, parameters) => formatNlsMessage(fallback, parameters) }) {
+function setup(resources: DisposableStore, read: () => Promise<readonly HookSource[]>, localization: ILocalizationService = { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (_bundle, _key, fallback, parameters) => formatNlsMessage(fallback, parameters) }) {
 	const services = resources.add(new InstantiationService());
 	const keys = resources.add(new ContextKeyService());
 	const files = resources.add(createTestFileService(resources.add(new InMemoryFileSystemProvider())));
@@ -62,10 +62,10 @@ function setup(resources: DisposableStore, read: () => Promise<readonly HookSour
 	const workspace = resources.add(new TestWorkspaceService({ id: 'fixture', folders: [{ id: 'folder', name: 'fixture', index: 0, uri: URI.file('/fixture') }] }));
 	const saved = resources.add(new Emitter<ITextFileSaveEvent>());
 	const hooks = { onDidChangeHooks: Event.None, list: read };
-	const remote = { connection: { kind: 'local' as const, generation: 1 }, connectionState: 'connected' as const, onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' as const }), rollbackRuntime: async () => ({ kind: 'cancelled' as const }) };
+	const remote = { _serviceBrand: undefined, connection: { kind: 'local' as const, generation: 1 }, connectionState: 'connected' as const, onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' as const }), rollbackRuntime: async () => ({ kind: 'cancelled' as const }) };
 	services.registerInstance(IAppServerHookApi, hooks);
 	services.registerInstance(IAppServerSkillApi, createDisconnectedRendererApi().skills);
-	services.registerInstance(IWorkbenchHostService, { downloadText: () => { throw new Error('Unexpected download'); } });
+	services.registerInstance(IWorkbenchHostService, { _serviceBrand: undefined, downloadText: () => { throw new Error('Unexpected download'); } });
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerInstance(IAppServerRemoteAgentService, remote);
@@ -74,11 +74,11 @@ function setup(resources: DisposableStore, read: () => Promise<readonly HookSour
 	services.registerInstance(IContextViewService, views);
 	services.registerInstance(IQuickInputService, {} as IQuickInputService);
 	services.registerInstance(IContextKeyService, keys);
-	services.registerInstance(IAccessibleViewService, { ...toDisposable(() => { }), getOpenAriaHint: () => undefined, show: () => false, disableHint: async () => { }, showAccessibleViewHelp: () => { } });
+	services.registerInstance(IAccessibleViewService, { _serviceBrand: undefined, ...toDisposable(() => { }), getOpenAriaHint: () => undefined, show: () => false, disableHint: async () => { }, showAccessibleViewHelp: () => { } });
 	services.registerInstance(IThemeService, theme);
 	services.registerInstance(IStorageService, { onWillSaveState: Event.None } as IStorageService);
 	assert.throws(() => services.createInstance(HooksManagementWidget, document.body, {}), /textFileService/u);
-	services.registerInstance(ITextFileService, { onDidSave: saved.event, onDidChangeFiles: Event.None, resolve: async () => assert.fail('Management must not resolve text files itself'), save: async () => assert.fail('Management must not persist text files itself') });
+	services.registerInstance(ITextFileService, { _serviceBrand: undefined, onDidSave: saved.event, onDidChangeFiles: Event.None, resolve: async () => assert.fail('Management must not resolve text files itself'), save: async () => assert.fail('Management must not persist text files itself') });
 	const workingCopyServices = resources.add(new TestUriIdentityServices(files));
 	services.registerInstance(IWorkingCopyService, resources.add(workingCopyServices.createInstance(BrowserWorkingCopyService)));
 	const pane = resources.add(services.createInstance(AICustomizationManagementEditor));

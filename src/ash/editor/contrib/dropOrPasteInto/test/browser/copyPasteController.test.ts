@@ -858,6 +858,7 @@ test('command Paste As ends quietly when its clipboard read returns empty', asyn
 	services.registerInstance(IClipboardService, clipboard);
 	const unexpectedNotification = (): never => assert.fail('An empty clipboard must not produce a notification');
 	services.registerInstance(INotificationService, {
+		_serviceBrand: undefined,
 		onDidChangeFilter: Event.None, setFilter: unexpectedNotification, getFilter: () => NotificationsFilter.OFF, getFilters: () => [], removeFilter: () => { }, status: () => ({ close() { } }),
 		notify: unexpectedNotification, info: unexpectedNotification, warn: unexpectedNotification, error: unexpectedNotification,
 	});

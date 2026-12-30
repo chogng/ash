@@ -29,6 +29,7 @@ test('Workspace Trust reads current Rust permissions for each workspace folder',
 	const allowed = new Map<string, readonly WorkspaceTrustPermission[]>();
 	const reads: string[] = [];
 	const permissions: IWorkspaceTrustApi = {
+		_serviceBrand: undefined,
 		onDidChangeTrust: changes.event,
 		listDirectories: async () => { throw new Error('Unexpected directory management'); },
 		setDirectoryPermissions: async () => { throw new Error('Unexpected directory management'); },
@@ -45,7 +46,7 @@ test('Workspace Trust reads current Rust permissions for each workspace folder',
 	services.registerInstance(IRemoteAuthorityResolverService, resolver);
 	using recovered = new Emitter<void>();
 	let recoveryStatus: 'recovering' | 'idle' = 'recovering';
-	services.registerInstance(IAppServerApi, { isAvailable: true, connectionGeneration: 1, getConnectionState: async () => 'ready', onConnectionState: () => Disposable.None, getSlashCommands: async () => [], recovery: { get status() { return recoveryStatus; }, error: undefined, onDidChange: recovered.event, reconnect: async () => { } } });
+	services.registerInstance(IAppServerApi, { _serviceBrand: undefined, isAvailable: true, connectionGeneration: 1, getConnectionState: async () => 'ready', onConnectionState: () => Disposable.None, getSlashCommands: async () => [], recovery: { get status() { return recoveryStatus; }, error: undefined, onDidChange: recovered.event, reconnect: async () => { } } });
 	using trust = services.createInstance(WorkspaceTrustManagementService);
 	let notifications = 0;
 	using listener = trust.onDidChangeTrustedFolders(() => notifications += 1);
@@ -107,7 +108,7 @@ for (const prefix of ['ssh', 'team']) {
 		using fleetChanges = new Emitter<number>();
 		using workspace = new TestWorkspaceService({ id: 'remote', uri: URI.parse(`ash-remote://${prefix}+build/alias`) });
 		using services = new InstantiationService();
-		services.registerInstance(IAppServerApi, { isAvailable: true, connectionGeneration: 1, getConnectionState: async () => 'ready', onConnectionState: () => Disposable.None, getSlashCommands: async () => [] });
+		services.registerInstance(IAppServerApi, { _serviceBrand: undefined, isAvailable: true, connectionGeneration: 1, getConnectionState: async () => 'ready', onConnectionState: () => Disposable.None, getSlashCommands: async () => [] });
 		using resolver = services.createInstance(DesktopRemoteAuthorityResolverService);
 		services.registerInstance(IRemoteAuthorityResolverService, resolver);
 		services.registerInstance(IWorkspaceContextService, workspace);
@@ -117,6 +118,7 @@ for (const prefix of ['ssh', 'team']) {
 		let allowed: readonly WorkspaceTrustPermission[] = READ_DIR_PERMISSIONS;
 		const reads: string[] = [];
 		services.registerInstance(IWorkspaceTrustApi, {
+			_serviceBrand: undefined,
 			onDidChangeTrust: changes.event,
 			listDirectories: async () => { throw new Error('Unexpected directory management'); },
 			setDirectoryPermissions: async () => { throw new Error('Unexpected directory management'); },
@@ -128,6 +130,7 @@ for (const prefix of ['ssh', 'team']) {
 		});
 		const fleet: ExtensionHostFleetSnapshot = { generation: 1, extensions: [{ id: 'local.resolver', version: '1.0.0', packageDigest: `sha256:${'a'.repeat(64)}`, runtimeApiVersion: 1, lifecycle: 'ready', incarnation: 1, activationGeneration: 1, failure: undefined, stderr: '', outputEvents: [], registrations: [{ kind: 'remoteAuthorityResolver', registrationId: 'resolve', authorityPrefix: prefix }] }] };
 		services.registerInstance(IExtensionHostApi, {
+			_serviceBrand: undefined,
 			start: async () => { throw new Error('Startup is outside this fixture'); }, registerClientHandler: () => Disposable.None, isAvailable: async () => true, list: async () => fleet, reconcile: async () => fleet, activateByEvent: async () => fleet,
 			getConnectionState: async () => 'ready', onDidChange: fleetChanges.event, onConnectionState: () => Disposable.None,
 			invoke: async (request): Promise<JsonValue> => request.operation === 'resolveAuthority'
@@ -180,6 +183,7 @@ for (const source of ['permissions', 'workspace', 'resolver', 'recovery', 'dispo
 		const started = new DeferredPromise<void>();
 		const pending = new DeferredPromise<readonly WorkspaceTrustPermission[]>();
 		services.registerInstance(IWorkspaceTrustApi, {
+			_serviceBrand: undefined,
 			onDidChangeTrust: changes.event,
 			readWorkspaceDirectory: async () => { await started.complete(); return pending.p; },
 			readDirectory: async () => { throw new Error('Unexpected saved grant read'); },
@@ -192,6 +196,7 @@ for (const source of ['permissions', 'workspace', 'resolver', 'recovery', 'dispo
 		using resolver = services.createInstance(RemoteAuthorityResolverService);
 		services.registerInstance(IRemoteAuthorityResolverService, resolver);
 		services.registerInstance(IAppServerApi, {
+			_serviceBrand: undefined,
 			isAvailable: true,
 			connectionGeneration: 1, getConnectionState: async () => 'ready', onConnectionState: () => Disposable.None, getSlashCommands: async () => [],
 			recovery: { status: 'idle', error: undefined, onDidChange: recovered.event, reconnect: async () => { } },
@@ -219,7 +224,7 @@ test('empty remote Workspace Trust discards a resolver hint changed during canon
 	using services = new InstantiationService();
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerInstance(IWorkspaceTrustApi, createDisconnectedWorkspaceTrustApi(async () => { throw new Error('An empty window must not read directory grants'); }));
-	services.registerInstance(IAppServerApi, { isAvailable: true, connectionGeneration: 1, getConnectionState: async () => 'ready', onConnectionState: () => Disposable.None, getSlashCommands: async () => [] });
+	services.registerInstance(IAppServerApi, { _serviceBrand: undefined, isAvailable: true, connectionGeneration: 1, getConnectionState: async () => 'ready', onConnectionState: () => Disposable.None, getSlashCommands: async () => [] });
 	using resolver = services.createInstance(DesktopRemoteAuthorityResolverService);
 	services.registerInstance(IRemoteAuthorityResolverService, resolver);
 	const address = { authority, connectTo: new WebSocketRemoteConnection('localhost', 5000), connectionToken: undefined };
@@ -498,6 +503,7 @@ function createTrustFixture(recovering = false, multiRoot = false) {
 	const services = resources.add(new InstantiationService());
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerInstance(IWorkspaceTrustApi, {
+		_serviceBrand: undefined,
 		onDidChangeTrust: changed.event,
 		readWorkspaceDirectory: async id => { await state.readStarted?.complete(); await state.readGate?.p; return state.active.get(id) ?? READ_DIR_PERMISSIONS; },
 		readDirectory: async path => ({ dir: path.slice(1), permissions: state.saved.get(path.slice(1)) }),
@@ -517,6 +523,7 @@ function createTrustFixture(recovering = false, multiRoot = false) {
 	const resolver = resources.add(services.createInstance(RemoteAuthorityResolverService));
 	services.registerInstance(IRemoteAuthorityResolverService, resolver);
 	services.registerInstance(IAppServerApi, {
+		_serviceBrand: undefined,
 		isAvailable: true,
 		connectionGeneration: 1, getConnectionState: async () => 'ready', onConnectionState: () => Disposable.None, getSlashCommands: async () => [],
 		recovery: {
@@ -553,6 +560,7 @@ test('managed checkout trust follows the source grant without exposing its execu
 	using resolver = services.createInstance(RemoteAuthorityResolverService);
 	services.registerInstance(IRemoteAuthorityResolverService, resolver);
 	services.registerInstance(IAppServerApi, {
+		_serviceBrand: undefined,
 		isAvailable: true, connectionGeneration: 1, getConnectionState: async () => 'ready', onConnectionState: () => Disposable.None,
 		getSlashCommands: async () => [],
 		recovery: { status: 'idle', error: undefined, onDidChange: () => Disposable.None, reconnect: async () => { } },

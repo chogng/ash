@@ -41,7 +41,7 @@ test('A real optional keymap admits editing bindings, rejects command execution 
 	let extensions = [descriptor]; let generation = 0;
 	const before = new Set(KeybindingsRegistry.getKeybindings());
 	using adapters = new AdapterManager();
-	using service = new AppServerExtensionService({ api: { list: async () => ({ generation: ++generation, extensions, diagnostics: [] }), resources: new ExtensionResourceLoaderService(async () => { throw new Error('A keymap must not load executable resources'); }) } }, createEmptyTestLanguagePacks(), adapters);
+	using service = new AppServerExtensionService({ api: { _serviceBrand: undefined, list: async () => ({ generation: ++generation, extensions, diagnostics: [] }), resources: new ExtensionResourceLoaderService(async () => { throw new Error('A keymap must not load executable resources'); }) } }, createEmptyTestLanguagePacks(), adapters);
 	await service.start();
 	const added = () => KeybindingsRegistry.getKeybindings().filter(rule => !before.has(rule));
 	assert.equal(added().length, 8);

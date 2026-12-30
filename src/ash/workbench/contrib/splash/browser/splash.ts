@@ -9,6 +9,7 @@ import { validatePartsSplash, type IPartsSplash } from '../../../../platform/the
 export const ISplashStorageService = createServiceIdentifier<ISplashStorageService>('ISplashStorageService');
 
 export interface ISplashStorageService {
+	readonly _serviceBrand: undefined;
 	saveWindowSplash(splash: IPartsSplash): Promise<void>;
 }
 

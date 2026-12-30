@@ -48,6 +48,7 @@ interface SavedShare {
 }
 
 export interface IShareService {
+	readonly _serviceBrand: undefined;
 	getShareProvider(source: IShareSource): IShareProvider;
 	getShareLink(resource: URI, privateOrigin?: string, refresh?: boolean): Promise<IShareLink | undefined>;
 	stopSharing(resource: URI, current: IShareLink, privateOrigin?: string): Promise<void>;
@@ -107,6 +108,7 @@ function canRetry(handle: Handle): boolean {
 
 /** Keep management keys in the local profile, separate from exported files and public links. */
 export class ShareService extends Disposable implements IShareService {
+	declare readonly _serviceBrand: undefined;
 	private readonly storage = this._register(new ShareStorage());
 
 	constructor(@IConfigurationService private readonly configuration: IConfigurationService) { super(); }

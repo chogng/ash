@@ -61,7 +61,7 @@ class ImportFixture extends Disposable {
 		const fixture = this;
 		this.services.registerInstance(IDialogService, { confirm: async () => ({ confirmed: this.consent }) } as unknown as IDialogService);
 		this.services.registerInstance(IConfigurationService, { getValue: () => false } as unknown as IConfigurationService);
-		this.services.registerInstance(IInstructionService, { isAvailable: true, list: async () => [], captureImports: sessionId => { assert.equal(sessionId, 'provider:session'); return this.imports; } });
+		this.services.registerInstance(IInstructionService, { _serviceBrand: undefined, isAvailable: true, list: async () => [], captureImports: sessionId => { assert.equal(sessionId, 'provider:session'); return this.imports; } });
 		this.services.registerInstance(IChatSessionNavigationService, { get revision() { return fixture.revision; }, getActiveConversation: () => this.active } as unknown as IChatSessionNavigationService);
 		this.services.registerInstance(IEditorService, { openEditor: async (input: IResourceEditorInput) => { this.opened.push(input); } } as unknown as IEditorService);
 		this.services.registerInstance(IWorkingCopyService, { get: () => [{ isDirty: this.dirty }] } as unknown as IWorkingCopyService);
@@ -186,6 +186,7 @@ test('Claude Hook migration opens a read-only review before publishing disabled 
 		readFile: async () => ({ content }),
 	} as unknown as IFileService);
 	fixture.services.registerInstance(IAppServerHookApi, {
+		_serviceBrand: undefined,
 		onDidChangeHooks: Event.None,
 		list: async () => [],
 		captureClaudeHookImport: async () => async commands => {

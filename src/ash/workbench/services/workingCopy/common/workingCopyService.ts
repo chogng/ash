@@ -11,6 +11,7 @@ import type { IWorkingCopy, IWorkingCopyIdentifier } from './workingCopy.js';
  * working copy, while the service only indexes it for Workbench coordination.
  */
 export interface IWorkingCopyService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	readonly onDidRegister: Event<IWorkingCopy>;
 	readonly onDidUnregister: Event<IWorkingCopy>;
 	readonly onDidChangeDirty: Event<IWorkingCopy>;

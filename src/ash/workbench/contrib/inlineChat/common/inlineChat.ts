@@ -25,6 +25,7 @@ export interface InlineChatRequest {
 export type InlineChatReply = { readonly answer: string; } | { readonly replacement: string; };
 
 export interface IInlineChatSessionService {
+	readonly _serviceBrand: undefined;
 	request(input: InlineChatRequest, thread: InlineChatThread | undefined, token: CancellationToken, onThread: (thread: InlineChatThread) => void): Promise<InlineChatReply>;
 	open(thread: InlineChatThread): Promise<void>;
 	askInChat(input: InlineChatRequest): Promise<void>;

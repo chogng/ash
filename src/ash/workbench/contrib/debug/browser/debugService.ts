@@ -57,6 +57,7 @@ interface DebugSessionRecord {
 
 /** Workspace Debug composition over generic DAP processes. */
 export class DebugService extends Disposable implements IDebugService {
+	declare readonly _serviceBrand: undefined;
 	readonly replModel: ReplModel;
 	private readonly debugger: Debugger;
 	private readonly taskRunner: DebugTaskRunner;
@@ -106,7 +107,7 @@ export class DebugService extends Disposable implements IDebugService {
 	constructor(
 		@IFileService private readonly files: IFileService,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
-		@IDebugAdapterProcessService private readonly processes: IDebugAdapterProcessService | undefined,
+		@IDebugAdapterProcessService private readonly processes: IDebugAdapterProcessService,
 		@ITerminalService private readonly terminals: ITerminalService,
 		@ITerminalProfileResolverService private readonly terminalProfiles: ITerminalProfileResolverService,
 		@ITerminalProcessService private readonly terminalProcesses: ITerminalProcessService,
@@ -140,7 +141,7 @@ export class DebugService extends Disposable implements IDebugService {
 		this.restoreState(this.debugStorage.state);
 		// Cross-window definitions only need polling while this Workbench is in use.
 		// Schedule after completion so slow backend reads cannot accumulate.
-		if (processes) {
+		if (this.processes.isAvailable) {
 			let reading = false;
 			const poll = this._register(new RunOnceScheduler(() => {
 				if (!host.hasFocus || reading || this.isDisposed) return;
@@ -456,7 +457,6 @@ export class DebugService extends Disposable implements IDebugService {
 	}
 
 	async start(configuration: IDebugConfiguration, options?: IDebugSessionOptions): Promise<IDebugSession> {
-		if (!this.processes) throw new Error('This host does not provide the Code debug adapter capability');
 		const current = this.configurations.find(candidate => candidate.id === configuration.id);
 		if (!current) throw new Error('Debug configuration is no longer present in launch.json');
 		return this.startDebugging(current, options);
@@ -472,7 +472,6 @@ export class DebugService extends Disposable implements IDebugService {
 
 	async startDebugging(current: IDebugConfiguration, options: IDebugSessionOptions = {}): Promise<IDebugSession> {
 		const sessionOptions = this.normalizeSessionOptions(options);
-		if (!this.processes) throw new Error('This host does not provide the Code debug adapter capability');
 		const generation = this.workspaceGeneration;
 		const id = generateUuid();
 		const controller = new AbortController();
@@ -499,10 +498,9 @@ export class DebugService extends Disposable implements IDebugService {
 			throwIfCancelled(signal);
 			if (sessionOptions.parentSession && (this.getSession(sessionOptions.parentSession.id) !== sessionOptions.parentSession || ['terminated', 'error'].includes(sessionOptions.parentSession.state))) throw new CancellationError();
 		};
-		if (!this.processes) throw new Error('This host does not provide the Code debug adapter capability');
 		const assertAdmitted = async (): Promise<void> => {
 			assertParent();
-			if ((await this.processes!.manageSession(id, 'read')).ended) throw new CancellationError();
+			if ((await this.processes.manageSession(id, 'read')).ended) throw new CancellationError();
 			throwIfCancelled(signal);
 		};
 		await this.debugStorage.whenReady();
@@ -812,7 +810,7 @@ export class DebugService extends Disposable implements IDebugService {
 	async restart(session: IDebugSession | undefined = this.session): Promise<IDebugSession> {
 		if (!session) throw new Error('There is no active debug session to restart');
 		if (!this.sessionRecords.has(session.id)) throw new Error('Debug session is no longer active');
-		const target = await this.processes!.manageSession(session.id, 'route');
+		const target = await this.processes.manageSession(session.id, 'route');
 		if (target.lifecycleTargetId !== session.id) return this.restart(this.getSession(target.lifecycleTargetId));
 		if (session.capabilities.supportsRestart) { await session.restart(); return session; }
 		const configuration = session.configuration;
@@ -829,7 +827,7 @@ export class DebugService extends Disposable implements IDebugService {
 			return;
 		}
 		this.launchControllers.get(session.id)?.abort();
-		const target = await this.processes!.manageSession(session.id, 'route');
+		const target = await this.processes.manageSession(session.id, 'route');
 		if (target.lifecycleTargetId !== session.id) return this.stop(this.getSession(target.lifecycleTargetId));
 		const record = this.sessionRecords.get(session.id);
 		if (!record) {
@@ -1094,7 +1092,6 @@ export class DebugService extends Disposable implements IDebugService {
 	}
 
 	private async stopChildSessions(session: IDebugSession): Promise<void> {
-		if (!this.processes) return;
 		const relation = await this.processes.manageSession(session.id, 'end');
 		// Rust has already revoked resources across directories. Release only the
 		// editor/extension objects returned by its graph, without reconstructing it.

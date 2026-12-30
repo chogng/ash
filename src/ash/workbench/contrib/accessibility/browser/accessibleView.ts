@@ -22,6 +22,7 @@ import { resolveContentAndKeybindingItems } from './accessibleViewKeybindingReso
 
 /** Displays one focused provider in a modal, read-only text surface. */
 export class AccessibleViewService extends Disposable implements IAccessibleViewService {
+	declare readonly _serviceBrand: undefined;
 	private readonly current = this._register(new MutableDisposable<DisposableStore>());
 	private readonly help = this._register(new MutableDisposable<DisposableStore>());
 	private provider: IAccessibleViewContentProvider | undefined;

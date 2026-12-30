@@ -67,6 +67,36 @@ export class AshChatModel extends ChatWidgetModel {
 
 	constructor(
 		selection: ChatWidgetSelection,
+		presentation: 'session' | 'compact',
+		draftSessions: ISessionsManagementService,
+		chat: IChatService,
+		prompts: IPromptsService,
+		models: ILanguageModelsService,
+		execution: IAgentExecutionSettingsService,
+		configuration: IConfigurationService,
+		artifactStorage: IStorageService,
+		commands: ICommandService,
+		contexts: IContextKeyService | undefined,
+		preferences: INativeChatModelPreferencesService | undefined,
+		ashServices?: IInstantiationService,
+	);
+	constructor(
+		selection: ChatWidgetSelection,
+		presentation: 'session' | 'compact',
+		draftSessions: ISessionsManagementService,
+		chat: IChatService,
+		prompts: IPromptsService,
+		models: ILanguageModelsService,
+		execution: IAgentExecutionSettingsService,
+		configuration: IConfigurationService,
+		artifactStorage: IStorageService,
+		commands: ICommandService,
+		contexts: IContextKeyService,
+		preferences: INativeChatModelPreferencesService,
+		ashServices: IInstantiationService,
+	);
+	constructor(
+		selection: ChatWidgetSelection,
 		private readonly presentation: 'session' | 'compact',
 		@ISessionsManagementService private readonly draftSessions: ISessionsManagementService,
 		@IChatService chat: IChatService,
@@ -80,7 +110,7 @@ export class AshChatModel extends ChatWidgetModel {
 		@INativeChatModelPreferencesService private readonly preferences: INativeChatModelPreferencesService | undefined,
 		@IInstantiationService private readonly ashServices?: IInstantiationService,
 	) {
-		super(chat, { selection }, draftSessions, prompts, models, execution, configuration, artifactStorage, commands, presentation === 'compact' ? contexts : undefined, ashServices);
+		super({ selection }, chat, draftSessions, prompts, models, execution, configuration, artifactStorage, commands, presentation === 'compact' ? contexts : undefined, ashServices);
 		const services = ashServices;
 		if (services) {
 			this.bindArtifactInput = input => this.bindArtifactComposer(input, services);
@@ -189,12 +219,12 @@ export class AshChatModel extends ChatWidgetModel {
 	get createArtifactOptions() {
 		const services = this.ashServices;
 		if (!services || !designSystemTarget(this) || !services.getOptional(IDesignSystemContextService)) return undefined;
-		return (id: string, input: () => ChatInputPart | undefined) => services.createInstance(DesignSystemComposer, id, input, this);
+		return (id: string, input: () => ChatInputPart | undefined) => services.createInstance(DesignSystemComposer, id, this, input);
 	}
 
 	private bindArtifactComposer(input: ChatInputPart, services: IInstantiationService): IDisposable {
 		const resources = new DisposableStore();
-		if (services.getOptional(IAssetLibraryService)) resources.add(services.createInstance(ArtifactAssetComposer, input, this));
+		if (services.getOptional(IAssetLibraryService)) resources.add(services.createInstance(ArtifactAssetComposer, this, input));
 		const starter = resources.add(new MutableDisposable<IDisposable>());
 		let identity: string | undefined;
 		const update = () => {

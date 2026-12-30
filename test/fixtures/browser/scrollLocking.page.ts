@@ -4,6 +4,7 @@ import { Event } from '../../../src/ash/base/common/event.js';
 import { DisposableStore } from '../../../src/ash/base/common/lifecycle.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
 import { Keybinding, physicalKey } from '../../../src/ash/base/common/keybindings.js';
+import { EditorLineWrapping } from '../../../src/ash/editor/common/config/editorOptions.js';
 import { registerCodeEditorServices } from '../../../src/ash/editor/test/browser/testCodeEditor.js';
 import { WorkerBasedDiffProviderFactoryService } from '../../../src/ash/editor/browser/widget/diffEditor/diffProviderFactoryService.js';
 import { IAccessibilityService } from '../../../src/ash/platform/accessibility/common/accessibility.js';
@@ -69,7 +70,7 @@ const store: ITextResourceStore = {
 const panes = new EditorPaneRegistry();
 resources.add(panes.registerEditorPane({
 	id: CODE_EDITOR_ID, name: 'Text', canOpen: input => isDiffEditorInput(input) ? EditorPaneMatch.None : EditorPaneMatch.Default,
-	create: () => services.createInstance(TextResourceEditor, store, { lineWrapping: 'off', lineHeight: 20 }),
+	create: () => services.createInstance(TextResourceEditor, store, { lineWrapping: EditorLineWrapping.Off, lineHeight: 20 }),
 }));
 const factory = services.createInstance(WorkerBasedDiffProviderFactoryService);
 resources.add(panes.registerEditorPane({

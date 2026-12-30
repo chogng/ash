@@ -53,6 +53,7 @@ class SettingsFixture extends DisposableStore {
 		this.add(toDisposable(() => this.root.remove()));
 		this.services.registerInstance(ICodeEditorService, { getActiveCodeEditor: () => ({ getModel: () => ({ getLanguageId: () => 'rust' }) }) } as unknown as ICodeEditorService);
 		this.services.registerInstance(ILanguageServerService, {
+			_serviceBrand: undefined,
 			onDidChangeConfig: Event.None,
 			readEnablement: async () => undefined,
 			setEnabled: async () => { throw new Error('Unexpected language server enablement change'); },
@@ -72,6 +73,7 @@ class SettingsFixture extends DisposableStore {
 		this.services.registerInstance(ICommandService, { executeCommand: async (id: string, ...args: unknown[]) => { this.commands.push([id, ...args]); } } as unknown as ICommandService);
 		this.services.registerInstance(IWorkspaceContextService, this.add(new TestWorkspaceService({ id: 'test', folders: [] })));
 		this.services.registerInstance(ILocalizationService, {
+			_serviceBrand: undefined,
 			whenReady: Promise.resolve(),
 			translate: (bundle, key, text, parameters) => {
 				const catalog = productLanguagePackCatalogs.find(catalog => catalog.locale === this.locale)!;
@@ -80,11 +82,12 @@ class SettingsFixture extends DisposableStore {
 		});
 		this.services.registerInstance(IAppServerRemoteAgentService, { onDidChangeConnection: Event.None, onDidChangeConnectionState: this.connection.event } as IAppServerRemoteAgentService);
 		this.services.registerInstance(IContextViewService, this.add(new BrowserContextViewService(this.root)));
-		this.services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
+		this.services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
 		this.services.registerInstance(IConfigurationService, this.add(new InMemoryConfigurationService()));
 		this.services.registerInstance(IContextKeyService, this.add(new ContextKeyService()));
-		this.services.registerInstance(IAccessibleViewService, { show: () => true, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } });
+		this.services.registerInstance(IAccessibleViewService, { _serviceBrand: undefined, show: () => true, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } });
 		this.services.registerInstance(IPreferencesService, {
+			_serviceBrand: undefined,
 			openSettings: async options => { if (options) this.settingsOptions.push(options); },
 			openUserSettings: async () => { },
 			openGlobalKeybindingSettings: async () => { },
@@ -128,6 +131,7 @@ test('project LSP settings ignore late inventories and save only to the selected
 	const writes: unknown[] = [];
 	const reads: (string | undefined)[] = [];
 	using model = new LanguageServerEnablementSettingsModel({
+		_serviceBrand: undefined,
 		onDidChangeConfig: Event.None,
 		readEnablement: async () => ({ revision: 5, enabled: true }),
 		read: async (dirId, scope) => {

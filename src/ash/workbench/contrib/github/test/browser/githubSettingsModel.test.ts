@@ -20,20 +20,20 @@ for (const lifecycle of ['hide', 'dispose'] as const) {
 	test(`GitHub settings ${lifecycle} cancels the repository check and rejects its late result`, async () => {
 		using resources = new DisposableStore();
 		const services = resources.add(new InstantiationService());
-		services.registerInstance(IAccountPolicyService, { state: { phase: 'idle' }, onDidChangeState: Event.None, refresh: async () => { } });
+		services.registerInstance(IAccountPolicyService, { _serviceBrand: undefined, state: { phase: 'idle' }, onDidChangeState: Event.None, refresh: async () => { } });
 		services.registerSingleton(IManagedSettingsUpdateService, () => services.createInstance(ManagedSettingsUpdateService));
 		let token: CancellationToken | undefined;
 		let release!: (repository: GitHubRepositoryInfo) => void;
-		services.registerInstance(IAccountService, { readRateLimits: async () => { throw new Error('Unexpected subscription limit query'); }, onDidChangeAccounts: Event.None, onDidCompleteLogin: Event.None, read: async () => ({ revision: 1n, accounts: [{ provider: 'github', accountId: 'alice', status: 'ready', credentialRevision: 1n }] }), startLogin: async () => { throw new Error('Not used'); }, cancelLogin: async () => { }, logout: async () => { } });
+		services.registerInstance(IAccountService, { _serviceBrand: undefined, readRateLimits: async () => { throw new Error('Unexpected subscription limit query'); }, onDidChangeAccounts: Event.None, onDidCompleteLogin: Event.None, read: async () => ({ revision: 1n, accounts: [{ provider: 'github', accountId: 'alice', status: 'ready', credentialRevision: 1n }] }), startLogin: async () => { throw new Error('Not used'); }, cancelLogin: async () => { }, logout: async () => { } });
 		services.registerInstance(IGitHubService, {
 			listAccounts: async () => [{ id: 'alice', host: 'github.com', login: 'alice', status: 'ready', credentialRevision: 1n }],
 			readRepository: async (_repository, cancellation) => { token = cancellation; return new Promise(resolve => { release = resolve; }); },
 		} as Partial<IGitHubService> as IGitHubService);
 		services.registerInstance(IGitHubReviewModel, resources.add(services.createInstance(GitHubReviewModel)));
-		services.registerInstance(IGitHubConnectionService, { isConnecting: false, connect: async () => { }, cancel: async () => { } });
+		services.registerInstance(IGitHubConnectionService, { _serviceBrand: undefined, isConnecting: false, connect: async () => { }, cancel: async () => { } });
 		services.registerInstance(IEditorService, {} as IEditorService);
 		services.registerInstance(IOpenerService, {} as IOpenerService);
-		services.registerInstance(IAppServerRemoteAgentService, { connectionState: 'connected', connection: { kind: 'local', generation: 1 }, onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' }), rollbackRuntime: async () => ({ kind: 'cancelled' }) });
+		services.registerInstance(IAppServerRemoteAgentService, { _serviceBrand: undefined, connectionState: 'connected', connection: { kind: 'local', generation: 1 }, onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' }), rollbackRuntime: async () => ({ kind: 'cancelled' }) });
 		const model = resources.add(services.createInstance(GitHubSettingsModel, async () => { }));
 		const ready = new Promise<void>(resolve => {
 			const listener = resources.add(model.onDidChange(() => {

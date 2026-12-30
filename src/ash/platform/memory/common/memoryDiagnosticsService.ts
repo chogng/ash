@@ -22,6 +22,7 @@ export interface MemoryDiagnosticSummary {
 	readonly targets: readonly { readonly label: string; readonly samples: number; readonly metrics: readonly string[]; readonly findings: readonly string[]; }[];
 }
 export interface IMemoryDiagnosticsService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	start(): Promise<MemoryDiagnosticSummary>;
 	read(): Promise<MemoryDiagnosticSummary>;

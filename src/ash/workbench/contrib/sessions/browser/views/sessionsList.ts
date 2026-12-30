@@ -8,7 +8,6 @@ import { getActiveSessionById, ISessionsManagementService } from '../../common/s
 import { SessionRepositoryGroups } from './sessionRepositoryGroups.js';
 import { artifactSessionBindingKeyPrefix, onDidChangeDraftArtifactBindings } from '../../common/artifactSessionBinding.js';
 import { equals } from '../../../../../base/common/arrays.js';
-import { assertDefined } from '../../../../../base/common/types.js';
 import { IContextKeyService, type IScopedContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { AgentWindowModeContext, ChatNavigationSelectedContext, CodeConversationPageContext } from '../../common/sessionContextKeys.js';
 import { ISessionsListModelService, type ISessionsListRecentItem, type SessionListTarget, type SessionGrouping } from '../sessionsListModelService.js';
@@ -61,7 +60,6 @@ import {
 	type SessionItemActions, type SessionTemplate,
 } from './sessionsListRenderers.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
-import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import type { IContextMenuDelegate, ContextMenuAnchor } from '../../../../../base/browser/contextmenu.js';
 import { Menus } from '../menus.js';
@@ -141,7 +139,7 @@ export class SessionsList extends DomWidget {
 	private readonly projectLoadNotice = this._register(new MutableDisposable());
 	private readonly catalog: SessionsCatalogListInput | undefined;
 	private readonly createProjectForConversation: ((creator: NonNullable<SessionListProjectOrganization['creator']>, restoreFocus: () => void) => void) | undefined;
-	private readonly menuContext: IScopedContextKeyService | undefined;
+	private readonly menuContext: IScopedContextKeyService;
 	private readonly pendingSections?: IObservable<readonly IPendingSessionSection[]>;
 	private readonly attention: IObservable<ReadonlyMap<string, IBlockedSession>>;
 	private readonly catalogViewport: HTMLElement | null | undefined;
@@ -172,8 +170,7 @@ export class SessionsList extends DomWidget {
 		}
 	}, 0));
 
-	private readonly instantiation: IInstantiationService;
-	private readonly configuration: IConfigurationService;
+	private readonly sessionActions: IAgentSessionActionsService | undefined;
 
 	public get element(): HTMLElement { return this.domNode; }
 
@@ -195,18 +192,15 @@ export class SessionsList extends DomWidget {
 		@IDialogService private readonly dialogs: IDialogService,
 		@ILogService private readonly logService: ILogService,
 		@IProjectsViewService private readonly projectPreferences: IProjectsViewService,
-		@IContextKeyService private readonly contextKeys?: IContextKeyService,
-		@IHoverService private readonly hoverService?: IHoverService,
-		@ISessionProviderScopeService providerScopes?: ISessionProviderScopeService,
-		@IInstantiationService instantiation?: IInstantiationService,
-		@IConfigurationService configuration?: IConfigurationService,
-		@IAgentSessionActionsService private readonly sessionActions?: IAgentSessionActionsService,
+		@IContextKeyService private readonly contextKeys: IContextKeyService,
+		@IHoverService private readonly hoverService: IHoverService,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@IConfigurationService private readonly configuration: IConfigurationService,
 	) {
 		super();
-		assertDefined(instantiation, 'Sessions list instantiation service');
-		this.instantiation = instantiation;
+		this.sessionActions = instantiation.getOptional(IAgentSessionActionsService);
 		this.automations = instantiation.getOptional(IAutomationService);
-		this.repositoryGroups = this._register(new SessionRepositoryGroups(sessionService, providerScopes));
+		this.repositoryGroups = this._register(new SessionRepositoryGroups(sessionService, instantiation.getOptional(ISessionProviderScopeService)));
 		const contributed = typeof presentation !== 'string' && 'catalog' in presentation ? presentation : undefined;
 		this.catalog = contributed?.catalog;
 		this.createProjectForConversation = contributed?.createProjectForConversation;
@@ -242,7 +236,7 @@ export class SessionsList extends DomWidget {
 			new SessionShowMoreRenderer(),
 			new SessionPlaceholderRenderer(),
 		], (element, template) => this.releaseRow(element, template), id => this.tree.isCollapsed(id));
-		if (this.automations && this.hoverService) this._register(autorun(reader => {
+		if (this.automations) this._register(autorun(reader => {
 			this.automations!.automations.read(reader);
 			this.updateScheduledCards();
 		}));
@@ -259,8 +253,7 @@ export class SessionsList extends DomWidget {
 		if (contributed) this.domNode.classList.add('ash-chat-navigation');
 		this.domNode.tabIndex = -1;
 		this.domNode.dataset.mode = mode;
-		const config = this.configuration = configuration ?? this._register(new InMemoryConfigurationService());
-		this.tree = this._register(new SessionsListTree(this.domNode, title, config, this.rows, {
+		this.tree = this._register(new SessionsListTree(this.domNode, title, configuration, this.rows, {
 			trackSelection: mode === 'code' || !!contributed,
 			styles: mode === 'code' || contributed ? sidebarListStyles : undefined,
 		}, { model: listModel, sections: this.sectionOrder, groups, mode }, {
@@ -288,7 +281,7 @@ export class SessionsList extends DomWidget {
 			if (key === undefined) return;
 			this.stateStorage.saveSectionCollapseState(key, collapsed);
 		}));
-		const menuContext = this.menuContext = contextKeys && this._register(contextKeys.createScoped(this.domNode));
+		const menuContext = this.menuContext = this._register(contextKeys.createScoped(this.domNode));
 		const create = typeof presentation !== 'string' && 'createChatProject' in presentation ? presentation.createChatProject : code?.createProject;
 		if (create) {
 			const label = localize('sessions.activity.createProject', 'Create project');
@@ -336,7 +329,7 @@ export class SessionsList extends DomWidget {
 			},
 			navigate: target => this.navigateSession(target),
 		}));
-		if (!this.catalog && contextKeys) {
+		if (!this.catalog) {
 			const keys = new Set([this.selectionContextKey]);
 			this._register(contextKeys.onDidChangeContext(event => { if (event.affectsSome(keys)) this.updateNativeSelection(); }));
 		}
@@ -394,7 +387,7 @@ export class SessionsList extends DomWidget {
 			const { accessibility, catalog } = contributed;
 			if (accessibility) {
 				this._register(addDisposableListener(this.domNode, 'focusin', event => {
-					if (!this.domNode.contains(event.relatedTarget as Node) && config.getValue<boolean>(accessibility.verbositySetting)) {
+					if (!this.domNode.contains(event.relatedTarget as Node) && configuration.getValue<boolean>(accessibility.verbositySetting)) {
 						status(accessibility.hint());
 					}
 				}));
@@ -446,7 +439,7 @@ export class SessionsList extends DomWidget {
 
 	private async openRow(open: (options: Parameters<ISessionsService['openSession']>[2]) => Promise<void>): Promise<void> {
 		try {
-			if (this.mode === 'chat' && this.contextKeys?.getValue(this.selectionContextKey) === false) {
+			if (this.mode === 'chat' && this.contextKeys.getValue(this.selectionContextKey) === false) {
 				// The workspace list stays mounted while a product page owns the center.
 				await this.commands.executeCommand('sessions.open.chat');
 			}
@@ -876,7 +869,6 @@ export class SessionsList extends DomWidget {
 	private getProjectActions(id: string, projectId: string, title: string, operations: SessionsCatalogProjectOperations & { readonly localProject?: ProjectSummary; },
 		row: SessionHeaderTemplate, anchor: ContextMenuAnchor, edit?: (restoreFocus: () => void) => Promise<void>,
 		manageBots?: (restoreFocus: () => void) => Promise<void>): IAction[] {
-		if (!this.menuContext) return [];
 		const { archive, remove } = operations;
 		const target = operations.localProject ?? operations.editDetails;
 		const more = row.getMenuTrigger(anchor) === row.moreButton;
@@ -1008,7 +1000,6 @@ export class SessionsList extends DomWidget {
 		const view = this.rows.get(item.id);
 		if (!(view instanceof SessionItemTemplate)) return [];
 		const branches = this.getBranchActions(item);
-		if (!this.menuContext) return branches;
 		using context = this.menuContext.createScoped(view.domNode);
 		const { target, catalog: row } = options;
 		return conversationMenuActions(this.mode, this.menus, this.commands, context, this.sessionService, this.groups, this.configuration, {
@@ -1086,7 +1077,7 @@ export class SessionsList extends DomWidget {
 
 	private get displayedSelection(): SessionsViewSelection | undefined {
 		if (this.catalog || this.customViews.activeCustomView.get()) return undefined;
-		if (this.contextKeys?.getValue(this.selectionContextKey) === false) return undefined;
+		if (this.contextKeys.getValue(this.selectionContextKey) === false) return undefined;
 		return this.viewService.codeHost.selection.get();
 	}
 
@@ -1127,7 +1118,7 @@ export class SessionsList extends DomWidget {
 	private plans?: ReturnType<typeof scheduledMessages>;
 
 	private updateScheduledCards(): void {
-		if (!this.automations || !this.hoverService) return;
+		if (!this.automations) return;
 		this.plans = scheduledMessages(this.automations.automations.get());
 		for (const view of this.rows.visible()) {
 			if (view instanceof SessionItemTemplate) this.updateScheduledCard(view);
@@ -1135,7 +1126,7 @@ export class SessionsList extends DomWidget {
 	}
 
 	private updateScheduledCard(view: SessionItemTemplate): void {
-		if (!this.automations || !this.hoverService) return;
+		if (!this.automations) return;
 		const target = view.target;
 		const plans = target && this.plans?.get(JSON.stringify([target.sessionId, target.threadId]));
 		const card = view.scheduledCard.value;
@@ -1191,7 +1182,7 @@ export class SessionsList extends DomWidget {
 			this.openCatalogItem(async signal => {
 				if (signal.aborted) return;
 				if (this.mode === 'code') await this.commands.executeCommand(NEW_CODE_SESSION_IN_PROJECT_COMMAND, { projectId });
-				else if (this.contextKeys?.getValue(AgentWindowModeContext.key) !== 'code') {
+				else if (this.contextKeys.getValue(AgentWindowModeContext.key) !== 'code') {
 					if (project) await this.openProjectChat?.(projectId);
 					else await start?.(signal);
 				}

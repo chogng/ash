@@ -1694,6 +1694,7 @@ class EntryFixture extends Disposable {
 		this.services.registerInstance(ILogService, new NullLoggerService());
 		this.services.registerInstance(ICommandService, this.commands);
 		this.services.registerInstance(ISessionsConversationService, {
+			_serviceBrand: undefined,
 			hasDesktopChatSource: constObservable(false),
 			isDraftMounted: () => false,
 			focus: () => { this.focused = 'conversation'; },

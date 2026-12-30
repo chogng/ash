@@ -47,6 +47,7 @@ suite('Sessions Canvas ownership', () => {
 		services.registerInstance(IConfigurationService, configuration);
 		services.registerInstance(IAgentHostCanvasCollection, { createContext: (owner: ICanvasOwner) => ({ owner, canvases: constObservable([]) }) } as unknown as IAgentHostCanvasCollection);
 		services.registerInstance(ISessionEditorWorkingSetService, {
+			_serviceBrand: undefined,
 			restoreState: constObservable({ owner: undefined, restoring: false, applying: false }),
 			isRestoringEditors: false,
 			getViewState: () => assert.fail('Canvas does not select a view'),

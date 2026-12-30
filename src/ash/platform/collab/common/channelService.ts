@@ -50,6 +50,7 @@ export interface ChannelReference { readonly spaceId: string; readonly channelId
 export interface ChannelResourceAccess { readonly serverUrl: string; readonly resourceId: string; readonly credential: string; }
 /** Shared backend account facade. Watchers receive authoritative snapshots, never optimistic writes. */
 export interface IChannelService {
+	readonly _serviceBrand: undefined;
 	readonly space: ChannelSpace | undefined;
 	readonly error: ChannelFailure | undefined;
 	readonly busy: boolean;

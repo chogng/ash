@@ -18,6 +18,7 @@ const sortOrderStorageKey = 'sessions.projects.sortOrder';
 const catalogAppearancePrefix = 'sessions.chat.projectAppearance:';
 
 export class ProjectsViewService extends Disposable implements IProjectsViewService {
+	declare readonly _serviceBrand: undefined;
 	private readonly browsing = observableValue<ProjectsState>(this, { scope: 'chat', projects: [], selectedId: undefined, selected: undefined, sortOrder: 'updated', hasLoaded: false, loading: false, busy: false, message: undefined });
 	public readonly state: IObservable<ProjectsState> = this.browsing;
 	// A retained editor can read the selection while the same state change is reaching the dock.

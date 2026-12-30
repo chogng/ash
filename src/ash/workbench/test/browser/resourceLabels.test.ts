@@ -30,6 +30,7 @@ test('ResourceLabels formats files and reacts to icon and decoration changes', (
 	using labelService = createTestLabelService(workspace, OperatingSystem.Linux);
 	using iconThemeChange = new Emitter<void>();
 	const resourceIconRenderer: IResourceIconRenderer = {
+		_serviceBrand: undefined,
 		onDidChangeResourceIcons: iconThemeChange.event,
 		getFileIconTheme: () => ({ ...noFileIconTheme, hasFileIcons: true }),
 		renderFileIcon: (_resource, container) => {
@@ -103,6 +104,7 @@ test('ResourceLabels presents explicit file labels for snapshot URIs', () => {
 	using labels = new ResourceLabels(DEFAULT_LABELS_CONTAINER, {
 		workspaceContextService: workspace,
 		resourceIconRenderer: {
+			_serviceBrand: undefined,
 			onDidChangeResourceIcons: Event.None,
 			getFileIconTheme: () => noFileIconTheme,
 			renderFileIcon() { },
@@ -150,7 +152,7 @@ test('a label group updates icon visibility and releases all of its labels', () 
 		let renders = 0;
 		using labels = new ResourceLabels(DEFAULT_LABELS_CONTAINER, {
 			workspaceContextService: workspace,
-			resourceIconRenderer: { onDidChangeResourceIcons: changes.event, getFileIconTheme: () => ({ ...noFileIconTheme, hasFileIcons: true }), renderFileIcon: (_resource, container) => { renders++; container.textContent = 'F'; } },
+			resourceIconRenderer: { _serviceBrand: undefined, onDidChangeResourceIcons: changes.event, getFileIconTheme: () => ({ ...noFileIconTheme, hasFileIcons: true }), renderFileIcon: (_resource, container) => { renders++; container.textContent = 'F'; } },
 		});
 		const first = labels.create(dom.window.document.body);
 		const coloredIcon = { ...Lxicon.home, color: { id: 'editor.foreground' } };

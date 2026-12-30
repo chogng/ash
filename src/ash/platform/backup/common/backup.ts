@@ -37,6 +37,7 @@ export class BackupError extends Error {
 
 /** Profile recovery content in the host-selected client namespace, retained across connection closure. */
 export interface IBackupService {
+	readonly _serviceBrand: undefined;
 	getWorkspaces(): Promise<readonly IBackupWorkspace[]>;
 	/** Atomically moves observed records; either scope conflicting aborts the whole transaction. */
 	move(sourceWorkspaceId: string, target: IBackupWorkspace, backups: readonly IBackupRevision[]): Promise<readonly IBackupRevision[]>;

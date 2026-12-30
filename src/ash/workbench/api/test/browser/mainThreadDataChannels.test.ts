@@ -15,6 +15,7 @@ import { DataChannelService, LinkPresentationService } from '../../../services/d
 import { MainThreadDataChannels } from '../../browser/mainThreadDataChannels.js';
 
 class ExtensionHost extends Disposable implements IExtensionHostApi {
+	declare readonly _serviceBrand: undefined;
 	public registerClientHandler(): { dispose(): void; } { throw new Error('Client calls are outside this fixture'); }
 	private readonly changes = this._register(new Emitter<number>());
 	private readonly connection = this._register(new Emitter<AppServerConnectionState>());

@@ -73,7 +73,7 @@ export class AuxiliaryEditorPart extends Disposable {
 	constructor(
 		window: IAuxiliaryWindow,
 		creation: AuxiliaryEditorPartCreation,
-		accessibility: IAccessibilityService,
+		@IAccessibilityService accessibility: IAccessibilityService,
 		@IInstantiationService instantiationService: IInstantiationService,
 		@IStatusbarService rootStatusbar: IStatusbarService,
 		@IConfigurationService configuration: IConfigurationService,

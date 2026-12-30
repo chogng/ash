@@ -15,6 +15,7 @@ import { ExtensionResourceLoaderService } from '../../extensionResourceLoader/br
 /** No package discovery or resource fallback runs in a disconnected client. */
 export function createDisconnectedExtensionApi(unavailable: UnavailableOperation): IExtensionApi {
 	return {
+		_serviceBrand: undefined,
 		list: async () => normalizeExtensionCatalog({
 			generation: 0, extensions: [], diagnostics: [{
 				source: 'builtIn', subject: null, code: 'sourceUnavailable',
@@ -51,6 +52,7 @@ export function withEnabledBuiltInExtensions(packages: IExtensionApi, enablement
 		return operation;
 	};
 	return {
+		_serviceBrand: undefined,
 		onDidChange: Event.any(packages.onDidChange ?? Event.None, Event.map(enablement.onDidChangeEnablement, () => undefined), management?.onDidChangeInstalled ?? Event.None),
 		list: async (reload, options) => {
 			const catalogRead = packages.list(reload);
@@ -94,6 +96,7 @@ export function createAppServerExtensionApi(connection: AppServerProtocolClient,
 		if (published !== snapshot || snapshot.connectionGeneration !== resourceApi.connectionGeneration) { throw retired(); }
 	};
 	return {
+		_serviceBrand: undefined,
 		// An interrupted activation must retry against the newly initialized catalog.
 		onDidChange: (listener, thisArgs) => connection.onStateChange(state => {
 			if (state === 'ready') { listener.call(thisArgs); }

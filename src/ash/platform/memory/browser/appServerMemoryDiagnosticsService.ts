@@ -7,6 +7,7 @@ import type { AppServerProtocolClient } from '../../agentHost/browser/appServerP
 import type { IMemoryDiagnosticsService, MemoryDiagnosticSummary, MemoryObservation } from '../common/memoryDiagnosticsService.js';
 
 export class AppServerMemoryDiagnosticsService extends Disposable implements IMemoryDiagnosticsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
 	private sessionId: string | undefined;

@@ -64,6 +64,7 @@ function fileResource(resource: URI): URI {
 
 /** Owns scheme routing and subscriptions; providers retain their storage lifetimes. */
 export class FileService extends Disposable implements IFileService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changeEmitter = this._register(new Emitter<FileChangesEvent>());
 	private readonly registrationEmitter = this._register(new Emitter<IFileSystemProviderRegistrationEvent>());
 	private readonly capabilitiesEmitter = this._register(new Emitter<IFileSystemProviderCapabilitiesChangeEvent>());

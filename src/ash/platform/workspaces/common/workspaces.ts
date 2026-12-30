@@ -22,6 +22,7 @@ export interface IRecentlyOpened {
 }
 
 export interface IWorkspacesService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeRecentlyOpened: Event<void>;
 	getRecentlyOpened(): Promise<IRecentlyOpened>;
 	addRecentlyOpened(recents: readonly IRecent[]): Promise<void>;

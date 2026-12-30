@@ -364,6 +364,7 @@ interface IStoredStatusbarEntry extends IStatusbarEntryItem {
 /** Default window-scoped status bar entry service. */
 export class StatusbarService extends Disposable
 	implements IStatusbarService {
+	declare readonly _serviceBrand: undefined;
 	private readonly _onDidChangeEntries = this._register(new Emitter<void>());
 	private readonly entries = new Map<string, IStoredStatusbarEntry>();
 	private nextOrder = 0;

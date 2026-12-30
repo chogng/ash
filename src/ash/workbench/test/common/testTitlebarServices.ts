@@ -9,6 +9,7 @@ import { TestNotificationService } from '../../services/notification/test/common
 /** Titlebar fixtures supply the shared menubar's window-owned services before construction. */
 export function registerTestTitlebarServices(services: InstantiationService): InstantiationService {
 	if (!services.has(ILocalizationService)) services.registerInstance(ILocalizationService, {
+		_serviceBrand: undefined,
 		whenReady: Promise.resolve(),
 		translate: (bundle, key, fallback, parameters) => formatNlsMessage(localize({ bundle, key }, fallback), parameters),
 	});

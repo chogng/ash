@@ -32,6 +32,7 @@ setup(() => {
 	windowServices.registerSingleton(IThemeMainService, () => new ThemeMainService({
 		shouldUseDarkColors: false, shouldUseHighContrastColors: false, on: () => { }, removeListener: () => { },
 	}, {
+		_serviceBrand: undefined,
 		getItem: () => undefined, setItem: () => { }, removeItem: () => { }, flush: async () => { }, close: async () => { },
 	}));
 	windowServices.registerSingleton(IDialogMainService, () => new DialogMainService({
@@ -40,6 +41,7 @@ setup(() => {
 		showSaveDialog: async () => ({ canceled: true, filePath: '' }),
 	}));
 	windowServices.registerSingleton(ILifecycleMainService, () => new LifecycleMainService(() => { }, () => { }, {
+		_serviceBrand: undefined,
 		getItem: () => undefined, setItem: () => { }, removeItem: () => { }, flush: async () => { }, close: async () => { },
 	}, 'test'));
 	windowServices.registerSingleton(IAuxiliaryWindowsMainService, () => new AuxiliaryWindowsMainService(contents => (contents as unknown as TestWindow['webContents']).getOwnerBrowserWindow(), () => undefined));
@@ -691,6 +693,7 @@ for (const failReplacement of [false, true]) {
 test('WindowsMainService keeps a managed window open after a failed close and permits retry', async () => {
 	using service = createWindowsService(() => [], async () => undefined);
 	using lifecycle = new LifecycleMainService<TestWindow>((window, failure) => { if (failure.kind === 'failed') service.failManagedWindowClose(window, failure.message); }, window => service.failManagedWindowClose(window, 'Window close was vetoed'), {
+		_serviceBrand: undefined,
 		getItem: () => undefined,
 		setItem: () => { },
 		removeItem: () => { },
@@ -943,6 +946,7 @@ test('managed windows share activation, sizing and last-closed placement without
 	const handler = new WindowsStateHandler({
 		workspace: createEmptyWorkspaceIdentifier(),
 		stateService: {
+			_serviceBrand: undefined,
 			getItem: () => undefined,
 			setItem: () => { },
 			removeItem: () => { },

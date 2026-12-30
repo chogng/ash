@@ -1,3 +1,4 @@
+import { IAgentConnection } from '../../../../../platform/agentHost/common/agentService.js';
 import { TestWorkspaceTrustManagementService } from '../../../../test/common/workbenchTestServices.js';
 import { IWorkspaceTrustManagementService } from '../../../../../platform/workspace/common/workspaceTrust.js';
 import { resetNlsResolver } from '../../../../../nls.js';
@@ -53,13 +54,19 @@ class WorkspaceTrust extends TestWorkspaceTrustManagementService {
 class TestLifecycleService extends AbstractLifecycleService { }
 
 class RemoteHost extends Disposable implements IExtensionHostApi {
+	declare readonly _serviceBrand: undefined;
 	constructor(phase = LifecyclePhase.Eventually) {
 		super();
 		this.lifecycle.phase = phase;
+		this.instantiation.registerInstance<Pick<IAgentConnection, '_serviceBrand' | 'extensionHost'>>(IAgentConnection, { _serviceBrand: undefined, extensionHost: this });
 		this.instantiation.registerInstance(ILifecycleService, this.lifecycle);
 		this.instantiation.registerInstance(IWorkspaceTrustManagementService, this.trust);
 		this.instantiation.registerInstance(ILanguagePackService, createEmptyTestLanguagePacks());
-		this.instantiation.registerInstance(IExtensionApi, { list: async () => ({ generation: 1, extensions: [], diagnostics: [] }), resources: new ExtensionResourceLoaderService(async () => new Uint8Array()) });
+		this.instantiation.registerInstance(IExtensionApi, { _serviceBrand: undefined, list: async () => ({ generation: 1, extensions: [], diagnostics: [] }), resources: new ExtensionResourceLoaderService(async () => new Uint8Array()) });
+	}
+	createBrowserHost(extensions: IExtensionApi): WebWorkerExtensionHost {
+		const scope = this._register(this.instantiation.createChild(new ServiceCollection([IExtensionApi, extensions])));
+		return scope.createInstance(WebWorkerExtensionHost);
 	}
 	readonly trust = this._register(new WorkspaceTrust());
 	readonly instantiation = this._register(new InstantiationService());
@@ -97,10 +104,11 @@ function snapshot(generation: number, lifecycle: 'dormant' | 'ready'): Extension
 }
 
 function browser(remote: RemoteHost): WebWorkerExtensionHost {
-	return new WebWorkerExtensionHost({
+	return remote.createBrowserHost({
+		_serviceBrand: undefined,
 		list: async () => ({ generation: 1, extensions: [], diagnostics: [] }),
 		resources: new ExtensionResourceLoaderService(async () => { throw new Error('Bundled resources are outside this fixture'); }),
-	}, remote, remote.instantiation, remote.trust, remote.lifecycle);
+	});
 }
 
 const request = { extensionId: 'lazy', activationGeneration: 7, event: { type: 'command' as const, command: 'lazy.run' } };
@@ -130,6 +138,7 @@ test('workspace trust gates built-in browser activation and retires old command 
 		remote.registerClientHandler = () => Disposable.None;
 		const declarations = [undefined, false, true, 'limited', 'true'];
 		const extensions: IExtensionApi = {
+			_serviceBrand: undefined,
 			list: async () => ({
 				generation: 1, diagnostics: [], extensions: declarations.map((supported, index) => ({
 					id: `builtin.${index}`, name: String(index), publisher: 'builtin', displayName: String(index), version: '1', sourceKind: 'builtIn',
@@ -139,7 +148,7 @@ test('workspace trust gates built-in browser activation and retires old command 
 			}),
 			resources: new ExtensionResourceLoaderService(async () => new Uint8Array()),
 		};
-		using api = remote.instantiation.createInstance(WebWorkerExtensionHost, extensions, remote);
+		using api = remote.createBrowserHost(extensions);
 		const registration = api.registerClientHandler(async () => ({ result: 'initialization', initialization: { workspaceFolders: [], workspaceName: null, workspaceFile: null, configurationValues: {}, configurationData: null } }));
 		using handler = toDisposable(() => registration.dispose());
 		assert.deepEqual((await api.reconcile('refresh')).extensions.map(runtime => runtime.id), ['builtin.2', 'builtin.3']);
@@ -201,7 +210,8 @@ test('a home effect receives only a transferable canvas and cannot use the clien
 	try {
 		using remote = new RemoteHost();
 		remote.reconcile = remote.list = async () => ({ generation: 1, extensions: [] });
-		using api = new WebWorkerExtensionHost({
+		using api = remote.createBrowserHost({
+			_serviceBrand: undefined,
 			list: async () => ({
 				generation: 1, diagnostics: [], extensions: [{
 					id: 'test.effect', name: 'effect', publisher: 'test', version: '1', displayName: 'Example', sourceKind: 'builtIn',
@@ -209,7 +219,7 @@ test('a home effect receives only a transferable canvas and cannot use the clien
 				}]
 			}),
 			resources: new ExtensionResourceLoaderService(async () => new Uint8Array()),
-		}, remote, remote.instantiation, remote.trust, remote.lifecycle);
+		});
 		const [owner] = (await api.reconcile('refresh')).extensions;
 		assert.equal(owner!.lifecycle, 'ready');
 		const source = { extensionId: owner!.id, activationGeneration: owner!.activationGeneration, incarnation: owner!.incarnation! };
@@ -244,10 +254,11 @@ test('invalid client results reject the Worker call instead of stranding its pen
 		using remote = new RemoteHost();
 		remote.reconcile = remote.list = async () => ({ generation: 1, extensions: [] });
 		remote.registerClientHandler = () => Disposable.None;
-		using api = new WebWorkerExtensionHost({
+		using api = remote.createBrowserHost({
+			_serviceBrand: undefined,
 			list: async () => ({ generation: 1, diagnostics: [], extensions: [{ id: 'browser', name: 'browser', publisher: 'test', version: '1', displayName: 'Browser', sourceKind: 'builtIn', manifestJson: '{"browser":"./browser.js"}', manifestSha256: `sha256:${'a'.repeat(64)}`, packageSha256: `sha256:${'a'.repeat(64)}` }] }),
 			resources: new ExtensionResourceLoaderService(async () => new Uint8Array()),
-		}, remote, remote.instantiation, remote.trust, remote.lifecycle);
+		});
 		const handler = api.registerClientHandler(async operation => (operation as { operation: string; }).operation === 'readInitialization'
 			? { result: 'initialization', initialization: { workspaceFolders: [], workspaceName: null, workspaceFile: null, configurationValues: {}, configurationData: null } }
 			: { result: 'command', hasValue: true, value: NaN });
@@ -267,7 +278,8 @@ test('readable user and registry browser packages do not gain client execution a
 	using remote = new RemoteHost();
 	remote.reconcile = remote.list = async () => ({ generation: 1, extensions: [] });
 	let reads = 0;
-	using api = new WebWorkerExtensionHost({
+	using api = remote.createBrowserHost({
+		_serviceBrand: undefined,
 		list: async () => ({
 			generation: 1, diagnostics: [], extensions: ['user', 'registry'].map(sourceKind => ({
 				id: `test.${sourceKind}`, name: sourceKind, publisher: 'test', version: '1', displayName: sourceKind,
@@ -276,7 +288,7 @@ test('readable user and registry browser packages do not gain client execution a
 			}))
 		}),
 		resources: new ExtensionResourceLoaderService(async () => { reads++; throw new Error('Unauthorized browser entry'); }),
-	}, remote, remote.instantiation, remote.trust, remote.lifecycle);
+	});
 	assert.deepEqual((await api.reconcile('refresh')).extensions, []);
 	assert.equal(reads, 0);
 });
@@ -287,6 +299,7 @@ test('declarative packages do not delay executable host startup with translation
 	let resourceReads = 0;
 	remote.reconcile = async () => { reconciled = true; return { generation: 1, extensions: [] }; };
 	const extensions: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => ({
 			generation: 1, diagnostics: [], extensions: [{
 				id: 'static', name: 'static', publisher: 'test', version: '1', displayName: 'Static', sourceKind: 'builtIn',
@@ -297,7 +310,7 @@ test('declarative packages do not delay executable host startup with translation
 		resources: new ExtensionResourceLoaderService(async () => { resourceReads++; return new Uint8Array(); }),
 	};
 	using catalogServices = remote.instantiation.createChild(new ServiceCollection([IExtensionApi, extensions]));
-	using api = new WebWorkerExtensionHost(extensions, remote, catalogServices, remote.trust, remote.lifecycle);
+	using api = catalogServices.createInstance(WebWorkerExtensionHost);
 	assert.deepEqual((await api.reconcile('refresh')).extensions, []);
 	assert.equal(reconciled, true);
 	assert.equal(resourceReads, 0);
@@ -308,6 +321,7 @@ test('image provider declarations wait for background startup while their Worker
 	remote.reconcile = remote.list = async () => ({ generation: 1, extensions: [] });
 	let resourceReads = 0;
 	const extensions: IExtensionApi = {
+		_serviceBrand: undefined,
 		list: async () => ({
 			generation: 1, diagnostics: [], extensions: [{
 				id: 'snapshot', name: 'snapshot', publisher: 'test', version: '1', displayName: 'Snapshot', sourceKind: 'builtIn',
@@ -321,7 +335,7 @@ test('image provider declarations wait for background startup while their Worker
 		}),
 		resources: new ExtensionResourceLoaderService(async () => { resourceReads++; return new Uint8Array(); }),
 	};
-	using api = remote.instantiation.createInstance(WebWorkerExtensionHost, extensions, remote);
+	using api = remote.createBrowserHost(extensions);
 	assert.deepEqual((await api.reconcile('refresh')).extensions, []);
 	remote.lifecycle.phase = LifecyclePhase.Restored;
 	assert.deepEqual((await api.list()).extensions, []);
@@ -365,6 +379,7 @@ test('a bundled language Worker reads its entry only on matching first use and r
 		let entryRead: DeferredPromise<void> | undefined;
 		const entryReadStarted = new DeferredPromise<void>();
 		const extensions: IExtensionApi = {
+			_serviceBrand: undefined,
 			onDidChange: changed.event,
 			list: async () => ({
 				generation: 1, diagnostics: [], extensions: [{
@@ -382,7 +397,7 @@ test('a bundled language Worker reads its entry only on matching first use and r
 				return new Uint8Array();
 			}),
 		};
-		using api = remote.instantiation.createInstance(WebWorkerExtensionHost, extensions, remote);
+		using api = remote.createBrowserHost(extensions);
 		const subscription = api.registerClientHandler(async () => ({ result: 'initialization', initialization: { workspaceFolders: [], workspaceName: null, workspaceFile: null, configurationValues: {}, configurationData: null } }));
 		using handler = toDisposable(() => subscription.dispose());
 		const [dormant] = (await api.reconcile('refresh')).extensions;
@@ -467,7 +482,8 @@ test('browser refresh preserves unchanged Workers and pending calls, and cleans 
 		remote.instantiation.registerInstance(IFileService, {} as IFileService);
 		remote.instantiation.registerInstance(IWorkspaceContextService, {} as IWorkspaceContextService);
 		remote.instantiation.registerInstance(IAppServerApi, {} as IAppServerApi);
-		using api = new WebWorkerExtensionHost({
+		using api = remote.createBrowserHost({
+			_serviceBrand: undefined,
 			list: async reload => {
 				catalogReads.push(reload);
 				return {
@@ -478,7 +494,7 @@ test('browser refresh preserves unchanged Workers and pending calls, and cleans 
 				};
 			},
 			resources: new ExtensionResourceLoaderService(async () => new Uint8Array()),
-		}, remote, remote.instantiation, remote.trust, remote.lifecycle);
+		});
 		const registration = api.registerClientHandler(async operation => {
 			if ((operation as { operation: string; }).operation === 'setStatusBarEntries') return { result: 'done' };
 			assert.deepEqual(operation, { operation: 'readInitialization' });
@@ -557,7 +573,8 @@ for (const revocation of ['disablement', 'workspace trust']) {
 			remote.instantiation.registerInstance(IWorkspaceContextService, {} as IWorkspaceContextService);
 			remote.instantiation.registerInstance(IAppServerApi, {} as IAppServerApi);
 			using changes = new Emitter<void>();
-			using api = new WebWorkerExtensionHost({
+			using api = remote.createBrowserHost({
+				_serviceBrand: undefined,
 				onDidChange: changes.event,
 				list: async () => {
 					reads++;
@@ -569,7 +586,7 @@ for (const revocation of ['disablement', 'workspace trust']) {
 					};
 				},
 				resources: new ExtensionResourceLoaderService(async () => new Uint8Array()),
-			}, remote, remote.instantiation, remote.trust, remote.lifecycle);
+			});
 			const registration = api.registerClientHandler(async () => ({ result: 'initialization', initialization: { workspaceFolders: [], workspaceName: null, workspaceFile: null, configurationValues: {}, configurationData: null } }));
 			using handler = toDisposable(() => registration.dispose());
 			const published: Promise<ExtensionHostFleetSnapshot>[] = [];

@@ -96,6 +96,7 @@ function codeWorkingSetKey(reference: SessionsViewReference, scope: SessionsLayo
 
 /** Coordinates side pane actions and editor working sets for the selected session. */
 export abstract class BaseLayoutController extends Disposable implements ISessionEditorWorkingSetService {
+	declare readonly _serviceBrand: undefined;
 	static registerSidePaneToggleAction(): IDisposable {
 		return registerAction2(class ToggleSidePaneAction extends Action2 {
 			constructor() {

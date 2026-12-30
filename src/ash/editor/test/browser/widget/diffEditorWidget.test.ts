@@ -55,6 +55,7 @@ suiteTeardown(() => {
 const diffOptions: IDocumentDiffProviderOptions = { ignoreTrimWhitespace: false, maxComputationTimeMs: 0, computeMoves: false };
 
 const enabledAccessibilityService: IAccessibilityService = {
+	_serviceBrand: undefined,
 	onDidChangeScreenReaderOptimized: Event.None,
 	onDidChangeReducedMotion: Event.None,
 	onDidChangeReducedTransparency: Event.None,

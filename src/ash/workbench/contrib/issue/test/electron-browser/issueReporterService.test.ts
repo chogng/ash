@@ -96,6 +96,7 @@ suite('Desktop issue diagnostics', () => {
 
 function createReporter(): IIssueReporterService {
 	return {
+		_serviceBrand: undefined,
 		read: async () => ({ reportIssueUrl: 'https://example.test', version: 'server-version', os: 'linux', arch: 'x86_64' }),
 		searchGitHubIssues: async () => [],
 		submitIssue: async () => { throw new Error('Unexpected submission'); },

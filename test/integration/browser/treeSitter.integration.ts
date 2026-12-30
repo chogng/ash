@@ -30,7 +30,7 @@ import { URI } from '../../../src/ash/base/common/uri.js';
 const locale = new URL(location.href).searchParams.get('locale') ?? 'en';
 setNlsMessages(locale, locale === 'zh-CN' ? chineseCatalog.bundles : {});
 const store = new DisposableStore();
-const defaultThemes = store.add(new ExtensionColorThemeService(createBuiltinExtensionFixture(), { subscribe: () => ({ dispose() { } }) }));
+const defaultThemes = store.add(new ExtensionColorThemeService(createBuiltinExtensionFixture(), { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) }));
 await defaultThemes.start();
 await import('../../../src/ash/workbench/contrib/codeEditor/browser/inspectEditorTokens/inspectEditorTokens.js');
 const services = store.add(StandaloneServices.initialize());

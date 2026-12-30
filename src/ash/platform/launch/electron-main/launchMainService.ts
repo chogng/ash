@@ -17,6 +17,7 @@ export interface IStartArguments {
 }
 
 export interface ILaunchMainService {
+	readonly _serviceBrand: undefined;
 	start(request: IStartArguments): Promise<void>;
 }
 
@@ -24,6 +25,7 @@ export const ILaunchMainService = createServiceIdentifier<ILaunchMainService>('l
 
 /** Coordinates external requests; window selection and editor lifetime remain with their owners. */
 export class LaunchMainService extends Disposable implements ILaunchMainService {
+	declare readonly _serviceBrand: undefined;
 	private readonly waitMarkers = this._register(new DisposableMap<string, IDisposable>());
 
 	constructor(@IWindowsMainService private readonly windows: IWindowsMainService) {

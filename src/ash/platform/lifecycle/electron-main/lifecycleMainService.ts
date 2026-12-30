@@ -37,6 +37,7 @@ interface ILifecycleWindow {
 }
 
 export interface ILifecycleMainService<TWindow = Electron.BrowserWindow> {
+	readonly _serviceBrand: undefined;
 	readonly wasRestarted: boolean;
 	readonly isStarting: boolean;
 	startup(ready: Promise<void>, initialize: (token: CancellationToken) => Promise<void>, preparations?: readonly Promise<void>[]): Promise<void>;
@@ -52,6 +53,7 @@ export const ILifecycleMainService = createDecorator<ILifecycleMainService>('lif
 
 /** Owns startup cancellation and the close handshake for Workbench and Sessions windows. */
 export class LifecycleMainService<TWindow extends ILifecycleWindow> extends Disposable implements ILifecycleMainService<TWindow> {
+	declare readonly _serviceBrand: undefined;
 	private static readonly updateRestartStateKey = 'updateRestartVersion';
 	private readonly windowRegistrations = this._register(new DisposableMap<TWindow, IDisposable>());
 	private readonly auxiliaryWindowRegistrations = this._register(new DisposableMap<number, IDisposable>());

@@ -55,7 +55,7 @@ test('context menus merge dynamic and contributed groups before inserting separa
 test('registerAction2 connects command execution and menu placement', async () => {
 	using registrations = new DisposableStore();
 	const menuId = new MenuId('test.actions.registration');
-	const serviceId = createServiceIdentifier<string>('testValue');
+	const serviceId = createServiceIdentifier<{ readonly _serviceBrand: undefined; readonly value: string; }>('testValue');
 
 	class RegisteredAction extends Action2 {
 		constructor() {
@@ -81,14 +81,14 @@ test('registerAction2 connects command execution and menu placement', async () =
 			accessor: ServicesAccessor,
 			...args: readonly unknown[]
 		): string {
-			return `${accessor.get(serviceId)}:${String(args[0])}`;
+			return `${accessor.get(serviceId).value}:${String(args[0])}`;
 		}
 	}
 
 	registrations.add(registerAction2(RegisteredAction));
 	assert.equal(CommandsRegistry.getCommands().get('test.actions.registered')?.metadata?.title, 'Registered action');
 	const services = new InstantiationService();
-	services.registerInstance(serviceId, 'service');
+	services.registerInstance(serviceId, { _serviceBrand: undefined, value: 'service' });
 	const commands = new CommandService(services);
 	const contexts = registrations.add(new ContextKeyService());
 	const menus = new MenuService(commands, contexts);

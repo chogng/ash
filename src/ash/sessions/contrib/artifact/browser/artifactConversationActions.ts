@@ -71,7 +71,7 @@ export function registerConversationCommands(services: InstantiationService, lif
 			}
 			const target = await workspace.getCompleteWorkspace?.() ?? workspace.getWorkspace();
 			if (lifetime.isDisposed || context.getValue(AgentWindowModeContext.key) !== 'code' || !target.folders.some(matches)) return;
-			host.sessionsPart.focus();
+			host.conversation.focus();
 			return true;
 		}
 		if (!value || typeof value !== 'object' || !('name' in value) || !('content' in value)
@@ -88,8 +88,8 @@ export function registerConversationCommands(services: InstantiationService, lif
 		await commands.executeCommand('sessions.open.code', 'conversation');
 		if (lifetime.isDisposed) return;
 		host.sessionsView.openNewSession(undefined, target);
-		host.sessionsPart.content.addContext({ id: 'artifact-handoff', name, kind: 'file', resolve: async () => ({ name, content }) });
-		host.sessionsPart.focus();
+		host.conversation.addContext({ id: 'artifact-handoff', name, kind: 'file', resolve: async () => ({ name, content }) });
+		host.conversation.focus();
 	}));
 	lifetime.add(CommandsRegistry.register('sessions.design.buildWithAgent', async (accessor, value) => {
 		if (!isRecord(value) || typeof value.content !== 'string') {
@@ -98,14 +98,14 @@ export function registerConversationCommands(services: InstantiationService, lif
 		const { content } = value;
 		await accessor.get(IAgentWindowService).setConversationVisible(true);
 		if (lifetime.isDisposed) return;
-		host.sessionsPart.content.addContext({ id: 'design-source', name: 'design.html', kind: 'file', resolve: async () => ({ name: 'design.html', content }) });
-		host.sessionsPart.content.appendToDraft(localize('sessions.design.agentRequest', 'Update the attached Design HTML and return a runnable preview.'));
-		host.sessionsPart.focus();
+		host.conversation.addContext({ id: 'design-source', name: 'design.html', kind: 'file', resolve: async () => ({ name: 'design.html', content }) });
+		host.conversation.appendToDraft(localize('sessions.design.agentRequest', 'Update the attached Design HTML and return a runnable preview.'));
+		host.conversation.focus();
 	}));
 	lifetime.add(CommandsRegistry.register('sessions.addContextToAgent', async (_accessor, value) => {
 		const context = value as { readonly id: string; readonly name: string; readonly content: string; };
 		await services.get(IAgentWindowService).setConversationVisible(true);
-		host.sessionsPart.content.addContext({ id: context.id, name: context.name, kind: 'file', resolve: async () => ({ name: context.name, content: context.content }) });
-		host.sessionsPart.focus();
+		host.conversation.addContext({ id: context.id, name: context.name, kind: 'file', resolve: async () => ({ name: context.name, content: context.content }) });
+		host.conversation.focus();
 	}));
 }

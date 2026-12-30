@@ -35,6 +35,7 @@ test('reads current sorted hints in Chinese without changing text and discards h
 	}));
 	let provider: IAccessibleViewContentProvider | undefined;
 	services.registerInstance(IAccessibleViewService, {
+		_serviceBrand: undefined,
 		show: type => {
 			provider = AccessibleViewRegistry.getImplementations().filter(value => value.type === type).map(value => services.invokeFunction(accessor => value.getProvider(accessor))).find(value => value?.id === AccessibleViewProviderId.InlayHints);
 			return provider !== undefined;

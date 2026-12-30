@@ -43,6 +43,7 @@ export const IAssetService = createServiceIdentifier<IAssetService>('assetServic
 /** Committed versions outlive windows. Callers choose identities before importing so an unknown
  * publication result can be recovered with getVersion; publication is not a cancellable UI task. */
 export interface IAssetService {
+	readonly _serviceBrand: undefined;
 	getCatalog(): Promise<AssetCatalog>;
 	updateEntry(assetId: string, favorite: boolean, collectionIds: readonly string[]): Promise<void>;
 	createCollection(collection: AssetCollection): Promise<void>;

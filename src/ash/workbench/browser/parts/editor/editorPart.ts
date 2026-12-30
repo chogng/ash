@@ -199,6 +199,7 @@ export interface IEditorPartOptions {
 
 /** Owns EditorGroupView layout and delegates editor behavior to the active group. */
 export class EditorPart extends Part implements IEditorPart, IEditorGroupsContainer {
+	declare readonly _serviceBrand: undefined;
 	private readonly editorChangeEmitter = this._register(new Emitter<EditorPartChangeEvent>());
 	readonly onDidChangeEditors: Event<EditorPartChangeEvent> = this.editorChangeEmitter.event;
 	readonly whenReady = Promise.resolve();

@@ -43,12 +43,12 @@ for (const change of ['workspace', 'dismiss'] as const) test(`Configure Hooks ig
 	const errors: unknown[] = [];
 	const opened: unknown[] = [];
 	services.registerInstance(IAppServerSkillApi, createDisconnectedRendererApi().skills);
-	services.registerInstance(IWorkbenchHostService, { downloadText: () => { throw new Error('Unexpected download'); } });
+	services.registerInstance(IWorkbenchHostService, { _serviceBrand: undefined, downloadText: () => { throw new Error('Unexpected download'); } });
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 	services.registerInstance(IQuickInputService, quick);
 	services.registerInstance(IWorkspaceContextService, workspace);
-	services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: () => { void started.complete(); return pending.p; } });
-	services.registerInstance(IAppServerRemoteAgentService, { connection: { kind: 'local', generation: 1 }, connectionState: 'connected', onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' }), rollbackRuntime: async () => ({ kind: 'cancelled' }) });
+	services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: () => { void started.complete(); return pending.p; } });
+	services.registerInstance(IAppServerRemoteAgentService, { _serviceBrand: undefined, connection: { kind: 'local', generation: 1 }, connectionState: 'connected', onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' }), rollbackRuntime: async () => ({ kind: 'cancelled' }) });
 	services.registerInstance(IChatSessionNavigationService, { getActiveConversation: () => undefined } as IChatSessionNavigationService);
 	services.registerInstance(INotificationService, { error: error => { errors.push(error); } } as INotificationService);
 	services.registerInstance(IEditorService, { openEditor: async input => { opened.push(input); } } as IEditorService);

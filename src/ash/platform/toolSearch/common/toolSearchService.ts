@@ -27,6 +27,7 @@ export const ToolSearchSettingId = 'toolSearch.configuration';
 
 /** Frontend-owned configuration and readiness view for deferred Agent-tool retrieval. */
 export interface IToolSearchService {
+	readonly _serviceBrand: undefined;
 	readConfig(): Promise<ToolSearchSettings>;
 	configure(config: ToolSearchConfiguration, expectedRevision: number): Promise<void>;
 }

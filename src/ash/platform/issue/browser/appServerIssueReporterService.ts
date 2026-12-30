@@ -7,6 +7,7 @@ import type { UnavailableOperation } from '../../agentHost/browser/disconnectedA
 import { IssueReporterError, type IIssueReporterService, type ISimilarIssue } from '../common/issue.js';
 
 export class AppServerIssueReporterService implements IIssueReporterService {
+	declare readonly _serviceBrand: undefined;
 	constructor(private readonly connection: AppServerProtocolClient) { }
 
 	async read() {
@@ -48,7 +49,7 @@ export class AppServerIssueReporterService implements IIssueReporterService {
 }
 
 export function createDisconnectedIssueReporterService(unavailable: UnavailableOperation): IIssueReporterService {
-	return { read: () => unavailable('issueReporter/read'), searchGitHubIssues: () => unavailable('issueReporter/search'), submitIssue: () => unavailable('issueReporter/submit') };
+	return { _serviceBrand: undefined, read: () => unavailable('issueReporter/read'), searchGitHubIssues: () => unavailable('issueReporter/search'), submitIssue: () => unavailable('issueReporter/submit') };
 }
 
 function reporterError(error: unknown): unknown {

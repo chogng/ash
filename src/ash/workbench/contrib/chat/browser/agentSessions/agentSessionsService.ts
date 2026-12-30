@@ -8,6 +8,7 @@ import type { IWorkspace } from '../../../../../platform/workspace/common/worksp
 
 /** The runtime supplies one catalog projection; Workbench owns its presentations. */
 export interface IAgentSessionsService {
+	readonly _serviceBrand: undefined;
 	readonly model: IAgentSessionsModel;
 	getSession(resource: URI): IAgentSession | undefined;
 }
@@ -44,6 +45,7 @@ export interface ISessionArtifactPlan {
 }
 
 export interface ISessionArtifactLifecycle {
+	readonly _serviceBrand: undefined;
 	prepare(ids: readonly string[], operation: 'archive' | 'delete'): Promise<ISessionArtifactPlan | undefined>;
 }
 
@@ -51,6 +53,7 @@ export const ISessionArtifactLifecycle = createServiceIdentifier<ISessionArtifac
 
 /** Borrowed Session operations; Workbench owns command presentation and confirmation. */
 export interface IAgentSessionActionsService {
+	readonly _serviceBrand: undefined;
 	readonly sessions: readonly IAgentSessionActionItem[];
 	initialize(): Promise<void>;
 	resolveTarget(argument: unknown, useActive?: boolean): IAgentSessionActionTarget;

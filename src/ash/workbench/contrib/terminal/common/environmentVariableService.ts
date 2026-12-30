@@ -12,6 +12,7 @@ const storageKey = 'terminal.integrated.environmentVariableCollections.v1';
 
 /** A synchronized snapshot, never a competing extension or process environment owner. */
 export class EnvironmentVariableService extends Disposable implements IEnvironmentVariableService {
+	declare readonly _serviceBrand: undefined;
 	private readonly values = new Map<string, IEnvironmentVariableCollectionWithPersistence>();
 	private readonly providers = new Map<string, Set<() => Promise<IEnvironmentVariableCollectionWithPersistence>>>();
 	private generation = 0;

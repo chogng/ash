@@ -18,6 +18,7 @@ import { QuickTree } from './tree/quickTree.js';
 
 /** Owns Quick Access and the shared input host within an application's service scope. */
 export class QuickInputService extends Disposable implements IQuickInputService {
+	declare readonly _serviceBrand: undefined;
 	private readonly inputControllers = this._register(new DisposableMap<HTMLElement, QuickInputController>());
 	private readonly modalListeners = this._register(new DisposableMap<HTMLElement, IDisposable>());
 	private accessController: QuickAccessController | undefined;

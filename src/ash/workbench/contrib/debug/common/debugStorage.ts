@@ -58,7 +58,7 @@ export class DebugStorage extends Disposable {
 	private connectionGeneration = 0;
 
 	constructor(
-		@IDebugAdapterProcessService private readonly backend: IDebugAdapterProcessService | undefined,
+		@IDebugAdapterProcessService private readonly backend: IDebugAdapterProcessService,
 		@IStorageService private readonly storage: IStorageService,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
 		@ILogService private readonly log: ILogService,
@@ -74,16 +74,16 @@ export class DebugStorage extends Disposable {
 			this.releaseIdleWorkspace(previous);
 			this.changeEmitter.fire(this.current.state);
 		}));
-		this._register(backend?.onConnectionState(state => {
+		if (!backend.isAvailable) return;
+		this._register(backend.onConnectionState(state => {
 			this.connectionGeneration++;
 			if (state === 'ready') { void this.reload().catch(error => this.report(error)); }
-		}) ?? Disposable.None);
+		}));
 		this._register(lifecycle.onBeforeShutdown(event => {
 			if (event.reason === 'pageHide' || ![...this.contexts.values()].some(context => context.draft.length > 0)) return;
 			event.veto(this.resolveDraftsBeforeShutdown(), 'debug workspace changes');
 		}));
 		this._register(lifecycle.onWillShutdown(event => {
-			if (!this.backend) return;
 			event.join(async () => {
 				await this.flushWrites();
 				// A participant may have edited definitions after the veto phase.
@@ -104,7 +104,7 @@ export class DebugStorage extends Disposable {
 		const current = this.current;
 		const edits = [...changes(domainState(current.state), domainState(state)), ...commands];
 		if (!edits.length) return;
-		if (!this.backend) throw new Error(localize('debug.workspaceUnavailable', 'Debug workspace storage is unavailable.'));
+		if (!this.backend.isAvailable) throw new Error(localize('debug.workspaceUnavailable', 'Debug workspace storage is unavailable.'));
 		current.state = state;
 		current.draft.push(edits);
 		if (!current.failure) this.enqueueWrite(current, () => this.writeNext(current));
@@ -122,7 +122,7 @@ export class DebugStorage extends Disposable {
 	private async writeNext(current: WorkspaceRead): Promise<void> {
 		const edits = current.draft[0];
 		if (!edits || current.failure) return;
-		if (!this.backend || !current.snapshot) throw new Error(localize('debug.workspaceUnavailable', 'Debug workspace storage is unavailable.'));
+		if (!current.snapshot) throw new Error(localize('debug.workspaceUnavailable', 'Debug workspace storage is unavailable.'));
 		const result = await this.backend.editWorkspaceState(current.id, current.snapshot.revision, edits);
 		if (result.status === 'conflict') {
 			this.fail(current, new Error(localize('debug.workspaceConflict', 'Debug workspace definitions changed in another window. Local edits were retained.')), result.snapshot);
@@ -142,7 +142,6 @@ export class DebugStorage extends Disposable {
 	 * Reads never replay writes after a lost connection. */
 	async reload(): Promise<void> {
 		const current = this.current;
-		if (!this.backend || current.failure) return;
 		const queue = current.queue;
 		await queue;
 		const generation = this.connectionGeneration;
@@ -193,7 +192,6 @@ export class DebugStorage extends Disposable {
 	}
 
 	private async retry(current: WorkspaceRead): Promise<void> {
-		if (!this.backend) return;
 		if (current.snapshot) {
 			const { snapshot } = await this.backend.readWorkspaceState(current.id);
 			const externalEdits = changes(current.snapshot.state, snapshot.state);
@@ -229,7 +227,7 @@ export class DebugStorage extends Disposable {
 		const current: WorkspaceRead = { id, name: name ?? folders[0]?.name ?? id, initialState: state, legacy, draft: [], state, snapshot: undefined, queue: Promise.resolve(), failure: undefined, pending: 0 };
 		// An explicitly unavailable host may display legacy values, but cannot
 		// migrate them or own pending writes to the backend document.
-		if (!this.backend) return current;
+		if (!this.backend.isAvailable) return current;
 		current.queue = Promise.resolve().then(() => this.readInitialSnapshot(current)).catch(error => this.fail(current, error));
 		this.contexts.set(id, current);
 		return current;
@@ -237,7 +235,7 @@ export class DebugStorage extends Disposable {
 
 	private async readInitialSnapshot(current: WorkspaceRead): Promise<void> {
 		const { id, initialState, legacy } = current;
-		const result = await this.backend!.readWorkspaceState(id, legacy === undefined ? undefined : domainState(initialState));
+		const result = await this.backend.readWorkspaceState(id, legacy === undefined ? undefined : domainState(initialState));
 		if (result.status === 'conflict') {
 			this.fail(current, new Error(localize('debug.workspaceMigrationConflict', 'Existing debug workspace definitions conflict with legacy data. Both copies were retained.')), result.snapshot);
 			return;

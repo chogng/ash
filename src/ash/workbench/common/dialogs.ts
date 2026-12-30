@@ -42,6 +42,7 @@ export type IDialogCloseEvent =
  * Window-scoped dialog queue shared between dialog services and renderers.
  */
 export interface IDialogsModel {
+	readonly _serviceBrand: undefined;
 	readonly onWillShowDialog: Event<IDialogViewItem>;
 	readonly onDidCloseDialog: Event<IDialogCloseEvent>;
 	readonly dialogs: readonly IDialogViewItem[];
@@ -63,6 +64,7 @@ export const IWorkbenchDialogHandler =
 export class DialogsModel
 	extends Disposable
 	implements IDialogsModel {
+	declare readonly _serviceBrand: undefined;
 	private readonly _onWillShowDialog =
 		this._register(new Emitter<IDialogViewItem>());
 	private readonly _onDidCloseDialog =

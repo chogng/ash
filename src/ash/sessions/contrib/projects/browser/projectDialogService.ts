@@ -21,6 +21,7 @@ interface CodeProjectEdit {
 }
 
 export interface IProjectDialogService {
+	readonly _serviceBrand: undefined;
 	showLocalChatProjectDialog(owner: HTMLElement, isCurrent: () => boolean): Promise<CreatedLocalProject | undefined>;
 	showChatProjectDialog(owner: HTMLElement, restoreFocus: () => void, edit?: ChatProjectEdit, creator?: CatalogProjectCreator): void;
 	showProjectMemories(owner: HTMLElement, target: ProjectMemoryTarget, isCurrent: (reader?: IReader) => boolean, restoreFocus: () => void): void;
@@ -41,6 +42,7 @@ interface ActiveProjectDialog extends IDisposable {
 
 /** Hosts one project dialog at a time and restores its owner's focus. */
 export class ProjectDialogService extends Disposable implements IProjectDialogService {
+	declare readonly _serviceBrand: undefined;
 	private readonly active = this._register(new MutableDisposable<ActiveProjectDialog>());
 
 	private readonly memoryHost: { readonly readEnabled: () => Promise<boolean>; readonly records: IMemoriesService; } | undefined;

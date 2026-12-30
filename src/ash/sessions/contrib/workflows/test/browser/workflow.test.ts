@@ -60,7 +60,7 @@ suite('Workflows', () => {
 				dispatch: async () => assert.fail(), dismiss: async () => assert.fail(),
 			}
 		};
-		using catalog = new WorkflowCatalog({ workflows }, { error: () => assert.fail() });
+		using catalog = new WorkflowCatalog({ _serviceBrand: undefined, workflows }, { _serviceBrand: undefined, error: () => assert.fail() });
 		const results = new ConversationTaskResults(catalog, {} as IInstantiationService);
 		const received = new DeferredPromise<readonly IChatListItem[]>();
 		using unrelated = results.watch(main.sessionId, 'other', () => assert.fail());
@@ -110,7 +110,7 @@ suite('Workflows', () => {
 		const first = new DeferredPromise<readonly WorkflowRecord[]>();
 		let reads = 0;
 		const workflows = { onDidChange: updates.event, list: async () => ++reads === 1 ? first.p : [main], write: async () => assert.fail() };
-		using catalog = new WorkflowCatalog({ workflows }, { error: () => assert.fail() });
+		using catalog = new WorkflowCatalog({ _serviceBrand: undefined, workflows }, { _serviceBrand: undefined, error: () => assert.fail() });
 		updates.fire();
 		await first.complete([]);
 		await first.p;
@@ -302,7 +302,7 @@ suite('Workflows', () => {
 				dispatch: async () => assert.fail(), dismiss: async () => assert.fail(),
 			}
 		};
-		using catalog = new WorkflowCatalog({ workflows }, { error: () => assert.fail() });
+		using catalog = new WorkflowCatalog({ _serviceBrand: undefined, workflows }, { _serviceBrand: undefined, error: () => assert.fail() });
 		catalog.watch(main).dispose();
 		using watch = catalog.watch({ ...main, workflowId: 'other' });
 		await late.complete(activity);

@@ -27,7 +27,7 @@ suite('Chat Debug Cache Explorer', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		try {
 			using services = new InstantiationService();
-			services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+			services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 			let attempts = 0;
 			services.registerInstance(IChatDebugService, {
 				readTracePayload: async (_sessionId: string, _captureId: string, payloadId: string) => {
@@ -50,7 +50,7 @@ suite('Chat Debug Cache Explorer', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		try {
 			using services = new InstantiationService();
-			services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+			services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 			const second = new DeferredPromise<unknown>();
 			let reads = 0;
 			services.registerInstance(IChatDebugService, {
@@ -85,7 +85,7 @@ suite('Chat Debug Cache Explorer', () => {
 		const dom = new JSDOM('<!doctype html><body></body>');
 		try {
 			using services = new InstantiationService();
-			services.registerInstance(IDiffService, { createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
+			services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => { throw new Error('Diff computation must be explicitly requested'); } });
 			services.registerInstance(IChatDebugService, {
 				readTracePayload: async (_sessionId: string, _captureId: string, payloadId: string) => {
 					if (payloadId === 'payload-1') { throw new Error('Missing previous payload'); }

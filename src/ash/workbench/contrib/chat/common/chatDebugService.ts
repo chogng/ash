@@ -10,6 +10,7 @@ export const IChatDebugService = createServiceIdentifier<IChatDebugService>('cha
 
 /** Catalog, read-only evidence and opt-in connection diagnostics over the existing backend connection. Execution and durable data stay in the backend. */
 export interface IChatDebugService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeAvailableSessionResources: Event<void>;
 	getAvailableSessionResources(): readonly URI[];
 	getHistoricalSessionTitle(sessionResource: URI): string | undefined;

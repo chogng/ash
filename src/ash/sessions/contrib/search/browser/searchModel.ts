@@ -83,7 +83,7 @@ export class SessionsSearchModel extends Disposable {
 		@IAutomationService private readonly automations: IAutomationService,
 		@IGitHubService github: IGitHubService,
 		@IChatListCatalog chats: IChatListCatalog,
-		@ISessionDraftsService draftService: Pick<ISessionDraftsService, 'drafts'>,
+		@ISessionDraftsService draftService: Pick<ISessionDraftsService, '_serviceBrand' | 'drafts'>,
 	) {
 		super();
 		const sessionsChanged = observableSignalFromEvent(this, sessions.onDidChange);

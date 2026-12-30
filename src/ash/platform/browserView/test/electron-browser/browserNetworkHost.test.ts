@@ -23,6 +23,7 @@ ensureNoDisposablesAreLeakedInTestSuite();
 
 function registry(ambient: IWorkbenchHost, entries: IRemoteAgentHostConnectionInfo[]): AgentHostConnectionsService {
 	return new AgentHostConnectionsService(ambient, {
+		_serviceBrand: undefined,
 		isAvailable: true,
 		get connections() { return entries; }, onDidChangeConnections: Event.None,
 		connect: async () => { throw new Error('Routing borrows existing connections'); },

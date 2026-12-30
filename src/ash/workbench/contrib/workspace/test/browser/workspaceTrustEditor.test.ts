@@ -74,6 +74,7 @@ async function fixture() {
 		services.registerInstance(IDialogService, { confirm: () => confirmation.p } as unknown as IDialogService);
 		services.registerInstance(IAgentCapabilitiesService, { read: async () => ({ directoryGrantsReadable: state.canManage }) } as IAgentCapabilitiesService);
 		services.registerInstance(IAppServerApi, {
+			_serviceBrand: undefined,
 			isAvailable: true, get connectionGeneration() { return state.generation; }, getConnectionState: async () => 'ready',
 			onConnectionState: () => toDisposable(() => { }),
 			getSlashCommands: async () => [],

@@ -7,6 +7,7 @@ import type { IToastResult } from '../../../../../platform/native/common/native.
 
 /** Records host requests without opening windows in service tests. */
 export class TestHostService implements IHostService {
+	declare readonly _serviceBrand: undefined;
 	windows: readonly IWorkbenchWindowInfo[] = [{ id: 1, title: 'Editor', focused: true, current: true, kind: 'editor' }];
 	async getWindows(options: { readonly includeAuxiliaryWindows: boolean; }): Promise<readonly IWorkbenchWindowInfo[]> {
 		return this.windows.filter(window => options.includeAuxiliaryWindows || window.kind !== 'auxiliary');

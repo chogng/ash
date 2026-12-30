@@ -7,6 +7,7 @@ import type { RemoteRuntimeRollbackResult } from '../../../../platform/remote/co
 
 /** Owns the window view of App Server connection state and SSH recovery operations. */
 export interface IAppServerRemoteAgentService {
+	readonly _serviceBrand: undefined;
 	readonly connectionState: RemoteConnectionState | undefined;
 	readonly connection: RemoteAgentConnection | undefined;
 	readonly onDidChangeConnectionState: Event<RemoteConnectionState>;

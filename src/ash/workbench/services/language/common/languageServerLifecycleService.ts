@@ -37,6 +37,7 @@ registry.registerConfiguration({
 
 /** Editor-owned eligibility and activity leases for connection-local LSP processes. */
 export interface ILanguageServerLifecycleService {
+	readonly _serviceBrand: undefined;
 	start(): void;
 	withActivity<T>(document: { readonly dirId?: string; readonly languageId: string; }, token: CancellationToken, operation: () => Promise<T>): Promise<T>;
 }

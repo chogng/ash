@@ -18,7 +18,7 @@ export class WindowMaterialContribution extends Disposable {
 
 	constructor(
 		setting: string,
-		@INativeHostService host: Pick<INativeHostApi, 'setWindowMaterial' | 'onDidChangeZoomLevel'>,
+		@INativeHostService host: Pick<INativeHostApi, '_serviceBrand' | 'setWindowMaterial' | 'onDidChangeZoomLevel'>,
 		@ILayoutService layout: ILayoutService,
 		@IConfigurationService config: IConfigurationService,
 		@IThemeService themes: IThemeService,

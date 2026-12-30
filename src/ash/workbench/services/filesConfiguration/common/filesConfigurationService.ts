@@ -77,6 +77,7 @@ registry.registerConfiguration({
 });
 
 export interface IFilesConfigurationService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeReadonly: Event<void>;
 	isReadonly(resource: URI, stat?: IFileStat): boolean | string;
 }
@@ -85,6 +86,7 @@ export const IFilesConfigurationService = createDecorator<IFilesConfigurationSer
 
 /** Interprets editor file policies; filesystem permissions remain with the file provider. */
 export class FilesConfigurationService extends Disposable implements IFilesConfigurationService {
+	declare readonly _serviceBrand: undefined;
 	private readonly readonlyChanged = this._register(new Emitter<void>());
 	public readonly onDidChangeReadonly = this.readonlyChanged.event;
 	private readonly include: ResourceGlobMatcher;

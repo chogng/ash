@@ -54,6 +54,7 @@ export interface ILanguageModelToolCatalog extends IDisposable {
 }
 
 export interface ILanguageModelToolsService extends ILanguageModelToolCatalog {
+	readonly _serviceBrand: undefined;
 	/** The caller owns the Session view and disposes it with the originating UI. */
 	createSessionCatalog(sessionId: string | undefined, toolScope?: StartTurnOptions['toolScope']): ILanguageModelToolCatalog;
 }

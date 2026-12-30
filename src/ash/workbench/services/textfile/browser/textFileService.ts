@@ -15,6 +15,7 @@ import { assertEncoding } from '../common/encoding.js';
 
 /** Resolves bootstrap snapshots first and otherwise delegates workspace reads to the file service. */
 export class TextFileService extends Disposable implements ITextFileService {
+	declare readonly _serviceBrand: undefined;
 	public readonly onDidChangeFiles: Event<IFileChangeEvent>;
 	private readonly saved = this._register(new Emitter<ITextFileSaveEvent>());
 	public readonly onDidSave = this.saved.event;

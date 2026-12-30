@@ -24,6 +24,7 @@ function ignoreKey(sessionId: string, reason: StoredReason): string {
 
 /** Projects one actionable destination per background Session from the owning services. */
 export class BlockedSessionsIndicatorModel implements IBlockedSessionsIndicatorService {
+	declare readonly _serviceBrand: undefined;
 	readonly blockedSessions;
 
 	constructor(

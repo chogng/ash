@@ -46,6 +46,7 @@ export interface IWindowsJumpListOptions {
 
 /** Owns the Desktop history shared by every window, the taskbar, and the tray. */
 export class WorkspacesHistoryMainService extends Disposable implements IWorkspacesService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeRecentlyOpened = this.changed.event;
 	private recentlyOpened: IRecentlyOpened;

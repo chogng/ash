@@ -28,6 +28,7 @@ const details: ISessionPullRequestDetails = {
 function create(services: InstantiationService, options: ICreatePullRequestWidgetOptions, draftByDefault = false): CreatePullRequestWidget {
 	registerTestComponentServices(services);
 	services.registerInstance(IContextMenuService, {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 		showContextMenu: () => { }, hideContextMenu: () => { },
 	});

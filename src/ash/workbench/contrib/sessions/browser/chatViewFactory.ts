@@ -73,6 +73,7 @@ export interface IChatViewFactory extends ISessionPaneFactory {
 export const IChatViewFactory = refineServiceDecorator<ISessionPaneFactory, IChatViewFactory>(ISessionPaneFactory);
 
 export class ChatViewFactory extends Disposable implements IChatViewFactory {
+	declare readonly _serviceBrand: undefined;
 	private readonly unregistered = this._register(new Emitter<string>());
 	readonly onDidUnregisterSource = this.unregistered.event;
 	private readonly sources = new Map<string, ChatViewSource>();
@@ -137,7 +138,7 @@ class CompactChatWidgetFactory {
 			const services = new ServiceCollection();
 			services.set(IContextKeyService, contextKeys);
 			const instantiation = owner.add(this.instantiation.createChild(services));
-			const model = pane ? instantiation.createInstance(options.model, pane) : instantiation.createInstance(options.model);
+			const model = pane ? instantiation.createInstance(options.model.ctor, ...options.model.staticArguments, pane) : instantiation.createInstance(options.model);
 			try {
 				const paragraphSources = instantiation.getOptional(IChatParagraphSources);
 				const createDraftPicker = options.createDraftPicker;

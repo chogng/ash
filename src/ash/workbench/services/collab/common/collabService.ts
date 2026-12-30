@@ -104,6 +104,7 @@ export interface RejoinableRoom<TDocument, TTransaction> extends Room<TDocument,
 }
 /** Shared transport for schema-owned document payloads, independent of editor models. */
 export interface ICollabService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	open<TDocument, TTransaction>(input: RoomOpenInput<TDocument, TTransaction>, signal: AbortSignal): Promise<RejoinableRoom<TDocument, TTransaction>>;
 }
 export const ICollabService = createServiceIdentifier<ICollabService>('collabService');

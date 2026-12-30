@@ -45,6 +45,7 @@ suite('SidebarPart boundary sashes', () => {
 		services.registerInstance(IMenuService, new MenuService(commands, contexts));
 		services.registerInstance(IWorkbenchLayoutService, { getSideBarPosition: () => Position.LEFT } as IWorkbenchLayoutService);
 		const contextMenuProvider: IContextMenuService = {
+			_serviceBrand: undefined,
 			contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 			showContextMenu() { }, hideContextMenu() { },
 		};

@@ -14,6 +14,7 @@ import type { IPendingSessionItem, IPendingSessionSection } from './views/pendin
 export const ISessionDraftsService = createServiceIdentifier<ISessionDraftsService>('sessionDraftsService');
 
 export interface ISessionDraftsService {
+	readonly _serviceBrand: undefined;
 	readonly enabled: IObservable<boolean>;
 	readonly drafts: IObservable<readonly IPendingSessionItem[]>;
 	readonly sections: IObservable<readonly IPendingSessionSection[]>;
@@ -25,6 +26,7 @@ export interface ISessionDraftsService {
 
 /** The IDE lists its untitled editors. The Agent Window lists parked inputs from both composers. */
 export class SessionDraftsService implements ISessionDraftsService {
+	declare readonly _serviceBrand: undefined;
 	readonly drafts: IObservable<readonly IPendingSessionItem[]>;
 	readonly sections: IObservable<readonly IPendingSessionSection[]>;
 	readonly onDidChangeInputs: Event<void>;

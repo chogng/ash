@@ -39,6 +39,7 @@ export interface IWillSaveStateEvent {
  * target records whether a value is machine-local or eligible for user sync.
  */
 export interface IStorageService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeValue: Event<IStorageValueChangeEvent>;
 	readonly onWillSaveState: Event<IWillSaveStateEvent>;
 	get(key: string, scope: StorageScope, fallbackValue: string): string;
@@ -61,6 +62,7 @@ export const IStorageService = createServiceIdentifier<IStorageService>('storage
 
 /** Shared scoped reads and notifications for window storage backends. */
 export abstract class AbstractStorageService extends Disposable implements IStorageService {
+	declare readonly _serviceBrand: undefined;
 	protected readonly _onDidChangeValue = this._register(new Emitter<IStorageValueChangeEvent>());
 	protected readonly _onWillSaveState = this._register(new Emitter<IWillSaveStateEvent>());
 	readonly onDidChangeValue = this._onDidChangeValue.event;

@@ -9,6 +9,7 @@ const noOffset: ILayoutOffsetInfo = Object.freeze({ top: 0, quickInputTop: 0 });
 
 /** Publishes the container geometry of standalone editors in one browser window. */
 export class StandaloneLayoutService extends Disposable implements ILayoutService {
+	declare readonly _serviceBrand: undefined;
 	private readonly layoutMain = this._register(new Emitter<IDimension>());
 	private readonly layoutContainer = this._register(new Emitter<ILayoutContainerEvent>());
 	private readonly layoutActive = this._register(new Emitter<IDimension>());

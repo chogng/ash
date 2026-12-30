@@ -31,7 +31,7 @@ for (const [key, property, write, initial, next] of [
 			saved = args[0]; return undefined;
 		}
 	} as ICommandService;
-	using binding = new ExtensionSettingBinding(registry.getConfiguration(key)!, commands, { subscribe: listener => events.event(listener) }, new NullLoggerService());
+	using binding = new ExtensionSettingBinding(registry.getConfiguration(key)!, commands, { _serviceBrand: undefined, subscribe: listener => events.event(listener) }, new NullLoggerService());
 	await new Promise<void>(resolve => setImmediate(resolve));
 	assert.equal(binding.getValue(), initial);
 	await binding.updateValue(next);

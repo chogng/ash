@@ -353,7 +353,7 @@ export class ViewPaneContainer extends Composite {
 
 	private createView(descriptor: IViewDescriptor): ViewPane {
 		const view = this.instantiationService.createInstance(
-			descriptor.ctorDescriptor,
+			descriptor.ctorDescriptor.ctor, ...descriptor.ctorDescriptor.staticArguments,
 			this.element,
 			{
 				id: descriptor.id,

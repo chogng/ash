@@ -7,6 +7,7 @@ import type { ISnippetsService } from './snippets.js';
 import { SnippetFile, type Snippet } from './snippetsFile.js';
 
 export class SnippetsService extends Disposable implements ISnippetsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changeEmitter = this._register(new Emitter<void>());
 	private files: readonly SnippetFile[] = [];
 	public readonly onDidChange = this.changeEmitter.event;

@@ -86,6 +86,7 @@ test('Settings supplements local matches with registered IDs and excludes privat
 	const completed = new DeferredPromise<void>();
 	let documents: SettingsSearchDocument[] = [];
 	using tree = new SettingsTreeModel<unknown>(undefined, {
+		_serviceBrand: undefined,
 		onDidChange: Event.None,
 		isEnabled: async () => true,
 		search: async (_query, inputs) => {
@@ -114,6 +115,7 @@ test('Settings ignores late semantic results after a query change and cancels re
 	const pending = new DeferredPromise<string[]>();
 	const second = new DeferredPromise<AbortSignal>();
 	using tree = new SettingsTreeModel<ISetting>(undefined, {
+		_serviceBrand: undefined,
 		onDidChange: Event.None,
 		isEnabled: async () => true,
 		search(query, _inputs, signal) {
@@ -142,6 +144,7 @@ test('Settings keeps local results when semantic search is disabled or unavailab
 	let enabled = false;
 	let calls = 0;
 	using tree = new SettingsTreeModel<ISetting>(undefined, {
+		_serviceBrand: undefined,
 		onDidChange: changed.event,
 		isEnabled: async () => {
 			void checked.complete();

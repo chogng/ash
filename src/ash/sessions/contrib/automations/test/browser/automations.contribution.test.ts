@@ -225,6 +225,7 @@ test('Tool results open on the originating provider and ignore stale navigation 
 		const second = value.host('two');
 		const opened: string[] = [];
 		value.services.registerInstance(IAutomationDialogService, {
+			_serviceBrand: undefined,
 			async showAutomationDialog({ existing }) {
 				assert.ok(existing);
 				opened.push(existing.target.providerId);
@@ -530,7 +531,7 @@ test('Catalogue and history ordering changes retain card identity and keyboard f
 		value.services.registerInstance(IContextKeyService, contexts);
 		const configuration = value.services.get(IConfigurationService);
 		await configuration.updateValue('accessibility.verbosity.automations', false);
-		value.services.registerInstance(IAutomationDialogService, { showAutomationDialog: async () => undefined });
+		value.services.registerInstance(IAutomationDialogService, { _serviceBrand: undefined, showAutomationDialog: async () => undefined });
 		value.services.registerInstance(IAutomationRunner, value.services.createInstance(AutomationRunner));
 		value.services.registerInstance(IChatSessionNavigationService, {} as IChatSessionNavigationService);
 		const storage = value.resources.add(new BrowserStorageService({ ownerWindow: browserEnvironment.window as unknown as Window, workspaceId: 'automation-card-order', flushInterval: 0 }));
@@ -704,7 +705,7 @@ test('Scheduled scopes tasks, history and retained details to the current mode',
 				return true;
 			}
 		} as unknown as IOpenerService);
-		value.services.registerInstance(IAutomationDialogService, { showAutomationDialog: async () => undefined });
+		value.services.registerInstance(IAutomationDialogService, { _serviceBrand: undefined, showAutomationDialog: async () => undefined });
 		value.services.registerInstance(IAutomationRunner, value.services.createInstance(AutomationRunner));
 		value.services.registerInstance(IChatSessionNavigationService, {
 			openConversation: async (id: string, thread: string, provider: string) => {
@@ -809,7 +810,7 @@ test('Recents tracks each enabled plan by provider before any run and preserves 
 		const list = new SessionsListModelService(storage);
 		value.services.registerInstance(ICustomViewService, views);
 		value.services.registerInstance(ISessionsListModelService, list);
-		value.services.registerInstance(IAutomationDialogService, { showAutomationDialog: async () => undefined });
+		value.services.registerInstance(IAutomationDialogService, { _serviceBrand: undefined, showAutomationDialog: async () => undefined });
 		value.services.registerInstance(IChatService, { onDidSubmitRequest: Event.None } as unknown as IChatService);
 		value.services.registerInstance(ISessionsManagementService, { ...testSessionLookup, sessions: [] } as unknown as ISessionsManagementService);
 		const first = value.host('one');
@@ -880,6 +881,7 @@ test('Automations entry opens a Custom View and never registers a Panel in eithe
 		const provider = value.host(LOCAL_AGENT_HOST_PROVIDER_ID);
 		const created: string[] = [];
 		value.services.registerInstance(IAutomationDialogService, {
+			_serviceBrand: undefined,
 			showAutomationDialog: async options => {
 				created.push(options.sessionMode ?? 'code');
 				return undefined;

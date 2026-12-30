@@ -31,6 +31,7 @@ export type UntitledSessionWorkspace = Pick<ISessionComposerState, 'workspace' |
 
 /** Owns canonical Session management, active selection, and window-local untitled Chats. */
 export interface ISessionsManagementService {
+	readonly _serviceBrand: undefined;
 	/** Changes on explicit selection, including leaving and returning to the same Thread. */
 	readonly navigationRevision: number;
 	readonly onDidChange: Event<void>;

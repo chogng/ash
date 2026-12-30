@@ -103,7 +103,8 @@ for (const chatSurface of ['code', 'chat'] as const) {
 				const { createTestEditorServices } = await import(moduleUrl('workbench/test/common/testEditorServices.ts'));
 				const { registerCodeEditorServices } = await import(moduleUrl('editor/test/browser/testCodeEditor.ts'));
 				const { IAccessibleViewService } = await import(moduleUrl('platform/accessibility/browser/accessibleView.ts'));
-				const { IAgentVoiceService } = await import(moduleUrl('platform/agentHost/common/agentService.ts'));
+
+				const { IAgentVoiceService, NullAgentVoiceService } = await import(moduleUrl('platform/agentHost/common/agentService.ts'));
 				const { IVoiceModeOnboardingService, VoiceModeOnboardingService } = await import(moduleUrl('workbench/contrib/agentsVoice/browser/voiceModeOnboarding.ts'));
 				const { IDialogService } = await import(moduleUrl('platform/dialogs/common/dialogs.ts'));
 				const { DialogService } = await import(moduleUrl('workbench/services/dialogs/common/dialogService.ts'));
@@ -137,7 +138,7 @@ for (const chatSurface of ['code', 'chat'] as const) {
 				const scope = new DisposableStore();
 				const services = scope.add(createTestEditorServices());
 				services.registerInstance(ILayoutService, scope.add(new BrowserLayoutService({ root: document.body })));
-				services.registerInstance(IAgentVoiceService, undefined);
+				services.registerInstance(IAgentVoiceService, NullAgentVoiceService);
 				services.registerInstance(IDialogService, scope.add(new DialogService()));
 				registerCodeEditorServices(services);
 				services.registerInstance(IVoiceModeOnboardingService, scope.add(services.createInstance(VoiceModeOnboardingService)));

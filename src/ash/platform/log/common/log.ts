@@ -38,6 +38,7 @@ export interface ILogFileHost {
 
 /** Structured application logging independent of a console or UI sink. */
 export interface ILogService {
+	readonly _serviceBrand: undefined;
 	trace(categoryOrMessage: string, messageOrArgument?: unknown, ...arguments_: unknown[]): void;
 	debug(categoryOrMessage: string, messageOrArgument?: unknown, ...arguments_: unknown[]): void;
 	info(categoryOrMessage: string, messageOrArgument?: unknown, ...arguments_: unknown[]): void;
@@ -53,6 +54,7 @@ export const ILogService = createServiceIdentifier<ILogService>('logService');
 export const ILoggerService = createServiceIdentifier<ILoggerService>('loggerService');
 
 export interface ILoggerService {
+	readonly _serviceBrand: undefined;
 	createLogger(id: string, options?: ILoggerOptions): ILogger;
 	getLogger(id: string): ILogger | undefined;
 	getRegisteredLoggers(): Iterable<ILoggerResource>;
@@ -81,6 +83,7 @@ export interface DidChangeLoggersEvent {
 
 /** Owns logger identity and lifetime; hosts choose only the persistence sinks. */
 export abstract class AbstractLoggerService<T extends ILogger = ILogger> extends Disposable implements ILoggerService {
+	declare readonly _serviceBrand: undefined;
 	private readonly loggers = new Map<string, { logger: T; info: ILoggerResource; subscription: IDisposable; }>();
 	private readonly loggersChanged = this._register(new Emitter<DidChangeLoggersEvent>());
 	readonly onDidChangeLoggers = this.loggersChanged.event;
@@ -195,6 +198,7 @@ export function log(logger: ILogService, level: LogLevel, message: string): void
 }
 
 export class ConsoleLogger implements ILogService {
+	declare readonly _serviceBrand: undefined;
 	constructor(private readonly category = 'application', private readonly target: Pick<Console, 'debug' | 'info' | 'warn' | 'error'> = console) { }
 	trace(message: string, argument?: unknown, ...arguments_: unknown[]): void { this.write('debug', message, argument, arguments_); }
 	debug(message: string, argument?: unknown, ...arguments_: unknown[]): void { this.write('debug', message, argument, arguments_); }
@@ -209,6 +213,7 @@ export class ConsoleLogger implements ILogService {
 }
 
 export class NullLoggerService implements ILogServiceHost, ILoggerService, ILogger {
+	declare readonly _serviceBrand: undefined;
 	readonly onDidChangeLogLevel = Event.None;
 	readonly onDidDispose = Event.None;
 	readonly onDidChangeLoggers = Event.None;

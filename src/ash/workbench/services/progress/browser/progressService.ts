@@ -27,6 +27,7 @@ interface ProgressTask {
 
 /** Routes producer-owned Promise lifetimes through the existing Workbench presentations. */
 export class ProgressService extends Disposable implements IProgressService {
+	declare readonly _serviceBrand: undefined;
 	private readonly tasks = new Set<ProgressTask>();
 	private readonly windowStatus = this._register(new MutableDisposable<IStatusbarEntryAccessor>());
 

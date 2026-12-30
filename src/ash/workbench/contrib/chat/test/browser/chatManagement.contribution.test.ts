@@ -49,12 +49,14 @@ function setup(resources: DisposableStore, read: () => Promise<readonly ModelCat
 	const writes = { fail: false };
 	const menus: IContextMenuDelegate[] = [];
 	services.registerInstance(IContextMenuService, {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom', onDidShowContextMenu: changes.event, onDidHideContextMenu: changes.event,
 		showContextMenu: delegate => { assert.ok(delegate.getActions); menus.push({ ...delegate, getActions: delegate.getActions }); },
 		hideContextMenu: () => { },
 	});
 	services.registerInstance(INotificationService, notifications);
 	services.registerInstance(IAccessibleViewService, {
+		_serviceBrand: undefined,
 		...toDisposable(() => { }), show: () => false, getOpenAriaHint: () => undefined,
 		disableHint: async () => { }, showAccessibleViewHelp: () => { },
 	});
@@ -81,6 +83,7 @@ test('Models management and Add Models open the model category in Settings', asy
 	const { services } = setup(resources);
 	const opened: (IOpenSettingsOptions | undefined)[] = [];
 	services.registerInstance(IPreferencesService, {
+		_serviceBrand: undefined,
 		openSettings: async options => { opened.push(options); },
 		openUserSettings: async () => { assert.fail('Expected the graphical model category'); },
 		openGlobalKeybindingSettings: async () => { assert.fail('Expected the graphical model category'); },

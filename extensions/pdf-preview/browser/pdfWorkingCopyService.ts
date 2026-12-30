@@ -6,6 +6,7 @@ import { PdfDocumentModel } from './pdfDocumentModel.js';
 
 export const IPdfWorkingCopyService = createServiceIdentifier<IPdfWorkingCopyService>('pdfWorkingCopyService');
 export interface IPdfWorkingCopyService {
+	readonly _serviceBrand: undefined;
 	readonly backups: IWorkingCopyBackupService;
 	acquire(input: IResourceEditorInput): { readonly model: PdfDocumentModel; readonly ready: Promise<void>; release(discardChanges: boolean): void; };
 	trackBackups(ownerWindow: Window, onError: (error: unknown) => void): WorkingCopyBackupTracker;
@@ -16,6 +17,7 @@ interface Entry { readonly model: PdfDocumentModel; readonly ready: Promise<void
 
 /** One window owns one editable working copy per canonical resource, with pane-scoped leases. */
 export class PdfWorkingCopyService extends Disposable implements IPdfWorkingCopyService {
+	declare readonly _serviceBrand: undefined;
 	private readonly documents = new Map<string, Entry>();
 	// Recovery needs the original PDF bytes, which can exceed the App Server backup record limit.
 	public readonly backups = this._register(new IndexedDbWorkingCopyBackupService('sessions-pdf'));

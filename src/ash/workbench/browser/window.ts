@@ -88,6 +88,7 @@ export function registerWorkbenchWindowDrag(root: HTMLElement): IDisposable {
 export class WorkbenchWindow
 	extends Disposable
 	implements IWorkbenchHostService {
+	declare readonly _serviceBrand: undefined;
 	readonly root: HTMLElement;
 	readonly ownerDocument: Document;
 	readonly targetWindow: Window | null;

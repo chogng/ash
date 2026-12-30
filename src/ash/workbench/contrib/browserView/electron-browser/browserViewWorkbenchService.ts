@@ -37,6 +37,7 @@ import { logBrowserOpen, type IntegratedBrowserOpenSource } from '../../../../pl
 
 /** Owns renderer inputs and reconnects them to pages which can outlive a renderer reload. */
 export class BrowserViewWorkbenchService extends Disposable implements IBrowserViewWorkbenchService {
+	declare readonly _serviceBrand: undefined;
 	private readonly inputs = this._register(new DisposableMap<string, BrowserEditorInput>());
 	private readonly inputListeners = this._register(new DisposableMap<string, IDisposable>());
 	private readonly changes = this._register(new Emitter<void>());

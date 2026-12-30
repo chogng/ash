@@ -212,6 +212,7 @@ suite('Workbench speech ownership', () => {
 async function declaredExtensions(owner: DisposableStore): Promise<TestExtensionService> {
 	const manifestJson = JSON.stringify({ name: 'recognition', publisher: 'acme', version: '1.0.0', contributes: { speechProviders: [{ name: 'acme.recognition', description: 'Recognition' }] } });
 	const extensions = owner.add(new TestExtensionService({
+		_serviceBrand: undefined,
 		list: async () => ({ generation: 1, diagnostics: [], extensions: [{ id: 'acme.recognition', name: 'recognition', publisher: 'acme', version: '1.0.0', displayName: 'Recognition', sourceKind: 'user', manifestJson, manifestSha256: `sha256:${createHash('sha256').update(manifestJson).digest('hex')}`, packageSha256: `sha256:${'b'.repeat(64)}` }] }),
 		resources: new ExtensionResourceLoaderService(async () => assert.fail('Speech declaration must not read package resources')),
 	}));

@@ -3,10 +3,12 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 
 export const IDesignSystemTools = createServiceIdentifier<IDesignSystemTools>('designSystemTools');
 export interface IDesignSystemTools {
+	readonly _serviceBrand: undefined;
 	execute(caller: ArtifactCaller, operation: DesignSystemOperation, signal: AbortSignal): Promise<unknown>;
 }
 
 export interface IArtifactHost {
+	readonly _serviceBrand: undefined;
 	designSystems?(caller: ArtifactCaller, operation: DesignSystemOperation, signal: AbortSignal): Promise<unknown>;
 	searchArtifactAssets?(caller: ArtifactCaller, query: string, offset: number, signal: AbortSignal): Promise<unknown>;
 	execute(caller: ArtifactCaller, operation: ArtifactHostOperation, signal: AbortSignal): Promise<ArtifactHostResult>;

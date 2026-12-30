@@ -1,7 +1,7 @@
 import { Disposable, DisposableStore, isDisposable, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { type Event } from '../../../base/common/event.js';
-import { SyncDescriptor, type Constructor } from './descriptors.js';
-import { IInstantiationService, _util, type ServiceIdentifier, type ServicesAccessor, type ServiceFactory, type SingletonRegistrationOptions } from './instantiation.js';
+import { SyncDescriptor, type Constructor, type SyncDescriptor0 } from './descriptors.js';
+import { IInstantiationService, _util, type GetLeadingNonServiceArgs, type ServiceIdentifier, type ServicesAccessor, type ServiceFactory, type SingletonRegistrationOptions } from './instantiation.js';
 import { ServiceCollection } from './serviceCollection.js';
 import { InstantiationType } from './extensions.js';
 
@@ -22,6 +22,8 @@ interface FactoryRegistration {
 
 /** Owns services it constructs. Supplied instances and createInstance results belong to their callers. */
 export class InstantiationService extends Disposable implements IInstantiationService {
+	declare readonly _serviceBrand: undefined;
+
 	private readonly children = this._register(new DisposableStore());
 	private readonly factories = new Map<ServiceIdentifier<unknown>, FactoryRegistration>();
 	private readonly resolving: ServiceIdentifier<unknown>[] = [];
@@ -105,17 +107,19 @@ export class InstantiationService extends Disposable implements IInstantiationSe
 		return child;
 	}
 
-	public createInstance<T>(descriptor: SyncDescriptor<T> | Constructor<T>, ...dynamicArguments: unknown[]): T {
+	public createInstance<T>(descriptor: SyncDescriptor0<T>): T;
+	public createInstance<Ctor extends new (...args: any[]) => unknown, R extends InstanceType<Ctor>>(ctor: Ctor, ...args: GetLeadingNonServiceArgs<ConstructorParameters<Ctor>>): R;
+	public createInstance(descriptor: SyncDescriptor0<unknown> | Constructor<unknown>, ...args: unknown[]): unknown {
 		this.assertNotDisposed();
-		const construction = typeof descriptor === 'function' ? new SyncDescriptor(descriptor) : descriptor;
-		const explicitArguments = [...construction.staticArguments, ...dynamicArguments];
-		const dependencies = _util.getServiceDependencies(construction.ctor);
+		const ctor = typeof descriptor === 'function' ? descriptor : descriptor.ctor;
+		const explicitArguments = descriptor instanceof SyncDescriptor ? descriptor.staticArguments.concat(args) : args;
+		const dependencies = _util.getServiceDependencies(ctor);
 		for (const [offset, { index, id }] of dependencies.entries()) {
 			if (index !== explicitArguments.length + offset) {
-				throw new TypeError(`Invalid constructor arguments for ${construction.ctor.name}: expected service ${id} at parameter ${index}`);
+				throw new TypeError(`Invalid constructor arguments for ${ctor.name}: expected service ${id} at parameter ${index}`);
 			}
 		}
-		return Reflect.construct(construction.ctor, [...explicitArguments, ...dependencies.map(({ id }) => this.get(id))]) as T;
+		return Reflect.construct(ctor, [...explicitArguments, ...dependencies.map(({ id }) => this.get(id))]);
 	}
 
 	public invokeFunction<R, TArguments extends unknown[]>(fn: (accessor: ServicesAccessor, ...args: TArguments) => R, ...args: TArguments): R {

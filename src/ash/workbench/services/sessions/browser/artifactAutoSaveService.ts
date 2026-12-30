@@ -15,6 +15,7 @@ import type { URI } from '../../../../base/common/uri.js';
 
 /** Chat artifacts save through their existing working copy; the editor retains content and history. */
 export class ArtifactAutoSaveService extends Disposable implements IArtifactAutoSaveService {
+	declare readonly _serviceBrand: undefined;
 	private readonly managed = new Map<IWorkingCopy, number>();
 	private readonly copies = this._register(new DisposableMap<IWorkingCopy, DisposableStore & { readonly schedule: RunOnceScheduler; }>());
 	private readonly saves = new Map<IWorkingCopy, Promise<void>>();

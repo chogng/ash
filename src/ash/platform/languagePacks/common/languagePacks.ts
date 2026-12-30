@@ -18,6 +18,7 @@ export interface ILanguagePackItem extends IQuickPickItem {
  * contract without depending on Extensions transport details.
  */
 export interface ILanguagePackService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	readonly whenReady: Promise<void>;
 	readonly catalogs: readonly LanguagePackMetadata[];

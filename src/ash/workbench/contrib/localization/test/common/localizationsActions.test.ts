@@ -168,6 +168,7 @@ class LanguageActionEnvironment extends Disposable {
 }
 
 class TestLanguagePacks extends Disposable implements ILanguagePackService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	private readonly installedCatalogs: LanguagePackCatalog[] = [...productLanguagePackCatalogs];
 	public readonly onDidChange = this.changed.event;
@@ -209,6 +210,7 @@ class TestLanguagePacks extends Disposable implements ILanguagePackService {
 }
 
 class TestQuickInputService implements IQuickInputService {
+	declare readonly _serviceBrand: undefined;
 	readonly pick = quickInputServiceTestControls.pick;
 	readonly quickAccess = quickInputServiceTestControls.quickAccess;
 	readonly onShow = quickInputServiceTestControls.onShow;

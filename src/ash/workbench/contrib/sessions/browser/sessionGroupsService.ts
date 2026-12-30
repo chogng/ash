@@ -46,6 +46,7 @@ export interface ISessionGroupPlacement {
 
 /** Profile presentation state; session lifecycle and history remain in the product backend. */
 export interface ISessionGroupsService {
+	readonly _serviceBrand: undefined;
 	getGroups(): readonly ISessionGroup[];
 	getTree(mode: string): SessionGroupTree;
 	readonly onDidChange: import('../../../../base/common/event.js').Event<void>;
@@ -124,12 +125,15 @@ export class SessionGroupTree {
 }
 
 export class SessionGroupsService extends Disposable implements ISessionGroupsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly state = observableValue<readonly ISessionGroup[]>(this, []);
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private stored: string | undefined;
 	private pending: Promise<void> = Promise.resolve();
 
+	constructor(storage: IStorageService, sessions: ISessionsManagementService);
+	constructor(storage: IStorageService, sessions: ISessionsManagementService, order: ISessionSectionOrderService);
 	constructor(
 		@IStorageService private readonly storage: IStorageService,
 		@ISessionsManagementService private readonly sessions: ISessionsManagementService,

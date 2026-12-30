@@ -230,6 +230,7 @@ function fixture() {
 		info: { id, host: { windowId: 1 }, owner: { type: 'user' }, session: data.session, state: { isDevToolsOpen: false, targetId: id, url: data.url, title: 'Live page', loading: false, visible: false, canGoBack: false, canGoForward: false } } as IBrowserViewInfo,
 	};
 	const service: BrowserService = {
+		_serviceBrand: undefined,
 		controlPage: async () => { },
 		respondToPasswordSave: async () => { }, respondToPasswordFill: async () => { }, respondToAuthentication: async () => { }, setPermissions: async () => { }, respondToFileRequest: async () => { },
 		toggleDevTools: async () => { }, clearAllData: async () => { }, clearStorage: async () => { }, setBrowserZoomIndex: async () => { }, setDeviceEmulation: async () => { },
@@ -246,6 +247,7 @@ function fixture() {
 	const instantiation = store.add(new InstantiationService(new ServiceCollection([IBrowserViewService, service])));
 	const input = (inputData: IBrowserEditorInputData) => store.add(instantiation.createInstance(BrowserEditorInput, inputData));
 	instantiation.registerInstance(IBrowserViewWorkbenchService, {
+		_serviceBrand: undefined,
 		onDidChangeBrowserViews: Event.None,
 		initialize: async () => { }, getKnownBrowserView: () => undefined, getKnownBrowserViews: () => new Map(), getContextualBrowserViews: () => new Map(),
 		registerContextualFilter: () => Disposable.None, registerOpenHandler: () => Disposable.None,

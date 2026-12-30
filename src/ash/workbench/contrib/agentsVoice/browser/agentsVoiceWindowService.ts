@@ -16,6 +16,7 @@ import { AgentsVoiceWidget } from './agentsVoiceWidget.js';
 
 /** The opener's connection remains the sole media owner, including while the auxiliary window has focus. */
 export class AgentsVoiceWindowService extends Disposable implements IAgentsVoiceWindowService {
+	declare readonly _serviceBrand: undefined;
 	private readonly opened = this._register(new Emitter<boolean>());
 	readonly onDidChangeOpen = this.opened.event;
 	private window: IAuxiliaryWindow | undefined;
@@ -34,7 +35,7 @@ export class AgentsVoiceWindowService extends Disposable implements IAgentsVoice
 
 	constructor(@IAuxiliaryWindowService private readonly windows: IAuxiliaryWindowService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
-		@IAgentVoiceService private readonly voice: IAgentVoiceService | undefined,
+		@IAgentVoiceService private readonly voice: IAgentVoiceService,
 		@IChatService private readonly chat: IChatService,
 		@IChatSessionNavigationService private readonly navigation: IChatSessionNavigationService,
 		@INotificationService private readonly notifications: INotificationService,
@@ -68,22 +69,22 @@ export class AgentsVoiceWindowService extends Disposable implements IAgentsVoice
 			this.widget = controls.add(this.instantiation.createInstance(AgentsVoiceWidget, window.container, {
 				openSession: () => this.run(async () => {
 					this.opener?.focus();
-					const source = this.voice?.state ?? this.navigation.getActiveConversation();
+					const source = this.voice.state ?? this.navigation.getActiveConversation();
 					if (source) await this.navigation.openConversation(source.sessionId, source.threadId);
 					else picker.show();
 				}),
 				connect: () => this.run(() => this.navigation.startVoiceConversation()),
-				toggleMute: () => this.run(() => this.voice?.setMuted(!this.voice.state?.muted)),
-				toggleInputMode: () => this.run(() => this.voice?.setInputMode(this.voice.state?.inputMode === 'pushToTalk' ? 'openMic' : 'pushToTalk')),
-				pttDown: () => { hold = generateUuid(); const id = hold; this.run(() => this.voice?.pttDown(id)); },
-				pttUp: () => { const id = hold; hold = undefined; if (id) this.run(() => this.voice?.pttUp(id)); },
-				disconnect: () => this.run(() => this.voice?.stop()),
-				stopPlayback: () => this.run(() => this.voice?.interrupt()),
+				toggleMute: () => this.run(() => this.voice.setMuted(!this.voice.state?.muted)),
+				toggleInputMode: () => this.run(() => this.voice.setInputMode(this.voice.state?.inputMode === 'pushToTalk' ? 'openMic' : 'pushToTalk')),
+				pttDown: () => { hold = generateUuid(); const id = hold; this.run(() => this.voice.pttDown(id)); },
+				pttUp: () => { const id = hold; hold = undefined; if (id) this.run(() => this.voice.pttUp(id)); },
+				disconnect: () => this.run(() => this.voice.stop()),
+				stopPlayback: () => this.run(() => this.voice.interrupt()),
 				closeWindow: () => this.closeWindow(),
 				showSessionsPicker: () => { this.opener?.focus(); picker.show(); },
 			}, {}));
 			controls.add(window.onDidClose(() => this.closeWindow()));
-			if (this.voice) controls.add(this.voice.onDidChange(() => this.update()));
+			controls.add(this.voice.onDidChange(() => this.update()));
 			controls.add(this.chat.onDidUpdateThreadTranscript(update => {
 				if (!this.sameSource(update, this.source)) return;
 				this.latestRevision = Math.max(this.latestRevision, update.revision);
@@ -124,7 +125,7 @@ export class AgentsVoiceWindowService extends Disposable implements IAgentsVoice
 	private update(): void {
 		const widget = this.widget;
 		if (!widget) return;
-		const state = this.voice?.state;
+		const state = this.voice.state;
 		widget.setConnected(state?.state === 'connected');
 		widget.setConnecting(state?.state === 'connecting' || state?.state === 'stopping');
 		widget.setMuted(state?.muted ?? false);

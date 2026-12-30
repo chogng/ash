@@ -101,6 +101,7 @@ class BrowserMenuFixture extends Disposable {
 		const contextKeys = this._register(new ContextKeyService());
 		this.services.registerInstance(IContextKeyService, contextKeys);
 		const commands: ICommandService = {
+			_serviceBrand: undefined,
 			onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None,
 			async executeCommand() { throw new Error('No command in this fixture'); },
 		};
@@ -109,6 +110,7 @@ class BrowserMenuFixture extends Disposable {
 		this.views = this._register(new BrowserContextViewService(this.document.body));
 		this.services.registerInstance(IContextViewService, this.views);
 		this.services.registerInstance(IKeybindingService, {
+			_serviceBrand: undefined,
 			inChordMode: false, onDidUpdateKeybindings: Event.None,
 			getKeybindings: () => [],
 			enableKeybindingHoldMode: () => undefined, registerSchemaContribution: () => Disposable.None,

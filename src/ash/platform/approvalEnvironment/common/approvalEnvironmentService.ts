@@ -1,3 +1,4 @@
+import { localize } from '../../../nls.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 
 export type ReviewEnvironmentScope = { readonly type: 'directory'; readonly root: string; } | { readonly type: 'thread'; readonly threadId: string; };
@@ -25,10 +26,25 @@ export interface ReviewEnvironmentScanOptions { readonly history: ReviewEnvironm
 
 /** Project facts and confirmed target descriptions are background; policy rules own authorization. */
 export interface IApprovalEnvironmentService {
-	read(scope: ReviewEnvironmentScope): Promise<ReviewEnvironmentProfile>;
+	readonly _serviceBrand: undefined;
+	/** Resolve the project only when the host can open it. An empty selection cancels the read. */
+	open(resolveScope: () => Promise<ReviewEnvironmentScope | undefined>): Promise<{ scope: ReviewEnvironmentScope; profile: ReviewEnvironmentProfile; } | undefined>;
 	scan(scope: ReviewEnvironmentScope, operationId: string, options: ReviewEnvironmentScanOptions, model?: ReviewEnvironmentModel): Promise<ReviewEnvironmentDraft>;
 	cancel(operationId: string): Promise<void>;
 	save(scope: ReviewEnvironmentScope, commandId: string, expectedRevision: number, entries: readonly ReviewEnvironmentInput[], draftId?: string): Promise<ReviewEnvironmentProfile>;
 }
-/** The host registers an absent capability explicitly when its backend does not offer preparation. */
-export const IApprovalEnvironmentService = createServiceIdentifier<IApprovalEnvironmentService | undefined>('approvalEnvironmentService');
+
+/** Hosts without review environment preparation register NullApprovalEnvironmentService. */
+export const IApprovalEnvironmentService = createServiceIdentifier<IApprovalEnvironmentService>('approvalEnvironmentService');
+
+async function unavailable(): Promise<never> {
+	throw new Error(localize('approvalEnvironment.unavailable', 'Review environment preparation or the selected model is unavailable.'));
+}
+
+export const NullApprovalEnvironmentService: IApprovalEnvironmentService = {
+	_serviceBrand: undefined,
+	open: unavailable,
+	scan: unavailable,
+	cancel: async () => { },
+	save: unavailable,
+};

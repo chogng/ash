@@ -32,6 +32,7 @@ export function canonicalRemoteConnectionName(value: string): string {
 
 /** Mechanical host API; catalog storage and connection execution remain with the backend. */
 export interface IRemoteConnectionApi {
+	readonly _serviceBrand: undefined;
 	readonly available: boolean;
 	list(): Promise<readonly RemoteConnectionDefinition[]>;
 	save(connection: RemoteConnectionDefinition): Promise<RemoteConnectionDefinition>;
@@ -62,6 +63,7 @@ export interface IRemoteConnectionService extends IRemoteConnectionApi {
 export const IRemoteConnectionService = createServiceIdentifier<IRemoteConnectionService>('remoteConnectionService');
 
 export const UnavailableRemoteConnectionApi: IRemoteConnectionApi = Object.freeze({
+	_serviceBrand: undefined,
 	available: false,
 	list: () => Promise.resolve([]),
 	save: () => Promise.reject(new Error('Named Remote connections require a native product host')),
@@ -72,6 +74,7 @@ export const UnavailableRemoteConnectionApi: IRemoteConnectionApi = Object.freez
 
 /** Owns window-local resolver registrations; the host remains the saved connection owner. */
 export class RemoteConnectionService extends Disposable implements IRemoteConnectionService {
+	declare readonly _serviceBrand: undefined;
 	private readonly batches = new Set<readonly RemoteConnectionResolver[]>();
 	private readonly pending = new Map<AbortController, RemoteConnectionResolver | undefined>();
 

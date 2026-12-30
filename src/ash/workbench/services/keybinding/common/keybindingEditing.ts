@@ -14,6 +14,7 @@ import { IUserDataProfileService } from '../../userDataProfile/common/userDataPr
 import { parseUserKeybindings } from './keybindingIO.js';
 
 export interface IKeybindingEditingService {
+	readonly _serviceBrand: undefined;
 	addKeybinding(item: ResolvedKeybindingItem, key: string, when: string | undefined, systemWide?: boolean): Promise<void>;
 	editKeybinding(item: ResolvedKeybindingItem, key: string | undefined, when: string | undefined, systemWide?: boolean): Promise<void>;
 	removeKeybinding(item: ResolvedKeybindingItem): Promise<void>;
@@ -33,6 +34,7 @@ interface KeybindingEdit {
 
 /** Edits the shared profile model and saves with its exact-content file revision. */
 export class KeybindingsEditingService extends Disposable implements IKeybindingEditingService {
+	declare readonly _serviceBrand: undefined;
 	private pending: Promise<void> = Promise.resolve();
 	private readonly lifetime = new AbortController();
 

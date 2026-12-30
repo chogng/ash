@@ -6,7 +6,8 @@ import { Disposable, DisposableMap, combinedDisposable, toDisposable } from '../
 import { URI } from '../../../../base/common/uri.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { Emitter } from '../../../../base/common/event.js';
-import type { IExtensionApi, ExtensionDescriptor } from '../../../../platform/extensions/common/extensionApi.js';
+import { IAgentConnection } from '../../../../platform/agentHost/common/agentService.js';
+import { IExtensionApi, type ExtensionDescriptor } from '../../../../platform/extensions/common/extensionApi.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import type { ExtensionClientHandler, ExtensionClientOperation } from '../../../api/common/extHost.protocol.js';
 import type { HomeEffectTransfer } from './homeEffectProtocol.js';
@@ -21,6 +22,7 @@ const BUILT_IN_SSH_EXTENSION_ID = 'ash.remote-ssh';
 
 /** A package snapshot is executed in a window-owned Worker, never in the Workbench realm. */
 export class WebWorkerExtensionHost extends Disposable implements IExtensionHostApi, HomeEffectHost {
+	declare readonly _serviceBrand: undefined;
 	public registerClientHandler(handler: ExtensionHostClientHandler): ReturnType<IExtensionHostApi['registerClientHandler']> {
 		if (this.clientHandler) throw new Error('An extension client handler is already registered');
 		const remote = this.remote.registerClientHandler(handler);
@@ -42,11 +44,17 @@ export class WebWorkerExtensionHost extends Disposable implements IExtensionHost
 	private remoteRevision = 0;
 	private remoteConnectionRevision = 0;
 
-	constructor(private readonly extensions: IExtensionApi, private readonly remote: IExtensionHostApi,
+	private readonly remote: IExtensionHostApi;
+
+	constructor(
+		@IExtensionApi private readonly extensions: IExtensionApi,
+		@IAgentConnection { extensionHost: remote }: Pick<IAgentConnection, '_serviceBrand' | 'extensionHost'>,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IWorkspaceTrustManagementService private readonly trust: IWorkspaceTrustManagementService,
-		@ILifecycleService private readonly lifecycle: ILifecycleService) {
+		@ILifecycleService private readonly lifecycle: ILifecycleService,
+	) {
 		super();
+		this.remote = remote;
 		if (lifecycle.phase < LifecyclePhase.Eventually) {
 			void lifecycle.when(LifecyclePhase.Eventually).then(() => {
 				if (!this.isDisposed && this.snapshot.extensions.some(isDeferredImageProvider)) this.changes.fire(++this.snapshotGeneration);

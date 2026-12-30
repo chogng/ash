@@ -10,6 +10,7 @@ import { inertSubscription } from '../../agentHost/browser/disconnectedAppServer
 
 export function createDisconnectedExtensionHostApi(unavailable: UnavailableOperation): IExtensionHostApi {
 	return {
+		_serviceBrand: undefined,
 		registerClientHandler: () => inertSubscription(),
 		start: () => unavailable('extensionHost.start'),
 		isAvailable: () => Promise.resolve(false),
@@ -36,6 +37,7 @@ export function createAppServerExtensionHostApi(connection: AppServerProtocolCli
 		cancel: (invocationId: string, resultRetention: 'retain' | 'discard') => appServerRequest(connection, 'extensionHost/invoke/cancel', { invocationId, discardResult: resultRetention === 'discard' }),
 	};
 	return {
+		_serviceBrand: undefined,
 		registerClientHandler: handler => connection.registerRequestHandler(APP_SERVER_SERVER_REQUESTS['extensionClient/request'], async ({ operation, ...source }, context) => {
 			if (operation.operation === 'readWorkspaceFile') {
 				throw new Error('Workspace file requests must be handled by App Server');

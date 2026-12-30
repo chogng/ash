@@ -40,6 +40,7 @@ function fixture(readContextUsage: IChatService['readContextUsage'] = async () =
 		},
 	} as unknown as IChatService);
 	services.registerInstance(IChatWidgetService, {
+		_serviceBrand: undefined,
 		onDidChangeWidgets: changed.event,
 		onDidChangeFocusedSession: changed.event,
 		get lastFocusedWidget() { return selected; },

@@ -54,6 +54,7 @@ import { backendSession } from '../common/sessionIdentity.js';
 
 /** Keeps the rendered Session list and drafts; App Server owns durable Session data. */
 export class SessionsManagementService extends Disposable implements ISessionsManagementService {
+	declare readonly _serviceBrand: undefined;
 	private readonly _onDidChange = this._register(new Emitter<void>());
 	private readonly changes = this._register(new Emitter<ISessionChangeEvent>());
 	readonly onDidChangeSessions = this.changes.event;
@@ -185,6 +186,28 @@ export class SessionsManagementService extends Disposable implements ISessionsMa
 
 	private readonly providerListeners = new Map<ISessionsProvider, DisposableStore>();
 
+	constructor(
+		defaultProviderId: string,
+		providers: ISessionsProvidersService,
+		storage?: IStorageService,
+		localHost?: IAgentConnection,
+		windowSecrets?: ISecretStorageService,
+		projects?: IProjectService,
+		teams?: ITeamsManagementService,
+		recentWorkspaces?: ISessionsRecentWorkspacesService,
+		services?: IInstantiationService,
+	);
+	constructor(
+		defaultProviderId: string,
+		providers: ISessionsProvidersService,
+		storage: IStorageService,
+		localHost: IAgentConnection,
+		windowSecrets: ISecretStorageService,
+		projects: IProjectService,
+		teams: ITeamsManagementService,
+		recentWorkspaces: ISessionsRecentWorkspacesService,
+		services: IInstantiationService,
+	);
 	constructor(
 		private readonly defaultProviderId: string,
 		@ISessionsProvidersService private readonly providers: ISessionsProvidersService,

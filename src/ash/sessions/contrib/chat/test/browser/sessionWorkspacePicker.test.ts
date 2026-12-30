@@ -83,7 +83,7 @@ function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.fil
 			return project;
 		},
 	} as unknown as IProjectService);
-	services.registerInstance(ISessionFolderAuthorizationService, { isTrusted, authorize });
+	services.registerInstance(ISessionFolderAuthorizationService, { _serviceBrand: undefined, isTrusted, authorize });
 	services.registerInstance(IStorageService, lifetime.add(new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'test' })));
 	services.registerInstance(ISessionsRecentWorkspacesService, services.createInstance(SessionsRecentWorkspacesService));
 	const changed = lifetime.add(new Emitter<void>());
@@ -179,6 +179,7 @@ function fixture(target: SessionExecutionTarget = { type: 'local', root: URI.fil
 		input: (options: IInputOptions) => { inputOptions = options; return branch.p; },
 	} as unknown as IQuickInputService);
 	services.registerInstance(ICommandService, {
+		_serviceBrand: undefined,
 		onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None,
 		async executeCommand<T>(id: string, options?: unknown) {
 			assert.equal(id, 'sessions.createProject');

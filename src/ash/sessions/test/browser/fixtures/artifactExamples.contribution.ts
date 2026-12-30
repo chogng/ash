@@ -15,12 +15,12 @@ import { exampleText } from './artifactExampleText.js';
 
 /** Development hosts already use an isolated profile; test hosts supply their own file provider. */
 registerWorkbenchServiceContribution({
-	service: createServiceIdentifier<Promise<void>>('test.artifactFixtures'),
+	service: createServiceIdentifier<{ readonly _serviceBrand: undefined; readonly ready: Promise<void>; }>('test.artifactFixtures'),
 	dependencies: [IFileService, IUserDataProfileService],
 	install: ({ container, blockRestorationUntil }) => {
 		const ready = prepareArtifactFixtures(container.get(IFileService), container.get(IUserDataProfileService).currentProfile.location).then(() => undefined);
 		blockRestorationUntil(ready);
-		return ready;
+		return { _serviceBrand: undefined, ready };
 	},
 });
 

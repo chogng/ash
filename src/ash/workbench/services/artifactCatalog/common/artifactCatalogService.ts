@@ -9,6 +9,7 @@ export type { ArtifactResource, ArtifactRegistration, ArtifactSource } from '../
 
 /** Profile-wide artifact metadata; content and editor state remain with their owners. */
 export interface IArtifactCatalogService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	readonly files: readonly ArtifactResource[];
 	readonly loading: boolean;

@@ -14,6 +14,7 @@ import { LocalizationConfiguration, type ILocaleService } from '../common/locale
 
 /** Serialize selections from Settings and the Command Palette, including resets. */
 export class WorkbenchLocaleService extends Disposable implements ILocaleService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changes = new TaskQueue();
 	public readonly whenReady: Promise<void>;
 

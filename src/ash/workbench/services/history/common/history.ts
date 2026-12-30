@@ -10,6 +10,7 @@ export const enum GoFilter {
 
 /** Navigates through editors and locations visited in the current Workbench. */
 export interface IHistoryService {
+	readonly _serviceBrand: undefined;
 	getHistory(): readonly IResourceEditorInput[];
 	/** Forgets an explicitly removed resource in the open and closed editor history. */
 	remove(resource: URI): void;

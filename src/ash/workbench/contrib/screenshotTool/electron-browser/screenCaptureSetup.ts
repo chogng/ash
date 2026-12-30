@@ -28,12 +28,14 @@ export interface IScreenCaptureSetupOptions {
 }
 
 export interface IScreenCaptureSetupService {
+	readonly _serviceBrand: undefined;
 	show(options: IScreenCaptureSetupOptions, signal: AbortSignal): Promise<void>;
 }
 export const IScreenCaptureSetupService = createServiceIdentifier<IScreenCaptureSetupService>('screenCaptureSetupService');
 
 /** One permission setup per Workbench window; the originating operation owns its cancellation. */
 export class ScreenCaptureSetupService extends Disposable implements IScreenCaptureSetupService {
+	declare readonly _serviceBrand: undefined;
 	private readonly lifetime = new AbortController();
 	private pending: { readonly signal: AbortSignal; readonly operation: Promise<void>; } | undefined;
 	constructor(

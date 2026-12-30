@@ -123,6 +123,7 @@ const restoreTabKey = 'sessions.artifacts.besidePage';
 
 /** Selects and restores product content in one Agents window. */
 export class AgentWindowService extends Disposable implements IAgentWindowService {
+	declare readonly _serviceBrand: undefined;
 	private readonly activeEntry = observableValue<(ActiveEntry & { readonly agentWindowMode: AgentWindowMode; }) | undefined>(this, undefined);
 	private readonly agentWindowMode = derived(reader => this.activeEntry.read(reader)?.agentWindowMode ?? this.initialMode ?? 'chat');
 	private readonly documentContent = derived(reader => !this.customViews.activeCustomView.read(reader) && this.activeEntry.read(reader)?.content === 'documents');

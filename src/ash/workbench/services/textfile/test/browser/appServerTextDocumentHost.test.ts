@@ -207,14 +207,14 @@ async function fixture(options: { contents?: ReadonlyMap<string, string>; backen
 	services.registerInstance(IWorkingCopyService, workingCopies);
 	services.registerInstance(IFileService, fileService);
 	services.registerInstance(IStorageService, storage);
-	services.registerInstance(ILogService, { trace() { }, debug() { }, info() { }, warn() { }, error() { } });
+	services.registerInstance(ILogService, { _serviceBrand: undefined, trace() { }, debug() { }, info() { }, warn() { }, error() { } });
 	const lifecycle = lifetime.add(services.createInstance(TestLifecycleService, undefined));
 	services.registerInstance(ILifecycleService, lifecycle);
 	const notifications = lifetime.add(new TestNotificationService());
 	services.registerInstance(INotificationService, notifications);
 	services.registerSingleton(ITextModelService, () => services.createInstance(TextModelResolverService));
 	const cues: string[] = [];
-	services.registerInstance(IAccessibilitySignalService, { playSignal: async signal => { cues.push(signal.settingsKey); }, playSignalLoop: () => Disposable.None });
+	services.registerInstance(IAccessibilitySignalService, { _serviceBrand: undefined, playSignal: async signal => { cues.push(signal.settingsKey); }, playSignalLoop: () => Disposable.None });
 	const editing = lifetime.add(services.createInstance(ChatEditingService));
 	const transport = new Transport();
 	transport.readFile = async params => {

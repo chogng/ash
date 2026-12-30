@@ -15,7 +15,7 @@ test('Extension update adapter reads authoritative snapshots and preserves polic
 		setUpdatePolicy: async params => { requests.push(params); return { ...response, revision: 8, policy: params.policy }; },
 		checkForUpdates: async () => ({ ...response, lastCheckedAt: 1234 }),
 	};
-	using service = new AppServerExtensionManagementService(api as unknown as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	using service = new AppServerExtensionManagementService(api as unknown as IExtensionManagementApi, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) } as IServerEventApi);
 	assert.equal((await service.updates()).lastCheckedAt, undefined);
 	assert.deepEqual(await service.setUpdatePolicy({ autoCheckUpdates: false, autoUpdate: false }, 7), { ...response, revision: 8, policy: { autoCheckUpdates: false, autoUpdate: false }, lastCheckedAt: undefined });
 	assert.deepEqual(requests, [{ policy: { autoCheckUpdates: false, autoUpdate: false }, expectedRevision: 7 }]);
@@ -28,7 +28,7 @@ test('Extensions paged adapter preserves source, cursor and filters without keep
 	const api: Pick<IExtensionManagementApi, 'searchPage'> = {
 		searchPage: async params => { requests.push(params); return { packages: [summary], total: 257n, nextCursor: 'backend-page-two' }; },
 	};
-	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) } as IServerEventApi);
 	assert.deepEqual(await service.searchPage('review', { sourceId: 'signed', capabilityKind: 'skill', pageSize: 30, cursor: 'backend-page-one' }), {
 		packages: [{ ...summary, uiTargets: [ExtensionUiTarget.Agents] }], total: 257, nextCursor: 'backend-page-two',
 	});
@@ -48,7 +48,7 @@ test('an exact lookup reads over 200 installed packages in one batch and caches 
 		},
 		listInstalled: async () => ({ instanceId: 'test', generation: 1, packages: [] }),
 	};
-	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) } as IServerEventApi);
 	assert.deepEqual((await service.lookup(ids)).packages.map(item => item.id), ids);
 	assert.equal(service.cachedLookup(ids), undefined);
 	const complete = await service.lookup(ids);
@@ -197,7 +197,7 @@ test('manual refresh supersedes a pending browse and incomplete sources are retr
 		},
 		listInstalled: async () => ({ instanceId: 'one', generation: 1, packages: [] }),
 	};
-	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) } as IServerEventApi);
 	const first = service.browse('');
 	assert.equal(service.browse(''), first);
 	const forced = service.refreshBrowse('');
@@ -220,7 +220,7 @@ test('only complete unfiltered first pages are reused within their source and ca
 			return { packages: [], total: 0n, nextCursor: sourceId === 'paged' ? 'next' : null };
 		},
 	};
-	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) } as IServerEventApi);
 	const options = { sourceId: 'ash', pageSize: 30, capabilityKind: 'skill' as const };
 	const first = await service.searchPage('', options);
 	assert.equal(await service.searchPage('', options), first);
@@ -241,7 +241,7 @@ test('Legacy summaries and details keep their missing UI declaration through the
 	const summary = { id: 'example/legacy@ash', version: '1.0.0', packageType: 'editor', displayName: 'Legacy', description: 'No window declaration.' };
 	const details = { package: { id: summary.id, version: summary.version, digest: 'digest' }, packageType: summary.packageType, displayName: summary.displayName, description: summary.description, license: 'MIT', source: 'official' as const, upstream: null, capabilities: [] };
 	const api: Pick<IExtensionManagementApi, 'search' | 'get'> = { search: async () => ({ packages: [summary], unavailableSources: [] }), get: async () => details };
-	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) } as IServerEventApi);
 	assert.deepEqual(await service.search('legacy'), [summary]);
 	assert.deepEqual(await service.get(summary.id), details);
 });
@@ -257,7 +257,7 @@ test('package details localize signed server copy and preserve connector binding
 			}],
 		}),
 	};
-	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) } as IServerEventApi);
 	const result = await service.get('sample.public@source');
 	assert.deepEqual(result.capabilities[0]?.mcpPreview, {
 		apiUrl: 'https://api.example.org', mcpUrl: 'https://example.org/mcp', hosting: 'search_hosted', label: 'Search', description: 'Find records', tools: ['find'], connectors: { team: 'Team' },
@@ -267,7 +267,7 @@ test('package details localize signed server copy and preserve connector binding
 test('Tool recommendations read the current host through the API without keeping a second environment snapshot', async () => {
 	let executables = ['python3'];
 	const api: Pick<IExtensionManagementApi, 'recommendationEnvironment'> = { recommendationEnvironment: async () => ({ platform: 'linux', executables }) };
-	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) } as IServerEventApi);
 	assert.deepEqual(await service.recommendationEnvironment(), { platform: 'linux', executables: ['python3'] });
 	executables = ['node'];
 	assert.deepEqual(await service.recommendationEnvironment(), { platform: 'linux', executables: ['node'] });
@@ -278,7 +278,7 @@ test('Recommendation updates validate the host catalog before using its project 
 	const api: Pick<IExtensionManagementApi, 'recommendationEnvironment'> = {
 		recommendationEnvironment: async () => ({ platform: 'linux', executables: [], catalog: { schemaVersion: 1, ...tips } }),
 	};
-	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) } as IServerEventApi);
 	assert.deepEqual((await service.recommendationEnvironment()).catalog, tips);
 	for (const filename of ['.', '..', '../go.mod']) {
 		tips.projects[0].filename = filename;
@@ -297,7 +297,7 @@ test('tool details preserve the original schema and expose required and nullable
 			return { description: 'Read a PR', inputSchema: tool === 'github_pr_read' ? schema : { type: 'object', required: [1] } };
 		},
 	};
-	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) } as IServerEventApi);
 	assert.deepEqual(await service.getToolDetails('ash.github', 'github_pr_read'), {
 		description: 'Read a PR', inputSchema: schema,
 		inputs: [
@@ -317,7 +317,7 @@ test('Registry icons share exact reads, isolate sources and reject non-SVG conte
 			return { mediaType: packageId.endsWith('@ash') ? 'image/svg+xml' : 'image/png', dataBase64: 'PHN2Zy8+' };
 		},
 	};
-	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) } as IServerEventApi);
 	const read = () => service.getPackageIcon('example.docs@ash', '1.0.0');
 	assert.deepEqual(await Promise.all([read(), read()]), Array(2).fill('data:image/svg+xml;base64,PHN2Zy8+'));
 	await read();
@@ -337,7 +337,7 @@ test('installation summaries work offline and cannot describe a different packag
 		install: async () => entry,
 		update: async () => entry,
 	};
-	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	using service = new AppServerExtensionManagementService(api as IExtensionManagementApi, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) } as IServerEventApi);
 	const expected = { ...summary, uiTargets: [ExtensionUiTarget.Agents] };
 	assert.deepEqual((await service.install(summary.id)).summary, expected);
 	assert.deepEqual((await service.update(entry.installationId)).summary, expected);

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { DeferredPromise } from '../../../../../base/common/async.js';
+import { CancellationToken } from '../../../../../base/common/cancellation.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IStorageService, type IStorageValueChangeEvent, type StorageScope, type StorageTarget } from '../../../../../platform/storage/common/storage.js';
-import { ISymphonyBackendService, type ISymphonyBackend, type ISymphonyProjectCatalog, type SymphonyConversation, type SymphonyProjectRecord, type SymphonySnapshot, type SymphonyWorkflow } from '../../../../../platform/symphony/common/symphonyService.js';
+import { ISymphonyBackendService, NullSymphonyBackendService, type ISymphonyBackend, type ISymphonyProjectCatalog, type SymphonyConversation, type SymphonyProjectRecord, type SymphonySnapshot, type SymphonyWorkflow } from '../../../../../platform/symphony/common/symphonyService.js';
 import { computePullRequestIcon } from '../../../../../workbench/common/chatPullRequest.js';
 import { TestNotificationService } from '../../../../../workbench/services/notification/test/common/testNotificationService.js';
 import { accessibleIssues } from '../../browser/symphonyBoard.js';
@@ -28,7 +29,7 @@ const projectRecord = (id: string, name: string, ...directories: string[]): Symp
 	id, name, description: '', repositoryUrls: [], revision: 1, createdAtMs: 0, updatedAtMs: 0, archived: false, sourceFolders: directories.map(URI.file),
 });
 function backend(read: () => Promise<SymphonySnapshot>, messages: ISymphonyBackend['messages'], projects?: Partial<ISymphonyProjectCatalog>, onDidChange = Event.None): ISymphonyBackend {
-	return { onDidChange, projects: projects as ISymphonyProjectCatalog | undefined, read, messages, readIssue: async () => assert.fail(), updateIssue: async () => assert.fail(), publish: async () => assert.fail(), submit: async () => conversation('new'), control: async () => { }, enable: async () => { }, updateIssueSetting: async () => { }, pull: async () => { } };
+	return { _serviceBrand: undefined, isAvailable: true, onDidChange, projects: projects as ISymphonyProjectCatalog | undefined, read, messages, readIssue: async () => assert.fail(), updateIssue: async () => assert.fail(), publish: async () => assert.fail(), submit: async () => conversation('new'), control: async () => { }, enable: async () => { }, updateIssueSetting: async () => { }, pull: async () => { } };
 }
 
 suite('Built-in Symphony presentation', () => {
@@ -504,10 +505,14 @@ suite('Built-in Symphony presentation', () => {
 		const stored = new Map<string, string>();
 		const storage = { keys: () => [], onDidChangeValue: Event.None, get: (key: string) => stored.get(key), store: (key: string, value: string) => stored.set(key, value) } as unknown as IStorageService;
 		using notifications = new TestNotificationService();
-		using service = new SymphonyService(undefined, storage, notifications);
+		using service = new SymphonyService({ ...NullSymphonyBackendService }, storage, notifications);
 		await service.refresh();
 		assert.equal(service.available, false);
-		assert.match(service.state.get().error!, /App Server/u);
+		assert.equal(service.state.get().error, 'Connect Ash to an App Server with Symphony support to schedule tasks.');
+		await assert.rejects(service.readIssue({ id: 'one', projectId: 'project', repository: { host: 'github.com', owner: 'team', name: 'repo' } }, CancellationToken.None), /does not support the built-in Symphony scheduler/u);
+		await service.updateIssueSetting({ type: 'autoSync', value: true });
+		assert.equal(service.state.get().loading, false);
+		assert.equal(await service.publish('project', 'team/repo', ['one'], () => assert.fail('No issue can be published')), false);
 	});
 
 	test('a failed command remains visible and does not erase existing totals', async () => {

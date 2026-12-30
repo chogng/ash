@@ -74,6 +74,7 @@ export const IChatParagraphSources = createServiceIdentifier<ChatParagraphSource
 
 /** A conversation's browser group owns its Sources editor alongside the webpages it opens. */
 class ChatParagraphSources {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		@IAgentWindowService private readonly window: IAgentWindowService,
 		@IEditorService private readonly editors: IEditorService,

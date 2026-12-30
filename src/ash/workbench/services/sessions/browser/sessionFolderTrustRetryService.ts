@@ -11,11 +11,13 @@ interface SessionFolderTrustRetry {
 
 /** The title bar can retry a declined request while its project picker still owns the selection. */
 export interface ISessionFolderTrustRetryService {
+	readonly _serviceBrand: undefined;
 	readonly pending: IObservable<SessionFolderTrustRetry | undefined>;
 	offer(retry: SessionFolderTrustRetry): IDisposable;
 }
 
 export class SessionFolderTrustRetryService implements ISessionFolderTrustRetryService {
+	declare readonly _serviceBrand: undefined;
 	private readonly request = observableValue<SessionFolderTrustRetry | undefined>(this, undefined);
 	readonly pending = this.request;
 

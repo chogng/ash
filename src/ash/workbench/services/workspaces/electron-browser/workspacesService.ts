@@ -9,6 +9,7 @@ import { InstantiationType, registerSingleton } from '../../../../platform/insta
 
 /** Desktop windows consume the shared history and import their old Welcome records once. */
 export class ElectronWorkspacesService extends Disposable implements IWorkspacesService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeRecentlyOpened = this.changed.event;
 	private migration: Promise<void> | undefined;

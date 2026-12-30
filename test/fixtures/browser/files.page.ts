@@ -368,10 +368,11 @@ const integration = {
 		services.registerInstance(IExtensionApi, createBuiltinExtensionFixture());
 		services.registerInstance(IFileService, files);
 		services.registerInstance(ICommandService, {
+			_serviceBrand: undefined,
 			onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None,
 			executeCommand: async () => { throw new Error('Unexpected extension command'); },
 		});
-		services.registerInstance(IAppServerApi, { isAvailable: true,
+		services.registerInstance(IAppServerApi, { _serviceBrand: undefined, isAvailable: true,
 			connectionGeneration: 0,
 			getConnectionState: async () => 'stopped', getSlashCommands: async () => [], onConnectionState: () => toDisposable(() => { }),
 		});
@@ -382,6 +383,7 @@ const integration = {
 		const lifecycle = lifetime.add(new BrowserLifecycleService({ ownerWindow: window, onError: error => console.error(error) }, new NullLoggerService(), storage));
 		lifecycle.phase = LifecyclePhase.Eventually;
 		const host = lifetime.add(new WebWorkerExtensionHost({
+			_serviceBrand: undefined,
 			list: async () => ({
 				generation: 1, diagnostics: [], extensions: [{
 					id: 'offline-folders', name: 'folders', publisher: 'test', displayName: 'Folders', version: '1', sourceKind: 'builtIn',
@@ -392,7 +394,7 @@ const integration = {
 				export function activate() { return [{ kind: 'command', registrationId: 'folders', command: 'folders', title: 'Folders' }]; }
 				export function invoke() { return globalThis.__ashInitialization.workspaceFolders.map(folder => folder.uri); }
 			`)),
-		}, createDisconnectedExtensionHostApi(operation => { throw new Error(`Unexpected remote operation ${operation}`); }), services, lifetime.add(new TestWorkspaceTrustManagementService()), lifecycle));
+		}, { _serviceBrand: undefined, extensionHost: createDisconnectedExtensionHostApi(operation => { throw new Error(`Unexpected remote operation ${operation}`); }) }, services, lifetime.add(new TestWorkspaceTrustManagementService()), lifecycle));
 		using configuration = new InMemoryConfigurationService();
 		const handler = host.registerClientHandler(async operation => {
 			if (!operation || typeof operation !== 'object' || !('operation' in operation) || operation.operation !== 'readInitialization') throw new Error('Unexpected offline client operation');

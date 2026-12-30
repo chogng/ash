@@ -272,10 +272,10 @@ export class CloudSandboxPortsProvider extends Disposable implements ISessionPor
 	private readonly _environments = this._register(new DisposableMap<string, CloudSandboxEnvironmentPorts>());
 
 	constructor(
-		private readonly _resolveEnvironment: CloudSandboxEnvironmentResolver,
 		/** Opens WebSockets to forwarded ports with credentials. Without it, `openWebSocket` reports `unsupported`. */
 		private readonly _relay: ICloudSandboxPortRelayService | undefined,
 		private readonly _apiService: ICloudSandboxApiService,
+		private readonly _resolveEnvironment: CloudSandboxEnvironmentResolver,
 		@IConfigurationService _configurationService: IConfigurationService,
 		@ILogService private readonly _logService: ILogService,
 	) {

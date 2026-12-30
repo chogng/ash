@@ -74,6 +74,7 @@ function actionItem(session: ISession): IAgentSessionActionItem {
 
 /** Implements Session semantics for Workbench actions without owning their prompts or menus. */
 export class SessionActionsService implements IAgentSessionActionsService {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		private readonly catalog: IChatListCatalog | undefined,
 		@ISessionsManagementService private readonly sessionsOwner: ISessionsManagementService,

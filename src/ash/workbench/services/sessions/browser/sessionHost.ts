@@ -97,6 +97,7 @@ export class SessionGridHost implements ISessionHost {
 export const ISessionHostService = createServiceIdentifier<ISessionHostService>('sessions.uiHostService');
 
 export interface ISessionHostService {
+	readonly _serviceBrand: undefined;
 	readonly hosts: IObservable<readonly ISessionHost[]>;
 	registerHost(host: ISessionHost, element?: HTMLElement): IDisposable;
 	/** Floating editor windows share the main grid. Unknown windows have no host. */

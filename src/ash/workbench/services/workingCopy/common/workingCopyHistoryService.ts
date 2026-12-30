@@ -24,6 +24,7 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 
 /** Stores immutable snapshots through the profile's existing file provider. */
 export class WorkingCopyHistoryService extends Disposable implements IWorkingCopyHistoryService {
+	declare readonly _serviceBrand: undefined;
 	private readonly added = this._register(new Emitter<{ readonly entry: IWorkingCopyHistoryEntry; }>());
 	public readonly onDidAddEntry = this.added.event;
 	// Consecutive saves must retain their order even while snapshot writes are pending.

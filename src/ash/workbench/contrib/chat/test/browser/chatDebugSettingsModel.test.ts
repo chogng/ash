@@ -31,8 +31,9 @@ function set(model: ChatDebugSettingsModel, id: string, value: string | boolean)
 function services(trace: ITraceSettingsService): InstantiationService {
 	const result = new InstantiationService();
 	result.registerInstance(ITraceSettingsService, trace);
-	result.registerInstance(IAppServerRemoteAgentService, { connectionState: 'connected', connection: { kind: 'local', generation: 1 }, onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' }), rollbackRuntime: async () => ({ kind: 'cancelled' }) });
+	result.registerInstance(IAppServerRemoteAgentService, { _serviceBrand: undefined, connectionState: 'connected', connection: { kind: 'local', generation: 1 }, onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' }), rollbackRuntime: async () => ({ kind: 'cancelled' }) });
 	result.registerInstance(IFileDialogService, {
+		_serviceBrand: undefined,
 		pickFolderAndOpen: async () => { throw new Error('Unexpected folder open'); },
 		pickWorkspaceAndOpen: async () => { throw new Error('Unexpected workspace open'); },
 		showOpenDialog: async () => [URI.file('/recordings')], showSaveDialog: async () => undefined, pickFileToSave: async () => undefined, showSaveConfirm: async () => 2
@@ -44,7 +45,7 @@ suite('Agent Debug Logs settings model', () => {
 	test('saves against the backend revision and keeps running state distinct until restart', async () => {
 		let snapshot: TraceSettingsSnapshot = { revision: 7, configured: null, recording: { type: 'disabled' } };
 		const updates: { settings: TraceSettings; revision: number; }[] = [];
-		using service = services({ onDidChange: Event.None, read: async () => snapshot, configure: async (settings, revision) => { updates.push({ settings, revision }); snapshot = { ...snapshot, revision: 8, configured: settings }; } });
+		using service = services({ _serviceBrand: undefined, onDidChange: Event.None, read: async () => snapshot, configure: async (settings, revision) => { updates.push({ settings, revision }); snapshot = { ...snapshot, revision: 8, configured: settings }; } });
 		using model = service.createInstance(ChatDebugSettingsModel);
 		model.setVisible(true);
 		await run(model, 'refresh');
@@ -65,7 +66,7 @@ suite('Agent Debug Logs settings model', () => {
 		using changes = new Emitter<void>();
 		const pending = new DeferredPromise<TraceSettingsSnapshot>();
 		let held = false;
-		using service = services({ onDidChange: changes.event, read: async () => held ? pending.p : { revision: 1, configured: null, recording: { type: 'disabled' } }, configure: async () => assert.fail('Stale settings must not save') });
+		using service = services({ _serviceBrand: undefined, onDidChange: changes.event, read: async () => held ? pending.p : { revision: 1, configured: null, recording: { type: 'disabled' } }, configure: async () => assert.fail('Stale settings must not save') });
 		using model = service.createInstance(ChatDebugSettingsModel);
 		model.setVisible(true);
 		await run(model, 'refresh');

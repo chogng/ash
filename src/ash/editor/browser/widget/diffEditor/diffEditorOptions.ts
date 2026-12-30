@@ -16,7 +16,7 @@ export interface DiffEditorWidgetOptions extends IDiffEditorOptions, Pick<CodeEd
 	readonly lineHeight?: number;
 	readonly fontFamily?: string;
 	readonly fontSize?: number;
-	readonly fontLigatures?: boolean;
+	readonly fontLigatures?: IEditorOptions['fontLigatures'];
 	readonly showLineNumbers?: boolean;
 	readonly showInlineChanges?: boolean;
 	readonly loopChanges?: boolean;

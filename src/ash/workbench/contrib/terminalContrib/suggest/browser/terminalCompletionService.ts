@@ -21,6 +21,7 @@ export interface ITerminalCompletionProvider {
 }
 export const ITerminalCompletionService = createDecorator<ITerminalCompletionService>('terminalCompletionService');
 export interface ITerminalCompletionService {
+	readonly _serviceBrand: undefined;
 	readonly providers: IterableIterator<ITerminalCompletionProvider>;
 	readonly onDidChangeProviders: import('../../../../../base/common/event.js').Event<void>;
 	registerTerminalCompletionProvider(extensionIdentifier: string, id: string, provider: ITerminalCompletionProvider, ...triggerCharacters: string[]): IDisposable;
@@ -29,6 +30,7 @@ export interface ITerminalCompletionService {
 
 /** One window owns the providers; every request still belongs to its original terminal prompt. */
 export class TerminalCompletionService extends Disposable implements ITerminalCompletionService {
+	declare readonly _serviceBrand: undefined;
 	private readonly registered = new Map<string, ITerminalCompletionProvider & { readonly controller: AbortController; }>();
 	get providers(): IterableIterator<ITerminalCompletionProvider> { return this.registered.values(); }
 	private readonly changed = this._register(new Emitter<void>());

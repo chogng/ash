@@ -18,7 +18,7 @@ import { BufferMarkCapability } from '../../../../../../platform/terminal/common
 import { TestConfigurationService } from '../../../../../services/configuration/test/common/testServices.js';
 import '../../../common/terminalConfiguration.js';
 
-const menus: IContextMenuService = { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { assert.fail('Unexpected command menu'); }, hideContextMenu() { } };
+const menus: IContextMenuService = { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { assert.fail('Unexpected command menu'); }, hideContextMenu() { } };
 
 function rendererBoundary(lifetime: DisposableStore) {
 	const created: { marker: IMarker; trimmed: Emitter<void>; render: Emitter<HTMLElement>; disposed: boolean; element?: HTMLElement; options?: IDecorationOptions; }[] = [];

@@ -50,6 +50,7 @@ function setup(resources: DisposableStore): {
 	services.registerInstance(INotificationService, resources.add(new TestNotificationService()));
 	const opened: unknown[] = [];
 	services.registerInstance(IPreferencesService, {
+		_serviceBrand: undefined,
 		openSettings: async options => { opened.push(options); },
 		openUserSettings: async () => { assert.fail('Expected the graphical model category'); },
 		openGlobalKeybindingSettings: async () => { assert.fail('Expected the graphical model category'); },

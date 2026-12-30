@@ -7,6 +7,7 @@ export const IConversationTaskResults = createServiceIdentifier<IConversationTas
 
 /** The Agent Window can supply asynchronous results to each open Chat or Code pane. */
 export interface IConversationTaskResults {
+	readonly _serviceBrand: undefined;
 	readonly workerSessions: IObservable<ReadonlySet<string>>;
 	watch(sessionId: string, threadId: string, receive: (results: readonly IChatListItem[]) => void): IDisposable;
 }

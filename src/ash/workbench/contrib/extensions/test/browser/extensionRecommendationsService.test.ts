@@ -19,7 +19,7 @@ test('recommendations index open language support once and keep it scoped to eac
 	const editorModels = { ...modelEvents, getModels: () => { modelReads++; return models; } };
 	const fileModels = { ...modelEvents, getModels: () => { modelReads++; return []; } };
 	type Services = ConstructorParameters<typeof ExtensionRecommendationsService>;
-	const configs = { onDidChangeExtensionsConfigs: Event.None, getExtensionsConfigs: async () => [], refresh() { } };
+	const configs = { _serviceBrand: undefined, onDidChangeExtensionsConfigs: Event.None, getExtensionsConfigs: async () => [], refresh() { } };
 	const editors = { onDidActiveEditorChange: Event.None, onDidVisibleEditorsChange: Event.None, visibleEditors: [] };
 	const languages = { onDidChange: Event.None, getLanguageName: () => 'TypeScript' };
 	const languageFeatures = { hoverProvider: { onDidChange: Event.None, has: (model: typeof models[number]) => { providerChecks++; return model === models[0]; } } };

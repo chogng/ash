@@ -72,6 +72,7 @@ export function mentionedBots(text: string, names: readonly string[]): string[] 
 
 /** Only this window's user can request a local role. Shared names never resolve to instructions or credentials. */
 export class Discussions extends Disposable {
+	declare readonly _serviceBrand: undefined;
 	readonly channels: IChannelService | undefined;
 	readonly canCall: boolean;
 	private readonly changed = this._register(new Emitter<void>());

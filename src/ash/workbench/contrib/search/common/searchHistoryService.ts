@@ -11,6 +11,7 @@ export interface ISearchHistoryValues {
 }
 
 export interface ISearchHistoryService {
+	readonly _serviceBrand: undefined;
 	readonly onDidClearHistory: Event<void>;
 	load(): ISearchHistoryValues;
 	save(history: ISearchHistoryValues): void;
@@ -21,6 +22,7 @@ export const ISearchHistoryService = createServiceIdentifier<ISearchHistoryServi
 
 /** Workspace-scoped history; the inputs own navigation and drafts. */
 export class SearchHistoryService extends Disposable implements ISearchHistoryService {
+	declare readonly _serviceBrand: undefined;
 	public static readonly SEARCH_HISTORY_KEY = 'workbench.search.history';
 	private readonly clearEmitter = this._register(new Emitter<void>());
 	public readonly onDidClearHistory = this.clearEmitter.event;

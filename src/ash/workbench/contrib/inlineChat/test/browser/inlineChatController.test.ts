@@ -21,6 +21,7 @@ test('Registered inlineChat.start opens the zone and Escape closes it without se
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
 	using services = new InstantiationService();
 	services.registerInstance(IInlineChatSessionService, {
+		_serviceBrand: undefined,
 		async request() { throw new Error('Unexpected request'); },
 		async open() { }, async askInChat() { },
 	});
@@ -50,6 +51,7 @@ test('The editor affordance follows the selection and opens Inline Chat', async 
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
 	using services = new InstantiationService();
 	services.registerInstance(IInlineChatSessionService, {
+		_serviceBrand: undefined,
 		async request() { throw new Error('Unexpected request'); },
 		async open() { }, async askInChat() { },
 	});
@@ -78,6 +80,7 @@ test('Inline Chat previews a selection, applies on Keep and supports undo', asyn
 	editor.layout({ width: 700, height: 600 });
 	editor.setSelection(new Selection(1, 11, 1, 12));
 	const sessions: IInlineChatSessionService = {
+		_serviceBrand: undefined,
 		async request(input) {
 			assert.deepEqual([input.before, input.selection, input.after, input.prompt], ['const a = ', '1', ';', 'increment']);
 			return { replacement: '2' };
@@ -105,6 +108,7 @@ test('Inline Chat cancels stale proposals when the document changes', async () =
 	editor.layout({ width: 700, height: 600 });
 	let canceled = false;
 	using controller = new InlineChatController(editor, {
+		_serviceBrand: undefined,
 		async request(input, _thread, token) {
 			assert.equal(input.selection, '');
 			token.onCancellationRequested(() => canceled = true);

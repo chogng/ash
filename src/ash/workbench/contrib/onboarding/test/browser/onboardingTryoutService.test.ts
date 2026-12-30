@@ -22,6 +22,7 @@ suite('OnboardingTryoutService', () => {
 		let shown = 0;
 		services.registerInstance(ICommandService, commands);
 		services.registerInstance(IOnboardingScenarioService, {
+			_serviceBrand: undefined,
 			onDidChangeNudges: Event.None,
 			shouldShowNudge() { return false; },
 			hasBeenShown() { return false; },
@@ -33,6 +34,7 @@ suite('OnboardingTryoutService', () => {
 		});
 		services.registerInstance(IViewsService, { openView: async () => undefined, focusView: async () => false, getViewWithId: () => undefined } as unknown as IViewsService);
 		services.registerInstance(IDialogService, {
+			_serviceBrand: undefined,
 			onWillShowDialog: Event.None,
 			onDidShowDialog: Event.None,
 			about: async () => { throw new Error('Unexpected about dialog'); },

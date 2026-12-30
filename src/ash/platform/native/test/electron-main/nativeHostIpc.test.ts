@@ -67,6 +67,7 @@ test('the Main color channel exposes only its named read and change event withou
 	using changes = new Emitter<IColorScheme>();
 	const scheme = { dark: false, highContrast: true };
 	const channel = colorSchemeChannel({
+		_serviceBrand: undefined,
 		onDidChangeColorScheme: changes.event,
 		getColorScheme: () => scheme,
 		getBackgroundColor: () => { throw new Error('Unexpected background read'); },

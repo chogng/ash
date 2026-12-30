@@ -27,7 +27,6 @@ import { AccessibilitySupport, IAccessibilityService } from '../../../../platfor
 import { darkColorTheme } from '../../../../platform/theme/common/colorTheme.js';
 import { type TextEditorContributionContext } from '../../../browser/editorExtensions.js';
 import { IInstantiationService, createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 
 const { CodeEditorWidget } = await import('../../../browser/widget/codeEditor/codeEditorWidget.js');
 const { createTestCodeEditor } = await import('../testCodeEditor.js');
@@ -40,6 +39,7 @@ const { EditorWorker } = await import('../../../common/services/editorWebWorker.
 await import('../../../contrib/inPlaceReplace/browser/inPlaceReplace.js');
 
 const enabledAccessibilityService: IAccessibilityService = {
+	_serviceBrand: undefined,
 	onDidChangeScreenReaderOptimized: EditorEvent.None,
 	onDidChangeReducedMotion: EditorEvent.None,
 	onDidChangeReducedTransparency: EditorEvent.None,
@@ -351,12 +351,13 @@ test('CodeEditorWidget owns configured resources and deferred controllers across
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
 	using model = new TextModel('alpha');
 	const events: string[] = [];
-	const modelService = createServiceIdentifier<TextModel>('test.editor.model');
+	interface ModelService { readonly _serviceBrand: undefined; readonly model: TextModel; }
+	const modelService = createServiceIdentifier<ModelService>('test.editor.model');
 	class Controller extends Disposable {
-		constructor(context: TextEditorContributionContext, @IInstantiationService services: IInstantiationService, @modelService providedModel: TextModel) {
+		constructor(context: TextEditorContributionContext, @IInstantiationService services: IInstantiationService, @modelService providedModel: ModelService) {
 			super();
 			assert.equal(services, context.instantiationService);
-			assert.equal(providedModel, model);
+			assert.equal(providedModel.model, model);
 			assert.equal(context.editor.getModel(), model);
 			assert.equal(context.view.domNode.domNode.isConnected, true);
 			events.push('create');
@@ -372,14 +373,14 @@ test('CodeEditorWidget owns configured resources and deferred controllers across
 				instantiation: EditorContributionInstantiation.Lazy,
 				configure: context => {
 					events.push('configure');
-					context.provideService(modelService, context.model);
+					context.provideService(modelService, { _serviceBrand: undefined, model: context.model });
 					context.register(toDisposable(() => events.push('dispose configuration')));
 				},
 				install: context => {
 					if (context.kind !== 'text') return;
 					events.push('install');
 					context.register(toDisposable(() => events.push('dispose installation')));
-					return context.instantiationService.createInstance(new SyncDescriptor(Controller), context);
+					return context.instantiationService.createInstance(Controller, context);
 				},
 			}],
 		});

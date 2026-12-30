@@ -15,6 +15,7 @@ import { SessionsSearchPicker } from './searchPicker.js';
 import type { SearchResult, SearchTarget } from './searchModel.js';
 
 export interface ISessionsSearchService {
+	readonly _serviceBrand: undefined;
 	registerSource(results: IObservable<readonly SearchResult[]>, refresh?: () => Promise<void>): IDisposable;
 	show(): Promise<void>;
 	focus(): void;
@@ -24,6 +25,7 @@ export const ISessionsSearchService = createServiceIdentifier<ISessionsSearchSer
 
 /** One independent search surface per Sessions window, disposed with that window's service scope. */
 export class SessionsSearchService extends Disposable implements ISessionsSearchService {
+	declare readonly _serviceBrand: undefined;
 	private readonly active = this._register(new MutableDisposable<SessionsSearchPicker>());
 	private readonly sources = observableValue<readonly { results: IObservable<readonly SearchResult[]>; refresh?: () => Promise<void>; }[]>(this, []);
 	private readonly sourceResults = derived(reader => this.sources.read(reader).flatMap(source => source.results.read(reader)));

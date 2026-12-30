@@ -333,6 +333,7 @@ services.registerInstance(IEditorService, {
 } as unknown as IEditorService);
 services.registerInstance(INotificationService, { info: (message: string) => { notifications.push(message); }, error: (error: unknown) => { notifications.push(String(error)); } } as unknown as INotificationService);
 services.registerInstance(IKeybindingService, {
+	_serviceBrand: undefined,
 	inChordMode: false, onDidUpdateKeybindings: Event.None,
 	getKeybindings: () => [], enableKeybindingHoldMode: () => undefined, registerSchemaContribution: () => Disposable.None,
 	resolveKeybinding() { throw new Error('No keybinding in this fixture'); },
@@ -357,13 +358,14 @@ const host: IWorkbenchHost = {
 			remotes: [{ name: 'origin', identity: { provider: 'github', host: 'github.com', owner: 'team', repository: 'repo' } }],
 		}],
 	},
-	events: { subscribe: listener => accountChanged.event(() => listener({ method: 'account/updated', params: { account: { revision: '2', accounts: [] } } })) },
+	events: { _serviceBrand: undefined, subscribe: listener => accountChanged.event(() => listener({ method: 'account/updated', params: { account: { revision: '2', accounts: [] } } })) },
 };
 const scope: ISessionProviderScope = {
 	providerId: 'fixture', services: { host } as unknown as ISessionProviderServices, thread: host.thread,
 	identity: value => value, backendIdentity: value => value, assertCurrent() { },
 };
 services.registerInstance(ISessionProviderScopeService, {
+	_serviceBrand: undefined,
 	onDidChange: changed.event, onDidChangeScopes: Event.None, getScopes: () => [scope],
 	getScope: () => scope, getProviderScope: () => scope, createScope: () => services.createChild(),
 });

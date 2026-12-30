@@ -25,6 +25,7 @@ interface Selection {
 
 export const IDesignSystemContextService = createServiceIdentifier<IDesignSystemContextService>('designSystemContextService');
 export interface IDesignSystemContextService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeChoice: Event<void>;
 	/** Undefined follows the personal default. An empty array explicitly opts out. */
 	choice(target: DesignSystemTarget): DesignSystemChoice;
@@ -65,13 +66,14 @@ export function selectedSystems(catalog: DesignSystemCatalog, choice: DesignSyst
 
 /** Store only the user's choice. Capabilities stay in this window and bind to the first host turn that uses them. */
 export class DesignSystemContextService extends Disposable implements IDesignSystemContextService {
+	declare readonly _serviceBrand: undefined;
 	private readonly grants = new LRUCache<string, Selection>(64);
 	private readonly approved = new LRUCache<string, readonly CanvasLibrary[]>(64);
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChangeChoice = this.changed.event;
 
 	constructor(
-		@IDesignSystemService private readonly profiles: Pick<IDesignSystemService, 'catalog' | 'load'>,
+		@IDesignSystemService private readonly profiles: Pick<IDesignSystemService, '_serviceBrand' | 'catalog' | 'load'>,
 		@IStorageService private readonly storage: IStorageService,
 	) {
 		super();

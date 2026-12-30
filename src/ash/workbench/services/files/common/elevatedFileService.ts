@@ -7,6 +7,7 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
  * Current providers support create-or-replace only: existing files require a revision, new targets must be absent.
  */
 export interface IElevatedFileService {
+	readonly _serviceBrand: undefined;
 	isSupported(resource: URI): boolean;
 	writeFileElevated(resource: URI, value: VSBuffer, options?: IFileWriteOptions, signal?: AbortSignal): Promise<IFileWriteResult>;
 }

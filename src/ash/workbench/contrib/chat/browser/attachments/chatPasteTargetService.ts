@@ -5,6 +5,7 @@ import type { IChatPasteTarget, IChatPasteTargetService } from '../chat.js';
 
 /** Window-local routing only; targets and their draft models belong to their composers. */
 export class ChatPasteTargetService extends AbstractDisposable implements IChatPasteTargetService {
+	declare readonly _serviceBrand: undefined;
 	private readonly targets = new Map<string, IChatPasteTarget>();
 
 	public registerTarget(inputUri: URI, target: IChatPasteTarget): IDisposable {

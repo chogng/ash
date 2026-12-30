@@ -21,6 +21,7 @@ function status(report: WorkflowReport): string {
 }
 
 export class ConversationTaskResults implements IConversationTaskResults {
+	declare readonly _serviceBrand: undefined;
 	readonly workerSessions;
 
 	constructor(

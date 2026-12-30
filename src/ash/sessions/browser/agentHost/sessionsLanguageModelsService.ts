@@ -5,6 +5,7 @@ import { ISessionProviderScopeService } from '../../../workbench/contrib/session
 
 /** Window model commands follow selection; each retained conversation borrows its own host catalog. */
 export class SessionsLanguageModelsService extends Disposable implements ILanguageModelsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly listeners = this._register(new DisposableStore());
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChangeModels = this.changed.event;

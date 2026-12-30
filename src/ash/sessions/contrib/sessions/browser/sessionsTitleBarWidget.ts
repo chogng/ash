@@ -80,11 +80,11 @@ export class SessionsTitleBarContribution extends Disposable {
 		@IActionViewItemService items: IActionViewItemService,
 		@ILayoutService layout: ILayoutService,
 		@IContextKeyService contextKeys: IContextKeyService,
-		@ISessionsService sessions: Pick<ISessionsService, 'codeHost'>,
-		@ICustomViewService customViews: Pick<ICustomViewService, 'activeCustomView'>,
+		@ISessionsService sessions: Pick<ISessionsService, '_serviceBrand' | 'codeHost'>,
+		@ICustomViewService customViews: Pick<ICustomViewService, '_serviceBrand' | 'activeCustomView'>,
 		@IChatListCatalog catalog: IChatListCatalog,
-		@ISessionsConversationService conversation: Pick<ISessionsConversationService, 'hasDesktopChatSource'>,
-		@IBlockedSessionsIndicatorService indicator: Pick<IBlockedSessionsIndicatorService, 'blockedSessions'>,
+		@ISessionsConversationService conversation: Pick<ISessionsConversationService, '_serviceBrand' | 'hasDesktopChatSource'>,
+		@IBlockedSessionsIndicatorService indicator: Pick<IBlockedSessionsIndicatorService, '_serviceBrand' | 'blockedSessions'>,
 	) {
 		super();
 		const mode = observableFromEvent(this, contextKeys.onDidChangeContext, () => getAgentWindowMode(contextKeys));

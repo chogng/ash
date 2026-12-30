@@ -5,6 +5,7 @@ import type { IImageEditorService, ImageEditorProvider, ImageEditorOptions, Imag
 import type { VSBuffer } from '../../../../base/common/buffer.js';
 
 export abstract class ImageEditorService extends Disposable implements IImageEditorService {
+	declare readonly _serviceBrand: undefined;
 	private readonly providers = new Map<string, ImageEditorProvider & { readonly dispose: () => void; }>();
 	private attachmentHandler: { readonly canAttach: () => boolean; readonly run: (capture: ImageEditorCapture) => Promise<void>; readonly lifetime: AbortController; } | undefined;
 	private readonly changed = this._register(new Emitter<void>());

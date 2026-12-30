@@ -95,8 +95,8 @@ export class SettingsEditor extends EditorPane implements IEditorPane {
 
 	constructor(
 		@IConfigurationService configurationService: IConfigurationService,
-		@IContextMenuService contextMenuProvider: IContextMenuProvider,
-		@IContextViewService contextViewProvider: IContextViewProvider,
+		@IContextMenuService contextMenuProvider: IContextMenuService,
+		@IContextViewService contextViewProvider: IContextViewService,
 		@ILocalizationService localizationService: ILocalizationService,
 		@ILanguagePackService private readonly languagePackService: ILanguagePackService,
 		@IPreferencesService private readonly preferencesService: IPreferencesService,

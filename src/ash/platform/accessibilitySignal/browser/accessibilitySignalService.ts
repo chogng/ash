@@ -237,6 +237,7 @@ export class AccessibilitySignal {
 }
 
 export interface IAccessibilitySignalService {
+	readonly _serviceBrand: undefined;
 	playSignal(signal: AccessibilitySignal): Promise<void>;
 	/** The caller stops its loop by disposing the returned handle. */
 	playSignalLoop(signal: AccessibilitySignal, milliseconds: number): IDisposable;
@@ -253,6 +254,7 @@ interface Playback {
 
 /** Window-scoped audio and announcements; configuration and screen-reader state remain with their services. */
 export class AccessibilitySignalService extends Disposable implements IAccessibilitySignalService {
+	declare readonly _serviceBrand: undefined;
 	private readonly audioResources = this._register(new DisposableStore());
 	private readonly loops = this._register(new DisposableMap<number, RunOnceScheduler>());
 	private readonly loopCounts = new Map<AccessibilitySignal, number>();

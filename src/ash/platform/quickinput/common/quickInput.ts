@@ -204,6 +204,7 @@ export interface IInputOptions {
 
 /** Creates Quick Input controllers hosted by one Workbench window. */
 export interface IQuickInputService {
+	readonly _serviceBrand: undefined;
 	readonly quickAccess: IQuickAccessController;
 	readonly onShow: Event<void>;
 	readonly onHide: Event<void>;

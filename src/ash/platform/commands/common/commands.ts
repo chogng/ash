@@ -131,6 +131,7 @@ function normalizeCommandDefinition(command: CommandDefinition): CommandDefiniti
 export const CommandsRegistry = new CommandRegistry();
 
 export interface ICommandService {
+	readonly _serviceBrand: undefined;
 	readonly onWillExecuteCommand: Event<ICommandEvent>;
 	readonly onDidExecuteCommand: Event<ICommandEvent>;
 	executeCommand<T = unknown>(

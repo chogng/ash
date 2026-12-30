@@ -85,6 +85,7 @@ export { WebAppServerUnavailableError };
 export function createDisconnectedRendererApi(isAvailable = false): IWorkbenchHost {
 	const appServer = createDisconnectedAppServerApi(unavailableOperation, isAvailable);
 	return {
+		_serviceBrand: undefined,
 		appServer,
 		accounts: createDisconnectedAccountApi(unavailableOperation),
 		completions: createDisconnectedAgentHostInputCompletionService(),
@@ -105,13 +106,14 @@ export function createDisconnectedRendererApi(isAvailable = false): IWorkbenchHo
 		syntax: createDisconnectedSyntaxApi(unavailableOperation),
 		language: createDisconnectedLanguageApi(unavailableOperation),
 		languageServers: createDisconnectedLanguageServerService(unavailableOperation),
-		extensionBackend: { request: () => unavailableOperation('extensionBackend.request') },
+		extensionBackend: { _serviceBrand: undefined, request: () => unavailableOperation('extensionBackend.request') },
 		fileSearch: createDisconnectedFileSearchApi(unavailableOperation),
 		contentSearch: createDisconnectedContentSearchApi(unavailableOperation),
 		contentSearchConfiguration: createDisconnectedContentSearchConfigurationApi(unavailableOperation),
 		terminal: new DisconnectedTerminalProcessService(unavailableOperation, appServer),
-		projects: { addSession: () => unavailableOperation('project/session/link'), moveSession: (_id, _from, to) => unavailableOperation(to ? 'project/session/link' : 'project/session/unlink'), moveExternalConversation: () => unavailableOperation('project/conversation/membership'), onDidChange: Event.None, list: () => unavailableOperation('project/list'), read: () => unavailableOperation('project/read'), create: () => unavailableOperation('project/create'), update: () => unavailableOperation('project/details/update'), setAppearance: () => unavailableOperation('project/appearance/update'), archive: () => unavailableOperation('project/archive'), restore: () => unavailableOperation('project/restore'), remove: () => unavailableOperation('project/delete') },
+		projects: { _serviceBrand: undefined, addSession: () => unavailableOperation('project/session/link'), moveSession: (_id, _from, to) => unavailableOperation(to ? 'project/session/link' : 'project/session/unlink'), moveExternalConversation: () => unavailableOperation('project/conversation/membership'), onDidChange: Event.None, list: () => unavailableOperation('project/list'), read: () => unavailableOperation('project/read'), create: () => unavailableOperation('project/create'), update: () => unavailableOperation('project/details/update'), setAppearance: () => unavailableOperation('project/appearance/update'), archive: () => unavailableOperation('project/archive'), restore: () => unavailableOperation('project/restore'), remove: () => unavailableOperation('project/delete') },
 		assets: {
+			_serviceBrand: undefined,
 			getCatalog: () => unavailableOperation('asset/catalog'),
 			updateEntry: () => unavailableOperation('asset/catalog/update'),
 			createCollection: () => unavailableOperation('asset/collection/create'),
@@ -120,7 +122,7 @@ export function createDisconnectedRendererApi(isAvailable = false): IWorkbenchHo
 			getVersion: () => unavailableOperation('asset/version'),
 			readVersion: () => unavailableOperation('asset/read'),
 		},
-		testing: { onDidUpdate: Event.None, onDidDisconnect: Event.None, discover: unavailableOperation, run: unavailableOperation, prepareDebug: unavailableOperation, read: unavailableOperation, cancel: unavailableOperation, release: unavailableOperation },
+		testing: { _serviceBrand: undefined, onDidUpdate: Event.None, onDidDisconnect: Event.None, discover: unavailableOperation, run: unavailableOperation, prepareDebug: unavailableOperation, read: unavailableOperation, cancel: unavailableOperation, release: unavailableOperation },
 		events: createDisconnectedServerEventApi(),
 		connectors: createDisconnectedConnectorApi(unavailableOperation),
 		plugins: createDisconnectedPluginManagementApi(unavailableOperation),

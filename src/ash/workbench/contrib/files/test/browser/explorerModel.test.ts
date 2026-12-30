@@ -172,7 +172,7 @@ test('Explorer drag policy moves a selection once, copies without overwrite, and
 		error => errors.push(error), items => items, files, workspace, configuration,
 		{ confirm: async () => ({ confirmed }) } as unknown as IDialogService,
 		{ hasValidBasename: async (_uri, name) => name !== '..' } as IPathService,
-		{ withProgress: (_options, task) => task({ report() { } }) },
+		{ _serviceBrand: undefined, withProgress: (_options, task) => task({ report() { } }) },
 		{ move: async (source, target) => { await files.rename(source, target, 'error'); return true; } } as IWorkingCopyFileService,
 		services,
 	);

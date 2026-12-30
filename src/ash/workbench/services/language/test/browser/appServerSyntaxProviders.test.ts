@@ -20,6 +20,7 @@ test('Frontend tokens remain independent of App Server diagnostics, symbols, fol
 	let workerCalls = 0;
 	const closed: string[] = [];
 	using providers = new AppServerSyntaxProviders(languages, {
+		_serviceBrand: undefined,
 		isAvailable: true, onDidChangeConnection: Event.None,
 		query: async () => { throw new Error('TextMate providers must not query the shared tree'); },
 		generation: 1,
@@ -116,6 +117,7 @@ test('App Server parser sessions follow each model revision and release independ
 	const updated: { documentId: string; previousRevision: number; revision: number; text: string; }[] = [];
 	const closed: string[] = [];
 	using providers = new AppServerSyntaxProviders(languages, {
+		_serviceBrand: undefined,
 		isAvailable: true, onDidChangeConnection: Event.None,
 		query: async () => { throw new Error('TextMate providers must not query the shared tree'); },
 		generation: 1,
@@ -166,6 +168,7 @@ test('Selection-only parser sessions close with their editor model', async () =>
 	const selected: { documentId: string; revision: number; text: string; }[] = [];
 	const closed: string[] = [];
 	using providers = new AppServerSyntaxProviders(languages, {
+		_serviceBrand: undefined,
 		isAvailable: true, onDidChangeConnection: Event.None,
 		query: async () => { throw new Error('TextMate providers must not query the shared tree'); },
 		generation: 1,
@@ -198,6 +201,7 @@ test('oversized intermediate revisions reopen from the current bounded snapshot'
 	const opened: string[] = [];
 	let updates = 0;
 	using providers = new AppServerSyntaxProviders(languages, {
+		_serviceBrand: undefined,
 		isAvailable: true, onDidChangeConnection: Event.None,
 		query: async () => { throw new Error('TextMate providers must not query the shared tree'); },
 		generation: 1,

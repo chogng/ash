@@ -4,7 +4,7 @@ import type { IAgentDecisionsRequest, IAgentDecisionsResult } from './agentDecis
 import type { IConfigurationService } from '../../configuration/common/configuration.js';
 import type { IPlaywrightService } from '../../browserView/common/playwrightService.js';
 import type { IBrowserViewOwner, IBrowserViewNetwork } from '../../browserView/common/browserView.js';
-import type { Event } from '../../../base/common/event.js';
+import { Event } from '../../../base/common/event.js';
 import { createServiceIdentifier } from '../../instantiation/common/instantiation.js';
 import type * as Agent from './agent.js';
 import type { IProjectService } from '../../projects/common/projectService.js';
@@ -61,6 +61,7 @@ import type { ITestExecutionService } from '../../testing/common/testExecutionSe
 
 /** Domain capabilities borrowed from one backend connection. The runtime owns their lifetime and recovery. */
 export interface IAgentConnection {
+	readonly _serviceBrand: undefined;
 	/** Optional host capability for one-off classification outside a conversation. */
 	askDecisions?(request: IAgentDecisionsRequest, token: CancellationToken): Promise<IAgentDecisionsResult>;
 	readonly browserHost?: IAgentBrowserHostConnection;
@@ -158,6 +159,7 @@ export interface IAgentCanvasOpenRequest {
 }
 
 export interface IAgentSessionService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeSession: Event<Agent.AgentSessionChange>;
 	readonly onDidDeleteSession: Event<Agent.SessionId>;
 	/** Collects process logs from the runtime owning this Session, using connection-owned resources. */
@@ -212,6 +214,7 @@ export interface IAgentSessionService {
 }
 
 export interface IAgentThreadService {
+	readonly _serviceBrand: undefined;
 	setRecapPresence?(params: Agent.SessionMutationParams & { readonly threadId: string; readonly surface: string; readonly focused: boolean | null; }): Promise<void>;
 	generateActivityTitle?(params: { readonly sessionId: string; readonly threadId: string; readonly turnId: string; readonly toolItemIds: readonly string[]; readonly locale: string; }): Promise<{ active: string; completed: string; } | undefined>;
 	generateRecap?(params: Agent.SessionMutationParams & { readonly threadId: string; }): Promise<string>;
@@ -299,6 +302,7 @@ export class AgentThreadNotFoundError extends Error { }
 export class AgentQueueConflictError extends Error { }
 
 export interface IAgentTurnService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeQueue: Event<{ readonly sessionId: string; readonly threadId?: string; } | void>;
 	enqueue(params: Agent.QueueEnqueueParams, signal?: AbortSignal): Promise<Agent.QueuedMessage>;
 	listQueued(params: Agent.QueueListParams): Promise<Agent.QueueListResult>;
@@ -320,10 +324,11 @@ export const IAgentThreadService = createServiceIdentifier<IAgentThreadService>(
 
 export const IAgentTurnService = createServiceIdentifier<IAgentTurnService>('agentTurnService');
 
-/** Optional connection-owned agent media capability. Chat owns its UI; Core owns transcript/task facts. */
-export const IAgentVoiceService = createServiceIdentifier<IAgentVoiceService | undefined>('agentVoiceService');
+/** The connection owns voice media. Chat owns the UI and Core owns transcripts and tasks. */
+export const IAgentVoiceService = createServiceIdentifier<IAgentVoiceService>('agentVoiceService');
 
 export interface IAgentVoiceService {
+	readonly _serviceBrand: undefined;
 	readonly isAvailable: boolean;
 	readonly state: Agent.AgentVoiceSessionState | undefined;
 	readonly onDidChange: Event<void>;
@@ -357,9 +362,31 @@ export interface IAgentBrowserHostScope {
 
 /** Host-owned discovery; the input editor owns presentation, edits and context admission. */
 export interface IAgentHostInputCompletionService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeConnection: Event<void>;
 	getAllTriggerCharacters?(): readonly string[];
 	getTriggerCharacters(sessionId?: string, draftProviderId?: string): readonly string[];
 	complete(request: Agent.AgentHostInputCompletionRequest, signal: AbortSignal, draftProviderId?: string): Promise<readonly Agent.AgentHostInputCompletionItem[]>;
 }
 export const IAgentHostInputCompletionService = createServiceIdentifier<IAgentHostInputCompletionService>('agentHostInputCompletionService');
+
+async function unavailable(): Promise<never> {
+	throw new Error('Voice chat is unavailable on this host');
+}
+
+export const NullAgentVoiceService: IAgentVoiceService = {
+	_serviceBrand: undefined,
+	isAvailable: false,
+	state: undefined,
+	onDidChange: Event.None,
+	onDidRequestTask: Event.None,
+	getOptions: async () => [],
+	start: unavailable,
+	stop: async () => { },
+	interrupt: async () => { },
+	setMuted: async () => { },
+	setInputMode: async () => { },
+	pttDown: async () => { },
+	pttUp: async () => { },
+	rejectTask: async () => { },
+};

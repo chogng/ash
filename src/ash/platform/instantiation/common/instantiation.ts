@@ -1,8 +1,21 @@
 import type { DisposableStore, IDisposable } from '../../../base/common/lifecycle.js';
-import type { Constructor, SyncDescriptor } from './descriptors.js';
+import type { SyncDescriptor0 } from './descriptors.js';
 import type { ServiceCollection } from './serviceCollection.js';
 import type { InstantiationService } from './instantiationService.js';
 import type { InstantiationType } from './extensions.js';
+
+export type BrandedService = { _serviceBrand: undefined; };
+
+/** A constructor with fixed instance arguments followed by injected services. */
+export interface IConstructorSignature<T, Args extends any[] = []> {
+	new <Services extends BrandedService[]>(...args: [...Args, ...Services]): T;
+}
+
+/** The arguments supplied by the caller before constructor injection. */
+export type GetLeadingNonServiceArgs<TArgs extends any[]> =
+	TArgs extends [] ? []
+	: TArgs extends [...infer TFirst, BrandedService] ? GetLeadingNonServiceArgs<TFirst>
+	: TArgs;
 
 /** A typed service key that also declares a constructor dependency. */
 export interface ServiceIdentifier<T> {
@@ -13,7 +26,6 @@ export interface ServiceIdentifier<T> {
 
 const identifiers = new Map<string, ServiceIdentifier<unknown>>();
 const constructorDependencies = new WeakMap<Function, Map<number, ServiceIdentifier<unknown>>>();
-
 
 /** Creates a stable typed service key. Export and reuse the returned value. */
 export function createServiceIdentifier<T>(id: string): ServiceIdentifier<T> {
@@ -76,7 +88,10 @@ export namespace _util {
 
 /** The service scope used by commands, contributions, and views. */
 export interface IInstantiationService extends ServicesAccessor, IDisposable {
-	createInstance<T>(descriptor: SyncDescriptor<T> | Constructor<T>, ...dynamicArguments: unknown[]): T;
+	readonly _serviceBrand: undefined;
+
+	createInstance<T>(descriptor: SyncDescriptor0<T>): T;
+	createInstance<Ctor extends new (...args: any[]) => unknown, R extends InstanceType<Ctor>>(ctor: Ctor, ...args: GetLeadingNonServiceArgs<ConstructorParameters<Ctor>>): R;
 	createChild(services?: ServiceCollection, store?: DisposableStore): InstantiationService;
 	invokeFunction<R, TArguments extends unknown[]>(fn: (accessor: ServicesAccessor, ...args: TArguments) => R, ...args: TArguments): R;
 }

@@ -154,6 +154,7 @@ test('Remote connection manager reports catalog mutation failures', async () => 
 });
 
 class TestRemoteConnectionService implements IRemoteConnectionApi {
+	declare readonly _serviceBrand: undefined;
 	readonly available = true;
 	readonly saved: RemoteConnectionDefinition[] = [];
 	readonly updated: [string, RemoteConnectionDefinition][] = [];
@@ -180,6 +181,7 @@ class TestRemoteConnectionService implements IRemoteConnectionApi {
 }
 
 class TestQuickInputService implements IQuickInputService {
+	declare readonly _serviceBrand: undefined;
 	readonly pick = quickInputServiceTestControls.pick;
 	readonly quickAccess = quickInputServiceTestControls.quickAccess;
 	readonly onShow = quickInputServiceTestControls.onShow;
@@ -270,6 +272,7 @@ class TestQuickPick<TItem extends IQuickPickItem> implements IQuickPick<TItem> {
 }
 
 class TestDialogService implements IDialogService {
+	declare readonly _serviceBrand: undefined;
 	readonly onWillShowDialog = Event.None;
 	readonly onDidShowDialog = Event.None;
 	readonly messages: IMessageDialogOptions[] = [];

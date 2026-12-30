@@ -16,6 +16,7 @@ export interface BrowserDownload {
 }
 export interface BrowserDownloadState { readonly directory: string; readonly items: readonly BrowserDownload[]; }
 export interface IBrowserDownloadService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	getState(): Promise<BrowserDownloadState>;
 	configure(directory: string, ask: boolean): Promise<void>;

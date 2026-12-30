@@ -83,6 +83,7 @@ export interface ModelEvaluationCaller {
 }
 
 export interface IModelEvaluationTools {
+	readonly _serviceBrand: undefined;
 	execute(caller: ModelEvaluationCaller, operation: ModelEvaluationOperation, signal: AbortSignal): Promise<unknown>;
 }
 

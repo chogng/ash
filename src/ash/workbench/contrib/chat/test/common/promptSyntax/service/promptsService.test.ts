@@ -21,6 +21,7 @@ const catalog: SkillCatalog = { generation: 3, skills: [{ id, contentDigest: dig
 const instructions = '---\r\nname: review\r\n---\r\n# Review\r\nKeep the exact file.\r\n';
 
 class Backend extends Disposable implements IAppServerSkillApi {
+	declare readonly _serviceBrand: undefined;
 	readonly changed = this._register(new Emitter<void>());
 	readonly onDidChangeSkills = this.changed.event;
 	readonly calls: unknown[] = [];
@@ -33,7 +34,7 @@ class Backend extends Disposable implements IAppServerSkillApi {
 
 test('Prompt discovery is metadata-only and reading pins source, digest and Session', async () => {
 	using backend = new Backend();
-	using prompts = new PromptsService(backend, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	using prompts = new PromptsService(backend, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	const [first] = await prompts.findAgentSkills(CancellationToken.None, 'first');
 	const [second] = await prompts.findAgentSkills(CancellationToken.None, 'second');
 	assert.notEqual(first.uri.toString(), second.uri.toString());
@@ -46,7 +47,7 @@ test('Prompt discovery is metadata-only and reading pins source, digest and Sess
 
 test('Prompt management uses the same discovered URIs and backend revision authority', async () => {
 	using backend = new Backend();
-	using prompts = new PromptsService(backend, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	using prompts = new PromptsService(backend, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	const snapshot = await prompts.readSkillManagement('first');
 	const [skill] = await prompts.findAgentSkills(CancellationToken.None, 'first');
 	assert.equal(snapshot.catalog.skills[0].uri.toString(), skill.uri.toString());
@@ -56,7 +57,7 @@ test('Prompt management uses the same discovered URIs and backend revision autho
 
 test('management hides bundled skills by origin while exact references still resolve', async () => {
 	using backend = new Backend();
-	using prompts = new PromptsService(backend, { onDidChangeHooks: Event.None, list: async () => [] });
+	using prompts = new PromptsService(backend, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => [] });
 	const release = 'builtin:skill-source:ash-release';
 	const base = catalog.skills[0]!;
 	const mixed: SkillCatalog = {
@@ -79,8 +80,8 @@ test('management hides bundled skills by origin while exact references still res
 
 test('Prompt URIs from another window or a changed catalog cannot open instructions', async () => {
 	using backend = new Backend();
-	using prompts = new PromptsService(backend, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
-	using otherWindow = new PromptsService(backend, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	using prompts = new PromptsService(backend, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	using otherWindow = new PromptsService(backend, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	const [skill] = await prompts.findAgentSkills(CancellationToken.None, 'first');
 	await assert.rejects(otherWindow.parseNew(skill.uri), /not discovered/u);
 	await assert.rejects(prompts.parseNew(URI.file('/private/SKILL.md')), /not discovered/u);
@@ -91,7 +92,7 @@ test('Prompt URIs from another window or a changed catalog cannot open instructi
 
 test('Prompt discovery discards a reply completed after catalog invalidation', async () => {
 	using backend = new Backend();
-	using prompts = new PromptsService(backend, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	using prompts = new PromptsService(backend, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	const pending = new DeferredPromise<SkillCatalog>();
 	backend.list = () => pending.p;
 	const discovery = prompts.findAgentSkills(CancellationToken.None, 'first');
@@ -103,7 +104,7 @@ test('Prompt discovery discards a reply completed after catalog invalidation', a
 for (const reason of ['token', 'catalog', 'window'] as const) {
 	test(`Prompt body reading aborts and rejects a late reply after ${reason} cancellation`, async () => {
 		using backend = new Backend();
-		using prompts = new PromptsService(backend, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+		using prompts = new PromptsService(backend, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 		using cancellation = new CancellationTokenSource();
 		const pending = new DeferredPromise<string>();
 		let signal: AbortSignal | undefined;
@@ -132,7 +133,7 @@ test('Configure Skills opens the Extensions Skills pane without opening Settings
 test('Prompt relative references preserve source, pinned digest and Session and reject forged or escaping URIs', async () => {
 	using backend = new Backend();
 	backend.readTextResource = async (reference, path, signal, sessionId) => { backend.calls.push(['resource', reference, path, sessionId, signal.aborted]); return 'See [next](nested/checks.md).'; };
-	using prompts = new PromptsService(backend, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	using prompts = new PromptsService(backend, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	const [skill] = await prompts.findAgentSkills(CancellationToken.None, 'reference-session');
 	const root = await prompts.parseNew(skill.uri);
 	const child = root.body!.resolveFilePath('references/guide.md')!;
@@ -151,7 +152,7 @@ test('Prompt relative references preserve source, pinned digest and Session and 
 
 test('Prompt management re-reads the catalog when its own refresh publishes a change, without retrying mutation conflicts', async () => {
 	using backend = new Backend();
-	using prompts = new PromptsService(backend, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	using prompts = new PromptsService(backend, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	let reads = 0;
 	backend.read = async () => {
 		reads++;
@@ -171,7 +172,7 @@ test('Prompt management re-reads the catalog when its own refresh publishes a ch
 
 test('Prompt management bounds continuous invalidation and cannot rediscover after disposal', async () => {
 	using backend = new Backend();
-	using prompts = new PromptsService(backend, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	using prompts = new PromptsService(backend, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	let reads = 0;
 	backend.read = async () => { reads++; backend.changed.fire(); return { revision: 8, catalog, diagnostics: [] }; };
 	await assert.rejects(prompts.readSkillManagement(), isCancellationError);
@@ -185,7 +186,7 @@ test('Prompt management bounds continuous invalidation and cannot rediscover aft
 
 test('Skill enablement exposes a domain conflict with the displayed revision and does not overwrite a newer configuration', async () => {
 	using backend = new Backend();
-	using prompts = new PromptsService(backend, { onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
+	using prompts = new PromptsService(backend, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
 	let writes = 0;
 	backend.setEnabled = async () => { writes++; throw new AppServerRemoteError(-32031, 'ConfigRevisionConflict', { kind: 'ConfigRevisionConflict' }); };
 	await assert.rejects(prompts.setSkillEnablement(id, false, 7, 'session'), error => error instanceof SkillManagementConflictError && error.expectedRevision === 7 && /Refresh Skills/u.test(error.message));
@@ -207,6 +208,7 @@ test('Prompt Hook discovery preserves every Ash event, disabled declarations, le
 	assert.equal(HookEvents.length, 33);
 	const sessions: (string | undefined)[] = [];
 	using prompts = new PromptsService(backend, {
+		_serviceBrand: undefined,
 		onDidChangeHooks: changed.event,
 		list: async sessionId => { sessions.push(sessionId); return sources; },
 	});
@@ -232,6 +234,7 @@ for (const reason of ['token', 'configuration', 'window'] as const) {
 		const pending = new DeferredPromise<readonly HookSource[]>();
 		let reads = 0;
 		using prompts = new PromptsService(backend, {
+			_serviceBrand: undefined,
 			onDidChangeHooks: changed.event,
 			list: () => { reads++; return pending.p; },
 		});
@@ -254,7 +257,7 @@ test('Prompt service requires its Hook backend registration before creating subs
 	services.registerInstance(IAppServerSkillApi, backend);
 	assert.throws(() => services.createInstance(PromptsService), /Unknown service: appServerHookApi/u);
 	assert.equal(backend.changed.hasListeners(), false);
-	services.registerInstance(IAppServerHookApi, { onDidChangeHooks: Event.None, list: async () => [] });
+	services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => [] });
 	using prompts = services.createInstance(PromptsService);
 	assert.equal(backend.changed.hasListeners(), true);
 });
@@ -262,7 +265,7 @@ test('Prompt service requires its Hook backend registration before creating subs
 
 test('Resolving an owned Skill retains its original Session and never discovers an arbitrary editor path', async () => {
 	using backend = new Backend();
-	using prompts = new PromptsService(backend, { onDidChangeHooks: Event.None, list: async () => [] });
+	using prompts = new PromptsService(backend, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => [] });
 	const [first] = await prompts.findAgentSkills(CancellationToken.None, 'source-session');
 	await prompts.findAgentSkills(CancellationToken.None, 'other-session');
 	assert.equal((await prompts.resolveSkill(first.uri, CancellationToken.None))?.uri.toString(), first.uri.toString());
@@ -274,7 +277,7 @@ test('Resolving an owned Skill retains its original Session and never discovers 
 
 test('Resolving an owned Skill rejects changed digests, disabled entries and invalidated discovery', async () => {
 	using backend = new Backend();
-	using prompts = new PromptsService(backend, { onDidChangeHooks: Event.None, list: async () => [] });
+	using prompts = new PromptsService(backend, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => [] });
 	const [skill] = await prompts.findAgentSkills(CancellationToken.None, 'source-session');
 	backend.list = async () => ({ ...catalog, skills: catalog.skills.map(skill => ({ ...skill, contentDigest: `sha256:${'b'.repeat(64)}` })) });
 	assert.equal(await prompts.resolveSkill(skill.uri, CancellationToken.None), undefined);
@@ -287,7 +290,7 @@ test('Resolving an owned Skill rejects changed digests, disabled entries and inv
 
 test('Skill resolution observes cancellation and contribution disposal before any lookup', async () => {
 	using backend = new Backend();
-	using prompts = new PromptsService(backend, { onDidChangeHooks: Event.None, list: async () => [] });
+	using prompts = new PromptsService(backend, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => [] });
 	const [skill] = await prompts.findAgentSkills(CancellationToken.None);
 	await assert.rejects(prompts.resolveSkill(skill.uri, CancellationToken.Cancelled), isCancellationError);
 	prompts.dispose();

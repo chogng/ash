@@ -47,7 +47,7 @@ import { IKeybindingService } from '../../../../../platform/keybinding/common/ke
 import { IHoverService, HoverService } from '../../../../../platform/hover/browser/hoverService.js';
 import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { registerTestComponentServices } from '../../../../test/common/testEditorServices.js';
-import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
+import { IWorkspaceContextService, WorkbenchState } from '../../../../../platform/workspace/common/workspace.js';
 
 const browserEnvironment = new JSDOM('<!doctype html><body></body>');
 setIconResolver(browserEnvironment.window.document, icon => getIconDefinition(icon));
@@ -130,6 +130,7 @@ let shownProfileAnchor: unknown;
 let shownProfileMenu: Pick<IContextMenuDelegate, 'onHide'> | undefined;
 
 const contextMenuService: IContextMenuService = {
+	_serviceBrand: undefined,
 	contextMenuStyle: 'custom' as const,
 	onDidShowContextMenu: Event.None,
 	onDidHideContextMenu: Event.None,
@@ -459,7 +460,7 @@ test('Terminal View lends its actual title toolbar to Panel and retains it throu
 	const { IConfigurationService } = await import('../../../../../platform/configuration/common/configuration.js');
 	const { IAccessibleViewService } = await import('../../../../../platform/accessibility/browser/accessibleView.js');
 	const { ISpeechService } = await import('../../../speech/common/speechService.js');
-	const { IVoiceCodeTranscriptionBackendService } = await import('../../../../../platform/dictation/common/dictation.js');
+	const { IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService } = await import('../../../../../platform/dictation/common/dictation.js');
 	const { SpeechService } = await import('../../../speech/browser/speechService.js');
 	const { WorkbenchViewRegistry, IViewDescriptorService, ViewContainerLocation } = await import('../../../../common/views.js');
 	const { ViewDescriptorService } = await import('../../../../services/views/browser/viewDescriptorService.js');
@@ -483,6 +484,7 @@ test('Terminal View lends its actual title toolbar to Panel and retains it throu
 	services.registerInstance(IWorkspaceContextService, resources.add(new TestWorkspaceService({ id: 'terminal-title-test', folders: [] })));
 	// This scenario has no workspace or shell. Any shell acquisition would violate the title lifecycle boundary.
 	services.registerInstance(ITerminalService, {
+		_serviceBrand: undefined,
 		instances: [], activeInstance: undefined,
 		onDidCreateInstance: Event.None, onDidDisposeInstance: Event.None, onDidChangeInstances: Event.None, onDidChangeActiveInstance: Event.None,
 		createTerminal: async () => { throw new Error('Unexpected shell acquisition'); },
@@ -496,26 +498,26 @@ test('Terminal View lends its actual title toolbar to Panel and retains it throu
 	services.registerInstance(IViewsService, { openView: async () => null } as unknown as IViewsService);
 	services.registerInstance(ITerminalGroupService, resources.add(services.createInstance(TerminalGroupService)));
 	services.registerSingleton(IEnvironmentVariableService, () => services.createInstance(EnvironmentVariableService));
-	services.registerInstance(ITerminalContributionService, { terminalProfiles: [], onDidChangeTerminalProfiles: Event.None, ...Disposable.None });
+	services.registerInstance(ITerminalContributionService, { _serviceBrand: undefined, terminalProfiles: [], onDidChangeTerminalProfiles: Event.None, ...Disposable.None });
 	services.registerInstance(IExtensionService, { getExtensionPointContributions: () => [], onDidChange: Event.None } as unknown as IExtensionService);
 	services.registerInstance(ITerminalProfileService, resources.add(services.createInstance(TerminalProfileService)));
 	services.registerInstance(IEditorService, { activeEditor: undefined } as unknown as IEditorService);
 	services.registerInstance(IQuickInputService, {} as IQuickInputService);
 	services.registerInstance(ITerminalProfileResolverService, { resolveShellLaunchConfig: async () => { throw new Error('Unexpected shell resolution'); } } as unknown as ITerminalProfileResolverService);
-	services.registerInstance(IWorkbenchLayoutService, resources.add(services.createInstance(WorkbenchLayout, browserEnvironment.window.document.body, { initialDimension: new Dimension(800, 600) })));
+	services.registerInstance(IWorkbenchLayoutService, resources.add(services.createInstance(WorkbenchLayout, browserEnvironment.window.document.body, { workbenchState: WorkbenchState.EMPTY, initialDimension: new Dimension(800, 600) })));
 	services.registerInstance(IPreferencesService, { openSettings: async () => { } } as import('../../../../services/preferences/common/preferences.js').IPreferencesService);
 	services.registerInstance(INotificationService, resources.add(new TestNotificationService()));
-	services.registerInstance(IAccessibleViewService, { ...toDisposable(() => { }), show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp() { } });
+	services.registerInstance(IAccessibleViewService, { _serviceBrand: undefined, ...toDisposable(() => { }), show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp() { } });
 	services.registerInstance(ISpeechService, resources.add(new SpeechService(undefined)));
 	services.registerSingleton(IChatSpeechToTextService, () => services.createInstance(ChatSpeechToTextService));
 	services.registerSingleton(IVoiceCodeTranscriptionClient, () => services.createInstance(VoiceCodeTranscriptionClient));
 	services.registerInstance(ITelemetryService, NullTelemetryService);
-	services.registerInstance(IVoiceCodeTranscriptionBackendService, undefined);
+	services.registerInstance(IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService);
 	const localTranscription = resources.add(new NullLocalTranscriptionService());
 	services.registerInstance(ILocalTranscriptionService, localTranscription);
 	services.registerInstance(ILocalTranscriptionModelService, localTranscription);
 	services.registerInstance(ILogService, resources.add(new NullLoggerService()));
-	services.registerInstance(ILocalizationService, { whenReady: Promise.resolve(), translate: (_bundle, _key, source) => source });
+	services.registerInstance(ILocalizationService, { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (_bundle, _key, source) => source });
 	const unhosted = resources.add(services.createInstance(TerminalViewPane, browserEnvironment.window.document.body, { id: 'test.terminalGeometry', title: 'Terminal' }));
 	assert.equal(unhosted.minimumSize, unhosted.minimumBodySize, 'A hidden Terminal header must not reserve body space');
 	unhosted.setHeaderVisible(true);
@@ -581,6 +583,7 @@ suite('Terminal context command lifecycle', () => {
 		using contexts = new ContextKeyService();
 		services.registerInstance(IContextKeyService, contexts);
 		services.registerInstance(ITerminalService, {
+			_serviceBrand: undefined,
 			...Disposable.None, instances, get activeInstance() { return active; },
 			onDidCreateInstance: Event.None, onDidDisposeInstance: Event.None, onDidChangeInstances: Event.None, onDidChangeActiveInstance: Event.None,
 			createTerminal: async () => { throw new Error('Unexpected creation'); },
@@ -641,6 +644,7 @@ suite('Terminal context command lifecycle', () => {
 			const menu = { ...Disposable.None, onDidChange: Event.None, getActions: () => [['terminal', [action]] as const] };
 			let delegate: import('../../../../../base/browser/contextmenu.js').IContextMenuDelegate | undefined;
 			const service: IContextMenuService = {
+				_serviceBrand: undefined,
 				contextMenuStyle: 'custom',
 				onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, hideContextMenu() { },
 				showContextMenu: value => { delegate = value as typeof delegate; },

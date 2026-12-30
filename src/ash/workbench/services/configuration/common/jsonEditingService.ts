@@ -12,6 +12,7 @@ import { registerSingleton, InstantiationType } from '../../../../platform/insta
 
 /** Edits the existing file model so editor content, dirty state and revision checks share one owner. */
 class JSONEditingService extends Disposable implements IJSONEditingService {
+	declare readonly _serviceBrand: undefined;
 	private pending: Promise<void> = Promise.resolve();
 	constructor(
 		@IFileService private readonly files: IFileService,

@@ -4,6 +4,7 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 
 /** Workbench-owned factory for editor diff computations. */
 export interface IDiffService {
+	readonly _serviceBrand: undefined;
 	createComputationService(options?: { readonly prewarm?: boolean; }): IDocumentDiffProvider & IDisposable;
 }
 

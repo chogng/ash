@@ -20,6 +20,7 @@ export type VersionedEditorWorkerFactory = (model: TextModel) => IVersionedEdito
 export const IVersionedEditorWorkerClient = createServiceIdentifier<IVersionedEditorWorkerClient>('versionedEditorWorkerClient');
 
 export interface IVersionedEditorWorkerClient extends IDisposable {
+	readonly _serviceBrand: undefined;
 	textualSuggest(request: LanguageCompletionRequest, token?: CancellationToken): Promise<LanguageCompletionResult | undefined>;
 	computeUnicodeHighlights(token?: CancellationToken): Promise<readonly UnicodeHighlight[] | undefined>;
 	computeMoreMinimalEdits(edits: readonly TextEdit[], token?: CancellationToken): Promise<readonly TextEdit[] | undefined>;
@@ -36,6 +37,7 @@ export function createEditorWorkerClient(model: TextModel, workers: IWebWorkerSe
 
 /** Browser-side editor worker client with model-version gating and one reusable worker implementation. */
 export class VersionedEditorWorkerClient extends Disposable implements IVersionedEditorWorkerClient {
+	declare readonly _serviceBrand: undefined;
 	private pending = 0;
 	private readonly idle = this._register(new RunOnceScheduler(() => this.coordinator.restartWorker(), 5 * 60_000));
 	private readonly coordinator: LanguageRequestCoordinator<EditorWorkerLane, EditorWorkerRequest, EditorWorkerResult>;

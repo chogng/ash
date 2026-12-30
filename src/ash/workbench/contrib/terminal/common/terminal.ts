@@ -95,6 +95,7 @@ export interface ITerminalStatusHoverAction {
 }
 
 export interface ITerminalContributionService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	readonly terminalProfiles: readonly IExtensionTerminalProfile[];
 	readonly onDidChangeTerminalProfiles: Event<readonly IExtensionTerminalProfile[]>;
 }
@@ -103,6 +104,7 @@ export const ITerminalContributionService = createServiceIdentifier<ITerminalCon
 
 /** Available trusted shells and the effective interactive default in this window. */
 export interface ITerminalProfileService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	readonly availableProfiles: readonly ITerminalProfile[];
 	readonly contributedProfiles: readonly IExtensionTerminalProfile[];
 	readonly profilesReady: Promise<void>;
@@ -140,6 +142,7 @@ export interface IShellLaunchConfigResolveOptions {
 }
 
 export interface ITerminalProfileResolverService {
+	readonly _serviceBrand: undefined;
 	readonly defaultProfileName: string | undefined;
 	resolveIcon(shellLaunchConfig: IShellLaunchConfig, os: OperatingSystem): void;
 	resolveShellLaunchConfig(shellLaunchConfig: IShellLaunchConfig, options: IShellLaunchConfigResolveOptions): Promise<void>;

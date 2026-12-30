@@ -1,4 +1,5 @@
 import '../../../editor/test/browser/testEditorDom.js';
+import { IEditorPartsService } from '../../../workbench/browser/parts/editor/editorParts.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { JSDOM } from 'jsdom';
@@ -96,6 +97,7 @@ suite('Desktop editor groups', () => {
 		using notifications = new TestNotificationService();
 		services.registerInstance(IContextViewService, views);
 		services.registerInstance(IContextMenuService, {
+			_serviceBrand: undefined,
 			contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 			showContextMenu() { }, hideContextMenu() { },
 		});
@@ -104,7 +106,8 @@ suite('Desktop editor groups', () => {
 		services.registerInstance(INotificationService, notifications);
 		let read = new DeferredPromise<IFileBytes>();
 		services.get(IFileService).readFileBytes = () => read.p;
-		using editors = services.createInstance(SessionsEditorService, hosts.editor);
+		services.registerInstance(IEditorPartsService, hosts.editor);
+		using editors = services.createInstance(SessionsEditorService);
 		const resource = URI.file('/project/preview.png');
 		const image = { resource, label: 'Selected screenshot' };
 		const data = { bytes: new Uint8Array([1]), resource, revision: '1' };

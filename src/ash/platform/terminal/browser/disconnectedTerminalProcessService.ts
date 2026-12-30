@@ -5,6 +5,7 @@ import type { ITerminalResolvedProfile, ITerminalProcessInfo, TerminalProcessPro
 
 /** Terminal process service used when no browser App Server host is available. */
 export class DisconnectedTerminalProcessService implements ITerminalProcessService {
+	declare readonly _serviceBrand: undefined;
 	constructor(private readonly unavailable: UnavailableOperation, private readonly appServerApi: IAppServerApi) { }
 
 	readonly operatingSystem = undefined;

@@ -50,6 +50,7 @@ import { URI } from '../../../../base/common/uri.js';
 import type { MultiDiffEditorViewState } from '../../../../editor/browser/widget/multiDiffEditor/multiDiffEditorViewModel.js';
 import type { DiffEditorWidget } from '../../../../editor/browser/widget/diffEditor/diffEditorWidget.js';
 
+import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ISessionProviderScopeService } from '../../sessions/browser/sessionProviderScope.js';
 
@@ -188,7 +189,8 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		}));
 		updateHint();
 		this.domNode.append(this.messageDomNode);
-		this.emptyState = this._register(this.instantiation.createInstance(ChangesEmptyState, this.domNode, context));
+		const scope = this._register(this.instantiation.createChild(new ServiceCollection([IContextKeyService, context])));
+		this.emptyState = this._register(scope.createInstance(ChangesEmptyState, this.domNode));
 		parent.append(this.domNode);
 		super.create(this.domNode);
 		this._register(observeWindowActivity(parent.ownerDocument, state => {

@@ -50,6 +50,7 @@ class Pin implements IPinnedCanvas {
 
 /** Owns profile-local pin identities. Membership and page state remain with the host collection. */
 export class PinnedCanvasService extends Disposable implements IPinnedCanvasService {
+	declare readonly _serviceBrand: undefined;
 	private readonly pins = observableValue<readonly Pin[]>(this, []);
 	private readonly recoveries = new Map<Pin, {
 		readonly ownerPresent: boolean;

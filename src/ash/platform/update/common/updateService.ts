@@ -19,6 +19,7 @@ export type UpdateState = 'idle' | 'downloading' | 'ready' | 'installing';
  * Web embedders need only report the available build, so the running version is optional.
  */
 export interface IUpdateService {
+	readonly _serviceBrand: undefined;
 	/** The installed-product updater owns download, verification and restart readiness. */
 	readonly state: UpdateState;
 	readonly onDidChangeState: Event<UpdateState>;

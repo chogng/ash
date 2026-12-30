@@ -43,6 +43,7 @@ function fixture(): DisposableStore & { scm: SCMService; views: SCMViewService; 
 	services.registerInstance(IConfigurationService, configuration);
 	const hover = (): IManagedHover => ({ visible: false, show() { }, hide() { }, update() { }, ...toDisposable(() => { }) });
 	services.registerInstance(IHoverService, {
+		_serviceBrand: undefined,
 		setupDelayedHover: hover, setupHover: hover, showHover: hover,
 		showManagedHover() { },
 		showAndFocusLastHover() { },

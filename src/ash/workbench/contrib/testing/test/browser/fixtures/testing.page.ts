@@ -57,6 +57,7 @@ backend.failurePath = parameters.get('failure') ?? backend.failurePath;
 const copies = store.add(uriIdentityServices.createInstance(BrowserWorkingCopyService));
 let scriptRuns = 0;
 const tasks: ITaskService = {
+	_serviceBrand: undefined,
 	...Disposable.None,
 	tasks: [{ id: 'script', label: 'cargo test', group: 'test', command: 'cargo test', source: 'cargo' }], runs: [], activeRuns: [], lastRun: undefined,
 	onDidChangeTasks: Event.None, onDidStartTask: Event.None, onDidChangeTaskRun: Event.None,
@@ -74,6 +75,7 @@ const debug = store.add(new TestDebugService());
 const service = store.add(new TestingService(tasks, backend, workspace, copies, new NullLoggerService(), debug.service));
 const opened: { path: string; line: number | undefined; uri: string; }[] = [];
 const editors: IEditorService = {
+	_serviceBrand: undefined,
 	save: async () => { throw new Error('Saving is outside this fixture'); },
 	saveAll: async () => { throw new Error('Saving is outside this fixture'); },
 	onDidActiveEditorChange: Event.None, onDidVisibleEditorsChange: Event.None, activeEditor: undefined, visibleEditors: [], activeEditorPane: undefined, visibleEditorPanes: [],

@@ -21,6 +21,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 
 /** Routes Preferences through the editor and its shared, revision-aware file models. */
 export class PreferencesService extends Disposable implements IPreferencesService {
+	declare readonly _serviceBrand: undefined;
 	private readonly lifetime = new AbortController();
 	private readonly settingsEditorInput = this._register(new SettingsEditorInput());
 	private keybindingsEditorInput: WeakRef<KeybindingsEditorInput> | undefined;

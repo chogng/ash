@@ -96,6 +96,7 @@ const { BrowserMenubarControl } = await import(
 );
 
 const contextMenuService: IContextMenuService = {
+	_serviceBrand: undefined,
 	contextMenuStyle: 'custom' as const,
 	onDidShowContextMenu: Event.None,
 	onDidHideContextMenu: Event.None,
@@ -176,7 +177,7 @@ test('title service shares the resolved title with its registered part and relea
 	services.registerInstance(IMenuService, new MenuService(commandService, contextKeys));
 	services.registerInstance(ContextMenuServiceId, contextMenuService);
 	services.registerInstance(IQuickInputService, { quickAccess: { onDidChangeVisibility: Event.None, show() { } } } as import('../../../../../../platform/quickinput/common/quickInput.js').IQuickInputService);
-	services.registerInstance(LocalizationServiceId, { whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback });
+	services.registerInstance(LocalizationServiceId, { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback });
 	services.registerInstance(IEditorService, editors);
 	services.registerInstance(IWorkspaceContextService, workspace);
 	services.registerInstance(IWorkingCopyService, resources.add(uriIdentityServices.createInstance(BrowserWorkingCopyService)));
@@ -281,6 +282,7 @@ test('title service shares the resolved title with its registered part and relea
 	let focused = false;
 	const focusChanged = resources.add(new Emitter<boolean>());
 	services.registerInstance(IHostService, {
+		_serviceBrand: undefined,
 		focus: async () => { },
 		setWindowDimmed: async () => { },
 		getWindows: async () => [],
@@ -362,12 +364,9 @@ test('titlebar owns a menu-driven actions container', async () => {
 			this.dispose();
 		},
 	};
-	services.registerInstance(LocalizationServiceId, { whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback });
+	services.registerInstance(LocalizationServiceId, { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback });
 	const titlebar = disposables.add(registerTitlebarMenuServices(services).createInstance(BrowserTitlebarPart, ownerDocument.body, {
 		windowTitle: { value: 'Ash Code', onDidChange: Event.None, updateProperties() { }, registerVariables() { } },
-		menuService,
-		contextMenuService,
-		localizationService: { whenReady: Promise.resolve(), translate: (_bundle: string, _key: string, fallback: string) => fallback },
 	}, () => menubar));
 
 	const actionsContainer = titlebar.domNode.querySelector(
@@ -447,6 +446,7 @@ test('titlebar renders its product icon, command center, and application menu', 
 	const localeChanged = disposables.add(new Emitter<void>());
 	let commandCenterLabel = 'Search commands';
 	const localizationService: ILocalizationService = {
+		_serviceBrand: undefined,
 		whenReady: Promise.resolve(),
 		translate: (_bundle, key, fallback) => key === 'searchCommands' ? commandCenterLabel : fallback,
 	};
@@ -470,7 +470,7 @@ test('titlebar renders its product icon, command center, and application menu', 
 	services.registerInstance(LocalizationServiceId, localizationService);
 	const menubar = registerTitlebarMenuServices(services).createInstance(BrowserMenubarControl, ownerDocument.body, {});
 	const titleChanged = disposables.add(new Emitter<void>());
-	const windowTitle = { value: '研究项目 — Ash Code', onDidChange: titleChanged.event };
+	const windowTitle = { value: '研究项目 — Ash Code', onDidChange: titleChanged.event, updateProperties() { }, registerVariables() { } };
 
 	const titlebar = disposables.add(registerTitlebarMenuServices(services).createInstance(BrowserTitlebarPart, ownerDocument.body, {
 		windowTitle,
@@ -555,6 +555,7 @@ test('browser titlebar hosts the application menu in an ActionBar', () => {
 	}));
 
 	const menuContextService: IContextMenuService = {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom' as const,
 		onDidShowContextMenu: Event.None,
 		onDidHideContextMenu: Event.None,
@@ -563,6 +564,7 @@ test('browser titlebar hosts the application menu in an ActionBar', () => {
 	};
 	const applicationMenuLabel = 'Application menu';
 	const localizationService: ILocalizationService = {
+		_serviceBrand: undefined,
 		whenReady: Promise.resolve(),
 		translate: (_bundle, key, fallback) => key === 'applicationMenu' ? applicationMenuLabel : fallback,
 	};

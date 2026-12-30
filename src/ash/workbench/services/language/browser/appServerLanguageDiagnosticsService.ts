@@ -89,6 +89,7 @@ interface PublishedDiagnostics {
 
 /** Synchronizes open Code models and aggregates current diagnostics by revision. */
 export class AppServerLanguageDiagnosticsService extends Disposable implements ILanguageDiagnosticsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly entries = new Map<string, LanguageDocumentEntry>();
 	private readonly pendingCloses = new Map<string, Promise<void>>();
 	private readonly serverSnapshots = new Map<string, ServerDiagnosticSnapshot>();

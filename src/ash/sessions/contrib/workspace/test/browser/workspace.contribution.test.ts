@@ -63,6 +63,7 @@ function createFixture() {
 		},
 	};
 	services.registerInstance(IAppServerApi, {
+		_serviceBrand: undefined,
 		isAvailable: true,
 		connectionGeneration: 1,
 		getConnectionState: async () => 'ready',

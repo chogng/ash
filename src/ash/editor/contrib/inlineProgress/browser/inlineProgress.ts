@@ -1,7 +1,6 @@
 import { h, addDisposableListener } from '../../../../base/browser/dom.js';
 import { disposableTimeout } from '../../../../base/common/async.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { type IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ContentWidgetPositionPreference, type ICodeEditor, type IContentWidget, type IContentWidgetPosition } from '../../../browser/editorBrowser.js';
 import type { IPosition } from '../../../common/core/position.js';
@@ -50,8 +49,6 @@ class InlineProgressWidget extends Disposable implements IContentWidget {
 	}
 }
 
-const inlineProgressWidget = new SyncDescriptor(InlineProgressWidget);
-
 /** Owns one delayed, cancellable progress indicator attached to an editor position. */
 export class InlineProgressManager extends Disposable {
 	private readonly pending = this._register(new MutableDisposable());
@@ -70,7 +67,7 @@ export class InlineProgressManager extends Disposable {
 		const operation = ++this.operation;
 		this.clear();
 		this.pending.value = disposableTimeout(() => {
-			this.widget.value = this.instantiationService.createInstance(inlineProgressWidget, this.id, this.editor, position, title, delegate);
+			this.widget.value = this.instantiationService.createInstance(InlineProgressWidget, this.id, this.editor, position, title, delegate);
 		}, Math.max(0, delayOverride));
 		try {
 			return await promise;

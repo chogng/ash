@@ -95,6 +95,7 @@ await configuration.updateValue(HoverConfiguration.delay, 0);
 const contextViews = resources.add(new BrowserContextViewService(document.body));
 // Menu presentation and editor display are boundaries outside this component scenario.
 const menus: IContextMenuService = {
+	_serviceBrand: undefined,
 	contextMenuStyle: 'custom',
 	onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 	showContextMenu: () => { throw new Error('Unexpected context menu'); }, hideContextMenu() { },
@@ -118,7 +119,7 @@ const workspace = resources.add(new TestWorkspaceService({ id: 'link-test', uri:
 services.registerInstance(IWorkspaceContextService, workspace);
 services.registerInstance(IContextMenuService, menus);
 services.registerInstance(IStorageService, resources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'link', backend: window.localStorage, flushInterval: 0 })));
-services.registerInstance(IAccessibleViewService, { ...toDisposable(() => { }), show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { } });
+services.registerInstance(IAccessibleViewService, { _serviceBrand: undefined, ...toDisposable(() => { }), show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { } });
 const store: ITextResourceStore = {
 	onDidChange: Event.None,
 	resolve: async request => ({ resource: request.resource, text: '', revision: undefined }),
@@ -134,6 +135,7 @@ const files: { resource: string; line: number; column: number; }[] = [];
 const contributed: string[] = [];
 const settingsRevealed: string[] = [];
 services.registerInstance(IDefaultLogLevelsService, {
+	_serviceBrand: undefined,
 	defaultLogLevels: { default: DEFAULT_LOG_LEVEL, extensions: [] }, onDidChangeDefaultLogLevels: Event.None,
 	getDefaultLogLevel: () => DEFAULT_LOG_LEVEL,
 	setDefaultLogLevel: async () => { throw new Error('Log configuration is outside this link fixture'); },
@@ -194,6 +196,7 @@ window.ashLinkIntegration = {
 		}
 		services.registerInstance(IQuickInputService, resources.add(new TestQuickInputService({ instantiationService: services, container: document.body, contextKeyService: services.get(IContextKeyService) })));
 		services.registerInstance(IPreferencesService, {
+			_serviceBrand: undefined,
 			openSettings: async () => { }, openGlobalKeybindingSettings: async () => { },
 			openUserSettings: async options => { settingsRevealed.push(options!.revealSetting!.key); },
 		});

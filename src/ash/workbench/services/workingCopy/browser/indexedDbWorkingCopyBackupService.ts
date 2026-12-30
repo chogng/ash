@@ -24,6 +24,7 @@ const STORE_NAME = 'backups';
 
 /** IndexedDB-backed backups for browser and disconnected UI runtimes. */
 export class IndexedDbWorkingCopyBackupService extends Disposable implements IWorkingCopyBackupService {
+	declare readonly _serviceBrand: undefined;
 	private readonly database: Promise<IDBDatabase | undefined>;
 	private readonly fallback = new Map<string, StoredBackup>();
 	private readonly observed = new Map<string, StoredBackup>();

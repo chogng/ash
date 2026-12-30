@@ -22,6 +22,7 @@ const builtinDefinitions = new Map<BuiltinTheme, IStandaloneThemeData>([
 
 /** Owns named themes and the active theme for one standalone browser window. */
 export class StandaloneThemeService extends Disposable implements IStandaloneThemeService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<IColorTheme>());
 	private colorTheme: IStandaloneTheme = withTokenTheme(lightColorTheme, vs);
 	public readonly onDidColorThemeChange = this.changed.event;

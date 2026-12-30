@@ -19,7 +19,7 @@ import { IActivityService } from '../../services/activity/common/activity.js';
 import { ActivityService } from '../../services/activity/browser/activityService.js';
 import { IStatusbarService } from '../../services/statusbar/browser/statusbar.js';
 import { BrowserAuxiliaryWindowService, IAuxiliaryWindowService } from '../../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
-import { IMessageHistoryService } from '../../../platform/messageHistory/common/messageHistory.js';
+import { IMessageHistoryService, NullMessageHistoryService } from '../../../platform/messageHistory/common/messageHistory.js';
 import { IQuickInputService } from '../../../platform/quickinput/common/quickInput.js';
 import { TestQuickInputService } from '../../../platform/quickinput/test/browser/testQuickInputService.js';
 import '../../contrib/chat/browser/chat.shared.contribution.js';
@@ -167,7 +167,7 @@ export function registerTestComponentServices(services: InstantiationService, do
 	}
 	if (!services.has(IAuxiliaryWindowService)) services.registerSingleton(IAuxiliaryWindowService, () => services.createInstance(BrowserAuxiliaryWindowService, document.defaultView!, document.body));
 	if (!services.has(IBufferCollabService)) services.registerSingleton(IBufferCollabService, () => services.createInstance(BufferCollabService));
-	if (!services.has(ICollabService)) services.registerInstance(ICollabService, { open: async () => { throw new Error('This test host has no collaboration backend'); }, dispose() { }, [Symbol.dispose]() { } });
+	if (!services.has(ICollabService)) services.registerInstance(ICollabService, { _serviceBrand: undefined, open: async () => { throw new Error('This test host has no collaboration backend'); }, dispose() { }, [Symbol.dispose]() { } });
 	return services;
 }
 
@@ -215,9 +215,9 @@ export function createTestEditorServices(configuration?: IConfigurationService, 
 	}
 	services.registerSingleton(IWorkspaceContextService, () => new TestWorkspaceService({ id: 'test-editor', folders: [] }));
 	if (!services.has(IFilesConfigurationService)) services.registerSingleton(IFilesConfigurationService, () => services.createInstance(FilesConfigurationService));
-	if (!services.has(IResourceIconRenderer)) services.registerInstance(IResourceIconRenderer, { onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
+	if (!services.has(IResourceIconRenderer)) services.registerInstance(IResourceIconRenderer, { _serviceBrand: undefined, onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
 	if (!services.has(IStatusbarService)) services.registerSingleton(IStatusbarService, () => new StatusbarService());
-	if (!services.has(IMessageHistoryService)) services.registerInstance(IMessageHistoryService, undefined);
+	if (!services.has(IMessageHistoryService)) services.registerInstance(IMessageHistoryService, NullMessageHistoryService);
 	if (!services.has(IQuickInputService)) services.registerSingleton(IQuickInputService, () => new TestQuickInputService({ instantiationService: services, container: document.body, contextKeyService: services.get(IContextKeyService) }));
 	if (!services.has(IAppServerApi)) registerTestWorkbenchHostServices(services, createDisconnectedRendererApi());
 	if (!services.has(IPathService)) services.registerSingleton(IPathService, () => services.createInstance(BrowserPathService));

@@ -104,6 +104,7 @@ export function validRange(range: unknown): range is IRange {
 
 /** A controller publishes immutable snapshots. Only the owner can replace or retire them. */
 export class CommentService extends Disposable {
+	declare readonly _serviceBrand: undefined;
 	private readonly sources = new Map<string, { controller: CommentController; threads: WorkspaceComment[]; }>();
 	private readonly changed = this._register(new Emitter<string>());
 	readonly onDidChange = this.changed.event;

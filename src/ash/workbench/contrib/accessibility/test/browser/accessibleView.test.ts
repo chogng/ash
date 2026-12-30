@@ -339,6 +339,7 @@ class AccessibleViewFixture extends Disposable {
 	public helpKeybinding: ResolvedKeybinding | undefined = this.mapper.resolveKeybinding(Keybinding.single(logicalKey('F1', { altKey: true })))[0];
 	public disableHintKeybinding: ResolvedKeybinding | undefined = this.mapper.resolveKeybinding(Keybinding.single(logicalKey('h', { ctrlKey: true, altKey: true })))[0];
 	public readonly keybindings: IKeybindingService = {
+		_serviceBrand: undefined,
 		inChordMode: false,
 		onDidUpdateKeybindings: this.keybindingChanges.event,
 		registerSchemaContribution: () => Disposable.None,

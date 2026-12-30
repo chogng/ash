@@ -15,6 +15,7 @@ test('Quick Chat commands preserve partial queries, multiline selections and exp
 	using services = new InstantiationService();
 	const calls: { readonly operation: string; readonly options?: IQuickChatOpenOptions; }[] = [];
 	services.registerInstance(IQuickChatService, {
+		_serviceBrand: undefined,
 		enabled: true, focused: false, sessionResource: undefined, onDidClose: Event.None,
 		open: options => calls.push({ operation: 'open', options }),
 		toggle: options => calls.push({ operation: 'toggle', options }),

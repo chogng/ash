@@ -32,11 +32,13 @@ function fixture(resources: DisposableStore, selected = page) {
 	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body)));
 	const unexpected = async (): Promise<never> => { throw new Error('Unexpected dialog'); };
 	services.registerInstance(IDialogService, {
+		_serviceBrand: undefined,
 		onDidShowDialog: Event.None, onWillShowDialog: Event.None, info: unexpected, warn: unexpected, error: unexpected,
 		confirm: async () => ({ confirmed: true }), prompt: unexpected, input: unexpected, about: unexpected,
 	});
 	const opened: string[] = [];
 	services.registerInstance(IChatSessionNavigationService, {
+		_serviceBrand: undefined,
 		createNewConversation: () => false, revision: 0, getActiveConversation: () => undefined, getConversations: () => [],
 		captureActiveDraft: async () => undefined, openConversation: async (session, thread) => { opened.push(session, thread); },
 		startVoiceConversation: async () => undefined, appendToActiveDraft: () => undefined,
@@ -47,6 +49,7 @@ function fixture(resources: DisposableStore, selected = page) {
 	const contribution = librarySectionRegistry.all.find(item => item.id === 'knowledge')!;
 	assert.equal(contribution.isAvailable?.(services), false);
 	services.registerInstance(ILearningService, {
+		_serviceBrand: undefined,
 		onDidChange: change.event,
 		async read(space, query): Promise<LearningView> {
 			reads.push(space);

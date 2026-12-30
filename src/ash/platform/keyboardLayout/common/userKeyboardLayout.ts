@@ -20,6 +20,7 @@ null
 `;
 
 export interface IUserKeyboardLayoutService extends IKeyboardLayoutProvider {
+	readonly _serviceBrand: undefined;
 	readonly available: boolean;
 	/** Creates the profile resource when missing and opens it with the host editor. */
 	openResource(): Promise<void>;
@@ -30,6 +31,7 @@ export interface IUserKeyboardLayoutApi extends IUserKeyboardLayoutService { }
 export const IUserKeyboardLayoutService = createServiceIdentifier<IUserKeyboardLayoutService>('userKeyboardLayoutService');
 
 export const UnavailableUserKeyboardLayoutService: IUserKeyboardLayoutService = Object.freeze({
+	_serviceBrand: undefined,
 	available: false,
 	onDidChangeKeyboardLayout: () => toDisposable(() => undefined),
 	readKeyboardLayout: () => Promise.resolve(undefined),

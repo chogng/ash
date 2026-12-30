@@ -13,6 +13,7 @@ import { ExtensionsInputSource, type ExtensionsCapabilityTarget } from '../../co
 import { getStandaloneSkillResources, type PluginSkillOwner } from '../../common/skillResources.js';
 
 const contextMenus: IContextMenuService = {
+	_serviceBrand: undefined,
 	contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 	showContextMenu: () => assert.fail('unexpected menu'), hideContextMenu() { },
 };

@@ -3,6 +3,7 @@ import type { IToolSearchApi } from '../../../../platform/toolSearch/common/tool
 import type { IToolSearchService, ToolSearchConfiguration, ToolSearchEmbeddingStatus, ToolSearchSettings } from '../../../../platform/toolSearch/common/toolSearchService.js';
 
 export class AppServerToolSearchService implements IToolSearchService {
+	declare readonly _serviceBrand: undefined;
 	constructor(private readonly api: IToolSearchApi) { }
 
 	async readConfig(): Promise<ToolSearchSettings> {

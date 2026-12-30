@@ -52,6 +52,7 @@ const feedback = defineThemedFixtureGroup({ path: 'feedback/' }, {
 					toast.dispose();
 					container.append(h(container.ownerDocument, 'output', 'Dismissed'));
 				}, {
+				_serviceBrand: undefined,
 				contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 				showContextMenu: delegate => menus.showContextMenu({ ...delegate, getActions: delegate.getActions ?? (() => []) }),
 				hideContextMenu() { },

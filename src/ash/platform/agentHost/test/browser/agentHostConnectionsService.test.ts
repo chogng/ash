@@ -40,6 +40,7 @@ test('host registry projects the selected ambient host and independent same-serv
 	];
 	const renderer = {
 		...api, appServer: { ...api.appServer, getConnectionState: () => initialState.p, onConnectionState: state.event }, agentHosts: {
+			_serviceBrand: undefined,
 			isAvailable: true,
 			get connections() { return entries; }, onDidChangeConnections: changed.event,
 			listWSLDistros: async () => [], connect: async () => host, disconnect: () => { throw new Error('Read-only registry must not retire endpoints'); }, reconnect: async () => { },
@@ -100,6 +101,7 @@ test('Tunnel resource lookup follows the authenticated lease rather than a reuse
 	});
 	let entries = [entry('lease-a')];
 	using service = new AgentHostConnectionsService(api, {
+		_serviceBrand: undefined,
 		isAvailable: true,
 		get connections() { return entries; }, onDidChangeConnections: Event.None,
 		connect: async () => { throw new Error('Lookup cannot acquire a host'); },

@@ -383,6 +383,7 @@ function createFixture(initial: Record<string, unknown>, duplicateResource = fal
 	const gates = new Map<'resource', { entered: DeferredPromise<void>; release: DeferredPromise<void>; }>();
 	const extensions = resources.add(new AppServerExtensionService({
 		api: {
+			_serviceBrand: undefined,
 			list: async (): Promise<ExtensionCatalog> => ({ generation, extensions: present ? [descriptor()] : [], diagnostics: [] }),
 			resources: new ExtensionResourceLoaderService(async request => {
 				reads.push(request.generation);

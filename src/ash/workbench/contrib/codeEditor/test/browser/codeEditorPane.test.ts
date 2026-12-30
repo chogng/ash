@@ -542,6 +542,7 @@ test('Stanza editor pane acquires the Workbench language service for its detecte
 });
 
 class RecordingLanguageDiagnosticsService implements ILanguageDiagnosticsService {
+	declare readonly _serviceBrand: undefined;
 	readonly acquired: Array<{ readonly resource: URI; readonly languageId: string; readonly model: TextModel; }> = [];
 	activeAcquisitions = 0;
 	readonly onDidChangeDiagnostics = () => toDisposable(() => undefined);
@@ -563,7 +564,7 @@ test('Stanza editor pane releases a load cancelled before content resolution', a
 	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
 	const parent = dom.window.document.querySelector<HTMLElement>('main')!;
 	const pending = deferred<ResolvedTextFileContent>();
-	const textFiles = { onDidSave: Event.None, onDidChangeFiles: inertFileChanges, resolve: () => pending.promise, save: async () => ({ revision: undefined }) };
+	const textFiles = { _serviceBrand: undefined, onDidSave: Event.None, onDidChangeFiles: inertFileChanges, resolve: () => pending.promise, save: async () => ({ revision: undefined }) };
 	const resourceStore = new BrowserTextResourceStore(textFiles);
 	using models = uriIdentityServices.createInstance(BrowserTextModelService, resourceStore, {});
 	using services = paneServices(models);
@@ -970,8 +971,9 @@ for (const configuredReadonly of [false, true]) test(`dismissing a ${configuredR
 	using dialogs = new DialogService();
 	services.registerInstance(IDialogService, dialogs);
 	let readonly = false;
-	services.registerInstance(IFilesConfigurationService, { onDidChangeReadonly: Event.None, isReadonly: () => readonly });
+	services.registerInstance(IFilesConfigurationService, { _serviceBrand: undefined, onDidChangeReadonly: Event.None, isReadonly: () => readonly });
 	services.registerInstance(IFileDialogService, {
+		_serviceBrand: undefined,
 		pickFolderAndOpen: async () => assert.fail('Unexpected folder dialog'), pickWorkspaceAndOpen: async () => assert.fail('Unexpected workspace dialog'),
 		pickFileToSave: async () => assert.fail('Unexpected Save As'), showSaveConfirm: async () => ConfirmResult.CANCEL,
 		showSaveDialog: async () => assert.fail('Unexpected save dialog'), showOpenDialog: async () => assert.fail('Unexpected open dialog'),
@@ -998,6 +1000,7 @@ for (const configuredReadonly of [false, true]) test(`dismissing a ${configuredR
 });
 
 class ImmediateTextFiles implements ITextFileService {
+	declare readonly _serviceBrand: undefined;
 	readonly onDidSave = Event.None;
 	readonly savedTexts: string[] = [];
 	readonly onDidChangeFiles = inertFileChanges;

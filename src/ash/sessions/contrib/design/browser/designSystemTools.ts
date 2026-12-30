@@ -50,6 +50,7 @@ export function designSystemPage(systems: readonly CanvasLibrary[], offset: numb
 }
 
 export class DesignSystemTools implements IDesignSystemTools {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		@IInstantiationService private readonly services: IInstantiationService,
 		@IDesignSystemContextService private readonly context: IDesignSystemContextService,

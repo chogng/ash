@@ -164,6 +164,7 @@ export interface IChatSessionContentProvider {
 export const IChatSessionsService = createServiceIdentifier<IChatSessionsService>('chatSessionsService');
 
 export interface IChatSessionsService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeContentProviderSchemes: Event<{ readonly added: string[]; readonly removed: string[]; readonly changed?: readonly string[]; }>;
 	getContentProviderSchemes(): string[];
 	getChatInputCompletionTriggerCharacters(sessionType: string): Promise<readonly string[] | undefined>;

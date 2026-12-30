@@ -19,6 +19,7 @@ export interface TraceSettingsSnapshot {
 
 /** Profile-wide diagnostic intent; the backend recorder applies it at startup. */
 export interface ITraceSettingsService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	read(): Promise<TraceSettingsSnapshot>;
 	configure(settings: TraceSettings, expectedRevision: number): Promise<void>;

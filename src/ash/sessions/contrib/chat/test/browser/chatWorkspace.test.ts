@@ -27,7 +27,7 @@ test('Ash Chat creates and restores its entry without a conversation adapter', a
 	const stored = new Map<string, string>();
 	let nextDraft = 0;
 	using services = new InstantiationService(new ServiceCollection(
-		[IAgentWindowService, { openEntry: async (entry, _arg, options) => { entries.push({ entry, source: options?.source }); } } as IAgentWindowService],
+		[IAgentWindowService, { _serviceBrand: undefined, openEntry: async (entry, _arg, options) => { entries.push({ entry, source: options?.source }); } } as IAgentWindowService],
 		[IStorageService, { get: (key: string) => stored.get(key), store(key: string, value: string) { stored.set(key, value); } } as unknown as IStorageService],
 		[ISessionsService, {
 			chatSelection: selection,
@@ -37,12 +37,13 @@ test('Ash Chat creates and restores its entry without a conversation adapter', a
 		[ISessionsManagementService, { getSessionReplacement: () => undefined, getReplacedDraft: () => undefined } as unknown as ISessionsManagementService],
 		[IOpenerService, { registerOpener: () => Disposable.None } as unknown as IOpenerService],
 		[IWorkflowCatalog, {
+			_serviceBrand: undefined,
 			records: constObservable([]), activity: constObservable(undefined),
 			watch: () => assert.fail('Unexpected workflow subscription'), write: async () => assert.fail('Unexpected workflow write'),
 		} satisfies IWorkflowCatalog],
 		[IChatViewFactory, { registerSource: () => Disposable.None } as unknown as IChatViewFactory],
 	));
-	const commands = { executeCommand: (id: string, ...args: unknown[]) => services.invokeFunction(CommandsRegistry.getCommand(id)!, ...args) } as ICommandService;
+	const commands = { _serviceBrand: undefined, executeCommand: (id: string, ...args: unknown[]) => services.invokeFunction(CommandsRegistry.getCommand(id)!, ...args) } as ICommandService;
 	services.registerInstance(ICommandService, commands);
 	using contribution = services.createInstance(ChatWorkspaceContribution, constObservable([]));
 

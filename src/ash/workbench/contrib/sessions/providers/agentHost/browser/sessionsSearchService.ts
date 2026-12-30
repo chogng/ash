@@ -16,6 +16,7 @@ import { ISessionsProvidersService } from '../../../browser/sessionsProvidersSer
 
 /** Host discovery captures the exact provider, independent of later navigation and equal backend IDs. */
 export class SessionsSearchService implements IFileSearchService, IContentSearchService, IAgentHostInputCompletionService {
+	declare readonly _serviceBrand: undefined;
 	constructor(
 		private readonly defaultProviderId: string,
 		private readonly primaryWorkspace: () => IWorkspace,
@@ -53,6 +54,7 @@ export class SessionsSearchService implements IFileSearchService, IContentSearch
 	forScope(scope: ISessionProviderScope): IAgentHostInputCompletionService {
 		const completions = scope.services.host.completions;
 		return {
+			_serviceBrand: undefined,
 			onDidChangeConnection: Event.any(completions.onDidChangeConnection, this.scopes.onDidChangeScopes),
 			getTriggerCharacters: sessionId => {
 				try {

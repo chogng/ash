@@ -68,6 +68,7 @@ export interface ExtensionSnippetActivation {
 
 /** Workbench-owned extension lifecycle and declarative contribution boundary. */
 export interface IExtensionService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	getExtensionPointContributions<T>(name: string): readonly IExtensionPointUser<T>[];
 	readonly currentCatalog: ExtensionCatalog;
 	readonly themes: ExtensionThemeSource;

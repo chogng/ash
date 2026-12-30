@@ -9,6 +9,7 @@ import { IInstantiationService } from '../../instantiation/common/instantiation.
 
 /** The connection's window scope is selected by product assembly, never by a CDP request. */
 export class BrowserViewGroupMainService extends Disposable implements IBrowserViewGroupService {
+	declare readonly _serviceBrand: undefined;
 	private readonly groups = this._register(new DisposableMap<string, BrowserViewGroup>());
 	constructor(@IBrowserViewMainService private readonly views: IBrowserViewMainService,
 		@IInstantiationService private readonly instantiationService: IInstantiationService) { super(); }

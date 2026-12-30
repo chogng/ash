@@ -3,6 +3,7 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 import type { Team, TeamMember, TeamMessage, TeamRole, TeamRun } from './team.js';
 
 export interface ITeamsManagementService {
+	readonly _serviceBrand: undefined;
 	readonly teams: IObservable<readonly Team[]>;
 	refresh(): Promise<void>;
 	read(teamId: string): Promise<Team>;

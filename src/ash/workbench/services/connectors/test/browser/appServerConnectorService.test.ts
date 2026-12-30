@@ -19,7 +19,7 @@ test('Connector adapter preserves distinct declaration and runtime identities in
 			}],
 		}),
 	};
-	using service = new AppServerConnectorService(api as IConnectorApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	using service = new AppServerConnectorService(api as IConnectorApi, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) } as IServerEventApi);
 	assert.deepEqual(await service.list(), {
 		generation: 3,
 		packageIssues: new Map([['broken@test', 'missingService']]),
@@ -42,7 +42,7 @@ test('Connector enablement uses the non-destructive backend operation and retain
 	const api: Pick<IConnectorApi, 'setEnabled'> = {
 		setEnabled: async params => { requests.push(params); return { generation: 5, disposition: 'updated' }; },
 	};
-	using service = new AppServerConnectorService(api as IConnectorApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	using service = new AppServerConnectorService(api as IConnectorApi, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) } as IServerEventApi);
 	const connector = { id: 'account-7', connectionGeneration: 2 } as import('../../../../../platform/connectors/common/connectorService.js').ConnectorView;
 	await service.setEnabled(connector, 4, false);
 	await service.setEnabled(connector, 5, true);
@@ -65,7 +65,7 @@ test('connector chat binds package and account generation, excludes account data
 			return '[]';
 		},
 	};
-	using service = new AppServerConnectorService(api as IConnectorApi, { subscribe: () => ({ dispose() { } }) } as IServerEventApi);
+	using service = new AppServerConnectorService(api as IConnectorApi, { _serviceBrand: undefined, subscribe: () => ({ dispose() { } }) } as IServerEventApi);
 	const connector = {
 		id: 'account', enabled: true, mcpServerId: 'server', connectionGeneration: 2,
 		state: { status: 'connected', account: { id: 'one', displayName: 'Demo' } },

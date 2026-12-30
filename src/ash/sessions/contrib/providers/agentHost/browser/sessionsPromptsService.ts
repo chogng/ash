@@ -9,6 +9,7 @@ import { throwIfCancelled } from '../../../../../base/common/cancellation.js';
 
 /** Commands without an explicit Session follow the selected conversation's host. */
 export class SessionsPromptsService extends Disposable implements IPromptsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly listeners = this._register(new DisposableStore());
 	private readonly skillsChanged = this._register(new Emitter<void>());
 	readonly onDidChangeSkills = this.skillsChanged.event;

@@ -12,6 +12,7 @@ const CONTENT_FORMAT = 'ash.working-copy.v1';
 
 /** The editor owns content serialization; Rust owns its durable version and workspace catalog. */
 export class WorkingCopyBackupService extends Disposable implements IWorkingCopyBackupService {
+	declare readonly _serviceBrand: undefined;
 	private workspaceId: string;
 	private workspaceGeneration = 0;
 	private readonly revisions = new Map<string, string>();

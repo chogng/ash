@@ -7,6 +7,7 @@ import { APP_SERVER_METHODS, type CallStatus, type CallControl } from '../../../
 import type { CallDeployment, CallDocument, CallInvitation, CallState, ICallService, ScreenFrame, ScreenSource, ScreenTarget } from '../common/callService.js';
 
 export class AppServerCallService extends Disposable implements ICallService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
 	private readonly screensChanged = this._register(new Emitter<void>());

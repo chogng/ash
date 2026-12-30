@@ -13,6 +13,7 @@ import { DocumentWorkingCopy } from './documentWorkingCopy.js';
 
 /** Workbench persistence adapter for a DocumentTextModel opened by the document editor. */
 export class DocumentEditorTextModelService extends Disposable implements IDocumentEditorTextModelService {
+	declare readonly _serviceBrand: undefined;
 	private readonly workingCopies = this._register(new FileWorkingCopyManager<DocumentModelEntry>(
 		(left, right) => extUri.isEqual(left, right),
 		entry => entry.dispose(),

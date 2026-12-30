@@ -18,6 +18,7 @@ import { ProjectMaterialFileOperations, ProjectMaterialFiles } from './projectMa
 
 export const IProjectMaterialFileService = createServiceIdentifier<IProjectMaterialFileService>('projectMaterialFileService');
 export interface IProjectMaterialFileService {
+	readonly _serviceBrand: undefined;
 	readonly directory: IObservable<ProjectMaterialFilesDirectory | undefined>;
 	copies(key: string, directory?: ProjectMaterialFilesDirectory): ProjectMaterialFiles | undefined;
 	removeCopy(copies: ProjectMaterialFiles, file: { readonly id: string; readonly name: string; }, replacement?: URI): Promise<void>;
@@ -25,6 +26,7 @@ export interface IProjectMaterialFileService {
 }
 
 export class ProjectMaterialFileService extends Disposable implements IProjectMaterialFileService {
+	declare readonly _serviceBrand: undefined;
 	readonly directory: IObservable<ProjectMaterialFilesDirectory | undefined>;
 	private readonly operations: ProjectMaterialFileOperations;
 

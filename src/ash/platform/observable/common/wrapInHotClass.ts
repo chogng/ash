@@ -1,7 +1,7 @@
 import { isHotReloadEnabled } from '../../../base/common/hotReload.js';
 import { Disposable, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { autorunWithStore, type IObservable } from '../../../base/common/observable.js';
-import { IInstantiationService } from '../../instantiation/common/instantiation.js';
+import { type BrandedService, type IConstructorSignature, IInstantiationService } from '../../instantiation/common/instantiation.js';
 
 const instances = new WeakMap<object, IDisposable>();
 
@@ -10,7 +10,7 @@ export function hotClassGetOriginalInstance<T>(value: T): T {
 	return (value !== null && typeof value === 'object' ? instances.get(value) ?? value : value) as T;
 }
 
-export function wrapInHotClass1<TArgument, TServices extends unknown[], TResult extends IDisposable>(
+export function wrapInHotClass1<TArgument, TServices extends BrandedService[], TResult extends IDisposable>(
 	clazz: IObservable<new (argument: TArgument, ...services: TServices) => TResult>,
 ): new (argument: TArgument) => TResult {
 	if (!isHotReloadEnabled()) {
@@ -22,7 +22,7 @@ export function wrapInHotClass1<TArgument, TServices extends unknown[], TResult 
 			super();
 			this._register(autorunWithStore((reader, store) => {
 				// The reaction disposes the previous instance before constructing its replacement.
-				const instance = store.add(instantiationService.createInstance(clazz.read(reader), argument));
+				const instance = store.add(instantiationService.createInstance(clazz.read(reader) as IConstructorSignature<TResult, [TArgument]>, argument));
 				instances.set(this, instance);
 			}));
 			this._register(toDisposable(() => instances.delete(this)));

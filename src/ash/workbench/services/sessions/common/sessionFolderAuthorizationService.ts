@@ -2,6 +2,7 @@ import type { IAgentConnection } from '../../../../platform/agentHost/common/age
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 
 export interface ISessionFolderAuthorizationService {
+	readonly _serviceBrand: undefined;
 	/** Checks existing local directory permissions without prompting or granting access. */
 	isTrusted(path: string): Promise<boolean>;
 

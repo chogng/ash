@@ -18,6 +18,7 @@ import { ITerminalProfileResolverService, ITerminalProfileService, type IShellLa
 
 /** Resolves caller-owned launch data against one initialized execution host and workspace generation. */
 export abstract class BaseTerminalProfileResolverService extends Disposable implements ITerminalProfileResolverService {
+	declare readonly _serviceBrand: undefined;
 	private generation = 0;
 
 	constructor(

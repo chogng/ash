@@ -14,12 +14,13 @@ type HotReloadGlobal = typeof globalThis & {
 test('wrapInReloadableClass1 keeps one caller argument and resolves services for every instance', () => {
 	const events: string[] = [];
 	interface TestService {
+		readonly _serviceBrand: undefined;
 		readonly instance: number;
 	}
 	const ITestService = createServiceIdentifier<TestService>('testService');
 	using instantiationService = new InstantiationService();
 	let serviceInstance = 0;
-	instantiationService.registerTransient(ITestService, () => ({ instance: ++serviceInstance }));
+	instantiationService.registerTransient(ITestService, () => ({ _serviceBrand: undefined, instance: ++serviceInstance }));
 
 	class InitialContribution extends Disposable {
 		constructor(value: string, @ITestService service: TestService) {

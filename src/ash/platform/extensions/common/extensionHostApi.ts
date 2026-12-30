@@ -257,6 +257,7 @@ export interface ExtensionHostInvocationRequest {
 
 /** Renderer-facing Extension Host authority and invocation capability. */
 export interface IExtensionHostApi {
+	readonly _serviceBrand: undefined;
 	registerClientHandler(handler: ExtensionHostClientHandler): DisposableHandle;
 	isAvailable(): Promise<boolean>;
 	/** Starts a connection-owned fleet before extension activation; values never alter the shared backend process. */

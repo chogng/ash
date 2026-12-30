@@ -59,7 +59,7 @@ test('desktop initialization reads privileges and installation proofs through in
 	services.registerInstance(INativeHostService, { isAdmin: async () => true } as INativeHostApi);
 	services.registerInstance(INotificationService, notifications);
 	const errors: unknown[][] = [];
-	services.registerInstance(ILogService, { trace() { }, debug() { }, info() { }, warn() { }, error: (...args: unknown[]) => { errors.push(args); } });
+	services.registerInstance(ILogService, { _serviceBrand: undefined, trace() { }, debug() { }, info() { }, warn() { }, error: (...args: unknown[]) => { errors.push(args); } });
 	services.registerInstance(IEditorService, {} as import('../../services/editor/common/editorService.js').IEditorService);
 	services.registerInstance(IEditorGroupsService, { onDidChangeGroups: Event.None } as import('../../services/editor/common/editorGroupsService.js').IEditorGroupsService);
 	const properties: ITitleProperties[] = [];
@@ -125,11 +125,11 @@ test('desktop disposal prevents pending environment reads from updating titles',
 	services.registerInstance(ITitleService, { updateProperties: () => assert.fail('Disposed window must not update titles') } as unknown as import('../../services/title/browser/titleService.js').ITitleService);
 	using notifications = new TestNotificationService();
 	services.registerInstance(INotificationService, notifications);
-	services.registerInstance(ILogService, { trace() { }, debug() { }, info() { }, warn() { }, error() { } });
+	services.registerInstance(ILogService, { _serviceBrand: undefined, trace() { }, debug() { }, info() { }, warn() { }, error() { } });
 	services.registerInstance(IEditorService, {} as import('../../services/editor/common/editorService.js').IEditorService);
 	services.registerInstance(IEditorGroupsService, { onDidChangeGroups: Event.None } as import('../../services/editor/common/editorGroupsService.js').IEditorGroupsService);
 	services.registerInstance(IOpenerService, { open: async () => assert.fail('Unexpected URI open') } as unknown as IOpenerService);
-	using desktop = services.createInstance(ElectronWindow, { invoke: async () => undefined, subscribe: () => ({ dispose() { } }) });
+	using desktop = services.createInstance(ElectronWindow, { invoke: async <T>() => undefined as T, subscribe: () => ({ dispose() { } }) });
 	await desktop.initialize(Promise.resolve());
 	desktop.dispose();
 	finish(true);

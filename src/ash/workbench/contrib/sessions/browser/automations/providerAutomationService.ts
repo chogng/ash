@@ -8,6 +8,7 @@ import { ISessionsProvidersService } from '../sessionsProvidersService.js';
 
 /** Aggregates borrowed provider state. No local fallback catalogue or execution path exists. */
 export class ProviderAutomationService extends Disposable implements IAutomationService {
+	declare readonly _serviceBrand: undefined;
 	private readonly providersChanged;
 	readonly automations;
 	readonly runs;

@@ -571,6 +571,7 @@ async function createElectronLifecycleFixture(completionFailure?: Error, tryHide
 		if (failure.kind === 'failed') reports.push(failure.message);
 		else recoveries.push(failure.signal);
 	}, () => { }, {
+		_serviceBrand: undefined,
 		getItem: () => undefined, setItem: () => { }, removeItem: () => { }, flush: async () => { }, close: async () => { },
 	}, 'test');
 	const registration = main.registerWindow(window, tryHide);

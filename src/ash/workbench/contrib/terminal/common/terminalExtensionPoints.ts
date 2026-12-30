@@ -9,6 +9,7 @@ type TerminalProfileContribution = ExtensionManifest['contributes']['terminal'][
 
 /** Terminal-domain declarations derived from the extension owner's committed, validated manifests. */
 export class TerminalContributionService extends Disposable implements ITerminalContributionService {
+	declare readonly _serviceBrand: undefined;
 	private profiles: readonly IExtensionTerminalProfile[] = [];
 	private readonly changed = this._register(new Emitter<readonly IExtensionTerminalProfile[]>());
 	readonly onDidChangeTerminalProfiles = this.changed.event;

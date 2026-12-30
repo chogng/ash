@@ -29,6 +29,7 @@ function createHost(resources: DisposableStore) {
 	const services = resources.add(new InstantiationService());
 	services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
 	services.registerInstance(IAccessibleViewService, {
+		_serviceBrand: undefined,
 		...Disposable.None, getOpenAriaHint: () => undefined, show: () => false,
 		disableHint: async () => { }, showAccessibleViewHelp() { },
 	});
@@ -53,7 +54,7 @@ suite('Chat background activity accessibility', () => {
 				return response.p;
 			},
 		} satisfies Partial<ITerminalProcessService> as ITerminalProcessService);
-		const contextView: IContextViewService = { container: host, layout() { }, hide() { }, show: () => false };
+		const contextView: IContextViewService = { _serviceBrand: undefined, container: host, layout() { }, hide() { }, show: () => false };
 		const control = resources.add(services.createInstance(SessionBackgroundShellsControl, host.ownerDocument, contextView, () => { }));
 		host.append(control.element);
 		control.setSource(source, true);

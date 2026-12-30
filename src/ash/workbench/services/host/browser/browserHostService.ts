@@ -33,6 +33,7 @@ export interface BrowserHostServiceOptions {
 }
 
 export class BrowserHostService extends Disposable implements IHostService {
+	declare readonly _serviceBrand: undefined;
 	private readonly focusChanged = this._register(new Emitter<boolean>());
 	public readonly onDidChangeFocus = this.focusChanged.event;
 	public get hasFocus(): boolean { return hasAppFocus(); }

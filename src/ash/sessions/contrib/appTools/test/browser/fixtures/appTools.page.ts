@@ -190,7 +190,7 @@ services.registerInstance(IQuickInputService, fixtureOptions.has('leadingIcons')
 services.registerInstance(IDialogService, resources.add(new DialogService()));
 services.registerInstance(ILogService, new NullLoggerService());
 const listProjects = { onDidChange: Event.None, list: async () => [] } as unknown as IProjectService;
-resources.add(new TestSessionsList(container, 'Tasks', windowMode, management, view, { onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } }, groups, storage, listProjects, {} as ICommandService, {} as IContextMenuService, listCustomViews, listMenus, listNotifications, listModel, new SessionSectionOrderService(storage), { blockedSessions: constObservable([]), ignore: () => undefined }, services.get(IDialogService), services.get(ILogService), resources.add(new ProjectsViewService(listProjects, storage, services)), undefined, undefined, undefined, fixtureOptions.has('leadingIcons') ? services : undefined));
+resources.add(new TestSessionsList(container, 'Tasks', windowMode, management, view, { _serviceBrand: undefined, onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } }, groups, storage, listProjects, { _serviceBrand: undefined } as ICommandService, { _serviceBrand: undefined } as IContextMenuService, listCustomViews, listMenus, listNotifications, listModel, new SessionSectionOrderService(storage), { _serviceBrand: undefined, blockedSessions: constObservable([]), ignore: () => undefined }, services.get(IDialogService), services.get(ILogService), resources.add(new ProjectsViewService(listProjects, storage, services)), undefined, undefined, undefined, fixtureOptions.has('leadingIcons') ? services : undefined));
 services.registerInstance(ISessionsListModelService, listModel);
 services.registerInstance(ISecretStorageService, resources.add(new BaseSecretStorageService()));
 const platform = new URL(location.href).searchParams.get('os') ?? 'linux';
@@ -200,6 +200,7 @@ const terminalConnection = resources.add(new Emitter<import('../../../../../../p
 let executionOS: OperatingSystem | undefined = platform === 'windows' ? OperatingSystem.Windows : platform === 'osx' ? OperatingSystem.Macintosh : OperatingSystem.Linux;
 const taskProcessState = new Map<string, { exited: boolean; exitCode: number | undefined; }>();
 const terminalProcesses: ITerminalProcessService = {
+	_serviceBrand: undefined,
 	get operatingSystem() { return executionOS; },
 	onConnectionState: terminalConnection.event, getConnectionState: async () => 'ready',
 	getEnvironment: async () => ({ HOME: '/execution/home', BASE: 'inherited' }),
@@ -251,7 +252,7 @@ services.registerInstance(ITerminalProcessService, terminalProcesses);
 services.registerSingleton(ICommandService, () => new CommandService(services));
 services.registerSingleton(IConfigurationResolverService, () => services.createInstance(ConfigurationResolverService));
 services.registerInstance(IExtensionService, { getExtensionPointContributions: () => [], onDidChange: Event.None, reload: async () => { }, activateByEvent: async () => { } } as unknown as IExtensionService);
-services.registerInstance(ITerminalContributionService, { terminalProfiles: [], onDidChangeTerminalProfiles: Event.None, ...Disposable.None });
+services.registerInstance(ITerminalContributionService, { _serviceBrand: undefined, terminalProfiles: [], onDidChangeTerminalProfiles: Event.None, ...Disposable.None });
 services.registerSingleton(ITerminalProfileService, () => services.createInstance(TerminalProfileService));
 services.registerSingleton(IEnvironmentVariableService, () => services.createInstance(EnvironmentVariableService));
 services.registerSingleton(ITerminalProfileResolverService, () => services.createInstance(BrowserTerminalProfileResolverService));
@@ -261,6 +262,7 @@ const useEditorTerminals = new URL(location.href).searchParams.has('editorTermin
 if (useEditorTerminals) {
 	await configuration.updateValue(TerminalSettingId.DefaultLocation, TerminalLocationConfigValue.Editor);
 	services.registerInstance(ITerminalEditorService, {
+		_serviceBrand: undefined,
 		openEditor: async (instance: ITerminalInstance, options?: TerminalEditorLocation) => {
 			terminalViews.push({ id: instance.id, focus: !options?.preserveFocus });
 		},
@@ -270,6 +272,7 @@ if (useEditorTerminals) {
 }
 services.registerInstance(IWorkspaceTrustManagementService, resources.add(new TestWorkspaceTrustManagementService()));
 services.registerInstance(IWorkspaceTrustRequestService, {
+	_serviceBrand: undefined,
 	onDidInitiateWorkspaceTrustRequest: Event.None, onDidInitiateWorkspaceTrustRequestOnStartup: Event.None,
 	requestWorkspaceTrust: async () => { throw new Error('App tool fixtures are already trusted'); },
 	requestWorkspaceTrustOnStartup() { }, completeWorkspaceTrustRequest: async () => { }, cancelWorkspaceTrustRequest() { },
@@ -279,8 +282,9 @@ services.registerInstance(ITerminalService, terminals);
 services.registerInstance(IViewsService, { openView: async (id: string, focus: boolean | undefined) => { if (viewFailure) throw new Error('Terminal view unavailable'); terminalViews.push({ id, focus }); } } as unknown as IViewsService);
 services.registerInstance(IChatSessionNavigationService, { openConversation: async (sessionId: string, threadId: string) => { opened.push({ sessionId, threadId }); } } as unknown as IChatSessionNavigationService);
 services.registerInstance(ISessionGroupsService, groups);
-services.registerInstance(IModelEvaluationTools, { execute: async (caller, operation) => ({ caller, operation }) });
+services.registerInstance(IModelEvaluationTools, { _serviceBrand: undefined, execute: async (caller, operation) => ({ caller, operation }) });
 services.registerInstance(IArtifactHost, {
+	_serviceBrand: undefined,
 	execute: async (caller, operation) => ({ kind: caller.artifact.kind, saved: true, revision: 'new-revision', caller, operation }),
 	designSystems: async (caller, operation) => ({ caller, operation }),
 });

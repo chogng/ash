@@ -12,6 +12,7 @@ import { RemoteCollabService } from './remoteCollabService.js';
 
 /** Workbench-owned selection and routing for document collaboration transports. */
 export class CollabService extends Disposable implements ICollabService {
+	declare readonly _serviceBrand: undefined;
 	private readonly remote = this._register(new RemoteCollabService());
 
 	constructor(private readonly appServer: ICollabService | undefined, @IDialogService private readonly dialogs: IDialogService, @IInstantiationService private readonly instantiation: IInstantiationService) {

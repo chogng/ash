@@ -26,6 +26,7 @@ export interface QuickDiffProvider {
 }
 
 export interface IQuickDiffService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<URI | undefined>;
 	readonly providers: readonly QuickDiffProvider[];
 	addProvider(provider: QuickDiffProvider): IDisposable;
@@ -78,6 +79,7 @@ export interface QuickDiffModelReference extends IDisposable {
 }
 
 export interface IQuickDiffModelService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	createModelReference(resource: URI, model: TextModel): QuickDiffModelReference;
 }
 
@@ -90,6 +92,7 @@ export interface IQuickDiffEditorController {
 }
 
 export interface IQuickDiffEditorControllerService extends IDisposable {
+	readonly _serviceBrand: undefined;
 	readonly activeController: IQuickDiffEditorController | undefined;
 	register(controller: IQuickDiffEditorController): IDisposable;
 	activate(controller: IQuickDiffEditorController): void;

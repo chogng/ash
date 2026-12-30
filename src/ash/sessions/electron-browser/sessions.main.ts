@@ -177,10 +177,12 @@ export async function main(
 			const ensure = createSessionFolderAllocator(allocate, localTrust, listener => localClient.onStateChange(listener));
 			ensureSessionFolder = ensure;
 			serviceCollection.set(IProjectFolderService, {
+				_serviceBrand: undefined,
 				preview: (name, start) => desktopStorage.call<string>('previewProjectFolder', { name, start }),
 				ensure,
 			});
 			serviceCollection.set(ISessionFolderAuthorizationService, {
+				_serviceBrand: undefined,
 				isTrusted: async path => {
 					const directory = await localTrust.readDirectory(path);
 					return hasDevelopmentPermissions(directory.permissions ?? directory.inheritedWorkspacePermissions);

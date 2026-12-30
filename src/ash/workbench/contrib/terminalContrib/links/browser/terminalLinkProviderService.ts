@@ -5,6 +5,7 @@ import type { ITerminalLinkProviderService } from './links.js';
 import { CancellationError } from '../../../../../base/common/errors.js';
 
 export class TerminalLinkProviderService extends Disposable implements ITerminalLinkProviderService {
+	declare readonly _serviceBrand: undefined;
 	private readonly providers = new Set<ITerminalExternalLinkProvider>();
 	private readonly added = this._register(new Emitter<ITerminalExternalLinkProvider>());
 	private readonly removed = this._register(new Emitter<ITerminalExternalLinkProvider>());

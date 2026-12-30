@@ -11,6 +11,7 @@ export function createBuiltinExtensionFixture(only?: string | readonly string[])
 		return { catalog: only ? { ...catalog, extensions: catalog.extensions.filter(entry => typeof only === 'string' ? entry.id === only : only.includes(entry.id)) } : catalog, resources: fixture.resources as Record<string, Record<string, string>> };
 	});
 	return {
+		_serviceBrand: undefined,
 		list: async () => (await loading).catalog,
 		resources: new ExtensionResourceLoaderService(async request => {
 			const fixture = await loading;

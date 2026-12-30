@@ -8,6 +8,7 @@ import type { ISessionProviderScope } from '../../../browser/sessionProviderScop
 
 /** A conversation borrows one host's Prompt catalog and only sends backend Session IDs. */
 export class SessionScopedPromptsService implements IPromptsService {
+	declare readonly _serviceBrand: undefined;
 	readonly onDidChangeSkills;
 	readonly onDidChangeHooks;
 	constructor(private readonly scope: ISessionProviderScope) {

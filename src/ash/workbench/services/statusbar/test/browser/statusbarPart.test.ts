@@ -395,7 +395,7 @@ function createStatusbarServices(document: Document, statusbar: IStatusbarServic
 	const services = new InstantiationService();
 	services.registerInstance(IStatusbarService, statusbar);
 	services.registerSingleton(IContextKeyService, () => new ContextKeyService());
-	services.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
+	services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
 	services.registerSingleton(IThemeService, () => new TestThemeService(darkColorTheme));
 	services.registerSingleton(IStorageService, () => new BrowserStorageService({ ownerWindow: document.defaultView!, workspaceId: 'statusbar-test', backend: document.defaultView!.localStorage, flushInterval: 0 }));
 	return registerTestComponentServices(services, document);

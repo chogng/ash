@@ -324,6 +324,7 @@ function fixture(snapshot: readonly IBrowserViewInfo[] = [], pendingSnapshot?: P
 	services.registerInstance(IEditorPart, { groups: [group], onDidChangeEditors: changes.event } as unknown as IEditorPart);
 	services.registerInstance(IEditorGroupsService, { getGroup: (id: number) => id === 1 ? group : undefined } as unknown as IEditorGroupsService);
 	services.registerInstance(ICanvasContextService, {
+		_serviceBrand: undefined,
 		contexts: contextOptions.contexts ?? constObservable([]), workingSets: contextOptions.workingSets, onDidRemoveOwner: Event.None,
 		getActiveContext: () => undefined,
 		getContext: owner => contextOptions.contexts?.get().find(context => context.owner.chat.toString() === owner.chat.toString()), getFrontendSessionResource: owner => owner.session,

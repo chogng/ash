@@ -173,7 +173,9 @@ test('unrelated registrations do not notify colors or file icons and disposal re
 
 test('workbench theme creation rejects a missing configuration registration', () => {
 	using services = new InstantiationService();
-	assert.throws(() => services.createInstance(WorkbenchThemeService, {}), /configurationService/);
+	const dom = new JSDOM('<!doctype html><body></body>');
+	using browser = toDisposable(() => dom.window.close());
+	assert.throws(() => services.createInstance(WorkbenchThemeService, dom.window.document.body), /configurationService/);
 });
 
 class TestMediaQueryList {

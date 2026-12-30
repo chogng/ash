@@ -528,6 +528,7 @@ function fixture() {
 
 	} as unknown as ISessionsService;
 	const pages: IBrowserViewService = {
+		_serviceBrand: undefined,
 		controlPage: async () => { },
 		respondToPasswordSave: async () => { }, respondToPasswordFill: async () => { }, respondToAuthentication: async () => { }, setPermissions: async () => { }, respondToFileRequest: async () => { },
 		toggleDevTools: async () => { }, clearAllData: async () => { }, clearStorage: async () => { }, setBrowserZoomIndex: async () => { }, setDeviceEmulation: async () => { },

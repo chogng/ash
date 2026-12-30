@@ -32,6 +32,7 @@ export const userBotId = (name: string, provider: string = LOCAL_AGENT_HOST_PROV
 export const IBotsViewState = createServiceIdentifier<BotsViewState>('botsViewState');
 
 export class BotsViewState extends Disposable {
+	declare readonly _serviceBrand: undefined;
 	private readonly catalog = observableValue<{ target: BotSessionTarget; roles: readonly RoleBot[]; } | undefined>(this, undefined);
 	private catalogRevision = 0;
 	private readonly avatarChanges;

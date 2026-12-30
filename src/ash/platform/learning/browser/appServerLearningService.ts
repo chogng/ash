@@ -7,6 +7,7 @@ import { AppServerRemoteError } from '../../agentHost/common/appServerError.js';
 import type { ILearningService, LearningAction, LearningQuery, LearningSpace, LearningView, LearningVote } from '../common/learningService.js';
 
 export class AppServerLearningService implements ILearningService {
+	declare readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 
 	constructor(private readonly client: AppServerProtocolClient) {

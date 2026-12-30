@@ -16,8 +16,8 @@ export class FolderLocationTitleBadgeContribution extends Disposable implements 
 	constructor(
 		@IWorkspaceFolderLocationService private readonly locations: IWorkspaceFolderLocationService,
 		@IWorkspaceContextService private readonly context: IWorkspaceContextService,
-		@ILabelService private readonly labels: Pick<ILabelService, 'getUriBasenameLabel' | 'onDidChangeFormatters'>,
-		@IActivityService private readonly activity: Pick<IActivityService, 'showViewTitleBadge'>,
+		@ILabelService private readonly labels: Pick<ILabelService, '_serviceBrand' | 'getUriBasenameLabel' | 'onDidChangeFormatters'>,
+		@IActivityService private readonly activity: Pick<IActivityService, '_serviceBrand' | 'showViewTitleBadge'>,
 	) {
 		super();
 		this._register(locations.onDidChangeLocation(() => this.update()));

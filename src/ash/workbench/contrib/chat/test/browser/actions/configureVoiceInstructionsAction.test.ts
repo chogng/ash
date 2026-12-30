@@ -17,7 +17,7 @@ import { FileService } from '../../../../../../platform/files/common/fileService
 import { FileNotFoundError, FileRevisionConflictError, IFileService } from '../../../../../../platform/files/common/files.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { TestUriIdentityServices } from '../../../../../../platform/uriIdentity/test/common/uriIdentityTestServices.js';
-import { IVoiceCodeTranscriptionBackendService, SpeechInstructionsConflictError, type SpeechInstructionKind, type SpeechInstructionsDocument } from '../../../../../../platform/dictation/common/dictation.js';
+import { IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService, SpeechInstructionsConflictError, type SpeechInstructionKind, type SpeechInstructionsDocument } from '../../../../../../platform/dictation/common/dictation.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../../common/contributions.js';
 import { IEditorService } from '../../../../../services/editor/common/editorService.js';
 import { BrowserWorkingCopyService } from '../../../../../services/workingCopy/browser/browserWorkingCopyService.js';
@@ -52,6 +52,7 @@ class Fixture extends Disposable {
 		this.services.registerInstance(IEditorService, { openEditor: async (input: { resource: URI; }) => { this.opened.push(input.resource); } } as unknown as IEditorService);
 		const fixture = this;
 		this.services.registerInstance(IVoiceCodeTranscriptionBackendService, capability ? {
+			_serviceBrand: undefined,
 			get isConnected() { return fixture.connected; },
 			onDidChangeConnection: this.connection.event, onDidTranscribe: Event.None, onDidEnd: Event.None,
 			cleanup: async () => { throw new Error('Unexpected dictation cleanup'); },
@@ -62,7 +63,7 @@ class Fixture extends Disposable {
 				const revision = String(++this.revision); this.documents.set(kind, { text, revision, exists: true }); return revision;
 			},
 			getOptions: async () => { throw new Error('No recording'); }, start: async () => { }, pushAudio: async () => { }, stop: async () => undefined, cancel: async () => { },
-		} : undefined);
+		} : { ...NullVoiceCodeTranscriptionBackendService });
 	}
 	start() {
 		const host = this._register(WorkbenchContributionsRegistry.createHost(this.services, error => { throw error; }, ['workbench.contrib.chatSpeechInstructions']));
@@ -108,6 +109,26 @@ suite('Speech instructions through the registered editor actions', () => {
 		assert.equal(f.context.contextMatchesRules(ContextKeyExpr.equals('chat.speechInstructionsAvailable', true)), false);
 		assert.deepEqual(f.opened, []);
 		using browser = new Fixture(false); browser.start(); await browser.run(); assert.deepEqual(browser.opened, []);
+		assert.equal(browser.files.hasProvider(voice), false);
+	});
+	test('the first connection registers the provider once and reconnecting preserves the document', async () => {
+		using f = new Fixture();
+		f.connected = false;
+		f.start();
+		assert.equal(f.files.hasProvider(voice), false);
+		f.connected = true;
+		f.connection.fire();
+		await f.run();
+		const first = await f.files.readFile(voice);
+		f.connected = false;
+		f.connection.fire();
+		assert.equal(f.files.hasProvider(voice), true);
+		await f.run();
+		f.connected = true;
+		f.connection.fire();
+		await f.run();
+		assert.deepEqual(f.opened, [voice, voice]);
+		assert.equal((await f.files.readFile(voice)).revision, first.revision);
 	});
 	test('the window owns provider registration and in-flight watch work', async () => {
 		using f = new Fixture(); const host = f.start(); await f.run();

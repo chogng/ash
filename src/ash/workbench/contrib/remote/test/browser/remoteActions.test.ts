@@ -29,6 +29,7 @@ test('Remote connection picker shows saved credential-free targets and connects 
 	const dialogs = new TestDialogService();
 	const connected: string[] = [];
 	const connections: IRemoteConnectionApi = {
+		_serviceBrand: undefined,
 		available: true,
 		list: async () => [{ name: 'build', host: 'build-linux', workspace: '/srv/project' }],
 		save: async connection => connection,
@@ -72,6 +73,7 @@ test('Remote connection picker reports catalog failures without opening a picker
 	const quickInput = new TestQuickInputService();
 	const dialogs = new TestDialogService();
 	const connections: IRemoteConnectionApi = {
+		_serviceBrand: undefined,
 		available: true,
 		list: async () => { throw new Error('catalog busy'); },
 		save: async connection => connection,
@@ -91,6 +93,7 @@ test('Remote connection picker reports catalog failures without opening a picker
 
 function testRemoteConnections(): IRemoteConnectionApi {
 	return {
+		_serviceBrand: undefined,
 		available: true,
 		list: async () => [],
 		save: async connection => connection,
@@ -101,6 +104,7 @@ function testRemoteConnections(): IRemoteConnectionApi {
 }
 
 class TestQuickInputService implements IQuickInputService {
+	declare readonly _serviceBrand: undefined;
 	readonly pick = quickInputServiceTestControls.pick;
 	readonly quickAccess = quickInputServiceTestControls.quickAccess;
 	readonly onShow = quickInputServiceTestControls.onShow;
@@ -181,6 +185,7 @@ class TestQuickPick<TItem extends IQuickPickItem> implements IQuickPick<TItem> {
 }
 
 class TestDialogService implements IDialogService {
+	declare readonly _serviceBrand: undefined;
 	readonly onWillShowDialog = Event.None;
 	readonly onDidShowDialog = Event.None;
 	readonly messages: IMessageDialogOptions[] = [];
@@ -222,7 +227,7 @@ for (const locale of ['en', 'zh-CN']) {
 				status: 'failed', error: 'fixture offline', onDidChange: changed.event,
 				reconnect: async () => { retries++; recovery.status = 'recovering'; changed.fire(); },
 			};
-			services.registerInstance(IAppServerApi, { isAvailable: true, connectionGeneration: 1, getConnectionState: async () => 'stopped', getSlashCommands: async () => [], onConnectionState: () => ({ dispose() { } }), recovery });
+			services.registerInstance(IAppServerApi, { _serviceBrand: undefined, isAvailable: true, connectionGeneration: 1, getConnectionState: async () => 'stopped', getSlashCommands: async () => [], onConnectionState: () => ({ dispose() { } }), recovery });
 			services.registerInstance(IBannerService, {
 				_serviceBrand: undefined, focus() { }, focusNextAction() { }, focusPreviousAction() { },
 				show: item => { notices.set(item.id, item); }, hide: id => { notices.delete(id); },

@@ -6,6 +6,7 @@ export const IWorkbenchEnvironmentService = createServiceIdentifier<IWorkbenchEn
 
 /** The host supplies a separate origin for each webview, with {{uuid}} as its identity. */
 export interface IWorkbenchEnvironmentService {
+	readonly _serviceBrand: undefined;
 	readonly isBuilt: boolean;
 	/** Actual local host paths; browser-only windows do not have these resources. */
 	readonly userHome?: URI;

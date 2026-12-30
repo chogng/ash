@@ -5,6 +5,7 @@ import type { ISessionHost, ISessionHostService } from '../../../services/sessio
 
 /** Each workbench window has its own registry. Nested editors take precedence over the grid. */
 export class SessionHostService implements ISessionHostService {
+	declare readonly _serviceBrand: undefined;
 	private readonly elements = new Map<ISessionHost, HTMLElement | undefined>();
 	readonly hosts = observableValue<readonly ISessionHost[]>(this, []);
 

@@ -53,6 +53,7 @@ function compareModelRefs(left: ModelRef, right: ModelRef): number {
 }
 
 export interface ILanguageModelsConfigurationService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeModels: Event<void>;
 	getDefaultNewChatModel(models: readonly ModelCatalogEntry[], savedModel?: ModelRef | null): ModelRef | undefined;
 	/** Undefined remembers Auto; null removes obsolete composer remembrance. */

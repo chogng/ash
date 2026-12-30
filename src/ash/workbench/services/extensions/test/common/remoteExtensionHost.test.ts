@@ -18,6 +18,7 @@ test('remote startup applies resolver environment before readiness and obtains n
 	const environments: Readonly<Record<string, string | null>>[] = [];
 	const fleet = { generation: 1, extensions: [] };
 	services.registerInstance(IExtensionHostApi, {
+		_serviceBrand: undefined,
 		start: async environment => { environments.push(environment); await entered.complete(); if (environments.length === 1) { await finish.p; } return fleet; },
 		list: async () => fleet, reconcile: async () => fleet, activateByEvent: async () => fleet,
 		invoke: async () => null, isAvailable: async () => true, getConnectionState: async () => 'ready',
@@ -52,6 +53,7 @@ test('closing during the remote handshake prevents late startup from making the 
 	const finish = new DeferredPromise<void>();
 	const fleet = { generation: 1, extensions: [] };
 	services.registerInstance(IExtensionHostApi, {
+		_serviceBrand: undefined,
 		start: async () => { await entered.complete(); await finish.p; return fleet; }, list: async () => fleet, reconcile: async () => fleet, activateByEvent: async () => fleet,
 		invoke: async () => null, isAvailable: async () => true, getConnectionState: async () => 'ready', registerClientHandler: () => Disposable.None, onDidChange: () => Disposable.None, onConnectionState: states.event,
 	});

@@ -284,6 +284,7 @@ suite('Terminal dropdown commands', () => {
 			services.registerInstance(IWorkspaceTrustManagementService, trust);
 			const effects: string[] = [];
 			services.registerInstance(IWorkspaceTrustRequestService, {
+				_serviceBrand: undefined,
 				onDidInitiateWorkspaceTrustRequest: Event.None, onDidInitiateWorkspaceTrustRequestOnStartup: Event.None,
 				requestWorkspaceTrust: async () => { effects.push('request'); await requested.complete(); return response.p; },
 				requestWorkspaceTrustOnStartup() { }, cancelWorkspaceTrustRequest() { }, completeWorkspaceTrustRequest: async () => { },
@@ -334,6 +335,7 @@ suite('Terminal dropdown commands', () => {
 			services.registerInstance(IWorkspaceContextService, workspace);
 			services.registerInstance(IWorkspaceTrustManagementService, trust);
 			services.registerInstance(IWorkspaceTrustRequestService, {
+				_serviceBrand: undefined,
 				onDidInitiateWorkspaceTrustRequest: Event.None, onDidInitiateWorkspaceTrustRequestOnStartup: Event.None,
 				requestWorkspaceTrust: async () => { throw new Error('An authorized terminal does not need a trust request'); },
 				requestWorkspaceTrustOnStartup() { }, cancelWorkspaceTrustRequest() { }, completeWorkspaceTrustRequest: async () => { },

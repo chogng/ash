@@ -9,6 +9,7 @@ import { mapAgentSession, mapAgentExecutionNode, mapAgentThreadRead } from '../.
 
 /** Shared Session commands and notifications use each provider's backend scope. */
 export class SessionsAgentSessionService extends Disposable implements IAgentSessionService {
+	declare readonly _serviceBrand: undefined;
 	private readonly usageScopes = new WeakMap<SessionUsageReport, ISessionProviderScope>();
 	private readonly listeners = this._register(new DisposableStore());
 	private readonly changed = this._register(new Emitter<AgentSessionChange>());

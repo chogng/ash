@@ -9,6 +9,8 @@ const empty: IDebugAdapterProcessReadResult = { messages: [], nextSequence: 0, o
 
 function backend(overrides: Partial<IDebugAdapterProcessService> = {}): IDebugAdapterProcessService {
 	return {
+		_serviceBrand: undefined,
+		isAvailable: true,
 		prepareSession: async () => { throw new Error('Not used by RawDebugSession'); },
 		reserveSession: async () => { throw new Error('Not used by RawDebugSession'); }, manageSession: async () => { throw new Error('Not used by RawDebugSession'); }, readConsole: async () => { throw new Error('Not used by RawDebugSession'); }, setExceptionBreakpoints: async () => 1,
 		readWorkspaceState: async () => { throw new Error('Not used by RawDebugSession'); }, editWorkspaceState: async () => { throw new Error('Not used by RawDebugSession'); },

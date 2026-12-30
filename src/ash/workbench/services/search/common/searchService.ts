@@ -21,6 +21,7 @@ const DEFAULT_MAX_RESULTS = 2_000;
 
 /** Dispatches filename queries and owns content queries' model snapshots and result budgets. */
 export class SearchService extends Disposable implements ISearchService {
+	declare readonly _serviceBrand: undefined;
 	private readonly registeredFileProviders = new Map<string, ISearchResultProvider>();
 	private readonly fileSearchProvider: ISearchResultProvider;
 	private readonly textSearches = new Map<AbortController, IWorkspace>();

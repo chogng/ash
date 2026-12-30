@@ -11,6 +11,7 @@ interface OwnedDebugAdapterFactory {
 
 /** Canonical multi-producer Debug Adapter factory registry. */
 export class AdapterManager extends Disposable implements IAdapterManager {
+	declare readonly _serviceBrand: undefined;
 	private readonly changeEmitter = this._register(new Emitter<readonly DebugAdapterFactory[]>());
 	private readonly entries = new Map<string, readonly OwnedDebugAdapterFactory[]>();
 	private factoriesValue: readonly DebugAdapterFactory[] = Object.freeze([]);

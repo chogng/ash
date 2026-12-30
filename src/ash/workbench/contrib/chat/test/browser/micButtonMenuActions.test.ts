@@ -30,6 +30,7 @@ suite('Dictation microphone menu', () => {
 		try {
 			const calls: unknown[][] = [];
 			const commands: ICommandService = {
+				_serviceBrand: undefined,
 				onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None,
 				async executeCommand<T>(id: string, ...args: unknown[]) {
 					calls.push([id, ...args]);

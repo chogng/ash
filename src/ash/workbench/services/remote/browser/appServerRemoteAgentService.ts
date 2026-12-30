@@ -13,6 +13,7 @@ export interface AppServerRemoteAgentServiceOptions {
 
 /** Adapts the App Server supervisor state and the window host’s SSH recovery operations. */
 export class AppServerRemoteAgentService extends Disposable implements IAppServerRemoteAgentService {
+	declare readonly _serviceBrand: undefined;
 	private readonly connectionStateEmitter = this._register(new Emitter<RemoteConnectionState>());
 	private readonly connectionEmitter = this._register(new Emitter<RemoteAgentConnection>());
 	private revision = 0;

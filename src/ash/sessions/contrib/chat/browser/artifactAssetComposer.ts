@@ -25,8 +25,8 @@ const assetMentionGuide = 'sessions.assets.mention';
 
 export class ArtifactAssetComposer extends Disposable {
 	constructor(
-		input: ChatInputPart,
 		model: AshChatModel,
+		input: ChatInputPart,
 		@ILanguageFeaturesService languages: ILanguageFeaturesService,
 		@IStorageService storage: IStorageService,
 		@INotificationService notifications: INotificationService,

@@ -29,7 +29,7 @@ test('completion routing captures provider identities and directories and cancel
 	};
 	const scope = { providerId: 'remote', services: { host }, thread: host.thread, identity: (value: string) => `remote:${value}`, backendIdentity: (value: string) => { assert.ok(value.startsWith('remote:')); return value.slice(7); }, assertCurrent: () => { } } as unknown as ISessionProviderScope;
 	let selected: ISessionProviderScope | undefined = scope;
-	services.registerInstance(ISessionProviderScopeService, { onDidChange: changes.event, onDidChangeScopes: Event.None, getScopes: () => [scope], getScope: id => { if (id) assert.equal(id, 'remote:session'); if (!selected) throw new Error('Provider removed'); return selected; }, getProviderScope: () => scope, createScope: () => { throw new Error('Unexpected UI creation'); } });
+	services.registerInstance(ISessionProviderScopeService, { _serviceBrand: undefined, onDidChange: changes.event, onDidChangeScopes: Event.None, getScopes: () => [scope], getScope: id => { if (id) assert.equal(id, 'remote:session'); if (!selected) throw new Error('Provider removed'); return selected; }, getProviderScope: () => scope, createScope: () => { throw new Error('Unexpected UI creation'); } });
 	services.registerInstance(ISessionsProvidersService, { getProviders: () => [] } as unknown as ISessionsProvidersService);
 	const service = services.createInstance(SessionsSearchService, 'primary', () => ({ id: 'primary', folders: [] }));
 	let notifications = 0;

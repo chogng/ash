@@ -91,6 +91,7 @@ test('desktop window commands reach the window host', async () => {
 	let zoom = 0;
 	let alwaysOnTop = false;
 	services.registerInstance(INativeHostService, {
+		_serviceBrand: undefined,
 		onDidSuspendOS: () => ({ dispose() { } }),
 		onDidResumeOS: () => ({ dispose() { } }),
 		showToast: async () => ({ supported: false, clicked: false }),

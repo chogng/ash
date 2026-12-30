@@ -15,12 +15,14 @@ export const IActionViewItemService = createDecorator<IActionViewItemService>('a
 
 /** Window-owned presentations keyed by the menu and command or submenu they render. */
 export interface IActionViewItemService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<MenuId>;
 	register(menu: MenuId, item: MenuId | string, provider: IActionViewItemFactory, event?: Event<unknown>): IDisposable;
 	lookUp(menu: MenuId, item: MenuId | string): IActionViewItemFactory | undefined;
 }
 
 class ActionViewItemService extends Disposable implements IActionViewItemService {
+	declare readonly _serviceBrand: undefined;
 	private readonly presentations = new Map<MenuId, Map<MenuId | string, IActionViewItemFactory>>();
 	private readonly changed = this._register(new Emitter<MenuId>());
 	readonly onDidChange = this.changed.event;

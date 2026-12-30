@@ -60,6 +60,7 @@ export interface IBrowserViewOpenOptions {
 }
 
 export interface IBrowserViewWorkbenchService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeBrowserViews: Event<void>;
 	initialize(): Promise<void>;
 	getKnownBrowserView(id: string): BrowserEditorInput | undefined;

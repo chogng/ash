@@ -14,6 +14,7 @@ import type { IMcpServerManagementService, ISessionMcpServerManagement, McpServe
 
 /** Converts the existing stable protocol without retaining a second configuration or runtime catalog. */
 export class AppServerMcpServerManagementService extends Disposable implements IMcpServerManagementService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;
 	private readonly activeCallbacks = new Set<() => void>();
@@ -182,6 +183,7 @@ function explain(error: unknown): unknown {
 
 export function createDisconnectedMcpServerManagementService(unavailable: UnavailableOperation): IMcpServerManagementService {
 	return {
+		_serviceBrand: undefined,
 		isAvailable: false, isOAuthAvailable: false, login: () => unavailable('mcpServerManagement.login'), logout: () => unavailable('mcpServerManagement.logout'), onDidChange: Event.None, dispose: () => { }, [Symbol.dispose]: () => { },
 		readConfiguration: () => unavailable('mcpServerManagement.readConfiguration'),
 		save: () => unavailable('mcpServerManagement.save'), remove: () => unavailable('mcpServerManagement.remove'),

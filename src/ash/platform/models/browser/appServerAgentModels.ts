@@ -18,6 +18,7 @@ import { withSecretStorageErrors } from '../../secrets/browser/appServerSecretSt
 
 export function createDisconnectedAgentModelsService(unavailable: UnavailableOperation): IAgentModelsService {
 	return {
+		_serviceBrand: undefined,
 		onDidChangeModels: Event.None,
 		readModelAvailability: () => unavailable('model.readModelAvailability'),
 		readDefaults: () => unavailable('model.readDefaults'),
@@ -57,6 +58,7 @@ export function createAppServerAgentModelsService(connection: AppServerProtocolC
 	}
 
 	return {
+		_serviceBrand: undefined,
 		onDidChangeModels: Event.any<ModelInvalidation>((listener, thisArgs) => connection.onNotification(notification => {
 			switch (notification.method) {
 				case 'config/changed': listener.call(thisArgs, { reason: 'configuration' }); break;

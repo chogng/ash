@@ -10,6 +10,7 @@ import { IMeteredConnectionService } from '../../meteredConnection/common/metere
 
 /** Browser client adapter that projects Extensions localization capabilities. */
 export class WebLanguagePacksService extends Disposable implements ILanguagePackService {
+	declare readonly _serviceBrand: undefined;
 	private readonly _onDidChange = this._register(new Emitter<void>());
 	private readonly builtinLocales: ReadonlySet<string>;
 	private readonly startupCatalogs = new Map<string, LanguagePackCatalog | LanguagePackCatalogSource>();

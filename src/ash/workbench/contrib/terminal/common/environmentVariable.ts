@@ -14,6 +14,7 @@ export interface IEnvironmentVariableCollectionWithPersistence extends IEnvironm
 }
 
 export interface IEnvironmentVariableService {
+	readonly _serviceBrand: undefined;
 	readonly collections: ReadonlyMap<string, IEnvironmentVariableCollectionWithPersistence>;
 	readonly mergedCollection: IMergedEnvironmentVariableCollection;
 	readonly onDidChangeCollections: Event<IMergedEnvironmentVariableCollection>;

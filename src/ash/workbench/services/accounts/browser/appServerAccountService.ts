@@ -9,6 +9,7 @@ import type {
 import type { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
 
 export class AppServerAccountService extends Disposable implements IAccountService {
+	declare readonly _serviceBrand: undefined;
 	private readonly _onDidChangeAccounts = this._register(new Emitter<AccountState>());
 	readonly onDidChangeAccounts = this._onDidChangeAccounts.event;
 	private readonly _onDidCompleteLogin = this._register(new Emitter<AccountLoginCompletion>());

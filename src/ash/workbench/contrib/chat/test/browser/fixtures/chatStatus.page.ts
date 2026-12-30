@@ -54,7 +54,7 @@ const connection = {
 	},
 } as unknown as AppServerProtocolClient;
 const accountApi = createAppServerAccountApi(connection, {} as BrowserAccountLoginHostServices);
-services.registerInstance(IAccountService, resources.add(new AppServerAccountService(accountApi, { subscribe: Event.None })));
+services.registerInstance(IAccountService, resources.add(new AppServerAccountService(accountApi, { _serviceBrand: undefined, subscribe: Event.None })));
 services.registerInstance(IConfigurationService, resources.add(new InMemoryConfigurationService()));
 services.registerInstance(IChatEntitlementService, services.createInstance(ChatEntitlementService));
 services.registerInstance(IQuickInputService, resources.add(new TestQuickInputService({ container: root })));

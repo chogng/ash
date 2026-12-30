@@ -26,6 +26,7 @@ export interface ILayoutContainerEvent {
  * persistence remain above this contract.
  */
 export interface ILayoutService {
+	readonly _serviceBrand: undefined;
 	readonly onDidLayoutMainContainer: Event<IDimension>;
 	readonly onDidLayoutContainer: Event<ILayoutContainerEvent>;
 	readonly onDidLayoutActiveContainer: Event<IDimension>;
@@ -83,6 +84,7 @@ export function getContainerDimension(container: HTMLElement): Dimension {
 export class BrowserLayoutService
 	extends Disposable
 	implements ILayoutService {
+	declare readonly _serviceBrand: undefined;
 	private readonly root: HTMLElement;
 	private readonly targetWindow: BrowserWindow;
 	private readonly getOffset: () => ILayoutOffsetInfo;

@@ -16,7 +16,7 @@ import { IAgentConnection, IAgentHostInputCompletionService } from '../../../../
 import { createTestLanguageModelToolsService } from '../../../../../workbench/contrib/chat/test/common/tools/testLanguageModelToolsService.js';
 import { ILanguageModelToolsService } from '../../../../../workbench/contrib/chat/common/tools/languageModelToolsService.js';
 import { IInstructionService } from '../../../../../platform/instructions/common/instructionService.js';
-import { IAgentVoiceService } from '../../../../../platform/agentHost/common/agentService.js';
+import { IAgentVoiceService, NullAgentVoiceService } from '../../../../../platform/agentHost/common/agentService.js';
 import type { AgentSessionChange } from '../../../../../platform/agentHost/common/agent.js';
 import { AppServerChatDebugService } from '../../../../../workbench/contrib/chat/browser/chatDebug/appServerChatDebugService.js';
 import { diagnosticPayload } from '../../../../../workbench/contrib/chat/common/chatDebugEvents.js';
@@ -96,7 +96,7 @@ function fixture(primaryWorkspace: () => IWorkspace = () => ({ id: 'primary', fo
 		lifetime.add(new SessionProviderServices(primaryChat, models, prompts, execution, primaryHost, tools)), registry, management, root));
 	const search = new SessionsSearchService('primary', primaryWorkspace, scopes, registry);
 	return {
-		lifetime, registry, remote, remoteHost, primaryHost, remoteChat, primaryChat, registration, scopes, search, goals, threadGoals, models, execution, tools, management, changed,
+		lifetime, root, registry, remote, remoteHost, primaryHost, remoteChat, primaryChat, registration, scopes, search, goals, threadGoals, models, execution, tools, management, changed,
 		sessionId: sessionIdentity('remote', 'same', 'primary'), threadId: sessionIdentity('remote', 'thread', 'primary'),
 		[Symbol.dispose]: () => lifetime.dispose(),
 	};
@@ -345,6 +345,18 @@ test('conversation child services retain their models and route attachment coord
 	await assert.rejects(async () => context.scopes.getScope(context.sessionId).thread.readAttachment(source), isCancellationError);
 });
 
+test('a conversation without voice cannot use the window voice service', async () => {
+	using context = fixture();
+	let stopped = false;
+	context.root.registerInstance(IAgentVoiceService, { ...NullAgentVoiceService, isAvailable: true, stop: async () => { stopped = true; } });
+	using scope = context.scopes.createScope(context.sessionId);
+	const voice = scope.get(IAgentVoiceService);
+	assert.equal(voice.isAvailable, false);
+	await voice.stop();
+	assert.equal(stopped, false);
+	assert.equal(context.root.get(IAgentVoiceService).isAvailable, true);
+});
+
 test('conversation instructions unwrap Session identity and retain their host URI outside its workspace', async () => {
 	using context = fixture();
 	const calls: (string | undefined)[] = [];
@@ -359,7 +371,6 @@ test('conversation instructions unwrap Session identity and retain their host UR
 	const catalog = await instructions.list(context.sessionId);
 	assert.deepEqual(calls, ['same']);
 	assert.equal(catalog[0]!.resource?.toString(), 'ash-remote://ssh+remote/home/user/instructions/review.md');
-	assert.equal(scope.get(IAgentVoiceService), undefined, 'a host without voice must mask the ambient optional service');
 	context.registration.dispose();
 	assert.equal(instructions.isAvailable, false);
 	await assert.rejects(instructions.list(context.sessionId), isCancellationError);
@@ -398,6 +409,7 @@ test('Session worktree mounts use raw authority metadata, share roots and releas
 	using context = fixture();
 	const registrations: { authority: string; connection: Parameters<IAgentHostFileSystemService['registerAuthority']>[1]; released: boolean; }[] = [];
 	const files: IAgentHostFileSystemService = {
+		_serviceBrand: undefined,
 		registerAuthority: (authority, connection) => {
 			const registration = { authority, connection, released: false }; registrations.push(registration);
 			return toDisposable(() => { registration.released = true; });

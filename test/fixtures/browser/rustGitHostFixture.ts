@@ -14,6 +14,7 @@ declare global {
 /** Routes the Git test package through its Rust executable while the unrelated generic
  * SCM fixture keeps exercising the Worker host's public contract. */
 export class RustGitHostFixture extends Disposable implements IExtensionHostApi {
+	declare readonly _serviceBrand: undefined;
 	public initializationFailures = 0;
 	private readonly changed = this._register(new Emitter<number>());
 	private readonly handlers = new Set<ExtensionHostClientHandler>();

@@ -8,7 +8,8 @@ import { CodeConversationPageContext, SessionBrowserTabsAvailableContext } from 
 import { ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { EditorParts } from '../../../browser/parts/editorParts.js';
 import type { URI } from '../../../../base/common/uri.js';
-import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { ISessionsConversationService } from '../../../../workbench/services/sessions/common/sessionsConversation.js';
+import { IInstantiationService, refineServiceDecorator } from '../../../../platform/instantiation/common/instantiation.js';
 import { EmptyEditorGroupAddTab } from '../../../../workbench/browser/parts/sessions/emptyEditorGroupAddTab.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { IChatWindow, IChatWindowContent, IChatWindowProvider } from '../../../../workbench/contrib/chatWindow/browser/chatWindow.js';
@@ -19,6 +20,8 @@ import { ISessionsManagementService } from '../../../../workbench/contrib/sessio
 import { ISessionHostService, SessionChatWindowHost } from '../../../../workbench/services/sessions/browser/sessionHost.js';
 import { ChatWindowHasChatContext, ChatWindowHasUnsentComposerContext } from '../common/chatWindows.js';
 import { ChatWindowSessionDropTarget } from './chatWindowSessionDropTarget.js';
+
+const ISessionsGridContent = refineServiceDecorator<ISessionsConversationService, SessionsGridContent>(ISessionsConversationService);
 
 /** The grid retains live views. Picker, drop and restore can also address a thread the grid has never shown. */
 export class SessionsChatWindowProvider extends RetainedChatWindowProvider<AgentSessionView> {
@@ -32,7 +35,7 @@ export class SessionsChatWindowProvider extends RetainedChatWindowProvider<Agent
 	};
 
 	constructor(
-		private readonly grid: SessionsGridContent,
+		@ISessionsGridContent private readonly grid: SessionsGridContent,
 		@ISessionsManagementService private readonly management: ISessionsManagementService,
 		@ISessionHostService private readonly hosts: ISessionHostService,
 		@IInstantiationService private readonly services: IInstantiationService,

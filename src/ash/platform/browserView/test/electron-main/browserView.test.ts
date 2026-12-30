@@ -38,8 +38,8 @@ suite('Browser form passwords', () => {
 		using services = new InstantiationService();
 		using configuration = new InMemoryConfigurationService();
 		const forbidden = { get: () => { throw new Error('Memory credentials touched persistence'); } };
-		services.registerInstance(IEncryptionMainService, new Proxy({} as IEncryptionMainService, forbidden));
-		services.registerInstance(IApplicationStorageMainService, new Proxy({} as IApplicationStorageMainService, forbidden));
+		services.registerInstance(IEncryptionMainService, new Proxy({ _serviceBrand: undefined } as IEncryptionMainService, forbidden));
+		services.registerInstance(IApplicationStorageMainService, new Proxy({ _serviceBrand: undefined } as IApplicationStorageMainService, forbidden));
 		services.registerInstance(IConfigurationService, configuration);
 		using vault = services.createInstance(BrowserPasswordMainService, true);
 		const value = { session: 'a'.repeat(64), scope: 'global' as const, origin: 'https://example.test', username: 'account', password: 'synthetic-password' };
@@ -859,6 +859,7 @@ export function fixture(storageOverride?: IApplicationStorageMainService, provid
 	const instantiation = store.add(new InstantiationService());
 	const snapshots = new Map<string, IStorageSnapshot>();
 	const storage: IApplicationStorageMainService = storageOverride ?? {
+		_serviceBrand: undefined,
 		onDidChangeStorage: Event.None, onWillSaveState: Event.None,
 		initialize: async () => { },
 		getItemsIfExists: async identity => snapshots.get(JSON.stringify(identity)),
@@ -952,6 +953,7 @@ export function fixture(storageOverride?: IApplicationStorageMainService, provid
 	} catch (error) { store.dispose(); throw error; }
 	instantiation.registerInstance(IBrowserViewMainService, manager);
 	instantiation.registerInstance(IPlaywrightService, {
+		_serviceBrand: undefined,
 		getObservation: async (_operationId, _sessionId, pageId) => { f.observations.push(pageId); return f.observe(pageId); },
 		performAction: async () => undefined,
 		cancelOperation: async operationId => { f.cancelled.push(operationId); },

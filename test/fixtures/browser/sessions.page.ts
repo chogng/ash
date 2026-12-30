@@ -16,7 +16,7 @@ import { FileNotFoundError, IFileService } from '../../../src/ash/platform/files
 import { IArtifactDraftService } from '../../../src/ash/sessions/contrib/artifact/common/artifactDraftService.js';
 import { INotificationService } from '../../../src/ash/platform/notification/common/notification.js';
 import { IWorkspacesService } from '../../../src/ash/platform/workspaces/common/workspaces.js';
-import { createServiceIdentifier } from '../../../src/ash/platform/instantiation/common/instantiation.js';
+import { type BrandedService, createServiceIdentifier } from '../../../src/ash/platform/instantiation/common/instantiation.js';
 import { installWorkbenchServiceContributions, registerWorkbenchServiceContribution } from '../../../src/ash/workbench/test/browser/workbenchServiceContributions.js';
 import { WorkspaceFolderCountContext } from '../../../src/ash/workbench/common/contextkeys.js';
 import { IEditorPart } from '../../../src/ash/workbench/browser/parts/editor/editorPart.js';
@@ -66,24 +66,25 @@ if (new URL(location.href).searchParams.has('compactChat')) {
 	const navigation = registerChatWorkspaceNavigation();
 	window.addEventListener('pagehide', () => navigation.dispose(), { once: true });
 	registerWorkbenchServiceContribution({
-		service: createServiceIdentifier('test.compactChat'),
+		service: createServiceIdentifier<BrandedService>('test.compactChat'),
 		dependencies: [ICommandService],
 		install: ({ container, register }) => {
 			register(CommandsRegistry.register('sessions.open.new', (accessor, origin) => accessor.get(ICommandService).executeCommand('sessions.chat.newAshChat', origin)));
-			return register(container.createInstance(ChatWorkspaceContribution, constObservable([])));
+			register(container.createInstance(ChatWorkspaceContribution, constObservable([])));
+			return { _serviceBrand: undefined };
 		},
 	});
 }
 if (new URL(location.href).searchParams.has('dialogMessages')) {
 	registerWorkbenchServiceContribution({
-		service: createServiceIdentifier('test.dialogMessages'),
+		service: createServiceIdentifier<BrandedService>('test.dialogMessages'),
 		dependencies: [IDialogService],
 		install: ({ container }) => {
 			const dialogs = container.get(IDialogService);
 			void dialogs.info('Saved.');
 			void dialogs.warn('Check the destination.', 'The folder is read-only.');
 			void dialogs.error('Could not save.', 'Permission denied.');
-			return {};
+			return { _serviceBrand: undefined };
 		},
 	});
 }
@@ -114,7 +115,7 @@ let showEmptyEditorArea: ((conversationVisible?: boolean) => void) | undefined;
 let openTerminalTab: ((title?: string) => Promise<void>) | undefined;
 if (new URL(location.href).searchParams.has('emptyEditorArea')) {
 	registerWorkbenchServiceContribution({
-		service: createServiceIdentifier('test.emptyEditorArea'),
+		service: createServiceIdentifier<BrandedService>('test.emptyEditorArea'),
 		dependencies: [ILayoutService, IEditorPart],
 		install: ({ container }) => {
 			const layout = container.get(ILayoutService) as IAgentWorkbenchLayoutService;
@@ -124,24 +125,28 @@ if (new URL(location.href).searchParams.has('emptyEditorArea')) {
 				// Restored terminal tabs have a label before a shell process is available.
 				await editor.openEditor(new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/1').with({ fragment: title })), { pinned: true });
 			};
-			return showEmptyEditorArea = (conversationVisible?: boolean) => {
+			showEmptyEditorArea = (conversationVisible?: boolean) => {
 				if (conversationVisible !== undefined) layout.setPartAvailable('sessions', conversationVisible);
 				editor.showEmptyGroup();
 				layout.showPart('editor');
 			};
+			return { _serviceBrand: undefined };
 		},
 	});
 }
 if (new URL(location.href).searchParams.has('speechProvider')) {
 	registerWorkbenchServiceContribution({
-		service: createServiceIdentifier<object>('test.speechProvider'),
+		service: createServiceIdentifier<BrandedService>('test.speechProvider'),
 		dependencies: [ISpeechService],
-		install: context => context.register(context.container.get(ISpeechService).registerSpeechProvider('test', {
-			metadata: { extension: new ExtensionIdentifier('test.speech'), displayName: 'Test speech provider' },
-			createSpeechToTextSession: () => { throw new Error('Unexpected dictation start'); },
-			createTextToSpeechSession: () => { throw new Error('Unexpected speech synthesis'); },
-			createKeywordRecognitionSession: () => { throw new Error('Unexpected keyword recognition'); },
-		})),
+		install: context => {
+			context.register(context.container.get(ISpeechService).registerSpeechProvider('test', {
+				metadata: { extension: new ExtensionIdentifier('test.speech'), displayName: 'Test speech provider' },
+				createSpeechToTextSession: () => { throw new Error('Unexpected dictation start'); },
+				createTextToSpeechSession: () => { throw new Error('Unexpected speech synthesis'); },
+				createKeywordRecognitionSession: () => { throw new Error('Unexpected keyword recognition'); },
+			}));
+			return { _serviceBrand: undefined };
+		},
 	});
 }
 const updateChanges = new Emitter<UpdateState>();
@@ -152,6 +157,7 @@ window.addEventListener('pagehide', () => updateChanges.dispose(), { once: true 
 if (new URL(location.href).searchParams.has('update')) {
 	// Select the fixture provider before the real SidebarPart resolves its service.
 	getSingletonServiceDescriptors().find(([id]) => id === IUpdateService)![1] = new SyncDescriptor(class implements IUpdateService {
+		declare readonly _serviceBrand: undefined;
 		get state(): UpdateState { return updateState; }
 		readonly onDidChangeState = updateChanges.event;
 		async checkForUpdates(): Promise<UpdateCheckResult> { return { status: 'current' }; }
@@ -195,7 +201,7 @@ let chooseExportFile: (extension: 'pptx' | 'pdf' | 'mp4' | 'gif' | 'png' | 'zip'
 let bindChatSheet: (bound: boolean) => Promise<void>;
 let setArtifactSheetCell: (row: number, column: number, value: string) => void;
 registerWorkbenchServiceContribution({
-	service: createServiceIdentifier<object>('test.artifactCatalog'),
+	service: createServiceIdentifier<BrandedService>('test.artifactCatalog'),
 	dependencies: [IDocsService, IFileService, IArtifactDraftService, IFileDialogService, IArtifactCatalogService],
 	install: context => {
 		const files = context.container.get(IDocsService);
@@ -356,7 +362,7 @@ registerWorkbenchServiceContribution({
 			await context.container.get(IFileService).writeFileBytes(entry.resource, bytes, { create: false, overwrite: true });
 			return bytes.byteLength;
 		};
-		return {};
+		return { _serviceBrand: undefined };
 	},
 });
 globalThis.ashWebWorkbenchHost = {
@@ -424,14 +430,14 @@ if (new URL(location.href).searchParams.has('profileUsage')) {
 }
 if (new URL(location.href).searchParams.has('environmentSetup')) {
 	registerWorkbenchServiceContribution({
-		service: createServiceIdentifier<object>('test.environmentSetup'),
+		service: createServiceIdentifier<BrandedService>('test.environmentSetup'),
 		dependencies: [IWorkspacesService],
 		install: context => {
 			context.blockRestorationUntil(context.container.get(IWorkspacesService).addRecentlyOpened([
 				{ folderUri: URI.file('/workspace/host-a'), label: 'host-a' },
 				{ folderUri: URI.file('/workspace/docs'), label: 'docs' },
 			]));
-			return {};
+			return { _serviceBrand: undefined };
 		},
 	});
 	globalThis.ashWebWorkbenchHost = { api: {
@@ -458,12 +464,13 @@ if (new URL(location.href).searchParams.has('remoteManagement')) {
 	const { WSLAgentHostContribution } = await import('../../../src/ash/workbench/contrib/sessions/providers/remoteAgentHost/browser/wslAgentHost.contribution.js');
 	const { TunnelAgentHostContribution } = await import('../../../src/ash/workbench/contrib/sessions/providers/remoteAgentHost/browser/tunnelAgentHost.contribution.js');
 	registerWorkbenchServiceContribution({
-		service: createServiceIdentifier<object>('test.remoteManagement'),
+		service: createServiceIdentifier<BrandedService>('test.remoteManagement'),
 		dependencies: [IRemoteAgentHostService, IAgentHostConnectionsService, IRemoteConnectionService, ICommandService, ILayoutService, INotificationService],
 		install: context => {
 			context.register(context.container.createInstance(WSLAgentHostContribution));
 			context.register(context.container.createInstance(TunnelAgentHostContribution));
-			return context.register(context.container.createInstance(SSHAgentHostContribution));
+			context.register(context.container.createInstance(SSHAgentHostContribution));
+			return { _serviceBrand: undefined };
 		},
 	});
 	const saved = [{ name: 'build-server', host: 'build.example', workspace: '/srv/project' }];
@@ -537,7 +544,7 @@ if (new URL(location.href).searchParams.has('subscriptionLogout')) {
 	let failWorkLogout = true;
 	globalThis.ashWebWorkbenchHost = { api: {
 		...api,
-		events: { subscribe: listener => events.event(listener) },
+		events: { _serviceBrand: undefined, subscribe: listener => events.event(listener) },
 		session: {
 			...api.session, list: async () => ({ sessions: [] }),
 			subscribeCatalog: async () => ({ sessions: [] }), unsubscribeCatalog: async () => { },
@@ -584,12 +591,12 @@ window.addEventListener('pagehide', () => projectChanges.dispose(), { once: true
 const pinnedProjects = new URL(location.href).searchParams.getAll('pinnedProject');
 if (pinnedProjects.length) {
 	registerWorkbenchServiceContribution({
-		service: createServiceIdentifier('test.pinnedProjects'),
+		service: createServiceIdentifier<BrandedService>('test.pinnedProjects'),
 		dependencies: [IStorageService],
 		install: ({ container }) => {
 			const storage = container.get(IStorageService);
 			for (const id of pinnedProjects) storage.store(`sessions.projects.pinned.${id}`, true, StorageScope.PROFILE, StorageTarget.USER);
-			return pinnedProjects;
+			return { _serviceBrand: undefined };
 		},
 	});
 }
@@ -672,13 +679,14 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 			materials: [{ kind: 'file', name: 'report.pdf', resource, sizeBytes: content.length }],
 		});
 		registerWorkbenchServiceContribution({
-			service: createServiceIdentifier('test.projectPdf'), dependencies: [IFileService],
+			service: createServiceIdentifier<BrandedService>('test.projectPdf'), dependencies: [IFileService],
 			install: ({ container, register, blockRestorationUntil }) => {
 				const provider = register(new InMemoryFileSystemProvider());
 				const files = container.get(IFileService);
 				register(files.registerProvider(resource.scheme, provider));
 				if (missingProjectPdf) register(files.registerProvider(projectMaterialFilesScheme, provider));
 				else blockRestorationUntil(provider.writeFile(resource, content, { create: true, overwrite: false, unlock: false }).then(() => undefined));
+				return { _serviceBrand: undefined };
 			},
 		});
 		globalThis.ashWebWorkbenchHost = { api: {
@@ -686,6 +694,7 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 			extensions: createBuiltinExtensionFixture('ash.pdf-preview'),
 			...(missingProjectPdf ? { userDataHome: URI.file('/fixture-profile') } : {}),
 			pdf: {
+				_serviceBrand: undefined,
 				open: async () => ({
 					page: async page => ({
 						page, pageCount: 1, revision: 0, sha256: '', width: 1, height: 1, widthPoints: 1, heightPoints: 1,
@@ -1058,6 +1067,7 @@ if (new URL(location.href).searchParams.has('customize')) {
 		...globalThis.ashWebWorkbenchHost!.api,
 		userDataHome: URI.file('/fixture-profile'),
 		events: {
+			_serviceBrand: undefined,
 			subscribe(listener) {
 				const server = serverEvents.subscribe(listener);
 				const changes = extensionChanges.event(listener);
@@ -1268,13 +1278,13 @@ if (homeEffect || new URL(location.href).searchParams.has('scenes')) {
 		const { ILogService } = await import('../../../src/ash/platform/log/common/log.js');
 		const { createModsFixture } = await import('./modsFixture.js');
 		registerWorkbenchServiceContribution({
-			service: createServiceIdentifier<object>('test.modSlots'),
+			service: createServiceIdentifier<BrandedService>('test.modSlots'),
 			dependencies: [],
 			install: ({ register, container }) => {
 				registerTestSlot = () => {
 					testMods = register(createModsFixture(container.get(IModSurfaceService), container.get(ILogService)));
 				};
-				return {};
+				return { _serviceBrand: undefined };
 			},
 		});
 	}
@@ -1286,22 +1296,22 @@ const multiHost = new URL(location.href).searchParams.has('multiHost') ? install
 let openInstalledCatalog: (category: string) => Promise<void>;
 if (new URL(location.href).searchParams.has('customize')) {
 	registerWorkbenchServiceContribution({
-		service: createServiceIdentifier<object>('test.customizeCatalog'),
+		service: createServiceIdentifier<BrandedService>('test.customizeCatalog'),
 		dependencies: [ICommandService],
 		install: ({ container }) => {
 			openInstalledCatalog = category => container.get(ICommandService).executeCommand<void>('sessions.open.customize', { category, collection: 'yours' });
-			return {};
+			return { _serviceBrand: undefined };
 		},
 	});
 }
 let setWorkspaceFolderCount: (count: number) => void;
 registerWorkbenchServiceContribution({
-	service: createServiceIdentifier<object>('test.workspaceFolderCount'),
+	service: createServiceIdentifier<BrandedService>('test.workspaceFolderCount'),
 	dependencies: [IContextKeyService],
 	install: ({ container }) => {
 		const contextKeys = container.get(IContextKeyService);
 		setWorkspaceFolderCount = count => contextKeys.setContext(WorkspaceFolderCountContext.key, count);
-		return {};
+		return { _serviceBrand: undefined };
 	},
 });
 if (new URL(location.href).searchParams.has('treeSearch')) {

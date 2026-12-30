@@ -241,6 +241,7 @@ export function validateTerminalWindowTransferResult(value: unknown): ITerminalW
 
 /** Window-scoped native capabilities exposed to an Electron renderer. */
 export interface INativeHostApi extends ICommonNativeHostService {
+	readonly _serviceBrand: undefined;
 	onDidSuspendOS(listener: () => void): DisposableHandle;
 	onDidResumeOS(listener: () => void): DisposableHandle;
 	/** The frame style used to create this window, independently of saved settings. */

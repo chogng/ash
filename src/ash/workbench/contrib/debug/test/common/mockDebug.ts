@@ -68,6 +68,7 @@ import { setIconResolver } from '../../../../../base/browser/ui/lxicons/lxicon.j
 import { getIconDefinition } from '../../../../../platform/theme/common/iconRegistry.js';
 
 export class MockDebugService extends Disposable implements IDebugService {
+	declare readonly _serviceBrand: undefined;
 	public readonly onWillNewSession = Event.None;
 	public readonly onDidNewSession = Event.None;
 	public readonly onDidEndSession = Event.None;
@@ -353,7 +354,7 @@ export class DebugViewTestServices extends Disposable {
 		if (!services.has(INotificationService)) services.registerInstance(INotificationService, this.notifications);
 		if (!services.has(IAccessibilityService)) services.registerInstance(IAccessibilityService, this._register(new AccessibilityService({ root: parent, configurationService: services.get(IConfigurationService), contextKeyService: services.get(IContextKeyService) })));
 		const contextKeys = services.get(IContextKeyService);
-		const part = this._register(services.createInstance(PaneCompositePart, parent, {
+		const part: PaneCompositePart = this._register(services.createInstance(PaneCompositePart, parent, {
 			id: 'sidebar', location: ViewContainerLocation.Sidebar, ariaLabel: 'Run and Debug', viewsAriaLabel: 'Views',
 			viewDescriptorService: descriptors, contextKeyService: contextKeys,
 			compositeBarContextMenuProvider: services.get(IContextMenuService),
@@ -361,6 +362,7 @@ export class DebugViewTestServices extends Disposable {
 		}));
 		const descriptor = descriptors.getViewContainers(ViewContainerLocation.Sidebar).find(candidate => candidate.id === WorkbenchViewContainerId.Debug)!;
 		services.registerInstance(IViewsService, this._register(new ViewsService(descriptors, {
+			_serviceBrand: undefined,
 			getProgressIndicator: id => part.getProgressIndicator(id),
 			getOrCreatePaneComposite: id => part.getComposite(id),
 			onDidPaneCompositeOpen: Event.map(part.onDidCompositeOpen, event => ({ composite: part.getComposite(event.composite.getId())!, viewContainerLocation: ViewContainerLocation.Sidebar })),
@@ -369,7 +371,7 @@ export class DebugViewTestServices extends Disposable {
 			getPartId: () => 'sidebar', openPaneComposite: async (id, _location, focus) => { part.showComposite(id ?? container.id, focus); return part.getComposite(container.id); },
 			hideActivePaneComposite: () => part.setVisible(false),
 		}, contextKeys)));
-		const container = services.createInstance(descriptor.ctorDescriptor!, part.domNode, {
+		const container = services.createInstance(descriptor.ctorDescriptor!.ctor, ...descriptor.ctorDescriptor!.staticArguments, part.domNode, {
 			viewContainer: descriptor, model: descriptors.getViewContainerModel(descriptor.id), instantiationService: services,
 			contextKeyService: contextKeys, localizationService: { whenReady: Promise.resolve(), translate: (bundle: string, key: string, fallback: string, parameters?: Readonly<Record<string, string | number>>) => localize({ bundle, key }, fallback, ...Object.values(parameters ?? {})) }, onDidFailCreateView: (error: unknown) => { throw error; },
 		});
@@ -381,7 +383,7 @@ export class DebugViewTestServices extends Disposable {
 	}
 
 	public register(services: ServiceCollection): ServiceCollection {
-		if (!services.get(IAccessibleViewService)) services.set(IAccessibleViewService, { show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp() { }, dispose() { }, [Symbol.dispose]() { } });
+		if (!services.get(IAccessibleViewService)) services.set(IAccessibleViewService, { _serviceBrand: undefined, show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp() { }, dispose() { }, [Symbol.dispose]() { } });
 		if (!services.get(IContextKeyService)) services.set(IContextKeyService, this._register(new ContextKeyService()));
 		if (!services.get(INotificationService)) services.set(INotificationService, this.notifications);
 		// This fixture also runs in a real browser; model resolution must not load jsdom or editor widgets.
@@ -427,7 +429,7 @@ export class DebugViewTestServices extends Disposable {
 		const unexpected = async (): Promise<never> => { throw new Error('Unexpected file operation'); };
 		if (!services.get(IExtensionService)) services.set(IExtensionService, this._register(new TestExtensionService()));
 		services.set(IWorkspaceContextService, this.workspace);
-		services.set(IFileDialogService, { pickFolderAndOpen: async () => { this.folderOpens++; }, pickWorkspaceAndOpen: unexpected, pickFileToSave: unexpected, showOpenDialog: unexpected, showSaveDialog: unexpected, showSaveConfirm: unexpected });
+		services.set(IFileDialogService, { _serviceBrand: undefined, pickFolderAndOpen: async () => { this.folderOpens++; }, pickWorkspaceAndOpen: unexpected, pickFileToSave: unexpected, showOpenDialog: unexpected, showSaveDialog: unexpected, showSaveConfirm: unexpected });
 		services.set(IFileService, this._register(createTestFileService({
 			capabilities: FileSystemProviderCapabilities.FileReadWrite | FileSystemProviderCapabilities.FileFolderCopy,
 			onDidChangeCapabilities: Event.None,

@@ -109,9 +109,9 @@ registerEditorPane({
 			createComputationService: () => diffService.createComputationService(),
 			onOpenLocation: options.onOpenLocation,
 			onApplyWorkspaceEdit: options.onApplyWorkspaceEdit,
-			showLineNumbers: configuration?.getValue(CodeEditorConfiguration.diffShowLineNumbers),
-			showInlineChanges: configuration?.getValue(CodeEditorConfiguration.diffShowInlineChanges),
-			loopChanges: configuration?.getValue(CodeEditorConfiguration.diffLoopChanges),
+			showLineNumbers: configuration?.getValue<boolean>(CodeEditorConfiguration.diffShowLineNumbers),
+			showInlineChanges: configuration?.getValue<boolean>(CodeEditorConfiguration.diffShowInlineChanges),
+			loopChanges: configuration?.getValue<boolean>(CodeEditorConfiguration.diffLoopChanges),
 		});
 	},
 });

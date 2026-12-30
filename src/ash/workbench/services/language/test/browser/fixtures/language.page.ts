@@ -102,7 +102,7 @@ await keybindings.initialize();
 statusServices.registerInstance(IKeybindingService, keybindings);
 store.add(bindTestColorTheme(statusServices.get(IThemeService), statusHost));
 store.add(statusServices.createInstance(StatusbarPart, statusHost));
-statusServices.registerInstance(IServerEventApi, { subscribe: listener => changes.event(listener) });
+statusServices.registerInstance(IServerEventApi, { _serviceBrand: undefined, subscribe: listener => changes.event(listener) });
 let serverState: LanguageServerState | undefined;
 const controls: LanguageServerControl[] = [];
 let finishControl: ((error?: string) => void) | undefined;
@@ -111,6 +111,7 @@ function updateServerState(state: LanguageServerState): void {
 	changes.fire({ method: 'language/serverState', params: { server: 'rust-analyzer', state } });
 }
 statusServices.registerInstance(ILanguageServerService, {
+	_serviceBrand: undefined,
 	onDidChangeConfig: Event.None,
 	readEnablement: async () => undefined,
 	setEnabled: async () => { throw new Error('Unexpected language server enablement change'); },
@@ -172,9 +173,10 @@ providerServices.registerInstance(IWorkspaceTrustManagementService, store.add(Ob
 	getUriTrustInfo: async () => { throw new Error('Backend-authorized requests must not inspect host grants'); },
 	getWorkspaceTrustInfo: async () => undefined,
 } satisfies Partial<IWorkspaceTrustManagementService>)));
-providerServices.registerInstance(IServerEventApi, { subscribe: listener => changes.event(listener) });
-providerServices.registerInstance(ILanguageServerLifecycleService, { start() {}, withActivity: (_document, _signal, operation) => operation() });
+providerServices.registerInstance(IServerEventApi, { _serviceBrand: undefined, subscribe: listener => changes.event(listener) });
+providerServices.registerInstance(ILanguageServerLifecycleService, { _serviceBrand: undefined, start() {}, withActivity: (_document, _signal, operation) => operation() });
 providerServices.registerInstance(ILanguageDiagnosticsService, {
+	_serviceBrand: undefined,
 	onDidChangeDiagnostics: Event.None,
 	getDiagnostics: () => undefined,
 	getAllDiagnostics: () => [],

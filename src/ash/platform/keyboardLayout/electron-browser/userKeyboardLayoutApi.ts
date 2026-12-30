@@ -8,6 +8,7 @@ import {
 export function createUserKeyboardLayoutApi(mainProcessService: IMainProcessService): IUserKeyboardLayoutApi {
 	const channel = mainProcessService.getChannel('userKeyboardLayout');
 	return {
+		_serviceBrand: undefined,
 		available: true,
 		async readKeyboardLayout() {
 			return validateUserKeyboardLayout(await channel.call('readKeyboardLayout'));

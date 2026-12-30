@@ -10,6 +10,7 @@ import { ICustomViewService, type ICustomViewDescriptor, type ICustomViewOpenOpt
 const activeViewKey = 'sessions.activeCustomView';
 
 export class CustomViewService extends Disposable implements ICustomViewService {
+	declare readonly _serviceBrand: undefined;
 	private readonly descriptors = new Map<string, { descriptor: ICustomViewDescriptor; restorable?: false; }>();
 	private readonly opening = observableValue<ICustomViewOpenRequest | undefined>(this, undefined);
 	readonly activeCustomViewOpen = this.opening;

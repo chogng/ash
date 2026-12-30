@@ -85,6 +85,7 @@ suite('Workspace task progress signals', () => {
 			const root = URI.file('/project');
 			const workspaceState: ReturnType<IWorkspaceContextService['getWorkspace']> = { id: 'workspace', folders: [{ id: 'workspace', uri: root, name: 'project', index: 0 }] };
 			const workspace: IWorkspaceContextService = {
+				_serviceBrand: undefined,
 				onDidChangeWorkspace: Event.None,
 				onDidChangeWorkspaceFolders: Event.None,
 				onDidChangeWorkbenchState: Event.None,
@@ -99,6 +100,7 @@ suite('Workspace task progress signals', () => {
 			const cues: string[] = [];
 			const results: string[] = [];
 			services.registerInstance(IAccessibilitySignalService, {
+				_serviceBrand: undefined,
 				playSignal: async signal => { results.push(signal.settingsKey); },
 				playSignalLoop: () => { cues.push('started'); return toDisposable(() => cues.push('stopped')); },
 			});
@@ -165,6 +167,7 @@ test('TaskService discovers UTF-8 configuration through the provider text contra
 	});
 	const workspaceState: ReturnType<IWorkspaceContextService['getWorkspace']> = { id: 'workspace', folders: [{ id: 'workspace', uri: root, name: 'task-text', index: 0 }] };
 	const workspace: IWorkspaceContextService = {
+		_serviceBrand: undefined,
 		onDidChangeWorkspace: Event.None,
 		onDidChangeWorkspaceFolders: Event.None,
 		onDidChangeWorkbenchState: Event.None,
@@ -190,6 +193,7 @@ test('TaskService discovers tasks, creates a shell execution, and tracks its exi
 	});
 	const workspaceState: ReturnType<IWorkspaceContextService['getWorkspace']> = { id: 'workspace', folders: [{ id: 'workspace', uri: root, name: 'project', index: 0 }] };
 	const workspace: IWorkspaceContextService = {
+		_serviceBrand: undefined,
 		onDidChangeWorkspace: Event.None,
 		onDidChangeWorkspaceFolders: Event.None,
 		onDidChangeWorkbenchState: Event.None,
@@ -239,6 +243,7 @@ test('TaskService atomically owns dynamic providers and merges their tasks on re
 	const files = new FakeFileService(root, { '.vscode/tasks.json': '{"version":"2.0.0","tasks":[{"label":"Build","command":"build","group":"build"}]}' });
 	const workspaceState: ReturnType<IWorkspaceContextService['getWorkspace']> = { id: 'workspace', folders: [{ id: 'workspace', uri: root, name: 'project', index: 0 }] };
 	const workspace: IWorkspaceContextService = {
+		_serviceBrand: undefined,
 		onDidChangeWorkspace: Event.None,
 		onDidChangeWorkspaceFolders: Event.None,
 		onDidChangeWorkbenchState: Event.None,
@@ -274,6 +279,7 @@ test('TaskService retains the last good task set when a provider refresh fails',
 	const root = URI.file('C:\\project');
 	const workspaceState: ReturnType<IWorkspaceContextService['getWorkspace']> = { id: 'workspace', folders: [{ id: 'workspace', uri: root, name: 'project', index: 0 }] };
 	const workspace: IWorkspaceContextService = {
+		_serviceBrand: undefined,
 		onDidChangeWorkspace: Event.None,
 		onDidChangeWorkspaceFolders: Event.None,
 		onDidChangeWorkbenchState: Event.None,
@@ -407,6 +413,7 @@ class FakeFileService implements IFileSystemProvider {
 }
 
 class FakeTerminalService extends Disposable implements ITerminalService {
+	declare readonly _serviceBrand: undefined;
 	readonly whenConnected = Promise.resolve();
 	async importTerminalState(): Promise<ITerminalInstance> { throw new Error('Tasks do not transfer terminal state'); }
 	async shouldConfirmTerminalClose() { return false; }
@@ -489,9 +496,9 @@ function testPathService(workspace: IWorkspaceContextService, os = OperatingSyst
 function registerTaskProfiles(services: InstantiationService): void {
 	services.registerInstance(ITerminalEditorService, { openEditor: async () => { throw new Error('Panel task unexpectedly opened an editor'); } } as unknown as ITerminalEditorService);
 	services.registerSingleton(ITerminalGroupService, () => services.createInstance(TerminalGroupService), { instantiation: InstantiationType.Delayed });
-	services.registerInstance(ITerminalContributionService, { terminalProfiles: [], onDidChangeTerminalProfiles: Event.None, ...Disposable.None });
+	services.registerInstance(ITerminalContributionService, { _serviceBrand: undefined, terminalProfiles: [], onDidChangeTerminalProfiles: Event.None, ...Disposable.None });
 	services.registerSingleton(ITerminalProfileService, () => services.createInstance(TerminalProfileService), { instantiation: InstantiationType.Delayed });
-	services.registerInstance(IEnvironmentVariableService, { collections: new Map(), mergedCollection: new MergedEnvironmentVariableCollection(new Map()), onDidChangeCollections: Event.None, refreshCollections: async () => { }, set: () => { }, delete: () => { }, registerCollectionProvider: () => Disposable.None });
+	services.registerInstance(IEnvironmentVariableService, { _serviceBrand: undefined, collections: new Map(), mergedCollection: new MergedEnvironmentVariableCollection(new Map()), onDidChangeCollections: Event.None, refreshCollections: async () => { }, set: () => { }, delete: () => { }, registerCollectionProvider: () => Disposable.None });
 	services.registerSingleton(ITerminalProfileResolverService, () => services.createInstance(BrowserTerminalProfileResolverService), { instantiation: InstantiationType.Delayed });
 }
 
@@ -545,6 +552,7 @@ suite('Task shell profiles through execution owners', () => {
 		const reads = new Map<string, DeferredPromise<ITerminalProcessReadResult>>();
 		const closes: string[] = [];
 		const processes: ITerminalProcessService = {
+			_serviceBrand: undefined,
 			operatingSystem: os, onConnectionState: Event.None, getConnectionState: async () => 'ready',
 			getProcessInfo: async () => ({ ready: { pid: 42, cwd: '/workspace' }, cwd: '/workspace', rows: 24, cols: 80 }),
 			getEnvironment: async () => ({ HOME: '/execution/home' }),
@@ -914,6 +922,7 @@ for (const canceled of [false, true]) {
 		const reply = new DeferredPromise<FileSearchResult>();
 		let searchSignal: AbortSignal | undefined;
 		const search: IFileSearchService = {
+			_serviceBrand: undefined,
 			glob: async (directory, query, signal) => {
 				assert.deepEqual(directory, { resource: root, target: { type: 'workspace', dirId: 'workspace' } });
 				assert.deepEqual(query, { includePatterns: ['search[[]work]/**/*main.ts'], excludePatterns: ['search[[]work]/ignored'], maxResults: 5000 });
@@ -964,7 +973,7 @@ test('background search readiness waits for diagnostics before launching a depen
 	const baseServices = taskServices(resources, new FakeFileService(root, { '.vscode/tasks.json': JSON.stringify(document) }), workspace, terminals);
 	const requested = new DeferredPromise<void>();
 	const reply = new DeferredPromise<FileSearchResult>();
-	const search: IFileSearchService = { glob: async () => { void requested.complete(undefined); return reply.p; }, fuzzy: async () => { throw new Error('unused'); } };
+	const search: IFileSearchService = { _serviceBrand: undefined, glob: async () => { void requested.complete(undefined); return reply.p; }, fuzzy: async () => { throw new Error('unused'); } };
 	const services = baseServices.createChild(new ServiceCollection([IFileSearchService, search]), resources);
 	using tasks = services.createInstance(TaskService);
 	await tasks.refresh();
@@ -993,7 +1002,7 @@ test('search failure waits for terminal release before completing a failed task'
 	const closeRequested = new DeferredPromise<void>();
 	const closeAcknowledged = new DeferredPromise<void>();
 	const failure = new Error('Workspace search failed');
-	const search: IFileSearchService = { glob: async () => lookup.p, fuzzy: async () => { throw new Error('unused'); } };
+	const search: IFileSearchService = { _serviceBrand: undefined, glob: async () => lookup.p, fuzzy: async () => { throw new Error('unused'); } };
 	const services = baseServices.createChild(new ServiceCollection([IFileSearchService, search]), resources);
 	using tasks = services.createInstance(TaskService);
 	const [task] = await tasks.refresh();
@@ -1088,6 +1097,7 @@ suite('TaskService terminal availability', () => {
 			const root = URI.file('/workspace');
 			const calls: string[] = [];
 			const processes: ITerminalProcessService = {
+				_serviceBrand: undefined,
 				operatingSystem: OperatingSystem.Linux,
 				setAutoReplies: async () => { }, sendSignal: async () => { }, resolveProfile: resolveTaskProfile,
 				getConnectionState: async () => 'ready', onConnectionState: Event.None,
@@ -1106,6 +1116,7 @@ suite('TaskService terminal availability', () => {
 			};
 			const workspaceState: ReturnType<IWorkspaceContextService['getWorkspace']> = { id: 'workspace', folders: [{ id: 'workspace', uri: root, name: 'Workspace', index: 0 }] };
 			const workspace: IWorkspaceContextService = {
+				_serviceBrand: undefined,
 				onDidChangeWorkspace: Event.None,
 				onDidChangeWorkspaceFolders: Event.None,
 				onDidChangeWorkbenchState: Event.None,
@@ -1161,6 +1172,7 @@ suite('TaskService terminal availability', () => {
 			const root = URI.file('/workspace');
 			const calls: string[] = [];
 			const processes: ITerminalProcessService = {
+				_serviceBrand: undefined,
 				operatingSystem: OperatingSystem.Linux,
 				setAutoReplies: async () => { }, sendSignal: async () => { }, resolveProfile: resolveTaskProfile,
 				getConnectionState: async () => 'crashed',
@@ -1175,6 +1187,7 @@ suite('TaskService terminal availability', () => {
 			};
 			const workspaceState: ReturnType<IWorkspaceContextService['getWorkspace']> = { id: 'workspace', folders: [{ id: 'workspace', uri: root, name: 'Workspace', index: 0 }] };
 			const workspace: IWorkspaceContextService = {
+				_serviceBrand: undefined,
 				onDidChangeWorkspace: Event.None,
 				onDidChangeWorkspaceFolders: Event.None,
 				onDidChangeWorkbenchState: Event.None,
@@ -1239,6 +1252,7 @@ suite('Task terminal reuse policies', () => {
 		const closed: string[] = [];
 		const closing = { wait: async (_id: string): Promise<void> => { } };
 		services.registerInstance(ITerminalProcessService, {
+			_serviceBrand: undefined,
 			operatingSystem: OperatingSystem.Linux,
 			setAutoReplies: async () => { }, sendSignal: async () => { }, resolveProfile: resolveTaskProfile,
 			getConnectionState: async () => 'ready', onConnectionState: Event.None,
@@ -1435,6 +1449,7 @@ suite('TaskService configuration capabilities', () => {
 			const contents: Record<string, string> = { '.vscode/tasks.json': JSON.stringify({ version: '2.0.0', tasks: [{ label: 'Check', command: 'check', ...configuration }] }) };
 			const workspaceState: ReturnType<IWorkspaceContextService['getWorkspace']> = { id: 'workspace', folders: [{ id: 'workspace', uri: root, name: 'Workspace', index: 0 }] };
 			const workspace: IWorkspaceContextService = {
+				_serviceBrand: undefined,
 				onDidChangeWorkspace: Event.None,
 				onDidChangeWorkspaceFolders: Event.None,
 				onDidChangeWorkbenchState: Event.None,
@@ -1462,6 +1477,7 @@ suite('TaskService configuration capabilities', () => {
 		const contents: Record<string, string> = { '.vscode/tasks.json': '{"version":"2.0.0","tasks":[{"label":"Check","command":"check"}]}' };
 		const workspaceState: ReturnType<IWorkspaceContextService['getWorkspace']> = { id: 'workspace', folders: [{ id: 'workspace', uri: root, name: 'Workspace', index: 0 }] };
 		const workspace: IWorkspaceContextService = {
+			_serviceBrand: undefined,
 			onDidChangeWorkspace: Event.None,
 			onDidChangeWorkspaceFolders: Event.None,
 			onDidChangeWorkbenchState: Event.None,
@@ -1488,6 +1504,7 @@ suite('TaskService configuration capabilities', () => {
 		const root = URI.file('/workspace');
 		const workspaceState: ReturnType<IWorkspaceContextService['getWorkspace']> = { id: 'workspace', folders: [{ id: 'workspace', uri: root, name: 'Workspace', index: 0 }] };
 		const workspace: IWorkspaceContextService = {
+			_serviceBrand: undefined,
 			onDidChangeWorkspace: Event.None,
 			onDidChangeWorkspaceFolders: Event.None,
 			onDidChangeWorkbenchState: Event.None,
@@ -1522,6 +1539,7 @@ suite('TaskService configuration resolution', () => {
 			const folder = { id: 'workspace', uri: root, name: 'Project', index: 0 };
 			const workspaceState: ReturnType<IWorkspaceContextService['getWorkspace']> = { id: 'workspace', folders: [folder] };
 			const workspace: IWorkspaceContextService = {
+				_serviceBrand: undefined,
 				onDidChangeWorkspace: Event.None,
 				onDidChangeWorkspaceFolders: Event.None,
 				onDidChangeWorkbenchState: Event.None,
@@ -1544,6 +1562,7 @@ suite('TaskService configuration resolution', () => {
 			const folder = { id: 'workspace', uri: root, name: 'Project', index: 0 };
 			const workspaceState: ReturnType<IWorkspaceContextService['getWorkspace']> = { id: 'workspace', folders: [folder] };
 			const workspace: IWorkspaceContextService = {
+				_serviceBrand: undefined,
 				onDidChangeWorkspace: Event.None,
 				onDidChangeWorkspaceFolders: Event.None,
 				onDidChangeWorkbenchState: Event.None,
@@ -1572,6 +1591,7 @@ suite('TaskService configuration resolution', () => {
 		const root = URI.file('/workspace');
 		const workspaceState: ReturnType<IWorkspaceContextService['getWorkspace']> = { id: 'workspace', folders: [{ id: 'workspace', uri: root, name: 'Project', index: 0 }] };
 		const workspace: IWorkspaceContextService = {
+			_serviceBrand: undefined,
 			onDidChangeWorkspace: Event.None,
 			onDidChangeWorkspaceFolders: Event.None,
 			onDidChangeWorkbenchState: Event.None,
@@ -1650,6 +1670,7 @@ test('TaskService cancels dispatch when the workspace changes during configurati
 	const entered = new DeferredPromise<void>();
 	const finish = new DeferredPromise<void>();
 	const delayedResolver: IConfigurationResolverService = {
+		_serviceBrand: undefined,
 		get resolvableVariables() { return resolver.resolvableVariables; },
 		resolveWithEnvironment: (environment, folder, value) => resolver.resolveWithEnvironment(environment, folder, value),
 		resolveWithInteraction: async (folder, config, section, variables, target) => {
@@ -2110,7 +2131,7 @@ test('TaskService awaits the current extension matcher catalog and honors cancel
 	const catalog = { generation: 2, diagnostics: [], extensions: [{ id: 'acme.task-ready', name: 'task-ready', publisher: 'acme', version: '1.0.0', displayName: 'Task ready', sourceKind: 'plugin' as const, manifestJson, manifestSha256: `sha256:${createHash('sha256').update(manifestJson).digest('hex')}`, packageSha256: 'sha256:' + 'a'.repeat(64) }] };
 	const discovered = new DeferredPromise<void>();
 	const release = new DeferredPromise<void>();
-	registerTestExtensionService(resources, services, { list: async () => { void discovered.complete(undefined); await release.p; return catalog; }, resources: new ExtensionResourceLoaderService(async () => { throw new Error('No matcher resource'); }) });
+	registerTestExtensionService(resources, services, { _serviceBrand: undefined, list: async () => { void discovered.complete(undefined); await release.p; return catalog; }, resources: new ExtensionResourceLoaderService(async () => { throw new Error('No matcher resource'); }) });
 	using tasks = services.createInstance(TaskService);
 	const task = (await tasks.refresh())[0];
 	const controller = new AbortController();
@@ -2205,6 +2226,7 @@ for (const placement of ['task', 'taskPlain', 'defaults', 'taskPlatform', 'defau
 		const created: unknown[] = [];
 		const closed: string[] = [];
 		services.registerInstance(ITerminalProcessService, {
+			_serviceBrand: undefined,
 			operatingSystem: OperatingSystem.Linux,
 			setAutoReplies: async () => { }, sendSignal: async () => { }, resolveProfile: resolveTaskProfile,
 			getConnectionState: async () => 'ready', onConnectionState: Event.None,
@@ -2263,6 +2285,7 @@ suite('Extension task execution lifecycle', () => {
 				const producerCalls: string[] = [];
 				const writes: unknown[] = [];
 				const processes: ITerminalProcessService = {
+					_serviceBrand: undefined,
 					operatingSystem: OperatingSystem.Linux,
 					setAutoReplies: async () => { }, sendSignal: async () => { }, resolveProfile: resolveTaskProfile,
 					getConnectionState: async () => 'ready', onConnectionState: Event.None,
@@ -2446,6 +2469,7 @@ suite('Task rerun variable policy through the execution owners', () => {
 				}));
 				const launches: unknown[] = [];
 				services.registerInstance(ITerminalProcessService, {
+					_serviceBrand: undefined,
 					operatingSystem: OperatingSystem.Linux,
 					setAutoReplies: async () => { }, sendSignal: async () => { }, resolveProfile: resolveTaskProfile,
 					getConnectionState: async () => 'ready', onConnectionState: Event.None,
@@ -2558,6 +2582,7 @@ suite('Task instance limits through the execution owners', () => {
 					return index;
 				};
 				services.registerInstance(ITerminalProcessService, {
+					_serviceBrand: undefined,
 					operatingSystem: OperatingSystem.Linux,
 					setAutoReplies: async () => { }, sendSignal: async () => { }, resolveProfile: resolveTaskProfile,
 					getConnectionState: async () => 'ready', onConnectionState: Event.None,
@@ -2812,6 +2837,7 @@ suite('Task instance policies through the execution owners', () => {
 			creations: 0, closed: [] as string[], close: async (_id: string): Promise<void> => { },
 		};
 		services.registerInstance(ITerminalProcessService, {
+			_serviceBrand: undefined,
 			operatingSystem: OperatingSystem.Linux,
 			setAutoReplies: async () => { }, sendSignal: async () => { }, resolveProfile: resolveTaskProfile,
 			getConnectionState: async () => 'ready', onConnectionState: Event.None,

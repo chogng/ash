@@ -20,6 +20,7 @@ function setup(invoke: IExtensionHostApi['invoke'], snapshot: () => ExtensionHos
 	const services = new InstantiationService();
 	const changed = new Emitter<number>();
 	services.registerInstance(IExtensionHostApi, {
+		_serviceBrand: undefined,
 		start: async () => { throw new Error('Startup is outside this fixture'); }, registerClientHandler: () => Disposable.None, isAvailable: async () => true, list: async () => snapshot(), reconcile: async () => snapshot(), activateByEvent: async () => snapshot(),
 		invoke, getConnectionState: async () => 'ready', onDidChange: changed.event, onConnectionState: () => Disposable.None,
 	});
@@ -177,6 +178,7 @@ test('the window routes local resolver and remote commands to distinct host inca
 	const environments: Readonly<Record<string, string | null>>[] = [];
 	const remoteFleet: ExtensionHostFleetSnapshot = { generation: 1, extensions: [...fleet().extensions, { ...fleet().extensions[0]!, id: 'remote.command', registrations: [{ kind: 'command', registrationId: 'run', command: 'remote.run', title: 'Run' }] }] };
 	const remote: IExtensionHostApi = {
+		_serviceBrand: undefined,
 		start: async environment => { environments.push(environment); return remoteFleet; },
 		list: async () => remoteFleet, reconcile: async () => remoteFleet, activateByEvent: async () => remoteFleet,
 		invoke: async request => { remoteCalls.push(request); return 'remote'; }, isAvailable: async () => true, getConnectionState: async () => 'ready',

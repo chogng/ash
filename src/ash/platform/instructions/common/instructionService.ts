@@ -47,6 +47,7 @@ export interface IInstructionImports {
 }
 
 export interface IInstructionService {
+	readonly _serviceBrand: undefined;
 	readonly isAvailable: boolean;
 	/** Omitted by hosts without the native project import authority. */
 	captureImports?(sessionId: string): IInstructionImports;

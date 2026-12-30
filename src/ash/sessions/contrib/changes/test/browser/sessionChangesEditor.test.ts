@@ -116,7 +116,7 @@ test('Changes empty state keeps contributed actions across scope changes and foc
 	using commands = new InstantiationService();
 	using services = createTestMenuToolbarServices(new MenuService(new CommandService(commands), context), { showContextMenu() { } });
 	const parent = dom.window.document.body;
-	using state = services.createInstance(ChangesEmptyState, parent, context);
+	using state = new ChangesEmptyState(parent, context, services);
 	state.show('branch');
 	assert.equal(state.accessibleContent, 'No differences\nThe working tree matches the common ancestor.');
 	assert.equal(state.focus(), false);
@@ -291,6 +291,7 @@ function createComparisonServices(configuration: IConfigurationService, document
 	services.registerSingleton(IMenuService, () => services.createInstance(MenuService));
 	registerCodeEditorServices(services);
 	services.registerInstance(IDiffService, {
+		_serviceBrand: undefined,
 		createComputationService: () => Object.assign(toDisposable(() => { }), {
 			onDidChange: Event.None,
 			computeDiff: async () => assert.fail('A comparison without a viewport must not compute diffs'),
@@ -400,6 +401,7 @@ test('draft Changes reloads the selected worktree without opening a separate dif
 	} as unknown as IFileService);
 	let statisticsRequests = 0;
 	services.registerInstance(IDiffService, {
+		_serviceBrand: undefined,
 		createComputationService: () => Object.assign(toDisposable(() => { }), {
 			onDidChange: Event.None,
 			computeLineStatistics: async (original: string, modified: string) => {

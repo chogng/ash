@@ -17,6 +17,7 @@ import { IHostService } from '../../host/browser/host.js';
 
 /** Selects a filesystem path in the desktop window that owns the editor. */
 export class FileDialogService extends AbstractFileDialogService implements IFileDialogService {
+	declare readonly _serviceBrand: undefined;
 	constructor(@INativeHostService private readonly host: INativeHostApi, @IDialogService dialogs: IDialogService, @IHostService hostService: IHostService, @IWorkspaceContextService private readonly workspace: IWorkspaceContextService, @IInstantiationService private readonly instantiation: IInstantiationService) {
 		super(() => dialogs, hostService);
 	}

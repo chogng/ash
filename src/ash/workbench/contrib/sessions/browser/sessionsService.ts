@@ -35,6 +35,7 @@ export interface IOpenSessionOptions {
 
 /** Owns window-local visibility, active selection, and navigation history. */
 export interface ISessionsService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	readonly codeHost: ISessionHost;
 	readonly codePanes: IObservable<readonly ISessionGridPane[]>;
@@ -97,6 +98,7 @@ type NavigationEntry = (SessionsViewReference | { readonly kind: 'customView'; r
 
 /** Window-local view state layered over the canonical Session model service. */
 export class SessionsService extends Disposable implements ISessionsService {
+	declare readonly _serviceBrand: undefined;
 	private readonly sessionService: ISessionsManagementService;
 	private readonly _onDidChange = this._register(new Emitter<void>());
 	private readonly slots = new VisibleSessions(reference => this.resolve(reference), id => this.sessionService.getDraftSession(id));
@@ -554,6 +556,18 @@ export class SessionsService extends Disposable implements ISessionsService {
 		if (revision !== this.navigationRevision || pane !== this.activePane.get() || this.gridHost.chat.get() !== content.chat) return;
 		if (pane === this.compactPane) this.selectChatThread(session.sessionId, chat.threadId);
 		else await this.openThread(session.sessionId, chat.threadId);
+	}
+
+	async openAshChat(sessionId: SessionId, threadId: ThreadId): Promise<void> {
+		const catalog = this.sessionService;
+		const session = await catalog.readCatalog(sessionId);
+		if (!session || getSessionWindowMode(session) !== 'chat' || session.backendSessionId !== undefined || session.isArchived.get() !== false
+			|| !session.chats.get().some(thread => thread.threadId === threadId && thread.isArchived.get() === false)) {
+			throw new Error(localize('chat.sessionLink.missing', 'This chat is unavailable on this connection.'));
+		}
+		await catalog.prepareThread(sessionId, threadId);
+		this.selectChatThread(sessionId, threadId);
+		await this.commands.executeCommand(SHOW_ASH_CHAT_COMMAND);
 	}
 
 	async openThread(sessionId: SessionId, threadId: ThreadId, options?: IOpenSessionOptions & { readonly sideBySide?: boolean; }): Promise<void> {

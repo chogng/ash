@@ -7,6 +7,7 @@ import { createServiceIdentifier } from '../../instantiation/common/instantiatio
  * persisted schema before use.
  */
 export interface IStateService {
+	readonly _serviceBrand: undefined;
 	getItem(key: string): unknown;
 	setItem(key: string, value: unknown): void;
 	removeItem(key: string): void;

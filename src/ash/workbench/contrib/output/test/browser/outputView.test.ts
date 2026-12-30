@@ -41,6 +41,7 @@ async function createOutputView(resources: DisposableStore, kind: OutputChannelK
 	const { createCodeEditorServices } = await import('../../../../../editor/test/browser/testCodeEditor.js');
 	const services = createCodeEditorServices(resources, outputScope);
 	services.registerInstance(IAccessibleViewService, {
+		_serviceBrand: undefined,
 		...toDisposable(() => undefined),
 		show: () => false,
 		getOpenAriaHint: () => undefined,

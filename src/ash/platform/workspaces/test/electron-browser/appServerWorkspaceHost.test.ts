@@ -54,6 +54,7 @@ suite('workspace trust during directory opening', () => {
 	function trustApi(saved: ReadonlyMap<string, readonly WorkspaceTrustPermission[]>, grants: WorkspaceTrustPermission[][]): IWorkspaceTrustApi {
 		const permissionsByPath = new Map([...saved].map(([path, permissions]) => [URI.file(path).fsPath, permissions]));
 		return {
+			_serviceBrand: undefined,
 			onDidChangeTrust: Event.None,
 			listDirectories: async () => { throw new Error('Unexpected directory management'); },
 			setDirectoryPermissions: async () => { throw new Error('Unexpected directory management'); },

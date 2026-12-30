@@ -55,6 +55,7 @@ export function parseMemoryReference(reference: string, namespace: MemoryNamespa
 }
 
 export interface IMemoriesService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	readModelMemoryEnabled(): Promise<Readonly<Record<MemoryNamespace, boolean>>>;
 	setModelMemoryEnabled(namespace: MemoryNamespace, enabled: boolean): Promise<void>;

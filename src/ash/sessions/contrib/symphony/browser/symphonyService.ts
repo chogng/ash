@@ -47,6 +47,7 @@ interface PendingPull {
 }
 
 export interface ISymphonyService {
+	readonly _serviceBrand: undefined;
 	readonly state: IObservable<SymphonyViewState>;
 	readonly display: IObservable<SymphonyDisplayOptions>;
 	setDisplay(display: SymphonyDisplayOptions | undefined): void;
@@ -168,6 +169,7 @@ function projectBoards(workflows: readonly SymphonyWorkflow[], catalog: readonly
 
 /** Window-local presentation cache. Core owns messages/usage and Symphony owns scheduling. */
 export class SymphonyService extends Disposable implements ISymphonyService {
+	declare readonly _serviceBrand: undefined;
 	private readonly view = observableValue<SymphonyViewState>(this, { workflows: [], conversations: [], projects: [], project: undefined, loaded: false, canManageScope: false, selected: undefined, description: '', messages: [], loading: false, error: undefined });
 	public readonly state = this.view;
 	private readonly displayProject = this.view.map(state => state.project?.projectRecord);
@@ -178,7 +180,7 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		this.displayRevision.read(reader);
 		return readDisplay(this.storage.get(displayKeyPrefix + project.id, StorageScope.PROFILE)) ?? project.defaultDisplay ?? defaultDisplay;
 	});
-	public readonly available: boolean;
+	public get available(): boolean { return this.backend.isAvailable; }
 	private watchers = 0;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private refreshing: Promise<void> | undefined;
@@ -190,7 +192,7 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 	private readonly pullWatch = this._register(new MutableDisposable<IDisposable>());
 
 	constructor(
-		@ISymphonyBackendService private readonly backend: ISymphonyBackend | undefined,
+		@ISymphonyBackendService private readonly backend: ISymphonyBackend,
 		@IStorageService private readonly storage: IStorageService,
 		@INotificationService private readonly notifications: INotificationService,
 	) {
@@ -200,8 +202,7 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 				this.displayRevision.set(this.displayRevision.get() + 1);
 			}
 		}));
-		this.available = !!backend;
-		if (backend) this._register(backend.onDidChange(() => {
+		this._register(backend.onDidChange(() => {
 			this.catalog = undefined;
 			if (this.watchers) void this.refresh();
 		}));
@@ -245,7 +246,6 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 	}
 	private async read(): Promise<void> {
 		const backend = this.backend;
-		if (!backend) { this.view.set({ ...this.view.get(), error: localize('symphony.unavailable', 'Connect Ash to an App Server with Symphony support to schedule tasks.') }); return; }
 		let generation = this.selectionGeneration;
 		try {
 			// The scheduler polls every second. Refresh the scheduling scope on notifications.
@@ -273,7 +273,7 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 			if (this.isDisposed || generation !== this.selectionGeneration) { return; }
 			const conversations = feed ? snapshot.conversations.map(item => item.id === selected ? feed.conversation : item) : snapshot.conversations;
 			this.view.set({ ...this.view.get(), conversations, description: feed?.description ?? '', messages: feed?.messages ?? [], error: this.commandError });
-		} catch (error) { this.catalog = undefined; if (!this.isDisposed && generation === this.selectionGeneration) { this.view.set({ ...this.view.get(), error: String(error) }); } }
+		} catch (error) { this.catalog = undefined; if (!this.isDisposed && generation === this.selectionGeneration) { this.view.set({ ...this.view.get(), error: toErrorMessage(error) }); } }
 	}
 	private updateSelection(state: SymphonyViewState, project: SymphonyProject | undefined, preferred: string | undefined): void {
 		const issues = projectIssues(state.conversations, project);
@@ -321,7 +321,7 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		}
 		finally { if (!this.isDisposed) { this.view.set({ ...this.view.get(), loading: false }); } }
 	}
-	public get projectCatalog(): ISymphonyProjectCatalog | undefined { return this.backend?.projects; }
+	public get projectCatalog(): ISymphonyProjectCatalog | undefined { return this.backend.projects; }
 
 	public async setIncluded(project: Pick<SymphonyProjectRecord, 'id' | 'revision'>, included: boolean): Promise<boolean> {
 		const projects = this.projectCatalog;
@@ -358,7 +358,7 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 	public async submit(target: SymphonyTaskTarget, title: string, prompt: string, mode: SymphonySubmitMode, projectId: string): Promise<boolean> {
 		let created: SymphonyConversation | undefined;
 		const submitted = await this.mutate(async () => {
-			created = await this.backend!.submit(target, title, prompt, mode, projectId);
+			created = await this.backend.submit(target, title, prompt, mode, projectId);
 		});
 		if (submitted && created) {
 			const { workflowId, id } = created;
@@ -372,17 +372,17 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		return submitted;
 	}
 	public async readIssue(target: SymphonyIssueTarget, token: CancellationToken): Promise<SymphonyIssueEditor> {
-		if (!this.backend || this.isDisposed) throw new Error(localize('symphony.backendUnavailable', 'This host does not support the built-in Symphony scheduler.'));
+		this.assertNotDisposed();
 		return this.backend.readIssue(target, token);
 	}
 	public updateIssue(target: SymphonyIssueTarget, expectedRevision: string, change: SymphonyIssueUpdate): Promise<boolean> {
-		return this.mutate(() => this.backend!.updateIssue(target, expectedRevision, change));
+		return this.mutate(() => this.backend.updateIssue(target, expectedRevision, change));
 	}
 	public async publish(projectId: string, repository: string, ids: readonly string[], onResult: (result: PublicationResult) => void): Promise<boolean> {
 		const backend = this.backend;
 		const state = this.view.get();
 		const project = state.project?.projectRecord;
-		if (!backend || !ids.length) return false;
+		if (!ids.length) return false;
 		const issues = project?.id === projectId ? publishableIssues(project, state.conversations, repository) : [];
 		const eligible = new Set(issues.map(item => item.id));
 		let failed = false;
@@ -403,16 +403,16 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		});
 		return submitted && !failed && !this.isDisposed;
 	}
-	public async control(id: string, control: SymphonyControl, planTurnId?: string, resultTurnId?: string): Promise<void> { await this.mutate(() => this.backend!.control(id, control, planTurnId, resultTurnId)); }
+	public async control(id: string, control: SymphonyControl, planTurnId?: string, resultTurnId?: string): Promise<void> { await this.mutate(() => this.backend.control(id, control, planTurnId, resultTurnId)); }
 	public async updateIssueSetting(change: SymphonyIssueSettingChange): Promise<void> {
-		if (!this.backend || this.isDisposed) return;
+		if (this.isDisposed) return;
 		// The server commits one field at a time. A blur followed by a toggle must save both.
 		await this.backend.updateIssueSetting(change);
 		await this.refreshing;
 		if (!this.isDisposed) await this.refresh();
 	}
 	public async enable(workflowId: string, enabled: boolean, settings: { projectId: string; automation?: SymphonyAutomation; }): Promise<boolean> {
-		return this.mutate(() => this.backend!.enable(workflowId, enabled, settings));
+		return this.mutate(() => this.backend.enable(workflowId, enabled, settings));
 	}
 	private finishPulls(pulls: readonly PendingPull[], workflows: readonly SymphonyWorkflow[]): void {
 		if (!pulls.length) return;
@@ -434,7 +434,7 @@ export class SymphonyService extends Disposable implements ISymphonyService {
 		return this.mutate(async () => {
 			// Let the scheduler validate the repository and host directory before
 			// saving either in the catalog. Retries coalesce into the same pull.
-			await this.backend!.pull(target, project.id);
+			await this.backend.pull(target, project.id);
 			// Only the window that requested this pull reports its result, even if the board closes.
 			if (!this.isDisposed) {
 				this.pendingPulls.add({ projectId: project.id, target });

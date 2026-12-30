@@ -11,6 +11,7 @@ export const WorkflowOverviewId = 'sessions.workflowOverview';
 export const IWorkflowCatalog = createServiceIdentifier<IWorkflowCatalog>('workflowCatalog');
 
 export interface IWorkflowCatalog {
+	readonly _serviceBrand: undefined;
 	readonly tasks?: IWorkflowDispatchBackend;
 	readonly activity: IObservable<(WorkflowActivity & { workflowId: string; }) | undefined>;
 	watch(record: WorkflowRecord, receive?: (activity: WorkflowActivity) => void): IDisposable;
@@ -27,6 +28,7 @@ export function isBackgroundWorkflow(record: WorkflowRecord): boolean {
 }
 
 export class WorkflowCatalog extends Disposable implements IWorkflowCatalog {
+	declare readonly _serviceBrand: undefined;
 	readonly records = observableValue<readonly WorkflowRecord[]>(this, []);
 	private generation = 0;
 	readonly activity = observableValue<(WorkflowActivity & { workflowId: string; }) | undefined>(this, undefined);
@@ -59,8 +61,8 @@ export class WorkflowCatalog extends Disposable implements IWorkflowCatalog {
 	}
 
 	constructor(
-		@IAgentConnection private readonly connection: Pick<IAgentConnection, 'workflows'>,
-		@INotificationService private readonly notifications: Pick<INotificationService, 'error'>,
+		@IAgentConnection private readonly connection: Pick<IAgentConnection, '_serviceBrand' | 'workflows'>,
+		@INotificationService private readonly notifications: Pick<INotificationService, '_serviceBrand' | 'error'>,
 	) {
 		super();
 		if (connection.workflows) {

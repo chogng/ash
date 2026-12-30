@@ -72,12 +72,13 @@ function packageSnapshot(generation: number, id: string, sourceKind: 'builtIn' |
 }
 
 function packageApi(catalog: () => ExtensionCatalog, read: (request: ExtensionResourceRequest) => Promise<Uint8Array>): IExtensionApi {
-	return { list: async () => catalog(), resources: new ExtensionResourceLoaderService(read) };
+	return { _serviceBrand: undefined, list: async () => catalog(), resources: new ExtensionResourceLoaderService(read) };
 }
 
 test('management can inspect disabled built-ins without enabling activation or backend access', async () => {
 	const catalog = packageSnapshot(1, 'ash.disabled', 'builtIn');
 	const api = withEnabledBuiltInExtensions(packageApi(() => catalog, async () => new Uint8Array()), {
+		_serviceBrand: undefined,
 		onDidChangeEnablement: Event.None, getDisabledExtensions: () => [{ id: 'ash.disabled' }],
 		enableExtension: async () => false, disableExtension: async () => false,
 	});
@@ -217,6 +218,7 @@ test('language extension syntax follows backend enablement, including revocation
 		listBuiltInProviders: async () => { if (offline) throw new Error('offline'); return { revision: 1, providers: [{ id: 'ash.rust', enabled, running: false }] }; },
 	} as unknown as IExtensionManagementService;
 	const api = withEnabledBuiltInExtensions(packageApi(() => catalog, async () => new Uint8Array()), {
+		_serviceBrand: undefined,
 		onDidChangeEnablement: Event.None, getDisabledExtensions: () => [{ id: 'ash.rust' }],
 		enableExtension: async () => { throw new Error('must not duplicate backend policy'); }, disableExtension: async () => { throw new Error('must not duplicate backend policy'); },
 	}, management);
@@ -247,9 +249,11 @@ test('warm language catalog reads overlap provider IO and share only its pending
 		},
 	} as unknown as IExtensionManagementService;
 	const api = withEnabledBuiltInExtensions({
+		_serviceBrand: undefined,
 		list: () => catalogRead?.p ?? Promise.resolve(catalog),
 		resources: new ExtensionResourceLoaderService(async () => new Uint8Array()),
 	}, {
+		_serviceBrand: undefined,
 		onDidChangeEnablement: Event.None, getDisabledExtensions: () => [],
 		enableExtension: async () => false, disableExtension: async () => false,
 	}, management);

@@ -12,6 +12,7 @@ test('LabelService formats workspace paths and invalidates registered formatters
 	const root = URI.file('/workspace');
 	const resource = URI.file('/workspace/src/main.ts');
 	const workspace: IWorkspaceContextService = {
+		_serviceBrand: undefined,
 		onDidChangeWorkspace: Event.None,
 		onDidChangeWorkspaceFolders: Event.None,
 		onDidChangeWorkbenchState: Event.None,
@@ -46,6 +47,7 @@ test('LabelService normalizes absolute Windows drive labels while retaining work
 	const resource = root.with({ path: '/e:/workspace/src/main.ts' });
 	const folder = { id: 'root', uri: root, name: 'workspace', index: 0 };
 	const workspace: IWorkspaceContextService = {
+		_serviceBrand: undefined,
 		onDidChangeWorkspace: Event.None,
 		onDidChangeWorkspaceFolders: Event.None,
 		onDidChangeWorkbenchState: Event.None,
@@ -83,6 +85,7 @@ test('LabelService reads connection home for each label and invalidates labels o
 		}
 	};
 	const workspace = {
+		_serviceBrand: undefined,
 		onDidChangeWorkspace: Event.None,
 		onDidChangeWorkspaceFolders: Event.None,
 		onDidChangeWorkbenchState: Event.None,
@@ -114,6 +117,7 @@ test('LabelService reads connection home for each label and invalidates labels o
 test('LabelService formats remote drive and UNC paths independently of the App Server OS', () => {
 	const root = URI.parse('ash-remote://ssh+build/C%3A/work');
 	const workspace = {
+		_serviceBrand: undefined,
 		onDidChangeWorkspace: Event.None, onDidChangeWorkspaceFolders: Event.None,
 		onDidChangeWorkbenchState: Event.None, onDidChangeWorkspaceName: Event.None,
 		getWorkspace: () => ({ id: 'remote-labels', folders: [{ id: 'root', uri: root, name: 'work', index: 0 }] }),

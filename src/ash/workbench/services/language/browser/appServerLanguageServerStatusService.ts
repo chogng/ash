@@ -48,6 +48,7 @@ interface LanguageServerTask {
 
 /** Projects connection-local lifecycle events into a shared Workbench management surface. */
 export class AppServerLanguageServerStatusService extends Disposable implements ILanguageServerStatusService {
+	declare readonly _serviceBrand: undefined;
 	private readonly channels = new Map<string, IOutputChannel>();
 	private readonly progress = new Map<string, LanguageServerTask>();
 	private readonly servers = new Map<string, Server>();

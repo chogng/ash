@@ -14,6 +14,7 @@ export interface IClipboardItem {
 
 /** Reads images and reads or writes text and file resources through the current host clipboard. */
 export interface IClipboardService {
+	readonly _serviceBrand: undefined;
 	/** Returns undefined when this host cannot trigger a paste in the registered target window. */
 	triggerPaste(targetWindowId: number): Promise<void> | undefined;
 	/** Reads available MIME representations; hosts without rich reads return plain text. Access failures reject. */

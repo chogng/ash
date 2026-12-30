@@ -17,6 +17,7 @@ const configuration = resources.add(new InMemoryConfigurationService());
 await configuration.updateValue(HoverConfiguration.delay, 100);
 const views = resources.add(new BrowserContextViewService(document.body));
 const service = resources.add(new HoverService(configuration, views, {
+	_serviceBrand: undefined,
 	contextMenuStyle: 'custom',
 	onDidShowContextMenu: Event.None,
 	onDidHideContextMenu: Event.None,

@@ -7,6 +7,7 @@ import type { Thread, Turn } from '../../../services/chat/common/chatService.js'
 import type { ComparisonThread, ISessionComparisonVerdict, ISessionComparison, ISessionComparisonService, ISessionComparisonSynthesisDraft } from '../common/sessionComparison.js';
 
 export class SessionComparisonService implements ISessionComparisonService {
+	declare readonly _serviceBrand: undefined;
 	private readonly running = new Set<string>();
 
 	readonly onDidChange: Event<void>;

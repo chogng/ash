@@ -128,6 +128,7 @@ export class NativeExtensionService extends Disposable {
 			});
 			scope.add(toDisposable(() => states.dispose()));
 			this.windowApi = {
+				_serviceBrand: undefined,
 				start: () => { throw new Error('Remote extension startup belongs to the connection owner'); },
 				isAvailable: () => api.isAvailable(),
 				list: () => this.listExtensionHosts(),

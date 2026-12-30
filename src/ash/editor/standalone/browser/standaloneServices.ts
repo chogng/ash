@@ -87,6 +87,7 @@ import { Range } from '../../common/core/range.js';
 import { type ITextModel } from '../../common/model.js';
 
 export class StandaloneWorkspaceContextService implements IWorkspaceContextService {
+	declare readonly _serviceBrand: undefined;
 	readonly onDidChangeWorkspaceFolders = Event.None;
 	readonly onDidChangeWorkbenchState = Event.None;
 	readonly onDidChangeWorkspaceName = Event.None;
@@ -262,6 +263,7 @@ export class StandaloneServiceCollection extends InstantiationService {
 
 /** Executes a command in this standalone window's service scope. */
 export class StandaloneCommandService extends Disposable implements ICommandService {
+	declare readonly _serviceBrand: undefined;
 	private readonly willExecute = this._register(new Emitter<ICommandEvent>());
 	private readonly didExecute = this._register(new Emitter<ICommandEvent>());
 	readonly onWillExecuteCommand = this.willExecute.event;
@@ -286,6 +288,7 @@ export class StandaloneCommandService extends Disposable implements ICommandServ
 
 /** Resolves registered shortcuts in the focused standalone editor or its widgets. */
 export class StandaloneKeybindingService extends Disposable implements IKeybindingService {
+	declare readonly _serviceBrand: undefined;
 	// Embedded editors do not provide Workbench's held-shortcut dispatch lifecycle.
 	enableKeybindingHoldMode(_commandId: string): Promise<void> | undefined { return undefined; }
 	// Embedded editors have no keybindings JSON resource; its schema is owned by Workbench.
@@ -388,6 +391,7 @@ export class StandaloneKeybindingService extends Disposable implements IKeybindi
 
 /** Standalone notifications are reported to the embedding page's console. */
 export class StandaloneNotificationService extends Disposable implements INotificationService {
+	declare readonly _serviceBrand: undefined;
 	private readonly handles = new Set<() => void>();
 	readonly onDidChangeFilter: Event<void> = Event.None;
 
@@ -449,6 +453,7 @@ export class StandaloneNotificationService extends Disposable implements INotifi
 
 /** Embedding hosts can override storage; the default lasts for this service scope. */
 class StandaloneStorageService extends Disposable implements IStorageService {
+	declare readonly _serviceBrand: undefined;
 	private readonly values = new Map<StorageScope, Map<string, { value: string; target: StorageTarget; }>>();
 	private readonly changes = this._register(new Emitter<IStorageValueChangeEvent>());
 	private readonly saving = this._register(new Emitter<IWillSaveStateEvent>());
@@ -496,6 +501,7 @@ class StandaloneStorageService extends Disposable implements IStorageService {
 }
 
 class StandaloneContextViewService extends ContextView implements IContextViewService {
+	declare readonly _serviceBrand: undefined;
 	// Child views need a stable host: showing this view replaces its own content.
 	get container(): HTMLElement { return this.element.ownerDocument.body; }
 

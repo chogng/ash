@@ -273,6 +273,7 @@ export interface IKeybindingsEditorPane extends IEditorPane {
 
 /** Workbench-level entry point for opening Preferences surfaces. */
 export interface IPreferencesService {
+	readonly _serviceBrand: undefined;
 	/** Opens a settings page or reveals a section in its containing page. */
 	openSettings(options?: IOpenSettingsOptions): Promise<void>;
 	openUserSettings(options?: IOpenSettingsOptions): Promise<void>;

@@ -50,6 +50,7 @@ type WorkspaceFileItem = IQuickPickItem & (
 
 /** Selects folders and Save As targets for a browser Workbench. */
 export class FileDialogService extends AbstractFileDialogService implements IFileDialogService {
+	declare readonly _serviceBrand: undefined;
 	constructor(private readonly host: FileDialogHost, dialogs: () => IDialogService, @IPathService private readonly paths: IPathService, @IHostService hostService: IHostService) {
 		super(dialogs, hostService);
 	}

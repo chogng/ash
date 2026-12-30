@@ -99,6 +99,7 @@ test('remote agent delegates path-free runtime rollback only for SSH connections
 });
 
 class TestAppServerApi extends Disposable implements IAppServerApi {
+	declare readonly _serviceBrand: undefined;
 	readonly isAvailable = true;
 	readonly connectionGeneration = 1;
 	private readonly stateEmitter = this._register(new Emitter<AppServerConnectionState>());

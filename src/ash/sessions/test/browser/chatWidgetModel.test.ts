@@ -459,13 +459,14 @@ function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Prom
 	};
 	const modelApi = { readAdvisorDefault: async (): Promise<AdvisorConfig | null> => ({ model: { provider: 'provider', model: 'advisor' }, enabled: true, maxCalls: 3, maxOutputTokens: 2048 }) } as IAgentModelsService;
 	const turnApi = {
+		_serviceBrand: undefined,
 		onDidChangeQueue: Event.None,
 		askInline: async () => { throw new Error('Unexpected inline question in this fixture'); },
 		startReview: async () => { throw new Error('Unexpected review in this fixture'); },
 		start: async (input: SessionOperationInput<'startTurn'>) => { starts.push(input); return { turnId: 'started', sequence: 2 }; }, enqueue: async (input: Parameters<IAgentTurnService['enqueue']>[0]) => { queues.push(input); return { sessionId: input.sessionId, threadId: input.threadId, commandId: input.commandId, revision: 1, execution: 'agent', text: '', contextCount: 0, status: 'pending' as const }; }, editQueued: async () => { throw new Error('Unexpected queue edit'); }, cancelQueued: async () => { throw new Error('Unexpected queue cancel'); }, listQueued: async () => ({ messages: [] }), steer: async (input: SessionOperationInput<'steerTurn'>) => { steers.push(input); return { turnId: input.turnId, sequence: 2 }; }, consultAdvisor: async (input: SessionOperationInput<'consultAdvisor'>) => { consults.push(input); return { turnId: 'consultation', sequence: 2 }; }, compact: async (input: SessionOperationInput<'compactContext'>) => { compacts.push(input); return { turnId: 'compacted', sequence: 2 }; }, interrupt: async () => ({ sequence: 2 }), resolveInteraction: async () => ({ sequence: 2 })
 	} as IAgentTurnService;
-	const execution: IAgentExecutionSettingsService = { onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } };
-	const appServer = { isAvailable: true, get connectionGeneration() { return generation; }, getConnectionState: async () => 'ready', onConnectionState: connection.event, getSlashCommands: async () => [] } as IAppServerApi;
+	const execution: IAgentExecutionSettingsService = { _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } };
+	const appServer = { _serviceBrand: undefined, isAvailable: true, get connectionGeneration() { return generation; }, getConnectionState: async () => 'ready', onConnectionState: connection.event, getSlashCommands: async () => [] } as IAppServerApi;
 	const changeUpdates = resources.add(new Emitter<TurnChangesUpdate>());
 	const changeApi = { onDidChange: changeUpdates.event, list: async () => ({ changeSets: [] }), summary: async () => ({ sequence: 1, revision: 'initial', statistics: { files: 0, additions: 0, deletions: 0 }, repositories: [], warnings: [] }) } as unknown as ITurnChangesApi;
 	const configuration = resources.add(new TestConfigurationService());
@@ -480,6 +481,7 @@ function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Prom
 		readModelDefaults: async () => ({ revision: 1, model: null, reasoningEffort: null }),
 	} as unknown as ILanguageModelsService;
 	const preferences: INativeChatModelPreferencesService = {
+		_serviceBrand: undefined,
 		onDidChangeModels: Event.None,
 		getDefaultNewChatModel: () => undefined,
 		rememberSelectedModel: () => undefined,
@@ -502,7 +504,7 @@ function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Prom
 	const commands = { executeCommand: async () => { throw new Error('Unexpected command in this fixture'); } } as unknown as ICommandService;
 	const contextKeys = resources.add(new ContextKeyService());
 	AgentWindowModeContext.bindTo(contextKeys).set(kind === 'Code' ? 'code' : 'chat');
-	const model = resources.add(kind === 'Code' ? new ChatWidgetModel(routedChat, { selection }, sessions, prompts, models, execution, configuration, storage, commands, contextKeys) : new AshChatModel(selection, 'session', sessions, routedChat, prompts, models, execution, configuration, storage, commands, undefined, preferences));
+	const model = resources.add(kind === 'Code' ? new ChatWidgetModel({ selection }, routedChat, sessions, prompts, models, execution, configuration, storage, commands, contextKeys) : new AshChatModel(selection, 'session', sessions, routedChat, prompts, models, execution, configuration, storage, commands, undefined, preferences));
 	return { resources, model, configuration, storage, commands, artifacts, contextKeys, chat, routedChat, models, prompts, executionSettings: execution, threadApi, turnApi, changeApi, changeUpdates, modelApi, execution, starts, queues, steers, consults, compacts, historyRequests, updates, transcripts, offers, session, sessions, reconnect: () => { generation++; connection.fire('ready'); } };
 }
 
@@ -979,7 +981,7 @@ test('Chat excludes discovered models without a context window and blocks a save
 test('Code sends a restored draft as written when it contains a legacy Chat creation type', async () => {
 	const f = creationDraftFixture(); using resources = f.resources;
 	f.model.dispose();
-	using model = new ChatWidgetModel(f.chat, { selection: { kind: 'untitled', session: f.draft } }, f.sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys);
+	using model = new ChatWidgetModel({ selection: { kind: 'untitled', session: f.draft } }, f.chat, f.sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys);
 	await model.initialize();
 	assert.equal(model.creationKind, undefined);
 	assert.equal(model.setCreationKind('slides'), false);
@@ -1021,6 +1023,7 @@ for (const kind of chatCreationKinds) test(`Artifact chat uses mentions and pinn
 		else await saveArtifactSessionBinding(f.storage, { ...target, kind, resource, bindingId: 'first' });
 		using services = new InstantiationService();
 		using contextService = new ArtifactAssetContextService({
+			_serviceBrand: undefined,
 			getChatDefaultCollectionId: async id => id === resource.toString() ? collection.id : undefined,
 			snapshot: async () => ({ assets: [asset], collections: [collection], pins: new Map([[resource.toString(), collection.id]]) }),
 		});
@@ -1056,6 +1059,7 @@ test('Slides chat shares only mentioned assets through a private turn context an
 	const assets = [asset('a', 'Inland'), asset('b', 'Trail'), asset('c', 'The lighthouse'), asset('d', 'Unshared')];
 	const pins = new Map([['deck', group.id]]);
 	using contextService = new ArtifactAssetContextService({
+		_serviceBrand: undefined,
 		getChatDefaultCollectionId: async id => pins.get(id),
 		snapshot: async () => ({ assets, collections: [group, other], pins }),
 	});
@@ -1112,7 +1116,7 @@ test('Artifact chat restores asset IDs across draft edits and never resolves a r
 	const name = '@「小林」';
 	const asset = { id: 'original', title: '小林', text: 'original content', kind: 'text' as const, pinned: false, addedAt: 1 };
 	const snapshot = { assets: [asset], collections: [], pins: new Map<string, string>() };
-	using service = new ArtifactAssetContextService({ snapshot: async () => snapshot, getChatDefaultCollectionId: async () => undefined });
+	using service = new ArtifactAssetContextService({ _serviceBrand: undefined, snapshot: async () => snapshot, getChatDefaultCollectionId: async () => undefined });
 	const target = { sessionId: 'session', threadId: 'thread', kind: 'docs' as const };
 	const signal = new AbortController().signal;
 	assert.equal(await service.prepare(target, '请提醒@小林，周一开会', signal), undefined);
@@ -1140,7 +1144,7 @@ test('Artifact chat sends ordinary messages during a library failure and keeps e
 	await saveArtifactSessionBinding(f.storage, { ...target, resource: URI.file('/drafts/work') });
 	using services = new InstantiationService();
 	const fail = async () => { throw new Error('Library unavailable'); };
-	using contextService = new ArtifactAssetContextService({ getChatDefaultCollectionId: fail, snapshot: fail });
+	using contextService = new ArtifactAssetContextService({ _serviceBrand: undefined, getChatDefaultCollectionId: fail, snapshot: fail });
 	services.registerInstance(IArtifactAssetContextService, contextService);
 	using model = new AshChatModel({ kind: 'session', active }, 'session',
 		f.sessions, f.chat, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys, undefined, services);
@@ -1150,11 +1154,11 @@ test('Artifact chat sends ordinary messages during a library failure and keeps e
 	const selection = f.starts[0].input[0];
 	assert.ok(selection.type === 'toolSelection' && selection.artifact?.type === 'bound');
 	assert.equal(selection.artifact.assetGrant, undefined);
-	using fallback = new ArtifactAssetContextService({ getChatDefaultCollectionId: async () => 'pinned', snapshot: fail });
+	using fallback = new ArtifactAssetContextService({ _serviceBrand: undefined, getChatDefaultCollectionId: async () => 'pinned', snapshot: fail });
 	const bound = { ...target, documentId: 'work' };
 	assert.equal(await fallback.prepare(bound, 'mail@example.com', undefined), undefined);
 	await assert.rejects(fallback.prepare(bound, '@「Brief」', undefined, ['note']), /unavailable/u);
-	using interrupted = new ArtifactAssetContextService({ getChatDefaultCollectionId: async () => { throw canceled(); }, snapshot: fail });
+	using interrupted = new ArtifactAssetContextService({ _serviceBrand: undefined, getChatDefaultCollectionId: async () => { throw canceled(); }, snapshot: fail });
 	await assert.rejects(interrupted.prepare(bound, 'Next', undefined), isCancellationError);
 });
 
@@ -1169,7 +1173,7 @@ test('Artifact chat disambiguates duplicate asset names and pages long text with
 	assert.notEqual(refs[0].label, refs[1].label);
 	assert.ok(mentionedArtifactAssets(['deleted'], refs).missing);
 	const prompt = '请使用@「' + refs[0].label + '」的文案';
-	using contextService = new ArtifactAssetContextService({ snapshot: async () => snapshot, getChatDefaultCollectionId: async () => undefined });
+	using contextService = new ArtifactAssetContextService({ _serviceBrand: undefined, snapshot: async () => snapshot, getChatDefaultCollectionId: async () => undefined });
 	const target = { sessionId: 'session', threadId: 'thread', kind: 'sheet' as const };
 	const signal = new AbortController().signal;
 	const assetGrant = await contextService.prepare(target, prompt, signal, [refs[0].id]);
@@ -1329,6 +1333,7 @@ for (const kind of ['design', 'slides'] as const) {
 		const system = await compileDesignSystem({ name: 'Private identity', tokens: { version: 1, color: { tokens: [{ name: 'signal', value: '#005500' }] } } });
 		const entry = { systems: [system], defaultId: system.library.id };
 		using context = new DesignSystemContextService({
+			_serviceBrand: undefined,
 			catalog: observableValue('systems', entry), load: async () => entry,
 		}, f.storage);
 		services.registerInstance(IDesignSystemContextService, context);
@@ -1589,7 +1594,7 @@ for (const kind of ['chat', 'code'] as const) {
 		f.model.dispose();
 		const selection = { kind: 'untitled' as const, session: { ...f.draft, kind, workspace: { type: 'local' as const, root: '/workspace' } } };
 		const model = kind === 'chat' ? f.open(selection)
-			: resources.add(new ChatWidgetModel(f.chat, { selection }, f.sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys));
+			: resources.add(new ChatWidgetModel({ selection }, f.chat, f.sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys));
 		const materialize = f.sessions.materializeUntitledSession;
 		const preparing = new DeferredPromise<void>();
 		const prepared = new DeferredPromise<void>();
@@ -2202,13 +2207,13 @@ test('Code keeps transient subscription failures retryable and only recovers a c
 	using resources = f.resources;
 	await f.model.initialize();
 	const missing: string[][] = [];
-	using model = new ChatWidgetModel(f.chat, {
+	using model = new ChatWidgetModel({
 		selection: { kind: 'session', active: { session: f.session, threadId: 'B' } },
 		recoverMissingThread: (sessionId, threadId) => {
 			missing.push([sessionId, threadId]);
 			return true;
 		},
-	}, f.sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys);
+	}, f.chat, f.sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys);
 	await model.initialize();
 	assert.equal(model.historyStatus?.kind, 'history');
 	assert.deepEqual(missing, []);
@@ -2777,7 +2782,7 @@ test('desktop Code can send without choosing a project when a private folder is 
 		materializeUntitledSession: async () => ({ session: f.session, threadId: 'A' }),
 		promoteUntitledSession: () => { },
 	} as unknown as ISessionsManagementService;
-	using model = new ChatWidgetModel(f.chat, { selection: { kind: 'untitled', session: draft } }, sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys);
+	using model = new ChatWidgetModel({ selection: { kind: 'untitled', session: draft } }, f.chat, sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys);
 	await model.initialize();
 	assert.notEqual(model.inputState.inputBlocked, true);
 	await model.send('Draft text');
@@ -2797,7 +2802,7 @@ test('Code keeps a directoryless draft editable and blocks sending and voice unt
 		materializeUntitledSession: async () => { creations++; return { session: f.session, threadId: 'A' }; },
 		promoteUntitledSession: () => { },
 	} as unknown as ISessionsManagementService;
-	using model = new ChatWidgetModel(f.chat, { selection: { kind: 'untitled', session: draft } }, sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys);
+	using model = new ChatWidgetModel({ selection: { kind: 'untitled', session: draft } }, f.chat, sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, f.contextKeys);
 	await model.initialize();
 	let updates = 0;
 	using listener = model.onDidChange(() => updates++);
@@ -2854,7 +2859,7 @@ test('Ash Chat can continue a directoryless conversation using the shared compos
 	const mode = AgentWindowModeContext.bindTo(contextKeys);
 	const session = copySession(f.session, { workspace: null });
 	const active = { session, threadId: 'A' };
-	using model = new ChatWidgetModel(f.chat, { selection: { kind: 'session', active } }, f.sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, contextKeys);
+	using model = new ChatWidgetModel({ selection: { kind: 'session', active } }, f.chat, f.sessions, f.prompts, f.models, f.execution, f.configuration, f.storage, f.commands, contextKeys);
 	await model.initialize();
 
 	mode.set('code');
@@ -2880,7 +2885,7 @@ test('voice source preparation materializes the model selected immediately befor
 		materializeUntitledSession: async () => { materializedModels.push(draft.model); return { session: copySession(f.session, { model: draft.model }), threadId: 'A' }; },
 		promoteUntitledSession: () => { },
 	} as unknown as ISessionsManagementService;
-	using model = new ChatWidgetModel(f.chat, { selection: { kind: 'untitled', session: draft } }, sessionService, f.prompts, f.models, f.executionSettings, resources.add(new TestConfigurationService()), f.storage, f.commands, f.contextKeys);
+	using model = new ChatWidgetModel({ selection: { kind: 'untitled', session: draft } }, f.chat, sessionService, f.prompts, f.models, f.executionSettings, resources.add(new TestConfigurationService()), f.storage, f.commands, f.contextKeys);
 	await model.initialize();
 	const selecting = model.selectModel(selected);
 	const preparing = model.prepareConversation();
@@ -3087,7 +3092,7 @@ for (const kind of ['Code', 'Cowork'] as const) {
 		const sessions = { sendRequest: submitTestTurn(f.routedChat), onDidChange: Event.None, untitledSessions: [draft], getSessionReplacement: (id: string) => materialized.get().get(id) } as unknown as ISessionsManagementService;
 		using configuration = new TestConfigurationService();
 		using model = kind === 'Code'
-			? new ChatWidgetModel(f.chat, { selection: { kind: 'untitled', session: draft } }, sessions, f.prompts, f.models, f.execution, configuration, f.storage, f.commands, f.contextKeys)
+			? new ChatWidgetModel({ selection: { kind: 'untitled', session: draft } }, f.chat, sessions, f.prompts, f.models, f.execution, configuration, f.storage, f.commands, f.contextKeys)
 			: new AshChatModel({ kind: 'untitled', session: draft }, 'session', sessions, f.chat, f.prompts, f.models, f.execution, configuration, f.storage, f.commands, undefined, { onDidChangeModels: Event.None, getDefaultNewChatModel: () => undefined } as unknown as INativeChatModelPreferencesService);
 		await model.initialize();
 

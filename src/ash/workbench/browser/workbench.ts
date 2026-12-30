@@ -5,7 +5,7 @@ import { CollabService } from '../services/collab/browser/collabService.js';
 import { AppServerCollabService } from '../services/collab/browser/appServerCollabService.js';
 import { BufferCollabService } from '../services/collab/browser/bufferCollabService.js';
 import { IBufferCollabService } from '../services/collab/common/bufferCollabService.js';
-import { ISymphonyBackendService } from '../../platform/symphony/common/symphonyService.js';
+import { ISymphonyBackendService, NullSymphonyBackendService } from '../../platform/symphony/common/symphonyService.js';
 import { IRemoteAgentHostService, NullRemoteAgentHostService } from '../../platform/agentHost/common/remoteAgentHostService.js';
 import { ILanguageServerStatusService } from '../services/language/common/languageServerStatusService.js';
 import { IProjectService } from '../../platform/projects/common/projectService.js';
@@ -25,7 +25,7 @@ import { ISecretStorageStatusService, ISecretStorageService, BaseSecretStorageSe
 import { IPolicyService, NullPolicyService } from '../../platform/policy/common/policy.js';
 import { MultiplexPolicyService } from '../../platform/policy/common/multiplexPolicyService.js';
 import { AccountPolicyService, IAccountPolicyService } from '../services/policies/common/accountPolicyService.js';
-import { IMessageHistoryService } from '../../platform/messageHistory/common/messageHistory.js';
+import { IMessageHistoryService, NullMessageHistoryService } from '../../platform/messageHistory/common/messageHistory.js';
 import { GlobalExtensionEnablementService } from '../../platform/extensionManagement/common/extensionEnablementService.js';
 import { IGlobalExtensionEnablementService } from '../../platform/extensionManagement/common/extensionManagement.js';
 import { IExtensionBackendApi } from '../../platform/extensions/common/extensionBackendApi.js';
@@ -65,8 +65,8 @@ import { IAppServerApi as AppServerApiId, IServerEventApi as ServerEventApiId } 
 import { ILanguageModelsService, LanguageModelsService } from '../contrib/chat/common/languageModels.js';
 import { ILanguageModelsConfigurationService } from '../contrib/chat/common/languageModelsConfiguration.js';
 import { ChatModelPreferences, LanguageModelsConfigurationService } from '../contrib/chat/browser/languageModelsConfigurationService.js';
-import { IAgentVoiceService } from '../../platform/agentHost/common/agentService.js';
-import { IVoiceCodeTranscriptionBackendService } from '../../platform/dictation/common/dictation.js';
+import { IAgentVoiceService, NullAgentVoiceService } from '../../platform/agentHost/common/agentService.js';
+import { IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService } from '../../platform/dictation/common/dictation.js';
 import { ExtensionColorThemeService } from '../services/extensions/browser/extensionColorThemeService.js';
 import { IWorkbenchThemeService } from '../services/themes/common/workbenchThemeService.js';
 import { IHostColorSchemeService, type IHostColorSchemeService as HostColorSchemeService } from '../services/themes/common/hostColorSchemeService.js';
@@ -82,7 +82,7 @@ import { FontMeasurements } from '../../editor/browser/config/fontMeasurements.j
 import { createBareFontInfoFromRawSettings } from '../../editor/common/config/fontInfoFromSettings.js';
 import { type IEditorOptions } from '../../editor/common/config/editorOptions.js';
 import { IMarkerDecorationsService } from '../../editor/common/services/markerDecorations.js';
-import { IApprovalEnvironmentService } from '../../platform/approvalEnvironment/common/approvalEnvironmentService.js';
+import { IApprovalEnvironmentService, NullApprovalEnvironmentService } from '../../platform/approvalEnvironment/common/approvalEnvironmentService.js';
 import { ILearningService } from '../../platform/learning/common/learningService.js';
 import { IMemoriesService } from '../../platform/memories/common/memoriesService.js';
 import { IMemoryDiagnosticsService } from '../../platform/memory/common/memoryDiagnosticsService.js';
@@ -108,7 +108,7 @@ import { IAccessibilityService } from '../../platform/accessibility/common/acces
 import { ILoggerService, ILogService } from '../../platform/log/common/log.js';
 import type { LogService } from '../../platform/log/common/logServiceImpl.js';
 import { ILifecycleService, LifecyclePhase, type ShutdownReason } from '../services/lifecycle/common/lifecycle.js';
-import { IDebugAdapterProcessService } from '../../platform/debug/common/debugAdapterProcessService.js';
+import { IDebugAdapterProcessService, NullDebugAdapterProcessService } from '../../platform/debug/common/debugAdapterProcessService.js';
 import { ITestExecutionService } from '../../platform/testing/common/testExecutionService.js';
 import { IExtensionHostApi } from '../../platform/extensions/common/extensionHostApi.js';
 import { WebWorkerExtensionHost } from '../services/extensions/browser/webWorkerExtensionHost.js';
@@ -735,10 +735,10 @@ export class Workbench extends Disposable {
 		if (!services.has(ILoggerService)) services.registerInstance(ILoggerService, logService);
 		Object.assign(services.get(IWorkbenchEnvironmentService), { userHome: api.localUserHome, userRoamingDataHome: api.userDataHome });
 		services.registerInstance(IAgentConnection, api);
-		services.registerInstance(ISymphonyBackendService, api.symphony);
+		services.registerInstance(ISymphonyBackendService, api.symphony ?? NullSymphonyBackendService);
 		services.registerInstance(IRemoteAgentHostService, api.agentHosts ?? new NullRemoteAgentHostService());
 		services.registerSingleton(IAgentHostConnectionsService, () => services.createInstance(AgentHostConnectionsService));
-		services.registerInstance(IMessageHistoryService, api.messageHistory);
+		services.registerInstance(IMessageHistoryService, api.messageHistory ?? NullMessageHistoryService);
 		services.registerInstance(IExtensionResourceLoaderService, enabledExtensions.resources);
 		services.registerInstance(IExtensionApi, enabledExtensions);
 		services.registerInstance(IExtensionBackendApi, api.extensionBackend);
@@ -753,8 +753,8 @@ export class Workbench extends Disposable {
 		services.registerInstance(ILifecycleService, lifecycleService);
 
 		AppServerAvailableContext.bindTo(contextKeys).set(api.appServer.isAvailable);
-		services.registerInstance(IVoiceCodeTranscriptionBackendService, api.dictation);
-		services.registerInstance(IAgentVoiceService, api.agentVoice);
+		services.registerInstance(IVoiceCodeTranscriptionBackendService, api.dictation ?? NullVoiceCodeTranscriptionBackendService);
+		services.registerInstance(IAgentVoiceService, api.agentVoice ?? NullAgentVoiceService);
 		const localTranscription = api.localTranscription ?? this._register(new NullLocalTranscriptionService());
 		services.registerInstance(ILocalTranscriptionService, localTranscription);
 		services.registerInstance(ILocalTranscriptionModelService, api.localTranscriptionModels ?? (localTranscription instanceof NullLocalTranscriptionService ? localTranscription : this._register(new NullLocalTranscriptionService())));
@@ -771,11 +771,11 @@ export class Workbench extends Disposable {
 		services.registerInstance(ICommandService, commandService);
 		services.registerInstance(ITelemetryService, NullTelemetryService);
 		services.registerInstance(ISyntaxApi, api.syntax);
-		services.registerInstance(IDebugAdapterProcessService, api.debugAdapter);
+		services.registerInstance(IDebugAdapterProcessService, api.debugAdapter ?? NullDebugAdapterProcessService);
 		services.registerInstance(IAssetService, api.assets);
 		services.registerInstance(IProjectService, api.projects);
 		services.registerInstance(ITestExecutionService, api.testing);
-		services.registerInstance(IApprovalEnvironmentService, api.approvalEnvironment);
+		services.registerInstance(IApprovalEnvironmentService, api.approvalEnvironment ?? NullApprovalEnvironmentService);
 		if (api.learning) { services.registerInstance(ILearningService, api.learning); }
 		if (api.memories) { services.registerInstance(IMemoriesService, api.memories); }
 		if (api.memoryDiagnostics) { services.registerInstance(IMemoryDiagnosticsService, api.memoryDiagnostics); }
@@ -822,7 +822,7 @@ export class Workbench extends Disposable {
 		services.registerInstance(IWorkspaceTrustManagementService, workspaceTrustService);
 		// Hosts can disable executable extensions while keeping declarative assets.
 		// Otherwise browser packages execute in Workers and server packages keep their process host.
-		services.registerInstance(IExtensionHostApi, extensionHost === false ? api.extensionHost : extensionHost ?? this._register(services.createInstance(WebWorkerExtensionHost, enabledExtensions, api.extensionHost)));
+		services.registerInstance(IExtensionHostApi, extensionHost === false ? api.extensionHost : extensionHost ?? this._register(services.createInstance(WebWorkerExtensionHost)));
 		const workspaceFileService = new AgentHostFileSystemProvider({
 			configurationFiles: api.workspaceConfigurationFiles,
 			configuration: () => workspaceContext.getWorkspace().configuration,
@@ -939,7 +939,7 @@ export class Workbench extends Disposable {
 		services.registerInstance(IIssueReporterService, api.issueReporter);
 		services.registerInstance(IGitHubService, api.github);
 		services.registerInstance(ILocalGitService, api.localGit);
-		services.registerInstance(IPluginManagementService, this._register(services.createInstance(AppServerPluginManagementService, api.plugins, api.events)));
+		services.registerInstance(IPluginManagementService, this._register(services.createInstance(AppServerPluginManagementService, api.plugins)));
 		services.registerInstance(IAppServerSkillApi, api.skills);
 		services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 		services.registerInstance(IInstructionService, api.instructions);
@@ -1303,7 +1303,7 @@ export class Workbench extends Disposable {
 				resources.dispose();
 				throw error;
 			}
-		}, accessibilityService, storage));
+		}));
 		services.registerInstance(IEditorPartsService, editorParts);
 		services.registerInstance(IEditorGroupsService, editorParts);
 		this._register(new EditorContextKeyController(contextKeys, editorParts, EditorPanes, languageService));

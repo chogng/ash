@@ -100,6 +100,7 @@ import { ContextKeyExpr } from '../../../src/ash/platform/contextkey/common/cont
 import { CancellationToken } from '../../../src/ash/base/common/cancellation.js';
 import { normalizeExtensionHostPayload } from '../../../src/ash/platform/extensions/browser/extensionHostProtocol.js';
 import { ILanguagePackService } from '../../../src/ash/platform/languagePacks/common/languagePacks.js';
+import { IAgentConnection } from '../../../src/ash/platform/agentHost/common/agentService.js';
 import { IExtensionApi } from '../../../src/ash/platform/extensions/common/extensionApi.js';
 import { createEmptyTestLanguagePacks } from '../../../src/ash/workbench/services/localization/test/common/localizationTestUtils.js';
 import { IWorkspaceTrustManagementService } from '../../../src/ash/platform/workspace/common/workspaceTrust.js';
@@ -122,7 +123,7 @@ toastServices.registerInstance(IHostService, new TestHostService());
 toastServices.registerInstance(IOpenerService, { async open() { throw new Error('Unexpected notification link'); } } as unknown as IOpenerService);
 toastServices.registerInstance(IClipboardService, lifetime.add(new BrowserClipboardService(navigator.clipboard)));
 toastServices.registerInstance(IConfigurationService, lifetime.add(new InMemoryConfigurationService()));
-toastServices.registerInstance(IContextMenuService, { contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { throw new Error('Unexpected notification menu'); }, hideContextMenu() { } } satisfies IContextMenuService);
+toastServices.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { throw new Error('Unexpected notification menu'); }, hideContextMenu() { } } satisfies IContextMenuService);
 lifetime.add(toastServices.createInstance(NotificationsToasts, document.body, backendNotifications.model, lifetime.add(new NotificationActionRunner(backendNotifications))));
 const workspace = lifetime.add(new TestWorkspaceService({ id: 'workspace', uri: URI.file('/workspace') }));
 const gitConfigurationRegistry = new ConfigurationRegistry();
@@ -154,6 +155,7 @@ const genericSource = new TextEncoder().encode(`
  export function deactivate() {}
 `);
 const catalog = withEnabledBuiltInExtensions({
+	_serviceBrand: undefined,
 	resources: new ExtensionResourceLoaderService(request => request.extensionId === 'test.snapshots' ? Promise.resolve(genericSource) : packages.resources.readExtensionResourceBytes(request)),
 	list: async () => {
 		const value = await packages.list('cached');
@@ -199,8 +201,9 @@ let startupDiscoveryGate: DeferredPromise<void> | undefined;
 let startupStatusGate: DeferredPromise<void> | undefined;
 let startupStateReads = 0;
 const status = () => ({ repositoryId: 'root', streamInstanceId: 'stream', revision, historyRevision: incomingHistoryRevision, path: '', head: { type: 'branch', name: 'main', objectId: headObjectId, upstream }, changes: clean ? [] : [{ path: 'one.ts', originalPath: null, indexStatus: revision > 1 ? 'modified' : 'unmodified', worktreeStatus: revision > 1 ? 'unmodified' : 'modified', conflicted: false, submodule: { isSubmodule: false, commitChanged: false, trackedChanges: false, untrackedChanges: false } }, ...(includeUntracked ? [{ path: 'new.ts', originalPath: null, indexStatus: 'unmodified', worktreeStatus: 'untracked', conflicted: false, submodule: { isSubmodule: false, commitChanged: false, trackedChanges: false, untrackedChanges: false } }] : [])] });
-const connection = { isAvailable: true, getConnectionState: async () => 'ready', getSlashCommands: async () => [], onConnectionState: () => ({ dispose() { } }), connectionGeneration: 1 } satisfies IAppServerApi;
+const connection = { _serviceBrand: undefined, isAvailable: true, getConnectionState: async () => 'ready', getSlashCommands: async () => [], onConnectionState: () => ({ dispose() { } }), connectionGeneration: 1 } satisfies IAppServerApi;
 const backend = lifetime.add(new MainThreadExtensionBackend(catalog, {
+	_serviceBrand: undefined,
 	request: async (method, params): Promise<JsonValue> => {
 		calls.push({ method, params });
 		switch (method) {
@@ -283,7 +286,7 @@ const backend = lifetime.add(new MainThreadExtensionBackend(catalog, {
 			default: throw new Error(`Unexpected domain request ${method}`);
 		}
 	}
-}, connection, { subscribe: listener => configurationEvents.event(listener) }, workspace, configuration, lifetime.add(new ProgressService(lifetime.add(new StatusbarService()), backendNotifications, progressCommands, {} as never, {} as never, {} as never)),
+}, connection, { _serviceBrand: undefined, subscribe: listener => configurationEvents.event(listener) }, workspace, configuration, lifetime.add(new ProgressService(lifetime.add(new StatusbarService()), backendNotifications, progressCommands, {} as never, {} as never, {} as never)),
 	{ groups: [], onDidChangeEditors: Event.None } as unknown as IEditorPart,
 	{ listCodeEditors: () => [], onCodeEditorAdd: Event.None, onCodeEditorRemove: Event.None } as unknown as ICodeEditorService));
 const unavailable = (method: string): never => { throw new Error(`Unexpected remote host request ${method}`); };
@@ -294,7 +297,10 @@ services.registerInstance(IStorageService, storage);
 const lifecycle = lifetime.add(services.createInstance(BrowserLifecycleService, { ownerWindow: window, onError: console.error }));
 lifecycle.phase = LifecyclePhase.Eventually;
 services.registerInstance(ILifecycleService, lifecycle);
-const genericHost = lifetime.add(services.createInstance(BrowserExtensionHostApi, workerCatalog, createDisconnectedExtensionHostApi(unavailable)));
+const workerServices = lifetime.add(services.createChild());
+workerServices.registerInstance(IExtensionApi, workerCatalog);
+workerServices.registerInstance<Pick<IAgentConnection, '_serviceBrand' | 'extensionHost'>>(IAgentConnection, { _serviceBrand: undefined, extensionHost: createDisconnectedExtensionHostApi(unavailable) });
+const genericHost = lifetime.add(workerServices.createInstance(BrowserExtensionHostApi));
 const host = lifetime.add(new RustGitHostFixture(catalog, genericHost, () => createExtensionHostInitialization(workspace, configuration)));
 const scm = lifetime.add(new SCMService());
 const view = lifetime.add(new SCMViewService(scm, { activeEditor: undefined, onDidActiveEditorChange: Event.None } as IEditorService));
@@ -553,8 +559,8 @@ const gitSettingsIntegration = {
 			lifetime.add(CommandsRegistry.register(id, (_accessor, ...args) => invoke(id, [...args])));
 		}
 		ui.registerInstance(ICommandService, commands);
-		ui.registerInstance(IServerEventApi, { subscribe: listener => configurationEvents.event(listener) });
-		ui.registerInstance(ILogService, { trace() { }, debug() { }, info() { }, warn() { }, error: (message, ...args) => { errors.push(`${message}: ${args.join(' ')}`); } } satisfies ILogService);
+		ui.registerInstance(IServerEventApi, { _serviceBrand: undefined, subscribe: listener => configurationEvents.event(listener) });
+		ui.registerInstance(ILogService, { _serviceBrand: undefined, trace() { }, debug() { }, info() { }, warn() { }, error: (message, ...args) => { errors.push(`${message}: ${args.join(' ')}`); } } satisfies ILogService);
 		ui.registerInstance(IConfigurationService, configuration);
 		ui.registerInstance(IContextViewService, lifetime.add(new BrowserContextViewService(document.body)));
 		ui.registerInstance(IContextMenuService, { onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: options => { settingsMenuActions = options.getActions?.() ?? []; } } as IContextMenuService);

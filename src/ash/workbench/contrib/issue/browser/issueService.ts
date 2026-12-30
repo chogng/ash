@@ -6,6 +6,7 @@ import { IIssueFormService, type IWorkbenchIssueService, type IssueReporterData 
 export const issueReporterEditorId = 'workbench.editor.issueReporter';
 
 export class WorkbenchIssueService implements IWorkbenchIssueService {
+	declare readonly _serviceBrand: undefined;
 	constructor(@IEditorService private readonly editorService: IEditorService, @IIssueFormService private readonly formService: IIssueFormService) { }
 
 	async openReporter(data: Partial<IssueReporterData> = {}): Promise<void> {

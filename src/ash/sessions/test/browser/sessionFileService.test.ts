@@ -54,6 +54,7 @@ test('Session files preserve their original directory through selection, directo
 		await sessions.initialize();
 		using workspace = new TestWorkspaceService({ id: 'host', folders: [] });
 		services.registerInstance(ISessionsWorkspaceContextService, {
+			_serviceBrand: undefined,
 			getHostWorkspace: () => ({ id: 'host', folders: [] }),
 			updateWorkspace: next => workspace.updateWorkspace(next),
 		});
@@ -64,6 +65,7 @@ test('Session files preserve their original directory through selection, directo
 		const host = createDisconnectedRendererApi();
 		const fileHost: IWorkbenchHost = {
 			...host, fileSearch: {
+				_serviceBrand: undefined,
 				glob: async (directory, query, signal) => { calls.push({ target: directory.target, query, aborted: signal?.aborted }); return { matches: [], totalMatches: 0 }; },
 				fuzzy: async (directory, query, signal) => { calls.push({ target: directory.target, query, aborted: signal?.aborted }); return { matches: [], totalMatches: 0 }; },
 			}, fs: {
@@ -227,6 +229,7 @@ test('restored file identity waits for backend routing independently of Session 
 		services.registerInstance(ISessionsService, sessions);
 		using workspace = new TestWorkspaceService({ id: 'host', folders: [] });
 		services.registerInstance(ISessionsWorkspaceContextService, {
+			_serviceBrand: undefined,
 			getHostWorkspace: () => ({ id: 'source', folders: [{ id: 'source', index: 0, name: 'source', uri: URI.file('/source') }] }),
 			updateWorkspace: next => workspace.updateWorkspace(next),
 		});

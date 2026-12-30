@@ -8,7 +8,7 @@ import { registerConversationCommands } from '../../artifact/browser/artifactCon
 import { registerPreferences } from '../../preferences/browser/registerPreferences.js';
 import { ConversationScenes } from '../../mods/browser/conversationScenes.js';
 import { IModSurfaceService } from '../../../../workbench/services/extensions/browser/modSurface.js';
-import { IChatQuestionPreviews } from '../../../../workbench/contrib/chat/browser/widget/chatContentParts/chatQuestionPreview.js';
+import { ChatQuestionPreviews, IChatQuestionPreviews } from '../../../../workbench/contrib/chat/browser/widget/chatContentParts/chatQuestionPreview.js';
 import { IChatThemePreview } from '../../../../workbench/contrib/chat/browser/widget/chatContentParts/chatMarkdownContentPart.js';
 import { registerSessionsChatWindows } from '../../chatWindow/browser/chatWindow.contribution.js';
 import { registerConversationNavigation } from '../../sessions/browser/conversationNavigation.js';
@@ -39,9 +39,10 @@ import { IArtifactPinService } from '../../artifact/browser/artifactPinService.j
 import { registerSessionsTerminalContribution } from '../../terminal/browser/sessionsTerminalContribution.js';
 import { restoreLegacyCodeBrowserEditors } from '../../browserView/browser/sessionBrowserView.js';
 import { registerSideChatAction } from '../../chat/browser/sideChatActions.js';
-import type { SessionsGridContentOptions } from '../../../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js';
+import type { ISessionsGridDelegate } from '../../../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js';
 
 class WindowContributions implements IWindowContributions {
+	declare readonly _serviceBrand: undefined;
 	readonly registerViews = registerSessionsNavigation;
 	readonly createEmptyState = createSessionsEditorEmptyState;
 
@@ -59,7 +60,7 @@ class WindowContributions implements IWindowContributions {
 		lifetime.add(menu.registerActionViewItem(services.get(IActionViewItemService), showContextMenu));
 	}
 
-	createPanes(services: InstantiationService, lifetime: DisposableStore, createNewSession: () => void): Pick<SessionsGridContentOptions, 'createChatPane' | 'createComparisonControls'> {
+	createPanes(services: InstantiationService, lifetime: DisposableStore, createNewSession: () => void): Pick<ISessionsGridDelegate, 'createChatPane' | 'createComparisonControls'> {
 		const nativeChat = lifetime.add(services.createInstance(NativeChatPaneFactory));
 		return {
 			createComparisonControls: container => services.createInstance(SessionComparisonControls, container),
@@ -70,10 +71,10 @@ class WindowContributions implements IWindowContributions {
 	registerConversation(services: InstantiationService, lifetime: DisposableStore, primaryProviderId: string, host: IConversationHost): void {
 		const scenes = lifetime.add(services.createInstance(ConversationScenes));
 		services.registerInstance(IChatThemePreview, scenes);
-		services.registerInstance(IChatQuestionPreviews, new Map([['mods.theme', scenes.renderThemeOption.bind(scenes)]]));
+		services.registerInstance(IChatQuestionPreviews, new ChatQuestionPreviews([['mods.theme', scenes.renderThemeOption.bind(scenes)]]));
 		services.registerInstance(IModSurfaceService, scenes);
 		registerConversationCommands(services, lifetime, host);
-		lifetime.add(registerSessionsChatWindows(services, host.sessionsPart.content, host.sessionsPart.domNode.ownerDocument));
+		lifetime.add(registerSessionsChatWindows(services, host.layoutService.mainContainer.ownerDocument));
 		registerConversationNavigation(services, lifetime, primaryProviderId, host);
 	}
 
@@ -95,9 +96,9 @@ class WindowContributions implements IWindowContributions {
 		const contextKeys = services.get(IContextKeyService);
 		if (browsers) lifetime.add(registerBrowserTabActions(services, editor, browsers));
 		services.get(IArtifactPinService);
-		lifetime.add(registerSessionSelectionActions(host.sessionsView, contextKeys, host.layoutService, host.sessionsPart.content.hasDesktopChatSource));
+		lifetime.add(registerSessionSelectionActions(host.sessionsView, contextKeys, host.layoutService, host.conversation.hasDesktopChatSource));
 		lifetime.add(registerSideChatAction(editor, contextKeys));
-		lifetime.add(registerAddFileAsContextAction(host.sessionsPart.content));
+		lifetime.add(registerAddFileAsContextAction(host.conversation));
 		const terminal = lifetime.add(registerSessionsTerminalContribution(host.layoutService, contextKeys, editor));
 		return async workspaceReady => {
 			if (browsers) await restoreLegacyCodeBrowserEditors(editor, services.get(IStorageService));

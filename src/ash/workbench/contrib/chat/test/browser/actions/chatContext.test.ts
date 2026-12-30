@@ -110,7 +110,7 @@ suite('Registered attachment source contracts', () => {
 		}
 		const editors = resources.add(new ManualImageEditors());
 		services.registerInstance(IImageEditorService, editors);
-		services.registerInstance(IScreenshotToolService, { isSupported: true, accessibilityHelp: '', capture: signal => editors.capture(signal), edit: async () => undefined, show: async () => { } });
+		services.registerInstance(IScreenshotToolService, { _serviceBrand: undefined, isSupported: true, accessibilityHelp: '', capture: signal => editors.capture(signal), edit: async () => undefined, show: async () => { } });
 		services.registerInstance(IChatSessionNavigationService, {} as IChatSessionNavigationService);
 		services.registerInstance(IChatService, {} as IChatService);
 		const tools = resources.add(createTestLanguageModelToolsService({

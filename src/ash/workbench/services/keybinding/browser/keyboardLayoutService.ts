@@ -59,6 +59,7 @@ export interface BrowserKeyboardLayoutServiceOptions {
 
 /** Owns browser layout discovery and publishes immutable mapper snapshots. */
 export class BrowserKeyboardLayoutService extends Disposable implements IKeyboardLayoutService {
+	declare readonly _serviceBrand: undefined;
 	private readonly _onDidChangeKeyboardLayout = this._register(new Emitter<void>());
 	private readonly navigator: NavigatorWithKeyboard;
 	private readonly operatingSystem: OperatingSystem;

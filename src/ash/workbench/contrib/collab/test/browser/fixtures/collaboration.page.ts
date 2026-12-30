@@ -100,6 +100,7 @@ const changed = resources.add(new Emitter<void>());
 let callState: CallState | undefined;
 const operations: string[] = [];
 if (!parameters.has('noCalls')) services.registerInstance(ICallService, {
+	_serviceBrand: undefined,
 	get state() { return callState; }, screens: [], screenError: undefined, onDidChange: changed.event, onDidChangeScreens: Event.None,
 	start: async (deployment: CallDeployment) => {
 		operations.push(deployment.type);

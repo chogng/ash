@@ -68,7 +68,7 @@ test('Electron titlebars apply the active theme and release their subscriptions 
 		registerPinActions();
 		services.registerInstance(IMenuService, menus);
 		services.registerInstance(ICommandService, commands);
-		services.registerInstance(IQuickInputService, { quickAccess: { onDidChangeVisibility: Event.None, show() { } } } as IQuickInputService);
+		services.registerInstance(IQuickInputService, { _serviceBrand: undefined, quickAccess: { onDidChangeVisibility: Event.None, show() { } } } as IQuickInputService);
 		const applied: INativeWindowTheme[] = [];
 		let titleBarStyle: 'custom' | 'system' = 'custom';
 		using pinChanges = new Emitter<IWindowAlwaysOnTopChangedEvent>();
@@ -83,6 +83,7 @@ test('Electron titlebars apply the active theme and release their subscriptions 
 		registerTestComponentServices(services, environment.window.document);
 		registerTestTitlebarServices(services);
 		services.registerInstance(INativeHostService, {
+			_serviceBrand: undefined,
 			onDidSuspendOS: () => ({ dispose() { } }),
 			onDidResumeOS: () => ({ dispose() { } }),
 			showToast: async () => ({ supported: false, clicked: false }),
@@ -152,7 +153,7 @@ test('Electron titlebars apply the active theme and release their subscriptions 
 		const options = {
 			windowTitle: { value: 'Ash Code', onDidChange: Event.None, updateProperties() { }, registerVariables() { } },
 			menuService: menus,
-			contextMenuService: { contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } },
+			contextMenuService: { _serviceBrand: undefined, contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } },
 			localizationService,
 		};
 		services.registerInstance(IContextMenuService, options.contextMenuService);

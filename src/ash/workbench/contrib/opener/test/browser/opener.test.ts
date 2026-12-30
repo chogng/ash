@@ -95,6 +95,7 @@ class OpenerFixture extends DisposableStore {
 		this.add(editors.registerCodeEditorOpenHandler(async input => { this.fallback.push(input.resource); return null; }));
 		this.services.registerInstance(ICodeEditorService, editors);
 		this.services.registerInstance(ICommandService, {
+			_serviceBrand: undefined,
 			onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None,
 			executeCommand: async <T>(id: string, ...args: unknown[]): Promise<T> => { this.commands.push([id, ...args]); return undefined as T; },
 		});

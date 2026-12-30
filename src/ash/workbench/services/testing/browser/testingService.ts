@@ -35,6 +35,7 @@ interface OwnedTestProfileProvider {
 
 /** Owns workspace test catalogs and runs; script profiles retain their task lifecycle. */
 export class TestingService extends Disposable implements ITestingService {
+	declare readonly _serviceBrand: undefined;
 	private readonly testsEmitter = this._register(new Emitter<void>());
 	private readonly resultRefresh = this._register(new RunOnceScheduler(() => this.testsEmitter.fire(), 16));
 	private currentTests: readonly ITestCase[] = [];

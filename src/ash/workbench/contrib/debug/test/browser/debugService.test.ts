@@ -83,7 +83,7 @@ import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { type AppServerConnectionState } from '../../../../../platform/agentHost/common/appServerApi.js';
-import { type IDebugAdapterProcessReadResult, IDebugAdapterProcessService } from '../../../../../platform/debug/common/debugAdapterProcessService.js';
+import { type IDebugAdapterProcessReadResult, IDebugAdapterProcessService, NullDebugAdapterProcessService } from '../../../../../platform/debug/common/debugAdapterProcessService.js';
 import { FileKind, FileNotFoundError, type IFileBytes, IFileService, type IFileStat, type IFileWriteResult } from '../../../../../platform/files/common/files.js';
 import { IStorageService, type IStorageValueChangeEvent, type IWillSaveStateEvent, StorageScope, StorageTarget, type StorageValue, WillSaveStateReason } from '../../../../../platform/storage/common/storage.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
@@ -238,7 +238,7 @@ test('DebugService keeps adapter positions until save while sending changes for 
 	const resource = URI.file('/workspace/main.ts');
 	const files = new FakeFileService(root);
 	const textFiles = resources.add(createTestTextFileService(files));
-	const textFileBoundary: ITextFileService = { onDidChangeFiles: textFiles.onDidChangeFiles, onDidSave: saved.event, resolve: textFiles.resolve.bind(textFiles), save: textFiles.save.bind(textFiles) };
+	const textFileBoundary: ITextFileService = { _serviceBrand: undefined, onDidChangeFiles: textFiles.onDidChangeFiles, onDidSave: saved.event, resolve: textFiles.resolve.bind(textFiles), save: textFiles.save.bind(textFiles) };
 	using service = createDebugService(resources, files, workspaceService(root), processes, {} as ITerminalService, storage, tasks, adapters, undefined, undefined, undefined, { textFiles: textFileBoundary });
 	await service.refresh();
 	service.toggleBreakpoint(resource, 2);
@@ -469,6 +469,7 @@ class FakeFileService implements IFileSystemProvider {
 }
 
 class FakeTaskService extends Disposable implements ITaskService {
+	declare readonly _serviceBrand: undefined;
 	readonly runs: ITaskRun[] = [];
 	start(): never { throw new Error('Agent task start is outside this fixture'); }
 	async describe(): Promise<never> { throw new Error('Agent task description is outside this fixture'); }
@@ -492,6 +493,8 @@ class FakeTaskService extends Disposable implements ITaskService {
 }
 
 class FakeDebugAdapterProcessService implements IDebugAdapterProcessService {
+	readonly isAvailable = true;
+	declare readonly _serviceBrand: undefined;
 	declare prepareSession: IDebugAdapterProcessService['prepareSession'];
 	declare reserveSession: IDebugAdapterProcessService['reserveSession'];
 	declare manageSession: IDebugAdapterProcessService['manageSession'];
@@ -576,6 +579,7 @@ class FakeDebugAdapterProcessService implements IDebugAdapterProcessService {
 }
 
 class TestStorageService extends Disposable implements IStorageService {
+	declare readonly _serviceBrand: undefined;
 	private readonly changeEmitter = this._register(new Emitter<IStorageValueChangeEvent>());
 	private readonly saveEmitter = this._register(new Emitter<IWillSaveStateEvent>());
 	private readonly values = new Map<string, string>();
@@ -603,6 +607,7 @@ class TestStorageService extends Disposable implements IStorageService {
 
 function workspaceService(root: URI): IWorkspaceContextService {
 	return {
+		_serviceBrand: undefined,
 		onDidChangeWorkspace: Event.None,
 		onDidChangeWorkspaceFolders: Event.None,
 		onDidChangeWorkbenchState: Event.None,
@@ -621,9 +626,9 @@ function testPathService(workspace: IWorkspaceContextService, os = OperatingSyst
 }
 
 function registerTerminalProfiles(services: InstantiationService): void {
-	services.registerInstance(ITerminalContributionService, { terminalProfiles: [], onDidChangeTerminalProfiles: Event.None, ...Disposable.None });
+	services.registerInstance(ITerminalContributionService, { _serviceBrand: undefined, terminalProfiles: [], onDidChangeTerminalProfiles: Event.None, ...Disposable.None });
 	services.registerSingleton(ITerminalProfileService, () => services.createInstance(TerminalProfileService), { instantiation: InstantiationType.Delayed });
-	services.registerInstance(IEnvironmentVariableService, { collections: new Map(), mergedCollection: new MergedEnvironmentVariableCollection(new Map()), onDidChangeCollections: Event.None, refreshCollections: async () => { }, set: () => { }, delete: () => { }, registerCollectionProvider: () => Disposable.None });
+	services.registerInstance(IEnvironmentVariableService, { _serviceBrand: undefined, collections: new Map(), mergedCollection: new MergedEnvironmentVariableCollection(new Map()), onDidChangeCollections: Event.None, refreshCollections: async () => { }, set: () => { }, delete: () => { }, registerCollectionProvider: () => Disposable.None });
 	services.registerSingleton(ITerminalProfileResolverService, () => services.createInstance(BrowserTerminalProfileResolverService), { instantiation: InstantiationType.Delayed });
 }
 
@@ -644,7 +649,7 @@ function createDebugService(owner: DisposableStore, files: IFileSystemProvider, 
 		[IFileService, owner.add(createTestFileService(files))],
 		[IUriIdentityService, new SyncDescriptor(UriIdentityService)],
 		[IWorkspaceContextService, workspace], [ILabelService, new SyncDescriptor(LabelService)], [IConfigurationResolverService, new SyncDescriptor(ConfigurationResolverService)],
-		[IDebugAdapterProcessService, processes],
+		[IDebugAdapterProcessService, processes ?? { ...NullDebugAdapterProcessService }],
 		[ITerminalProcessService, {
 			operatingSystem: options?.executionOS ?? OperatingSystem.Linux, onConnectionState: Event.None,
 			getEnvironment: async () => ({ HOME: '/execution/home' }), listProfiles: async () => [{ profileId: 'shell', title: 'Shell', isDefault: true }], resolveProfile: resolveTerminalProfile,
@@ -1044,6 +1049,7 @@ test('DebugService uses the selected debugger command aliases once per start and
 	let present = true;
 	let calls = 0;
 	using extensions = new TestExtensionService({
+		_serviceBrand: undefined,
 		list: async () => {
 			const manifestJson = JSON.stringify({ name: 'aliases', publisher: 'ash', version: '1.0.0', contributes: { debuggers: [{ type: 'mapped', variables: { PickProcess: command } }] } });
 			return normalizeExtensionCatalog({ generation, extensions: present ? [{ id: 'ash.aliases', name: 'aliases', publisher: 'ash', version: '1.0.0', displayName: 'Aliases', sourceKind: 'builtIn', manifestJson, manifestSha256: `sha256:${createHash('sha256').update(manifestJson).digest('hex')}`, packageSha256: `sha256:${'b'.repeat(64)}` }] : [], diagnostics: [] });
@@ -2624,7 +2630,7 @@ function createDebugServiceInstance(services: InstantiationService): DebugServic
 }
 
 function debugStorageFixture(owner: DisposableStore, backend: IDebugAdapterProcessService | undefined, storage: IStorageService, workspace: IWorkspaceContextService, log: ILogService = new NullLoggerService(), dialogs: Pick<IDialogService, 'prompt'> = { prompt: async () => assert.fail('Unexpected shutdown prompt') }) {
-	const services = owner.add(new InstantiationService(new ServiceCollection([IDebugAdapterProcessService, backend], [IStorageService, storage], [IWorkspaceContextService, workspace], [ILogService, log])));
+	const services = owner.add(new InstantiationService(new ServiceCollection([IDebugAdapterProcessService, backend ?? { ...NullDebugAdapterProcessService }], [IStorageService, storage], [IWorkspaceContextService, workspace], [ILogService, log])));
 	services.registerSingleton(ILifecycleService, () => services.createInstance(DebugTestLifecycle, undefined));
 	services.registerInstance(IDialogService, dialogs as IDialogService);
 	return { client: owner.add(services.createInstance(DebugStorage)), lifecycle: services.get(ILifecycleService) };

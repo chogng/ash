@@ -18,6 +18,7 @@ const DefaultRevealOptions: IOutputChannelRevealOptions = Object.freeze({ focus:
 
 /** Default Output registry with caller-owned channels and workspace selection. */
 export class OutputService extends Disposable implements IOutputService {
+	declare readonly _serviceBrand: undefined;
 	private readonly channelsById = new Map<string, OutputChannel>();
 	private readonly changeChannelsEmitter = this._register(new Emitter<void>());
 	private readonly changeActiveChannelEmitter = this._register(new Emitter<IOutputChannel | undefined>());

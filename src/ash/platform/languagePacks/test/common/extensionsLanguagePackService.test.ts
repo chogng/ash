@@ -148,6 +148,7 @@ function createExtensions(catalogs: readonly LanguagePackCatalog[]): IExtensionM
 		}],
 	}));
 	return {
+		_serviceBrand: undefined,
 		onDidChangeInstalled: Event.None,
 		updates: async () => { throw new Error('This fixture does not exercise extension updates'); },
 		setUpdatePolicy: async () => { throw new Error('This fixture does not exercise extension updates'); },

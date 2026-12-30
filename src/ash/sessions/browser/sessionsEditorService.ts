@@ -6,7 +6,8 @@ import { Schemas } from '../../base/common/network.js';
 import { basename } from '../../base/common/resources.js';
 import { localize } from '../../nls.js';
 import { IFileService } from '../../platform/files/common/files.js';
-import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
+import { IEditorPartsService } from '../../workbench/browser/parts/editor/editorParts.js';
+import { IInstantiationService, refineServiceDecorator } from '../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../platform/notification/common/notification.js';
 import { isResourceDiffEditorInput, type IResourceEditorInput } from '../../workbench/common/editor.js';
 import { ImagePreviewPopup } from '../../workbench/contrib/mediaPreview/browser/imagePreviewPopup.js';
@@ -16,12 +17,14 @@ import type { EditorOpenOptions, EditorOpenTarget } from '../../workbench/servic
 import { isArtifactEditorInput } from '../common/artifactEditors.js';
 import type { EditorParts } from './parts/editorParts.js';
 
+const ISessionsEditorParts = refineServiceDecorator<IEditorPartsService, EditorParts>(IEditorPartsService);
+
 /** Agent Window resource navigation uses the shared popup for ordinary images. */
 export class SessionsEditorService extends EditorService {
 	private readonly previews = this._register(new DisposableMap<Document, DisposableStore>());
 
 	constructor(
-		private readonly parts: EditorParts,
+		@ISessionsEditorParts private readonly parts: EditorParts,
 		@IFileService private readonly files: IFileService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@INotificationService private readonly notifications: INotificationService,

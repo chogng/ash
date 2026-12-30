@@ -176,6 +176,7 @@ test('Terminal instance list sash resizes the right column within its bounds', (
 	});
 	const instances = [createInstance('one'), createInstance('two')];
 	const terminals: ITerminalService = {
+		_serviceBrand: undefined,
 		...Disposable.None, instances, activeInstance: instances[0], onDidCreateInstance: created.event,
 		onDidDisposeInstance: disposed.event, onDidChangeInstances: changed.event, onDidChangeActiveInstance: Event.None,
 		createTerminal: async () => { throw new Error('Unexpected creation'); },
@@ -193,6 +194,7 @@ test('Terminal instance list sash resizes the right column within its bounds', (
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(IMenuService, new MenuService(commands, context));
 	services.registerInstance(IContextMenuService, {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom' as const,
 		onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { },
 	});

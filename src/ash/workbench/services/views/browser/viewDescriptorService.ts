@@ -32,6 +32,7 @@ interface ViewDescriptorServiceOptions {
  * Owns the runtime models for all view containers in one workbench window.
  */
 export class ViewDescriptorService extends Disposable implements IViewDescriptorService {
+	declare readonly _serviceBrand: undefined;
 	public registerViews(containerId: string, views: readonly IViewDescriptor[]): IDisposable {
 		return this.registry.registerViews(containerId, views);
 	}

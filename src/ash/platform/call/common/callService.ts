@@ -28,6 +28,7 @@ export type ScreenTarget = { readonly type: 'display' | 'window'; readonly id: s
 export interface ScreenSource { readonly target: ScreenTarget; readonly title: string; readonly width: number; readonly height: number; }
 export interface ScreenFrame { readonly trackId: string; readonly participantId: string; readonly data: Uint8Array<ArrayBuffer>; }
 export interface ICallService {
+	readonly _serviceBrand: undefined;
 	readonly canStart?: boolean;
 	readonly onDidChange: Event<void>;
 	readonly onDidChangeScreens: Event<void>;

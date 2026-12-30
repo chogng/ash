@@ -27,6 +27,7 @@ const multiRootWorkspace: IWorkspaceIdentifier = Object.freeze({
 });
 
 class TestStateService implements IStateService {
+	declare readonly _serviceBrand: undefined;
 	readonly items = new Map<string, unknown>();
 	flushCount = 0;
 

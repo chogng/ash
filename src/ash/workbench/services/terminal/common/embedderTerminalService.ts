@@ -8,6 +8,7 @@ import { ProcessPropertyType, type IProcessProperty, type IProcessReadyEvent, ty
 export const IEmbedderTerminalService = createServiceIdentifier<IEmbedderTerminalService>('embedderTerminalService');
 
 export interface IEmbedderTerminalService {
+	readonly _serviceBrand: undefined;
 	/** Requests always carry customPtyImplementation, including buffered startup requests. */
 	readonly onDidCreateTerminal: Event<IShellLaunchConfig>;
 	createTerminal(options: IEmbedderTerminalOptions): void;
@@ -30,6 +31,7 @@ export interface IEmbedderTerminalPty {
 }
 
 class EmbedderTerminalService extends Disposable implements IEmbedderTerminalService {
+	declare readonly _serviceBrand: undefined;
 	private readonly pending: IEmbedderTerminalOptions[] = [];
 	private readonly unclaimed = new Set<IEmbedderTerminalOptions>();
 	private readonly created = this._register(new Emitter<IShellLaunchConfig>({

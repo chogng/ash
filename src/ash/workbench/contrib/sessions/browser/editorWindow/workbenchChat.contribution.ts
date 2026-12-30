@@ -55,6 +55,7 @@ if (isNative) {
 }
 
 class ChatSessionNavigationService extends Disposable implements IChatSessionNavigationServiceContract {
+	declare readonly _serviceBrand: undefined;
 	private readonly links: SessionConversationLinks;
 	private readonly linkLifetime = new AbortController();
 

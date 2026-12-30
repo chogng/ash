@@ -56,6 +56,7 @@ export interface LanguageServerEnablement {
 export type LanguageServerEnablementScope = 'all' | 'worktrees' | { readonly projectId: string; readonly dirId?: string; readonly serverId?: string; };
 
 export interface ILanguageServerService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChangeConfig: Event<void>;
 	readonly onDidChangeInventory?: Event<void>;
 	readEnablement(): Promise<LanguageServerEnablement | undefined>;

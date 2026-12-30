@@ -23,6 +23,7 @@ import { SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/c
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 
 export interface IDocumentControlService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
 	listApplications(): Promise<readonly DocumentApplication[]>;
 	prepareChat(sessionId: string, threadId: string): Promise<void>;
@@ -98,6 +99,7 @@ function providerError(reply: Record<string, unknown>): Error {
 
 /** Live handles never enter the workspace store, chat context or model input. */
 export class DocumentControlService extends Disposable implements IDocumentControlService {
+	declare readonly _serviceBrand: undefined;
 	private readonly applications = new Map<string, Application>();
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = this.changed.event;

@@ -32,6 +32,7 @@ function fixture() {
 	let active: IResourceEditorInput = original;
 	let panes: readonly IEditorPane[] = [{ workingCopy: originalCopy, getCollaborationDocument: () => shared, joinCollaborationDocument: async () => { throw new Error('Must not join into a local dirty file'); } } as unknown as IEditorPane];
 	const calls: ICallService = {
+		_serviceBrand: undefined,
 		onDidChange: changed.event, onDidChangeScreens: Event.None, screens: [], screenError: undefined,
 		get state() { return state; },
 		start: async () => { }, mute: async () => { }, deafen: async () => { }, selectDevice: async () => { },

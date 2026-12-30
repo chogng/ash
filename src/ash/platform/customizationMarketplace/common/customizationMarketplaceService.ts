@@ -96,6 +96,7 @@ export interface ICustomizationMarketplaceSourceInfo {
 }
 
 export interface ICustomizationMarketplaceService {
+	readonly _serviceBrand: undefined;
 	readonly sources: readonly ICustomizationMarketplaceSourceInfo[];
 	readonly allSources: readonly ICustomizationMarketplaceSourceInfo[];
 	readonly onDidChangeSources: Event<void>;

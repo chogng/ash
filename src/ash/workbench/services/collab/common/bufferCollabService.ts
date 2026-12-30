@@ -43,6 +43,7 @@ export interface BufferCollabSession extends IDisposable {
 }
 /** One retained working copy and session per model; panes only observe and invoke. */
 export interface IBufferCollabService {
+	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<TextModel>;
 	get(model: TextModel): BufferCollabSession | undefined;
 	join(model: TextModel, input: TextModelInput, profile: BufferCollabProfile, roomId: string | undefined, signal: AbortSignal): Promise<void>;

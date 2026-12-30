@@ -44,13 +44,14 @@ test('Sessions and Workbench menus keep product commands separate while sharing 
 	using returnCommand = CommandsRegistry.register(RETURN_TO_WORKBENCH_COMMAND_ID, () => { commandRuns++; didRun?.(); });
 	using runCommand = MenusRegistry.appendMenuItem(MenuId.MenubarRunMenu, { command: { id: 'test.sessions.menubar.command', title: 'Excluded command' } });
 	const contextMenus: IContextMenuService = {
+		_serviceBrand: undefined,
 		contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
 		showContextMenu() { throw new Error('Application menus must use Base MenuBar'); }, hideContextMenu() { },
 	};
 	services.registerInstance(IMenuService, menus);
 	services.registerInstance(IContextMenuService, contextMenus);
 	services.registerInstance(IContextKeyService, contextKeys);
-	services.registerInstance(ILocalizationService, { whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback });
+	services.registerInstance(ILocalizationService, { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback });
 	services.registerInstance(IKeybindingService, createLabelKeybindingService());
 	using menuNotifications = new TestNotificationService();
 	services.registerInstance(INotificationService, menuNotifications);
