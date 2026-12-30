@@ -4,7 +4,6 @@ import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionView
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import type { MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import { getFlatContextMenuActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { getArtifactShortcutItem } from './artifactContextActions.js';
 import { IMenuService, type MenuId, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
@@ -44,9 +43,10 @@ class ArtifactMenuInputViewItem extends ActionViewItem {
 		container.classList.add('ash-artifact-menu-input');
 		const { action } = this;
 		const { results } = action;
-		const input = this.input = this._register(results
-			? new SessionsSearchBox(container, action.label, { variant: 'embedded' })
-			: new InputBox(container, { presentation: 'inline', inputBoxStyles: defaultInputBoxStyles, placeholder: action.label, ariaLabel: action.label }));
+		const input = this.input = this._register(new InputBox(container, {
+			presentation: results ? 'filter' : 'inline', inputBoxStyles: defaultInputBoxStyles,
+			placeholder: action.label, ariaLabel: action.label,
+		}));
 		if (results) this._register(input.onDidChange(() => this.options.setMenuActions?.([action, ...results(input.value.trim())])));
 		this._register(addDisposableListener(input.inputElement, 'keydown', event => {
 			if (!event.isComposing && ['ArrowDown', 'ArrowUp', 'Escape', 'Tab'].includes(event.key)) return;
