@@ -66,24 +66,33 @@ suite('Sessions settings', () => {
 		await expect(page.locator('.ash-sessions-native-chat-welcome-heading:visible')).toHaveText('今天想做些什么？');
 	});
 
-	test('Settings opens with interruptible motion and honors the system motion preference', async () => {
+	test('Settings opens and closes with interruptible motion and honors the system motion preference', async () => {
 		const { page } = browserTests;
 		await openSessionsPage(page, 'catalog');
 		const accounts = page.getByRole('button', { name: 'Accounts', exact: true });
 		const dialog = page.locator('dialog.ash-modal-editor');
 		const profile = dialog.getByRole('heading', { name: 'Profile', level: 1, exact: true });
+		const settings = page.locator('.ash-sessions-settings');
+		const motion = () => dialog.evaluate(element => {
+			const style = getComputedStyle(element);
+			const transform = new DOMMatrixReadOnly(style.transform === 'none' ? undefined : style.transform);
+			return {
+				opacity: Number(style.opacity),
+				backdrop: Number(getComputedStyle(element, '::backdrop').opacity),
+				scale: transform.a, offsetY: transform.f,
+			};
+		});
 		await accounts.focus();
 		for (const reducedMotion of ['no-preference', 'reduce'] as const) {
 			await page.emulateMedia({ reducedMotion });
 			const reduced = reducedMotion === 'reduce';
 			await expect(page.locator('.ash-sessions-window')).toHaveClass(reduced ? /ash-reduce-motion/ : /ash-enable-motion/);
-			// Capture the first style change even when a slow test driver would miss the transition.
+			// Pause both directions at their midpoints before the test driver can miss them.
 			const opening = await dialog.evaluateHandle(element => {
 				const state = { firstFocus: null as EventTarget | null };
 				element.addEventListener('focusin', event => { state.firstFocus = event.target; }, { once: true });
 				const observer = new MutationObserver(() => {
-					if (!element.hasAttribute('open')) return;
-					observer.disconnect();
+					if (!element.hasAttribute('open')) observer.disconnect();
 					for (const animation of element.getAnimations({ subtree: true })) {
 						const effect = animation.effect as KeyframeEffect;
 						if (effect.target !== element) continue;
@@ -98,22 +107,38 @@ suite('Sessions settings', () => {
 			await expect(profile).toBeFocused();
 			expect(await profile.evaluate((element, state) => element === state.firstFocus, opening)).toBe(true);
 			await opening.dispose();
-			const state = await dialog.evaluate(element => ({
-				opacity: Number(getComputedStyle(element).opacity),
-				backdrop: Number(getComputedStyle(element, '::backdrop').opacity),
-				transform: getComputedStyle(element).transform,
-			}));
+			const state = await motion();
 			if (reduced) {
-				expect(state).toEqual({ opacity: 1, backdrop: 1, transform: 'none' });
+				expect(state).toEqual({ opacity: 1, backdrop: 1, scale: 1, offsetY: 0 });
 			} else {
 				for (const opacity of [state.opacity, state.backdrop]) {
 					expect(opacity).toBeGreaterThan(0);
 					expect(opacity).toBeLessThan(1);
 				}
-				expect(state.transform).not.toBe('none');
+				expect(state.scale).toBeLessThan(1);
+				expect(state.offsetY).toBeGreaterThan(0);
 			}
 			await page.keyboard.press('Escape');
+			await expect(accounts).toBeFocused();
+			if (!reduced) {
+				const closing = await motion();
+				expect(closing.opacity).toBeGreaterThan(0);
+				expect(closing.opacity).toBeLessThan(state.opacity);
+				expect(closing.backdrop).toBeGreaterThan(0);
+				expect(closing.backdrop).toBeLessThan(state.backdrop);
+				expect(closing.scale).toBeLessThan(state.scale);
+				expect(closing.offsetY).toBeGreaterThan(state.offsetY);
+				await expect(dialog).toHaveJSProperty('inert', true);
+				await expect(settings).toBeVisible();
+
+				// Reopening cancels the pending teardown without losing the new pane or its focus.
+				await page.keyboard.press('ControlOrMeta+,');
+				await expect(profile).toBeFocused();
+				await expect(settings).toHaveCount(1);
+				await sessionsSettingsCloseButton(settings).click();
+			}
 			await expect(dialog).toBeHidden();
+			await expect(settings).toHaveCount(0);
 			await expect(accounts).toBeFocused();
 		}
 	});

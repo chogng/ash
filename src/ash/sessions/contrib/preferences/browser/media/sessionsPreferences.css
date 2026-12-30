@@ -12,21 +12,43 @@
 	box-shadow:
 		var(--ash-sessions-raised-highlight), var(--ash-sessions-soft-shadow);
 
-	&[open]:is(.ash-enable-motion *) {
-		transition:
-			opacity 120ms ease-out,
-			transform 160ms cubic-bezier(0.2, 0, 0, 1);
+	/* Cancel a running display transition if motion is disabled during dismissal. */
+	transition-property: none;
 
-		@starting-style {
-			opacity: 0;
-			transform: translateY(6px) scale(0.985);
-		}
+	&:is(.ash-enable-motion *) {
+		--ash-sessions-settings-closed-transform: translateY(6px) scale(0.985);
 
-		&::backdrop {
-			transition: opacity 140ms ease-out;
+		&[open] {
+			transition:
+				opacity var(--ash-animation-durationFast) ease-out,
+				transform 160ms cubic-bezier(0.2, 0, 0, 1);
 
 			@starting-style {
 				opacity: 0;
+				transform: var(--ash-sessions-settings-closed-transform);
+			}
+
+			&::backdrop {
+				transition: opacity 140ms ease-out;
+
+				@starting-style {
+					opacity: 0;
+				}
+			}
+		}
+
+		&:not([open]) {
+			opacity: 0;
+			transform: var(--ash-sessions-settings-closed-transform);
+			transition-property: opacity, transform, display, overlay;
+			transition-duration: var(--ash-animation-durationFast);
+			transition-timing-function: ease-in;
+			transition-behavior: allow-discrete;
+
+			&::backdrop {
+				pointer-events: none;
+				opacity: 0;
+				transition: opacity var(--ash-animation-durationFast) ease-in;
 			}
 		}
 	}

@@ -44,6 +44,7 @@ export class ModalEditorPart extends Disposable {
 	public readonly onDidChangeVisibility: Event<boolean>;
 
 	private readonly stack = this._register(new DisposableMap<number, ModalEditorPaneInstance>());
+	private readonly closing = this._register(new MutableDisposable<ModalEditorPaneInstance>());
 	private readonly dragSuspension = this._register(new MutableDisposable<IDisposable>());
 	private readonly closeToolbar: WorkbenchToolBar;
 	private readonly contentDomNode: HTMLDivElement;
@@ -169,6 +170,7 @@ export class ModalEditorPart extends Disposable {
 
 	public async openEditor(input: IResourceEditorInput, openOptions: EditorOpenOptions = {}, prepared?: ResolvedEditor<IEditorPaneDescriptor>): Promise<IEditorPane> {
 		this.cancelPendingOpen();
+		this.finishClose();
 		const sequence = this.openSequence;
 		using identityLifetime = this.uriIdentity.retainUri(input.resource);
 		try {
@@ -263,25 +265,43 @@ export class ModalEditorPart extends Disposable {
 	}
 
 	public closeEditor(input: IResourceEditorInput, restorePreviousFocus = true, discards?: EditorCloseDiscards): boolean {
-		if (!this.currentEntry || !this.isSameEditor(this.currentEntry.input, input)) return false;
+		const entry = this.currentEntry;
+		if (!entry || !this.isSameEditor(entry.input, input)) return false;
 		this.cancelPendingOpen();
-		if (this.activePane) discards?.apply(this.activePane);
-		if (this.stack.size === 1) this.hide(restorePreviousFocus);
-		else this.currentEntry.setVisible(false);
+		discards?.apply(entry.pane);
 		this.titleListener.clear();
 		this.titleHover.clear();
-		this.toolbar?.setActions([]);
-		this.titleControlDomNode.replaceChildren();
-		this.stack.deleteAndDispose(this.stack.size - 1);
-		const previous = this.currentEntry;
-		if (previous) {
+		if (this.stack.size > 1) {
+			entry.setVisible(false);
+			this.stack.deleteAndDispose(this.stack.size - 1);
+			const previous = this.currentEntry!;
 			this.show(previous, true);
 			if (restorePreviousFocus && !restoreFocus(previous.focusToRestore)) this.focusEditorContent();
-		} else {
-			delete this.domNode.dataset.editorPaneId;
-			this.titleDomNode.textContent = '';
+			return true;
 		}
+
+		// Release native modality and focus immediately. Only a discrete display transition
+		// keeps the outgoing pane and its title controls painted after the dialog closes.
+		this.closing.value = this.stack.deleteAndLeak(0);
+		this.hide(restorePreviousFocus);
+		const exit = this.domNode.getAnimations?.().find(animation => 'transitionProperty' in animation && animation.transitionProperty === 'display');
+		if (exit) {
+			this.domNode.inert = true;
+			entry.cancelInput();
+			const finish = () => { if (this.closing.value === entry) this.finishClose(); };
+			void exit.finished.then(finish, finish);
+		} else this.finishClose();
 		return true;
+	}
+
+	private finishClose(): void {
+		if (!this.closing.value) return;
+		this.domNode.inert = false;
+		this.toolbar?.setActions([]);
+		this.titleControlDomNode.replaceChildren();
+		this.closing.clear();
+		delete this.domNode.dataset.editorPaneId;
+		this.titleDomNode.textContent = '';
 	}
 
 	public focus(): void {
@@ -307,7 +327,6 @@ export class ModalEditorPart extends Disposable {
 	private hide(restorePreviousFocus = true): void {
 		if (!this.visible) return;
 		this.visible = false;
-		this.currentEntry?.setVisible(false);
 		closeModal(this.domNode);
 		this.dragSuspension.clear();
 		this.domNode.hidden = true;
@@ -380,6 +399,7 @@ export class ModalEditorPart extends Disposable {
 
 class ModalEditorPaneInstance extends Disposable {
 	public readonly domNode: HTMLDivElement;
+	private readonly inputController: AbortController;
 
 	public focusToRestore: HTMLElement | undefined;
 
@@ -387,6 +407,8 @@ class ModalEditorPaneInstance extends Disposable {
 		super();
 		this._register(identityLifetime);
 		const ownerDocument = container.ownerDocument;
+		const AbortControllerConstructor = ownerDocument.defaultView?.AbortController ?? AbortController;
+		this.inputController = new AbortControllerConstructor();
 		this.domNode = h(ownerDocument, 'div');
 		this.domNode.className = 'ash-modal-editor-pane-host';
 		this.domNode.hidden = true;
@@ -398,13 +420,13 @@ class ModalEditorPaneInstance extends Disposable {
 	public create(): AbortSignal {
 		// A failed create still owns the pane, but its controls cannot handle visibility or input yet.
 		this.pane.create(this.domNode);
-		const AbortControllerConstructor = this.domNode.ownerDocument.defaultView?.AbortController ?? AbortController;
-		const abortController = new AbortControllerConstructor();
 		this._register(toDisposable(() => this.pane.clearInput()));
 		this._register(toDisposable(() => this.pane.setVisible(false)));
-		this._register(toDisposable(() => abortController.abort()));
-		return abortController.signal;
+		this._register(toDisposable(() => this.cancelInput()));
+		return this.inputController.signal;
 	}
+
+	public cancelInput(): void { this.inputController.abort(); }
 
 	public setVisible(visibility: boolean): void {
 		this.domNode.hidden = !visibility;

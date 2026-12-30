@@ -214,6 +214,7 @@ class SessionsSettingsEditor extends EditorPane {
 	public readonly showEditorTab = false;
 	private readonly page = this._register(new MutableDisposable<SettingsPage>());
 	private toolbar!: HTMLElement;
+	private inputSignal!: AbortSignal;
 
 	constructor(
 		@ISessionsPreferences private readonly preferences: SessionsPreferences,
@@ -232,6 +233,7 @@ class SessionsSettingsEditor extends EditorPane {
 	async setInput(_input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
 		signal.throwIfAborted();
 		this.clearInput();
+		this.inputSignal = signal;
 	}
 
 	public setOptions(options: IOpenSettingsOptions): void {
@@ -239,7 +241,7 @@ class SessionsSettingsEditor extends EditorPane {
 			this.page.value.setOptions(options);
 			return;
 		}
-		this.page.value = this.preferences.mountEditor(this.getContainer()!, this.toolbar, options);
+		this.page.value = this.preferences.mountEditor(this.getContainer()!, this.toolbar, options, this.inputSignal);
 		this.page.value.setVisible(this.isVisible());
 	}
 
@@ -380,14 +382,17 @@ export class SessionsPreferences extends Disposable {
 		}, 'modalGroup'));
 	}
 
-	mountEditor(container: HTMLElement, toolbar: HTMLElement, options: IOpenSettingsOptions): SettingsPage {
+	mountEditor(container: HTMLElement, toolbar: HTMLElement, options: IOpenSettingsOptions, signal: AbortSignal): SettingsPage {
 		const resources = new DisposableStore();
 		try {
 			const page = this.createPage(container, toolbar, resources, options);
 			this.page = page;
-			resources.add(toDisposable(() => {
+			const detach = () => {
 				if (this.page === page) this.page = undefined;
-			}));
+			};
+			// A handoff can request another close while the dismissed pane is still fading out.
+			resources.add(addDisposableListener(signal, 'abort', detach));
+			resources.add(toDisposable(detach));
 			return page;
 		} catch (error) {
 			resources.dispose();

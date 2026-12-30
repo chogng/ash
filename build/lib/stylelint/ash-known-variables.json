@@ -711,6 +711,7 @@
 		"--ash-sessions-page-max-width",
 		"--ash-sessions-raised-highlight",
 		"--ash-sessions-scrollbar-thumb-size",
+		"--ash-sessions-settings-closed-transform",
 		"--ash-sessions-settings-divider",
 		"--ash-sessions-settings-sidebar-width",
 		"--ash-sessions-sidebar-heading-size",
