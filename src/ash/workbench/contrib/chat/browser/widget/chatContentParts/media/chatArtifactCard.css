@@ -1,0 +1,76 @@
+.ash-chat-created-artifact-row {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr);
+	align-items: center;
+	max-width: 520px;
+	margin-top: 12px;
+}
+
+.ash-chat-created-artifact {
+	grid-area: 1 / 1;
+	display: grid;
+	grid-template-columns: auto minmax(0, 1fr);
+	column-gap: 12px;
+	align-items: center;
+	width: 100%;
+	text-align: start;
+	min-height: 64px;
+	padding: 12px calc(16px - var(--ash-strokeThickness));
+	border: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+	border-radius: var(--ash-cornerRadius-xLarge);
+	background: color-mix(in srgb, var(--ash-foreground) 3%, transparent);
+	color: var(--ash-foreground);
+	font: inherit;
+	font-size: var(--ash-fontSize-body1);
+	line-height: 20px;
+	cursor: pointer;
+}
+
+.ash-chat-created-artifact-row:has(> .ash-toolbar)
+	> .ash-chat-created-artifact {
+	padding-inline-end: calc(
+		var(--ash-spacing-size160) + var(--ash-toolbar-actionSize) +
+			var(--ash-spacing-size120) - var(--ash-strokeThickness)
+	);
+}
+
+.ash-chat-created-artifact-row:hover > .ash-chat-created-artifact {
+	background: var(--ash-list-hoverBackground);
+}
+
+.ash-chat-created-artifact-row > .ash-toolbar {
+	--ash-actionRow-actionBackground: transparent;
+	grid-area: 1 / 1;
+	justify-self: end;
+	margin-inline-end: 16px;
+}
+
+.ash-chat-created-artifact > span:first-child {
+	grid-row: 1 / 3;
+	display: grid;
+	place-items: center;
+	width: 32px;
+	height: 32px;
+	border-radius: var(--ash-cornerRadius-medium);
+	background: var(--ash-editor-background);
+}
+
+.ash-chat-created-artifact > span:nth-child(2),
+.ash-chat-created-artifact > span:last-child {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ash-chat-created-artifact > span:last-child {
+	grid-column: 2;
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-body2);
+	line-height: 18px;
+}
+
+.ash-chat-created-artifact:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: calc(-1 * var(--ash-strokeThickness));
+}

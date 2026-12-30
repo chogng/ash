@@ -1,7 +1,7 @@
+import { ChatArtifactCard } from './chatArtifactCard.js';
 import { bindChatDisclosure, setChatDisclosureExpanded } from './chatDisclosure.js';
-import { addDisposableListener, h } from '../../../../../../base/browser/dom.js';
+import { h } from '../../../../../../base/browser/dom.js';
 import { AnchorPosition } from '../../../../../../base/browser/ui/contextview/contextview.js';
-import { appendIcon } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
 import { isCancellationError } from '../../../../../../base/common/errors.js';
 import { Emitter } from '../../../../../../base/common/event.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
@@ -36,7 +36,7 @@ export class ChatToolGroupPart extends Disposable {
 	private readonly label: HTMLElement;
 	private readonly body: HTMLDivElement;
 	private readonly cardResources = this._register(new DisposableStore());
-	private card?: { readonly data: NonNullable<IChatToolGroup['card']>; readonly open: HTMLButtonElement; readonly toolbar: MenuWorkbenchToolBar; };
+	private card?: { readonly data: NonNullable<IChatToolGroup['card']>; readonly view: ChatArtifactCard; readonly toolbar: MenuWorkbenchToolBar; };
 	private readonly parts = this._register(new DisposableMap<string, ChatToolInvocationPart>());
 	private readonly height = this._register(new Emitter<void>());
 	readonly onDidChangeHeight = this.height.event;
@@ -203,27 +203,22 @@ export class ChatToolGroupPart extends Disposable {
 			this.card = undefined;
 		}
 		if (!card) return;
-		const doc = this.domNode.ownerDocument;
 		if (!this.card) {
-			const open = h(doc, 'button', { className: 'ash-chat-created-artifact', attributes: { type: 'button' } });
-			const row = h(doc, 'div', { className: 'ash-chat-created-artifact-row ash-action-row' }, open);
-			this.domNode.append(row);
-			this.cardResources.add(toDisposable(() => row.remove()));
-			this.cardResources.add(addDisposableListener(open, 'click', () => {
+			const view = this.cardResources.add(new ChatArtifactCard(this.domNode.ownerDocument, card, () => {
 				void this.commands.executeCommand(card.command, ...card.args).catch(error => this.notifications.error(error));
 			}));
-			const toolbar = this.cardResources.add(this.instantiation.createInstance(MenuWorkbenchToolBar, row, card.toolbar, {
+			this.domNode.append(view.element);
+			const toolbar = this.cardResources.add(this.instantiation.createInstance(MenuWorkbenchToolBar, view.element, card.toolbar, {
 				presentation: 'inline-action', hoverAnchorPosition: AnchorPosition.Above, menuOptions: { args: card.args },
 			}));
 			this.cardResources.add(toolbar.actionRunner.onDidRun(({ error }) => {
 				if (error && !isCancellationError(error)) this.notifications.error(String(error));
 			}));
-			this.card = { data: card, open, toolbar };
+			this.card = { data: card, view, toolbar };
+		} else {
+			this.card.view.update(card);
 		}
 		this.card.toolbar.setAriaLabel(card.title);
-		const icon = h(doc, 'span', { attributes: { 'aria-hidden': 'true' } });
-		appendIcon(card.icon, icon);
-		this.card.open.replaceChildren(icon, h(doc, 'span', {}, card.title), h(doc, 'span', {}, card.detail));
 	}
 
 	private rememberCalls(ids: Iterable<string>): void {
