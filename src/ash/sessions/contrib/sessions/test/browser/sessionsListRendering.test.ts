@@ -3,6 +3,7 @@ import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import type { } from '../../../../../../../test/fixtures/browser/sessions.page.js';
 import { checkSessionsErrors, openSessionsPage } from '../../../../test/browser/sessionsBrowserTest.js';
+import { paintPixel } from '../../../../../../../test/automation/design.js';
 import { expectInlineInput } from '../../../../../../../test/automation/inlineEdit.js';
 import { sessionIdentity, threadIdentity } from '../../../../../workbench/services/sessions/common/session.js';
 
@@ -10,6 +11,50 @@ suite('Sessions list rendering', () => {
 	const browser = useBrowserTests();
 
 	for (const mode of ['Chat', 'Code']) {
+		test(`${mode} paints selection and hover on full-width project rows with a continuous guide`, async () => {
+			const { page } = browser;
+			const members = ['working', 'failed', 'completed', 'idle'].map(id => 'projectSession=' + id).join('&');
+			await openSessionsPage(page, `multiHost&sessionMode=${mode.toLowerCase()}&sidebarGroups&projectPicker&pinnedProject=search-project&sessionStates&${members}&locale=en`);
+			if (mode === 'Code') await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+			const tree = page.locator('.ash-sessions-list-tree:visible');
+			const project = tree.getByRole('button', { name: 'Search project fixture', exact: true });
+			const rows = tree.getByRole('treeitem').filter({ has: page.locator('[data-parent-project-id="search-project"]') });
+			await expect(rows).toHaveCount(5);
+			const first = rows.first();
+			const middle = rows.nth(2);
+			const transparent = 'rgba(0, 0, 0, 0)';
+			await first.locator('.ash-sessions-list-item').click();
+			await middle.hover();
+			await expect(first).toHaveAttribute('aria-selected', 'true');
+			await expect(first).not.toHaveCSS('background-color', transparent);
+			await expect(middle).not.toHaveCSS('background-color', transparent);
+			const selected = await first.evaluate(node => getComputedStyle(node).backgroundColor);
+			await expect(middle).not.toHaveCSS('background-color', selected);
+			for (const row of [first, middle]) {
+				await expect(row.locator('.ash-sessions-list-row')).toHaveCSS('background-color', transparent);
+				expect((await row.boundingBox())!.x).toBeLessThan((await row.locator('.ash-tree-indent-guide:visible').boundingBox())!.x);
+			}
+			// A guide can span the gap in layout but still be clipped when the row paints.
+			const guide = (await first.locator('.ash-tree-indent-guide:visible').boundingBox())!;
+			const gapY = (await rows.nth(1).boundingBox())!.y - 1;
+			const last = (await rows.last().boundingBox())!;
+			const endY = last.y + last.height;
+			expect(await paintPixel(page, guide.x, gapY)).not.toEqual(await paintPixel(page, guide.x + 3, gapY));
+			expect(await paintPixel(page, guide.x, endY)).toEqual(await paintPixel(page, guide.x + 3, endY));
+			await middle.locator('.ash-sessions-list-item').click();
+			await rows.last().hover();
+			await expect(first).toHaveCSS('background-color', transparent);
+			await expect(middle).toHaveCSS('background-color', selected);
+			await expect(rows.last()).not.toHaveCSS('background-color', transparent);
+			await project.click();
+			await expect(rows).toHaveCount(0);
+			await project.click();
+			await expect(rows).toHaveCount(5);
+			await expect(middle).toHaveCSS('background-color', selected);
+			await expect(tree.getByRole('treeitem', { selected: true })).toHaveCount(1);
+			await expect(middle.locator('.ash-sessions-list-item')).toHaveAttribute('aria-current', 'page');
+		});
+
 		test(`${mode} toggles indented conversations with a 16px chevron on the parent`, async () => {
 			const { page } = browser;
 			await page.goto(`/sessions.html?multiHost&sideThreads&sessionMode=${mode.toLowerCase()}&locale=en`);
@@ -42,6 +87,45 @@ suite('Sessions list rendering', () => {
 			await title.click();
 			await expect(title).toHaveAttribute('aria-current', 'page');
 			await expect(children).toHaveCount(2);
+		});
+
+		test(`${mode} uses one project row to toggle conversations without navigating`, async () => {
+			const { page } = browser;
+			const chat = mode === 'Chat';
+			await openSessionsPage(page, chat ? 'projectCreation&projectSidebarTree&pinnedProject=g-p-research' : 'multiHost&sidebarGroups&projectPicker&pinnedProject=search-project');
+			if (!chat) await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
+			const tree = page.locator('.ash-sessions-list-tree:visible');
+			const name = chat ? 'Remote research' : 'Search project fixture';
+			const row = tree.getByRole('treeitem', { name, exact: true });
+			const project = row.getByRole('button', { name, exact: true });
+			const label = project.locator('.ash-sessions-list-section-label');
+			const icon = project.locator('.ash-sessions-list-appearance-icon');
+			const chevron = project.locator('.ash-sessions-list-section-chevron');
+			const children = tree.locator('[data-parent-project-id]');
+			const detail = page.locator('[data-part="editor"] .ash-projects:visible');
+			await page.mouse.move(0, 0);
+			await expect(icon).toBeVisible();
+			await expect(chevron).toBeHidden();
+			const before = await label.boundingBox();
+			await label.hover();
+			await expect(icon).toBeHidden();
+			await expect(chevron.locator('.ash-icon:visible')).toHaveAttribute('data-ash-icon-id', chat ? 'chevron-right' : 'chevron-down');
+			expect(await label.boundingBox()).toEqual(before);
+			await label.click();
+			await expect(row).toHaveAttribute('aria-expanded', String(chat));
+			await expect(children).toHaveCount(chat ? 1 : 0);
+			await expect(detail).toHaveCount(0);
+			await chevron.click();
+			await expect(project).toHaveAttribute('aria-expanded', String(!chat));
+			const section = row.locator('.ash-sessions-list-project-row');
+			await section.click({ position: { x: (await section.boundingBox())!.width - 20, y: 2 } });
+			await expect(row).toHaveAttribute('aria-expanded', String(chat));
+			await page.mouse.move(0, 0);
+			await project.press('Enter');
+			await expect(project).toBeFocused();
+			await expect(chevron).toBeVisible();
+			await expect(row).toHaveAttribute('aria-expanded', String(!chat));
+			await expect(detail).toHaveCount(0);
 		});
 
 		test(`${mode} reveals project rows and reverses from the current position without moving focus`, async () => {
@@ -109,7 +193,7 @@ suite('Sessions list rendering', () => {
 			if (!chat) await project.click();
 			const child = tree.locator('.ash-sessions-list-row[data-parent-project-id]');
 			await expect(child).toBeVisible();
-			await expect(child.locator('.ash-sessions-list-item[data-session-state]')).toBeVisible();
+			await expect(child.locator('.ash-sessions-list-trailing > .ash-sessions-list-status[data-session-state]')).toBeVisible();
 			const start = (await tree.locator('[data-section="recent"] .ash-sessions-list-section-label').boundingBox())!.x;
 			const childStart = (await child.locator('.ash-sessions-list-label').boundingBox())!.x;
 			expect(childStart).toBeGreaterThan(start);

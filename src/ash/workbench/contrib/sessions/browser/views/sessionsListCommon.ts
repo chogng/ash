@@ -1,3 +1,4 @@
+import type { IReader } from '../../../../../base/common/observable.js';
 import { localize } from '../../../../../nls.js';
 import type { Icon } from '../../../../../base/common/icon.js';
 import type { ThemeIcon } from '../../../../../base/common/themables.js';
@@ -67,7 +68,7 @@ export interface SessionSectionData {
 	readonly catalogProjectId?: string;
 	readonly startChat?: SessionsCatalogProject['startChat'];
 	readonly preview?: SessionListPreviewContent;
-	readonly status?: SessionListStatus;
+	readonly readCollapsedStatus?: SessionStatusReader;
 	readonly loading?: boolean;
 	readonly conversationCount?: number;
 	toolbar?: boolean;
@@ -79,12 +80,12 @@ export interface SessionItemData {
 	readonly selection?: SessionsViewSelection;
 	readonly target?: { readonly sessionId: string; readonly threadId: string; };
 	readonly selectionThreadId?: string;
-	readonly management?: SessionManagementInfo;
-	readonly status?: SessionListStatus;
+	readonly readManagement?: (reader: IReader | undefined) => SessionManagementInfo | undefined;
+	readonly readStatus?: SessionStatusReader;
 	readonly catalog?: SessionsCatalogRow;
 	readonly standalone?: ISessionsListRecentItem;
 	readonly projectName?: string;
-	readonly collapsedStatus?: SessionListStatus;
+	readonly readCollapsedStatus?: SessionStatusReader;
 	readonly forkSource?: { readonly title: string; readonly open?: () => void; };
 	readonly defaultIcon?: Icon;
 	readonly preview?: SessionListPreviewContent;
@@ -93,8 +94,11 @@ export interface SessionItemData {
 
 export type SessionStatusGroup = 'needsInput' | 'working' | 'ready' | 'idle';
 export type SessionListState = SessionStatusGroup | 'failed';
+export type SessionStatusReader = (reader: IReader | undefined) => SessionListStatus | undefined;
 export interface SessionListStatus {
 	readonly state: SessionListState;
+	/** Failed checks share the failure dot but rank below an execution failure. */
+	readonly failingCI?: boolean;
 	readonly label?: string;
 }
 

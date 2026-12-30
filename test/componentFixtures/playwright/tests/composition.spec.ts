@@ -10,7 +10,7 @@ for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-light', 'ash-hi
 		await page.goto(`/componentFixture.html?preview&width=320&fixture=agent/SessionRow/${theme}`);
 		const first = page.getByRole('button', { name: /^Review focus/ });
 		const second = page.getByRole('button', { name: /^Run unit tests/ });
-		const rows = page.locator('.ash-sessions-list-row');
+		const rows = page.getByRole('treeitem');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const selected = await rows.first().evaluate(row => getComputedStyle(row).backgroundColor);
 		expect(selected).not.toBe('rgba(0, 0, 0, 0)');
@@ -127,7 +127,7 @@ test('Feedback and multiline inputs retain their native behavior', async ({ page
 
 test('SessionRow restores drafts and attachments without remounting the field', async ({ page }) => {
 	await open(page, 'agent/SessionRow');
-	await expect(page.locator('.ash-sessions-list-row').first()).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+	await expect(page.getByRole('treeitem', { selected: true })).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
 	const draft = page.getByRole('textbox');
 	const initial = await draft.elementHandle();
 	await draft.fill('Review first');

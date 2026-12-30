@@ -4,7 +4,7 @@ import { observeResize } from '../../../../../base/browser/observer.js';
 import { AbstractDisposable, Disposable, MutableDisposable, type IDisposable, toDisposable, DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { appendIcon, getRegisteredIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
-import { autorun, derived, type IObservable } from '../../../../../base/common/observable.js';
+import { autorun, derived, observableValue, type IObservable, type IReader } from '../../../../../base/common/observable.js';
 import '../media/sessionsList.css';
 import '../media/sessionHoverContent.css';
 import type { ContextMenuAnchor, IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
@@ -45,7 +45,7 @@ import { artifactBindingKey, getThreadArtifactBindings } from '../../common/arti
 import { getArtifactIcon, getArtifactTitle } from '../artifact/artifactKindPresentation.js';
 import type { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import type { SessionScheduledRequestsCard } from './sessionScheduledRequestsCard.js';
-import type { SessionListElement, SessionListElementKind, SessionListStatus } from './sessionsListCommon.js';
+import type { SessionListElement, SessionListElementKind, SessionListState, SessionListStatus, SessionStatusReader } from './sessionsListCommon.js';
 
 export class SessionNotificationRenderer extends Disposable {
 	constructor(container: HTMLElement, mode: SessionsListMode, notices: IObservable<readonly ISessionsListNotice[]>,
@@ -96,7 +96,8 @@ export class SessionListTitle extends AbstractDisposable {
 	}
 
 	observeActions(actions: HTMLElement): void {
-		const viewport = this.viewport!;
+		const viewport = this.viewport;
+		if (!viewport) return;
 		this.resize = observeResize([viewport, actions], () => {
 			const toolbar = actions.getBoundingClientRect();
 			if (toolbar.width > 0) {
@@ -141,11 +142,42 @@ export class SessionListTitle extends AbstractDisposable {
 	}
 }
 
+/** The primary button owns the title and leading visuals. Keep trailing controls outside it. */
+class SessionListRowLayout {
+	readonly leading: HTMLElement;
+	readonly content: HTMLElement;
+	readonly trailing: HTMLElement;
+	private statusIcon?: SessionStatusIcon;
+
+	constructor(row: HTMLElement, button: HTMLButtonElement, title: SessionListTitle) {
+		const document = row.ownerDocument;
+		this.leading = h(document, 'span', { className: 'ash-sessions-list-leading', attributes: { 'aria-hidden': 'true' } });
+		this.content = h(document, 'span', { className: 'ash-sessions-list-content' });
+		this.content.append(title.element);
+		this.trailing = h(document, 'div', { className: 'ash-sessions-list-trailing' });
+		button.append(this.leading, this.content);
+		row.append(this.trailing);
+		title.observeActions(this.trailing);
+	}
+
+	setStatus(state: SessionListState | undefined): void {
+		if (!state) {
+			this.statusIcon?.reset();
+			this.statusIcon?.container.remove();
+			return;
+		}
+		this.statusIcon ??= new SessionStatusIcon(h(this.trailing.ownerDocument, 'span', {
+			className: 'ash-sessions-list-status', attributes: { 'aria-hidden': 'true' },
+		}));
+		this.statusIcon.setStatus(state);
+		if (!this.statusIcon.container.parentElement) this.trailing.prepend(this.statusIcon.container);
+	}
+}
+
 export class SessionListRowRenderer extends Disposable {
 	readonly element: HTMLElement;
 	readonly button: HTMLButtonElement;
-	readonly statusIcon: SessionStatusIcon;
-	readonly trailing: HTMLElement;
+	private readonly layout: SessionListRowLayout;
 	private readonly label: SessionListTitle;
 	private fullTitle = '';
 	private detail?: HTMLSpanElement;
@@ -154,12 +186,9 @@ export class SessionListRowRenderer extends Disposable {
 		super();
 		this.element = h(document, 'div', { className: 'ash-sessions-list-row ash-dnd-gap-content' });
 		this.button = h(document, 'button', { className: 'ash-sessions-list-item', attributes: { type: 'button' } });
-		this.statusIcon = new SessionStatusIcon(this.button);
+		this.element.append(this.button);
 		this.label = this._register(new SessionListTitle(document, 'ash-sessions-list-label', 'fade'));
-		this.button.append(this.label.element);
-		this.trailing = h(document, 'div', { className: 'ash-sessions-list-trailing' });
-		this.element.append(this.button, this.trailing);
-		this.label.observeActions(this.trailing);
+		this.layout = new SessionListRowLayout(this.element, this.button, this.label);
 		// The tree owns navigation between rows. Embedded controls own activation within a row.
 		this._register(addDisposableListener(this.element, 'click', event => event.stopPropagation()));
 		this._register(addDisposableListener(this.element, 'keydown', event => {
@@ -174,11 +203,14 @@ export class SessionListRowRenderer extends Disposable {
 
 	/** Navigation is independent of keyboard focus and temporary menu targets. */
 	set current(value: boolean) {
-		this.element.classList.toggle('selected', value);
 		setAriaAttribute(this.button, 'current', value ? 'page' : false);
 	}
 
 	get current(): boolean { return this.button.getAttribute('aria-current') === 'page'; }
+
+	get trailing(): HTMLElement { return this.layout.trailing; }
+
+	setStatus(state: SessionListState | undefined): void { this.layout.setStatus(state); }
 
 	setTitle(title: string, label: string): void {
 		this.fullTitle = title;
@@ -330,7 +362,7 @@ interface SessionHeaderDelegate {
 
 export class SessionSectionRenderer extends SessionTreeRenderer<SessionHeaderTemplate> {
 	static readonly TEMPLATE_ID = 'session-section';
-	// Projects retain their own toolbar, preview and status controls across row reuse.
+	// Projects retain their own toolbar and preview across row reuse.
 	static readonly PROJECT_TEMPLATE_ID = 'session-project-section';
 
 	constructor(
@@ -433,7 +465,7 @@ export class SessionPlaceholderRenderer extends SessionTreeRenderer<SessionPlace
 export class SessionHeaderTemplate extends Disposable {
 	private static nextStatusId = 0;
 	private expandedDescription?: string;
-	private readonly statusDescription: HTMLElement | undefined;
+	private readonly statusDescription: HTMLElement;
 	readonly domNode: HTMLElement;
 	readonly button: HTMLButtonElement;
 	readonly preview: SessionListPreview | undefined;
@@ -456,11 +488,12 @@ export class SessionHeaderTemplate extends Disposable {
 	private unpin?: () => void;
 	private showMenu?: (delegate: IContextMenuDelegate) => void;
 	private readonly projectTarget = { projectId: '', actions: { unpin: () => this.unpin?.() } };
-	private collapsed = true;
-	private projectStatus: SessionListStatus | undefined;
-	private statusIcon: SessionStatusIcon | undefined;
+	private readonly collapsed = observableValue(this, false);
+	private readonly aggregateStatus = observableValue<SessionStatusReader | undefined>(this, undefined);
+	private readonly layout: SessionListRowLayout;
 
 	get title(): string { return this.label.title; }
+	get trailing(): HTMLElement { return this.layout.trailing; }
 
 	constructor(document: Document, private readonly kind: 'section' | 'project', private readonly mode: 'chat' | 'code',
 		@IContextKeyService contextKeys: IContextKeyService, @IInstantiationService instantiation: IInstantiationService,
@@ -470,29 +503,34 @@ export class SessionHeaderTemplate extends Disposable {
 		this.domNode = h(document, 'section', { className: 'ash-sessions-list-section' });
 		this.heading = h(document, 'h3', { className: 'ash-sessions-list-section-heading' });
 		this.button = h(document, 'button', { className: 'ash-sessions-list-section-toggle', attributes: { type: 'button' } });
+		this.appearanceIcon = h(document, 'span', { className: 'ash-sessions-list-appearance-icon' });
 		this.icon = h(document, 'span', { className: 'ash-sessions-list-section-chevron', attributes: { 'aria-hidden': 'true' } });
-		appendIcon(Lxicon.chevronRightCompact, this.icon).classList.add('ash-sessions-list-section-chevron-collapsed');
-		appendIcon(Lxicon.chevronDownCompact, this.icon).classList.add('ash-sessions-list-section-chevron-expanded');
-		this.button.append(this.label.element, this.icon);
+		appendIcon(kind === 'project' ? Lxicon.chevronRight : Lxicon.chevronRightCompact, this.icon).classList.add('ash-sessions-list-section-chevron-collapsed');
+		appendIcon(kind === 'project' ? Lxicon.chevronDown : Lxicon.chevronDownCompact, this.icon).classList.add('ash-sessions-list-section-chevron-expanded');
 		this.heading.append(this.button);
 		this.domNode.append(this.heading);
-		this.preview = kind === 'project' ? this._register(new SessionListPreview(this.button, this.domNode)) : undefined;
-		if (kind === 'project') {
-			this.icon.classList.add('ash-sessions-list-project-icon');
-			// The hover appends its own description ID while the preview is open.
-			this.statusDescription = h(document, 'span');
-			this.statusDescription.id = `ash-project-status-${++SessionHeaderTemplate.nextStatusId}`;
-			this.statusDescription.hidden = true;
-			this.domNode.append(this.statusDescription);
-			setAriaAttribute(this.button, 'describedby', this.statusDescription.id);
-		}
-		this.appearanceIcon = h(document, 'span', { className: 'ash-sessions-list-appearance-icon' });
-		if (kind === 'project') {
+		this.layout = new SessionListRowLayout(this.domNode, this.button, this.label);
+		this.statusDescription = h(document, 'span');
+		this.statusDescription.id = `ash-section-status-${++SessionHeaderTemplate.nextStatusId}`;
+		this.statusDescription.hidden = true;
+		this.domNode.append(this.statusDescription);
+		this._register(autorun(reader => {
+			const status = this.collapsed.read(reader) ? this.aggregateStatus.read(reader)?.(reader) : undefined;
+			this.renderStatus(status);
+		}));
+		if (kind === 'section') {
+			this.layout.content.append(this.icon);
+		} else {
 			this.domNode.classList.add('ash-sessions-list-project-row');
+			this.layout.leading.classList.add('ash-sessions-list-project-icon');
+			this.layout.leading.append(this.appearanceIcon, this.icon);
+			// Keep the project ID stable while the hover adds its own description.
+			setAriaAttribute(this.button, 'describedby', this.statusDescription.id);
+			this.preview = this._register(new SessionListPreview(this.button, this.domNode));
 			const more = this.moreAction = rowMoreAction(() => this.moreDropdown?.show(true), true);
 			const context = this._register(contextKeys.createScoped(this.domNode));
 			this.projectPinState = SidebarProjectPinStateContext.bindTo(context);
-			this.actions = this._register(instantiation.createInstance(MenuWorkbenchToolBar, this.domNode, Menus.SessionSectionToolbar, {
+			this.actions = this._register(instantiation.createInstance(MenuWorkbenchToolBar, this.trailing, Menus.SessionSectionToolbar, {
 				ariaLabel: localize('projects.toolbar', 'Project actions'),
 				tabNavigation: 'each-action',
 				contextKeyService: context,
@@ -511,11 +549,12 @@ export class SessionHeaderTemplate extends Disposable {
 			this.actions.setTrailingActions([more]);
 			this.actions.element.classList.add('ash-sessions-list-actions');
 			this.actions.element.hidden = true;
-			this.label.observeActions(this.actions.element);
 			// The toolbar owns activation. A tree click would return focus to the row and dismiss the menu.
 			this._register(addDisposableListener(this.actions.element, 'click', event => event.stopPropagation()));
 		}
-		this._register(addDisposableListener(this.button, 'click', event => {
+		// The passive status is part of the row target. Toolbars and drop hints stop their own clicks.
+		this._register(addDisposableListener(this.domNode, 'click', event => {
+			if (this.domNode.classList.contains('renaming')) return;
 			event.stopPropagation();
 			if (this.open) this.open();
 			else if (this.button.hasAttribute('aria-expanded')) this.toggle?.();
@@ -555,7 +594,8 @@ export class SessionHeaderTemplate extends Disposable {
 		});
 	}
 
-	bindActions(element: SessionListElement, showMenu: (delegate: IContextMenuDelegate) => void, toggle: () => void, unpin?: () => void): void {
+	bind(element: SessionListElement, showMenu: (delegate: IContextMenuDelegate) => void, toggle: () => void, unpin?: () => void): void {
+		this.aggregateStatus.set(element.data.header?.readCollapsedStatus);
 		this.projectTarget.projectId = element.projectId ?? '';
 		this.showMenu = showMenu;
 		this.toggle = toggle;
@@ -572,7 +612,8 @@ export class SessionHeaderTemplate extends Disposable {
 		this.showMenu = undefined;
 		this.projectActions = this.contextMenu = undefined;
 		this.setProjectNewSession(undefined);
-		this.setProjectStatus(undefined);
+		this.collapsed.set(false);
+		this.aggregateStatus.set(undefined);
 		if (this.spinner) this.setLoading(false);
 	}
 
@@ -659,34 +700,20 @@ export class SessionHeaderTemplate extends Disposable {
 			this.appearanceIcon.replaceChildren();
 			appendIcon(icon, this.appearanceIcon);
 		}
-		if (this.appearanceIcon.nextElementSibling !== this.label.element) this.label.element.before(this.appearanceIcon);
+		if (!this.appearanceIcon.parentElement) this.layout.leading.prepend(this.appearanceIcon);
 	}
 
-	setProjectStatus(status: SessionListStatus | undefined): void {
-		this.projectStatus = status;
-		this.renderProjectStatus();
-	}
-
-	private renderProjectStatus(): void {
-		const status = this.collapsed ? this.projectStatus : undefined;
-		if (!this.statusDescription || (!status && !this.statusIcon)) return;
+	private renderStatus(status: SessionListStatus | undefined): void {
+		this.layout.setStatus(status?.state);
 		const label = status?.label ?? '';
 		if (this.statusDescription.textContent !== label) this.statusDescription.textContent = label;
-		if (!status) {
-			this.statusIcon?.reset();
-			this.statusIcon?.container.remove();
-			return;
-		}
-		this.statusIcon ??= new SessionStatusIcon(h(this.button.ownerDocument, 'span', {
-			className: 'ash-sessions-list-project-status', attributes: { 'aria-hidden': 'true' },
-		}));
-		this.statusIcon.setStatus(status.state);
-		if (!this.statusIcon.container.parentElement) this.button.append(this.statusIcon.container);
+		// An empty aria-describedby would mask the empty group's drop hint.
+		if (this.kind === 'section') setAriaAttribute(this.button, 'describedby', label ? this.statusDescription.id : undefined);
 	}
 
 	// The description shares the row's drop target without extending the toggle or selecting the row.
 	private renderDescription(): void {
-		const text = this.collapsed ? undefined : this.expandedDescription;
+		const text = this.collapsed.get() ? undefined : this.expandedDescription;
 		if (!text && !this.description) return;
 		this.button.ariaDescription = text ?? null;
 		if (!text) {
@@ -704,20 +731,19 @@ export class SessionHeaderTemplate extends Disposable {
 	}
 
 	renderCollapse(collapsed: boolean, collapsible: boolean): void {
-		this.collapsed = collapsed;
+		this.collapsed.set(collapsible && collapsed);
 		this.renderDescription();
 		const interactive = collapsible || (this.kind === 'project' && !!this.contextMenu);
 		if (interactive && this.button.parentElement !== this.heading) {
-			this.button.prepend(this.label.element);
+			this.button.append(this.layout.leading, this.layout.content);
 			this.heading.replaceChildren(this.button);
-		} else if (!interactive && this.label.element.parentElement !== this.heading) {
-			this.heading.replaceChildren(this.label.element);
+		} else if (!interactive && this.layout.content.parentElement !== this.heading) {
+			this.heading.replaceChildren(this.layout.leading, this.layout.content);
 		}
 		this.heading.classList.toggle('ash-sessions-list-section-static', !interactive);
 		if (collapsible) this.button.setAttribute('aria-expanded', String(!collapsed));
 		else this.button.removeAttribute('aria-expanded');
 		this.renderAppearanceIcon(collapsible && !collapsed);
-		this.renderProjectStatus();
 	}
 
 	protected override disposeCore(): void {
@@ -755,7 +781,8 @@ export class SessionItemTemplate extends AbstractDisposable {
 	private readonly row: SessionListRowRenderer;
 	private readonly statusAnnouncement: HTMLSpanElement;
 	private branchToggle?: Button;
-	private collapsed = false;
+	private readonly collapsed = observableValue(this, false);
+	private readonly statusBinding = new MutableDisposable();
 	private hoverService?: IHoverService;
 	private readonly clickListener;
 	private readonly contextListeners;
@@ -822,8 +849,9 @@ export class SessionItemTemplate extends AbstractDisposable {
 	}
 
 	renderCollapse(collapsed: boolean, collapsible: boolean): void {
-		if (this.collapsed === collapsed && !!this.branchToggle === collapsible) return;
-		this.collapsed = collapsed;
+		const folded = collapsible && collapsed;
+		if (this.collapsed.get() === folded && !!this.branchToggle === collapsible) return;
+		this.collapsed.set(folded);
 		setAriaAttribute(this.button, 'expanded', collapsible ? !collapsed : undefined);
 		if (!collapsible) {
 			this.branchToggle?.dispose();
@@ -841,7 +869,6 @@ export class SessionItemTemplate extends AbstractDisposable {
 			this.branchToggle.icon = collapsed ? Lxicon.chevronRight : Lxicon.chevronDown;
 			setAriaAttribute(this.branchToggle.element, 'expanded', !collapsed);
 		}
-		if (this.element?.data.item?.collapsedStatus) this.updateStatus();
 	}
 
 	bind(element: SessionListElement, current: boolean, storage: IStorageService, hoverService: IHoverService | undefined,
@@ -859,10 +886,11 @@ export class SessionItemTemplate extends AbstractDisposable {
 		this.actions.element.hidden = !getActions;
 		if (item.catalog) this.setDisabled(!!item.catalog.disabled, !!item.catalog.actionsDisabled);
 		this.updateArtifact(storage);
-		this.updateStatus();
+		this.statusBinding.value = autorun(reader => this.updateStatus(reader));
 	}
 
 	reset(): void {
+		this.statusBinding.clear();
 		this.element = undefined;
 		this.scheduledCard.clear();
 		this.menuRequest?.dispose(true);
@@ -870,7 +898,7 @@ export class SessionItemTemplate extends AbstractDisposable {
 		this.moreDropdown?.hide();
 		this.preview.reset();
 		this.hoverService = undefined;
-		this.row.statusIcon.reset();
+		this.row.setStatus(undefined);
 		this.row.setDetail(undefined);
 		this.artifactKey = undefined;
 		this.artifact = undefined;
@@ -920,16 +948,17 @@ export class SessionItemTemplate extends AbstractDisposable {
 		this.artifact = { icon, label };
 	}
 
-	private updateStatus(): void {
+	private updateStatus(reader?: IReader): void {
 		const element = this.element;
 		const item = element?.data.item;
 		if (!element || !item) return;
-		const { catalog, management, forkSource, pullRequest } = item;
-		const status = (this.collapsed ? item.collapsedStatus : undefined) ?? item.status;
+		const { catalog, forkSource, pullRequest } = item;
+		const management = item.readManagement?.(reader);
+		const status = (item.readCollapsedStatus && this.collapsed.read(reader) ? item.readCollapsedStatus(reader) : undefined)
+			?? item.readStatus?.(reader);
 		const statusLabel = status?.label;
 		const source = forkSource && localize('sessions.list.forkSource', 'Forked from: {0}', forkSource.title);
-		if (element.kind === 'draft') this.row.statusIcon.reset();
-		else this.row.statusIcon.setStatus(status?.state ?? 'idle');
+		this.row.setStatus(element.kind === 'draft' ? undefined : status?.state ?? 'idle');
 		this.row.setDetail(this.artifact?.icon ?? pullRequest?.icon ?? catalog?.sidebarIcon ?? item.defaultIcon);
 
 		if (catalog) {
@@ -945,7 +974,10 @@ export class SessionItemTemplate extends AbstractDisposable {
 		if (description) this.button.setAttribute('aria-description', description);
 		else this.button.removeAttribute('aria-description');
 		this.preview.setFallback([...parts, description].filter(Boolean).join('\n'));
-		setAriaAttribute(this.button, 'label', parts.join('. '));
+		const label = parts.join('. ');
+		setAriaAttribute(this.button, 'label', label);
+		const treeRow = this.domNode.closest<HTMLElement>('.ash-tree-row');
+		if (treeRow) setAriaAttribute(treeRow, 'label', label);
 		if (this.statusAnnouncement.textContent !== (statusLabel ?? '')) this.statusAnnouncement.textContent = statusLabel ?? '';
 	}
 
@@ -962,6 +994,7 @@ export class SessionItemTemplate extends AbstractDisposable {
 
 	protected override disposeCore(): void {
 		this.reset();
+		this.statusBinding.dispose();
 		this.scheduledCard.dispose();
 		this.preview.dispose();
 		this.clickListener.dispose();

@@ -288,11 +288,12 @@ for (const locale of ['en', 'zh-CN']) {
 			// Keep the pointer outside the list while testing passive catalog updates.
 			await active().hover();
 			await page.evaluate(observeDetails);
-			const row = (): ReturnType<Page['locator']> => page!.locator('.ash-sessions-list-item').filter({ hasText: 'Background management' });
+			const sessionRow = (): ReturnType<Page['locator']> => page!.locator('.ash-sessions-list-row').filter({ hasText: 'Background management' });
+			const row = (): ReturnType<Page['locator']> => sessionRow().locator('.ash-sessions-list-item');
 			const assertStatus = (label: string, state = 'idle'): Promise<void> => test.step(`Verify sidebar status for ${label}`, async () => {
 				await expect(row()).toHaveAccessibleName(new RegExp(`^Background management\\. ${label}(?:\\.|,|，|$)`, 'u'));
 				await expect(row()).toHaveText('Background management');
-				await expect(row()).toHaveAttribute('data-session-state', state);
+				await expect(sessionRow().locator('.ash-sessions-list-status')).toHaveAttribute('data-session-state', state);
 			});
 			await assertStatus(copy.idle);
 			const rowHeight = (await row().boundingBox())!.height;

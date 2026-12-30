@@ -48,7 +48,7 @@ import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { productLanguagePackCatalogs } from '../../../workbench/services/localization/common/localizationCatalogs.js';
 import { formatNlsMessage, setNlsMessages, setNlsResolver, resetNlsResolver } from '../../../nls.js';
-import { getSessionListStatus, sessionManagementLabel } from '../../../workbench/contrib/sessions/browser/views/sessionsListHelpers.js';
+import { getSessionListStatus, getSessionsAggregateStatus, sessionManagementLabel } from '../../../workbench/contrib/sessions/browser/views/sessionsListHelpers.js';
 import { toDisposable } from '../../../base/common/lifecycle.js';
 import { URI } from '../../../base/common/uri.js';
 import { setARIAContainer } from '../../../base/browser/ui/aria/aria.js';
@@ -89,7 +89,13 @@ import '../../../workbench/contrib/sessions/browser/sessionsActions.contribution
 import '../../contrib/chatWindow/browser/chatWindow.contribution.js';
 
 
-const projectStatus = (button: HTMLButtonElement) => button.ownerDocument.getElementById(button.getAttribute('aria-describedby')!)?.textContent;
+const rowStatus = (button: Element) => button.closest('.ash-sessions-list-row, .ash-sessions-list-section')!
+	.querySelector<HTMLElement>('.ash-sessions-list-trailing > .ash-sessions-list-status')?.dataset.sessionState;
+
+const headerStatus = (button: HTMLButtonElement) => {
+	const id = button.getAttribute('aria-describedby');
+	return id ? button.ownerDocument.getElementById(id)?.textContent : '';
+};
 
 const noPendingArchives = constObservable<ReadonlySet<string>>(new Set());
 const listCustomViews = { activeCustomView: observableValue('testCustomView', undefined) } as unknown as ICustomViewService;
@@ -640,8 +646,11 @@ test('Code sidebar groups and counts project conversations without reading proje
 	const management = { ...testSessionLookup, pendingArchives, get sessions() { return [currentSession]; }, untitledSessions: [], state: 'ready', onDidChange: sessionsChanged.event } as unknown as ISessionsManagementService;
 	const view = { onDidChange: Event.None, ...testSessionPanes({ code: () => (undefined) }) } as unknown as ISessionsService;
 	let watched: readonly string[] = [];
+	let pullRequestReads = 0;
+	let requests: IResolvedSessionPullRequest[] = [];
+	using checksChanged = new Emitter<void>();
 	const github = {
-		onDidChange: Event.None, getSessionPullRequests: () => [],
+		onDidChange: checksChanged.event, getSessionPullRequests: () => { pullRequestReads++; return requests; },
 		watchSessionPullRequests(ids: readonly string[]) {
 			watched = ids;
 			return toDisposable(() => { if (watched === ids) watched = []; });
@@ -694,20 +703,48 @@ test('Code sidebar groups and counts project conversations without reading proje
 	assert.ok(projectRow().querySelector('[data-session-state="needsInput"]'));
 	projectButton.click();
 	assert.equal(member('recent'), null);
-	assert.equal(projectStatus(projectButton), 'Needs input');
-	assert.ok(projectButton.querySelector('[data-session-state="needsInput"]'));
-	currentSession = copySession(session, { management: { status: 'completed', statusChangedAtUnixMs: 11 } });
+	assert.equal(headerStatus(projectButton), 'Needs input');
+	assert.equal(rowStatus(projectButton), 'needsInput');
+	const read = observableValue('reply read', false);
+	const completed = copySession(session, { management: { status: 'completed', statusChangedAtUnixMs: 11 } });
+	currentSession = { ...completed, isRead: read };
 	sessionsChanged.fire();
 	assert.equal(member('recent'), null);
-	assert.equal(projectStatus(projectButton), '');
-	assert.equal(projectButton.querySelector('[data-session-state]'), null);
-	currentSession = copySession(session, { management: { status: 'working', statusChangedAtUnixMs: 12 } });
-	sessionsChanged.fire();
-	assert.equal(projectStatus(projectButton), 'Working');
-	assert.ok(projectButton.querySelector('[data-session-state="working"]'));
+	assert.equal(headerStatus(projectButton), 'Completed, unread');
+	assert.equal(rowStatus(projectButton), 'ready');
+	const beforeRead = pullRequestReads;
+	read.set(true);
+	assert.equal(headerStatus(projectButton), '');
+	assert.equal(rowStatus(projectButton), undefined);
+	assert.equal(pullRequestReads, beforeRead);
 	projectButton.click();
-	assert.equal(projectStatus(projectButton), '');
-	assert.equal(projectButton.querySelector('.ash-sessions-list-project-status'), null);
+	const reply = projectRow().querySelector('.ash-sessions-list-item')!;
+	const beforeUnread = pullRequestReads;
+	read.set(false);
+	assert.equal(reply.getAttribute('aria-label'), 'Member. Completed, unread');
+	assert.equal(reply.closest('[role="treeitem"]')?.getAttribute('aria-label'), reply.getAttribute('aria-label'));
+	assert.equal(headerStatus(projectButton), '');
+	assert.equal(pullRequestReads, beforeUnread);
+	projectButton.click();
+	const workingSession = currentSession = copySession(session, { management: { status: 'working', statusChangedAtUnixMs: 12 } });
+	sessionsChanged.fire();
+	assert.equal(headerStatus(projectButton), 'Working');
+	requests = [{
+		uri: URI.parse('https://github.com/owner/repo/pull/1'), owner: 'owner', repo: 'repo', number: 1, title: 'Check PR',
+		state: 'open', status: { hasFailingChecks: true }, icon: computePullRequestIcon('open', { hasFailingChecks: true }),
+	}];
+	checksChanged.fire();
+	assert.equal(headerStatus(projectButton), 'Checks failed');
+	currentSession = copySession(session, { management: { status: 'failed', statusChangedAtUnixMs: 13 } });
+	sessionsChanged.fire();
+	assert.equal(headerStatus(projectButton), 'Failed');
+	requests = [];
+	currentSession = workingSession;
+	sessionsChanged.fire();
+	assert.equal(rowStatus(projectButton), 'working');
+	projectButton.click();
+	assert.equal(headerStatus(projectButton), '');
+	assert.equal(rowStatus(projectButton), undefined);
 	assert.equal(projectButton.getAttribute('aria-expanded'), 'true');
 	assert.ok(projectRow().querySelector('[data-session-state="working"]'));
 	currentSession = copySession(session, { management: { status: 'readyForReview', statusChangedAtUnixMs: 13 } });
@@ -715,7 +752,7 @@ test('Code sidebar groups and counts project conversations without reading proje
 	assert.match(projectRow().querySelector('.ash-sessions-list-item')!.getAttribute('aria-label')!, /Ready for review/);
 	assert.ok(projectRow().querySelector('[data-session-state="ready"]'));
 	projectButton.click();
-	assert.equal(projectStatus(projectButton), '');
+	assert.equal(headerStatus(projectButton), 'Ready for review, unread');
 	projectButton.click();
 	pendingArchives.set(new Set(['member']), undefined);
 	assert.equal(member('recent'), null);
@@ -738,13 +775,19 @@ test('Code sidebar groups and counts project conversations without reading proje
 	pinned.set(false, undefined);
 	assert.equal(list.domNode.querySelector('[data-project-id]'), null);
 	assert.ok(member('grouping:status:idle')?.querySelector('[data-session-state="idle"]'));
+	currentSession = { ...completed, isRead: read };
+	sessionsChanged.fire();
+	assert.ok(member('grouping:status:ready'));
+	read.set(true);
+	assert.ok(member('grouping:status:idle'));
+	assert.equal(member('grouping:status:ready'), null);
 	currentSession = copySession(session, { management: { status: 'needsInput', statusChangedAtUnixMs: 14 } });
 	sessionsChanged.fire();
 	const actionable = member('grouping:status:needsInput')!.querySelector<HTMLButtonElement>('.ash-sessions-list-item')!;
-	assert.equal(actionable.dataset.sessionState, 'needsInput');
+	assert.equal(rowStatus(actionable), 'needsInput');
 	currentSession = copySession(session, { management: { status: 'failed', statusChangedAtUnixMs: 15 } });
 	sessionsChanged.fire();
-	assert.equal(actionable.dataset.sessionState, 'failed');
+	assert.equal(rowStatus(actionable), 'failed');
 	currentSession = session;
 	sessionsChanged.fire();
 	model.setGrouping('code', 'projects');
@@ -755,6 +798,25 @@ test('Code sidebar groups and counts project conversations without reading proje
 	assertProjectConversations(1, '1 session');
 	assert.deepEqual(listRequests, [['code']]);
 	assert.equal(detailReads, 0);
+
+	currentSession = copySession(session, {
+		chats: [
+			{ threadId: 'root', status: 'active', origin: { type: 'root' }, management: { status: 'completed', statusChangedAtUnixMs: 0 } },
+			{
+				threadId: 'child', status: 'active', origin: { type: 'fork', parentThreadId: 'root', parentSequence: 1 },
+				management: { status: 'completed', statusChangedAtUnixMs: 16 }
+			},
+		],
+	});
+	sessionsChanged.fire();
+	const root = projectRow().querySelector<HTMLButtonElement>('.ash-sessions-list-item')!;
+	assert.equal(rowStatus(root), 'idle', 'The expanded root has already been read');
+	const toggle = projectRow().querySelector<HTMLButtonElement>('[aria-label="Collapse branches"]')!;
+	toggle.click();
+	assert.equal(rowStatus(root), 'ready');
+	assert.match(root.getAttribute('aria-label')!, /unread/);
+	toggle.click();
+	assert.equal(rowStatus(root), 'idle');
 });
 
 test('session shortcuts leave modal editors and terminal navigation alone in the Agent Window', () => {
@@ -784,6 +846,22 @@ test('session shortcuts leave modal editors and terminal navigation alone in the
 		window.reset();
 		terminal.reset();
 	}
+});
+
+test('Collapsed rows show only the highest priority status, independent of traversal order', () => {
+	const ranked = [
+		{ state: 'needsInput' },
+		{ state: 'failed' },
+		{ state: 'failed', failingCI: true },
+		{ state: 'ready' },
+		{ state: 'working' },
+	] as const;
+	for (const [index, expected] of ranked.entries()) {
+		const candidates = ranked.slice(index);
+		assert.equal(getSessionsAggregateStatus(candidates), expected);
+		assert.equal(getSessionsAggregateStatus(candidates.reverse()), expected);
+	}
+	assert.equal(getSessionsAggregateStatus([undefined, { state: 'idle' }]), undefined);
 });
 
 test('Status groups use reply read state, execution and pending reviews', () => {
@@ -899,7 +977,7 @@ test('Needs Attention and pinned sessions share a single scrollable tree', async
 	assert.equal(attentionAction().label, '需要处理');
 	const waitingButton = (section: string) => list.domNode.querySelector<HTMLButtonElement>(
 		`[data-parent-section="${section}"][data-item="session:waiting"] .ash-sessions-list-item`)!;
-	assert.equal(waitingButton('group:work').dataset.sessionState, 'needsInput');
+	assert.equal(rowStatus(waitingButton('group:work')), 'needsInput');
 	assert.ok(list.domNode.querySelector('[data-row-order-id="ci"] [data-session-state="failed"]'));
 	const enable = attentionAction();
 	waitingButton('group:work').focus();
@@ -914,10 +992,10 @@ test('Needs Attention and pinned sessions share a single scrollable tree', async
 	const actionable = tree().filter(section => section.label === '需要处理');
 	assert.equal(actionable.length, 1);
 	assert.deepEqual(actionable[0].children?.map(row => row.sessionId).sort(), ['chat', 'ci', 'waiting']);
-	assert.equal(waitingButton('grouping:status:needsInput').dataset.sessionState, 'needsInput');
+	assert.equal(rowStatus(waitingButton('grouping:status:needsInput')), 'needsInput');
 	assert.ok(list.domNode.querySelector('[data-row-order-id="ci"] [data-session-state="failed"]'));
 	model.setGrouping('chat', 'projects');
-	assert.equal(waitingButton('attention').dataset.sessionState, 'needsInput');
+	assert.equal(rowStatus(waitingButton('attention')), 'needsInput');
 	const trees = list.domNode.querySelectorAll('[role="tree"]');
 	assert.equal(trees.length, 1);
 	assert.equal(list.domNode.querySelectorAll('[role="listbox"]').length, 0);
@@ -1005,7 +1083,7 @@ test('Chat sidebar keeps the artifact icon separate from the conversation status
 	snapshot.set(catalog(withStatus('needsInput')), undefined);
 	assert.equal(icon(), Lxicon.artifacts.id);
 	removeArtifactSessionBindings(storage, owner.sessionId, new Set([doc.toString()]));
-	assert.equal(button.getAttribute('data-session-state'), 'needsInput');
+	assert.equal(rowStatus(button), 'needsInput');
 	assert.equal(icon(), Lxicon.sheetLarge.id);
 	snapshot.set(catalog(row), undefined);
 	assert.equal(icon(), Lxicon.sheetLarge.id);
@@ -1019,12 +1097,12 @@ test('Chat sidebar keeps the artifact icon separate from the conversation status
 	await saveArtifactSessionBinding(storage, { ...owner, kind: 'slides', resource: URI.parse('ash-artifacts:/slides/deck') });
 	assert.equal(icon(), Lxicon.slidesLarge.id);
 	snapshot.set(catalog(withStatus('failed')), undefined);
-	assert.equal(button.getAttribute('data-session-state'), 'failed');
+	assert.equal(rowStatus(button), 'failed');
 	snapshot.set(catalog(withStatus('working')), undefined);
-	assert.equal(button.getAttribute('data-session-state'), 'working');
+	assert.equal(rowStatus(button), 'working');
 	assert.equal(icon(), Lxicon.slidesLarge.id);
 	snapshot.set(catalog(withStatus('completed')), undefined);
-	assert.equal(button.getAttribute('data-session-state'), 'idle');
+	assert.equal(rowStatus(button), 'idle');
 	assert.equal(icon(), Lxicon.slidesLarge.id);
 	snapshot.set(catalog(row), undefined);
 	assert.equal(icon(), Lxicon.slidesLarge.id);
@@ -1175,7 +1253,7 @@ test('Chat sidebar updates the session preview and keeps only More in the toolba
 	projectChat().click();
 	snapshot.set(catalog(active, 'Research'), undefined);
 	assertCurrent(projectChat());
-	assert.equal(projectChat().dataset.sessionState, 'needsInput');
+	assert.equal(rowStatus(projectChat()), 'needsInput');
 	snapshot.set(catalog({ ...active, pinned: true }, 'Research'), undefined);
 	const pinned = list.domNode.querySelector<HTMLButtonElement>('[data-parent-section="pinned"] .ash-sessions-list-item')!;
 	assert.equal(pinned.textContent, row.title);
@@ -1190,18 +1268,42 @@ test('Chat sidebar updates the session preview and keeps only More in the toolba
 	project().focus();
 	project().click();
 	assert.equal(list.domNode.querySelector('.ash-sessions-list-item[aria-current="page"]'), null);
-	assert.equal(projectStatus(project()), 'Question');
-	snapshot.set(catalog({ ...active, status: undefined }, 'Research'), undefined);
-	assert.equal(projectStatus(project()), '');
+	assert.equal(headerStatus(project()), 'Question');
+	const live = observableValue<SessionsCatalogRow['status']>('live chat status', undefined);
+	let statusReads = 0;
+	snapshot.set(catalog({ ...active, status: undefined, readStatus: reader => { statusReads++; return live.read(reader); } }, 'Research'), undefined);
+	assert.equal(headerStatus(project()), '');
+	live.set({ state: 'ready', label: 'Unread' });
+	assert.equal(headerStatus(project()), 'Unread');
 	assert.equal(dom.window.document.activeElement, project());
 	project().click();
 	assertCurrent(projectChat());
 	assert.equal(project().getAttribute('aria-expanded'), 'true');
+	statusReads = 0;
+	live.set({ state: 'working', label: 'Working' });
+	assert.equal(statusReads, 1, 'Only the expanded child reads the live status');
+	assert.equal(headerStatus(project()), '');
+	assert.equal(rowStatus(projectChat()), 'working');
+	const pinnedHeader = list.domNode.querySelector<HTMLButtonElement>('[data-section="pinned"] button')!;
+	pinnedHeader.click();
+	assert.equal(project(), null);
+	assert.equal(headerStatus(pinnedHeader), 'Working');
+	statusReads = 0;
+	live.set({ state: 'ready', label: 'Unread' });
+	assert.equal(statusReads, 1);
+	assert.equal(headerStatus(pinnedHeader), 'Unread');
+	pinnedHeader.click();
+	assert.equal(headerStatus(pinnedHeader), '');
+	assert.equal(project().getAttribute('aria-expanded'), 'true');
+	assert.equal(rowStatus(projectChat()), 'ready');
 	const filed = { ...active, sessionId: 'draft' };
 	const grouped = catalog(filed, 'Research');
 	snapshot.set({ ...grouped, sections: [...grouped.sections, { key: 'group:writing', rows: [filed], projects: [] }] }, undefined);
 	const headings = () => Array.from(list.domNode.querySelectorAll('[data-section] > h3'), heading => heading.textContent);
 	assert.deepEqual(headings(), ['Pinned', 'Research', 'Writing', 'Ungrouped']);
+	statusReads = 0;
+	live.set(undefined);
+	assert.equal(statusReads, 0, 'The previous conversation is no longer observed');
 	assert.equal(child(), null);
 	const inGroup = () => list.domNode.querySelector<HTMLButtonElement>('[data-parent-section="group:writing"] .ash-sessions-list-item')!;
 	assertCurrent(inGroup());
@@ -1288,7 +1390,10 @@ test('Chat groups revisions into their original conversation and only shows expl
 			{ threadId: 'edit', origin: { type: 'rewind', parentThreadId: 'chat', parentSequence: 1, beforeTurnId: 'turn' }, status: 'active' },
 			{ threadId: 'retry', origin: { type: 'rewind', parentThreadId: 'edit', parentSequence: 2, beforeTurnId: 'edited' }, status: 'active' },
 			{ threadId: 'fork', origin: { type: 'fork', parentThreadId: 'edit', parentSequence: 2 }, status: 'active' },
-			{ threadId: 'fork-edit', origin: { type: 'rewind', parentThreadId: 'fork', parentSequence: 2, beforeTurnId: 'fork-turn' }, status: 'active' },
+			{
+				threadId: 'fork-edit', origin: { type: 'rewind', parentThreadId: 'fork', parentSequence: 2, beforeTurnId: 'fork-turn' }, status: 'active',
+				management: { status: 'working', statusChangedAtUnixMs: 10 }
+			},
 			{ threadId: 'archived', origin: { type: 'fork', parentThreadId: 'chat', parentSequence: 1 }, status: 'archived' },
 			{ threadId: 'saved', origin: { type: 'rewind', parentThreadId: 'archived', parentSequence: 3, beforeTurnId: 'other' }, status: 'active' },
 		],
@@ -1309,6 +1414,8 @@ test('Chat groups revisions into their original conversation and only shows expl
 	assert.equal(entries.length, 1);
 	assert.equal(root.rootThreadId, 'chat');
 	assert.equal(root.forkTarget?.threadId, 'retry');
+	assert.equal(root.readStatus?.(undefined)?.state, 'idle');
+	assert.equal(forkEntries[0].readStatus?.(undefined)?.state, 'working');
 	assert.equal(root.selected, true);
 	assert.deepEqual(forkEntries.map(row => row.forkTarget?.threadId), ['fork-edit', 'saved']);
 	const [fork, saved] = forkEntries;
@@ -1321,6 +1428,71 @@ test('Chat groups revisions into their original conversation and only shows expl
 	await fork.forkSource!.open!(signal);
 	await saved.open(signal);
 	assert.deepEqual(opened, ['retry', 'fork-edit', 'edit', 'saved']);
+});
+
+test('Collapsed sections follow hidden subgroups and forks, releasing their aggregate when expanded', () => {
+	const dom = new JSDOM('<!doctype html><body></body>', { url: 'https://ash.test' });
+	using domLifetime = toDisposable(() => dom.window.close());
+	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'section-status', flushInterval: 0 });
+	const groups = {
+		...emptyGroups, getGroups: () => [
+			{ sectionId: 'parent', name: 'Parent', sessionIds: ['running'] },
+			{ sectionId: 'child', name: 'Child', parentId: 'parent', sessionIds: ['root'] },
+		]
+	} as unknown as ISessionGroupsService;
+	const row = (id: string): SessionsCatalogRow => ({ id, title: id, selected: false, organization: () => undefined, open() { } });
+	let forkReads = 0;
+	const status = observableValue<SessionsCatalogRow['status']>('fork', { state: 'ready', label: 'Unread' });
+	const fork: SessionsCatalogRow = {
+		...row('branch'), forkSource: { id: 'root', title: 'root' },
+		readStatus: reader => { forkReads++; return status.read(reader); },
+	};
+	const snapshot = constObservable<SessionsCatalogSnapshot>({
+		sections: [
+			{ key: 'group:parent', rows: [{ ...row('running'), status: { state: 'working', label: 'Working' } }], projects: [] },
+			{ key: 'group:child', rows: [row('root')], projects: [] },
+			{ key: 'recent', rows: [{ ...row('other'), status: { state: 'failed', label: 'Failed' } }], projects: [] },
+		],
+		forkEntries: [fork], loading: false,
+	});
+	const management = { ...testSessionLookup, pendingArchives: noPendingArchives, sessions: [], untitledSessions: [], state: 'ready', onDidChange: Event.None } as unknown as ISessionsManagementService;
+	const view = { ...testSessionPanes({}), onDidChange: Event.None } as unknown as ISessionsService;
+	const github = { onDidChange: Event.None, getSessionPullRequests: () => [] } as unknown as IGitHubService;
+	using list = new TestSessionsList(dom.window.document.body, 'Sessions', {
+		catalog: { snapshot, loadMore() { } }, accessibility: chatCatalogAccessibility,
+	}, management, view, github, groups, storage, emptyProjects, listCommands, listContextMenus, listCustomViews, listMenus, listNotifications,
+		new SessionsListModelService(storage), new SessionSectionOrderService(storage), noAttention, listDialogs, listLog, projectPreferences);
+	const header = (key: string) => list.domNode.querySelector<HTMLButtonElement>(`[data-section="${key}"] .ash-sessions-list-section-toggle`)!;
+	const parent = header('group:parent');
+	const child = () => header('group:child');
+	const recent = () => header('recent');
+	recent().click();
+	assert.equal(headerStatus(recent()), 'Failed');
+	child().click();
+	assert.equal(headerStatus(child()), 'Unread');
+	assert.equal(headerStatus(parent), '');
+	parent.click();
+	assert.equal(child(), null);
+	assert.equal(headerStatus(parent), 'Unread');
+	forkReads = 0;
+	status.set({ state: 'needsInput', label: 'Needs input' });
+	assert.equal(forkReads, 1);
+	assert.equal(headerStatus(parent), 'Needs input');
+	status.set(undefined);
+	assert.equal(headerStatus(parent), 'Working');
+	assert.equal(rowStatus(parent), 'working');
+	assert.equal(parent.closest('.ash-sessions-list-section')!.querySelectorAll('[data-session-state]').length, 1);
+	parent.click();
+	assert.equal(headerStatus(parent), '');
+	assert.equal(child().getAttribute('aria-expanded'), 'false');
+	assert.equal(rowStatus(child()), undefined);
+	child().click();
+	forkReads = 0;
+	status.set({ state: 'ready', label: 'Unread' });
+	assert.equal(forkReads, 1, 'Only the visible fork reads its own status');
+	assert.equal(headerStatus(parent), '');
+	assert.equal(headerStatus(child()), '');
+	assert.equal(headerStatus(recent()), 'Failed');
 });
 
 test('Conversation branches expand independently and keep their state through refresh', () => {
@@ -1338,7 +1510,8 @@ test('Conversation branches expand independently and keep their state through re
 	});
 	const first = row('first', 'First root');
 	const firstChild: SessionsCatalogRow = { ...row('first-child', 'First branch', first), status: { label: '进行中', state: 'working' } };
-	const nested: SessionsCatalogRow = { ...row('nested', 'Nested branch', firstChild), status: { label: '需要回应', state: 'needsInput' } };
+	const nestedStatus = observableValue<SessionsCatalogRow['status']>('nested status', { label: '需要回应', state: 'needsInput' });
+	const nested: SessionsCatalogRow = { ...row('nested', 'Nested branch', firstChild), readStatus: reader => nestedStatus.read(reader) };
 	const second = row('second', 'Second root');
 	const secondChild = row('second-child', 'Second branch', second);
 	const snapshot = observableValue<SessionsCatalogSnapshot>('testCatalogForks', {
@@ -1370,7 +1543,14 @@ test('Conversation branches expand independently and keep their state through re
 	assert.equal(branch(list, first.id)?.getAttribute('aria-expanded'), 'false');
 	assert.equal(item(list, shortcut(first, firstChild)), undefined);
 	assert.equal(title().getAttribute('aria-label'), 'First root. 需要回应');
-	assert.equal(title().dataset.sessionState, 'needsInput');
+	assert.equal(rowStatus(title()), 'needsInput');
+	nestedStatus.set({ state: 'ready', label: 'Unread' });
+	assert.equal(rowStatus(title()), 'ready');
+	assert.equal(title().getAttribute('aria-label'), 'First root. Unread');
+	nestedStatus.set(undefined);
+	assert.equal(rowStatus(title()), 'working');
+	nestedStatus.set({ label: '需要回应', state: 'needsInput' });
+	assert.equal(rowStatus(title()), 'needsInput');
 	press(title(), 'ArrowRight');
 	assert.equal(branch(list, first.id)?.getAttribute('aria-expanded'), 'true');
 	assert.equal(title().getAttribute('aria-label'), 'First root');
@@ -1495,7 +1675,7 @@ test('Chat restores focus to a fork draft across refreshes and opens it from ano
 	assert.equal(refreshed[0].closest('.ash-tree-row')?.getAttribute('aria-label'), 'Renamed (draft)');
 	assert.equal(dom.window.document.activeElement, buttons[0]);
 	assert.equal(refreshed[0].textContent, 'Renamed (draft)');
-	assert.equal(refreshed[0].hasAttribute('data-session-state'), false);
+	assert.equal(rowStatus(refreshed[0]), undefined);
 	const state = list.getViewState();
 	assert.equal(state.focus, 'untitled:first');
 	refreshed[1].focus();

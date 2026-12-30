@@ -435,7 +435,6 @@
     "sessions.list.emptySessionGroup": "拖动或移动会话到这里",
     "sessions.list.ungrouped": "未分组",
     "sessions.list.projectsAndGroups": "项目和自定义分组",
-    "sessions.list.openProject": "打开项目",
     "sessions.list.groupFlat": "不分组",
     "sessions.list.menuShortcutHelp": "在聊天或会话上按 Shift+F10 打开菜单。菜单获得焦点后，可使用操作旁显示的按键。按 P 置顶或取消置顶，按 R 重命名，按 A 归档，按 {0} 打开删除确认框。",
     "sessions.list.groupingHelp": "按 Tab 可到达首个常规分组右侧的「分组和排序」。分组方式可选项目和自定义分组、状态、仓库、环境或不分组。侧栏只显示置顶的项目。取消置顶后，会话按当前分组方式显示，项目归属不变。自定义分组优先于置顶项目。不分组时，其余会话显示在「最近」中。排序方式控制组内会话顺序。聊天和 Code 分别记住这些选择。菜单还提供展开或收起所有项目以及创建项目等可用操作。重置筛选器后，可在通知中撤销。",

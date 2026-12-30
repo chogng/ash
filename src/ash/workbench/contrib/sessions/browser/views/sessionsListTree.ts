@@ -1,14 +1,13 @@
 import { addDisposableListener, isHTMLElement } from '../../../../../base/browser/dom.js';
 import type { ListDragOverEffectPosition, ListDragTargetSector } from '../../../../../base/browser/ui/list/list.js';
-import type { IListStyles } from '../../../../../base/browser/ui/list/listWidget.js';
 import type { ObjectTreeElement, ObjectTreeNode } from '../../../../../base/browser/ui/tree/objectTreeModel.js';
 import type { IAction } from '../../../../../base/common/actions.js';
 import type { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { WorkbenchObjectTree } from '../../../../../platform/list/browser/listService.js';
-import { defaultListStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import type { ISessionSectionOrderService } from '../../../../services/sessions/browser/sessionSectionOrderService.js';
 import { LocalChatSessionUri } from '../../../chat/common/model/chatUri.js';
 import { sessionPointerDrag } from '../dnd.js';
+import { sidebarListStyles } from '../parts/sidebar/sidebarStyles.js';
 import { getSessionGroupIdOfSection, getSessionGroupSectionId, type ISessionGroupsService, type ISessionGroupPlacement, type SessionGroupTree } from '../sessionGroupsService.js';
 import type { ISessionsListModelService, ISessionsListTreeNode, SessionsListMode } from '../sessionsListModelService.js';
 import { sessionOrderActions } from './sessionsListActions.js';
@@ -26,10 +25,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 	get currentId(): string | undefined { return this.currentRow; }
 	private groupTree?: SessionGroupTree;
 
-	constructor(container: HTMLElement, title: string, configurationService: IConfigurationService, private readonly renderedRows: SessionsListRenderedRows, optionsForRows: {
-		readonly trackSelection: boolean;
-		readonly styles?: IListStyles;
-	}, private readonly order: {
+	constructor(container: HTMLElement, title: string, configurationService: IConfigurationService, private readonly renderedRows: SessionsListRenderedRows, private readonly order: {
 		readonly model: ISessionsListModelService;
 		readonly sections: ISessionSectionOrderService;
 		readonly groups: ISessionGroupsService;
@@ -69,12 +65,7 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 		super(container, {
 			configurationService,
 			ariaLabel: title,
-			styles: optionsForRows.styles ?? {
-				...defaultListStyles,
-				listHoverBackground: 'transparent',
-				listActiveSelectionBackground: 'transparent',
-				listInactiveSelectionBackground: 'transparent',
-			},
+			styles: sidebarListStyles,
 			modelOptions: { identityProvider: { getId: element => element.id }, preserveCollapseStateByIdentity: false },
 			indent: 0,
 			defaultIndent: 0,
@@ -103,7 +94,10 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 					? this.groupDrop(source, target, sector, dragOptions.onError)
 					: dnd.resolveDrop(source, target, sector),
 			},
-			rowClassName: element => element.section === undefined ? undefined : 'ash-sessions-list-section-row',
+			rowClassName: element => {
+				if (element.section !== undefined) return 'ash-sessions-list-section-row';
+				if (element.parentProjectId && element.kind !== 'showMore') return 'ash-sessions-list-project-member';
+			},
 			renderTwistie: (element, state) => {
 				renderedRows.get(element.id)?.renderCollapse(!state.expanded, state.collapsible);
 			},
@@ -112,12 +106,10 @@ export class SessionsListTree extends WorkbenchObjectTree<SessionListElement> {
 			this.element.classList.add('ash-sessions-list-virtual');
 			projectMotion = this._register(new SessionsListProjectMotion(this));
 		}
-		if (optionsForRows.trackSelection) {
-			this._register(this.onDidChangeSelection(({ browserEvent }) => {
-				if (browserEvent) this.syncSelection();
-			}));
-			this._register(this.onDidChangeCollapseState(() => this.syncSelection()));
-		}
+		this._register(this.onDidChangeSelection(({ browserEvent }) => {
+			if (browserEvent) this.syncSelection();
+		}));
+		this._register(this.onDidChangeCollapseState(() => this.syncSelection()));
 		this.element.classList.add('ash-sessions-list-tree');
 		this.element.tabIndex = -1;
 		// The shared tree owns the indent outside the conversation button.

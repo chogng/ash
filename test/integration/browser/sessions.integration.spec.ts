@@ -3,7 +3,7 @@ import { customizeSidebar } from '../../automation/sidebar.js';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { Editor } from '../../automation/editor.js';
 import { QuickAccess } from '../../automation/quickaccess.js';
-import { StorageTarget } from '../../../src/ash/platform/storage/common/storage.js';
+import type { StorageTarget } from '../../../src/ash/platform/storage/common/storage.js';
 
 const runtimeErrors = new WeakMap<Page, string[]>();
 const sessionPane = '.ash-session-pane > [role="region"]';
@@ -840,7 +840,7 @@ test('startup ignores retired draft keys and preserves a current draft', async (
 				},
 			}),
 		);
-	}, StorageTarget.MACHINE);
+	}, 'machine' satisfies `${StorageTarget.MACHINE}`);
 	await page.evaluate(() => window.ashSessionsIntegration.disposeAndCheckErrorHandler());
 	await page.reload();
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -1626,14 +1626,15 @@ for (const locale of ['en', 'zh-CN'])
 		await expect(page.locator('[data-part="sidebar"]').getByRole('button', { name: chinese ? '分组和排序' : 'Group and sort', exact: true })).toBeVisible();
 		const projectToggle = projects.locator(':scope > h3 button');
 		const projectChevron = projectToggle.locator('.ash-sessions-list-section-chevron');
-		await expect(projectChevron.locator('.ash-icon:visible')).toHaveCSS('font-size', '12px');
-		await expect(projectChevron).toHaveCSS('visibility', 'visible');
+		await expect(projectChevron).toBeHidden();
 		await projectToggle.hover();
-		await expect(projectChevron).toHaveCSS('visibility', 'visible');
+		await expect(projectChevron.locator('.ash-icon:visible')).toHaveCSS('font-size', '16px');
 		await page.mouse.move(0, 0);
 		const codeProject = list.getByRole('button', { name: 'Search project fixture', exact: true });
 		const projectRows = list.locator('[data-parent-project-id=search-project]');
-		const taskA = projectRows.getByRole('button', { name: 'Task from Host A', exact: true });
+		const taskRow = projectRows.filter({ hasText: 'Task from Host A' });
+		const taskA = taskRow.getByRole('button', { name: 'Task from Host A', exact: true });
+		const taskStatus = taskRow.locator('.ash-sessions-list-status');
 		await expect(taskA).toBeVisible();
 		await expect(codeProject).toBeVisible();
 		await projectToggle.focus();
@@ -1647,7 +1648,7 @@ for (const locale of ['en', 'zh-CN'])
 		await projectToggle.press('ArrowRight');
 		await expect(codeProject).toBeVisible();
 		await expect(taskA).toBeVisible();
-		await expect(taskA).toHaveAttribute('data-session-state', 'idle');
+		await expect(taskStatus).toHaveAttribute('data-session-state', 'idle');
 		await taskA.click();
 		await expect
 			.poll(() =>
@@ -1697,7 +1698,7 @@ for (const locale of ['en', 'zh-CN'])
 					);
 				}),
 			).toBe(true);
-			await expect(taskA).toHaveAttribute('data-session-state', 'idle');
+			await expect(taskStatus).toHaveAttribute('data-session-state', 'idle');
 		}
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-light'));
 		await page.screenshot({ path: testInfo.outputPath(`sidebar-code-groups-${locale}.png`) });
@@ -1723,7 +1724,11 @@ for (const locale of ['en', 'zh-CN'])
 		await chatMode.click();
 		await expect(taskA).toHaveCount(0);
 		await chatProject.press('Shift+F10');
-		await page.getByRole('menuitem', { name: chinese ? '打开项目' : 'Open project', exact: true }).click();
+		await expect(page.getByRole('menuitem', { name: chinese ? '取消置顶' : 'Unpin', exact: true })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: chinese ? '打开项目' : 'Open project', exact: true })).toHaveCount(0);
+		await page.keyboard.press('Escape');
+		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+		await page.locator('.ash-projects-view').getByRole('button', { name: 'Search project fixture', exact: true }).click();
 		await expect(page.locator('.ash-projects')).toHaveAccessibleName('Search project fixture');
 	});
 

@@ -46,7 +46,11 @@
 	--ash-list-row-inset-start: var(--ash-sessions-sidebar-row-inset);
 	--ash-list-row-inset-end: var(--ash-sessions-sidebar-row-inset);
 	--ash-list-row-padding-end: 0px;
-	/* Section actions and Code conversation rows reserve their own track space. */
+	/* All three row types share the last action column, clear of the scrollbar. */
+	--sessions-row-action-inset: max(
+		var(--ash-spacing-size40),
+		calc(var(--ash-list-scrollbar-inset) - var(--ash-list-row-inset-end))
+	);
 	--ash-list-row-scrollbar-overlap: 0px;
 }
 
@@ -56,25 +60,33 @@
 	display: none;
 }
 
-.ash-sessions-list-tree
-	.ash-tree-row:has([data-parent-project-id])
+.ash-sessions-list-tree .ash-sessions-list-project-member {
 	.ash-tree-indent-guide:nth-last-child(
 		1 of [data-tree-parent-id^="section:"]
 	) {
-	display: block;
-	width: var(--ash-spacing-size120);
-	flex-basis: var(--ash-spacing-size120);
-}
+		display: block;
+		width: var(--ash-spacing-size120);
+		flex-basis: var(--ash-spacing-size120);
+	}
 
-.ash-sessions-list-tree
-	.ash-tree-row:has([data-parent-project-id])
 	.ash-tree-indent {
-	/* Center the guide on the sidebar navigation icons, including the button border. */
-	left: auto;
-	inset-block-start: calc(-1 * var(--ash-spacing-size20));
-	inset-inline-start: calc(
-		var(--ash-strokeThickness) + var(--ash-sessions-sidebar-row-height) / 2
-	);
+		/* Center the guide on the sidebar navigation icons, including the button border. */
+		left: auto;
+		inset-inline-start: calc(
+			var(--ash-strokeThickness) +
+				var(--ash-sessions-sidebar-row-height) / 2
+		);
+	}
+
+	/* A project header separates each run of members. Bridge only gaps inside the run. */
+	&:has(+ .ash-sessions-list-project-member) {
+		overflow: clip;
+		overflow-clip-margin: var(--sessions-row-gap);
+
+		.ash-tree-indent {
+			inset-block-end: calc(-1 * var(--sessions-row-gap));
+		}
+	}
 }
 
 .ash-sessions-list-tree .ash-tree-contents {
@@ -176,11 +188,15 @@
 .ash-sessions-list-item {
 	width: 100%;
 	display: flex;
+	gap: var(--ash-spacing-size40);
 	min-width: 0;
 	min-height: var(--ash-sessions-sidebar-row-height);
 	align-items: center;
-	padding-block: var(--ash-spacing-size40);
-	padding-inline: var(--ash-spacing-size80) var(--ash-spacing-size120);
+	padding-block: var(
+		--ash-sessions-sidebar-item-inset,
+		var(--ash-spacing-size40)
+	);
+	padding-inline: var(--ash-spacing-size100) 0;
 	border: 0;
 	border-radius: var(
 		--ash-sessions-sidebar-row-radius,
@@ -193,12 +209,30 @@
 	text-align: start;
 }
 
-.ash-sessions-list-item::before {
-	margin-inline: var(--ash-spacing-size60) var(--ash-spacing-size160);
+.ash-sessions-list-leading {
+	display: grid;
+	place-items: center;
+	flex: none;
+
+	&:empty {
+		display: none;
+	}
+
+	> * {
+		grid-area: 1 / 1;
+	}
+}
+
+.ash-sessions-list-content {
+	display: flex;
+	align-items: center;
+	gap: inherit;
+	flex: 1 1 auto;
+	min-width: 0;
 }
 
 .ash-sessions-list-label {
-	flex: 1;
+	flex: 1 1 auto;
 }
 
 .ash-sessions-list-label,
@@ -300,33 +334,9 @@
 	}
 }
 
-.ash-sessions-list[data-mode="chat"]:not(.ash-chat-navigation)
-	.ash-sessions-list-row:where(
-		:hover,
-		:focus-within,
-		.ash-context-menu-target,
-		.selected
-	) {
-	background: var(--sessions-row-background);
-}
-
-.ash-high-contrast
-	.ash-sessions-list[data-mode="chat"]:not(.ash-chat-navigation)
-	.ash-sessions-list-row.selected {
-	outline: var(--ash-strokeThickness) solid var(--ash-contrastBorder);
-}
-
 .ash-sessions-list-item:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
-}
-
-@media (forced-colors: active) {
-	.ash-sessions-list-row.selected
-		> .ash-sessions-list-item:not(:focus-visible) {
-		outline: 2px solid Highlight;
-		outline-offset: -2px;
-	}
 }
 
 .ash-sessions-list-section-row:not(:has(.ash-sessions-list-project-row)) {
@@ -343,19 +353,22 @@
 .ash-sessions-list-section {
 	min-width: 0;
 	flex: 1 1 auto;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	padding-inline-end: var(--sessions-row-action-inset);
 	color: var(--ash-foreground);
 	font-size: var(--ash-fontSize-label1);
 }
 
 .ash-sessions-list-section-heading {
+	min-width: 0;
 	margin: 0;
 	font: inherit;
 }
 
-.ash-sessions-list-section:has(> .ash-sessions-list-section-description) {
-	display: grid;
-	grid-template-columns: minmax(0, 1fr) auto;
-	row-gap: 0;
+.ash-sessions-list-section-static .ash-sessions-list-section-chevron {
+	display: none;
 }
 
 .ash-sessions-list-section-description {
@@ -384,7 +397,7 @@
 	min-width: 0;
 	min-height: var(--ash-sessions-sidebar-row-height);
 	padding-block: var(--ash-spacing-size40);
-	padding-inline: var(--ash-spacing-size100) var(--ash-spacing-size80);
+	padding-inline: var(--ash-spacing-size100) 0;
 	border: 0;
 	border-radius: var(
 		--ash-sessions-sidebar-row-radius,
@@ -414,7 +427,7 @@
 	height: var(--ash-lxiconFontSize);
 }
 
-.ash-sessions-list-section-chevron > .ash-icon {
+.ash-sessions-list-content > .ash-sessions-list-section-chevron > .ash-icon {
 	translate: 0 1px;
 }
 
@@ -423,61 +436,68 @@
 	display: none;
 }
 
-:is(.ash-sessions-list-section-with-actions, .ash-sessions-list-project-row) {
-	display: flex;
-	align-items: center;
-	gap: var(--ash-spacing-size40);
-	line-height: var(--ash-list-rowHeight);
-	/* Keep the last action outside the scroll track in either scroll host. */
-	padding-inline-end: var(--sessions-row-action-inset);
-	--sessions-row-action-inset: max(
-		var(--ash-spacing-size40),
-		calc(
-			var(--ash-scrollbar-vertical-size, 0px) -
-				var(
-					--ash-list-row-inset-end,
-					var(--ash-sessions-sidebar-row-inset)
-				)
-		)
-	);
-}
-
-:is(.ash-sessions-list-section-with-actions, .ash-sessions-list-project-row)
-	> .ash-sessions-list-section-heading {
-	flex: 1 1 auto;
-	min-width: 0;
+.ash-sessions-list-section-with-actions {
+	column-gap: var(--ash-spacing-size40);
 }
 
 @media (hover: hover) {
-	.ash-sessions-list-section-with-actions > .ash-sessions-list-more {
-		opacity: 0;
-		pointer-events: none;
-	}
-
-	.ash-sessions-list-tree
-		.ash-tree-row:is(:hover, :has(:focus-visible))
-		.ash-sessions-list-more,
-	.ash-sessions-list-more.ash-toolbar-menu-visible {
-		opacity: 1;
-		pointer-events: auto;
+	/* A hidden project toolbar only needs the width of the status at rest. */
+	.ash-tree-row:not(:hover, :has(:focus-visible))
+		.ash-sessions-list-project-row:not(
+			.ash-context-menu-target,
+			:has(.ash-toolbar-menu-visible)
+		)
+		.ash-sessions-list-trailing:has(> .ash-sessions-list-status)
+		> .ash-sessions-list-actions {
+		position: absolute;
+		inset-inline-end: 0;
 	}
 }
 
-.ash-sessions-list-section-with-actions > .ash-sessions-list-section-static,
-.ash-sessions-list-section-with-actions
-	> .ash-sessions-list-section-heading
-	> .ash-sessions-list-section-toggle {
-	padding-inline-end: 0;
-}
-
-/* Project names follow the item column and type, with the group disclosure after the label. */
 .ash-sessions-list-project-row {
 	:is(.ash-sessions-list-section-toggle, .ash-sessions-list-section-static) {
 		padding-inline-start: var(--ash-spacing-size80);
 	}
 
+	.ash-sessions-list-section-toggle[aria-expanded] {
+		cursor: pointer;
+	}
+}
+
+/* The project icon, Tree disclosure and loading spinner share one fixed slot. */
+.ash-sessions-list-project-icon {
+	margin-inline-end: var(--ash-spacing-size20);
+
+	.ash-sessions-list-section-chevron {
+		--ash-icon-font-size: var(--ash-lxiconFontSize);
+		place-content: center;
+	}
+
+	.loading > .ash-icon {
+		display: none;
+	}
+}
+
+.ash-sessions-list-section-toggle:not([aria-expanded])
+	.ash-sessions-list-project-icon
+	.ash-sessions-list-section-chevron,
+.ash-sessions-list-section-toggle[aria-expanded]
+	.ash-sessions-list-project-icon
 	.ash-sessions-list-appearance-icon {
-		margin-inline-end: var(--ash-spacing-size20);
+	visibility: hidden;
+}
+
+@media (hover: hover) {
+	.ash-tree-row:not(:hover, :has(:focus-visible))
+		.ash-sessions-list-section-toggle[aria-expanded]:not([aria-busy="true"])
+		.ash-sessions-list-project-icon {
+		.ash-sessions-list-section-chevron {
+			visibility: hidden;
+		}
+
+		.ash-sessions-list-appearance-icon {
+			visibility: visible;
+		}
 	}
 }
 
@@ -494,41 +514,14 @@
 	font-size: inherit;
 }
 
-.ash-sessions-list-section-toggle:not([aria-expanded])
-	.ash-sessions-list-project-icon,
-.ash-sessions-list-project-icon.loading > .ash-icon {
-	display: none;
-}
-
 .ash-sessions-list-row {
 	position: relative;
 	min-width: 0;
 	--sessions-fork-depth: 0;
-	--sessions-row-background: var(--ash-sideBar-background);
 }
 
-.ash-sessions-list-row:hover,
-.ash-sessions-list-row:focus-within,
-.ash-sessions-list-row.ash-context-menu-target {
-	--sessions-row-background: var(
-		--ash-sidebar-hover-background,
-		var(--ash-list-hoverBackground)
-	);
-}
-
-.ash-sessions-list-row.selected {
-	--sessions-row-background: var(
-		--ash-sidebar-selection-background,
-		var(--ash-list-inactiveSelectionBackground)
-	);
-}
-
-.ash-sessions-list:is([data-mode="code"], .ash-chat-navigation)
-	.ash-tree-row:not(.ash-sessions-list-section-row) {
-	padding-inline-end: max(
-		var(--ash-sessions-sidebar-item-inset),
-		calc(var(--ash-list-scrollbar-inset) - var(--ash-list-row-inset-end))
-	);
+.ash-sessions-list-tree .ash-tree-row:not(.ash-sessions-list-section-row) {
+	padding-inline-end: var(--sessions-row-action-inset);
 }
 
 .ash-sessions-list .ash-sessions-list-row {
@@ -544,19 +537,29 @@
 
 /* The title button remains the full row target underneath the passive indicator. */
 .ash-sessions-list-row > .ash-sessions-list-item,
-.ash-sessions-list-trailing {
+.ash-sessions-list-row > .ash-sessions-list-trailing {
 	grid-area: 1 / 1;
 }
 
 .ash-sessions-list-trailing {
+	position: relative;
 	display: grid;
 	justify-self: end;
 	place-items: center;
 	pointer-events: none;
 }
 
-/* Optional details and the branch toggle occupy tracks before the fixed More cell. */
-.ash-sessions-list-trailing > .ash-sessions-list-actions,
+/* All row types overlay actions on the last status cell, after any persistent controls. */
+.ash-sessions-list-trailing
+	> :is(
+		.ash-sessions-list-actions,
+		.ash-sessions-list-more,
+		.ash-sessions-list-status
+	) {
+	grid-area: 1 / 4;
+	justify-self: end;
+}
+
 .ash-sessions-list-trailing > .ash-sessions-list-detail {
 	grid-area: 1 / 3;
 }
@@ -583,70 +586,21 @@
 	pointer-events: auto;
 }
 
-.ash-sessions-list-trailing:has(> .ash-session-scheduled-indicator):not(
-		:has(> .ash-sessions-list-detail, > .ash-sessions-list-branch-toggle)
-	)
-	> .ash-sessions-list-actions {
-	inline-size: calc(
-		var(--sessions-row-actions-visible, 0) * var(--ash-toolbar-actionSize)
-	);
-}
-
-.ash-sessions-list:is([data-mode="code"], .ash-chat-navigation)
-	.ash-sessions-list-item {
-	/* The tree row reserves the trailing inset, even when the toolbar is hidden. */
-	padding-block: var(--ash-sessions-sidebar-item-inset);
-	padding-inline-end: 0;
-}
-
 .ash-sessions-list-row[data-parent-project-id] > .ash-sessions-list-item {
 	padding-inline-start: var(--ash-sessions-sidebar-item-inset);
 }
 
-.ash-sessions-list-row[data-thread-depth] > .ash-sessions-list-item::before {
+.ash-sessions-list-row[data-thread-depth] .ash-sessions-list-label {
 	margin-inline-start: calc(
-		var(--ash-spacing-size60) + var(--sessions-fork-depth) *
-			var(--ash-spacing-size120)
+		var(--sessions-fork-depth) * var(--ash-spacing-size120)
 	);
 }
 
-.ash-sessions-list-project-status {
-	display: grid;
-	place-items: center;
-	flex: none;
-	width: var(--ash-toolbar-actionSize);
-	height: var(--ash-toolbar-actionSize);
-	color: var(--ash-foreground);
+.ash-sessions-list-row .ash-sessions-list-title-viewport {
+	margin-inline-end: var(--sessions-row-actions-space, 0px);
 }
 
-/* Project commands and the list menu share one line. */
-.ash-sessions-list-project-row > .ash-sessions-list-actions {
-	flex: none;
-}
-
-.ash-sessions-list-trailing {
-	margin-inline-end: var(--ash-sessions-sidebar-item-inset);
-}
-
-@container not style(--ash-motion: reduced) {
-	.ash-sessions-list-detail,
-	.ash-sessions-list-actions {
-		transition: opacity var(--ash-animation-durationFast) ease-out;
-	}
-}
-
-.ash-sessions-list-row:has(
-		.ash-sessions-list-detail,
-		.ash-sessions-list-branch-toggle,
-		.ash-session-scheduled-indicator
-	)
-	.ash-sessions-list-title-viewport {
-	margin-inline-end: max(
-		calc(var(--ash-toolbar-actionSize) + var(--ash-spacing-size40)),
-		var(--sessions-row-actions-space, 0px)
-	);
-}
-
+.ash-sessions-list-status,
 .ash-sessions-list-detail {
 	display: grid;
 	place-items: center;
@@ -655,12 +609,8 @@
 	pointer-events: none;
 }
 
-.ash-sessions-list-trailing:has(> .ash-sessions-list-actions:not([hidden]))
-	> .ash-sessions-list-detail {
-	opacity: calc(1 - var(--sessions-row-actions-visible, 0));
-}
-
-.ash-sessions-list-actions {
+.ash-sessions-list-actions,
+.ash-sessions-list-more {
 	opacity: var(--sessions-row-actions-visible, 0);
 	pointer-events: none;
 }
@@ -673,50 +623,54 @@
 	display: none;
 }
 
-.ash-sessions-list:is([data-mode="code"], .ash-chat-navigation)
-	.ash-sessions-list-trailing {
-	margin-inline-end: 0;
-}
-
-/* A synthesized hover on touch must not redirect a tap to a hidden More button. */
 @media (hover: hover) {
-	.ash-sessions-list
-		.ash-tree-row:hover
-		:is(.ash-sessions-list-row, .ash-sessions-list-project-row) {
+	.ash-sessions-list-tree
+		.ash-tree-row:is(
+			:hover,
+			:has(
+				:focus-visible,
+				.ash-context-menu-target,
+				.ash-toolbar-menu-visible
+			)
+		) {
 		--sessions-row-actions-visible: 1;
 
-		.ash-sessions-list-actions {
+		:is(.ash-sessions-list-actions, .ash-sessions-list-more) {
 			pointer-events: auto;
 		}
+
+		/* Hide only the visual mark. Its accessible description remains on the button. */
+		.ash-sessions-list-trailing:has(
+				> :is(.ash-sessions-list-more, .ash-sessions-list-actions):not(
+						[hidden]
+					)
+			)
+			> .ash-sessions-list-status {
+			visibility: hidden;
+		}
 	}
-}
 
-:is(.ash-sessions-list-row, .ash-sessions-list-project-row):is(
-	.ash-context-menu-target,
-	:has(:focus-visible)
-) {
-	--sessions-row-actions-visible: 1;
-
-	.ash-sessions-list-actions {
-		pointer-events: auto;
+	/* Fade in on pointer entry only. On exit the status immediately reuses this space. */
+	@container not style(--ash-motion: reduced) {
+		.ash-tree-row:hover .ash-sessions-list-actions:not(:focus-within) {
+			transition: opacity var(--ash-animation-durationFast) ease-out;
+		}
 	}
-}
-
-:is(.ash-sessions-list-row, .ash-sessions-list-project-row):focus-within
-	:is(.ash-sessions-list-actions, .ash-sessions-list-detail) {
-	transition: none;
 }
 
 @media (hover: none) {
-	/* Focus can move before touch release. Wait for selection to change the tap target. */
-	.ash-sessions-list-row.selected,
-	.ash-sessions-list-row:not(:has(.ash-sessions-list-detail)),
-	.ash-sessions-list-project-row {
+	/* With no hover, keep actions beside the status and the dot in the row's tap target. */
+	.ash-sessions-list-tree {
 		--sessions-row-actions-visible: 1;
+	}
 
-		.ash-sessions-list-actions {
-			pointer-events: auto;
-		}
+	.ash-sessions-list-actions,
+	.ash-sessions-list-more {
+		pointer-events: auto;
+	}
+
+	.ash-sessions-list-trailing > .ash-sessions-list-status {
+		grid-column: 5;
 	}
 }
 
@@ -735,19 +689,11 @@
 .ash-sessions-list
 	.ash-sessions-list-project-row.renaming
 	.ash-sessions-list-section-label,
-.ash-sessions-list
-	.renaming
-	> :is(
-		.ash-sessions-list-actions,
-		.ash-sessions-list-trailing,
-		.ash-sessions-list-more
-	) {
+.ash-sessions-list .renaming > .ash-sessions-list-trailing {
 	visibility: hidden;
 }
 
-.ash-sessions-list:is([data-mode="code"], .ash-chat-navigation)
-	.ash-tree-row:not(:hover, .selected)
-	:is(.ash-sessions-list-row, .ash-sessions-list-section).renaming {
+.ash-sessions-list-tree .ash-tree-row:not(:hover, .selected):has(.renaming) {
 	background: var(--ash-sidebar-hover-background);
 }
 
@@ -767,14 +713,7 @@
 }
 
 @media (forced-colors: active) {
-	.ash-sessions-list:is([data-mode="code"], .ash-chat-navigation)
-		.ash-sessions-list-row.selected
-		> .ash-sessions-list-item:not(:focus-visible) {
-		outline: none;
-	}
-
-	.ash-sessions-list:is([data-mode="code"], .ash-chat-navigation)
-		.ash-tree-row.selected {
+	.ash-sessions-list-tree .ash-tree-row.selected {
 		outline-color: Highlight;
 	}
 }

@@ -28,7 +28,7 @@ Workbench [SessionsView](../workbench/contrib/sessions/browser/views/sessionsVie
 | Tree interaction and drop targets                 | `SessionsListTree`                                                                                                                                                       |
 | Desktop contributed projects and paging           | Conversation catalog sources and their projection                                                                                                                        |
 | Row rendering, keyboard focus and scrolling       | Sidebar view and list controls                                                                                                                                           |
-| Session status presentation                       | [SessionStatusIcon](../workbench/contrib/sessions/browser/sessionStatusIcon.ts) for Chat and Code rows, collapsed projects and project Recents                           |
+| Session status presentation                       | [SessionStatusIcon](../workbench/contrib/sessions/browser/sessionStatusIcon.ts) for Chat and Code rows, collapsed containers and project Recents                         |
 
 Desktop Chat and Code each retain a Sessions tree with its own grouping, sorting, row order, and collapse state. Pins and custom-group membership remain attached to their conversation identities. Native Session rows retain their thread hierarchy. Workspace grouping uses the Agent's bound execution directory, which can be a worktree or container for the same Project.
 
@@ -140,9 +140,15 @@ Chat and Code each remember the grouping and sorting choices in the Group and so
 - **Repository** and **Environment** regroup all ordinary conversations. Each value gets a top-level heading. Repository grouping reads metadata through the session's authorized host. Environment grouping uses the saved session execution authority and runtime workspace.
 - **None** collects all ordinary conversations in Recents.
 
-The same conversation state drives the sidebar indicator and Status grouping. Changing the grouping or pinning a conversation preserves its indicator and accessible activity label. A collapsed project or branch can surface a request for input, failure or work in progress from a hidden conversation.
+The same conversation state drives the sidebar indicator and Status grouping. Changing the grouping or pinning a conversation preserves its indicator and accessible activity label.
 
-The [status helpers](../workbench/contrib/sessions/browser/views/sessionsListHelpers.ts) derive individual and aggregate states. Each host passes the resolved state to `SessionStatusIcon` and supplies the accessible label for its row. Reusable hosts reset the indicator when releasing a row or binding a draft.
+The tree owns expansion state. While collapsed, each section, group, project or conversation branch shows one indicator for the highest-priority status in its subtree. Requests for input take precedence over execution failures, failed pull request checks, unread replies and ongoing work, in that order. Idle subtrees show no aggregate. Expanding a container releases its aggregate subscriptions. Visible conversations retain their own status, and any child that stays collapsed continues to summarize its subtree.
+
+In Chat and Code, the [tree](../workbench/contrib/sessions/browser/views/sessionsListTree.ts) paints selection and hover across the full row, including project indentation. The current conversation button exposes `aria-current` independently of keyboard focus.
+
+Sections, projects and conversations share a [row layout](../workbench/contrib/sessions/browser/views/sessionsListRenderers.ts). The primary button contains `leading` for optional icons and `content` for the title and any adjacent disclosure arrow. The separate `trailing` region holds persistent controls, the status indicator and the toolbar. On hover or keyboard focus the toolbar covers the indicator. On touch devices both remain visible.
+
+The [status helpers](../workbench/contrib/sessions/browser/views/sessionsListHelpers.ts) derive individual and aggregate states. The layout renders the resolved state with `SessionStatusIcon` and resets it when releasing a row or binding a draft. The row's accessible status stays on the primary button even while the toolbar covers the indicator.
 
 The focused window records activity seen in the visible conversation, including a detached conversation. This works with the sidebar closed. Reading a reply clears its unread marker. Once no unread reply or pending review remains, the conversation leaves Ready. System notification preferences do not change read state or group placement.
 

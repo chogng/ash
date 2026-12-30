@@ -54,7 +54,7 @@ test('sidebar project menus share actions and retain appearance across window re
 		const read = async (projectId: string) => (await client.request(APP_SERVER_METHODS['project/read'], { projectId })).project;
 		let page = await workbench.openAgentsWindow(target.kind);
 		const header = (name: string) => page.locator('.ash-sessions-list:visible').getByRole('button', { name, exact: true });
-		const expectChatProjectMenu = () => expect(page.getByRole('menu').getByRole('menuitem').locator('.ash-button-label')).toHaveText(['Open project', 'Unpin', 'Rename', 'Edit', 'Archive', 'Delete']);
+		const expectChatProjectMenu = () => expect(page.getByRole('menu').getByRole('menuitem').locator('.ash-button-label')).toHaveText(['Unpin', 'Rename', 'Edit', 'Archive', 'Delete']);
 		const expectCodeProjectMenu = async () => {
 			const menu = page.getByRole('menu');
 			await expect(menu.getByRole('menuitem').locator('.ash-button-label')).toHaveText(['Unpin', 'Rename', 'Edit', 'Manage Bots', 'Archive', 'Delete']);
@@ -342,11 +342,12 @@ test('switching modes preserves local projects and conversations with mode-speci
 		await expect(createProjectAction).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(moreSessionsActions).toBeVisible();
-		const row = chat.locator('[data-parent-section="recent"]').getByRole('button', { name: chatSession.title, exact: true });
+		const chatButton = page.locator('button.ash-sessions-list-item', { hasText: chatSession.title });
+		const row = chat.locator('[data-parent-section="recent"]').locator(chatButton);
 		const firstProject = chat.getByRole('button', { name: first.name, exact: true });
 		const secondProject = chat.getByRole('button', { name: second.name, exact: true });
 		await expect(firstProject).toBeVisible();
-		await expect(chat.locator('[data-parent-section="recent"]').getByRole('button', { name: chatSession.title, exact: true })).toBeVisible();
+		await expect(row).toBeVisible();
 		await expect(chat.getByText('No Project', { exact: true })).toHaveCount(0);
 		await firstProject.press('ArrowRight');
 		await expect(firstProject).not.toHaveAttribute('aria-expanded');
@@ -358,11 +359,10 @@ test('switching modes preserves local projects and conversations with mode-speci
 		await row.dragTo(firstProject);
 		await expect.poll(() => members(first.projectId)).toEqual([chatSession.sessionId]);
 		await expect(firstProject).toHaveAttribute('aria-expanded', 'false');
-		const projectRow = chat.locator(`[data-parent-project="project:${first.projectId}"]`)
-			.getByRole('button', { name: chatSession.title, exact: true });
+		const projectRow = chat.locator(`[data-parent-project="project:${first.projectId}"]`).locator(chatButton);
 		await firstProject.press('ArrowRight');
 		await expect(firstProject).toHaveAttribute('aria-expanded', 'true');
-		await expect(firstProject.locator('.ash-sessions-list-section-chevron')).toBeVisible();
+		await expect(firstProject.locator('[data-ash-icon-id="chevron-down"]')).toBeVisible();
 		await firstProject.press('ArrowLeft');
 		await expect(firstProject).toHaveAttribute('aria-expanded', 'false');
 		await expect(projectRow).toBeHidden();
@@ -380,13 +380,13 @@ test('switching modes preserves local projects and conversations with mode-speci
 		await expect(projectRow).toBeFocused();
 		await projectRow.press('Shift+F10');
 		await page.keyboard.press('p');
-		const pinned = chat.locator('[data-parent-section="pinned"]').getByRole('button', { name: chatSession.title, exact: true });
+		const pinned = chat.locator('[data-parent-section="pinned"]').locator(chatButton);
 		await expect(pinned).toBeVisible();
 		await expect(projectRow).toBeHidden();
 		await pinned.press('Shift+F10');
 		await expectConversationMenu('chat', 'Move to new window', 'Unpin');
 		await page.getByRole('menuitem', { name: 'Unpin', exact: true }).click();
-		await expect(chat.locator('[data-parent-section="pinned"]').getByRole('button', { name: chatSession.title, exact: true })).toHaveCount(0);
+		await expect(pinned).toHaveCount(0);
 		await projectRow.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Change project', exact: true }).press('ArrowRight');
 		const destinations = page.getByRole('menu', { name: 'Change project', exact: true });
@@ -405,7 +405,7 @@ test('switching modes preserves local projects and conversations with mode-speci
 		await grouping('Projects & groups', 'None');
 		await expect(projects).toHaveCount(1);
 		await expect(createProjectAction).toHaveCount(0);
-		await expect(chat.locator('[data-parent-section="recent"]').getByRole('button', { name: chatSession.title, exact: true })).toBeVisible();
+		await expect(row).toBeVisible();
 		await expect(row).toHaveCount(1);
 
 		const codeMode = mode.getByRole('button', { name: 'Code', exact: true });
@@ -497,7 +497,7 @@ test('switching modes preserves local projects and conversations with mode-speci
 
 		await chatMode.click();
 		await secondProject.press('ArrowRight');
-		await chat.locator(`[data-parent-project-id="${second.projectId}"]`).getByRole('button', { name: chatSession.title, exact: true }).click();
+		await chat.locator(`[data-parent-project-id="${second.projectId}"]`).locator(chatButton).click();
 		await expect(titleActions).toHaveAccessibleName(`More chat actions (${chatSession.title})`);
 		await codeMode.click();
 		await expect(titleActions).toHaveAccessibleName(`More session actions (${title})`);
@@ -823,10 +823,11 @@ test.describe('Code project removal in Simplified Chinese', () => {
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			await pinSidebarProject(page, project.projectId, 'zh-CN');
 			const row = page.locator('.ash-sessions-list:visible').getByRole('button', { name, exact: true });
-			await expect(row.locator('.ash-sessions-list-section-chevron')).toBeVisible();
+			await row.hover();
+			await expect(row.locator('[data-ash-icon-id="chevron-down"]')).toBeVisible();
 			for (const { id } of members) {
 				const member = page.locator(`[data-item="session:${id}"][data-parent-project-id="${project.projectId}"]`);
-				await expect(member.locator('.ash-sessions-list-item[data-session-state]')).toBeVisible();
+				await expect(member.locator('.ash-sessions-list-trailing > .ash-sessions-list-status[data-session-state]')).toBeVisible();
 				await expect(member.locator('.ash-sessions-list-item')).toHaveCSS('padding-inline-start', '4px');
 			}
 			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
@@ -1656,9 +1657,16 @@ test('Sessions Projects card navigation and creation are localized in Chinese', 
 	await page.getByRole('menuitem', { name: '置顶', exact: true }).click();
 	const chatProject = chatSidebar.getByRole('button', { name: '资料整理', exact: true });
 	await chatProject.press('ArrowRight');
-	const conversation = chatSidebar.locator('[data-parent-project]').getByRole('button', { name: '资料整理会话', exact: true });
+	const conversation = chatSidebar.locator('[data-parent-project] button.ash-sessions-list-item', { hasText: '资料整理会话' });
 	await expect(conversation).toBeVisible();
+	await chatProject.click();
+	await expect(conversation).toHaveCount(0);
+	await expect(sidebar).toBeVisible();
 	await project.click();
+	await expect(editor).toHaveAccessibleName('资料整理');
+	await chatProject.click();
+	await expect(conversation).toBeVisible();
+	await expect(editor).toHaveAccessibleName('资料整理');
 	await editor.getByRole('tab', { name: '来源', exact: true }).click();
 	await expect(editor.getByText('资料.txt', { exact: true })).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('projects-sidebar-chinese.png') });

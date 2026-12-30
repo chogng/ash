@@ -1,11 +1,13 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
+import { ObjectTree } from '../../../../base/browser/ui/tree/objectTree.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, derived, observableValue } from '../../../../base/common/observable.js';
 import { DomWidget } from '../../../../platform/domWidget/browser/domWidget.js';
 import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createChatPillButton, chatPillsRowClassName } from '../../../browser/chatPills.js';
+import { sidebarListStyles } from '../../../contrib/sessions/browser/parts/sidebar/sidebarStyles.js';
 import { SessionListRowRenderer } from '../../../contrib/sessions/browser/views/sessionsListRenderers.js';
 import { defineComponentFixture, defineThemedFixtureGroup } from './fixtureUtils.js';
 
@@ -31,9 +33,8 @@ class SessionSwitcher extends DomWidget {
 		Object.assign(this.element.style, { display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 'var(--ash-spacing-size80)' });
 		Object.assign(actions.style, { display: 'flex', gap: 'var(--ash-spacing-size40)' });
 		this._register(toDisposable(() => this.element.remove()));
-		for (const session of model.rows) {
+		const rows = model.rows.map(session => {
 			const row = this._register(new SessionListRowRenderer(doc));
-			list.append(row.element);
 			row.setTitle(session.title, session.title);
 			this._register(addDisposableListener(row.button, 'click', () => model.selected.set(session)));
 			this._register(autorun(reader => {
@@ -42,10 +43,21 @@ class SessionSwitcher extends DomWidget {
 			this._register(autorun(reader => {
 				const running = session.running.read(reader);
 				const label = running ? 'Running' : 'Stopped';
-				row.statusIcon.setStatus(running ? 'working' : 'idle');
+				row.setStatus(running ? 'working' : 'idle');
 				row.button.setAttribute('aria-label', session.title + ' · ' + label);
 			}));
-		}
+			return { element: row };
+		});
+		const tree = this._register(new ObjectTree<SessionListRowRenderer>(list, {
+			ariaLabel: 'Sessions', styles: sidebarListStyles, sizing: 'fit-content', indent: 0, defaultIndent: 0,
+			modelOptions: { identityProvider: { getId: row => row.title } },
+			getHeight: () => 32,
+			renderElement: row => row.element,
+		}));
+		tree.element.classList.add('ash-sessions-list-tree');
+		tree.element.tabIndex = -1;
+		tree.setChildren(rows);
+		this._register(autorun(reader => tree.setSelection([model.selected.read(reader).title])));
 		this.input = this._register(new InputBox(composer, {
 			inputBoxStyles: defaultInputBoxStyles, ariaLabel: 'Message', placeholder: 'Write a follow-up', presentation: 'form', flexibleHeight: true, multiline: { sizing: 'auto' },
 		}));

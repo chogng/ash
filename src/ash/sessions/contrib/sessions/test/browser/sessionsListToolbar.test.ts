@@ -20,8 +20,11 @@ suite('Sessions list toolbar', () => {
 			await openSessionsPage(page, 'multiHost&sessionStates&locale=en&sessionMode=' + mode);
 			if (mode === 'code') await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			const list = page.locator('.ash-sessions-list:visible');
-			const items = list.locator('.ash-sessions-list-item');
-			const states = () => items.evaluateAll(rows => rows.map(row => [row.textContent, row.getAttribute('data-session-state')]).sort());
+			const items = list.locator('.ash-sessions-list-row');
+			const states = () => items.evaluateAll(rows => rows.map(row => [
+				row.querySelector('.ash-sessions-list-content')?.textContent,
+				row.querySelector('.ash-sessions-list-status')?.getAttribute('data-session-state'),
+			]).sort());
 			await expect(items).toHaveCount(6);
 			const initial = await states();
 			for (const grouping of ['Repository', 'Environment', 'None', 'Projects & groups', 'Status']) {
@@ -30,26 +33,58 @@ suite('Sessions list toolbar', () => {
 			}
 			const headings = list.getByRole('heading', { level: 3 });
 			await expect(headings).toHaveText(['Needs Attention', 'Working', 'Ready', 'Idle']);
-			const actionable = list.locator('[data-parent-section="grouping:status:needsInput"] .ash-sessions-list-item');
+			const actionable = list.locator('[data-parent-section="grouping:status:needsInput"].ash-sessions-list-row');
 			await expect(actionable).toHaveCount(2);
-			await expect(actionable.filter({ hasText: 'Task from Host B' })).toHaveAttribute('data-session-state', 'needsInput');
-			await expect(actionable.filter({ hasText: 'Session failed' })).toHaveAttribute('data-session-state', 'failed');
-			const working = list.locator('.ash-sessions-list-item[data-session-state="working"]');
+			await expect(actionable.filter({ hasText: 'Task from Host B' }).locator('.ash-sessions-list-status')).toHaveAttribute('data-session-state', 'needsInput');
+			await expect(actionable.filter({ hasText: 'Session failed' }).locator('.ash-sessions-list-status')).toHaveAttribute('data-session-state', 'failed');
+			const working = list.locator('.ash-sessions-list-row .ash-sessions-list-status[data-session-state="working"]');
 			await expect(working).toHaveCount(1);
 			await expect(list.locator('.ash-sessions-list-trailing .ash-sessions-list-detail')).toHaveCount(0);
 			await page.emulateMedia({ reducedMotion: 'reduce' });
-			expect(await working.evaluate(row => {
+			await expect.poll(() => working.evaluate(row => {
 				const dot = getComputedStyle(row, '::before');
 				return [dot.width, dot.height, dot.borderRadius, dot.animationName];
 			})).toEqual(['6px', '6px', '50%', 'none']);
 			const completed = list.locator('.ash-sessions-list-row').filter({ hasText: 'Session completed' });
 			const button = completed.locator('.ash-sessions-list-item');
 			await expect(completed).toHaveAttribute('data-parent-section', 'grouping:status:ready');
-			await expect(button).toHaveAttribute('data-session-state', 'ready');
+			await expect(completed.locator('.ash-sessions-list-status')).toHaveAttribute('data-session-state', 'ready');
 			await expect(button).toHaveAccessibleName(/unread/);
+			const ready = list.getByRole('button', { name: 'Ready', exact: true });
+			await ready.press('ArrowLeft');
+			await expect(ready).toHaveAccessibleDescription(/unread/);
+			const unread = list.locator('[data-section="grouping:status:ready"] .ash-sessions-list-status[data-session-state="ready"]');
+			await expect(unread).toBeVisible();
+			const attention = list.getByRole('button', { name: 'Needs Attention', exact: true });
+			await attention.click();
+			const dot = list.locator('[data-section="grouping:status:needsInput"] .ash-sessions-list-status[data-session-state="needsInput"]');
+			const toolbar = list.getByRole('button', { name: 'Group and sort' });
+			await ready.hover();
+			const { x: right, width } = (await unread.boundingBox())!;
+			await expect(dot).toBeVisible();
+			expect((await dot.boundingBox())!.x).toBeCloseTo(right, 0);
+			const session = (await working.boundingBox())!;
+			expect(session.x + session.width).toBeCloseTo(right + width, 0);
+			const workingRow = items.filter({ has: page.locator('[data-session-state="working"]') });
+			await workingRow.hover();
+			await expect(working).toBeHidden();
+			const more = workingRow.locator('.ash-sessions-list-actions');
+			await expect(more).toHaveCSS('opacity', '1');
+			expect((await more.boundingBox())!.x).toBeCloseTo(right, 0);
+			await attention.hover();
+			await expect(dot).toBeHidden();
+			await expect(attention).toHaveAccessibleDescription(/Needs input/);
+			const actions = (await toolbar.boundingBox())!;
+			expect(actions.x).toBeCloseTo(right, 0);
+			await attention.click();
+			await expect(attention).toHaveAttribute('aria-expanded', 'true');
+			expect((await toolbar.boundingBox())!.x).toBeCloseTo(right, 0);
+			await ready.press('ArrowRight');
+			await expect(list.locator('[data-section="grouping:status:ready"] [data-session-state]')).toHaveCount(0);
+			await expect(ready).not.toHaveAccessibleDescription(/unread/);
 			await button.click();
 			await expect(completed).toHaveAttribute('data-parent-section', 'grouping:status:idle');
-			await expect(button).toHaveAttribute('data-session-state', 'idle');
+			await expect(completed.locator('.ash-sessions-list-status')).toHaveAttribute('data-session-state', 'idle');
 			await expect(button).not.toHaveAccessibleName(/unread/);
 			await expect(headings).toHaveText(['Needs Attention', 'Working', 'Idle']);
 		});
@@ -75,11 +110,12 @@ suite('Sessions list toolbar', () => {
 		const trailing = row.locator('.ash-sessions-list-trailing');
 		await expect(trailing.locator('.ash-session-scheduled-indicator')).toHaveCount(1);
 		const initial = (await indicator.boundingBox())!;
-		expect((await trailing.boundingBox())!.width).toBeCloseTo(initial.width, 0);
-		await row.hover();
 		const more = trailing.locator('.ash-sessions-list-actions');
+		expect((await trailing.boundingBox())!.width).toBeCloseTo(initial.width + (await more.boundingBox())!.width, 0);
+		await row.hover();
 		await expect(more).toHaveCSS('opacity', '1');
 		const clock = (await indicator.boundingBox())!;
+		expect(clock.x).toBeCloseTo(initial.x, 0);
 		expect(clock.x + clock.width).toBeLessThanOrEqual((await more.boundingBox())!.x);
 		await indicator.press('Enter');
 		const card = page.locator('.ash-session-scheduled-card');
@@ -122,7 +158,7 @@ suite('Sessions list toolbar', () => {
 	});
 
 	for (const mode of ['chat', 'code']) {
-		test(`${mode} keeps the same leading dot when pinning and unpinning a conversation`, async () => {
+		test(`${mode} swaps the trailing status for More when pinning and unpinning a conversation`, async () => {
 			const { page } = browser;
 			await page.goto(`/sessions.html?multiHost&sessionMode=${mode}&sidebarGroups&projectPicker&pinnedProject=search-project&locale=en`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -131,13 +167,27 @@ suite('Sessions list toolbar', () => {
 			const chat = list.locator('.ash-sessions-list-row').filter({ hasText: 'Task from Host B' });
 			const title = chat.locator('.ash-sessions-list-label');
 			await expect(chat).toHaveAttribute('data-parent-section', 'recent');
+			const project = list.locator('[data-project-id="search-project"]');
+			const recent = list.locator('[data-section="recent"]');
+			for (const row of [project, recent, chat]) {
+				await expect(row.locator('button > .ash-sessions-list-leading + .ash-sessions-list-content')).toHaveCount(1);
+				await expect(row.locator(':scope > .ash-sessions-list-trailing > [role="toolbar"]')).toHaveCount(1);
+				await expect(row.locator('button [data-session-state]')).toHaveCount(0);
+			}
+			await expect(project.locator('.ash-sessions-list-leading .ash-sessions-list-appearance-icon')).toHaveCount(1);
+			await expect(recent.locator('.ash-sessions-list-content .ash-sessions-list-section-chevron')).toHaveCount(1);
 			const start = (await title.boundingBox())!.x;
 			for (const [section, action] of [['recent', 'Pin'], ['pinned', 'Unpin']]) {
 				await expect(chat).toHaveAttribute('data-parent-section', section);
-				await expect(chat.locator('.ash-sessions-list-item')).toHaveAttribute('data-session-state', 'idle');
+				const status = chat.locator('.ash-sessions-list-trailing > .ash-sessions-list-status');
+				await expect(status).toHaveAttribute('data-session-state', 'idle');
 				expect((await title.boundingBox())!.x).toBeCloseTo(start, 0);
+				await page.mouse.move(0, 0);
+				await expect(status).toBeVisible();
 				await chat.hover();
 				const toolbar = chat.locator('.ash-sessions-list-actions');
+				await expect(status).toBeHidden();
+				await expect(toolbar).toHaveCSS('opacity', '1');
 				await expect(toolbar.getByRole('button')).toHaveCount(1);
 				await toolbar.getByRole('button', { name: 'More actions', exact: true }).click();
 				await expect(page.getByRole('menuitem', { name: action, exact: true })).toBeVisible();
@@ -145,7 +195,7 @@ suite('Sessions list toolbar', () => {
 				await page.getByRole('menuitem', { name: action, exact: true }).click();
 			}
 			await expect(chat).toHaveAttribute('data-parent-section', 'recent');
-			await expect(chat.locator('.ash-sessions-list-item')).toHaveAttribute('data-session-state', 'idle');
+			await expect(chat.locator('.ash-sessions-list-status')).toHaveAttribute('data-session-state', 'idle');
 			await chat.locator('.ash-sessions-list-item').press('Shift+F10');
 			await expect(page.getByRole('menuitem', { name: 'Pin', exact: true })).toBeVisible();
 			await expect(page.getByRole('menuitem', { name: 'Change icon', exact: true })).toHaveCount(0);
@@ -180,26 +230,27 @@ suite('Sessions list toolbar', () => {
 	});
 
 	for (const locale of ['en', 'zh-CN']) {
-		test(`Symphony keeps the Code sidebar and its project conversations (${locale})`, async () => {
+		test(`Opening a linked Symphony issue preserves the Code sidebar and its project conversations (${locale})`, async () => {
 			const { page } = browser;
-			await page.goto(`/sessions.html?multiHost&sidebarGroups&projectPicker&pinnedProject=search-project&locale=${locale}`);
+			await page.goto(`/sessions.html?multiHost&projectCreation&projectThreads&pinnedProject=code-project&locale=${locale}`);
 			await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 			await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 			const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
-			const toggle = list.getByRole('button', { name: 'Search project fixture', exact: true });
-			const member = list.locator('[data-parent-project-id="search-project"]').filter({ hasText: 'Task from Host A' });
+			const toggle = list.getByRole('button', { name: 'Code project', exact: true });
+			const member = list.locator('[data-parent-project-id="code-project"]').filter({ hasText: 'Task from Host A' });
 			await expect(member).toBeVisible();
 			await toggle.click();
 			await expect(member).toHaveCount(0);
-			await page.locator('.ash-sessions-navigation [data-action-id="sessions.customizeSidebar"] > .ash-sessions-activity-item').click();
-			await page.getByRole('dialog').locator('[data-action-id="sessions.open.symphony"] button:not([aria-pressed])').click();
+			await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
+			await page.locator('.ash-projects-view').getByRole('button', { name: 'Code project', exact: true }).click();
+			await page.locator('.ash-project-threads').getByRole('button', { name: /^Verify release notes/ }).click();
 			await expect(page.locator('.ash-symphony-monitor')).toBeVisible();
 			await expect(toggle).toHaveAttribute('aria-expanded', 'false');
 			await toggle.press('ArrowRight');
 			await expect(member).toBeVisible();
 			await member.locator('.ash-sessions-list-item').click();
 			await expect(page.locator('.ash-symphony-monitor')).toBeHidden();
-			await expect(member).toHaveClass(/selected/);
+			await expect(list.getByRole('treeitem', { selected: true })).toContainText('Task from Host A');
 		});
 	}
 
@@ -217,7 +268,7 @@ suite('Sessions list toolbar', () => {
 		await project.getByRole('button', { name: 'Unpin project' }).press('Enter');
 		await expect(project).toHaveCount(0);
 		await expect(member).toHaveAttribute('data-parent-section', /^grouping:status:/);
-		await expect(member.locator('.ash-sessions-list-item')).toHaveAttribute('data-session-state', 'idle');
+		await expect(member.locator('.ash-sessions-list-status')).toHaveAttribute('data-session-state', 'idle');
 		await member.locator('.ash-sessions-list-item').hover();
 		await expect(page.locator('.ash-sessions-list-preview-project')).toHaveText('Search project fixture');
 		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').click();
@@ -293,7 +344,7 @@ suite('Sessions list toolbar', () => {
 		}
 	});
 
-	test('tapping the leading dot selects the session and keeps More accessible on touch', async () => {
+	test('touch keeps More beside the trailing dot and tapping the dot selects the session', async () => {
 		const { page } = browser;
 		const session = await page.context().newCDPSession(page);
 		try {
@@ -307,12 +358,12 @@ suite('Sessions list toolbar', () => {
 			const item = row.locator('.ash-sessions-list-item');
 			const toolbar = row.locator('.ash-sessions-list-actions');
 			await expect(item).toHaveAttribute('aria-current', 'false');
-			await expect(item).toHaveAttribute('data-session-state', 'needsInput');
-			const { x, y, height } = (await item.boundingBox())!;
-			const center = await item.evaluate(button => {
-				const dot = getComputedStyle(button, '::before');
-				return parseFloat(getComputedStyle(button).paddingLeft) + parseFloat(dot.marginLeft) + parseFloat(dot.width) / 2;
-			});
+			await expect(row.locator('.ash-sessions-list-status')).toHaveAttribute('data-session-state', 'needsInput');
+			const { x, y, height, width } = (await item.boundingBox())!;
+			const more = (await toolbar.boundingBox())!;
+			const center = width - more.width / 2;
+			expect(more.x + more.width).toBeLessThan(x + center);
+			await expect(row.locator('.ash-sessions-list-status')).toBeVisible();
 			await session.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x: x + center, y: y + height / 2 }] });
 			await session.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 			await expect(item).toHaveAttribute('aria-current', 'page');
@@ -332,13 +383,12 @@ suite('Sessions list toolbar', () => {
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		const sidebar = page.locator('[data-part="sidebar"]');
 		const project = sidebar.locator('[data-tree-id="section:project:search-project"]');
-		const chat = sidebar.locator('.ash-sessions-list-row').filter({ hasText: 'Task from Host B' });
+		const chat = sidebar.getByRole('treeitem').filter({ hasText: 'Task from Host B' });
 		for (const [row, name] of [[project, 'More project actions'], [chat, 'More actions']] as const) {
 			const more = row.getByRole('button', { name, exact: true });
 			const idle = await row.evaluate(node => getComputedStyle(node).backgroundColor);
 			await row.hover();
-			if (row === project) await expect(row).toHaveCSS('background-color', idle);
-			else await expect(row).not.toHaveCSS('background-color', idle);
+			await expect(row).not.toHaveCSS('background-color', idle);
 			await more.click();
 			const menu = page.getByRole('menu');
 			await expect(menu).toBeFocused();
@@ -379,17 +429,18 @@ suite('Sessions list toolbar', () => {
 		expect(await divider.evaluate(element => getComputedStyle(element).borderBottomColor)).not.toBe('rgba(0, 0, 0, 0)');
 	});
 
-	test('collapsed projects show the pending session status across themes', async () => {
+	test('collapsed projects and sections replace status with actions in the same column across themes', async () => {
 		const { page } = browser;
-		await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&pinnedProject=search-project&projectNeedsInput&locale=en');
+		await page.goto('/sessions.html?multiHost&sidebarGroups&projectPicker&pinnedProject=search-project&projectNeedsInput&sessionStates&locale=en');
 		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 		await page.locator('.ash-window-mode-control').getByRole('button', { name: 'Code', exact: true }).click();
 		const list = page.locator('.ash-sessions-list[data-mode="code"]:visible');
 		const project = list.getByRole('button', { name: 'Search project fixture', exact: true });
-		const status = project.locator('.ash-sessions-list-project-status[data-session-state="needsInput"]');
+		const projectRow = list.locator('.ash-sessions-list-project-row[data-project-id="search-project"]');
+		const status = projectRow.locator('.ash-sessions-list-trailing > .ash-sessions-list-status[data-session-state="needsInput"]');
 		await expect(project).toHaveAttribute('aria-expanded', 'true');
 		const row = list.locator('[data-parent-project-id="search-project"].ash-sessions-list-row');
-		const pending = row.locator('.ash-sessions-list-item');
+		const pending = row.locator('.ash-sessions-list-trailing > .ash-sessions-list-status');
 		await expect(pending).toHaveAttribute('data-session-state', 'needsInput');
 		await row.locator('.ash-sessions-list-item').press('Shift+F10');
 		await expect(page.getByRole('menu')).toBeVisible();
@@ -398,15 +449,42 @@ suite('Sessions list toolbar', () => {
 		await expect(row.locator('.ash-sessions-list-actions')).toHaveCSS('opacity', '1');
 		await project.press('ArrowLeft');
 		await expect(project).toHaveAccessibleDescription(/Needs input/);
+		const toolbar = projectRow.locator('.ash-sessions-list-trailing > .ash-sessions-list-actions');
+		await expect(toolbar).toHaveCSS('opacity', '1');
+		await expect(status).toBeHidden();
+		const recent = list.locator('[data-section="recent"] .ash-sessions-list-section-toggle');
+		await recent.press('ArrowLeft');
+		const pinned = list.getByRole('button', { name: 'Pinned', exact: true });
+		await pinned.focus();
+		const sectionStatus = list.locator('[data-section="recent"] .ash-sessions-list-trailing > .ash-sessions-list-status');
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-light', 'ash-high-contrast-dark']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
+			await page.mouse.move(0, 0);
+			await expect(toolbar).toHaveCSS('opacity', '0');
 			await expect(status).toBeVisible();
-			const bounds = (await project.boundingBox())!;
-			const icon = (await status.boundingBox())!;
-			expect(icon.x + icon.width).toBeLessThanOrEqual(bounds.x + bounds.width);
+			const aligned = (await sectionStatus.boundingBox())!.x;
+			expect((await status.boundingBox())!.x).toBeCloseTo(aligned, 0);
+			await project.hover();
+			await expect(toolbar).toHaveCSS('opacity', '1');
+			await expect(status).toBeHidden();
+			expect((await toolbar.getByRole('button').last().boundingBox())!.x).toBeCloseTo(aligned, 0);
+			await recent.hover();
+			await expect(status).toBeVisible();
+			await expect(sectionStatus).toBeHidden();
+			expect((await list.getByRole('button', { name: 'Group and sort' }).boundingBox())!.x).toBeCloseTo(aligned, 0);
 		}
+		await pinned.press('ArrowLeft');
+		await expect(pinned).toHaveAccessibleDescription(/Needs input/);
+		await expect(list.locator('[data-section="pinned"] [data-session-state="needsInput"]')).toBeVisible();
+		await expect(project).toHaveCount(0);
+		await pinned.press('ArrowRight');
+		await expect(list.locator('[data-section="pinned"] [data-session-state]')).toHaveCount(0);
+		await expect(status).toBeVisible();
+		await project.hover();
+		const before = (await toolbar.boundingBox())!;
 		await project.press('ArrowRight');
 		await expect(status).toHaveCount(0);
+		expect((await toolbar.boundingBox())!.x).toBeCloseTo(before.x, 0);
 		await expect(project).not.toHaveAccessibleDescription(/Needs input/);
 		await expect(project).toBeFocused();
 	});
@@ -512,15 +590,16 @@ suite('Sessions list toolbar', () => {
 			const expand = page.getByRole('menuitem', { name: chinese ? '展开所有项目' : 'Expand All Projects', exact: true });
 			await expect(conversation).toHaveCount(1);
 			const chevron = project.locator('.ash-sessions-list-section-chevron');
-			await expect(chevron.locator('[data-ash-icon-id="chevron-down-compact"]')).toBeVisible();
+			await expect(chevron).toBeHidden();
 			await project.hover();
-			await expect(chevron.locator('.ash-icon:visible')).toHaveCSS('font-size', '12px');
+			await expect(chevron.locator('[data-ash-icon-id="chevron-down"]')).toBeVisible();
+			await expect(chevron.locator('.ash-icon:visible')).toHaveCSS('font-size', '16px');
 			await page.mouse.move(0, 0);
 			await more.press('Enter');
 			await collapse.press('Enter');
 			await expect(more).toBeFocused();
 			await expect(project).toHaveAttribute('aria-expanded', 'false');
-			await expect(chevron).toBeVisible();
+			await expect(chevron).toBeHidden();
 			await expect(conversation).toHaveCount(0);
 			await more.press('Enter');
 			await expand.press('Enter');
@@ -609,9 +688,11 @@ suite('Sessions list toolbar', () => {
 					await expect(more.locator('.ash-dropdown-menu-indicator')).toBeHidden();
 
 					const icon = mode === 'chat' ? 'projects' : 'folder';
+					await toggle.hover();
 					await expect(toggle.locator(`[data-ash-icon-id="${icon}"]`)).toBeVisible();
 					await expect(toggle.locator('.ash-sessions-list-section-chevron')).toBeHidden();
 					await toggle.click();
+					await expect(page.locator('[data-part="editor"] .ash-projects:visible')).toHaveCount(0);
 					await expect(toggle).not.toHaveAttribute('aria-expanded');
 					await expect(list.locator('[data-parent-project-id="search-project"]')).toHaveCount(0);
 					await page.mouse.move(0, 0);

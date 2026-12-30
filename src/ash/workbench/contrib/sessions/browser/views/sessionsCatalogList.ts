@@ -4,7 +4,7 @@ import type { IObservable } from '../../../../../base/common/observable.js';
 import type { AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import type { ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
 import type { SessionPreviewSource, SessionProjectPreview } from '../sessionHoverContent.js';
-import type { SessionGroupingContext, SessionListStatus } from './sessionsListCommon.js';
+import type { SessionGroupingContext, SessionListStatus, SessionStatusReader } from './sessionsListCommon.js';
 import type { CatalogProjectDetails } from '../chat/chatListModel.js';
 import type { CatalogProjectAppearance } from '../projects/projectsView.js';
 import type { SessionListOrganization } from './sessionProjectActions.js';
@@ -21,6 +21,7 @@ export interface SessionsCatalogOpenOptions {
 
 export interface SessionsCatalogRow extends ChatMenuEntry {
 	readonly status?: SessionListStatus;
+	readonly readStatus?: SessionStatusReader;
 	readonly id: string;
 	/** Canonical Session identity for rows backed by the Sessions catalog. */
 	readonly sessionId?: string;

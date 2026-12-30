@@ -856,14 +856,17 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 }
 let testMods: ReturnType<typeof import('./modsFixture.js').createModsFixture> | undefined;
 if (new URL(location.href).searchParams.has('search') || new URL(location.href).searchParams.has('sidebarGroups')) {
-	const updatedAt = Number(new URL(location.href).searchParams.get('projectUpdatedAt') ?? Date.now());
-	const createdAt = Number(new URL(location.href).searchParams.get('projectCreatedAt') ?? updatedAt);
+	const params = new URL(location.href).searchParams;
+	const updatedAt = Number(params.get('projectUpdatedAt') ?? Date.now());
+	const createdAt = Number(params.get('projectCreatedAt') ?? updatedAt);
+	const sessionIds = params.has('sidebarGroups')
+		? ['same', ...params.getAll('projectSession')].map(id => sessionIdentity('Host A', id, 'local-agent-host')) : [];
 	const project = {
-		id: 'search-project', revision: 1, name: 'Search project fixture', archived: false, sessionCount: 0,
+		id: 'search-project', revision: 1, name: 'Search project fixture', archived: false, sessionCount: sessionIds.length,
 		description: 'Synthetic project for Search navigation',
-		materials: new URL(location.href).searchParams.has('projectPicker')
+		materials: params.has('projectPicker')
 			? [{ kind: 'folder' as const, name: 'source', resource: URI.file('/workspace/host-a') }] : [],
-		sessionIds: new URL(location.href).searchParams.has('sidebarGroups') ? [sessionIdentity('Host A', 'same', 'local-agent-host')] : [],
+		sessionIds,
 		updatedAtMs: updatedAt, createdAtMs: createdAt,
 	};
 	const unexpectedAutomation = async (): Promise<never> => { throw new Error('Search must not mutate or run the fixture schedule'); };

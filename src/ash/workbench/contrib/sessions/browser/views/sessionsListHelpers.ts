@@ -1,30 +1,47 @@
 import { localize } from '../../../../../nls.js';
 import type { SessionGrouping, SessionSortDirection } from '../sessionsListModelService.js';
-import type { SessionBucket, SessionGroupingContext, SessionListElement, SessionListStatus } from './sessionsListCommon.js';
+import type { SessionBucket, SessionGroupingContext, SessionListElement, SessionListState, SessionListStatus } from './sessionsListCommon.js';
 import type { IReader } from '../../../../../base/common/observable.js';
-import { SessionStatus, type ISession, type SessionManagementInfo } from '../../../../services/sessions/common/session.js';
+import { SessionStatus, type IChat, type ISession, type SessionManagementInfo } from '../../../../services/sessions/common/session.js';
 
 export function getSessionListStatus(source: Pick<ISession, 'status' | 'isRead' | 'management'>,
-	{ reader, management, pendingReview }: { reader?: IReader; management?: SessionManagementInfo; pendingReview?: boolean; } = {}): SessionListStatus {
-	switch (source.status.read(reader)) {
+	{ reader, management, pendingReview, mainChat }: {
+		reader?: IReader;
+		management?: SessionManagementInfo;
+		pendingReview?: boolean;
+		mainChat?: IChat;
+	} = {}): SessionListStatus {
+	// On a branch, session.status can fall back to all chats and session.isRead includes every child.
+	const status = mainChat && !source.management.read(reader) ? mainChat.status : source.status;
+	switch (status.read(reader)) {
 		case SessionStatus.NeedsInput: return { state: 'needsInput', label: managementLabel('needsInput') };
 		case SessionStatus.Error: return { state: 'failed', label: managementLabel('failed') };
 		case SessionStatus.InProgress: return { state: 'working', label: managementLabel('working') };
 	}
 	const activity = management ?? source.management.read(reader);
 	const label = sessionManagementLabel(activity);
-	if (label && (activity?.status === 'completed' || activity?.status === 'readyForReview') && !source.isRead.read(reader)) {
+	if (label && (activity?.status === 'completed' || activity?.status === 'readyForReview') && !(mainChat ?? source).isRead.read(reader)) {
 		return { state: 'ready', label: localize('sessions.list.unreadStatus', '{0}, unread', label) };
 	}
 	return { state: pendingReview ? 'ready' : 'idle', label };
 }
 
-/** Collapsing a project or fork surfaces only work that is active or blocked. */
+const statusPriority: Record<SessionListState | 'failingCI', number> = {
+	needsInput: 5, failed: 4, failingCI: 3, ready: 2, working: 1, idle: 0,
+};
+
+/** Read lazily so a request for input stops subscriptions to lower-priority siblings. */
 export function getSessionsAggregateStatus(statuses: Iterable<SessionListStatus | undefined>): SessionListStatus | undefined {
 	let highest: SessionListStatus | undefined;
+	let priority = statusPriority.idle;
 	for (const status of statuses) {
-		if (status?.state === 'needsInput') return status;
-		if (status?.state === 'failed' || status?.state === 'working' && !highest) highest = status;
+		if (!status) continue;
+		const rank = statusPriority[status.failingCI ? 'failingCI' : status.state];
+		if (rank === statusPriority.needsInput) return status;
+		if (rank > priority) {
+			highest = status;
+			priority = rank;
+		}
 	}
 	return highest;
 }

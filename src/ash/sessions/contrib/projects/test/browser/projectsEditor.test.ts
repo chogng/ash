@@ -353,13 +353,13 @@ suite('Projects toolbar', () => {
 		await expect(project.locator('.ash-sessions-list-appearance-icon')).toBeVisible();
 		await project.click();
 		await expect(older).toHaveAttribute('data-parent-project-id', /.+/);
-		await expect(older.locator('.ash-sessions-list-item')).toHaveAttribute('data-session-state', 'needsInput');
+		await expect(older.locator('.ash-sessions-list-status')).toHaveAttribute('data-session-state', 'needsInput');
 		await project.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Unpin', exact: true }).click();
 		await expect(project).toHaveCount(0);
 		await expect(older).toHaveAttribute('data-parent-section', 'recent');
 		await expect(recent).toHaveAttribute('data-parent-section', 'pinned');
-		await expect(recent.locator('.ash-sessions-list-item')).toHaveAttribute('data-session-state', 'idle');
+		await expect(recent.locator('.ash-sessions-list-status')).toHaveAttribute('data-session-state', 'idle');
 		await card.click();
 		await expect(page.locator('.ash-project-recent-title')).toHaveText(['Recent chat', 'Older chat']);
 	});
