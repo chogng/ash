@@ -2133,8 +2133,11 @@ for (const background of [false, true]) test(background
 		assert.equal(artifacts.nextElementSibling, input?.querySelector('.ash-chat-input-container'));
 		assert.equal(input?.lastElementChild, input?.querySelector('.ash-sessions-chat-input-footer'));
 		assert.deepEqual([input?.getAttribute('aria-busy'), input?.querySelector('.ash-chat-status, .ash-chat-status-summary')?.textContent], ['true', '']);
+		const viewport = widget.element.querySelector('.ash-chat-transcript-viewport');
+		assert.equal(viewport?.getAttribute('aria-busy'), 'true');
 		await widgetModel.initialize();
 		assert.equal(input?.getAttribute('aria-busy'), 'false');
+		assert.equal(viewport?.getAttribute('aria-busy'), 'false');
 		assert.equal(input?.querySelector('.ash-chat-input-tip'), welcomeTip);
 		if (background) {
 			codeView.restoreDraft({ text: 'Send this in background', contexts: [] });

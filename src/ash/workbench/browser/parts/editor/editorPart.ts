@@ -16,6 +16,7 @@ import { observeResize } from '../../../../base/browser/observer.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Emitter, Event, PauseableEmitter } from '../../../../base/common/event.js';
+import { structuralEquals } from '../../../../base/common/equals.js';
 import { CancellationError, isCancellationError } from '../../../../base/common/errors.js';
 import { addDisposableListener, computeScreenAwareSize, Dimension, type IDimension } from '../../../../base/browser/dom.js';
 import { NO_GRID_EDGE_INSETS, type IGridEdgeInsets } from '../partGrid/partGridGap.js';
@@ -64,7 +65,8 @@ import type { IBulkEditService } from '../../../../editor/browser/services/bulkE
 import type { ILanguageDiagnosticsService } from '../../../services/language/common/languageDiagnosticsService.js';
 import { EditorInputSerializers, type EditorInputSerializerRegistry, UnknownEditorInputSerializerError } from '../../../services/editor/common/editorInputSerializer.js';
 import { projectLayout, type EditorLayoutNode } from '../../../services/editor/common/editorWorkingSet.js';
-import type { ApplyEditorWorkingSetOptions, EditorGroupWorkingSet, EditorWorkingSet, EditorWorkingSetLayout, EditorWorkingSetTarget } from '../../../services/editor/common/editorWorkingSet.js';
+import type { ApplyEditorWorkingSetOptions, EditorGroupWorkingSet, EditorWorkingSet, EditorWorkingSetEntry, EditorWorkingSetLayout, EditorWorkingSetTarget } from '../../../services/editor/common/editorWorkingSet.js';
+import type { ResolvedEditor } from '../../../services/editor/common/editorResolverService.js';
 import { parseEditorWorkingSet, isEditorGroupId } from '../../../services/editor/common/editorWorkingSet.js';
 import { ModalEditorPart, type ModalEditorPartOptions } from './modalEditorPart.js';
 import type { EditorGroupChangeEvent, EditorGroupId, EditorIdentifier, EditorPartChangeEvent, EditorPartState, IEditorStateSource } from '../../../services/editor/common/editorState.js';
@@ -1515,6 +1517,27 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		await this.restoreEditors(workingSet, options);
 	}
 
+	/** Only clean, compatible tabs can change working sets without a close or a new pane. */
+	private sharedEditorsForSwap(group: EditorGroupView, target: EditorGroupWorkingSet, entries: readonly {
+		editor: EditorWorkingSetEntry; resolution: ResolvedEditor<IEditorPaneDescriptor>;
+	}[]): Map<IResourceEditorInput, EditorWorkingSetEntry> | undefined {
+		if (!group.activeInput || !entries.length || this.groupOptions.editorLimit === 1
+			|| (target.id !== undefined && target.id !== group.id) || !!target.locked !== group.isLocked) return undefined;
+		const open = group.editors;
+		if (open.some(tab => tab.isDirty || tab.isSticky || tab.input.closeHandler)) return undefined;
+		const shared = new Map<IResourceEditorInput, EditorWorkingSetEntry>();
+		for (const { editor, resolution } of entries) {
+			if (editor.sticky || 'error' in resolution) return undefined;
+			const tab = open.find(tab => this.isSameEditor(tab.input, resolution.input));
+			if (!tab) continue;
+			// A resource may have another pane or carry a different snapshot (for example a review).
+			if (tab.paneId !== resolution.descriptor.id || (editor.preview && !tab.isPreview)
+				|| (tab.input !== resolution.input && !structuralEquals(this.inputSerializers.serialize(tab.input), editor.input))) return undefined;
+			shared.set(tab.input, editor);
+		}
+		return shared;
+	}
+
 	/** Return live inputs that belong to the previous working set and could not be closed. */
 	protected async restoreEditors(workingSet: EditorWorkingSetTarget, options: ApplyEditorWorkingSetOptions, retain?: (input: IResourceEditorInput) => boolean): Promise<readonly IResourceEditorInput[]> {
 		const target = workingSet === 'empty' ? emptyWorkingSet() : parseEditorWorkingSet(workingSet, Math.max(...this._groups.map(host => host.group.id)));
@@ -1555,11 +1578,14 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			for (const host of closing) host.group.cancelPendingEditor();
 		}
 		const candidates = closing.flatMap(({ group }) => group.inputs.filter(input => !retain?.(input)).map(input => ({ group, input, pane: group.getEditorPane(input) })));
+		const single = groups.length === 1 ? groups[0] : undefined;
+		const shared = retain && this._groups.length === 1 && closing.length === 1 && single?.resolved && !candidates.some(({ pane }) => pane?.confirmClose)
+			? this.sharedEditorsForSwap(this._activeGroup, single, single.resolved) : undefined;
 		const confirming = new Set<IResourceEditorInput>();
 		for (const { input } of candidates) {
 			if (input.closeHandler && await input.closeHandler.showConfirm()) confirming.add(input);
 		}
-		const closingEntries = candidates.filter(({ input, pane }) => pane && !isDirty(pane) && !confirming.has(input));
+		const closingEntries = candidates.filter(({ input, pane }) => pane && !isDirty(pane) && !confirming.has(input) && !shared?.has(input));
 		const closingEditors = closingEntries.map(({ group, input }) => ({ editor: input, groupId: group.id }));
 		const closingGroupIds = closing.map(({ group }) => group.id);
 		const discards = new EditorCloseDiscards();
@@ -1568,9 +1594,12 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 				throw new CancellationError('Applying the editor working set was cancelled');
 			}
 		}
-		for (const { group, input, pane } of closingEntries) {
-			if (pane && group.getEditorPane(input) === pane && !isDirty(pane)) await group.closeEditor(input, { reason: 'reset', skipConfirmation: true, discards });
-		}
+		const closeOutgoing = async () => {
+			for (const { group, input, pane } of closingEntries) {
+				if (pane && group.getEditorPane(input) === pane && !isDirty(pane)) await group.closeEditor(input, { reason: 'reset', skipConfirmation: true, discards });
+			}
+		};
+		if (!shared) await closeOutgoing();
 		// A tab opened or replaced during confirmation stays with its live pane and working copy.
 		const survivors = this._groups.filter(({ group }) => !preserved.has(group.id) && group.inputs.length > 0);
 		const reused = new Map<number, EditorGroupHost>();
@@ -1626,8 +1655,20 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 		}
 		for (const { state, group } of destinations) {
 			const entries = state.resolved ?? await resolveEditors(state);
+			using tabs = shared && group.deferTabUpdates();
+			using duplicates = shared?.size ? new DisposableStore() : undefined;
+			if (shared && entries.some(({ editor }) => editor.preview)) {
+				// A new preview would otherwise evict the active pane before the swap.
+				const preview = group.inputs.find(input => group.isPreview(input));
+				if (preview && !shared.get(preview)?.preview) group.pinEditor(preview);
+			}
 			for (const [index, { editor, input, resolution }] of entries.entries()) {
-				if (survivors.some(host => host.group.inputs.some(other => this.isSameEditor(other, input)))) continue;
+				if (survivors.some(host => host.group.inputs.some(other => this.isSameEditor(other, input)))) {
+					// Selection and ordering still need the deserialized identity. A browser serializer
+					// can return the live object itself, which belongs to the open tab.
+					if (duplicates && input instanceof EditorInput && !group.inputs.includes(input)) duplicates.add(input);
+					continue;
+				}
 				for (; ;) {
 					if (startup) {
 						await startup.waitForOpen();
@@ -1662,7 +1703,19 @@ export class EditorPart extends Part implements IEditorPart, IEditorGroupsContai
 			if (this.groupHosts.get(group.id)?.group !== group) continue;
 			const requested = (entries.find(entry => entry.index === state.activeEditorIndex) ?? entries[0])?.input;
 			const activeInput = requested && group.inputs.find(input => this.isSameEditor(input, requested));
+			if (shared) {
+				for (const [input, editor] of shared) {
+					if (!editor.preview && group.isPreview(input)) group.pinEditor(input);
+					group.restoreEditorViewState(input, editor.viewState);
+				}
+			}
 			if (activeInput && !(startup?.hasOpened() && group === this._activeGroup)) group.activateEditor(activeInput);
+			if (shared) {
+				await closeOutgoing();
+				for (const [index, { input }] of entries.entries()) {
+					group.moveEditor(input, index, { preservePreview: true });
+				}
+			}
 			if (!startup) group.setLocked(state.locked === true);
 		}
 		const activeGroup = destinations[activeGroupIndex]!.group;

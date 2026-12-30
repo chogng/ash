@@ -10,7 +10,6 @@ import { IOpenerService } from '../../../../../platform/opener/common/opener.js'
 import { getWindowId } from '../../../../../base/browser/window.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { IVoiceModeOnboardingService } from '../../../../../workbench/contrib/agentsVoice/browser/voiceModeOnboarding.js';
-import { getChatWidthOverride } from '../../../../../workbench/contrib/sessions/browser/chat/chatView.js';
 import { IChatWidgetService } from '../../../../../workbench/contrib/chat/browser/chat.js';
 import { ChatWidget, type IChatWidgetModel } from '../../../../../workbench/contrib/chat/browser/widget/chatWidget.js';
 import type { ChatInputDelegate } from '../../../../../workbench/contrib/chat/browser/widget/input/chatInput.js';
@@ -55,9 +54,5 @@ export class NativeChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel
 			},
 		},
 			instantiation, dialogs, quickInput, widgets, contextKeys, voiceOnboarding, configuration);
-	}
-
-	setSplit(split: boolean, previewWidth?: number): void {
-		this.setMaximumWidth(getChatWidthOverride(split, previewWidth));
 	}
 }

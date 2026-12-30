@@ -6,6 +6,7 @@ import type { ChatContextAttachment, ChatDraftMedia } from '../../../../services
 import type { SessionId } from '../../../../services/sessions/common/session.js';
 import type { ChatWidget } from '../../../chat/browser/widget/chatWidget.js';
 import type { IChatInputPart } from '../../../chat/browser/widget/input/chatInputPart.js';
+import './media/chatView.css';
 
 export interface ISessionChatView extends IDisposable {
 	readonly element: HTMLElement;
@@ -20,10 +21,6 @@ export interface ISessionChatView extends IDisposable {
 	restoreDraft(draft: NonNullable<IOpenAgentsWindowOptions['draft']>): void;
 	setSplit(split: boolean, previewWidth?: number): void;
 	setVisible(visible: boolean): void;
-}
-
-export function getChatWidthOverride(split: boolean, previewWidth?: number): number | undefined {
-	return split ? Number.POSITIVE_INFINITY : previewWidth;
 }
 
 interface IChatViewOptions {
@@ -52,6 +49,8 @@ export class ChatView<TWidget extends ChatWidget = ChatWidget> extends Disposabl
 		this._register(toDisposable(() => this.element.remove()));
 		try {
 			this.widget = this._register(createWidget(this.element, this._store, this.shown));
+			// The Session host labels the surrounding region. Its widget has no associated tab.
+			this.widget.element.removeAttribute('role');
 			this.widget.setVisible(false);
 		} catch (error) {
 			this.dispose();
@@ -62,7 +61,7 @@ export class ChatView<TWidget extends ChatWidget = ChatWidget> extends Disposabl
 	get model(): TWidget['model'] { return this.widget.model; }
 	get input(): ISessionChatView['input'] { return this.widget.input; }
 	get sessionId(): ISessionChatView['sessionId'] { return this.widget.sessionId; }
-	setSplit(split: boolean, previewWidth?: number): void { this.widget.setMaximumWidth(getChatWidthOverride(split, previewWidth)); }
+	setSplit(split: boolean, previewWidth?: number): void { this.widget.setMaximumWidth(split ? Number.POSITIVE_INFINITY : previewWidth); }
 	focus(): void { this.widget.focus(); }
 	startVoiceConversation(): Promise<void> { return this.widget.startVoiceConversation(); }
 	addContext(...args: Parameters<ISessionChatView['addContext']>): void { this.widget.addContext(...args); }

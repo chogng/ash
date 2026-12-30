@@ -1,6 +1,8 @@
 # Agent Window editor working sets
 
-`AgentWindowService` supplies the active entry and its working-set identity. `BaseLayoutController` coordinates Chat, Code and project restoration through one queue. Document owners call `saveWorkingSet` and `applyWorkingSet`. Saving captures the active groups without changing ownership. Workbench `EditorPart` closes clean tabs, keeps dirty working copies and inputs whose close handlers request confirmation, and rebuilds the split layout. It places surviving panes in matching grid slots without reopening their inputs.
+`AgentWindowService` supplies the active entry and its working-set identity. `BaseLayoutController` coordinates Chat, Code and project restoration through one queue. Document owners call `saveWorkingSet` and `applyWorkingSet`. Saving captures the active groups without changing ownership.
+
+When two compatible working sets share a single editor group, Workbench `EditorPart` keeps the current pane visible until the incoming selection is ready. Matching clean tabs reuse their panes and restore the destination's saved view state. For other transitions, `EditorPart` closes clean tabs and restores the saved layout. Dirty working copies and inputs that require close confirmation keep their live panes across switches.
 
 | Owner                                                                                                       | Responsibility                                                                        |
 | ----------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------- |
@@ -56,5 +58,6 @@ Browser tabs and files share the current owner's working set. Chat keeps panel v
 ## Tests
 
 - [Working-set restoration](contrib/layout/test/browser/desktopLayoutController.test.ts) covers project isolation and migration, capture, directory readiness, draft promotion, retained Canvas state and shutdown.
+- [Desktop editor groups](test/browser/desktopEditorParts.test.ts) covers in-place switches, tab order, pane reuse and cancellation.
 - [Editor Parts](test/browser/desktopWorkbench.test.ts) covers group replacement, hidden geometry and docked Details.
 - [Changes tabs](contrib/changes/test/browser/sessionChangesEditorTabs.test.ts) covers rebinding and stale updates.

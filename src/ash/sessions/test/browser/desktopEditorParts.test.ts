@@ -6,6 +6,7 @@ import { JSDOM } from 'jsdom';
 import { registerWindow } from '../../../base/browser/window.js';
 import { Event } from '../../../base/common/event.js';
 import { DeferredPromise } from '../../../base/common/async.js';
+import { CancellationError } from '../../../base/common/errors.js';
 import { DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
 import { IContextMenuService, IContextViewService } from '../../../platform/contextview/browser/contextView.js';
 import { BrowserContextViewService } from '../../../platform/contextview/browser/contextViewService.js';
@@ -31,6 +32,7 @@ import { IConfigurationService } from '../../../platform/configuration/common/co
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { EditorPaneRegistry } from '../../../workbench/browser/editor.js';
 import { EditorPane, EditorPaneMatch } from '../../../workbench/browser/parts/editor/editorPane.js';
+import { FileEditorInput } from '../../../workbench/contrib/files/browser/editors/fileEditorInput.js';
 import { TerminalEditorInput } from '../../../workbench/contrib/terminal/browser/terminalEditorInput.js';
 import { SearchEditorID } from '../../../workbench/contrib/searchEditor/browser/constants.js';
 import { EmptyFileEditorInput, EmptyFileEditorSerializer } from '../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
@@ -52,6 +54,10 @@ function fixture(onSetInput?: () => Promise<void>) {
 			id, name: 'Tool fixture', canOpen: () => EditorPaneMatch.Optional,
 			create: () => new class extends EditorPane {
 				readonly id = id;
+				readonly viewStateTypeId = 'fixture.cursor';
+				private cursor = 0;
+				saveViewState() { return this.cursor; }
+				restoreViewState(value: number) { this.cursor = value; }
 				async setInput(): Promise<void> { return onSetInput?.(); }
 				clearInput(): void { }
 				layout(): void { }
@@ -73,7 +79,7 @@ function fixture(onSetInput?: () => Promise<void>) {
 	}
 	resources.add(inputSerializers.register(new EmptyFileEditorSerializer()));
 	const hosts = resources.add(createDesktopEditorTestServices(services, { registry, inputSerializers }, browserEnvironment.window.document));
-	return Object.assign(resources, { services, storage: services.get(IStorageService), editor: hosts.editor, mainPart: hosts.mainPart, contextKeys: services.get(IContextKeyService) });
+	return Object.assign(resources, { services, inputSerializers, storage: services.get(IStorageService), editor: hosts.editor, mainPart: hosts.mainPart, contextKeys: services.get(IContextKeyService) });
 }
 
 suite('Desktop editor groups', () => {
@@ -173,6 +179,176 @@ suite('Desktop editor groups', () => {
 		await restored.editor.applyWorkingSet({ ...saved, groups });
 		assert.deepEqual(restored.editor.activeGroup.inputs.map(editor => editor.resource.toString()), [input.resource.toString()]);
 	});
+
+	test('working sets swap clean tabs without clearing the group or showing two Changes tabs', async () => {
+		const pending = new DeferredPromise<void>();
+		const ready = new DeferredPromise<void>();
+		let delay = false;
+		using hosts = fixture(async () => {
+			if (delay) {
+				await pending.complete();
+				await ready.p;
+			}
+		});
+		const { editor } = hosts;
+		const group = editor.activeGroup;
+		const changes = (session: string) => ({ resource: URI.file('/' + session + '/Changes') });
+		const shared = { resource: URI.file('/shared.ts') };
+		const notes = { resource: URI.file('/notes.ts') };
+		await editor.openEditor(changes('b'), { pinned: true });
+		await editor.openEditor(shared, { pinned: true });
+		await editor.openEditor(notes, { pinned: false });
+		group.activateEditor(changes('b'));
+		const incoming = editor.saveWorkingSet('session:b');
+		await editor.applyWorkingSet('empty');
+		await editor.openEditor(shared, { pinned: false });
+		const retained = group.activePane;
+		assert.ok(group.restoreEditorViewState(shared, { typeId: 'fixture.cursor', value: 42 }));
+		await editor.openEditor(changes('a'), { pinned: true, index: 0 });
+		const outgoing = group.activePane!;
+		const transitions: string[] = [];
+		hosts.add(group.onDidChangeEditors(event => {
+			if (event.kind === 'activeEditorChanged') transitions.push(group.activeInput?.resource.path ?? 'empty');
+			if (!group.inputs.length) transitions.push('empty group');
+		}));
+		const rows: string[][] = [];
+		const observer = new browserEnvironment.window.MutationObserver(() => {
+			rows.push([...group.domNode.querySelectorAll('.ash-tab-label .ash-icon-label-text')].map(tab => tab.textContent ?? ''));
+		});
+		observer.observe(group.domNode, { subtree: true, childList: true });
+		try {
+			delay = true;
+			const switching = editor.applyWorkingSet(incoming, { preserveFocus: true });
+			await pending.p;
+			assert.equal(group.activePane, outgoing);
+			assert.ok(outgoing.isVisible());
+			await ready.complete();
+			await switching;
+		} finally {
+			await ready.complete();
+			observer.disconnect();
+		}
+		assert.equal(editor.activeGroup, group);
+		assert.deepEqual(transitions, ['/b/Changes']);
+		assert.deepEqual(group.inputs.map(input => input.resource.path), ['/b/Changes', '/shared.ts', '/notes.ts']);
+		assert.equal(group.getEditorPane(shared), retained);
+		assert.equal(group.saveEditorViewState(shared)?.value, 0);
+		assert.equal(group.isPreview(shared), false);
+		assert.equal(group.isPreview(notes), true);
+		assert.ok(outgoing instanceof EditorPane && outgoing.isDisposed);
+		assert.ok(rows.some(row => row.includes('Changes')));
+		assert.ok(rows.every(row => row.filter(label => label === 'Changes').length <= 1));
+	});
+
+	test('working sets restore shared tab order, selection and preview without reopening the panes', async () => {
+		using hosts = fixture();
+		const { editor } = hosts;
+		const a = { resource: URI.file('/a.ts') };
+		const b = { resource: URI.file('/b.ts') };
+		const c = { resource: URI.file('/c.ts') };
+		for (const input of [a, b, c]) await editor.openEditor(input, { pinned: input !== b });
+		const saved = editor.saveWorkingSet('session:a');
+		const group = editor.activeGroup;
+		const panes = group.inputs.map(input => group.getEditorPane(input));
+		await group.moveEditorTo(c, group, 0);
+		group.activateEditor(a);
+		await editor.applyWorkingSet(saved, { preserveFocus: true });
+		for (const [index, input] of [a, b, c].entries()) assert.equal(group.getEditorPane(input), panes[index]);
+		assert.deepEqual(group.inputs, [a, b, c]);
+		assert.equal(group.activePane, panes[2]);
+		assert.ok(group.isPreview(b));
+	});
+
+	test('restoring a shared editor releases only newly deserialized inputs', async () => {
+		using live = new FileEditorInput(URI.file('/file.ts'));
+		using hosts = fixture();
+		const { editor, inputSerializers } = hosts;
+		let restored = live;
+		hosts.add(inputSerializers.register({
+			typeId: live.typeId,
+			canSerialize: input => input instanceof FileEditorInput,
+			serialize: input => input.resource.toString(),
+			deserialize: () => restored,
+		}));
+		await editor.openEditor(live, { pinned: true });
+		const saved = editor.saveWorkingSet('session:file');
+		const pane = editor.activeGroup.activePane;
+		await editor.applyWorkingSet(saved);
+		assert.equal(live.isDisposed, false);
+		restored = new FileEditorInput(live.resource);
+		await editor.applyWorkingSet(saved);
+		assert.ok(restored.isDisposed);
+		assert.equal(live.isDisposed, false);
+		assert.equal(editor.activeGroup.activePane, pane);
+		assert.equal(editor.activeGroup.activeInput, live);
+	});
+
+	test('a cancelled working set keeps the previous pane and resumes tab updates', async () => {
+		let cancel = false;
+		using hosts = fixture(async () => {
+			if (cancel) throw new CancellationError();
+		});
+		const { editor } = hosts;
+		const group = editor.activeGroup;
+		const next = { resource: URI.file('/next.ts') };
+		await editor.openEditor(next, { pinned: true });
+		const saved = editor.saveWorkingSet('next');
+		await editor.applyWorkingSet('empty');
+		const previous = { resource: URI.file('/previous.ts') };
+		await editor.openEditor(previous, { pinned: true });
+		const pane = group.activePane;
+		cancel = true;
+		await assert.rejects(editor.applyWorkingSet(saved), CancellationError);
+		assert.equal(group.activePane, pane);
+		assert.deepEqual(group.inputs, [previous]);
+		cancel = false;
+		await editor.openEditor(next, { pinned: true });
+		assert.equal(group.domNode.querySelectorAll('.ash-tab-label').length, 2);
+	});
+
+	test('working sets respect saved previews, sticky tabs and different snapshots of the same resource', async () => {
+		using hosts = fixture();
+		const { editor } = hosts;
+		const group = editor.activeGroup;
+		const input = { resource: URI.file('/review.ts'), initialText: 'first' };
+		await editor.openEditor(input, { pinned: false });
+		const preview = editor.saveWorkingSet('session:preview');
+		group.pinEditor(input);
+		await editor.applyWorkingSet(preview);
+		assert.ok(group.isPreview(input));
+		group.stickEditor(input);
+		const sticky = editor.saveWorkingSet('session:sticky');
+		await editor.applyWorkingSet(preview);
+		assert.ok(!group.isSticky(input) && group.isPreview(input));
+		await editor.applyWorkingSet(sticky);
+		assert.ok(group.isSticky(input));
+
+		group.unstickEditor(input);
+		const saved = editor.saveWorkingSet('session:first');
+		await editor.applyWorkingSet('empty');
+		await editor.openEditor({ ...input, initialText: 'second' }, { pinned: true });
+		await editor.applyWorkingSet(saved);
+		assert.equal(group.activeInput?.initialText, 'first');
+	});
+
+	test('working sets retain confirming editors outside the incoming tabs', async () => {
+		using hosts = fixture();
+		const { editor } = hosts;
+		const group = editor.activeGroup;
+		await editor.openEditor({ resource: URI.file('/notes.ts') }, { pinned: true });
+		const saved = editor.saveWorkingSet('session:notes');
+		const tool = {
+			resource: URI.file('/tool'),
+			closeHandler: { showConfirm: () => true, confirm: async () => assert.fail('Unexpected close prompt') },
+		};
+		await editor.openEditor(tool, { pinned: true });
+		const retained = group.activePane;
+		await editor.applyWorkingSet(saved);
+		assert.equal(group.getEditorPane(tool), retained);
+		assert.deepEqual(editor.documentInputs.map(input => input.resource.path), ['/notes.ts']);
+		assert.equal(group.activeInput?.resource.path, '/notes.ts');
+	});
+
 	test('an editor still opening in the outgoing session cannot appear in a new draft', async () => {
 		const started = new DeferredPromise<void>();
 		const finish = new DeferredPromise<void>();

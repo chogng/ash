@@ -187,6 +187,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 	private dimension: IDimension = Dimension.Zero;
 	private contentInsets = NO_GRID_EDGE_INSETS;
 	private contentVisible = true;
+	private deferredTabUpdates = 0;
 	private openSequence = 0;
 	private pendingOpenSequence: number | undefined;
 	private readonly onDidFinishOpenEditor: EditorGroupOptions['onDidFinishOpenEditor'];
@@ -991,19 +992,19 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		return position === 'before' ? index : index + 1;
 	}
 
-	moveEditor(input: IResourceEditorInput, targetIndex: number): void {
+	moveEditor(input: IResourceEditorInput, targetIndex: number, options?: { readonly preservePreview: boolean; }): void {
 		const sourceIndex = this.model.indexOf(input);
-		if (sourceIndex < 0) return;
+		if (sourceIndex < 0 || targetIndex === sourceIndex) return;
 		const entry = this.entries[sourceIndex]!;
 		const wasPreview = entry.preview;
 		this.model.moveEditor(input, targetIndex > sourceIndex ? targetIndex - 1 : targetIndex);
 		if (this.model.indexOf(input) === sourceIndex) return;
 		// Choosing a new tab position commits the preview to the group.
-		this.model.pin(input);
+		if (!options?.preservePreview) this.model.pin(input);
 		this.renderContent();
 		this.renderChrome();
 		this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorMoved', editor: this.editorState(entry), previousIndex: sourceIndex }));
-		if (wasPreview) this.publishEditorState(entry);
+		if (wasPreview !== entry.preview) this.publishEditorState(entry);
 	}
 
 	private async openExternalEditors(dataTransfer: DataTransfer | null, target: IResourceEditorInput | undefined, position: EditorTabDropPosition): Promise<void> {
@@ -1228,7 +1229,16 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		else { this.domNode.tabIndex = 0; }
 	}
 
+	/** Present the incoming tabs together once their panes and selection are ready. */
+	deferTabUpdates(): IDisposable {
+		this.deferredTabUpdates++;
+		return toDisposable(() => {
+			if (--this.deferredTabUpdates === 0 && !this.isDisposed) this.renderChrome();
+		});
+	}
+
 	private renderChrome(): void {
+		if (this.deferredTabUpdates) return;
 		this.scopedContextKeyService?.setContext(ActiveEditorGroupLockedContext.key, this.isLocked);
 		this.updateTabIndex();
 		let label = localize('workbench.editorGroup.label', 'Editor group');

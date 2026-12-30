@@ -1,7 +1,6 @@
 import { ISessionHostService } from '../../../../services/sessions/browser/sessionHost.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
 import { logSessionHistoryBinding } from '../sessionOpenTelemetryService.js';
-import './media/chatView.css';
 import type { URI } from '../../../../../base/common/uri.js';
 import { LocalChatSessionUri } from '../../../chat/common/model/chatUri.js';
 import { ChatView } from './chatView.js';
@@ -73,17 +72,13 @@ export class NewChatView extends ChatView<NewChatWidget> implements ISessionsCon
 			this.info = this._register(scope.createInstance(SessionInfoRail, this.element, model, () => this.widget.focus(),
 				(container: HTMLElement) => scope.createInstance(SessionEnvironmentActions, container, model)));
 			this._register(this.info.onDidChange(onDidChangeInfo));
-			const updateLoading = () => {
-				this.widget.element.querySelector(':scope > .ash-chat-list-widget')?.setAttribute('aria-busy', String(model.state === 'loading'));
-				this.restoreConversationViewState();
-			};
-			this._register(model.onDidChange(updateLoading));
+			this._register(model.onDidChange(() => this.restoreConversationViewState()));
 			this._register(model.onDidChangeComposer(() => {
 				// The outgoing transcript is still mounted before the model switches Threads.
 				this.saveConversationViewState();
 				this.viewStateResource = undefined;
 			}));
-			updateLoading();
+			this.restoreConversationViewState();
 		} catch (error) {
 			this.dispose();
 			throw error;

@@ -156,6 +156,7 @@ const { SessionFileSearchService } = await import('../../contrib/editor/browser/
 await import('../../../workbench/contrib/sessions/browser/sessionsActions.contribution.js');
 const { NewChatWidget } = await import('../../../workbench/contrib/sessions/browser/chat/newChatWidget.js');
 const { NativeChatPaneFactory } = await import('../../contrib/chat/browser/nativeChatPaneFactory.js');
+const { NativeChatWidget } = await import('../../contrib/chat/browser/widget/nativeChatWidget.js');
 const { INativeChatModelPreferencesService, NativeChatModelPreferencesService } = await import('../../contrib/chat/browser/nativeChatModelPreferencesService.js');
 const { createCodeEditorServices } = await import('../../../editor/test/browser/testCodeEditor.js');
 
@@ -582,11 +583,16 @@ test('SessionsParts connects and disposes retained Chat and Code content through
 		onDidActiveEditorChange: Event.None, onDidVisibleEditorsChange: Event.None, activeEditor: undefined, visibleEditors: [],
 		openEditor: async () => { throw new Error('Unexpected editor navigation'); }, focusActiveEditor: () => { },
 	});
+	const providerScopes: typeof paneServices[] = [];
 	paneServices.registerInstance(ISessionProviderScopeService, {
 		_serviceBrand: undefined,
 		onDidChange: Event.None, onDidChangeScopes: Event.None,
 		getScopes: () => [], getScope: () => { throw new Error('Unexpected host routing'); }, getProviderScope: () => { throw new Error('Unexpected host routing'); },
-		createScope: () => paneServices.createChild(),
+		createScope: () => {
+			const scope = paneServices.createChild();
+			providerScopes.push(scope);
+			return scope;
+		},
 	});
 	paneServices.registerInstance(IImageEditorService, resources.add(paneServices.createInstance(BrowserImageEditorService)));
 	paneServices.registerInstance(ISessionsChatViewStateService, new SessionsChatViewStateService());
@@ -754,7 +760,12 @@ test('SessionsParts connects and disposes retained Chat and Code content through
 	await content.setConversationKind('chat');
 	const coworkView = part.domNode.querySelector('[data-conversation-kind="chat"]')!;
 	assert.ok(coworkView.querySelector('.ash-chat-input-part'));
+	const nativeWidget = paneServices.get(IChatWidgetService).getAllWidgets().find(widget => widget instanceof NativeChatWidget);
+	assert.ok(nativeWidget instanceof NativeChatWidget);
+	assert.equal(nativeWidget.domNode.closest('[role="region"]')?.getAttribute('aria-label'), selected.session.title);
+	assert.equal(nativeWidget.domNode.getAttribute('role'), null);
 	await new Promise<void>(resolve => setTimeout(resolve, 0));
+	assert.equal(nativeWidget.domNode.querySelector('.ash-chat-transcript-viewport')?.getAttribute('aria-busy'), 'false');
 	assert.equal(workspaceChangesReads, 0, 'The Chat composer must not ask Git for the window workspace');
 	assert.equal(coworkView.querySelector('.ash-chat-changes-pill:not([hidden])'), null);
 	assert.equal(coworkView.querySelector('[data-action-id="ash.chat.input.agent"]'), null);
@@ -775,6 +786,7 @@ test('SessionsParts connects and disposes retained Chat and Code content through
 	// An unfinished attachment cannot hold up switching or discard the latest input.
 	content.appendToDraft('Keep the latest text while switching');
 	await switching;
+	assert.equal(nativeWidget.isDisposed, false);
 	await acquiring;
 	await preparing.complete([]);
 	assert.equal(part.domNode.querySelector('.ash-chat-input-part'), retainedCodeInput);
@@ -1095,6 +1107,8 @@ test('SessionsParts connects and disposes retained Chat and Code content through
 	assert.equal(parts.isDisposed, true);
 	assert.equal(part.isDisposed, true);
 	assert.equal(content.isDisposed, true);
+	assert.ok(nativeWidget.isDisposed);
+	assert.ok(providerScopes.length && providerScopes.every(scope => scope.isDisposed));
 	assert.equal(part.domNode.isConnected, false);
 	assert.equal(paneServices.get(IChatWidgetService).getAllWidgets().filter(widget => widget instanceof NewChatWidget).length, 0);
 });

@@ -46,7 +46,7 @@ import type { ModelReasoningEffort } from '../../../../services/chat/common/mode
 import type { IChatListItem } from '../../common/model/chatViewModel.js';
 import { resolveChatContextAttachment, type ResolvedChatContext } from '../../../../services/chat/common/chatContextService.js';
 import { addDisposableListener, getActiveWindow, h } from '../../../../../base/browser/dom.js';
-import { status } from '../../../../../base/browser/ui/aria/aria.js';
+import { setAriaAttribute, status } from '../../../../../base/browser/ui/aria/aria.js';
 import { RestoreAgentSessionActionId } from '../agentSessions/agentSessionsActions.js';
 import { ChatReadOnlyBanner, type ChatReadOnlyNotice } from './chatReadOnlyBanner.js';
 import { SessionBackgroundShellsControl } from '../sessionBackgroundShellsControl.js';
@@ -530,6 +530,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			this.findController.clear();
 			previous.element.replaceWith(widget.element);
 			this.listWidget = widget;
+			this.updateTranscriptBusy(model.inputState);
 			widget.setScrollToLatestHost(this.input.changesActionsHost, this.input.composerForm, this.input.changesSummaryVisible, this.voiceWidget?.element, this.input.queueHost);
 			widget.restoreViewState(state, this.presentationItems(), this.transcriptProgress);
 		}));
@@ -833,6 +834,11 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		});
 	}
 
+	private updateTranscriptBusy({ phase }: ChatInputState): void {
+		setAriaAttribute(this.listWidget.element, 'busy', phase === 'loading');
+		if (this.model.draft) this.listWidget.setBusy(phase === 'loading' || phase === 'submitting');
+	}
+
 	private render(inputState = this.model.inputState): void {
 		this.syncRecapPresence();
 		this.updateBackgroundShells(inputState);
@@ -862,10 +868,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		const items = this.model.items;
 		const working = this.responseWorking(inputState);
 		this.updateConversationState(inputState, items.length > 0 || working);
-		if (this.model.draft) {
-			const { phase } = inputState;
-			this.listWidget.setBusy(phase === 'loading' || phase === 'submitting');
-		}
+		this.updateTranscriptBusy(inputState);
 		const turn = inputState.canInterrupt ? this.model.thread?.turns.at(-1) : undefined;
 		this.workingProgress = working ? chatWorkingProgress(this.workingProgress, this.model.composerGeneration, turn, items, Date.now(), this.model.boundArtifactKind) : undefined;
 		if (inputState.persistent && this.workingProgress) {
