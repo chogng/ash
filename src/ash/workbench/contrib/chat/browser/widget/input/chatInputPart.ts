@@ -226,6 +226,8 @@ for (const filesOnly of [false, true]) {
 
 /** Picker composition is selected by the host; input state and operations keep one owner. */
 export interface ChatInputPartOptions {
+	/** An embedded composer has no registered widget. Route Send to its own delegate. */
+	readonly embedded?: { onDidSend(): void; };
 	readonly agentPicker: 'visible' | 'hidden';
 	/** A reply composer sends messages without local task controls. */
 	readonly replyOnly?: true;
@@ -599,7 +601,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			},
 			submit: () => {
 				const lifecycle = this.inputLifecycle.signal;
-				const submit = this.delegate.draft ? this.acceptInput() : this.commands.executeCommand(this.followUpCommand(), this.executionContext());
+				const submit = this.delegate.draft || this.options.embedded ? this.acceptInput() : this.commands.executeCommand(this.followUpCommand(), this.executionContext());
 				void submit.catch(error => {
 					if (!this.isDisposed && !lifecycle.aborted && !isCancellationError(error)) this.notifications.error(toErrorMessage(error));
 				});
@@ -810,7 +812,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		}
 
 		this.dictationSession = this._register(instantiationService.createInstance(DictationInput, this.input, this.dictationPreview, () => this.visible, () => this.delegate.openModelSettings('dictation'), 'chat'));
-		this._register(this.voiceInputMode.voiceAvailable.onDidChange(() => this.renderToolbarActions()));
+		this._register(this.voiceInputMode.voiceAvailable.onDidChange(() => this.options.embedded ? this.renderToolbar() : this.renderToolbarActions()));
 		this._register(this.voiceInputMode.dictationAvailable.onDidChange(() => this.renderToolbarActions()));
 		let previousDictationLabel: string | undefined;
 		const renderDictation = (): void => {
@@ -1676,6 +1678,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				this.inputChanges.fire();
 			}
 		}
+		if (!lifecycle.aborted && this.options.embedded && this.canDiscardDraft) this.options.embedded.onDidSend();
 	}
 
 	invalidatePendingInput(): void {
@@ -2422,7 +2425,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			this.dictationSession.isActive && this.speechToText.state === ChatSpeechToTextState.Recording;
 		const beforeDictation: IAction[] = [];
 		const trailingActions: IAction[] = [];
-		const executionActions = this.delegate.draft ? [] : this.executeMenu.getActions({ arg: this.executionContext() }).flatMap(([, actions]) => actions);
+		const executionActions = this.delegate.draft || this.options.embedded ? [] : this.executeMenu.getActions({ arg: this.executionContext() }).flatMap(([, actions]) => actions);
 		const canSubmitDictation = !!this.delegate.draft && this.dictationSession.isActive && !this.submitting && !this.isSubmissionBlocked(false);
 		const showSend = this.toolbarState.hasInput || !agentWindowControls && canSubmitDictation;
 		// A sendable follow-up takes Stop's place. Keep Stop reachable when the draft is blocked.

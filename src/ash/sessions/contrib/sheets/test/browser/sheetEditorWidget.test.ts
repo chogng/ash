@@ -57,7 +57,7 @@ suite('Sheet editor', () => {
 		await expect(header.getByRole('toolbar').getByRole('textbox')).toHaveCount(0);
 		const toolbar = page.locator('.ash-artifact-draft-pane:visible .ash-floating-toolbar');
 		await expect(toolbar.locator('[data-action-id="sheet.bold"]')).toBeVisible();
-		await expect(toolbar.locator('[data-action-id="sheet.ask"]')).toBeVisible();
+		await expect(toolbar.locator('[data-action-id="sessions.artifacts.toggleAsk"]')).toBeVisible();
 		await expectFloatingToolbarLayout(toolbar);
 		await expect(toolbar.locator('[data-action-id^="data."], [data-action-id^="submenu.data."]')).toHaveCount(0);
 	});

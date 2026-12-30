@@ -2422,7 +2422,7 @@ test('Artifacts offers Chat creation choices and retains each canvas document, s
 	assert.equal(slides.domNode.querySelectorAll('.ash-floating-toolbar').length, 1);
 	assert.equal(bottom.querySelector('[data-action-id="sessions.artifacts.slides.add"]'), null);
 	assert.equal(bottom.querySelector('[data-action-id="sessions.artifacts.slides.table"]'), null);
-	assert.ok(bottom.querySelector('[data-action-id="sessions.artifacts.slides.ask"]'));
+	assert.ok(bottom.querySelector('[data-action-id="sessions.artifacts.toggleAsk"]'));
 	assert.ok(top.querySelector('[data-action-id="sessions.artifacts.slides.present"]'));
 	assert.equal(top.querySelector('[data-action-id="sessions.artifacts.whiteboard.note"]'), null);
 	assert.equal(slides.workingCopy.model.value.shapes.length, 0);

@@ -3,7 +3,7 @@ import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactLinkProperties } from '../../artifact/browser/artifactProperties.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { Action2, type IAction2Options, IMenuService, MenuId, MenuItemAction, MenusRegistry, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
-import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
+import { artifactChatButton, artifactChatInputCommand } from '../../artifact/browser/artifactChatInput.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -285,8 +285,11 @@ export class DocsToolbar extends Disposable {
 		action(comments, owner => owner.showComments());
 		const askCommand = {
 			id: 'sessions.docs.askAsh', title: localize2({ bundle: 'ash.docs', key: 'askAsh' }, 'Ask Ash'), icon: Lxicon.chat,
-			precondition: ask.isEqualTo(true), menu: { id: Menus.ArtifactFloatingToolbar, group: 'navigation_1', order: 6, when: docs },
+			precondition: ask.isEqualTo(true),
 		};
+		MenusRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, {
+			command: { ...artifactChatInputCommand, precondition: askCommand.precondition }, group: 'navigation_1', order: 6, when: docs,
+		});
 		registerArtifactAskActions(document, askCommand);
 		registerArtifactAskActions(text, askCommand);
 		action(askCommand, owner => owner.askAsh());
@@ -388,16 +391,14 @@ export class DocsToolbar extends Disposable {
 			menuOptions: { shouldForwardArgs: true, preserveEmptySubmenus: true },
 			contextMenuProvider: provider,
 			responsiveBehavior: {
-				overflowsLast: item => item.id.startsWith('sessions.docs.') || item instanceof SubmenuItemAction && item.item.submenu === typography,
+				overflowsLast: item => item.id === artifactChatInputCommand.id || item.id.startsWith('sessions.docs.') || item instanceof SubmenuItemAction && item.item.submenu === typography,
 				getOverflowAction: item => item instanceof SubmenuItemAction && item.item.submenu === typography ? this.typographyMenu() : item,
 			},
 			actionViewItemProvider: (item, options) => {
 				if (item instanceof SubmenuItemAction && item.item.submenu === typography) {
 					return new DropdownMenuActionViewItem(this.typographyMenu(), () => this.typographyMenu().actions, provider, { ...options, iconOnly: true, compactIndicator: true });
 				}
-				if (item instanceof MenuItemAction && item.id === 'sessions.docs.askAsh') {
-					return new MenuEntryActionViewItem(item, { ...options, iconOnly: false, buttonPresentation: 'secondary' });
-				}
+				if (item instanceof MenuItemAction && item.id === artifactChatInputCommand.id) return artifactChatButton(item, options);
 				return undefined;
 			},
 		};

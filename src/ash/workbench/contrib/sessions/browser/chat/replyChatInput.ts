@@ -8,6 +8,7 @@ import { autorun, observableSignalFromEvent } from '../../../../../base/common/o
 import { onDidChangeLanguage, localize } from '../../../../../nls.js';
 import { AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IContextMenuService, IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
@@ -15,6 +16,7 @@ import { IStorageService } from '../../../../../platform/storage/common/storage.
 import type { IChatWidgetModel } from '../../../chat/browser/widget/chatWidget.js';
 import type { ChatInputCompactControls, ChatInputControlHosts } from '../../../chat/browser/widget/input/chatInputSurface.js';
 import { chatInputStateChanges, type ChatInputDelegate } from '../../../chat/browser/widget/input/chatInput.js';
+import { IVoiceInputModeService } from '../../../chat/browser/voiceInputMode/voiceInputMode.js';
 import { ChatInputEditor } from '../../../chat/browser/widget/input/chatInputEditor.js';
 import type { ChatInputEditorOptions } from '../../../chat/browser/widget/input/chatInputEditorRegistry.js';
 import { ChatInputPart } from '../../../chat/browser/widget/input/chatInputPart.js';
@@ -155,16 +157,44 @@ export class ReplyChatInputFactory {
 		return input;
 	}
 
+	/** The surrounding conversation owns model selection, approvals and response controls. */
+	createEmbedded(container: HTMLElement, placeholder: string, host: {
+		readonly send: ChatInputDelegate['send'];
+		onDidSend(): void;
+		startVoice(): Promise<void>;
+	}): ChatInputPart {
+		const voice = this.instantiation.get(IVoiceInputModeService);
+		const unavailable = (): never => { throw new Error('This action belongs to the conversation.'); };
+		const input = this.createInput(container, {
+			send: host.send, responseProgressInTranscript: true,
+			voiceConversation: {
+				get isAvailable() { return voice.voiceAvailable.get(); },
+				isConnected: false, isActive: false, toggle: host.startVoice, interrupt: unavailable,
+			},
+			openModelSettings: () => this.instantiation.get(ICommandService).executeCommand('workbench.action.openManagement', 'dictation'),
+			executeCommand: unavailable, interrupt: unavailable, selectModel: unavailable, selectReasoningEffort: unavailable,
+			listAgents: unavailable, selectAgent: unavailable, resolveInteraction: unavailable,
+		}, () => placeholder, {
+			embedded: host, replyOnly: true, stageImages: true, inputLabel: placeholder, attachMenuHost: { mode: 'chat' },
+		});
+		applyNewChatComposerLayout(input, 'reply');
+		input.render({
+			phase: 'ready', queuedMessages: 0, canInterrupt: false, approvalMode: 'manual', models: [], isAutomaticModel: false,
+			canSelectModel: false, canSelectAgent: false, slashCommands: [], skillSelectors: [],
+		});
+		return input;
+	}
+
 	private createInput(container: HTMLElement, delegate: ChatInputDelegate, placeholder: () => string,
 		options: ChatComposerHostOptions): ChatInputPart {
-		const composer = getNewChatComposerOptions(this.configuration);
+		const composer = getNewChatComposerOptions(this.configuration, options.embedded ? 'compact-without-footer' : 'compact');
 		return this.instantiation.createInstance(ChatInputPart, container, delegate, this.menus, this.contextViews, this.accessibleViews, this.notifications, {
 			create: (editorOptions: ChatInputEditorOptions) => this.instantiation.createInstance(ChatInputEditor, {
 				...composer.editor(editorOptions),
 				get placeholder() { return placeholder(); },
 				get ariaLabel() { return options.inputLabel ?? editorOptions.ariaLabel; },
 			}),
-		}, [], { ...options, ...composer.input });
+		}, [], { ...options, ...composer.input, agentWindowControls: true });
 	}
 
 	private bindDraft(input: ChatInputPart, model: IChatWidgetModel, key: (identity: string) => string): void {

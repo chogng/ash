@@ -1,3 +1,4 @@
+import { artifactChatInputCommand } from '../../artifact/browser/artifactChatInput.js';
 import { logicalKey, physicalKey, type KeybindingChord } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -9,7 +10,7 @@ import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { registerCanvasAskActions } from '../../canvasEditor/browser/controller/canvasAskActions.js';
 import type { CanvasPageExportFormat } from '../../canvasEditor/browser/canvasDocumentOptions.js';
 import { registerCanvasObjectAction } from '../../canvasEditor/browser/controller/canvasObjectActions.js';
-import { canvasObjectType, canvasObjectWorkspace } from '../../canvasEditor/browser/widget/canvasObjectContext.js';
+import { canvasAIEnabled, canvasEditable, canvasObjectType, canvasObjectWorkspace } from '../../canvasEditor/browser/widget/canvasObjectContext.js';
 import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
 import { CanvasWorkspace, registerCanvasWorkspaceAction } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
@@ -19,7 +20,7 @@ import { slideShapes, type SlideShape } from './slideShapes.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { SlidesToolContext } from './slidesTools.js';
 import { SlidesActive, type SlidesView, SlidesViewContext } from './slidesView.js';
-import { SlidesWorkspace, HasActiveSlide, SlidesEditable, SlidesPageContext } from './slidesWorkspace.js';
+import { SlidesWorkspace, slideAskContext, HasActiveSlide, SlidesEditable, SlidesPageContext } from './slidesWorkspace.js';
 import { OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID } from '../../../common/sessionCommands.js';
 
 registerCanvasWorkspaceAction(SlidesWorkspace, {
@@ -110,18 +111,10 @@ MenusRegistry.appendMenuItem(toolbar, {
 	when: HasActiveSlide, group: 'navigation', order: 3, submenu: Menus.SlidesShapes,
 	title: localize2('sessions.design.shapeTools', 'Shape tools'), icon: Lxicon.square, isSplitButton: true,
 });
-registerCanvasAskActions('slides', {
-	when: HasActiveSlide,
-	toolbar: { id: toolbar, group: 'navigation', order: 4, when: SlidesActive },
-	context: editor => {
-		const slide = editor.currentPage;
-		if (!slide) return {};
-		const pages = editor.workingCopy.model.value.shapes.filter(shape => shape.kind === 'frame');
-		return {
-			title: localize('sessions.artifacts.pageNumber', 'Page {0}', pages.indexOf(slide) + 1),
-			objects: [slide], attachment: { kind: 'slideSelection', data: { slideId: slide.id } },
-		};
-	},
+registerCanvasAskActions('slides', { when: HasActiveSlide, hasBottomInput: true, context: slideAskContext });
+MenusRegistry.appendMenuItem(toolbar, {
+	command: { ...artifactChatInputCommand, precondition: ContextKeyExpr.and(HasActiveSlide, canvasAIEnabled.isEqualTo(true), canvasEditable.isEqualTo(true)) },
+	group: 'navigation', order: 4, when: SlidesActive,
 });
 
 registerSlideAction(Menus.CanvasContext, 1, {

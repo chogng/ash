@@ -1,3 +1,4 @@
+import { ArtifactChatInput, artifactSelection } from '../../artifact/browser/artifactChatInput.js';
 import { cellRange, type MergeMode, type SheetRange, rangeLabel, cellName, fitsSheet, parseAddress, selectionText, setTableCells, type CellAddress } from '../common/sheetCells.js';
 import { sheetDraft } from './sheetDraft.js';
 import './sheetEditorWidget.css';
@@ -106,6 +107,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		this.filterViews = this._register(instantiation.createInstance(SheetFilterViews, bar, this, (active: boolean) => {
 			if (active) {
 				this.hideMenus();
+				chatInput.hide();
 				this.typing = this.editing = false;
 			}
 			this.grid.element.inert = active;
@@ -129,6 +131,13 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		const tabs = this._register(instantiation.createInstance(SheetTabs, tabRow, this));
 		const tools = h(document, 'div', { className: 'ash-sheet-tools' });
 		this.toolbar = this._register(scoped.createInstance(SheetToolbar, tools, this));
+		const chatInput = this._register(scoped.createInstance(ArtifactChatInput, {
+			toolbar: this.toolbar.element, owner: this, scope, focus: () => this.focus(),
+			selection: () => {
+				const { name, content } = this.chatSelection();
+				return artifactSelection(name, content);
+			},
+		}));
 		this.contextMenu = this._register(scoped.createInstance(ArtifactContextMenu, {
 			...sheetMenuOptions,
 			getActionsContext: () => this,
@@ -138,7 +147,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		this.dynamic = this._register(new DynamicSheetPanel(this));
 		this.domNode.append(this.grid.element, tools, this.formulaBar.names.element, this.dynamic.element);
 		this._register(new EditorFooterControl(this.domNode, tabRow));
-		for (const target of [this.dynamic.element, this.formulaBar.input, tools]) {
+		for (const target of [this.dynamic.element, this.formulaBar.input, this.toolbar.element]) {
 			const targetScope = this._register(scope.createScoped(target));
 			historyFocus.bindTo(targetScope).set(true);
 			if (target === this.formulaBar.input) formattingFocus.bindTo(targetScope).set(true);
@@ -571,8 +580,9 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			const text = transfer ? transfer.getData('text/plain') : await this.clipboard.readText();
 			if (text && valid()) this.pasteText(text);
 		} else {
-			if (transfer) transfer.setData('text/plain', this.selectionText());
-			else await this.clipboard.writeText(this.selectionText());
+			const text = this.selectionText(true);
+			if (transfer) transfer.setData('text/plain', text);
+			else await this.clipboard.writeText(text);
 			if (operation === 'cut' && valid()) this.clear();
 		}
 	}
@@ -681,10 +691,10 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		else this.select(next, extend);
 	}
 
-	private selectionText(): string {
+	private selectionText(forClipboard = false): string {
 		if (!this.multiple && !/[\t\n\r]/u.test(this.raw)) return this.raw;
 		const text = selectionText(this.range, (row, column) => this.covered(row, column) ? '' : this.source.rows[row]?.[column] ?? '');
-		this.paste.copied(text, this.source.version.get(), this.range);
+		if (forClipboard) this.paste.copied(text, this.source.version.get(), this.range);
 		return text;
 	}
 
@@ -956,10 +966,14 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		this.grid.focus();
 	}
 
-	ask(request = ''): Promise<void> {
-		const selection = this.source.sheet.name + '!' + this.selectionName;
+	private chatSelection() {
+		const name = this.source.sheet.name + '!' + this.selectionName;
 		const text = this.selectionText();
-		return this.appendToChat(selection + '\n' + (text ? text + '\n' : '') + request);
+		return { name, content: text ? name + '\n' + text : name };
+	}
+
+	ask(request = ''): Promise<void> {
+		return this.appendToChat(this.chatSelection().content + '\n' + request);
 	}
 
 	private appendToChat(text: string): Promise<void> {

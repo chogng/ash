@@ -183,7 +183,7 @@ test('Ask Ash appends only to the original thread while the document remains ope
 			getActiveConversation: () => ({ sessionId: 'session', threadId }),
 			appendToActiveDraft: (text: string) => drafts.push(text),
 		} as unknown as IChatSessionNavigationService);
-		const ask = value.actions().find(action => action.id === 'sessions.docs.askAsh')!;
+		const ask = value.contextActions().find(action => action.id === 'sessions.docs.askAsh')!;
 		await ask.run();
 		assert.match(drafts[0], /selected passage/u);
 		onShow = () => { threadId = 'second'; };

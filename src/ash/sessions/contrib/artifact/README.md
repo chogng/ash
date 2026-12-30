@@ -8,7 +8,7 @@ Artifacts 用于继续编辑作品。[资源库素材分区](../assets/browser/a
 
 The seven creation shortcuts select a type in a new chat. Removing the type keeps the message and attachments. Questions and clarifications leave the document uncreated. The model submits a title and initial content with `create_artifact`. An explicitly requested blank document can have empty content. Saving binds the artifact to the conversation. The active conversation opens its editor, while background conversations retain an artifact card. Generated DOCX cards return to the source chat, which can open the file in Ash Docs.
 
-Library opens an artifact in the standalone editor, even when the artifact has a bound thread. **Show chat** is available only for unbound artifacts and opens a draft for the document. **Ask Ash** returns to the bound conversation when one exists. The first accepted turn binds a managed document to its thread. Failed submissions leave it unbound.
+Library opens an artifact in the standalone editor, even when the artifact has a bound thread. **Show chat** is available only for unbound artifacts and opens a draft for the document. Sending from **Ask Ash** continues the bound conversation when one exists. The first accepted turn binds a managed document to its thread. Failed submissions leave it unbound.
 
 The Library hides the editor tab strip and supports filtering by artifact type. Its catalog comes from generated files, document editors, canvas documents, workbooks and data dashboards without persisting a second index.
 
@@ -56,7 +56,9 @@ The contribution registers a properties pane or a shared preset. Its metadata sp
 
 `EditorPart` 管布局和切换，编辑器及其模型管内容、交互、保存和导出。`CanvasEditorView` 是画布类作品的正文组件。会话 Canvases 是另一条打开路径，由 [`CanvasEditor`](../../../workbench/contrib/canvases/electron-browser/canvasEditor.ts) 通过 Electron `WebContentsView` 呈现交互网页。
 
-Show chat and Ask Ash use the same [Agent Window entry](browser/artifactSessionEntry.ts). Agent Window selects the document conversation when it reveals a standalone tab’s chat. The [selection command](browser/artifactConversationActions.ts) rechecks the editor, selection and conversation owner before appending to the draft.
+The bottom **Ask Ash** button in Docs, Sheets and Slides toggles a shared [artifact composer](browser/artifactChatInput.ts). Each editor keeps its own draft and supplies selection context. Escape hides the composer. Send uses the [document conversation](browser/artifactSessionEntry.ts) and preserves any unfinished message in the main chat. A successful send closes the composer unless another draft has started.
+
+The [context menu command](browser/artifactConversationActions.ts) rechecks the editor, selection and conversation owner before appending to the main draft. It leaves sending to the user.
 
 A bound turn gets the read tool and one editing tool for its session and thread. Docs edits text fragments, Sheets edits cell ranges and lines, Data edits queries and dashboard controls, and canvas tools address objects by ID. Each model checks the revision and validates the batch before saving through its working copy.
 

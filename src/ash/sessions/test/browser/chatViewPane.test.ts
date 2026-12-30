@@ -1340,6 +1340,31 @@ async function sessionsWidgetFixture(send: (text: string, signal?: AbortSignal) 
 	} catch (error) { fixture[Symbol.dispose](); throw error; }
 }
 
+test('an embedded reply waits for its own chat and leaves the main composer intact', async () => {
+	const sent: string[] = [];
+	using fixture = await sessionsWidgetFixture(async text => { sent.push(text); });
+	const { model, widget, input } = fixture;
+	input.appendToDraft('Keep this draft');
+	const ready = model.inputState;
+	using changes = new Emitter<void>();
+	let loading = true;
+	Object.defineProperties(model, {
+		inputState: { get: () => loading ? { ...ready, phase: 'loading' } : ready },
+		onDidChange: { value: changes.event },
+	});
+	const stale = widget.sendReply('Do not redirect');
+	widget.setVisible(false);
+	await assert.rejects(stale, isCancellationError);
+	widget.setVisible(true);
+	const reply = widget.sendReply('Update the title');
+	assert.deepEqual(sent, []);
+	loading = false;
+	changes.fire();
+	await reply;
+	assert.deepEqual(sent, ['Update the title']);
+	assert.equal((await input.captureDraft())?.draft.text, 'Keep this draft');
+});
+
 test('the clear command leaves a new Code composer untitled and sends no message', async () => {
 	using fixture = await sessionsWidgetFixture(async () => assert.fail('Unexpected send'));
 	using registration = fixture.services.invokeFunction(registerClearSlashCommand);

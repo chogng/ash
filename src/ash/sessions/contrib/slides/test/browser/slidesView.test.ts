@@ -25,6 +25,62 @@ suite('Slides view', () => {
 		await expect(menu).toBeHidden();
 	}
 
+	test('Ask Ash opens a local composer and sends a reply to the artifact conversation', async () => {
+		const { page, info } = browserTests;
+		const canvas = await openSlides(page, 1120, 900);
+		await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
+		const ask = canvas.getByRole('button', { name: 'Ask Ash', exact: true });
+		const chat = page.locator('[data-part="sessions"]');
+		const composer = canvas.locator('.ash-artifact-chat-input');
+		const input = composer.getByRole('region', { name: 'Describe a change' });
+		await ask.click();
+		await expect(ask).toHaveAttribute('aria-pressed', 'true');
+		await expect(input).toBeVisible();
+		await expect(composer.locator('.stanza-editor:focus-within')).toBeVisible();
+		await expect(composer).toHaveCSS('width', '560px');
+		expect((await composer.boundingBox())!.y).toBeLessThan((await ask.boundingBox())!.y);
+		await expect(chat).toBeHidden();
+		await canvas.screenshot({ path: info.outputPath('slides-ask.png') });
+		await page.keyboard.type('Add a timeline');
+		await page.keyboard.press('Escape');
+		await expect(ask).toHaveAttribute('aria-pressed', 'false');
+		await expect(input).toBeHidden();
+		await ask.click();
+		await expect(input).toContainText('Add a timeline');
+		await page.keyboard.press('Enter');
+		await expect(chat).toBeVisible();
+		await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions)).toMatchObject([
+			{ text: 'Add a timeline', contexts: expect.arrayContaining([expect.objectContaining({ content: expect.stringContaining('Page 1') })]) },
+		]);
+		await expect(input).toBeHidden();
+		await expect(ask).toHaveAttribute('aria-pressed', 'false');
+	});
+
+	test('Ask Ash beside chat keeps the main draft intact', async () => {
+		const { page } = browserTests;
+		const canvas = await openSlides(page, 1440, 900);
+		await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
+		await startArtifactChat(page);
+		const chat = page.locator('[data-part="sessions"]');
+		const draft = chat.locator('.ash-chat-input-editor:visible .stanza-editor');
+		await draft.click();
+		await page.keyboard.type('Save for later');
+		await canvas.getByRole('button', { name: 'Ask Ash', exact: true }).click();
+		await page.keyboard.type('Add a chart');
+		await expect(draft).toContainText('Save for later');
+		await canvas.getByRole('button', { name: 'Send', exact: true }).click();
+		await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions)).toMatchObject([{ text: 'Add a chart' }]);
+		await expect(canvas.locator('.ash-artifact-chat-input')).toBeHidden();
+		await canvas.getByRole('button', { name: 'Ask Ash', exact: true }).click();
+		await page.keyboard.type('Change the title');
+		await page.keyboard.press('Enter');
+		await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions.map(s => s.text))).toEqual(['Add a chart', 'Change the title']);
+		const sends = await page.evaluate(() => window.ashSessionsIntegration.multiHost!.calls.filter(c => c.method === 'send'));
+		expect(sends).toHaveLength(2);
+		expect(sends[1]).toEqual(sends[0]);
+		await expect(draft).toContainText('Save for later');
+	});
+
 	test('Slides starts with four previews and offers six layouts until the first edit', async () => {
 		const { page, info } = browserTests;
 		const canvas = await openSlides(page, 1120, 900);
@@ -1560,7 +1616,8 @@ suite('Slides view', () => {
 		await page.keyboard.type('rolT');
 		await expect(text).toContainText('rolT');
 		await button('Ask Ash').click();
-		await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor')).toContainText('rolT');
+		await expect(canvas.locator('.ash-artifact-chat-input .stanza-editor:focus-within')).toBeVisible();
+		await expect(canvas.locator('.ash-sessions-design-shapes')).toContainText('rolT');
 	});
 
 	test('Slides inserts shapes on the active slide and lets them move across the page edge', async () => {
@@ -2195,7 +2252,8 @@ suite('Slides view', () => {
 		await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
 		await expect(bar).toBeVisible();
 		await tools.getByRole('button', { name: 'Ask Ash', exact: true }).click();
-		await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor')).toContainText('#336699');
+		await expect(canvas.locator('.ash-artifact-chat-input .stanza-editor:focus-within')).toBeVisible();
+		await expect(page.locator('[data-part="sessions"]')).toBeHidden();
 	});
 
 	test('Slides context commands target the slide background, selected text box and shape', async () => {

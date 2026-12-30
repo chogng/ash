@@ -1,0 +1,23 @@
+.ash-artifact-chat-input {
+	position: relative;
+	z-index: 2;
+	flex: 0 0 auto;
+	width: min(560px, 100% - 2 * var(--ash-spacing-size160));
+	margin-inline: auto;
+	pointer-events: auto;
+}
+
+.ash-artifact-chat-input[hidden] {
+	display: none;
+}
+
+.ash-floating-toolbar .ash-button.ash-artifact-ask.checked {
+	--ash-actionBar-toggledBackground: color-mix(
+		in srgb,
+		var(--ash-accent-foreground) 11%,
+		transparent
+	);
+	color: var(--ash-accent-foreground);
+	outline: var(--ash-strokeThickness) solid
+		var(--ash-contrastBorder, transparent);
+}

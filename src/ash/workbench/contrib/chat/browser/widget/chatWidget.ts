@@ -337,10 +337,10 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			},
 			onDidRequestEdit: (requestId: string) => this.startEditing(requestId),
 			prepareAddSelectionToChat: (text: string) => {
-				if (!this.canAddSelectionToChat()) return undefined;
+				if (!this.canCompose()) return undefined;
 				const generation = model.composerGeneration;
 				return () => {
-					if (generation !== model.composerGeneration || !this.canAddSelectionToChat()) return;
+					if (generation !== model.composerGeneration || !this.canCompose()) return;
 					this.appendToDraft(formatChatSelectionQuote(text));
 					this.focusInput();
 					status(localize('chat.selection.quoted', 'Quoted selection added to the draft.'));
@@ -700,7 +700,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		this.input.appendToDraft(text, media);
 	}
 
-	private canAddSelectionToChat(): boolean {
+	private canCompose(): boolean {
 		const { aiDisabled, draft } = this.model.inputState;
 		return !this.isDisposed && this.visible && !this.readOnlyBanner.visible && !aiDisabled && !draft?.readOnly;
 	}
@@ -710,6 +710,31 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 		if (this.listWidget.isEditingRequest) return Promise.resolve();
 		return this.queueEditor.value ? this.queueEditor.value.acceptInput(value, options) : this.input.acceptInput(value, options);
 	}
+
+	readonly sendReply: ChatInputDelegate['send'] = async (text, skills, contexts, options) => {
+		const model = this.model;
+		// Revealing a standalone document can start loading its conversation in this same turn.
+		if (this.visible && model.inputState.phase === 'loading') {
+			using listeners = new DisposableStore();
+			const controller = new AbortController();
+			listeners.add(this.onDidHide(() => controller.abort()));
+			listeners.add(model.onDidChangeComposer(() => controller.abort()));
+			const signals = [controller.signal];
+			if (options?.signal) signals.push(options.signal);
+			if (model.pendingSendSignal) signals.push(model.pendingSendSignal);
+			const ready = new Promise<void>(resolve => listeners.add(model.onDidChange(() => {
+				if (model.inputState.phase !== 'loading') resolve();
+			})));
+			const signal = AbortSignal.any(signals);
+			await raceCancellationError(ready, signal);
+			if (signal.aborted) throw canceled();
+		}
+		const state = model.inputState;
+		if (!this.canCompose() || model.draft || state.inputBlocked || state.phase !== 'ready') {
+			throw new Error(state.error || state.status || localize('chat.replyUnavailable', 'This chat is not ready for a reply.'));
+		}
+		return this.send(text, skills, contexts, undefined, options);
+	};
 
 	public async startEditing(request: string | QueuedMessage): Promise<void> {
 		if (!this.visible || this.queueEditor.value) return;

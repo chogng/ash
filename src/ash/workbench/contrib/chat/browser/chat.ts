@@ -229,6 +229,8 @@ export interface IChatWidget {
 	readonly onDidHide: Event<void>;
 	readonly onDidChangeViewModel: Event<void>;
 	acceptInput(query?: string, options?: IChatAcceptInputOptions): Promise<void>;
+	/** Submit an independent composer's snapshot without reading or replacing this widget's draft. */
+	readonly sendReply?: ChatInputDelegate['send'];
 	/** Opens a sent request by row ID, or edits a queued request. */
 	startEditing(request: string | QueuedMessage): void | Promise<void>;
 	cancelEditing?(): boolean;

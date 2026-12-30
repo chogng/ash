@@ -1,3 +1,4 @@
+import { artifactChatInputCommand } from '../../artifact/browser/artifactChatInput.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { CellFormat } from '../common/sheetFormats.js';
@@ -331,9 +332,11 @@ export function registerSheetActions(register: RegisterDraftAction<SheetEditorWi
 	}, showDropdown);
 	const ask = {
 		id: 'sheet.ask', title: localize({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'), icon: Lxicon.chat,
-		menu: menu('navigation_4', 8, ContextKeyExpr.and(sheet, askAvailable.isEqualTo(true))),
 		precondition: ContextKeyExpr.and(sheetGridActive, askAvailable.isEqualTo(true))!,
 	};
+	MenusRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, {
+		command: artifactChatInputCommand, group: 'navigation_4', order: 8, when: ask.precondition,
+	});
 	registerArtifactAskActions({ menu: Menus.SheetGridContext, when: ask.precondition }, ask);
 	register(ask, editor => editor.ask());
 	for (const [order, { axis, enabled, ...command }] of deleteCommands.entries()) {

@@ -1,3 +1,4 @@
+import { ArtifactChatInput, artifactChatInputCommand, artifactSelection } from '../../artifact/browser/artifactChatInput.js';
 import { artifactDraftHome } from '../../artifact/common/artifactStorage.js';
 import { docsExportActions, docsShareSource } from './docsShare.js';
 import '../../../../base/browser/ui/edgeFade.css';
@@ -68,6 +69,7 @@ export class DocsEditorPane extends EditorPane {
 	private readonly autoSaveScope = this._register(new MutableDisposable());
 	private exportActions: readonly IAction[] = [];
 	private toolbar!: FloatingToolbar;
+	private chatInput!: ArtifactChatInput;
 	docsToolbar!: DocsToolbar;
 	private contextMenu!: ArtifactContextMenu;
 	private selectionToolbar!: DocsSelectionToolbar;
@@ -131,7 +133,7 @@ export class DocsEditorPane extends EditorPane {
 			horizontalInset: 16,
 			actionContext: this,
 			ariaLabel: localize({ bundle: 'ash.docs', key: 'actions' }, 'Docs actions'),
-			moreActionsPlacement: { beforeActionId: 'sessions.docs.askAsh' },
+			moreActionsPlacement: { beforeActionId: artifactChatInputCommand.id },
 		}));
 		const main = h(document, 'div', { className: 'ash-docs-workspace-main' }, this.body);
 		this.comments = this._register(scopedInstantiation.createInstance(DocsComments, this.root, this.body, getTitle, () => this.hidePreview()));
@@ -147,6 +149,13 @@ export class DocsEditorPane extends EditorPane {
 		this.status = h(document, 'div', { className: 'ash-docx-status' });
 		this.status.hidden = true;
 		this.root.append(main, this.preview, this.status, this.toolbar.element);
+		this.chatInput = this._register(scopedInstantiation.createInstance(ArtifactChatInput, {
+			toolbar: this.toolbar.element, scope: context, owner: this, focus: () => this.focus(),
+			selection: () => {
+				const text = this.editor.getControl()?.getSelectedText();
+				return text ? artifactSelection(getTitle(), text) : undefined;
+			},
+		}));
 		this._register(addDisposableListener(this.preview, 'keydown', event => {
 			if (event.key === 'Escape') { event.preventDefault(); this.hidePreview(); this.editor.focus(); }
 		}));
@@ -188,6 +197,7 @@ export class DocsEditorPane extends EditorPane {
 		this.artifactEditorToolbar.closeTitleMenu();
 		this.hideMenus();
 		if (this.workingCopy && extUri.isEqual(this.workingCopy.resource, input.resource)) return;
+		this.chatInput.reset();
 		this.hidePreview();
 		this.assets.clear();
 		this.copyListeners.clear();
@@ -254,6 +264,7 @@ export class DocsEditorPane extends EditorPane {
 	}
 
 	override clearInput(): void {
+		this.chatInput?.reset();
 		this.shareSource = undefined;
 		this.comments?.setEditor(undefined);
 		this.artifactEditorToolbar?.setShareSource(undefined);
@@ -281,7 +292,7 @@ export class DocsEditorPane extends EditorPane {
 	getAccessibilityHelp(): readonly string[] {
 		return [...this.editor.getAccessibilityHelp(), this.comments.help,
 		localize('sessions.artifacts.links.docsHelp', 'Select text and press <keybinding:sessions.docs.link> to paste a web or email link or search headings. Use the arrow keys and Enter to choose a destination. Escape cancels. Use Open link to go to a heading.'),
-		localize({ bundle: 'ash.docs', key: 'exportHelp' }, 'Export offers Word document, PDF document and Markdown file. Export creates a separate file from the current document, including unsaved edits. PDF contains rendered page images.'), localize({ bundle: 'ash.docs', key: 'imageHelp' }, 'Insert image opens a local PNG, JPEG, GIF or WebP file. Images can also be pasted or dropped and are embedded in the document. Use Tab to focus an image. Use the toolbar for alignment or press <keybinding:sessions.docs.image.link> to link to a heading or a web address. More provides link actions, Copy image, Edit image description, Set image size and Delete image. Drag a side handle to resize proportionally. Focus a handle and use Left or Right to change width, Shift for larger steps, Home for the minimum and End to fit the text column. Escape cancels a drag or returns to the document. Delete removes the selected image. Image edits support undo and redo. Each local image can be up to 8 MB.'), localize({ bundle: 'ash.docs', key: 'editingToolsHelp' }, 'The bottom toolbar provides Typography, Table, Image, Checklist, Dropdown, More and Ask Ash. Use Tab to reach it and arrow keys to choose an action. Typography independently sets serif or sans fonts for all headings and body text in this document. Changes save with the document and support undo. The selection toolbar has Text style for paragraph and heading levels. More contains lists, code blocks, dividers, dates and page width. The Artifact menu and document context menu provide Markdown source and Discuss document. Page width changes only this editor view. Checklist is an insertion action; the selection list menu reports the current list format. Dropdown inserts a labeled choice block; its selection saves with the document and supports undo. Discuss document opens the chat. Ask Ash adds the selection or document to the chat draft without sending. Selecting text opens a formatting toolbar above the selection. The selection toolbar provides underline, text colors, highlight and list indentation. Control or Command+U toggles underline. In list text, Tab and Shift+Tab increase or decrease indentation. Default clears text color; No highlight clears the highlight. Right-click the selection or press Shift+F10 to open its context menu. Use arrow keys to choose an action. Escape closes the menu and returns to the selection. Right-click outside a selection to open the document context menu.'), localize({ bundle: 'ash.docs', key: 'commentsHelp' }, 'Select text and choose Add comment, or press Control or Command+Alt+M, to open the comment input beside the selection. At a comment, this shortcut opens its thread. Select a discussion from Show all comments to open it beside the marked text. Add comment in the list starts a document comment. Tab reaches the reply, edit, delete, resolve and reopen controls. Enter posts a comment; Shift+Enter or Alt+Enter inserts a new line. Escape closes the popup. Unsent replies are retained. Comment changes save with the document and support undo and redo. Read-only documents allow reading comments. The accessible view includes all comment threads.')];
+		localize({ bundle: 'ash.docs', key: 'exportHelp' }, 'Export offers Word document, PDF document and Markdown file. Export creates a separate file from the current document, including unsaved edits. PDF contains rendered page images.'), localize({ bundle: 'ash.docs', key: 'imageHelp' }, 'Insert image opens a local PNG, JPEG, GIF or WebP file. Images can also be pasted or dropped and are embedded in the document. Use Tab to focus an image. Use the toolbar for alignment or press <keybinding:sessions.docs.image.link> to link to a heading or a web address. More provides link actions, Copy image, Edit image description, Set image size and Delete image. Drag a side handle to resize proportionally. Focus a handle and use Left or Right to change width, Shift for larger steps, Home for the minimum and End to fit the text column. Escape cancels a drag or returns to the document. Delete removes the selected image. Image edits support undo and redo. Each local image can be up to 8 MB.'), localize({ bundle: 'ash.docs', key: 'editingToolsHelp' }, 'The bottom toolbar provides Typography, Table, Image, Checklist, Dropdown, More and Ask Ash. Use Tab to reach it and arrow keys to choose an action. Typography independently sets serif or sans fonts for all headings and body text in this document. Changes save with the document and support undo. The selection toolbar has Text style for paragraph and heading levels. More contains lists, code blocks, dividers, dates and page width. The Artifact menu and document context menu provide Markdown source and Discuss document. Page width changes only this editor view. Checklist is an insertion action; the selection list menu reports the current list format. Dropdown inserts a labeled choice block; its selection saves with the document and supports undo. Discuss document opens the chat. Ask Ash on the bottom toolbar opens a message box. Enter sends to the document chat. Escape hides the box. Ask Ash in the context menu adds the selection or document to the chat draft. Selecting text opens a formatting toolbar above the selection. The selection toolbar provides underline, text colors, highlight and list indentation. Control or Command+U toggles underline. In list text, Tab and Shift+Tab increase or decrease indentation. Default clears text color; No highlight clears the highlight. Right-click the selection or press Shift+F10 to open its context menu. Use arrow keys to choose an action. Escape closes the menu and returns to the selection. Right-click outside a selection to open the document context menu.'), localize({ bundle: 'ash.docs', key: 'commentsHelp' }, 'Select text and choose Add comment, or press Control or Command+Alt+M, to open the comment input beside the selection. At a comment, this shortcut opens its thread. Select a discussion from Show all comments to open it beside the marked text. Add comment in the list starts a document comment. Tab reaches the reply, edit, delete, resolve and reopen controls. Enter posts a comment; Shift+Enter or Alt+Enter inserts a new line. Escape closes the popup. Unsent replies are retained. Comment changes save with the document and support undo and redo. Read-only documents allow reading comments. The accessible view includes all comment threads.')];
 	}
 	exportText(format: DocumentTextFormat): string { return (format === 'markdown' ? this.editor.getControl()?.getText() : this.editor.getControl()?.getPlainText()) ?? ''; }
 	async exportSource(format: string): Promise<string | Uint8Array> {
@@ -357,6 +368,7 @@ export class DocsEditorPane extends EditorPane {
 		this.hideMenus();
 		const pages = h(this.root.ownerDocument, 'div', { className: 'ash-docx-pages' });
 		this.preview.replaceChildren(pages);
+		this.chatInput.hide();
 		this.main.hidden = this.toolbar.element.hidden = true;
 		this.preview.hidden = false;
 		try { new DocsLayout(pages, document).render(); }

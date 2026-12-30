@@ -3,7 +3,7 @@ import { logicalKey } from '../../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../../nls.js';
-import { type IAction2Options, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { MenusRegistry } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, type ContextKeyExpression } from '../../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
@@ -25,7 +25,7 @@ interface CanvasSelectionAttachment {
 
 interface CanvasAskOptions {
 	readonly when?: ContextKeyExpression;
-	readonly toolbar?: IAction2Options['menu'];
+	readonly hasBottomInput?: boolean;
 	label?(shape: CanvasShape): string | undefined;
 	context?(editor: CanvasEditorWidget, selected: readonly CanvasShape[]): {
 		readonly title?: string;
@@ -68,7 +68,7 @@ function selectionAttachment(
 	return { id: generateUuid(), kind: attachment?.kind ?? 'canvasSelection', iconPath: Lxicon.layers, name, tooltip, resolve: async () => ({ name, content }) };
 }
 
-export function askCanvas(editor: CanvasEditorWidget, accessor: ServicesAccessor, options: CanvasAskOptions, instruction?: string): Promise<void> | undefined {
+export function canvasAskContext(editor: CanvasEditorWidget, options: CanvasAskOptions, instruction?: string) {
 	const { workingCopy, text } = editor;
 	const range = text.range;
 	// Clip the active layer once so the label, snapshot and draft share the same text.
@@ -86,7 +86,13 @@ export function askCanvas(editor: CanvasEditorWidget, accessor: ServicesAccessor
 		return shape.name;
 	});
 	const draft = [instruction, workingCopy.name, scope?.title, ...lines.filter(value => value !== selection?.name)].filter(Boolean).join('\n');
-	return appendArtifactToChatDraft(accessor, draft + '\n', editor.captureSelection(), selection);
+	return { draft, selection };
+}
+
+export function askCanvas(editor: CanvasEditorWidget, accessor: ServicesAccessor, options: CanvasAskOptions, instruction?: string): Promise<void> | undefined {
+	const context = canvasAskContext(editor, options, instruction);
+	if (!context) return;
+	return appendArtifactToChatDraft(accessor, context.draft + '\n', editor.captureSelection(), context.selection);
 }
 
 export function canvasAskCommandId(kind: CanvasWorkingCopy['kind']): string {
@@ -99,14 +105,14 @@ export function registerCanvasAskActions(kind: CanvasWorkingCopy['kind'], option
 	const command = {
 		id: canvasAskCommandId(kind), title: localize2({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'), icon: Lxicon.chat,
 		precondition: ContextKeyExpr.and(when, canvasAIEnabled.isEqualTo(true), canvasEditable.isEqualTo(true)),
-		menu: options.toolbar, keybinding: canvasSelectionShortcut(logicalKey('j', { primaryKey: true })),
+		keybinding: canvasSelectionShortcut(logicalKey('j', { primaryKey: true })),
 	};
 	for (const menu of [Menus.CanvasContext, Menus.CanvasObjectContext, Menus.CanvasTextContext]) {
 		registerArtifactAskActions({ menu, when, order: 21 }, command);
 	}
 	for (const [menu, visible] of [[Menus.CanvasObjectToolbar, canvasObjectSelection], [Menus.CanvasTextToolbar, canvasTextSelection]] as const) {
 		MenusRegistry.appendMenuItem(menu, {
-			command, group: options.toolbar ? '1_ask' : 'navigation_3', order: 3, when: ContextKeyExpr.and(when, visible.isEqualTo(true)),
+			command, group: options.hasBottomInput ? '1_ask' : 'navigation_3', order: 3, when: ContextKeyExpr.and(when, visible.isEqualTo(true)),
 		});
 	}
 	registerCanvasAction(command, (editor, accessor) => askCanvas(editor, accessor, options));

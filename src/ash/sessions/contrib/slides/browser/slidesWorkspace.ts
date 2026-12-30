@@ -1,3 +1,6 @@
+import { ArtifactChatInput, artifactSelection } from '../../artifact/browser/artifactChatInput.js';
+import { canvasAskContext } from '../../canvasEditor/browser/controller/canvasAskActions.js';
+import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
 import { addDisposableListener, stopEvent } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { type IAction, Separator } from '../../../../base/common/actions.js';
@@ -32,6 +35,16 @@ export const SlidesPageContext = {
 
 export const HasActiveSlide = ContextKeyExpr.and(SlidesActive, SlidesPageContext.HasSlides.isEqualTo(true));
 export const SlidesEditable = ContextKeyExpr.and(SlidesActive, ArtifactWorkspaceCanEdit.isEqualTo(true));
+
+export function slideAskContext(editor: CanvasEditorWidget) {
+	const slide = editor.currentPage;
+	if (!slide) return {};
+	const pages = editor.workingCopy.model.value.shapes.filter(shape => shape.kind === 'frame');
+	return {
+		title: localize('sessions.artifacts.pageNumber', 'Page {0}', pages.indexOf(slide) + 1),
+		objects: [slide], attachment: { kind: 'slideSelection', data: { slideId: slide.id } },
+	};
+}
 
 export class SlidesWorkspace extends CanvasWorkspace {
 	protected override readonly openDocumentMenu = Menus.ArtifactEditorToolbar;
@@ -68,6 +81,13 @@ export class SlidesWorkspace extends CanvasWorkspace {
 				status(localize('sessions.artifacts.slides.placed', 'Slide placed at position {0}.', position));
 			},
 		}, (notes, group) => this.updateNotes(notes, group)));
+		this._register(instantiation.createInstance(ArtifactChatInput, {
+			toolbar: this.editor.toolbar.element, owner: this.editor, scope: this.editor.contextKeys, focus: () => this.editor.focus(),
+			selection: () => {
+				const context = canvasAskContext(this.editor, { context: slideAskContext });
+				return context && (context.selection ?? artifactSelection(this.document.name, context.draft));
+			},
+		}));
 		this.editor.usePageView({
 			pages, importImage: () => tools.insertMedia('image'), scroll: wheel => this.view.scroll(wheel),
 			isEditing: () => tools.enabled && !this.view.isGrid,

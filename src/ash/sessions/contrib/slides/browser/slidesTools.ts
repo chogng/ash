@@ -10,7 +10,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
-import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
+import { artifactChatButton, artifactChatInputCommand } from '../../artifact/browser/artifactChatInput.js';
 import { MenuItemAction, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
@@ -22,7 +22,6 @@ import type { ICanvasEditor, CanvasShapeDrag, ICanvasEditorContribution } from '
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { CanvasVideos } from '../../canvasEditor/browser/canvasVideos.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
-import { canvasAskCommandId } from '../../canvasEditor/browser/controller/canvasAskActions.js';
 import { renderCanvasShapePicker } from '../../canvasEditor/browser/widget/canvasShapePicker.js';
 import { CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
@@ -253,8 +252,8 @@ function createSlidesToolMenu(context: ICanvasEditor, menus: IContextMenuService
 					});
 				}
 			}
-			if (action instanceof MenuItemAction && action.id === canvasAskCommandId('slides')) {
-				return new MenuEntryActionViewItem(action, { ...options, iconOnly: false, buttonPresentation: 'secondary', buttonClassName: 'ash-slides-ask' });
+			if (action instanceof MenuItemAction && action.id === artifactChatInputCommand.id) {
+				return artifactChatButton(action, options);
 			}
 			return undefined;
 		},

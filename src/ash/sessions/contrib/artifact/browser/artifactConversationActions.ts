@@ -6,6 +6,7 @@ import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import { IChatWidgetService, type IChatWidget } from '../../../../workbench/contrib/chat/browser/chat.js';
 import type { ChatContextAttachment } from '../../../../workbench/services/chat/common/chatContextService.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
@@ -22,11 +23,11 @@ import { handoffArtifactToCodeCommand } from '../common/artifactWorkspace.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
 
-export async function appendArtifactToChatDraft(accessor: ServicesAccessor, text: string, isSourceCurrent: () => boolean, selection?: ChatContextAttachment): Promise<void> {
+async function revealConversation(accessor: ServicesAccessor, isSourceCurrent: () => boolean, preserveFocus = false): Promise<boolean> {
 	const config = accessor.get(IConfigurationService);
 	const chats = accessor.get(IChatSessionNavigationService);
 	const canAppend = () => isSourceCurrent() && !config.getValue<boolean>(ChatAIDisabledSettingId);
-	if (!canAppend()) return;
+	if (!canAppend()) return false;
 	const window = accessor.get(IAgentWindowService);
 	const editors = accessor.get(IEditorService);
 	const editor = editors.activeEditor;
@@ -34,15 +35,32 @@ export async function appendArtifactToChatDraft(accessor: ServicesAccessor, text
 	const target = chats.getActiveConversation();
 	const revision = chats.revision;
 	// Revealing a standalone tab selects its document conversation inside the window's navigation transaction.
-	await window.setConversationVisible(true);
-	if (!canAppend() || editor !== editors.activeEditor) return;
+	await window.setConversationVisible(true, { preserveFocus });
+	if (!canAppend() || editor !== editors.activeEditor) return false;
 	const current = window.activeArtifactOwner;
-	if (owner && owner !== current) return;
-	if (owner === current && revision !== chats.revision) return;
+	if (owner && owner !== current) return false;
+	if (owner === current && revision !== chats.revision) return false;
 	if (!current) {
 		const active = chats.getActiveConversation();
-		if (target?.sessionId !== active?.sessionId || target?.threadId !== active?.threadId) return;
+		if (target?.sessionId !== active?.sessionId || target?.threadId !== active?.threadId) return false;
 	}
+	return true;
+}
+
+export async function revealArtifactChat(accessor: ServicesAccessor, isSourceCurrent: () => boolean): Promise<IChatWidget | undefined> {
+	const window = accessor.get(IAgentWindowService);
+	const widgets = accessor.get(IChatWidgetService);
+	if (!await revealConversation(accessor, isSourceCurrent, true)) return;
+	const owner = window.activeArtifactOwner;
+	if (!owner) return;
+	return widgets.getAllWidgets().find(widget => widget.visible && ('untitledSessionId' in owner
+		? widget.untitledSessionId === owner.untitledSessionId
+		: widget.sessionId === owner.sessionId && widget.threadId === owner.threadId));
+}
+
+export async function appendArtifactToChatDraft(accessor: ServicesAccessor, text: string, isSourceCurrent: () => boolean, selection?: ChatContextAttachment): Promise<void> {
+	const chats = accessor.get(IChatSessionNavigationService);
+	if (!await revealConversation(accessor, isSourceCurrent)) return;
 	await chats.appendToActiveDraft(text, undefined, selection);
 }
 

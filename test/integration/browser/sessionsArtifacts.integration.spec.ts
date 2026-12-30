@@ -1462,6 +1462,13 @@ test('Docs keeps insertion actions and overflow in one toolbar menu', { tag: '@a
 	const ask = toolbar.getByRole('button', { name: 'Ask Ash', exact: true });
 	await expect(ask.locator('[data-ash-icon-id="chat"]')).toBeVisible();
 	await expect(ask).toHaveText('Ask Ash');
+	const composer = page.locator('.ash-docs-workspace:visible .ash-artifact-chat-input');
+	await ask.click();
+	await expect(composer.locator('.stanza-editor:focus-within')).toBeVisible();
+	await expect(ask).toHaveAttribute('aria-pressed', 'true');
+	await ask.click();
+	await expect(composer).toBeHidden();
+	await expect(ask).toHaveAttribute('aria-pressed', 'false');
 	await expect(toolbar.getByRole('button')).toHaveCount(7);
 	for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-dark', 'ash-high-contrast-light']) {
 		await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
@@ -1477,13 +1484,15 @@ test('Docs keeps insertion actions and overflow in one toolbar menu', { tag: '@a
 	await expect(toolbar.getByRole('button', { name: /^More/u })).toHaveCount(1);
 	expect(await toolbar.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
 	await more.click();
-	await expect(page.getByRole('menuitem', { name: 'Ask Ash', exact: true })).toBeVisible();
 	await expect(page.getByRole('menuitem', { name: 'Divider', exact: true })).toBeVisible();
+	await page.getByRole('menuitemcheckbox', { name: 'Ask Ash', exact: true }).click();
+	await expect(composer.locator('.stanza-editor:focus-within')).toBeVisible();
+	await expect(composer).toBeInViewport({ ratio: 1 });
 	await page.keyboard.press('Escape');
-	await expect(more).toBeFocused();
+	await expect(composer).toBeHidden();
 });
 
-test('Library tabs stay independent of bound chats and new sheets autosave separately', async ({ page }) => {
+test('Library tabs stay independent of bound chats and new sheets autosave separately', async ({ page }, testInfo) => {
 	await page.goto('/sessions.html?artifacts&artifactExamples&multiHost&sessionMode=chat');
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
 	const sidebar = page.locator('[data-part="sidebar"]');
@@ -1524,7 +1533,27 @@ test('Library tabs stay independent of bound chats and new sheets autosave separ
 	await cards.filter({ hasText: 'Sheets example' }).click();
 	await expect(chat).toBeHidden();
 	await expect(showChat).toHaveCount(0);
-	await page.locator('.ash-sheets-editor:visible').getByRole('button', { name: 'Ask Ash', exact: true }).click();
+	await cell.click();
+	await cell.press('Shift+ArrowRight');
+	const ask = page.locator('.ash-sheets-editor:visible').getByRole('button', { name: 'Ask Ash', exact: true });
+	await ask.click();
+	await expect(ask).toHaveAttribute('aria-pressed', 'true');
+	await expect(chat).toBeHidden();
+	const composer = page.locator('.ash-sheets-editor:visible .ash-artifact-chat-input');
+	await expect(composer.locator('.stanza-editor:focus-within')).toBeVisible();
+	await expect(composer).toBeInViewport({ ratio: 1 });
+	await page.screenshot({ path: testInfo.outputPath('sheet-ask.png') });
+	await page.keyboard.type('Check the totals');
+	await page.keyboard.press('Enter');
+	await expect.poll(() => page.evaluate(() => window.ashSessionsIntegration.multiHost!.submissions)).toMatchObject([{
+		host: 'Host A', text: 'Check the totals', contexts: expect.arrayContaining([
+			expect.objectContaining({ name: 'Sheet1!A1:B1', content: expect.stringContaining('Item') }),
+		]),
+	}]);
+	expect(await page.evaluate(() => window.ashSessionsIntegration.multiHost!.calls.filter(c => c.method === 'send'))).toEqual([
+		{ host: 'Host A', method: 'send', sessionId: 'same', threadId: 'same' },
+	]);
+	await expect(ask).toHaveAttribute('aria-pressed', 'false');
 	await expect(chat).toBeVisible();
 	await expect(tabs).toHaveText(['Sheets example']);
 	await strip.getByRole('button', { name: 'Add Tab', exact: true }).click();
@@ -2047,7 +2076,7 @@ for (const [action, hidden] of [['add', false], ['update', false], ['update', tr
 	const title = canvas.locator('.ash-sessions-design-shapes [data-shape-id]').filter({ hasText: 'Launch schedule' }).last();
 	const id = await title.getAttribute('data-shape-id');
 	expect(id).toBeTruthy();
-	await canvas.getByRole('button', { name: 'Ask Ash', exact: true }).click();
+	await canvas.press('ControlOrMeta+j');
 	const draft = page.locator('.ash-chat-input-editor:visible .stanza-editor');
 	await expect(draft).toContainText('Page 2');
 	await expect(page.locator('.ash-chat-input-editor:visible .ash-chat-reference-attachment-widget')).toContainText('Launch schedule');
@@ -5682,7 +5711,8 @@ test('Sheet CSV import preserves existing cells and Ask Ash drafts only the sele
 	await sheet.getByRole('tab', { name: 'Sheet2' }).click();
 	await cell('A2').click();
 	await cell('A2').press('Shift+ArrowRight');
-	await sheet.getByRole('button', { name: 'Ask Ash' }).click();
+	await page.keyboard.press('Shift+F10');
+	await page.getByRole('menuitem', { name: 'Ask Ash', exact: true }).click();
 	const draft = page.locator('.ash-chat-input-editor:visible');
 	await expect(draft).toContainText('Sheet2!A2:B2');
 	await expect(draft).toContainText('West, north');
@@ -5690,7 +5720,8 @@ test('Sheet CSV import preserves existing cells and Ask Ash drafts only the sele
 	await page.getByRole('button', { name: 'Maximize editor', exact: true }).click();
 	await expect(draft).toBeHidden();
 	await cell('A3').click();
-	await sheet.getByRole('button', { name: 'Ask Ash' }).click();
+	await page.keyboard.press('Shift+F10');
+	await page.getByRole('menuitem', { name: 'Ask Ash', exact: true }).click();
 	await expect(draft).toContainText('Sheet2!A3');
 	await expect(draft).toContainText('East');
 	await expect(draft).toContainText('Sheet2!A2:B2');

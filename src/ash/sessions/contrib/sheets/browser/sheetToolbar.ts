@@ -1,3 +1,4 @@
+import { artifactChatButton, artifactChatInputCommand } from '../../artifact/browser/artifactChatInput.js';
 import { structuralEquals } from '../../../../base/common/equals.js';
 import { sheetMenuOptions, SheetValueMenu, sheetTextMenus, sheetColorActions, getFormatMenuItem, sheetBorderMenu, type BorderTool } from './sheetMenu.js';
 import { MenuActionViewItem, SubmenuMenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
@@ -14,7 +15,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
 import { FloatingToolbar, type IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
-import { createActionViewItem, MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
+import { createActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { ToolBarMenu, type IToolBarAction } from '../../../../platform/actions/browser/toolbar.js';
 import { MenuItemAction, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -63,17 +64,17 @@ export class SheetToolbar extends FloatingToolbar {
 			menuId: Menus.ArtifactFloatingToolbar,
 			toolbarOptions: artifactFloatingToolbarOptions,
 			menuOptions: { shouldForwardArgs: true, preserveEmptySubmenus: true },
-			moreActionsPlacement: { beforeActionId: 'sheet.ask' },
+			moreActionsPlacement: { beforeActionId: artifactChatInputCommand.id },
 			responsiveBehavior: {
 				stableActionWidths: true,
-				overflowsLast: item => item.id === 'sheet.ask',
+				overflowsLast: item => item.id === artifactChatInputCommand.id,
 			},
 			actionViewItemProvider: (item, options) => {
 				if (item instanceof SubmenuItemAction && item.item.submenu === Menus.ArtifactTextDecoration) {
 					return createActionViewItem(item, dropdown, { ...options, iconOnly: true });
 				}
 				if (!(item instanceof MenuItemAction)) return undefined;
-				if (item.id === 'sheet.ask') return new MenuEntryActionViewItem(item, { ...options, iconOnly: false, buttonPresentation: 'secondary' });
+				if (item.id === artifactChatInputCommand.id) return artifactChatButton(item, options);
 				return item.id.startsWith('sheet.') ? createActionViewItem(item, dropdown, { ...options, iconOnly: true }) : undefined;
 			},
 			horizontalInset: 16,
