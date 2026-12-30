@@ -173,6 +173,37 @@ test('nested scrolls rotate around each group center and apply the combined scal
 	assert.equal(outer.rotation, 90);
 });
 
+test('parent movement adds to scrolling and automatic steps wait for the whole group', async () => {
+	const page = { width: 1280, height: 720 };
+	const targets = new Map([
+		['group', { start: 0, end: 5, scale: 1 }],
+		['frame', { start: 0, end: 3, scale: 1, scroll: { layer: 1, distance: 180, coverEnd: 5 } }],
+	]);
+	const worker = new PptxWorker({ $readXml: async () => assert.fail() });
+	for (const effect of ['move', 'fade'] as const) {
+		const fade = effect === 'fade';
+		const scroll = presetMotion(bounds, 'scroll', false, { step: fade ? 2 : 1, index: 1, after: fade, delay: 0 });
+		const parent = presetMotion(bounds, effect, false, { step: 1, index: 0, after: false, delay: 50 });
+		const group: CanvasShape = {
+			...bounds, id: 'group', kind: 'group', contentWidth: 320, contentHeight: 180, fill: '#ffffff',
+			children: [{ ...bounds, id: 'frame', kind: 'frame', rotation: 30, clip: true, fill: '#ffffff', children: [], motion: scroll }],
+			motion: { ...parent, duration: 800, out: { effect: 'fade', exit: true, step: 3, index: 0, after: false, delay: 0, duration: 500 } },
+		};
+		const animations = powerPointAnimations([group], targets, page);
+		assert.deepEqual(animations.map(a => a.layer), fade ? [0, 1, 2, 1, 0, 1, 2] : [0, 1, 2, 3, 4, 1, 0, 1, 2]);
+		const data = await worker.$export('Parent', page.width * emuPerPixel, page.height * emuPerPixel, [{
+			background: '#ffffff', layers: Array.from({ length: 5 }, () => ({ kind: 'addShape', args: ['rect', bounds] })), animations,
+		}]);
+		const [slide] = (await new PptxHandler().load(data)).slides;
+		const tracks = slide.nativeAnimations!;
+		const content = tracks.at(-4)!;
+		assert.equal(content.startMode, fade ? 'afterPrevious' : 'withPrevious');
+		assert.equal(content.parGroupDelayMs, fade ? 850 : 0);
+		assert.equal(content.attributeAnimations?.[0].keyframes?.at(-1)?.value, fade ? '#ppt_x+0.070312500' : '0+0.070312500');
+		assert.equal(tracks.at(-3)!.startMode, 'onClick');
+	}
+});
+
 test('expanded groups share a trigger, scroll only moves the content and a reversed cue suppresses its later exit', () => {
 	const group = presetMotion(bounds, 'pop', true, { step: 1, index: 0, delay: 0, after: false });
 	const shapes: CanvasShape[] = [

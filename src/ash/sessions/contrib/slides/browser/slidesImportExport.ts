@@ -411,8 +411,9 @@ async function powerPointPage(copy: CanvasWorkingCopy, snapshot: CanvasDocument,
 				await paint({ ...content, x: shape.x + dx, y: shape.y + dy, height: shape.height + distance, children: shape.children.filter(child => child.scrollPosition !== 'fixed') }, x, y, scale);
 				const fixed = shape.children.filter(child => child.scrollPosition === 'fixed');
 				if (fixed.length) await paint({ ...content, children: fixed }, x, y, scale);
-				targets.set(shape.id, { start, end: layers.length, scale, scroll });
+				const end = layers.length;
 				await coverScrollEdges(shape, (x - left) / ratio, (y - top) / ratio, scale / ratio, distance);
+				targets.set(shape.id, { start, end, scale, scroll: { ...scroll, coverEnd: layers.length } });
 				return;
 			}
 		}

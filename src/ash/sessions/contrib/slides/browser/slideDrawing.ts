@@ -5,7 +5,7 @@ import type { CanvasEffect } from '../../canvasEditor/common/model/canvasEffects
 import type { CanvasPaint } from '../../canvasEditor/common/model/canvasPaint.js';
 import { canvasGroupChildGeometry, mapCanvasShapes, pathNode, roundedRectangle } from '../../canvasEditor/common/model/canvasShapes.js';
 import type { CanvasTextRun, CanvasTextStyle } from '../../canvasEditor/common/model/canvasText.js';
-import { motionCue, presetMotion, slideSteps, type AnimatedShape } from '../common/slideAnimation.js';
+import { motionCue, presetMotion, scheduleSlide, slideSteps, type AnimatedShape } from '../common/slideAnimation.js';
 import type { PptxAnimation } from './pptxWorker.js';
 import { slideCurves } from './slideTiming.js';
 
@@ -39,7 +39,7 @@ export interface SlideAnimationTarget {
 	readonly start: number;
 	readonly end: number;
 	readonly scale: number;
-	readonly scroll?: { layer: number; distance: number; };
+	readonly scroll?: { layer: number; distance: number; coverEnd?: number; };
 }
 
 type SlideSize = Pick<SlideBounds, 'width' | 'height'>;
@@ -80,7 +80,15 @@ function powerPointEffect(shape: AnimatedShape, cue: CanvasMotionCue, target: Sl
 /** Follow playback order independently of paint order. Only the first emitted object starts each step. */
 export function powerPointAnimations(shapes: readonly CanvasShape[], targets: ReadonlyMap<string, SlideAnimationTarget>, page: SlideSize): PptxAnimation[] {
 	const animations: PptxAnimation[] = [];
-	for (const step of slideSteps(shapes)) {
+	const steps = slideSteps(shapes);
+	const origins = new Map(scheduleSlide(steps).map(({ shape, offset }) => [shape, offset - motionCue(shape).delay]));
+	const moving = new Set<number>();
+	// Edge covers reproduce the background. Fading them exposes the overhang midway through a fade.
+	const covers = new Set<number>();
+	for (const { end, scroll } of targets.values()) {
+		for (let layer = end; layer < (scroll?.coverEnd ?? end); layer++) covers.add(layer);
+	}
+	for (const step of steps) {
 		let trigger: PptxAnimation['trigger'] = step.start === 'click' ? 'onClick' : step.start === 'after' ? 'afterPrevious' : 'withPrevious';
 		for (const shape of [...step.shapes, ...(step.exits ?? [])]) {
 			const target = targets.get(shape.id);
@@ -89,13 +97,17 @@ export function powerPointAnimations(shapes: readonly CanvasShape[], targets: Re
 			const effect = powerPointEffect(shape, cue, target, page);
 			if (!effect) continue;
 			for (let layer = target.start; layer < target.end; layer++) {
+				if (cue.effect === 'fade' && covers.has(layer)) continue;
 				if (cue.effect === 'scroll' && target.scroll?.layer !== layer) continue;
 				animations.push({
-					...effect, layer, trigger, durationMs: Math.max(1, Math.round(shape.motion.duration)), delayMs: Math.round(cue.delay),
+					...effect, layer, trigger, groupDelay: Math.round(origins.get(shape) ?? 0),
+					additiveMotion: !!effect.motionPath && moving.has(layer),
+					durationMs: Math.max(1, Math.round(shape.motion.duration)), delayMs: Math.round(cue.delay),
 					timingCurve: cue.easing === 'ease-in-out' ? 'ease' : cue.easing,
 					easing: cue.easing ?? (effect.motionPath ? 'ease-in-out' : undefined),
 					repeatMode: shape.motion.loop ? 'untilEndOfSlide' : undefined,
 				});
+				if (effect.motionPath) moving.add(layer);
 				trigger = 'withPrevious';
 			}
 		}
@@ -179,7 +191,7 @@ export function drawAnimations(slide: Pick<PptxSlide, 'nativeAnimations'>, page:
 		if (start === 'onClick' || start === 'afterPrevious' || exit && !step) step++;
 		const effect = transitionEffect(item, unsupported);
 		const duration = Math.max(1, durationMs ?? (item.presetId === 1 ? 1 : 380));
-		const delay = Math.max(0, delayMs ?? item.parGroupDelayMs ?? 0);
+		const delay = Math.max(0, delayMs ?? (start === 'afterPrevious' ? 0 : item.parGroupDelayMs ?? 0));
 		const easing = item.accel && item.decel ? 'ease-in-out' : item.accel ? 'ease-in' : item.decel ? 'ease-out' : undefined;
 		const cue: CanvasMotionCue = { step, index: index++, after: start === 'afterPrevious', delay, easing: sampled?.easing ?? easing ?? (offsets ? 'linear' : undefined) };
 		const previous = effects.get(targetId);

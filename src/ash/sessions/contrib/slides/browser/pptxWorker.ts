@@ -12,14 +12,14 @@ export type PptxLayer = {
 	[K in 'addText' | 'addImage' | 'addShape' | 'addFreeform']: { kind: K; args: Parameters<Slide[K]>; }
 }['addText' | 'addImage' | 'addShape' | 'addFreeform'];
 
-export type PptxAnimation = Omit<PptxElementAnimation, 'elementId'> & { readonly layer: number; readonly travel?: number; readonly offsets?: readonly number[]; readonly easing?: CanvasMotionCue['easing']; };
+export type PptxAnimation = Omit<PptxElementAnimation, 'elementId'> & { readonly layer: number; readonly travel?: number; readonly groupDelay?: number; readonly additiveMotion?: boolean; readonly offsets?: readonly number[]; readonly easing?: CanvasMotionCue['easing']; };
 
 // PowerPoint's acceleration percentages collapse ease and ease-in-out into the same motion.
 function motionSamples(effect: PptxAnimation) {
 	const parts = effect.motionPath!.split(' ');
 	const { easing, offsets = [0, 1] } = effect;
 	const curve = easing && easing !== 'linear' ? slideCurves.get(easing) : undefined;
-	if (!curve && !effect.offsets || parts.length !== offsets.length * 3 + 1) return undefined;
+	if (!curve && !effect.offsets && !effect.additiveMotion || parts.length !== offsets.length * 3 + 1) return undefined;
 	const times = new Map(curve?.map(({ tm, progress }) => [tm, progress]));
 	// PowerPoint distributes path time by length. Slides interpolates between explicit offsets after easing.
 	let i = 1;
@@ -44,18 +44,31 @@ function motionSamples(effect: PptxAnimation) {
 	});
 }
 
-function applyMotionCurves(timing: XmlObject, effects: readonly PptxAnimation[]) {
+function applySlideTiming(timing: XmlObject, effects: readonly PptxAnimation[]) {
 	const paths = effects.filter(effect => effect.motionPath);
-	let nextId = 0, index = 0;
+	let nextId = 0, index = 0, effectIndex = 0;
 	visitXmlObjects(timing, (node, tag) => {
 		if (tag === 'p:cTn') nextId = Math.max(nextId, Number(node['@_id']));
 	});
 	visitXmlObjects(timing, node => {
+		// Each SDK effect has its own parallel wrapper. PowerPoint starts these relative to the click,
+		// even for afterEffect. Keep the cue delay on the child and set the step origin on the wrapper.
+		const children = node['p:childTnLst'] as XmlObject | undefined;
+		const wrapper = children?.['p:par'] as XmlObject | undefined;
+		const child = wrapper?.['p:cTn'] as XmlObject | undefined;
+		if (child?.['@_presetClass']) {
+			const effect = effects[effectIndex++];
+			const conditions = node['p:stCondLst'] as XmlObject | undefined;
+			const condition = conditions?.['p:cond'] as XmlObject | undefined;
+			if (condition && effect?.groupDelay !== undefined) condition['@_delay'] = String(effect.groupDelay);
+		}
 		const motion = node['p:animMotion'] as XmlObject | undefined;
 		if (!motion) return;
 		const effect = paths[index++];
 		const points = effect && motionSamples(effect);
 		if (!points) return;
+		// A second position track must add its displacement to the ancestor's current position.
+		const additive = effect.additiveMotion;
 		const tracks: XmlObject[] = [];
 		for (const axis of [0, 1]) {
 			if (!points.some(point => Math.abs(point.values[axis]) > 1e-12)) continue;
@@ -63,10 +76,10 @@ function applyMotionCurves(timing: XmlObject, effects: readonly PptxAnimation[])
 			const behavior = motion['p:cBhvr'] as XmlObject;
 			tracks.push({
 				'@_calcmode': 'lin', '@_valueType': 'num',
-				'p:cBhvr': { ...behavior, '@_additive': 'base', 'p:cTn': { ...behavior['p:cTn'] as XmlObject, '@_id': String(++nextId) }, 'p:attrNameLst': { 'p:attrName': property } },
+				'p:cBhvr': { ...behavior, '@_additive': additive ? 'sum' : 'base', 'p:cTn': { ...behavior['p:cTn'] as XmlObject, '@_id': String(++nextId) }, 'p:attrNameLst': { 'p:attrName': property } },
 				'p:tavLst': {
 					'p:tav': points.map(({ tm, values }) => ({
-						'@_tm': String(tm), 'p:val': { 'p:strVal': { '@_val': '#' + property + (values[axis] >= 0 ? '+' : '-') + Math.abs(values[axis]).toFixed(9) } },
+						'@_tm': String(tm), 'p:val': { 'p:strVal': { '@_val': (additive ? '0' : '#' + property) + (values[axis] >= 0 ? '+' : '-') + Math.abs(values[axis]).toFixed(9) } },
 					}))
 				},
 			});
@@ -162,16 +175,16 @@ export class PptxWorker {
 				// Let the SDK write the complete timeline against the generated element IDs.
 				if (page.animations.length) {
 					const model = slide.build();
-					const curves = page.animations.some(a => a.motionPath && (a.offsets || a.easing && a.easing !== 'linear'));
-					if (curves) model.elements.forEach((element, i) => element.shapeId = String(i + 2));
-					const animations = page.animations.map(({ layer, travel, easing, offsets, ...effect }, order) => {
-						const animation = { ...effect, order, elementId: curves ? model.elements[layer].shapeId! : model.elements[layer].id };
+					const customTiming = page.animations.some(a => a.groupDelay || a.additiveMotion || a.motionPath && (a.offsets || a.easing && a.easing !== 'linear'));
+					if (customTiming) model.elements.forEach((element, i) => element.shapeId = String(i + 2));
+					const animations = page.animations.map(({ layer, travel, easing, offsets, groupDelay, additiveMotion, ...effect }, order) => {
+						const animation = { ...effect, order, elementId: customTiming ? model.elements[layer].shapeId! : model.elements[layer].id };
 						if (effect.motionPath && (offsets || easing)) animation.timingCurve = 'linear';
 						return { ...animation, nativePaintTemplate: animationTemplate(animation, travel) };
 					});
-					if (curves) {
+					if (customTiming) {
 						model.rawTiming = new PptxAnimationWriteService().buildTimingXml(animations, undefined);
-						if (model.rawTiming) applyMotionCurves(model.rawTiming, page.animations);
+						if (model.rawTiming) applySlideTiming(model.rawTiming, page.animations);
 					} else model.animations = animations;
 				}
 			}
