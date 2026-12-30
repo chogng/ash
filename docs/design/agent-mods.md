@@ -8,7 +8,7 @@ describe the current interface. The proposal below describes additional capabili
 ## Current implementation
 
 [Theme creation](../../crates/skills/assets/ash-theme-creator/SKILL.md) returns
-a preview card. The [recipe parser](../../src/ash/sessions/contrib/mods/browser/themeRecipe.ts)
+a preview card. The [recipe parser](../../src/ash/sessions/contrib/mods/browser/themes/themeRecipe.ts)
 accepts bounded declarative values. Invalid or incomplete blocks render as code.
 Only an explicit action persists a validated recipe. A `mods.theme` question
 preview has no action buttons. [Scene packs](../../crates/skills/assets/ash-mod-creator/SKILL.md)
@@ -89,11 +89,47 @@ window-wide background. Content-only backgrounds stay inside their panes.
 | `sprites`     | 可选，最多两层。每层的 `layer` 横向排列 1 到 8 帧方形图案，`frames` 指定帧数。`x`、`y` 指定中心位置百分比，`width` 为视图宽度的 1% 到 20%，`travel` 为沿纵向移动的距离，以视图宽度的百分比表示，范围为 −30 到 30。 |
 | `periodMs`    | 漂移和每个精灵各自指定，取 10000 到 300000 的整数。精灵在该时长内完成单程移动，随后反向移动。                                                                                                                      |
 
-[清单校验](../../src/ash/workbench/services/extensions/common/extensionManifest.ts)通过 `ExtensionsRegistry` 注册 `mods`。[窗口控制器](../../src/ash/sessions/contrib/mods/browser/conversationScenes.ts)从 `IExtensionService` 的已提交目录读取贡献，按来源、扩展、Mod、场景组成选择标识。资源加载使用目录代次和扩展 ID。[背景层](../../src/ash/sessions/contrib/mods/browser/sceneBackdrop.ts)用 Web Animations 播放图层，隐藏或减少动态效果时暂停，高对比度下恢复原生背景。禁用或切换场景时释放动画与图片 URL。
+### Window integration
 
-公开的 [@ash/sdk 类型](../../sdk/typescript/index.d.ts)提供 `ModContribution`、`ModScene`、`ModArtwork` 和 `ModPathLayer`。它们描述清单数据。宿主使用扩展点校验、加载和显示场景，无需启动扩展进程。
+[Mod registration](../../src/ash/sessions/contrib/mods/browser/mods.contribution.ts)
+connects three window-scoped components.
 
-修改包后可运行 `pnpm test:unit src/ash/sessions/test/browser/conversationScenes.test.ts` 更新内置目录并检查声明、图片限制与窗口行为。
+- [ModSurfaceService](../../src/ash/sessions/contrib/mods/browser/modSurfaceService.ts)
+  resolves pane targets, mounts bands and orders foreground requests. A later
+  picker or panel supersedes an earlier pending foreground request.
+- [ConversationScenes](../../src/ash/sessions/contrib/mods/browser/themes/conversationScenes.ts)
+  reads validated scenes from the extension catalog and manages the picker,
+  chat previews and saved preferences. Scene IDs include the source, extension,
+  Mod and scene. [SceneBackdrop](../../src/ash/sessions/contrib/mods/browser/themes/sceneBackdrop.ts)
+  releases animations and image URLs when a scene is replaced or removed.
+- [HomeEffectController](../../src/ash/sessions/contrib/mods/browser/effects/homeEffectController.ts)
+  selects one built-in effect and mounts it on the active new chat. Closing a
+  Mod panel leaves the effect running.
+
+### Shared animation runtime
+
+Each animated surface owns a [ModAnimationHost](../../src/ash/sessions/contrib/mods/browser/animation/modAnimationHost.ts)
+for its slot. The host observes size and visibility, translates pointer coordinates
+and releases capture on suspension. The feature chooses the slot, supplies its
+layout and decides when to mount. [HomeEffect](../../src/ash/sessions/contrib/mods/browser/effects/homeEffect.ts)
+adds the composer bounds, title bar toggle and editing hints.
+
+The [canvas mount](../../sdk/builtin-mod/animationCanvas.ts) transfers a canvas and a
+private port to a [Worker surface](../../src/ash/workbench/api/worker/modAnimation/animationSurface.ts).
+Each managed renderer owns its clock, drawing budget and optional alternate canvas.
+The host can reserve a rectangle to mask. An animation with the base
+`ModAnimationLayout` can draw across its entire canvas. Each new feature still
+needs its own contribution and admission rules.
+
+### Registration and tests
+
+The [manifest validator](../../src/ash/workbench/services/extensions/common/extensionManifest.ts)
+registers the `mods` extension point. The [SDK](../../sdk/typescript/index.d.ts)
+defines `ModContribution`, `ModScene`, `ModArtwork` and `ModPathLayer`.
+Declarative scene packs require no extension process.
+
+Run `pnpm test:unit --runGlob 'src/ash/sessions/contrib/mods/test/browser/*.test.js'`
+to refresh the built-in catalog and check the window integration.
 
 ## 产品决策（后续提案）
 

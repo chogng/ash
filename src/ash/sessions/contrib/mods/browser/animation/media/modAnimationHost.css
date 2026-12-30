@@ -1,19 +1,19 @@
-.ash-mod-home-effect {
+.ash-mod-animation {
 	position: absolute;
 	inset: 0;
 	pointer-events: none;
 }
 
-.ash-sessions-chat-slot.ash-mod-grab {
+.ash-mod-grab {
 	cursor: grab;
 }
 
-.ash-sessions-chat-slot.ash-mod-grabbing {
+.ash-mod-grabbing {
 	cursor: grabbing;
 }
 
 @media (forced-colors: active) {
-	.ash-mod-home-effect {
+	.ash-mod-animation {
 		display: none;
 	}
 }

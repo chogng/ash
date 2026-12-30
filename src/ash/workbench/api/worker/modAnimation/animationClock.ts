@@ -1,10 +1,10 @@
-// Only sleep while idle. During typing and pointer interaction the Worker
+// Only sleep while idle. During interaction the Worker
 // draws on every display refresh, with at most one frame pending.
 const idleInterval = 1000 / 30;
 const frameLead = 4;
 const interactionWindow = 5000;
 
-export class HomeEffectClock {
+export class AnimationClock {
 	private frame: number | undefined;
 	private timer: ReturnType<typeof setTimeout> | undefined;
 	private previous: number | undefined;
@@ -48,8 +48,7 @@ export class HomeEffectClock {
 			return;
 		}
 		if (this.running) {
-			// A wrapped line can resize the composer during a keystroke. Use
-			// the latest layout on the pending frame instead of restarting it.
+			// Use the latest layout on the pending frame instead of restarting it.
 			this.wake();
 			return;
 		}

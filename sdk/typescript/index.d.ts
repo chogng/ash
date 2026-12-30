@@ -145,82 +145,83 @@ export interface ModEvents {
 	(event: 'ui.dismiss', filter: { id: string }, handler: ($: ModContext, event: { readonly type: 'ui.dismiss'; readonly id: string }) => void | Promise<void>): void;
 }
 
-export interface HomeEffectBounds {
+export interface ModAnimationBounds {
 	readonly x: number;
 	readonly y: number;
 	readonly width: number;
 	readonly height: number;
 }
-export interface HomeEffectLayout {
+export interface ModAnimationLayout {
 	readonly width: number;
 	readonly height: number;
 	readonly pixelRatio: number;
-	readonly composer: HomeEffectBounds;
 	readonly dark: boolean;
 	readonly reducedMotion: boolean;
 	readonly visible: boolean;
 }
-export interface HomeEffectPointer {
+export interface ModAnimationPointer {
 	readonly kind: 'move' | 'down' | 'up' | 'leave';
 	readonly x: number;
 	readonly y: number;
 }
 // Node extensions also load these declarations without DOM or WebWorker libraries.
-type HomeEffectNative<K extends string> = typeof globalThis extends Record<K, { prototype: infer T }> ? T : never;
-type HomeEffectCanvas = HomeEffectNative<'OffscreenCanvas'>;
+type ModAnimationNative<K extends string> = typeof globalThis extends Record<K, { prototype: infer T }> ? T : never;
+type ModAnimationCanvas = ModAnimationNative<'OffscreenCanvas'>;
 
 /** Per-mount limits chosen by Ash. Recheck these as the display or workload changes. */
-export interface HomeEffectBudget {
+export interface ModAnimationBudget {
 	readonly maxPixels: number;
 	readonly maxParticles: number;
 	readonly maxScale: number;
 }
-export interface HomeEffectFrame {
-	readonly budget: HomeEffectBudget;
+export interface ModAnimationFrame<Layout extends ModAnimationLayout = ModAnimationLayout> {
+	readonly budget: ModAnimationBudget;
 	/** The Worker has observed sustained high-refresh callbacks. Idle timers do not change this hint. */
 	readonly highRefresh?: boolean;
-	readonly layout: HomeEffectLayout;
+	readonly layout: Layout;
+	/** Optional region reserved by the host. Fully covered layers are skipped. */
+	readonly mask?: ModAnimationBounds;
 	/** Seconds since the last visible frame. Zero on resume and for reduced motion. */
 	readonly delta: number;
 	/** Backing pixels per CSS pixel after applying the host's drawing budget. */
 	readonly scale: number;
-	/** Background events since the previous frame. Valid only during update. */
-	readonly pointers: readonly HomeEffectPointer[];
+	/** Pointer events since the previous frame. Valid only during update. */
+	readonly pointers: readonly ModAnimationPointer[];
 }
-export interface HomeEffectAnimation<State> {
+export interface ModAnimation<State, Layout extends ModAnimationLayout = ModAnimationLayout> {
 	/** Advance once even when the preferred renderer is unavailable. */
-	update(frame: HomeEffectFrame): {
+	update(frame: ModAnimationFrame<Layout>): {
 		readonly state: State;
 		/** Keep full refresh while an interaction is still moving. */
 		readonly moving?: boolean;
-		readonly handles?: readonly HomeEffectBounds[];
+		readonly handles?: readonly ModAnimationBounds[];
 		readonly preferWebGL2?: boolean;
 	};
-	/** Draw in CSS pixels on a cleared canvas. The Worker masks the composer after drawing. */
-	draw2D(context: HomeEffectNative<'OffscreenCanvasRenderingContext2D'>, state: State, frame: HomeEffectFrame): void;
+	/** Draw in CSS pixels on a cleared canvas. The Worker clears the optional mask after drawing. */
+	draw2D(context: ModAnimationNative<'OffscreenCanvasRenderingContext2D'>, state: State, frame: ModAnimationFrame<Layout>): void;
 	/** Optional accelerated path. Return undefined to use Canvas 2D for this mount. */
-	createWebGL2?(gl: HomeEffectNative<'WebGL2RenderingContext'>): HomeEffectWebGL2<State> | undefined;
+	createWebGL2?(gl: ModAnimationNative<'WebGL2RenderingContext'>): ModAnimationWebGL2<State, Layout> | undefined;
 	dispose?(): void;
 }
-export interface HomeEffectWebGL2<State> {
+export interface ModAnimationWebGL2<State, Layout extends ModAnimationLayout = ModAnimationLayout> {
 	/** The Worker clears the canvas and sets the viewport. Leave the default framebuffer
 	 * bound, with all color channels writable and the clear color transparent for masking. */
-	draw(state: State, frame: HomeEffectFrame): void;
+	draw(state: State, frame: ModAnimationFrame<Layout>): void;
 	dispose(): void;
 }
 
 /** Geometry in local CSS pixels. Use #RRGGBB colors. The Worker consumes points synchronously. */
-export interface HomeEffectLayer {
+export interface ModAnimationLayer {
 	/** Dots use x,y,radius,opacity. A triangle uses three x,y pairs. An area
 	 * follows a sampled curve between two endpoints on a horizontal baseline. */
 	readonly kind: 'dots' | 'triangle' | 'area';
 	readonly color: string;
 	readonly points: readonly number[] | Float32Array;
 	/** Optional local bounds for culling a whole layer before submission. */
-	readonly bounds?: HomeEffectBounds;
+	readonly bounds?: ModAnimationBounds;
 }
 
-export interface HomeEffectGrid<T> {
+export interface ModAnimationGrid<T> {
 	readonly columns: number;
 	readonly rows: number;
 	/** Square tile size in CSS pixels. */
@@ -231,7 +232,7 @@ export interface HomeEffectGrid<T> {
 	/** Called on eviction and unmount. Keep durable changes separately by row and column. */
 	dispose?(state: T): void;
 }
-export interface HomeEffectTile<T> {
+export interface ModAnimationTile<T> {
 	readonly column: number;
 	readonly row: number;
 	/** Tile origin relative to the visible canvas. */
@@ -239,64 +240,84 @@ export interface HomeEffectTile<T> {
 	readonly y: number;
 	readonly state: T;
 }
-export interface HomeEffectSceneFrame<T> extends HomeEffectFrame {
+export interface ModAnimationSceneFrame<T, Layout extends ModAnimationLayout = ModAnimationLayout> extends ModAnimationFrame<Layout> {
 	/** World coordinates. Pointer events, tile origins, handles and layers are canvas-local. */
-	readonly viewport: HomeEffectBounds;
+	readonly viewport: ModAnimationBounds;
 	/** Ash reduces overscan, then samples visible tiles in world space to fit the tile budget. Valid until the next update. */
-	readonly tiles: readonly HomeEffectTile<T>[];
+	readonly tiles: readonly ModAnimationTile<T>[];
 }
-export interface HomeEffectScene<T = never> {
+export interface ModAnimationScene<T = never, Layout extends ModAnimationLayout = ModAnimationLayout> {
 	/** Prefer WebGL2 even at low particle counts on high-refresh displays. */
 	readonly accelerateOnHighRefresh?: boolean;
-	readonly grid?: HomeEffectGrid<T>;
+	readonly grid?: ModAnimationGrid<T>;
 	/** Defaults to (0,0). A finite grid clamps the origin to its edges. */
-	origin?(frame: HomeEffectFrame): { readonly x: number; readonly y: number };
-	update(frame: HomeEffectSceneFrame<T>): {
-		readonly layers: readonly HomeEffectLayer[];
+	origin?(frame: ModAnimationFrame<Layout>): { readonly x: number; readonly y: number };
+	update(frame: ModAnimationSceneFrame<T, Layout>): {
+		readonly layers: readonly ModAnimationLayer[];
 		/** Logical count for automatic renderer selection, e.g. one particle may use two dots. */
 		readonly particleCount?: number;
-		readonly handles?: readonly HomeEffectBounds[];
+		readonly handles?: readonly ModAnimationBounds[];
 		readonly moving?: boolean;
 	};
 	dispose?(): void;
 }
-export interface HomeEffectManagedRenderer extends HomeEffectRenderer {
+export interface ModAnimationManagedRenderer<Layout extends ModAnimationLayout = ModAnimationLayout> extends ModAnimationRenderer<Layout> {
 	/** Local snapshot on demand. Draw time measures Worker work, excluding presentation. */
 	readonly stats: {
 		readonly backend: '2d' | 'webgl2';
 		readonly frames: number;
 		readonly drawMs: number;
 		readonly scale: number;
-		readonly budget: HomeEffectBudget;
+		readonly budget: ModAnimationBudget;
 	};
 }
 
-/** A standalone built-in homeEffect exports createHomeEffect(surface) from its browser entry.
- * The Worker owns rendering and its animation clock. All coordinates are CSS pixels.
- */
-export interface HomeEffectSurface {
+/** A single Worker mount. Coordinates are local CSS pixels. */
+export interface ModAnimationSurface<Layout extends ModAnimationLayout = ModAnimationLayout> {
 	/** Ash renders ordered layers and optionally manages a virtual tile grid. */
-	scene<T = never>(scene: HomeEffectScene<T>): HomeEffectManagedRenderer;
-	/** Return this renderer from createHomeEffect to use Worker scheduling and managed canvases. */
-	animate<State>(animation: HomeEffectAnimation<State>): HomeEffectManagedRenderer;
-	readonly canvas: HomeEffectCanvas;
+	scene<T = never>(scene: ModAnimationScene<T, Layout>): ModAnimationManagedRenderer<Layout>;
+	/** Use Worker scheduling and managed canvases for custom drawing. */
+	animate<State>(animation: ModAnimation<State, Layout>): ModAnimationManagedRenderer<Layout>;
+	readonly canvas: ModAnimationCanvas;
 	/** One additional canvas per mount. Resolves to undefined if transfer fails or the mount ends first. */
-	getAlternateCanvas?(): Promise<HomeEffectAlternateCanvas | undefined>;
+	getAlternateCanvas?(): Promise<ModAnimationAlternateCanvas | undefined>;
 	/** Up to 48 draggable background regions, each at most 80 CSS pixels tall. */
-	setHandles(handles: readonly HomeEffectBounds[]): void;
+	setHandles(handles: readonly ModAnimationBounds[]): void;
 }
-export interface HomeEffectAlternateCanvas {
-	readonly canvas: HomeEffectCanvas;
+export interface ModAnimationAlternateCanvas {
+	readonly canvas: ModAnimationCanvas;
 	/** Show the alternate canvas, or return to the original canvas. */
 	setActive(active: boolean): void;
 }
-export interface HomeEffectRenderer {
-	layout(layout: HomeEffectLayout): void;
-	pointer(event: HomeEffectPointer): void;
-	/** Coalesced hint that the composer is being edited. No input data is shared. */
+export interface ModAnimationRenderer<Layout extends ModAnimationLayout = ModAnimationLayout> {
+	layout(layout: Layout): void;
+	pointer(event: ModAnimationPointer): void;
+	/** Coalesced activity hint. No input data is shared. */
 	inputActivity?(): void;
 	dispose(): void;
 }
+
+/** A built-in homeEffect exports createHomeEffect(surface) from its browser entry.
+ * The host reserves the composer rectangle for the input controls. */
+export interface HomeEffectLayout extends ModAnimationLayout {
+	readonly composer: ModAnimationBounds;
+}
+
+export type HomeEffectBounds = ModAnimationBounds;
+export type HomeEffectPointer = ModAnimationPointer;
+export type HomeEffectBudget = ModAnimationBudget;
+export type HomeEffectFrame = ModAnimationFrame<HomeEffectLayout>;
+export type HomeEffectAnimation<State> = ModAnimation<State, HomeEffectLayout>;
+export type HomeEffectWebGL2<State> = ModAnimationWebGL2<State, HomeEffectLayout>;
+export type HomeEffectLayer = ModAnimationLayer;
+export type HomeEffectGrid<T> = ModAnimationGrid<T>;
+export type HomeEffectTile<T> = ModAnimationTile<T>;
+export type HomeEffectSceneFrame<T> = ModAnimationSceneFrame<T, HomeEffectLayout>;
+export type HomeEffectScene<T = never> = ModAnimationScene<T, HomeEffectLayout>;
+export type HomeEffectManagedRenderer = ModAnimationManagedRenderer<HomeEffectLayout>;
+export type HomeEffectSurface = ModAnimationSurface<HomeEffectLayout>;
+export type HomeEffectAlternateCanvas = ModAnimationAlternateCanvas;
+export type HomeEffectRenderer = ModAnimationRenderer<HomeEffectLayout>;
 
 export namespace mods {
 	/** Bind handlers synchronously during extension activation. An activate handler is required. */

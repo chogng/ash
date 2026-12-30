@@ -1,5 +1,5 @@
-import { svg } from '../../../../base/browser/dom.js';
-import { isPalette, isSceneCoverage, parseModArtwork, type ModArtwork, type SceneCoverage } from '../../../../workbench/services/extensions/common/modArtwork.js';
+import { svg } from '../../../../../base/browser/dom.js';
+import { isPalette, isSceneCoverage, parseModArtwork, type ModArtwork, type SceneCoverage } from '../../../../../workbench/services/extensions/common/modArtwork.js';
 
 export type ThemeScope = 'global' | 'chat' | 'code' | 'project' | 'project-chat' | 'project-code';
 

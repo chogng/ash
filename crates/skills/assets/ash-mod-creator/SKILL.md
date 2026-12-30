@@ -16,7 +16,7 @@ For an interactive command, slot or button callback, build a local plugin unless
 ## Change a theme pack’s defaults
 
 - For a personal preference, use the native `/theme` picker. For a change to a pack, edit its source manifest. In the Ash checkout, the built-in scenes live in `extensions/theme-examples/package.json` under `contributes.mods[].scenes[]`. Match the requested scene IDs, using `package.nls*.json` to resolve translated labels. Change only their `coverage` fields. Keep IDs, artwork and user preferences intact.
-- Run `pnpm test:unit src/ash/sessions/test/browser/conversationScenes.test.ts` from the Ash root to refresh the built-in catalog and verify the manifest and picker. When a requested default changes, update the corresponding default assertions. In the picker check **Theme default**, switch to the other area and cancel. A saved user override takes precedence until the user chooses **Theme default** again.
+- Run `pnpm test:unit src/ash/sessions/contrib/mods/test/browser/conversationScenes.test.ts` from the Ash root to refresh the built-in catalog and verify the manifest and picker. When a requested default changes, update the corresponding default assertions. In the picker check **Theme default**, switch to the other area and cancel. A saved user override takes precedence until the user chooses **Theme default** again.
 
 ## Implement a command or interactive view
 
@@ -155,7 +155,7 @@ export function createHomeEffect(surface: HomeEffectSurface) {
 
 - `surface.scene` paints ordered layers in local CSS pixels. Use `surface.animate` for custom drawing. Ash schedules frames, masks `layout.composer` and supplies `delta` in seconds, zero for reduced motion. Keep simulations within `budget.maxParticles` and release resources in `dispose`. See `sdk/typescript/README.md` under **Animated home effects**.
 - Read `pointers` during `update`. Keep hover responses local and short-lived. Return small draggable `handles` where needed, end drags on `up` or `leave` and set `moving` only while an interaction settles. See `extensions/snow/browser/snow.ts` for an interactive example.
-- Run `pnpm test:unit src/ash/workbench/api/test/worker/homeEffectAnimation.test.ts src/ash/sessions/test/browser/conversationScenes.test.ts` and the effect's own tests. In **Select New Chat Effect**, switch providers. Check the title bar toggle, typing, reduced motion and teardown when the conversation starts.
+- Run `pnpm test:unit src/ash/workbench/api/test/worker/modAnimation/*.test.ts src/ash/sessions/contrib/mods/test/browser/modAnimationHost.test.ts src/ash/sessions/contrib/mods/test/browser/homeEffect.test.ts` and the effect's own tests. In **Select New Chat Effect**, switch providers. Check the title bar toggle, typing, reduced motion and teardown when the conversation starts.
 
 ## Preview declarative scene artwork in chat
 

@@ -1,17 +1,18 @@
+import './media/sceneGallery.css';
 import type { ThemeScope } from './themeRecipe.js';
 import { selectScene, type CoverageChoice, type SceneSelection, type ThemeChoice } from './themeCatalog.js';
-import { ComposerBand } from './composerBand.js';
-import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
-import { setButtonPressed } from '../../../../base/browser/ui/button/button.js';
-import { ScrollPager } from '../../../../base/browser/ui/scrollbar/scrollPager.js';
-import { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
-import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
-import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
-import { GridColumnLayout, GridVirtualizer } from '../../../../base/common/virtualizer.js';
-import { localize } from '../../../../nls.js';
-import type { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import type { IThemeService } from '../../../../platform/theme/common/themeService.js';
-import { isSceneCoverage, type SceneCoverage } from '../../../../workbench/services/extensions/common/modArtwork.js';
+import { ComposerBand } from '../composerBand.js';
+import { addDisposableListener, getWindow, h } from '../../../../../base/browser/dom.js';
+import { setButtonPressed } from '../../../../../base/browser/ui/button/button.js';
+import { ScrollPager } from '../../../../../base/browser/ui/scrollbar/scrollPager.js';
+import { SelectBox } from '../../../../../base/browser/ui/selectbox/selectbox.js';
+import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
+import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { GridColumnLayout, GridVirtualizer } from '../../../../../base/common/virtualizer.js';
+import { localize } from '../../../../../nls.js';
+import type { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
+import type { IThemeService } from '../../../../../platform/theme/common/themeService.js';
+import { isSceneCoverage, type SceneCoverage } from '../../../../../workbench/services/extensions/common/modArtwork.js';
 
 export type ThemeChange = { name: string; } | { deleted: true; } | undefined;
 
@@ -41,7 +42,7 @@ interface GalleryOptions {
 /** The composer anchors one temporary strip. Its preview never writes to the profile. */
 export class SceneGallery extends ComposerBand {
 	constructor(parent: HTMLElement, options: GalleryOptions) {
-		super(parent, options);
+		super(parent, { ...options, className: 'ash-scene-gallery' });
 		const doc = parent.ownerDocument;
 		const { toolbar, content } = this;
 		const row = h(doc, 'div', { className: 'ash-scene-gallery-row', attributes: { role: 'group', 'aria-label': options.title } });

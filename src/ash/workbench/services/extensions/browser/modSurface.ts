@@ -4,6 +4,7 @@ import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import type { HomeEffectToggle } from '../common/extensionManifest.js';
 
+export type HomeEffectTransfer = { readonly type: 'homeEffect'; readonly canvas: OffscreenCanvas; readonly port: MessagePort; };
 export interface HomeEffectHost {
 	attachHomeEffect(source: ExtensionClientSource, registrationId: string, canvas: OffscreenCanvas, port: MessagePort): void;
 }

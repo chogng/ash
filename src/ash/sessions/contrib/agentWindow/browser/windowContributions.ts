@@ -6,10 +6,7 @@ import { IWindowContributions, type IConversationHost, type RestoreToolTabs } fr
 import type { IWorkbenchOptions, IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { registerConversationCommands } from '../../artifact/browser/artifactConversationActions.js';
 import { registerPreferences } from '../../preferences/browser/registerPreferences.js';
-import { ConversationScenes } from '../../mods/browser/conversationScenes.js';
-import { IModSurfaceService } from '../../../../workbench/services/extensions/browser/modSurface.js';
-import { ChatQuestionPreviews, IChatQuestionPreviews } from '../../../../workbench/contrib/chat/browser/widget/chatContentParts/chatQuestionPreview.js';
-import { IChatThemePreview } from '../../../../workbench/contrib/chat/browser/widget/chatContentParts/chatMarkdownContentPart.js';
+import { registerMods } from '../../mods/browser/mods.contribution.js';
 import { registerSessionsChatWindows } from '../../chatWindow/browser/chatWindow.contribution.js';
 import { registerConversationNavigation } from '../../sessions/browser/conversationNavigation.js';
 import { createSessionsEditorEmptyState, registerAddFileAsContextAction } from '../../editor/browser/editor.contribution.js';
@@ -69,10 +66,7 @@ class WindowContributions implements IWindowContributions {
 	}
 
 	registerConversation(services: InstantiationService, lifetime: DisposableStore, primaryProviderId: string, host: IConversationHost): void {
-		const scenes = lifetime.add(services.createInstance(ConversationScenes));
-		services.registerInstance(IChatThemePreview, scenes);
-		services.registerInstance(IChatQuestionPreviews, new ChatQuestionPreviews([['mods.theme', scenes.renderThemeOption.bind(scenes)]]));
-		services.registerInstance(IModSurfaceService, scenes);
+		registerMods(services, lifetime);
 		registerConversationCommands(services, lifetime, host);
 		lifetime.add(registerSessionsChatWindows(services, host.layoutService.mainContainer.ownerDocument));
 		registerConversationNavigation(services, lifetime, primaryProviderId, host);

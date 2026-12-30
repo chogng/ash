@@ -1,0 +1,78 @@
+.ash-mod-band-text {
+	overflow-wrap: anywhere;
+	max-height: 25dvh;
+	overflow: auto;
+}
+
+.ash-mod-band-actions:not(:empty) {
+	display: flex;
+	flex-wrap: wrap;
+	gap: var(--ash-spacing-size80);
+	margin-block-start: var(--ash-spacing-size80);
+}
+
+/* Keep the anchor available for the first layout, before the pager measures its viewport. */
+.ash-sessions-chat-slot.active .ash-chat-input-container {
+	anchor-name: --ash-mod-composer;
+}
+
+.ash-sessions-window .ash-dialog.ash-composer-band {
+	--ash-dialog-form-radius: var(--ash-cornerRadius-xLarge);
+	--ash-dialog-form-padding: var(--ash-spacing-size120);
+	position: fixed;
+	position-anchor: --ash-mod-composer;
+	inset: auto;
+	left: anchor(left, max(5vw, 50vw - 384px));
+	bottom: calc(anchor(top, 15dvh) + var(--ash-spacing-size80));
+	width: anchor-size(width, min(768px, 90vw));
+	margin: 0;
+	container-type: inline-size;
+}
+
+.ash-dialog.ash-composer-band::backdrop {
+	background: transparent;
+}
+
+.ash-composer-band > .ash-dialog-header {
+	display: none;
+}
+
+.ash-composer-band-toolbar {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	color: var(--ash-description-foreground);
+	margin-block-end: var(--ash-spacing-size80);
+}
+
+.ash-composer-band-toolbar code {
+	color: var(--ash-foreground);
+	background: var(--ash-toolbar-hoverBackground);
+	padding: var(--ash-spacing-size20) var(--ash-spacing-size60);
+	border-radius: var(--ash-cornerRadius-small);
+	font-family: var(--ash-font-family-monospace);
+}
+
+.ash-composer-band-title {
+	flex: 1;
+	min-width: 0;
+	text-overflow: ellipsis;
+	overflow: hidden;
+	white-space: nowrap;
+}
+
+.ash-composer-band-title:first-child {
+	padding-inline-start: var(--ash-spacing-size40);
+	color: var(--ash-foreground);
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+@container (width < 440px) {
+	.ash-composer-band-title {
+		display: none;
+	}
+
+	.ash-composer-band-toolbar {
+		justify-content: space-between;
+	}
+}

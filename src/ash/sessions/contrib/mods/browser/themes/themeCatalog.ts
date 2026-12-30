@@ -1,9 +1,9 @@
-import { StringSHA1 } from '../../../../base/common/hash.js';
-import { localize } from '../../../../nls.js';
-import type { SlashCommandParameter, SlashCommandValues } from '../../../../workbench/contrib/chat/common/slashCommandParameters.js';
-import { isSceneCoverage, type SceneCoverage } from '../../../../workbench/services/extensions/common/modArtwork.js';
-import type { ProjectScope, ProjectSummary } from '../../../../platform/projects/common/projectService.js';
-import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
+import { StringSHA1 } from '../../../../../base/common/hash.js';
+import { localize } from '../../../../../nls.js';
+import type { SlashCommandParameter, SlashCommandValues } from '../../../../../workbench/contrib/chat/common/slashCommandParameters.js';
+import { isSceneCoverage, type SceneCoverage } from '../../../../../workbench/services/extensions/common/modArtwork.js';
+import type { ProjectScope, ProjectSummary } from '../../../../../platform/projects/common/projectService.js';
+import { StorageScope, StorageTarget, type IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { parseThemeRecipe, validThemeName, type ThemeRecipe, type ThemeScope } from './themeRecipe.js';
 
 const recipePrefix = 'recipe/';

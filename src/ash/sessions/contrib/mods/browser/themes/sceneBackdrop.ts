@@ -1,13 +1,13 @@
 import './media/sceneBackdrop.css';
 import './media/themePalette.css';
-import { addDisposableListener, h } from '../../../../base/browser/dom.js';
-import { Color, RGBA } from '../../../../base/common/color.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
-import { inputForeground, inputPlaceholderForeground } from '../../../../platform/theme/common/colors/inputColors.js';
-import { ColorScheme } from '../../../../platform/theme/common/theme.js';
-import type { IColorTheme, IThemeService } from '../../../../platform/theme/common/themeService.js';
-import { sessionsRaisedBackground } from '../../../../workbench/contrib/sessions/common/theme.js';
-import type { ExtensionScene } from '../../../../workbench/services/extensions/common/extensionManifest.js';
+import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
+import { Color, RGBA } from '../../../../../base/common/color.js';
+import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { inputForeground, inputPlaceholderForeground } from '../../../../../platform/theme/common/colors/inputColors.js';
+import { ColorScheme } from '../../../../../platform/theme/common/theme.js';
+import type { IColorTheme, IThemeService } from '../../../../../platform/theme/common/themeService.js';
+import { sessionsRaisedBackground } from '../../../../../workbench/contrib/sessions/common/theme.js';
+import type { ExtensionScene } from '../../../../../workbench/services/extensions/common/extensionManifest.js';
 import { paintTheme, type ThemeArtwork } from './themeRecipe.js';
 
 /** Snapshot just the changing surface so the old scene stays visible outside the reveal. */

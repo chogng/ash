@@ -1,4 +1,4 @@
-import type { HomeEffectBounds, HomeEffectGrid, HomeEffectTile } from '@ash/sdk';
+import type { ModAnimationBounds, ModAnimationGrid, ModAnimationTile } from '@ash/sdk';
 
 const tileLimit = 2048;
 
@@ -18,22 +18,22 @@ function sampleAxis(start: number, end: number, period: number, count: number): 
 }
 
 /** Index the visible rectangle directly. No allocation or iteration over the world. */
-export class HomeEffectTileCache<T> {
+export class AnimationTileCache<T> {
 	private readonly states = new Map<number, T>();
-	private readonly tiles: (HomeEffectTile<T> & { x: number; y: number; })[] = [];
+	private readonly tiles: (ModAnimationTile<T> & { x: number; y: number; })[] = [];
 	private range = '';
 	private x = 0;
 	private y = 0;
 
-	constructor(private readonly grid: HomeEffectGrid<T>) {
+	constructor(private readonly grid: ModAnimationGrid<T>) {
 		const { columns, rows, size, overscan = 1 } = grid;
 		if (![columns, rows, size, columns * rows, columns * size, rows * size].every(v => Number.isSafeInteger(v) && v > 0)
 			|| !Number.isInteger(overscan) || overscan < 0 || overscan > 2) {
-			throw new RangeError('Invalid home effect grid');
+			throw new RangeError('Invalid animation grid');
 		}
 	}
 
-	view(width: number, height: number, x: number, y: number): HomeEffectBounds {
+	view(width: number, height: number, x: number, y: number): ModAnimationBounds {
 		const { columns, rows, size } = this.grid;
 		return {
 			width, height,
@@ -42,7 +42,7 @@ export class HomeEffectTileCache<T> {
 		};
 	}
 
-	visible({ x, y, width, height }: HomeEffectBounds): readonly HomeEffectTile<T>[] {
+	visible({ x, y, width, height }: ModAnimationBounds): readonly ModAnimationTile<T>[] {
 		const { columns, rows, size, overscan = 1 } = this.grid;
 		const firstColumn = Math.floor(x / size), firstRow = Math.floor(y / size);
 		const lastColumn = Math.ceil((x + width) / size), lastRow = Math.ceil((y + height) / size);

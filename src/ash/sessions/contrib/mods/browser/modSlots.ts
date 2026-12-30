@@ -93,8 +93,7 @@ export class ModSlots extends Disposable {
 			if (mount) store.add(mount(element, pane));
 			else this.mount(slot, root, pane, element, store, close);
 			this.active.add(entry);
-			signal.addEventListener('abort', close);
-			store.add(toDisposable(() => signal.removeEventListener('abort', close)));
+			store.add(addDisposableListener(signal, 'abort', close));
 			if (signal.aborted) close();
 			return update;
 		} catch (error) {

@@ -1,4 +1,4 @@
-import './media/sceneGallery.css';
+import './media/composerBand.css';
 import { h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
@@ -11,6 +11,7 @@ import { createWorkbenchDialogOptions } from '../../../../workbench/browser/part
 import type { ModBandView, ModPlacement } from '../../../../workbench/services/extensions/browser/modSurface.js';
 
 interface BandOptions {
+	readonly className?: string;
 	readonly command?: string;
 	readonly title: string;
 	readonly close: () => void;
@@ -27,9 +28,10 @@ export class ComposerBand extends Disposable {
 	constructor(parent: HTMLElement, private readonly options: BandOptions) {
 		super();
 		const doc = parent.ownerDocument;
-		const content = this.content = h(doc, 'div', { className: 'ash-scene-gallery-content' });
+		const content = this.content = h(doc, 'div', { className: 'ash-composer-band-content' });
 		this.dialog = this._register(new Dialog(parent, options.title, [], createWorkbenchDialogOptions({
-			extraClasses: ['ash-scene-gallery'], layout: 'form', modal: false, closeOnBackdropClick: true, disableDefaultAction: true, disableCloseButton: true,
+			extraClasses: options.className ? ['ash-composer-band', options.className] : ['ash-composer-band'],
+			layout: 'form', modal: false, closeOnBackdropClick: true, disableDefaultAction: true, disableCloseButton: true,
 			dialogStyles: {
 				...defaultDialogStyles,
 				dialogBackground: 'var(--ash-sessions-raisedBackground)',
@@ -37,13 +39,13 @@ export class ComposerBand extends Disposable {
 			},
 			renderBody: body => body.append(content),
 		}, undefined)));
-		const toolbar = this.toolbar = h(doc, 'div', { className: 'ash-scene-gallery-toolbar' });
+		const toolbar = this.toolbar = h(doc, 'div', { className: 'ash-composer-band-toolbar' });
 		if (options.command) {
 			const badge = h(doc, 'code');
 			badge.textContent = '/' + options.command;
 			toolbar.append(badge);
 		}
-		const title = this.title = h(doc, 'span', { className: 'ash-scene-gallery-title' });
+		const title = this.title = h(doc, 'span', { className: 'ash-composer-band-title' });
 		title.textContent = options.title;
 		toolbar.append(title);
 		content.append(toolbar);

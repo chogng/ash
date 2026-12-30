@@ -215,6 +215,19 @@ export function activate(context: ash.ExtensionContext): void {
 		const virtualScene = /### Virtual scenes[^]*?```ts\r?\n([^]*?)\r?\n```/u.exec(sdkGuide);
 		assert.ok(virtualScene, 'The packed SDK must include the virtual scene example');
 		await writeFile(join(snow, 'virtualScene.ts'), virtualScene[1]);
+		await writeFile(join(snow, 'animation.ts'), `
+			import type { ModAnimationSurface, ModAnimationRenderer } from '@ash/sdk';
+			export function render(surface: ModAnimationSurface): ModAnimationRenderer {
+				return surface.animate({
+					update({ layout }) {
+						// @ts-expect-error Only the home effect layout includes a composer.
+						void layout.composer;
+						return { state: layout.width };
+					},
+					draw2D(ctx, width) { ctx.fillRect(0, 0, width, 1); },
+				});
+			}
+		`);
 		await writeFile(join(snow, 'tsconfig.json'), JSON.stringify({ extends: '../tsconfig.json', compilerOptions: { lib: ['ES2022', 'WebWorker'], noEmit: true }, include: ['*.ts'] }));
 		const worker = spawnSync(process.execPath, [compiler, '--project', join(snow, 'tsconfig.json')], { cwd: snow, encoding: 'utf8', timeout: 30_000 });
 		assert.ifError(worker.error);

@@ -822,6 +822,12 @@ Items may supply a resource URI, a theme icon or light/dark URI icons, an untrus
 
 Declare `ashUiTargets` in an editor extension's `package.json` as `["ide"]`, `["agents"]`, or `["ide", "agents"]`. Package builders preserve it as `uiTargets` in the `io.github.chogng.extensions` listing of `plugin.json`. Local projects use `io.github.chogng.ash` for explicit Ash window declarations. Marketplace, details and recommendations consume this declaration. Omission preserves an unknown audience for legacy packages and does not imply shared support. Recommendation rules and capability types cannot override it. This metadata is separate from OS/runtime compatibility and execution authorization.
 
+## Mod animation surfaces
+
+`ModAnimationSurface` provides two managed drawing paths. Use `surface.scene()` for ordered layers and optional tiles or `surface.animate()` for custom drawing. Both receive a `ModAnimationFrame` with local pointer events, time, scale and drawing budget. The base `ModAnimationLayout` describes the canvas size, pixel ratio, color scheme, reduced motion and visibility. By default the entire canvas is available. When a host supplies `frame.mask`, the renderer skips fully covered layers and clears the reserved rectangle after drawing.
+
+The host selects the layout type when it connects a surface. `HomeEffectSurface` specializes `ModAnimationSurface<HomeEffectLayout>` with the composer bounds and uses those bounds as the mask. These types grant no access to a window or slot. The built-in home effect entry below is the supported way to receive a surface.
+
 ## Animated home effects
 
 A standalone, built-in Agent Window extension can declare a single `homeEffect` as its only contribution. Its browser entry runs in a Worker and imports types from `@ash/sdk`. The TypeScript project needs the `WebWorker` or `DOM` library. Declarative scene packs continue to supply data only.

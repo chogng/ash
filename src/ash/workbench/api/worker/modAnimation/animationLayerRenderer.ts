@@ -1,6 +1,25 @@
-import type { HomeEffectLayer, HomeEffectWebGL2 } from '@ash/sdk';
+import type { ModAnimationLayer, ModAnimationWebGL2 } from '@ash/sdk';
 
-export function createLayerRenderer(gl: WebGL2RenderingContext): HomeEffectWebGL2<readonly HomeEffectLayer[]> | undefined {
+export function drawLayers2D(ctx: OffscreenCanvasRenderingContext2D, layers: readonly ModAnimationLayer[]): void {
+	for (const { kind, color, points } of layers) {
+		ctx.fillStyle = color;
+		if (kind === 'dots') {
+			for (let i = 0; i < points.length; i += 4) {
+				ctx.globalAlpha = points[i + 3];
+				ctx.beginPath();
+				ctx.arc(points[i], points[i + 1], points[i + 2], 0, Math.PI * 2);
+				ctx.fill();
+			}
+			ctx.globalAlpha = 1;
+		} else {
+			ctx.beginPath();
+			for (let i = 0; i < points.length; i += 2) ctx.lineTo(points[i], points[i + 1]);
+			ctx.fill();
+		}
+	}
+}
+
+export function createWebGL2LayerRenderer(gl: WebGL2RenderingContext): ModAnimationWebGL2<readonly ModAnimationLayer[]> | undefined {
 	const program = gl.createProgram();
 	const buffer = gl.createBuffer();
 	const dispose = () => {
@@ -60,7 +79,7 @@ export function createLayerRenderer(gl: WebGL2RenderingContext): HomeEffectWebGL
 	const color = gl.getUniformLocation(program, 'color');
 	const dots = gl.getUniformLocation(program, 'dots');
 	let data = new Float32Array(0);
-	const paint = ({ kind, points, color: hex }: HomeEffectLayer) => {
+	const paint = ({ kind, points, color: hex }: ModAnimationLayer) => {
 		const length = kind === 'dots' ? points.length : kind === 'triangle' ? 12 : (points.length - 4) * 4;
 		if (!length) return;
 		const packed = kind === 'dots' && points instanceof Float32Array;

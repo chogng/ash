@@ -107,9 +107,12 @@ browser entry. The module exports `createHomeEffect(surface)` and can import typ
 It receives no workspace initialization or Ash client bridge. The workbench owns the right-hand
 titlebar toggle and provides a pointer-transparent mount point. A trusted [built-in mount](../../../../../sdk/typescript/README.md#built-in-mounts)
 owns the DOM layers, layout and cleanup. The build registers only in-tree mounts and excludes
-their source from Worker packages. The shared Mod helper transfers an `OffscreenCanvas` and a
-private port once per mount. The [managed renderer](../../api/worker/homeEffectAnimation.ts)
-owns the frame clock, drawing budget, canvas sizing, composer mask and optional WebGL2 fallback.
+their source from Worker packages. The [canvas mount](../../../../../sdk/builtin-mod/animationCanvas.ts)
+transfers an `OffscreenCanvas` and a private port once per mount. The
+[Worker surface](../../api/worker/modAnimation/animationSurface.ts) routes layout, pointer and
+lifecycle messages. The [managed renderer](../../api/worker/modAnimation/animationRenderer.ts)
+owns the frame clock, drawing budget, canvas sizing and WebGL2 fallback. The home effect
+entry supplies the composer rectangle as the optional mask.
 Each window mounts only the selected provider. [Virtual scenes](../../../../../sdk/typescript/README.md#virtual-scenes)
 supply ordered geometry through `surface.scene`. The Worker handles tile residency and renderer selection.
 A full-screen simulation can skip the grid. `surface.animate` accepts custom drawing callbacks.

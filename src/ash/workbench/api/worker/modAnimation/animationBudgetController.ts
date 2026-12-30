@@ -1,22 +1,21 @@
-import type { HomeEffectBudget } from '@ash/sdk';
+import type { ModAnimationBudget } from '@ash/sdk';
 
-// Only the selected effect owns a window's drawing buffers. Lower fill cost
-// before cutting simulation detail. Editing never changes the frame clock.
-const levels: readonly HomeEffectBudget[] = [
+// Lower fill cost before cutting simulation detail. Each mount tracks its own frame cost.
+const levels: readonly ModAnimationBudget[] = [
 	{ maxPixels: 8_000_000, maxScale: 2, maxParticles: 4096 },
 	{ maxPixels: 4_000_000, maxScale: 1.5, maxParticles: 4096 },
 	{ maxPixels: 2_000_000, maxScale: 1, maxParticles: 2048 },
 	{ maxPixels: 1_000_000, maxScale: 1, maxParticles: 1024 },
 ].map(value => Object.freeze(value));
 
-export class HomeEffectScheduler {
+export class AnimationBudgetController {
 	private level = 0;
 	private pressure = 0;
 	private spare = 0;
 	private interval = 1000 / 60;
 	private fast = false;
 
-	get budget(): HomeEffectBudget { return levels[this.level]; }
+	get budget(): ModAnimationBudget { return levels[this.level]; }
 	get highRefresh(): boolean { return this.fast; }
 
 	record(delta: number, drawMs: number): void {
@@ -27,7 +26,7 @@ export class HomeEffectScheduler {
 		if (ms >= 3 && ms <= 20) {
 			this.interval += (ms - this.interval) * .1;
 			// Leave headroom for jitter. A dropped frame or the 30 Hz idle
-			// timer must not tear down the accelerated path on each edit.
+			// timer must not tear down the accelerated path on each interaction.
 			this.fast = this.fast ? this.interval < 12.5 : this.interval < 10;
 		}
 		if (drawMs > this.interval * .6) {
