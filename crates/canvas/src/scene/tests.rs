@@ -5,7 +5,7 @@ use super::Scene;
 use super::SceneError;
 
 fn node(kind: &str, x: i32, parent: Option<usize>) -> Value {
-    json!({"kind": kind, "parent": parent, "x": x, "y": 0, "width": 40, "height": 40, "rotation": 0})
+    json!({"kind": kind, "parent": parent, "frame": [x, 0, 40, 40, 0]})
 }
 
 fn scene(nodes: &[Value]) -> Scene {
@@ -62,8 +62,8 @@ fn sparse_updates_match_rebuilds_and_refresh_descendants_only_for_geometry() {
     let mut view = scene(&nodes);
     for i in 1..=60 {
         let slot = i % 2;
-        nodes[slot]["x"] = json!((i * 37) % 101);
-        nodes[slot]["rotation"] = json!((i * 19) % 360);
+        nodes[slot]["frame"][0] = json!((i * 37) % 101);
+        nodes[slot]["frame"][4] = json!((i * 19) % 360);
         let patch = json!([[slot, nodes[slot]]]);
         let delta = view.patch(&patch.to_string()).unwrap();
         assert_eq!(delta.len(), (2 - slot) * 7);
@@ -107,7 +107,7 @@ fn invalid_parents_and_failed_patches_leave_no_partial_index_edits() {
 fn drag_is_relative_to_press_and_expires_on_cancel_or_stale_release() {
     let mut group = node("group", 0, None);
     group["contentWidth"] = json!(20);
-    group["rotation"] = json!(90);
+    group["frame"][4] = json!(90);
     let mut view = scene(&[group, node("rectangle", 10, Some(0))]);
     view.begin_drag("a", &[1]).unwrap();
     assert_eq!(view.preview("a", [8.0, 0.0]).unwrap(), vec![10.0, -4.0]);
@@ -130,7 +130,7 @@ fn detached_frames_match_the_index_after_a_scaled_ancestor_rotates() {
         node("frame", 4, Some(0)),
         node("rectangle", 2, Some(1)),
     ]);
-    group["rotation"] = json!(73);
+    group["frame"][4] = json!(73);
     view.patch(&json!([[0, group]]).to_string()).unwrap();
     let rows = [
         [-1., 10., 0., 40., 40., 73., 20.],
@@ -178,4 +178,38 @@ fn segment_projection_and_polygon_winding_handle_collapsed_and_reversed_edges() 
     assert_eq!(super::winding(&points, [2., 2.]), 1);
     points.reverse();
     assert_eq!(super::winding(&points, [2., 2.]), -1);
+}
+
+#[test]
+fn drag_checks_every_ancestor_and_only_siblings_can_resize_together() {
+    let mut nodes = [
+        node("frame", 0, None),
+        node("frame", 2, Some(0)),
+        node("rectangle", 0, Some(1)),
+        node("rectangle", 20, Some(0)),
+    ];
+    let mut view = scene(&nodes);
+    assert!(view.begin_drag("v", &[2, 3]).unwrap());
+    assert!(
+        view.resize("v", [10., 10.], [1., 1.], true)
+            .unwrap()
+            .is_empty()
+    );
+    for key in ["locked", "hidden"] {
+        nodes[0][key] = json!(true);
+        view.patch(&json!([[0, nodes[0]]]).to_string()).unwrap();
+        assert!(!view.begin_drag("v", &[2]).unwrap());
+        assert_eq!(view.preview("v", [1., 1.]), Err(SceneError::StalePreview));
+        nodes[0][key] = json!(false);
+    }
+}
+
+#[test]
+fn world_placement_is_reversible_with_rotation_and_parent_scale() {
+    let parent = super::Frame::from([122., -48., 260., 330., 73.]);
+    let local = super::Frame::from([15., 9., 40., 17., -42.]);
+    let resolved = local.placed(parent, 2.5).relative_to(parent, 2.5);
+    for (a, b) in resolved.values().into_iter().zip(local.values()) {
+        assert!((a - b).abs() < 1e-10);
+    }
 }

@@ -4,12 +4,17 @@
 mod design;
 mod timing;
 
+use std::collections::HashMap;
+use std::collections::HashSet;
+
 use serde::Deserialize;
 use serde_json::Map;
 use serde_json::Value;
 use serde_json::json;
 use thiserror::Error;
 
+use super::file::Root;
+use super::file::valid_color;
 use super::validate_id;
 
 #[derive(Deserialize)]
@@ -121,6 +126,8 @@ struct Draft {
     kind: Kind,
     roots: Vec<Value>,
     objects: Map<String, Value>,
+    locked: HashSet<String>,
+    inherited: HashSet<String>,
     assets: Map<String, Value>,
     images: Value,
     resources: Value,
@@ -133,7 +140,12 @@ fn remove_field(value: &mut Value, key: &str) {
 }
 
 fn update(shape: &mut Value, fields: Fields) -> Result<()> {
-    if shape["kind"] != "text" && (fields.text.is_some() || fields.font.is_some()) {
+    if (shape["kind"] != "text" && (fields.text.is_some() || fields.font.is_some()))
+        || fields
+            .fill
+            .as_deref()
+            .is_some_and(|color| !valid_color(color))
+    {
         return Err(INVALID);
     }
     let transform = |node: &Value| -> Result<_> {
@@ -144,12 +156,14 @@ fn update(shape: &mut Value, fields: Fields) -> Result<()> {
         ])
     };
     let previous = transform(shape)?;
+    let [width, height] =
+        super::manual_size(shape, fields.width, fields.height).map_err(|_| INVALID)?;
     for (key, next) in [
         ("x", fields.x),
         ("y", fields.y),
         ("rotation", fields.rotation),
-        ("width", fields.width),
-        ("height", fields.height),
+        ("width", width),
+        ("height", height),
         ("fontSize", fields.font),
     ] {
         let Some(next) = next else {
@@ -206,6 +220,19 @@ fn update(shape: &mut Value, fields: Fields) -> Result<()> {
 }
 
 impl Draft {
+    fn new(kind: &str, images: &str) -> std::result::Result<Self, ToolError> {
+        Ok(Self {
+            kind: serde_json::from_value(json!(kind)).map_err(|_| BAD_INPUT)?,
+            images: serde_json::from_str(images).map_err(|_| BAD_INPUT)?,
+            roots: Vec::new(),
+            objects: Map::new(),
+            locked: HashSet::new(),
+            inherited: HashSet::new(),
+            assets: Map::new(),
+            resources: Value::Null,
+        })
+    }
+
     fn add(&mut self, id: String, parent: Option<String>, shape: Addition) -> Result<()> {
         if validate_id(&id).is_err() || self.objects.contains_key(&id) {
             return Err(INVALID);
@@ -256,7 +283,11 @@ impl Draft {
                 )
             }
         };
-        if bounds.width <= 0.0 || bounds.height <= 0.0 {
+        if bounds.width <= 0.0
+            || bounds.height <= 0.0
+            || !valid_color(&fill)
+            || extra["fontSize"].as_f64().is_some_and(|font| font <= 0.)
+        {
             return Err(INVALID);
         }
         let mut node = json!({"id":id,"x":bounds.x,"y":bounds.y,"width":bounds.width,"height":bounds.height,"rotation":0,"fill":fill,"kind":kind});
@@ -278,19 +309,28 @@ impl Draft {
     }
 
     fn remove(&mut self, id: String) -> Result<()> {
-        let owner = if self.roots.iter().any(|v| *v == id) {
+        let target = Removals::default().mark(&id, |child| {
+            self.objects.values().find(|object| {
+                object["children"]
+                    .as_array()
+                    .is_some_and(|children| children.iter().any(|key| key == child))
+            })
+        })?;
+        let owner = if self.roots.iter().any(|v| *v == target) {
             &mut self.roots
         } else {
             self.objects
                 .values_mut()
                 .filter_map(|o| o.get_mut("children")?.as_array_mut())
-                .find(|children| children.iter().any(|v| *v == id))
+                .find(|children| children.iter().any(|v| *v == target))
                 .ok_or(INVALID)?
         };
-        owner.retain(|v| *v != id);
-        let mut pending = vec![id];
+        owner.retain(|v| *v != target);
+        let mut pending = vec![target];
         while let Some(key) = pending.pop() {
             let object = self.objects.shift_remove(&key).ok_or(INVALID)?;
+            self.locked.remove(&key);
+            self.inherited.remove(&key);
             for child in object["children"].as_array().into_iter().flatten() {
                 pending.push(child.as_str().ok_or(INVALID)?.to_owned());
             }
@@ -298,7 +338,43 @@ impl Draft {
         Ok(())
     }
 
+    fn run(&mut self, items: Vec<Operation>) -> std::result::Result<(), ToolError> {
+        for (index, operation) in items.into_iter().enumerate() {
+            self.apply(operation)
+                .map_err(|reason| ToolError { index, reason })?;
+        }
+        Ok(())
+    }
+
     fn apply(&mut self, edit: Operation) -> Result<()> {
+        let target = match &edit {
+            Operation::Add { parent, .. } => parent.as_ref(),
+            Operation::BindDesign(binding) => Some(&binding.id),
+            Operation::SlideExit(exit) => Some(&exit.id),
+            Operation::Update { id, .. }
+            | Operation::Remove { id }
+            | Operation::Motion { id, .. }
+            | Operation::ClearMotion { id }
+            | Operation::Scene { id, .. } => Some(id),
+        };
+        if target.is_some_and(|id| self.locked.contains(id)) {
+            return Err("lockedLayer");
+        }
+        // An instance permits property overrides, but its source owns the child list.
+        match &edit {
+            Operation::Remove { id } if self.inherited.contains(id) => return Err(INVALID),
+            Operation::Add {
+                parent: Some(id), ..
+            } if self.inherited.contains(id)
+                || self
+                    .objects
+                    .get(id)
+                    .is_some_and(|layer| layer.get("instance").is_some()) =>
+            {
+                return Err(INVALID);
+            }
+            _ => {}
+        }
         let objects = &mut self.objects;
         match edit {
             Operation::Add { id, parent, shape } => self.add(id, parent, shape),
@@ -367,7 +443,7 @@ pub fn plan_tools(
     images: &str,
 ) -> std::result::Result<String, ToolError> {
     let file = serde_json::from_str(input).map_err(|_| BAD_INPUT)?;
-    plan(kind, file, edits, images)
+    plan(Draft::new(kind, images)?, file, operations(edits)?)
 }
 
 const BAD_INPUT: ToolError = ToolError {
@@ -375,15 +451,151 @@ const BAD_INPUT: ToolError = ToolError {
     reason: INVALID,
 };
 
-pub(super) fn plan(
+fn operations(edits: &str) -> std::result::Result<Vec<Operation>, ToolError> {
+    let items: Vec<&serde_json::value::RawValue> =
+        serde_json::from_str(edits).map_err(|_| BAD_INPUT)?;
+    items
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| {
+            serde_json::from_str(item.get()).map_err(|_| ToolError {
+                index,
+                reason: INVALID,
+            })
+        })
+        .collect()
+}
+
+/// Track deleted siblings in a private batch. The last deletion also removes an
+/// empty group, recursively. A frame can remain empty. The mixed interpreter
+/// applies each deletion immediately, so it starts with fresh counts.
+#[derive(Default)]
+struct Removals {
+    ids: HashSet<String>,
+    counts: HashMap<String, usize>,
+}
+
+impl Removals {
+    fn mark<'a>(&mut self, id: &str, parent: impl Fn(&str) -> Option<&'a Value>) -> Result<String> {
+        let mut target = id.to_owned();
+        loop {
+            if !self.ids.insert(target.clone()) {
+                return Err(INVALID);
+            }
+            let Some(owner) = parent(&target) else { break };
+            if owner["kind"] != "group" {
+                break;
+            }
+            let key = owner["id"].as_str().ok_or(INVALID)?;
+            let count = self.counts.entry(key.to_owned()).or_default();
+            *count += 1;
+            if *count < owner["children"].as_array().ok_or(INVALID)?.len() {
+                break;
+            }
+            target = key.to_owned();
+        }
+        Ok(target)
+    }
+
+    fn remove(&mut self, root: &Root, id: &str) -> Result<()> {
+        if !root.contains(id) {
+            return Err(INVALID);
+        }
+        if root.locked(id, true) {
+            return Err("lockedLayer");
+        }
+        let mut owner = root.parent(id);
+        while let Some(parent) = owner {
+            let key = parent["id"].as_str().ok_or(INVALID)?;
+            if self.ids.contains(key) || parent.get("instance").is_some() {
+                return Err(INVALID);
+            }
+            owner = root.parent(key);
+        }
+        self.mark(id, |key| root.parent(key))?;
+        Ok(())
+    }
+}
+
+/// Pure deletions and leaf updates need only the affected IDs or replacement
+/// records. Mixed batches and library changes use the full ordered draft.
+pub(super) fn plan_live(
+    root: &Root,
     kind: &str,
-    mut manifest: Value,
     edits: &str,
     images: &str,
+    resources: Option<&str>,
+) -> std::result::Result<String, crate::Error> {
+    let items = operations(edits)?;
+    let mut draft = Draft::new(kind, images)?;
+    if resources.is_none()
+        && items
+            .iter()
+            .all(|item| matches!(item, Operation::Remove { .. }))
+    {
+        let mut removed = Removals::default();
+        for (index, item) in items.iter().enumerate() {
+            if let Operation::Remove { id } = item {
+                removed
+                    .remove(root, id)
+                    .map_err(|reason| ToolError { index, reason })?;
+            }
+        }
+        return Ok(json!({"removed":removed.ids}).to_string());
+    }
+    if resources.is_none()
+        && items
+            .iter()
+            .all(|item| matches!(item, Operation::Update { id, .. } if root.leaf(id).is_some()))
+    {
+        for item in &items {
+            if let Operation::Update { id, .. } = item
+                && !draft.objects.contains_key(id)
+            {
+                let layer = root.leaf(id).ok_or(BAD_INPUT)?;
+                if root.locked(id, true) {
+                    draft.locked.insert(id.clone());
+                }
+                draft.objects.insert(id.clone(), layer.clone());
+            }
+        }
+        draft.run(items)?;
+        return Ok(
+            Value::Array(draft.objects.into_iter().map(|(_, layer)| layer).collect()).to_string(),
+        );
+    }
+    let mut file = root.manifest();
+    if let Some(input) = resources {
+        file["resources"] = serde_json::from_str(input).map_err(|_| super::invalid())?;
+        Root::resolve_libraries(&mut file, true)?;
+    }
+    Ok(plan(draft, file, items)?)
+}
+
+fn descendants<'a>(objects: &'a Map<String, Value>, mut pending: Vec<&'a str>) -> HashSet<String> {
+    let mut seen = HashSet::new();
+    while let Some(id) = pending.pop() {
+        if seen.insert(id.to_owned())
+            && let Some(layer) = objects.get(id)
+        {
+            pending.extend(
+                layer["children"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str),
+            );
+        }
+    }
+    seen
+}
+
+fn plan(
+    mut draft: Draft,
+    mut manifest: Value,
+    items: Vec<Operation>,
 ) -> std::result::Result<String, ToolError> {
     let invalid = |_| BAD_INPUT;
-    let kind: Kind = serde_json::from_value(json!(kind)).map_err(invalid)?;
-    let items: Vec<&serde_json::value::RawValue> = serde_json::from_str(edits).map_err(invalid)?;
     let artifact = manifest["artifactOrder"][0]
         .as_str()
         .ok_or(BAD_INPUT)?
@@ -392,24 +604,36 @@ pub(super) fn plan(
         Value::Object(table) => Ok(table),
         _ => Err(BAD_INPUT),
     };
-    let resources = manifest
+    draft.resources = manifest
         .get_mut("resources")
         .map(Value::take)
         .unwrap_or_default();
-    let assets = table(manifest.get_mut("assets").ok_or(BAD_INPUT)?)?;
+    draft.assets = table(manifest.get_mut("assets").ok_or(BAD_INPUT)?)?;
     let composition = manifest
         .get_mut("artifacts")
         .and_then(|v| v.get_mut(&artifact))
         .ok_or(BAD_INPUT)?;
-    let mut draft = Draft {
-        kind,
-        roots: serde_json::from_value(composition.get_mut("roots").ok_or(BAD_INPUT)?.take())
-            .map_err(invalid)?,
-        objects: table(composition.get_mut("objects").ok_or(BAD_INPUT)?)?,
-        assets,
-        resources,
-        images: serde_json::from_str(images).map_err(invalid)?,
-    };
+    draft.objects = table(composition.get_mut("objects").ok_or(BAD_INPUT)?)?;
+    draft.roots = serde_json::from_value(composition.get_mut("roots").ok_or(BAD_INPUT)?.take())
+        .map_err(invalid)?;
+    let mut locked = Vec::new();
+    let mut inherited = Vec::new();
+    for (id, layer) in &draft.objects {
+        if layer["locked"] == true {
+            locked.push(id.as_str());
+        }
+        if layer.get("instance").is_some() {
+            inherited.extend(
+                layer["children"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str),
+            );
+        }
+    }
+    draft.locked = descendants(&draft.objects, locked);
+    draft.inherited = descendants(&draft.objects, inherited);
     if draft.roots.iter().any(|id| {
         id.as_str()
             .is_none_or(|key| !draft.objects.contains_key(key))
@@ -417,15 +641,7 @@ pub(super) fn plan(
     {
         return Err(BAD_INPUT);
     }
-    for (index, item) in items.into_iter().enumerate() {
-        let operation = serde_json::from_str(item.get()).map_err(|_| ToolError {
-            index,
-            reason: INVALID,
-        })?;
-        draft
-            .apply(operation)
-            .map_err(|reason| ToolError { index, reason })?;
-    }
+    draft.run(items)?;
     if composition
         .get("coverFrameId")
         .is_some_and(|cover| !draft.roots.contains(cover))

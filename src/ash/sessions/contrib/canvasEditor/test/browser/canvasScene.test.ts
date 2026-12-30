@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
+import { scaleObject } from '../../common/commands/documentCommands.js';
 import { WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
 import { canvasBounds, resizeCanvasFrame } from '../../common/canvasGeometry.js';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
@@ -94,12 +95,43 @@ test('Canvas Rust resize matches the editor for nested, proportional and multi-s
 			for (const proportional of [false, true]) {
 				for (const corner of [{ x: 1, y: -1 }, { x: -1, y: 1 }, { x: 1, y: 1 }, { x: -1, y: -1 }]) {
 					const expected = resizeCanvasFrame(start, corner, multi ? delta : canvasParentDelta(selected[0], delta), multi || proportional);
-					const actual = scene.resize('1', delta, corner, proportional)!;
+					const actual = scene.resize('1', delta, corner, proportional)!.bounds;
 					for (const key of ['x', 'y', 'width', 'height'] as const) close(actual[key], expected[key]);
 				}
 			}
 		}
 		scene.cancelDrag();
 		assert.equal(scene.resize('1', { x: 1, y: 1 }, { x: 1, y: 1 }, false), undefined);
+	}
+});
+
+test('Sibling resize keeps the opposite world corner pinned through nested rotation and scale', () => {
+	using scene = new WasmCanvasScene();
+	const children = [box, ...group.children];
+	const root = { ...frame, children: [{ ...group, children }] };
+	const selection = (shapes: readonly CanvasShape[]) => canvasBounds(getCanvasShapeEntries(shapes).slice(2).map(entry => entry.world));
+	const start = selection([root]);
+	for (const ancestor of [{ ...root, locked: true }, { ...root, visible: false }]) {
+		scene.update([ancestor], '1');
+		assert.equal(scene.beginDrag('1', children), false);
+	}
+	scene.update([root], '1');
+	assert.equal(scene.beginDrag('1', [group, box]), true);
+	assert.equal(scene.resize('1', { x: 10, y: 0 }, { x: 1, y: 1 }, false), undefined);
+	assert.ok(scene.beginDrag('1', children));
+	for (const dx of [32, 12, 32]) {
+		const delta = { x: dx, y: dx };
+		const corner = { x: 1, y: 1 };
+		const { siblings, bounds } = scene.resize('1', delta, corner, false)!;
+		assert.ok(siblings);
+		const resized = children.map(child => scaleObject(child, siblings.scale, siblings.pivot));
+		const preview = [{ ...root, children: [{ ...group, children: resized }] }];
+		const actual = selection(preview);
+		close(actual.x, start.x);
+		close(actual.y, start.y);
+		close(actual.width, bounds.width);
+		close(actual.height, bounds.height);
+		close(actual.width, resizeCanvasFrame({ ...start, rotation: 0 }, corner, delta, true).width);
+		scene.update(preview, '1');
 	}
 });

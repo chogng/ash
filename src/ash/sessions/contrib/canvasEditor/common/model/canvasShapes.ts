@@ -48,15 +48,20 @@ export function canvasParentDelta(entry: ShapeEntry, delta: CanvasPoint): Canvas
 }
 
 /** Keyframes use the shape's dimensions but have independent positions and angles. */
-export function placeCanvasShape(parent: CanvasFrame, shape: CanvasShape, scale: number, world = placeCanvasFrame(parent, shape, scale)): CanvasShape {
-	const placed = { ...shape, ...world };
+export function transformCanvasShape(shape: CanvasShape, transform: (frame: CanvasFrame) => CanvasFrame, geometry = transform(shape)): CanvasShape {
+	const placed = { ...shape, ...geometry };
 	if (!shape.motion) return placed;
 	const { width, height } = shape;
 	const keyframes = shape.motion.keyframes.map(frame => {
-		const { x, y, rotation } = placeCanvasFrame(parent, { ...frame, width, height }, scale);
+		const { x, y, rotation } = transform({ ...frame, width, height });
 		return { ...frame, x, y, rotation };
 	});
 	return { ...placed, motion: { ...shape.motion, keyframes } };
+}
+
+export function placeCanvasShape(parent: CanvasFrame, shape: CanvasShape, scale: number, world?: CanvasFrame): CanvasShape {
+	if (world && !shape.motion) return { ...shape, ...world };
+	return transformCanvasShape(shape, child => placeCanvasFrame(parent, child, scale), world);
 }
 
 /** Model and pane queries use identical preorder slots, including sampled motion and slide scopes. */
@@ -110,17 +115,25 @@ export function canvasGroupChildGeometry(group: Extract<CanvasShape, { kind: 'gr
 	return placeCanvasShape(group, child, group.width / group.contentWidth);
 }
 
-/** Apply an immutable edit in tree order. Returning undefined leaves the whole subtree untouched. */
-export function mapCanvasShapes(shapes: readonly CanvasShape[], edit: (shape: CanvasShape) => CanvasShape | undefined): readonly CanvasShape[] {
+/** Apply an immutable edit in tree order. Undefined preserves a subtree and null removes it. */
+export function mapCanvasShapes(shapes: readonly CanvasShape[], edit: (shape: CanvasShape) => CanvasShape | null | undefined): readonly CanvasShape[] {
 	let result: CanvasShape[] | undefined;
 	for (let i = 0; i < shapes.length; i++) {
 		let next = edit(shapes[i]);
-		if (!next) continue;
+		if (next === null) {
+			result ??= shapes.slice(0, i);
+			continue;
+		}
+		if (next === undefined) {
+			result?.push(shapes[i]);
+			continue;
+		}
 		if (next.kind === 'frame' || next.kind === 'group') {
 			const children = mapCanvasShapes(next.children, edit);
 			if (children !== next.children) next = { ...next, children };
 		}
-		if (next !== shapes[i]) (result ??= shapes.slice())[i] = next;
+		if (next !== shapes[i]) result ??= shapes.slice(0, i);
+		result?.push(next);
 	}
 	return result ?? shapes;
 }

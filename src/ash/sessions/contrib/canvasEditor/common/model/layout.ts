@@ -1,6 +1,7 @@
 import { WeakCachedFunction } from '../../../../../base/common/cache.js';
+import { canvasInput, canvasRuntime } from '../engine/canvasRuntime.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
-import type { CanvasAutoLayout, CanvasConstraint, CanvasGrid, CanvasGridTrack, CanvasShape } from './canvasDocument.js';
+import { moveCanvasShape, type CanvasAutoLayout, type CanvasConstraint, type CanvasGrid, type CanvasGridTrack, type CanvasShape } from './canvasDocument.js';
 
 type Axis = 'width' | 'height';
 type Frame = Extract<CanvasShape, { kind: 'frame'; }>;
@@ -9,16 +10,16 @@ const minimumSize = 0.001;
 
 /** Manual sizing takes precedence over automatic layout on the axes the user controls. */
 export function withManualCanvasSize(shape: CanvasShape, axis: Axis | 'both'): CanvasShape {
-	const fixed = axis === 'both' ? { width: 'fixed', height: 'fixed' } as const : { [axis]: 'fixed' as const };
-	if (shape.sizing) shape = { ...shape, sizing: { ...shape.sizing, ...fixed } };
-	if (shape.kind === 'frame' && shape.autoLayout) {
-		return { ...shape, autoLayout: { ...shape.autoLayout, ...fixed } };
-	}
-	if (shape.kind === 'text') {
-		const autoHeight = axis === 'width' && (shape.textAutoResize === 'width' || shape.textAutoResize === 'height');
-		return { ...shape, textAutoResize: autoHeight ? 'height' : 'none' };
-	}
-	return shape;
+	const { kind, sizing } = shape;
+	if (!sizing && kind !== 'group' && kind !== 'text' && !(kind === 'frame' && shape.autoLayout)) return shape;
+	const settings = {
+		kind, sizing,
+		...(kind === 'frame' && { autoLayout: shape.autoLayout }),
+		...(kind === 'text' && { textAutoResize: shape.textAutoResize }),
+		...(kind === 'group' && { contentWidth: shape.contentWidth, contentHeight: shape.contentHeight }),
+	};
+	const patch = canvasRuntime().manualSize(canvasInput(settings), axis === 'height' ? undefined : shape.width, axis === 'width' ? undefined : shape.height);
+	return { ...shape, ...JSON.parse(patch) };
 }
 
 /** Resolve at the history boundary so canvas, hit testing, files and exports share one geometry. */
@@ -35,11 +36,6 @@ function lowerBound(shape: CanvasShape, axis: Axis): number {
 
 function limit(shape: CanvasShape, axis: Axis, value: number): number {
 	return Math.max(lowerBound(shape, axis), Math.min(value, shape.sizeLimits?.[axis === 'width' ? 'maxWidth' : 'maxHeight'] ?? Infinity));
-}
-
-function move(shape: CanvasShape, x: number, y: number): CanvasShape {
-	if (shape.x === x && shape.y === y) { return shape; }
-	return { ...shape, x, y, ...(shape.motion ? { motion: { ...shape.motion, keyframes: shape.motion.keyframes.map(frame => ({ ...frame, x: frame.x + x - shape.x, y: frame.y + y - shape.y })) } } : {}) };
 }
 
 function constrain(position: number, size: number, oldSize: number, newSize: number, mode: CanvasConstraint): [number, number] {
@@ -85,7 +81,7 @@ function layoutContents(input: CanvasShape, previous?: CanvasShape, imposed: Dim
 		if (oldFrame && before.has(child.id) && (oldFrame.width !== frame.width || oldFrame.height !== frame.height)) {
 			const [x, width] = constrain(child.x, child.width, oldFrame.width, frame.width, child.constraints?.horizontal ?? 'start');
 			const [y, height] = constrain(child.y, child.height, oldFrame.height, frame.height, child.constraints?.vertical ?? 'start');
-			resized = { ...move(child, x, y), width, height };
+			resized = { ...moveCanvasShape(child, x, y), width, height };
 		}
 		return layoutShape(resized, before.get(child.id), {}, measureText);
 	};
@@ -186,7 +182,7 @@ function layoutFlow(shape: Frame, layout: CanvasAutoLayout, measured: readonly C
 		for (const index of line) {
 			const child = children[index];
 			const crossPosition = crossCursor + offset(layout.align, lineSizes[lineIndex] - child[cross]);
-			children[index] = move(child, horizontal ? cursor : crossPosition, horizontal ? crossPosition : cursor);
+			children[index] = moveCanvasShape(child, horizontal ? cursor : crossPosition, horizontal ? crossPosition : cursor);
 			cursor += child[main] + gap;
 		}
 		crossCursor += lineSizes[lineIndex] + crossGap;
@@ -303,7 +299,7 @@ function layoutGrid(shape: Frame, layout: CanvasAutoLayout, grid: CanvasGrid, me
 		const child = children[index];
 		const x = pad.left + lefts[cell.column] + cell.column * layout.gap + offset(child.gridCell?.horizontal ?? 'start', width - child.width);
 		const y = pad.top + tops[cell.row] + cell.row * rowGap + offset(child.gridCell?.vertical ?? 'start', height - child.height);
-		children[index] = move(child, x, y);
+		children[index] = moveCanvasShape(child, x, y);
 	}
 	return { ...shape, ...dimensions, children };
 }

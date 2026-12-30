@@ -1,4 +1,4 @@
-import { cubicBezierPoint, toCanvasLocal, type CanvasPoint } from '../canvasGeometry.js';
+import { canvasPointFromCenter, rotateCanvasDelta, cubicBezierPoint, toCanvasLocal, type CanvasPoint } from '../canvasGeometry.js';
 import type { CanvasShape } from './canvasDocument.js';
 import { canvasPathGeometry, type CanvasPath } from './canvasVector.js';
 import { getCanvasShapeEntries } from './canvasShapes.js';
@@ -55,15 +55,13 @@ export function connectorRoute(from: CanvasShape, to: CanvasShape): readonly Can
 	const horizontal = Math.abs(dx) - (from.width + to.width) / 2 >= Math.abs(dy) - (from.height + to.height) / 2;
 	const direction = Math.sign(horizontal ? dx : dy) || 1;
 	const port = (frame: CanvasShape, sign: number): CanvasPoint => {
-		const angle = frame.rotation * Math.PI / 180;
-		const cos = Math.cos(angle), sin = Math.sin(angle);
-		const localX = horizontal ? cos : sin, localY = horizontal ? -sin : cos;
+		const { x: localX, y: localY } = rotateCanvasDelta(horizontal ? { x: 1, y: 0 } : { x: 0, y: 1 }, -frame.rotation);
 		const axis = Math.abs(localX) >= Math.abs(localY) ? 'x' : 'y';
 		const side = sign * Math.sign(axis === 'x' ? localX : localY);
 		const distance = side * edgeFraction(frame, axis, side);
 		const x = axis === 'x' ? distance * frame.width : 0;
 		const y = axis === 'y' ? distance * frame.height : 0;
-		return { x: frame.x + frame.width / 2 + x * cos - y * sin, y: frame.y + frame.height / 2 + x * sin + y * cos };
+		return canvasPointFromCenter(frame, x, y);
 	};
 	const a = port(from, direction), b = port(to, -direction);
 	if (Math.abs(a.y - b.y) < 1 || Math.abs(a.x - b.x) < 1) { return [a, b]; }

@@ -151,7 +151,7 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 				const document = this.getDocument(input.mode);
 				if (document.isReadOnly) await document.retryWriteAccess();
 				if (document.isDisposed) return undefined;
-				return this.retain(input.mode, document);
+				return this.retain(input.mode, document, signal);
 			});
 		}
 		const { kind, id } = input;
@@ -174,11 +174,17 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 				this.addArtifactDocument(id, document, false);
 			} else if (document.isReadOnly) await document.retryWriteAccess();
 			if (document.isDisposed) return undefined;
-			return this.retain(id, document);
+			return this.retain(id, document, signal);
 		});
 	}
 
-	private retain(key: string, document: CanvasWorkingCopy): IReference<CanvasWorkingCopy> {
+	private async retain(key: string, document: CanvasWorkingCopy, signal?: AbortSignal): Promise<IReference<CanvasWorkingCopy>> {
+		// Cancellation may arrive while a retained copy reads the revision after a handoff.
+		// Release any idle lease inside the same queue before another window tries to write.
+		if (signal?.aborted) {
+			if (!this.references.get(document)) await document.releaseWriteAccess();
+			throwIfCancelled(signal);
+		}
 		const reference = document.artifactKind ? this.copies.acquire(document) : undefined;
 		this.references.set(document, (this.references.get(document) ?? 0) + 1);
 		return Object.assign(toDisposable(() => {

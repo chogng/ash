@@ -121,6 +121,28 @@ impl Frame {
         [dx + self.width / 2.0, dy + self.height / 2.0]
     }
 
+    /// Inverse of placed, including a scaled parent's coordinate system.
+    pub fn relative_to(self, parent: Self, scale: f64) -> Self {
+        let [x, y] = parent.local([self.x + self.width / 2., self.y + self.height / 2.]);
+        Self {
+            x: (x - self.width / 2.) / scale,
+            y: (y - self.height / 2.) / scale,
+            width: self.width / scale,
+            height: self.height / scale,
+            rotation: self.rotation - parent.rotation,
+        }
+    }
+
+    pub fn scaled(self, [x, y]: Point, scale: f64) -> Self {
+        Self {
+            x: x + (self.x - x) * scale,
+            y: y + (self.y - y) * scale,
+            width: self.width * scale,
+            height: self.height * scale,
+            rotation: self.rotation,
+        }
+    }
+
     pub fn placed(self, parent: Self, scale: f64) -> Self {
         let [x, y] = rotate(
             [
@@ -144,7 +166,6 @@ impl Frame {
 struct Node {
     parent: Option<usize>,
     kind: Kind,
-    #[serde(flatten)]
     frame: Frame,
     content_width: Option<f64>,
     #[serde(default)]

@@ -9,7 +9,7 @@ import { CanvasWorkspaceId, type CanvasKind } from '../canvasKinds.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { documentFromShapes, getChangedCanvasOverrides, snapshotCanvasValue, type CanvasAsset, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
+import { documentFromShapes, getChangedCanvasOverrides, snapshotCanvasValue, snapshotShapeEntries, type CanvasAsset, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
 import { resolveCanvasComponents } from './components.js';
 import { detachEditedBindings, emptyCanvasResources, getCanvasLibraryShapes, resolveCanvasResources, type CanvasResources } from './canvasResources.js';
 import { reconcileInteractionLinks } from './canvasInteractions.js';
@@ -58,7 +58,7 @@ export class CanvasModel extends Disposable {
 
 	// Retain geometry for one committed shape tree. Preview scenes have their own coordinates.
 	private readonly shapeIndex = new LRUCachedFunction((shapes: readonly CanvasShape[]) => {
-		const entries = getCanvasShapeEntries(shapes);
+		const entries = snapshotShapeEntries(shapes, () => getCanvasShapeEntries(shapes));
 		return { entries, byId: new Map(entries.map(entry => [entry.shape.id, entry])) };
 	});
 
@@ -74,6 +74,10 @@ export class CanvasModel extends Disposable {
 			return entry ? [entry] : [];
 		}
 		return this.shapeEntries.filter(entry => ids.has(entry.shape.id) && (!options?.rootsOnly || !entry.ancestors.some(id => ids.has(id))));
+	}
+
+	public isLocked(id: string, includeSelf = true): boolean {
+		return this.store.locked(id, includeSelf);
 	}
 
 	public findAncestor(id: string, matches: (parent: NonNullable<ShapeEntry['parent']>) => boolean): ShapeEntry['parent'] {
@@ -214,7 +218,7 @@ export class CanvasModel extends Disposable {
 		// recordEdits to distinguish an inherited override list from an explicit reset.
 		const shapes = mapCanvasShapes(next.shapes, shape => {
 			const old = this.getShapeEntry(shape.id)?.shape;
-			if (!old || old.kind !== shape.kind) return shape;
+			if (old === shape || !old || old.kind !== shape.kind) return shape;
 			if (shape.kind !== 'frame' && shape.kind !== 'group' && structuralEquals(old, shape)) return old;
 			return old.overrides && structuralEquals(old.overrides, shape.overrides) ? { ...shape, overrides: old.overrides } : shape;
 		});

@@ -2,7 +2,7 @@ import { canvasInput, canvasRuntime } from '../engine/canvasRuntime.js';
 import { isFiniteNumber, isPositiveSafeInteger } from '../../../../../base/common/numbers.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
 import { isCanvasColor, canvasBlendModes, parseCanvasPaints, type CanvasBlendMode, type CanvasPaint } from './canvasPaint.js';
-import { isCanvasOption, isCanvasPoint, isCanvasVertex, type CanvasVertex, flattenCanvasShapes, mapCanvasShapes } from './canvasShapes.js';
+import { isCanvasOption, isCanvasPoint, isCanvasVertex, type CanvasVertex, type ShapeEntry, flattenCanvasShapes, mapCanvasShapes } from './canvasShapes.js';
 import { resolveCanvasConnectors, type CanvasConnector } from './canvasConnectors.js';
 import type { CanvasEffects } from './canvasEffects.js';
 import { parseCanvasVectorNetwork, canvasNetworkStrokeContours, type CanvasVectorNetwork } from './canvasVectorNetwork.js';
@@ -155,6 +155,17 @@ export function translateCanvasMotion(motion: CanvasMotion, from: Pick<CanvasFra
 		new Float64Array([from.x, from.y, from.rotation]), new Float64Array([to.x, to.y, to.rotation])));
 }
 
+/** Layout, duplication and grouping move the entire animation with the base artwork. */
+export function moveCanvasShape<T extends CanvasShape>(shape: T, x: number, y: number, rotation = shape.rotation): T {
+	if (shape.x === x && shape.y === y && shape.rotation === rotation) return shape;
+	const moved = { ...shape, x, y, rotation };
+	return shape.motion ? { ...moved, motion: translateCanvasMotion(shape.motion, shape, moved) } : moved;
+}
+
+export function offsetCanvasShape<T extends CanvasShape>(shape: T, dx: number, dy: number): T {
+	return moveCanvasShape(shape, shape.x + dx, shape.y + dy);
+}
+
 /** A shared percentage is displayed by ordinary, editable scene layers. The link survives a cut. */
 export type CanvasSceneChart = { readonly link: string; readonly headline: string; } & (
 	| { readonly kind: 'columns'; readonly columns: readonly { readonly bar: string; readonly label: string; }[]; readonly primary: number; readonly height: number; readonly maximum: number; }
@@ -300,6 +311,19 @@ export function snapshotCanvasValue<T>(value: T): T {
 	return Object.freeze(copy) as T;
 }
 
+// Panes and the command model can share the projection of an immutable tree.
+// History retains the document, but must not keep an index per undo step alive.
+const projections = new WeakMap<readonly CanvasShape[], WeakRef<readonly ShapeEntry[]>>();
+
+export function snapshotShapeEntries(shapes: readonly CanvasShape[], resolve: () => readonly ShapeEntry[]): readonly ShapeEntry[] {
+	if (!snapshots.has(shapes)) return resolve();
+	const previous = projections.get(shapes)?.deref();
+	if (previous) return previous;
+	const entries = resolve();
+	projections.set(shapes, new WeakRef(entries));
+	return entries;
+}
+
 function prepareShape(shape: CanvasShape): CanvasShape | undefined {
 	if (snapshots.has(shape)) return undefined;
 	if (shape.kind === 'text') {
@@ -334,10 +358,26 @@ export function documentFromShapes(shapes: readonly CanvasShape[], identity: Pic
 }
 
 /** Rejects the complete file before any active document state changes. */
-export function parseCanvasDocument(content: string): CanvasDocument { return readDocument(content, true); }
+export function parseCanvasDocument(content: string): CanvasDocument { return readDocument(JSON.parse(content), true); }
 
-function readDocument(content: string, allowLibraries: boolean): CanvasDocument {
-	const value: unknown = JSON.parse(content);
+/** Apply the live store's ID and leaf deltas to the projection from the same revision. */
+export function readCanvasPlan(plan: unknown, current?: CanvasDocument): CanvasDocument {
+	if (current && isRecord(plan) && Array.isArray(plan.removed)) {
+		const removed = new Set(plan.removed);
+		const shapes = mapCanvasShapes(current.shapes, shape => removed.has(shape.id) ? null : shape);
+		return documentFromShapes(shapes, current, current.assets);
+	}
+	if (!Array.isArray(plan) || !current) return readDocument(plan, true);
+	const ids = new Set<string>();
+	const changes = new Map(plan.map(record => {
+		const shape = parseShape(record, ids);
+		return [shape.id, shape];
+	}));
+	const shapes = mapCanvasShapes(current.shapes, shape => changes.get(shape.id) ?? shape);
+	return documentFromShapes(shapes, current, current.assets);
+}
+
+function readDocument(value: unknown, allowLibraries: boolean): CanvasDocument {
 	if (!isRecord(value)) { throw new TypeError(localize('sessions.design.invalidDocument', 'Invalid design document')); }
 	const ids = new Set<string>();
 	if (value.version === 1) {
@@ -422,7 +462,7 @@ function readDocument(content: string, allowLibraries: boolean): CanvasDocument 
 	}
 	const resources = value.resources === undefined ? undefined : parseCanvasResources(value.resources, value => {
 		if (!allowLibraries) { throw new TypeError(localize('sessions.design.invalidResources', 'Invalid design resource, binding, or circular variable alias.')); }
-		return readDocument(JSON.stringify(value), false);
+		return readDocument(value, false);
 	});
 	validateCanvasInteractions(shapes, ids, getCanvasResourceCatalog(resources).variables);
 	const libraryShapes = getCanvasLibraryShapes(resources);
@@ -552,7 +592,7 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 			break;
 		case 'group':
 			if (!Array.isArray(value.children) || value.children.length < 1 || !isPositiveNumber(value.contentWidth) || !isPositiveNumber(value.contentHeight)
-				|| Math.abs(value.width / value.contentWidth - value.height / value.contentHeight) > 1e-8) { throw new TypeError(localize('sessions.design.invalidGroup', 'Invalid design group')); }
+				|| !canvasRuntime().validGroupSize(value.contentWidth, value.contentHeight, value.width, value.height)) { throw new TypeError(localize('sessions.design.invalidGroup', 'Invalid design group')); }
 			keys.push('children', 'contentWidth', 'contentHeight', 'booleanOperation');
 			if (value.booleanOperation !== undefined && !isCanvasOption(value.booleanOperation, ['union', 'subtract', 'intersect', 'exclude'])) { throw new TypeError(localize('sessions.design.invalidGroup', 'Invalid design group')); }
 			shape = { ...geometry, kind: 'group', children: value.children.map(child => parseShape(child, ids)), contentWidth: value.contentWidth, contentHeight: value.contentHeight, ...(value.booleanOperation ? { booleanOperation: value.booleanOperation } : {}) };

@@ -1,6 +1,7 @@
 //! Lossless v2 persistence for resolved Ash documents, including embedded libraries.
 //! Store the ordered object table separately so history can share unchanged layers.
 
+use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -34,6 +35,14 @@ impl Serialize for Js<'_> {
 pub(super) struct Root {
     header: Arc<Value>,
     layers: Vec<Arc<Value>>,
+    // Reuse the ownership check's lookup table for all writes with stable topology.
+    index: Arc<Index>,
+}
+
+#[derive(Default, PartialEq)]
+struct Index {
+    slots: HashMap<String, usize>,
+    parents: Vec<Option<usize>>,
 }
 
 /// Stream shared layers directly into the ordered v2 table on save.
@@ -100,6 +109,38 @@ impl Root {
         codec::encode(self)
     }
 
+    pub(super) fn locked(&self, id: &str, include_self: bool) -> bool {
+        let Some(&slot) = self.index.slots.get(id) else {
+            return true;
+        };
+        let mut current = if include_self {
+            Some(slot)
+        } else {
+            self.index.parents[slot]
+        };
+        while let Some(i) = current {
+            if self.layers[i]["locked"] == true {
+                return true;
+            }
+            current = self.index.parents[i];
+        }
+        false
+    }
+
+    pub(super) fn contains(&self, id: &str) -> bool {
+        self.index.slots.contains_key(id)
+    }
+
+    pub(super) fn parent(&self, id: &str) -> Option<&Value> {
+        let &i = self.index.slots.get(id)?;
+        Some(&self.layers[self.index.parents[i]?])
+    }
+
+    pub(super) fn leaf(&self, id: &str) -> Option<&Value> {
+        let shape = &self.layers[*self.index.slots.get(id)?];
+        shape.get("children").is_none().then_some(shape)
+    }
+
     pub fn manifest(&self) -> Value {
         let mut file = self.header.as_ref().clone();
         let table = self
@@ -134,29 +175,26 @@ impl Root {
     /// Match replacements against existing IDs in preorder and retain all ownership edges.
     pub fn with_layers(&self, input: &str) -> Result<Self, Error> {
         let updates: Vec<Value> = serde_json::from_str(input).map_err(|_| invalid())?;
-        let mut updates = updates.into_iter().peekable();
         let mut next = self.clone();
         let assets = self.header["assets"].as_object().unwrap();
-        for slot in &mut next.layers {
-            let Some(change) = updates.peek() else { break };
-            if change["id"] != slot["id"] {
-                continue;
-            }
-            if change["kind"] != slot["kind"]
+        let mut start = 0;
+        for mut change in updates {
+            let id = change["id"].as_str().ok_or(Error::InvalidOwnership)?;
+            let &index = self.index.slots.get(id).ok_or(Error::InvalidOwnership)?;
+            let slot = &mut next.layers[index];
+            if index < start
+                || change["kind"] != slot["kind"]
                 || !change["children"].is_null()
                 || (change.get("children").is_some() && slot.get("children").is_none())
             {
                 return Err(Error::InvalidOwnership);
             }
-            validate_shape(change, assets)?;
-            let mut change = updates.next().unwrap();
+            start = index + 1;
+            validate_shape(&change, assets)?;
             if let Some(children) = slot.get("children") {
                 change["children"] = children.clone();
             }
             *slot = layer(Some(slot), change);
-        }
-        if updates.next().is_some() {
-            return Err(Error::InvalidOwnership);
         }
         Ok(next)
     }
@@ -224,7 +262,7 @@ impl Root {
             }
         }
         let mut layers = Vec::new();
-        let mut seen = HashSet::new();
+        let mut index = Index::default();
         let mut shapes = doc.shift_remove("shapes").ok_or_else(invalid)?;
         composition["roots"] = ids(&shapes)?;
         let mut pending: Vec<_> = shapes
@@ -232,13 +270,14 @@ impl Root {
             .ok_or_else(invalid)?
             .drain(..)
             .rev()
+            .map(|shape| (shape, None))
             .collect();
-        while let Some(mut shape) = pending.pop() {
+        while let Some((mut shape, parent)) = pending.pop() {
             let id = shape["id"].as_str().ok_or_else(invalid)?;
             let kind = shape["kind"].as_str().ok_or_else(invalid)?;
             if validate {
                 validate_id(id)?;
-                if !seen.insert(id.to_owned()) {
+                if index.slots.insert(id.to_owned(), layers.len()).is_some() {
                     return Err(Error::InvalidOwnership);
                 }
                 validate_shape(&shape, &assets)?;
@@ -246,12 +285,20 @@ impl Root {
             if matches!(kind, "frame" | "group") {
                 let children = shape.get_mut("children").ok_or_else(invalid)?;
                 let order = ids(children)?;
-                pending.extend(children.as_array_mut().ok_or_else(invalid)?.drain(..).rev());
+                pending.extend(
+                    children
+                        .as_array_mut()
+                        .ok_or_else(invalid)?
+                        .drain(..)
+                        .rev()
+                        .map(|child| (child, Some(layers.len()))),
+                );
                 *children = order;
             } else if validate && shape.get("children").is_some() {
                 return Err(Error::InvalidOwnership);
             }
             let old = previous.and_then(|root| root.layers.get(layers.len()));
+            index.parents.push(parent);
             layers.push(layer(old, shape));
         }
         file["artifactOrder"] = json!([artifact]);
@@ -260,6 +307,7 @@ impl Root {
         Ok(Self {
             header: share(previous.map(|root| &root.header), file),
             layers,
+            index: Arc::new(index),
         })
     }
 }
@@ -277,6 +325,17 @@ fn validate_shape(shape: &Value, assets: &Map<String, Value>) -> Result<(), Erro
         || shape["height"].as_f64().is_none_or(|v| v <= 0.0)
     {
         return Err(invalid());
+    }
+    if kind == "group" {
+        let content = [
+            shape["contentWidth"].as_f64().ok_or_else(invalid)?,
+            shape["contentHeight"].as_f64().ok_or_else(invalid)?,
+        ];
+        if super::group_size(content, shape["width"].as_f64(), shape["height"].as_f64()).is_none()
+            || shape["children"].as_array().is_some_and(Vec::is_empty)
+        {
+            return Err(invalid());
+        }
     }
     if kind == "image" {
         let asset = shape["assetId"]
@@ -302,6 +361,19 @@ fn order_primitive(shape: &mut Value) {
     let keys = match shape["kind"].as_str() {
         Some("rectangle" | "ellipse") => &FIELDS[..8],
         Some("frame") => &FIELDS[..],
+        Some("group") => &[
+            "id",
+            "x",
+            "y",
+            "width",
+            "height",
+            "rotation",
+            "fill",
+            "kind",
+            "children",
+            "contentWidth",
+            "contentHeight",
+        ][..],
         _ => return,
     };
     let record = shape.as_object_mut().unwrap();
@@ -352,7 +424,7 @@ pub fn encode_projection(input: &str) -> Result<String, Error> {
     Ok(Root::resolve(data, None, false)?.encode())
 }
 
-fn valid_color(color: &str) -> bool {
+pub(super) fn valid_color(color: &str) -> bool {
     matches!(color.len(), 7 | 9)
         && color.starts_with('#')
         && color[1..].bytes().all(|byte| byte.is_ascii_hexdigit())

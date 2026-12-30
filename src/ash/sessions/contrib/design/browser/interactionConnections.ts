@@ -1,7 +1,7 @@
 import { interactionScrollTargets } from '../common/interactionScroll.js';
 import { interactionVariants, flattenInteractionActions, interactionFrames, interactionScrollScope } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { findLast } from '../../../../base/common/arraysFind.js';
-import { type CanvasFrame, toCanvasLocal, type CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
+import { canvasPointFromCenter, type CanvasFrame, toCanvasLocal, type CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
 import type { InteractionCommands } from '../common/interactionCommands.js';
 import { addDisposableListener, svg } from '../../../../base/browser/dom.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
@@ -83,8 +83,7 @@ export class InteractionConnections extends Disposable {
 		};
 		for (const { shape, world } of model.shapeEntries) {
 			if (shape.visible === false) { continue; }
-			const angle = world.rotation * Math.PI / 180;
-			const from = { x: world.x + world.width / 2 + world.width / 2 * Math.cos(angle), y: world.y + world.height / 2 + world.width / 2 * Math.sin(angle) };
+			const from = canvasPointFromCenter(world, world.width / 2, 0);
 			for (const interaction of shape.interactions ?? []) {
 				for (const action of flattenInteractionActions(interaction.actions)) {
 					const target = action.action === 'changeTo' || action.action === 'scrollTo' ? action.destination && model.getShapeEntry(action.destination)?.world : frames.find(frame => frame.id === action.destination);

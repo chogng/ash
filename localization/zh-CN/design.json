@@ -729,6 +729,7 @@
     "sessions.design.blurStartSelected": "已选择模糊起点。方向键移动，按住 Shift 移动十像素。Enter 选择终点，Escape 退出模糊编辑。",
     "sessions.design.blurEndSelected": "已选择模糊终点。方向键移动，按住 Shift 移动十像素。Enter 选择起点，Escape 退出模糊编辑。",
     "sessions.design.blurProgressiveReview": "渐进式模糊：{0} 至 {1}；起点（{2}%，{3}%）；终点（{4}%，{5}%）",
+    "sessions.canvas.lockedLayer": "请先解锁图层及其父级，再进行编辑。",
     "sessions.canvas.readOnly": "【只读】{0}",
     "sessions.canvas.savedSnapshot": "只读。正在等待写入权限。",
     "sessions.canvas.writeConflict": "另一个窗口正在编辑此画布。在该窗口关闭画布后，即可在这里编辑。",

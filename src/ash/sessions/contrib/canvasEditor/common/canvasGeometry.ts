@@ -36,9 +36,20 @@ export function toCanvasLocal(frame: CanvasFrame, point: CanvasPoint): CanvasPoi
 	return { x, y };
 }
 
-export function placeCanvasFrame(parent: CanvasFrame, child: CanvasFrame, scale: number): CanvasFrame {
-	const [x, y, width, height, rotation] = canvasRuntime().placeFrame(frameValues(parent), frameValues(child), scale);
+function readFrame([x, y, width, height, rotation]: Float64Array): CanvasFrame {
 	return { x, y, width, height, rotation };
+}
+
+export function placeCanvasFrame(parent: CanvasFrame, child: CanvasFrame, scale: number): CanvasFrame {
+	return readFrame(canvasRuntime().placeFrame(frameValues(parent), frameValues(child), scale));
+}
+
+export function relativeCanvasFrame(parent: CanvasFrame, child: CanvasFrame, scale: number): CanvasFrame {
+	return readFrame(canvasRuntime().relativeFrame(frameValues(parent), frameValues(child), scale));
+}
+
+export function scaleCanvasFrame(shape: CanvasFrame, center: CanvasPoint, scale: number): CanvasFrame {
+	return readFrame(canvasRuntime().scaleFrame(frameValues(shape), center.x, center.y, scale));
 }
 
 export function resizeCanvasFrame(frame: CanvasFrame, corner: CanvasPoint, delta: CanvasPoint, proportional: boolean): CanvasBounds {

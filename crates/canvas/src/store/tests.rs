@@ -253,3 +253,87 @@ fn fresh_primitive_field_order_is_independent_of_the_host() {
     let store = Store::open(&input.to_string(), ()).unwrap();
     assert_eq!(store.serialized(), FIXTURE);
 }
+
+#[test]
+fn sparse_tool_plans_match_full_edits_and_follow_the_lock_in_each_revision() {
+    let mut store = Store::open(&projection(30).to_string(), ()).unwrap();
+    let batch = json!([
+        {"type":"update","id":ITEM,"fields":{"x":70}},
+        {"type":"update","id":ITEM,"fields":{"y":11}}
+    ])
+    .to_string();
+    let plan = |s: &Store<()>| s.plan_tools(&s.version(), "design", &batch, "{}", None);
+    let full: Value =
+        serde_json::from_str(&plan_tools("design", FIXTURE, &batch, "{}").unwrap()).unwrap();
+    let sparse: Value = serde_json::from_str(&plan(&store).unwrap()).unwrap();
+    assert_eq!(sparse, json!([full["artifacts"][ART]["objects"][ITEM]]));
+    assert_eq!(store.serialized(), FIXTURE);
+    assert!(!store.can_undo());
+
+    let mut frame = projection(30)["shapes"][0].take();
+    frame["children"] = Value::Null;
+    frame["locked"] = json!(true);
+    let base = store.version();
+    let write = store
+        .prepare_layers(&base, &json!([frame]).to_string(), ())
+        .unwrap();
+    assert!(store.commit(write, None).unwrap());
+    assert!(!store.locked(FRAME, false));
+    assert!(store.locked(ITEM, false));
+    let locked = Err(Error::Tool(super::ToolError {
+        index: 0,
+        reason: "lockedLayer",
+    }));
+    assert_eq!(plan(&store), locked);
+    assert_eq!(
+        store.plan_tools(&base, "design", &batch, "{}", None),
+        Err(Error::StaleVersion)
+    );
+    let add = json!([
+        {"type":"add","id":DOC,"shape":{"kind":"rectangle","bounds":{"x":1,"y":1,"width":2,"height":2},"fill":"#000000"}},
+        {"type":"add","id":ART,"parent":FRAME,"shape":{"kind":"rectangle","bounds":{"x":1,"y":1,"width":2,"height":2},"fill":"#000000"}}
+    ]);
+    assert_eq!(
+        plan_tools("design", &store.serialized(), &add.to_string(), "{}"),
+        Err(super::ToolError {
+            index: 1,
+            reason: "lockedLayer"
+        })
+    );
+    store.undo(&store.version()).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&plan(&store).unwrap()).unwrap(),
+        sparse
+    );
+    store.redo(&store.version()).unwrap();
+    assert_eq!(plan(&store), locked);
+}
+
+#[test]
+fn a_later_correction_cannot_mask_an_invalid_sparse_update() {
+    let store = Store::open(&projection(30).to_string(), ()).unwrap();
+    let edits = json!([
+        {"type":"update","id":ITEM,"fields":{"x":400}},
+        {"type":"update","id":ITEM,"fields":{"fill":"red"}},
+        {"type":"update","id":ITEM,"fields":{"fill":"#ff0000"}}
+    ])
+    .to_string();
+    let err = plan_tools("design", FIXTURE, &edits, "{}").unwrap_err();
+    assert_eq!(err.index, 1);
+    assert_eq!(
+        store.plan_tools(&store.version(), "design", &edits, "{}", None),
+        Err(Error::Tool(err))
+    );
+    assert!(!store.can_undo());
+    assert_eq!(store.serialized(), FIXTURE);
+}
+
+#[test]
+fn keyframes_keep_subpixel_precision_on_large_transforms() {
+    let mut motion = json!({"keyframes":[{"x":0.25,"y":0.75,"rotation":1}]});
+    super::translate_motion(&mut motion, [1e16, 1e16, 0.], [1e16 + 2., 1e16, 0.]).unwrap();
+    assert_eq!(
+        motion["keyframes"][0],
+        json!({"x":2.25,"y":0.75,"rotation":1})
+    );
+}

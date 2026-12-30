@@ -15,7 +15,7 @@ import { localize } from '../../../../../nls.js';
 import { canvasPathGeometry, canvasNodeOffset, canvasPathContours, canvasPathEditingContours, nearestCanvasPathSegment, moveCanvasPathNode, withCanvasPathContours } from '../../common/model/canvasVector.js';
 import { addDisposableListener } from '../../../../../base/browser/dom.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { type CanvasViewport, canvasBounds, canvasPointFromCenter, canvasPointBounds, snapCanvasAngle, cubicBezierPoint, toCanvasLocal, type CanvasFrame, type CanvasPoint } from '../../common/canvasGeometry.js';
+import { type CanvasViewport, canvasPointFromCenter, canvasPointBounds, snapCanvasAngle, cubicBezierPoint, toCanvasLocal, type CanvasPoint } from '../../common/canvasGeometry.js';
 import { scaleObject } from '../../common/commands/documentCommands.js';
 import type { CanvasPathNode, CanvasShape } from '../../common/model/canvasDocument.js';
 import { withManualCanvasSize } from '../../common/model/layout.js';
@@ -33,7 +33,6 @@ interface ShapeGesture {
 	readonly start: CanvasPoint;
 	readonly shapes: readonly CanvasShape[];
 	readonly resize?: CanvasPoint;
-	readonly multiResize?: { frame: CanvasFrame; pivot: CanvasPoint; };
 	readonly handle?: PathHandle;
 	readonly gradientHandle?: { paintId: string; index?: number; stopId?: string; };
 	readonly blurHandle?: { effectId: string; point: 'start' | 'end' | 'axis'; origin: CanvasPoint; };
@@ -202,18 +201,6 @@ export class CanvasEditorInputController extends Disposable {
 		} catch (error) { if (!this.isDisposed) { status(localize('sessions.design.vectorFailed', 'Could not calculate the vector: {0}', String(error))); } }
 	}
 
-	/** Scale siblings about the opposite world corner, translated into their common parent's coordinates. */
-	private multiResize(corner: CanvasPoint) {
-		const entries = this.workingCopy.model.shapeEntries;
-		const targets = entries.filter(entry => this.selection.ids.has(entry.shape.id));
-		const { parent, parentScale } = targets[0];
-		if (targets.some(entry => entry.parent?.id !== parent?.id)) return undefined;
-		const frame = { ...canvasBounds(targets.map(entry => entry.world)), rotation: 0 };
-		const anchor = { x: frame.x + (corner.x < 0 ? frame.width : 0), y: frame.y + (corner.y < 0 ? frame.height : 0) };
-		const local = parent ? toCanvasLocal(entries.find(entry => entry.shape.id === parent.id)!.world, anchor) : anchor;
-		return { frame, pivot: { x: local.x / parentScale, y: local.y / parentScale } };
-	}
-
 	private begin(input: CanvasPointerInput): CanvasPointerAction {
 		if (this.editor.interaction === 'none' || this.workingCopy.isBusy || this.connecting) { return CanvasPointerAction.None; }
 		const { event, point, world } = input;
@@ -332,11 +319,9 @@ export class CanvasEditorInputController extends Disposable {
 			const shapes = this.selectedShapes;
 			if (!shapes.length || shapes.length !== this.selection.ids.size || shapes.some(shape => shape.locked || shape.visible === false || (shape.kind === 'path' && shape.connector) || this.commands.components.isInstanceChild(shape.id))) return CanvasPointerAction.Handled;
 			const resize = { x: corner.endsWith('w') ? -1 : 1, y: corner.startsWith('n') ? -1 : 1 };
-			const multiResize = shapes.length > 1 ? this.multiResize(resize) : undefined;
-			if (shapes.length > 1 && !multiResize) return CanvasPointerAction.Handled;
 			const scene = this.editor.beginSceneDrag(shapes);
 			if (!scene) { this.editor.render(); return CanvasPointerAction.Handled; }
-			this.gesture = { start: point, shapes, preview: shapes, resize, multiResize, scene };
+			this.gesture = { start: point, shapes, preview: shapes, resize, scene };
 			this.editor.canvasDomNode.style.cursor = resize.x === resize.y ? 'nwse-resize' : 'nesw-resize';
 			return CanvasPointerAction.Move;
 		}
@@ -469,12 +454,11 @@ export class CanvasEditorInputController extends Disposable {
 		if (gesture.resize) {
 			const delta = { x: (input.point.x - gesture.start.x) / this.camera.scale, y: (input.point.y - gesture.start.y) / this.camera.scale };
 			const shape = gesture.shapes[0];
-			const proportional = !!gesture.multiResize || shape.kind === 'group' || input.event.shiftKey;
-			const bounds = gesture.scene?.resize(this.editor.sceneVersion, delta, gesture.resize, proportional);
-			if (!bounds) { this.cancelGesture(); return; }
-			if (gesture.multiResize) {
-				const { frame, pivot } = gesture.multiResize;
-				gesture.preview = gesture.shapes.map(target => scaleObject(target, bounds.width / frame.width, pivot));
+			const result = gesture.scene?.resize(this.editor.sceneVersion, delta, gesture.resize, shape.kind === 'group' || input.event.shiftKey);
+			if (!result) { this.cancelGesture(); return; }
+			const { bounds, siblings } = result;
+			if (siblings) {
+				gesture.preview = gesture.shapes.map(target => scaleObject(target, siblings.scale, siblings.pivot));
 			} else {
 				gesture.preview = [bounds.width === shape.width && bounds.height === shape.height ? shape : withManualCanvasSize({ ...shape, ...bounds }, 'both')];
 			}

@@ -4993,6 +4993,32 @@ test('Closing the last canvas reference drains the save and releases ownership w
 	assert.equal(copy.model.canUndo, true);
 });
 
+test('Cancelling a retained canvas during writer recovery releases the reacquired package', async () => {
+	using fixture = new AutoSaveFixture();
+	const writers = new WebArtifactWrites(navigator.locks);
+	fixture.child.registerInstance(IArtifactWriteService, writers);
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	const copy = copies.createArtifactDocument('design', []);
+	using first = await copies.acquire(copy.resource);
+	assert.ok(first);
+	new DocumentCommands(copy.model).addShape('rectangle', { x: 10, y: 20 });
+	copy.model.setTitle('Keep this revision');
+	assert.ok(await copy.flushAutoSave());
+	assert.ok(copy.savedRevision);
+	first.dispose();
+	await copies.resolveArtifact(copy.resource);
+	assert.equal(copy.isReadOnly, true);
+	const abort = new AbortController();
+	fixture.beforeRead = async resource => {
+		if (resource.toString() === copy.savedResource!.toString()) abort.abort();
+	};
+	await assert.rejects(copies.acquire(copy.resource, abort.signal), { name: 'CancellationError' });
+	assert.equal(copy.isReadOnly, true);
+	using next = await writers.acquire(dirname(copy.savedResource!));
+	assert.ok(next);
+	assert.equal(copy.model.value.title, 'Keep this revision');
+});
+
 test('Standalone canvas ownership follows the pane across a close and reopen', async () => {
 	using fixture = new AutoSaveFixture();
 	fixture.child.registerInstance(IArtifactWriteService, new WebArtifactWrites(navigator.locks));
@@ -7291,6 +7317,17 @@ test('The editor and bound tool save the same rotated-frame edit and artifact re
 	assert.equal(document.isDirty, false);
 	model.undo();
 	assert.equal((await read()).revision, original.revision);
+	new DocumentCommands(model).updateShape({ ...entry.parent!, locked: true });
+	assert.ok(await document.flushAutoSave());
+	const locked = await read();
+	const snapshot = model.snapshot();
+	const disk = (await fixture.files.readFile(document.savedResource!)).content;
+	await assert.rejects(tools.execute(caller, {
+		type: 'editBoundCanvas', revision: locked.revision, edits: [{ type: 'update', id, fields: { x: 27 } }],
+	}, signal), /Unlock/);
+	assert.deepEqual(model.snapshot(), snapshot);
+	assert.equal((await read()).revision, locked.revision);
+	assert.equal((await fixture.files.readFile(document.savedResource!)).content, disk);
 });
 
 test('A tool saves its accepted batch even when an editor immediately publishes another change', async () => {

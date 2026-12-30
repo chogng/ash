@@ -1,6 +1,6 @@
 import type { PptxElement, PptxSlide, ShapeStyle, TextStyle } from 'pptx-viewer-core';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import type { CanvasShape, CanvasPathNode, CanvasMotion, CanvasMotionCue, CanvasTransitionEffect } from '../../canvasEditor/common/model/canvasDocument.js';
+import { moveCanvasShape, type CanvasShape, type CanvasPathNode, type CanvasMotion, type CanvasMotionCue, type CanvasTransitionEffect } from '../../canvasEditor/common/model/canvasDocument.js';
 import type { CanvasEffect } from '../../canvasEditor/common/model/canvasEffects.js';
 import type { CanvasPaint } from '../../canvasEditor/common/model/canvasPaint.js';
 import { canvasGroupChildGeometry, flattenCanvasShapes, mapCanvasShapes, pathNode, roundedRectangle } from '../../canvasEditor/common/model/canvasShapes.js';
@@ -30,8 +30,7 @@ export function powerPointScrollGroups(shapes: readonly CanvasShape[]): readonly
 		if (!shape.rotation) return shape;
 		// The layer writer already applies the group scale and translation.
 		const local = { ...shape, x: 0, y: 0, width: shape.contentWidth, height: shape.contentHeight };
-		const motion = shape.motion && { ...shape.motion, keyframes: shape.motion.keyframes.map(frame => ({ ...frame, rotation: frame.rotation - shape.rotation })) };
-		return { ...shape, motion, rotation: 0, children: shape.children.map(child => canvasGroupChildGeometry(local, child)) };
+		return { ...moveCanvasShape(shape, shape.x, shape.y, 0), children: shape.children.map(child => canvasGroupChildGeometry(local, child)) };
 	});
 }
 

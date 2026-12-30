@@ -2,16 +2,11 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
 import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
 import type { DocumentCommands } from '../../canvasEditor/common/commands/documentCommands.js';
-import { maxSceneDuration, minSceneDuration, retimeScene, translateCanvasMotion, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import { maxSceneDuration, minSceneDuration, retimeScene, offsetCanvasShape, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import type { CanvasModel } from '../../canvasEditor/common/model/canvasModel.js';
 import { designMotionDuration, isMotionFrame, motionSizes, splitScene, type MotionFrame, type MotionRatio } from './motion.js';
 import { paletteChanges } from './motionPalette.js';
 import { canReframeMotion, reframeMotion } from './motionLayout.js';
-
-function translate(shape: CanvasShape, x: number, y: number): CanvasShape {
-	const moved = { ...shape, x: shape.x + x, y: shape.y + y };
-	return shape.motion ? { ...moved, motion: translateCanvasMotion(shape.motion, shape, moved) } : moved;
-}
 
 export function sceneLabel(index: number): string {
 	return localize('sessions.motion.sceneNumber', 'Scene {0}', index + 1);
@@ -37,7 +32,7 @@ export class MotionCommands {
 		}
 		this.model.applyEdit([{
 			id: generateUuid(), kind: 'frame', ...bounds, rotation: 0, fill: background ?? '#ffffff', clip: true, scene,
-			children: shapes.map(shape => translate(shape, -bounds.x, -bounds.y)),
+			children: shapes.map(shape => offsetCanvasShape(shape, -bounds.x, -bounds.y)),
 		}]);
 	}
 

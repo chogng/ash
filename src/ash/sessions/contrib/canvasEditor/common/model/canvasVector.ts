@@ -1,5 +1,5 @@
 import { WeakCachedFunction } from '../../../../../base/common/cache.js';
-import { canvasPointBounds, splitCubicBezier, cubicBezierPoint, type CanvasPoint } from '../canvasGeometry.js';
+import { canvasPointBounds, canvasPointFromCenter, splitCubicBezier, cubicBezierPoint, type CanvasPoint } from '../canvasGeometry.js';
 import { canvasNetworkContours, canvasNetworkNodes, canvasNetworkFillContours, canvasNetworkStrokeContours } from './canvasVectorNetwork.js';
 import type { CanvasPathNode, CanvasShape } from './canvasDocument.js';
 
@@ -81,10 +81,10 @@ export function fitCanvasPathBounds(path: CanvasPath): CanvasPath {
 	if (!points.length) { return path; }
 	const bounds = canvasPointBounds(points);
 	const left = bounds.x * path.width, top = bounds.y * path.height;
-	const width = Math.max(1e-6, bounds.width * path.width), height = Math.max(1e-6, bounds.height * path.height), angle = path.rotation * Math.PI / 180;
-	const dx = left + width / 2 - path.width / 2, dy = top + height / 2 - path.height / 2;
+	const width = Math.max(1e-6, bounds.width * path.width), height = Math.max(1e-6, bounds.height * path.height);
+	const center = canvasPointFromCenter(path, left + width / 2 - path.width / 2, top + height / 2 - path.height / 2);
 	const point = (p: CanvasPoint) => ({ x: (p.x * path.width - left) / width, y: (p.y * path.height - top) / height });
-	return withCanvasPathContours({ ...path, ...(path.widthPoints ? { widthPoints: path.widthPoints.map(point => ({ ...point })) } : {}), x: path.x + path.width / 2 + dx * Math.cos(angle) - dy * Math.sin(angle) - width / 2, y: path.y + path.height / 2 + dx * Math.sin(angle) + dy * Math.cos(angle) - height / 2, width, height }, contours.map(contour => ({ ...contour, nodes: contour.nodes.map(node => ({ ...node, ...point(node), incoming: point(node.incoming), outgoing: point(node.outgoing) })) })));
+	return withCanvasPathContours({ ...path, ...(path.widthPoints ? { widthPoints: path.widthPoints.map(point => ({ ...point })) } : {}), x: center.x - width / 2, y: center.y - height / 2, width, height }, contours.map(contour => ({ ...contour, nodes: contour.nodes.map(node => ({ ...node, ...point(node), incoming: point(node.incoming), outgoing: point(node.outgoing) })) })));
 }
 export function canvasPathData(contours: readonly CanvasPathContour[], frame: { x: number; y: number; width: number; height: number; }): string {
 	const point = (p: CanvasPoint): string => `${frame.x + p.x * frame.width} ${frame.y + p.y * frame.height}`;

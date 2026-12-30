@@ -16,7 +16,7 @@ use crate::Error;
 use file::Root;
 
 pub use file::encode_projection;
-pub use properties::{replace_text_runs, translate_motion};
+pub use properties::{group_size, manual_size, replace_text_runs, translate_motion};
 pub use tools::ToolError;
 pub use tools::plan_tools;
 
@@ -86,7 +86,13 @@ impl<T> Store<T> {
         Ok(())
     }
 
-    /// Resolve authorized additions against this exact root, before asynchronous archival.
+    /// Include the target except when the command explicitly unlocks it.
+    pub fn locked(&self, id: &str, include_self: bool) -> bool {
+        self.current.root.locked(id, include_self)
+    }
+
+    /// Plan against this exact root, before asynchronous archival. Returns a JSON
+    /// array of replacement leaves, a set of removed IDs or the full v2 manifest.
     pub fn plan_tools(
         &self,
         base: &str,
@@ -96,12 +102,7 @@ impl<T> Store<T> {
         resources: Option<&str>,
     ) -> Result<String, Error> {
         self.check(base)?;
-        let mut file = self.current.root.manifest();
-        if let Some(input) = resources {
-            file["resources"] = serde_json::from_str(input).map_err(|_| invalid())?;
-            Root::resolve_libraries(&mut file, true)?;
-        }
-        Ok(tools::plan(kind, file, edits, images)?)
+        tools::plan_live(&self.current.root, kind, edits, images, resources)
     }
 
     pub fn serialized(&self) -> String {

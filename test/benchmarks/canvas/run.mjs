@@ -12,6 +12,8 @@ const bundle = await build({
 	entryPoints: ['test/benchmarks/canvas/page.mjs'],
 	bundle: true, format: 'esm', platform: 'browser', write: false,
 });
+const historical = process.argv.includes('--baseline') ? await import('./baseline.mjs') : undefined;
+const baseline = await historical?.bundleBaseline();
 const browser = await chromium.launch();
 try {
 	const page = await browser.newPage();
@@ -20,18 +22,19 @@ try {
 		['/page.js', ['text/javascript', bundle.outputFiles[0].text]],
 		['/ash_canvas_bg.wasm', ['application/wasm', wasm]],
 	]);
+	if (baseline) assets.set('/baseline.js', ['text/javascript', baseline]);
 	await page.route('**/*', route => {
 		const asset = assets.get(new URL(route.request().url()).pathname);
-		return asset ? route.fulfill({ contentType: asset[0], body: asset[1] }) : route.abort();
+		return asset ? route.fulfill({ contentType: asset[0], body: asset[1], headers: { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' } }) : route.abort();
 	});
 	await page.goto('http://localhost/');
 	const smoke = process.argv.includes('--smoke');
-	console.log({ cpu: cpus()[0].model, chromium: browser.version(), wasmBytes: wasm.length });
+	console.log({ cpu: cpus()[0].model, chromium: browser.version(), wasmBytes: wasm.length, baseline: historical?.baseline });
 	for (const size of smoke ? [100] : [1000, 10000]) {
-		const rows = await page.evaluate(async ({ size, rounds }) => {
+		const rows = await page.evaluate(async ({ size, rounds, historical }) => {
 			const { compare } = await import('/page.js');
-			return compare(size, rounds);
-		}, { size, rounds: smoke ? 1 : 9 });
+			return compare(size, rounds, historical ? await import('/baseline.js') : undefined);
+		}, { size, rounds: smoke ? 1 : 9, historical: !!baseline });
 		console.table(rows);
 		console.log(await page.evaluate(async size => (await import('/page.js')).compareScene(size), size));
 	}

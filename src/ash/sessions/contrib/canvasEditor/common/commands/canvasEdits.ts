@@ -2,7 +2,7 @@ import { localize } from '../../../../../nls.js';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
 import type { CanvasKind } from '../canvasKinds.js';
 import { canvasInput, canvasRuntime, type CanvasStore } from '../engine/canvasRuntime.js';
-import { documentFromShapes, parseCanvasDocument, type CanvasAsset, type CanvasDocument } from '../model/canvasDocument.js';
+import { documentFromShapes, readCanvasPlan, type CanvasAsset, type CanvasDocument } from '../model/canvasDocument.js';
 import { resolveSceneCharts } from '../model/canvasSceneChart.js';
 import { resolveCanvasResources, type CanvasResources } from '../model/canvasResources.js';
 
@@ -20,7 +20,7 @@ export function canvasEdits(kind: CanvasKind, source: string | { writer: CanvasS
 		throw new Error(toolError(failure[2], edit), { cause: error });
 	}
 	// Validate feature payloads with the same reader as a reopen, before any host I/O.
-	const next = parseCanvasDocument(result);
+	const next = readCanvasPlan(JSON.parse(result), typeof source === 'string' ? undefined : source.writer.projection(0));
 	// Live edits resolve charts once in CanvasModel against the previous projection.
 	const changedText = new Set(typeof source === 'string' ? edits.flatMap(edit => edit.type === 'update' && edit.fields.text != null ? [edit.id] : []) : []);
 	const shapes = kind === 'motion' && changedText.size ? resolveSceneCharts(next.shapes, shape => changedText.has(shape.id))
@@ -30,6 +30,7 @@ export function canvasEdits(kind: CanvasKind, source: string | { writer: CanvasS
 
 function toolError(reason: string, edit: ArtifactCanvasEdit): string {
 	switch (reason) {
+		case 'lockedLayer': return localize('sessions.canvas.lockedLayer', 'Unlock the layer and its parents before editing.');
 		case 'invalidBinding': return localize('sessions.design.invalidBinding', 'Choose an enabled design system and its exact token, style or theme name.');
 		case 'invalidMeasurement': return localize('sessions.design.invalidMeasurement', 'This layer does not support {0}. Spacing requires an auto layout frame, font measurements require text, and stroke width requires a path.', edit.type === 'bindDesign' ? edit.measurement?.property : undefined);
 		case 'incompleteMotion': return localize('sessions.artifacts.incompleteToolMotion', 'New motion needs a duration, repeat setting and keyframes.');

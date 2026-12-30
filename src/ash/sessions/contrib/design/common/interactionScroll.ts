@@ -1,5 +1,5 @@
 import { getCanvasShapePath, flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
-import { toCanvasLocal, type CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
+import { placeCanvasFrame, toCanvasLocal, type CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { interactionScrollScope, type InteractionFrame } from '../../canvasEditor/common/model/canvasInteractions.js';
 
@@ -9,10 +9,9 @@ export function interactionScrollFrames(shapes: readonly CanvasShape[]): readonl
 	return flattenCanvasShapes(shapes).filter((shape): shape is InteractionFrame => shape.kind === 'frame' && !!shape.overflowDirection && shape.overflowDirection !== 'none');
 }
 function parentPoint(shape: CanvasShape, point: CanvasPoint): CanvasPoint {
-	const x = (shape.kind === 'group' ? point.x * shape.width / shape.contentWidth : point.x) - shape.width / 2;
-	const y = (shape.kind === 'group' ? point.y * shape.height / shape.contentHeight : point.y) - shape.height / 2;
-	const angle = shape.rotation * Math.PI / 180;
-	return { x: shape.x + shape.width / 2 + x * Math.cos(angle) - y * Math.sin(angle), y: shape.y + shape.height / 2 + x * Math.sin(angle) + y * Math.cos(angle) };
+	const scale = shape.kind === 'group' ? shape.width / shape.contentWidth : 1;
+	const { x, y } = placeCanvasFrame(shape, { ...point, width: 0, height: 0, rotation: 0 }, scale);
+	return { x, y };
 }
 
 // Picker targets are direct children of scrolling frames. Wires can reach deeper descendants.

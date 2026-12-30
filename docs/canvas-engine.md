@@ -57,6 +57,10 @@ instance next to the working copy gives synchronous reads of dirty content
 and removes IPC from pointer movement. Running the same library natively
 does not confer write authority.
 
+The table describes the intended ownership boundaries. The [pane scene](#pane-scene)
+and [write path](#write-path) sections describe the running implementation.
+Camera, selection, playback sampling and rich feature resolution still run in the browser.
+
 | Owner                          | State and decisions                                                                                                                                 | Boundary                                                                                                                   |
 | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
 | Rust document                  | Objects, relationships, resources, normalized edits, revision, undo and redo, resolved geometry and indexes                                         | One serialized stream of mutations. No filesystem, network, DOM or wall clock.                                             |
@@ -96,6 +100,11 @@ feature resolution, sampled paths and SVG presentation. A renderer can resolve
 world frames without building a second index for every model query.
 
 ### Feature policies
+
+The table below describes the target split for feature-specific commands.
+Moving a transaction into the Rust store does not move all its input
+preparation there. The browser currently resolves component overrides,
+layout, charts, interaction links and connector routes before commit.
 
 The host supplies the artifact kind and the persisted workspace mode separately.
 [Motion uses Design mode](../src/ash/sessions/contrib/canvasEditor/common/canvasKinds.ts).
@@ -154,8 +163,10 @@ rejects the canvas open. Other editors remain available.
    with structural sharing. Apply edits in order so a later edit can refer to
    an earlier insertion. Check UUIDs, uniqueness, containment, cycles,
    finite coordinates, asset versions, locks and feature-specific constraints.
-   Keep explicit unlock available. Treat any change to existing tool access
-   for locked layers as a separate policy decision with a compatibility test.
+   A tool edit targeting a locked layer or a descendant fails with
+   `lockedLayer`. Adding a child to the locked tree also fails. An explicit
+   editor unlock remains available when the parent chain is unlocked.
+   An instance accepts property overrides. Its source owns its children.
    Fail the entire batch on an invalid edit. Return its index, target and
    stable error code for host localization.
 2. Preserve the ordering of [`CanvasModel.applyEdit`](../src/ash/sessions/contrib/canvasEditor/common/model/canvasModel.ts).
@@ -243,10 +254,19 @@ feeds the active slide, board or sampled motion scene into Rust. It retains
 the editor's immutable shape objects and projects geometry and sampled path
 regions only. Rust resolves world frames, indexes bounds, picks in paint
 order and computes translation and resize previews from the press snapshot.
+A hidden or locked ancestor prevents a drag. Siblings resize together about
+the opposite world corner. Rust converts the pivot back to the parent's
+coordinate system, including rotation and uniform group scale. A selection
+spanning parents can translate but has no common resize pivot.
 The browser still owns pointer capture, selection IDs, curve sampling, text,
 specialized handles, connector routing and layout commands. A release uses
 the existing command path once. A page switch, cancellation or intervening
 edit discards the gesture.
+
+Panes and the command model can reuse world entries for the exact same
+immutable tree. Weak references allow projections to expire while their
+documents remain in history. Every pane keeps its own spatial index and
+gesture. Mutable drafts and sampled trees bypass the shared cache.
 
 Structural changes rebuild the pane index. A stable topology sends changed
 nodes and receives affected world frames. The adapter still scans shape
@@ -389,8 +409,9 @@ A copy releases the destination after saving and keeps the original binding.
   require a live claim and recheck the generation after asynchronous work.
   A focused, visible, clean reader retries with a delay that increases from
   250 ms to five seconds. Focus and reconnect can trigger an earlier retry.
-  A clean copy
-  reloads changed content and media with a new history. Dirty content stays
+  If an acquisition is cancelled while checking the saved revision, the
+  service releases the recovered claim when no other references remain.
+  A clean copy reloads changed content and media with a new history. Dirty content stays
   local if the disk revision changed. Closing a conflicted canvas offers to
   save a separate package. Cancellation or a failed save keeps the edits
   open. A backup includes the saved base
@@ -421,7 +442,15 @@ acquired by tools and secondary panes share the same working copy and store.
    [Rust interpreter](../crates/canvas/src/store/tools.rs) against a checked
    base and host-approved images and libraries. Creation runs the same
    interpreter on an empty composition. Both paths use Rust for whole-text
-   replacements and motion track translation.
+   replacements, manual sizing, motion track translation and removals.
+   A single group dimension determines the other. Conflicting dimensions
+   fail the batch. Explicit dimensions override the corresponding layout
+   axes before the host resolves text and container layout. Removing the last
+   child prunes empty groups up the tree and preserves empty frames.
+   Live leaf updates return only the replacement records. Pure deletions
+   return removed IDs. Both use the current root's ID and parent index.
+   The adapter applies the result to that revision's immutable projection.
+   Mixed batches, container updates and library changes use a full draft.
 2. The host still performs rich file validation, chart resolution, instance
    overrides, layout, font measurement, resource resolution, interaction
    cleanup and connector routing. These operations construct an immutable
@@ -469,7 +498,9 @@ Keep the original session open if the backup cannot be verified.
   with dirty reads, denied grants, concurrent tools, two windows, interrupted
   saves, external changes, disconnect, failed archival, backup and recovery.
   Check [layer boundaries](../test/architecture/layer-boundaries.test.ts).
-- **Performance.** Replay identical pan, zoom, drag, text and playback traces
+- **Performance.** The [Chromium comparison](../crates/canvas/README.md#engine-comparison)
+  measures model and scene operations on identical inputs. For desktop
+  latency, replay identical pan, zoom, drag, text and playback traces
   in Electron on real files plus 1,000 and 10,000 objects, with one and two
   panes. Compare cold open, WASM bytes, memory after disposal, input-to-paint
   and frame p50/p95/p99, DOM mutations and bridge bytes. Set budgets from

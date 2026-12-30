@@ -1,7 +1,7 @@
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import { canvasBounds } from '../canvasGeometry.js';
-import { getChangedCanvasOverrides, copyCanvasOverride, type CanvasOverride, type CanvasShape } from '../model/canvasDocument.js';
+import { offsetCanvasShape, getChangedCanvasOverrides, copyCanvasOverride, type CanvasOverride, type CanvasShape } from '../model/canvasDocument.js';
 import { flattenCanvasShapes, mapCanvasShapes } from '../model/canvasShapes.js';
 import type { CanvasModel } from '../model/canvasModel.js';
 import { detachCanvasInstance, remapCanvasInstance, resetCanvasOverrides } from '../model/components.js';
@@ -51,7 +51,7 @@ export class ComponentCommands {
 			return first.id;
 		}
 		const bounds = canvasBounds(entries.map(entry => entry.shape));
-		const frame: Frame = { ...bounds, id: generateUuid(), kind: 'frame', name: first.name || localize('sessions.design.component', 'Component'), fill: '#ffffff00', rotation: 0, clip: false, component: { kind: 'main' }, children: entries.map(entry => shift(entry.shape, -bounds.x, -bounds.y)) };
+		const frame: Frame = { ...bounds, id: generateUuid(), kind: 'frame', name: first.name || localize('sessions.design.component', 'Component'), fill: '#ffffff00', rotation: 0, clip: false, component: { kind: 'main' }, children: entries.map(entry => offsetCanvasShape(entry.shape, -bounds.x, -bounds.y)) };
 		this.model.editSiblings(entries[0].parent?.id, shapes => shapes.flatMap(shape => shape.id === entries.at(-1)!.shape.id ? [frame] : ids.has(shape.id) ? [] : [shape]));
 		return frame.id;
 	}
@@ -176,7 +176,7 @@ export class ComponentCommands {
 			copy = { ...copy, x: Math.max(0, ...set.children.map(child => child.x + child.width)) + 24, y: 24, component: { kind: 'main', variant: { ...main.component.variant, [property]: value() } } };
 			this.model.replaceShape({ ...set, width: copy.x + copy.width + 24, height: Math.max(set.height, copy.height + 48), children: [...set.children, copy] });
 		} else {
-			copy = shift(copy, main.width + 24, 0) as Frame;
+			copy = offsetCanvasShape(copy, main.width + 24, 0);
 			const container = makeSet([main, copy]);
 			const parentId = this.model.getShapeEntry(main.id)?.parent?.id;
 			this.model.editSiblings(parentId, shapes => shapes.map(shape => shape.id === main.id ? container : shape));
@@ -215,9 +215,6 @@ export class ComponentCommands {
 	}
 }
 
-function shift(shape: CanvasShape, dx: number, dy: number): CanvasShape {
-	return { ...shape, x: shape.x + dx, y: shape.y + dy, ...(shape.motion ? { motion: { ...shape.motion, keyframes: shape.motion.keyframes.map(frame => ({ ...frame, x: frame.x + dx, y: frame.y + dy })) } } : {}) };
-}
 function clone(shape: CanvasShape): CanvasShape {
 	const copy = { ...shape, id: generateUuid() };
 	return copy.kind === 'frame' || copy.kind === 'group' ? { ...copy, children: copy.children.map(clone) } : copy;
@@ -259,5 +256,5 @@ function hasCycle(shapes: readonly CanvasShape[]): boolean {
 function makeSet(components: readonly Frame[]): Frame {
 	const bounds = canvasBounds(components);
 	const property = localize('sessions.design.variantProperty', 'State');
-	return { ...bounds, id: generateUuid(), name: components[0].name || localize('sessions.design.componentSet', 'Component set'), kind: 'frame', rotation: 0, fill: '#ffffff00', clip: false, width: bounds.width + 48, height: bounds.height + 48, component: { kind: 'set', properties: [property] }, children: components.map((main, index) => ({ ...shift(main, 24 - bounds.x, 24 - bounds.y) as Frame, component: { kind: 'main', variant: { [property]: localize('sessions.design.variantNumber', 'Variant {0}', index + 1) } } })) };
+	return { ...bounds, id: generateUuid(), name: components[0].name || localize('sessions.design.componentSet', 'Component set'), kind: 'frame', rotation: 0, fill: '#ffffff00', clip: false, width: bounds.width + 48, height: bounds.height + 48, component: { kind: 'set', properties: [property] }, children: components.map((main, index) => ({ ...offsetCanvasShape(main, 24 - bounds.x, 24 - bounds.y), component: { kind: 'main', variant: { [property]: localize('sessions.design.variantNumber', 'Variant {0}', index + 1) } } })) };
 }

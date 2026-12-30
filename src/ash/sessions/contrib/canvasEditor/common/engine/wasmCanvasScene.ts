@@ -1,7 +1,7 @@
 import { canvasRuntime, type CanvasScene } from './canvasRuntime.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import type { CanvasPoint } from '../canvasGeometry.js';
-import type { CanvasShape } from '../model/canvasDocument.js';
+import { snapshotShapeEntries, type CanvasShape } from '../model/canvasDocument.js';
 import { canvasShapeEntries, canvasSlots, type ShapeEntry } from '../model/canvasShapes.js';
 import { canvasPathFillContours, type CanvasPathContour } from '../model/canvasVector.js';
 import { canvasEndpointContours, canvasStrokeLayers, canvasVariableStrokeContours, sampleCanvasContour } from '../model/canvasVectorStroke.js';
@@ -44,7 +44,7 @@ function regions(shape: CanvasShape, resolve?: Contours) {
 function project(shape: CanvasShape, parent: number | undefined, resolve?: Contours) {
 	const { kind, x, y, width, height, rotation, locked } = shape;
 	return {
-		kind, parent, x, y, width, height, rotation, locked, hidden: shape.visible === false,
+		kind, parent, frame: [x, y, width, height, rotation], locked, hidden: shape.visible === false,
 		contentWidth: shape.kind === 'group' ? shape.contentWidth : undefined,
 		clip: shape.kind === 'frame' && shape.clip,
 		atomic: shape.kind === 'frame' && (!!shape.instance || shape.component?.kind === 'main'),
@@ -56,7 +56,7 @@ function project(shape: CanvasShape, parent: number | undefined, resolve?: Conto
 export class WasmCanvasScene extends Disposable {
 	private scene: CanvasScene | undefined;
 	private roots: readonly CanvasShape[] | undefined;
-	private entries: ShapeEntry[] = [];
+	private entries: readonly ShapeEntry[] = [];
 	private readonly slots = new Map<string, number>();
 	private parents: (number | undefined)[] = [];
 	private version?: string;
@@ -82,12 +82,11 @@ export class WasmCanvasScene extends Disposable {
 		if (this.roots === shapes && this.version === version && this.contours === resolve) return this.entries;
 		const slots = canvasSlots(shapes);
 		const { flat, parents } = slots;
-		let geometry: Float64Array;
+		let geometry: Float64Array | undefined;
 		if (!this.scene || resolve !== this.contours || flat.length !== this.entries.length || flat.some((shape, i) =>
 			this.slots.get(shape.id) !== i || this.parents[i] !== parents[i] || this.entries[i].shape.kind !== shape.kind)) {
 			this.reset();
 			this.scene = new (canvasRuntime().CanvasScene)(JSON.stringify(flat.map((shape, i) => project(shape, parents[i], resolve))));
-			geometry = this.scene.geometry();
 			flat.forEach((shape, i) => this.slots.set(shape.id, i));
 		} else {
 			if (version !== this.version) this.cancelDrag();
@@ -101,7 +100,7 @@ export class WasmCanvasScene extends Disposable {
 		this.version = version;
 		this.contours = resolve;
 		this.parents = parents;
-		this.entries = canvasShapeEntries(slots, geometry, this.entries);
+		this.entries = snapshotShapeEntries(shapes, () => canvasShapeEntries(slots, geometry ?? this.scene!.geometry(), this.entries));
 		return this.entries;
 	}
 
@@ -111,10 +110,10 @@ export class WasmCanvasScene extends Disposable {
 	}
 
 	beginDrag(version: string, shapes: readonly CanvasShape[]): boolean {
-		if (!this.scene || this.version !== version || !shapes.length || shapes.some(shape => shape.locked || shape.visible === false || !this.slots.has(shape.id))) return false;
-		this.scene.beginDrag(version, Uint32Array.from(shapes, shape => this.slots.get(shape.id)!));
-		this.dragging = true;
-		return true;
+		this.cancelDrag();
+		if (!this.scene || this.version !== version || shapes.some(shape => !this.slots.has(shape.id))) return false;
+		this.dragging = this.scene.beginDrag(version, Uint32Array.from(shapes, shape => this.slots.get(shape.id)!));
+		return this.dragging;
 	}
 
 	preview(version: string, shapes: readonly CanvasShape[], delta: CanvasPoint): CanvasShape[] | undefined {
@@ -125,8 +124,10 @@ export class WasmCanvasScene extends Disposable {
 
 	resize(version: string, delta: CanvasPoint, corner: CanvasPoint, proportional: boolean) {
 		if (!this.dragging || !this.scene || this.version !== version) return undefined;
-		const [x, y, width, height] = this.scene.resize(version, delta.x, delta.y, corner.x, corner.y, proportional);
-		return { x, y, width, height };
+		const values = this.scene.resize(version, delta.x, delta.y, corner.x, corner.y, proportional);
+		if (!values.length) return undefined;
+		const [x, y, width, height, scale, pivotX, pivotY] = values;
+		return { bounds: { x, y, width, height }, siblings: values.length === 7 ? { scale, pivot: { x: pivotX, y: pivotY } } : undefined };
 	}
 
 	endDrag(version: string): boolean {

@@ -131,6 +131,8 @@ test('Invalid commands fail closed and a saved locked layer remains intact', asy
 	using document = open('design', input.replace('"kind": "rectangle"', '"kind": "rectangle", "locked": true'));
 	const base = document.snapshot();
 	assert.equal(document.getShapeEntry(child)?.shape.locked, true);
+	assert.throws(() => apply(document, base.version, [{ type: 'update', id: child, fields: { y: 4 } }]), /Unlock/);
+	assert.throws(() => apply(document, base.version, [{ type: 'remove', id: child }]), /Unlock/);
 	assert.throws(() => apply(document, base.version, [{ type: 'remove', id: added }]));
 	assert.throws(() => apply(document, base.version, [{ type: 'update', id: child, fields: { y: NaN } }]), /invalidNumber/);
 	assert.deepEqual(document.snapshot(), base);
@@ -194,6 +196,12 @@ test('Agent changes on an existing instance override survive inherited updates a
 	assert.ok(instance.kind === 'frame');
 	const copy = instance.children[0];
 	const commands = new DocumentCommands(editor);
+	const inherited = editor.snapshot();
+	assert.throws(() => apply(editor, editor.version, [{ type: 'remove', id: copy.id }]));
+	assert.throws(() => apply(editor, editor.version, [
+		{ type: 'update', id: child, fields: { width: 40 } }, { type: 'remove', id: copy.id },
+	]));
+	assert.deepEqual(editor.snapshot(), inherited);
 	commands.updateShape({ ...copy, fill: '#ff0000' });
 	const before = editor.serialized;
 	assert.equal(before, serializeCanvasDocument(editor.value));
@@ -213,4 +221,119 @@ test('Agent changes on an existing instance override survive inherited updates a
 	editor.redo();
 	using reopened = open('design', editor.serialized);
 	assert.equal(reopened.getShapeEntry(copy.id)!.shape.width, 42);
+});
+
+test('User and tool edits respect an ancestor lock across explicit unlock, undo and redo', async () => {
+	using model = open('design', await fixture);
+	const commands = new DocumentCommands(model, () => frame);
+	const lock = (locked: true | undefined) => commands.updateShape({ ...model.getShapeEntry(frame)!.shape, locked });
+	lock(true);
+	const before = model.snapshot();
+	const shape = model.getShapeEntry(child)!.shape;
+	commands.insertShape({ ...shape, id: added });
+	commands.updateShape({ ...shape, x: 40 });
+	commands.removeShapes(new Set([child]));
+	assert.deepEqual(commands.pasteObjects(frame, [shape], { x: 0, y: 0 }, []), []);
+	const edit: ArtifactCanvasEdit = { type: 'update', id: child, fields: { x: 40 } };
+	assert.throws(() => apply(model, before.version, [
+		{ type: 'add', id: added, shape: { kind: 'ellipse', bounds: { x: 1, y: 2, width: 20, height: 10 }, fill: '#ff0000' } }, edit,
+	]), /Unlock/);
+	assert.deepEqual(model.snapshot(), before);
+	lock(undefined);
+	model.undo();
+	assert.equal(model.serialized, before.content);
+	assert.throws(() => apply(model, model.version, [edit]), /Unlock/);
+	model.redo();
+	apply(model, model.version, [edit]);
+	assert.equal(model.getShapeEntry(child)?.shape.x, 40);
+	model.undo();
+	assert.equal(model.serialized, await fixture);
+});
+
+test('Removing the last nested child prunes groups and preserves the frame for both writers', async () => {
+	const original = parseCanvasDocument(await fixture);
+	const parent = original.shapes[0];
+	assert.ok(parent.kind === 'frame');
+	const group: CanvasShape = {
+		id: added, x: 0, y: 0, width: 32, height: 32, rotation: 0, fill: '#ffffff',
+		kind: 'group', contentWidth: 32, contentHeight: 32, children: parent.children,
+	};
+	const second = '11223344-1234-4888-9555-123456789022';
+	const nested = { ...group, children: [...group.children, { ...group.children[0], id: second }] };
+	const input = serializeCanvasDocument(documentFromShapes([{ ...parent, children: [nested] }], original));
+	using model = open('design', input);
+	new DocumentCommands(model).removeShapes(new Set([child, second]));
+	const removed = model.serialized;
+	assert.equal(model.shapeEntries.length, 1);
+	assert.equal(model.shapeEntries[0].shape.id, frame);
+	assert.equal(serializeCanvasDocument(parseCanvasDocument(removed)), removed);
+	model.undo();
+	assert.equal(model.serialized, input);
+	assert.throws(() => apply(model, model.version, [{ type: 'remove', id: added }, { type: 'remove', id: child }]));
+	assert.equal(model.serialized, input);
+	apply(model, model.version, [{ type: 'remove', id: child }, { type: 'remove', id: second }]);
+	assert.equal(model.serialized, removed);
+	model.undo();
+	apply(model, model.version, [
+		{ type: 'update', id: child, fields: { x: 5 } }, { type: 'remove', id: child }, { type: 'remove', id: second },
+	]);
+	assert.equal(model.serialized, removed);
+	model.undo();
+	assert.equal(model.serialized, input);
+});
+
+test('Immutable views share a projection while panes keep independent preview indices', async () => {
+	using model = open('design', await fixture);
+	using a = new WasmCanvasScene();
+	using b = new WasmCanvasScene();
+	const initial = a.update(model.value.shapes, model.version);
+	assert.equal(model.shapeEntries, initial);
+	assert.equal(b.update(model.value.shapes, model.version), initial);
+	const root = model.value.shapes[0];
+	assert.ok(root.kind === 'frame');
+	const preview = [{ ...root, x: root.x + 200 }];
+	assert.notEqual(a.update(preview, model.version), initial);
+	assert.equal(b.update(model.value.shapes, model.version), initial);
+	const point = { x: 120, y: 90 };
+	assert.equal(a.hit(point, false, false), undefined);
+	assert.equal(a.update(model.value.shapes, model.version), initial);
+	assert.equal(a.hit(point, false, false), root);
+});
+
+test('Property inputs and tools share proportional group sizing and explicit text sizing', async () => {
+	const original = parseCanvasDocument(await fixture);
+	const parent = original.shapes[0];
+	assert.ok(parent.kind === 'frame');
+	const group: CanvasShape = {
+		id: added, x: 0, y: 0, width: 80, height: 40, rotation: 0, fill: '#ffffff',
+		kind: 'group', contentWidth: 40, contentHeight: 20, children: parent.children,
+	};
+	const text: CanvasShape = {
+		...parent.children[0], kind: 'text', text: 'Caption', fontSize: 14, textAutoResize: 'width',
+		sizing: { width: 'fill', height: 'fixed' },
+	};
+	for (const shape of [group, text]) {
+		using model = open('design', serializeCanvasDocument(documentFromShapes([shape], original)));
+		const commands = new DocumentCommands(model);
+		const before = model.snapshot();
+		const id = shape.id;
+		commands.updateGeometry(model.getShapeEntry(id)!.shape, 'width', 90);
+		const edited = model.serialized;
+		const next = model.getShapeEntry(id)!.shape;
+		assert.equal(next.width, 90);
+		if (next.kind === 'group') assert.equal(next.height, 45);
+		else {
+			assert.ok(next.kind === 'text');
+			assert.equal(next.sizing?.width, 'fixed');
+			assert.equal(next.textAutoResize, 'height');
+		}
+		model.undo();
+		assert.equal(model.serialized, before.content);
+		if (shape.kind === 'group') {
+			assert.throws(() => apply(model, model.version, [{ type: 'update', id, fields: { width: 90, height: 40 } }]));
+			assert.equal(model.serialized, before.content);
+		}
+		apply(model, model.version, [{ type: 'update', id, fields: { width: 90 } }]);
+		assert.equal(model.serialized, edited);
+	}
 });

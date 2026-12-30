@@ -8,6 +8,7 @@ use super::rotate;
 pub(super) struct Drag {
     version: String,
     targets: Vec<(Frame, Placement)>,
+    siblings: Option<(Frame, Option<Frame>)>,
 }
 
 pub fn parent_delta(rotation: f64, scale: f64, delta: Point) -> Point {
@@ -15,27 +16,41 @@ pub fn parent_delta(rotation: f64, scale: f64, delta: Point) -> Point {
 }
 
 impl Scene {
-    pub fn begin_drag(&mut self, version: &str, slots: &[u32]) -> Result<(), SceneError> {
+    pub fn begin_drag(&mut self, version: &str, slots: &[u32]) -> Result<bool, SceneError> {
         self.drag = None;
-        if slots.is_empty() {
-            return Err(SceneError::InvalidScene);
-        }
-        let targets = slots
-            .iter()
-            .map(|&slot| {
-                let slot = slot as usize;
-                let node = self.nodes.get(slot).ok_or(SceneError::InvalidScene)?;
-                if node.hidden || node.locked {
-                    return Err(SceneError::InvalidScene);
+        let mut targets = Vec::with_capacity(slots.len());
+        for &slot in slots {
+            let slot = slot as usize;
+            let node = self.nodes.get(slot).ok_or(SceneError::InvalidScene)?;
+            let mut current = Some(node);
+            while let Some(ancestor) = current {
+                if ancestor.hidden || ancestor.locked {
+                    return Ok(false);
                 }
-                Ok((node.frame, self.placements[slot]))
-            })
-            .collect::<Result<_, _>>()?;
+                current = ancestor.parent.map(|i| &self.nodes[i]);
+            }
+            targets.push((node.frame, self.placements[slot]));
+        }
+        let Some(&first) = slots.first() else {
+            return Ok(false);
+        };
+        let parent = self.nodes[first as usize].parent;
+        let siblings = (slots.len() > 1
+            && slots
+                .iter()
+                .all(|&i| self.nodes[i as usize].parent == parent))
+        .then(|| {
+            (
+                Frame::union(targets.iter().map(|(_, p)| p.world)),
+                parent.map(|i| self.placements[i].world),
+            )
+        });
         self.drag = Some(Drag {
             version: version.into(),
             targets,
+            siblings,
         });
-        Ok(())
+        Ok(true)
     }
 
     fn drag_at(&self, version: &str) -> Result<&Drag, SceneError> {
@@ -70,21 +85,31 @@ impl Scene {
         delta: Point,
         corner: Point,
         proportional: bool,
-    ) -> Result<[f64; 4], SceneError> {
-        let targets = &self.drag_at(version)?.targets;
-        let (frame, local) = if let [(frame, placement)] = targets.as_slice() {
-            (
-                *frame,
-                parent_delta(
-                    frame.rotation - placement.world.rotation,
-                    placement.scale,
-                    delta,
-                ),
-            )
-        } else {
-            (Frame::union(targets.iter().map(|(_, p)| p.world)), delta)
+    ) -> Result<Vec<f64>, SceneError> {
+        let drag = self.drag_at(version)?;
+        if let [(frame, placement)] = drag.targets.as_slice() {
+            let local = parent_delta(
+                frame.rotation - placement.world.rotation,
+                placement.scale,
+                delta,
+            );
+            return Ok(frame.resize(local, corner, proportional)?.to_vec());
+        }
+        // A mixed selection can translate, but cannot share a single local resize pivot.
+        let Some((frame, parent)) = drag.siblings else {
+            return Ok(Vec::new());
         };
-        frame.resize(local, corner, proportional || targets.len() > 1)
+        let anchor = [
+            frame.x + if corner[0] < 0. { frame.width } else { 0. },
+            frame.y + if corner[1] < 0. { frame.height } else { 0. },
+        ];
+        let pivot = parent
+            .map_or(anchor, |parent| parent.local(anchor))
+            .map(|v| v / drag.targets[0].1.scale);
+        let bounds = frame.resize(delta, corner, true)?;
+        let mut output = bounds.to_vec();
+        output.extend([bounds[2] / frame.width, pivot[0], pivot[1]]);
+        Ok(output)
     }
 
     pub fn end_drag(&mut self, version: &str) -> bool {

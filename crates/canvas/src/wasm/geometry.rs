@@ -39,6 +39,19 @@ pub fn place_frame(parent: &[f64], child: &[f64], scale: f64) -> Result<Vec<f64>
         .to_vec())
 }
 
+#[wasm_bindgen(js_name = relativeFrame)]
+pub fn relative_frame(parent: &[f64], child: &[f64], scale: f64) -> Result<Vec<f64>, JsError> {
+    Ok(frame(child)?
+        .relative_to(frame(parent)?, scale)
+        .values()
+        .to_vec())
+}
+
+#[wasm_bindgen(js_name = scaleFrame)]
+pub fn scale_frame(input: &[f64], x: f64, y: f64, scale: f64) -> Result<Vec<f64>, JsError> {
+    Ok(frame(input)?.scaled([x, y], scale).values().to_vec())
+}
+
 #[wasm_bindgen(js_name = resizeFrame)]
 pub fn resize_frame(
     input: &[f64],

@@ -48,6 +48,10 @@ impl CanvasStore {
             .unwrap_or(JsValue::UNDEFINED)
     }
 
+    pub fn locked(&self, id: &str, include_self: bool) -> bool {
+        self.0.locked(id, include_self)
+    }
+
     #[wasm_bindgen(js_name = planTools)]
     pub fn plan_tools(
         &self,
@@ -158,4 +162,26 @@ pub fn translate_motion(input: &str, from: &[f64], to: &[f64]) -> Result<String,
     let mut motion = serde_json::from_str(input)?;
     store::translate_motion(&mut motion, from.try_into()?, to.try_into()?)?;
     Ok(motion.to_string())
+}
+
+#[wasm_bindgen(js_name = validGroupSize)]
+pub fn valid_group_size(w: f64, h: f64, width: f64, height: f64) -> bool {
+    store::group_size([w, h], Some(width), Some(height)).is_some()
+}
+
+/// Transfer only layout settings, never a frame's children or text contents.
+#[wasm_bindgen(js_name = manualSize)]
+pub fn manual_size(
+    input: &str,
+    width: Option<f64>,
+    height: Option<f64>,
+) -> Result<String, JsError> {
+    let mut settings: serde_json::Value = serde_json::from_str(input)?;
+    let [width, height] = store::manual_size(&mut settings, width, height)?;
+    for (key, next) in [("width", width), ("height", height)] {
+        if let Some(value) = next {
+            settings[key] = serde_json::json!(value);
+        }
+    }
+    Ok(settings.to_string())
 }

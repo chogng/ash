@@ -24,7 +24,7 @@ impl CanvasScene {
         self.0.hit([x, y], deep, contours)
     }
     #[wasm_bindgen(js_name = beginDrag)]
-    pub fn begin_drag(&mut self, version: &str, slots: &[u32]) -> Result<(), JsError> {
+    pub fn begin_drag(&mut self, version: &str, slots: &[u32]) -> Result<bool, JsError> {
         Ok(self.0.begin_drag(version, slots)?)
     }
     pub fn preview(&self, version: &str, dx: f64, dy: f64) -> Result<Vec<f64>, JsError> {
@@ -41,8 +41,7 @@ impl CanvasScene {
     ) -> Result<Vec<f64>, JsError> {
         Ok(self
             .0
-            .resize(version, [dx, dy], [corner_x, corner_y], proportional)?
-            .to_vec())
+            .resize(version, [dx, dy], [corner_x, corner_y], proportional)?)
     }
     #[wasm_bindgen(js_name = endDrag)]
     pub fn end_drag(&mut self, version: &str) -> bool {

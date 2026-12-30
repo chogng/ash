@@ -23,7 +23,9 @@ const header = (page: Page) => page.locator('.ash-artifact-editor-header:visible
 
 async function openPackage(page: Page, id: string) {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	await page.locator(`[data-artifact-workspace="canvas:${id}"]`).press('Enter');
+	// A catalog refresh can replace the button between focus and key dispatch.
+	// Click waits for a stable, actionable card and resolves a replacement if detached.
+	await page.locator(`[data-artifact-workspace="canvas:${id}"]`).click();
 	await expect(canvas(page).locator('.ash-canvas-viewport')).toHaveAttribute('data-canvas-engine', 'rust');
 }
 
