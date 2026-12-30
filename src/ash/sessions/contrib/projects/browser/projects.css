@@ -245,7 +245,11 @@
 .ash-projects.narrow .ash-projects-empty {
 	margin-top: var(--ash-spacing-size200);
 }
-.ash-projects:focus-visible,
+
+.ash-projects:focus-visible {
+	outline: none;
+}
+
 .ash-projects
 	:focus-visible:not(
 		:where(:is(.ash-input-box, .ash-text-field) :is(input, textarea))

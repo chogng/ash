@@ -13,6 +13,19 @@ suite('Projects toolbar', () => {
 		expect(await browser.page.evaluate(() => window.ashSessionsIntegration.errors)).toEqual([]);
 	});
 
+	test('keyboard navigation outlines the first toolbar control without framing the Projects page', async () => {
+		const { page } = browser;
+		await openSessionsPage(page, 'search&locale=en');
+		await page.locator('[data-action-id="sessions.open.projects"] > .ash-sessions-activity-item').press('Enter');
+		const projects = page.locator('.ash-projects');
+		await expect(projects).toBeFocused();
+		await expect(projects).toHaveCSS('outline-style', 'none');
+		await page.keyboard.press('Tab');
+		const search = projects.getByRole('button', { name: 'Search projects' });
+		await expect(search).toBeFocused();
+		await expect(search).toHaveCSS('outline-style', 'solid');
+	});
+
 	test('Code project details switch between thread layouts and editable context without exposing Chat or another project', async () => {
 		const { page, info } = browser;
 		await page.goto('/sessions.html?projectCreation&projectThreads&codeProjectPrimary&multiHost&sideThreads&locale=en');
