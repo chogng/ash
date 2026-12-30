@@ -11,6 +11,7 @@ path = "src/screen_capture.rs"
 
 [features]
 default = []
+h264 = ["dep:videotoolbox", "dep:apple-cf", "dep:screencapturekit"]
 
 [dependencies]
 thiserror = { workspace = true }
@@ -20,6 +21,9 @@ tokio = { workspace = true, features = ["sync", "time", "rt"] }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
+apple-cf = { workspace = true, optional = true }
+screencapturekit = { workspace = true, optional = true }
+videotoolbox = { workspace = true, optional = true }
 core-graphics = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]

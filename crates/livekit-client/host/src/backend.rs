@@ -9,6 +9,7 @@ use opus_rs::OpusDecoder;
 use opus_rs::OpusEncoder;
 use rtc::media::Sample;
 use rtc::media_stream::MediaStreamTrack;
+use rtc::rtp::codec::h264::H264Packet;
 use rtc::rtp::codec::vp8::Vp8Packet;
 use rtc::rtp::packetizer::Depacketizer;
 use rtc::rtp_transceiver::rtp_sender::RTCRtpCodec;
@@ -80,6 +81,11 @@ fn published_track_event(participant_id: &str, track: &proto::TrackInfo) -> Opti
     }
 }
 
+struct ScreenStop {
+    capture_error: Option<String>,
+    unpublish: Result<(), MediaError>,
+}
+
 /// Owns signaling, two WebRTC connections, and bounded decoded media streams.
 pub struct MediaRoom {
     rtc: Arc<RtcTransport>,
@@ -97,6 +103,7 @@ pub struct MediaRoom {
     screen_publication: Option<Publication>,
     screen_stream: Option<Box<dyn ScreenCaptureStream>>,
     screen_worker: Option<JoinHandle<Result<(), MediaError>>>,
+    screen_cleanup: Option<JoinHandle<ScreenStop>>,
 }
 
 impl MediaRoom {
@@ -182,6 +189,7 @@ impl MediaRoom {
             screen_publication: None,
             screen_stream: None,
             screen_worker: None,
+            screen_cleanup: None,
         };
         if publish != AudioPublication::SubscribeOnly {
             let name = if publish == AudioPublication::Agent {
@@ -234,14 +242,8 @@ impl MediaRoom {
                 111,
             )
         } else {
-            (
-                RTCRtpCodec {
-                    mime_type: "video/VP8".into(),
-                    clock_rate: 90_000,
-                    ..Default::default()
-                },
-                96,
-            )
+            let params = crate::rtc::screen_codec();
+            (params.rtp_codec, params.payload_type)
         };
         let ssrc = rand::random::<u32>();
         let track = Arc::new(
@@ -362,40 +364,20 @@ impl MediaRoom {
 
     pub async fn next_event(&mut self) -> Option<MediaEvent> {
         loop {
-            if self
-                .screen_stream
-                .as_ref()
-                .is_some_and(|stream| !stream.is_active())
+            if self.screen_cleanup.is_some()
+                || self
+                    .screen_stream
+                    .as_ref()
+                    .is_some_and(|stream| !stream.is_active())
                 || self
                     .screen_worker
                     .as_ref()
                     .is_some_and(JoinHandle::is_finished)
             {
-                let capture_error = self
-                    .screen_stream
-                    .as_ref()
-                    .and_then(|stream| stream.error());
-                let worker_error = match self
-                    .screen_worker
-                    .as_ref()
-                    .is_some_and(JoinHandle::is_finished)
-                {
-                    true => self
-                        .screen_worker
-                        .take()
-                        .unwrap()
-                        .await
-                        .ok()
-                        .and_then(Result::err)
-                        .map(|err| err.to_string()),
-                    false => None,
-                };
-                let stop_error = self
-                    .stop_screen_share()
-                    .await
-                    .err()
-                    .map(|err| err.to_string());
-                let error = capture_error.or(worker_error).or(stop_error);
+                let stop = self.finish_screen_share().await;
+                let error = stop
+                    .capture_error
+                    .or_else(|| stop.unpublish.err().map(|e| e.to_string()));
                 return Some(MediaEvent::ScreenStopped { error });
             }
             tokio::select! {
@@ -447,18 +429,20 @@ impl MediaRoom {
         source: &dyn ScreenCaptureSource,
         fps: u32,
     ) -> Result<(), MediaError> {
-        if self.screen_stream.is_some() {
+        if self.screen_stream.is_some() || self.screen_cleanup.is_some() {
             self.stop_screen_share().await?;
         }
+        let fps = fps.clamp(1, 30);
         let info = source.info();
-        let (tx, mut rx) = mpsc::channel(2);
+        let (width, height) = codec::screen_size(info.width, info.height);
+        // Keep only the latest capture. Conversion and encoding run off the RTC executor.
+        let (tx, mut rx) = tokio::sync::watch::channel(None);
         let mut stream = source
-            .start_stream(
+            .start_video_stream(
                 fps,
+                (width, height),
                 Box::new(move |frame| {
-                    if let Some(planes) = codec::capture_planes(&frame) {
-                        let _ = tx.try_send(planes);
-                    }
+                    tx.send_replace(Some(frame));
                 }),
             )
             .map_err(|err| MediaError::Capture(err.to_string()))?;
@@ -467,8 +451,8 @@ impl MediaRoom {
                 "screen-share",
                 RtpCodecKind::Video,
                 proto::TrackSource::ScreenShare,
-                info.width,
-                info.height,
+                width,
+                height,
             )
             .await
         {
@@ -483,11 +467,33 @@ impl MediaRoom {
         let payload_type = publication.payload_type;
         let worker = tokio::spawn(async move {
             let mut encoder = codec::VideoEncoder::new(fps);
-            while let Some(frame) = rx.recv().await {
-                let encoded = encoder.encode(&frame)?;
+            // ScreenCaptureKit may stop delivering samples on a static desktop.
+            // Keep sending keyframes for late subscribers and after packet loss.
+            let duration = Duration::from_secs_f64(1.0 / f64::from(fps));
+            let mut ticks = tokio::time::interval(duration);
+            ticks.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                ticks.tick().await;
+                if rx.has_changed().is_err() {
+                    break;
+                }
+                let Some(frame) = rx.borrow_and_update().clone() else {
+                    continue;
+                };
+                let (next, encoded) = tokio::task::spawn_blocking(move || {
+                    let encoded = encoder.encode(&frame);
+                    (encoder, encoded)
+                })
+                .await
+                .map_err(|_| MediaError::ScreenShare)?;
+                encoder = next;
+                let encoded = encoded?;
+                if encoded.is_empty() {
+                    continue;
+                }
                 let sample = Sample {
                     data: Bytes::from(encoded),
-                    duration: Duration::from_secs_f64(1.0 / f64::from(fps.max(1))),
+                    duration,
                     ..Sample::new(Instant::now())
                 };
                 track
@@ -504,25 +510,63 @@ impl MediaRoom {
     }
 
     pub async fn stop_screen_share(&mut self) -> Result<(), MediaError> {
-        if let Some(mut stream) = self.screen_stream.take() {
+        self.finish_screen_share().await.unpublish
+    }
+
+    // The host selects between next_event and microphone commands. Dropping the
+    // losing event future must not cancel renegotiation or lose ScreenStopped.
+    async fn finish_screen_share(&mut self) -> ScreenStop {
+        if self.screen_cleanup.is_none() {
+            let Some(mut stream) = self.screen_stream.take() else {
+                return ScreenStop {
+                    capture_error: None,
+                    unpublish: Ok(()),
+                };
+            };
+            let mut capture_error = stream.error();
             stream.stop();
+            let worker = self.screen_worker.take();
+            let publication = self.screen_publication.take();
+            let rtc = self.rtc.clone();
+            self.screen_cleanup = Some(tokio::spawn(async move {
+                if let Some(worker) = worker {
+                    worker.abort();
+                    let error = match worker.await {
+                        Ok(result) => result.err(),
+                        Err(e) if e.is_cancelled() => None,
+                        Err(_) => Some(MediaError::ScreenShare),
+                    };
+                    capture_error = capture_error.or_else(|| error.map(|e| e.to_string()));
+                }
+                let unpublish = async {
+                    if let Some(publication) = publication {
+                        rtc.publisher
+                            .remove_track(&publication.sender)
+                            .await
+                            .map_err(|_| MediaError::ScreenShare)?;
+                        rtc.negotiate_publisher()
+                            .await
+                            .map_err(|_| MediaError::ScreenShare)?;
+                    }
+                    Ok(())
+                }
+                .await;
+                ScreenStop {
+                    capture_error,
+                    unpublish,
+                }
+            }));
         }
-        if let Some(worker) = self.screen_worker.take() {
-            worker.abort();
-            let _ = worker.await;
-        }
-        if let Some(publication) = self.screen_publication.take() {
-            self.rtc
-                .publisher
-                .remove_track(&publication.sender)
-                .await
-                .map_err(|_| MediaError::ScreenShare)?;
-            self.rtc
-                .negotiate_publisher()
-                .await
-                .map_err(|_| MediaError::ScreenShare)?;
-        }
-        Ok(())
+        let cleanup = self
+            .screen_cleanup
+            .as_mut()
+            .expect("screen cleanup started");
+        let outcome = cleanup.await.unwrap_or(ScreenStop {
+            capture_error: None,
+            unpublish: Err(MediaError::ScreenShare),
+        });
+        self.screen_cleanup = None;
+        outcome
     }
 
     pub fn is_screen_sharing(&self) -> bool {
@@ -552,6 +596,9 @@ impl Drop for MediaRoom {
         }
         if let Some(worker) = self.screen_worker.take() {
             worker.abort();
+        }
+        if let Some(task) = self.screen_cleanup.take() {
+            task.abort();
         }
         if let Some(stop) = self.stop.take() {
             let _ = stop.send(());
@@ -846,12 +893,14 @@ async fn receive(
                         && info.source() == proto::TrackSource::ScreenShare
                     {
                         let tx = video.clone();
+                        let mime = info.mime_type.clone();
                         let id = track_id.clone();
                         let orientation = orientation_extension(&rtc).await;
                         tracks.insert(
                             track_id.clone(),
                             tokio::spawn(async move {
-                                receive_video(track, participant_id, id, tx, orientation).await;
+                                receive_video(track, participant_id, id, tx, orientation, mime)
+                                    .await;
                             }),
                         );
                         None
@@ -986,53 +1035,95 @@ async fn receive_video(
     track_id: String,
     tx: mpsc::Sender<ScreenFrame>,
     orientation: Option<u8>,
+    mime: String,
 ) {
-    let mut decoder = codec::VideoDecoder::new();
+    let mut decoder = None;
+    let mut h264 = false;
+    let mut fragments = H264Packet::default();
     let mut encoded = Vec::new();
     let mut timestamp = None;
     let mut previous_sequence = None;
+    let mut damaged = false;
+    let mut size = 0usize;
     while let Some(event) = track.poll().await {
         let TrackRemoteEvent::OnRtpPacket(packet) = event else {
             continue;
         };
-        if timestamp != Some(packet.header.timestamp)
+        if decoder.is_none() {
+            let mime = track
+                .codec(packet.header.ssrc)
+                .await
+                .map(|codec| codec.mime_type)
+                .filter(|v| !v.is_empty())
+                .unwrap_or_else(|| mime.clone());
+            h264 = mime.eq_ignore_ascii_case("video/H264");
+            if !h264 && !mime.eq_ignore_ascii_case("video/VP8") {
+                return;
+            }
+            decoder = codec::ScreenDecoder::new(h264);
+            if decoder.is_none() {
+                return;
+            }
+        }
+        if timestamp != Some(packet.header.timestamp) {
+            timestamp = Some(packet.header.timestamp);
+            fragments = H264Packet::default();
+            encoded.clear();
+            size = 0;
+            damaged = h264 && !fragments.is_partition_head(&packet.payload);
+        }
+        // Never feed the tail of a truncated access unit to either decoder.
+        size = size.saturating_add(packet.payload.len());
+        damaged |= size > 4_000_000
             || previous_sequence
-                .is_some_and(|seq: u16| seq.wrapping_add(1) != packet.header.sequence_number)
-        {
-            encoded.clear();
-        }
-        timestamp = Some(packet.header.timestamp);
+                .is_some_and(|seq: u16| seq.wrapping_add(1) != packet.header.sequence_number);
         previous_sequence = Some(packet.header.sequence_number);
-        let Ok(payload) = Vp8Packet::default().depacketize(&packet.payload) else {
-            encoded.clear();
-            continue;
-        };
-        if encoded.len() + payload.len() > 4_000_000 {
-            encoded.clear();
+        if damaged {
             continue;
         }
+        let payload = if h264 {
+            fragments.depacketize(&packet.payload)
+        } else {
+            Vp8Packet::default().depacketize(&packet.payload)
+        };
+        let Ok(payload) = payload else {
+            damaged = true;
+            continue;
+        };
         encoded.extend_from_slice(&payload);
-        if !packet.header.marker {
+        if !packet.header.marker || encoded.is_empty() {
             continue;
         }
-        let Some(planes) = decoder.decode(&encoded) else {
-            encoded.clear();
-            continue;
-        };
-        encoded.clear();
         let rotation = orientation
             .and_then(|id| packet.header.get_extension(id))
             .and_then(|bytes| bytes.first().copied())
             .map(|value| u16::from(value & 0x03) * 90)
             .unwrap_or(0);
+        let received_at = Instant::now();
+        let access_unit = std::mem::take(&mut encoded);
+        let Some(mut current) = decoder.take() else {
+            return;
+        };
+        let Ok((next, frame)) = tokio::task::spawn_blocking(move || {
+            let frame = current.decode(&access_unit, rotation);
+            (current, frame)
+        })
+        .await
+        else {
+            return;
+        };
+        decoder = Some(next);
+        let Some((width, height, jpeg)) = frame else {
+            continue;
+        };
         if let Err(mpsc::error::TrySendError::Closed(_)) = tx.try_send(ScreenFrame {
             participant_id: participant_id.clone(),
             track_id: track_id.clone(),
-            received_at: Instant::now(),
-            width: planes.width,
-            height: planes.height,
-            rotation,
-            rgba: codec::rgba(&planes),
+            received_at,
+            width,
+            height,
+            rotation: 0,
+            image: livekit_client::ScreenImage::Jpeg(jpeg),
         }) {
             break;
         }

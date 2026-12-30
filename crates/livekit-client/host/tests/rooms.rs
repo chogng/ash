@@ -57,7 +57,7 @@ impl Server {
             .port();
         let secret = "ash-test-livekit-secret-thirty-two-bytes";
         let config = directory.path().join("livekit.yaml");
-        std::fs::write(&config, format!("port: {port}\nbind_addresses: [127.0.0.1]\nrtc:\n  udp_port: {udp}\n  tcp_port: 0\n  node_ip: 127.0.0.1\n  use_external_ip: false\nkeys:\n  ash-test: {secret}\nlogging:\n  level: error\n")).unwrap();
+        std::fs::write(&config, format!("port: {port}\nbind_addresses: [127.0.0.1]\nrtc:\n  udp_port: {udp}\n  tcp_port: 0\n  node_ip: 127.0.0.1\n  use_external_ip: false\n  enable_loopback_candidate: true\n  ips:\n    includes: [127.0.0.1/32]\nkeys:\n  ash-test: {secret}\nlogging:\n  level: error\n")).unwrap();
         let child = Command::new(executable)
             .arg("--config")
             .arg(&config)

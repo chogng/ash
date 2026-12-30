@@ -205,16 +205,7 @@ fn start_room(mut room: MediaRoom) -> Arc<Room> {
                     let _ = job.reply.send(result);
                 }
                 event = room.next_event() => {
-                    let Some(mut event) = event else { break; };
-                    if let MediaEvent::Video(frame) = &mut event {
-                        // The frontend displays at most 1080p. Bound IPC frames before encoding,
-                        // independently of the remote publisher's chosen resolution.
-                        if frame.width > 1920 || frame.height > 1080 {
-                            let Some(image) = image::RgbaImage::from_raw(frame.width, frame.height, std::mem::take(&mut frame.rgba)) else { continue; };
-                            let image = image::DynamicImage::ImageRgba8(image).thumbnail(1920, 1080).into_rgba8();
-                            frame.width = image.width(); frame.height = image.height(); frame.rgba = image.into_raw();
-                        }
-                    }
+                    let Some(event) = event else { break; };
                     match event {
                         MediaEvent::Audio(_) | MediaEvent::Video(_) => { let _ = events.try_send(event); }
                         event => { if events.send(event).await.is_err() { break; } }

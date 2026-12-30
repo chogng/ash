@@ -7,6 +7,10 @@ pub mod mock;
 mod macos;
 #[cfg(target_os = "macos")]
 use macos as platform;
+#[cfg(all(target_os = "macos", feature = "h264"))]
+pub use macos::h264::HardwareEncoder;
+#[cfg(all(target_os = "macos", feature = "h264"))]
+pub use macos::sck::ScreenSurface;
 
 #[cfg(windows)]
 mod windows;
@@ -104,6 +108,15 @@ impl CapturedFrame {
     }
 }
 
+/// Video publishers can retain a native surface without changing the raw capture API.
+#[cfg(feature = "h264")]
+#[derive(Debug, Clone)]
+pub enum VideoFrame {
+    Pixels(CapturedFrame),
+    #[cfg(target_os = "macos")]
+    Surface(Arc<ScreenSurface>),
+}
+
 /// Trait implemented by screen capture sources.
 ///
 /// Implementations provide display/window metadata and allow instantiating a frame stream.
@@ -114,6 +127,20 @@ pub trait ScreenCaptureSource: Send + Sync {
     /// Return concrete capture target kind.
     fn target(&self) -> CaptureTarget {
         CaptureTarget::Display(self.info().clone())
+    }
+
+    /// Let native capture scale directly to the video encoder's output size.
+    #[cfg(feature = "h264")]
+    fn start_video_stream(
+        &self,
+        fps: u32,
+        _size: (u32, u32),
+        on_frame: Box<dyn Fn(VideoFrame) + Send + Sync + 'static>,
+    ) -> Result<Box<dyn ScreenCaptureStream>, CaptureError> {
+        self.start_stream(
+            fps,
+            Box::new(move |frame| on_frame(VideoFrame::Pixels(frame))),
+        )
     }
 
     /// Start streaming captured frames to the provided callback.

@@ -1,11 +1,35 @@
 use ash_app_server_protocol::protocol::call::CallScreenFrame;
 use base64::Engine;
 use livekit_client::ScreenFrame;
+use livekit_client::ScreenImage;
 pub(super) fn encode(frame: ScreenFrame) -> Result<CallScreenFrame, String> {
-    let rgba = image::RgbaImage::from_raw(frame.width, frame.height, frame.rgba)
-        .ok_or("Invalid video dimensions")?;
+    let jpeg = match frame.image {
+        ScreenImage::Jpeg(bytes) => {
+            if frame.rotation != 0
+                || !(1..=1920).contains(&frame.width)
+                || !(1..=1080).contains(&frame.height)
+                || !bytes.starts_with(&[0xff, 0xd8])
+            {
+                return Err("Invalid display JPEG".into());
+            }
+            bytes
+        }
+        ScreenImage::Rgba(data) => encode_pixels(frame.width, frame.height, frame.rotation, data)?,
+    };
+    if jpeg.len() > 2 * 1024 * 1024 {
+        return Err("Video frame exceeds transport limit".into());
+    }
+    Ok(CallScreenFrame {
+        track_id: frame.track_id,
+        participant_id: frame.participant_id,
+        jpeg: base64::engine::general_purpose::STANDARD.encode(jpeg),
+    })
+}
+
+fn encode_pixels(width: u32, height: u32, rotation: u16, data: Vec<u8>) -> Result<Vec<u8>, String> {
+    let rgba = image::RgbaImage::from_raw(width, height, data).ok_or("Invalid video dimensions")?;
     let image = image::DynamicImage::ImageRgba8(rgba);
-    let image = match frame.rotation {
+    let image = match rotation {
         90 => image.rotate90(),
         180 => image.rotate180(),
         270 => image.rotate270(),
@@ -21,14 +45,7 @@ pub(super) fn encode(frame: ScreenFrame) -> Result<CallScreenFrame, String> {
     image::codecs::jpeg::JpegEncoder::new_with_quality(&mut jpeg, 80)
         .encode_image(&image)
         .map_err(|error| error.to_string())?;
-    if jpeg.len() > 2 * 1024 * 1024 {
-        return Err("Video frame exceeds transport limit".into());
-    }
-    Ok(CallScreenFrame {
-        track_id: frame.track_id,
-        participant_id: frame.participant_id,
-        jpeg: base64::engine::general_purpose::STANDARD.encode(jpeg),
-    })
+    Ok(jpeg)
 }
 
 #[cfg(test)]

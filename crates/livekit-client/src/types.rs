@@ -19,7 +19,23 @@ pub struct AudioFrame {
     pub samples: Vec<i16>,
 }
 
-/// Decoded RGBA video, independently bounded from audio and control events.
+/// A display-ready JPEG or pixels supplied by an older media provider.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScreenImage {
+    Rgba(#[serde(with = "bytes")] Vec<u8>),
+    Jpeg(#[serde(with = "bytes")] Vec<u8>),
+}
+
+impl ScreenImage {
+    pub fn bytes(&self) -> &[u8] {
+        match self {
+            Self::Rgba(data) | Self::Jpeg(data) => data,
+        }
+    }
+}
+
+/// Decoded screen video, independently bounded from audio and control events.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ScreenFrame {
     pub participant_id: String,
@@ -29,8 +45,8 @@ pub struct ScreenFrame {
     pub width: u32,
     pub height: u32,
     pub rotation: u16,
-    #[serde(with = "bytes")]
-    pub rgba: Vec<u8>,
+    #[serde(flatten)]
+    pub image: ScreenImage,
 }
 
 /// Counts the connection reports returned for the room's publishing and subscribing paths.

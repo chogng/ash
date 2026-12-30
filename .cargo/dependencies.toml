@@ -88,6 +88,11 @@ versions = ["0.10.7", "0.11.3"]
 reason = "Current upstream API families: 0.10.7 via ecdsa, elliptic-curve, hmac and other importers; 0.11.3 via curve25519-dalek, sha2. Review the introducing packages together before changing this set."
 
 [[multiple_versions]]
+name = "doom-fish-utils"
+versions = ["0.4.3", "0.5.0"]
+reason = "ScreenCaptureKit uses apple-metal 0.10, which requires 0.4.x. The shared apple-cf 0.12 and videotoolbox 0.23 bindings require 0.5.x."
+
+[[multiple_versions]]
 name = "fancy-regex"
 versions = ["0.11.0", "0.16.2"]
 reason = "0.11.0 remains in the lockfile through Ratatui's optional Termwiz backend. Syntect uses 0.16.2."

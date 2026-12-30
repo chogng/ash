@@ -42,7 +42,7 @@ impl Server {
             .port();
         let secret = "ash-test-livekit-secret-thirty-two-bytes";
         let config = directory.path().join("livekit.yaml");
-        std::fs::write(&config, format!("port: {port}\nbind_addresses: [127.0.0.1]\nrtc:\n  udp_port: {udp}\n  tcp_port: 0\n  node_ip: 127.0.0.1\n  use_external_ip: false\nkeys:\n  ash-test: {secret}\nlogging:\n  level: error\n")).unwrap();
+        std::fs::write(&config, format!("port: {port}\nbind_addresses: [127.0.0.1]\nrtc:\n  udp_port: {udp}\n  tcp_port: 0\n  node_ip: 127.0.0.1\n  use_external_ip: false\n  enable_loopback_candidate: true\n  ips:\n    includes: [127.0.0.1/32]\nkeys:\n  ash-test: {secret}\nlogging:\n  level: error\n")).unwrap();
         let child = Command::new(executable)
             .arg("--config")
             .arg(&config)
@@ -353,6 +353,140 @@ fn tone_energy(samples: &[i16], frequency: f64) -> f64 {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires the pinned LiveKit Server executable"]
+async fn static_window_reaches_late_viewer_and_closes_across_cancelled_polls() {
+    use futures::FutureExt;
+    use livekit_client::MediaEvent;
+    use screen_capture::{
+        CaptureError, CapturedFrame, DisplayInfo, ScreenCaptureSource, ScreenCaptureStream,
+    };
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    struct Window {
+        info: DisplayInfo,
+        open: Arc<AtomicBool>,
+    }
+    struct Stream {
+        open: Arc<AtomicBool>,
+        _callback: Box<dyn Fn(CapturedFrame) + Send + Sync>,
+    }
+    impl ScreenCaptureStream for Stream {
+        fn stop(&mut self) {
+            self.open.store(false, Ordering::SeqCst);
+        }
+        fn is_active(&self) -> bool {
+            self.open.load(Ordering::SeqCst)
+        }
+        fn error(&self) -> Option<String> {
+            None
+        }
+    }
+    impl ScreenCaptureSource for Window {
+        fn info(&self) -> &DisplayInfo {
+            &self.info
+        }
+        fn start_stream(
+            &self,
+            _: u32,
+            callback: Box<dyn Fn(CapturedFrame) + Send + Sync>,
+        ) -> Result<Box<dyn ScreenCaptureStream>, CaptureError> {
+            callback(CapturedFrame::Rgba {
+                width: 320,
+                height: 180,
+                stride: 320 * 4,
+                data: vec![124; 320 * 180 * 4].into(),
+                timestamp: Duration::ZERO,
+            });
+            Ok(Box::new(Stream {
+                open: self.open.clone(),
+                _callback: callback,
+            }))
+        }
+    }
+
+    let server = Server::start();
+    server.service.create_room("static").await.unwrap();
+    let grant = |name, screen| {
+        server
+            .service
+            .issue_join(
+                "static",
+                name,
+                MediaPermissions {
+                    screen,
+                    subscribe: true,
+                    microphone: false,
+                },
+            )
+            .unwrap()
+    };
+    let sender = grant("sender", true);
+    let mut presenter = MediaRoom::connect(
+        &sender.server_url,
+        sender.token(),
+        AudioPublication::SubscribeOnly,
+    )
+    .await
+    .unwrap();
+    let window = Window {
+        info: screen_capture::mock::MockCaptureSource::new("static", 320, 180)
+            .info()
+            .clone(),
+        open: Arc::new(AtomicBool::new(true)),
+    };
+    presenter.start_screen_share(&window, 15).await.unwrap();
+    // Only one capture is delivered. The viewer misses the initial keyframe.
+    tokio::time::sleep(Duration::from_millis(1200)).await;
+    let receiver = grant("viewer", false);
+    let mut viewer = MediaRoom::connect(
+        &receiver.server_url,
+        receiver.token(),
+        AudioPublication::SubscribeOnly,
+    )
+    .await
+    .unwrap();
+    let id = timeout(Duration::from_secs(8), async {
+        loop {
+            if let MediaEvent::Video(frame) = viewer.next_event().await.unwrap() {
+                break frame.track_id;
+            }
+        }
+    })
+    .await
+    .expect("late viewer missed unchanged window");
+    window.open.store(false, Ordering::SeqCst);
+    // The host races event polling with audio requests. Drop every pending poll.
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if let Some(Some(MediaEvent::ScreenStopped { error })) =
+                presenter.next_event().now_or_never()
+            {
+                assert_eq!(error, None);
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("window closure was lost when an event poll was cancelled");
+    timeout(Duration::from_secs(5), async {
+        loop {
+            if let MediaEvent::TrackRemoved { track_id } = viewer.next_event().await.unwrap()
+                && track_id == id
+            {
+                break;
+            }
+        }
+    })
+    .await
+    .expect("closed window was still published");
+    presenter.close().await.unwrap();
+    viewer.close().await.unwrap();
+    server.service.delete_room("static").await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires the pinned LiveKit Server executable"]
 async fn screen_share_transmits_decoded_frames_and_republishes_after_stop() {
     let server = Server::start();
     server.service.create_room("screen-test").await.unwrap();
@@ -364,7 +498,7 @@ async fn screen_share_transmits_decoded_frames_and_republishes_after_stop() {
             MediaPermissions {
                 screen: true,
                 subscribe: true,
-                microphone: false,
+                microphone: true,
             },
         )
         .unwrap();
@@ -383,28 +517,53 @@ async fn screen_share_transmits_decoded_frames_and_republishes_after_stop() {
     let mut presenter = MediaRoom::connect(
         &publisher.server_url,
         publisher.token(),
-        AudioPublication::SubscribeOnly,
+        AudioPublication::Microphone,
     )
     .await
     .unwrap();
-    let mut viewer = MediaRoom::connect(
+    let mut viewer = livekit_client::MediaRoom::connect(
+        std::path::Path::new(env!("CARGO_BIN_EXE_ash-livekit-client")),
         &listener.server_url,
         listener.token(),
         AudioPublication::SubscribeOnly,
     )
     .await
     .unwrap();
-    // Exercise publication and decoding with a small frame so the software codec
-    // stays inside the transport deadline on CPU-constrained CI runners.
-    let source = screen_capture::mock::MockCaptureSource::new("display", 64, 48);
     let mut previous_track = String::new();
-    for _ in 0..2 {
-        presenter.start_screen_share(&source, 15).await.unwrap();
+    let windows = std::env::var("ASH_TEST_SCREEN_WINDOWS").ok();
+    let samples: Vec<i16> = (0..480)
+        .map(|i| ((i as f64 * std::f64::consts::TAU / 96.).sin() * 6000.) as i16)
+        .collect();
+    for (index, (width, height)) in [(1280, 720), (1920, 1080)].into_iter().enumerate() {
+        let source: Box<dyn screen_capture::ScreenCaptureSource> = match &windows {
+            Some(ids) => {
+                screen_capture::create_window_source(ids.split(',').nth(index).unwrap()).unwrap()
+            }
+            None => Box::new(screen_capture::mock::MockCaptureSource::new(
+                "display", width, height,
+            )),
+        };
+        assert_eq!((source.info().width, source.info().height), (width, height));
+        presenter
+            .start_screen_share(source.as_ref(), 15)
+            .await
+            .unwrap();
         assert!(presenter.is_screen_sharing());
         let track = timeout(Duration::from_secs(15), async {
             let mut received = 0;
+            let mut heard = 0;
+            let mut audio = tokio::time::interval(Duration::from_millis(10));
+            audio.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            let hasher = std::collections::hash_map::RandomState::new();
+            let mut different = std::collections::HashSet::new();
+            let mut ages = Vec::new();
+            let mut start = Instant::now();
             loop {
                 let event = tokio::select! {
+                    _ = audio.tick() => {
+                        presenter.send_audio(&samples).await.unwrap();
+                        continue;
+                    }
                     event = viewer.next_event() => event.expect("viewer disconnected"),
                     event = presenter.next_event() => {
                         match event.expect("presenter disconnected") {
@@ -416,14 +575,33 @@ async fn screen_share_transmits_decoded_frames_and_republishes_after_stop() {
                         }
                     }
                 };
+                if let livekit_client::MediaEvent::Audio(frame) = &event {
+                    if frame.samples.iter().any(|s| s.unsigned_abs() > 500) {
+                        heard += 1;
+                    }
+                }
                 if let livekit_client::MediaEvent::Video(frame) = event {
                     assert_eq!(frame.participant_id, "presenter");
-                    assert_eq!(
-                        (frame.width, frame.height, frame.rgba.len()),
-                        (64, 48, 64 * 48 * 4)
-                    );
+                    ages.push(frame.received_at.elapsed());
+                    assert_eq!((frame.width, frame.height), (width, height));
+                    assert!(frame.image.bytes().starts_with(&[0xff, 0xd8]));
+                    if received == 0 {
+                        let image = image::load_from_memory(frame.image.bytes()).unwrap();
+                        assert_eq!((image.width(), image.height()), (width, height));
+                        heard = 0;
+                        start = Instant::now();
+                    }
+                    different.insert(std::hash::BuildHasher::hash_one(&hasher, frame.image.bytes()));
                     received += 1;
-                    if received == 3 {
+                    if received == 46 {
+                        let fps = 45.0 / start.elapsed().as_secs_f64();
+                        ages.sort_unstable();
+                        let p95 = ages[ages.len() * 95 / 100];
+                        eprintln!("Receive to client, including decode and IPC, p95 {p95:?}");
+                        eprintln!("{width}x{height} received {fps:.2} fps, {} distinct images, {heard} audio packets", different.len());
+                        assert!(heard > 180, "microphone stream stalled during screen sharing");
+                        assert!(different.len() > 12, "screen image stopped changing");
+                        assert!(fps >= 13.5, "screen playback too slow: {fps:.2} fps");
                         break frame.track_id;
                     }
                 }

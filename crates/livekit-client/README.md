@@ -10,17 +10,47 @@
 - 封装 24/48 kHz 的 10 ms 重采样。
 - 关闭或丢弃房间时终止收流任务；控制事件过载结束连接。
 - 设备采集、播放及 AEC/NS/AGC 由 `voice-host` 负责。
-- 通过 `ash-screen-capture` 发布共享视频，并接收带参与者、轨道和旋转信息的 RGBA 帧。
-- 停止共享先停止采集，再注销轨道；窗口关闭或采集错误通过媒体事件返回。
-- 共享帧最长边不超过 8192 像素，总像素不超过 16,777,216；队列满时丢弃新帧。
+## Screen sharing
 
-真实服务测试需要显式提供已核验的 LiveKit Server。当前验证版本为 1.13.7：
+The call service requests 15 fps. The sender preserves the aspect ratio, rounds
+to even dimensions and caps the image at 1920 × 1080. On macOS, ScreenCaptureKit
+scales the selected display or window and hands the retained BGRA surface to
+VideoToolbox. The compression session requires hardware acceleration. If it
+cannot start or fails during a call, the sender switches to OpenH264. Other
+platforms use OpenH264 with their existing capture sources.
+
+The publisher keeps only the newest capture and sends periodic H.264 keyframes
+even when the desktop is static. The receiver accepts H.264 and legacy VP8,
+applies rotation and compresses the frame once for the desktop. The media
+process sends a JPEG of at most 2 MiB per frame over IPC. The app server still
+accepts RGBA from older providers. Update the media process and desktop together
+to enable the new transport.
+
+For a local call, the desktop and the managed LiveKit Server both enable
+loopback ICE candidates. The server limits media addresses to `127.0.0.1/32`.
+A separately managed server accessed over plain `ws://localhost` must provide
+reachable loopback media candidates too. Remote `wss://` rooms use the standard
+network interfaces and ICE servers.
+
+The following integration tests use an explicitly supplied LiveKit Server
+(verified with 1.13.7) bound to loopback.
 
 ```sh
 ASH_TEST_LIVEKIT_SERVER=/absolute/path/livekit-server just test ash-livekit-host --features host --test room -- --ignored
 ```
 
-测试启动临时回环服务，验证实际 Opus 音频双向传输，以及共享视频的解码、停止和重新发布。视频源为确定性测试画面；不打开麦克风，不代表真实设备或公网连通性验收。
+The screen test sends synthetic audio while sharing 720p and 1080p in sequence.
+It checks the independent viewer process, decoded dimensions, changing images,
+frame rate, track removal and republication. It does not access the microphone.
+By default it uses generated frames. To exercise native capture, set
+`ASH_TEST_SCREEN_WINDOWS` to two comma-separated window IDs for animated test
+windows sized 1280 × 720 and 1920 × 1080 respectively. Only use windows whose
+contents can be shared with the local test room. On macOS the hardware-only
+encoder test needs no screen recording permission.
+
+```sh
+cargo test --locked --profile dev-small -p ash-screen-capture --features h264 --lib hardware_encodes -- --ignored --nocapture
+```
 
 ### 频道通话联调
 

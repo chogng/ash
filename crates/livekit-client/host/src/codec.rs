@@ -1,9 +1,13 @@
 use livekit_client::MediaError;
-use oxideav_vp8::I420Frame;
-use oxideav_vp8::KeyframeParams;
+use openh264::OpenH264API;
+use openh264::encoder::{
+    BitRate, Complexity, Encoder, EncoderConfig, FrameRate, IntraFramePeriod, Profile,
+    RateControlMode, UsageType,
+};
+use openh264::formats::{RgbaSliceU8, YUVBuffer, YUVSource};
 use oxideav_vp8::Vp8DecoderState;
-use oxideav_vp8::Vp8InterStreamEncoder;
-use screen_capture::CapturedFrame;
+use screen_capture::{CapturedFrame, VideoFrame};
+use std::borrow::Cow;
 
 pub(crate) struct Planes {
     pub(crate) width: u32,
@@ -13,13 +17,14 @@ pub(crate) struct Planes {
     pub(crate) v: Vec<u8>,
 }
 
-impl Planes {
-    pub(crate) fn as_frame(&self) -> I420Frame<'_> {
-        I420Frame::packed(self.width, self.height, &self.y, &self.u, &self.v)
-    }
+/// The desktop displays at most 1080p. H.264 4:2:0 requires even dimensions.
+pub(crate) fn screen_size(w: u32, h: u32) -> (u32, u32) {
+    let scale = (1920.0 / f64::from(w)).min(1080.0 / f64::from(h)).min(1.0);
+    let even = |v| ((f64::from(v) * scale).round() as u32 & !1).max(2);
+    (even(w), even(h))
 }
 
-pub(crate) fn capture_planes(frame: &CapturedFrame) -> Option<Planes> {
+pub(crate) fn pixels(frame: &CapturedFrame) -> Option<Cow<'_, [u8]>> {
     let CapturedFrame::Rgba {
         data,
         width,
@@ -32,71 +37,224 @@ pub(crate) fn capture_planes(frame: &CapturedFrame) -> Option<Planes> {
         || h == 0
         || w > 8192
         || h > 8192
-        || w.checked_mul(h)? > 16_777_216
-        || stride < w.checked_mul(4)?
+        || w * h > 16_777_216
+        || stride < w * 4
         || data.len() < stride.checked_mul(h)?
     {
         return None;
     }
-    let chroma_width = w.div_ceil(2);
-    let chroma_height = h.div_ceil(2);
-    let mut planes = Planes {
-        width: *width,
-        height: *height,
-        y: vec![0; w * h],
-        u: vec![0; chroma_width * chroma_height],
-        v: vec![0; chroma_width * chroma_height],
-    };
-    for row in 0..h {
-        for col in 0..w {
-            let pixel = row * stride + col * 4;
-            let r = data[pixel] as i32;
-            let g = data[pixel + 1] as i32;
-            let b = data[pixel + 2] as i32;
-            planes.y[row * w + col] =
-                (((66 * r + 129 * g + 25 * b + 128) >> 8) + 16).clamp(0, 255) as u8;
-            if row % 2 == 0 && col % 2 == 0 {
-                let chroma = row / 2 * chroma_width + col / 2;
-                planes.u[chroma] =
-                    (((-38 * r - 74 * g + 112 * b + 128) >> 8) + 128).clamp(0, 255) as u8;
-                planes.v[chroma] =
-                    (((112 * r - 94 * g - 18 * b + 128) >> 8) + 128).clamp(0, 255) as u8;
-            }
+    let (width, height) = screen_size(*width, *height);
+    if width as usize == w && height as usize == h && stride == w * 4 {
+        return Some(Cow::Borrowed(&data[..stride * h]));
+    }
+    let mut packed = Vec::with_capacity(width as usize * height as usize * 4);
+    for y in 0..height as usize {
+        let row = y * h / height as usize * stride;
+        for x in 0..width as usize {
+            let i = row + (x * w / width as usize) * 4;
+            packed.extend_from_slice(&data[i..i + 4]);
         }
     }
-    Some(planes)
+    Some(Cow::Owned(packed))
+}
+
+enum EncoderBackend {
+    #[cfg(target_os = "macos")]
+    Hardware(screen_capture::HardwareEncoder),
+    Software(Box<Encoder>),
 }
 
 pub(crate) struct VideoEncoder {
-    dimensions: Option<(u32, u32)>,
-    encoder: Option<Vp8InterStreamEncoder>,
+    dimensions: (u32, u32),
+    backend: Option<EncoderBackend>,
     fps: u32,
 }
 
 impl VideoEncoder {
     pub(crate) fn new(fps: u32) -> Self {
         Self {
-            dimensions: None,
-            encoder: None,
-            fps,
+            dimensions: (0, 0),
+            backend: None,
+            fps: fps.clamp(1, 30),
         }
     }
 
-    pub(crate) fn encode(&mut self, frame: &Planes) -> Result<Vec<u8>, MediaError> {
-        let dimensions = (frame.width, frame.height);
-        if self.dimensions != Some(dimensions) {
-            self.encoder = Vp8InterStreamEncoder::new(
-                KeyframeParams::default(),
-                u64::from(self.fps.max(1)) * 2,
-            );
-            self.dimensions = Some(dimensions);
-        }
-        self.encoder
-            .as_mut()
-            .ok_or(MediaError::ScreenShare)?
-            .encode_frame(&frame.as_frame())
-            .map(|encoded| encoded.bytes)
+    #[cfg(test)]
+    pub(crate) fn software_only(width: u32, height: u32) -> Self {
+        let mut encoder = Self::new(15);
+        encoder.dimensions = (width, height);
+        encoder.backend = Some(encoder.software(4_000_000).unwrap());
+        encoder
+    }
+
+    fn software(&self, bitrate: u32) -> Result<EncoderBackend, MediaError> {
+        let config = EncoderConfig::new()
+            .usage_type(UsageType::ScreenContentRealTime)
+            .profile(Profile::Baseline)
+            .complexity(Complexity::Low)
+            .rate_control_mode(RateControlMode::Bitrate)
+            .bitrate(BitRate::from_bps(bitrate))
+            .max_frame_rate(FrameRate::from_hz(self.fps as f32))
+            .intra_frame_period(IntraFramePeriod::from_num_frames(self.fps))
+            .adaptive_quantization(false)
+            .background_detection(false)
+            .skip_frames(true);
+        Encoder::with_api_config(OpenH264API::from_source(), config)
+            .map(|encoder| EncoderBackend::Software(Box::new(encoder)))
             .map_err(|_| MediaError::ScreenShare)
+    }
+
+    pub(crate) fn encode(&mut self, frame: &VideoFrame) -> Result<Vec<u8>, MediaError> {
+        let (width, height) = match frame {
+            #[cfg(target_os = "macos")]
+            VideoFrame::Surface(surface) => (surface.width(), surface.height()),
+            VideoFrame::Pixels(raw) => screen_size(raw.width(), raw.height()),
+        };
+        let bitrate = (width * height * 2).clamp(250_000, 4_500_000);
+        if self.dimensions != (width, height) {
+            self.dimensions = (width, height);
+            self.backend = None;
+            #[cfg(target_os = "macos")]
+            {
+                self.backend =
+                    screen_capture::HardwareEncoder::new(width, height, self.fps, bitrate)
+                        .map(EncoderBackend::Hardware);
+            }
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(EncoderBackend::Hardware(encoder)) = &mut self.backend {
+            let encoded = match frame {
+                VideoFrame::Surface(data) => encoder.encode_surface(data),
+                VideoFrame::Pixels(raw) => {
+                    encoder.encode(&pixels(raw).ok_or(MediaError::ScreenShare)?)
+                }
+            };
+            if let Some(encoded) = encoded {
+                return Ok(encoded);
+            }
+            // Start a new software stream with fresh parameter sets if VT stops accepting frames.
+            self.backend = None;
+        }
+        if self.backend.is_none() {
+            self.backend = Some(self.software(bitrate)?);
+        }
+        let Some(EncoderBackend::Software(encoder)) = &mut self.backend else {
+            return Err(MediaError::ScreenShare);
+        };
+        let data = match frame {
+            #[cfg(target_os = "macos")]
+            VideoFrame::Surface(data) => data.rgba().map(Cow::Owned),
+            VideoFrame::Pixels(raw) => pixels(raw),
+        }
+        .ok_or(MediaError::ScreenShare)?;
+        let yuv = YUVBuffer::from_rgba8_source(RgbaSliceU8::new(
+            &data,
+            (width as usize, height as usize),
+        ));
+        encoder
+            .encode(&yuv)
+            .map(|bits| bits.to_vec())
+            .map_err(|_| MediaError::ScreenShare)
+    }
+}
+
+/// Feed H.264 planes directly to JPEG. For a 1080p screen this avoids an 8 MiB
+/// RGBA allocation and two full-frame color conversions per displayed frame.
+struct DesktopImage<'a>(&'a openh264::decoder::DecodedYUV<'a>);
+
+impl jpeg_encoder::ImageBuffer for DesktopImage<'_> {
+    fn get_jpeg_color_type(&self) -> jpeg_encoder::JpegColorType {
+        jpeg_encoder::JpegColorType::Ycbcr
+    }
+
+    fn width(&self) -> u16 {
+        self.0.dimensions().0 as u16
+    }
+    fn height(&self) -> u16 {
+        self.0.dimensions().1 as u16
+    }
+
+    fn fill_buffers(&self, row: u16, buffers: &mut [Vec<u8>; 4]) {
+        // Expand video-range I420 to the full-range samples expected by JFIF.
+        let row = usize::from(row);
+        let w = usize::from(self.width());
+        let (y_stride, u_stride, v_stride) = self.0.strides();
+        let start = row * y_stride;
+        buffers[0].extend(
+            self.0.y()[start..start + w]
+                .iter()
+                .map(|&v| (((i32::from(v) - 16) * 298 + 128) >> 8).clamp(0, 255) as u8),
+        );
+        for (index, plane, stride) in [(1, self.0.u(), u_stride), (2, self.0.v(), v_stride)] {
+            let start = row / 2 * stride;
+            for &v in &plane[start..start + w / 2] {
+                let sample = (128 + (((i32::from(v) - 128) * 291 + 128) >> 8)).clamp(0, 255) as u8;
+                buffers[index].push(sample);
+                buffers[index].push(sample);
+            }
+        }
+    }
+}
+
+pub(crate) enum ScreenDecoder {
+    H264(openh264::decoder::Decoder),
+    Vp8(VideoDecoder),
+}
+
+impl ScreenDecoder {
+    pub(crate) fn new(h264: bool) -> Option<Self> {
+        if h264 {
+            Some(Self::H264(openh264::decoder::Decoder::new().ok()?))
+        } else {
+            Some(Self::Vp8(VideoDecoder::new()))
+        }
+    }
+
+    pub(crate) fn decode(&mut self, encoded: &[u8], rotation: u16) -> Option<(u32, u32, Vec<u8>)> {
+        let (width, height, pixels) = match self {
+            Self::H264(decoder) => {
+                let decoded = decoder.decode(encoded).ok()??;
+                let (w, h) = decoded.dimensions();
+                if w == 0 || h == 0 || w > 8192 || h > 8192 || w * h > 16_777_216 {
+                    return None;
+                }
+                if rotation == 0 && w <= 1920 && h <= 1080 && w % 2 == 0 && h % 2 == 0 {
+                    let mut jpeg = Vec::new();
+                    jpeg_encoder::Encoder::new(&mut jpeg, 80)
+                        .encode_image(DesktopImage(&decoded))
+                        .ok()?;
+                    return (jpeg.len() <= 2 * 1024 * 1024).then_some((w as u32, h as u32, jpeg));
+                }
+                let mut pixels = vec![0; w * h * 4];
+                decoded.write_rgba8(&mut pixels);
+                (w as u32, h as u32, pixels)
+            }
+            Self::Vp8(decoder) => {
+                let planes = decoder.decode(encoded)?;
+                (planes.width, planes.height, rgba(&planes))
+            }
+        };
+        // The webview consumes JPEG. Compress once here so IPC never carries raw HD pixels.
+        let image = image::RgbaImage::from_raw(width, height, pixels)?;
+        let image = match rotation {
+            90 => image::imageops::rotate90(&image),
+            180 => image::imageops::rotate180(&image),
+            270 => image::imageops::rotate270(&image),
+            _ => image,
+        };
+        let (w, h) = image.dimensions();
+        let image = if w > 1920 || h > 1080 {
+            let (w, h) = screen_size(w, h);
+            image::imageops::thumbnail(&image, w, h)
+        } else {
+            image
+        };
+        let (w, h) = image.dimensions();
+        let mut jpeg = Vec::new();
+        jpeg_encoder::Encoder::new(&mut jpeg, 80)
+            .encode(&image, w as u16, h as u16, jpeg_encoder::ColorType::Rgba)
+            .ok()?;
+        (jpeg.len() <= 2 * 1024 * 1024).then_some((w, h, jpeg))
     }
 }
 

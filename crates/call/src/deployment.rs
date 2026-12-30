@@ -120,7 +120,7 @@ impl LocalDeployment {
         let udp_port = udp.local_addr().map_err(|_| CallError::Deployment)?.port();
         let secret = MemberCredential::generate();
         let config = directory.path().join("media.yaml");
-        std::fs::write(&config, format!("port: {signal_port}\nbind_addresses: [127.0.0.1]\nrtc:\n  udp_port: {udp_port}\n  tcp_port: 0\n  node_ip: 127.0.0.1\n  use_external_ip: false\nkeys:\n  ash: {}\nlogging:\n  level: error\n", secret.expose())).map_err(|_| CallError::Deployment)?;
+        std::fs::write(&config, format!("port: {signal_port}\nbind_addresses: [127.0.0.1]\nrtc:\n  udp_port: {udp_port}\n  tcp_port: 0\n  node_ip: 127.0.0.1\n  use_external_ip: false\n  enable_loopback_candidate: true\n  ips:\n    includes: [127.0.0.1/32]\nkeys:\n  ash: {}\nlogging:\n  level: error\n", secret.expose())).map_err(|_| CallError::Deployment)?;
         drop(signal);
         drop(udp);
         let media = command(&paths.media)

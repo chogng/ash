@@ -118,7 +118,18 @@ impl MediaRoom {
     pub async fn next_event(&mut self) -> Option<MediaEvent> {
         tokio::select! {
             biased;
-            event = self.events.recv() => event,
+            event = self.events.recv() => {
+                // Control messages take priority over buffered media. Never let a late
+                // frame revive a screen that was just unpublished or disconnected.
+                if matches!(event, Some(MediaEvent::TrackRemoved { .. }
+                    | MediaEvent::TrackMuted { .. }
+                    | MediaEvent::ParticipantLeft { .. }
+                    | MediaEvent::Reconnecting
+                    | MediaEvent::Disconnected)) {
+                    while self.video.try_recv().is_ok() {}
+                }
+                event
+            },
             frame = self.audio.recv() => frame.map(MediaEvent::Audio),
             frame = self.video.recv() => frame.map(MediaEvent::Video),
         }

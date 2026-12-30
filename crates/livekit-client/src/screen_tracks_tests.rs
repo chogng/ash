@@ -9,7 +9,7 @@ fn frame(id: &str, value: u8) -> ScreenFrame {
         width: 32,
         height: 16,
         rotation: 90,
-        rgba: vec![value; 32 * 16 * 4],
+        image: crate::ScreenImage::Rgba(vec![value; 32 * 16 * 4]),
     }
 }
 
@@ -23,7 +23,7 @@ fn slow_readers_get_only_latest_frames_and_removed_tracks_release_pixels() {
     let (tracks, mut frames) = screens.take();
     assert_eq!(tracks, ["one"]);
     assert_eq!(frames.len(), 1);
-    assert_eq!(frames.pop().unwrap().rgba[0], 2);
+    assert_eq!(frames.pop().unwrap().image.bytes()[0], 2);
     assert!(screens.take().1.is_empty());
     screens.remove_participant("speaker");
     assert!(screens.take().0.is_empty());
@@ -40,4 +40,19 @@ fn stale_frames_expire_without_removing_their_tracks() {
     assert!(frames.is_empty());
     screens.push(frame("stale", 2));
     assert_eq!(screens.take().1.len(), 1);
+}
+
+#[test]
+fn both_provider_formats_round_trip_through_the_media_channel() {
+    let mut frame = frame("video", 80);
+    for image in [
+        crate::ScreenImage::Rgba(vec![4; 16]),
+        crate::ScreenImage::Jpeg(vec![255, 216, 255, 217]),
+    ] {
+        frame.image = image;
+        let wire = serde_json::to_value(&frame).unwrap();
+        assert!(wire.get("rgba").is_some() || wire.get("jpeg").is_some());
+        let restored: ScreenFrame = serde_json::from_value(wire).unwrap();
+        assert_eq!(restored.image.bytes(), frame.image.bytes());
+    }
 }

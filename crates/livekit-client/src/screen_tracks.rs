@@ -33,9 +33,9 @@ impl ScreenTracks {
             .iter()
             .filter(|(id, _)| **id != frame.track_id)
             .filter_map(|(_, (_, frame))| frame.as_ref())
-            .map(|frame| frame.rgba.len())
+            .map(|frame| frame.image.bytes().len())
             .sum();
-        if other_bytes.saturating_add(frame.rgba.len()) <= MAX_FRAME_BYTES {
+        if other_bytes.saturating_add(frame.image.bytes().len()) <= MAX_FRAME_BYTES {
             if let Some((_, slot)) = self.tracks.get_mut(&frame.track_id) {
                 *slot = Some(frame);
             }

@@ -24,6 +24,19 @@ use webrtc::peer_connection::RTCPeerConnectionIceEvent;
 use webrtc::peer_connection::RTCPeerConnectionState;
 use webrtc::peer_connection::RTCSessionDescription;
 
+pub(crate) fn screen_codec() -> RTCRtpCodecParameters {
+    RTCRtpCodecParameters {
+        rtp_codec: RTCRtpCodec {
+            mime_type: "video/H264".into(),
+            clock_rate: 90_000,
+            sdp_fmtp_line: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e028"
+                .into(),
+            ..Default::default()
+        },
+        payload_type: 125,
+    }
+}
+
 pub(crate) enum RtcEvent {
     Signal(proto::signal_response::Message),
     Track(Arc<dyn TrackRemote>),
@@ -116,6 +129,10 @@ impl RtcTransport {
             )
             .map_err(|_| MediaError::Connection)?;
         media
+            .register_codec(screen_codec(), RtpCodecKind::Video)
+            .map_err(|_| MediaError::Connection)?;
+        // Continue to accept screen shares from VP8 senders.
+        media
             .register_codec(
                 RTCRtpCodecParameters {
                     rtp_codec: RTCRtpCodec {
@@ -128,12 +145,15 @@ impl RtcTransport {
                 RtpCodecKind::Video,
             )
             .map_err(|_| MediaError::Connection)?;
+        // Plain ws endpoints are restricted to loopback by validate_url.
+        let local = url.starts_with("ws://");
         let publisher = match peer(
             signal.clone(),
             proto::SignalTarget::Publisher,
             events_tx.clone(),
             config.clone(),
             media.clone(),
+            local,
         )
         .await
         {
@@ -149,6 +169,7 @@ impl RtcTransport {
             events_tx.clone(),
             config,
             media,
+            local,
         )
         .await
         {
@@ -273,18 +294,27 @@ async fn peer(
     events: mpsc::Sender<RtcEvent>,
     config: webrtc::peer_connection::RTCConfiguration,
     media: MediaEngine,
+    local: bool,
 ) -> Result<Arc<dyn PeerConnection>, MediaError> {
+    let addresses = if local {
+        vec!["127.0.0.1:0", "[::1]:0"]
+    } else {
+        vec!["0.0.0.0:0", "[::]:0"]
+    };
+    let settings =
+        webrtc::peer_connection::SettingEngineBuilder::new().with_include_loopback_candidate(local);
     let peer: Arc<dyn PeerConnection> = Arc::new(
         PeerConnectionBuilder::new()
             .with_configuration(config)
+            .with_setting_engine(settings.build())
             .with_media_engine(media)
             .with_handler(Arc::new(Events {
                 signal,
                 target,
                 events,
             }))
-            .with_udp_addrs(vec!["0.0.0.0:0", "[::]:0"])
-            .with_tcp_addrs(vec!["0.0.0.0:0", "[::]:0"])
+            .with_udp_addrs(addresses.clone())
+            .with_tcp_addrs(addresses)
             .build()
             .await
             .map_err(|_| MediaError::Connection)?,

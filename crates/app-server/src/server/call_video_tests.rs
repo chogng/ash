@@ -9,7 +9,7 @@ fn frame(id: &str, value: u8) -> ScreenFrame {
         width: 32,
         height: 16,
         rotation: 90,
-        rgba: vec![value; 32 * 16 * 4],
+        image: livekit_client::ScreenImage::Rgba(vec![value; 32 * 16 * 4]),
     }
 }
 
@@ -21,6 +21,18 @@ fn transport_frames_are_valid_jpeg_with_rotation_applied() {
         .unwrap();
     let decoded = image::load_from_memory(&bytes).unwrap();
     assert_eq!((decoded.width(), decoded.height()), (16, 32));
+}
+
+#[test]
+fn provider_jpeg_is_forwarded_without_another_lossy_encode() {
+    let mut frame = frame("one", 120);
+    frame.rotation = 0;
+    let bytes = encode_pixels(32, 16, 0, vec![42; 32 * 16 * 4]).unwrap();
+    frame.image = livekit_client::ScreenImage::Jpeg(bytes.clone());
+    assert_eq!(
+        encode(frame).unwrap().jpeg,
+        base64::engine::general_purpose::STANDARD.encode(bytes)
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]

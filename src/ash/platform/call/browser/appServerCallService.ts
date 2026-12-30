@@ -1,10 +1,14 @@
 import { Emitter } from '../../../base/common/event.js';
 import { RunOnceScheduler } from '../../../base/common/async.js';
+import { decodeBase64 } from '../../../base/common/buffer.js';
 import { Disposable } from '../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { APP_SERVER_METHODS, type CallStatus, type CallControl } from '../../../../../.build/protocol/typescript/index.js';
 import type { CallDeployment, CallDocument, CallInvitation, CallState, ICallService, ScreenFrame, ScreenSource, ScreenTarget } from '../common/callService.js';
+
+const screenInterval = 1000 / 15;
+const byteArray = Uint8Array as Uint8ArrayConstructor & { fromBase64?(encoded: string): Uint8Array<ArrayBuffer>; };
 
 export class AppServerCallService extends Disposable implements ICallService {
 	declare readonly _serviceBrand: undefined;
@@ -12,9 +16,10 @@ export class AppServerCallService extends Disposable implements ICallService {
 	public readonly onDidChange = this.changed.event;
 	private readonly screensChanged = this._register(new Emitter<void>());
 	public readonly onDidChangeScreens = this.screensChanged.event;
-	private readonly screenPoll = this._register(new RunOnceScheduler(() => { void this.readScreens(); }, 67));
+	private readonly screenPoll = this._register(new RunOnceScheduler(() => { void this.readScreens(); }, screenInterval));
 	private readonly frames = new Map<string, ScreenFrame>();
 	private readingScreens = false;
+	private nextScreenPoll = 0;
 	private mediaEpoch = 0;
 	private screenGeneration = 0;
 	public screenError: string | undefined;
@@ -120,6 +125,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 	private clearScreens(): void {
 		this.screenGeneration++;
 		this.screenPoll.cancel();
+		this.nextScreenPoll = 0;
 		this.frames.clear();
 		this.screenError = undefined;
 		this.screensChanged.fire();
@@ -130,6 +136,10 @@ export class AppServerCallService extends Disposable implements ICallService {
 		const resource = this.resource;
 		const epoch = this.mediaEpoch;
 		const generation = this.screenGeneration;
+		// Keep the 15 fps cadence across timer jitter and IPC work. Reset after a stall.
+		const now = performance.now();
+		if (this.nextScreenPoll < now - screenInterval) { this.nextScreenPoll = now; }
+		this.nextScreenPoll += screenInterval;
 		this.readingScreens = true;
 		try {
 			const result = await this.client.request(APP_SERVER_METHODS['call/screenFrames'], { resourceId: resource });
@@ -138,8 +148,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 			for (const id of this.frames.keys()) { if (!result.tracks.includes(id)) { this.frames.delete(id); } }
 			for (const frame of result.frames) {
 				if (!result.tracks.includes(frame.trackId) || frame.jpeg.length > 2_796_204) { throw new Error('Invalid shared screen frame.'); }
-				const bytes = atob(frame.jpeg);
-				const data = Uint8Array.from(bytes, character => character.charCodeAt(0));
+				const data = byteArray.fromBase64?.(frame.jpeg) ?? decodeBase64(frame.jpeg).buffer;
 				this.frames.set(frame.trackId, { trackId: frame.trackId, participantId: frame.participantId, data });
 			}
 			this.screenError = undefined;
@@ -152,7 +161,9 @@ export class AppServerCallService extends Disposable implements ICallService {
 			}
 		} finally {
 			this.readingScreens = false;
-			if (!this.isDisposed && this.current?.connection === 'connected') { this.screenPoll.schedule(this.screenError ? 1000 : 67); }
+			if (!this.isDisposed && this.current?.connection === 'connected') {
+				this.screenPoll.schedule(this.screenError ? 1000 : Math.max(0, this.nextScreenPoll - performance.now()));
+			}
 		}
 	}
 }

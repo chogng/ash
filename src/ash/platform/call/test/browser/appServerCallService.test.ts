@@ -90,6 +90,7 @@ test('shared screens reject a delayed response after reconnecting in the same me
 		transport.reply(await pending(transport), pixels);
 		await delay(5);
 		assert.equal(service.screens[0]?.participantId, 'speaker');
+		assert.deepEqual(service.screens[0]?.data, new TextEncoder().encode('pixels'));
 		transport.reply(await pending(transport), { mediaEpoch: 1, tracks: [], frames: [] });
 		await delay(5);
 		assert.equal(service.screens.length, 0);

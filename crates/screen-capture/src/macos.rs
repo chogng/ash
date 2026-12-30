@@ -1,5 +1,10 @@
 #![allow(unsafe_code)]
 
+#[cfg(feature = "h264")]
+pub(crate) mod h264;
+#[cfg(feature = "h264")]
+pub(crate) mod sck;
+
 use std::os::raw::c_void;
 use std::ptr;
 use std::sync::Arc;
@@ -255,6 +260,16 @@ impl ScreenCaptureSource for MacDisplaySource {
         CaptureTarget::Display(self.info.clone())
     }
 
+    #[cfg(feature = "h264")]
+    fn start_video_stream(
+        &self,
+        fps: u32,
+        size: (u32, u32),
+        on_frame: Box<dyn Fn(crate::VideoFrame) + Send + Sync + 'static>,
+    ) -> Result<Box<dyn ScreenCaptureStream>, CaptureError> {
+        sck::start(self.target(), fps, size, on_frame)
+    }
+
     fn start_stream(
         &self,
         fps: u32,
@@ -280,6 +295,16 @@ impl ScreenCaptureSource for MacWindowSource {
 
     fn target(&self) -> CaptureTarget {
         CaptureTarget::Window(self.window_info.clone())
+    }
+
+    #[cfg(feature = "h264")]
+    fn start_video_stream(
+        &self,
+        fps: u32,
+        size: (u32, u32),
+        on_frame: Box<dyn Fn(crate::VideoFrame) + Send + Sync + 'static>,
+    ) -> Result<Box<dyn ScreenCaptureStream>, CaptureError> {
+        sck::start(self.target(), fps, size, on_frame)
     }
 
     fn start_stream(
