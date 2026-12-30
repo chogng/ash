@@ -22,7 +22,7 @@ Workbench [SessionsView](../workbench/contrib/sessions/browser/views/sessionsVie
 | Session catalog and lifecycle                     | `ISessionsManagementService`                                                                                                                                             |
 | Pins, manual row order, and automation filter     | Workbench [`ISessionsListModelService`](../workbench/contrib/sessions/browser/sessionsListModelService.ts)                                                               |
 | Attention classification and ignored occurrences  | `BlockedSessions` classifies the catalog. `BlockedSessionsIndicatorModel` filters by window and stores ignored occurrences for the list and title bar.                   |
-| Sidebar collapse state                            | [`SessionsListStateStorage`](../workbench/contrib/sessions/browser/views/sessionsListStateStorage.ts) and `WorkbenchObjectTree`                                          |
+| Sidebar collapse state                            | `WorkbenchObjectTree` owns live state. [`SessionsListStateStorage`](../workbench/contrib/sessions/browser/views/sessionsListStateStorage.ts) persists user choices.      |
 | Custom group tree, child order and membership     | Workbench [`ISessionGroupsService`](../workbench/contrib/sessions/browser/sessionGroupsService.ts)                                                                       |
 | Top-level custom group order                      | `ISessionSectionOrderService`                                                                                                                                            |
 | Tree interaction and drop targets                 | `SessionsListTree`                                                                                                                                                       |
@@ -61,7 +61,7 @@ Local project summaries carry membership identities and folder references. The s
 
 The Desktop Chat sidebar and Projects consume the conversation catalog contract owned by the Chat contribution. Sources supply opaque conversation and project identities, membership, paging state, and operations. Only pinned projects appear in the sidebar. They stay in Pinned across grouping changes. Unpinning a project returns its chats to their normal sections and keeps the project in Projects. A conversation belongs to at most one project. Linking a local session or external conversation to another project transfers ownership atomically. Duplicating a project leaves its conversations in the original project. A separately pinned conversation appears directly in Pinned, once. Project details and counts keep the member throughout. A conversation with a known project links back to that project from its header. The views keep only their presentation state.
 
-The sidebar and `ProjectsView` use the Chat catalog in Chat and the Code project list in Code. The Group and sort menu includes project creation and bulk expansion controls when available. `ProjectsList` displays searchable, sortable project cards in the Custom View Grid. Selecting a card opens project details and materials in `ProjectsEditor`.
+The sidebar and `ProjectsView` use the Chat catalog in Chat and the Code project list in Code. Activating a sidebar project row toggles expansion and preserves the current conversation. The Group and sort menu includes project creation and bulk expansion controls when available. `ProjectsList` displays searchable, sortable project cards in the Custom View Grid. Selecting a card or a project result in Global Search opens project details and materials in `ProjectsEditor`.
 
 ### Catalog project ownership
 
@@ -142,17 +142,40 @@ Chat and Code each remember the grouping and sorting choices in the Group and so
 
 The same conversation state drives the sidebar indicator and Status grouping. Changing the grouping or pinning a conversation preserves its indicator and accessible activity label.
 
-The tree owns expansion state. While collapsed, each section, group, project or conversation branch shows one indicator for the highest-priority status in its subtree. Requests for input take precedence over execution failures, failed pull request checks, unread replies and ongoing work, in that order. Idle subtrees show no aggregate. Expanding a container releases its aggregate subscriptions. Visible conversations retain their own status, and any child that stays collapsed continues to summarize its subtree.
-
-In Chat and Code, the [tree](../workbench/contrib/sessions/browser/views/sessionsListTree.ts) paints selection and hover across the full row, including project indentation. The current conversation button exposes `aria-current` independently of keyboard focus.
-
-Sections, projects and conversations share a [row layout](../workbench/contrib/sessions/browser/views/sessionsListRenderers.ts). The primary button contains `leading` for optional icons and `content` for the title and any adjacent disclosure arrow. The separate `trailing` region holds persistent controls, the status indicator and the toolbar. On hover or keyboard focus the toolbar covers the indicator. On touch devices both remain visible.
-
-The [status helpers](../workbench/contrib/sessions/browser/views/sessionsListHelpers.ts) derive individual and aggregate states. The layout renders the resolved state with `SessionStatusIcon` and resets it when releasing a row or binding a draft. The row's accessible status stays on the primary button even while the toolbar covers the indicator.
-
 The focused window records activity seen in the visible conversation, including a detached conversation. This works with the sidebar closed. Reading a reply clears its unread marker. Once no unread reply or pending review remains, the conversation leaves Ready. System notification preferences do not change read state or group placement.
 
 Sorting applies within headings. Switching views preserves memberships, pins and manual order. Hiding comparison groups displays their attempts as ordinary conversations and preserves the saved comparison membership.
+
+### Collapsed status priority
+
+Chat and Code use the same priority for collapsed sections, custom groups, projects and conversation branches in every grouping mode. Each row shows at most one summary. The [subtree reader](../workbench/contrib/sessions/browser/views/sessionsList.ts) considers conversations placed under that row, including nested groups and forks, regardless of their expansion state. A conversation branch also includes its own activity. A project member pinned separately contributes to Pinned at its new position.
+
+[`getSessionsAggregateStatus`](../workbench/contrib/sessions/browser/views/sessionsListHelpers.ts) selects the highest score in `statusPriority`. The first candidate wins a tie.
+
+| Score | Signal                                              | Status                    |
+| ----- | --------------------------------------------------- | ------------------------- |
+| 5     | Input or approval requested                         | `needsInput`              |
+| 4     | Execution failed                                    | `failed`                  |
+| 3     | Pull request checks failed                          | `failed` with `failingCI` |
+| 2     | Unread reply marked `completed` or `readyForReview` | `ready`                   |
+| 1     | Work queued or running                              | `working`                 |
+| 0     | No activity to summarize                            | `idle`                    |
+
+An unread reply outranks running work even though Working appears above Ready in Status grouping. An open pull request alone can place a Code conversation in Ready without contributing an unread reply to its parent. Idle and missing states contribute nothing. With no aggregate, a heading has no dot and a conversation branch falls back to its own row status.
+
+Row templates observe the tree's collapse state. A collapsed row reacts to changes in its subtree and can stop reading siblings at the first request for input. Expanding it releases its aggregate subscriptions. Visible conversations show their own status, and any child that stays collapsed continues to summarize its subtree. The [sessions list tests](test/browser/sessions-list.test.ts) exercise priority in both traversal orders and updates to hidden descendants.
+
+### Row presentation
+
+In Chat and Code, the [tree](../workbench/contrib/sessions/browser/views/sessionsListTree.ts) paints selection and hover across the full row, including project indentation. The project guide spans gaps between adjacent member rows and ends at the bottom of the last conversation. The current conversation button exposes `aria-current` independently of keyboard focus.
+
+Sections, projects and conversations share a [row layout](../workbench/contrib/sessions/browser/views/sessionsListRenderers.ts). The primary button contains `leading` and `content`. The separate `trailing` region holds persistent controls and the toolbar. Each template chooses a fixed slot for its status.
+
+- Conversation rows place the dot in `leading`, before the title in `content`. A fork indents both together. A collapsed parent conversation keeps its aggregate in the same slot, including while More is visible.
+- A parent conversation has a separate 24 × 24 px button anchored to the end of the visible title. It uses the section heading's 12 px compact chevron and 6 px gap. The title opens the conversation. The chevron toggles its children without changing selection. Only the text scrolls when a long title overflows.
+- Project and section headings keep their icons or disclosure controls separate from the summary in `trailing`. On hover or keyboard focus, the toolbar covers the summary in place. Touch layouts show the actions and summary side by side.
+
+The [status helpers](../workbench/contrib/sessions/browser/views/sessionsListHelpers.ts) derive individual and aggregate states. The layout renders the resolved state with `SessionStatusIcon` and resets it when releasing a row or binding a draft. The row's accessible status stays on the primary button even while the toolbar covers the indicator.
 
 ### Legacy Code projects
 

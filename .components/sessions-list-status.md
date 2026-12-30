@@ -1,92 +1,83 @@
-# Sessions List Status Indicators Overview
+# Sessions list status indicators
 
-- **Location** `src/ash/workbench/contrib/sessions/browser/views/sessionsListHelpers.ts`
-- **Type** Sidebar status mapping and rendering
+- **Location** [Sessions list renderers](../src/ash/workbench/contrib/sessions/browser/views/sessionsListRenderers.ts)
+- **Type** Sidebar status mapping and presentation
 - **Layer** Workbench, shared by Chat and Code in the Agent Window
 
 ## Purpose
 
-The sidebar shows which conversations need a response, which failed and which are still running. **An ordinary reply ends in `readyForReview`.** Both modes announce that state and leave the status slot empty because the reply may contain no code changes.
+The sidebar shows which conversations need a response, have failed, contain an unread reply or are still running. Collapsing a branch, project or section keeps the most urgent activity visible.
 
 ## Scope
 
-This overview covers native conversation rows, branches and pinned project headings. Providers own the underlying session and thread data. List placement and saved preferences follow [the Sessions list specification](../src/ash/sessions/SESSIONS_LIST.md). Notifications and review commands have separate lifecycles.
+The examples show the shared sidebar in Chromium with sample conversations. Providers supply session and thread data. The [Sessions list specification](../src/ash/sessions/SESSIONS_LIST.md) defines placement, grouping and read state. Notification preferences do not change the indicators.
 
 ### Conversation rows
 
-These Chromium captures use the real sidebar with sample conversations named after their states. The names on the left stand in for conversation titles. The indicators appear on the right.
+A dot sits to the left of each conversation title. A child conversation indents its dot and title together. The parent keeps its dot in the same position when it collapses and starts summarizing its branch.
 
-| Chat · Light                                                                                                                  | Code · Dark                                                                                                              |
-| ----------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| ![Chat shows a circled question mark, a circled cross, a four-square spinner and a checkmark.](assets/sessions-list-chat.png) | ![Code shows the same indicators and leaves Ready for review, Idle and Stopped unmarked.](assets/sessions-list-code.png) |
+| Chat · Light                                                                                                                          | Code · Dark                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| <img src="assets/sessions-list-chat.png" width="280" alt="Chat groups sample conversations by status, with a dot before each title."> | <img src="assets/sessions-list-code.png" width="280" alt="Code shows the same leading dots in the dark theme."> |
 
-| Management state | When it applies                                                              | Indicator in both modes                                              |
-| ---------------- | ---------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `needsInput`     | A turn awaits approval, user input or a capability.                          | Circled question mark                                                |
-| `failed`         | The latest turn failed.                                                      | Circled cross                                                        |
-| `working`        | A turn was created, is running or is being cancelled.                        | Animated four-square grid, or static sync arrows with reduced motion |
-| `readyForReview` | A turn finished successfully in an active thread.                            | None                                                                 |
-| `completed`      | The backend reports completion, typically on archive without a stop request. | Checkmark if the row is visible                                      |
-| `idle`           | No turn has started or no other state applies.                               | None                                                                 |
-| `stopped`        | A turn was interrupted or a thread was archived as stopped.                  | None                                                                 |
+| Status       | Meaning                                               | Indicator                                     |
+| ------------ | ----------------------------------------------------- | --------------------------------------------- |
+| `needsInput` | Waiting for input or approval                         | Warning dot                                   |
+| `failed`     | Execution or pull request checks failed               | Error dot                                     |
+| `working`    | Queued or running                                     | Gray dot that pulses unless motion is reduced |
+| `ready`      | An unread completed reply or a pending review in Code | Accent dot                                    |
+| `idle`       | Read, stopped or inactive                             | Hollow dot                                    |
 
-Only the question mark and cross have circular outlines. The solid unread dot on Code discussion rows comes from the Discussions contribution. Artifact, pull request and source icons occupy a separate detail slot and can remain visible when the status slot is empty.
+An unread reply can have the management state `completed` or `readyForReview`. Reading the reply clears its unread marker. An open, non-draft pull request can keep a Code conversation in Ready after the reply is read. Draft rows have no status dot.
 
 ### Pinned projects
 
-| Expanded                                                                                                                    | Collapsed                                                                                                               |
-| --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| ![The Release project shows four conversations. Draft release notes has no status icon.](assets/sessions-list-expanded.png) | ![The collapsed Release heading shows the question mark from Approve dependencies.](assets/sessions-list-collapsed.png) |
+| Expanded                                                                                                                                                                   | Collapsed                                                                                                                              |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| <img src="assets/sessions-list-expanded.png" width="280" alt="The Release project shows an idle parent and two indented children. Approve dependencies has a yellow dot."> | <img src="assets/sessions-list-collapsed.png" width="280" alt="The collapsed Release project shows one yellow dot at the right edge."> |
 
-An expanded project leaves each indicator beside its conversation. A collapsed project shows one indicator, in descending priority order of **needs input → failed → working**. Completed conversations and states without icons contribute nothing. In this example, “Approve dependencies” takes priority over “Fix the build” and “Run browser tests”.
+The chevron next to **Prepare release notes** toggles its two children. Selecting the title opens the conversation and leaves the branch as it was. With focus on the title, press `Tab` to reach the chevron and `Enter` to toggle the branch. Only the title text scrolls on hover, so the chevron stays in reach.
+
+The Release project shows a warning dot because **Approve dependencies** needs input. That request outranks **Fix the build**, the unread replies and the running task. A project with only idle conversations shows no dot. Sections and custom groups follow the same [collapsed status priority](../src/ash/sessions/SESSIONS_LIST.md#collapsed-status-priority).
+
+### Hover and keyboard focus
+
+| Conversation                                                                                                                                                          | Collapsed project                                                                                                                                         |
+| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| <img src="assets/sessions-list-conversation-hover.png" width="280" alt="More appears on the right of Approve dependencies while its yellow dot remains on the left."> | <img src="assets/sessions-list-project-hover.png" width="280" alt="The project icon changes to a chevron and the toolbar covers the yellow summary dot."> |
+
+Conversation actions appear on the right, leaving the leading dot visible. On projects and sections the toolbar covers the trailing summary without shifting the title. The accessible status remains on the button. On touch devices the summary and actions appear side by side.
 
 ## Architecture
 
-### High-Level Design
-
 ```text
-App Server → provider models → ISessionsManagementService
-                                     │
-                   ┌─────────────────┴─────────────────┐
-             Chat catalog                          Code tree
-       NativeChatCatalogSource                    SessionsList
-          Thread first                         Session first
-                   └─────────────────┬─────────────────┘
-                           getSessionListStatus
-                                     │
-                 ┌───────────────────┴───────────────────┐
-           Localized label                         Optional icon
-     Accessible name and live region           SessionStatusIcon
+Chat catalog and Code sessions
+              │
+              ▼
+   SessionsList places rows
+              │
+        Tree expansion
+        ├── expanded → own status for conversations, no heading summary
+        └── collapsed → highest priority in the placed subtree
+              │
+              ▼
+   SessionListRowLayout
+        ├── leading  → conversation status, including branch summaries
+        ├── content  → title
+        └── trailing → heading summary, detail icons and actions
 ```
 
-### Key Classes & Interfaces
+### Key classes and files
 
-- **`ISessionsManagementService`** exposes the window’s provider catalog. Each mode filters it by session ownership and keeps its own tree. **`ISessionsListModelService`** manages presentation preferences such as pins and ordering.
-- **`NativeChatCatalogSource`** reads the root thread’s management state, falling back to the session. Each fork reads its own thread. **`ChatWorkspaceListModel`** passes the status and label through `SessionsCatalogRow`. A collapsed Chat branch can show a descendant’s higher-priority status.
-- **`SessionsList`** normally supplies the session’s aggregate state for a Code parent and the thread state for each child. A Needs Attention row can target the thread awaiting input. Two parents with similar histories can therefore show different indicators across modes.
-- **`SessionListStatus`** carries either an icon with a label or a text-only `statusLabel`. Only Code adds idle and stopped labels to ordinary rows. Grouping by status reads the underlying management state independently.
-- **`SessionItemTemplate`** updates the button’s accessible name and polite live region. **`SessionStatusIcon`** draws the icon or spinner and handles reduced motion. **`SessionListSection`** controls the project heading indicator.
+- [SessionsList](../src/ash/workbench/contrib/sessions/browser/views/sessionsList.ts) supplies observable status readers for placed conversations, nested branches and headings. [NativeChatCatalogSource](../src/ash/workbench/contrib/sessions/browser/chat/chatListModel.ts) supplies native Chat catalog entries and fork relationships.
+- [Status helpers](../src/ash/workbench/contrib/sessions/browser/views/sessionsListHelpers.ts) map activity and read state to a row status and rank candidates for a collapsed subtree.
+- [SessionsListTree](../src/ash/workbench/contrib/sessions/browser/views/sessionsListTree.ts) owns live expansion state. [Row templates](../src/ash/workbench/contrib/sessions/browser/views/sessionsListRenderers.ts) observe it and release aggregate subscriptions on expansion. A child that stays collapsed still summarizes its subtree.
+- [SessionStatusIcon](../src/ash/workbench/contrib/sessions/browser/sessionStatusIcon.ts) sets the state consumed by the [dot styles](../src/ash/workbench/contrib/sessions/browser/media/sessionStatusIcon.css). The [list styles](../src/ash/workbench/contrib/sessions/browser/media/sessionsList.css) position the dot and toolbar.
 
-### Key Files
+## Development guidelines
 
-| Repository path                                                             | Responsibility                                                       |
-| --------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `crates/core/src/thread_controller.rs`                                      | Derives thread management state from turns and archive reasons.      |
-| `crates/thread-store/src/store.rs`                                          | Combines thread records into session state.                          |
-| `src/ash/workbench/services/sessions/common/session.ts`                     | Defines session and thread observables and mode ownership.           |
-| `src/ash/workbench/contrib/sessions/browser/sessionsManagementService.ts`   | Collects provider models and publishes window catalog changes.       |
-| `src/ash/workbench/contrib/sessions/browser/chat/chatListModel.ts`          | Translates native Chat conversations and forks into catalog entries. |
-| `src/ash/workbench/contrib/sessions/browser/views/sessionsList.ts`          | Builds rows and computes project and branch summaries.               |
-| `src/ash/workbench/contrib/sessions/browser/views/sessionsListHelpers.ts`   | Maps management states to labels, icons and priorities.              |
-| `src/ash/workbench/contrib/sessions/browser/views/sessionsListRenderers.ts` | Binds rows, headings, detail icons and announcements.                |
-| `src/ash/workbench/contrib/sessions/browser/sessionStatusIcon.ts`           | Owns indicator transitions and motion preferences.                   |
-| `src/ash/workbench/contrib/sessions/browser/media/sessionsList.css`         | Positions indicators and reveals More on hover or keyboard focus.    |
-| `src/ash/sessions/contrib/bot/browser/discussionSessions.ts`                | Supplies the unread dot for Code discussions.                        |
+Keep placement in the row template. A status change should update the existing icon and accessible label without rebuilding the tree. Clear stale status, detail icons and subscriptions when recycling a template.
 
-## Development Guidelines
-
-Change shared visual rules in `getSessionListStatus`. Preserve the underlying management value when hiding an icon. A recycled row must clear stale indicators without losing its new label, selection or independent detail icon.
-
-- `src/ash/sessions/test/browser/sessions-list.test.ts` covers the transition from working to ready for review, collapsed project indicators, accessible labels and artifact icons.
-- `src/ash/sessions/contrib/sessions/test/browser/sessionsListRendering.test.ts` exercises branch controls, project expansion and row reuse in Chromium.
-- For visual checks, use `test/fixtures/browser/multiHostSessionsFixture.ts` with matching sample states in both modes. Check the row at rest, with More visible and with reduced motion enabled.
+- [List tests](../src/ash/sessions/test/browser/sessions-list.test.ts) cover priority, unread replies and hidden descendants.
+- [Rendering tests](../src/ash/sessions/contrib/sessions/test/browser/sessionsListRendering.test.ts) cover nested indentation, project expansion and selection.
+- [Toolbar tests](../src/ash/sessions/contrib/sessions/test/browser/sessionsListToolbar.test.ts) cover hover, keyboard focus, touch and high-contrast themes.

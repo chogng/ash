@@ -826,6 +826,7 @@
 		"--sessions-accent-strong",
 		"--sessions-fork-depth",
 		"--sessions-group-depth",
+		"--sessions-item-inset",
 		"--sessions-muted-surface",
 		"--sessions-rename-start",
 		"--sessions-row-action-inset",

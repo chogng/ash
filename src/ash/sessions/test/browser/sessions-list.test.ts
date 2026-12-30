@@ -90,7 +90,7 @@ import '../../contrib/chatWindow/browser/chatWindow.contribution.js';
 
 
 const rowStatus = (button: Element) => button.closest('.ash-sessions-list-row, .ash-sessions-list-section')!
-	.querySelector<HTMLElement>('.ash-sessions-list-trailing > .ash-sessions-list-status')?.dataset.sessionState;
+	.querySelector<HTMLElement>('.ash-sessions-list-status')?.dataset.sessionState;
 
 const headerStatus = (button: HTMLButtonElement) => {
 	const id = button.getAttribute('aria-describedby');
