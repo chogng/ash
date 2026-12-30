@@ -200,6 +200,26 @@ suite('Workbench Playwright service', () => {
 		await assert.rejects(fixture.sharing.call('main', 'setSharing', [targetId, []]), /BrowserCapabilityUnavailable/);
 	});
 
+	test('a browser approval is only delivered while its page is still owned', async () => {
+		const first = promiseWithResolvers<unknown>();
+		const done = promiseWithResolvers<unknown>();
+		using fixture = hostFixture(async (command, arg) => {
+			if (command === 'network') {
+				if ((arg as { requestId: string; }).requestId === 'active') { first.resolve(arg); }
+				else { done.resolve(arg); }
+			}
+		});
+		await fixture.client.connect();
+		fixture.transport.allowNetwork = true;
+		fixture.events.fire({ type: 'created', info: { id: targetId, owner: { type: 'agent', sessionId: 'thread-one' } } as import('../../../../../platform/browserView/common/browserView.js').IBrowserViewInfo });
+		const request = { type: 'networkRequested', targetId, networkToken: 'network-authority', url: 'https://example.test/', method: 'GET', subresource: false } as const;
+		fixture.events.fire({ ...request, requestId: 'active' });
+		assert.deepEqual(await first.promise, { targetId, requestId: 'active', allowed: true });
+		fixture.events.fire({ ...request, requestId: 'closing' });
+		fixture.events.fire({ type: 'closed', targetId });
+		assert.deepEqual(await done.promise, { targetId, requestId: 'closing', allowed: false });
+	});
+
 	test('Main network requests retain backend authorization and closed pages release their sharing grant', async () => {
 		const acknowledged = promiseWithResolvers<unknown>();
 		using fixture = hostFixture(async (command, arg) => {
@@ -208,9 +228,9 @@ suite('Workbench Playwright service', () => {
 		});
 		await fixture.client.connect();
 		fixture.events.fire({ type: 'created', info: { id: targetId, owner: { type: 'agent', sessionId: 'thread-one' } } as import('../../../../../platform/browserView/common/browserView.js').IBrowserViewInfo });
-		fixture.events.fire({ type: 'networkRequested', targetId, requestId: 'network-one', networkToken: 'network-authority', url: 'https://example.test/data', method: 'GET' });
+		fixture.events.fire({ type: 'networkRequested', targetId, requestId: 'network-one', networkToken: 'network-authority', url: 'https://example.test/data', method: 'GET', subresource: true });
 		assert.deepEqual(await acknowledged.promise, { targetId, requestId: 'network-one', allowed: false });
-		assert.deepEqual(fixture.transport.backendRequests[0], { method: 'browser/network/authorize', params: { networkToken: 'network-authority', url: 'https://example.test/data', method: 'GET' } });
+		assert.deepEqual(fixture.transport.backendRequests[0], { method: 'browser/network/authorize', params: { networkToken: 'network-authority', url: 'https://example.test/data', method: 'GET', subresource: true } });
 		const shared = await fixture.transport.request('browser/sharing/set', { targetId, threadIds: ['thread-one'] });
 		assert.equal(shared.result, null);
 		fixture.events.fire({ type: 'closed', targetId });
@@ -242,10 +262,10 @@ suite('Connection-scoped browser presentation', () => {
 		const args = calls.find(call => call.command === 'create')!.arg as { params: { threadId: string; canvas: { sessionId: string; }; }; providerId: string; };
 		assert.equal(args.params.threadId, 'remote/same'); assert.equal(args.params.canvas.sessionId, 'remote/same'); assert.equal(args.providerId, 'remote');
 		local.events.fire({ type: 'created', info: { id: targetId, owner: { type: 'agent', sessionId: 'remote/same' } } as import('../../../../../platform/browserView/common/browserView.js').IBrowserViewInfo });
-		local.events.fire({ type: 'networkRequested', targetId, requestId: 'remote-request', networkToken: 'remote-token', url: 'https://example.test/', method: 'GET' });
+		local.events.fire({ type: 'networkRequested', targetId, requestId: 'remote-request', networkToken: 'remote-token', url: 'https://example.test/', method: 'GET', subresource: false });
 		await acknowledged.promise;
 		assert.equal(local.transport.backendRequests.length, 0);
-		assert.equal(remote.transport.backendRequests[0]!.method, 'browser/network/authorize');
+		assert.deepEqual(remote.transport.backendRequests[0], { method: 'browser/network/authorize', params: { networkToken: 'remote-token', url: 'https://example.test/', method: 'GET', subresource: false } });
 		await local.sharing.call('main', 'setSharing', [targetId, ['remote/same']]);
 		assert.deepEqual(remote.transport.backendRequests[1], { method: 'browser/sharing/set', params: { targetId, threadIds: ['same'] } });
 		await assert.rejects(local.sharing.call('main', 'setSharing', [targetId, ['remote/same', 'local-thread']]), /AcrossHostsDenied/);
@@ -305,6 +325,7 @@ class TestMainProcessService extends AbstractDisposable implements IMainProcessS
 class HostTransport extends EventEmitter implements AppServerTransport {
 	private sequence = 0;
 	private readonly requests = new Map<string, ReturnType<typeof promiseWithResolvers<Record<string, unknown>>>>();
+	public allowNetwork = false;
 	public readonly backendRequests: { method: string; params: unknown; }[] = [];
 	public readonly preferences: unknown[] = [];
 
@@ -322,7 +343,7 @@ class HostTransport extends EventEmitter implements AppServerTransport {
 		}
 		if (message.method === 'browser/network/authorize' || message.method === 'browser/sharing/set') {
 			this.backendRequests.push({ method: message.method, params: message.params });
-			this.emitFrame({ jsonrpc: '2.0', id: message.id, result: message.method === 'browser/network/authorize' ? { allowed: false } : null });
+			this.emitFrame({ jsonrpc: '2.0', id: message.id, result: message.method === 'browser/network/authorize' ? { allowed: this.allowNetwork } : null });
 		}
 		if (typeof message.id === 'string') {
 			this.requests.get(message.id)?.resolve(message);

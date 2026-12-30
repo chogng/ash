@@ -29,7 +29,6 @@ use core_api::BrowserTargetId;
 use core_api::BrowserTextInputTarget;
 use core_api::CreateBrowserTargetRequest;
 use core_api::CreateBrowserTargetResult;
-use network_proxy::NetworkPolicy as _;
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::sync::Arc;
@@ -232,7 +231,11 @@ impl BrowserHost {
         cancellation.check().is_ok()
             && matches!(
                 policy
-                    .decide(target.with_method(&params.method), cancellation.clone())
+                    .decide_request(
+                        target.with_method(&params.method),
+                        cancellation.clone(),
+                        params.subresource != Some(true),
+                    )
                     .await,
                 network_proxy::NetworkDecision::Allow
             )

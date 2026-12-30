@@ -346,6 +346,10 @@ pub struct BrowserNetworkAuthorizeParams {
     pub url: String,
     #[schemars(length(min = 1, max = 32))]
     pub method: String,
+    /// Page-initiated resources may use existing grants but cannot start an approval.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub subresource: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

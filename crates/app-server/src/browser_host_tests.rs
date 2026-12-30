@@ -871,8 +871,14 @@ async fn browser_network_requests_use_exact_tool_authority_and_fail_closed_after
         network_token: create["params"]["networkToken"].as_str().unwrap().into(),
         url: "https://allowed.test/script".into(),
         method: "GET".into(),
+        subresource: None,
     };
     assert!(!lease.host.authorize_network(8, &params).await);
+    // A host with only interactive approval must not be asked about a passive load.
+    let mut passive = params.clone();
+    passive.subresource = Some(true);
+    assert!(!lease.host.authorize_network(7, &passive).await);
+    assert!(interactions.reviews.lock().unwrap().is_empty());
     assert!(lease.host.authorize_network(7, &params).await);
     assert!(
         !lease

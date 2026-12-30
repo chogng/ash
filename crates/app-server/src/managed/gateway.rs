@@ -5,6 +5,7 @@ use crate::server::message_queue::OutboundSender;
 use crate::server::request_dispatch::IncomingRequest;
 use crate::server::request_dispatch::RequestDispatcher;
 use crate::server::request_dispatch::RequestLane;
+use ash_app_server_protocol::protocol::browser::BrowserNetworkAuthorizeResult;
 use ash_app_server_protocol::protocol::error::AppServerError;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_app_server_protocol::protocol::pdf::PdfOpenResourceParams;
@@ -1013,6 +1014,7 @@ fn tag_route_response(response: String, route_id: usize) -> String {
 /// Each gateway wraps one layer so nested local/remote gateways keep their own authority.
 #[derive(Clone, Copy)]
 enum GatewayHandleKind {
+    BrowserNetwork,
     Resource,
     DocumentRead,
     DocumentRename,
@@ -1022,6 +1024,7 @@ enum GatewayHandleKind {
 impl GatewayHandleKind {
     fn prefix(self) -> &'static str {
         match self {
+            Self::BrowserNetwork => "gateway-browser-network:",
             Self::Resource => "gateway-resource:",
             Self::DocumentRead => "gateway-document:",
             Self::DocumentRename => "gateway-rename:",
@@ -1031,6 +1034,7 @@ impl GatewayHandleKind {
 
     fn field(self) -> &'static str {
         match self {
+            Self::BrowserNetwork => "/params/networkToken",
             Self::Resource => "/params/resourceId",
             Self::DocumentRead => "/params/readAccess",
             Self::DocumentRename => "/params/access",
@@ -1062,6 +1066,7 @@ impl GatewayHandleKind {
             "fs/readFile" if request.pointer(Self::DocumentRead.field())?.is_string() => {
                 Some(Self::DocumentRead)
             }
+            "browser/network/authorize" => Some(Self::BrowserNetwork),
             "textDocument/confirmRename" => Some(Self::DocumentRename),
             "resource/metadata" | "resource/read" | "resource/release" | "pdf/openResource" => {
                 Some(Self::Resource)
@@ -1080,17 +1085,22 @@ impl GatewayHandleKind {
     }
 
     fn owner_error(self, id: Value) -> String {
+        let id = serde_json::from_value(id).expect("gateway validated request ID");
         let (code, name) = match self {
+            Self::BrowserNetwork => {
+                return serde_json::to_string(&JsonRpcSuccess::new(
+                    id,
+                    BrowserNetworkAuthorizeResult { allowed: false },
+                ))
+                .expect("valid browser network denial");
+            }
             Self::Resource => (-32000, AppServerErrorName::ResourceNotOwner),
             Self::DocumentRead => (-32041, AppServerErrorName::FileSystemOperationFailed),
             Self::DocumentRename => (-32044, AppServerErrorName::FileSystemPermissionDenied),
             Self::GitRepository => (-32602, AppServerErrorName::GitRepositoryNotFound),
         };
-        serde_json::to_string(&JsonRpcFailure::new(
-            serde_json::from_value(id).expect("gateway validated request ID"),
-            AppServerError::new(code, name),
-        ))
-        .expect("valid handle owner error")
+        serde_json::to_string(&JsonRpcFailure::new(id, AppServerError::new(code, name)))
+            .expect("valid handle owner error")
     }
 }
 
@@ -1459,6 +1469,10 @@ fn tag_host_value(message: &mut Value, route_id: usize) -> bool {
             let tagged = format!("browser-host:gateway:{route_id}:{id}");
             message["id"] = Value::String(tagged);
             let proof = match message["method"].as_str() {
+                Some("browser/create" | "browser/observe" | "browser/perform") => {
+                    let kind = GatewayHandleKind::BrowserNetwork;
+                    Some((kind, kind.field()))
+                }
                 Some("textDocument/read" | "textDocument/references") => {
                     Some((GatewayHandleKind::DocumentRead, "/params/readAccess"))
                 }

@@ -81,7 +81,8 @@ impl RequestLane {
             // Language service startup and requests can wait on another process. In particular,
             // passive semantic tokens and outline requests must leave syntax edits and queries runnable.
             Some(method) if method.as_str().starts_with("language/") => Self::Language,
-            Some(ClientMethod::SessionRuntimeInvoke | ClientMethod::BrowserFaviconRead) => Self::Network,
+            Some(ClientMethod::SessionRuntimeInvoke | ClientMethod::BrowserFaviconRead
+                | ClientMethod::BrowserNetworkAuthorize) => Self::Network,
             Some(method) if super::github_processor::GitHubRequestProcessor::handles(method)
                 || super::issue_operations::IssueRequestProcessor::handles(method) => Self::Network,
             Some(
@@ -395,7 +396,8 @@ impl AppServer {
             ..
         } = prepared;
         let request_id = request.id.as_u64().expect("validated request ID");
-        let initializing = client_method(&request.method) == Some(ClientMethod::Initialize);
+        let client = client_method(&request.method);
+        let initializing = client == Some(ClientMethod::Initialize);
         self.telemetry
             .in_span(
                 diagnostics::Activity::Rpc,
@@ -448,7 +450,7 @@ impl AppServer {
                     // that Session's events, while unrelated background events and host calls keep flowing.
                     let queue = connection.outbound_notifications.clone();
                     queue
-                        .defer_causal_notifications(session_id, async {
+                        .with_request_order(client, session_id, async {
                             let dispatch = async {
                                 if cancellation.is_cancelled() {
                                     return None;

@@ -78,15 +78,17 @@ test('agent requests require current authority for every resource and cannot be 
 		if (event.type === 'networkRequested') { events.push(event); }
 	});
 	try {
-		const request = (url: string, contentsId = 7) => {
+		const request = (url: string, contentsId = 7, resourceType: Electron.OnBeforeRequestListenerDetails['resourceType'] = 'mainFrame') => {
 			const result: boolean[] = [];
-			intercept!({ url, webContentsId: contentsId, method: 'GET' } as Electron.OnBeforeRequestListenerDetails, response => { result.push(response.cancel ?? false); });
+			intercept!({ url, webContentsId: contentsId, method: 'GET', resourceType } as Electron.OnBeforeRequestListenerDetails, response => { result.push(response.cancel ?? false); });
 			return result;
 		};
 		for (const url of ['https://allowed.test/', 'https://redirect.test/', 'https://allowed.test/script']) {
-			const result = request(url);
+			const script = url.endsWith('/script');
+			const result = request(url, 7, script ? 'script' : 'mainFrame');
 			const event = events.at(-1)!;
 			assert.equal(event.url, url);
+			assert.equal(event.subresource, script);
 			assert.equal(event.networkToken, 'tool-one');
 			assert.deepEqual(result, []);
 			session.respondToNetworkRequest(8, event.requestId, true);

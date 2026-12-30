@@ -1075,18 +1075,12 @@ struct CoreToolInteractions {
     tool_call_scope: Option<ash_action_policy::ToolCallScope>,
 }
 
-impl ToolInteractionService for CoreToolInteractions {
-    fn wait_for_turn_input(&self) -> crate::ToolInteractionFuture<'_, ()> {
-        Box::pin(
-            self.threads
-                .wait_for_turn_input(&self.thread_id, &self.turn_id, &self.item_id),
-        )
-    }
-
-    fn approve_network_async<'a>(
+impl CoreToolInteractions {
+    fn review_network<'a>(
         &'a self,
         request: &'a ash_action_policy::ActionReviewRequest,
         cancellation: &'a CancellationToken,
+        interactive: bool,
     ) -> crate::ToolInteractionFuture<'a, ash_protocol::ActionApprovalDecision> {
         Box::pin(async move {
             use ash_protocol::ActionApprovalDecision;
@@ -1111,9 +1105,9 @@ impl ToolInteractionService for CoreToolInteractions {
                 )
             {
                 return Err(CoreError::Policy(
-                "live network review must describe exactly one network capability for this tool"
-                    .into(),
-            ));
+                    "live network review must describe exactly one network capability for this tool"
+                        .into(),
+                ));
             }
             let session_id = self
                 .threads
@@ -1130,17 +1124,29 @@ impl ToolInteractionService for CoreToolInteractions {
                 thread: &self.thread_id,
                 turn: &self.turn_id,
             };
-            let decision = crate::turn_policy::decide_turn_action_in_context(
-                self.policy.as_ref(),
-                &self.frozen_policy_revision,
-                self.approval_mode,
-                request,
-                cancellation,
-                Some(&context),
-                self.path.as_ref(),
-                None,
-            )
-            .await?;
+            let decision = if !interactive && self.approval_mode == ApprovalMode::Auto {
+                crate::turn_policy::authoritative_decision(
+                    self.policy.as_ref(),
+                    &self.frozen_policy_revision,
+                    self.approval_mode,
+                    request,
+                    cancellation,
+                    Some(&context),
+                )
+                .await?
+            } else {
+                crate::turn_policy::decide_turn_action_in_context(
+                    self.policy.as_ref(),
+                    &self.frozen_policy_revision,
+                    self.approval_mode,
+                    request,
+                    cancellation,
+                    Some(&context),
+                    self.path.as_ref(),
+                    None,
+                )
+                .await?
+            };
             match decision {
                 ExecutionDecision::RunExecPolicyGranted(grant)
                     if grant.matches(
@@ -1170,23 +1176,58 @@ impl ToolInteractionService for CoreToolInteractions {
                     Ok(ActionApprovalDecision::ApproveOnce)
                 }
                 ExecutionDecision::RunUnsandboxed { .. } => Ok(ActionApprovalDecision::ApproveOnce),
-                ExecutionDecision::AskUser(approval) => {
+                ExecutionDecision::AskUser(approval) if interactive => {
                     let mut durable =
                         crate::approval_request::durable_approval_request(request, &approval)?;
                     durable.allowed_decisions = self.policy.approval_decisions(request);
-                    match self.request_live(AgentRequest::Approval { request: durable }, cancellation).await? {
-                    crate::thread_controller::live_interaction::LiveInteractionOutcome::Response(AgentResponse::Approval { response }) => {
-                        if self.policy.revision() != self.frozen_policy_revision { return Ok(ActionApprovalDecision::Decline); }
-                        self.policy.record_approval_async(&context, request, response.decision).await?;
-                        Ok(response.decision)
-                    },
-                    crate::thread_controller::live_interaction::LiveInteractionOutcome::Cancelled(_) => Ok(ActionApprovalDecision::Decline),
-                    _ => Err(CoreError::Journal("network approval resolved with the wrong response kind".into())),
-                }
+                    use crate::thread_controller::live_interaction::LiveInteractionOutcome;
+                    let outcome = self
+                        .request_live(AgentRequest::Approval { request: durable }, cancellation)
+                        .await?;
+                    match outcome {
+                        LiveInteractionOutcome::Response(AgentResponse::Approval { response }) => {
+                            if self.policy.revision() != self.frozen_policy_revision {
+                                return Ok(ActionApprovalDecision::Decline);
+                            }
+                            self.policy
+                                .record_approval_async(&context, request, response.decision)
+                                .await?;
+                            Ok(response.decision)
+                        }
+                        LiveInteractionOutcome::Cancelled(_) => Ok(ActionApprovalDecision::Decline),
+                        _ => Err(CoreError::Journal(
+                            "network approval resolved with the wrong response kind".into(),
+                        )),
+                    }
                 }
                 _ => Ok(ActionApprovalDecision::Decline),
             }
         })
+    }
+}
+
+impl ToolInteractionService for CoreToolInteractions {
+    fn wait_for_turn_input(&self) -> crate::ToolInteractionFuture<'_, ()> {
+        Box::pin(
+            self.threads
+                .wait_for_turn_input(&self.thread_id, &self.turn_id, &self.item_id),
+        )
+    }
+
+    fn check_network_async<'a>(
+        &'a self,
+        request: &'a ash_action_policy::ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> crate::ToolInteractionFuture<'a, ash_protocol::ActionApprovalDecision> {
+        self.review_network(request, cancellation, false)
+    }
+
+    fn approve_network_async<'a>(
+        &'a self,
+        request: &'a ash_action_policy::ActionReviewRequest,
+        cancellation: &'a CancellationToken,
+    ) -> crate::ToolInteractionFuture<'a, ash_protocol::ActionApprovalDecision> {
+        self.review_network(request, cancellation, true)
     }
 
     fn request_permissions_async<'a>(

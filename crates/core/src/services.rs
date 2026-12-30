@@ -104,6 +104,16 @@ pub trait ToolInteractionService: Send + Sync {
         request: RequestUserInput,
     ) -> ToolInteractionFuture<'a, ToolUserInputOutcome>;
 
+    /// Checks existing network authority without prompting or requesting a model review.
+    /// Hosts that only support interactive approval cannot authorize passive loads.
+    fn check_network_async<'a>(
+        &'a self,
+        _request: &'a ash_action_policy::ActionReviewRequest,
+        _cancellation: &'a CancellationToken,
+    ) -> ToolInteractionFuture<'a, ash_protocol::ActionApprovalDecision> {
+        Box::pin(async { Ok(ash_protocol::ActionApprovalDecision::Decline) })
+    }
+
     /// Waits for a durable decision without changing the running process sandbox.
     fn approve_network_async<'a>(
         &'a self,

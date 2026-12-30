@@ -1,6 +1,7 @@
 use super::message_queue::MessageBudget;
 use super::message_queue::MessageBytes;
 use super::message_queue::serialized_value_bytes;
+use ash_app_server_protocol::protocol::registry::ClientMethod;
 use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeMap;
@@ -241,6 +242,21 @@ impl NotificationQueue {
     pub(super) fn initialized(&self) {
         self.inner.state.lock().unwrap().initialized = true;
         self.inner.changed.notify_waiters();
+    }
+
+    pub(super) async fn with_request_order<F: Future>(
+        &self,
+        method: Option<ClientMethod>,
+        session_id: Option<&str>,
+        future: F,
+    ) -> F::Output {
+        // A browser callback continues an in-flight tool. Its approval and the preceding
+        // Thread update must reach the owner before the callback can produce a response.
+        // Normal queue budgets, subscriptions and any outstanding Session barrier still apply.
+        if method == Some(ClientMethod::BrowserNetworkAuthorize) {
+            return future.await;
+        }
+        self.defer_causal_notifications(session_id, future).await
     }
 
     pub(super) async fn defer_causal_notifications<F: Future>(

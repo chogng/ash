@@ -189,7 +189,7 @@ export type BrowserViewEvent =
 	| { readonly type: 'elementCommentRemoved'; readonly targetId: string; readonly elementId: string; }
 	| { readonly type: 'areaPicked'; readonly targetId: string; readonly rect: IBrowserViewRect; }
 	| { readonly type: 'selectionStopped'; readonly targetId: string; }
-	| { readonly type: 'networkRequested'; readonly targetId: string; readonly requestId: string; readonly networkToken: string; readonly url: string; readonly method: string; }
+	| { readonly type: 'networkRequested'; readonly targetId: string; readonly requestId: string; readonly networkToken: string; readonly url: string; readonly method: string; readonly subresource: boolean; }
 	| { readonly type: 'created'; readonly info: IBrowserViewInfo; }
 	| { readonly type: 'canvasOpened'; readonly targetId: string; readonly info: IBrowserViewInfo; }
 	| { readonly type: 'sharingChanged'; readonly targetId: string; readonly threadIds: readonly string[]; }

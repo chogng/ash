@@ -1496,6 +1496,36 @@ fn host_request_route_restores_the_issuing_server_id() {
 }
 
 #[test]
+fn browser_network_callbacks_follow_the_issuing_connection() {
+    use serde_json::json;
+
+    for method in ["browser/create", "browser/observe", "browser/perform"] {
+        let request = json!({
+            "jsonrpc":"2.0", "id":"tool", "method":method,
+            "params":{"threadId":"thread", "networkToken":"grant"}
+        });
+        let local = tag_local_notification(
+            crate::server::notification_queue::NotificationPayload::Direct(request),
+            3,
+        );
+        let nested: Value = serde_json::from_str(&tag_host_request(local, 7)).unwrap();
+        let callback = json!({
+            "method":"browser/network/authorize",
+            "params":{"networkToken":nested["params"]["networkToken"]}
+        });
+        let kind = GatewayHandleKind::for_request(&callback).unwrap();
+        let token = callback.pointer(kind.field()).unwrap().as_str().unwrap();
+        let (route, inner) = kind.decode(token).unwrap();
+        assert_eq!(route, 7);
+        assert_eq!(kind.decode(inner), Some((3, "grant")));
+        assert_eq!(kind.decode("grant"), None);
+        assert_eq!(kind.decode("gateway-resource:7:grant"), None);
+        let denied: Value = serde_json::from_str(&kind.owner_error(json!(9))).unwrap();
+        assert_eq!(denied["result"]["allowed"], false);
+    }
+}
+
+#[test]
 fn document_callbacks_preserve_nested_gateway_proofs() {
     use serde_json::json;
 

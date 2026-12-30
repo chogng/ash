@@ -82,13 +82,30 @@ impl NetworkPolicy for ExecutionNetworkPolicy {
         target: NetworkRequest,
         cancellation: CancellationToken,
     ) -> NetworkDecisionFuture<'_> {
+        self.decide_request(target, cancellation, true)
+    }
+}
+
+impl ExecutionNetworkPolicy {
+    pub(crate) fn decide_request(
+        &self,
+        target: NetworkRequest,
+        cancellation: CancellationToken,
+        interactive: bool,
+    ) -> NetworkDecisionFuture<'_> {
         let review = self.review(target);
         Box::pin(async move {
             // Keep approval tied to this request. A panicking provider still fails closed.
             let approval = std::panic::AssertUnwindSafe(async {
-                self.interactions
-                    .approve_network_async(&review, &cancellation)
-                    .await
+                if interactive {
+                    self.interactions
+                        .approve_network_async(&review, &cancellation)
+                        .await
+                } else {
+                    self.interactions
+                        .check_network_async(&review, &cancellation)
+                        .await
+                }
             });
             match approval.catch_unwind().await {
                 Ok(result) => Self::decision(result),

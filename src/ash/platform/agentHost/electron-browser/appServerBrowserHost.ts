@@ -203,8 +203,16 @@ function browserHostRouter(main: IMainProcessService): BrowserHostRouter {
 				const host = id && routes.hosts.get(id);
 				void (async () => {
 					let allowed = false;
-					try { allowed = !!host && (await host.client.request(APP_SERVER_METHODS['browser/network/authorize'], { networkToken: event.networkToken, url: event.url, method: event.method })).allowed; }
-					finally { await channel.call('network', { targetId: event.targetId, requestId: event.requestId, allowed }); }
+					try {
+						if (!id || !host) { return; }
+						const generation = host.client.generation;
+						const result = await host.client.request(APP_SERVER_METHODS['browser/network/authorize'], {
+							networkToken: event.networkToken, url: event.url, method: event.method, subresource: event.subresource,
+						}, { timeoutBehavior: 'rejectRequest' });
+						// A review can outlive the page, a sharing change or a connection.
+						allowed = result.allowed && routes.targets.get(event.targetId) === id
+							&& routes.hosts.get(id) === host && host.client.generation === generation && host.client.state === 'ready';
+					} finally { await channel.call('network', { targetId: event.targetId, requestId: event.requestId, allowed }); }
 				})().catch(error => console.error('Browser network authorization failed', error));
 			}
 		});

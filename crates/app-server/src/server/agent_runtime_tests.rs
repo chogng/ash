@@ -1213,6 +1213,17 @@ impl core_api::ActionPolicyService for ApproveBrowser {
     ) -> core_api::PolicyFuture<'a, ash_action_policy::ExecutionDecision> {
         Box::pin(async move {
             assert_eq!(request.provenance().source_id(), "browser_open");
+            if request.action().kind() == &ash_protocol::ActionKind::NetworkRequest
+                && request.action().network_target().unwrap().host() != "static.example.test"
+            {
+                return Ok(ash_action_policy::ExecutionDecision::AskUser(
+                    ash_action_policy::ApprovalRequest::new(
+                        request.action().digest().clone(),
+                        request.action().required_capabilities().clone(),
+                        "Review the browser destination",
+                    ),
+                ));
+            }
             Ok(ash_action_policy::ExecutionDecision::RunUnsandboxed {
                 grant_id: ash_action_policy::GrantId::new("test-browser-approval"),
             })
@@ -1262,8 +1273,12 @@ async fn rpc_turn_executes_browser_tool_only_on_its_originating_window() {
         call(
             connection,
             "initialize",
-            json!({"clientInfo":{"name":"desktop-test","version":"1"},"capabilities":{"browser":{"version":3,"observe":true,"input":true}}}),
-        ).await;
+            json!({"clientInfo":{"name":"desktop-test","version":"1"},"capabilities":{
+                "browser":{"version":3,"observe":true,"input":true},
+                "agentInteractions":{"version":1,"kinds":["approval"]}
+            }}),
+        )
+        .await;
     }
     call(
         &mut web,
@@ -1278,6 +1293,12 @@ async fn rpc_turn_executes_browser_tool_only_on_its_originating_window() {
             json!({"commandId":format!("browser-session-{index}"),"title":"Browser task","access":"workspace", "executionTarget":null,"agent":{"type":"default"}}),
         ).await;
         let session = created["session"]["sessionId"].as_str().unwrap();
+        call(
+            connection,
+            "session/thread/subscribe",
+            json!({"sessionId":session,"threadId":session,"afterSequence":0}),
+        )
+        .await;
         call(
             connection,
             "session/request",
@@ -1305,14 +1326,66 @@ async fn rpc_turn_executes_browser_tool_only_on_its_originating_window() {
                         call(&mut first, "browser/network/authorize", params.clone()).await["allowed"],
                         false
                     );
+                    // An incidental load cannot turn a website's request into a user interaction.
+                    let mut subresource = params.clone();
+                    subresource["subresource"] = json!(true);
                     assert_eq!(
-                        call(connection, "browser/network/authorize", params.clone()).await["allowed"],
+                        call(connection, "browser/network/authorize", subresource).await["allowed"],
+                        false
+                    );
+                    let mut script = params.clone();
+                    script["subresource"] = json!(true);
+                    script["url"] = json!("https://static.example.test/list.js");
+                    assert_eq!(
+                        call(connection, "browser/network/authorize", script.clone()).await["allowed"],
                         true
                     );
+                    // The renderer must receive the live approval while browser/create
+                    // and browser/network/authorize are both waiting on this connection.
+                    let mut owner = connection.clone();
+                    let listener = owner.outbound_notifications.listener();
+                    let approval = async {
+                        loop {
+                            assert!(listener.wait().await);
+                            if listener
+                                .drain()
+                                .iter()
+                                .any(|event| event["method"] == "agent/request")
+                            {
+                                break;
+                            }
+                        }
+                        let snapshot = threads
+                            .read_thread(&ThreadId::new(session).unwrap())
+                            .await
+                            .unwrap();
+                        let turn = &snapshot.turns[0];
+                        let pending = turn.pending_interaction.as_ref().unwrap();
+                        call(&mut owner, "session/request", json!({
+                            "commandId":"allow-browser-destination","sessionId":session,
+                            "request":{
+                                "type":"resolveInteraction","threadId":session,
+                                "expectedSequence":snapshot.sequence,"turnId":turn.turn_id,
+                                "requestId":pending.request_id,
+                                "response":{"type":"approval","response":{"decision":"approveOnce"}}
+                            }
+                        })).await;
+                    };
+                    let authorized = call(connection, "browser/network/authorize", params.clone());
+                    let (result, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+                        tokio::join!(authorized, approval)
+                    })
+                    .await
+                    .expect("browser approval was held behind its own response");
+                    assert_eq!(result["allowed"], true);
                     let policy = server.network_policy.clone();
                     policy.update(ash_http_client::NetworkAccess::Hosts(
                         ["example.test".to_owned()].into_iter().collect(),
                     ));
+                    assert_eq!(
+                        call(connection, "browser/network/authorize", script).await["allowed"],
+                        false
+                    );
                     let mut redirect = params.clone();
                     redirect["url"] = json!("https://redirect.test/");
                     assert_eq!(

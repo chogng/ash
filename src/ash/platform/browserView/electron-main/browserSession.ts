@@ -126,8 +126,14 @@ export class BrowserSession {
 					callback({ cancel: !allowed || page.token() !== networkToken });
 				};
 				this.networkRequests.set(requestId, { contentsId, settle });
-				try { page.emit({ type: 'networkRequested', targetId: page.id, requestId, networkToken, url: details.url, method: details.method }); }
-				catch { settle(false); }
+				// Only the main document can require an interactive destination review.
+				// The backend still checks every redirect, script, frame and other resource.
+				try {
+					page.emit({
+						type: 'networkRequested', targetId: page.id, requestId, networkToken,
+						url: details.url, method: details.method, subresource: details.resourceType !== 'mainFrame',
+					});
+				} catch { settle(false); }
 			});
 			this.hasNetworkFilter = true;
 		}
