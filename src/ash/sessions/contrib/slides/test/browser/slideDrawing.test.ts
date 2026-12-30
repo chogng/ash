@@ -5,51 +5,85 @@ import { createZip } from '../../../../../base/common/zip.js';
 import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { office, readOfficePackage } from '../../../../../base/browser/officePackage.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } from '../../../canvasEditor/common/model/canvasDocument.js';
-import { child, drawGeometry, drawText } from '../../browser/slideDrawing.js';
+import { PptxImportWorker } from '../../browser/pptxImportWorker.js';
+import { drawGeometry, drawText, slideBounds } from '../../browser/slideDrawing.js';
 import { equationPreview } from '../../browser/slideEquation.js';
 
 const bounds = { x: 10, y: 10, width: 320, height: 180, rotation: 0 };
 
-test('DrawingML retains leading paragraphs, no-wrap labels, inherited colors and mixed run styles', () => {
-	const dom = new JSDOM(`<root>
-		<sp><txBody><lstStyle><lvl1pPr><defRPr sz="2400"><solidFill><schemeClr val="bg1"/></solidFill></defRPr></lvl1pPr></lstStyle></txBody></sp>
-		<clrScheme><lt1><srgbClr val="FFFFFF"/></lt1></clrScheme>
-		<txBody><bodyPr wrap="none" lIns="0" tIns="0"/><p/><p><r><t>Cost </t></r><r><rPr b="1"><solidFill><srgbClr val="993C56"/></solidFill></rPr><t>curve</t></r></p></txBody>
-	</root>`, { contentType: 'application/xml' });
-	try {
-		const root = dom.window.document.documentElement;
-		const text = drawText(child(root, 'txBody')!, child(root, 'sp'), undefined, bounds, false, child(root, 'clrScheme'));
-		assert.ok(text?.kind === 'text');
-		assert.equal(text.text, '\nCost curve');
-		assert.equal(text.textAutoResize, 'width');
-		assert.equal(text.fontSize, 32);
-		assert.deepEqual(text.textRuns?.map(run => [run.start, run.end, run.style.fill, run.style.fontWeight]), [
-			[1, 6, '#FFFFFF', 400], [6, 11, '#993C56', 700],
-		]);
-		const copy = parseCanvasDocument(serializeCanvasDocument(documentFromShapes([text])));
-		assert.deepEqual(copy.shapes[0], text);
-	} finally { dom.window.close(); }
+function drawing(xml: string) {
+	const files = {
+		'_rels/.rels': `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="id1" Type="${office}/officeDocument" Target="ppt/presentation.xml"/></Relationships>`,
+		'ppt/presentation.xml': `<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="${office}"><p:sldIdLst><p:sldId id="256" r:id="s1"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>`,
+		'ppt/_rels/presentation.xml.rels': `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="s1" Type="${office}/slide" Target="slides/slide1.xml"/></Relationships>`,
+		'ppt/slides/slide1.xml': `<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree>${xml}</p:spTree></p:cSld></p:sld>`,
+	};
+	const archive = createZip(Object.entries(files).map(([path, value]) => ({ path, contents: VSBuffer.fromString(value) })));
+	return new PptxImportWorker().$parse(archive.buffer.buffer as ArrayBuffer);
+}
+
+test('DrawingML retains leading paragraphs, no-wrap labels, inherited colors and mixed run styles', async () => {
+	const deck = await drawing(`<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/></p:nvSpPr>
+		<p:spPr><a:xfrm><a:off x="95250" y="95250"/><a:ext cx="3048000" cy="1714500"/></a:xfrm></p:spPr>
+		<p:txBody><a:bodyPr wrap="none" lIns="0" tIns="0"/><a:lstStyle><a:lvl1pPr><a:defRPr sz="2400"><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a:defRPr></a:lvl1pPr></a:lstStyle>
+		<a:p/><a:p><a:r><a:t>Cost </a:t></a:r><a:r><a:rPr b="1"><a:solidFill><a:srgbClr val="993C56"/></a:solidFill></a:rPr><a:t>curve</a:t></a:r></a:p></p:txBody>
+	</p:sp>`);
+	const shape = deck.slides[0].elements[0];
+	assert.ok(shape.type === 'text' || shape.type === 'shape');
+	assert.deepEqual(slideBounds(shape), bounds);
+	const text = drawText(shape, bounds);
+	assert.ok(text?.kind === 'text');
+	assert.equal(text.text, '\nCost curve');
+	assert.equal(text.textAutoResize, 'width');
+	assert.equal(text.fontSize, 32);
+	assert.deepEqual(text.textRuns?.map(run => [run.start, run.end, run.style.fill, run.style.fontWeight]), [
+		[1, 6, '#FFFFFF', 400], [6, 11, '#993C56', 700],
+	]);
+	const copy = parseCanvasDocument(serializeCanvasDocument(documentFromShapes([text])));
+	assert.deepEqual(copy.shapes[0], text);
 });
 
-test('DrawingML keeps arrows, line direction and gradients as editable geometry', () => {
-	const dom = new JSDOM(`<root>
-		<cxnSp><spPr><xfrm flipH="1"/><prstGeom prst="line"/><ln w="19050"><solidFill><srgbClr val="455566"/></solidFill><tailEnd type="triangle"/></ln></spPr></cxnSp>
-		<sp><spPr><prstGeom prst="roundRect"/><gradFill><gsLst>
-		<gs pos="100000"><srgbClr val="FFFFFF"/></gs><gs pos="0"><srgbClr val="441122"><alpha val="50000"/></srgbClr></gs>
-		</gsLst><lin ang="0"/></gradFill></spPr></sp>
-	</root>`, { contentType: 'application/xml' });
-	try {
-		const [line, box] = Array.from(dom.window.document.documentElement.children, element => drawGeometry(element, child(element, 'spPr'), bounds));
-		assert.ok(line?.kind === 'path' && box?.kind === 'path');
-		assert.equal(line.strokeWidth, 2);
-		assert.deepEqual(line.nodes.map(node => node.x), [1, 0]);
-		assert.equal(line.nodes[1].endpoint, 'triangle-arrow');
-		const fill = box.fills?.[0];
-		assert.ok(fill?.type === 'linear');
-		assert.deepEqual(fill.stops.map(stop => stop.position), [0, 1]);
-		assert.equal(box.nodes.length, 8);
-		assert.equal(parseCanvasDocument(serializeCanvasDocument(documentFromShapes([line, box]))).shapes.length, 2);
-	} finally { dom.window.close(); }
+test('Rounded shape labels preserve the next paragraph spacing and do not inherit the first run weight', () => {
+	const shape = {
+		...bounds, id: 'label', type: 'shape' as const, shapeType: 'roundRect', shapeAdjustments: { adj: 10000 },
+		textStyle: { fontSize: 28, bold: true, bodyInsetLeft: 10, bodyInsetRight: 10, vAlign: 'middle' as const },
+		textSegments: [
+			{ text: 'Step one', style: { fontSize: 28, bold: true }, paragraphProperties: { paragraphSpacingAfter: 10 } },
+			{ text: '\n', style: {} },
+			{ text: 'Try another direction.', style: { fontSize: 20 }, paragraphProperties: { paragraphSpacingBefore: 2 } },
+		],
+	};
+	const text = drawText(shape, bounds);
+	assert.ok(text?.kind === 'text');
+	assert.ok(text.width < bounds.width - 20);
+	assert.equal(text.text, 'Step one\nTry another direction.');
+	assert.deepEqual(text.textRuns?.map(run => [run.style.paragraphSpacing, run.style.fontWeight]), [[0, 700], [12, 400]]);
+	const label = drawText({ ...shape, textSegments: shape.textSegments.slice(0, 1) }, { ...bounds, height: 52 });
+	assert.equal(label?.width, bounds.width - 20);
+});
+
+test('DrawingML keeps arrows, line direction and gradients as editable geometry', async () => {
+	const deck = await drawing(`<p:cxnSp><p:nvCxnSpPr><p:cNvPr id="2" name="Line"/></p:nvCxnSpPr>
+		<p:spPr><a:xfrm flipH="1"><a:off x="0" y="0"/><a:ext cx="3048000" cy="1714500"/></a:xfrm>
+		<a:prstGeom prst="line"/><a:ln w="19050"><a:solidFill><a:srgbClr val="455566"/></a:solidFill><a:tailEnd type="triangle"/></a:ln></p:spPr></p:cxnSp>
+		<p:sp><p:nvSpPr><p:cNvPr id="3" name="Box"/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="3048000" cy="1714500"/></a:xfrm>
+		<a:prstGeom prst="roundRect"/><a:gradFill><a:gsLst>
+		<a:gs pos="100000"><a:srgbClr val="FFFFFF"/></a:gs><a:gs pos="0"><a:srgbClr val="441122"><a:alpha val="50000"/></a:srgbClr></a:gs>
+		</a:gsLst><a:lin ang="0"/></a:gradFill></p:spPr></p:sp>`);
+	const [line, box] = deck.slides[0].elements.map(element => {
+		assert.ok(element.type === 'connector' || element.type === 'shape');
+		return drawGeometry(element, bounds);
+	});
+	assert.ok(line?.kind === 'path' && box?.kind === 'path');
+	assert.equal(line.strokeWidth, 2);
+	assert.deepEqual(line.nodes.map(node => node.x), [1, 0]);
+	assert.equal(line.nodes[1].endpoint, 'triangle-arrow');
+	const fill = box.fills?.[0];
+	assert.ok(fill?.type === 'linear');
+	assert.deepEqual(fill.stops.map(stop => stop.position), [0, 1]);
+	assert.equal(fill.stops[0].color, '#44112280');
+	assert.equal(box.nodes.length, 8);
+	assert.equal(parseCanvasDocument(serializeCanvasDocument(documentFromShapes([line, box]))).shapes.length, 2);
 });
 
 test('Only opt-in importers discard embedded documents, and ActiveX is always rejected', async () => {

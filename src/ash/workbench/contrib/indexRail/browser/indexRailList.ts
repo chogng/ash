@@ -157,8 +157,10 @@ export class IndexRailList<T> extends Disposable {
 		const panel = this.element;
 		const gap = parseFloat(getWindow(panel).getComputedStyle(panel).rowGap) || 0;
 		let estimate = 28;
+		const observed = new Set<Row<T>>();
 		const mount = (id: string, index: number) => {
 			const row = this.updateRow(id, index);
+			observed.add(row);
 			row.measurement.value = observeElementSize(row.element, ({ height }) => {
 				if (this.inline) height = Math.ceil(height);
 				if (height <= 0 || height === (row.height ?? estimate)) return;
@@ -186,10 +188,11 @@ export class IndexRailList<T> extends Disposable {
 				if (this.inline) node.style.paddingBlock = `${gap / 2}px`;
 				return mount(id, index);
 			},
-			updateItem: (id, index, node) => {
+			updateItem: (id, index, node, cached) => {
 				// A removed ID may return while ListView still caches the empty wrapper.
-				if (node.firstElementChild) this.updateRow(id, index);
-				else node.append(mount(id, index));
+				if (!node.firstElementChild) node.append(mount(id, index));
+				else if (cached) mount(id, index);
+				else this.updateRow(id, index);
 			},
 			onDidRemoveRow: node => {
 				if (this.view) this.rows.deleteAndDispose(node.dataset.listId!);
@@ -212,7 +215,16 @@ export class IndexRailList<T> extends Disposable {
 				view.scrollElement.focus({ preventScroll: true });
 			}
 		}));
-		if (this.inline) this.viewListeners.add(view.onDidRenderRows(() => this.updateTabStop()));
+		this.viewListeners.add(view.onDidRenderRows(() => {
+			// ListView retains detached rows for reuse. Stop measuring them before a
+			// viewport resize can deliver a zero-size notification for a removed row.
+			for (const row of observed) {
+				if (view.element.contains(row.element)) continue;
+				row.measurement.clear();
+				observed.delete(row);
+			}
+			if (this.inline) this.updateTabStop();
+		}));
 
 		// Measure one natural row at the actual list width, with scrollbar space
 		// reserved, before the overlay positions itself around a distant item.

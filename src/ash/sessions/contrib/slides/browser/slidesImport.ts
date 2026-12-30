@@ -1,99 +1,121 @@
+import type { PptxElement, PptxImageProperties, PptxSlide } from 'pptx-viewer-core';
 import { office, readOfficePackage } from '../../../../base/browser/officePackage.js';
 import { mainWindow } from '../../../../base/browser/window.js';
+import { VSBuffer } from '../../../../base/common/buffer.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
+import { createZip } from '../../../../base/common/zip.js';
 import { localize } from '../../../../nls.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { WebWorkerDescriptor } from '../../../../platform/webWorker/browser/webWorkerDescriptor.js';
+import { IWebWorkerService } from '../../../../platform/webWorker/browser/webWorkerService.js';
 import { IAssetLibraryService, readAssetImage, type SavedFile } from '../../assets/browser/assetLibraryService.js';
 import { openCanvasDocument } from '../../canvasEditor/browser/canvasOpener.js';
 import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
 import { hashCanvasMedia } from '../../canvasEditor/browser/rendering/canvasMedia.js';
 import { videoPoster } from '../../canvasEditor/browser/rendering/canvasRaster.js';
+import type { CanvasAsset, CanvasMotion, CanvasMotionCue, CanvasShape, CanvasVideoSource } from '../../canvasEditor/common/model/canvasDocument.js';
 import { presetMotion } from '../common/slideAnimation.js';
+import type { PptxImportWorker } from './pptxImportWorker.js';
 import { equationPreview } from './slideEquation.js';
-import { child, color, descendant, drawGeometry, drawText, emuPerPixel, number, type SlideBounds } from './slideDrawing.js';
-import type { CanvasAsset, CanvasMotionCue, CanvasShape, CanvasVideoSource } from '../../canvasEditor/common/model/canvasDocument.js';
+import { drawGeometry, drawText, gradient, slideBounds, slideColor, type SlideBounds } from './slideDrawing.js';
 
-type Package = Awaited<ReturnType<typeof readOfficePackage>>;
-type Relationships = Package['rels'];
 const invalid = (): never => { throw new TypeError('Invalid PowerPoint presentation'); };
 
-function target(rels: Relationships, type: string, id?: string | null): string | undefined {
-	const rel = id === undefined ? [...rels.values()].find(item => item.type === office + '/' + type) : rels.get(id ?? '');
-	return rel && !rel.external && rel.type === office + '/' + type ? rel.target : undefined;
+/** Pass only inert XML to the parser. Keep binary media in one place, under the
+ * same package limits and image validation as other library imports. */
+async function parseSlides(files: ReadonlyMap<string, Uint8Array>, workers: IWebWorkerService, signal: AbortSignal) {
+	const parts: { path: string; contents: VSBuffer; }[] = [];
+	const decoder = new TextDecoder('utf-8', { fatal: true });
+	for (const [path, bytes] of files) {
+		if (!/\.(xml|rels)$/iu.test(path)) continue;
+		const text = decoder.decode(bytes);
+		if (/<!DOCTYPE|<!ENTITY/iu.test(text)) return invalid();
+		let contents = VSBuffer.wrap(bytes);
+		if (/\.rels$/iu.test(path) && text.includes('TargetMode')) {
+			const xml = new mainWindow.DOMParser().parseFromString(text, 'application/xml');
+			if (xml.documentElement.localName !== 'Relationships') return invalid();
+			for (const rel of Array.from(xml.documentElement.children)) {
+				if (rel.getAttribute('TargetMode') === 'External') rel.remove();
+			}
+			contents = VSBuffer.fromString(new mainWindow.XMLSerializer().serializeToString(xml));
+		}
+		parts.push({ path, contents });
+	}
+	const archive = createZip(parts);
+	signal.throwIfAborted();
+	using worker = workers.createWorkerClient<PptxImportWorker>(new WebWorkerDescriptor({
+		label: 'ash-pptx-import',
+		createWorker: () => new Worker(new URL('./pptxImportWorkerMain.ts', import.meta.url), { type: 'module', name: 'ash-pptx-import' }),
+	}));
+	const abort = () => worker.dispose();
+	signal.addEventListener('abort', abort, { once: true });
+	try {
+		return await worker.proxy.$parse(archive.buffer.buffer as ArrayBuffer);
+	} finally {
+		signal.removeEventListener('abort', abort);
+	}
 }
 
-function paragraphs(body: Element): string {
-	return Array.from(body.children).filter(p => p.localName === 'p').map(p =>
-		Array.from(p.children).map(run => run.localName === 'br' ? '\n' : child(run, 't')?.textContent ?? '').join('')
-	).join('\n');
-}
-
-/** A click advances a step. With-previous effects share that step, independently of the slide's z-order. */
-function animations(slide: Element, unsupported: () => void) {
-	const timing = child(slide, 'timing');
-	const effects = new Map<string, { cue: CanvasMotionCue; duration: number; }>();
+/** One native target can expand to several editable layers, all sharing its timeline. */
+function animations(slide: Pick<PptxSlide, 'nativeAnimations'>, unsupported: () => void) {
+	type Effect = { cue: CanvasMotionCue; duration: number; out?: CanvasMotion['out']; };
+	const effects = new Map<string, Effect>();
 	let step = 0, index = 0;
-	if (timing) for (const node of timing.getElementsByTagNameNS('*', 'cTn')) {
-		const kind = node.getAttribute('presetClass');
-		if (!kind) continue;
-		const start = node.getAttribute('nodeType');
-		const exit = kind === 'exit';
-		const id = descendant(node, 'spTgt')?.getAttribute('spid');
-		if (!id || !exit && kind !== 'entr') { unsupported(); continue; }
-		if (start === 'clickEffect' || start === 'afterEffect') step++;
-		const animation = descendant(node, 'animEffect');
-		const filter = animation?.getAttribute('filter');
+	for (const item of slide.nativeAnimations ?? []) {
+		const { targetId, presetClass, durationMs, delayMs, effectFilter } = item;
+		const start = item.startMode ?? item.trigger;
+		const exit = presetClass === 'exit';
+		if (!targetId || !exit && presetClass !== 'entr' || item.triggerShapeId) { unsupported(); continue; }
+		if (start === 'onClick' || start === 'afterPrevious' || exit && !step) step++;
+		const filter = effectFilter?.raw;
 		if (filter && filter !== 'fade') unsupported();
 		const effect = filter === 'wipe(down)' ? 'drop' : filter === 'wipe(up)' ? 'rise' : 'fade';
-		const delay = Math.max(0, number(child(child(node, 'stCondLst'), 'cond'), 'delay'));
-		const duration = Math.max(1, number(descendant(animation, 'cTn'), 'dur', animation ? 380 : 1));
-		if (effects.has(id)) { unsupported(); continue; }
-		effects.set(id, { cue: { step, index: index++, after: start === 'afterEffect', effect, delay, exit }, duration });
+		const duration = Math.max(1, durationMs ?? (item.presetId === 1 ? 1 : 380));
+		const delay = Math.max(0, delayMs ?? item.parGroupDelayMs ?? 0);
+		const cue = { step, index: index++, after: start === 'afterPrevious', delay };
+		const previous = effects.get(targetId);
+		if (!previous) effects.set(targetId, { cue: { ...cue, effect, exit }, duration });
+		else if (exit && !previous.cue.exit && !previous.out && step > previous.cue.step) previous.out = { ...cue, effect, exit, duration };
+		else unsupported();
 	}
-	return (source: Element, shapes: CanvasShape[], first: number) => {
-		const id = descendant(source, 'cNvPr')?.getAttribute('id');
-		const animation = id && effects.get(id);
+	return (id: string, shapes: CanvasShape[], first: number) => {
+		const animation = effects.get(id);
 		if (!animation) return;
-		const { cue, duration } = animation;
+		const { cue, duration, out } = animation;
 		for (let index = first; index < shapes.length; index++) {
 			const shape = shapes[index];
 			const motion = presetMotion(shape, cue.effect!, !!cue.exit, cue);
-			shapes[index] = { ...shape, motion: { ...motion, duration } };
+			shapes[index] = { ...shape, motion: { ...motion, duration, ...(out && { out }) } };
 		}
 	};
 }
 
-/** Only package-local relationships supply slide content. The library original is never rewritten. */
-async function readPresentation(blob: Blob, signal: AbortSignal) {
+async function readPresentation(blob: Blob, workers: IWebWorkerService, signal: AbortSignal) {
 	if (blob.size > 64 * 1024 * 1024) return invalid();
 	const pkg = await readOfficePackage(new Uint8Array(await blob.arrayBuffer()), mainWindow.document, signal, invalid, { discardEmbeddings: true });
 	const root = pkg.document.documentElement;
-	const size = child(root, 'sldSz');
-	const width = size ? number(size, 'cx') / emuPerPixel : 1280;
-	const height = size ? number(size, 'cy') / emuPerPixel : 720;
-	const ids = child(root, 'sldIdLst');
-	if (root.localName !== 'presentation' || !ids?.children.length || width <= 0 || height <= 0) return invalid();
+	const ids = root.getElementsByTagNameNS('*', 'sldIdLst')[0]?.children;
+	if (root.localName !== 'presentation' || !ids?.length) return invalid();
+	const { width, height, slides } = await parseSlides(pkg.files, workers, signal);
+	if (slides.length !== ids.length || !(width > 0 && height > 0)) return invalid();
 	const frames: CanvasShape[] = [];
 	const assets = new Map<string, CanvasAsset>();
 	const media = new Map<string, Uint8Array>();
 	const seen = new Set<string>();
 	let partial = false;
 
-	async function picture(fill: Element, rels: Relationships, shape?: Element) {
-		const path = target(rels, 'image', child(fill, 'blip')?.getAttributeNS(office, 'embed') ?? null);
-		const video = descendant(shape, 'videoFile');
-		const videoPath = video && target(rels, 'video', video.getAttributeNS(office, 'link'));
+	async function picture(path: string | undefined, videoPath?: string) {
 		const key = JSON.stringify([path, videoPath]);
 		const cached = assets.get(key);
 		if (cached) return cached;
 		let bytes = path && pkg.files.get(path);
 		let image = bytes ? await readAssetImage(new Blob([new Uint8Array(bytes)])).catch(() => undefined) : undefined;
 		let source: CanvasVideoSource | undefined;
-		if (video) {
-			const clip = videoPath && pkg.files.get(videoPath);
-			const mediaType = videoPath?.toLowerCase().endsWith('.webm') ? 'video/webm' : 'video/mp4';
-			if (clip && /\.(mp4|webm)$/iu.test(videoPath!)) {
+		if (videoPath) {
+			const clip = pkg.files.get(videoPath);
+			const mediaType = videoPath.toLowerCase().endsWith('.webm') ? 'video/webm' : 'video/mp4';
+			if (clip && /\.(mp4|webm)$/iu.test(videoPath)) {
 				if (!image) {
 					const poster = await videoPoster(mainWindow.document, clip, mediaType, signal).catch(() => undefined);
 					if (poster) {
@@ -119,49 +141,31 @@ async function readPresentation(blob: Blob, signal: AbortSignal) {
 		return asset;
 	}
 
-	for (const ref of ids.children) {
+	for (const [index, slide] of slides.entries()) {
 		signal.throwIfAborted();
-		const path = target(pkg.rels, 'slide', ref.getAttributeNS(office, 'id'));
-		if (!path || seen.has(path)) return invalid();
-		seen.add(path);
-		const slide = pkg.parse(path, false).documentElement;
-		const content = child(slide, 'cSld');
-		const tree = child(content, 'spTree');
-		if (slide.localName !== 'sld' || !tree) return invalid();
-		const rels = pkg.relationships(path);
-		const layoutPath = target(rels, 'slideLayout');
-		const layout = layoutPath ? pkg.parse(layoutPath).documentElement : undefined;
-		const layoutRels = layoutPath ? pkg.relationships(layoutPath) : undefined;
-		const masterPath = layoutRels && target(layoutRels, 'slideMaster');
-		const master = masterPath ? pkg.parse(masterPath).documentElement : undefined;
-		const masterRels = masterPath ? pkg.relationships(masterPath) : undefined;
-		const themePath = masterRels && target(masterRels, 'theme');
-		const theme = themePath ? descendant(pkg.parse(themePath).documentElement, 'clrScheme') : undefined;
+		const rel = pkg.rels.get(ids[index].getAttributeNS(office, 'id') ?? '');
+		if (rel?.type !== office + '/slide' || rel.external || rel.target !== slide.id || seen.has(slide.id)) return invalid();
+		seen.add(slide.id);
 		const children: CanvasShape[] = [];
-		const background = child(content, 'bg') ?? descendant(layout, 'bg') ?? descendant(master, 'bg');
-		const fill = color(descendant(background, 'solidFill'), theme) ?? '#ffffff';
-		const placeholders = layout ? Array.from(layout.getElementsByTagNameNS('*', 'sp')) : [];
 		const animate = animations(slide, () => { partial = true; });
-		if (child(slide, 'transition')) partial = true;
+		if (slide.transition) partial = true;
 
-		async function appendPicture(source: Element, bounds: SlideBounds, relationships: Relationships, shape?: Element) {
-			if (shape?.localName === 'graphicFrame') {
-				const preview = target(relationships, 'image', child(source, 'blip')?.getAttributeNS(office, 'embed') ?? null);
-				const bytes = preview?.toLowerCase().endsWith('.wmf') && pkg.files.get(preview);
+		async function appendPicture(layers: CanvasShape[], bounds: SlideBounds, path?: string, source?: PptxImageProperties, videoPath?: string) {
+			if (path?.toLowerCase().endsWith('.wmf')) {
+				const bytes = pkg.files.get(path);
 				const equation = bytes && equationPreview(bytes, bounds);
-				if (equation) { children.push(equation); return; }
+				if (equation) { layers.push(equation); return; }
 			}
-			const asset = await picture(source, relationships, shape);
+			const asset = await picture(path, videoPath);
 			if (!asset) { partial = true; return; }
-			const crop = child(source, 'srcRect');
-			const x = number(crop, 'l') / 100000, y = number(crop, 't') / 100000;
-			const w = 1 - x - number(crop, 'r') / 100000, h = 1 - y - number(crop, 'b') / 100000;
-			const opacity = Math.min(1, Math.max(0, number(descendant(source, 'alphaModFix'), 'amt', 100000) / 100000));
+			const x = source?.cropLeft ?? 0, y = source?.cropTop ?? 0;
+			const w = 1 - x - (source?.cropRight ?? 0), h = 1 - y - (source?.cropBottom ?? 0);
+			const opacity = Math.min(1, Math.max(0, (source?.imageEffects?.alphaModFix ?? 100) / 100));
 			const left = Math.max(0, x), top = Math.max(0, y);
 			const right = Math.min(1, x + w), bottom = Math.min(1, y + h);
 			if (right <= left || bottom <= top) { partial = true; return; }
 			// Negative crop values are padding outside the bitmap in DrawingML.
-			children.push({
+			layers.push({
 				...bounds, id: generateUuid(), kind: 'image', fill: '#ffffff', assetId: asset.id, assetVersionId: asset.id,
 				x: bounds.x + bounds.width * (left - x) / w, y: bounds.y + bounds.height * (top - y) / h,
 				width: bounds.width * (right - left) / w, height: bounds.height * (bottom - top) / h,
@@ -169,70 +173,55 @@ async function readPresentation(blob: Blob, signal: AbortSignal) {
 			});
 		}
 
-		const backdrop = descendant(background, 'blipFill');
-		if (backdrop) {
-			const source = background?.ownerDocument === slide.ownerDocument ? rels : background?.ownerDocument === layout?.ownerDocument ? layoutRels : masterRels;
-			if (source) await appendPicture(backdrop, { x: 0, y: 0, width, height, rotation: 0 }, source);
-		}
+		const background = { x: 0, y: 0, width, height, rotation: 0 };
+		const paint = slide.backgroundGradientFill && gradient(slide.backgroundGradientFill, background);
+		if (slide.backgroundImagePath) await appendPicture(children, background, slide.backgroundImagePath, slide.backgroundImageProperties);
 
-		async function appendShapes(group: Element, relationships: Relationships, inheritedLayer: boolean,
-			sx = 1 / emuPerPixel, sy = 1 / emuPerPixel, dx = 0, dy = 0): Promise<void> {
-			for (const shape of group.children) {
+		async function appendShapes(elements: readonly PptxElement[], layers: CanvasShape[], inGroup = false): Promise<void> {
+			for (const element of elements) {
 				signal.throwIfAborted();
-				if (['nvGrpSpPr', 'grpSpPr', 'extLst'].includes(shape.localName)) continue;
-				const properties = child(shape, 'spPr') ?? child(shape, 'grpSpPr');
-				const placeholder = descendant(shape, 'ph');
-				if (inheritedLayer && placeholder) continue;
-				const inherited = placeholder && placeholders.find(item => {
-					const ph = descendant(item, 'ph');
-					return ph && number(ph, 'idx') === number(placeholder, 'idx');
-				});
-				const transform = child(properties, 'xfrm') ?? child(shape, 'xfrm') ?? descendant(inherited, 'xfrm');
-				const offset = child(transform, 'off'), extent = child(transform, 'ext');
-				const title = /^(?:title|ctrTitle)$/u.test(placeholder?.getAttribute('type') ?? '');
-				const bounds = {
-					x: offset ? dx + number(offset, 'x') * sx : width * .06,
-					y: offset ? dy + number(offset, 'y') * sy : height * (title ? .06 : .27),
-					width: extent ? Math.max(1, number(extent, 'cx') * sx) : width * .88,
-					height: extent ? Math.max(1, number(extent, 'cy') * sy) : height * (title ? .18 : .65),
-					rotation: number(transform, 'rot') / 60000,
-				};
-				const start = children.length;
-				if (shape.localName === 'grpSp') {
-					const origin = child(transform, 'chOff'), scale = child(transform, 'chExt');
-					const cx = number(scale, 'cx'), cy = number(scale, 'cy');
-					const u = cx > 0 ? bounds.width / cx : sx, v = cy > 0 ? bounds.height / cy : sy;
-					await appendShapes(shape, relationships, inheritedLayer, u, v, bounds.x - number(origin, 'x') * u, bounds.y - number(origin, 'y') * v);
-				} else {
-					const geometry = drawGeometry(shape, properties, bounds, theme);
-					if (geometry) children.push(geometry);
-					const image = child(shape, 'blipFill') ?? child(properties, 'blipFill') ?? descendant(descendant(shape, 'pic'), 'blipFill');
-					if (image) await appendPicture(image, bounds, relationships, shape);
-					const body = child(shape, 'txBody');
-					if (body) {
-						const style = child(child(master, 'txStyles'), title ? 'titleStyle' : placeholder ? 'bodyStyle' : 'otherStyle');
-						const text = drawText(body, inherited, style, bounds, title, theme);
-						if (text) children.push(text);
+				const bounds = slideBounds(element, inGroup);
+				const start = layers.length;
+				switch (element.type) {
+					case 'group': {
+						const nested: CanvasShape[] = [];
+						await appendShapes(element.children, nested, true);
+						if (nested.length) layers.push({
+							...bounds, id: generateUuid(), kind: 'group', fill: '#00000000', children: nested,
+							contentWidth: bounds.width, contentHeight: bounds.height,
+						});
+						break;
 					}
-					if (shape.localName === 'graphicFrame' || children.length === start && !placeholder) partial = true;
+					case 'text': case 'shape': case 'connector': {
+						const geometry = drawGeometry(element, bounds);
+						if (geometry) layers.push(geometry);
+						const text = drawText(element, bounds);
+						if (text) layers.push(text);
+						if (!geometry && !text && !element.placeholderType) partial = true;
+						break;
+					}
+					case 'image': case 'picture':
+						await appendPicture(layers, bounds, element.imagePath, element);
+						break;
+					case 'media':
+						if (element.mediaType !== 'video' || element.isLinked || !element.mediaPath) partial = true;
+						await appendPicture(layers, bounds, element.posterFramePath, element, element.isLinked ? undefined : element.mediaPath);
+						break;
+					case 'ole':
+						await appendPicture(layers, bounds, element.previewImagePath);
+						partial = true;
+						break;
+					default:
+						partial = true;
 				}
-				if (!inheritedLayer) animate(shape, children, start);
+				animate(element.id, layers, start);
 			}
 		}
-		const masterTree = child(child(master, 'cSld'), 'spTree');
-		const layoutTree = child(child(layout, 'cSld'), 'spTree');
-		if (slide.getAttribute('showMasterSp') !== '0') {
-			if (masterTree && masterRels && layout?.getAttribute('showMasterSp') !== '0') await appendShapes(masterTree, masterRels, true);
-			if (layoutTree && layoutRels) await appendShapes(layoutTree, layoutRels, true);
-		}
-		await appendShapes(tree, rels, false);
-		const notesPath = target(rels, 'notesSlide');
-		const notes = notesPath && Array.from(pkg.parse(notesPath, false).getElementsByTagNameNS('*', 'sp'))
-			.find(shape => descendant(shape, 'ph')?.getAttribute('type') === 'body');
-		const body = notes && child(notes, 'txBody');
+		await appendShapes(slide.elements, children);
 		frames.push({
-			id: generateUuid(), kind: 'frame', x: frames.length * (width + 40), y: 0, width, height, rotation: 0, clip: true,
-			fill, children, ...(body && { speakerNotes: paragraphs(body) }),
+			...background, id: generateUuid(), kind: 'frame', x: index * (width + 40), clip: true, children,
+			fill: slideColor(slide.backgroundColor) ?? '#ffffff', ...(paint && { fills: [paint] }),
+			...(slide.notes && { speakerNotes: slide.notes }),
 		});
 	}
 	if (partial && frames.every(frame => frame.kind === 'frame' && !frame.children.length)) return invalid();
@@ -245,7 +234,7 @@ export async function openPresentation(services: IInstantiationService, file: Sa
 	let copy = await copies.resolveArtifactDocument(file.id);
 	signal.throwIfAborted();
 	if (!copy) {
-		const deck = await readPresentation(file.blob, signal);
+		const deck = await readPresentation(file.blob, services.get(IWebWorkerService), signal);
 		const original = await services.get(IAssetLibraryService).getAsset(file.id);
 		signal.throwIfAborted();
 		if (original?.kind !== 'file') return;

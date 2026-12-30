@@ -313,6 +313,40 @@ test('IndexRail shares one list between overlay and inline grid with selection f
 });
 
 
+test('IndexRail measures cached thumbnail rows only while they are mounted', () => {
+	const window = overlayWindow();
+	try {
+		const { document } = window;
+		const measured = new Set<Element>();
+		Object.defineProperty(window, 'ResizeObserver', {
+			value: class {
+				private readonly elements = new Set<Element>();
+				observe(element: Element) {
+					this.elements.add(element);
+					if (element.hasAttribute('data-index-rail-id')) measured.add(element);
+				}
+				disconnect() { for (const element of this.elements) measured.delete(element); }
+			}
+		});
+		using rail = new IndexRail<string>(document.body, {
+			label: 'Slides', placement: 'overlay', selectOnNavigate: true, getId: id => id, getLabel: id => id, onSelect: () => { },
+		});
+		const host = document.querySelector('main')!;
+		rail.setInlineHost(host);
+		rail.setItems(Array.from({ length: 59 }, (_, index) => String(index)), 300);
+		rail.setActive('0');
+		const first = host.querySelector('[data-index-rail-id="0"]')!;
+		assert.ok(measured.has(first));
+		rail.setActive('58');
+		assert.equal(first.isConnected, false);
+		assert.equal(measured.has(first), false);
+		assert.ok([...measured].every(element => host.contains(element)));
+		rail.setActive('0');
+		assert.equal(first.isConnected, true);
+		assert.ok(measured.has(first));
+	} finally { window.close(); }
+});
+
 test('IndexRail uses one row per item until a grid layout is requested in the same host', () => {
 	const window = overlayWindow();
 	try {

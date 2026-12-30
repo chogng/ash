@@ -23,7 +23,9 @@ function presentation() {
 		'ppt/presentation.xml': `<p:presentation ${namespaces}><p:sldIdLst><p:sldId id="256" r:id="two"/><p:sldId id="257" r:id="one"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>`,
 		'ppt/_rels/presentation.xml.rels': rels(['one', 'slide', 'slides/slide1.xml'], ['two', 'slide', 'slides/slide2.xml']),
 		'ppt/slides/slide1.xml': slide('Closing notes'),
-		'ppt/slides/slide2.xml': slide('Coastal route', '<p:pic><p:blipFill><a:blip r:embed="photo"/></p:blipFill></p:pic>'),
+		'ppt/slides/slide2.xml': slide('Coastal route', `<p:pic><p:nvPicPr><p:cNvPr id="2" name="Photo"/></p:nvPicPr>
+			<p:blipFill><a:blip r:embed="photo"/></p:blipFill>
+			<p:spPr><a:xfrm><a:off x="400000" y="2000000"/><a:ext cx="1800000" cy="1800000"/></a:xfrm></p:spPr></p:pic>`),
 		'ppt/slides/_rels/slide2.xml.rels': rels(['photo', 'image', '../media/photo.png'], ['layout', 'slideLayout', '../slideLayouts/layout.xml']),
 		'ppt/slideLayouts/layout.xml': `<p:sldLayout ${namespaces}><p:cSld><p:spTree>
 			<p:sp><p:spPr><a:xfrm><a:off x="400000" y="5000000"/><a:ext cx="2000000" cy="500000"/></a:xfrm></p:spPr>
@@ -75,12 +77,23 @@ suite('Library file editors', () => {
 		await expect(title).toHaveCSS('opacity', '1');
 		await expect(preview.getByRole('status')).toHaveText('1 of 2');
 		await preview.press('Escape');
+		const heading = canvas.locator('.ash-sessions-design-shapes [data-artifact-canvas-text]:visible').filter({ hasText: 'Coastal route' }).first();
+		const box = await heading.boundingBox();
+		expect(box).toBeTruthy();
+		await page.mouse.dblclick(box!.x + 30, box!.y + 14);
+		const text = canvas.getByRole('textbox', { name: 'Edit text' });
+		await expect(text).toBeFocused();
+		await page.keyboard.press('ControlOrMeta+a');
+		await page.keyboard.type('Mountain route');
+		await page.keyboard.press('Escape');
+		await expect(canvas).toContainText('Mountain route');
 		const add = page.getByRole('button', { name: 'Add slide', exact: true });
 		await add.click();
 		await expect(canvas.getByRole('button', { name: /^Slide 3\b/ })).toBeVisible();
 		await openLibrary(page);
 		await card.press('Enter');
 		await expect(canvas.getByRole('button', { name: /^Slide 3\b/ })).toBeVisible();
+		await expect(canvas).toContainText('Mountain route');
 		await openLibrary(page);
 		await library.locator('input[type=file]').setInputFiles({ name: 'Broken.pptx', mimeType: 'application/octet-stream', buffer: Buffer.from('invalid') });
 		await library.getByRole('button', { name: 'Open Broken.pptx', exact: true }).click();
