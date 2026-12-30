@@ -115,9 +115,9 @@ export class ShareService extends Disposable implements IShareService {
 
 	getShareProvider(source: IShareSource): IShareProvider {
 		const { resource, privateOrigin } = source;
+		const server = this.server;
 		return {
 			getShareLink: () => this.getShareLink(resource, privateOrigin),
-		const server = this.server;
 			provideShare: seconds => this.provideShare(source, server, seconds === shareDefaultDays * 86400 ? undefined : seconds),
 			update: source.immutable || privateOrigin ? undefined : async link => {
 				const body = await render(source);
@@ -129,15 +129,15 @@ export class ShareService extends Disposable implements IShareService {
 		};
 	}
 
+	private get server(): string | undefined {
+		return cloudOrigin(this.configuration.getValue(ashCloudServer));
+	}
+
 	private async run<T>(resource: URI, privateOrigin: string | undefined, operation: (db: IndexedDB, key: string, handle?: Handle) => Promise<T>): Promise<T> {
 		const server = this.server;
 		if (!server || privateOrigin && privateOrigin !== privateChatOrigin(server)) throw unavailable();
 		const origin = privateOrigin ?? server;
 		const key = JSON.stringify([privateOrigin, resource.toString(), server]);
-	private get server(): string | undefined {
-		return cloudOrigin(this.configuration.getValue(ashCloudServer));
-	}
-
 		return this.storage.run('ash-share:' + key, async db => {
 			let handle: Handle | undefined = await db.runInTransaction(store, 'readonly', entries => entries.get(key));
 			if (!handle) {
@@ -212,9 +212,9 @@ export class ShareService extends Disposable implements IShareService {
 	}
 
 	getShareLink(resource: URI, privateOrigin?: string, refresh = false): Promise<IShareLink | undefined> {
+		if (!this.server) return Promise.resolve(undefined);
 		return this.run(resource, privateOrigin, (db, key, handle) => this.read(db, key, handle, refresh));
 	}
-		if (!this.server) return Promise.resolve(undefined);
 
 	private async provideShare(source: IShareSource, server: string | undefined, seconds?: number): Promise<IShareLink | undefined> {
 		if (!server || server !== this.server) throw unavailable();
@@ -269,9 +269,9 @@ export class ShareService extends Disposable implements IShareService {
 		const server = this.server;
 		if (!server) return [];
 		return records.flatMap(({ id, resource, title, private: restricted, origin }) => {
+			if (origin !== (restricted ? privateChatOrigin(server) : server)) return [];
 			const uri = URI.parse(resource);
 			return uri.scheme === scheme ? [{ id, resource: uri, title, privateOrigin: restricted ? origin : undefined }] : [];
-			if (origin !== (restricted ? privateChatOrigin(server) : server)) return [];
 		});
 	}
 
