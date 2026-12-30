@@ -19,6 +19,7 @@ import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.j
 import { ArtifactKindContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { CommandService } from '../../../../../workbench/services/commands/common/commandService.js';
 import { IChatSessionNavigationService } from '../../../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
 import { IAgentWindowService } from '../../../../../workbench/services/sessions/common/agentWindowService.js';
 import { getArtifactContextActions } from '../../../artifact/browser/artifactContextMenu.js';
 import { artifactFloatingToolbarOptions } from '../../../artifact/browser/artifactToolbarActions.js';
@@ -174,6 +175,7 @@ test('Ask Ash appends only to the original thread while the document remains ope
 		let threadId = 'first';
 		const drafts: string[] = [];
 		let onShow = () => { };
+		value.services.registerInstance(IEditorService, { activeEditor: undefined } as IEditorService);
 		value.services.registerInstance(IAgentWindowService, {
 			setConversationVisible: async () => onShow(),
 		} as unknown as IAgentWindowService);

@@ -1,16 +1,21 @@
-import { addDisposableListener } from '../../../../base/browser/dom.js';
-import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
-import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
-import type { MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
-import { type IAction, SubmenuAction } from '../../../../base/common/actions.js';
-import { defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { Event } from '../../../../base/common/event.js';
+import type { SheetEditorWidget } from './sheetEditorWidget.js';
+import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
+import { MenuActionViewItem, SubmenuMenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
+import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import type { IObservable } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
-import { wrappingLabels } from './sheetLabels.js';
-import { CellFormat, cellFontSize, cellFontSizes, fontSizeFormat } from '../common/sheetFormats.js';
+import { registerIcon } from '../../../../platform/theme/common/iconRegistry.js';
+import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
+import { cellFormatLabels, lineLabels, colorLabels, wrappingLabels } from './sheetLabels.js';
+import { borderLines, CellFormat, type BorderStroke, type BorderMode, type CellColors, cellFontSize, cellFontSizes, fontSizeFormat } from '../common/sheetFormats.js';
+import { ColorPicker } from '../../../../base/browser/ui/colorPicker/colorPicker.js';
+import { Color } from '../../../../base/common/color.js';
+import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { showSheetDialog } from './sheetForm.js';
+import { Event } from '../../../../base/common/event.js';
+import type { IObservable } from '../../../../base/common/observable.js';
 
 export const sheetMenuOptions = { menuClassName: 'ash-sheet-menu', submenuClassName: 'ash-sheet-menu' } as const;
 
@@ -42,57 +47,211 @@ export function sheetTextMenus(flags: number, apply: (value: number, mask: CellF
 	];
 }
 
-export class SheetMenuInput implements IAction {
-	readonly tooltip = '';
+// Store the chosen color itself so document colors survive theme and palette changes.
+export const sheetAccentColors = [
+	{ label: localize({ bundle: 'ash.artifacts', key: 'sheetRed' }, 'Red'), text: '#c43d38', fill: '#fbdad7' },
+	{ label: localize({ bundle: 'ash.artifacts', key: 'sheetOrange' }, 'Orange'), text: '#bd5714', fill: '#ffe1c6' },
+	{ label: localize({ bundle: 'ash.artifacts', key: 'sheetYellow' }, 'Yellow'), text: '#a57600', fill: '#fff0b5' },
+	{ label: localize({ bundle: 'ash.artifacts', key: 'sheetGreen' }, 'Green'), text: '#20834b', fill: '#d5efda' },
+	{ label: localize({ bundle: 'ash.artifacts', key: 'sheetTeal' }, 'Teal'), text: '#087d80', fill: '#ccefed' },
+	{ label: localize({ bundle: 'ash.artifacts', key: 'sheetBlue' }, 'Blue'), text: '#2563c4', fill: '#d8e8ff' },
+	{ label: localize({ bundle: 'ash.artifacts', key: 'sheetPurple' }, 'Purple'), text: '#8051b5', fill: '#e9defb' },
+	{ label: localize({ bundle: 'ash.artifacts', key: 'sheetPink' }, 'Pink'), text: '#bf4279', fill: '#fbd9eb' },
+];
+
+const sheetPalette = [
+	{ label: localize({ bundle: 'ash.artifacts', key: 'sheetBlack' }, 'Black'), text: '#000000', fill: '#000000' },
+	{ label: localize({ bundle: 'ash.artifacts', key: 'sheetGray' }, 'Gray'), text: '#737373', fill: '#e5e5e5' },
+	{ label: localize({ bundle: 'ash.artifacts', key: 'sheetWhite' }, 'White'), text: '#ffffff', fill: '#ffffff' },
+	...sheetAccentColors,
+];
+
+class SheetColorChoice implements IAction {
 	readonly enabled = true;
-	constructor(
-		readonly id: string, readonly label: string,
-		readonly results?: (query: string) => readonly IAction[],
-		readonly run: (value: string) => void = () => { },
-	) { }
-}
+	readonly tooltip = '';
+	get class(): string | undefined { return this.iconColor ? 'ash-sheet-swatch' : undefined; }
+	get checked(): boolean { return this.current() === this.iconColor; }
+	readonly id: string;
 
-export class SheetMenuInputItem extends ActionViewItem {
-	private input!: InputBox;
-
-	declare readonly action: SheetMenuInput;
-
-	constructor(action: SheetMenuInput, private readonly options: MenuActionViewItemOptions) {
-		super(action, options);
+	constructor(menu: string, readonly label: string, readonly icon: Icon, readonly iconColor: string | undefined,
+		private readonly current: () => string | undefined, private readonly apply: (color?: string) => void) {
+		this.id = menu + '.' + (iconColor ?? 'reset');
 	}
 
-	override render(container: HTMLElement): void {
-		container.classList.add('ash-sheet-menu-search');
-		const { action } = this;
-		const { results } = action;
-		const input = this.input = this._register(new InputBox(container, {
-			presentation: results ? 'filter' : 'inline',
-			inputBoxStyles: defaultInputBoxStyles,
-			placeholder: action.label,
-			ariaLabel: action.label,
-		}));
-		if (results) this._register(input.onDidChange(() => this.options.setMenuActions?.([action, ...results(input.value.trim())])));
-		this._register(addDisposableListener(input.inputElement, 'keydown', event => {
-			if (!event.isComposing && ['ArrowDown', 'ArrowUp', 'Escape', 'Tab'].includes(event.key)) return;
-			event.stopPropagation();
-			if (event.key !== 'Enter' || event.isComposing) return;
-			event.preventDefault();
-			const value = input.value.trim();
-			if (!value) return;
-			if (results) {
-				const first = results(value)[0];
-				if (first?.enabled) this.runActionWithContext(first);
-			} else this.runActionWithContext(action, value);
-		}));
-		// ActionBar attaches the row after render. A native host may focus its menu later.
-		queueMicrotask(() => {
-			const menu = container.closest<HTMLElement>('[role="menu"]');
-			if (this.isDisposed || !menu) return;
-			if (menu.matches(':focus')) input.focus();
-			else this._register(addDisposableListener(menu, 'focus', () => input.focus(), { once: true }));
+	run(): void { this.apply(this.iconColor); }
+}
+
+type ColorChannel = keyof CellColors | 'border' | 'dropdown' | 'tab';
+
+export function sheetColorActions(channel: ColorChannel, current: () => string | undefined, apply: (color?: string) => void, customize: () => void): IAction[] {
+	const id = 'sheet.' + channel + 'Color';
+	const reset = channel === 'fill' ? localize({ bundle: 'ash.artifacts', key: 'sheetNoFill' }, 'No fill')
+		: localize({ bundle: 'ash.artifacts', key: 'sheetAutomaticColor' }, 'Automatic');
+	const icon = channel === 'fill' ? Lxicon.fillColor : channel === 'border' || channel === 'tab' ? Lxicon.alignAutomatic : Lxicon.textColor;
+	const swatch = (label: string, hex: string) => new SheetColorChoice(id, label, Lxicon.primitiveSquareFilled, hex, current, apply);
+	const colors = sheetPalette.map(color => swatch(color.label, channel === 'fill' ? color.fill : color.text));
+	const selected = current();
+	if (selected && !colors.some(color => color.checked)) colors.push(swatch(selected.toUpperCase(), selected));
+	return [
+		new SheetColorChoice(id, reset, icon, undefined, current, apply),
+		new Separator(),
+		...colors,
+		new Separator(),
+		{ id: id + '.custom', label: localize({ bundle: 'ash.artifacts', key: 'sheetCustomColor' }, 'Custom color…'), icon: Lxicon.symbolColor, tooltip: '', enabled: true, run: customize },
+	];
+}
+
+export async function pickSheetColor(accessor: ServicesAccessor, owner: HTMLElement, channel: ColorChannel, current: string | undefined): Promise<string | undefined> {
+	using picker = new ColorPicker(owner.ownerDocument, 'embedded');
+	picker.setColor(current ? Color.Format.CSS.parseHex(current)! : channel === 'fill' ? Color.white : Color.black);
+	const form = h(owner.ownerDocument, 'form', { className: 'ash-sheet-color-form' }, picker.domNode);
+	const title = channel === 'border' ? localize({ bundle: 'ash.artifacts', key: 'borderColorTitle' }, 'Border color')
+		: channel === 'tab' ? localize({ bundle: 'ash.artifacts', key: 'sheetTabColor' }, 'Tab Color')
+			: channel === 'dropdown' ? localize({ bundle: 'ash.artifacts', key: 'sheetDropdownColor' }, 'Option color') : colorLabels[channel];
+	return await showSheetDialog(accessor, form, {
+		title, onShow: () => picker.focus(),
+		read: () => Color.Format.CSS.formatHexA(picker.color, true),
+	});
+}
+
+const label = localize({ bundle: 'ash.artifacts', key: 'cellBorders' }, 'Borders');
+const bordersIcon = registerIcon('sheet-borders', Lxicon.unmergeCells, label);
+const columns = 5;
+
+export interface BorderTool {
+	stroke: BorderStroke;
+}
+
+class BorderSetting extends SubmenuAction {
+	constructor(private readonly setting: 'color' | 'line', private readonly tool: BorderTool, label: string, actions: IAction[]) {
+		super('sheet.borders.' + setting, label, actions, setting === 'color' ? Lxicon.primitiveSquareFilled : Lxicon.remove);
+	}
+
+	get class(): string { return this.setting === 'color' ? 'ash-sheet-swatch' : 'ash-sheet-line-preview ash-sheet-line-' + this.tool.stroke.line; }
+	get iconColor(): string | undefined { return this.setting === 'color' ? this.tool.stroke.color ?? 'var(--ash-foreground)' : undefined; }
+}
+
+// Presets change only the drawing tool. Leave the parent open for edge selection.
+class BorderPresetItem extends MenuActionViewItem {
+	constructor(action: IAction, options: MenuActionViewItemOptions, private readonly done: () => void) {
+		super(action, { ...options, checkedActionRepresentation: 'radio' });
+	}
+
+	override runAction(): void {
+		this.action.run();
+		this.done();
+	}
+}
+
+class BorderSettingItem extends SubmenuMenuActionViewItem {
+	constructor(action: BorderSetting, options: MenuActionViewItemOptions) {
+		super(action, {
+			...options,
+			submenuOptions: {
+				...options.submenuOptions,
+				submenuClassName: options.submenuOptions?.className,
+				submenuVerticalAlignment: 'bottom',
+				actionViewItemProvider: (child, opts) => child.checked === undefined ? undefined : new BorderPresetItem(child, opts, () => {
+					this.update();
+					this.close();
+					this.focus();
+				}),
+			},
 		});
 	}
 
-	override focus(): void { this.input.focus(); }
-	override setTabbable(tabbable: boolean): void { this.input.inputElement.tabIndex = tabbable ? 0 : -1; }
+	override update(): boolean {
+		const lostFocus = super.update();
+		const current = this.action instanceof BorderSetting && this.action.actions.find(action => action.checked);
+		if (current) this.button.element.setAttribute('aria-description', current.label);
+		return lostFocus;
+	}
+}
+
+class BorderPositionItem extends MenuActionViewItem {
+	override render(container: HTMLElement): void {
+		super.render(container);
+		container.classList.add('ash-sheet-border-position');
+		this._register(getHoverDelegate().setupHover({
+			target: this.button.element, content: this.action.label, groupId: 'sheet.borders', allowInMenu: true,
+		}));
+		this._register(addDisposableListener(this.button.element, 'keydown', event => {
+			if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+			const menu = container.parentElement!;
+			const buttons = [...menu.querySelectorAll<HTMLButtonElement>(':scope > .ash-sheet-border-position > button')];
+			const index = buttons.indexOf(this.button.element);
+			const start = index < columns ? 0 : columns;
+			let target: HTMLButtonElement | undefined;
+			if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+				const step = event.key === 'ArrowLeft' ? -1 : 1;
+				for (let i = index + step; i >= start && i < start + columns; i += step) {
+					if (!buttons[i].disabled) { target = buttons[i]; break; }
+				}
+			} else if (event.key === 'ArrowDown' && start === 0) {
+				target = buttons[index + columns];
+			} else if (event.key === 'ArrowUp' && start === columns) {
+				// A single cell or merged selection can disable interior edges.
+				const column = index - columns;
+				const row = buttons.slice(0, columns);
+				for (let offset = 0; !target && offset < columns; offset++) {
+					target = [row[column - offset], row[column + offset]].find(button => button && !button.disabled);
+				}
+			} else {
+				const settings = [...menu.querySelectorAll<HTMLButtonElement>(':scope > :not(.ash-sheet-border-position) > button')];
+				target = event.key === 'ArrowUp' ? settings.at(-1) : settings[0];
+			}
+			if (!target) return;
+			event.preventDefault();
+			event.stopPropagation();
+			menu.classList.remove('pointer-navigation');
+			target.focus();
+		}));
+	}
+}
+
+export function sheetBorderMenu(editor: SheetEditorWidget, { horizontal, vertical }: { horizontal: boolean; vertical: boolean; }): ToolBarMenu {
+	const tool = editor.toolbar.borderTool;
+	const item = (mode: BorderMode, label: string, icon: Icon, enabled = true): IAction => ({
+		id: 'sheet.borders.' + mode, label, icon, class: 'ash-sheet-border-choice', tooltip: label, enabled, run: () => editor.setBorders(mode),
+	});
+	const colors = sheetColorActions('border', () => tool.stroke.color, color => { tool.stroke = color ? { ...tool.stroke, color } : { line: tool.stroke.line }; }, () => editor.customizeBorderColor());
+	const lines = borderLines.map((line): IAction => ({
+		id: 'sheet.borders.' + line, label: lineLabels[line], icon: Lxicon.remove, class: 'ash-sheet-line-preview ash-sheet-line-' + line,
+		enabled: true, tooltip: '', get checked() { return tool.stroke.line === line; },
+		run: () => { tool.stroke = { ...tool.stroke, line }; },
+	}));
+	return new ToolBarMenu('sheet.borders', label, [
+		{ id: 'sheet.gridlines', label: localize({ bundle: 'ash.artifacts', key: 'showGridlines' }, 'Show gridlines'), checked: editor.source.sheet.gridlines !== false, enabled: true, tooltip: '', run: () => editor.toggleGridlines() },
+		new Separator(),
+		new BorderSetting('color', tool, localize({ bundle: 'ash.artifacts', key: 'borderColor' }, 'Color'), colors),
+		new BorderSetting('line', tool, localize({ bundle: 'ash.artifacts', key: 'borderLineStyle' }, 'Line style'), lines),
+		new Separator(),
+		item('all', localize({ bundle: 'ash.artifacts', key: 'bordersAll' }, 'All borders'), bordersIcon),
+		item('inner', localize({ bundle: 'ash.artifacts', key: 'bordersInner' }, 'Inner borders'), Lxicon.borderInner, horizontal || vertical),
+		item('horizontal', localize({ bundle: 'ash.artifacts', key: 'bordersHorizontal' }, 'Horizontal borders'), Lxicon.borderHorizontal, horizontal),
+		item('vertical', localize({ bundle: 'ash.artifacts', key: 'bordersVertical' }, 'Vertical borders'), Lxicon.borderVertical, vertical),
+		item('outer', localize({ bundle: 'ash.artifacts', key: 'bordersOuter' }, 'Outer borders'), Lxicon.borderOuter),
+		item('left', cellFormatLabels.get(CellFormat.BorderLeft)!, Lxicon.borderLeft),
+		item('top', cellFormatLabels.get(CellFormat.BorderTop)!, Lxicon.borderTop),
+		item('right', cellFormatLabels.get(CellFormat.BorderRight)!, Lxicon.borderRight),
+		item('bottom', cellFormatLabels.get(CellFormat.BorderBottom)!, Lxicon.borderBottom),
+		item('clear', localize({ bundle: 'ash.artifacts', key: 'bordersClear' }, 'Clear borders'), Lxicon.borderClear),
+	], bordersIcon, { indicator: 'automatic' });
+}
+
+export function getFormatMenuItem(action: IAction, options: MenuActionViewItemOptions) {
+	if (action instanceof BorderSetting) return new BorderSettingItem(action, options);
+	if (action.class === 'ash-sheet-border-choice') return new BorderPositionItem(action, { ...options, checkmark: 'hidden' });
+	if (action instanceof SheetColorChoice) return new MenuActionViewItem(action, { ...options, checkedActionRepresentation: 'radio' });
+	if (!(action instanceof SubmenuAction)) return undefined;
+	const choices = action instanceof SheetValueMenu;
+	return new SubmenuMenuActionViewItem(action, {
+		...options,
+		submenuOptions: {
+			...options.submenuOptions,
+			submenuClassName: options.submenuOptions?.className,
+			submenuVerticalAlignment: 'bottom',
+			getCheckedActionsRepresentation: choices ? () => 'radio' : options.submenuOptions?.getCheckedActionsRepresentation,
+		},
+	});
 }

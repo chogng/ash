@@ -1,26 +1,33 @@
 import { GlobalPointerMoveMonitor, isPointerRelease } from '../../../../../base/browser/globalPointerMoveMonitor.js';
 import { StandardWheelEvent } from '../../../../../base/browser/mouseEvent.js';
 import type { CanvasEditorWidget } from '../widget/canvasEditorWidget.js';
-import type { CanvasDrawingController } from './canvasDrawingController.js';
+import type { ICanvasEditorContribution } from '../canvasEditorBrowser.js';
+import { FreehandStroke } from '../../../../../base/common/freehandStroke.js';
 import { addCanvasGradientStop, canvasGradientPosition, getCanvasPaint, moveCanvasGradientHandle, moveCanvasGradientStop, withCanvasPaint } from '../../common/model/canvasPaint.js';
 import { canvasEffects } from '../../common/model/canvasEffects.js';
-import { canvasWidthPointAt, canvasWidthLocation, nearestCanvasWidthLocation, snapCanvasWidthPosition, supportsCanvasVariableWidth } from '../../common/model/canvasVariableWidth.js';
+import { canvasWidthPointAt, canvasWidthLocation, nearestCanvasWidthLocation, snapCanvasWidthPosition, supportsCanvasVariableWidth } from '../../common/model/canvasVectorStroke.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
-import { connectCanvasNetwork, canvasNetworkRegionAt, moveCanvasNetworkVertices, moveCanvasNetworkHandle, paintCanvasNetworkFromPath, splitCanvasNetworkEdge, toCanvasVectorNetwork, withCanvasVectorNetwork } from '../../common/model/canvasVectorNetwork.js';
-import { getCanvasNetworkIntersections, getCanvasVectorContours, isCanvasVectorGeometryReady, loadCanvasVectorGeometry } from '../rendering/canvasVectorGeometry.js';
-import { intersectCanvasNetwork, mergeCanvasNetworkVertices } from '../../common/model/canvasVectorTopology.js';
+import { connectCanvasNetwork, canvasNetworkRegionAt, moveCanvasNetworkVertices, moveCanvasNetworkHandle, splitCanvasNetworkEdge, toCanvasVectorNetwork, withCanvasVectorNetwork } from '../../common/model/canvasVectorNetwork.js';
+import { getCanvasNetworkIntersections, intersectCanvasPath, getCanvasVectorContours, isCanvasVectorGeometryReady, loadCanvasVectorGeometry } from '../rendering/canvasVectorGeometry.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { localize } from '../../../../../nls.js';
-import { canvasPathContours, canvasPathEditingContours, nearestCanvasPathSegment, moveCanvasPathNode, withCanvasPathContours } from '../../common/model/canvasVector.js';
+import { canvasPathGeometry, canvasNodeOffset, canvasPathContours, canvasPathEditingContours, nearestCanvasPathSegment, moveCanvasPathNode, withCanvasPathContours } from '../../common/model/canvasVector.js';
 import { addDisposableListener } from '../../../../../base/browser/dom.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { type CanvasViewport, canvasBounds, cubicBezierPoint, resizeCanvasFrame, toCanvasLocal, type CanvasFrame, type CanvasPoint } from '../../common/canvasGeometry.js';
+import { canvasParentDelta } from '../../common/model/canvasShapes.js';
+import { type CanvasViewport, canvasBounds, canvasPointFromCenter, canvasPointBounds, snapCanvasAngle, cubicBezierPoint, resizeCanvasFrame, toCanvasLocal, type CanvasFrame, type CanvasPoint } from '../../common/canvasGeometry.js';
 import { scaleObject } from '../../common/commands/documentCommands.js';
-import type { CanvasShape } from '../../common/model/canvasDocument.js';
+import type { CanvasPathNode, CanvasShape } from '../../common/model/canvasDocument.js';
 import { withManualCanvasSize } from '../../common/model/layout.js';
-import { CanvasTool } from '../../common/canvasKinds.js';
+import { CanvasEditorMode, CanvasTool } from '../../common/canvasKinds.js';
 
 type PathHandle = { readonly edge?: number; readonly contourIndex: number; readonly nodeIndex: number; readonly point: 'anchor' | 'incoming' | 'outgoing'; };
+type Drawing = { shape: CanvasShape; } & (
+	| { kind: 'pen'; nodes: CanvasPathNode[]; }
+	| { kind: 'freehand'; stroke: FreehandStroke; }
+	| { kind: 'shape'; start: CanvasPoint; }
+);
+
 interface ShapeGesture {
 	readonly start: CanvasPoint;
 	readonly shapes: readonly CanvasShape[];
@@ -60,12 +67,12 @@ export class CanvasEditorInputController extends Disposable {
 	private readonly commands;
 	private readonly workingCopy;
 	private gesture: ShapeGesture | undefined;
-	private isDrawing = false;
+	private drawing?: Drawing;
 	private penVertex: { id: string; index: number; } | undefined;
 	private connecting = false;
 	public selectionRect: { x: number; y: number; width: number; height: number; } | undefined;
 
-	constructor(private readonly editor: CanvasEditorWidget, private readonly camera: CanvasViewport, private readonly drawing: CanvasDrawingController) {
+	constructor(private readonly editor: CanvasEditorWidget, private readonly camera: CanvasViewport, private readonly tools?: ICanvasEditorContribution) {
 		super();
 		const { canvasDomNode, workingCopy, commands, selection } = editor;
 		this.workingCopy = workingCopy;
@@ -89,7 +96,7 @@ export class CanvasEditorInputController extends Disposable {
 			this.selection.selectWidth(point.id); editor.domNode.focus(); editor.render();
 		}));
 		this._register(addDisposableListener(canvasDomNode, 'dblclick', event => {
-			if (this.drawing.complete()) { event.preventDefault(); return; }
+			if (this.drawing?.kind === 'pen') { this.finishDrawing(); event.preventDefault(); return; }
 			const shape = editor.hitTest(editor.toDesignPoint(event), true);
 			if (shape?.locked) return;
 			if (shape?.kind === 'text') { event.preventDefault(); editor.editText(shape.id); }
@@ -97,13 +104,16 @@ export class CanvasEditorInputController extends Disposable {
 		}));
 		this._register(addDisposableListener(editor.domNode, 'keydown', (event: KeyboardEvent) => {
 			if (event.target === editor.domNode && this.penVertex && ['Escape', 'Enter'].includes(event.key)) { this.penVertex = undefined; event.preventDefault(); event.stopImmediatePropagation(); return; }
-			if (event.target !== editor.domNode || !this.drawing.preview) { return; }
-			if (event.key === 'Escape') { if (!this.drawing.complete()) { this.cancelGesture(); } event.preventDefault(); }
-			else if (event.key === 'Enter' && this.drawing.complete()) { event.preventDefault(); }
+			if (event.target !== editor.domNode || !this.drawing) return;
+			if (this.drawing.kind === 'pen' && (event.key === 'Escape' || event.key === 'Enter')) this.finishDrawing();
+			else if (event.key === 'Escape') this.cancelGesture();
+			else return;
+			event.preventDefault();
 		}));
 	}
 
 	public get isGesturing(): boolean { return this.monitor.isMonitoring(); }
+	public get draft(): CanvasShape | undefined { return this.drawing?.shape; }
 	public get preview(): readonly CanvasShape[] { return this.gesture?.preview ?? []; }
 	private get selectedShapes(): readonly CanvasShape[] { return this.selection.shapes; }
 	private get selectedShape(): CanvasShape | undefined { return this.selection.singleShape; }
@@ -112,7 +122,7 @@ export class CanvasEditorInputController extends Disposable {
 	private handleWheel(event: WheelEvent): void {
 		const wheel = new StandardWheelEvent(event);
 		const zoom = wheel.ctrlKey || wheel.metaKey;
-		if (this.isGesturing || this.drawing.preview || this.editor.handlePageWheel(wheel, zoom)) { wheel.stop(); return; }
+		if (this.isGesturing || this.drawing || this.editor.handlePageWheel(wheel, zoom)) { wheel.stop(); return; }
 		if (zoom) this.camera.zoomAt(this.editor.toViewportPoint(event), Math.exp(-wheel.deltaY * WHEEL_ZOOM_SENSITIVITY));
 		else if (wheel.shiftKey && !wheel.deltaX && this.editor.currentPage) this.camera.panBy(-wheel.deltaY, 0);
 		else this.camera.panBy(-wheel.deltaX, -wheel.deltaY);
@@ -161,7 +171,7 @@ export class CanvasEditorInputController extends Disposable {
 		try {
 			await loadCanvasVectorGeometry();
 			if (this.isDisposed || version !== this.workingCopy.model.version || this.selectedShape?.id !== before.id) { return; }
-			const network = after.network!, result = intersectCanvasNetwork(network, getCanvasNetworkIntersections(network, after.width, after.height), toCanvasVectorNetwork(before));
+			const result = intersectCanvasPath(before, after.network);
 			const continuation = this.penVertex;
 			this.commands.vector.update(withCanvasVectorNetwork(after, result.network)); this.selection.selectNode(0, result.vertices.get(selected) ?? selected);
 			if (continuation?.id === after.id) { this.penVertex = { id: after.id, index: result.vertices.get(continuation.index) ?? continuation.index }; }
@@ -179,8 +189,8 @@ export class CanvasEditorInputController extends Disposable {
 				return { hit, point, distance: Math.hypot((point.x - anchor.x) * path.width, (point.y - anchor.y) * path.height) };
 			}).filter(hit => hit.distance <= tolerance).sort((a, b) => a.distance - b.distance);
 			if (hits.length) {
-				const point = hits[0].point, result = intersectCanvasNetwork(network, hits.filter(hit => Math.hypot((hit.point.x - point.x) * path.width, (hit.point.y - point.y) * path.height) < 1e-5).map(hit => hit.hit));
-				this.commands.vector.update(withCanvasVectorNetwork(path, path.network ? result.network : paintCanvasNetworkFromPath(path, result.network)));
+				const point = hits[0].point, result = intersectCanvasPath(path, network, hits.filter(hit => Math.hypot((hit.point.x - point.x) * path.width, (hit.point.y - point.y) * path.height) < 1e-5).map(hit => hit.hit));
+				this.commands.vector.update(withCanvasVectorNetwork(path, result.network));
 				this.selection.selectNode(0, result.network.vertices.findIndex(vertex => Math.hypot((vertex.x - point.x) * path.width, (vertex.y - point.y) * path.height) < 1e-5));
 				status(localize('sessions.design.networkIntersectionInserted', 'Inserted a shared intersection node.'));
 			} else {
@@ -292,10 +302,7 @@ export class CanvasEditorInputController extends Disposable {
 			} else if (nearest && active === undefined) {
 				void this.insertAtCrossing(path, anchor, tolerance / scale, nearest);
 			} else {
-				let start = active;
-				if (start === undefined) {
-					start = path.network ? this.selection.nodeIndex : canvasPathContours(path).slice(0, this.selection.contourIndex).reduce((sum, contour) => sum + contour.nodes.length, 0) + this.selection.nodeIndex;
-				}
+				const start = active ?? canvasNodeOffset(path, this.selection.contourIndex) + this.selection.nodeIndex;
 				let end: number | CanvasPoint = anchor;
 				if (nearest) {
 					const edge = path.network ? nearest.contour : canvasPathContours(path).slice(0, nearest.contour).reduce((sum, contour) => sum + contour.nodes.length - (contour.closed ? 0 : 1), 0) + nearest.segment;
@@ -313,9 +320,9 @@ export class CanvasEditorInputController extends Disposable {
 			}
 			this.editor.render(); return CanvasPointerAction.Handled;
 		}
-		if (event.button === 0 && !this.selection.paintingVector && this.drawing.begin(world, { shift: event.shiftKey, alt: event.altKey, tolerance: 8 / this.camera.scale })) {
-			this.isDrawing = this.drawing.preview !== undefined;
-			return this.isDrawing ? CanvasPointerAction.Edit : CanvasPointerAction.Handled;
+		const tool = this.editor.currentTool;
+		if (event.button === 0 && !this.selection.paintingVector && this.editor.interaction === 'edit' && tool !== CanvasTool.Select && tool !== CanvasTool.Hand) {
+			return this.beginDrawing(world, event.shiftKey, tool);
 		}
 		const target = event.target as Element;
 		const path = this.selectedShape;
@@ -334,9 +341,8 @@ export class CanvasEditorInputController extends Disposable {
 			const placed = this.workingCopy.model.getShapeEntry(path.id)!.world;
 			const local = toCanvasLocal(placed, world), region = canvasNetworkRegionAt(path.network, { x: local.x / placed.width, y: local.y / placed.height });
 			if (region && !target.classList.contains('ash-sessions-design-path-handle')) {
-				const unfilledRegions = new Set(path.network.unfilledRegions);
-				if (region.filled) { unfilledRegions.add(region.key); } else { unfilledRegions.delete(region.key); }
-				this.commands.vector.update(withCanvasVectorNetwork(path, { ...path.network, unfilledRegions: [...unfilledRegions] })); return CanvasPointerAction.Handled;
+				this.commands.vector.setRegionFilled(path, region.key, !region.filled);
+				return CanvasPointerAction.Handled;
 			}
 		}
 		if (this.editor.interaction === 'edit' && this.editor.currentTool === CanvasTool.Select && event.button === 0 && target.classList.contains('ash-sessions-design-path-handle') && path?.kind === 'path' && !this.commands.components.isInstanceChild(path.id)) {
@@ -377,8 +383,82 @@ export class CanvasEditorInputController extends Disposable {
 		return shape ? CanvasPointerAction.Move : page ? CanvasPointerAction.Handled : CanvasPointerAction.Pan;
 	}
 
+	/** Only the pen draft survives a pointer release. Every drawing commits at most once. */
+	private beginDrawing(point: CanvasPoint, shift: boolean, tool: CanvasTool): CanvasPointerAction {
+		const bounds = { ...point, width: 1, height: 1 };
+		if (tool === CanvasTool.Pen) {
+			const pen = this.drawing?.kind === 'pen' ? this.drawing : undefined;
+			const nodes = pen?.nodes ?? [];
+			if (nodes.length >= 2 && Math.hypot(point.x - nodes[0].x, point.y - nodes[0].y) <= 8 / this.camera.scale) {
+				this.finishDrawing(true);
+				return CanvasPointerAction.Handled;
+			}
+			if (shift && nodes.length) point = snapCanvasAngle(nodes.at(-1)!, point);
+			const stroke = this.editor.currentMode === CanvasEditorMode.Draw ? new FreehandStroke(point) : undefined;
+			if (!stroke) nodes.push({ ...point, incoming: point, outgoing: point });
+			const shape = this.draftPath(stroke?.points ?? nodes, pen?.shape.id);
+			this.drawing = stroke ? { kind: 'freehand', stroke, shape } : { kind: 'pen', nodes, shape };
+		} else {
+			const base = { id: generateUuid(), ...bounds, rotation: 0, fill: '#808080' };
+			const shape: CanvasShape = tool === CanvasTool.Text
+				? { ...base, kind: 'text', text: localize('sessions.design.text', 'Text'), fontSize: 24, textAutoResize: 'width' }
+				: this.tools?.createShape?.(bounds, tool === CanvasTool.Ellipse ? 'ellipse' : undefined)
+				?? { ...base, kind: tool === CanvasTool.Rectangle ? 'rectangle' : 'ellipse' };
+			this.drawing = { kind: 'shape', start: point, shape };
+		}
+		this.editor.renderShapes();
+		return CanvasPointerAction.Edit;
+	}
+
+	private draftPath(points: readonly (CanvasPoint | CanvasPathNode)[], id = generateUuid()): CanvasShape {
+		const geometry = canvasPathGeometry(points);
+		if (geometry.nodes.length === 1) geometry.nodes.push(geometry.nodes[0]);
+		return { id, kind: 'path', ...geometry, fill: '#808080', strokeWidth: 2, closed: false };
+	}
+
+	private updateDrawing({ world, event }: CanvasPointerInput, draft: Drawing): void {
+		if (draft.kind === 'freehand') {
+			if (!draft.stroke.append(world)) return;
+			draft.shape = this.draftPath(draft.stroke.points, draft.shape.id);
+		} else if (draft.kind === 'pen') {
+			const node = draft.nodes.at(-1)!;
+			const outgoing = event.shiftKey ? snapCanvasAngle(node, world) : world;
+			const incoming = event.altKey ? node.incoming : { x: 2 * node.x - outgoing.x, y: 2 * node.y - outgoing.y };
+			draft.nodes[draft.nodes.length - 1] = { ...node, incoming, outgoing, mirroring: event.altKey ? 'none' : 'angle-length' };
+			draft.shape = this.draftPath(draft.nodes, draft.shape.id);
+		} else {
+			const { start, shape } = draft;
+			const bounds = canvasPointBounds([start, world], 1);
+			if (shape.kind === 'text') {
+				const resize = Math.hypot(world.x - start.x, world.y - start.y) > 3;
+				draft.shape = { ...shape, ...bounds, textAutoResize: resize ? 'none' : shape.textAutoResize };
+			} else {
+				draft.shape = this.tools?.createShape?.(bounds, this.editor.currentTool === CanvasTool.Ellipse ? 'ellipse' : undefined, { start, end: world })
+					?? { ...shape, ...bounds };
+			}
+		}
+		this.editor.renderShapes();
+	}
+
+	private finishDrawing(close = false): void {
+		const draft = this.drawing;
+		if (!draft) return;
+		this.drawing = undefined;
+		this.monitor.stopMonitoring(false);
+		if ((draft.kind === 'pen' && draft.nodes.length < 2) || (draft.kind === 'freehand' && draft.stroke.points.length < 2)) {
+			this.editor.renderShapes();
+			return;
+		}
+		const shape = close && draft.shape.kind === 'path' ? { ...draft.shape, closed: true } : draft.shape;
+		const created = shape.kind === 'text' && this.tools?.createText ? this.tools.createText(shape) : shape;
+		this.commands.insertShape(created);
+		if (draft.kind === 'shape' && (shape.kind === 'text' ? this.tools?.createText : this.tools?.createShape)) this.editor.setTool(CanvasTool.Select);
+		this.editor.selectShape(created.id);
+		if (created.kind === 'text') this.editor.text.edit(created.id);
+	}
+
 	private update(input: CanvasPointerInput): void {
-		if (this.isDrawing) { this.drawing.update(input.world, { shift: input.event.shiftKey, alt: input.event.altKey }); return; }
+		if (this.drawing) { this.updateDrawing(input, this.drawing); return; }
 		const gesture = this.gesture!;
 		const path = gesture.shapes[0];
 		if (gesture.multiResize && gesture.resize) {
@@ -404,9 +484,7 @@ export class CanvasEditorInputController extends Disposable {
 			}
 			if (input.event.shiftKey && handle.point !== 'axis') {
 				const fixed = progressive[handle.point === 'start' ? 'end' : 'start'], moving = progressive[handle.point];
-				const dx = (moving.x - fixed.x) * placed.width, dy = (moving.y - fixed.y) * placed.height;
-				const distance = Math.hypot(dx, dy), angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * Math.PI / 4;
-				progressive[handle.point] = { x: fixed.x + Math.cos(angle) * distance / placed.width, y: fixed.y + Math.sin(angle) * distance / placed.height };
+				progressive[handle.point] = snapCanvasAngle(fixed, moving, placed);
 			}
 			gesture.preview = [{ ...path, effects: effects.map(value => value.id === effect.id ? { ...effect, progressive } : value) }];
 			this.editor.render();
@@ -418,18 +496,14 @@ export class CanvasEditorInputController extends Disposable {
 			if (!paint || paint.type === 'solid') return;
 			const placed = this.workingCopy.model.getShapeEntry(path.id)!.world;
 			const local = toCanvasLocal(placed, input.world);
-			const position = { x: local.x / placed.width, y: local.y / placed.height };
+			let position = { x: local.x / placed.width, y: local.y / placed.height };
 			let next;
 			if (handle.stopId) {
 				const fraction = canvasGradientPosition(paint, position);
 				next = moveCanvasGradientStop(paint, handle.stopId, input.event.ctrlKey ? fraction : Math.round(fraction * 100) / 100);
 			} else if (handle.index !== undefined) {
 				if (input.event.shiftKey && handle.index !== 0) {
-					const origin = paint.handles[0];
-					const dx = (position.x - origin.x) * placed.width, dy = (position.y - origin.y) * placed.height;
-					const length = Math.hypot(dx, dy), angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 12)) * Math.PI / 12;
-					position.x = origin.x + Math.cos(angle) * length / placed.width;
-					position.y = origin.y + Math.sin(angle) * length / placed.height;
+					position = snapCanvasAngle(paint.handles[0], position, placed, Math.PI / 12);
 				}
 				next = moveCanvasGradientHandle(paint, handle.index, position, true);
 			}
@@ -459,10 +533,8 @@ export class CanvasEditorInputController extends Disposable {
 			const placed = this.workingCopy.model.getShapeEntry(path.id)!.world;
 			const x = Math.min(gesture.start.x, input.world.x), y = Math.min(gesture.start.y, input.world.y), width = Math.abs(input.world.x - gesture.start.x), height = Math.abs(input.world.y - gesture.start.y);
 			this.selectionRect = { x, y, width, height }; this.selection.nodeIndices.clear();
-			const angle = placed.rotation * Math.PI / 180;
 			for (const [index, node] of canvasPathEditingContours(path)[this.selection.contourIndex]?.nodes.entries() ?? []) {
-				const dx = (node.x - .5) * placed.width, dy = (node.y - .5) * placed.height;
-				const px = placed.x + placed.width / 2 + dx * Math.cos(angle) - dy * Math.sin(angle), py = placed.y + placed.height / 2 + dx * Math.sin(angle) + dy * Math.cos(angle);
+				const { x: px, y: py } = canvasPointFromCenter(placed, (node.x - .5) * placed.width, (node.y - .5) * placed.height);
 				if (px >= x && px <= x + width && py >= y && py <= y + height) { this.selection.nodeIndices.add(index); }
 			}
 		} else if (gesture.handle && path.kind === 'path') {
@@ -472,15 +544,24 @@ export class CanvasEditorInputController extends Disposable {
 			const handle = gesture.handle, contours = canvasPathEditingContours(path), contour = contours[handle.contourIndex], anchor = contour.nodes[handle.nodeIndex];
 			gesture.mergeTarget = undefined;
 			if (handle.point === 'anchor' && this.selection.nodeIndices.size === 1 && !input.event.altKey) {
-				const network = toCanvasVectorNetwork(path), offset = path.network ? 0 : contours.slice(0, handle.contourIndex).reduce((sum, contour) => sum + contour.nodes.length, 0);
-				const target = network.vertices.map((vertex, index) => ({ vertex, index, distance: Math.hypot((vertex.x - position.x) * placed.width, (vertex.y - position.y) * placed.height) })).filter(item => item.index !== offset + handle.nodeIndex && item.distance <= 8 / this.camera.scale).sort((a, b) => a.distance - b.distance)[0];
-				if (target) { gesture.mergeTarget = target.index; position = target.vertex; }
+				// Dragging only needs anchors. Delay network conversion and region painting until the drop.
+				let nearest = 8 / this.camera.scale, index = 0;
+				let target: CanvasPoint | undefined;
+				const source = canvasNodeOffset(path, handle.contourIndex) + handle.nodeIndex;
+				for (const item of contours) {
+					for (const vertex of item.nodes) {
+						const distance = Math.hypot((vertex.x - position.x) * placed.width, (vertex.y - position.y) * placed.height);
+						if (index !== source && (distance < nearest || !target && distance === nearest)) {
+							gesture.mergeTarget = index;
+							target = vertex;
+							nearest = distance;
+						}
+						index++;
+					}
+				}
+				if (target) position = target;
 			}
-			if (input.event.shiftKey) {
-				const dx = (position.x - anchor.x) * path.width, dy = (position.y - anchor.y) * path.height;
-				const angle = Math.round(Math.atan2(dy, dx) / (Math.PI / 4)) * Math.PI / 4, length = Math.hypot(dx, dy);
-				position = { x: anchor.x + Math.cos(angle) * length / path.width, y: anchor.y + Math.sin(angle) * length / path.height };
-			}
+			if (input.event.shiftKey) position = snapCanvasAngle(anchor, position, path);
 			if (path.network) {
 				if (gesture.penVertex !== undefined) { position = { x: 2 * anchor.x - position.x, y: 2 * anchor.y - position.y }; }
 				const network = handle.point === 'anchor' ? moveCanvasNetworkVertices(path.network, this.selection.nodeIndices, position.x - anchor.x, position.y - anchor.y) : moveCanvasNetworkHandle(path.network, handle.edge!, handle.point, position, path.width, path.height, input.event.altKey);
@@ -492,13 +573,9 @@ export class CanvasEditorInputController extends Disposable {
 			});
 			gesture.preview = [withCanvasPathContours(path, contours.map((value, index) => index === handle.contourIndex ? { ...value, nodes } : value))];
 		} else {
-			const entries = this.workingCopy.model.shapeEntries;
 			gesture.preview = gesture.shapes.map(shape => {
-				const entry = entries.find(entry => entry.shape.id === shape.id)!;
-				const angle = (entry.world.rotation - shape.rotation) * Math.PI / 180;
-				const dx = (input.point.x - gesture.start.x) / this.camera.scale / entry.parentScale;
-				const dy = (input.point.y - gesture.start.y) / this.camera.scale / entry.parentScale;
-				const delta = { x: dx * Math.cos(angle) + dy * Math.sin(angle), y: dy * Math.cos(angle) - dx * Math.sin(angle) };
+				const entry = this.workingCopy.model.getShapeEntry(shape.id)!;
+				const delta = canvasParentDelta(entry, { x: (input.point.x - gesture.start.x) / this.camera.scale, y: (input.point.y - gesture.start.y) / this.camera.scale });
 				if (gesture.resize) {
 					// Groups (including tables) store a single scale for all children.
 					const bounds = resizeCanvasFrame(shape, gesture.resize, delta, input.event.shiftKey || shape.kind === 'group');
@@ -512,10 +589,9 @@ export class CanvasEditorInputController extends Disposable {
 	}
 
 	private end(input: CanvasPointerInput): void {
-		if (this.isDrawing) {
-			this.drawing.update(input.world, { shift: input.event.shiftKey, alt: input.event.altKey });
-			this.isDrawing = false;
-			this.drawing.end();
+		if (this.drawing) {
+			this.updateDrawing(input, this.drawing);
+			if (this.drawing?.kind !== 'pen') this.finishDrawing();
 			return;
 		}
 		const gesture = this.gesture!;
@@ -524,10 +600,8 @@ export class CanvasEditorInputController extends Disposable {
 			if (gesture.penVertex !== undefined) { this.selection.selectNode(0, gesture.penVertex); }
 			const path = gesture.preview[0];
 			if (gesture.mergeTarget !== undefined && gesture.handle && path.kind === 'path') {
-				const offset = path.network ? 0 : canvasPathContours(path).slice(0, gesture.handle.contourIndex).reduce((sum, contour) => sum + contour.nodes.length, 0);
-				const result = mergeCanvasNetworkVertices(toCanvasVectorNetwork(path), new Set([offset + gesture.handle.nodeIndex, gesture.mergeTarget]), gesture.mergeTarget);
-				if (result.network.edges.length) { this.commands.vector.update(withCanvasVectorNetwork(path, result.network)); this.selection.selectNode(0, result.vertices.get(gesture.mergeTarget)!); }
-				else { this.commands.removeShapes(new Set([path.id])); }
+				const index = this.commands.vector.mergeNodes(path, gesture.handle.contourIndex, new Set([gesture.handle.nodeIndex]), gesture.mergeTarget);
+				this.selection.selectNode(0, index);
 				status(localize('sessions.design.networkNodesMerged', 'Nodes merged. Undo restores the separate nodes.'));
 			} else if (gesture.connectionSource && path.kind === 'path') { void this.commitConnection(gesture.connectionSource, path, gesture.penVertex!); }
 			else { this.commands.updateShapes(gesture.preview); }
@@ -544,10 +618,10 @@ export class CanvasEditorInputController extends Disposable {
 	public cancelGesture(): void {
 		this.monitor.stopMonitoring(false);
 		this.editor.canvasDomNode.classList.remove('panning', 'moving');
-		this.isDrawing = false; this.penVertex = undefined;
-		const hadGesture = this.gesture !== undefined;
+		this.penVertex = undefined;
+		const hadGesture = !!(this.gesture || this.drawing);
 		this.clearGesture();
-		this.drawing.cancel();
-		if (hadGesture && !this.isDisposed) { this.editor.render(); }
+		this.drawing = undefined;
+		if (hadGesture && !this.isDisposed) this.editor.render();
 	}
 }

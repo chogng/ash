@@ -1,7 +1,6 @@
 import { isRecord } from '../../../../base/common/types.js';
 import { growTable, type InputChanges } from './sheetCells.js';
-import { isVolatile } from './sheetFormula.js';
-import { filledFormula, type FormulaTemplate, type SheetOpening, type TemplateColumns } from './sheetTemplates.js';
+import { isVolatile, filledFormula, type FormulaTemplate, type SheetOpening, type TemplateColumns } from './sheetFill.js';
 import { isTableRows as isSheetRows, maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
 import { isWorkbook, type Workbook, type Worksheet } from './worksheet.js';
 

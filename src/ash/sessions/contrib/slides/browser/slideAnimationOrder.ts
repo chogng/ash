@@ -6,7 +6,7 @@ import { localize } from '../../../../nls.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { WorkbenchList } from '../../../../platform/list/browser/listService.js';
 import { defaultListStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { layerName } from '../../canvasEditor/browser/canvasLayersView.js';
+import { layerName } from '../../canvasEditor/common/model/canvasShapes.js';
 import { motionCue, type SlideAnimationRow, type SlideDrop } from '../common/slideAnimation.js';
 
 export const maxTime = 120000;

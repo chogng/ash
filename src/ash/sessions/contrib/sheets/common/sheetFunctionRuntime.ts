@@ -245,8 +245,7 @@ function resolve(name: string): Calculation | undefined {
 	return typeof implementation === 'function' ? implementation as Calculation : undefined;
 }
 
-const calculations = new Map(functionGroups.flatMap(group => group.items.map(({ name, signature }) => {
-	const parameters = signature.slice(name.length + 1, -1).split(', ').filter(Boolean);
+const calculations = new Map(functionGroups.flatMap(group => group.items.map(({ name, parameters }) => {
 	const min = parameters.filter(arg => !arg.startsWith('[') && arg !== '…').length;
 	const max = parameters.includes('…') ? Infinity : parameters.length;
 	return [name, { run: resolve(name), min, max }] as const;

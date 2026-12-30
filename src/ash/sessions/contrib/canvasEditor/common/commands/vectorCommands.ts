@@ -1,14 +1,13 @@
-import { moveCanvasNetworkVertices, removeCanvasNetworkVertices, splitCanvasNetworkEdge, toCanvasVectorNetwork, withCanvasVectorNetwork } from '../model/canvasVectorNetwork.js';
-import { mergeCanvasNetworkVertices, simplifyCanvasNetwork } from '../model/canvasVectorTopology.js';
-import type { CanvasModel } from '../model/canvasModel.js';
+import { moveCanvasNetworkVertices, removeCanvasNetworkVertices, splitCanvasNetworkEdge, toCanvasVectorNetwork, withCanvasVectorNetwork, mergeCanvasNetworkVertices, simplifyCanvasNetwork } from '../model/canvasVectorNetwork.js';
+import type { DocumentCommands } from './documentCommands.js';
 import type { CanvasPathNode, CanvasShape } from '../model/canvasDocument.js';
-import type { CanvasEndpoint } from '../model/canvasShapes.js';
-import { canvasWidthLocation, nearestCanvasWidthLocation, supportsCanvasVariableWidth } from '../model/canvasVariableWidth.js';
-import { canvasPathContours, canvasShapeContours, splitCanvasPathSegment, withCanvasPathContours, type CanvasPath, type CanvasPathContour } from '../model/canvasVector.js';
+import { reverseCanvasNodes, type CanvasEndpoint } from '../model/canvasShapes.js';
+import { canvasWidthLocation, nearestCanvasWidthLocation, supportsCanvasVariableWidth } from '../model/canvasVectorStroke.js';
+import { canvasNodeOffset, canvasPathContours, canvasShapeContours, splitCanvasPathSegment, withCanvasPathContours, type CanvasPath, type CanvasPathContour } from '../model/canvasVector.js';
 
 /** Path topology edits commit once, preserving the layer identity and its component override boundary. */
 export class VectorCommands {
-	constructor(private readonly model: CanvasModel) { }
+	constructor(private readonly document: DocumentCommands) { }
 	public replace(shape: CanvasShape, contours: readonly CanvasPathContour[], outline = false): void {
 		if (!contours.length) { return; }
 		this.update(flattenCanvasVector(shape, contours, outline));
@@ -18,7 +17,7 @@ export class VectorCommands {
 		if (shape.kind === 'rectangle' || shape.kind === 'ellipse') { this.replace(shape, canvasShapeContours(shape)); }
 	}
 	public update(path: CanvasPath): void {
-		const before = this.model.getShapeEntry(path.id)?.shape;
+		const before = this.document.model.getShapeEntry(path.id)?.shape;
 		if (path.widthPoints?.length && !supportsCanvasVariableWidth(path)) { path = { ...path, widthPoints: undefined }; }
 		else if (before?.kind === 'path' && before.widthPoints?.length && path.widthPoints === before.widthPoints) {
 			// Topology changes can reorder contours. Keep width points at their geometric positions on the new path.
@@ -32,7 +31,7 @@ export class VectorCommands {
 			const clean = <T extends { readonly endpoint?: CanvasEndpoint; }>(node: T): T => node.endpoint?.includes('arrow') || node.endpoint === 'reverse-triangle' ? { ...node, endpoint: undefined } : node;
 			path = { ...path, strokeAlignment: 'center', nodes: path.nodes.map(clean), ...(path.subpaths ? { subpaths: path.subpaths.map(contour => ({ ...contour, nodes: contour.nodes.map(clean) })) } : {}), ...(path.network ? { network: { ...path.network, vertices: path.network.vertices.map(clean) } } : {}) };
 		}
-		this.model.replaceShape(path);
+		this.document.model.replaceShape(path);
 	}
 	public setEndpoints(path: CanvasPath, endpoints: readonly { contour: number; index: number; }[], style: CanvasEndpoint | undefined): void {
 		const selected = (ci: number, index: number) => endpoints.some(endpoint => endpoint.contour === ci && endpoint.index === index);
@@ -41,16 +40,26 @@ export class VectorCommands {
 		else { this.update(withCanvasPathContours(edit, canvasPathContours(edit).map((contour, ci) => ({ ...contour, nodes: contour.nodes.map((node, index) => selected(ci, index) ? { ...node, endpoint: style } : node) })))); }
 	}
 
-	public mergeNodes(path: CanvasPath, contour: number, indices: ReadonlySet<number>): number {
-		const offset = path.network ? 0 : canvasPathContours(path).slice(0, contour).reduce((sum, value) => sum + value.nodes.length, 0);
+	public setRegionFilled(path: CanvasPath, key: string, filled: boolean): void {
+		if (!path.network) return;
+		const unfilledRegions = new Set(path.network.unfilledRegions);
+		if (filled) unfilledRegions.delete(key);
+		else unfilledRegions.add(key);
+		this.update(withCanvasVectorNetwork(path, { ...path.network, unfilledRegions: [...unfilledRegions] }));
+	}
+
+	/** The drag target is already in network coordinates and may belong to a different contour. */
+	public mergeNodes(path: CanvasPath, contour: number, indices: ReadonlySet<number>, target?: number): number {
+		const offset = canvasNodeOffset(path, contour);
 		const selected = new Set([...indices].map(index => index + offset));
-		const result = mergeCanvasNetworkVertices(toCanvasVectorNetwork(path), selected);
+		if (target !== undefined) selected.add(target);
+		const result = mergeCanvasNetworkVertices(toCanvasVectorNetwork(path), selected, target);
 		if (result.network.edges.length) { this.update(withCanvasVectorNetwork(path, result.network)); }
-		else { this.removeNodes(path, contour, new Set((path.network?.vertices ?? canvasPathContours(path)[contour]?.nodes ?? []).map((_, i) => i))); }
+		else this.document.removeShapes(new Set([path.id]));
 		return result.vertices.get([...selected][0]) ?? 0;
 	}
 	public healNodes(path: CanvasPath, contour: number, indices: ReadonlySet<number>): void {
-		const offset = path.network ? 0 : canvasPathContours(path).slice(0, contour).reduce((sum, value) => sum + value.nodes.length, 0);
+		const offset = canvasNodeOffset(path, contour);
 		const network = toCanvasVectorNetwork(path), result = simplifyCanvasNetwork(network, path.width, path.height, 1, new Set([...indices].map(index => index + offset)));
 		if (result.network !== network) { this.update(withCanvasVectorNetwork(path, result.network)); }
 	}
@@ -78,19 +87,11 @@ export class VectorCommands {
 			return nodes.length >= 2 ? [{ ...value, nodes }] : [];
 		});
 		if (contours.length) { this.update(withCanvasPathContours(path, contours)); }
-		else {
-			const remove = (shapes: readonly CanvasShape[]): readonly CanvasShape[] => shapes.flatMap<CanvasShape>(shape => {
-				if (shape.id === path.id) { return []; }
-				if (shape.kind !== 'group' && shape.kind !== 'frame') { return [shape]; }
-				const children = remove(shape.children);
-				return shape.kind === 'group' && !children.length ? [] : [{ ...shape, children }];
-			});
-			this.model.applyEdit(remove(this.model.value.shapes));
-		}
+		else this.document.removeShapes(new Set([path.id]));
 	}
 	public reverse(path: CanvasPath, contour: number): void {
 		if (path.network) { this.update(withCanvasVectorNetwork(path, { ...path.network, edges: path.network.edges.map(edge => ({ ...edge, start: edge.end, end: edge.start, incoming: edge.outgoing, outgoing: edge.incoming })) })); return; }
-		const reversed = withCanvasPathContours(path, canvasPathContours(path).map((value, i) => i === contour ? { ...value, nodes: value.nodes.slice().reverse().map(node => ({ ...node, incoming: node.outgoing, outgoing: node.incoming })) } : value));
+		const reversed = withCanvasPathContours(path, canvasPathContours(path).map((value, i) => i === contour ? { ...value, nodes: reverseCanvasNodes(value.nodes) } : value));
 		this.update(remapWidthPoints(path, reversed));
 	}
 	public cut(path: CanvasPath, contour: number, index: number): void {
@@ -116,9 +117,8 @@ export class VectorCommands {
 		const contours = canvasPathContours(path), a = contours[first], b = contours[second];
 		if (!a || !b || a.closed || b.closed) { return; }
 		if (first === second) { this.editContour(path, first, value => ({ ...value, closed: true })); return; }
-		const reverse = (nodes: readonly CanvasPathNode[]) => nodes.slice().reverse().map(node => ({ ...node, incoming: node.outgoing, outgoing: node.incoming }));
 		const pairs = [a.nodes.length - 1, 0].flatMap(ai => [0, b.nodes.length - 1].map(bi => ({ ai, bi, distance: Math.hypot((a.nodes[ai].x - b.nodes[bi].x) * path.width, (a.nodes[ai].y - b.nodes[bi].y) * path.height) }))).sort((a, b) => a.distance - b.distance);
-		const nearest = pairs[0], left = nearest.ai === 0 ? reverse(a.nodes) : [...a.nodes], right = nearest.bi === 0 ? [...b.nodes] : reverse(b.nodes);
+		const nearest = pairs[0], left = nearest.ai === 0 ? reverseCanvasNodes(a.nodes) : [...a.nodes], right = nearest.bi === 0 ? [...b.nodes] : reverseCanvasNodes(b.nodes);
 		// Reorient complete contours before joining their nearest endpoints; preserve both cubic handles.
 		if (nearest.distance < 1e-8) { left[left.length - 1] = { ...left.at(-1)!, outgoing: right[0].outgoing, mirroring: 'none' }; right.shift(); }
 		const merged = { closed: false, nodes: [...left, ...right] };

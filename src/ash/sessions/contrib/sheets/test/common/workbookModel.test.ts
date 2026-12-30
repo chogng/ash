@@ -1,11 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { worksheetEdits, createWorksheet, isWorkbook, rowHeight } from '../../common/worksheet.js';
-import { lookupSheetAddress, resolveSheetLocation, sheetHref, type SheetLineChange } from '../../common/sheetLinks.js';
+import { lookupSheetAddress, resolveSheetLocation, sheetHref } from '../../common/sheetLinks.js';
 import { WorkbookModel } from '../../common/workbookModel.js';
 import { CellFormat } from '../../common/sheetFormats.js';
 import { maxTableCells as maxSheetCells } from '../../../../common/delimitedText.js';
-import { parseSheetRange } from '../../common/sheetRanges.js';
+import { parseSheetRange, type SheetLineChange } from '../../common/sheetCells.js';
 
 test('Named ranges survive restore, follow line edits and stay local to their worksheet', () => {
 	const book = new WorkbookModel('ranges', 'sheet', [['']], undefined, () => { });

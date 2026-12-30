@@ -1,4 +1,4 @@
-import { cellName } from '../common/sheetRanges.js';
+import { cellName } from '../common/sheetCells.js';
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
@@ -20,7 +20,7 @@ export class SheetsEditor extends ArtifactDraftEditor<SheetEditorWidget> {
 	}
 
 	protected override createWidget(document: Document, title: string, source: SheetEditorWidget['source']): SheetEditorWidget {
-		return this.instantiation.createInstance(SheetEditorWidget, document, title, source, this.artifactEditorToolbar, this.worker, () => this.showVersions(source));
+		return this.instantiation.createInstance(SheetEditorWidget, document, title, source, this.artifactEditorToolbar, () => this.showVersions(source));
 	}
 }
 

@@ -1,15 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { WorkbookModel } from '../../common/workbookModel.js';
-import { parseCellNumber, parseDisplayNumber } from '../../common/sheetCells.js';
-import { validConditionalFormat, type ConditionalFormat, SheetRules } from '../../common/conditionalFormats.js';
-import { CellFormat, cellFontSize, cellFontSizes, fontSizeFormat, innerBorders, withBorders } from '../../common/sheetFormats.js';
-import { cellName, parseAddress, parseSheetRange } from '../../common/sheetRanges.js';
+import { parseCellNumber, parseDisplayNumber, cellName, parseAddress, parseSheetRange } from '../../common/sheetCells.js';
+import { validConditionalFormat, type ConditionalFormat, SheetRules } from '../../common/sheetConditions.js';
+import { CellFormat, cellFontSize, cellFontSizes, fontSizeFormat, innerBorders, withBorders, decimalFormat, SheetNumbers, validPattern } from '../../common/sheetFormats.js';
 import { isWorkbook } from '../../common/worksheet.js';
 import { maxTableCells as maxSheetCells, parseTableText } from '../../../../common/delimitedText.js';
 import { chartData, chartRange } from '../../common/sheetCharts.js';
 import { SheetCalculation, translateFormula } from '../../common/sheetFormula.js';
-import { decimalFormat, SheetNumbers, validPattern } from '../../common/sheetNumbers.js';
 import { dropdownAt, validDropdowns, type SheetDropdown, createDropdown, dropdownProblem, dropdownValues, editDropdown, joinDropdownValues } from '../../common/sheetDropdowns.js';
 
 test('Dropdowns infer unique values without replacing formulas or overlapping another list', () => {
@@ -87,6 +85,23 @@ test('Sheet number formats leave formula inputs intact and use the workbook loca
 	assert.deepEqual(decimalFormat(undefined, '0.125', true), { kind: 'percent', decimals: 1 });
 	assert.deepEqual(decimalFormat(undefined, '3.5e-3', false), { kind: 'number', decimals: 4 });
 	assert.equal(decimalFormat({ kind: 'text' }, '007', false), undefined);
+});
+
+test('Workbook number formatting follows locale and time zone across edits', () => {
+	const book = new WorkbookModel('settings', 'sheet', [['1234.5']], undefined, () => { });
+	book.setNumberSettings({ locale: 'en-US', timeZone: 'UTC' });
+	const first = book.numbers;
+	const number = { kind: 'number', decimals: 1 } as const;
+	const date = { kind: 'date' } as const;
+	const instant = '2026-03-15T00:00:00Z';
+	assert.equal(first.display(instant, date), '3/15/2026');
+	book.setCell(0, 0, '2345.5');
+	assert.equal(book.numbers, first);
+	book.setNumberSettings({ locale: 'en-US', timeZone: 'America/New_York' });
+	assert.equal(book.numbers.display(instant, date), '3/14/2026');
+	book.setNumberSettings({ locale: 'de-DE', timeZone: 'UTC' });
+	assert.equal(book.numbers.display('2345.5', number), '2.345,5');
+	assert.equal(first.display('2345.5', number), '2,345.5');
 });
 
 test('Sheet number formats support serial dates, zoned instants, elapsed times and custom codes', () => {
@@ -402,6 +417,21 @@ test('Inserting a row and column moves formulas, formats, widths and ranges toge
 	table.deleteLine('row', 1);
 	table.deleteLine('column', 1);
 	assert.deepEqual(table.content, before);
+});
+
+test('Inserting at the far edge leaves a reversed formula and its rule unchanged', () => {
+	const table = new WorkbookModel('insert', 'sheet', [['1', '=SUM(A2:A1)'], ['2', ''], ['3', '']], undefined, () => { });
+	const range = parseSheetRange('A1:A2')!;
+	table.setConditionalFormats([{ kind: 'highlight', range, condition: 'blank', color: '#cccccc' }]);
+	table.insertLine('row', 2);
+	assert.equal(table.rows[0][1], '=SUM(A2:A1)');
+	assert.deepEqual(table.sheet.conditionalFormats?.[0].range, range);
+	table.insertLine('row', 1);
+	assert.equal(table.rows[0][1], '=SUM(A3:A1)');
+	assert.deepEqual(table.sheet.conditionalFormats?.[0].range, parseSheetRange('A1:A3'));
+	table.deleteLine('row', 1);
+	assert.equal(table.rows[0][1], '=SUM(A2:A1)');
+	assert.deepEqual(table.sheet.conditionalFormats?.[0].range, range);
 });
 
 test('Insertions reach virtual cells and respect size limits, distant rules and sheet protection', () => {

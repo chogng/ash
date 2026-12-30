@@ -1,3 +1,4 @@
+import { WeakCachedFunction } from '../../../../../base/common/cache.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
 import type { CanvasAutoLayout, CanvasConstraint, CanvasGrid, CanvasGridTrack, CanvasShape } from './canvasDocument.js';
 
@@ -61,7 +62,8 @@ function layoutShape(input: CanvasShape, previous?: CanvasShape, imposed: Dimens
 }
 
 function layoutContents(input: CanvasShape, previous?: CanvasShape, imposed: Dimensions = {}, measureText?: CanvasTextMeasurer): CanvasShape {
-	const shape = { ...input, width: limit(input, 'width', imposed.width ?? input.width), height: limit(input, 'height', imposed.height ?? input.height) };
+	const width = limit(input, 'width', imposed.width ?? input.width), height = limit(input, 'height', imposed.height ?? input.height);
+	const shape = width === input.width && height === input.height ? input : { ...input, width, height };
 	if (shape.kind === 'group') {
 		return { ...shape, children: resolveCanvasLayout(shape.children, previous?.kind === 'group' ? previous.children : [], measureText) };
 	}
@@ -71,7 +73,8 @@ function layoutContents(input: CanvasShape, previous?: CanvasShape, imposed: Dim
 		const width = autoWidth ? limit(shape, 'width', natural.width) : shape.width;
 		const measured = autoWidth && width < natural.width ? measureText({ ...shape, textAutoResize: 'height' }, width) : natural;
 		const height = measured.height;
-		return { ...shape, width, height: imposed.height === undefined ? limit(shape, 'height', height) : shape.height };
+		const measuredHeight = imposed.height === undefined ? limit(shape, 'height', height) : shape.height;
+		return width === shape.width && measuredHeight === shape.height ? shape : { ...shape, width, height: measuredHeight };
 	}
 	if (shape.kind !== 'frame') { return shape; }
 	const oldFrame = previous?.kind === 'frame' ? previous : undefined;
@@ -87,7 +90,7 @@ function layoutContents(input: CanvasShape, previous?: CanvasShape, imposed: Dim
 		return layoutShape(resized, before.get(child.id), {}, measureText);
 	};
 	if (!layout) { return { ...shape, children: shape.children.map(child => freeChild(child, shape)) }; }
-	const visible = shape.children.filter(child => child.visible !== false && child.layoutPositioning !== 'absolute');
+	const visible = shape.children.filter(inCanvasLayout);
 	const measured = visible.map(child => layoutShape(child, before.get(child.id), {}, measureText));
 	// Each allocation starts from the input tree, not an already resized subtree: free-frame
 	// constraints and animation offsets must be applied only once to the final dimensions.
@@ -192,11 +195,25 @@ function layoutFlow(shape: Frame, layout: CanvasAutoLayout, measured: readonly C
 }
 
 /** Shared with HTML export; positions are zero-based, spans include occupied gaps. */
-export function getCanvasGridCells(children: readonly CanvasShape[], grid: CanvasGrid): { column: number; row: number; columnSpan: number; rowSpan: number; }[] {
+export function inCanvasLayout(child: CanvasShape): boolean {
+	return child.visible !== false && child.layoutPositioning !== 'absolute';
+}
+
+/** The inspector and HTML export use the same placements as the measured layout. */
+export const canvasGridLayout = new WeakCachedFunction((frame: Frame) => {
+	const grid = frame.autoLayout?.grid;
+	if (!grid) return undefined;
+	const children = frame.children.filter(inCanvasLayout);
+	const { cells, rows } = placeGridCells(children, grid);
+	return { rows, cells: new Map(children.map((child, index) => [child.id, cells[index]])) };
+});
+
+function placeGridCells(children: readonly CanvasShape[], grid: CanvasGrid) {
 	const columns = grid.columns.length;
 	const occupied = new Map<number, Set<number>>();
+	let rowCount = grid.autoRows ? 0 : grid.rows.length;
 	let cursor = 0;
-	return children.map(child => {
+	const cells = children.map(child => {
 		const columnSpan = Math.min(columns, child.gridCell?.columnSpan ?? 1);
 		const rowSpan = child.gridCell?.rowSpan ?? 1;
 		const manual = grid.positioning === 'manual' && (child.gridCell?.column !== undefined || child.gridCell?.row !== undefined);
@@ -216,8 +233,11 @@ export function getCanvasGridCells(children: readonly CanvasShape[], grid: Canva
 			for (let x = column; x < column + columnSpan; x++) { cells.add(x); }
 		}
 		if (!manual) { cursor = cell + columnSpan; }
+		rowCount = Math.max(rowCount, row + rowSpan);
 		return { column, row, columnSpan, rowSpan };
 	});
+	const rows = Array.from({ length: rowCount }, (_, index) => grid.rows[index] ?? { sizing: 'fill', value: 1 } as const);
+	return { cells, rows };
 }
 
 function trackSizes(tracks: readonly CanvasGridTrack[], contributions: readonly { start: number; span: number; size: number; }[], gap: number, available?: number): number[] {
@@ -233,7 +253,7 @@ function trackSizes(tracks: readonly CanvasGridTrack[], contributions: readonly 
 	const fractions = tracks.reduce((sum, track) => sum + (track.sizing === 'fill' ? track.value : 0), 0);
 	if (fractions) {
 		const fraction = available === undefined
-			? Math.max(0, ...tracks.map((track, index) => track.sizing === 'fill' ? sizes[index] / track.value : 0))
+			? tracks.reduce((max, track, index) => track.sizing === 'fill' ? Math.max(max, sizes[index] / track.value) : max, 0)
 			: Math.max(0, available - Math.max(0, tracks.length - 1) * gap - tracks.reduce((sum, track, index) => sum + (track.sizing === 'fill' ? 0 : sizes[index]), 0)) / fractions;
 		for (const [index, track] of tracks.entries()) { if (track.sizing === 'fill') { sizes[index] = fraction * track.value; } }
 	}
@@ -241,9 +261,7 @@ function trackSizes(tracks: readonly CanvasGridTrack[], contributions: readonly 
 }
 
 function layoutGrid(shape: Frame, layout: CanvasAutoLayout, grid: CanvasGrid, measured: readonly CanvasShape[], imposed: Dimensions, resize: (index: number, size: Dimensions) => CanvasShape): Frame {
-	const cells = getCanvasGridCells(measured, grid);
-	const rowCount = Math.max(grid.autoRows ? 0 : grid.rows.length, ...cells.map(cell => cell.row + cell.rowSpan));
-	const rows = Array.from({ length: rowCount }, (_, index) => grid.rows[index] ?? { sizing: 'fill', value: 1 } as const);
+	const { cells, rows } = placeGridCells(measured, grid);
 	const pad = layout.padding;
 	const rowGap = layout.crossGap ?? layout.gap;
 	const dimensions = { width: shape.width, height: shape.height };
@@ -273,13 +291,18 @@ function layoutGrid(shape: Frame, layout: CanvasAutoLayout, grid: CanvasGrid, me
 			}
 		}
 	}
-	const columns = tracks.width; const heights = tracks.height;
+	const columns = tracks.width, heights = tracks.height;
+	const offsets = (sizes: readonly number[]) => {
+		let total = 0;
+		return sizes.map(size => { const start = total; total += size; return start; });
+	};
+	const lefts = offsets(columns), tops = offsets(heights);
 	for (const [index, cell] of cells.entries()) {
 		const width = spanSize(columns, cell.column, cell.columnSpan, layout.gap);
 		const height = spanSize(heights, cell.row, cell.rowSpan, rowGap);
 		const child = children[index];
-		const x = pad.left + columns.slice(0, cell.column).reduce((sum, size) => sum + size, 0) + cell.column * layout.gap + offset(child.gridCell?.horizontal ?? 'start', width - child.width);
-		const y = pad.top + heights.slice(0, cell.row).reduce((sum, size) => sum + size, 0) + cell.row * rowGap + offset(child.gridCell?.vertical ?? 'start', height - child.height);
+		const x = pad.left + lefts[cell.column] + cell.column * layout.gap + offset(child.gridCell?.horizontal ?? 'start', width - child.width);
+		const y = pad.top + tops[cell.row] + cell.row * rowGap + offset(child.gridCell?.vertical ?? 'start', height - child.height);
 		children[index] = move(child, x, y);
 	}
 	return { ...shape, ...dimensions, children };

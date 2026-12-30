@@ -1,11 +1,9 @@
-import { canvasEndpointContours, canvasStrokeLayers } from '../../common/model/canvasVectorStroke.js';
-import { canvasVariableStrokeContours } from '../../common/model/canvasVariableWidth.js';
-import { canvasNetworkContours, canvasNetworkRegions, type CanvasVectorNetwork } from '../../common/model/canvasVectorNetwork.js';
-import type { CanvasVectorIntersection } from '../../common/model/canvasVectorTopology.js';
+import { canvasEndpointContours, canvasStrokeLayers, canvasVariableStrokeContours } from '../../common/model/canvasVectorStroke.js';
+import { intersectCanvasNetwork, paintCanvasNetworkFromPath, toCanvasVectorNetwork, canvasNetworkContours, canvasNetworkRegions, type CanvasVectorNetwork, type CanvasVectorIntersection } from '../../common/model/canvasVectorNetwork.js';
 import { localize } from '../../../../../nls.js';
 import type paper from 'paper';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
-import { canvasPathData, canvasPathFillContours, canvasPathStrokeContours, canvasShapeContours, type CanvasPathContour } from '../../common/model/canvasVector.js';
+import { canvasPathData, canvasPathFillContours, canvasPathStrokeContours, canvasShapeContours, type CanvasPath, type CanvasPathContour } from '../../common/model/canvasVector.js';
 
 let engine: { scope: paper.PaperScope; offsetStroke: typeof import('paperjs-offset').offsetStroke; offset: typeof import('paperjs-offset').offset; } | undefined;
 let loading: Promise<void> | undefined;
@@ -72,6 +70,13 @@ export function getCanvasNetworkIntersections(network: CanvasVectorNetwork, widt
 			return a !== undefined && a === b ? [] : [{ first, second }];
 		});
 	} finally { source.remove(); }
+}
+
+export function intersectCanvasPath(path: CanvasPath, network = toCanvasVectorNetwork(path), hits = getCanvasNetworkIntersections(network, path.width, path.height)) {
+	const edit = intersectCanvasNetwork(network, hits, path.network);
+	// A compound path can contain holes whose winding becomes visible only after subdivision.
+	const result = hits.length && !path.network ? paintCanvasNetworkFromPath(path, edit.network) : edit.network;
+	return { network: result, vertices: edit.vertices, changed: hits.length > 0 };
 }
 
 /** Results use the input's local box, so the renderer, flatten command and SVG export share cubic geometry. */

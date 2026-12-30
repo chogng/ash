@@ -1,6 +1,7 @@
+import { isFiniteNumber } from '../../../../../base/common/numbers.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
 import { isCanvasColor } from './canvasPaint.js';
-import { canvasLinkAction } from './canvasPageLinks.js';
+import { canvasLinkAction } from './canvasInteractions.js';
 import { localize } from '../../../../../nls.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { isUUID } from '../../../../../base/common/uuid.js';
@@ -73,8 +74,8 @@ export function parseCanvasTextStyle(value: unknown): CanvasTextStyle {
 		else if (key === 'fill') { if (!isCanvasColor(item)) { invalid(); } }
 		else if (key === 'textLink') { if (!isCanvasTextLink(item)) { invalid(); } }
 		else if (key === 'fontFeatures' || key === 'fontVariations') {
-			if (!isRecord(item) || Object.keys(item).length > 64 || Object.entries(item).some(([tag, number]) => !/^[a-z\d]{4}$/iu.test(tag) || typeof number !== 'number' || !Number.isFinite(number) || (key === 'fontFeatures' && (!Number.isInteger(number) || number < 0)))) { invalid(); }
-		} else if (typeof item !== 'number' || !Number.isFinite(item) || (['fontSize', 'fontWeight'].includes(key) && item <= 0) || (key === 'fontWeight' && item > 1000) || (['lineHeight', 'paragraphSpacing'].includes(key) && item < 0)) { invalid(); }
+			if (!isRecord(item) || Object.keys(item).length > 64 || Object.entries(item).some(([tag, number]) => !/^[a-z\d]{4}$/iu.test(tag) || !isFiniteNumber(number) || (key === 'fontFeatures' && (!Number.isInteger(number) || number < 0)))) { invalid(); }
+		} else if (!isFiniteNumber(item) || (['fontSize', 'fontWeight'].includes(key) && item <= 0) || (key === 'fontWeight' && item > 1000) || (['lineHeight', 'paragraphSpacing'].includes(key) && item < 0)) { invalid(); }
 	}
 	return { ...value } as CanvasTextStyle;
 }

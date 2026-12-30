@@ -1,7 +1,7 @@
 import type { ChartError, ChartType } from '../common/sheetCharts.js';
 import { localize } from '../../../../nls.js';
-import type { ConditionalFormat, Condition } from '../common/conditionalFormats.js';
-import { rangeLabel } from '../common/sheetRanges.js';
+import type { ConditionalFormat, Condition } from '../common/sheetConditions.js';
+import { rangeLabel } from '../common/sheetCells.js';
 import { type CellNumberFormat, type DateFormat, borderFlags, borderSides, CellFormat, cellFontSize, type CellColors, type CellBorders } from '../common/sheetFormats.js';
 import { horizontalTextAlignments, textMarkNames, textMarks } from '../../artifact/browser/artifactTextActions.js';
 

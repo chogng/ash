@@ -37,7 +37,7 @@ export const canvasKinds = Object.keys(canvasModes) as readonly CanvasKind[];
 /** Retired standalone resources keep their own URI and autosave pointer when opened in Design. */
 export const legacySitesResource = 'sites';
 
-export type CanvasResource = { kind: CanvasKind; id: string; } | { mode: CanvasWorkspaceId | typeof legacySitesResource; };
+type CanvasResource = { kind: CanvasKind; id: string; } | { mode: CanvasWorkspaceId | typeof legacySitesResource; };
 
 export function parseCanvasResource(resource: URI): CanvasResource | undefined {
 	if (resource.scheme !== 'ash-artifacts' || resource.authority || resource.query || resource.fragment) return undefined;

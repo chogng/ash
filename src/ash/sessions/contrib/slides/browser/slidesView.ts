@@ -31,13 +31,11 @@ import type { ArtifactEditorToolbarOptions } from '../../artifact/browser/artifa
 import { artifactMenuPresentation } from '../../artifact/browser/artifactContextMenu.js';
 import { CanvasWorkspaceId } from '../../canvasEditor/common/canvasKinds.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
-import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
 import { ActiveArtifactWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
-import { type CanvasImageSource, CanvasMediaPreview } from '../../canvasEditor/browser/rendering/canvasMedia.js';
 import { renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import type { ShapeEntry } from '../../canvasEditor/common/model/hitTest.js';
+import type { ShapeEntry } from '../../canvasEditor/common/model/canvasShapes.js';
 import { rulerInset, SlideRulers } from './slideRulers.js';
 import './media/slidesView.css';
 
@@ -92,7 +90,7 @@ export class SlidesView extends Disposable {
 		this.notes = SlidesViewContext.ShowNotes.bindTo(contexts);
 		this.rulers = SlidesViewContext.ShowRulers.bindTo(contexts);
 		const owner = editor.domNode.ownerDocument;
-		this.strip = this._register(new SlideThumbnailList(editor.domNode, pages, editor.workingCopy, actions, () => {
+		this.strip = this._register(new SlideThumbnailList(editor, pages, actions, () => {
 			if (this.grid.get()) this.setGrid(false);
 			editor.focus();
 		}));
@@ -285,13 +283,12 @@ class SlideThumbnailList extends Disposable {
 	private readonly rail: IndexRail<CanvasShape>;
 	private layout: 'sidebar' | 'grid' | 'compact' = 'compact';
 
-	constructor(private readonly host: HTMLElement, pages: CanvasFrameNavigator, document: CanvasWorkingCopy, actions: SlideThumbnailActions, onActivate: () => void) {
+	constructor(private readonly editor: CanvasEditorWidget, pages: CanvasFrameNavigator, actions: SlideThumbnailActions, onActivate: () => void) {
 		super();
-		const owner = host.ownerDocument;
+		const { domNode: host, workingCopy: document, ownerDocument: owner } = editor;
 		const navigation = h(owner, 'div', { className: 'ash-slide-navigation' });
 		host.prepend(navigation);
 		this._register(toDisposable(() => navigation.remove()));
-		const media = this._register(new CanvasMediaPreview());
 		const footer = h(owner, 'div', { className: 'ash-slide-append' });
 		const add = this._register(new Button(footer, {
 			icon: Lxicon.addLarge, iconOnly: true, label: '', onClick: actions.add,
@@ -303,7 +300,6 @@ class SlideThumbnailList extends Disposable {
 		updateBusy();
 		updateLabel();
 		let lastId: string | undefined;
-		let images: ReadonlyMap<string, CanvasImageSource> | undefined;
 		this.rail = this._register(new IndexRail<CanvasShape>(navigation, {
 			get label() { return localize('sessions.artifacts.slides.thumbnails', 'Slide thumbnails'); },
 			listClassName: 'ash-slide-thumbnails',
@@ -377,15 +373,13 @@ class SlideThumbnailList extends Disposable {
 						}
 						demand.clear();
 						if (frame === previous) return;
-						images ??= media.getSources(document.model.value, version => document.readMedia(version));
 						preview.setAttribute('viewBox', `0 0 ${frame.width} ${frame.height}`);
-						preview.replaceChildren(renderCanvasShape({ ...frame, x: 0, y: 0, rotation: 0 }, undefined, images));
+						preview.replaceChildren(renderCanvasShape({ ...frame, x: 0, y: 0, rotation: 0 }, undefined, editor.imageSources));
 					},
 				};
 			},
 		}));
 		const render = () => {
-			images = undefined;
 			const frames = pages.frames;
 			const last = frames.at(-1)?.id;
 			if (lastId !== last) footer.remove();
@@ -429,7 +423,7 @@ class SlideThumbnailList extends Disposable {
 	private createDragPreview(button: HTMLElement): HTMLElement {
 		const entry = button.closest<HTMLElement>('.ash-slide-entry')!;
 		const rect = entry.getBoundingClientRect();
-		const origin = this.host.getBoundingClientRect();
+		const origin = this.editor.domNode.getBoundingClientRect();
 		// The source can scroll out of the virtual list while the preview stays on the canvas.
 		const preview = entry.cloneNode(true) as HTMLElement;
 		preview.inert = true;
@@ -439,14 +433,14 @@ class SlideThumbnailList extends Disposable {
 		preview.style.top = `${rect.top - origin.top}px`;
 		preview.style.width = `${rect.width}px`;
 		preview.style.height = `${rect.height}px`;
-		this.host.append(preview);
+		this.editor.domNode.append(preview);
 		return preview;
 	}
 
 	setLayout(layout: SlideThumbnailList['layout']): void {
 		if (layout === this.layout) return;
 		this.layout = layout;
-		this.rail.setInlineHost(layout === 'compact' ? undefined : this.host, layout === 'grid' ? {
+		this.rail.setInlineHost(layout === 'compact' ? undefined : this.editor.domNode, layout === 'grid' ? {
 			minimumColumnWidth: 200,
 			// The page number and its gap precede the proportional preview.
 			getHeight: (frame, width) => Math.max(20, (width - 28) * frame.height / frame.width),

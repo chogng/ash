@@ -26,7 +26,7 @@ import { canvasPreviewScene, documentFromShapes, maxSceneDuration, minSceneDurat
 import { flattenCanvasShapes } from '../common/model/canvasShapes.js';
 import { DocumentCommands } from '../common/commands/documentCommands.js';
 import type { CanvasPoint } from '../common/canvasGeometry.js';
-import { createCanvasAssetVersion, embeddedCanvasImageSources, type CanvasImageSource, renderCanvasPng, renderCanvasSnapshot, videoPoster } from './rendering/canvasMedia.js';
+import { createCanvasAssetVersion, CanvasMediaPreview, type CanvasImageSource, renderCanvasPng, renderCanvasSnapshot, videoPoster } from './rendering/canvasMedia.js';
 import { IAssetService, type AssetVersion } from '../../../../platform/assets/common/assetService.js';
 import { CanvasModel } from '../common/model/canvasModel.js';
 import { parseCanvasDesignTokens } from '../common/model/canvasDesignTokens.js';
@@ -172,11 +172,11 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		this.model = this._register(new CanvasModel(this.mode, measureCanvasText));
 		if (this.artifact?.shapes) {
 			if (this.artifact.media) this.installMedia(this.artifact.media);
-			this.model.replace(documentFromShapes(this.artifact.shapes, { ...this.model.value, documentId: this.artifact.id, title: this.artifact.title, ...(this.artifact.resources && { resources: this.artifact.resources }) }, this.artifact.assets));
+			this.model.replace(documentFromShapes(this.artifact.shapes, { ...this.model.value, documentId: this.artifact.id, ...(this.artifact.title !== undefined && { title: this.artifact.title }), ...(this.artifact.resources && { resources: this.artifact.resources }) }, this.artifact.assets));
 		}
 		this.resource = typeof input === 'string' ? URI.from({ scheme: 'ash-artifacts', path: `/${input}` }) : managedArtifactResource(input.kind, input.id);
 		if (mainWindow.document.fonts) { this._register(addDisposableListener(mainWindow.document.fonts, 'loadingdone', () => { clearCanvasTextMeasurements(); this.model.refreshTextLayout(); })); }
-		this.savedContent = this.artifact?.shapes?.length || this.artifact?.resources ? '' : serializeCanvasDocument(this.model.value);
+		this.savedContent = this.artifact?.shapes?.length || this.artifact?.resources ? '' : this.model.serialized;
 		this.draftHome = artifactFilesRoot(profiles.currentProfile.location);
 		this._register(this.model.onDidChange(kind => { if (kind === 'replace') { this.libraryUpdates.clear(); } if (!isCanvasVectorGeometryReady() && this.model.shapeEntries.some(({ shape }) => shape.kind === 'group' && shape.booleanOperation)) { void loadCanvasVectorGeometry().then(() => { if (!this.isDisposed) { this.changeEmitter.fire({}); } }, error => { if (!this.isDisposed) { this.changeEmitter.fire({ message: String(error) }); } }); } this.contentChange.fire(); this.dirtyChange.fire(); }));
 		this._register(this.onDidChange(() => this.dirtyChange.fire()));
@@ -208,7 +208,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public get isDirty(): boolean {
 		const value = this.model.value;
 		if (this.artifact && !this.file && !value.shapes.length && !value.commentPins?.length && !value.assets.length && !value.background && !value.resources) return false;
-		return serializeCanvasDocument(value) !== this.savedContent;
+		return this.model.serialized !== this.savedContent;
 	}
 
 	private readonly pageReads = new TaskQueue();
@@ -301,7 +301,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	}
 	public backup(): string {
 		const document = this.model.value;
-		return JSON.stringify({ manifest: serializeCanvasDocument(document), media: Object.fromEntries(document.assets.flatMap(asset => assetFiles(asset).map(version => [version.sha256, encodeBase64(VSBuffer.wrap(this.readMedia(version)))]))) });
+		return JSON.stringify({ manifest: this.model.serialized, media: Object.fromEntries(document.assets.flatMap(asset => assetFiles(asset).map(version => [version.sha256, encodeBase64(VSBuffer.wrap(this.readMedia(version)))]))) });
 	}
 	public restoreBackup(content: string): void {
 		const value: unknown = JSON.parse(content);
@@ -332,7 +332,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	}
 
 	public getEmbeddedImageSources(document: CanvasDocument = this.model.value, media: ReadonlyMap<string, Uint8Array> = this.media): ReadonlyMap<string, CanvasImageSource> {
-		return embeddedCanvasImageSources(document, version => media.get(version.sha256) ?? this.readMedia(version));
+		return CanvasMediaPreview.getSources(document, version => media.get(version.sha256) ?? this.readMedia(version));
 	}
 
 	public getLibraryImageSources(library: CanvasLibrary): ReadonlyMap<string, CanvasImageSource> {
@@ -597,7 +597,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		this.setExternalChange(false);
 		this.labelChange.fire();
 		this.model.replace(document);
-		this.savedContent = this.automaticallySaves && !this.file ? '' : serializeCanvasDocument(this.model.value);
+		this.savedContent = this.automaticallySaves && !this.file ? '' : this.model.serialized;
 		this.changeEmitter.fire({ message: localize('sessions.design.opened', 'Opened {0}', basename(isPackage ? selected : read.resource)) });
 	}
 
@@ -663,7 +663,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			const isCopy = copyOnly || !!this.file && !extUri.isEqual(this.file.resource, resource);
 			if (isCopy) await this.loadAllPages();
 			const snapshot = isCopy ? documentFromShapes(this.model.value.shapes, { ...this.model.value, documentId: generateUuid() }, this.model.value.assets) : this.model.value;
-			const content = serializeCanvasDocument(snapshot);
+			const content = isCopy ? serializeCanvasDocument(snapshot) : this.model.serialized;
 			await this.files.createDirectory(resource);
 			await this.files.createDirectory(resource.joinPathSegment('assets'));
 			for (const asset of snapshot.assets) {

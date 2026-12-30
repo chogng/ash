@@ -4,7 +4,7 @@ import { SheetCalculation, supportsFormula, translateFormula } from '../../commo
 import { canCalculate } from '../../common/sheetFunctionRuntime.js';
 import { functionGroups, suggestFunctions } from '../../common/sheetFunctions.js';
 import { createWorksheet } from '../../common/worksheet.js';
-import { parseSheetRange } from '../../common/sheetRanges.js';
+import { parseSheetRange } from '../../common/sheetCells.js';
 import { dynamicSnapshot } from '../../common/dynamicSheet.js';
 import { WorkbookModel } from '../../common/workbookModel.js';
 

@@ -1,7 +1,6 @@
 import { isColor } from './sheetFormats.js';
 import { isRecord } from '../../../../base/common/types.js';
-import { cellName, containsCell, deleteRangeLines, intersects, reserveRange, validSheetRange, type SheetRange } from './sheetRanges.js';
-import { type CellAddress, setTableCells } from './sheetCells.js';
+import { cellName, containsCell, intersects, reserveRange, validSheetRange, type SheetRange, type CellAddress, setTableCells } from './sheetCells.js';
 import { maxTableCells as maxSheetCells, parseTableText } from '../../../common/delimitedText.js';
 import type { Worksheet } from './worksheet.js';
 
@@ -39,22 +38,13 @@ export function validDropdowns(value: unknown, limit: number): value is readonly
 			if (names.has(key)) return false;
 			names.add(key);
 		}
-		return reserveRange(cells, list.range, limit, limit);
+		return reserveRange(cells, list.range, limit);
 	});
 }
 
 export function dropdownAt(lists: readonly SheetDropdown[] | undefined, { row, column }: CellAddress, includeHeader = false): SheetDropdown | undefined {
 	return lists?.find(({ range, header }) => containsCell(range, row, column)
 		&& (includeHeader || !header || row !== range.top));
-}
-
-export function deleteDropdownLines(lists: readonly SheetDropdown[], axis: keyof CellAddress, index: number, count: number): SheetDropdown[] {
-	return lists.flatMap(list => {
-		const range = deleteRangeLines(list.range, axis, index, count);
-		if (!range) return [];
-		const header = list.header && !(axis === 'row' && index <= list.range.top && index + count > list.range.top);
-		return header && range.top === range.bottom ? [] : [{ ...list, range, header }];
-	});
 }
 
 export type DropdownError = 'conflict' | 'formula' | 'invalid' | 'limit' | 'name' | 'duplicate';

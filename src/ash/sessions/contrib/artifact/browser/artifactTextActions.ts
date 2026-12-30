@@ -11,7 +11,7 @@ export const textMarks = {
 	strikethrough: localize({ bundle: 'ash.artifacts', key: 'strikethrough' }, 'Strikethrough'),
 };
 
-export type TextMark = keyof typeof textMarks;
+type TextMark = keyof typeof textMarks;
 export const textMarkNames = Object.keys(textMarks) as readonly TextMark[];
 export const textList = new RawContextKey<string>('sessions.artifacts.text.list', '');
 export const textAlignment = new RawContextKey<string>('sessions.artifacts.text.align', '');
@@ -23,7 +23,7 @@ export function updateTextMarks(scope: IContextKeyService, active: (mark: TextMa
 	for (const mark of textMarkNames) scope.setContext(markKey(mark), active(mark));
 }
 
-export interface TextMenu {
+interface TextMenu {
 	readonly menu: MenuId;
 	readonly contextMenu?: MenuId;
 	readonly when: ContextKeyExpression;

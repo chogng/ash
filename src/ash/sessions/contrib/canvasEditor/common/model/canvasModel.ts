@@ -1,11 +1,11 @@
 import { LRUCachedFunction } from '../../../../../base/common/cache.js';
-import { getCanvasShapeEntries, type ShapeEntry } from './hitTest.js';
+import { getCanvasShapeEntries, type ShapeEntry } from './canvasShapes.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
 import { CanvasWorkspaceId } from '../canvasKinds.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
-import { documentFromShapes, getChangedCanvasOverrides, serializeCanvasDocument, type CanvasAsset, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
+import { documentFromShapes, getChangedCanvasOverrides, serializeCanvasDocument, snapshotCanvasValue, type CanvasAsset, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
 import { resolveCanvasComponents } from './components.js';
 import { detachEditedBindings, emptyCanvasResources, getCanvasLibraryShapes, resolveCanvasResources, type CanvasResources } from './canvasResources.js';
 import { reconcileInteractionLinks } from './canvasInteractions.js';
@@ -54,17 +54,25 @@ export class CanvasModel extends Disposable {
 		return parent;
 	}
 
+	// Compare persisted content so derived network nodes do not create edits.
+	private readonly contents = new LRUCachedFunction(serializeCanvasDocument);
+	public get serialized(): string { return this.contents.get(this.document); }
 	public get value(): CanvasDocument { return this.document; }
 	public get version(): string { return `${this.document.documentId}:${this.modelEpoch}:${this.editRevision}`; }
 	public get canUndo(): boolean { return this.undoStack.length > 0; }
 	public get canRedo(): boolean { return this.redoStack.length > 0; }
 
+	private rewriteHistory(change: (document: CanvasDocument) => CanvasDocument): CanvasDocument {
+		const next = change(this.document);
+		for (const stack of [this.undoStack, this.redoStack]) {
+			for (let index = 0; index < stack.length; index++) stack[index] = change(stack[index]);
+		}
+		return next;
+	}
+
 	/** Save As changes identity across history so undo cannot return to the source document. */
 	public changeIdentity(documentId: string): void {
-		const change = (document: CanvasDocument): CanvasDocument => documentFromShapes(document.shapes, { ...document, documentId }, document.assets);
-		this.document = change(this.document);
-		for (let index = 0; index < this.undoStack.length; index++) { this.undoStack[index] = change(this.undoStack[index]); }
-		for (let index = 0; index < this.redoStack.length; index++) { this.redoStack[index] = change(this.redoStack[index]); }
+		this.document = this.rewriteHistory(document => snapshotCanvasValue({ ...document, documentId }));
 		this.modelEpoch = generateUuid();
 		this.editRevision = 0;
 		this.changeEmitter.fire('edit');
@@ -120,44 +128,27 @@ export class CanvasModel extends Disposable {
 
 	/** Font availability changes derived geometry in every history entry, never adds an edit. */
 	public refreshTextLayout(): void {
-		const refresh = (document: CanvasDocument): CanvasDocument => documentFromShapes(resolveCanvasLayout(document.shapes, document.shapes, this.measureText), document, document.assets);
-		const next = refresh(this.document);
-		for (let index = 0; index < this.undoStack.length; index++) { this.undoStack[index] = refresh(this.undoStack[index]); }
-		for (let index = 0; index < this.redoStack.length; index++) { this.redoStack[index] = refresh(this.redoStack[index]); }
+		const next = this.rewriteHistory(document => documentFromShapes(resolveCanvasLayout(document.shapes, document.shapes, this.measureText), document, document.assets));
 		// An unrelated font load (for example, an accessibility dialog) must not
 		// invalidate active property controls or mark an unchanged design dirty.
-		if (serializeCanvasDocument(next) === serializeCanvasDocument(this.document)) { return; }
-		this.document = next;
-		this.editRevision++;
-		this.changeEmitter.fire('edit');
+		if (this.serialized !== this.contents.get(next)) this.setCurrent(next);
 	}
 
-	public undo(): void {
-		this.undoGroup = undefined;
-		const previous = this.undoStack.pop();
-		if (previous) {
-			this.redoStack.push(this.document);
-			this.document = previous;
-			this.editRevision++;
-			this.changeEmitter.fire('edit');
-		}
-	}
+	public undo(): void { this.restore(this.undoStack, this.redoStack); }
+	public redo(): void { this.restore(this.redoStack, this.undoStack); }
 
-	public redo(): void {
+	private restore(from: CanvasDocument[], to: CanvasDocument[]): void {
 		this.undoGroup = undefined;
-		const next = this.redoStack.pop();
-		if (next) {
-			this.undoStack.push(this.document);
-			this.document = next;
-			this.editRevision++;
-			this.changeEmitter.fire('edit');
-		}
+		const next = from.pop();
+		if (!next) return;
+		to.push(this.document);
+		this.setCurrent(next);
 	}
 
 	/** Rebuild only the path to the changed object, then commit through the normal history boundary. */
 	public replaceShape(shape: CanvasShape, assets?: readonly CanvasAsset[], undoGroup?: object): void {
 		const entry = this.getShapeEntry(shape.id);
-		if (!entry || shape === entry.shape) return;
+		if (!entry || (shape === entry.shape && (!assets || assets === this.document.assets))) return;
 		const replace = (siblings: readonly CanvasShape[], value: CanvasShape) => siblings.map(sibling => sibling.id === value.id ? value : sibling);
 		let parent = entry.parent;
 		while (parent) {
@@ -207,14 +198,10 @@ export class CanvasModel extends Disposable {
 		const layout = resolveCanvasLayout(source, this.document.shapes, this.measureText);
 		// Removing a wire target is derived cleanup, not an explicit instance override.
 		const resolved = reconcileInteractionLinks(this.resolveComponents(layout, resources), this.document.shapes);
-		const { documentId, artifactId, mode, background, title, createdAt, coverFrameId } = this.document;
+		const { coverFrameId, resources: _previousResources, ...identity } = this.document;
 		const next = documentFromShapes(resolved, {
-			documentId, artifactId, mode,
+			...identity,
 			...(coverFrameId && resolved.some(shape => shape.kind === 'frame' && shape.id === coverFrameId) ? { coverFrameId } : {}),
-			...(this.document.commentPins ? { commentPins: this.document.commentPins } : {}),
-			...(createdAt === undefined ? {} : { createdAt }),
-			...(background === undefined ? {} : { background }),
-			...(title === undefined ? {} : { title }),
 			...(resources ? { resources } : {}),
 		}, assets);
 		this.commit(next, undoGroup);
@@ -223,28 +210,32 @@ export class CanvasModel extends Disposable {
 	public setSlideCover(id: string): void {
 		if (this.document.mode !== CanvasWorkspaceId.Slides || this.document.coverFrameId === id) return;
 		if (!this.document.shapes.some(shape => shape.kind === 'frame' && shape.id === id)) return;
-		this.commit(Object.freeze({ ...this.document, coverFrameId: id }));
+		this.commit(snapshotCanvasValue({ ...this.document, coverFrameId: id }));
 	}
 
 	public setCommentPins(commentPins: CanvasDocument['commentPins']): void {
-		this.commit(documentFromShapes(this.document.shapes, { ...this.document, commentPins }, this.document.assets));
+		this.commit(snapshotCanvasValue({ ...this.document, commentPins }));
 	}
 
 	public setBackground(background: string): void {
-		this.commit(documentFromShapes(this.document.shapes, { ...this.document, background }, this.document.assets));
+		this.commit(snapshotCanvasValue({ ...this.document, background }));
 	}
 
 	public setTitle(title: string): void {
-		this.commit(documentFromShapes(this.document.shapes, { ...this.document, title }, this.document.assets));
+		this.commit(snapshotCanvasValue({ ...this.document, title }));
 	}
 
 	private commit(next: CanvasDocument, undoGroup?: object): void {
-		if (serializeCanvasDocument(next) === serializeCanvasDocument(this.document)) {
+		if (this.serialized === this.contents.get(next)) {
 			return;
 		}
 		if (!undoGroup || undoGroup !== this.undoGroup) { this.undoStack.push(this.document); }
 		this.undoGroup = undoGroup;
 		this.redoStack.length = 0;
+		this.setCurrent(next);
+	}
+
+	private setCurrent(next: CanvasDocument): void {
 		this.document = next;
 		this.editRevision++;
 		this.changeEmitter.fire('edit');

@@ -17,7 +17,7 @@ import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.j
 import { toggleArtifactDetails } from '../../../artifact/browser/artifactProperties.js';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
 import { canvasBoardShortcut, canvasShortcut, canvasAlignmentOptions, canvasBooleanOperations, canvasLayerOrderOptions, canvasVectorFlatten, canvasVectorOutline } from '../canvasEditorActions.js';
-import type { CanvasObjectToolbar } from '../widget/canvasObjectToolbar.js';
+import type { CanvasEditorWidget } from '../widget/canvasEditorWidget.js';
 
 type ObjectAction = Pick<IAction2Options, 'id' | 'title' | 'icon'> & {
 	readonly menu?: MenuId;
@@ -29,7 +29,7 @@ type ObjectAction = Pick<IAction2Options, 'id' | 'title' | 'icon'> & {
 
 export function registerCanvasObjectAction(
 	{ menu = Menus.CanvasObjectToolbar, group, order, when, contextMenu, ...command }: ObjectAction,
-	run: (bar: CanvasObjectToolbar, shapes: readonly CanvasShape[], accessor: ServicesAccessor) => unknown,
+	run: (editor: CanvasEditorWidget, shapes: readonly CanvasShape[], accessor: ServicesAccessor) => unknown,
 ): void {
 	const toolbarOnly = menu === Menus.CanvasObjectToolbar && !contextMenu;
 	const enabled = ContextKeyExpr.and((toolbarOnly ? canvasObjectSelection : canvasCanModify).isEqualTo(true), when);
@@ -37,8 +37,8 @@ export function registerCanvasObjectAction(
 	registerCanvasAction({
 		...command, precondition: enabled, menu: contextMenu ? [placement, { id: Menus.CanvasObjectContext, ...contextMenu, when }] : placement,
 	}, (editor, accessor) => {
-		const shapes = toolbarOnly ? editor.objectToolbar.current : editor.objectContext.current;
-		if (shapes) return run(editor.objectToolbar, shapes, accessor);
+		const shapes = toolbarOnly ? editor.objectContext.toolbarSelection : editor.objectContext.current;
+		if (shapes) return run(editor, shapes, accessor);
 		return undefined;
 	});
 }
@@ -47,14 +47,14 @@ export function registerCanvasObjectAction(
 registerCanvasObjectAction({
 	id: canvasFillCommand, title: localize('sessions.design.fill', 'Fill'), icon: Lxicon.fillColor,
 	group: 'navigation_1', order: 1, when: canvasObjectFill.isEqualTo(true),
-}, async (bar, shapes, accessor) => {
-	const shape = canvasFillTarget(bar.editor.workingCopy.kind, shapes[0]);
-	const { commands, selection } = bar.editor;
+}, async (editor, shapes, accessor) => {
+	const shape = canvasFillTarget(editor.workingCopy.kind, shapes[0]);
+	const { commands, selection } = editor;
 	const value = await accessor.get(IQuickInputService).input({
-		title: localize('sessions.design.fillColor', 'Fill color'), value: bar.fillColor,
+		title: localize('sessions.design.fillColor', 'Fill color'), value: editor.objectContext.fillColor,
 		validateInput: async value => isCanvasColor(value.trim()) ? undefined : localize('sessions.artifacts.canvas.invalidColor', 'Enter a color as #RRGGBB or #RRGGBBAA.'),
 	});
-	if (value && bar.current === shapes) {
+	if (value && editor.objectContext.toolbarSelection === shapes) {
 		const color = Color.Format.CSS.parseHex(value.trim());
 		if (color) commands.updateShape(withCanvasPaintColor(shape, selection.paintId, selection.gradientStopId, Color.Format.CSS.formatHexA(color, true)));
 	}
@@ -62,20 +62,20 @@ registerCanvasObjectAction({
 registerCanvasObjectAction({
 	id: 'sessions.canvas.object.strokeWidth', title: localize('sessions.design.strokeWidth', 'Stroke width'), icon: Lxicon.menuLarge,
 	group: 'navigation_1', order: 2, when: canvasObjectStroke.isEqualTo(true),
-}, async (bar, shapes, accessor) => {
-	const shape = canvasFillTarget(bar.editor.workingCopy.kind, shapes[0]);
+}, async (editor, shapes, accessor) => {
+	const shape = canvasFillTarget(editor.workingCopy.kind, shapes[0]);
 	if (shape.kind !== 'path') return;
 	const valid = (input: string) => !!input.trim() && Number.isFinite(Number(input)) && Number(input) >= 0;
 	const value = await accessor.get(IQuickInputService).input({
 		title: localize('sessions.design.strokeWidth', 'Stroke width'), value: String(shape.strokeWidth),
 		validateInput: async value => valid(value) ? undefined : localize('sessions.artifacts.canvas.invalidStroke', 'Enter a width of zero or more.'),
 	});
-	if (value && valid(value) && bar.current === shapes) bar.editor.commands.updateShape({ ...shape, strokeWidth: Number(value) });
+	if (value && valid(value) && editor.objectContext.toolbarSelection === shapes) editor.commands.updateShape({ ...shape, strokeWidth: Number(value) });
 });
 registerCanvasObjectAction({
 	id: 'sessions.canvas.object.opacity', title: localize('sessions.design.layerOpacityPercent', 'Layer opacity (%)'), icon: Lxicon.colorScale,
 	group: 'navigation_1', order: 3, when: ContextKeyExpr.notEquals(canvasObjectType.key, 'placeholder'),
-}, async (bar, shapes, accessor) => {
+}, async (editor, shapes, accessor) => {
 	const initial = shapes[0].opacity ?? 1;
 	const valid = (input: string) => !!input.trim() && Number(input) >= 0 && Number(input) <= 100;
 	const value = await accessor.get(IQuickInputService).input({
@@ -83,26 +83,26 @@ registerCanvasObjectAction({
 		value: shapes.every(shape => (shape.opacity ?? 1) === initial) ? String(Number((initial * 100).toFixed(2))) : '',
 		validateInput: async value => valid(value) ? undefined : localize('sessions.artifacts.canvas.invalidOpacity', 'Enter a percentage from 0 to 100.'),
 	});
-	if (value && valid(value) && bar.current === shapes) bar.editor.commands.updateShapes(shapes.map(shape => ({ ...shape, opacity: Number(value) / 100 })));
+	if (value && valid(value) && editor.objectContext.toolbarSelection === shapes) editor.commands.updateShapes(shapes.map(shape => ({ ...shape, opacity: Number(value) / 100 })));
 });
 
 const image = canvasObjectType.isEqualTo('image');
 registerCanvasObjectAction({
 	id: 'sessions.canvas.image.replace', title: localize('sessions.artifacts.canvas.replaceImage', 'Replace image'), icon: Lxicon.arrowSwap,
 	group: 'navigation_1', order: 0, when: image, contextMenu: { group: 'navigation', order: 0 },
-}, (bar, [shape]) => bar.replaceImage(shape));
+}, (editor, [shape]) => editor.replaceImage(shape));
 registerCanvasObjectAction({
 	id: 'sessions.canvas.image.crop', title: localize('sessions.design.imageCrop', 'Image crop'), icon: Lxicon.frame,
 	group: 'navigation_1', order: 1, when: image, contextMenu: { group: 'navigation', order: 1 },
-}, (bar, shapes, accessor) => {
-	bar.editor.focus();
+}, (editor, shapes, accessor) => {
+	editor.focus();
 	accessor.get(IAgentWorkbenchLayoutService).showPart('auxiliarybar');
-	if (bar.editor.objectContext.current === shapes) bar.editor.properties.focusImageCrop();
+	if (editor.objectContext.current === shapes) editor.properties.focusImageCrop();
 });
 registerCanvasObjectAction({
 	id: 'sessions.canvas.image.resetCrop', title: localize('sessions.artifacts.canvas.resetCrop', 'Reset crop'), icon: Lxicon.refresh,
 	group: '1_edit', order: 2, when: image, contextMenu: { group: 'navigation', order: 2 },
-}, ({ editor }, [shape]) => {
+}, (editor, [shape]) => {
 	if (shape.kind === 'image') editor.commands.updateShape({ ...shape, crop: { x: 0, y: 0, width: 1, height: 1 } });
 	editor.focus();
 });
@@ -110,7 +110,7 @@ registerCanvasObjectAction({
 registerCanvasObjectAction({
 	id: 'sessions.canvas.object.saveToLibrary', title: localize('sessions.assets.saveSelection', 'Save to library'), icon: Lxicon.library,
 	group: '1_edit', order: 3, contextMenu: { group: 'navigation', order: 3 }, when: canvasCanSaveToLibrary.isEqualTo(true),
-}, ({ editor: { workingCopy } }, [shape], accessor) => {
+}, ({ workingCopy }, [shape], accessor) => {
 	if (shape.kind === 'text') return saveToLibrary(accessor, library => library.addText(shape.text));
 	const media = getCanvasImage(workingCopy.model.value, shape);
 	if (media && !media.version.video) return saveToLibrary(accessor, library => {
@@ -173,7 +173,7 @@ MenusRegistry.appendMenuItem(Menus.CanvasObjectContext, {
 for (const [order, [axis, alignment, title]] of canvasAlignmentOptions.entries()) {
 	registerCanvasObjectAction({
 		id: 'sessions.canvas.align.' + axis + '.' + alignment, title, menu, group: '1_align', order, when: canAlign,
-	}, ({ editor }) => {
+	}, (editor) => {
 		editor.commands.align(editor.selection.ids, axis, alignment);
 		editor.focus();
 	});
@@ -185,7 +185,7 @@ for (const [axis, title] of [
 	registerCanvasObjectAction({
 		id: 'sessions.canvas.distribute.' + axis, title, menu, group: '2_distribute', order: axis === 'horizontal' ? 0 : 1,
 		when: canvasCanDistribute.isEqualTo(true),
-	}, ({ editor }) => {
+	}, (editor) => {
 		editor.commands.distribute(editor.selection.ids, axis);
 		editor.focus();
 	});

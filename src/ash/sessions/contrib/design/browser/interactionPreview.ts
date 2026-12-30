@@ -11,8 +11,7 @@ import { frameOnCanvas, positionFrameControls } from './artboardPlayButton.js';
 import { localize } from '../../../../nls.js';
 import { renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import { canvasLinkAction, canvasLinkFrames } from '../../canvasEditor/common/model/canvasPageLinks.js';
-import { defaultInteractionTransition, interactionFrames, interactionOwner, type InteractionFrame, type CanvasInteraction, type InteractionTransition, type InteractionTrigger } from '../../canvasEditor/common/model/canvasInteractions.js';
+import { canvasLinkAction, canvasLinkFrames, defaultInteractionTransition, interactionFrames, interactionOwner, type InteractionFrame, type CanvasInteraction, type InteractionTransition, type InteractionTrigger } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { InteractionPlayback, sampleInteractionTransition, interactionTransitionDuration, interactionProgress, springProgress, type InteractionEffect, type InteractionSnapshot } from '../common/interactionPlayback.js';
 import { actionLabels, triggerLabels } from './interactionLabels.js';
 

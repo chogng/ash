@@ -79,7 +79,7 @@ export class DesignWorkspace extends CanvasWorkspace {
 			icon: Lxicon.layoutGrid, group: 'navigation_1', order: 4,
 			contextMenu: { group: 'navigation', order: 8 },
 			when: ContextKeyExpr.and(design, canCreateSizeVariants.isEqualTo(true)),
-		}, ({ editor }) => {
+		}, (editor) => {
 			const [first] = editor.commands.createSizeVariants(editor.selection.ids, variantPresets);
 			if (first) editor.revealShape(first);
 		});

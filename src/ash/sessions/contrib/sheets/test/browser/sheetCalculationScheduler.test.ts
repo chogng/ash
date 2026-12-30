@@ -4,9 +4,8 @@ import { promiseWithResolvers } from '../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { WebWorkerClient } from '../../../../../base/common/worker/webWorker.js';
-import { SheetCalculationScheduler } from '../../browser/sheetCalculationScheduler.js';
-import { PackedSheetPort } from '../../browser/sheetWorkerClient.js';
-import type { SheetCalculationWorker } from './sheetJsWorker.js';
+import { SheetCalculationScheduler, PackedSheetPort } from '../../browser/sheetWorkerClient.js';
+import { type SheetCalculationWorker, testSheetDelta } from './sheetJsWorker.js';
 import { SheetCalculation } from '../../common/sheetFormula.js';
 import { createWorksheet } from '../../common/worksheet.js';
 
@@ -39,7 +38,7 @@ test('Idle calculation coalesces edits, yields to input and skips formulas alrea
 	const rows = [['1', '=A1+1'], ['2', '=A2+1'], ['3', '=A3+1']];
 	const reads: string[] = [];
 	const calc = new SheetCalculation(rows, undefined, (_, value) => { reads.push(value); return value; });
-	using scheduler = new SheetCalculationScheduler(idle.window, () => calc);
+	using scheduler = new SheetCalculationScheduler(idle.window, { calculation: calc, sheet: createWorksheet(rows) });
 	scheduler.schedule();
 	scheduler.schedule();
 	assert.deepEqual(reads, []);
@@ -69,7 +68,7 @@ test('Timeout work stays bounded by elapsed time and by formula count on coarse 
 		if (++reads <= 2) idle.advance(2);
 		return value;
 	});
-	using scheduler = new SheetCalculationScheduler(idle.window, () => calc);
+	using scheduler = new SheetCalculationScheduler(idle.window, { calculation: calc, sheet: createWorksheet(rows) });
 	scheduler.schedule();
 	idle.run(0, true);
 	assert.equal(reads, 2);
@@ -89,7 +88,7 @@ test('Switching sheets retargets queued work and closing the grid cancels the ne
 	});
 	const first = create('1');
 	let current = first;
-	using scheduler = new SheetCalculationScheduler(idle.window, () => current);
+	using scheduler = new SheetCalculationScheduler(idle.window, { get calculation() { return current; }, sheet: createWorksheet([['']]) });
 	scheduler.schedule();
 	current = create('2');
 	scheduler.schedule();
@@ -108,10 +107,9 @@ test('Unavailable workers fall back once and volatile formulas keep one local va
 	sheet.rows[0][0] = '=RAND()';
 	const calc = SheetCalculation.forSheet(sheet);
 	let attempts = 0;
-	using scheduler = new SheetCalculationScheduler(idle.window, () => calc, {
-		worker: { onWillReleaseWorkers: Event.None, prepare() { }, take() { attempts++; throw new Error('worker unavailable'); } },
-		sheet: () => sheet, updated: () => assert.fail('No worker was started'),
-	});
+	using scheduler = new SheetCalculationScheduler(idle.window, { sheet, calculation: calc }, {
+		onWillReleaseWorkers: Event.None, prepare() { }, take() { attempts++; throw new Error('worker unavailable'); },
+	}, () => assert.fail('No worker was started'));
 	scheduler.schedule();
 	assert.equal(attempts, 0);
 	const value = calc.display(0, 0);
@@ -135,27 +133,23 @@ test('Small sheets send transferable inputs and recover locally if Wasm initiali
 	let transferred = false;
 	const fallback = promiseWithResolvers<void>();
 	let updated = 0;
-	using scheduler = new SheetCalculationScheduler(idle.window, () => calculation, {
-		sheet: () => sheet,
-		updated() { updated++; fallback.resolve(); },
-		worker: {
-			onWillReleaseWorkers: Event.None,
-			prepare() { },
-			take() {
-				attempts++;
-				return new PackedSheetPort(new WebWorkerClient({
-					...Disposable.None, onFailure: Event.None, onMessage: replies.event,
-					send(message, transfer) {
-						const request = message as { method: string; args: [ArrayBuffer]; };
-						if (request.method === '$start') return;
-						const [packet] = request.args;
-						transferred = packet instanceof ArrayBuffer && transfer?.[0] === packet;
-						replies.fire({ ...request, kind: 'failure', error: { name: 'Error', message: 'Wasm initialization failed' } });
-					},
-				}));
-			},
+	using scheduler = new SheetCalculationScheduler(idle.window, { sheet, calculation }, {
+		onWillReleaseWorkers: Event.None,
+		prepare() { },
+		take() {
+			attempts++;
+			return new PackedSheetPort(new WebWorkerClient({
+				...Disposable.None, onFailure: Event.None, onMessage: replies.event,
+				send(message, transfer) {
+					const request = message as { method: string; args: [ArrayBuffer]; };
+					if (request.method === '$start') return;
+					const [packet] = request.args;
+					transferred = packet instanceof ArrayBuffer && transfer?.[0] === packet;
+					replies.fire({ ...request, kind: 'failure', error: { name: 'Error', message: 'Wasm initialization failed' } });
+				},
+			}));
 		},
-	});
+	}, () => { updated++; fallback.resolve(); });
 	scheduler.schedule();
 	await fallback.promise;
 	assert.equal(transferred, true);
@@ -173,24 +167,21 @@ test('Retaining a sheet releases the worker after publication and sends a full s
 	using replies = new Emitter<unknown>();
 	const clients: WebWorkerClient<SheetCalculationWorker>[] = [];
 	const answer: (() => void)[] = [];
-	using scheduler = new SheetCalculationScheduler(idleWindow().window, () => calculation, {
-		sheet: () => sheet, updated() { },
-		worker: {
-			onWillReleaseWorkers: release.event,
-			prepare() { },
-			take() {
-				const client = new WebWorkerClient<SheetCalculationWorker>({
-					...Disposable.None, onFailure: Event.None, onMessage: replies.event,
-					send(message) {
-						const [request] = (message as { args: { kind: string; rows: string[][]; }[]; }).args;
-						assert.equal(request.kind, 'open');
-						const value = Number(request.rows[0][0]) + 1;
-						answer.push(() => replies.fire({ ...message as object, kind: 'result', result: new Float64Array([1, 2, 1, value]).buffer }));
-					},
-				});
-				clients.push(client);
-				return client;
-			},
+	using scheduler = new SheetCalculationScheduler(idleWindow().window, { sheet, calculation }, {
+		onWillReleaseWorkers: release.event,
+		prepare() { },
+		take() {
+			const client = new WebWorkerClient<SheetCalculationWorker>({
+				...Disposable.None, onFailure: Event.None, onMessage: replies.event,
+				send(message) {
+					const [request] = (message as { args: { kind: string; rows: string[][]; }[]; }).args;
+					assert.equal(request.kind, 'open');
+					const value = Number(request.rows[0][0]) + 1;
+					answer.push(() => replies.fire({ ...message as object, kind: 'result', result: testSheetDelta(1, 2, [{ key: 1, value }]) }));
+				},
+			});
+			clients.push(client);
+			return client;
 		},
 	});
 	scheduler.schedule();
@@ -223,23 +214,20 @@ test('Switching large sheets reuses an idle transport, but retires a busy one an
 	const clients: WebWorkerClient<SheetCalculationWorker>[] = [];
 	const answer: (() => void)[] = [];
 	let updates = 0, preparations = 0;
-	using scheduler = new SheetCalculationScheduler(idle.window, () => calculation, {
-		sheet: () => sheet, updated: () => updates++,
-		worker: {
-			onWillReleaseWorkers: Event.None,
-			prepare() { preparations++; },
-			take() {
-				const client = new WebWorkerClient<SheetCalculationWorker>({
-					...Disposable.None, onFailure: Event.None, onMessage: replies.event,
-					send(message) {
-						answer.push(() => replies.fire({ ...message as object, kind: 'result', result: new Float64Array([512, 1, 0, 1]).buffer }));
-					},
-				});
-				clients.push(client);
-				return client;
-			},
+	using scheduler = new SheetCalculationScheduler(idle.window, { sheet, get calculation() { return calculation; } }, {
+		onWillReleaseWorkers: Event.None,
+		prepare() { preparations++; },
+		take() {
+			const client = new WebWorkerClient<SheetCalculationWorker>({
+				...Disposable.None, onFailure: Event.None, onMessage: replies.event,
+				send(message) {
+					answer.push(() => replies.fire({ ...message as object, kind: 'result', result: testSheetDelta(512, 1, [{ key: 0, value: 1 }]) }));
+				},
+			});
+			clients.push(client);
+			return client;
 		},
-	});
+	}, () => updates++);
 	scheduler.prepare();
 	scheduler.schedule();
 	await Promise.resolve();

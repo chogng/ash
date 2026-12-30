@@ -1,10 +1,10 @@
-import { cellAddress, cellKey, SheetDependencies } from './sheetDependencies.js';
+import { Emitter, type Event } from '../../../../base/common/event.js';
+import { cellAddress, cellKey, cellName, cellRange, isMultiCell, parseAddress, type SheetRange, type CellAddress, BlockChanges, parseCellNumber, type InputChanges } from './sheetCells.js';
+import { SheetDependencies } from './sheetDependencies.js';
 import { arrayFunctions, elementwise, calculateFunction, canCalculate, type Argument, type Scalar } from './sheetFunctionRuntime.js';
-import { cellName, cellRange, isMultiCell, parseAddress, type SheetRange } from './sheetRanges.js';
 import { maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
 import { validRangeName, type Worksheet } from './worksheet.js';
-import { type CellAddress, BlockChanges, formulaReference, parseCellNumber, type InputChanges } from './sheetCells.js';
-import { detectTemplates, type SheetOpening, type TemplateColumns, type TemplateOverrides } from './sheetTemplates.js';
+import { detectTemplates, formulaCopies, isVolatile, maxExpressionLength, type SheetOpening, type TemplateColumns, type TemplateOverrides } from './sheetFill.js';
 
 // Read whole identifiers so a reference like A1 inside 销售A1 is never moved separately.
 const formulaToken = /#REF!|<>|<=|>=|"(?:[^"]|"")*"|'[^']*'|(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?|[\p{L}_][\p{L}\p{M}\p{N}_.]*|\S/giu;
@@ -43,17 +43,12 @@ export interface OrderedColumns {
 	readonly height?: number;
 	readonly templates?: TemplateColumns;
 }
-type InputListener = (changes: InputChanges, ordered?: OrderedColumns) => void;
 
-const volatileCall = /\b(?:RAND(?:BETWEEN)?|TODAY|NOW)\s*\(/iu;
-
-// Short arithmetic expressions usually have no calls. For longer formulas a
-// separate search for '(' costs more than testing the call names directly.
-export function isVolatile(raw: string): boolean {
-	return (raw.length >= 16 || raw.includes('(')) && volatileCall.test(raw);
+export interface SheetInputChange {
+	readonly changes: InputChanges;
+	readonly ordered?: OrderedColumns;
 }
 
-const maxExpressionLength = 4096;
 // Keep a bounded set of offsets across small edits, including a 512-row paste.
 const maxTemplateEdits = 1024;
 const arrayCall = new RegExp('\\b(?:LET|' + [...arrayFunctions.keys()].join('|') + ')\\s*\\(', 'iu');
@@ -64,7 +59,7 @@ export class SheetCalculation {
 	private readonly dependencies = new SheetDependencies(key => this.formulas.get(key)?.value !== undefined);
 	private readonly remaining = new Set<number>();
 	private readonly nonDeterministic = new Set<number>();
-	private readonly listeners = new Set<InputListener>();
+	private inputChanges?: Emitter<SheetInputChange>;
 	private published?: SheetValues;
 	private cursor?: IterableIterator<number>;
 	private sweep?: IterableIterator<number>;
@@ -220,10 +215,13 @@ export class SheetCalculation {
 		return this.remaining.size;
 	}
 
-	onInputsChanged(listener: InputListener): () => void {
-		this.listeners.add(listener);
-		return () => this.listeners.delete(listener);
-	}
+	/** A calculation outlives worker sessions. Release the channel with the last subscriber. */
+	readonly onDidChangeInputs: Event<SheetInputChange> = (listener, thisArgs, disposables) => {
+		const emitter = this.inputChanges ??= new Emitter<SheetInputChange>({
+			onDidRemoveLastListener: emitter => { this.inputChanges = undefined; emitter.dispose(); },
+		});
+		return emitter.event(listener, thisArgs, disposables);
+	};
 
 	publish(values: SheetValues): void {
 		this.published = values;
@@ -234,7 +232,7 @@ export class SheetCalculation {
 	 * their edges, and queue the formulas in a single pass instead. */
 	invalidateAllInputs(count: number): boolean {
 		if (this.hasPendingFormulas || this.published || this.arrayAnchors.size || this.footprints.size
-			|| this.listeners.size || this.nonDeterministic.size || count + this.formulas.size !== this.height * this.width) return false;
+			|| this.inputChanges || this.nonDeterministic.size || count + this.formulas.size !== this.height * this.width) return false;
 		for (const formula of this.formulas.values()) formula.value = undefined;
 		this.sweep = this.formulas.keys();
 		return true;
@@ -245,7 +243,7 @@ export class SheetCalculation {
 		if (this.nonDeterministic.size) this.nonDeterministic.delete(key);
 		if (raw.startsWith('=') && this.formats?.[cellName({ row, column })]?.kind !== 'text') {
 			const hasCall = raw.includes('(');
-			if (hasCall && volatileCall.test(raw)) this.nonDeterministic.add(key);
+			if (hasCall && isVolatile(raw)) this.nonDeterministic.add(key);
 			this.remaining.add(key);
 			if (this.maySpill(raw, hasCall)) {
 				this.arrayAnchors.add(key);
@@ -289,7 +287,7 @@ export class SheetCalculation {
 		// When the worker owns all reads, a paste only needs to keep the
 		// volatility check current. A synchronous read, fallback or explicit
 		// pending count rebuilds the local queues from the latest rows.
-		if (this.indexState === 'local' && (this.listeners.size || prepared) && changes.length >= 256
+		if (this.indexState === 'local' && (this.inputChanges || prepared) && changes.length >= 256
 			&& !this.formulas.size && !this.footprints.size) {
 			this.indexState = 'worker';
 			this.remaining.clear();
@@ -298,59 +296,17 @@ export class SheetCalculation {
 			this.dirtyArrays.clear();
 			// A blank grid may already have been read synchronously. Let the
 			// scheduler count the first paste before building a local graph.
-			if (!this.listeners.size) {
+			if (!this.inputChanges) {
 				this.indexState = 'new';
 				this.openingCount = undefined;
 				this.nonDeterministic.clear();
 				return;
 			}
 		}
-		if (this.indexState === 'worker' && changes.length) {
-			this.openingCount = undefined;
-			// External paste already checked the new inputs while decoding.
-			// Existing volatile cells still need an address-by-address update.
-			if (prepared && changes instanceof BlockChanges && changes.nonVolatile && !this.nonDeterministic.size) {
-				for (const listener of this.listeners) listener(changes, prepared);
-				return;
-			}
-			// Row offsets only change digits, so call names and their boundaries
-			// are constant within each certified column. Never skip clearing a
-			// previously volatile cell or checking ordinary columns in a paste.
-			const stable = prepared?.templates && Array.from(prepared.templates, (kind, c) =>
-				!!kind && !isVolatile(this.rows[prepared.top ?? 0][prepared.left + c]));
-			if (prepared && stable?.length === prepared.columns && !this.nonDeterministic.size
-				&& stable.every(Boolean)) {
-				for (const listener of this.listeners) listener(changes, prepared);
-				return;
-			}
-			// Reuse the volatility scan to certify complete ordered pastes and
-			// estimate their ASCII packet size without another walk over the grid.
-			const width = this.rows[0]?.length ?? 0;
-			const columns = changes.length / this.rows.length;
-			const left = changes instanceof BlockChanges ? changes.firstColumn : changes[0].column;
-			let ordered = !prepared && changes.length >= 256 && Number.isInteger(columns) && left >= 0 && left + columns <= width;
-			let nextRow = 0, nextColumn = left, units = 0;
-			for (const { row, column } of changes) {
-				if (prepared && stable?.[column - prepared.left] && !this.nonDeterministic.size) continue;
-				const raw = this.rows[row]?.[column] ?? '';
-				if (ordered) {
-					ordered = row === nextRow && column === nextColumn;
-					units += raw.length;
-					if (++nextColumn === left + columns) {
-						nextColumn = left;
-						nextRow++;
-					}
-				}
-				if (this.nonDeterministic.size) this.nonDeterministic.delete(cellKey(row, column));
-				if (raw.startsWith('=') && isVolatile(raw)
-					&& this.formats?.[cellName({ row, column })]?.kind !== 'text') {
-					this.nonDeterministic.add(cellKey(row, column));
-				}
-			}
-			for (const listener of this.listeners) listener(changes, prepared ?? (ordered ? { left, columns, units } : undefined));
-			return;
-		}
-		for (const listener of this.listeners) listener(changes, prepared);
+		const worker = this.indexState === 'worker' && changes.length > 0;
+		const ordered = worker ? this.updateWorkerInputs(changes, prepared) : prepared;
+		this.inputChanges?.fire({ changes, ordered });
+		if (worker) return;
 		if (!changes.length) return;
 		if (!this.formulas.size && !this.footprints.size) {
 			for (const { row, column } of changes) {
@@ -373,6 +329,49 @@ export class SheetCalculation {
 			else this.dependencies.collect(key, affected);
 		}
 		this.invalidateResults(affected);
+	}
+
+	private updateWorkerInputs(changes: InputChanges, prepared?: OrderedColumns): OrderedColumns | undefined {
+		this.openingCount = undefined;
+		// External paste already checked the new inputs while decoding.
+		// Existing volatile cells still need an address-by-address update.
+		if (prepared && changes instanceof BlockChanges && changes.nonVolatile && !this.nonDeterministic.size) {
+			return prepared;
+		}
+		// Row offsets only change digits, so call names and their boundaries
+		// are constant within each certified column. Never skip clearing a
+		// previously volatile cell or checking ordinary columns in a paste.
+		const stable = prepared?.templates && Array.from(prepared.templates, (kind, c) =>
+			!!kind && !isVolatile(this.rows[prepared.top ?? 0][prepared.left + c]));
+		if (prepared && stable?.length === prepared.columns && !this.nonDeterministic.size
+			&& stable.every(Boolean)) {
+			return prepared;
+		}
+		// Reuse the volatility scan to certify complete ordered pastes and
+		// estimate their ASCII packet size without another walk over the grid.
+		const width = this.rows[0]?.length ?? 0;
+		const columns = changes.length / this.rows.length;
+		const left = changes instanceof BlockChanges ? changes.firstColumn : changes[0].column;
+		let ordered = !prepared && changes.length >= 256 && Number.isInteger(columns) && left >= 0 && left + columns <= width;
+		let nextRow = 0, nextColumn = left, units = 0;
+		for (const { row, column } of changes) {
+			if (prepared && stable?.[column - prepared.left] && !this.nonDeterministic.size) continue;
+			const raw = this.rows[row]?.[column] ?? '';
+			if (ordered) {
+				ordered = row === nextRow && column === nextColumn;
+				units += raw.length;
+				if (++nextColumn === left + columns) {
+					nextColumn = left;
+					nextRow++;
+				}
+			}
+			if (this.nonDeterministic.size) this.nonDeterministic.delete(cellKey(row, column));
+			if (raw.startsWith('=') && isVolatile(raw)
+				&& this.formats?.[cellName({ row, column })]?.kind !== 'text') {
+				this.nonDeterministic.add(cellKey(row, column));
+			}
+		}
+		return prepared ?? (ordered ? { left, columns, units } : undefined);
 	}
 
 	private invalidateResults(affected: Set<number>): void {
@@ -894,40 +893,7 @@ function aggregate(context: Evaluation, name: string, args: Operand[]): number {
 	}
 }
 
-function moveAddress(address: CellAddress, rows: number, columns: number): string {
-	const row = address.row + rows, column = address.column + columns;
-	if (row < 0 || column < 0 || (row + 1) * (column + 1) > maxSheetCells) return '#REF!';
-	return cellName({ row, column });
-}
-
-/** Parse the source addresses once for horizontal copies and formulas outside
- * the shared-column grammar. Each destination still has its own bounds check. */
-export function formulaCopies(value: string): (rows: number, columns: number) => string {
-	const parts: { before: string; address: CellAddress; }[] = [];
-	let start = 0;
-	if (value.startsWith('=')) {
-		for (const match of value.matchAll(formulaReference)) {
-			if (!match[1]) continue;
-			parts.push({ before: value.slice(start, match.index), address: parseAddress(match[1])! });
-			if (match[2]) parts.push({ before: ':', address: parseAddress(match[2])! });
-			start = match.index + match[0].length;
-		}
-	}
-	if (!parts.length) return () => value;
-	const tail = value.slice(start);
-	return (rows, columns) => {
-		let result = '';
-		for (const part of parts) result += part.before + moveAddress(part.address, rows, columns);
-		return result + tail;
-	};
-}
-
 /** Relative references are translated only in the supported same-sheet grammar. */
 export function translateFormula(value: string, rows: number, columns: number): string {
-	if (!value.startsWith('=')) return value;
-	const move = (reference: string) => moveAddress(parseAddress(reference)!, rows, columns);
-	return value.replace(formulaReference, (token, first?: string, last?: string) => {
-		if (!first) return token;
-		return last ? move(first) + ':' + move(last) : move(first);
-	});
+	return formulaCopies(value)?.(rows, columns) ?? value;
 }

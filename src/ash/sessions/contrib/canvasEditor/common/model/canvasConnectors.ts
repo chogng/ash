@@ -1,7 +1,7 @@
 import { cubicBezierPoint, toCanvasLocal, type CanvasPoint } from '../canvasGeometry.js';
-import type { CanvasPathNode, CanvasShape } from './canvasDocument.js';
-import type { CanvasPath } from './canvasVector.js';
-import { getCanvasShapeEntries } from './hitTest.js';
+import type { CanvasShape } from './canvasDocument.js';
+import { canvasPathGeometry, type CanvasPath } from './canvasVector.js';
+import { getCanvasShapeEntries } from './canvasShapes.js';
 
 export interface CanvasConnector {
 	readonly from: string;
@@ -71,18 +71,6 @@ export function connectorRoute(from: CanvasShape, to: CanvasShape): readonly Can
 	return horizontal ? [a, { x, y: a.y }, { x, y: b.y }, b] : [a, { x: a.x, y }, { x: b.x, y }, b];
 }
 
-export function connectorGeometry(points: readonly CanvasPoint[], start?: CanvasPathNode['endpoint'], end?: CanvasPathNode['endpoint']) {
-	const xs = points.map(point => point.x), ys = points.map(point => point.y);
-	const x = Math.min(...xs), y = Math.min(...ys);
-	const width = Math.max(1, Math.max(...xs) - x), height = Math.max(1, Math.max(...ys) - y);
-	const nodes = points.map((point, index): CanvasPathNode => {
-		const anchor = { x: (point.x - x) / width, y: (point.y - y) / height };
-		const endpoint = index === 0 ? start : index === points.length - 1 ? end : undefined;
-		return { ...anchor, incoming: anchor, outgoing: anchor, ...(endpoint ? { endpoint } : {}) };
-	});
-	return { x, y, width, height, rotation: 0, nodes };
-}
-
 /** Materialize the same path for drag previews, history, hit testing and export. */
 export function resolveCanvasConnectors(shapes: readonly CanvasShape[]): readonly CanvasShape[] {
 	const hasConnector = (shape: CanvasShape): boolean => isCanvasConnector(shape) || ((shape.kind === 'group' || shape.kind === 'frame') && shape.children.some(hasConnector));
@@ -108,7 +96,7 @@ export function resolveCanvasConnectors(shapes: readonly CanvasShape[]): readonl
 			const local = toCanvasLocal(parent, point);
 			return { x: local.x / entry.parentScale, y: local.y / entry.parentScale };
 		});
-		return [{ ...shape, ...connectorGeometry(points, shape.nodes[0]?.endpoint, shape.nodes.at(-1)?.endpoint) }];
+		return [{ ...shape, ...canvasPathGeometry(points, shape.nodes[0]?.endpoint, shape.nodes.at(-1)?.endpoint) }];
 	};
 	return shapes.flatMap(resolve);
 }

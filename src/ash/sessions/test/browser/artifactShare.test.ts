@@ -3,10 +3,11 @@ import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
 import { dashboardHref, dataHref, newData } from '../../contrib/data/common/dataDocument.js';
 import { sheetHref } from '../../contrib/sheets/common/sheetLinks.js';
-import { parseSheetRange } from '../../contrib/sheets/common/sheetRanges.js';
+import { CellFormat } from '../../contrib/sheets/common/sheetFormats.js';
+import { parseSheetRange } from '../../contrib/sheets/common/sheetCells.js';
 import { renderDashboard } from '../../contrib/data/browser/dataShare.js';
 import { DataModel } from '../../contrib/data/common/dataModel.js';
-import { renderWorkbook } from '../../contrib/sheets/browser/sheetShare.js';
+import { renderWorkbook } from '../../contrib/sheets/browser/sheetDraft.js';
 import { WorkbookModel } from '../../contrib/sheets/common/workbookModel.js';
 import { createWorksheet } from '../../contrib/sheets/common/worksheet.js';
 
@@ -14,6 +15,9 @@ test('The shared workbook preserves visible sheet order, calculated values and m
 	const sheet = createWorksheet([['Revenue', 'Private covered value'], ['12', '=A2*3']], 'Quarterly');
 	sheet.merges = [{ top: 0, left: 0, bottom: 0, right: 1 }];
 	sheet.numberFormats = { B2: { kind: 'number', decimals: 2 } };
+	sheet.rows.push(['007', '0.25']);
+	sheet.numberFormats.A3 = { kind: 'text' };
+	sheet.formats.B3 = CellFormat.Percent;
 	const hidden = { ...createWorksheet([['Confidential']], 'Payroll'), hidden: true };
 	const summary = createWorksheet([['<script>Literal</script>']], 'Overview');
 	const book = new WorkbookModel('source-id', 'sheet', { sheets: [sheet, hidden, summary], activeSheet: 2, locale: 'en-US' }, undefined, () => assert.fail());
@@ -24,6 +28,10 @@ test('The shared workbook preserves visible sheet order, calculated values and m
 		assert.deepEqual(Array.from(page.querySelectorAll('nav a'), item => item.textContent), ['Quarterly', 'Overview']);
 		assert.equal(page.querySelector('td')?.getAttribute('colspan'), '2');
 		assert.equal(page.querySelector('tbody tr:nth-child(2) td:last-child')?.textContent, '36.00');
+		const cells = page.querySelectorAll('tbody tr:nth-child(3) td');
+		assert.deepEqual(Array.from(cells, cell => cell.textContent), ['007', '25%']);
+		assert.notEqual((cells[0] as HTMLElement).style.textAlign, 'right');
+		assert.equal((cells[1] as HTMLElement).style.textAlign, 'right');
 		assert.equal(page.querySelectorAll('script').length, 0);
 		assert.match(page.body.textContent!, /<script>Literal/);
 		assert.doesNotMatch(file.content, /A2\*3|source-id|Private covered|Confidential|Payroll/);

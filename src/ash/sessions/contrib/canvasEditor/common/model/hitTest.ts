@@ -1,7 +1,6 @@
-import { canvasEndpointContours, canvasStrokeLayers } from './canvasVectorStroke.js';
-import { canvasVariableStrokeContours } from './canvasVariableWidth.js';
+import { sampleCanvasContour, canvasEndpointContours, canvasStrokeLayers, canvasVariableStrokeContours } from './canvasVectorStroke.js';
 import { canvasPathFillContours, type CanvasPathContour } from './canvasVector.js';
-import { cubicBezierPoint, polygonWinding, projectToSegment, toCanvasLocal, type CanvasPoint } from '../canvasGeometry.js';
+import { polygonWinding, projectToSegment, toCanvasLocal, type CanvasPoint } from '../canvasGeometry.js';
 import type { CanvasShape } from './canvasDocument.js';
 
 /** Inverse rotation makes hit testing agree with SVG rendering, including ellipse corners. */
@@ -46,48 +45,12 @@ export function hitTestCanvasShapes(shapes: readonly CanvasShape[], point: Canva
 	return undefined;
 }
 
-/** Frame children use local coordinates; selection outlines and input use their world geometry. */
-type Container = Extract<CanvasShape, { kind: 'frame' | 'group'; }>;
-export interface ShapeEntry {
-	readonly ancestors: readonly string[];
-	readonly shape: CanvasShape;
-	readonly world: CanvasShape;
-	readonly parent: Container | undefined;
-	readonly parentScale: number;
-}
-
-export function getCanvasShapeEntries(shapes: readonly CanvasShape[]): readonly ShapeEntry[] {
-	const visit = (shapes: readonly CanvasShape[], parent?: Container, placedParent?: Container, ancestors: readonly string[] = [], scale = 1): ShapeEntry[] => shapes.flatMap(shape => {
-		let world = shape;
-		if (placedParent) {
-			const angle = placedParent.rotation * Math.PI / 180;
-			const position = (x: number, y: number): CanvasPoint => {
-				const dx = (x + shape.width / 2) * scale - placedParent.width / 2;
-				const dy = (y + shape.height / 2) * scale - placedParent.height / 2;
-				return { x: placedParent.x + placedParent.width / 2 + dx * Math.cos(angle) - dy * Math.sin(angle) - shape.width * scale / 2, y: placedParent.y + placedParent.height / 2 + dx * Math.sin(angle) + dy * Math.cos(angle) - shape.height * scale / 2 };
-			};
-			world = { ...shape, ...position(shape.x, shape.y), width: shape.width * scale, height: shape.height * scale, rotation: shape.rotation + placedParent.rotation };
-			if (shape.motion) { world = { ...world, motion: { ...shape.motion, keyframes: shape.motion.keyframes.map(frame => ({ ...frame, ...position(frame.x, frame.y), rotation: frame.rotation + placedParent.rotation })) } }; }
-		}
-		const entry: ShapeEntry = { shape, world, parent, ancestors, parentScale: scale };
-		return [entry, ...(shape.kind === 'frame' || shape.kind === 'group' ? visit(shape.children, shape, world as Container, [...ancestors, shape.id], shape.kind === 'group' ? world.width / shape.contentWidth : scale) : [])];
-	});
-	return visit(shapes);
-}
-
 function hitTestPath(shape: Extract<CanvasShape, { kind: 'path'; }>, point: CanvasPoint): boolean {
 	for (const decorations of [canvasVariableStrokeContours(shape), canvasEndpointContours(shape)]) {
 		if (decorations.length && hitTestPath({ ...shape, network: undefined, nodes: decorations[0].nodes, closed: true, subpaths: decorations.slice(1), strokeWidth: 0, widthPoints: undefined, strokeAlignment: 'center', fillRule: 'nonzero' }, point)) { return true; }
 	}
-	const sample = (contour: CanvasPathContour): CanvasPoint[] => {
-		const points: CanvasPoint[] = [];
-		for (let index = 0; index < contour.nodes.length - (contour.closed ? 0 : 1); index++) {
-			const start = contour.nodes[index], end = contour.nodes[(index + 1) % contour.nodes.length];
-			for (let step = 0; step <= 64; step++) { const p = cubicBezierPoint(start, start.outgoing, end.incoming, end, step / 64); points.push({ x: p.x * shape.width, y: p.y * shape.height }); }
-		}
-		return points;
-	};
-	const inside = (contours: readonly CanvasPoint[][]): boolean => {
+	const sample = (contour: CanvasPathContour) => sampleCanvasContour(shape, contour);
+	const inside = (contours: readonly (readonly CanvasPoint[])[]): boolean => {
 		const winding = contours.reduce((sum, points) => sum + polygonWinding(points, point), 0);
 		return shape.fillRule === 'evenodd' ? winding % 2 !== 0 : winding !== 0;
 	};
@@ -95,9 +58,11 @@ function hitTestPath(shape: Extract<CanvasShape, { kind: 'path'; }>, point: Canv
 	for (const layer of canvasStrokeLayers(shape)) {
 		const contours = layer.contours.map(sample), filled = inside(contours.filter((_, i) => layer.contours[i].closed));
 		if (layer.alignment === 'inside' && !filled || layer.alignment === 'outside' && filled) { continue; }
+		const tolerance = (shape.widthPoints?.length ? 0 : layer.width / 2) + 3;
 		for (const points of contours) {
+			if (points.length === 1 && Math.hypot(point.x - points[0].x, point.y - points[0].y) <= tolerance) return true;
 			for (let i = 1; i < points.length; i++) {
-				if (projectToSegment(point, points[i - 1], points[i]).distance <= (shape.widthPoints?.length ? 0 : layer.width / 2) + 3) { return true; }
+				if (projectToSegment(point, points[i - 1], points[i]).distance <= tolerance) return true;
 			}
 		}
 	}

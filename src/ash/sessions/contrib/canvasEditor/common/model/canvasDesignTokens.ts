@@ -1,3 +1,4 @@
+import { isFiniteNumber } from '../../../../../base/common/numbers.js';
 import { Color, RGBA } from '../../../../../base/common/color.js';
 import { StringSHA1 } from '../../../../../base/common/hash.js';
 import { isRecord } from '../../../../../base/common/types.js';
@@ -52,7 +53,7 @@ function resourceId(source: string, key: string): string {
 }
 
 function lengthInPixels(value: unknown, field: string, em = 16): number {
-	if (typeof value === 'number' && Number.isFinite(value)) return value;
+	if (isFiniteNumber(value)) return value;
 	const match = typeof value === 'string' && /^(-?(?:\d+\.?\d*|\.\d+))(px|rem|em|%)?$/u.exec(value);
 	if (!match) invalid(field);
 	const result = Number(match[1]) * (match[2] === 'rem' ? 16 : match[2] === 'em' ? em : match[2] === '%' ? em / 100 : 1);

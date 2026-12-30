@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
-import { formula } from './fixtures.mjs';
+import { formula, previousSheetImports } from './fixtures.mjs';
 
 const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.slice('--baseline='.length);
 const count = process.argv.includes('--smoke') ? 4097 : 100_000;
@@ -18,8 +18,9 @@ async function runtime(prior) {
 		plugins: prior ? [{
 			name: 'previous-codec',
 			setup(build) {
+				build.onResolve({ filter: /\/sheetTemplates\.js$/ }, () => ({ path: resolve(prior, 'sheetTemplates.ts') }));
 				build.onLoad({ filter: /sheetPacket\.ts$/ }, async () => ({
-					contents: await readFile(resolve(prior, 'sheetPacket.ts'), 'utf8'), loader: 'ts',
+					contents: previousSheetImports(await readFile(resolve(prior, 'sheetPacket.ts'), 'utf8')), loader: 'ts',
 				}));
 			},
 		}] : [],

@@ -79,7 +79,7 @@ for (const kind of canvasKinds) {
 			if (kind === 'slides') await document.loadAllPages();
 			signal.throwIfAborted();
 			const current = document.model.value;
-			const content = serializeCanvasDocument(current);
+			const content = document.model.serialized;
 			return await run({
 				content, format: 'ash-canvas-json', inspect: kind === 'design' || kind === 'slides' ? designView(content, current.resources) : undefined,
 				...getCanvasDocumentOptions(kind)?.toolView?.(current),
@@ -98,7 +98,7 @@ for (const kind of canvasKinds) {
 					if (document.isDisposed || document.isBusy || document.hasExternalChange || document.model.value !== current) throw revisionConflict();
 					if (media.size) document.installMedia(media);
 					document.model.applyEdit(next.shapes, next.assets, resources);
-					const saved = serializeCanvasDocument(document.model.value);
+					const saved = document.model.serialized;
 					if (!await document.flushAutoSave()) throw new Error(document.saveStatus);
 					await recordSaved(saved);
 					return { content: saved };

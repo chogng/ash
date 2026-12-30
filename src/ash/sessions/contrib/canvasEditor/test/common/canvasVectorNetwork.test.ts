@@ -5,10 +5,9 @@ import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } from '../../common/model/canvasDocument.js';
 import { canvasPathContours, type CanvasPath } from '../../common/model/canvasVector.js';
-import { connectCanvasNetwork, canvasNetworkRegions, moveCanvasNetworkVertices, paintCanvasNetworkFromPath, splitCanvasNetworkEdge, toCanvasVectorNetwork, withCanvasVectorNetwork, type CanvasVectorNetwork } from '../../common/model/canvasVectorNetwork.js';
+import { removeCanvasNetworkEdge, removeCanvasNetworkVertices, connectCanvasNetwork, canvasNetworkRegions, moveCanvasNetworkVertices, paintCanvasNetworkFromPath, splitCanvasNetworkEdge, toCanvasVectorNetwork, withCanvasVectorNetwork, type CanvasVectorNetwork, intersectCanvasNetwork, mergeCanvasNetworkVertices, simplifyCanvasNetwork } from '../../common/model/canvasVectorNetwork.js';
 import { cubicBezierPoint } from '../../common/canvasGeometry.js';
 import { hitTestCanvasShapes } from '../../common/model/hitTest.js';
-import { intersectCanvasNetwork, mergeCanvasNetworkVertices, simplifyCanvasNetwork } from '../../common/model/canvasVectorTopology.js';
 
 const square = (): CanvasPath => ({ id: generateUuid(), kind: 'path', x: 0, y: 0, width: 200, height: 100, rotation: 0, fill: '#ff0000', strokeWidth: 2, closed: true, nodes: [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => ({ x, y, incoming: { x, y }, outgoing: { x, y } })) });
 const lines = (points: readonly (readonly [number, number])[], edges: readonly (readonly [number, number])[]): CanvasVectorNetwork => ({ vertices: points.map(([x, y]) => ({ x, y })), edges: edges.map(([start, end]) => ({ id: generateUuid(), start, end, outgoing: { x: points[start][0], y: points[start][1] }, incoming: { x: points[end][0], y: points[end][1] } })) });
@@ -136,6 +135,37 @@ test('Network faces exclude the exterior and bridges, split at chords, and retai
 	regions = canvasNetworkRegions(network); assert.equal(regions.length, 2); assert.equal(regions.filter(region => !region.filled).length, 1);
 });
 
+test('Deleting a segment or a vertex drops only the paint belonging to its old face', () => {
+	const network = connectCanvasNetwork(toCanvasVectorNetwork(square()), 0, 2);
+	const [removed, kept] = canvasNetworkRegions(network);
+	const painted = { ...network, regionFills: { [removed.key]: '#000000', [kept.key]: '#00ff00' }, unfilledRegions: [removed.key, kept.key] };
+	const index = network.edges.findIndex(edge => removed.key.includes(edge.id) && !kept.key.includes(edge.id));
+	const vertex = [network.edges[index].start, network.edges[index].end].find(i => i !== 0 && i !== 2)!;
+	for (const result of [removeCanvasNetworkEdge(painted, index), removeCanvasNetworkVertices(painted, new Set([vertex]))]) {
+		assert.deepEqual(result.regionFills, { [kept.key]: '#00ff00' });
+		assert.deepEqual(result.unfilledRegions, [kept.key]);
+		assert.deepEqual(canvasNetworkRegions(result).map(region => region.key), [kept.key]);
+		const path = withCanvasVectorNetwork(square(), result);
+		assert.doesNotThrow(() => parseCanvasDocument(serializeCanvasDocument(documentFromShapes([path]))));
+	}
+});
+
+test('Dragging a node to a different contour merges at the target and undoes in a single step', () => {
+	using model = new CanvasModel();
+	const commands = new DocumentCommands(model);
+	const source = square();
+	const path = { ...source, closed: false, nodes: source.nodes.slice(0, 2), subpaths: [{ closed: false, nodes: source.nodes.slice(2) }] };
+	model.replace(documentFromShapes([path]));
+	const index = commands.vector.mergeNodes(path, 1, new Set([1]), 0);
+	const result = (model.value.shapes[0] as CanvasPath).network!;
+	assert.equal(result.vertices.length, 3);
+	assert.equal(index, 0);
+	assert.deepEqual(result.vertices[index], { x: 0, y: 0 });
+	assert.equal(result.edges[0].start, result.edges[1].end);
+	model.undo();
+	assert.deepEqual(model.value.shapes[0], path);
+});
+
 test('Splitting a network curve keeps its exact cubic and connectivity', () => {
 	const base = toCanvasVectorNetwork(square());
 	const network = { ...base, edges: base.edges.map((edge, i) => i ? edge : { ...edge, outgoing: { x: .2, y: -.7 }, incoming: { x: .8, y: .4 } }) };
@@ -169,6 +199,9 @@ test('Network document round-trip, deletion, cut and undo preserve topology and 
 	assert.throws(() => parseCanvasDocument(JSON.stringify(invalid)), /network/iu);
 	const bad = JSON.parse(serialized); bad.artifacts[model.value.artifactId].objects[path.id].network.edges[0].end = 999;
 	assert.throws(() => parseCanvasDocument(JSON.stringify(bad)), /network/iu);
+	const malformed = JSON.parse(serialized);
+	malformed.artifacts[model.value.artifactId].objects[path.id].network.vertices[0].mirroring = ['angle'];
+	assert.throws(() => parseCanvasDocument(JSON.stringify(malformed)), /network/iu);
 });
 
 test('Network hit testing covers filled faces and strokes without filling an open branch', () => {

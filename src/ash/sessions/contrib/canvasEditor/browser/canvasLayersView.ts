@@ -1,3 +1,4 @@
+import { layerName } from '../common/model/canvasShapes.js';
 import './canvasViews.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -19,23 +20,6 @@ interface CanvasLayer { readonly element: CanvasShape; readonly children?: reado
 function shapeLabel(shape: CanvasShape): string {
 	const label = layerName(shape);
 	return shape.scrollPosition === 'fixed' ? localize('sessions.design.interactions.fixedLayer', '{0} (Fixed)', label) : shape.scrollPosition === 'sticky' ? localize('sessions.design.interactions.stickyLayer', '{0} (Sticky)', label) : label;
-}
-
-export function layerName(shape: CanvasShape): string {
-	if (shape.kind === 'frame' && (shape.component || shape.instance)) {
-		const role = shape.instance ? localize('sessions.design.instance', 'Instance') : shape.component?.kind === 'set' ? localize('sessions.design.componentSet', 'Component set') : localize('sessions.design.mainComponent', 'Main component');
-		return shape.name ? localize('sessions.design.componentLayer', '{0}: {1}', role, shape.name) : role;
-	}
-	if (shape.name) { return shape.name; }
-	switch (shape.kind) {
-		case 'rectangle': return localize('sessions.design.rectangle', 'Rectangle');
-		case 'ellipse': return localize('sessions.design.ellipse', 'Ellipse');
-		case 'text': return shape.text || localize('sessions.design.text', 'Text');
-		case 'path': return localize('sessions.design.path', 'Bézier path');
-		case 'frame': return localize('sessions.design.frame', 'Frame');
-		case 'image': return localize('sessions.design.image', 'Image');
-		case 'group': return localize('sessions.design.group', 'Group');
-	}
 }
 
 const layerIcons = {
@@ -80,7 +64,7 @@ export class CanvasLayersWidget extends Disposable {
 		this._register(addDisposableListener(treeContainer, 'keydown', event => {
 			if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
 				event.preventDefault(); event.stopPropagation();
-				editorSource.get()?.showContextMenu(treeContainer, () => this.focus());
+				editorSource.get()?.objectContext.showContextMenu(treeContainer, () => this.focus());
 			}
 		}));
 		this._register(this.tree.onDidChangeSelection(event => {

@@ -13,15 +13,28 @@ export interface CanvasFrame extends CanvasBounds {
 	readonly rotation: number;
 }
 
+export function rotateCanvasDelta({ x, y }: CanvasPoint, degrees: number): CanvasPoint {
+	const radians = degrees * Math.PI / 180;
+	const cos = Math.cos(radians), sin = Math.sin(radians);
+	return { x: x * cos - y * sin, y: x * sin + y * cos };
+}
+
+/** Offset in the frame's axes, measured in pixels from its center. */
+export function canvasPointFromCenter(frame: CanvasFrame, dx: number, dy: number): CanvasPoint {
+	const offset = rotateCanvasDelta({ x: dx, y: dy }, frame.rotation);
+	return { x: frame.x + frame.width / 2 + offset.x, y: frame.y + frame.height / 2 + offset.y };
+}
+
 /** Returns pixels relative to the unrotated frame's top-left corner. */
 export function toCanvasLocal(frame: CanvasFrame, point: CanvasPoint): CanvasPoint {
-	const radians = -frame.rotation * Math.PI / 180;
-	const dx = point.x - frame.x - frame.width / 2;
-	const dy = point.y - frame.y - frame.height / 2;
-	return {
-		x: dx * Math.cos(radians) - dy * Math.sin(radians) + frame.width / 2,
-		y: dx * Math.sin(radians) + dy * Math.cos(radians) + frame.height / 2,
-	};
+	const offset = rotateCanvasDelta({ x: point.x - frame.x - frame.width / 2, y: point.y - frame.y - frame.height / 2 }, -frame.rotation);
+	return { x: offset.x + frame.width / 2, y: offset.y + frame.height / 2 };
+}
+
+export function placeCanvasFrame(parent: CanvasFrame, child: CanvasFrame, scale: number): CanvasFrame {
+	const center = canvasPointFromCenter(parent, (child.x + child.width / 2) * scale - parent.width / 2, (child.y + child.height / 2) * scale - parent.height / 2);
+	const width = child.width * scale, height = child.height * scale;
+	return { x: center.x - width / 2, y: center.y - height / 2, width, height, rotation: parent.rotation + child.rotation };
 }
 
 /** Resize around the opposite corner. Both the delta and result are in the parent's coordinates. */
@@ -73,6 +86,26 @@ export function projectToSegment(point: CanvasPoint, a: CanvasPoint, b: CanvasPo
 	return { t, distance: Math.hypot(x - t * dx, y - t * dy) };
 }
 
+/** Adapt to the curve in design pixels. The length check also catches a curve doubling back along its chord. */
+export function flattenCubicBezier(curve: CubicBezier, tolerance: number): CanvasPoint[] {
+	const result = [curve[0]];
+	const visit = (segment: CubicBezier, depth: number): void => {
+		const [a, b, c, d] = segment;
+		const chord = Math.hypot(d.x - a.x, d.y - a.y);
+		const polygon = Math.hypot(b.x - a.x, b.y - a.y) + Math.hypot(c.x - b.x, c.y - b.y) + Math.hypot(d.x - c.x, d.y - c.y);
+		if (depth >= 12 || polygon - chord <= tolerance * .4 &&
+			projectToSegment(b, a, d).distance <= tolerance && projectToSegment(c, a, d).distance <= tolerance) {
+			result.push(d);
+			return;
+		}
+		const [left, right] = splitCubicBezier(...segment);
+		visit(left, depth + 1);
+		visit(right, depth + 1);
+	};
+	visit(curve, 0);
+	return result;
+}
+
 /** Signed crossings add across contours. Their parity also gives the even-odd fill. */
 export function polygonWinding(polygon: readonly CanvasPoint[], point: CanvasPoint): number {
 	let winding = 0;
@@ -85,19 +118,39 @@ export function polygonWinding(polygon: readonly CanvasPoint[], point: CanvasPoi
 	return winding;
 }
 
+/** Snap in document pixels, even when the handle is stored relative to a non-square frame. */
+export function snapCanvasAngle(origin: CanvasPoint, target: CanvasPoint, frame?: Pick<CanvasBounds, 'width' | 'height'>, step = Math.PI / 4): CanvasPoint {
+	const width = frame?.width ?? 1, height = frame?.height ?? 1;
+	const dx = (target.x - origin.x) * width, dy = (target.y - origin.y) * height;
+	const angle = Math.round(Math.atan2(dy, dx) / step) * step;
+	const length = Math.hypot(dx, dy);
+	return { x: origin.x + Math.cos(angle) * length / width, y: origin.y + Math.sin(angle) * length / height };
+}
+
+export function canvasPointBounds(points: readonly CanvasPoint[], minimum = 0): CanvasBounds {
+	if (!points.length) return { x: 0, y: 0, width: 1, height: 1 };
+	let x = Infinity, y = Infinity, right = -Infinity, bottom = -Infinity;
+	for (const point of points) {
+		x = Math.min(x, point.x);
+		y = Math.min(y, point.y);
+		right = Math.max(right, point.x);
+		bottom = Math.max(bottom, point.y);
+	}
+	return { x, y, width: Math.max(minimum, right - x), height: Math.max(minimum, bottom - y) };
+}
+
 /** Axis-aligned bounds include the rotated frame of every object. */
 export function canvasBounds(shapes: readonly CanvasFrame[]): CanvasBounds {
-	if (shapes.length === 0) { return { x: 0, y: 0, width: 1, height: 1 }; }
-	const points = shapes.flatMap(shape => {
+	const corners: CanvasPoint[] = [];
+	for (const shape of shapes) {
 		const radians = shape.rotation * Math.PI / 180;
-		return [-1, 1].flatMap(x => [-1, 1].map(y => ({
-			x: shape.x + shape.width / 2 + x * shape.width / 2 * Math.cos(radians) - y * shape.height / 2 * Math.sin(radians),
-			y: shape.y + shape.height / 2 + x * shape.width / 2 * Math.sin(radians) + y * shape.height / 2 * Math.cos(radians),
-		})));
-	});
-	const x = Math.min(...points.map(point => point.x));
-	const y = Math.min(...points.map(point => point.y));
-	return { x, y, width: Math.max(...points.map(point => point.x)) - x, height: Math.max(...points.map(point => point.y)) - y };
+		const sin = Math.abs(Math.sin(radians)), cos = Math.abs(Math.cos(radians));
+		const dx = (shape.width * cos + shape.height * sin) / 2;
+		const dy = (shape.width * sin + shape.height * cos) / 2;
+		const x = shape.x + shape.width / 2, y = shape.y + shape.height / 2;
+		corners.push({ x: x - dx, y: y - dy }, { x: x + dx, y: y + dy });
+	}
+	return canvasPointBounds(corners);
 }
 
 /** Viewport and world coordinates use CSS pixels; display density does not change the document. */

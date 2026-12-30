@@ -8,7 +8,7 @@ import { localize, type ILocalizedString } from '../../../../nls.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import type { CanvasKind, CanvasEditorMode } from '../common/canvasKinds.js';
 import type { CanvasAsset, CanvasDocument, CanvasShape } from '../common/model/canvasDocument.js';
-import { canvasLinkFrames } from '../common/model/canvasPageLinks.js';
+import { canvasLinkFrames } from '../common/model/canvasInteractions.js';
 import type { CanvasImageSource } from './rendering/canvasMedia.js';
 
 export type CanvasShareLayout = 'pages' | 'presentation' | 'board' | 'motion';

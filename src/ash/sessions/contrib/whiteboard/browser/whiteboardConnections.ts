@@ -4,11 +4,11 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import type { CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
-import { connectorGeometry, connectorRoute, isCanvasConnector } from '../../canvasEditor/common/model/canvasConnectors.js';
+import { connectorRoute, isCanvasConnector } from '../../canvasEditor/common/model/canvasConnectors.js';
+import { canvasPathGeometry, canvasPathData } from '../../canvasEditor/common/model/canvasVector.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import type { CanvasModel } from '../../canvasEditor/common/model/canvasModel.js';
-import { canvasPathData } from '../../canvasEditor/common/model/canvasVector.js';
-import { getCanvasShapeEntries, hitTestCanvasShapes } from '../../canvasEditor/common/model/hitTest.js';
+import { hitTestCanvasShapes } from '../../canvasEditor/common/model/hitTest.js';
 import { adjacentShape, whiteboardLabel } from './whiteboardShapes.js';
 
 const directions = {
@@ -39,7 +39,7 @@ export function createConnector(from: CanvasShape, to: CanvasShape): CanvasShape
 	return {
 		id: generateUuid(), kind: 'path', fill: '#607087', strokeWidth: 2, strokeJoin: 'round', closed: false,
 		connector: { from: from.id, to: to.id },
-		...connectorGeometry(connectorRoute(from, to), undefined, 'triangle-arrow'),
+		...canvasPathGeometry(connectorRoute(from, to), undefined, 'triangle-arrow'),
 	};
 }
 
@@ -123,7 +123,8 @@ export class WhiteboardConnections extends Disposable {
 		const shapes = this.context.workingCopy.model.value.shapes;
 		const target = hitTestCanvasShapes(shapes.filter(canConnect), point);
 		if (!target || target.id === source.id || !canConnect(target)) { return undefined; }
-		return getCanvasShapeEntries(shapes).find(entry => entry.shape.id === target.id && !entry.ancestors.includes(source.id))?.world;
+		const entry = this.context.workingCopy.model.getShapeEntry(target.id);
+		return entry && !entry.ancestors.includes(source.id) ? entry.world : undefined;
 	}
 
 	private next(source: CanvasShape, key: Direction) {

@@ -1,8 +1,6 @@
-import { cellAddress, cellKey } from './sheetDependencies.js';
-import { isNumeric } from './sheetCells.js';
-import { detectTemplates, type TemplateColumns, type TemplateOverrides } from './sheetTemplates.js';
+import { cellAddress, cellKey, isNumeric, parseAddress } from './sheetCells.js';
+import { detectTemplates, type TemplateColumns, type TemplateOverrides } from './sheetFill.js';
 import type { Scalar } from './sheetFunctionRuntime.js';
-import { parseAddress } from './sheetRanges.js';
 import type { OrderedColumns } from './sheetFormula.js';
 import type { Worksheet } from './worksheet.js';
 
@@ -33,17 +31,6 @@ export type SheetUpdate = {
 	// A negative key -(key + 1) marks a text-formatted input, including A1.
 	keys: number[];
 	values: string[];
-};
-
-// The production worker always returns an SHW1 buffer. The JS benchmark also
-// uses legacy [height, width, key, value, ...] and mixed object replies.
-// Mixed replies preserve strings, booleans, null and removed outputs (undefined).
-// Negative result keys distinguish virtual spills from formula anchors.
-export type SheetReply = ArrayBuffer | {
-	height: number;
-	width: number;
-	keys: number[];
-	values: (Scalar | undefined)[];
 };
 
 // SHW1, little endian. Coordinates on the wire are offsets in this revision,
@@ -290,10 +277,10 @@ export function readSheetDelta(buffer: ArrayBuffer, write: (key: number, value: 
 	const kind = word(), height = word(), width = word();
 	if (!height || !width || kind < 1 || kind > 3) throw new Error('Invalid sheet result');
 	const first = kind === 1 ? word() : 0, step = kind === 1 ? word() : 0;
-	if (kind === 1 && acceptRun) {
+	if (kind === 1) {
 		const count = (buffer.byteLength - offset) / 8;
-		if (!step || !Number.isInteger(count) || first + (count - 1) * step >= height * width) throw new Error('Invalid numeric sheet run');
-		if (count >= 256 && acceptRun({ width, first, step, numbers: new DataView(buffer, offset) })) return { height, width };
+		if (!step || count < 1 || !Number.isInteger(count) || first + (count - 1) * step >= height * width) throw new Error('Invalid numeric sheet run');
+		if (count >= 256 && acceptRun?.({ width, first, step, numbers: new DataView(buffer, offset) })) return { height, width };
 	}
 	for (let i = 0; offset < buffer.byteLength; i++) {
 		const index = kind === 1 ? first + step * i : word();

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
-import { importExcel } from '../../browser/excelImport.js';
+import { importExcel } from '../../browser/sheetImport.js';
 import { isWorkbook } from '../../common/worksheet.js';
 import { XlsImportWorker } from '../../browser/xlsImportWorker.js';
 import { excelFixture, xlsFixture, xlsmFixture } from './excelFixture.js';

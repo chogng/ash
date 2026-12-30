@@ -19,11 +19,11 @@ import { artifactDropdownProvider } from '../../../artifact/browser/artifactCont
 import type { ICanvasEditor, ICanvasEditorContribution } from '../canvasEditorBrowser.js';
 import { canvasTextSegments, hasCanvasTextFormat, type CanvasTextShape, type CanvasTextStyle, type CanvasTextToggle } from '../../common/model/canvasText.js';
 import { CanvasTool } from '../../common/canvasKinds.js';
-import type { ShapeEntry } from '../../common/model/hitTest.js';
+import type { ShapeEntry } from '../../common/model/canvasShapes.js';
 import { getCanvasResourceCatalog, type CanvasResources } from '../../common/model/canvasResources.js';
 import { getCanvasDocumentOptions } from '../canvasDocumentOptions.js';
-import { CanvasColorItem, createCanvasColorPicker } from './canvasColorPicker.js';
-import { CanvasSelectionToolbar } from './canvasSelectionToolbar.js';
+import { CanvasColorItem, CanvasSelectionToolbar } from './canvasSelectionToolbar.js';
+import { createCanvasColorPicker } from '../properties/canvasPropertyFields.js';
 
 export const canvasTextSelection = new RawContextKey<boolean>('sessions.canvas.textSelection', false);
 export const canvasSingleLink = new RawContextKey<boolean>('sessions.canvas.singleLink', false);

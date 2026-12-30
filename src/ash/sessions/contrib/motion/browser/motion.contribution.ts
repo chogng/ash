@@ -1,7 +1,7 @@
 import { type ICanvasModeProperties, registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { registerCanvasAction } from '../../canvasEditor/browser/controller/canvasActions.js';
+import { registerCanvasAction, registerCanvasTextTool } from '../../canvasEditor/browser/controller/canvasActions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { CanvasEditorMode } from '../../canvasEditor/common/canvasKinds.js';
@@ -11,7 +11,6 @@ import { CanvasPropertiesViewPane, registerCanvasProperties } from '../../canvas
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { registerCanvasObjectAction } from '../../canvasEditor/browser/controller/canvasObjectActions.js';
 import { canvasObjectType, canvasObjectWorkspace } from '../../canvasEditor/browser/widget/canvasObjectContext.js';
-import { registerCanvasTextTool } from '../../canvasEditor/browser/controller/canvasSelectionActions.js';
 import { DesignMotionWidget } from './designMotionWidget.js';
 import { registerArtifactStarter } from '../../artifact/browser/artifactSessionEntry.js';
 import { MotionDraft } from './motionDraft.js';
@@ -47,7 +46,7 @@ registerCanvasAction({
 registerCanvasObjectAction({
 	id: 'sessions.motion.object.keyframes', title: localize2('sessions.motion.keyframes', 'Edit keyframes'), icon: Lxicon.motionLarge,
 	group: 'navigation_1', order: 4, contextMenu: { group: 'navigation', order: 0 }, when: ContextKeyExpr.and(canvasObjectWorkspace.isEqualTo('motion'), ContextKeyExpr.notEquals(canvasObjectType.key, 'multiple')),
-}, ({ editor }) => editor.getContribution(MotionEditor)?.editSelectedKeyframes());
+}, (editor) => editor.getContribution(MotionEditor)?.editSelectedKeyframes());
 
 registerCanvasTextTool('motion', {
 	id: 'sessions.motion.text.showTimeline', title: localize2('sessions.design.motionMode', 'Motion'), icon: Lxicon.motionLarge,

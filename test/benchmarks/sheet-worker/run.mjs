@@ -3,9 +3,10 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { cpus } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { build } from 'esbuild';
 import { chromium } from '@playwright/test';
+import { previousSheetImports } from './fixtures.mjs';
 
 const smoke = process.argv.includes('--smoke');
 const rounds = smoke ? 1 : 5;
@@ -14,7 +15,7 @@ const baseline = process.argv.find(arg => arg.startsWith('--baseline='))?.slice(
 const ranges = process.argv.includes('--ranges');
 const tsv = process.argv.includes('--tsv');
 if (tsv && baseline) {
-	for (const file of ['sheetFill', 'sheetTemplates', 'sheetCells', 'sheetFormula', 'workbookModel', 'delimitedText', 'sheetWorkerClient']) {
+	for (const file of ['sheetFill', 'sheetCells', 'sheetFormula', 'workbookModel', 'delimitedText', 'sheetWorkerClient']) {
 		if (!existsSync(join(baseline, file + '.ts'))) throw new Error('Missing TSV baseline module ' + file);
 	}
 }
@@ -52,16 +53,28 @@ async function bundle(entry, footer = '', previous = false) {
 		plugins: [{
 			name: 'sheet-benchmark',
 			setup(build) {
-				build.onLoad({ filter: /[/\\](sheet(WasmWorker|WorkerClient|CalculationWorkerMain|Packet|Formula|Templates|Cells|Fill)|workbookModel|delimitedText)\.ts$/ }, ({ path }) => {
+				if (previous) build.onResolve({ filter: /\/sheetTemplates\.js$/ }, () => ({ path: resolve(baseline, 'sheetTemplates.ts') }));
+				build.onLoad({ filter: /[/\\](sheet(WasmWorker|WorkerClient|CalculationWorkerMain|Packet|Formula|Templates|Cells|Fill)|workbookModel|delimitedText)\.ts$/ }, ({ path, suffix }) => {
+					if (suffix) return;
 					const old = previous && join(baseline, basename(path));
 					const file = old && existsSync(old) ? old : path;
 					let contents = readFileSync(file, 'utf8');
+					if (file === old) {
+						contents = previousSheetImports(contents);
+						if (path.endsWith('sheetFill.ts') && contents.includes("from './sheetTemplates.js'")) {
+							contents += "\nexport * from './sheetTemplates.js';\nexport { isVolatile } from './sheetFormula.js';";
+						}
+						if (path.endsWith('sheetCells.ts') && !contents.includes('function cellKey(')) {
+							// Keep the snapshot's paste code. Supply only the missing coordinate exports.
+							contents += "\nexport * from './sheetCells.ts?current';";
+						}
+					}
 					if (previous && path.endsWith('sheetWorkerClient.ts')) {
 						// The renderer precompiles the module before delivering it.
 						// Its URL must refer to the old bytes too.
 						contents = contents.replace('../../../../../../.build/sheet-calc/web/ash_sheet_calc_bg.wasm', '/before/ash_sheet_calc_bg.wasm');
 					}
-					if (packing && !tsv && (path.endsWith('sheetTemplates.ts') || (path.endsWith('sheetPacket.ts') && contents.includes('function packedColumns(')))) {
+					if (packing && !tsv && (contents.includes('function detectTemplates(') || (path.endsWith('sheetPacket.ts') && contents.includes('function packedColumns(')))) {
 						// Measure the same formula-only loop in both codecs. Older versions
 						// also convert integers before returning from packedColumns.
 						contents = contents.replace('let shared = false;', 'const verifyStart = performance.now(); let shared = false;')

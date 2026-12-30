@@ -1,7 +1,7 @@
 import { addDisposableListener, stopEvent } from '../../../../base/browser/dom.js';
 import { StandardKeyboardEvent } from '../../../../base/browser/keyboardEvent.js';
 import { getHoverDelegate } from '../../../../base/browser/ui/hover/hoverDelegate.js';
-import { List } from '../../../../base/browser/ui/list/listWidget.js';
+import { List, type ListOptions } from '../../../../base/browser/ui/list/listWidget.js';
 import { ResizableHTMLElement } from '../../../../base/browser/ui/resizable/resizable.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, DisposableMap } from '../../../../base/common/lifecycle.js';
@@ -16,7 +16,7 @@ export interface ISimpleSelectedSuggestion<T> {
 }
 
 export interface IWorkbenchSuggestWidgetOptions {
-	readonly input: HTMLInputElement | HTMLTextAreaElement;
+	readonly input: SuggestInput;
 	readonly ariaLabel: string;
 	readonly rowHeight: number;
 }
@@ -27,16 +27,92 @@ interface CursorPosition {
 	readonly height: number;
 }
 
+type SuggestInput = HTMLInputElement | HTMLTextAreaElement;
+
+/** The input keeps DOM focus while the list owns navigation and announces the active suggestion. */
+export class SimpleSuggestList<T> extends List<T> {
+	private target?: SuggestInput;
+	private previousAria?: Map<string, string | null>;
+
+	constructor(container: HTMLElement, options: ListOptions<T>) {
+		super(container, options);
+		this._register(this.onDidRenderRows(() => this.syncAria()));
+		this._register(this.onDidChangeActive(() => this.syncSelection()));
+	}
+
+	get input(): SuggestInput | undefined { return this.target; }
+
+	show(input: SuggestInput, items: readonly T[], index: number): void {
+		if (input !== this.target) {
+			this.detach();
+			this.target = input;
+			this.previousAria = new Map(['aria-controls', 'aria-expanded', 'aria-activedescendant', 'aria-autocomplete'].map(name => [name, input.getAttribute(name)]));
+			input.setAttribute('aria-controls', this.element.id);
+			input.setAttribute('aria-autocomplete', 'list');
+			input.setAttribute('aria-expanded', 'true');
+		}
+		this.items = items;
+		this.setActiveIndex(index);
+		this.syncSelection();
+	}
+
+	private syncSelection(): void {
+		this.setSelection(this.activeIndex < 0 ? [] : [this.activeIndex]);
+		this.syncAria();
+	}
+
+	private syncAria(): void {
+		const input = this.target;
+		if (input?.getAttribute('aria-controls') !== this.element.id) return;
+		const active = this.element.getAttribute('aria-activedescendant');
+		if (active) input.setAttribute('aria-activedescendant', active);
+		else input.removeAttribute('aria-activedescendant');
+	}
+
+	handleKeyDown(event: KeyboardEvent): boolean {
+		switch (event.key) {
+			case 'ArrowDown': this.focusNext(event); break;
+			case 'ArrowUp': this.focusPrevious(event); break;
+			case 'PageDown': void this.focusNextPage(event); break;
+			case 'PageUp': void this.focusPreviousPage(event); break;
+			case 'Enter': this.acceptActive(event); break;
+			default: return false;
+		}
+		return true;
+	}
+
+	hide(): void {
+		this.detach();
+		this.items = [];
+	}
+
+	private detach(): void {
+		const input = this.target;
+		if (input?.getAttribute('aria-controls') === this.element.id) {
+			for (const [name, value] of this.previousAria ?? []) {
+				if (value === null) input.removeAttribute(name);
+				else input.setAttribute(name, value);
+			}
+		}
+		this.target = undefined;
+		this.previousAria = undefined;
+	}
+
+	protected override disposeCore(): void {
+		this.detach();
+		super.disposeCore();
+	}
+}
+
 /** A listbox for suggestions whose input retains DOM focus and owns text edits. */
 export class SimpleSuggestWidget<
 	TModel extends SimpleCompletionModel<TItem>,
 	TItem extends { readonly label: string; readonly detail?: string; readonly description?: string; } = TModel['items'][number],
 > extends Disposable {
 	readonly element: ResizableHTMLElement;
-	readonly list: List<TItem>;
+	readonly list: SimpleSuggestList<TItem>;
 	private model: TModel | undefined;
 	private trigger: { explicitlyInvoked: boolean; cursorPosition?: CursorPosition; } | undefined;
-	private previousAria: Map<string, string | null> | undefined;
 	private readonly _onDidSelect = this._register(new Emitter<ISimpleSelectedSuggestion<TItem>>());
 	readonly onDidSelect = this._onDidSelect.event;
 	private readonly _onDidFocus = this._register(new Emitter<ISimpleSelectedSuggestion<TItem>>());
@@ -56,7 +132,7 @@ export class SimpleSuggestWidget<
 		root.hidden = true;
 		const hints = this._register(new DisposableMap<HTMLDivElement>());
 		const { input, rowHeight } = options;
-		const list: List<TItem> = this.list = this._register(new List<TItem>(root, {
+		const list: SimpleSuggestList<TItem> = this.list = this._register(new SimpleSuggestList<TItem>(root, {
 			ariaLabel: options.ariaLabel, role: 'listbox', domFocusable: false, scrollbarTabStop: false, keyboardNavigation: false,
 			getHeight: () => rowHeight,
 			get focusOnMouseMove() { return list.activeIndex !== -1; },
@@ -70,10 +146,9 @@ export class SimpleSuggestWidget<
 			},
 			onDidRemoveRow: row => hints.deleteAndDispose(row),
 		}));
-		this._register(list.onDidRenderRows(() => this.syncAria()));
 		this._register(list.onDidChangeActive(() => {
 			if (root.hidden) return;
-			this.syncFocus();
+			this.announceFocus();
 		}));
 		this._register(list.onDidAccept(() => {
 			const selection = this.getFocusedItem();
@@ -84,17 +159,8 @@ export class SimpleSuggestWidget<
 			if (event.target !== input || event.defaultPrevented || (root.hidden && !(this.trigger && event.key === 'Escape'))) return;
 			if (new StandardKeyboardEvent(event).isComposing) return;
 			if (event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
-			switch (event.key) {
-				case 'ArrowDown': this.selectNext(); break;
-				case 'ArrowUp': this.selectPrevious(); break;
-				case 'PageDown': this.selectNextPage(); break;
-				case 'PageUp': this.selectPreviousPage(); break;
-				case 'Escape': this.hide(); break;
-				case 'Enter':
-					list.acceptActive(event);
-					break;
-				default: return;
-			}
+			if (event.key === 'Escape') this.hide();
+			else if (!list.handleKeyDown(event)) return;
 			stopEvent(event, { immediate: true });
 		}, true));
 	}
@@ -123,22 +189,14 @@ export class SimpleSuggestWidget<
 		const explicit = this.trigger?.explicitlyInvoked || !isAuto;
 		cursorPosition ??= this.trigger?.cursorPosition;
 		this.trigger = undefined;
-		const { input } = this.options;
-		if (!visible) {
-			this.previousAria = new Map(['aria-controls', 'aria-expanded', 'aria-activedescendant', 'aria-autocomplete'].map(name => [name, input.getAttribute(name)]));
-			input.setAttribute('aria-controls', this.list.element.id);
-			input.setAttribute('aria-autocomplete', 'list');
-			input.setAttribute('aria-expanded', 'true');
-		}
 		// Replacing rows can transiently focus row zero before the provider's selection is applied.
 		root.hidden = true;
-		this.list.items = this.model.items;
-		this.list.setActiveIndex(selectionIndex < 0 && explicit ? 0 : selectionIndex);
+		this.list.show(this.options.input, this.model.items, selectionIndex < 0 && explicit ? 0 : selectionIndex);
 		root.hidden = false;
 		if (cursorPosition) this.relayout(cursorPosition);
 		if (root.hidden) return;
 		if (this.list.activeIndex >= 0) this.list.reveal(this.list.activeIndex);
-		this.syncFocus();
+		this.announceFocus();
 		if (!visible) this._onDidShow.fire(this);
 	}
 
@@ -159,30 +217,15 @@ export class SimpleSuggestWidget<
 		root.style.top = `${Math.max(0, Math.min(top, height - root.offsetHeight))}px`;
 	}
 
-	selectNext(): boolean { this.list.focusNext(); return true; }
-	selectPrevious(): boolean { this.list.focusPrevious(); return true; }
-	selectNextPage(): boolean { void this.list.focusNextPage(); return true; }
-	selectPreviousPage(): boolean { void this.list.focusPreviousPage(); return true; }
-
 	getFocusedItem(): ISimpleSelectedSuggestion<TItem> | undefined {
 		const item = this.list.activeItem;
 		if (!item || !this.model || this.element.domNode.hidden) return undefined;
 		return { item, index: this.list.activeIndex, model: this.model };
 	}
 
-	private syncFocus(): void {
+	private announceFocus(): void {
 		const selection = this.getFocusedItem();
-		this.list.setSelection(selection ? [selection.index] : []);
-		this.syncAria();
 		if (selection) this._onDidFocus.fire(selection);
-	}
-
-	private syncAria(): void {
-		const { input } = this.options;
-		if (this.element.domNode.hidden || input.getAttribute('aria-controls') !== this.list.element.id) return;
-		const active = this.list.element.getAttribute('aria-activedescendant');
-		if (active) input.setAttribute('aria-activedescendant', active);
-		else input.removeAttribute('aria-activedescendant');
 	}
 
 	hide(): void {
@@ -190,15 +233,7 @@ export class SimpleSuggestWidget<
 		if (!this.trigger && this.element.domNode.hidden) return;
 		this.trigger = undefined;
 		this.element.domNode.hidden = true;
-		const { input } = this.options;
-		if (input.getAttribute('aria-controls') === this.list.element.id) {
-			for (const [name, value] of this.previousAria ?? []) {
-				if (value === null) input.removeAttribute(name);
-				else input.setAttribute(name, value);
-			}
-		}
-		this.previousAria = undefined;
-		this.list.items = [];
+		this.list.hide();
 		this._onDidHide.fire(this);
 	}
 

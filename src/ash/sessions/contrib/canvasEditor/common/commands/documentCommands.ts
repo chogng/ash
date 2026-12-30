@@ -1,6 +1,5 @@
 import { canvasSelectionStyles, canvasTextFormatPatch, formatCanvasText, hasCanvasTextFormat, type CanvasTextToggle, replaceCanvasText, type CanvasTextRun, type CanvasTextShape, type CanvasTextStyle, updateCanvasText, scaleCanvasText } from '../model/canvasText.js';
-import { defaultInteractionTransition, canvasObjectLink, mapInteractionActions } from '../model/canvasInteractions.js';
-import { canvasLinkAction, frameHref, frameIdFromHref } from '../model/canvasPageLinks.js';
+import { defaultInteractionTransition, canvasObjectLink, mapInteractionActions, canvasLinkAction, frameHref, frameIdFromHref } from '../model/canvasInteractions.js';
 import { VectorCommands, flattenCanvasVector } from './vectorCommands.js';
 import { isCanvasVector, type CanvasBooleanOperation, type CanvasPathContour } from '../model/canvasVector.js';
 import { cloneSceneChart } from '../model/canvasSceneChart.js';
@@ -9,7 +8,7 @@ import { generateUuid } from '../../../../../base/common/uuid.js';
 import { canvasBounds, type CanvasFrame, toCanvasLocal, type CanvasPoint } from '../canvasGeometry.js';
 import { withManualCanvasSize } from '../model/layout.js';
 import { translateCanvasMotion, type CanvasAsset, type CanvasAutoLayout, type CanvasShape, type CanvasShapeGeometry } from '../model/canvasDocument.js';
-import { canvasGroupChildGeometry, flattenCanvasShapes, mapCanvasShapes } from '../model/canvasShapes.js';
+import { flattenCanvasShapes, mapCanvasShapes, placeCanvasShape } from '../model/canvasShapes.js';
 import type { CanvasModel } from '../model/canvasModel.js';
 import { ResourceCommands } from './resourceCommands.js';
 import { ComponentCommands } from './componentCommands.js';
@@ -19,8 +18,8 @@ export class DocumentCommands {
 	public readonly components: ComponentCommands;
 	public readonly vector: VectorCommands;
 	public readonly resources: ResourceCommands;
-	constructor(private readonly model: CanvasModel, private readonly getTargetFrame?: () => string | undefined) {
-		this.vector = new VectorCommands(model);
+	constructor(readonly model: CanvasModel, private readonly getTargetFrame?: () => string | undefined) {
+		this.vector = new VectorCommands(this);
 		this.components = new ComponentCommands(model);
 		this.resources = new ResourceCommands(model);
 	}
@@ -121,18 +120,25 @@ export class DocumentCommands {
 	}
 
 	public updateShapes(shapes: readonly CanvasShape[], assets?: readonly CanvasAsset[], undoGroup?: object): void {
-		const updates = new Map(shapes.map(shape => [shape.id, shape]));
-		const updated = mapCanvasShapes(this.model.value.shapes, current => {
-			let shape = updates.get(current.id) ?? current;
+		const update = (current: CanvasShape, shape = current): CanvasShape | undefined => {
 			if (current.locked && shape.locked) return undefined;
-			if (shape.kind === 'text' && current.kind === 'text' && shape.text !== current.text && shape.textRuns === current.textRuns) { shape = { ...shape, textRuns: updateCanvasText(current, shape.text).textRuns }; }
-			// Moving the base object carries its animation; editing keyframes supplies a new motion value.
-			if (shape !== current && shape.motion && shape.motion === current.motion) {
-				return { ...shape, motion: translateCanvasMotion(shape.motion, current, shape) };
+			if (shape.kind === 'text' && current.kind === 'text' && shape.text !== current.text && shape.textRuns === current.textRuns) {
+				shape = { ...shape, textRuns: updateCanvasText(current, shape.text).textRuns };
 			}
-			return shape;
-		});
-		this.model.applyEdit(updated, assets, undefined, undoGroup);
+			// Moving the base object carries its animation. Editing keyframes supplies a new motion value.
+			return shape !== current && shape.motion && shape.motion === current.motion
+				? { ...shape, motion: translateCanvasMotion(shape.motion, current, shape) } : shape;
+		};
+		if (shapes.length === 1) {
+			const [shape] = shapes;
+			const current = this.model.getShapeEntry(shape.id)?.shape;
+			if (!current || this.model.findAncestor(shape.id, parent => !!parent.locked)) return;
+			const next = update(current, shape);
+			if (next) this.model.replaceShape(next, assets, undoGroup);
+			return;
+		}
+		const updates = new Map(shapes.map(shape => [shape.id, shape]));
+		this.model.applyEdit(mapCanvasShapes(this.model.value.shapes, current => update(current, updates.get(current.id))), assets, undefined, undoGroup);
 	}
 
 	public updateGeometry(shape: CanvasShape, field: keyof CanvasFrame, value: number): void {
@@ -434,13 +440,7 @@ export class DocumentCommands {
 		if (group?.kind !== 'group' || group.locked || group.motion || this.components.isInstanceChild(id)) { return []; }
 		// Uniform group scaling keeps children representable without shear after ungrouping.
 		const scale = group.width / group.contentWidth;
-		const children = group.children.map((child): CanvasShape => {
-			const geometry = canvasGroupChildGeometry(group, child);
-			if (geometry.kind === 'text') { return scaleCanvasText(geometry, scale); }
-			if (geometry.kind === 'path') { return { ...geometry, strokeWidth: geometry.strokeWidth * scale }; }
-			if (geometry.kind === 'frame') { return { ...geometry, children: geometry.children.map(item => scaleObject(item, scale)) }; }
-			return geometry;
-		});
+		const children = group.children.map(child => scaleContents(placeCanvasShape(group, child, scale), scale));
 		this.model.editSiblings(entry!.parent?.id, shapes => shapes.flatMap(shape => shape.id === id ? children : [shape]));
 		return children.map(child => child.id);
 	}
@@ -459,6 +459,10 @@ export function scaleObject(shape: CanvasShape, scale: number, center: CanvasPoi
 		...shape, ...position(shape), width: shape.width * scale, height: shape.height * scale,
 		...(shape.motion ? { motion: { ...shape.motion, keyframes: shape.motion.keyframes.map(frame => ({ ...frame, ...position(frame) })) } } : {}),
 	};
+	return scaleContents(scaled, scale);
+}
+
+function scaleContents(scaled: CanvasShape, scale: number): CanvasShape {
 	if (scaled.kind === 'frame') return { ...scaled, children: scaled.children.map(child => scaleObject(child, scale)) };
 	if (scaled.kind === 'text') return scaleCanvasText(scaled, scale);
 	if (scaled.kind === 'path') return { ...scaled, strokeWidth: scaled.strokeWidth * scale };

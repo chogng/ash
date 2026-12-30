@@ -1,8 +1,7 @@
 import { generateUuid, isUUID } from '../../../../base/common/uuid.js';
 import { maxTableCells } from '../../../common/delimitedText.js';
 import { isArtifactEmailLink, isArtifactWebLink } from '../../artifact/common/artifactWebLink.js';
-import { fitsSheet, insertRangeLine, parseSheetRange, rangeLabel, deleteRangeLines, validSheetRange, type SheetRange } from './sheetRanges.js';
-import type { CellAddress } from './sheetCells.js';
+import { fitsSheet, parseSheetRange, rangeLabel, shiftSheetRange, validSheetRange, type SheetLineChange, type SheetRange } from './sheetCells.js';
 import type { NamedRange, Worksheet } from './worksheet.js';
 
 export interface SheetLocation {
@@ -106,13 +105,6 @@ export function remapCopiedSheet(sheet: Worksheet): void {
 	}
 }
 
-export interface SheetLineChange {
-	readonly axis: keyof CellAddress;
-	readonly index: number;
-	/** Zero denotes an insertion. */
-	readonly removed: number;
-}
-
 /** Source keys shift with cell contents. Adjust incoming address references across the entire book too. */
 export function adjustSheetLinks(sheets: readonly Worksheet[], target: Worksheet, changes: readonly SheetLineChange[]): void {
 	if (!target.id || !changes.length) return;
@@ -122,8 +114,8 @@ export function adjustSheetLinks(sheets: readonly Worksheet[], target: Worksheet
 			const ref = parseReference(href);
 			if (ref?.id !== target.id || !ref.range) continue;
 			let range: SheetRange | undefined = ref.range;
-			for (const { axis, index, removed } of changes) {
-				range = removed ? deleteRangeLines(range, axis, index, removed) : insertRangeLine(range, axis, index);
+			for (const change of changes) {
+				range = shiftSheetRange(range, change);
 				if (!range) break;
 			}
 			if (range && validSheetRange(range, maxTableCells)) sheet.links[key] = sheetHref({ sheet: target, range });

@@ -12,8 +12,8 @@ import { IDesignSystemService, type DesignSystemCatalog } from './designSystemSe
 export type DesignSystemTarget = { readonly kind: 'design' | 'slides'; } & (
 	{ readonly draftId: string; } | { readonly sessionId: string; readonly threadId: string; }
 );
-export type DesignSystemChoice = readonly string[] | undefined;
-export type PrepareDesignSystems = (sessionId: string, threadId: string, signal?: AbortSignal) => Promise<string | undefined>;
+type DesignSystemChoice = readonly string[] | undefined;
+type PrepareDesignSystems = (sessionId: string, threadId: string, signal?: AbortSignal) => Promise<string | undefined>;
 
 interface Selection {
 	readonly sessionId: string;

@@ -4,13 +4,13 @@ import type { DraftSaveReason } from '../../artifact/common/artifactDraftService
 import { findFirst, findLast } from '../../../../base/common/arraysFind.js';
 import { structuralEquals } from '../../../../base/common/equals.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
-import type { ConditionalFormat } from './conditionalFormats.js';
+import type { ConditionalFormat } from './sheetConditions.js';
 import type { SheetChart } from './sheetCharts.js';
-import { type NumberSettings, isColor } from './sheetFormats.js';
-import { SheetMerges, subtractRange, validSheetRange, type MergeMode, type SheetRange, fitsSheet, parseAddress, cellName, rangeLabel } from './sheetRanges.js';
+import { LRUCachedFunction } from '../../../../base/common/cache.js';
+import { type NumberSettings, isColor, SheetNumbers } from './sheetFormats.js';
+import { SheetMerges, subtractRange, validSheetRange, type MergeMode, type SheetRange, fitsSheet, parseAddress, cellName, rangeLabel, type CellAddress, isNumeric, growTable, setTableCells, type InputChanges, type SheetLineChange } from './sheetCells.js';
 import { asWorkbook, deletionProblem, canInsertLine, cellProtected, isProtected, columnWidth, createWorksheet, deleteLines, insertLine, rowHeight, validNamedRanges, type NamedRange, type WorkbookContent, type Workbook, type Worksheet } from './worksheet.js';
-import { validCellLink, adjustSheetLinks, remapCopiedSheet, resolveSheetLocation, saveSheetLocation, sheetLocationLabel, type SheetLineChange } from './sheetLinks.js';
-import { type CellAddress, isNumeric, growTable, setTableCells, type InputChanges } from './sheetCells.js';
+import { validCellLink, adjustSheetLinks, remapCopiedSheet, resolveSheetLocation, saveSheetLocation, sheetLocationLabel } from './sheetLinks.js';
 import { replaceFormulaNames, SheetCalculation, type OrderedColumns } from './sheetFormula.js';
 import { isResult, updateDynamic } from './dynamicSheet.js';
 import { maxJournalEdits, WorkbookJournal } from './workbookJournal.js';
@@ -74,10 +74,9 @@ export class WorkbookModel {
 		};
 	}
 
-	private mergeIndex?: SheetMerges;
 	private calculations = new WeakMap<Worksheet, SheetCalculation>();
-	public get calculation(): SheetCalculation {
-		const sheet = this.sheet;
+	public get calculation(): SheetCalculation { return this.calculationFor(this.sheet); }
+	public calculationFor(sheet: Worksheet): SheetCalculation {
 		let calculation = this.calculations.get(sheet);
 		if (!calculation) {
 			calculation = SheetCalculation.forSheet(sheet, undefined, this.journal?.takeOpening(sheet));
@@ -88,6 +87,9 @@ export class WorkbookModel {
 	public get sheets(): readonly Worksheet[] { return this.book.sheets; }
 	public get activeSheet(): number { return this.book.activeSheet; }
 	public get sheet(): Worksheet { return this.sheets[this.activeSheet]; }
+	private readonly numberFormats = new LRUCachedFunction<NumberSettings, SheetNumbers>(
+		{ getCacheKey: settings => settings.locale + ':' + settings.timeZone }, settings => new SheetNumbers(settings));
+	public get numbers(): SheetNumbers { return this.numberFormats.get(this); }
 	public get locale(): string { return this.book.locale ?? defaults.locale; }
 	public get timeZone(): string { return this.book.timeZone ?? defaults.timeZone; }
 	public setNumberSettings(settings: NumberSettings): void {
@@ -99,10 +101,7 @@ export class WorkbookModel {
 	private get cells(): string[][] { return this.sheet.rows; }
 	public get rows(): readonly (readonly string[])[] { return this.cells; }
 	public get columnCount(): number { return this.cells[0].length; }
-	public get merges(): SheetMerges {
-		if (!this.mergeIndex || this.mergeIndex.ranges !== this.sheet.merges) this.mergeIndex = new SheetMerges(this.sheet.merges, maxSheetCells);
-		return this.mergeIndex;
-	}
+	public get merges(): SheetMerges { return SheetMerges.forSheet(this.sheet); }
 
 	/** Keep the original file and history format for plain single worksheets. */
 	public exportText(): string { return toCsv(this.rows); }
@@ -524,8 +523,8 @@ export class WorkbookModel {
 
 	public insertLine(axis: keyof CellAddress, index: number): void {
 		if (!this.canInsertLine(axis, index)) return;
-		insertLine(this.sheet, axis, index);
-		adjustSheetLinks(this.sheets, this.sheet, [{ axis, index, removed: 0 }]);
+		const change = insertLine(this.sheet, axis, index);
+		adjustSheetLinks(this.sheets, this.sheet, [change]);
 		this.cellsChanged();
 	}
 
@@ -535,8 +534,8 @@ export class WorkbookModel {
 
 	public deleteLine(axis: keyof CellAddress, index: number): void {
 		if (!this.canDeleteLine(axis, index)) return;
-		deleteLines(this.sheet, axis, index, 1);
-		adjustSheetLinks(this.sheets, this.sheet, [{ axis, index, removed: 1 }]);
+		const change = deleteLines(this.sheet, axis, index, 1);
+		adjustSheetLinks(this.sheets, this.sheet, [change]);
 		this.cellsChanged();
 	}
 

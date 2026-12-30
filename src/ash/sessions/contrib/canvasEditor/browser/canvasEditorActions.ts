@@ -1,3 +1,4 @@
+import { canvasShapeNames } from '../common/model/canvasShapes.js';
 import type { Constructor } from '../../../../platform/instantiation/common/descriptors.js';
 import { getFocusedCanvasEditor } from './canvasEditorService.js';
 import { Keybinding, logicalKey, type KeybindingChord } from '../../../../base/common/keybindings.js';
@@ -74,15 +75,12 @@ const pointers = new MenuId('sessions.design.tool.pointer');
 const shapes = new MenuId('sessions.design.tool.shape');
 export const canvasModeMenu = new MenuId('sessions.design.mode');
 
-type CanvasTarget = CanvasEditorWidget | { readonly canvasEditor: CanvasEditorWidget; };
-
 function registerToolAction(options: IAction2Options, run: (editor: CanvasEditorWidget) => unknown): void {
 	registerAction2(class extends Action2 {
 		constructor() { super(options); }
-		override run(accessor: ServicesAccessor, target?: CanvasTarget) {
-			const shortcut = target === undefined && !!options.keybinding;
-			const editor = shortcut ? getFocusedCanvasEditor(accessor)
-				: target && typeof target === 'object' && ('canvasEditor' in target ? target.canvasEditor : target);
+		override run(accessor: ServicesAccessor, editor?: CanvasEditorWidget) {
+			const shortcut = editor === undefined && !!options.keybinding;
+			if (shortcut) editor = getFocusedCanvasEditor(accessor);
 			if (!editor || typeof editor.canRun !== 'function' || !editor.canRun(options.precondition) || (shortcut && editor.isGesturing)) return undefined;
 			return run(editor);
 		}
@@ -121,8 +119,8 @@ MenusRegistry.appendMenuItems([
 const toolActions = [
 	[CanvasTool.Select, localize2('sessions.design.selectTool', 'Select (V)'), Lxicon.cursor2, canvasShortcut(logicalKey('v')), localize2('sessions.shortcuts.selectTool', 'Switch to the selection tool')],
 	[CanvasTool.Hand, localize2('sessions.design.handTool', 'Move canvas (H)'), Lxicon.hand, canvasBoardShortcut(logicalKey('h')), localize2('sessions.shortcuts.handTool', 'Switch to the hand tool')],
-	[CanvasTool.Rectangle, localize2('sessions.design.rectangle', 'Rectangle'), Lxicon.square],
-	[CanvasTool.Ellipse, localize2('sessions.design.ellipse', 'Ellipse'), Lxicon.circleLarge],
+	[CanvasTool.Rectangle, canvasShapeNames.rectangle, Lxicon.square],
+	[CanvasTool.Ellipse, canvasShapeNames.ellipse, Lxicon.circleLarge],
 	[CanvasTool.Pen, localize2('sessions.design.penTool', 'Pen (P)'), Lxicon.pen, canvasBoardShortcut(logicalKey('p')), localize2('sessions.shortcuts.penTool', 'Switch to the pen tool')],
 	[CanvasTool.Text, localize2('sessions.design.textTool', 'Text (T)'), Lxicon.text, canvasBoardShortcut(logicalKey('t')), localize2('sessions.shortcuts.textTool', 'Switch to the text tool')],
 ] as const;

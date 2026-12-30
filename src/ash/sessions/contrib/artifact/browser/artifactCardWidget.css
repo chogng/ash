@@ -1,9 +1,3 @@
 .ash-menu.ash-artifacts-folder-menu {
 	width: min(240px, 90vw);
 }
-.ash-artifacts-folder-menu .ash-artifacts-folder-search {
-	padding: 0 var(--ash-menu-content-inset) var(--ash-spacing-size60);
-	margin-bottom: var(--ash-spacing-size40);
-	border-bottom: var(--ash-strokeThickness) solid
-		var(--ash-menu-divider-color);
-}

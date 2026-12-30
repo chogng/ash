@@ -9,7 +9,7 @@ import { ActiveArtifactWorkspace, ArtifactWorkspaceCanEdit, registerCanvasWorksp
 import { registerCanvasObjectAction } from '../../canvasEditor/browser/controller/canvasObjectActions.js';
 import { canvasHasContent, canvasObjectSelection, canvasObjectType, canvasObjectWorkspace } from '../../canvasEditor/browser/widget/canvasObjectContext.js';
 import { whiteboardLabel } from './whiteboardShapes.js';
-import { registerCanvasTextTool } from '../../canvasEditor/browser/controller/canvasSelectionActions.js';
+import { registerCanvasTextTool } from '../../canvasEditor/browser/controller/canvasActions.js';
 import { canvasLabelEditing } from '../../canvasEditor/browser/widget/canvasTextToolbar.js';
 import { pickerId } from './whiteboardTools.js';
 import { CanConnectSelection, WhiteboardWorkspace } from './whiteboardWorkspace.js';
@@ -17,7 +17,7 @@ import { CanConnectSelection, WhiteboardWorkspace } from './whiteboardWorkspace.
 registerCanvasObjectAction({
 	id: 'sessions.artifacts.whiteboard.editLabel', title: localize2('sessions.artifacts.whiteboard.editLabel', 'Edit label'), icon: Lxicon.text,
 	group: 'navigation_1', order: 0, contextMenu: { group: 'navigation', order: 0 }, when: ContextKeyExpr.and(canvasObjectWorkspace.isEqualTo(CanvasWorkspaceId.Whiteboard), canvasObjectType.isEqualTo('label')),
-}, ({ editor }, [shape]) => {
+}, (editor, [shape]) => {
 	const label = whiteboardLabel(shape);
 	if (label && !label.locked) editor.text.edit(label.id, shape.id);
 });

@@ -1,16 +1,4 @@
-import type { CellAddress } from './sheetCells.js';
-import { containsCell, isMultiCell, type SheetRange } from './sheetRanges.js';
-
-// Keep keys stable when the sheet grows. Even ZZZZ fits in this stride.
-const stride = 2 ** 20;
-
-export function cellKey(row: number, column: number): number {
-	return row * stride + column;
-}
-
-export function cellAddress(key: number): CellAddress {
-	return { row: Math.floor(key / stride), column: key % stride };
-}
+import { cellAddress, cellKey, type CellAddress, containsCell, isMultiCell, type SheetRange } from './sheetCells.js';
 
 interface Dependency {
 	readonly formula: number;

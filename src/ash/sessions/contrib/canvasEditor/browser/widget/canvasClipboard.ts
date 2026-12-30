@@ -4,7 +4,6 @@ import type { IInstantiationService } from '../../../../../platform/instantiatio
 import { canvasBounds } from '../../common/canvasGeometry.js';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
 import { type CanvasTextShape, canvasTextStyleAt, canvasTextStyleKeys, styleCanvasTextLayer, parseCanvasTextStyle, type CanvasTextRun, type CanvasTextStyle } from '../../common/model/canvasText.js';
-import { getCanvasShapeEntries } from '../../common/model/hitTest.js';
 import { canvasCopied, canvasPropertiesCopied } from './canvasObjectContext.js';
 import type { CanvasEditorWidget } from './canvasEditorWidget.js';
 import { Color } from '../../../../../base/common/color.js';
@@ -56,7 +55,7 @@ export class CanvasClipboard {
 		await this.services.get(IClipboardService).writeText(text);
 		if (!current()) return;
 		// A pasted object belongs to the page or the root canvas, even when copied from a nested frame.
-		const entries = getCanvasShapeEntries(page?.children ?? this.editor.workingCopy.model.value.shapes);
+		const entries = this.editor.editableEntries;
 		const placed = entries.filter(entry => this.editor.selection.ids.has(entry.shape.id)).map(entry => entry.world);
 		this.snapshot = { shapes: placed, text, page: page?.id, offset: cut ? 0 : 20 };
 		this.editor.contextKeys.setContext(canvasCopied.key, true);
@@ -73,7 +72,7 @@ export class CanvasClipboard {
 		const frame = this.editor.currentPage;
 		const roots = this.editor.workingCopy.model.value.shapes;
 		const targets = replace ? this.editor.selectedShapes : [];
-		const parent = targets.length ? getCanvasShapeEntries(roots).find(entry => entry.shape.id === targets[0].id)?.parent : frame;
+		const parent = targets.length ? this.editor.workingCopy.model.getShapeEntry(targets[0].id)?.parent : frame;
 		if ((replace && !targets.length) || targets.some(target => !(parent?.children ?? roots).includes(target))) return;
 		const point = frame ? { x: frame.x + frame.width / 2, y: frame.height / 2 } : this.editor.viewportCenter();
 		const draft: CanvasTextShape = {

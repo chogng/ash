@@ -3,7 +3,7 @@ import { CanvasWorkspaceId } from '../../canvasEditor/common/canvasKinds.js';
 import { registerCanvasAskActions } from '../../canvasEditor/browser/controller/canvasAskActions.js';
 import { registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { CanvasPropertiesViewPane, registerCanvasProperties } from '../../canvasEditor/browser/canvasPropertiesView.js';
-import { registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
+import { registerCanvasWorkspace } from '../../canvasEditor/browser/canvasEditorCommands.js';
 import { whiteboardLabel } from './whiteboardShapes.js';
 import { WhiteboardTools } from './whiteboardTools.js';
 import { WhiteboardWorkspace } from './whiteboardWorkspace.js';

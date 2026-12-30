@@ -1,4 +1,4 @@
-import { canvasEndpointContours, canvasPathEndpoints, canvasStrokeLayers } from '../../common/model/canvasVectorStroke.js';
+import { canvasEndpointContours, canvasPathEndpoints, canvasStrokeLayers, canvasVariableStrokeContours, canvasWidthAt, canvasWidthPointAt, canvasWidthLocation, nearestCanvasWidthLocation, supportsCanvasVariableWidth } from '../../common/model/canvasVectorStroke.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { generateUuid } from '../../../../../base/common/uuid.js';
@@ -7,12 +7,31 @@ import { CanvasModel } from '../../common/model/canvasModel.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } from '../../common/model/canvasDocument.js';
 import { canvasPathFillContours, canvasPathStrokeContours, canvasShapeContours, fitCanvasPathBounds, type CanvasPath } from '../../common/model/canvasVector.js';
 import { connectCanvasNetwork, toCanvasVectorNetwork, withCanvasVectorNetwork } from '../../common/model/canvasVectorNetwork.js';
-import { canvasVariableStrokeContours, canvasWidthAt, canvasWidthPointAt, canvasWidthLocation, nearestCanvasWidthLocation, supportsCanvasVariableWidth } from '../../common/model/canvasVariableWidth.js';
+import { cubicBezierPoint } from '../../common/canvasGeometry.js';
+import { pathNode } from '../../common/model/canvasShapes.js';
 import { hitTestCanvasShapes } from '../../common/model/hitTest.js';
 
 const rectangle = () => ({ id: generateUuid(), kind: 'rectangle' as const, x: 0, y: 0, width: 200, height: 100, rotation: 0, fill: '#3366ff' });
 const box = (radius = 20): CanvasPath => ({ ...rectangle(), kind: 'path', nodes: canvasShapeContours(rectangle())[0].nodes.map(node => ({ ...node, cornerRadius: radius })), closed: true, strokeWidth: 0 });
 const line = (): CanvasPath => ({ ...box(0), closed: false, strokeWidth: 10, nodes: box(0).nodes.slice(0, 2), widthPoints: [{ id: generateUuid(), contour: 0, position: 0, width: 0 }, { id: generateUuid(), contour: 0, position: .5, width: 4 }, { id: generateUuid(), contour: 0, position: 1, width: 0 }] });
+
+test('Hit testing follows a thin cubic between fixed sampling intervals at large design sizes', () => {
+	const a = pathNode(0, 0, 0, 0, 0, 1), b = pathNode(1, 0, 1, 1);
+	const curve: CanvasPath = { ...line(), widthPoints: undefined, width: 40000, height: 40000, nodes: [a, b], strokeWidth: 1 };
+	const point = cubicBezierPoint(a, a.outgoing, b.incoming, b, 65 / 128);
+	const target = { x: point.x * curve.width, y: point.y * curve.height };
+	assert.equal(hitTestCanvasShapes([curve], target), curve);
+	assert.equal(hitTestCanvasShapes([curve], { ...target, y: target.y + 4 }), undefined);
+});
+
+test('The stroke pick tolerance also covers straight, tiny and coincident segments', () => {
+	for (const end of [1, .00001, 0]) {
+		const path: CanvasPath = { ...line(), widthPoints: undefined, strokeWidth: 2, nodes: [pathNode(0, 0), pathNode(end, 0)] };
+		const x = path.width * end / 2;
+		assert.equal(hitTestCanvasShapes([path], { x, y: 4 }), path);
+		assert.equal(hitTestCanvasShapes([path], { x, y: 4.1 }), undefined);
+	}
+});
 
 test('Node radii keep editable anchors and round in pixels with tangent cubic arcs', () => {
 	const path = box(), nodes = canvasPathStrokeContours(path)[0].nodes;

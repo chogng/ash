@@ -6,7 +6,7 @@ import { mainWindow } from '../../../../base/browser/window.js';
 import { localize } from '../../../../nls.js';
 import { serializeCanvasDocument, type CanvasDocument, type CanvasGridTrack, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
-import { getCanvasGridCells } from '../../canvasEditor/common/model/layout.js';
+import { canvasGridLayout, inCanvasLayout } from '../../canvasEditor/common/model/layout.js';
 import type { CanvasImageSource } from '../../canvasEditor/browser/rendering/canvasMedia.js';
 import { canvasAnimation, getCanvasRenderBounds, renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
 
@@ -51,9 +51,7 @@ export function generateDesignCode(document: CanvasDocument, images: ReadonlyMap
 				appearance += ` box-sizing: border-box; padding: ${layout.padding.top}px ${layout.padding.right}px ${layout.padding.bottom}px ${layout.padding.left}px;`;
 				if (layout.direction === 'grid' && layout.grid) {
 					const grid = layout.grid;
-					const cells = getCanvasGridCells(shape.children.filter(child => child.visible !== false && child.layoutPositioning !== 'absolute'), grid);
-					const rowCount = Math.max(grid.autoRows ? 0 : grid.rows.length, ...cells.map(cell => cell.row + cell.rowSpan));
-					const rows = Array.from({ length: rowCount }, (_, index) => grid.rows[index] ?? { sizing: 'fill', value: 1 } as const);
+					const { rows } = canvasGridLayout.get(shape)!;
 					appearance += ` display: grid; grid-template-columns: ${grid.columns.map(trackCss).join(' ')}; grid-template-rows: ${rows.map(trackCss).join(' ') || 'none'}; grid-auto-rows: minmax(0, 1fr); column-gap: ${layout.gap}px; row-gap: ${layout.crossGap ?? layout.gap}px; justify-items: start; align-items: start;`;
 				} else {
 					const horizontal = layout.direction === 'horizontal';
@@ -99,12 +97,12 @@ export function generateDesignCode(document: CanvasDocument, images: ReadonlyMap
 			node.prepend(backdrop);
 		}
 		appearance += ` mix-blend-mode: ${!stackedEffects && shape.blendMode && shape.blendMode !== 'pass-through' && shape.blendMode !== 'plus-darker' ? shape.blendMode : 'normal'}; isolation: ${!stackedEffects && shape.blendMode && shape.blendMode !== 'pass-through' && shape.blendMode !== 'plus-darker' ? 'isolate' : 'auto'};`;
-		if (parent?.autoLayout && shape.visible !== false && shape.layoutPositioning !== 'absolute') {
+		if (parent?.autoLayout && inCanvasLayout(shape)) {
 			appearance += ' position: relative; left: auto; top: auto; flex-shrink: 0;';
 			const layout = parent.autoLayout;
 			if (layout.direction === 'grid' && layout.grid) {
 				const grid = layout.grid;
-				const cell = getCanvasGridCells(parent.children.filter(child => child.visible !== false && child.layoutPositioning !== 'absolute'), grid)[parent.children.filter(child => child.visible !== false && child.layoutPositioning !== 'absolute').findIndex(child => child.id === shape.id)];
+				const cell = canvasGridLayout.get(parent)!.cells.get(shape.id)!;
 				appearance += ` grid-column: ${grid.positioning === 'manual' ? cell.column + 1 + ' / ' : ''}span ${cell.columnSpan}; grid-row: ${grid.positioning === 'manual' ? cell.row + 1 + ' / ' : ''}span ${cell.rowSpan}; justify-self: ${shape.gridCell?.horizontal ?? 'start'}; align-self: ${shape.gridCell?.vertical ?? 'start'};`;
 				for (const axis of ['width', 'height'] as const) {
 					if (shape.kind !== 'group' && shape.sizing?.[axis] === 'fill') { appearance += ` ${axis}: 100%; min-${axis}: 0.001px;`; }

@@ -1,3 +1,6 @@
+import { ActionViewItem } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
+import type { IAction } from '../../../../../base/common/actions.js';
+import type { ColorPicker } from '../../../../../base/browser/ui/colorPicker/colorPicker.js';
 import { addDisposableListener } from '../../../../../base/browser/dom.js';
 import { observeResize } from '../../../../../base/browser/observer.js';
 import { FloatingToolbar, type IFloatingToolbarOptions } from '../../../../../platform/actions/browser/floatingToolbar.js';
@@ -67,4 +70,11 @@ export class CanvasSelectionToolbar extends FloatingToolbar {
 		bar.style.left = Math.round(Math.max(area.left + 8, Math.min(left, area.right - bar.offsetWidth - 8))) + 'px';
 		bar.style.top = Math.round(Math.max(area.top + gap, Math.min(preferred, lastTop))) + 'px';
 	}
+}
+
+export class CanvasColorItem extends ActionViewItem {
+	constructor(action: IAction, private readonly picker: ColorPicker) { super(action); }
+	override render(container: HTMLElement): void { container.append(this.picker.domNode); }
+	override setTabbable(tabbable: boolean): void { this.picker.domNode.querySelector('button')!.tabIndex = tabbable ? 0 : -1; }
+	override focus(): void { this.picker.focus(); }
 }

@@ -1,4 +1,5 @@
 import { languagePackCatalog as chineseCatalog } from '../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
+import { startArtifactChat } from '../../automation/artifacts.js';
 import { expectFloatingToolbarLayout } from '../../automation/floatingToolbar.js';
 import { expectLibraryFolderCover, expectLibraryItem } from '../../automation/library.js';
 import { expectInlineInput } from '../../automation/inlineEdit.js';
@@ -1260,6 +1261,7 @@ test('Docs selection toolbar preserves the selection across a shared dropdown an
 test('Docs heading links use one picker from selections, shortcut, menu and properties', { tag: '@artifact-examples' }, async ({ page }) => {
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.docs').click();
+	await startArtifactChat(page);
 	const docs = page.locator('.ash-docs-workspace:visible');
 	const body = docs.getByRole('textbox', { name: 'Document body', exact: true });
 	const heading = body.getByRole('heading').first();
@@ -1449,6 +1451,7 @@ test('Docs keeps insertion actions and overflow in one toolbar menu', { tag: '@a
 	await page.setViewportSize({ width: 1512, height: 870 });
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.docs').click();
+	await startArtifactChat(page);
 	const toolbar = page.locator('.ash-docs-workspace:visible > .ash-floating-toolbar');
 	const more = toolbar.getByRole('button', { name: 'More Actions', exact: true });
 	const comments = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Comment', exact: true });
@@ -1479,16 +1482,6 @@ test('Docs keeps insertion actions and overflow in one toolbar menu', { tag: '@a
 	await page.keyboard.press('Escape');
 	await expect(more).toBeFocused();
 });
-
-async function startArtifactChat(page: Page, name = 'Show chat'): Promise<void> {
-	const conversation = page.locator('[data-part="sessions"]');
-	const chat = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name, exact: true });
-	await expect(chat).toBeVisible();
-	await expect(conversation).toBeHidden();
-	await chat.click();
-	await expect(conversation).toBeVisible();
-	await expect(chat).toBeHidden();
-}
 
 test('Library tabs stay independent of bound chats and new sheets autosave separately', async ({ page }) => {
 	await page.goto('/sessions.html?artifacts&artifactExamples&multiHost&sessionMode=chat');
@@ -3591,6 +3584,8 @@ test('Sheet Functions browses groups, filters at the caret and inserts into the 
 	await expect(list.getByText('Math', { exact: true })).toBeVisible();
 	expect(Math.abs((await list.boundingBox())!.x - (await formula.boundingBox())!.x)).toBeLessThan(18);
 	await expect(list.locator('.ash-sheet-function').first()).toHaveText('SUM');
+	await expect(formula).toHaveAttribute('aria-controls', (await list.getAttribute('id'))!);
+	await expect(formula).toHaveAttribute('aria-activedescendant', (await list.getByRole('option').first().getAttribute('id'))!);
 	expect(await list.getByRole('option').count()).toBeLessThan(50);
 	await list.getByText('CEILING', { exact: true }).hover();
 	await expect(fx).not.toHaveCSS('background-color', transparent);
@@ -3601,6 +3596,8 @@ test('Sheet Functions browses groups, filters at the caret and inserts into the 
 	await expect(list.getByText('YIELDMAT', { exact: true })).toBeVisible();
 	await formula.press('Escape');
 	await expect(list).toHaveCount(0);
+	await expect(formula).not.toHaveAttribute('aria-controls', /.+/);
+	await expect(formula).not.toHaveAttribute('aria-activedescendant', /.+/);
 	await expect(fx).toHaveCSS('background-color', transparent);
 	await expect(formula).toHaveValue(previous);
 	await cell('C5').click();
@@ -3614,6 +3611,7 @@ test('Sheet Functions browses groups, filters at the caret and inserts into the 
 	await formula.fill('=1+su');
 	await expect(list.getByRole('option').first()).toHaveAccessibleName('SUM');
 	await formula.press('ArrowDown');
+	await expect(formula).toHaveAttribute('aria-activedescendant', (await list.getByRole('option').nth(1).getAttribute('id'))!);
 	await formula.press('Enter');
 	await expect(formula).toHaveValue('=1+SUMIF(');
 	await formula.fill('=stdev.p');
@@ -7354,6 +7352,7 @@ test('Whiteboard opens the shape picker from More Actions and returns focus on E
 });
 
 test('Sessions Artifacts Slides presents reordered pages', async ({ page }) => {
+	await page.setViewportSize({ width: 1120, height: 900 });
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	const creator = page.locator('.ash-artifacts');
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
@@ -7966,6 +7965,41 @@ design('Sessions Design canvas context menu edits the pointed object and preserv
 	await expect(page.getByRole('menu')).toBeVisible();
 	await expect(page.locator('.ash-artifact-menu')).toHaveCount(0);
 	await page.keyboard.press('Escape');
+});
+
+design('Sessions Design keeps vector previews exclusive and commits one undoable change', async ({ page }) => {
+	const canvas = page.getByRole('region', { name: 'Design canvas' });
+	const properties = page.locator('[data-part="auxiliarybar"]');
+	const button = (name: string) => properties.getByRole('button', { name, exact: true });
+	await canvas.press('r');
+	await button('Convert to path').click();
+	const path = canvas.locator('.ash-sessions-design-shapes > path[data-shape-id]');
+	const original = await path.getAttribute('d');
+	await button('Simplify vector').click();
+	const slider = properties.getByRole('slider', { name: 'Simplification', exact: true });
+	await expect(slider).toBeVisible();
+	await expect(button('Offset vector')).toBeHidden();
+	await slider.press('Escape');
+	await expect(slider).toBeHidden();
+	await button('Offset vector').click();
+	const amount = properties.getByRole('spinbutton', { name: 'Offset amount' });
+	await expect(amount).toHaveValue('10');
+	await expect(button('Simplify vector')).toBeHidden();
+	await amount.press('Shift+ArrowDown');
+	await expect(amount).toHaveValue('0');
+	await expect(path).toHaveAttribute('d', original!);
+	await amount.press('ArrowUp');
+	await expect(path).not.toHaveAttribute('d', original!);
+	await amount.press('Enter');
+	await expect(amount).toBeHidden();
+	await canvas.press('ControlOrMeta+z');
+	await expect(path).toHaveAttribute('d', original!);
+	await button('Offset vector').click();
+	await expect(amount).toBeVisible();
+	await canvas.press('e');
+	await expect(canvas.locator('ellipse[data-shape-id]')).toHaveCount(1);
+	await expect(amount).toBeHidden();
+	await expect(path).toHaveAttribute('d', original!);
 });
 
 design('Sessions Design edits vector geometry and preserves a complete undo gesture', async ({ page }) => {

@@ -1,4 +1,4 @@
-import { getActiveElement } from '../../../../base/browser/dom.js';
+import { closestAcrossShadowRoots, getActiveElement } from '../../../../base/browser/dom.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { observableValue, type IObservable } from '../../../../base/common/observable.js';
@@ -18,7 +18,7 @@ export function registerCanvasEditorTarget(element: HTMLElement, editor: CanvasE
 }
 
 export function getCanvasEditor(element: Element | null): CanvasEditorWidget | undefined {
-	const root = element?.closest('.ash-sessions-design-view, .ash-design-layers-tree');
+	const root = closestAcrossShadowRoots(element, '.ash-sessions-design-view, .ash-design-layers-tree');
 	return root ? targets.get(root) : undefined;
 }
 

@@ -1,4 +1,5 @@
 import { VSBuffer } from '../../../../../base/common/buffer.js';
+import { LRUCachedFunction } from '../../../../../base/common/cache.js';
 import { Disposable, DisposableMap, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { imageDataUrl, ImageResource } from '../../../../../base/browser/image.js';
 import { artifactDigest } from '../../../artifact/common/artifactStorage.js';
@@ -29,39 +30,42 @@ export async function createCanvasAssetVersion(
 	return { ...version, video: { mediaType: video.mediaType, sha256: hash, path: `assets/${hash}` } };
 }
 
-export function embeddedCanvasImageSources(document: CanvasDocument, read: (version: CanvasAssetVersion) => Uint8Array): ReadonlyMap<string, CanvasImageSource> {
-	const sources = new Map<string, CanvasImageSource>();
-	for (const shape of flattenCanvasShapes(document.shapes)) {
-		if (shape.kind !== 'image' || sources.has(shape.assetVersionId)) continue;
-		const { version } = getCanvasImage(document, shape)!;
-		sources.set(version.id, { url: imageDataUrl(read(version), version.mediaType), width: version.width, height: version.height });
-	}
-	return sources;
-}
-
-/** Preview URLs belong to one view; original bytes remain in the document working copy. */
+/** Share one URL per media file and one source per pinned version across all editor surfaces. */
 export class CanvasMediaPreview extends Disposable {
-	private readonly embedded = new WeakMap<ImageResource, string>();
 	private readonly urls = this._register(new DisposableMap<string, ImageResource>());
+	private readonly embedded = new WeakMap<ImageResource, string>();
 
-	public getSources(document: CanvasDocument, read: (version: CanvasAssetVersion) => Uint8Array): ReadonlyMap<string, CanvasImageSource> {
+	constructor(private readonly read: (version: CanvasAssetVersion) => Uint8Array) {
+		super();
+	}
+
+	readonly sources = new LRUCachedFunction((document: CanvasDocument) => CanvasMediaPreview.getSources(document, this.read, this));
+
+	/** Exports and external library documents need self-contained URLs, independent of the editor lifetime. */
+	static getSources(document: CanvasDocument, read: (version: CanvasAssetVersion) => Uint8Array, preview?: CanvasMediaPreview): ReadonlyMap<string, CanvasImageSource> {
 		const sources = new Map<string, CanvasImageSource>();
 		const shapes = flattenCanvasShapes(document.shapes);
-		const needsEmbedded = shapes.some(shape => shape.blendMode === 'plus-darker' || !!shape.effects);
+		const needsEmbedded = preview && shapes.some(shape => shape.blendMode === 'plus-darker' || !!shape.effects);
 		const used = new Set<string>();
 		for (const shape of shapes) {
-			if (shape.kind !== 'image' || sources.has(shape.assetVersionId)) { continue; }
+			if (shape.kind !== 'image' || sources.has(shape.assetVersionId)) continue;
 			const { version } = getCanvasImage(document, shape)!;
-			used.add(version.sha256);
-			let resource = this.urls.get(version.sha256);
-			if (!resource) {
-				resource = new ImageResource(read(version), version.mediaType);
-				this.urls.set(version.sha256, resource);
+			const { id, sha256, mediaType, width, height } = version;
+			const embed = () => imageDataUrl(read(version), mediaType);
+			if (!preview) {
+				sources.set(id, { url: embed(), width, height });
+				continue;
 			}
-			if (needsEmbedded && !this.embedded.has(resource)) { this.embedded.set(resource, imageDataUrl(read(version), version.mediaType)); }
-			sources.set(shape.assetVersionId, { url: resource.url, ...(needsEmbedded ? { embeddedUrl: this.embedded.get(resource) } : {}), width: version.width, height: version.height });
+			used.add(sha256);
+			let resource = preview.urls.get(sha256);
+			if (!resource) {
+				resource = new ImageResource(read(version), mediaType);
+				preview.urls.set(sha256, resource);
+			}
+			if (needsEmbedded && !preview.embedded.has(resource)) preview.embedded.set(resource, embed());
+			sources.set(id, { url: resource.url, ...(needsEmbedded ? { embeddedUrl: preview.embedded.get(resource) } : {}), width, height });
 		}
-		for (const [key] of this.urls) { if (!used.has(key)) { this.urls.deleteAndDispose(key); } }
+		if (preview) for (const [key] of preview.urls) if (!used.has(key)) preview.urls.deleteAndDispose(key);
 		return sources;
 	}
 }

@@ -1,8 +1,146 @@
-import { indexTableText, maxImportSize, parseTableText, tableField } from '../../../common/delimitedText.js';
-import { BlockChanges, formulaReference, growTable, type CellAddress } from './sheetCells.js';
-import { formulaCopies, isVolatile, translateFormula } from './sheetFormula.js';
-import type { SheetRange } from './sheetRanges.js';
-import { filledFormula, templateCandidate, type FormulaTemplate, type TemplateColumns } from './sheetTemplates.js';
+import { indexTableText, maxImportSize, maxTableCells as maxSheetCells, parseTableText, tableField } from '../../../common/delimitedText.js';
+import { BlockChanges, cellName, parseAddress, formulaReference, growTable, type CellAddress, type SheetRange } from './sheetCells.js';
+
+const encoder = new TextEncoder();
+export const maxExpressionLength = 4096;
+const maxFormulaLength = 1 + maxExpressionLength;
+
+export type FormulaTemplate = 'relative' | 'same';
+export type TemplateColumns = readonly (FormulaTemplate | undefined)[];
+
+/** A snapshot may contain edits to individual members of a shared column.
+ * Keep its original first row even when the first formula itself changed. */
+export interface TemplateOverrides {
+	readonly first: readonly string[];
+	readonly offsets: readonly number[];
+}
+
+export interface SheetOpening {
+	readonly templates: TemplateColumns;
+	readonly overrides?: TemplateOverrides;
+	/** Undefined when eligibility needs to be checked at cell level. */
+	readonly count?: number;
+}
+
+// Match the whole string. Only decimal row numbers in A1 references may
+// advance. Never normalize quoted text, numeric constants or function names.
+export function filledFormula(first: string, height: number) {
+	if (!/^=[A-Za-z0-9_.,:+*/^&<>=() -]+$/.test(first)) return;
+	const parts: { start: number; end: number; row: number; text: string; }[] = [];
+	let start = 0;
+	for (const token of first.matchAll(/[A-Za-z_][A-Za-z0-9_.]*/g)) {
+		const ref = /^[A-Za-z]{1,4}([1-9]\d{0,5})$/.exec(token[0]);
+		if (!ref || /^\s*\(/.test(first.slice(token.index + token[0].length))) continue;
+		// Exclude exponents, malformed identifiers and addresses that would
+		// exceed the evaluator's six-digit row limit when copied down.
+		if (/[\d.]/.test(first[token.index - 1]) || Number(ref[1]) + height - 1 > 999999) return;
+		const end = token.index + token[0].length;
+		const digits = end - ref[1].length;
+		parts.push({ start, end: digits, row: Number(ref[1]), text: first.slice(start, digits) });
+		start = end;
+	}
+	if (!parts.length) return;
+	const source = encoder.encode(first);
+	const render = (row: number) => {
+		let value = '';
+		for (const part of parts) value += part.text + (part.row + row);
+		return value + first.slice(start);
+	};
+	const matches = (raw: string, row: number) => {
+		if (raw.length > maxFormulaLength) return false;
+		let pos = 0;
+		for (let i = 0; i < parts.length; i++) {
+			const part = parts[i];
+			// Compare long literal runs at once. Avoid substrings for short A1 prefixes.
+			if (part.text.length >= 6) {
+				if (raw.indexOf(part.text, pos) !== pos) return false;
+				pos += part.text.length;
+			} else {
+				for (let j = part.start; j < part.end; j++) {
+					if (raw.charCodeAt(pos++) !== source[j]) return false;
+				}
+			}
+			if (raw.charCodeAt(pos) === 48) return false;
+			let value = 0;
+			while (pos < raw.length) {
+				const digit = raw.charCodeAt(pos) - 48;
+				if ((digit >>> 0) > 9) break;
+				value = value * 10 + digit;
+				pos++;
+			}
+			if (value !== part.row + row) return false;
+		}
+		if (raw.length - pos !== source.length - start) return false;
+		for (let j = start; j < source.length; j++) {
+			if (raw.charCodeAt(pos++) !== source[j]) return false;
+		}
+		return true;
+	};
+	// Persist the literal pieces and row numbers, independent of future changes
+	// to the formula tokenizer.
+	const segments = () => [...parts.flatMap(({ text, row }) => [text, row]), first.slice(start)];
+	return { matches, render, segments };
+}
+
+/** Start one candidate per formula column. The caller discards it on
+ * the first mismatch, including a missing field in a ragged paste. */
+function templateCandidate(first: string, second: string, height: number) {
+	if (!first.startsWith('=') || first.length > maxFormulaLength) return;
+	if (second === first) return { kind: 'same' as const, matches: (raw: string) => raw === first };
+	const matches = filledFormula(first, height)?.matches;
+	if (matches && matches(second, 1)) return { kind: 'relative' as const, matches };
+}
+
+export function detectTemplates(rows: number, width: number, raw: (row: number, column: number) => string): TemplateColumns | undefined {
+	const columns = new Array<FormulaTemplate | undefined>(width);
+	let shared = false;
+	for (let c = 0; c < width; c++) {
+		const candidate = templateCandidate(raw(0, c), raw(1, c), rows);
+		if (!candidate) continue;
+		let r = 2;
+		for (; r < rows && candidate.matches(raw(r, c), r); r++) { /* Verify the entire column. */ }
+		if (r !== rows) continue;
+		columns[c] = candidate.kind;
+		shared = true;
+	}
+	return shared ? columns : undefined;
+}
+
+const volatileCall = /\b(?:RAND(?:BETWEEN)?|TODAY|NOW)\s*\(/iu;
+
+// Short arithmetic expressions usually have no calls. For longer formulas a
+// separate search for '(' costs more than testing the call names directly.
+export function isVolatile(raw: string): boolean {
+	return (raw.length >= 16 || raw.includes('(')) && volatileCall.test(raw);
+}
+
+function moveAddress(address: CellAddress, rows: number, columns: number): string {
+	const row = address.row + rows, column = address.column + columns;
+	if (row < 0 || column < 0 || (row + 1) * (column + 1) > maxSheetCells) return '#REF!';
+	return cellName({ row, column });
+}
+
+/** Parse the source addresses once for horizontal copies and formulas outside
+ * the shared-column grammar. Each destination still has its own bounds check. */
+export function formulaCopies(value: string) {
+	const parts: { before: string; address: CellAddress; }[] = [];
+	let start = 0;
+	if (value.startsWith('=')) {
+		for (const match of value.matchAll(formulaReference)) {
+			if (!match[1]) continue;
+			parts.push({ before: value.slice(start, match.index), address: parseAddress(match[1])! });
+			if (match[2]) parts.push({ before: ':', address: parseAddress(match[2])! });
+			start = match.index + match[0].length;
+		}
+	}
+	if (!parts.length) return undefined;
+	const tail = value.slice(start);
+	return (rows: number, columns: number) => {
+		let result = '';
+		for (const part of parts) result += part.before + moveAddress(part.address, rows, columns);
+		return result + tail;
+	};
+}
 
 type Rows = readonly (readonly string[])[];
 
@@ -31,22 +169,26 @@ export class SheetBlock {
 		const rows = Array.from({ length: height }, () => new Array<string>(width));
 		if (direction === 'right') {
 			for (let r = 0; r < height; r++) {
-				const copy = formulaCopies(source[top + r]?.[left] ?? '');
-				for (let c = 0; c < width; c++) rows[r][c] = copy(0, c);
+				const seed = source[top + r]?.[left] ?? '';
+				const copy = formulaCopies(seed);
+				for (let c = 0; c < width; c++) rows[r][c] = copy?.(0, c) ?? seed;
 			}
 			return new SheetBlock(rows);
 		}
 		const templates = new Array<FormulaTemplate | undefined>(width);
+		const anchor = direction === 'anchor' ? source[active.row]?.[active.column] ?? '' : undefined;
+		const copyAnchor = anchor !== undefined ? formulaCopies(anchor) : undefined;
+		const dr = direction === 'down' ? 0 : top - active.row;
 		let shared = false;
 		for (let c = 0; c < width; c++) {
-			const seed = (direction === 'down' ? source[top]?.[left + c] : source[active.row]?.[active.column]) ?? '';
-			const dr = direction === 'down' ? 0 : top - active.row;
+			const seed = anchor ?? source[top]?.[left + c] ?? '';
+			const copy = direction === 'down' ? formulaCopies(seed) : copyAnchor;
 			const dc = direction === 'down' ? 0 : left + c - active.column;
-			const first = translateFormula(seed, dr, dc);
+			const first = copy?.(dr, dc) ?? seed;
 			rows[0][c] = first;
-			if (!first.startsWith('=') || (!first.includes('#REF!') && ![...first.matchAll(formulaReference)].some(match => match[1]))) {
+			if (!copy) {
 				for (let r = 1; r < height; r++) rows[r][c] = first;
-				if (height >= 256 && first.startsWith('=') && first.length <= 4097) {
+				if (height >= 256 && first.startsWith('=') && first.length <= maxFormulaLength) {
 					templates[c] = 'same';
 					shared = true;
 				}
@@ -55,16 +197,15 @@ export class SheetBlock {
 			// The normal translator canonicalizes ranges and lowercase addresses.
 			// Check the far endpoint too. An out-of-bounds reference must still
 			// turn into #REF! at exactly the same row as an individual copy.
-			const pattern = height > 1 && first.length <= 4097 ? filledFormula(first, height) : undefined;
+			const pattern = height > 1 && first.length <= maxFormulaLength ? filledFormula(first, height) : undefined;
 			const last = pattern?.render(height - 1);
-			if (pattern && last && last.length <= 4097 && last === translateFormula(seed, dr + height - 1, dc)) {
+			if (pattern && last && last.length <= maxFormulaLength && last === copy(dr + height - 1, dc)) {
 				for (let r = 1; r < height; r++) rows[r][c] = pattern.render(r);
 				if (height >= 256) {
 					templates[c] = 'relative';
 					shared = true;
 				}
 			} else {
-				const copy = formulaCopies(seed);
 				for (let r = 1; r < height; r++) rows[r][c] = copy(dr + r, dc);
 			}
 		}

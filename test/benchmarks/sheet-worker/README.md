@@ -13,7 +13,7 @@ The runner prepares the editor's release Wasm module with the workspace build to
 
 ## What is measured
 
-The browser loads minified ES modules over a loopback HTTP server with caching disabled. Each trial opens a fresh dedicated worker in the same Chromium page. The JS baseline starts the previous `SheetCalculationWorker`. The Wasm trial starts the production `sheetCalculationWorkerMain.ts` and waits for its compiled module. The JS worker uses Ash RPC and the current Wasm worker uses a dedicated binary port. Both use main-thread formula indexing, `SheetWorkerClient`, edit coalescing, rectangular patches, transferable numeric replies and result publication. Each trial checks every returned coordinate and value against the fixture math, with relative tolerance 1e-12. It checks the expected delta size, rejects duplicate keys and samples the published display values. Verification and fixture preparation are outside the timer.
+The browser loads minified ES modules over a loopback HTTP server with caching disabled. Each trial opens a fresh dedicated worker in the same Chromium page. The JS baseline runs the [test worker](../../../src/ash/sessions/contrib/sheets/test/browser/sheetJsWorker.ts). The Wasm trial starts the production `sheetCalculationWorkerMain.ts` and waits for its compiled module. Both use Ash worker RPC, main-thread formula indexing, `SheetWorkerClient`, edit coalescing and rectangular patches. Both return transferable SHW1 packets through the same decoder. The JS timing includes encoding these packets. Rerun the JS baseline before comparing against results recorded with the old reply format. Each trial checks every returned coordinate and value against the fixture math, with relative tolerance 1e-12. It checks the expected delta size, rejects duplicate keys and samples the published display values. Verification and fixture preparation are outside the timer.
 
 All times are in milliseconds. The JSON includes raw samples and pooled medians.
 
@@ -103,7 +103,7 @@ Transport mode compares two Wasm workers. The first command covers independent l
 
 ## Full rewrites
 
-Inside the snapshot shell run the following command with a baseline that has the dedicated binary port and the same `sheet.begin` and `packets.encode` entry points.
+Inside the snapshot shell run the following command with a baseline that has the same `sheet.begin` and `packets.encode` entry points.
 
 ```sh
 node test/benchmarks/sheet-worker/run.mjs --rewrite --baseline="$snapshot" --json > output/sheet-worker/rewrite.json

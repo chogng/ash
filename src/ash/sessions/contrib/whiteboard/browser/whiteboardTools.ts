@@ -12,6 +12,7 @@ import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { canvasPathData } from '../../canvasEditor/common/model/canvasVector.js';
 import { hitTestCanvasShapes } from '../../canvasEditor/common/model/hitTest.js';
+import type { ShapeEntry } from '../../canvasEditor/common/model/canvasShapes.js';
 import { connectionSelection, createConnector, WhiteboardConnections } from './whiteboardConnections.js';
 import { createWhiteboardShape, shapeContours, shapeNames, whiteboardLabel, type WhiteboardShape } from './whiteboardShapes.js';
 import { CanvasVideos } from '../../canvasEditor/browser/canvasVideos.js';
@@ -76,8 +77,8 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 		return createWhiteboardShape(kind ?? this.shape, bounds, drag);
 	}
 
-	public afterRender(scale: number, shapes: readonly CanvasShape[]): void {
-		this.videos.update(scale, shapes);
+	public afterRender(scale: number, _shapes: readonly CanvasShape[], entries: readonly ShapeEntry[]): void {
+		this.videos.update(scale, entries);
 		if (this.context.workingCopy.isBusy) { this.hidePicker(); }
 		this.connections.update(scale);
 	}

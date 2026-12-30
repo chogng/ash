@@ -1,17 +1,17 @@
+import { canvasShapeNames, pathNode, roundedRectangle, getCanvasShapeEntries } from '../../canvasEditor/common/model/canvasShapes.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize2 } from '../../../../nls.js';
 import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
 import type { CanvasShapeDrag } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import { connectorGeometry, connectorRoute, isCanvasConnector } from '../../canvasEditor/common/model/canvasConnectors.js';
+import { connectorRoute, isCanvasConnector } from '../../canvasEditor/common/model/canvasConnectors.js';
+import { canvasPathGeometry, canvasPathData } from '../../canvasEditor/common/model/canvasVector.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { pathNode, roundedRectangle } from '../../canvasEditor/common/model/canvasShapes.js';
-import { canvasPathData } from '../../canvasEditor/common/model/canvasVector.js';
-import { getCanvasShapeEntries, hitTestCanvasShapes } from '../../canvasEditor/common/model/hitTest.js';
+import { hitTestCanvasShapes } from '../../canvasEditor/common/model/hitTest.js';
 
 export const slideShapes = {
-	rectangle: localize2('sessions.design.rectangle', 'Rectangle'),
+	rectangle: canvasShapeNames.rectangle,
 	roundedRectangle: localize2('sessions.artifacts.slides.roundedRectangle', 'Rounded rectangle'),
-	ellipse: localize2('sessions.design.ellipse', 'Ellipse'),
+	ellipse: canvasShapeNames.ellipse,
 	diamond: localize2('sessions.artifacts.slides.diamond', 'Diamond'),
 	arrowRight: localize2('sessions.artifacts.slides.arrowRight', 'Arrow right'),
 	arrowLeft: localize2('sessions.artifacts.slides.arrowLeft', 'Arrow left'),
@@ -62,10 +62,10 @@ export function createSlideShape(kind: SlideShape, bounds: CanvasBounds, shapes:
 			if (from && to && from !== to && from.kind !== 'frame' && to.kind !== 'frame' && !isCanvasConnector(from) && !isCanvasConnector(to)) {
 				const entries = getCanvasShapeEntries(shapes);
 				const route = connectorRoute(entries.find(e => e.shape === from)!.world, entries.find(e => e.shape === to)!.world);
-				return { ...base, connector: { from: from.id, to: to.id }, ...connectorGeometry(route, undefined, 'line-arrow') };
+				return { ...base, connector: { from: from.id, to: to.id }, ...canvasPathGeometry(route, undefined, 'line-arrow') };
 			}
 		}
-		return { ...base, ...connectorGeometry([start, end], undefined, kind === 'connector' ? 'line-arrow' : undefined) };
+		return { ...base, ...canvasPathGeometry([start, end], undefined, kind === 'connector' ? 'line-arrow' : undefined) };
 	}
 	const base = { id, ...box, rotation: 0, fill: '#9ab9ef' };
 	if (kind === 'rectangle' || kind === 'ellipse') { return { ...base, kind }; }

@@ -2,6 +2,7 @@ import { expect, type Locator, type Page } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import { checkSessionsErrors, openSessionsPage } from '../../../../test/browser/sessionsBrowserTest.js';
+import { startArtifactChat } from '../../../../../../../test/automation/artifacts.js';
 import { expectFloatingToolbarLayout } from '../../../../../../../test/automation/floatingToolbar.js';
 import { QuickAccess } from '../../../../../../../test/automation/quickaccess.js';
 import { Color } from '../../../../../base/common/color.js';
@@ -9,6 +10,13 @@ import { Color } from '../../../../../base/common/color.js';
 suite('Slides view', () => {
 	const browserTests = useBrowserTests();
 	checkSessionsErrors(browserTests);
+
+	async function openSlides(page: Page, width: number, height: number) {
+		await page.setViewportSize({ width, height });
+		await openSessionsPage(page, 'multiHost');
+		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
+		return page.getByRole('region', { name: 'Design canvas' });
+	}
 
 	async function chooseSlidesView(page: Page, label: string) {
 		await page.locator('.ash-artifact-editor-header').getByRole('button', { name: 'View', exact: true }).click();
@@ -19,10 +27,7 @@ suite('Slides view', () => {
 
 	test('Slides starts with four previews and offers six layouts until the first edit', async () => {
 		const { page, info } = browserTests;
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1120, 900);
 		const choices = canvas.getByRole('group', { name: 'Choose a first slide.' });
 		const cards = choices.getByRole('button');
 		await expect(cards).toHaveCount(4);
@@ -79,10 +84,7 @@ suite('Slides view', () => {
 
 	test('Slides centers each new slide above six layouts and respects hiding thumbnails across edits and resizing', async () => {
 		const { page, info } = browserTests;
-		await page.setViewportSize({ width: 1840, height: 900 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1840, 900);
 		const header = page.locator('.ash-artifact-editor-header');
 		const add = header.getByRole('button', { name: 'Add slide', exact: true });
 		const strip = canvas.getByRole('group', { name: 'Slide layout' });
@@ -151,10 +153,7 @@ suite('Slides view', () => {
 
 	test('Slides header switches views, notes, rulers and zoom without changing the active page', async () => {
 		const { page, info } = browserTests;
-		await page.setViewportSize({ width: 1780, height: 900 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1780, 900);
 		const header = page.locator('.ash-editor-group-header .ash-artifact-editor-header');
 		await expect(header.locator('.ash-toolbar')).toHaveCount(1);
 		await expect(header.locator('.ash-floating-toolbar')).toHaveCount(0);
@@ -1240,7 +1239,7 @@ suite('Slides view', () => {
 
 	test('Slides zooms around the pointer on trackpad pinch and pans only after leaving fit mode', async () => {
 		const { page, context } = browserTests;
-		await page.setViewportSize({ width: 1400, height: 872 });
+		await page.setViewportSize({ width: 1120, height: 872 });
 		await openSessionsPage(page, 'multiHost');
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
 		const add = page.getByRole('button', { name: 'Add slide', exact: true });
@@ -1358,10 +1357,7 @@ suite('Slides view', () => {
 
 	test('Slides keeps one page centered and synchronizes editable content, thumbnails and presentation', async () => {
 		const { page, info } = browserTests;
-		await page.setViewportSize({ width: 1400, height: 940 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1120, 940);
 		const viewport = canvas.locator('.ash-canvas-viewport');
 		const slide = viewport.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
 		const handle = canvas.locator('.ash-index-rail summary');
@@ -1474,10 +1470,7 @@ suite('Slides view', () => {
 
 	test('Slides insertion toolbar shows media and shape choices with canvas-only shortcuts', async () => {
 		const { page, info } = browserTests;
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1440, 900);
 		const tools = canvas.getByRole('toolbar', { name: 'Canvas tools' });
 		const button = (name: string) => tools.getByRole('button', { name, exact: true });
 		await page.getByRole('button', { name: 'Blank', exact: true }).click();
@@ -1572,10 +1565,7 @@ suite('Slides view', () => {
 
 	test('Slides inserts shapes on the active slide and lets them move across the page edge', async () => {
 		const { page, info } = browserTests;
-		await page.setViewportSize({ width: 1440, height: 960 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1440, 960);
 		const tools = canvas.getByRole('toolbar', { name: 'Canvas tools' });
 		const viewport = canvas.locator('.ash-canvas-viewport');
 		const slide = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
@@ -1646,10 +1636,7 @@ suite('Slides view', () => {
 
 	test('Slides text toolbar preserves ranges, paragraph styles and caret formatting', async () => {
 		const { page, info } = browserTests;
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1440, 900);
 		await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
 		await canvas.press('t');
 		await canvas.locator('.ash-canvas-viewport').click();
@@ -1724,10 +1711,8 @@ suite('Slides view', () => {
 
 	test('Slides text sizing and overflow remain usable in a narrow editor', async () => {
 		const { page, info } = browserTests;
-		await page.setViewportSize({ width: 1320, height: 868 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1320, 868);
+		await startArtifactChat(page);
 		await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
 		await canvas.press('t');
 		await canvas.locator('.ash-canvas-viewport').click();
@@ -1766,10 +1751,7 @@ suite('Slides view', () => {
 
 	test('Slides inline links keep their target in properties and jump directly from presentation text', async () => {
 		const { page } = browserTests;
-		await page.setViewportSize({ width: 1540, height: 940 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1540, 940);
 		const blank = canvas.getByRole('button', { name: 'Blank', exact: true });
 		await blank.click();
 		await page.getByRole('button', { name: 'Add slide', exact: true }).click();
@@ -1801,10 +1783,7 @@ suite('Slides view', () => {
 
 	test('Slides text links can be inserted, edited, removed and presented', async () => {
 		const { page } = browserTests;
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1440, 900);
 		await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
 		await canvas.press('t');
 		await canvas.locator('.ash-canvas-viewport').click();
@@ -1861,10 +1840,7 @@ suite('Slides view', () => {
 
 	test('Slides background follows the active slide through undo, navigation and presentation', async () => {
 		const { page } = browserTests;
-		await page.setViewportSize({ width: 1840, height: 940 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1840, 940);
 		const background = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id] > rect').first();
 		await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
 		await page.getByRole('button', { name: 'Show Canvas Properties' }).click();
@@ -1951,10 +1927,7 @@ suite('Slides view', () => {
 	test('Slides object menu separates page actions and supports clipboard, locking, scaling and shortcuts', async () => {
 		const { page, info, context } = browserTests;
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1440, 900);
 		await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
 		await canvas.press('t');
 		await canvas.locator('.ash-canvas-viewport').click();
@@ -2046,10 +2019,7 @@ suite('Slides view', () => {
 	test('Slides object clipboard keeps shapes across pages and accepts new clipboard text', async () => {
 		const { page, context } = browserTests;
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1440, 900);
 		const blank = canvas.getByRole('button', { name: 'Blank', exact: true });
 		const objects = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id] > [data-shape-id]');
 		const selection = canvas.locator('.ash-canvas-selection.visible rect');
@@ -2076,10 +2046,7 @@ suite('Slides view', () => {
 
 	test('Slides resizes text from its selection corners and preserves the text toolbar and undo', async () => {
 		const { page, info } = browserTests;
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1120, 900);
 		const handles = canvas.locator('[data-canvas-resize]:visible');
 		const selection = canvas.locator('.ash-canvas-selection.visible rect');
 		const text = canvas.getByRole('textbox', { name: 'Edit text' });
@@ -2138,10 +2105,7 @@ suite('Slides view', () => {
 
 	test('Slides resizes a table as a group without changing the grid proportions', async () => {
 		const { page } = browserTests;
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1440, 900);
 		await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
 		await canvas.getByRole('button', { name: 'Table', exact: true }).click();
 		const selection = canvas.locator('.ash-canvas-selection.visible rect');
@@ -2159,10 +2123,7 @@ suite('Slides view', () => {
 
 	test('Slides resizes a selected shape from each corner and formats it below the selection', async () => {
 		const { page, info } = browserTests;
-		await page.setViewportSize({ width: 1440, height: 960 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1440, 960);
 		const tools = canvas.getByRole('toolbar', { name: 'Canvas tools' });
 		const bar = canvas.locator('.ash-canvas-object-toolbar');
 		const slide = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
@@ -2239,10 +2200,7 @@ suite('Slides view', () => {
 
 	test('Slides context commands target the slide background, selected text box and shape', async () => {
 		const { page } = browserTests;
-		await page.setViewportSize({ width: 1440, height: 940 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1120, 940);
 		const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
 		const input = page.getByRole('textbox', { name: 'Comment text' });
 		const location = page.locator('.ash-comment-location:visible');
@@ -2290,10 +2248,7 @@ suite('Slides view', () => {
 
 	test('Slides posts comments on the selected shape without opening Ask Ash', async () => {
 		const { page, info } = browserTests;
-		await page.setViewportSize({ width: 1440, height: 960 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1440, 960);
 		const tools = canvas.getByRole('toolbar', { name: 'Canvas tools' });
 		const bar = canvas.getByRole('toolbar', { name: 'Shape formatting' });
 		const add = bar.getByRole('button', { name: 'Add comment' });
@@ -2406,10 +2361,7 @@ suite('Slides view', () => {
 
 	test('Slides video links validate the URL and stay interactive during presentation', async () => {
 		const { page } = browserTests;
-		await page.setViewportSize({ width: 1440, height: 900 });
-		await openSessionsPage(page, 'multiHost');
-		await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
-		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const canvas = await openSlides(page, 1440, 900);
 		await page.getByRole('button', { name: 'Blank', exact: true }).click();
 		await canvas.getByRole('button', { name: 'Insert media' }).click();
 		await page.getByRole('menuitem', { name: 'Embed a video link' }).click();

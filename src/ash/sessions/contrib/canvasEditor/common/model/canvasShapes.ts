@@ -1,10 +1,77 @@
+import { isFiniteNumber } from '../../../../../base/common/numbers.js';
+import { isRecord } from '../../../../../base/common/types.js';
+import { localize, localize2 } from '../../../../../nls.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
-import type { CanvasBounds } from '../canvasGeometry.js';
+import { placeCanvasFrame, rotateCanvasDelta, type CanvasBounds, type CanvasFrame, type CanvasPoint } from '../canvasGeometry.js';
 import type { CanvasDocument, CanvasPathNode, CanvasShape } from './canvasDocument.js';
 import type { CanvasPathContour } from './canvasVector.js';
 
-export const canvasEndpointStyles = ['butt', 'round', 'square', 'line-arrow', 'triangle-arrow', 'reverse-triangle', 'diamond-arrow', 'circle-arrow'] as const;
+const canvasEndpointStyles = ['butt', 'round', 'square', 'line-arrow', 'triangle-arrow', 'reverse-triangle', 'diamond-arrow', 'circle-arrow'] as const;
 export type CanvasEndpoint = typeof canvasEndpointStyles[number];
+
+export interface CanvasVertex extends CanvasPoint {
+	readonly mirroring?: 'none' | 'angle' | 'angle-length';
+	readonly cornerRadius?: number;
+	/** Applies only while this anchor is an open endpoint. */
+	readonly endpoint?: CanvasEndpoint;
+}
+
+export function isCanvasOption<T extends string>(value: unknown, choices: readonly T[]): value is T {
+	return choices.some(choice => choice === value);
+}
+
+export function isCanvasPoint(value: unknown): value is CanvasPoint {
+	return isRecord(value) && isFiniteNumber(value.x) && isFiniteNumber(value.y) && Object.keys(value).length === 2;
+}
+
+export function isCanvasVertex(value: unknown): value is CanvasVertex {
+	return isRecord(value) && isFiniteNumber(value.x) && isFiniteNumber(value.y)
+		&& (value.mirroring === undefined || isCanvasOption(value.mirroring, ['none', 'angle', 'angle-length']))
+		&& (value.cornerRadius === undefined || isFiniteNumber(value.cornerRadius) && value.cornerRadius >= 0)
+		&& (value.endpoint === undefined || isCanvasOption(value.endpoint, canvasEndpointStyles))
+		&& Object.keys(value).every(key => ['x', 'y', 'mirroring', 'cornerRadius', 'endpoint'].includes(key));
+}
+
+/** Frame children use local coordinates; selection outlines and input use their world geometry. */
+type Container = Extract<CanvasShape, { kind: 'frame' | 'group'; }>;
+export interface ShapeEntry {
+	readonly ancestors: readonly string[];
+	readonly shape: CanvasShape;
+	readonly world: CanvasShape;
+	readonly parent: Container | undefined;
+	readonly parentScale: number;
+}
+
+export function canvasParentDelta(entry: ShapeEntry, delta: CanvasPoint): CanvasPoint {
+	return rotateCanvasDelta({ x: delta.x / entry.parentScale, y: delta.y / entry.parentScale }, entry.shape.rotation - entry.world.rotation);
+}
+
+/** Keyframes use the shape's dimensions but have independent positions and angles. */
+export function placeCanvasShape(parent: CanvasFrame, shape: CanvasShape, scale: number): CanvasShape {
+	const placed = { ...shape, ...placeCanvasFrame(parent, shape, scale) };
+	if (!shape.motion) return placed;
+	const { width, height } = shape;
+	const keyframes = shape.motion.keyframes.map(frame => {
+		const { x, y, rotation } = placeCanvasFrame(parent, { ...frame, width, height }, scale);
+		return { ...frame, x, y, rotation };
+	});
+	return { ...placed, motion: { ...shape.motion, keyframes } };
+}
+
+export function getCanvasShapeEntries(shapes: readonly CanvasShape[]): readonly ShapeEntry[] {
+	const entries: ShapeEntry[] = [];
+	function visit(children: readonly CanvasShape[], ancestors: readonly string[], scale: number, parent?: Container, placedParent?: CanvasFrame): void {
+		for (const shape of children) {
+			const world = placedParent ? placeCanvasShape(placedParent, shape, scale) : shape;
+			entries.push({ shape, world, parent, ancestors, parentScale: scale });
+			if (shape.kind === 'frame' || shape.kind === 'group') {
+				visit(shape.children, [...ancestors, shape.id], shape.kind === 'group' ? world.width / shape.contentWidth : scale, shape, world);
+			}
+		}
+	}
+	visit(shapes, [], 1);
+	return entries;
+}
 
 /** Containers retain the only copy of their children; consumers derive identity lookup from this tree. */
 export function flattenCanvasShapes(shapes: readonly CanvasShape[]): readonly CanvasShape[] {
@@ -65,6 +132,10 @@ export function getCanvasImage(document: CanvasDocument, shape: CanvasShape) {
 	return asset && version ? { asset, version } : undefined;
 }
 
+export function reverseCanvasNodes(nodes: readonly CanvasPathNode[]): CanvasPathNode[] {
+	return nodes.slice().reverse().map(node => ({ ...node, incoming: node.outgoing, outgoing: node.incoming }));
+}
+
 export function pathNode(x: number, y: number, inX = x, inY = y, outX = x, outY = y): CanvasPathNode {
 	return { x, y, incoming: { x: inX, y: inY }, outgoing: { x: outX, y: outY } };
 }
@@ -103,4 +174,30 @@ export function createCanvasTable({ x, y, width, height }: CanvasBounds): Canvas
 			...cells,
 		],
 	};
+}
+
+export const canvasShapeNames = {
+	rectangle: localize2('sessions.design.rectangle', 'Rectangle'),
+	ellipse: localize2('sessions.design.ellipse', 'Ellipse'),
+	text: localize2('sessions.design.text', 'Text'),
+	path: localize2('sessions.design.path', 'Bézier path'),
+	group: localize2('sessions.design.group', 'Group'),
+	frame: localize2('sessions.design.frame', 'Frame'),
+	image: localize2('sessions.design.image', 'Image'),
+} as const;
+
+export function canvasShapeLabel(shape: CanvasShape): string {
+	return shape.name || canvasShapeNames[shape.kind].value;
+}
+
+export function layerName(shape: CanvasShape): string {
+	if (shape.kind === 'frame' && (shape.component || shape.instance)) {
+		const role = shape.instance ? localize('sessions.design.instance', 'Instance') : shape.component?.kind === 'set' ? localize('sessions.design.componentSet', 'Component set') : localize('sessions.design.mainComponent', 'Main component');
+		return shape.name ? localize('sessions.design.componentLayer', '{0}: {1}', role, shape.name) : role;
+	}
+	return shape.kind === 'text' && !shape.name && shape.text ? shape.text : canvasShapeLabel(shape);
+}
+
+export function describeCanvasShape(shape: CanvasShape, index: number): string {
+	return localize('sessions.design.shapeDescription', '{0}. {1}: X {2}, Y {3}, width {4}, height {5}, rotation {6} degrees, fill {7}', index + 1, canvasShapeLabel(shape), shape.x, shape.y, shape.width, shape.height, shape.rotation, shape.fill);
 }

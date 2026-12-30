@@ -7,8 +7,8 @@ import { createWorkbenchDialogOptions } from '../../../../workbench/browser/part
 import type { ICanvasEditor } from './canvasEditorBrowser.js';
 import { attachCanvasVideo } from './rendering/canvasMedia.js';
 import { CanvasTool } from '../common/canvasKinds.js';
-import type { CanvasShape, CanvasVideoSource } from '../common/model/canvasDocument.js';
-import { getCanvasShapeEntries } from '../common/model/hitTest.js';
+import type { CanvasVideoSource } from '../common/model/canvasDocument.js';
+import type { ShapeEntry } from '../common/model/canvasShapes.js';
 
 /** Keep controls out of the document, and allocate a video decoder only during playback. */
 export class CanvasVideos extends Disposable {
@@ -58,7 +58,7 @@ export class CanvasVideos extends Disposable {
 		void video.play().catch(() => undefined);
 	}
 
-	public update(scale: number, shapes: readonly CanvasShape[]): void {
+	public update(scale: number, entries: readonly ShapeEntry[]): void {
 		const { ownerDocument, workingCopy } = this.context;
 		this.buttons.replaceChildren();
 		this.sources.clear();
@@ -69,7 +69,7 @@ export class CanvasVideos extends Disposable {
 		}
 		if (!this.sources.size || this.context.currentTool !== CanvasTool.Select || workingCopy.isBusy) { return; }
 		const hidden = new Set<string>();
-		for (const { world, ancestors } of getCanvasShapeEntries(shapes)) {
+		for (const { world, ancestors } of entries) {
 			if (world.visible === false || world.opacity === 0) { hidden.add(world.id); }
 			if (world.kind !== 'image' || hidden.has(world.id) || ancestors.some(id => hidden.has(id))) { continue; }
 			const source = this.sources.get(world.assetVersionId);

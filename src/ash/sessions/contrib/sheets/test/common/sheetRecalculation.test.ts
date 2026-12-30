@@ -3,7 +3,7 @@ import { test } from 'mocha';
 import { SheetBlock, SheetPaste } from '../../common/sheetFill.js';
 import { SheetCalculation, translateFormula } from '../../common/sheetFormula.js';
 import { WorkbookModel } from '../../common/workbookModel.js';
-import { cellName, parseSheetRange } from '../../common/sheetRanges.js';
+import { cellName, parseSheetRange } from '../../common/sheetCells.js';
 
 function workbook(rows: string[][]): WorkbookModel {
 	return new WorkbookModel('recalculation', 'sheet', rows, undefined, () => { });
@@ -465,7 +465,7 @@ test('Compact paste offsets preserve sparse edits, unchanged fields and earlier 
 	const calc = book.calculation;
 	assert.equal(calc.workerSafe, true);
 	const batches: Iterable<{ row: number; column: number; }>[] = [];
-	const stop = calc.onInputsChanged(changes => batches.push(changes));
+	const subscription = calc.onDidChangeInputs(({ changes }) => batches.push(changes));
 	try {
 		const text = Array.from({ length: 300 }, (_, r) => '1\t=A' + (r + 1)).join('\n');
 		const block = SheetBlock.paste(text)!;
@@ -476,6 +476,6 @@ test('Compact paste offsets preserve sparse edits, unchanged fields and earlier 
 		assert.deepEqual([...batches[0]], Array.from({ length: 300 }, (_, row) => ({ row, column: 2 })));
 		assert.deepEqual([...batches[3]], [{ row: 101, column: 1 }, { row: 299, column: 2 }]);
 	} finally {
-		stop();
+		subscription.dispose();
 	}
 });

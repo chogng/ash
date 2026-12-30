@@ -6,7 +6,7 @@ import { PackedSheetPort, SheetWorkerClient } from '../../../src/ash/sessions/co
 import { parseTableText } from '../../../src/ash/sessions/common/delimitedText.ts';
 import { WorkbookModel } from '../../../src/ash/sessions/contrib/sheets/common/workbookModel.ts';
 import { SheetCalculation, displayScalar, translateFormula } from '../../../src/ash/sessions/contrib/sheets/common/sheetFormula.ts';
-import { cellAddress } from '../../../src/ash/sessions/contrib/sheets/common/sheetDependencies.ts';
+import { cellAddress } from '../../../src/ash/sessions/contrib/sheets/common/sheetCells.ts';
 import { createWorksheet } from '../../../src/ash/sessions/contrib/sheets/common/worksheet.ts';
 
 // Both TSV clients use their own clipboard implementation. The older fill baseline predates that module.
@@ -83,12 +83,10 @@ window[__TRIAL__] = async ({ engine, count, family, round, smoke, ranges, transp
 
 	function check(changes, action) {
 		if (!(reply instanceof ArrayBuffer)) throw new Error('Expected transferable numeric reply');
-		const pairs = engine !== 'js' ? [0, 0] : new Float64Array(reply);
-		if (engine !== 'js') {
-			const dimensions = readSheetDelta(reply, (key, value) => pairs.push(key, value));
-			pairs[0] = dimensions.height;
-			pairs[1] = dimensions.width;
-		}
+		const pairs = [0, 0];
+		const dimensions = readSheetDelta(reply, (key, value) => pairs.push(key, value));
+		pairs[0] = dimensions.height;
+		pairs[1] = dimensions.width;
 		if (range) return range.check(pairs, calc);
 		const filling = action === 'fill';
 		const all = filling || action === 'copy' || action === 'paste' || action === 'quoted' || action === 'repeat' || !changes || changes.length >= count || family === 'fanout';

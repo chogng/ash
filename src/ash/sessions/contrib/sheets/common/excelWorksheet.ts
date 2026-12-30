@@ -1,9 +1,8 @@
 import { tokenize } from 'numfmt';
 import { maxImportSize, maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
 import type { CellNumberFormat } from './sheetFormats.js';
-import { isNumeric, type CellAddress } from './sheetCells.js';
+import { isNumeric, type CellAddress, validMerges, type SheetRange, cellName } from './sheetCells.js';
 import { supportsFormula } from './sheetFormula.js';
-import { validMerges, type SheetRange, cellName } from './sheetRanges.js';
 import { createWorksheet, type Worksheet } from './worksheet.js';
 
 export interface ExcelCell extends CellAddress {

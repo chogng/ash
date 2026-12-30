@@ -13,21 +13,14 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { artifactMenuPresentation } from '../../artifact/browser/artifactContextMenu.js';
-import { type SheetRange, fitsSheet, parseSheetRange, rangeLabel } from '../common/sheetRanges.js';
-import type { WorkbookModel } from '../common/workbookModel.js';
-import { lookupSheetAddress, splitAddress, type SheetLocation } from '../common/sheetLinks.js';
+import { fitsSheet, parseSheetRange, rangeLabel } from '../common/sheetCells.js';
+import type { SheetEditorWidget } from './sheetEditorWidget.js';
+import { lookupSheetAddress, splitAddress } from '../common/sheetLinks.js';
 import { validRangeName, type NamedRange, type Worksheet } from '../common/worksheet.js';
 import { sheetMenuOptions } from './sheetMenu.js';
 
 const title = localize({ bundle: 'ash.artifacts', key: 'namedRanges' }, 'Named ranges');
 const small = { ...defaultButtonStyles, size: 'small' } as const;
-
-export interface RangeHost {
-	focusGrid(): void;
-	selection(): SheetRange;
-	navigate(location: SheetLocation): void;
-	change(run: () => void): void;
-}
 
 /** The menu can navigate to any visible sheet. Names and formulas belong to the active sheet. */
 export class SheetNamedRanges extends Disposable {
@@ -41,7 +34,7 @@ export class SheetNamedRanges extends Disposable {
 	private sheetName = '';
 
 	constructor(bar: HTMLElement, menus: IContextMenuProvider,
-		private readonly book: WorkbookModel, private readonly host: RangeHost) {
+		private readonly editor: SheetEditorWidget) {
 		super();
 		const address = this.address = this._register(new InputBox(bar, {
 			presentation: 'inline-action', inputBoxStyles: defaultInputBoxStyles,
@@ -68,14 +61,14 @@ export class SheetNamedRanges extends Disposable {
 		this._register(address.onKeyDown(event => {
 			if (event.isComposing) return;
 			if (event.key === 'Escape') {
-				host.focusGrid();
+				editor.grid.focus();
 			} else if (event.key === 'ArrowDown') {
 				stopEvent(event);
 				this.menu?.show(true);
 			} else if (event.key === 'Enter') {
 				stopEvent(event);
-				const target = lookupSheetAddress(book.sheets, book.sheet, address.value);
-				if (target) host.navigate(target);
+				const target = lookupSheetAddress(editor.source.sheets, editor.source.sheet, address.value);
+				if (target) editor.navigate(target);
 				else {
 					address.select();
 					status(localize({ bundle: 'ash.artifacts', key: 'invalidAddress' }, 'Enter a cell, a range or a name on a visible sheet.'));
@@ -98,15 +91,15 @@ export class SheetNamedRanges extends Disposable {
 	}
 
 	actions(): IAction[] {
-		const entries = this.book.sheets.flatMap((sheet, index) => sheet.hidden ? [] : (sheet.namedRanges ?? []).map((entry, i) => ({
+		const entries = this.editor.source.sheets.flatMap((sheet, index) => sheet.hidden ? [] : (sheet.namedRanges ?? []).map((entry, i) => ({
 			id: 'sheet.name.' + index + '.' + i, label: entry.name, labelDescription: sheet.name + '!' + rangeLabel(entry.range),
 			enabled: true, tooltip: '', run: () => {
 				if (!sheet.namedRanges?.includes(entry) || sheet.hidden) return;
-				this.host.navigate({ sheet, range: entry.range });
+				this.editor.navigate({ sheet, range: entry.range });
 			},
 		})));
 		return Separator.join(entries, [
-			{ id: 'sheet.nameRange', label: localize({ bundle: 'ash.artifacts', key: 'nameRange' }, 'Name this range'), enabled: !this.book.sheet.protected, tooltip: '', run: () => this.show('new') },
+			{ id: 'sheet.nameRange', label: localize({ bundle: 'ash.artifacts', key: 'nameRange' }, 'Name this range'), enabled: !this.editor.source.sheet.protected, tooltip: '', run: () => this.show('new') },
 			{ id: 'sheet.manageNames', label: localize({ bundle: 'ash.artifacts', key: 'manageNames' }, 'Manage named ranges'), enabled: true, tooltip: '', run: () => this.show() },
 		]);
 	}
@@ -126,7 +119,7 @@ export class SheetNamedRanges extends Disposable {
 
 	refresh(): void {
 		if (this.element.hidden) return;
-		const sheet = this.book.sheet;
+		const sheet = this.editor.source.sheet;
 		if (this.names !== sheet.namedRanges || this.readOnly !== !!sheet.protected || this.sheetName !== sheet.name) {
 			this.show(undefined, this.element.contains(this.element.ownerDocument.activeElement));
 		}
@@ -136,7 +129,7 @@ export class SheetNamedRanges extends Disposable {
 		this.controls.clear();
 		const panel = this.element;
 		const doc = panel.ownerDocument;
-		const sheet = this.book.sheet;
+		const sheet = this.editor.source.sheet;
 		this.readOnly = !!sheet.protected;
 		this.names = sheet.namedRanges;
 		this.sheetName = sheet.name;
@@ -163,7 +156,7 @@ export class SheetNamedRanges extends Disposable {
 		}
 		for (const item of this.names ?? []) {
 			const row = h(doc, 'div', { className: 'ash-sheet-name-row' });
-			const jump = this.controls.add(new Button(row, { ...small, label: item.name, onClick: () => this.host.navigate({ sheet, range: item.range }) }));
+			const jump = this.controls.add(new Button(row, { ...small, label: item.name, onClick: () => this.editor.navigate({ sheet, range: item.range }) }));
 			jump.element.append(h(doc, 'small', sheet.name + '!' + rangeLabel(item.range)));
 			if (!this.readOnly && !edit) {
 				this.controls.add(new Button(row, {
@@ -171,7 +164,7 @@ export class SheetNamedRanges extends Disposable {
 					label: localize({ bundle: 'ash.artifacts', key: 'editName' }, 'Edit {0}', item.name),
 				}));
 				this.controls.add(new Button(row, {
-					...small, icon: Lxicon.trash, iconOnly: true, onClick: () => this.host.change(() => this.book.editNamedRange(item)),
+					...small, icon: Lxicon.trash, iconOnly: true, onClick: () => this.editor.change(() => this.editor.source.editNamedRange(item)),
 					label: localize({ bundle: 'ash.artifacts', key: 'removeName' }, 'Delete name {0}', item.name),
 				}));
 			}
@@ -185,8 +178,8 @@ export class SheetNamedRanges extends Disposable {
 		const form = h(doc, 'form', { className: 'ash-sheet-format-form' });
 		parent.append(form);
 		const name = sheetInput(this.controls, form, localize({ bundle: 'ash.artifacts', key: 'rangeName' }, 'Name'), current?.name ?? '').box;
-		const cells = sheetRangeInput(this.controls, form, current?.range ?? this.host.selection(), {
-			sheet: this.book.sheet.name, read: () => this.host.selection(),
+		const cells = sheetRangeInput(this.controls, form, current?.range ?? this.editor.range, {
+			sheet: this.editor.source.sheet.name, read: () => this.editor.range,
 		});
 		const error = h(doc, 'div', { attributes: { role: 'alert' } });
 		const actions = h(doc, 'footer');
@@ -202,9 +195,9 @@ export class SheetNamedRanges extends Disposable {
 			let message = '';
 			if (label && !validRangeName(label)) message = localize({ bundle: 'ash.artifacts', key: 'invalidRangeName' }, 'Use up to 100 letters, digits or underscores. A name cannot start with a digit or be a cell address.');
 			else if (this.names?.some(entry => entry !== current && entry.name.toUpperCase() === label.toUpperCase())) message = localize({ bundle: 'ash.artifacts', key: 'duplicateRangeName' }, 'This name is already used on this sheet.');
-			else if (target.sheet !== undefined && target.sheet !== this.book.sheet.name.toUpperCase()) message = localize({ bundle: 'ash.artifacts', key: 'wrongRangeSheet' }, 'Choose a range on {0}.', this.book.sheet.name);
+			else if (target.sheet !== undefined && target.sheet !== this.editor.source.sheet.name.toUpperCase()) message = localize({ bundle: 'ash.artifacts', key: 'wrongRangeSheet' }, 'Choose a range on {0}.', this.editor.source.sheet.name);
 			else if (!range) message = invalidRange;
-			else if (!fitsSheet(this.book.sheet, range.bottom, range.right)) message = localize({ bundle: 'ash.artifacts', key: 'sheetLimit' }, 'This range exceeds the worksheet size limit.');
+			else if (!fitsSheet(this.editor.source.sheet, range.bottom, range.right)) message = localize({ bundle: 'ash.artifacts', key: 'sheetLimit' }, 'This range exceeds the worksheet size limit.');
 			error.textContent = message;
 			save.enabled = !!label && !message;
 			return save.enabled && range ? { name: label, range } : undefined;
@@ -214,7 +207,7 @@ export class SheetNamedRanges extends Disposable {
 		this.controls.add(addDisposableListener(form, 'submit', event => {
 			event.preventDefault();
 			const next = validate();
-			if (next) this.host.change(() => this.book.editNamedRange(current, next));
+			if (next) this.editor.change(() => this.editor.source.editNamedRange(current, next));
 		}));
 		validate();
 		return name;

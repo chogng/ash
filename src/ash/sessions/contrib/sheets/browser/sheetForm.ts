@@ -13,9 +13,8 @@ import { ILayoutService } from '../../../../platform/layout/browser/layoutServic
 import { defaultButtonStyles, defaultInputBoxStyles, defaultSelectBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
-import { conditions, validOperands, type CellCondition, type Condition } from '../common/conditionalFormats.js';
-import { parseDisplayNumber } from '../common/sheetCells.js';
-import { rangeLabel, type SheetRange } from '../common/sheetRanges.js';
+import { conditions, validOperands, type CellCondition, type Condition } from '../common/sheetConditions.js';
+import { parseDisplayNumber, rangeLabel, type SheetRange } from '../common/sheetCells.js';
 import { conditionLabels } from './sheetLabels.js';
 
 export function sheetField(parent: HTMLElement, label: string) {

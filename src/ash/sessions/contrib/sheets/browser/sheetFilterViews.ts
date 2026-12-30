@@ -7,22 +7,19 @@ import { DisposableStore, Disposable, toDisposable } from '../../../../base/comm
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { defaultButtonStyles, defaultCheckboxStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { type SheetFilter, type SheetFilterView, filterRows, isFilterView } from '../common/sheetFilterView.js';
-import type { SheetCalculation } from '../common/sheetFormula.js';
-import type { WorkbookModel } from '../common/workbookModel.js';
+import { type SheetFilter, type SheetFilterView, filterRows, isFilterView } from '../common/sheetConditions.js';
+import type { SheetEditorWidget } from './sheetEditorWidget.js';
 import { getColumnName } from '../../../common/delimitedText.js';
 import { conditionFields, sheetSelect } from './sheetForm.js';
 import { SheetGrid } from './sheetGrid.js';
-import { cellRange } from '../common/sheetRanges.js';
+import { cellRange, type CellAddress } from '../common/sheetCells.js';
 import type { ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { ContextView } from '../../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { artifactMenuPresentation } from '../../artifact/browser/artifactContextMenu.js';
-import type { CellAddress } from '../common/sheetCells.js';
 import type { Worksheet } from '../common/worksheet.js';
 import { sheetMenuOptions } from './sheetMenu.js';
 
@@ -32,14 +29,6 @@ const editViewLabel = localize({ bundle: 'ash.artifacts', key: 'editFilterView' 
 const exitLabel = localize({ bundle: 'ash.artifacts', key: 'exitFilterView' }, 'Exit view');
 const deleteLabel = localize({ bundle: 'ash.artifacts', key: 'deleteFilterView' }, 'Delete view');
 const small = { ...defaultButtonStyles, size: 'small', iconOnly: true } as const;
-
-interface ViewHost {
-	column(): number;
-	calculation(): SheetCalculation;
-	inspect(cell: CellAddress | undefined): void;
-	changed(active: boolean): void;
-	focus(): void;
-}
 
 export class SheetFilterViews extends Disposable {
 	private menu?: DropdownMenuActionViewItem;
@@ -53,13 +42,13 @@ export class SheetFilterViews extends Disposable {
 	private readonly sheetNames = new WeakMap<Worksheet, string>();
 
 	constructor(
-		private readonly bar: HTMLElement, private readonly parent: HTMLElement,
-		private readonly book: WorkbookModel, private readonly host: ViewHost,
+		private readonly bar: HTMLElement, private readonly editor: SheetEditorWidget,
+		private readonly onChange: (active: boolean) => void,
 		@IStorageService private readonly storage: IStorageService,
-		@IConfigurationService private readonly config: IConfigurationService,
 		@IContextMenuService private readonly menus: IContextMenuService,
 	) {
 		super();
+		const parent = editor.domNode;
 		this.popup = this._register(new ContextView(parent));
 		const doc = bar.ownerDocument;
 		this.summary = h(doc, 'div', { attributes: { role: 'status' } });
@@ -98,18 +87,18 @@ export class SheetFilterViews extends Disposable {
 	}
 
 	sort(column: number, descending: boolean): void {
-		if (column >= this.book.columnCount) return;
-		this.apply({ name: '', filters: [], header: this.book.rows.length > 1, sort: { column, descending } });
+		if (column >= this.editor.source.columnCount) return;
+		this.apply({ name: '', filters: [], header: this.editor.source.rows.length > 1, sort: { column, descending } });
 	}
 
 	showMenu(): void { this.menu?.show(true); }
 	get active(): boolean { return !!this.current; }
 	hide(): void { this.menu?.hide(); this.popup.hide(); }
-	focus(): void { if (this.grid) this.grid.activeInput?.focus({ preventScroll: true }); else this.editButton.focus(); }
+	focus(): void { if (this.grid) this.grid.focus(); else this.editButton.focus(); }
 	text(): string { return this.grid?.displayText() ?? ''; }
 
-	private key(name = this.book.sheet.name): string {
-		return 'sessions.sheet.filterViews.' + JSON.stringify([this.book.id, name]);
+	private key(name = this.editor.source.sheet.name): string {
+		return 'sessions.sheet.filterViews.' + JSON.stringify([this.editor.source.id, name]);
 	}
 
 	private saved(): SheetFilterView[] {
@@ -128,7 +117,7 @@ export class SheetFilterViews extends Disposable {
 	refresh(): void {
 		this.popup.hide();
 		if (this.active) this.exit(false);
-		for (const sheet of this.book.sheets) {
+		for (const sheet of this.editor.source.sheets) {
 			const old = this.sheetNames.get(sheet);
 			if (old && old !== sheet.name) {
 				const saved = this.storage.get(this.key(old), StorageScope.WORKSPACE);
@@ -162,7 +151,7 @@ export class SheetFilterViews extends Disposable {
 			getAnchor: () => {
 				if (!anchor.getClientRects().length) return undefined;
 				const bounds = anchor.getBoundingClientRect();
-				const sheet = this.parent.getBoundingClientRect();
+				const sheet = this.editor.domNode.getBoundingClientRect();
 				panel.style.maxWidth = Math.max(240, sheet.width - 16) + 'px';
 				panel.style.maxHeight = Math.max(0, getWindow(anchor).innerHeight - bounds.bottom - 16) + 'px';
 				// Keep the picker over its worksheet even when the editor shares a narrow window with chat.
@@ -181,9 +170,9 @@ export class SheetFilterViews extends Disposable {
 		const store = new DisposableStore();
 		const saved = this.saved();
 		const doc = anchor.ownerDocument;
-		const { sheet, merges } = this.book;
-		const calculation = this.host.calculation();
-		const activeColumn = this.host.column();
+		const { sheet, merges } = this.editor.source;
+		const calculation = this.editor.source.calculation;
+		const activeColumn = (this.editor.viewCell.get() ?? this.editor.activeCell.get()).column;
 		const body = h(doc, 'div', { className: 'ash-sheet-format-form ash-sheet-view-body' });
 		const panel = h(doc, 'form', {
 			className: 'ash-sheet-view-popover', attributes: { 'aria-label': view ? editViewLabel : newViewLabel },
@@ -341,55 +330,54 @@ export class SheetFilterViews extends Disposable {
 	}
 
 	private apply(view: SheetFilterView): void {
-		if (view.filters.some(filter => filter.column >= this.book.columnCount) || view.sort && view.sort.column >= this.book.columnCount) {
+		if (view.filters.some(filter => filter.column >= this.editor.source.columnCount) || view.sort && view.sort.column >= this.editor.source.columnCount) {
 			this.edit(view);
 			return;
 		}
-		const calculation = this.host.calculation();
-		const order = filterRows(this.book.sheet, view, this.book.locale, calculation);
+		const order = filterRows(this.editor.source, view);
 		const count = order.length - Number(view.header);
-		const total = this.book.rows.length - Number(view.header);
+		const total = this.editor.source.rows.length - Number(view.header);
 		const name = view.name || localize({ bundle: 'ash.artifacts', key: 'temporaryView' }, 'Temporary view');
 		const detail = localize({ bundle: 'ash.artifacts', key: 'viewRowCount' }, '{0} of {1} rows · Read-only', count, total);
 		this.content.clear();
 		this.current = view;
-		this.host.changed(true);
+		this.onChange(true);
 		this.bar.classList.add('viewing');
-		this.parent.classList.add('viewing');
+		this.editor.domNode.classList.add('viewing');
 		const doc = this.bar.ownerDocument;
 		this.summary.replaceChildren(h(doc, 'strong', name), h(doc, 'span', detail),
 			h(doc, 'span', { className: 'compact' }, count + '/' + total));
 		this.summary.setAttribute('aria-label', name + ' · ' + detail);
 		this.summary.title = name + ' · ' + detail;
-		this.grid = order.length ? this.createGrid(order, name, calculation) : undefined;
-		if (!this.grid) this.host.inspect(undefined);
+		this.grid = order.length ? this.createGrid(order, name) : undefined;
+		if (!this.grid) this.editor.viewCell.set(undefined);
 		if (!count) {
 			const empty = h(doc, 'div', { className: 'ash-sheet-view-empty', attributes: { role: 'status' } },
 				localize({ bundle: 'ash.artifacts', key: 'viewEmpty' }, 'No matching rows'));
-			this.parent.append(empty);
+			this.editor.domNode.append(empty);
 			this.content.add(toDisposable(() => empty.remove()));
 		}
 		this.focus();
 	}
 
 	/** Selection in a filtered view stays in display coordinates until inspection or copy. */
-	private createGrid(order: readonly number[], label: string, calculation: SheetCalculation): SheetGrid {
-		const grid = this.content.add(new SheetGrid(this.parent.ownerDocument, this.book, this.config, { order, calculation }));
+	private createGrid(order: readonly number[], label: string): SheetGrid {
+		const grid = this.content.add(new SheetGrid(this.editor, order));
 		const { element } = grid;
 		element.classList.add('ash-sheet-view-grid');
 		element.setAttribute('aria-label', label);
-		this.parent.prepend(element);
+		this.editor.domNode.prepend(element);
 		this.content.add(toDisposable(() => element.remove()));
 		grid.refresh(true);
-		const all = { bottom: order.length - 1, right: this.book.columnCount - 1 };
+		const all = { bottom: order.length - 1, right: this.editor.source.columnCount - 1 };
 		let start = { row: 0, column: 0 };
 		let end = start;
 		const select = (next: CellAddress, extend = false, reveal = true) => {
 			if (!extend) start = next;
 			end = next;
 			grid.update(start, cellRange(start, end), false, reveal ? end : undefined);
-			this.host.inspect({ row: order[start.row], column: start.column });
-			grid.activeInput?.focus({ preventScroll: true });
+			this.editor.viewCell.set({ row: order[start.row], column: start.column });
+			grid.focus();
 		};
 		select(start);
 		grid.bindSelection(select, target => {
@@ -399,24 +387,17 @@ export class SheetFilterViews extends Disposable {
 		});
 		this.content.add(addDisposableListener(element, 'keydown', event => {
 			if (event.isComposing || event.altKey) return;
-			let { row, column } = event.shiftKey ? end : start;
-			const primary = event.metaKey || event.ctrlKey;
-			if (primary && event.key.toLowerCase() === 'a') {
+			if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'a') {
 				stopEvent(event);
 				start = { row: 0, column: 0 };
 				select({ row: all.bottom, column: all.right }, true, false);
 				return;
 			}
-			switch (event.key) {
-				case 'ArrowLeft': column = primary ? 0 : column - 1; break;
-				case 'ArrowRight': column = primary ? all.right : column + 1; break;
-				case 'ArrowUp': row = primary ? 0 : row - 1; break;
-				case 'ArrowDown': row = primary ? all.bottom : row + 1; break;
-				case 'Enter': row += event.shiftKey ? -1 : 1; break;
-				default: return;
-			}
+			if (event.key === 'Tab') return;
+			const next = grid.nextCell(event, event.shiftKey ? end : start);
+			if (!next) return;
 			stopEvent(event);
-			select({ row: Math.max(0, Math.min(row, all.bottom)), column: Math.max(0, Math.min(column, all.right)) },
+			select({ row: Math.max(0, Math.min(next.row, all.bottom)), column: Math.max(0, Math.min(next.column, all.right)) },
 				event.shiftKey && event.key !== 'Enter');
 		}));
 		this.content.add(addDisposableListener(element, 'copy', event => {
@@ -431,9 +412,9 @@ export class SheetFilterViews extends Disposable {
 		this.content.clear();
 		this.current = this.grid = undefined;
 		this.bar.classList.remove('viewing');
-		this.parent.classList.remove('viewing');
-		this.host.inspect(undefined);
-		this.host.changed(false);
-		if (focus) this.host.focus();
+		this.editor.domNode.classList.remove('viewing');
+		this.editor.viewCell.set(undefined);
+		this.onChange(false);
+		if (focus) this.editor.grid.focus();
 	}
 }

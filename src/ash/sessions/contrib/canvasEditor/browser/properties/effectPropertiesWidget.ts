@@ -1,10 +1,9 @@
 import type { ICanvasEditor } from '../canvasEditorBrowser.js';
 import { bindPropertyFields } from './canvasPropertyFields.js';
-import { canvasEffectTypeLabel, canvasBlendLabel } from '../canvasLabels.js';
+import { canvasEffectNames, canvasEffectTypes } from '../../common/model/canvasEffects.js';
+import { canvasBlendLabel, canvasBlendModes } from '../../common/model/canvasPaint.js';
 import { h } from '../../../../../base/browser/dom.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
-import { createCanvasColorPicker } from '../widget/canvasColorPicker.js';
-import { Color } from '../../../../../base/common/color.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
@@ -15,8 +14,6 @@ import {
 	supportsCanvasShadowSpread,
 	type CanvasEffect
 } from '../../common/model/canvasEffects.js';
-import { canvasBlendModes, type CanvasBlendMode } from '../../common/model/canvasPaint.js';
-const types: readonly CanvasEffect['type'][] = ['drop-shadow', 'inner-shadow', 'layer-blur', 'background-blur'];
 
 export class EffectPropertiesWidget extends Disposable {
 	public readonly domNode: HTMLElement;
@@ -28,20 +25,20 @@ export class EffectPropertiesWidget extends Disposable {
 		super();
 		const { ownerDocument: document, selection } = editor;
 		this.domNode = h(document, 'div', { className: 'ash-design-property-fields ash-design-property-wide' });
-		const { action, checkbox, number, select } = bindPropertyFields(this._store, this.domNode, this.updates, () => this.editable, () => editor.renderShapes());
+		const { action, checkbox, number, select, color } = bindPropertyFields(this._store, this.domNode, this.updates, () => this.editable, () => editor.renderShapes());
 		const hasEffect = () => !!this.effect;
 		select(localize('sessions.design.effectLayer', 'Effect'),
-			() => this.effects.map((effect, index) => [effect.id, localize('sessions.design.effectListEntry', '{0}: {1}', index + 1, canvasEffectTypeLabel(effect.type))]),
+			() => this.effects.map((effect, index) => [effect.id, localize('sessions.design.effectListEntry', '{0}: {1}', index + 1, canvasEffectNames[effect.type].value)]),
 			() => this.effect?.id ?? '', value => {
 				selection.effectId = value;
 				selection.editingBlur = false;
 			}, undefined, hasEffect);
 		action(localize('sessions.design.effectAdd', 'Add effect'), () => {
-			const type = types.find(type => canAddCanvasEffect(this.effects, type))!;
+			const type = canvasEffectTypes.find(type => canAddCanvasEffect(this.effects, type))!;
 			const effect = createCanvasEffect(type);
 			selection.effectId = effect.id;
 			this.setEffects([effect, ...this.effects]);
-		}, () => types.some(type => canAddCanvasEffect(this.effects, type)));
+		}, () => canvasEffectTypes.some(type => canAddCanvasEffect(this.effects, type)));
 		action(localize('sessions.design.effectDuplicate', 'Duplicate effect'), () => {
 			const effect = this.effect!, copy = { ...effect, id: generateUuid() };
 			const effects = [...this.effects];
@@ -61,8 +58,8 @@ export class EffectPropertiesWidget extends Disposable {
 				this.setEffects(effects);
 			}, () => !!this.effect && this.effects.indexOf(this.effect) + direction >= 0 && this.effects.indexOf(this.effect) + direction < this.effects.length);
 		}
-		const type = select(localize('sessions.design.effectType', 'Effect type'), types.map(type => [type, canvasEffectTypeLabel(type)]), () => this.effect?.type ?? 'drop-shadow', value => {
-			const effect = this.effect!, next = value as CanvasEffect['type'];
+		const type = select(localize('sessions.design.effectType', 'Effect type'), canvasEffectTypes.map(type => [type, canvasEffectNames[type].value]), () => this.effect?.type ?? 'drop-shadow', value => {
+			const effect = this.effect!, next = value;
 			if (next === effect.type || !canAddCanvasEffect(this.effects, next)) {
 				return;
 			}
@@ -85,7 +82,7 @@ export class EffectPropertiesWidget extends Disposable {
 		}, undefined, hasEffect);
 		this.updates.push(() => {
 			for (const option of type.options) {
-				option.disabled = option.value !== this.effect?.type && !canAddCanvasEffect(this.effects, option.value as CanvasEffect['type']);
+				option.disabled = option.value !== this.effect?.type && !canAddCanvasEffect(this.effects, canvasEffectTypes[option.index]);
 			}
 		});
 		checkbox(
@@ -194,19 +191,16 @@ export class EffectPropertiesWidget extends Disposable {
 			() => this.shadow?.blendMode ?? 'normal',
 			value => this.shadow && this.edit({
 				...this.shadow,
-				blendMode: value as CanvasBlendMode
+				blendMode: value
 			}),
 			() => !!this.shadow
 		);
-		const color = this._register(createCanvasColorPicker(instantiation, document, { color: localize('sessions.design.effectChooseColor', 'Choose shadow color'), value: localize('sessions.design.shadowColor', 'Shadow color'), opacity: localize('sessions.design.shadowOpacity', 'Shadow opacity (%)') }));
-		color.domNode.classList.add('ash-design-property-wide');
-		this.domNode.append(color.domNode);
-		this._register(color.onDidCommitColor(value => { if (this.editable && this.shadow) { this.edit({ ...this.shadow, color: Color.Format.CSS.formatHexA(value, true) }); } }));
-		this.updates.push(() => {
-			color.domNode.hidden = !this.shadow;
-			color.enabled = this.editable && !!this.shadow;
-			color.setColor(Color.Format.CSS.parseHex(this.shadow?.color ?? '#000000')!, `${this.shape?.id}:${this.effect?.id}`);
-		});
+		color(instantiation, {
+			color: localize('sessions.design.effectChooseColor', 'Choose shadow color'),
+			value: localize('sessions.design.shadowColor', 'Shadow color'),
+			opacity: localize('sessions.design.shadowOpacity', 'Shadow opacity (%)'),
+		}, () => this.shadow && { value: this.shadow.color, id: `${this.shape?.id}:${this.shadow.id}` },
+			value => { if (this.shadow) this.edit({ ...this.shadow, color: value }); });
 	}
 
 	private get shape() {

@@ -15,8 +15,8 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { checkDesignSystemVersion, IDesignSystemService } from '../../canvasEditor/browser/designSystemService.js';
-import { createCanvasColorPicker } from '../../canvasEditor/browser/widget/canvasColorPicker.js';
-import { describeCanvasEffect } from '../../canvasEditor/browser/canvasLabels.js';
+import { createCanvasColorPicker } from '../../canvasEditor/browser/properties/canvasPropertyFields.js';
+import { describeCanvasEffect } from '../../canvasEditor/common/model/canvasEffects.js';
 import { getCanvasRenderBounds, renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
 import { designShadowValues } from '../../canvasEditor/common/model/canvasDesignTokens.js';
 

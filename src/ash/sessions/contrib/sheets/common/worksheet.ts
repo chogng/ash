@@ -1,14 +1,15 @@
+import { LengthEdit } from '../../../../editor/common/core/edits/lengthEdit.js';
+import { OffsetRange } from '../../../../editor/common/core/ranges/offsetRange.js';
 import { isCellFormat, isCellColors, validBorders, isColor, type CellColors, type CellBorders, validNumberFormat, validNumberSettings, type CellNumberFormat } from './sheetFormats.js';
 import { isUUID } from '../../../../base/common/uuid.js';
-import { cellName, fitsSheet, insertRangeLine, parseAddress, deleteMergedLines, deleteRangeLines, intersects, validMerges, validSheetRange, type SheetRange } from './sheetRanges.js';
-import { readableCellLink, type SheetLineChange } from './sheetLinks.js';
+import { cellName, cellRange, fitsSheet, parseAddress, shiftSheetRange, isMultiCell, intersects, validMerges, validSheetRange, type SheetRange, formulaReference, isNumeric, type CellAddress, setTableCells, type SheetLineChange } from './sheetCells.js';
+import { readableCellLink } from './sheetLinks.js';
 import { isCommentThread, type ResourceCommentThread } from '../../../../platform/comments/common/comments.js';
 import { isRecord } from '../../../../base/common/types.js';
-import { deleteDropdownLines, validDropdowns, type SheetDropdown } from './sheetDropdowns.js';
+import { validDropdowns, type SheetDropdown } from './sheetDropdowns.js';
 import { validChart, type SheetChart } from './sheetCharts.js';
-import { validConditionalFormat, type ConditionalFormat } from './conditionalFormats.js';
+import { validConditionalFormat, type ConditionalFormat } from './sheetConditions.js';
 import { isTableRows as isSheetRows, maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
-import { formulaReference, isNumeric, type CellAddress, setTableCells } from './sheetCells.js';
 import { localize } from '../../../../nls.js';
 import type { ArtifactSheetEdit } from '../../../../platform/agentHost/common/appServerApi.js';
 
@@ -42,7 +43,7 @@ export function validNamedRanges(value: unknown): value is NamedRange[] {
 	return true;
 }
 
-export interface DynamicSheet {
+interface DynamicSheet {
 	result?: string;
 	/** Original values keyed by the cells driving the result. */
 	inputs: Record<string, string>;
@@ -190,15 +191,16 @@ export function canInsertLine(sheet: Worksheet, axis: keyof CellAddress, index: 
 	const sizes = axis === 'column' ? sheet.widths : sheet.heights;
 	if (size > maxSheetCells || sizes?.[maxSheetCells - 1] !== undefined) return false;
 	// A range can extend beyond the stored cells.
+	const change = { axis, edit: LengthEdit.insert(index, 1) };
 	const fits = ({ range }: { range: SheetRange; }) => {
-		const next = insertRangeLine(range, axis, index);
+		const next = shiftSheetRange(range, change)!;
 		return (next.bottom + 1) * (next.right + 1) <= maxSheetCells;
 	};
 	return (sheet.protectedRanges ?? []).every(range => fits({ range })) && (sheet.namedRanges ?? []).every(fits) && (sheet.charts ?? []).every(fits)
 		&& (sheet.dropdowns ?? []).every(fits) && (sheet.conditionalFormats ?? []).every(fits);
 }
 
-export function insertLine(sheet: Worksheet, axis: keyof CellAddress, index: number): void {
+export function insertLine(sheet: Worksheet, axis: keyof CellAddress, index: number): SheetLineChange {
 	// Empty grid cells are virtual until an edit reaches them.
 	if (axis === 'row') {
 		const width = sheet.rows[0].length;
@@ -210,48 +212,46 @@ export function insertLine(sheet: Worksheet, axis: keyof CellAddress, index: num
 			row.splice(index, 0, '');
 		}
 	}
-	const expand = (range: SheetRange) => insertRangeLine(range, axis, index);
-	if (sheet.merges) sheet.merges = sheet.merges.map(expand);
-	if (sheet.protectedRanges) sheet.protectedRanges = sheet.protectedRanges.map(expand);
-	if (sheet.namedRanges) sheet.namedRanges = sheet.namedRanges.map(item => ({ ...item, range: expand(item.range) }));
-	if (sheet.dropdowns) sheet.dropdowns = sheet.dropdowns.map(list => ({ ...list, range: expand(list.range) }));
-	if (sheet.charts) sheet.charts = sheet.charts.map(chart => ({ ...chart, range: expand(chart.range) }));
-	if (sheet.conditionalFormats) sheet.conditionalFormats = sheet.conditionalFormats.map(rule => ({ ...rule, range: expand(rule.range) }));
-	shiftCellReferences(sheet, axis, index, 0, 1);
+	return shiftCellReferences(sheet, { axis, edit: LengthEdit.insert(index, 1) });
 }
 
 /** Structural edits from the grid and the bound tool use the same coordinates. */
-export function deleteLines(sheet: Worksheet, axis: keyof CellAddress, index: number, count: number): void {
+export function deleteLines(sheet: Worksheet, axis: keyof CellAddress, index: number, count: number): SheetLineChange {
 	if (axis === 'row') sheet.rows.splice(index, count);
 	else for (const row of sheet.rows) row.splice(index, count);
-	if (sheet.merges) sheet.merges = deleteMergedLines(sheet.merges, axis, index, count);
-	if (sheet.dropdowns) {
-		sheet.dropdowns = deleteDropdownLines(sheet.dropdowns, axis, index, count);
-		if (!sheet.dropdowns.length) delete sheet.dropdowns;
-	}
-	const contract = <T extends { range: SheetRange; }>(item: T) => {
-		const range = deleteRangeLines(item.range, axis, index, count);
-		return range ? [{ ...item, range }] : [];
-	};
-	if (sheet.protectedRanges) sheet.protectedRanges = sheet.protectedRanges.flatMap(range => deleteRangeLines(range, axis, index, count) ?? []);
-	if (!sheet.protectedRanges?.length) delete sheet.protectedRanges;
-	if (sheet.namedRanges) sheet.namedRanges = sheet.namedRanges.flatMap(contract);
-	if (!sheet.namedRanges?.length) delete sheet.namedRanges;
-	if (sheet.charts) sheet.charts = sheet.charts.flatMap(contract);
-	if (!sheet.charts?.length) delete sheet.charts;
-	if (sheet.conditionalFormats) sheet.conditionalFormats = sheet.conditionalFormats.flatMap(contract);
-	if (!sheet.conditionalFormats?.length) delete sheet.conditionalFormats;
-	shiftCellReferences(sheet, axis, index, count, 0);
+	return shiftCellReferences(sheet, { axis, edit: LengthEdit.delete(OffsetRange.ofStartAndLength(index, count)) });
 }
 
-function shiftCellReferences(sheet: Worksheet, axis: keyof CellAddress, index: number, removed: number, inserted: number): void {
-	const shiftPosition = (position: number) => position < index ? position
-		: position < index + removed ? undefined : position + inserted - removed;
+function shiftCellReferences(sheet: Worksheet, change: SheetLineChange): SheetLineChange {
+	const { axis, edit } = change;
+	const shiftRange = (range: SheetRange) => shiftSheetRange(range, change);
+	const shiftItem = <T extends { range: SheetRange; }>(item: T) => {
+		const range = shiftRange(item.range);
+		return range ? [{ ...item, range }] : [];
+	};
+	if (sheet.merges) sheet.merges = sheet.merges.flatMap(range => shiftRange(range) ?? []).filter(isMultiCell);
+	if (sheet.protectedRanges) sheet.protectedRanges = sheet.protectedRanges.flatMap(range => shiftRange(range) ?? []);
+	if (!sheet.protectedRanges?.length) delete sheet.protectedRanges;
+	if (sheet.namedRanges) sheet.namedRanges = sheet.namedRanges.flatMap(shiftItem);
+	if (!sheet.namedRanges?.length) delete sheet.namedRanges;
+	if (sheet.charts) sheet.charts = sheet.charts.flatMap(shiftItem);
+	if (!sheet.charts?.length) delete sheet.charts;
+	if (sheet.conditionalFormats) sheet.conditionalFormats = sheet.conditionalFormats.flatMap(shiftItem);
+	if (!sheet.conditionalFormats?.length) delete sheet.conditionalFormats;
+	if (sheet.dropdowns) {
+		sheet.dropdowns = sheet.dropdowns.flatMap(list => {
+			const range = shiftRange(list.range);
+			if (!range) return [];
+			const header = list.header && (axis !== 'row' || edit.applyToOffsetOrUndefined(list.range.top) !== undefined);
+			return header && range.top === range.bottom ? [] : [{ ...list, range, header }];
+		});
+		if (!sheet.dropdowns.length) delete sheet.dropdowns;
+	}
 	const sizes = axis === 'column' ? sheet.widths : sheet.heights;
 	if (sizes) {
 		const shifted: Record<number, number> = {};
 		for (const [key, size] of Object.entries(sizes)) {
-			const position = shiftPosition(Number(key));
+			const position = edit.applyToOffsetOrUndefined(Number(key));
 			if (position !== undefined) shifted[position] = size;
 		}
 		if (axis === 'column') sheet.widths = shifted;
@@ -259,7 +259,7 @@ function shiftCellReferences(sheet: Worksheet, axis: keyof CellAddress, index: n
 		else delete sheet.heights;
 	}
 	const shift = (address: CellAddress) => {
-		const position = shiftPosition(address[axis]);
+		const position = edit.applyToOffsetOrUndefined(address[axis]);
 		return position === undefined ? undefined : cellName({ ...address, [axis]: position });
 	};
 	const shiftCells = <T>(cells: Record<string, T>): Record<string, T> => {
@@ -289,16 +289,17 @@ function shiftCellReferences(sheet: Worksheet, axis: keyof CellAddress, index: n
 				const start = parseAddress(first)!;
 				if (!last) return shift(start) ?? '#REF!';
 				const end = parseAddress(last)!;
-				const low = Math.min(start[axis], end[axis]);
-				const high = Math.max(start[axis], end[axis]);
-				if (low >= index && high < index + removed) return '#REF!';
-				// A deleted range endpoint contracts to the nearest surviving line.
-				const endpoint = (address: CellAddress) => shift(address)
-					?? cellName({ ...address, [axis]: address[axis] === low ? index : index - 1 });
-				return endpoint(start) + ':' + endpoint(end);
+				const range = shiftRange(cellRange(start, end));
+				if (!range) return '#REF!';
+				// The written reference may run backwards on either axis.
+				const low = axis === 'row' ? range.top : range.left;
+				const high = axis === 'row' ? range.bottom : range.right;
+				const forward = start[axis] <= end[axis];
+				return cellName({ ...start, [axis]: forward ? low : high }) + ':' + cellName({ ...end, [axis]: forward ? high : low });
 			});
 		}
 	}
+	return change;
 }
 
 export function worksheetEdits(source: Worksheet, edits: readonly ArtifactSheetEdit[], changes?: SheetLineChange[]): Worksheet {
@@ -322,8 +323,8 @@ export function worksheetEdits(source: Worksheet, edits: readonly ArtifactSheetE
 				const index = (edit.type === 'deleteRows' ? edit.row : edit.column) - 1;
 				const problem = deletionProblem(sheet, axis, index, edit.count);
 				if (problem) throw problem === 'invalid' ? invalidWorksheetEdit() : protectedCells();
-				deleteLines(sheet, axis, index, edit.count);
-				changes?.push({ axis, index, removed: edit.count });
+				const change = deleteLines(sheet, axis, index, edit.count);
+				changes?.push(change);
 				break;
 			}
 		}

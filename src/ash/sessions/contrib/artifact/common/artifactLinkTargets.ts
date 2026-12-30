@@ -20,7 +20,7 @@ interface AddressProvider {
 	accepts(value: string): boolean;
 }
 
-export type ArtifactLinkTargetProvider<T> = {
+type ArtifactLinkTargetProvider<T> = {
 	readonly id: string;
 	readonly order: number;
 	readonly label: string;

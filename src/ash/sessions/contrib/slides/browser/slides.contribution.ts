@@ -4,12 +4,12 @@ import { creationIcons } from '../../../../workbench/contrib/sessions/browser/ar
 import { registerAssetFileHandler, type AssetFilePreview } from '../../assets/browser/assetEditor.js';
 import { canvasLinkTargets, openCanvasPage, registerCanvasFrameLinks } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { relativePageHref, relativePages, type RelativePage } from '../../canvasEditor/common/model/canvasPageLinks.js';
+import { relativePageHref, relativePages, type RelativePage } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { CanvasWorkspaceId } from '../../canvasEditor/common/canvasKinds.js';
 import { registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { registerCanvasProperties } from '../../canvasEditor/browser/canvasPropertiesView.js';
-import { registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
+import { registerCanvasWorkspace } from '../../canvasEditor/browser/canvasEditorCommands.js';
 import { CanvasTextToolbar } from '../../canvasEditor/browser/widget/canvasTextToolbar.js';
 import { SlidesPropertiesViewPane } from './slidesPropertiesView.js';
 import { SlidesTools } from './slidesTools.js';

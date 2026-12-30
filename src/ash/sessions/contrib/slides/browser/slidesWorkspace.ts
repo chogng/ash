@@ -16,7 +16,7 @@ import type { CanvasVideos } from '../../canvasEditor/browser/canvasVideos.js';
 import { CanvasWorkspace, ArtifactWorkspaceCanEdit } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { presentSlideAnimations } from './slideAnimationPlayback.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
-import { canvasLinkHref, resolveCanvasPage } from '../../canvasEditor/common/model/canvasPageLinks.js';
+import { canvasLinkHref, resolveCanvasPage } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { isArtifactWebLink } from '../../artifact/common/artifactWebLink.js';
 import { SlideLayoutPicker } from './slideLayouts.js';
 import { copyArtifactLocationLink } from '../../artifact/browser/artifactLinkCommands.js';

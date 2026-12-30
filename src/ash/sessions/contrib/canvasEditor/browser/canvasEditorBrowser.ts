@@ -11,8 +11,9 @@ import type { DocumentCommands } from '../common/commands/documentCommands.js';
 import type { CanvasEditorMode, CanvasTool, CanvasKind } from '../common/canvasKinds.js';
 import type { CanvasBounds, CanvasPoint, CanvasViewport } from '../common/canvasGeometry.js';
 import type { CanvasShape } from '../common/model/canvasDocument.js';
-import type { ShapeEntry } from '../common/model/hitTest.js';
+import type { ShapeEntry } from '../common/model/canvasShapes.js';
 import type { CanvasSelection } from '../common/canvasSelection.js';
+import type { CanvasImageSource } from './rendering/canvasMedia.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 
 /** A sampled scene carries presentation geometry without changing the editable document. */
@@ -86,8 +87,10 @@ export interface ICanvasEditor {
 	readonly overlayDomNode: SVGGElement;
 	toDesignPoint(point: { readonly clientX: number; readonly clientY: number; }): CanvasPoint;
 	readonly workingCopy: CanvasWorkingCopy;
+	readonly imageSources: ReadonlyMap<string, CanvasImageSource>;
 	readonly commands: DocumentCommands;
 	readonly selection: CanvasSelection;
+	captureSelection(): () => boolean;
 	readonly currentTool: CanvasTool;
 	setTool(tool: CanvasTool): void;
 	readonly text: CanvasTextEditor;

@@ -1,32 +1,39 @@
-import { clamp } from '../../../../../base/common/numbers.js';
+import { isCanvasOption } from './canvasShapes.js';
+import { isFiniteNumber, clamp } from '../../../../../base/common/numbers.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { generateUuid, isUUID } from '../../../../../base/common/uuid.js';
-import { localize } from '../../../../../nls.js';
+import { localize, localize2 } from '../../../../../nls.js';
 import type { CanvasPoint } from '../canvasGeometry.js';
 import type { CanvasShape } from './canvasDocument.js';
 
-export const canvasBlendModes = [
-	'normal',
-	'darken',
-	'multiply',
-	'plus-darker',
-	'color-burn',
-	'lighten',
-	'screen',
-	'plus-lighter',
-	'color-dodge',
-	'overlay',
-	'soft-light',
-	'hard-light',
-	'difference',
-	'exclusion',
-	'hue',
-	'saturation',
-	'color',
-	'luminosity'
-] as const;
-export type CanvasBlendMode = typeof canvasBlendModes[number];
-export interface CanvasGradientStop {
+const blendNames = {
+	normal: localize2('sessions.design.blendNormal', 'Normal'),
+	darken: localize2('sessions.design.blendDarken', 'Darken'),
+	multiply: localize2('sessions.design.blendMultiply', 'Multiply'),
+	'plus-darker': localize2('sessions.design.blendPlusDarker', 'Plus darker'),
+	'color-burn': localize2('sessions.design.blendBurn', 'Color burn'),
+	lighten: localize2('sessions.design.blendLighten', 'Lighten'),
+	screen: localize2('sessions.design.blendScreen', 'Screen'),
+	'plus-lighter': localize2('sessions.design.blendPlusLighter', 'Plus lighter'),
+	'color-dodge': localize2('sessions.design.blendDodge', 'Color dodge'),
+	overlay: localize2('sessions.design.blendOverlay', 'Overlay'),
+	'soft-light': localize2('sessions.design.blendSoft', 'Soft light'),
+	'hard-light': localize2('sessions.design.blendHard', 'Hard light'),
+	difference: localize2('sessions.design.blendDifference', 'Difference'),
+	exclusion: localize2('sessions.design.blendExclusion', 'Exclusion'),
+	hue: localize2('sessions.design.blendHue', 'Hue'),
+	saturation: localize2('sessions.design.blendSaturation', 'Saturation'),
+	color: localize2('sessions.design.blendColor', 'Color'),
+	luminosity: localize2('sessions.design.blendLuminosity', 'Luminosity'),
+};
+export type CanvasBlendMode = keyof typeof blendNames;
+export const canvasBlendModes = Object.keys(blendNames) as readonly CanvasBlendMode[];
+
+export function canvasBlendLabel(mode: CanvasBlendMode | 'pass-through'): string {
+	return mode === 'pass-through' ? localize('sessions.design.blendPass', 'Pass through') : blendNames[mode].value;
+}
+
+interface CanvasGradientStop {
 	readonly id: string;
 	readonly position: number;
 	readonly color: string;
@@ -52,7 +59,6 @@ export const maxGradientStops = 256;
 export function isCanvasColor(value: unknown): value is string {
 	return typeof value === 'string' && /^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/iu.test(value);
 }
-const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 const fail = (): never => {
 	throw new TypeError(localize('sessions.design.invalidPaint', 'Invalid design fill, gradient, or blend mode'));
 };
@@ -66,10 +72,10 @@ export function parseCanvasPaints(value: unknown): readonly CanvasPaint[] {
 		if (!isRecord(paint) ||
 			typeof paint.id !== 'string' || !isUUID(paint.id) ||
 			ids.has(paint.id) ||
-			!['solid', 'linear', 'radial', 'angular', 'diamond'].includes(String(paint.type)) ||
+			!isCanvasOption(paint.type, ['solid', 'linear', 'radial', 'angular', 'diamond']) ||
 			Object.keys(paint).some(key => !['id', 'type', 'visible', 'opacity', 'blendMode', ...(paint.type === 'solid' ? ['color'] : ['stops', 'handles'])].includes(key)) ||
 			paint.visible !== undefined && typeof paint.visible !== 'boolean' ||
-			paint.opacity !== undefined && (!finite(paint.opacity) ||
+			paint.opacity !== undefined && (!isFiniteNumber(paint.opacity) ||
 				paint.opacity < 0 ||
 				paint.opacity > 1) ||
 			paint.blendMode !== undefined && !canvasBlendModes.includes(paint.blendMode as CanvasBlendMode)) {
@@ -92,7 +98,7 @@ export function parseCanvasPaints(value: unknown): readonly CanvasPaint[] {
 			return fail();
 		}
 		const handles = Array.from(paint.handles, p => {
-			if (!isRecord(p) || Object.keys(p).some(key => !['x', 'y'].includes(key)) || !finite(p.x) || !finite(p.y)) return fail();
+			if (!isRecord(p) || Object.keys(p).some(key => !['x', 'y'].includes(key)) || !isFiniteNumber(p.x) || !isFiniteNumber(p.y)) return fail();
 			return { x: p.x, y: p.y };
 		});
 		if (!validHandles(handles)) return fail();
@@ -103,7 +109,7 @@ export function parseCanvasPaints(value: unknown): readonly CanvasPaint[] {
 				Object.keys(stop).some(key => !['id', 'position', 'color'].includes(key)) ||
 				typeof stop.id !== 'string' || !isUUID(stop.id) ||
 				stopIds.has(stop.id) ||
-				!finite(stop.position) ||
+				!isFiniteNumber(stop.position) ||
 				stop.position < position ||
 				stop.position < 0 ||
 				stop.position > 1 ||

@@ -1,15 +1,14 @@
+import { canvasShapeNames, createCanvasTable, pathNode as node, roundedRectangle, tableLines } from '../../canvasEditor/common/model/canvasShapes.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize2 } from '../../../../nls.js';
-import { connectorGeometry } from '../../canvasEditor/common/model/canvasConnectors.js';
+import { canvasPathGeometry, type CanvasPathContour } from '../../canvasEditor/common/model/canvasVector.js';
 import type { CanvasShapeDrag } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
-import { createCanvasTable, pathNode as node, roundedRectangle, tableLines } from '../../canvasEditor/common/model/canvasShapes.js';
 import type { CanvasPathNode, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import type { CanvasPathContour } from '../../canvasEditor/common/model/canvasVector.js';
 
 export const shapeNames = {
-	rectangle: localize2('sessions.design.rectangle', 'Rectangle'),
-	ellipse: localize2('sessions.design.ellipse', 'Ellipse'),
+	rectangle: canvasShapeNames.rectangle,
+	ellipse: canvasShapeNames.ellipse,
 	terminal: localize2('sessions.artifacts.whiteboard.terminal', 'Start or end'),
 	diamond: localize2('sessions.artifacts.whiteboard.decision', 'Decision'),
 	hexagon: localize2('sessions.artifacts.whiteboard.preparation', 'Preparation'),
@@ -71,7 +70,7 @@ function elbowArrow({ start, end }: CanvasShapeDrag): CanvasShape {
 	const points = Math.abs(start.x - end.x) < 1 || Math.abs(start.y - end.y) < 1 ? [start, end] : [start, { x, y: start.y }, { x, y: end.y }, end];
 	return {
 		id: generateUuid(), kind: 'path', fill: '#607087', strokeWidth: 2, strokeJoin: 'round', closed: false,
-		...connectorGeometry(points, undefined, 'triangle-arrow'),
+		...canvasPathGeometry(points, undefined, 'triangle-arrow'),
 	};
 }
 

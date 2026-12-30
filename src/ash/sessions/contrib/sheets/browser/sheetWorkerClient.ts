@@ -1,21 +1,21 @@
+import { runWhenWindowIdle } from '../../../../base/browser/dom.js';
+import { Disposable, MutableDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
+import type { WorkbookModel } from '../common/workbookModel.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Event } from '../../../../base/common/event.js';
-import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { IWebWorkerClient } from '../../../../base/common/worker/webWorker.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { WebWorkerDescriptor } from '../../../../platform/webWorker/browser/webWorkerDescriptor.js';
 import { IWebWorkerService } from '../../../../platform/webWorker/browser/webWorkerService.js';
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
-import { type InputChanges, parseCellNumber } from '../common/sheetCells.js';
-import { cellAddress, cellKey } from '../common/sheetDependencies.js';
-import { displayScalar, type OrderedColumns, type SheetCalculation, type SheetValues } from '../common/sheetFormula.js';
+import { type InputChanges, parseCellNumber, cellAddress, cellKey, cellName } from '../common/sheetCells.js';
+import { displayScalar, type SheetInputChange, type SheetCalculation, type SheetValues } from '../common/sheetFormula.js';
 import type { Scalar } from '../common/sheetFunctionRuntime.js';
-import { type SheetReply, type SheetUpdate, readSheetDelta, sheetMagic, SheetPackets, type SheetNumberRun } from '../common/sheetPacket.js';
-import { cellName } from '../common/sheetRanges.js';
+import { type SheetUpdate, readSheetDelta, sheetMagic, SheetPackets, type SheetNumberRun } from '../common/sheetPacket.js';
 import type { Worksheet } from '../common/worksheet.js';
 import type { SheetCalculationWorker } from './sheetCalculationWorkerMain.js';
 
-type SheetPort = Pick<IWebWorkerClient<{ $calculate(input: SheetUpdate): Promise<SheetReply>; }>, 'onDidFail' | 'ensureAvailable' | 'proxy' | 'dispose' | typeof Symbol.dispose>;
+type SheetPort = Pick<IWebWorkerClient<{ $calculate(input: SheetUpdate): Promise<ArrayBuffer>; }>, 'onDidFail' | 'ensureAvailable' | 'proxy' | 'dispose' | typeof Symbol.dispose>;
 
 // Only the worksheet codec is domain-specific. Worker RPC owns transfer, failure and disposal.
 export class PackedSheetPort extends Disposable implements SheetPort {
@@ -183,7 +183,7 @@ export class SheetResults implements SheetValues {
 
 	/** Superseded replies still form the base of the next delta. Retain at
 	 * most one unpublished value per coordinate until the worker catches up. */
-	apply(reply: SheetReply, defer = false): void {
+	apply(reply: ArrayBuffer, defer = false): void {
 		// Removing a spill also needs the layout pass that clears its old labels.
 		if (!defer) this.hadSpills = this.spills.size > 0;
 		if (defer) this.staged ??= new Map();
@@ -192,27 +192,10 @@ export class SheetResults implements SheetValues {
 			this.staged = undefined;
 			for (const [key, value] of staged) this.write(key, value);
 		}
-		if (reply instanceof ArrayBuffer) {
-			if (new DataView(reply).getUint32(0, true) === sheetMagic) {
-				const { height, width } = readSheetDelta(reply, (key, value) => this.write(key, value), defer ? undefined : this.acceptRun);
-				if (!defer) {
-					this.height = height;
-					this.width = width;
-				}
-				return;
-			}
-			const pairs = new Float64Array(reply);
-			if (!defer) {
-				this.height = pairs[0];
-				this.width = pairs[1];
-			}
-			for (let i = 2; i < pairs.length; i += 2) this.write(pairs[i], pairs[i + 1]);
-		} else {
-			if (!defer) {
-				this.height = reply.height;
-				this.width = reply.width;
-			}
-			for (let i = 0; i < reply.keys.length; i++) this.write(reply.keys[i], reply.values[i]);
+		const { height, width } = readSheetDelta(reply, (key, value) => this.write(key, value), defer ? undefined : this.acceptRun);
+		if (!defer) {
+			this.height = height;
+			this.width = width;
 		}
 	}
 
@@ -280,7 +263,7 @@ export class SheetWorkerClient extends Disposable {
 	readonly results: SheetResults;
 	private readonly transport = this._register(new MutableDisposable<SheetPort>());
 	private readonly edited = new Set<number>();
-	private batch?: { changes: InputChanges; ordered?: OrderedColumns; };
+	private batch?: SheetInputChange;
 	private height = 0;
 	private width = 0;
 	private formats: Worksheet['numberFormats'];
@@ -294,16 +277,17 @@ export class SheetWorkerClient extends Disposable {
 		super();
 		this.transport.value = client;
 		this.results = new SheetResults(sheet);
-		this._register(toDisposable(calculation.onInputsChanged((changes, ordered) => {
+		this._register(calculation.onDidChangeInputs(batch => {
+			const { changes } = batch;
 			this.dirty = true;
 			if (this.opening) return;
-			if (!this.batch && !this.edited.size && changes.length >= 256) this.batch = { changes, ordered };
+			if (!this.batch && !this.edited.size && changes.length >= 256) this.batch = batch;
 			else {
 				if (this.batch) this.collect(this.batch.changes);
 				this.batch = undefined;
 				this.collect(changes);
 			}
-		})));
+		}));
 		this._register(client.onDidFail(() => this.failed()));
 	}
 
@@ -379,5 +363,89 @@ export class SheetWorkerClient extends Disposable {
 		this.calculation.publish(this.results);
 		this.running = false;
 		this.updated();
+	}
+}
+
+// Bound the local fallback when workers are unavailable.
+const batchSize = 256;
+
+/** Each grid owns either a dedicated calculation worker or one idle callback.
+ * A replacement calculation invalidates the previous worker and its replies. */
+export class SheetCalculationScheduler extends Disposable {
+	private readonly pending = this._register(new MutableDisposable<IDisposable>());
+	private readonly worker = this._register(new MutableDisposable<SheetWorkerClient>());
+	private failed = false;
+	private releaseAfterUpdate = false;
+
+	constructor(
+		private readonly window: Window,
+		private readonly book: Pick<WorkbookModel, 'calculation' | 'sheet'>,
+		private readonly startup?: Pick<SheetWorkerStartup, 'prepare' | 'take' | 'onWillReleaseWorkers'>,
+		private readonly updated?: () => void,
+	) {
+		super();
+		if (startup) this._register(startup.onWillReleaseWorkers(() => {
+			// SheetCalculation keeps the published values. The next edit sends a
+			// new snapshot, so a retained window needs no copy of the Wasm graph.
+			if (this.busy) this.releaseAfterUpdate = true;
+			else this.worker.clear();
+		}));
+	}
+
+	get busy(): boolean { return !!this.worker.value?.busy; }
+	get view() { return this.worker.value?.results ?? this.book.calculation; }
+
+	prepare(): void {
+		if (!this.isDisposed && !this.worker.value && !this.failed) this.startup?.prepare();
+	}
+
+	private fallback(): void {
+		this.failed = true;
+		this.worker.clear();
+		this.schedule();
+		this.updated?.();
+	}
+
+	schedule(): void {
+		if (this.isDisposed) return;
+		const calculation = this.book.calculation;
+		const current = this.worker.value;
+		if (current?.calculation !== calculation || !calculation.workerSafe) {
+			this.releaseAfterUpdate = false;
+			const { startup } = this;
+			// workerSafe scans a new sheet. Asking for an exact count after an
+			// edit would rebuild the entire local index before restarting Wasm.
+			const useWorker = startup && !this.failed && calculation.workerSafe && calculation.hasPendingFormulas;
+			const reuse = useWorker ? current?.detach() : undefined;
+			this.worker.clear();
+			if (useWorker) {
+				try {
+					this.worker.value = new SheetWorkerClient(calculation, this.book.sheet, reuse ?? startup.take(),
+						() => {
+							if (this.releaseAfterUpdate) this.worker.clear();
+							this.updated?.();
+						}, () => this.fallback());
+				} catch {
+					this.failed = true;
+				}
+			}
+		}
+		if (this.worker.value || !calculation.hasPendingFormulas) {
+			this.pending.clear();
+			this.worker.value?.schedule();
+			return;
+		}
+		if (this.pending.value) return;
+		this.pending.value = runWhenWindowIdle(this.window, idle => {
+			this.pending.clear();
+			if (this.isDisposed) return;
+			// Bound both expensive formulas and cheap batches on coarse clocks.
+			// A timeout still allows progress when the window stays busy.
+			const end = this.window.performance.now() + 4;
+			let count = 0;
+			this.book.calculation.calculateBatch(() => ++count >= batchSize || this.window.performance.now() >= end
+				|| !idle.didTimeout && idle.timeRemaining() < 1);
+			this.schedule();
+		}, 100);
 	}
 }

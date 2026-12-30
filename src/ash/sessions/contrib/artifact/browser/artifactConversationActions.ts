@@ -19,23 +19,30 @@ import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sess
 import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { handoffArtifactToCodeCommand } from '../common/artifactWorkspace.js';
-import { selectArtifactChat, type ArtifactChatTarget } from './artifactSessionEntry.js';
+import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
 
-export async function appendArtifactToChatDraft(accessor: ServicesAccessor, text: string, isSourceCurrent: () => boolean, document?: ArtifactChatTarget, selection?: ChatContextAttachment): Promise<void> {
+export async function appendArtifactToChatDraft(accessor: ServicesAccessor, text: string, isSourceCurrent: () => boolean, selection?: ChatContextAttachment): Promise<void> {
 	const config = accessor.get(IConfigurationService);
 	const chats = accessor.get(IChatSessionNavigationService);
 	const canAppend = () => isSourceCurrent() && !config.getValue<boolean>(ChatAIDisabledSettingId);
 	if (!canAppend()) return;
 	const window = accessor.get(IAgentWindowService);
-	const selected = document && await selectArtifactChat(accessor, document);
-	if (selected && (!selected() || !canAppend())) return;
+	const editors = accessor.get(IEditorService);
+	const editor = editors.activeEditor;
+	const owner = window.activeArtifactOwner;
 	const target = chats.getActiveConversation();
 	const revision = chats.revision;
+	// Revealing a standalone tab selects its document conversation inside the window's navigation transaction.
 	await window.setConversationVisible(true);
-	if (!canAppend() || selected && !selected() || !target && revision !== chats.revision) return;
-	const current = chats.getActiveConversation();
-	if (target?.sessionId !== current?.sessionId || target?.threadId !== current?.threadId) return;
+	if (!canAppend() || editor !== editors.activeEditor) return;
+	const current = window.activeArtifactOwner;
+	if (owner && owner !== current) return;
+	if (owner === current && revision !== chats.revision) return;
+	if (!current) {
+		const active = chats.getActiveConversation();
+		if (target?.sessionId !== active?.sessionId || target?.threadId !== active?.threadId) return;
+	}
 	await chats.appendToActiveDraft(text, undefined, selection);
 }
 

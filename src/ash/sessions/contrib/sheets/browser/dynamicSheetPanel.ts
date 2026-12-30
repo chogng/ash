@@ -6,21 +6,13 @@ import { localize } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { isResult, parameterLabel, sliderRange, dynamicSnapshot, updateDynamic } from '../common/dynamicSheet.js';
 import { SheetCalculation, supportsFormula } from '../common/sheetFormula.js';
-import { isNumeric, type CellAddress } from '../common/sheetCells.js';
-import type { WorkbookModel } from '../common/workbookModel.js';
+import { isNumeric, type CellAddress, cellName, parseAddress, parseSheetRange, type SheetRange, rangeLabel } from '../common/sheetCells.js';
+import type { SheetEditorWidget } from './sheetEditorWidget.js';
 import { cellProtected, type Worksheet } from '../common/worksheet.js';
-import { cellName, parseAddress, parseSheetRange, type SheetRange, rangeLabel } from '../common/sheetRanges.js';
 import { maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
 import { invalidRange } from './sheetLabels.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { sheetInput, showSheetDialog } from './sheetForm.js';
-
-interface DynamicHost {
-	display(at: CellAddress, calculation?: SheetCalculation): string;
-	select(at: CellAddress): void;
-	change(run: () => void, adjusting?: boolean): void;
-	finish(): void;
-}
 
 export class DynamicSheetPanel extends Disposable {
 	readonly element: HTMLElement;
@@ -38,8 +30,9 @@ export class DynamicSheetPanel extends Disposable {
 	private baseline = '';
 	private offset = 0;
 
-	constructor(doc: Document, private readonly book: WorkbookModel, private readonly host: DynamicHost) {
+	constructor(private readonly editor: SheetEditorWidget) {
 		super();
+		const { domNode: { ownerDocument: doc }, source: book } = editor;
 		this.element = h(doc, 'section', { className: 'ash-sheet-dynamic', attributes: { 'aria-label': localize({ bundle: 'ash.artifacts', key: 'dynamicSheet' }, 'Dynamic sheet') } });
 		const header = h(doc, 'div', { className: 'ash-sheet-dynamic-header' });
 		this.hint = h(doc, 'span', { className: 'ash-sheet-dynamic-hint' });
@@ -49,17 +42,17 @@ export class DynamicSheetPanel extends Disposable {
 		this.result = this._register(new Button(header, {
 			...options, icon: Lxicon.chart, label: '', onClick: () => {
 				const key = book.sheet.dynamic?.result;
-				if (key) host.select(parseAddress(key)!);
+				if (key) editor.select(parseAddress(key)!);
 			}
 		}));
 		header.append(this.hint);
 		this.use = this._register(new Button(header, {
 			...options, label: localize({ bundle: 'ash.artifacts', key: 'dynamicUse' }, 'Use selected formula'),
-			onClick: () => host.change(() => book.setDynamicResult(this.active))
+			onClick: () => editor.change(() => book.setDynamicResult(this.active))
 		}));
 		this.reset = this._register(new Button(header, {
 			...options, label: localize({ bundle: 'ash.artifacts', key: 'dynamicReset' }, 'Reset inputs'),
-			onClick: () => host.change(() => book.resetDynamic())
+			onClick: () => editor.change(() => book.resetDynamic())
 		}));
 		const page = (by: number) => {
 			this.offset += by;
@@ -82,17 +75,17 @@ export class DynamicSheetPanel extends Disposable {
 			this._register(addDisposableListener(slider, 'input', () => {
 				const key = slider.dataset.cell;
 				if (!key || !book.sheet.dynamic?.inputs[key] || book.sheet.protected) return;
-				host.change(() => book.setDynamicInput(key, String(Number(slider.valueAsNumber.toPrecision(15)))), true);
+				editor.change(() => book.setDynamicInput(key, String(Number(slider.valueAsNumber.toPrecision(15)))), true);
 			}));
-			this._register(addDisposableListener(slider, 'change', () => host.finish()));
-			this._register(addDisposableListener(slider, 'blur', () => host.finish()));
+			this._register(addDisposableListener(slider, 'change', () => editor.finishEdit()));
+			this._register(addDisposableListener(slider, 'blur', () => editor.finishEdit()));
 			return { row, title, value, slider };
 		});
 	}
 
 	update(active: CellAddress): void {
 		this.active = active;
-		const { sheet } = this.book;
+		const { sheet } = this.editor.source;
 		const dynamic = sheet.dynamic;
 		this.element.hidden = !dynamic;
 		if (this.sheet !== sheet) this.offset = 0;
@@ -106,13 +99,13 @@ export class DynamicSheetPanel extends Disposable {
 		if (dynamic.inputs !== this.inputs) {
 			this.inputs = dynamic.inputs;
 			this.keys = Object.keys(dynamic.inputs);
-			this.baseline = result ? this.host.display(result, SheetCalculation.forSheet(sheet,
+			this.baseline = result ? this.editor.grid.displayCell(result, SheetCalculation.forSheet(sheet,
 				(at, raw) => dynamic.inputs[cellName(at)] ?? raw)) : '';
 		}
 		const keys = this.keys;
 		if (this.offset >= keys.length || this.offset < 0) this.offset = 0;
 		this.result.element.hidden = !result;
-		const output = result ? this.host.display(result) : '';
+		const output = result ? this.editor.grid.displayCell(result) : '';
 		if (result) this.result.label = localize({ bundle: 'ash.artifacts', key: 'dynamicResult' }, 'Result · {0}  {1}', dynamic.result, output);
 		this.hint.textContent = !keys.length ? localize({ bundle: 'ash.artifacts', key: 'dynamicEmpty' }, 'Enter a formula that uses numeric cells to show sliders.')
 			: this.baseline === output ? '' : localize({ bundle: 'ash.artifacts', key: 'dynamicOriginal' }, 'Original {0}', this.baseline);
@@ -129,7 +122,7 @@ export class DynamicSheetPanel extends Disposable {
 			const current = Number(sheet.rows[address.row][address.column]);
 			const { min, max, step } = sliderRange(dynamic.inputs[key]);
 			title.textContent = parameterLabel(sheet, address);
-			value.textContent = this.host.display(address);
+			value.textContent = this.editor.grid.displayCell(address);
 			slider.setAttribute('aria-label', title.textContent);
 			slider.setAttribute('aria-valuetext', value.textContent);
 			slider.dataset.cell = key;
@@ -142,8 +135,9 @@ export class DynamicSheetPanel extends Disposable {
 	}
 }
 
-export async function createDynamicSheet(accessor: ServicesAccessor, owner: HTMLElement, source: Worksheet, selection: SheetRange, active: CellAddress, canAsk: boolean) {
+export async function createDynamicSheet(accessor: ServicesAccessor, owner: HTMLElement, book: SheetEditorWidget['source'], selection: SheetRange, active: CellAddress, canAsk: boolean) {
 	using store = new DisposableStore();
+	const { sheet: source, calculation } = book;
 	const doc = owner.ownerDocument;
 	const form = h(doc, 'form', { className: 'ash-sheet-format-form' });
 	const data = sheetInput(store, form, localize({ bundle: 'ash.artifacts', key: 'dynamicSource' }, 'Copy data from {0}', source.name), rangeLabel(selection)).box;
@@ -160,7 +154,7 @@ export async function createDynamicSheet(accessor: ServicesAccessor, owner: HTML
 			return;
 		}
 		const value = formula.value.trim();
-		const sheet = dynamicSnapshot(source, range, active, localize({ bundle: 'ash.artifacts', key: 'dynamicSheet' }, 'Dynamic sheet'));
+		const sheet = dynamicSnapshot(source, range, active, localize({ bundle: 'ash.artifacts', key: 'dynamicSheet' }, 'Dynamic sheet'), calculation);
 		if (value) {
 			if (!value.startsWith('=') || !supportsFormula(value.slice(1), sheet.namedRanges) || (sheet.rows.length + 1) * sheet.rows[0].length > maxSheetCells) {
 				error.textContent = localize({ bundle: 'ash.artifacts', key: 'invalidDynamicFormula' }, 'Enter a supported formula such as =B2*C2 and leave room for a result row.');

@@ -8,25 +8,15 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
 import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { InlineEditInputBox, inlineRenameOptions, renameData } from '../../../../workbench/browser/parts/views/inlineEditInputBox.js';
 import { artifactDropdownProvider } from '../../artifact/browser/artifactContextMenu.js';
-import type { WorkbookModel } from '../common/workbookModel.js';
+import type { SheetEditorWidget } from './sheetEditorWidget.js';
 import type { Worksheet } from '../common/worksheet.js';
-import type { SheetImportSource } from './sheetImport.js';
-import { pickSheetColor, sheetColorActions } from './sheetColorMenu.js';
-import { sheetMenuOptions } from './sheetMenu.js';
-
-interface SheetTabHost {
-	activate(index: number): void;
-	change(run: () => void): void;
-	focusGrid(): void;
-	importSheet(source: SheetImportSource): Promise<void>;
-	addDynamic(): Promise<void>;
-	copyLocation(sheet: Worksheet): Promise<unknown>;
-}
+import { pickSheetColor, sheetColorActions, sheetMenuOptions } from './sheetMenu.js';
 
 export class SheetTabs extends Disposable {
 	static readonly addKey = resolveKeybinding(Keybinding.single(logicalKey('F11', { shiftKey: true })));
@@ -38,8 +28,7 @@ export class SheetTabs extends Disposable {
 
 	constructor(
 		footer: HTMLElement,
-		private readonly source: WorkbookModel,
-		private readonly host: SheetTabHost,
+		private readonly editor: SheetEditorWidget,
 		@IContextMenuService menus: IContextMenuService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
@@ -67,7 +56,7 @@ export class SheetTabs extends Disposable {
 		this.tabs = this._register(new TabList<number>(footer, {
 			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'worksheets' }, 'Worksheets'), presentation: 'inset',
 			overflowMenu: { provider: this.dropdown },
-			onActivate: index => host.activate(index),
+			onActivate: index => editor.activateSheet(index),
 			renderTab: this.renderTab,
 		}));
 		const menu = (event: MouseEvent | KeyboardEvent) => {
@@ -84,7 +73,7 @@ export class SheetTabs extends Disposable {
 		this._register(addDisposableListener(this.tabs.element, 'dblclick', event => {
 			if (this.readOnly) return;
 			const tab = (event.target as HTMLElement).closest('[role="tab"]')?.closest<HTMLElement>('.ash-tab.checked');
-			if (tab) this.rename(tab, source.sheet);
+			if (tab) this.rename(tab, editor.source.sheet);
 		}));
 	}
 
@@ -94,12 +83,12 @@ export class SheetTabs extends Disposable {
 	}
 
 	addBlank(): void {
-		this.host.change(() => this.source.addSheet());
-		this.host.focusGrid();
+		this.editor.changeWorkbook(() => this.editor.source.addSheet());
+		this.editor.focus();
 	}
 
 	update(): void {
-		const { activeSheet, sheets, id } = this.source;
+		const { activeSheet, sheets, id } = this.editor.source;
 		const state = JSON.stringify([activeSheet, this.readOnly, ...sheets.map(sheet => [sheet.name, sheet.hidden, sheet.protected, sheet.tabColor, !!sheet.dynamic])]);
 		if (state === this.state) return;
 		this.state = state;
@@ -131,7 +120,7 @@ export class SheetTabs extends Disposable {
 				menu.label = localize({ bundle: 'ash.artifacts', key: 'sheetTabMenu' }, 'Sheet actions for {0}', name);
 				menu.tooltip = name;
 			}
-			const sheet = this.source.sheets[Number(action.id)];
+			const sheet = this.editor.source.sheets[Number(action.id)];
 			if (color !== sheet.tabColor) {
 				color = sheet.tabColor;
 				tab.style.boxShadow = color ? 'inset 0 -3px ' + color : '';
@@ -140,18 +129,18 @@ export class SheetTabs extends Disposable {
 	};
 
 	private addActions(): IAction[] {
-		const hidden = this.source.sheets.flatMap((sheet, index) => sheet.hidden ? [{
+		const hidden = this.editor.source.sheets.flatMap((sheet, index) => sheet.hidden ? [{
 			id: 'sheet.show.' + index, label: sheet.name, tooltip: '', enabled: true,
 			run: () => {
-				this.host.change(() => this.source.showSheet(sheet));
-				this.host.focusGrid();
+				this.editor.changeWorkbook(() => this.editor.source.showSheet(sheet));
+				this.editor.focus();
 			},
 		}] : []);
 		return Separator.join([
-			{ id: 'sheet.importExcel', label: localize({ bundle: 'ash.artifacts', key: 'importExcelAction' }, 'Import from Excel…'), icon: Lxicon.excel, tooltip: '', enabled: true, run: () => this.host.importSheet('excel') },
-			{ id: 'sheet.importCsv', label: localize({ bundle: 'ash.artifacts', key: 'importSheetCsvAction' }, 'Import CSV…'), icon: Lxicon.fileUpload, tooltip: '', enabled: true, run: () => this.host.importSheet('csv') },
+			{ id: 'sheet.importExcel', label: localize({ bundle: 'ash.artifacts', key: 'importExcelAction' }, 'Import from Excel…'), icon: Lxicon.excel, tooltip: '', enabled: true, run: () => this.editor.importSheet('excel') },
+			{ id: 'sheet.importCsv', label: localize({ bundle: 'ash.artifacts', key: 'importSheetCsvAction' }, 'Import CSV…'), icon: Lxicon.fileUpload, tooltip: '', enabled: true, run: () => this.editor.importSheet('csv') },
 		], [
-			{ id: 'sheet.dynamic', label: localize({ bundle: 'ash.artifacts', key: 'addDynamicSheet' }, 'Add dynamic sheet…'), icon: Lxicon.settings, tooltip: '', enabled: true, run: () => this.host.addDynamic() },
+			{ id: 'sheet.dynamic', label: localize({ bundle: 'ash.artifacts', key: 'addDynamicSheet' }, 'Add dynamic sheet…'), icon: Lxicon.settings, tooltip: '', enabled: true, run: () => this.editor.addDynamic() },
 		], hidden.length ? [new SubmenuAction('sheet.show', localize({ bundle: 'ash.artifacts', key: 'unhideSheet' }, 'Unhide Sheet'), hidden)] : []);
 	}
 
@@ -166,15 +155,15 @@ export class SheetTabs extends Disposable {
 	}
 
 	private tabActions(tab: HTMLElement): IAction[] {
-		const sheet = this.source.sheets[Number(tab.dataset.actionId)];
-		const canHide = this.source.canHideSheet(sheet);
+		const sheet = this.editor.source.sheets[Number(tab.dataset.actionId)];
+		const canHide = this.editor.source.canHideSheet(sheet);
 		const change = (run: () => void) => {
-			if (this.isDisposed || !this.source.sheets.includes(sheet)) return;
-			this.host.change(run);
+			if (this.isDisposed || !this.editor.source.sheets.includes(sheet)) return;
+			this.editor.changeWorkbook(run);
 			this.tabs.focusSelected();
 		};
 		const apply = (color?: string) => {
-			if (sheet.tabColor !== color) change(() => this.source.setTabColor(sheet, color));
+			if (sheet.tabColor !== color) change(() => this.editor.source.setTabColor(sheet, color));
 		};
 		const customize = async () => {
 			const color = await this.instantiation.invokeFunction(pickSheetColor, tab, 'tab', sheet.tabColor);
@@ -183,11 +172,11 @@ export class SheetTabs extends Disposable {
 		const protection = sheet.protected ? localize({ bundle: 'ash.artifacts', key: 'unprotectSheet' }, 'Unprotect Sheet')
 			: localize({ bundle: 'ash.artifacts', key: 'protectSheet' }, 'Protect Sheet');
 		return Separator.join([
-			{ id: 'sheet.copyLocationLink', label: localize('sessions.artifacts.links.copySheet', 'Copy link to sheet'), icon: Lxicon.link, tooltip: '', enabled: true, run: () => this.host.copyLocation(sheet) },
-			{ id: 'sheet.duplicate', label: localize({ bundle: 'ash.artifacts', key: 'duplicateSheet' }, 'Duplicate'), icon: Lxicon.copyLarge, tooltip: '', enabled: true, run: () => change(() => this.source.duplicateSheet(sheet)) },
+			{ id: 'sheet.copyLocationLink', label: localize('sessions.artifacts.links.copySheet', 'Copy link to sheet'), icon: Lxicon.link, tooltip: '', enabled: true, run: () => this.instantiation.get(ICommandService).executeCommand('sheet.copyLocationLink', this.editor, sheet) },
+			{ id: 'sheet.duplicate', label: localize({ bundle: 'ash.artifacts', key: 'duplicateSheet' }, 'Duplicate'), icon: Lxicon.copyLarge, tooltip: '', enabled: true, run: () => change(() => this.editor.source.duplicateSheet(sheet)) },
 		], [
-			{ id: 'sheet.protect', label: protection, icon: Lxicon.lock, tooltip: '', enabled: true, run: () => change(() => this.source.toggleProtection(sheet)) },
-			{ id: 'sheet.hide', label: localize({ bundle: 'ash.artifacts', key: 'hideSheet' }, 'Hide Sheet'), icon: Lxicon.eye, tooltip: '', enabled: canHide, run: () => change(() => this.source.hideSheet(sheet)) },
+			{ id: 'sheet.protect', label: protection, icon: Lxicon.lock, tooltip: '', enabled: true, run: () => change(() => this.editor.source.toggleProtection(sheet)) },
+			{ id: 'sheet.hide', label: localize({ bundle: 'ash.artifacts', key: 'hideSheet' }, 'Hide Sheet'), icon: Lxicon.eye, tooltip: '', enabled: canHide, run: () => change(() => this.editor.source.hideSheet(sheet)) },
 		], [
 			{ id: 'sheet.rename', label: localize({ bundle: 'ash.artifacts', key: 'renameSheetAction' }, 'Rename Sheet…'), icon: Lxicon.edit, tooltip: '', enabled: !sheet.protected, run: () => this.rename(tab, sheet) },
 			new SubmenuAction('sheet.tabColor', localize({ bundle: 'ash.artifacts', key: 'sheetTabColor' }, 'Tab Color'),
@@ -197,15 +186,15 @@ export class SheetTabs extends Disposable {
 	}
 
 	private rename(tab: HTMLElement, sheet: Worksheet): void {
-		if (this.isDisposed || this.renameSession.value || !tab.isConnected || sheet.protected || this.source.sheets[Number(tab.dataset.actionId)] !== sheet) return;
+		if (this.isDisposed || this.renameSession.value || !tab.isConnected || sheet.protected || this.editor.source.sheets[Number(tab.dataset.actionId)] !== sheet) return;
 		const session = this.renameSession.value = new DisposableStore();
 		tab.classList.add('renaming');
 		session.add(toDisposable(() => tab.classList.remove('renaming')));
 		session.add(this.instantiation.createInstance(InlineEditInputBox, tab, renameData({
 			name: sheet.name,
-			validate: name => this.source.canRenameSheet(name, sheet) ? undefined
+			validate: name => this.editor.source.canRenameSheet(name, sheet) ? undefined
 				: localize({ bundle: 'ash.artifacts', key: 'invalidSheetName' }, 'Enter a unique sheet name of up to 100 characters.'),
-			rename: async name => this.host.change(() => this.source.renameSheet(name, sheet)),
+			rename: async name => this.editor.changeWorkbook(() => this.editor.source.renameSheet(name, sheet)),
 			finish: restoreFocus => {
 				if (this.renameSession.value !== session) return;
 				this.renameSession.clear();
@@ -219,8 +208,8 @@ export class SheetTabs extends Disposable {
 			message: localize({ bundle: 'ash.artifacts', key: 'confirmDeleteSheet' }, 'Delete “{0}” and all its cells?', sheet.name),
 			primaryButton: localize({ bundle: 'ash.artifacts', key: 'deleteSheet' }, 'Delete sheet'), destructive: true,
 		});
-		if (result.confirmed && !this.isDisposed && this.source.canHideSheet(sheet) && !sheet.protected) {
-			this.host.change(() => this.source.deleteSheet(sheet));
+		if (result.confirmed && !this.isDisposed && this.editor.source.canHideSheet(sheet) && !sheet.protected) {
+			this.editor.changeWorkbook(() => this.editor.source.deleteSheet(sheet));
 			this.tabs.focusSelected();
 		}
 	}

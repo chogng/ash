@@ -3,9 +3,8 @@ import { svg as createSvg } from '../../../../../base/browser/dom.js';
 import { applyCanvasEffects, canvasEffectGeometry, canvasChildBackdrop } from './canvasEffectRendering.js';
 import { canvasEffects, canvasEffectPadding } from '../../common/model/canvasEffects.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
-import { canvasEndpointContours, canvasStrokeLayers } from '../../common/model/canvasVectorStroke.js';
-import { canvasVariableStrokeContours } from '../../common/model/canvasVariableWidth.js';
-import { canvasPathStrokeContours, canvasPathFillContours, canvasPathData } from '../../common/model/canvasVector.js';
+import { canvasEndpointContours, canvasStrokeLayers, canvasVariableStrokeContours } from '../../common/model/canvasVectorStroke.js';
+import { canvasControlPoints, canvasPathStrokeContours, canvasPathFillContours, canvasPathData } from '../../common/model/canvasVector.js';
 import { getCanvasVectorContours } from './canvasVectorGeometry.js';
 import { measureCanvasText, renderCanvasTextFrame } from './canvasTextRendering.js';
 import { isArtifactWebLink } from '../../../artifact/common/artifactWebLink.js';
@@ -13,7 +12,7 @@ import { mainWindow } from '../../../../../base/browser/window.js';
 import { localize } from '../../../../../nls.js';
 import type { CanvasDocument, CanvasShape } from '../../common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../common/model/canvasShapes.js';
-import { canvasBounds } from '../../common/canvasGeometry.js';
+import { canvasBounds, canvasPointBounds, canvasPointFromCenter, placeCanvasFrame } from '../../common/canvasGeometry.js';
 
 import type { CanvasImageSource } from './canvasMedia.js';
 
@@ -80,9 +79,10 @@ export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElem
 							const boundary = createSvg(mainWindow.document, 'path'); boundary.setAttribute('d', canvasPathData(layer.contours, shape)); boundary.setAttribute('fill', outside ? '#000000' : '#ffffff'); boundary.setAttribute('fill-rule', shape.fillRule ?? 'nonzero'); boundary.setAttribute('clip-rule', shape.fillRule ?? 'nonzero');
 							if (outside) {
 								clip.setAttribute('maskUnits', 'userSpaceOnUse'); clip.setAttribute('maskContentUnits', 'userSpaceOnUse');
-								const points = layer.contours.flatMap(contour => contour.nodes.flatMap(node => [node, node.incoming, node.outgoing])), pad = layer.width * 4 + 1;
-								const left = Math.min(...points.map(p => p.x)) * shape.width + shape.x - pad, top = Math.min(...points.map(p => p.y)) * shape.height + shape.y - pad;
-								const width = Math.max(...points.map(p => p.x)) * shape.width + shape.x + pad - left, height = Math.max(...points.map(p => p.y)) * shape.height + shape.y + pad - top;
+								const bounds = canvasPointBounds(layer.contours.flatMap(contour => canvasControlPoints(contour.nodes)));
+								const pad = layer.width * 4 + 1;
+								const left = bounds.x * shape.width + shape.x - pad, top = bounds.y * shape.height + shape.y - pad;
+								const width = bounds.width * shape.width + pad * 2, height = bounds.height * shape.height + pad * 2;
 								const background = createSvg(mainWindow.document, 'rect');
 								for (const [key, value] of Object.entries({ x: left, y: top, width, height })) { background.setAttribute(key, String(value)); clip.setAttribute(key, String(value)); }
 								background.setAttribute('fill', '#ffffff'); clip.append(background);
@@ -261,27 +261,21 @@ export function serializeCanvasSvg(svg: SVGSVGElement, links?: ReadonlyMap<strin
 export function getCanvasRenderBounds(shapes: readonly CanvasShape[]): { x: number; y: number; width: number; height: number; } {
 	return canvasBounds(shapes.filter(shape => shape.visible !== false).flatMap(shape => {
 		if (shape.kind === 'path') {
-			const angle = shape.rotation * Math.PI / 180;
-			const points = [...canvasPathStrokeContours(shape), ...canvasEndpointContours(shape), ...canvasVariableStrokeContours(shape)].flatMap(contour => contour.nodes.flatMap(node => [node, node.incoming, node.outgoing])).map(point => {
-				const dx = (point.x - .5) * shape.width, dy = (point.y - .5) * shape.height;
-				return { x: shape.x + shape.width / 2 + dx * Math.cos(angle) - dy * Math.sin(angle), y: shape.y + shape.height / 2 + dx * Math.sin(angle) + dy * Math.cos(angle) };
-			});
-			const left = Math.min(...points.map(point => point.x)), top = Math.min(...points.map(point => point.y));
-			return [shape, { x: left, y: top, width: Math.max(1, Math.max(...points.map(point => point.x)) - left), height: Math.max(1, Math.max(...points.map(point => point.y)) - top), rotation: 0 }];
+			const points = [...canvasPathStrokeContours(shape), ...canvasEndpointContours(shape), ...canvasVariableStrokeContours(shape)]
+				.flatMap(contour => canvasControlPoints(contour.nodes))
+				.map(point => canvasPointFromCenter(shape, (point.x - .5) * shape.width, (point.y - .5) * shape.height));
+			return points.length ? [shape, { ...canvasPointBounds(points, 1), rotation: 0 }] : [shape];
 		}
 		if (shape.kind === 'text' && !shape.textTruncate) {
 			const size = measureCanvasText(shape, shape.textAutoResize === 'width' && shape.sizing?.width !== 'fill' && !shape.sizeLimits?.maxWidth ? undefined : shape.width);
 			const offset = shape.textVerticalAlign === 'center' ? (shape.height - size.height) / 2 : shape.textVerticalAlign === 'bottom' ? shape.height - size.height : 0;
 			const dy = offset + size.height / 2 - shape.height / 2;
-			const radians = shape.rotation * Math.PI / 180;
-			return [shape, { ...shape, x: shape.x - dy * Math.sin(radians), y: shape.y + shape.height / 2 + dy * Math.cos(radians) - size.height / 2, width: Math.max(shape.width, size.width), height: size.height }];
+			const center = canvasPointFromCenter(shape, 0, dy);
+			return [shape, { ...shape, x: center.x - shape.width / 2, y: center.y - size.height / 2, width: Math.max(shape.width, size.width), height: size.height }];
 		}
 		if ((shape.kind !== 'frame' && shape.kind !== 'group') || (shape.kind === 'frame' && shape.clip) || shape.children.length === 0) { return [shape]; }
 		const child = getCanvasRenderBounds(shape.children);
 		const scale = shape.kind === 'group' ? shape.width / shape.contentWidth : 1;
-		const angle = shape.rotation * Math.PI / 180;
-		const dx = (child.x + child.width / 2) * scale - shape.width / 2;
-		const dy = (child.y + child.height / 2) * scale - shape.height / 2;
-		return [shape, { x: shape.x + shape.width / 2 + dx * Math.cos(angle) - dy * Math.sin(angle) - child.width * scale / 2, y: shape.y + shape.height / 2 + dx * Math.sin(angle) + dy * Math.cos(angle) - child.height * scale / 2, width: child.width * scale, height: child.height * scale, rotation: shape.rotation }];
+		return [shape, placeCanvasFrame(shape, { ...child, rotation: 0 }, scale)];
 	}));
 }

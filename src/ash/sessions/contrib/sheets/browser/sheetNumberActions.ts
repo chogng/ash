@@ -1,3 +1,6 @@
+import type { SheetEditorWidget } from './sheetEditorWidget.js';
+import { LRUCachedFunction } from '../../../../base/common/cache.js';
+import { ArtifactMenuInput } from '../../artifact/browser/artifactContextMenu.js';
 import { h } from '../../../../base/browser/dom.js';
 import type { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import type { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';
@@ -5,9 +8,8 @@ import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { numberLabels, cellFormatLabels } from './sheetLabels.js';
-import { maxPatternLength, type NumberSettings, currencyCodes, dateFormats, maxDecimals, sameNumberFormat, type CellNumberFormat, type CurrencyCode, type DecimalFormat, CellFormat } from '../common/sheetFormats.js';
+import { maxPatternLength, type NumberSettings, currencyCodes, dateFormats, maxDecimals, sameNumberFormat, type CellNumberFormat, type CurrencyCode, type DecimalFormat, CellFormat, type SheetNumbers, validPattern } from '../common/sheetFormats.js';
 import { isNumeric } from '../common/sheetCells.js';
-import { SheetNumbers, validPattern } from '../common/sheetNumbers.js';
 import { sheetInput, sheetSelect, showSheetDialog } from './sheetForm.js';
 import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { MenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
@@ -17,7 +19,7 @@ import type { Icon } from '../../../../base/common/icon.js';
 import { observableValue } from '../../../../base/common/observable.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
-import { SheetMenuInput, SheetValueMenu } from './sheetMenu.js';
+import { SheetValueMenu } from './sheetMenu.js';
 
 const numberDialogs = {
 	custom: numberLabels.custom,
@@ -32,25 +34,24 @@ type Result = NumberSettings | { pattern: string; } | { date: string; };
 
 const locales = ['en-US', 'en-GB', 'en-CA', 'en-AU', 'en-IN', 'zh-CN', 'zh-TW', 'zh-HK', 'ja-JP', 'ko-KR', 'fr-FR', 'fr-CA', 'de-DE', 'de-CH', 'es-ES', 'es-MX', 'it-IT', 'nl-NL', 'pt-BR', 'pt-PT', 'da-DK', 'sv-SE', 'nb-NO', 'pl-PL', 'ru-RU', 'tr-TR', 'ar-SA', 'he-IL', 'hi-IN', 'id-ID', 'th-TH', 'vi-VN'];
 
-export async function editSheetNumber(accessor: ServicesAccessor, owner: HTMLElement, type: NumberDialog, settings: NumberSettings,
+export async function editSheetNumber(accessor: ServicesAccessor, owner: HTMLElement, type: NumberDialog, numbers: SheetNumbers,
 	value: string, pattern?: string,
 ): Promise<Result | undefined> {
 	using store = new DisposableStore();
 	const doc = owner.ownerDocument;
 	const form = h(doc, 'form', { className: 'ash-sheet-format-form' });
 	const error = h(doc, 'div', { attributes: { role: 'alert' } });
-	const numbers = new SheetNumbers(settings);
 	let first: InputBox | SelectBox;
 	let read: () => Result | undefined;
 	const settingsDialog = type === 'locale' || type === 'timeZone';
 	if (settingsDialog) {
 		const names = new Intl.DisplayNames(getNLSLanguage(), { type: 'language' });
 		const locale = sheetSelect(store, form, numberDialogs.locale,
-			Array.from(new Set([...locales, settings.locale]), value => ({ value, label: names.of(value) ?? value })), settings.locale);
+			Array.from(new Set([...locales, numbers.locale]), value => ({ value, label: names.of(value) ?? value })), numbers.locale);
 		const zone = sheetSelect(store, form, numberDialogs.timeZone,
-			Array.from(new Set(['UTC', settings.timeZone, ...Intl.supportedValuesOf('timeZone')]), value => ({ value, label: value.replaceAll('_', ' ') })), settings.timeZone);
+			Array.from(new Set(['UTC', numbers.timeZone, ...Intl.supportedValuesOf('timeZone')]), value => ({ value, label: value.replaceAll('_', ' ') })), numbers.timeZone);
 		first = type === 'locale' ? locale : zone;
-		read = () => ({ locale: locale.value ?? settings.locale, timeZone: zone.value ?? settings.timeZone });
+		read = () => ({ locale: locale.value ?? numbers.locale, timeZone: zone.value ?? numbers.timeZone });
 	} else {
 		const date = type === 'date';
 		const label = date ? numberLabels.date : localize({ bundle: 'ash.artifacts', key: 'sheetFormatPattern' }, 'Format pattern');
@@ -92,16 +93,13 @@ export async function editSheetNumber(accessor: ServicesAccessor, owner: HTMLEle
 	});
 }
 
-interface NumberMenuOptions extends NumberSettings {
+interface NumberMenuOptions {
 	readonly current?: CellNumberFormat;
 	readonly mixed: boolean;
 	readonly precision?: DecimalFormat;
 	readonly hasNumbers: boolean;
 	readonly dropdown?: IAction[];
-	readonly sample: () => string;
-	readonly apply: (spec?: CellNumberFormat, keepOpen?: boolean) => void;
-	readonly edit: (dialog: NumberDialog) => void;
-	readonly ask?: (description: string) => void;
+	readonly canAsk: boolean;
 }
 
 class NumberRow implements IAction {
@@ -180,7 +178,7 @@ const currencyByRegion: Record<string, CurrencyCode> = {
 };
 
 // Changing the selection should not reconstruct the currency and date formatters.
-function catalog(locale: string) {
+const catalog = new LRUCachedFunction({ getCacheKey: (locale: string) => getNLSLanguage() + ':' + locale }, locale => {
 	const language = getNLSLanguage();
 	const names = new Intl.DisplayNames(language, { type: 'currency' });
 	const region = new Intl.Locale(locale).maximize().region ?? 'US';
@@ -191,22 +189,21 @@ function catalog(locale: string) {
 			decimals: new Intl.NumberFormat(locale, { style: 'currency', currency }).resolvedOptions().maximumFractionDigits ?? 2,
 		},
 	}));
-	return { language, locale, currencies, defaultCurrency: currencyByRegion[region] ?? 'USD', numbers: new SheetNumbers({ locale, timeZone: 'UTC' }) };
-}
+	return { currencies, defaultCurrency: currencyByRegion[region] ?? 'USD' };
+});
 
-let cached: ReturnType<typeof catalog> | undefined;
-
-export function sheetNumberMenu(options: NumberMenuOptions): ToolBarMenu {
-	const { current, mixed, precision, locale, apply, edit } = options;
-	if (!cached || cached.locale !== locale || cached.language !== getNLSLanguage()) cached = catalog(locale);
-	const { currencies, defaultCurrency, numbers } = cached;
+export function sheetNumberMenu(editor: SheetEditorWidget, options: NumberMenuOptions): ToolBarMenu {
+	const { current, mixed, precision } = options;
+	const { numbers } = editor.source;
+	const { locale, timeZone } = numbers;
+	const { currencies, defaultCurrency } = catalog.get(locale);
 	const selection = observableValue<CellNumberFormat | undefined>(options, current);
 	const changed = Event.map(selection.onDidChange, () => undefined);
 	const rows: NumberRow[] = [];
 	const sample = (spec: CellNumberFormat) => numbers.display(example(spec), spec) ?? example(spec);
 	const choice = (id: string, spec: CellNumberFormat, label = numberLabels[spec.kind], icon?: Icon) => {
 		const checked = () => !mixed && sameNumberFormat(selection.get(), spec);
-		const row = new NumberRow('sheet.numbers.' + id, label, icon, sample(spec), () => apply(spec), checked, changed);
+		const row = new NumberRow('sheet.numbers.' + id, label, icon, sample(spec), () => editor.setNumberFormat(spec), checked, changed);
 		rows.push(row);
 		return row;
 	};
@@ -217,7 +214,7 @@ export function sheetNumberMenu(options: NumberMenuOptions): ToolBarMenu {
 				decimals += delta;
 				const next = { ...precision, decimals };
 				selection.set(next);
-				apply(next, true);
+				editor.setNumberFormat(next, true);
 			};
 			choices.push(new Separator(),
 				new DecimalStep('sheet.numbers.increase', localize({ bundle: 'ash.artifacts', key: 'sheetIncreaseDecimals' }, 'Increase decimal places'),
@@ -229,16 +226,16 @@ export function sheetNumberMenu(options: NumberMenuOptions): ToolBarMenu {
 		return new SheetValueMenu('sheet.numbers.' + kind + '.menu', numberLabels[kind], iconFor(kind), hint, choices);
 	};
 	const automatic = new NumberRow('sheet.numbers.auto', cellFormatLabels.get(CellFormat.Automatic)!, Lxicon.alignAutomatic, '1234.5',
-		() => apply(), () => !mixed && !selection.get(), changed);
+		() => editor.setNumberFormat(), () => !mixed && !selection.get(), changed);
 	rows.push(automatic);
 	const currency = current?.kind === 'currency' ? current.currency : defaultCurrency;
 	const otherCurrencies = new SheetValueMenu('sheet.numbers.currencies',
 		localize({ bundle: 'ash.artifacts', key: 'sheetOtherCurrencies' }, 'Other currencies'), Lxicon.currencyDollar, currency,
 		currencies.map(({ label, spec }) => choice(spec.currency, spec, label)));
-	const pick = new NumberRow('sheet.numbers.datePicker', numberDialogs.date, Lxicon.calendarLarge, '', () => edit('date'));
-	const custom = new NumberRow('sheet.numbers.custom', numberLabels.custom, Lxicon.edit, current?.kind === 'custom' ? current.pattern : '', () => edit('custom'));
-	const region = new NumberRow('sheet.numbers.locale', numberDialogs.locale, Lxicon.translate, locale, () => edit('locale'));
-	const zone = new NumberRow('sheet.numbers.timeZone', numberDialogs.timeZone, Lxicon.clockface, options.timeZone.replaceAll('_', ' '), () => edit('timeZone'));
+	const pick = new NumberRow('sheet.numbers.datePicker', numberDialogs.date, Lxicon.calendarLarge, '', () => editor.editNumber('date'));
+	const custom = new NumberRow('sheet.numbers.custom', numberLabels.custom, Lxicon.edit, current?.kind === 'custom' ? current.pattern : '', () => editor.editNumber('custom'));
+	const region = new NumberRow('sheet.numbers.locale', numberDialogs.locale, Lxicon.translate, locale, () => editor.editNumber('locale'));
+	const zone = new NumberRow('sheet.numbers.timeZone', numberDialogs.timeZone, Lxicon.clockface, timeZone.replaceAll('_', ' '), () => editor.editNumber('timeZone'));
 	const root: IAction[] = [
 		automatic, choice('text', { kind: 'text' }, numberLabels.text, Lxicon.text), new Separator(),
 		submenu('number', [
@@ -264,22 +261,22 @@ export function sheetNumberMenu(options: NumberMenuOptions): ToolBarMenu {
 	if (locale === 'en-US' || locale === 'en-CA') {
 		const pattern = '[<=9999999]###-####;(###) ###-####';
 		rows.push(new NumberRow('sheet.numbers.phone', localize({ bundle: 'ash.artifacts', key: 'sheetPhone' }, 'Phone number'),
-			undefined, '(415) 555-0123', () => apply({ kind: 'custom', pattern })));
+			undefined, '(415) 555-0123', () => editor.setNumberFormat({ kind: 'custom', pattern })));
 	}
 	rows.push(pick, custom, region, zone);
-	const search = new SheetMenuInput('sheet.numbers.search', options.ask
+	const search = new ArtifactMenuInput('sheet.numbers.search', options.canAsk
 		? localize({ bundle: 'ash.artifacts', key: 'sheetSearchFormat' }, 'Find a format or describe one')
 		: localize({ bundle: 'ash.artifacts', key: 'sheetFindFormat' }, 'Find a format'), query => {
 			if (!query) return root;
 			const matches = rows.filter(row => (row.label + ' ' + row.menuHint).toLowerCase().includes(query.toLowerCase()));
 			if (validPattern(query)) {
 				const spec = { kind: 'custom' as const, pattern: query };
-				const hint = numbers.display(options.sample(), spec) ?? sample(spec);
-				matches.unshift(new NumberRow('sheet.numbers.pattern', query, Lxicon.numberFormat, hint, () => apply(spec)));
+				const hint = numbers.display(editor.grid.numberSample(), spec) ?? sample(spec);
+				matches.unshift(new NumberRow('sheet.numbers.pattern', query, Lxicon.numberFormat, hint, () => editor.setNumberFormat(spec)));
 			}
 			if (matches.length) return matches;
-			if (options.ask) return [new NumberRow('sheet.numbers.ask', localize({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'),
-				Lxicon.chatSession, '', () => options.ask?.(query))];
+			if (options.canAsk) return [new NumberRow('sheet.numbers.ask', localize({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'),
+				Lxicon.chatSession, '', () => editor.ask(query))];
 			return [new NumberRow('sheet.numbers.none', localize({ bundle: 'ash.artifacts', key: 'sheetNoFormats' }, 'No matching formats'), undefined, '', () => { }, undefined, undefined, false)];
 		});
 	return new ToolBarMenu('sheet.numberFormat', localize({ bundle: 'ash.artifacts', key: 'sheetNumberFormat' }, 'Number format'),

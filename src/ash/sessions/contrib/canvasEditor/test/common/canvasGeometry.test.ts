@@ -1,6 +1,7 @@
+import { canvasPathGeometry } from '../../common/model/canvasVector.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { canvasBounds, cubicBezierPoint, splitCubicBezier, polygonWinding, projectToSegment, resizeCanvasFrame, toCanvasLocal, CanvasViewport } from '../../common/canvasGeometry.js';
+import { canvasBounds, snapCanvasAngle, cubicBezierPoint, splitCubicBezier, polygonWinding, projectToSegment, resizeCanvasFrame, toCanvasLocal, CanvasViewport } from '../../common/canvasGeometry.js';
 
 const close = (actual: number, expected: number): void => assert.ok(Math.abs(actual - expected) < 1e-10, `${actual} != ${expected}`);
 
@@ -17,6 +18,30 @@ test('Canvas geometry encloses rotated frames and preserves the empty-surface bo
 	close(bounds.width, 20);
 	close(bounds.height, 40);
 	assert.deepEqual(canvasBounds([]), { x: 0, y: 0, width: 1, height: 1 });
+});
+
+test('Canvas bounds stay finite for large scenes without spreading coordinates onto the call stack', () => {
+	const frame = { x: -10, y: 3, width: 10, height: 20, rotation: 0 };
+	const shapes = Array(50000).fill(frame);
+	shapes.push({ ...frame, x: 500, y: 100 });
+	assert.deepEqual(canvasBounds(shapes), { x: -10, y: 3, width: 520, height: 117 });
+});
+
+test('Canvas path frames enclose pen handles and keep straight segments editable', () => {
+	const node = { x: 0, y: 0, incoming: { x: -10, y: 5 }, outgoing: { x: 10, y: -5 }, mirroring: 'angle' as const };
+	const path = canvasPathGeometry([node, { x: 30, y: 0 }]);
+	assert.deepEqual(path.nodes[0], { x: .25, y: .5, incoming: { x: 0, y: 1 }, outgoing: { x: .5, y: 0 }, mirroring: 'angle' });
+	assert.deepEqual(path.nodes[1].incoming, { x: 1, y: .5 });
+	assert.equal(canvasPathGeometry([{ x: 42, y: 10 }, { x: 42, y: 20 }]).width, 1);
+});
+
+test('Canvas handle snapping preserves length in document space and supports finer gradient angles', () => {
+	const origin = { x: 0, y: 0 };
+	const point = snapCanvasAngle(origin, { x: .4, y: .6 }, { width: 200, height: 100 });
+	assert.ok(Math.abs(point.x * 200 - point.y * 100) < 1e-9);
+	assert.ok(Math.abs(Math.hypot(point.x * 200, point.y * 100) - 100) < 1e-9);
+	const gradient = snapCanvasAngle(origin, { x: 10, y: 3 }, undefined, Math.PI / 12);
+	assert.ok(Math.abs(Math.atan2(gradient.y, gradient.x) - Math.PI / 12) < 1e-9);
 });
 
 test('Canvas corner resizing preserves the opposite rotated corner and can lock the aspect ratio', () => {

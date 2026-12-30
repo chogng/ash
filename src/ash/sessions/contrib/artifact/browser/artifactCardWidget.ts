@@ -7,7 +7,7 @@ import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { ArtifactCardActions } from './artifactCardActions.js';
 import { artifactCardId, type ArtifactCatalog, type ArtifactCard } from './artifactCatalog.js';
 import { artifactDate } from './artifactCatalogFilter.js';
-import { folderSearchViewItem } from './artifactFolders.js';
+import { getArtifactMenuInputItem } from './artifactContextMenu.js';
 import './artifactCardWidget.css';
 
 export interface ArtifactCardWidgetOptions {
@@ -43,7 +43,7 @@ export class ArtifactCardWidget extends LibraryItem {
 				toolbar: Menus.ArtifactCardToolbar,
 				bind: (_item, context, store) => actions.bind(card, context, store),
 				getActions: items => actions.getActions(card, items),
-				getActionViewItem: folderSearchViewItem, submenuClassName: 'ash-artifacts-folder-menu',
+				getActionViewItem: getArtifactMenuInputItem, submenuClassName: 'ash-artifacts-folder-menu',
 			},
 		}, instantiation);
 		this.id = artifactCardId(card);

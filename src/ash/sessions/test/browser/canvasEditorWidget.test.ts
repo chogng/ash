@@ -73,6 +73,7 @@ import { INotificationService } from '../../../platform/notification/common/noti
 import { TestNotificationService } from '../../../workbench/services/notification/test/common/testNotificationService.js';
 import type { ChatContextAttachment } from '../../../workbench/services/chat/common/chatContextService.js';
 import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
 import { IAgentWindowService } from '../../../workbench/services/sessions/common/agentWindowService.js';
 import { AccessibilityService } from '../../../platform/accessibility/browser/accessibilityService.js';
 import { AccessibilityConfiguration, IAccessibilityService } from '../../../platform/accessibility/common/accessibility.js';
@@ -554,6 +555,39 @@ test('Design canvas ignores secondary pointers and wheel input during a drag and
 	assert.equal(projectedTransform(view).panY, 20 - 48);
 	model.undo();
 	assert.equal(model.value.shapes.length, 0);
+	assert.equal(model.canUndo, false);
+});
+
+test('Pen completion releases capture and freehand cancellation leaves no history', () => {
+	using view = createView();
+	const { canvasDomNode: viewport, workingCopy: { model } } = view.editor;
+	view.editor.setTool(CanvasTool.Pen);
+	fireCanvasPointer(viewport, 'pointerdown', 20, 40);
+	fireCanvasPointer(viewport, 'pointerup', 20, 40);
+	fireCanvasPointer(viewport, 'pointerdown', 80, 90);
+	pressCanvas(view, 'Enter');
+	assert.equal(viewport.hasPointerCapture(1), false);
+	fireCanvasPointer(viewport, 'pointerup', 80, 90);
+	assert.equal(model.value.shapes.length, 1);
+	assert.equal(viewport.querySelector('.ash-design-drawing-preview'), null);
+	model.undo();
+	assert.equal(model.canUndo, false);
+
+	view.editor.setMode(CanvasEditorMode.Draw);
+	fireCanvasPointer(viewport, 'pointerdown', 15, 20);
+	fireCanvasPointer(viewport, 'pointermove', 60, 80);
+	pressCanvas(view, 'Escape');
+	fireCanvasPointer(viewport, 'pointerup', 60, 80);
+	assert.equal(model.canUndo, false);
+	assert.equal(model.value.shapes.length, 0);
+	fireCanvasPointer(viewport, 'pointerdown', 20, 40);
+	fireCanvasPointer(viewport, 'pointermove', 30, 50);
+	fireCanvasPointer(viewport, 'pointerup', 40, 60);
+	const stroke = model.value.shapes[0];
+	assert.ok(stroke.kind === 'path');
+	assert.equal(stroke.nodes.length, 3);
+	assert.deepEqual(stroke.nodes[1].incoming, { x: .5, y: .5 });
+	model.undo();
 	assert.equal(model.canUndo, false);
 });
 
@@ -1925,10 +1959,15 @@ test('Design Ask Ash captures only the selected characters and rejects a changed
 
 	const drafts: { text: string; attachment?: ChatContextAttachment; }[] = [];
 	let revision = 0;
-	let switchDraft = false;
+	let owner: IAgentWindowService['activeArtifactOwner'];
+	let input = { resource: editor.workingCopy.resource };
+	let reveal = () => { owner = { untitledSessionId: 'first' }; revision++; };
 	using child = services.createChild();
+	child.registerInstance(IEditorService, { get activeEditor() { return input; } } as IEditorService);
 	child.registerInstance(IAgentWindowService, {
-		...services.get(IAgentWindowService), setConversationVisible: async () => { if (switchDraft) revision++; },
+		...services.get(IAgentWindowService),
+		get activeArtifactOwner() { return owner; },
+		setConversationVisible: async () => reveal(),
 	});
 	child.registerInstance(IChatSessionNavigationService, {
 		get revision() { return revision; },
@@ -1941,7 +1980,11 @@ test('Design Ask Ash captures only the selected characters and rejects a changed
 	const ask = () => service.executeCommand('sessions.artifacts.design.ask', editor);
 	await ask();
 	assert.equal(drafts.length, 1);
-	switchDraft = true;
+	reveal = () => { revision++; };
+	await ask();
+	reveal = () => { owner = { untitledSessionId: 'second' }; };
+	await ask();
+	reveal = () => { input = { resource: URI.file('/other') }; };
 	await ask();
 	assert.equal(drafts.length, 1);
 	editor.text.insertText('Green');
@@ -1983,6 +2026,13 @@ test('Layout, history and toolbar actions reject stale selections and hidden can
 	using fixture = new ArtifactFixture();
 	fixture.openMode(CanvasWorkspaceId.Design);
 	const editor = fixture.editors.activeEditor.get()!;
+	let origin: unknown;
+	const listener = editor.toolbar.actions.actionRunner.onWillRun(event => { origin = event.context; });
+	editor.toolbar.element.querySelector<HTMLButtonElement>('button[aria-label="Pen (P)"]')!.click();
+	listener.dispose();
+	assert.ok(origin === editor);
+	assert.equal(editor.currentTool, CanvasTool.Pen);
+	editor.setTool(CanvasTool.Select);
 	const model = editor.workingCopy.model;
 	const first = editor.commands.addShape('rectangle', { x: 50, y: 50 });
 	const second = editor.commands.addShape('ellipse', { x: 250, y: 50 });
@@ -2799,7 +2849,7 @@ test('Slides fills the image placeholder in place and undo restores it with the 
 	editor.duplicateSelected();
 	const [second] = editor.selectedShapes;
 	assert.ok(second.id !== slot.id && second.kind === 'rectangle' && second.imagePlaceholder);
-	assert.equal(editor.objectToolbar.current?.[0].id, second.id);
+	assert.equal(editor.objectContext.toolbarSelection?.[0].id, second.id);
 	await fixture.runCommand('sessions.artifacts.slides.fillPlaceholder', editor);
 	assert.equal(editor.selectedShapes[0]?.id, second.id);
 	assert.deepEqual(editor.editableShapes[0], slot);
@@ -2990,7 +3040,7 @@ test('Design creates editable size variants in one undo step and rejects a stale
 
 test('Slides resolves fixed and relative links independently after reorder in editing, presentation and published pages', async () => {
 	const { generateCanvasShareFiles } = await import('../../contrib/canvasEditor/browser/canvasShare.js');
-	const { frameHref, relativePageHref } = await import('../../contrib/canvasEditor/common/model/canvasPageLinks.js');
+	const { frameHref, relativePageHref } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
 	const { canvasLinkTargets } = await import('../../contrib/canvasEditor/browser/canvasFrameNavigator.js');
 	using fixture = new ArtifactFixture();
 	fixture.openMode(CanvasWorkspaceId.Slides);
@@ -3052,7 +3102,7 @@ test('Slides resolves fixed and relative links independently after reorder in ed
 
 test('Design text and object links share prototype navigation, Back and public artboard targets', async () => {
 	const { generateCanvasShareFiles, generateStandaloneWebsite } = await import('../../contrib/canvasEditor/browser/canvasShare.js');
-	const { frameHref } = await import('../../contrib/canvasEditor/common/model/canvasPageLinks.js');
+	const { frameHref } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
 	const { canvasLinkTargets } = await import('../../contrib/canvasEditor/browser/canvasFrameNavigator.js');
 	using view = createView();
 	const { editor } = view;
@@ -3284,6 +3334,57 @@ test('Design layout properties edit nested geometry, rename layers and save the 
 	assert.equal((model.value.shapes[0] as typeof frame).children[0].x, 112);
 });
 
+test('Vector menu actions expire when the selection or document changes', async () => {
+	using view = createView();
+	const { editor } = view;
+	const { properties, commands, workingCopy } = editor;
+	const first = commands.addShape('path', { x: 200, y: 50 });
+	const second = commands.addShape('rectangle', { x: 600, y: 50 });
+	editor.selectShape(first);
+	const action = () => properties.getActions().find(item => item.id === 'sessions.design.addNode')!;
+	const add = action();
+	const version = workingCopy.model.version;
+	editor.selectShape(second);
+	await add.run();
+	assert.equal(workingCopy.model.version, version);
+	editor.selectShape(first);
+	editor.selection.selectNode(0, 0);
+	const beforeMove = action();
+	editor.selection.selectNode(0, 1);
+	await beforeMove.run();
+	assert.equal(workingCopy.model.version, version);
+	const stale = action();
+	commands.addShape('ellipse', { x: 100, y: 50 });
+	const changed = workingCopy.model.version;
+	await stale.run();
+	assert.equal(workingCopy.model.version, changed);
+	await action().run();
+	assert.notEqual(workingCopy.model.version, changed);
+});
+
+test('Canvas image sources are shared across repaints and refreshed with the working copy', () => {
+	using view = createView();
+	const { editor } = view;
+	const copy = editor.workingCopy;
+	const { bytes, sha256, asset, image } = imageFixture();
+	const duplicate = { ...image, id: generateUuid() };
+	const manifest = serializeCanvasDocument(documentFromShapes([image, duplicate], copy.model.value, [asset]));
+	copy.restoreBackup(JSON.stringify({ manifest, media: { [sha256]: Buffer.from(bytes).toString('base64') } }));
+	const images = editor.imageSources;
+	assert.equal(images.size, 1);
+	const source = images.get(asset.versions[0].id)!;
+	editor.selectShape(image.id);
+	editor.renderShapes();
+	assert.equal(editor.imageSources, images);
+	editor.commands.removeShapes(new Set([image.id]));
+	assert.equal(editor.imageSources.get(asset.versions[0].id)?.url, source.url);
+	editor.commands.removeShapes(new Set([duplicate.id]));
+	assert.equal(editor.imageSources.size, 0);
+	editor.undo();
+	assert.equal(editor.imageSources.size, 1);
+	assert.notEqual(editor.imageSources.get(asset.versions[0].id)?.url, source.url);
+});
+
 test('Paint regions shortcut is scoped to editing a vector network', () => {
 	using view = createView();
 	const { commands, selection, workingCopy } = view.editor;
@@ -3365,6 +3466,30 @@ test('Chinese Design layout controls and accessibility help describe the editing
 		assert.match(chinese.bundles.ash['sessions.design.layoutHelp'], /Shift\+A[\s\S]*约束/u);
 		assert.match(getCanvasEditor(view.domNode)!.getAccessibleContent(), /横向自动布局/u);
 	} finally { resetNlsResolver(); }
+});
+
+test('Automatic tracks and manual placement skip hidden and absolutely positioned grid children', () => {
+	using view = createView();
+	for (let i = 0; i < 4; i++) pressCanvas(view, 'r');
+	pressCanvas(view, 'a', { ctrlKey: true });
+	pressCanvas(view, 'A', { shiftKey: true });
+	const editor = getCanvasEditor(view.domNode)!;
+	const frame = () => editor.workingCopy.model.value.shapes[0] as Extract<CanvasShape, { kind: 'frame'; }>;
+	const field = (label: string) => view.propertiesDomNode.querySelector<HTMLSelectElement>('select[aria-label="' + label + '"]')!;
+	const select = (label: string, value: string) => {
+		const input = field(label);
+		input.value = value;
+		input.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+	};
+	select('Layout flow', 'grid');
+	const [hidden, overlay, ...visible] = frame().children;
+	editor.commands.updateShape({ ...frame(), children: [{ ...hidden, visible: false }, { ...overlay, layoutPositioning: 'absolute' }, ...visible] });
+	assert.equal(field('Row track').options.length, 1);
+	const positions = frame().children.slice(2).map(child => [child.x, child.y]);
+	select('Cell positioning', 'manual');
+	assert.deepEqual(frame().children.slice(0, 2).map(child => child.gridCell), [undefined, undefined]);
+	assert.deepEqual(frame().children.slice(2).map(child => child.gridCell), [{ column: 1, row: 1 }, { column: 2, row: 1 }]);
+	assert.deepEqual(frame().children.slice(2).map(child => [child.x, child.y]), positions);
 });
 
 test('Design grid, wrapping and size limits edit one undoable document and reject conflicting bounds', async () => {
@@ -4619,7 +4744,7 @@ test('Progressive blur edits normalized positions with keyboard and cancels a dr
 test('Chinese progressive blur fields, descriptions and keyboard help are localized', async () => {
 	const { productLanguagePackCatalogs } = await import('../../../workbench/services/localization/common/localizationCatalogs.js');
 	const { formatNlsMessage, setNlsResolver, resetNlsResolver } = await import('../../../nls.js');
-	const { describeCanvasEffect } = await import('../../contrib/canvasEditor/browser/canvasLabels.js');
+	const { describeCanvasEffect } = await import('../../contrib/canvasEditor/common/model/canvasEffects.js');
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
@@ -5039,7 +5164,7 @@ test('A failed canvas mount releases the toolbar and document before the pane is
 	}
 	assert.ok(header);
 	assert.equal(header.childElementCount, 0);
-	assert.equal(CanvasWorkspaceHost.getFocused(header), undefined);
+	assert.equal(CanvasWorkspace.getFocused(header), undefined);
 	assert.deepEqual(fixture.child.get(IWorkingCopyService).get(input.resource), []);
 	await pane.setInput(input, signal);
 	assert.strictEqual(pane.getTitleControl(), header);

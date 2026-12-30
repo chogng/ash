@@ -17,7 +17,8 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../../platfo
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { isArtifactName } from '../../artifact/common/artifactWorkspace.js';
 import { parseCanvasDesignTokens } from '../common/model/canvasDesignTokens.js';
-import { freezeCanvasResources, maxDesignGuidanceLength, type CanvasLibrary } from '../common/model/canvasResources.js';
+import { snapshotCanvasValue } from '../common/model/canvasDocument.js';
+import { maxDesignGuidanceLength, type CanvasLibrary } from '../common/model/canvasResources.js';
 
 const catalogKey = 'sessions.designSystems.catalogRevision';
 const catalogByteLimit = 32 * 1024 * 1024;
@@ -126,7 +127,7 @@ export async function compileDesignSystem(source: DesignSystemSource, id = gener
 	const uri = URI.from({ scheme: designSystemScheme, path: '/' + id }).toString();
 	const document = parseCanvasDesignTokens(tokens, uri, name, id);
 	const version = await artifactDigest(JSON.stringify(canonical));
-	return freezeCanvasResources({ source: canonical, library: { id, name, uri, version, enabled: true, document, ...(guidance && { guidance }) } });
+	return snapshotCanvasValue({ source: canonical, library: { id, name, uri, version, enabled: true, document, ...(guidance && { guidance }) } });
 }
 
 function changed(): Error {

@@ -2,7 +2,9 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { CellFormat } from '../common/sheetFormats.js';
 import type { SheetEditorWidget } from './sheetEditorWidget.js';
+import { showDropdown } from './sheetDropdownActions.js';
 import type { RegisterDraftAction } from '../../artifact/browser/artifactDraftEditor.js';
+import { isMacintosh } from '../../../../base/common/platform.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { MenuId, MenusRegistry, type SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
@@ -13,7 +15,7 @@ import { registerTextMarks } from '../../artifact/browser/artifactTextActions.js
 import { colorLabels, sheetMarkFlags, dropdownLabel } from './sheetLabels.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { artifactEmailLinkProvider, ArtifactLinkTargetRegistry, type ArtifactLinkTarget } from '../../artifact/common/artifactLinkTargets.js';
-import { fitsSheet, isMultiCell, rangeLabel, type SheetRange } from '../common/sheetRanges.js';
+import { fitsSheet, isMultiCell, rangeLabel, type SheetRange } from '../common/sheetCells.js';
 import { lookupSheetAddress, resolveSheetLocation, sheetHref, sheetLocationLabel, type SheetLocation } from '../common/sheetLinks.js';
 import { registerDraftLinkActions } from '../../artifact/browser/artifactLinkCommands.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
@@ -24,8 +26,6 @@ export const editable = new RawContextKey<boolean>('sessions.sheet.editable', fa
 export const askAvailable = new RawContextKey<boolean>('sessions.sheet.canAsk', false);
 export const historyFocus = new RawContextKey<boolean>('sessions.sheet.historyFocus', false);
 export const formattingFocus = new RawContextKey<boolean>('sessions.sheet.formattingFocus', false);
-export const canUndo = new RawContextKey<boolean>('sessions.sheet.canUndo', false);
-export const canRedo = new RawContextKey<boolean>('sessions.sheet.canRedo', false);
 const canDeleteRow = new RawContextKey<boolean>('sessions.sheet.canDeleteRow', false);
 const canDeleteColumn = new RawContextKey<boolean>('sessions.sheet.canDeleteColumn', false);
 export const hasDropdown = new RawContextKey<boolean>('sessions.sheet.hasDropdown', false);
@@ -290,19 +290,22 @@ export function registerSheetActions(register: RegisterDraftAction<SheetEditorWi
 		}, editor => editor.insertLine(axis, index(editor.range)));
 	}
 	const menu = (group: string, order: number, when = editing) => ({ id: Menus.ArtifactFloatingToolbar, group, order, when });
-	register({
-		id: 'sheet.undo', title: localize({ bundle: 'ash.artifacts', key: 'undoSheet' }, 'Undo'),
-		precondition: ContextKeyExpr.and(sheetGridActive, canUndo.isEqualTo(true)),
-		keybinding: { primary: Keybinding.single(logicalKey('z', { primaryKey: true })), when: historyFocus.isEqualTo(true), priority: 1000 },
-	}, editor => editor.undo());
-	register({
-		id: 'sheet.redo', title: localize({ bundle: 'ash.artifacts', key: 'redoSheet' }, 'Redo'),
-		precondition: ContextKeyExpr.and(sheetGridActive, canRedo.isEqualTo(true)),
-		keybinding: {
-			primary: Keybinding.single(logicalKey('z', { primaryKey: true, shiftKey: true })),
-			secondary: [Keybinding.single(logicalKey('y', { primaryKey: true }))], when: historyFocus.isEqualTo(true), priority: 1000
-		},
-	}, editor => editor.redo());
+	// The sheet owns undo even with an empty history. A native textarea undo would bypass the workbook.
+	for (const [id, title] of [
+		['undo', localize({ bundle: 'ash.artifacts', key: 'undoSheet' }, 'Undo')],
+		['redo', localize({ bundle: 'ash.artifacts', key: 'redoSheet' }, 'Redo')],
+	] as const) {
+		const shiftKey = id === 'redo';
+		const secondary = [Keybinding.single(logicalKey('z', { ctrlKey: isMacintosh, metaKey: !isMacintosh, shiftKey }))];
+		if (shiftKey) secondary.push(Keybinding.single(logicalKey('y', { ctrlKey: true })), Keybinding.single(logicalKey('y', { metaKey: true })));
+		register({
+			id: 'sheet.' + id, title, precondition: sheetGridActive,
+			keybinding: {
+				primary: Keybinding.single(logicalKey('z', { primaryKey: true, shiftKey })),
+				secondary, when: historyFocus.isEqualTo(true), priority: 1000,
+			},
+		}, editor => editor[id]());
+	}
 	const shortcut = (key: string, shiftKey = false) => ({
 		primary: Keybinding.single(logicalKey(key, { primaryKey: true, shiftKey })),
 		when: formattingFocus.isEqualTo(true), weight: KeybindingWeight.SessionsContrib,
@@ -325,7 +328,7 @@ export function registerSheetActions(register: RegisterDraftAction<SheetEditorWi
 	register({
 		id: 'sheet.dropdown', title: dropdownLabel, icon: Lxicon.dropdown, menu: menu('navigation_4', 6),
 		precondition: editing, toggled: hasDropdown.isEqualTo(true)
-	}, editor => editor.openDropdown());
+	}, showDropdown);
 	const ask = {
 		id: 'sheet.ask', title: localize({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'), icon: Lxicon.chat,
 		menu: menu('navigation_4', 8, ContextKeyExpr.and(sheet, askAvailable.isEqualTo(true))),

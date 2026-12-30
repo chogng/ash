@@ -5,7 +5,7 @@ import { GridColumnLayout, GridVirtualizer } from '../../../../../base/common/vi
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { WorkbenchList } from '../../../../../platform/list/browser/listService.js';
 import { SheetRowLayout } from '../../browser/sheetRowLayout.js';
-import { SheetMerges } from '../../common/sheetRanges.js';
+import { SheetMerges } from '../../common/sheetCells.js';
 import { columnWidth, rowHeight } from '../../common/worksheet.js';
 
 function fixture() {
@@ -100,7 +100,7 @@ test('A first render near the bottom of a tall merge mounts the owner without th
 	using view = fixture();
 	const { list, layout, host } = view;
 	layout.resize(1000);
-	const merges = new SheetMerges([{ top: 1, bottom: 999, left: 1, right: 3 }], 26);
+	const merges = new SheetMerges([{ top: 1, bottom: 999, left: 1, right: 3 }]);
 	const columns = new GridColumnLayout();
 	columns.setColumns(26, columnWidth.default);
 	const grid = new GridVirtualizer(columns);

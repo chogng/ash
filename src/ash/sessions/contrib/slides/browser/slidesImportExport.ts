@@ -19,12 +19,11 @@ import { openCanvasDocument } from '../../canvasEditor/browser/canvasEditorComma
 import { visibleShape } from '../../canvasEditor/browser/canvasShare.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
 import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
-import { createCanvasAssetVersion, embeddedCanvasImageSources, renderCanvasPng, renderCanvasSnapshot, renderCanvasThumbnail, videoPoster } from '../../canvasEditor/browser/rendering/canvasMedia.js';
+import { createCanvasAssetVersion, CanvasMediaPreview, renderCanvasPng, renderCanvasSnapshot, renderCanvasThumbnail, videoPoster } from '../../canvasEditor/browser/rendering/canvasMedia.js';
 import { canvasExportBounds, exportCanvasSvg } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
 import { loadCanvasVectorGeometry } from '../../canvasEditor/browser/rendering/canvasVectorGeometry.js';
 import { documentFromShapes, type CanvasAsset, type CanvasDocument, type CanvasShape, type CanvasVideoSource } from '../../canvasEditor/common/model/canvasDocument.js';
-import { canvasObjectLink } from '../../canvasEditor/common/model/canvasInteractions.js';
-import { canvasLinkFrames, resolveCanvasPage } from '../../canvasEditor/common/model/canvasPageLinks.js';
+import { canvasObjectLink, canvasLinkFrames, resolveCanvasPage } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { toCanvasLocal } from '../../canvasEditor/common/canvasGeometry.js';
 import { flattenCanvasShapes, getCanvasShapePath } from '../../canvasEditor/common/model/canvasShapes.js';
 import { canvasTextSegments, type CanvasTextShape, type CanvasTextStyle } from '../../canvasEditor/common/model/canvasText.js';
@@ -220,7 +219,7 @@ export async function presentationThumbnail(services: IInstantiationService, fil
 	const { frames, assets, media } = await readPresentation(source, worker, signal, [0], true);
 	signal.throwIfAborted();
 	const scene = documentFromShapes(frames, undefined, assets);
-	const images = embeddedCanvasImageSources(scene, version => media.get(version.sha256)!);
+	const images = CanvasMediaPreview.getSources(scene, version => media.get(version.sha256)!);
 	return renderCanvasThumbnail(owner, exportCanvasSvg(scene, images), signal);
 }
 

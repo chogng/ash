@@ -1,15 +1,14 @@
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
-import { CanvasEditor, CanvasWorkspaceHost } from './canvasEditor.js';
+import { CanvasEditor } from './canvasEditor.js';
+import { CanvasWorkspace } from './canvasWorkspace.js';
 import { parseCanvasResource } from '../common/canvasKinds.js';
 import { canvasAskCommandId } from './controller/canvasAskActions.js';
 import './controller/canvasActions.js';
-import './controller/canvasSelectionActions.js';
 import './controller/canvasObjectActions.js';
 import './canvasDrafts.js';
 import { registerCanvasEditorCommands } from './canvasEditorCommands.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
-import { registerCanvasCatalog } from './canvasCatalog.js';
 import { getCanvasDocumentOptions } from './canvasDocumentOptions.js';
 import { localize } from '../../../../nls.js';
 import { isHTMLElement } from '../../../../base/browser/dom.js';
@@ -36,7 +35,6 @@ registerSingleton(IDesignSystemContextService, DesignSystemContextService, Insta
 registerSingleton(IDesignSystemService, DesignSystemService, InstantiationType.Delayed);
 registerSingleton(ICanvasEditorService, CanvasEditorService, InstantiationType.Delayed);
 registerCanvasEditorCommands();
-registerCanvasCatalog();
 
 registerEditorPane({
 	id: CanvasEditor.ID, name: 'Artifact',
@@ -75,9 +73,9 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 		when: ContextKeyExpr.has('sessionsArtifactsFocused'),
 		getProvider: (_accessor, focused) => {
 			if (!isHTMLElement(focused)) return undefined;
-			const page = CanvasWorkspaceHost.getFocused(focused);
+			const page = CanvasWorkspace.getFocused(focused);
 			if (!page) { return undefined; }
-			return new AccessibleContentProvider(AccessibleViewProviderId.Artifacts, { type }, () => type === AccessibleViewType.Help ? `${localize('sessions.artifacts.help', 'Press Enter on the Artifact menu in the editor toolbar to open the available actions. Use Up and Down to move through the menu and Escape to return to the menu button. If Rename is available, choose it to edit the artifact name. Press Enter to save or Escape to cancel. In an artifact editor, the window title bar contains the open tabs, Add Tab, Maximize editor, Restore split view and Toggle Side Panel. Add Tab lists the available artifact types. Choose Export from the Artifact menu. Toggle Side Panel hides the editor and returns focus to the chat. Use it again to restore the same tabs. The properties button opens the properties panel for the current artifact. Your library returns to the catalog and retains each workspace. The window title bar Back and Forward buttons revisit pages and restore the selected artifact workspace. In Chat, New Document creates a Word document (.docx). In Code, open a Markdown file to edit its source or use Arkdown. All editable artifacts save automatically. Export creates a separate copy. Preview supports Left and Right to change slides and Escape to return.')}\n\n${page.getWorkspaceAccessibilityHelp() ?? ''}${page.getAccessibleContent()}` : page.getAccessibleContent(), () => focused.focus(), AccessibilityVerbositySettingId.Artifacts);
+			return new AccessibleContentProvider(AccessibleViewProviderId.Artifacts, { type }, () => type === AccessibleViewType.Help ? `${localize('sessions.artifacts.help', 'Press Enter on the Artifact menu in the editor toolbar to open the available actions. Use Up and Down to move through the menu and Escape to return to the menu button. If Rename is available, choose it to edit the artifact name. Press Enter to save or Escape to cancel. In an artifact editor, the window title bar contains the open tabs, Add Tab, Maximize editor, Restore split view and Toggle Side Panel. Add Tab lists the available artifact types. Choose Export from the Artifact menu. Toggle Side Panel hides the editor and returns focus to the chat. Use it again to restore the same tabs. The properties button opens the properties panel for the current artifact. Your library returns to the catalog and retains each workspace. The window title bar Back and Forward buttons revisit pages and restore the selected artifact workspace. In Chat, New Document creates a Word document (.docx). In Code, open a Markdown file to edit its source or use Arkdown. All editable artifacts save automatically. Export creates a separate copy. Preview supports Left and Right to change slides and Escape to return.')}\n\n${page.comments.help}\n${page.getAccessibleContent()}` : page.getAccessibleContent(), () => focused.focus(), AccessibilityVerbositySettingId.Artifacts);
 		},
 	});
 	AccessibleViewRegistry.register({
@@ -90,7 +88,7 @@ for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			return new AccessibleContentProvider(AccessibleViewProviderId.DesignCanvas, { type },
 				() => type === AccessibleViewType.Help ? [
 					...(editor.workingCopy.isPageBased ? [] : [canvasSelectionHelp(), ...(editor.sectionHelp ?? []), canvasLayoutHelp()]),
-					CanvasWorkspaceHost.getFocused(focused)?.getAccessibleContent(),
+					CanvasWorkspace.getFocused(focused)?.getAccessibleContent(),
 					getCanvasDocumentOptions(editor.workingCopy.kind)?.toolsHelp?.() ?? [
 						localize('sessions.design.mediaHelp', 'Press F or choose Add frame to create a fixed-size artboard. Resizing a free-layout frame applies child constraints; the default keeps child geometry. Import image (I) places a PNG, JPEG or WebP image in the selected frame or at the viewport center. Drawn objects inside a frame use frame-local coordinates. Select frame contents in Layers, or click them on the canvas. Change Crop left, top, width and height percentages in Shape properties; the original image stays intact. Clip contents controls the frame boundary. Duplicate creates independent objects and reuses saved image versions. Design automatically saves a package with manifest.json and original images, including untitled drafts. Ctrl or Command+S saves pending changes immediately. Save a copy, Export and Publish library remain manual. Open design accepts a package or a version 1 JSON file. Export embeds images so SVG and HTML work outside Ash.'),
 						localize('sessions.design.toolsHelp', 'The floating toolbar at the bottom of the canvas selects tools and modes. Use arrow keys within each toolbar. Selection tools groups Select and Move canvas; Shape tools groups Rectangle and Ellipse. Each group remembers its last tool. Use the dropdown arrow or Up/Down to open its menu; Escape returns focus to the trigger. Select chooses objects; Move canvas pans without moving objects. The mode icons switch the current design tab. Hold Ctrl and scroll, or use Plus and Minus, to zoom. Select Rectangle or Ellipse and drag to draw. Select Text and click to place text. In Design mode, Pen places anchors; drag an anchor to create curve handles and press Enter to finish. In Draw mode, Pen draws a freehand stroke. Escape finishes a pen path or cancels another drawing.') + canvasModeHelp(),

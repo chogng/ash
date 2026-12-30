@@ -1,14 +1,15 @@
+import type { SheetEditorWidget } from './sheetEditorWidget.js';
+import { INotificationService } from '../../../../platform/notification/common/notification.js';
+import { ArtifactMenuInput, artifactMenuPresentation } from '../../artifact/browser/artifactContextMenu.js';
 import { localize } from '../../../../nls.js';
-import { type DropdownOption, maxDropdownOptions, validOptionName, type SheetDropdown, type DropdownError, dropdownValues, joinDropdownValues, dropdownProblem } from '../common/sheetDropdowns.js';
-import { sheetAccentColors, pickSheetColor } from './sheetColorMenu.js';
+import { createDropdown, editDropdown, type DropdownOption, maxDropdownOptions, validOptionName, type SheetDropdown, type DropdownError, dropdownValues, joinDropdownValues, dropdownProblem } from '../common/sheetDropdowns.js';
+import { sheetAccentColors, pickSheetColor, sheetMenuOptions } from './sheetMenu.js';
 import { MenuActionViewItem } from '../../../../base/browser/ui/menu/menu.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { Event } from '../../../../base/common/event.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { observableValue } from '../../../../base/common/observable.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import { artifactMenuPresentation } from '../../artifact/browser/artifactContextMenu.js';
-import { SheetMenuInput, SheetMenuInputItem, sheetMenuOptions } from './sheetMenu.js';
 import { dropdownLabel, invalidRange } from './sheetLabels.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
@@ -20,7 +21,7 @@ import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { type SheetRange, parseSheetRange } from '../common/sheetRanges.js';
+import { cellName, type SheetRange, parseSheetRange } from '../common/sheetCells.js';
 import type { Worksheet } from '../common/worksheet.js';
 import { sheetRangeInput, sheetSelect, showSheetDialog } from './sheetForm.js';
 
@@ -30,7 +31,7 @@ const removeDropdown = localize({ bundle: 'ash.artifacts', key: 'sheetDropdownRe
 const presetsLabel = localize({ bundle: 'ash.artifacts', key: 'sheetDropdownPresets' }, 'Presets');
 const optionName = localize({ bundle: 'ash.artifacts', key: 'sheetDropdownName' }, 'Option name');
 
-export const dropdownErrors: Record<DropdownError, string> = {
+const dropdownErrors: Record<DropdownError, string> = {
 	conflict: localize({ bundle: 'ash.artifacts', key: 'sheetDropdownConflict' }, 'This range overlaps another dropdown. Choose a different range.'),
 	formula: localize({ bundle: 'ash.artifacts', key: 'sheetDropdownFormula' }, 'Choose cells without formulas.'),
 	limit: localize({ bundle: 'ash.artifacts', key: 'sheetDropdownLimit' }, 'A dropdown can have up to 100 options.'),
@@ -45,7 +46,7 @@ const dropdownColors = [
 	...sheetAccentColors,
 ];
 
-export const dropdownPresets: readonly { label: string; options: DropdownOption[]; }[] = [
+const dropdownPresets: readonly { label: string; options: DropdownOption[]; }[] = [
 	{
 		label: localize({ bundle: 'ash.artifacts', key: 'sheetDropdownStatus' }, 'Status'),
 		options: [
@@ -92,15 +93,10 @@ export const dropdownPresets: readonly { label: string; options: DropdownOption[
 	},
 ];
 
-export interface DropdownActions {
-	edit(add: boolean): void;
-	remove(): void;
-}
-
-export function dropdownCommands(actions: DropdownActions): IAction[] {
+export function dropdownCommands(editor: SheetEditorWidget): IAction[] {
 	return [
-		{ id: 'sheet.dropdown.edit', label: editOptions, icon: Lxicon.settings, tooltip: '', enabled: true, run: () => actions.edit(false) },
-		{ id: 'sheet.dropdown.remove', label: removeDropdown, icon: Lxicon.trash, tooltip: '', enabled: true, run: () => actions.remove() },
+		{ id: 'sheet.dropdown.edit', label: editOptions, icon: Lxicon.settings, tooltip: '', enabled: true, run: () => editor.editDropdownList(false) },
+		{ id: 'sheet.dropdown.remove', label: removeDropdown, icon: Lxicon.trash, tooltip: '', enabled: true, run: () => editor.removeDropdown() },
 	];
 }
 
@@ -108,13 +104,37 @@ class MultipleChoiceItem extends MenuActionViewItem {
 	override runAction(): void { this.action.run(); }
 }
 
-export function showDropdown(menus: IContextMenuService, anchor: HTMLTextAreaElement, address: string,
-	list: SheetDropdown, raw: string, actions: DropdownActions & {
-		choose(value: string, option?: DropdownOption): void;
-		preset(options: readonly DropdownOption[]): void;
-	},
-): void {
-	const selected = observableValue(list, dropdownValues(list, raw));
+export function showDropdown(editor: SheetEditorWidget, accessor: ServicesAccessor): void {
+	if (editor.selectionProtected) return;
+	const { source } = editor;
+	if (!editor.currentDropdown) {
+		const next = createDropdown(source.sheet, editor.range, dropdownPresets.map(preset => preset.options));
+		if (typeof next === 'string') {
+			accessor.get(INotificationService).warn(dropdownErrors[next]);
+			return;
+		}
+		editor.change(() => source.replaceSheet(editDropdown(source.sheet, undefined, next)));
+	}
+	const list = editor.currentDropdown;
+	if (!list) return;
+	const cell = editor.activeCell.get();
+	if (list.header && list.range.top === cell.row) {
+		void editor.editDropdownList(false);
+		return;
+	}
+	const anchor = editor.grid.activeInput;
+	if (!anchor) return;
+	const current = () => !editor.isDisposed && editor.currentDropdown === list && editor.activeCell.get() === cell;
+	const choose = (value: string, option?: DropdownOption) => {
+		if (!current()) return;
+		if (option) {
+			if (!editor.canEditRange(list.range)) return;
+			const next = { ...list, options: [...list.options, option] };
+			editor.change(() => source.replaceSheet(editDropdown(source.sheet, list, next, undefined, { cell, value })));
+		} else if (value !== editor.raw) editor.change(() => source.setCell(cell.row, cell.column, value));
+		if (!list.multiple || option) anchor.focus({ preventScroll: true });
+	};
+	const selected = observableValue(list, dropdownValues(list, editor.raw));
 	const options: IAction[] = list.options.map(({ label, color }, index) => ({
 		id: 'sheet.dropdown.option.' + index, label, icon: Lxicon.circleFilled, iconColor: color, tooltip: '', enabled: true,
 		get checked() { return selected.get().includes(label); },
@@ -123,41 +143,44 @@ export function showDropdown(menus: IContextMenuService, anchor: HTMLTextAreaEle
 			const previous = selected.get();
 			const next = list.multiple ? previous.includes(label) ? previous.filter(item => item !== label) : [...previous, label] : [label];
 			selected.set(next);
-			actions.choose(joinDropdownValues(next));
+			choose(joinDropdownValues(next));
 		},
 	}));
 	const presets = new SubmenuAction('sheet.dropdown.presets', presetsLabel, dropdownPresets.map((preset, index) => ({
 		id: 'sheet.dropdown.preset.' + index, label: preset.label, tooltip: '', enabled: true,
 		checked: list.options.length === preset.options.length && list.options.every((option, i) => option.label === preset.options[i].label && option.color === preset.options[i].color),
-		run: () => actions.preset(preset.options),
+		run: () => {
+			if (!current() || !editor.canEditRange(list.range)) return;
+			editor.change(() => source.replaceSheet(editDropdown(source.sheet, list, { ...list, options: preset.options })));
+			editor.runGridCommand('sheet.dropdown');
+		},
 	})), Lxicon.listUnordered);
 	const canAdd = list.options.length < maxDropdownOptions;
 	const root: IAction[] = [
 		...options, new Separator(),
-		{ id: 'sheet.dropdown.add', label: addOption, icon: Lxicon.addLarge, tooltip: '', enabled: canAdd, run: () => actions.edit(true) },
-		presets, ...dropdownCommands(actions),
+		{ id: 'sheet.dropdown.add', label: addOption, icon: Lxicon.addLarge, tooltip: '', enabled: canAdd, run: () => editor.editDropdownList(true) },
+		presets, ...dropdownCommands(editor),
 	];
-	const search = new SheetMenuInput('sheet.dropdown.search',
+	const search = new ArtifactMenuInput('sheet.dropdown.search',
 		localize({ bundle: 'ash.artifacts', key: 'sheetDropdownSearch' }, 'Find or add an option'), query => {
 			if (!query) return root;
 			const matches = options.filter(item => item.label.toLowerCase().includes(query.toLowerCase()));
 			if (canAdd && validOptionName(query) && !matches.some(item => item.label.toLowerCase() === query.toLowerCase())) {
 				matches.push({
 					id: 'sheet.dropdown.create', label: localize({ bundle: 'ash.artifacts', key: 'sheetDropdownCreate' }, 'Add “{0}”', query),
-					icon: Lxicon.addLarge, tooltip: '', enabled: true, run: () => actions.choose(list.multiple ? joinDropdownValues([...selected.get(), query]) : query,
+					icon: Lxicon.addLarge, tooltip: '', enabled: true, run: () => choose(list.multiple ? joinDropdownValues([...selected.get(), query]) : query,
 						{ label: query, color: dropdownColors[list.options.length % dropdownColors.length].text }),
 				});
 			}
 			return matches.length ? matches : [{ id: 'sheet.dropdown.noMatch', label: localize({ bundle: 'ash.artifacts', key: 'sheetDropdownNone' }, 'No matching options'), tooltip: '', enabled: false, run: () => { } }];
 		});
-	menus.showContextMenu({
+	accessor.get(IContextMenuService).showContextMenu({
 		getAnchor: () => anchor.parentElement ?? anchor,
 		menuTarget: { element: anchor, getExpandedTrigger: () => anchor },
-		ariaLabel: localize({ bundle: 'ash.artifacts', key: 'sheetDropdownOptions' }, 'Options for {0}', address),
+		ariaLabel: localize({ bundle: 'ash.artifacts', key: 'sheetDropdownOptions' }, 'Options for {0}', cellName(cell)),
 		...artifactMenuPresentation(sheetMenuOptions, {
 			getMenuClassName: () => 'ash-sheet-dropdown-menu',
 			getActionViewItem: (action, view) => {
-				if (action === search) return new SheetMenuInputItem(search, view);
 				if (list.multiple && options.includes(action)) return new MultipleChoiceItem(action, view);
 				return undefined;
 			},

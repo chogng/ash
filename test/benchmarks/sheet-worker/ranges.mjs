@@ -1,4 +1,4 @@
-import { cellAddress } from '../../../src/ash/sessions/contrib/sheets/common/sheetDependencies.ts';
+import { cellAddress } from '../../../src/ash/sessions/contrib/sheets/common/sheetCells.ts';
 import { displayScalar } from '../../../src/ash/sessions/contrib/sheets/common/sheetFormula.ts';
 
 export function rangeFixture(count, scenario) {

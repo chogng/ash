@@ -15,7 +15,6 @@ import { EditorFooterControl } from '../../../../workbench/browser/parts/editor/
 import { appendArtifactToChatDraft } from '../../artifact/browser/artifactConversationActions.js';
 import { ArtifactContextMenu } from '../../artifact/browser/artifactContextMenu.js';
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import { CanvasMediaPreview, type CanvasImageSource } from '../../canvasEditor/browser/rendering/canvasMedia.js';
 import { getCanvasRenderBounds } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
 import { CanvasEditorMode } from '../../canvasEditor/common/canvasKinds.js';
 import { type CanvasShape, minSceneDuration, shapeCommentThread } from '../../canvasEditor/common/model/canvasDocument.js';
@@ -41,14 +40,12 @@ export class MotionEditor extends DesignMotionWidget {
 	private readonly panel: MotionInspector;
 	private readonly filmstrip: MotionStrip;
 	private readonly starter = this._register(new MutableDisposable<MotionStarter>());
-	private readonly media = this._register(new CanvasMediaPreview());
 	private readonly renderer = this._register(new MutableDisposable<MotionRenderer>());
 	private readonly contextMenu: ArtifactContextMenu;
 	private readonly edits: MotionCommands;
 	private readonly playback: MotionPlaybackToolbar;
 	private readonly back: Button;
 	private readonly preview: HTMLElement;
-	private images: ReadonlyMap<string, CanvasImageSource> = new Map();
 	private film = new MotionTimeline([]);
 	private cursor = 0;
 	private active = false;
@@ -187,8 +184,8 @@ export class MotionEditor extends DesignMotionWidget {
 
 	override setActive(active: boolean): void {
 		this.active = active;
-		this.viewGeneration++;
 		if (!active) {
+			this.viewGeneration++;
 			this.pause();
 			this.contextMenu.hide();
 			this.playback.hideDropdown();
@@ -226,9 +223,7 @@ export class MotionEditor extends DesignMotionWidget {
 
 	private renderFilm(): void {
 		const { workingCopy, ownerDocument } = this.context;
-		const snapshot = workingCopy.model.value;
-		this.images = this.media.getSources(snapshot, version => workingCopy.readMedia(version));
-		this.filmstrip.update(this.film, this.images);
+		this.filmstrip.update(this.film, this.context.imageSources);
 		this.playback.duration = this.film.duration;
 		this.lastShot = undefined;
 		this.renderer.clear();
@@ -272,7 +267,7 @@ export class MotionEditor extends DesignMotionWidget {
 		if (!pos || !this.active || this.editing) return;
 		const { shot, sourceTime } = pos;
 		if (this.renderer.value?.frame !== shot.frame) {
-			const renderer = this.renderer.value = new MotionRenderer(this.context.ownerDocument, shot.frame, this.film, this.images);
+			const renderer = this.renderer.value = new MotionRenderer(this.context.ownerDocument, shot.frame, this.film, this.context.imageSources);
 			if (this.previewTime === undefined) renderer.attachVideos(this.context.workingCopy, 'preview');
 			this.stageContent.replaceChildren(renderer.element);
 		}
@@ -428,11 +423,8 @@ export class MotionEditor extends DesignMotionWidget {
 		if (!shot) return;
 		const generation = this.viewGeneration;
 		const text = this.describeShot(shot);
-		const copy = this.context.workingCopy;
 		const current = () => !this.isDisposed && this.active && this.current === shot && this.viewGeneration === generation;
-		void this.services.invokeFunction(appendArtifactToChatDraft, text + '\n', current, {
-			kind: 'motion', documentId: copy.model.value.documentId, resource: copy.resource,
-		}).catch(onUnexpectedError);
+		void this.services.invokeFunction(appendArtifactToChatDraft, text + '\n', current).catch(onUnexpectedError);
 	}
 
 	private keyDown(event: KeyboardEvent): void {

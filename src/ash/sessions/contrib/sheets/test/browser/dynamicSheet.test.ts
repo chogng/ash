@@ -3,7 +3,7 @@ import { test } from 'mocha';
 import { dynamicSnapshot, sliderRange } from '../../common/dynamicSheet.js';
 import { SheetCalculation } from '../../common/sheetFormula.js';
 import { createWorksheet, isWorkbook, worksheetEdits } from '../../common/worksheet.js';
-import { parseSheetRange } from '../../common/sheetRanges.js';
+import { parseSheetRange } from '../../common/sheetCells.js';
 import { WorkbookModel } from '../../common/workbookModel.js';
 
 test('Dynamic sheets relocate local formulas and freeze references outside the selection', () => {

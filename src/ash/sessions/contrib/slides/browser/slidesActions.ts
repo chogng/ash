@@ -1,5 +1,4 @@
 import { logicalKey, physicalKey, type KeybindingChord } from '../../../../base/common/keybindings.js';
-import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { type IAction2Options, type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
@@ -60,19 +59,13 @@ async function insertArtifact(workspace: SlidesWorkspace, accessor: ServicesAcce
 		...copies.managedDocuments.filter(copy => !copy.artifactKind && copy.model.value.shapes.length),
 		...artifacts.filter(entry => entry.hasContent),
 	].filter(item => item.resource.toString() !== current);
-	using store = new DisposableStore();
-	const picker = store.add(input.createQuickPick<{ label: string; index: number; }>());
-	picker.items = documents.map((copy, index) => ({ label: copy.name, index }));
-	picker.placeholder = picker.ariaLabel = documents.length
-		? localize('sessions.artifacts.slides.pickArtifact', 'Insert a snapshot of a canvas artifact')
-		: localize('sessions.artifacts.slides.noArtifacts', 'No other canvas artifacts have content yet.');
-	const picked = await new Promise<number | undefined>(resolve => {
-		store.add(picker.onDidAccept(() => { resolve((picker.selectedItems[0] ?? picker.activeItems[0])?.index); picker.hide(); }));
-		store.add(picker.onDidHide(() => resolve(undefined)));
-		picker.show();
+	const picked = await input.pick(documents.map(({ name, resource }) => ({ label: name, resource })), {
+		placeHolder: documents.length
+			? localize('sessions.artifacts.slides.pickArtifact', 'Insert a snapshot of a canvas artifact')
+			: localize('sessions.artifacts.slides.noArtifacts', 'No other canvas artifacts have content yet.'),
 	});
-	if (picked !== undefined && !workspace.isDisposed && workspace.pages.selectedFrame === target) {
-		using reference = await copies.acquire(documents[picked].resource);
+	if (picked && !workspace.isDisposed && workspace.pages.selectedFrame === target) {
+		using reference = await copies.acquire(picked.resource);
 		if (reference && !workspace.isDisposed && workspace.pages.selectedFrame === target && workspace.tools.enabled) {
 			await workspace.tools.insertSnapshot(reference.object);
 		}
@@ -159,7 +152,7 @@ for (const id of ['cut', 'copy', 'paste', 'replace', 'duplicate', 'lock', 'unloc
 registerCanvasObjectAction({
 	id: 'sessions.artifacts.slides.fillPlaceholder', title: localize('sessions.design.importImage', 'Import image'), icon: Lxicon.image,
 	group: 'navigation_1', order: 0, contextMenu: { group: 'navigation', order: 0 }, when: ContextKeyExpr.and(canvasObjectWorkspace.isEqualTo('slides'), canvasObjectType.isEqualTo('placeholder')),
-}, (bar, [shape]) => bar.replaceImage(shape));
+}, (editor, [shape]) => editor.replaceImage(shape));
 
 export const slidesExportFormats: readonly CanvasPageExportFormat[] = ([
 	{ extension: 'pptx', title: localize2('sessions.artifacts.slides.exportPptx', 'Export PPTX') },

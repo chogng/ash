@@ -15,7 +15,6 @@ import { EditorPanes, registerEditorPane } from '../../../../workbench/browser/e
 import { EditorPane, EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
 import { getBuiltinFileIcon } from '../../../../workbench/common/fileIcons.js';
-import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { IAgentWindowService, type IAgentWindowEntry } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { libraryAssetEditorId as assetEditorId, libraryAssetScheme as scheme, registerArtifactEditorRestorer } from '../../../common/artifactEditors.js';
 import { libraryEditorEntry } from '../../library/browser/library.js';
@@ -157,7 +156,6 @@ class AssetEditor extends EditorPane {
 		@IStorageService storage: IStorageService,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IAssetLibraryService private readonly library: IAssetLibraryService,
-		@IEditorService private readonly editors: IEditorService,
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super(assetEditorId, theme, storage);
@@ -198,7 +196,7 @@ class AssetEditor extends EditorPane {
 			const navigate = async (nextId: string) => {
 				const next = await this.library.getAsset(nextId);
 				if (!signal.aborted && this.isVisible() && this.group && next?.kind === 'image') {
-					await this.editors.openEditor(new AssetInput(next, imageIds), { pinned: true }, { groupId: this.group.id });
+					await this.instantiation.invokeFunction(openLibraryAsset, next, imageIds, signal);
 				}
 			};
 			const preview = this.content.add(this.instantiation.createInstance(AssetImagePreview, root, asset, imageIds, navigate));

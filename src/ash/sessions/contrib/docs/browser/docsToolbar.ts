@@ -1,4 +1,3 @@
-import { docsChatTarget } from './documentActions.js';
 import { artifactEmailLinkProvider, ArtifactLinkTargetRegistry } from '../../artifact/common/artifactLinkTargets.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactLinkProperties } from '../../artifact/browser/artifactProperties.js';
@@ -519,7 +518,6 @@ export class DocsToolbar extends Disposable {
 		const prompt = localize({ bundle: 'ash.docs', key: 'askPrompt' }, 'Help with this document: {0}\n\n{1}\n\nRequest: ', this.getTitle(), content);
 		const copy = this.editor.workingCopy;
 		await this.instantiation.invokeFunction(appendArtifactToChatDraft, prompt,
-			() => !this.isDisposed && !widget.isDisposed && widget === this.editor.getControl() && copy === this.editor.workingCopy,
-			copy && docsChatTarget(this.instantiation, copy.resource));
+			() => !this.isDisposed && !widget.isDisposed && widget === this.editor.getControl() && copy === this.editor.workingCopy);
 	}
 }

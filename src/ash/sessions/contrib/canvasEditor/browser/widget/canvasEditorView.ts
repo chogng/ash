@@ -8,7 +8,7 @@ import { IThemeService } from '../../../../../platform/theme/common/themeService
 import type { CanvasViewport, CanvasFrame, CanvasPoint, CanvasBounds } from '../../common/canvasGeometry.js';
 import { getCanvasPaint } from '../../common/model/canvasPaint.js';
 import { canvasEffects } from '../../common/model/canvasEffects.js';
-import { canvasWidthLocation } from '../../common/model/canvasVariableWidth.js';
+import { canvasWidthLocation } from '../../common/model/canvasVectorStroke.js';
 import { canvasPathEditingContours } from '../../common/model/canvasVector.js';
 import './canvasEditorView.css';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';

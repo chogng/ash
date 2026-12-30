@@ -1,6 +1,5 @@
-import { formulaReference, isNumeric, type CellAddress } from './sheetCells.js';
-import { replaceFormulaNames, SheetCalculation, translateFormula } from './sheetFormula.js';
-import { type SheetRange, cellName, parseAddress, rangeLabel } from './sheetRanges.js';
+import { containsCell, formulaReference, isNumeric, type CellAddress, type SheetRange, cellName, parseAddress, rangeLabel } from './sheetCells.js';
+import { replaceFormulaNames, SheetCalculation, type SheetValues, translateFormula } from './sheetFormula.js';
 import { createWorksheet, type Worksheet } from './worksheet.js';
 
 export function isResult(sheet: Worksheet, at: CellAddress): boolean {
@@ -8,10 +7,9 @@ export function isResult(sheet: Worksheet, at: CellAddress): boolean {
 }
 
 /** Keep formulas local to the snapshot. References outside the selection become their calculated result. */
-export function dynamicSnapshot(source: Worksheet, area: SheetRange, focus: CellAddress, name: string): Worksheet {
+export function dynamicSnapshot(source: Worksheet, area: SheetRange, focus: CellAddress, name: string, calculation: SheetValues = SheetCalculation.forSheet(source)): Worksheet {
 	const { top, left, bottom, right } = area;
-	const inside = ({ row, column }: CellAddress) => row >= top && row <= bottom && column >= left && column <= right;
-	const calculation = SheetCalculation.forSheet(source);
+	const inside = ({ row, column }: CellAddress) => containsCell(area, row, column);
 	const sheet = createWorksheet([], name);
 	const names = new Map(source.namedRanges?.map(item => [item.name.toUpperCase(), rangeLabel(item.range)]));
 	const copied = source.namedRanges?.flatMap(({ name, range }) => {

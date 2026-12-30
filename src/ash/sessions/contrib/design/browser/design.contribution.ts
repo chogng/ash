@@ -20,8 +20,7 @@ import { registerCanvasFrameLinks } from '../../canvasEditor/browser/canvasFrame
 import { registerCanvasAskActions } from '../../canvasEditor/browser/controller/canvasAskActions.js';
 import { DesignWorkspace } from './designWorkspace.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
-import { openCanvasDocument } from '../../canvasEditor/browser/canvasEditorCommands.js';
-import { registerCanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
+import { openCanvasDocument, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasEditorCommands.js';
 
 registerSingleton(IDesignSystemTools, DesignSystemTools, InstantiationType.Delayed);
 CommandsRegistry.register('sessions.design.extractSystem', accessor => extractDesignSystem(accessor.get(IInstantiationService)));

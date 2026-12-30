@@ -100,7 +100,7 @@ export function resolveDocsInput(storage: IStorageService, source: IResourceEdit
 	return { binding, editorInput };
 }
 
-export function docsChatTarget(accessor: ServicesAccessor, resource: URI) {
+function docsChatTarget(accessor: ServicesAccessor, resource: URI) {
 	const profile = accessor.getOptional(IUserDataProfileService)?.currentProfile.location;
 	const documentId = profile && managedArtifactId('docs', resource, profile);
 	return documentId ? { kind: 'docs' as const, resource, documentId } : undefined;

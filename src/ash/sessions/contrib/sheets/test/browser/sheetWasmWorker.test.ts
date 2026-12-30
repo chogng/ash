@@ -9,13 +9,12 @@ import { SheetBlock, SheetPaste } from '../../common/sheetFill.js';
 import { WorkbookModel } from '../../common/workbookModel.js';
 import { WorkbookJournal } from '../../common/workbookJournal.js';
 import { SheetResults, SheetWorkerClient } from '../../browser/sheetWorkerClient.js';
-import { cellKey } from '../../common/sheetDependencies.js';
+import { cellKey, parseSheetRange } from '../../common/sheetCells.js';
 import { SheetCalculation } from '../../common/sheetFormula.js';
 import { calculateFunction, calculationSignatures, canCalculate, type Argument, type Scalar } from '../../common/sheetFunctionRuntime.js';
 import { functionGroups } from '../../common/sheetFunctions.js';
 import { readSheetDelta, SheetPackets, type SheetUpdate } from '../../common/sheetPacket.js';
 import { createWorksheet, type Worksheet } from '../../common/worksheet.js';
-import { parseSheetRange } from '../../common/sheetRanges.js';
 
 async function loadCore() {
 	const url = pathToFileURL('.build/sheet-calc/web/ash_sheet_calc.js');

@@ -13,8 +13,7 @@ import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { ArtifactLinkTargetRegistry } from '../../artifact/common/artifactLinkTargets.js';
 import type { CanvasKind } from '../common/canvasKinds.js';
-import type { InteractionFrame } from '../common/model/canvasInteractions.js';
-import { canvasLinkFrames, frameHref, resolveCanvasPage } from '../common/model/canvasPageLinks.js';
+import { type InteractionFrame, canvasLinkFrames, frameHref, resolveCanvasPage } from '../common/model/canvasInteractions.js';
 import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 
 /** Frame selection and read-only presentation belong to one editor instance. */

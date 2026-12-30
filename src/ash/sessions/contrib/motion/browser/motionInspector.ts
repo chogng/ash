@@ -10,7 +10,7 @@ import { localize } from '../../../../nls.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import { createCanvasColorPicker } from '../../canvasEditor/browser/widget/canvasColorPicker.js';
+import { createCanvasColorPicker } from '../../canvasEditor/browser/properties/canvasPropertyFields.js';
 import { maxSceneDuration, minSceneDuration, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
 import { withCanvasPaintColor } from '../../canvasEditor/common/model/canvasPaint.js';

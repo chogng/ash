@@ -1,3 +1,12 @@
+import { ColorPicker, type ColorPickerInputOptions } from '../../../../../base/browser/ui/colorPicker/colorPicker.js';
+import { ContextViewFocusRestore, ContextViewHideReason } from '../../../../../base/browser/ui/contextview/contextview.js';
+import { Color } from '../../../../../base/common/color.js';
+import { AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
+import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
+import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
+import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
+import { localize } from '../../../../../nls.js';
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
 import { InputBox } from '../../../../../base/browser/ui/inputbox/inputbox.js';
@@ -5,6 +14,30 @@ import { SelectBox, type SelectOption } from '../../../../../base/browser/ui/sel
 import type { Icon } from '../../../../../base/common/icon.js';
 import type { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { defaultButtonStyles, defaultSelectBoxStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
+
+/** Supplies the canvas popup host and accessibility scope; all controls and color state belong to ColorPicker. */
+export function createCanvasColorPicker(instantiation: IInstantiationService, document: Document, labels: Omit<ColorPickerInputOptions, 'getPalettes' | 'popup'> & { readonly getDocumentColors?: () => readonly Color[]; }): ColorPicker {
+	return instantiation.invokeFunction(accessor => {
+		const contextViews = accessor.get(IContextViewService);
+		const contextKeys = accessor.get(IContextKeyService);
+		const configuration = accessor.get(IConfigurationService);
+		return new ColorPicker(document, 'input', {
+			...labels,
+			getPalettes: () => [{ label: localize('sessions.design.documentColors', 'Document colors'), colors: labels.getDocumentColors?.() ?? [] }],
+			popup: {
+				show: (anchor, panel, onHide) => contextViews.show({ anchor, content: panel, presentation: 'dialog', focusRestore: ContextViewFocusRestore.Previous, onHide: reason => onHide(reason === ContextViewHideReason.OutsidePointer) }),
+				hide: () => contextViews.hide(),
+				configure: panel => {
+					const scoped = contextKeys.createScoped(panel);
+					scoped.createKey('sessionsDesignColorPickerFocused', true);
+					const title = localize('colorPicker.title', 'Color picker');
+					panel.setAttribute('aria-label', configuration.getValue<boolean>(AccessibilityVerbositySettingId.DesignCanvas) ? `${title}. ${localize('sessions.design.colorHelpHint', 'Press Alt+F1 for color picker help.')}` : title);
+					return scoped;
+				},
+			},
+		});
+	});
+}
 
 /** Page properties use a shared label column and keep the full accessible name on each control. */
 export function propertyRow(parent: HTMLElement, label: string): HTMLElement {
@@ -42,7 +75,8 @@ export function setPropertySelection(select: SelectBox, options: readonly Select
 	if (select.value !== value) select.value = value;
 }
 
-type FieldChoices = readonly (readonly [string, string])[];
+type FieldChoices<T extends string> = readonly (readonly [T, string])[];
+type NumberOptions = { min?: number; max?: number; digits?: number; nudge?: boolean; integer?: boolean; enabled?: () => boolean; };
 
 /** Bind the inspector's native form rows to their current selection and the section's refresh cycle. */
 export function bindPropertyFields(store: DisposableStore, parent: HTMLElement, updates: (() => void)[], editable: () => boolean, refresh: () => void, layout: 'wide' | 'paired' = 'wide') {
@@ -54,17 +88,22 @@ export function bindPropertyFields(store: DisposableStore, parent: HTMLElement, 
 		parent.append(field);
 		return field;
 	};
-	const select = (label: string, choices: FieldChoices | (() => FieldChoices), value: () => string, change: (value: string) => void, visible = always, enabled = always) => {
+	const select = <T extends string>(label: string, choices: FieldChoices<T> | (() => FieldChoices<T>), value: () => string, change: (value: T) => void, visible = always, enabled = always) => {
 		const input = h(document, 'select', { attributes: { 'aria-label': label } });
 		const field = row(label, input);
-		const setOptions = (options: FieldChoices) => {
+		let current: FieldChoices<T> = [];
+		const setOptions = (options: FieldChoices<T>) => {
+			if (current === options) return;
+			current = options;
 			if (options.length === input.length && options.every(([id, text], i) => input.options[i].value === id && input.options[i].text === text)) return;
 			input.replaceChildren(...options.map(([value, text]) => h(document, 'option', { properties: { value } }, text)));
 		};
 		if (typeof choices !== 'function') setOptions(choices);
 		store.add(addDisposableListener(input, 'change', () => {
 			if (!editable() || !visible() || !enabled()) return;
-			change(input.value);
+			const option = current[input.selectedIndex];
+			if (!option) return;
+			change(option[0]);
 			refresh();
 		}));
 		updates.push(() => {
@@ -75,38 +114,63 @@ export function bindPropertyFields(store: DisposableStore, parent: HTMLElement, 
 		});
 		return input;
 	};
-	const number = (label: string, value: () => number | undefined, change: (value: number) => void, visible = always, options: { min?: number; max?: number; digits?: number; } = {}) => {
-		const { min, max, digits } = options;
+	// The label is one-based, the stored index is zero-based. Large paths keep their option list across edits.
+	const index = (label: string, count: () => number, value: () => number, change: (index: number) => void, enabled = always) => {
+		let items: FieldChoices<string> = [];
+		return select(label, () => {
+			const length = count();
+			if (items.length !== length) items = Array.from({ length }, (_, i) => [String(i), String(i + 1)]);
+			return items;
+		}, () => String(value()), next => change(Number(next)), always, enabled);
+	};
+	const optionalNumber = (label: string, value: () => number | undefined, change: (value: number | undefined) => void | string, visible = always, options: NumberOptions & { placeholder?: string; } = {}) => {
+		const { min, max, digits, placeholder, enabled = always } = options;
 		const precision = digits === undefined ? undefined : 10 ** digits;
-		const input = h(document, 'input', { properties: { type: 'number', step: 'any' }, attributes: { 'aria-label': label } });
+		const input = h(document, 'input', { properties: { type: 'number', step: options.integer ? '1' : 'any', required: placeholder === undefined }, attributes: { 'aria-label': label } });
 		if (min !== undefined) input.min = String(min);
 		if (max !== undefined) input.max = String(max);
+		if (placeholder !== undefined) input.placeholder = placeholder;
 		const field = row(label, input);
+		const resetError = () => { input.setCustomValidity(''); input.removeAttribute('aria-invalid'); };
 		const commit = () => {
-			if (!editable() || !visible()) return;
-			if (!input.checkValidity() || !Number.isFinite(input.valueAsNumber)) {
-				input.reportValidity();
-				return;
+			if (!editable() || !visible() || !enabled() || input.disabled) return;
+			resetError();
+			if (input.checkValidity()) {
+				const error = change(input.value === '' ? undefined : input.valueAsNumber);
+				if (typeof error !== 'string') { refresh(); return; }
+				input.setCustomValidity(error);
 			}
-			change(input.valueAsNumber);
-			refresh();
+			input.setAttribute('aria-invalid', 'true');
+			input.reportValidity();
 		};
+		store.add(addDisposableListener(input, 'input', resetError));
 		store.add(addDisposableListener(input, 'change', commit));
 		store.add(addDisposableListener(input, 'keydown', event => {
-			if (event.key === 'Enter' && !event.isComposing) {
+			if (event.isComposing) return;
+			if (event.key === 'Enter') {
 				commit();
 				event.preventDefault();
+			} else if (options.nudge && (event.key === 'ArrowUp' || event.key === 'ArrowDown') && editable() && visible()) {
+				const current = Number.isFinite(input.valueAsNumber) ? input.valueAsNumber : value() ?? 0;
+				const next = current + (event.key === 'ArrowUp' ? 1 : -1) * (event.shiftKey ? 10 : 1);
+				input.value = String(Math.max(min ?? -Infinity, Math.min(max ?? Infinity, next)));
+				commit();
+				event.preventDefault();
+				event.stopPropagation();
 			}
 		}));
 		updates.push(() => {
 			field.hidden = !visible();
-			input.disabled = !editable();
+			input.disabled = !editable() || !enabled();
 			if (document.activeElement === input) return;
+			resetError();
 			const next = value();
 			input.value = next === undefined ? '' : String(precision ? Math.round(next * precision) / precision : next);
 		});
 		return input;
 	};
+	const number = (label: string, value: () => number | undefined, change: (value: number) => void | string, visible = always, options: NumberOptions = {}) =>
+		optionalNumber(label, value, next => next === undefined ? undefined : change(next), visible, options);
 	const checkbox = (label: string, value: () => boolean, change: (value: boolean) => void, visible = always, enabled = always) => {
 		const input = h(document, 'input', { properties: { type: 'checkbox' }, attributes: { 'aria-label': label } });
 		const field = row(label, input);
@@ -120,6 +184,7 @@ export function bindPropertyFields(store: DisposableStore, parent: HTMLElement, 
 			input.disabled = !editable() || !enabled();
 			input.checked = value();
 		});
+		return input;
 	};
 	const action = (label: string, run: () => void, enabled: () => boolean, visible = always, pressed?: () => boolean) => {
 		const button = store.add(new Button(parent, {
@@ -136,5 +201,20 @@ export function bindPropertyFields(store: DisposableStore, parent: HTMLElement, 
 			if (pressed) button.element.setAttribute('aria-pressed', String(pressed()));
 		});
 	};
-	return { select, number, checkbox, action };
+	const color = (services: IInstantiationService, labels: { value: string; opacity: string; color?: string; },
+		read: () => { value: string; id: string; } | undefined, change: (hex: string) => void, enabled = always) => {
+		const picker = store.add(createCanvasColorPicker(services, document, { color: labels.value, ...labels }));
+		picker.domNode.classList.add('ash-design-property-wide');
+		parent.append(picker.domNode);
+		store.add(picker.onDidCommitColor(value => {
+			if (editable() && enabled()) change(Color.Format.CSS.formatHexA(value, true));
+		}));
+		updates.push(() => {
+			const current = read();
+			picker.domNode.hidden = !current;
+			picker.enabled = !!current && editable() && enabled();
+			picker.setColor(Color.Format.CSS.parseHex(current?.value ?? '#000000')!, current?.id);
+		});
+	};
+	return { select, index, number, optionalNumber, checkbox, action, color };
 }

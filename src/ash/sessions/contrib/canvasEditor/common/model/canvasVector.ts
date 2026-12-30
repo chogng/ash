@@ -1,4 +1,5 @@
-import { splitCubicBezier, cubicBezierPoint, type CanvasPoint } from '../canvasGeometry.js';
+import { WeakCachedFunction } from '../../../../../base/common/cache.js';
+import { canvasPointBounds, splitCubicBezier, cubicBezierPoint, type CanvasPoint } from '../canvasGeometry.js';
 import { canvasNetworkContours, canvasNetworkNodes, canvasNetworkFillContours, canvasNetworkStrokeContours } from './canvasVectorNetwork.js';
 import type { CanvasPathNode, CanvasShape } from './canvasDocument.js';
 
@@ -14,17 +15,25 @@ export type CanvasPath = Extract<CanvasShape, { kind: 'path'; }>;
 export function canvasPathContours(path: CanvasPath): readonly CanvasPathContour[] {
 	return path.network ? canvasNetworkContours(path.network) : [{ nodes: path.nodes, closed: path.closed }, ...(path.subpaths ?? [])];
 }
+export function canvasNodeOffset(path: CanvasPath, contour: number): number {
+	if (path.network || !contour) return 0;
+	return canvasPathContours(path).slice(0, contour).reduce((sum, item) => sum + item.nodes.length, 0);
+}
+
+const editingContours = new WeakCachedFunction((path: CanvasPath) =>
+	path.network ? [{ nodes: canvasNetworkNodes(path.network), closed: false }] : canvasPathContours(path));
 export function canvasPathEditingContours(path: CanvasPath): readonly CanvasPathContour[] {
-	return path.network ? [{ nodes: canvasNetworkNodes(path.network), closed: false }] : canvasPathContours(path);
+	return editingContours.get(path);
 }
 export function canvasPathFillContours(path: CanvasPath): readonly CanvasPathContour[] {
-	return roundCanvasVectorCorners(path.network ? canvasNetworkFillContours(path.network) : canvasPathContours(path).filter(contour => contour.closed), path.width, path.height, path.cornerSmoothing);
+	return path.network
+		? roundCanvasVectorCorners(canvasNetworkFillContours(path.network), path.width, path.height, path.cornerSmoothing)
+		: canvasPathStrokeContours(path).filter(contour => contour.closed);
 }
-const strokeContoursCache = new WeakMap<CanvasPath, readonly CanvasPathContour[]>();
+const strokeContours = new WeakCachedFunction((path: CanvasPath) => roundCanvasVectorCorners(
+	path.network ? canvasNetworkStrokeContours(path.network) : canvasPathContours(path), path.width, path.height, path.cornerSmoothing));
 export function canvasPathStrokeContours(path: CanvasPath): readonly CanvasPathContour[] {
-	let contours = strokeContoursCache.get(path);
-	if (!contours) { contours = roundCanvasVectorCorners(path.network ? canvasNetworkStrokeContours(path.network) : canvasPathContours(path), path.width, path.height, path.cornerSmoothing); strokeContoursCache.set(path, contours); }
-	return contours;
+	return strokeContours.get(path);
 }
 export function withCanvasPathContours(path: CanvasPath, contours: readonly CanvasPathContour[]): CanvasPath {
 	const { network: _network, ...rest } = path;
@@ -32,11 +41,33 @@ export function withCanvasPathContours(path: CanvasPath, contours: readonly Canv
 	return { ...rest, fill, nodes: contours[0]?.nodes ?? [], closed: contours[0]?.closed ?? false, subpaths: contours.slice(1).map(contour => fill !== path.fill && !contour.fill ? { ...contour, fill: path.fill } : contour) };
 }
 
+export function canvasControlPoints(nodes: readonly (CanvasPoint | CanvasPathNode)[]): CanvasPoint[] {
+	const points: CanvasPoint[] = [];
+	for (const node of nodes) {
+		points.push(node);
+		if ('incoming' in node) points.push(node.incoming, node.outgoing);
+	}
+	return points;
+}
+
+/** Normalize pen handles, freehand samples and connector routes into a local path frame. */
+export function canvasPathGeometry(points: readonly (CanvasPoint | CanvasPathNode)[], start?: CanvasPathNode['endpoint'], end?: CanvasPathNode['endpoint']) {
+	const { x, y, width, height } = canvasPointBounds(canvasControlPoints(points), 1);
+	const normalize = (point: CanvasPoint) => ({ x: (point.x - x) / width, y: (point.y - y) / height });
+	const nodes = points.map((point, index): CanvasPathNode => {
+		const anchor = normalize(point);
+		if ('incoming' in point) return { ...point, ...anchor, incoming: normalize(point.incoming), outgoing: normalize(point.outgoing) };
+		const endpoint = index === 0 ? start : index === points.length - 1 ? end : undefined;
+		return { ...anchor, incoming: anchor, outgoing: anchor, ...(endpoint ? { endpoint } : {}) };
+	});
+	return { x, y, width, height, rotation: 0, nodes };
+}
+
 /** Reframe baked geometry without moving it on the canvas, including rotated layers and Bézier extrema. */
 export function fitCanvasPathBounds(path: CanvasPath): CanvasPath {
 	const contours = canvasPathContours(path), points: CanvasPoint[] = [];
 	for (const contour of contours) {
-		points.push(...contour.nodes);
+		for (const node of contour.nodes) points.push(node);
 		for (let i = 0; i < contour.nodes.length - (contour.closed ? 0 : 1); i++) {
 			const a = contour.nodes[i], b = contour.nodes[(i + 1) % contour.nodes.length];
 			for (const key of ['x', 'y'] as const) {
@@ -48,9 +79,9 @@ export function fitCanvasPathBounds(path: CanvasPath): CanvasPath {
 		}
 	}
 	if (!points.length) { return path; }
-	let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-	for (const point of points) { left = Math.min(left, point.x * path.width); top = Math.min(top, point.y * path.height); right = Math.max(right, point.x * path.width); bottom = Math.max(bottom, point.y * path.height); }
-	const width = Math.max(1e-6, right - left), height = Math.max(1e-6, bottom - top), angle = path.rotation * Math.PI / 180;
+	const bounds = canvasPointBounds(points);
+	const left = bounds.x * path.width, top = bounds.y * path.height;
+	const width = Math.max(1e-6, bounds.width * path.width), height = Math.max(1e-6, bounds.height * path.height), angle = path.rotation * Math.PI / 180;
 	const dx = left + width / 2 - path.width / 2, dy = top + height / 2 - path.height / 2;
 	const point = (p: CanvasPoint) => ({ x: (p.x * path.width - left) / width, y: (p.y * path.height - top) / height });
 	return withCanvasPathContours({ ...path, ...(path.widthPoints ? { widthPoints: path.widthPoints.map(point => ({ ...point })) } : {}), x: path.x + path.width / 2 + dx * Math.cos(angle) - dy * Math.sin(angle) - width / 2, y: path.y + path.height / 2 + dx * Math.sin(angle) + dy * Math.cos(angle) - height / 2, width, height }, contours.map(contour => ({ ...contour, nodes: contour.nodes.map(node => ({ ...node, ...point(node), incoming: point(node.incoming), outgoing: point(node.outgoing) })) })));

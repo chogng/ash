@@ -1,14 +1,15 @@
-import { canvasLinkHref, frameIdFromHref, isRelativePage, type RelativePage } from './canvasPageLinks.js';
+import { isCanvasOption, flattenCanvasShapes, getCanvasShapePath, mapCanvasShapes } from './canvasShapes.js';
+import { isFiniteNumber } from '../../../../../base/common/numbers.js';
+import { isUUID } from '../../../../../base/common/uuid.js';
+import { isArtifactWebLink } from '../../../artifact/common/artifactWebLink.js';
+import type { CanvasShape, CanvasShapeGeometry } from './canvasDocument.js';
 import { isCanvasColor } from './canvasPaint.js';
 import { findLast } from '../../../../../base/common/arraysFind.js';
 import { isRecord } from '../../../../../base/common/types.js';
-import { isUUID } from '../../../../../base/common/uuid.js';
-import { getCanvasResourceCatalog, type CanvasResources, type CanvasVariable, type CanvasVariableType } from './canvasResources.js';
+import type { CanvasVariable, CanvasVariableType } from './canvasResources.js';
 import { localize } from '../../../../../nls.js';
-import type { CanvasShape, CanvasShapeGeometry } from './canvasDocument.js';
-import { flattenCanvasShapes, getCanvasShapePath, mapCanvasShapes } from './canvasShapes.js';
 
-export const maxCanvasInteractions = 100;
+const maxCanvasInteractions = 100;
 export type InteractionTrigger = 'click' | 'hover' | 'press' | 'drag' | 'enter' | 'leave' | 'down' | 'up' | 'key' | 'delay';
 export type InteractionAction = 'navigate' | 'back' | 'overlay' | 'swap' | 'close' | 'url' | 'changeTo' | 'setVariable' | 'setMode' | 'conditional' | 'scrollTo';
 export interface InteractionTransition {
@@ -74,6 +75,63 @@ export function interactionVariants(shapes: readonly CanvasShape[], id: string):
 /** Scroll actions stay within one screen, or within their reusable component definition. */
 export function interactionScrollScope(shapes: readonly CanvasShape[], id: string): InteractionFrame | undefined { return interactionOwner(shapes, id) ?? interactionComponent(shapes, id); }
 
+export const relativePages = ['next', 'previous', 'first', 'last'] as const;
+export type RelativePage = typeof relativePages[number];
+
+function isRelativePage(value: unknown): value is RelativePage {
+	return relativePages.some(page => page === value);
+}
+
+export function frameHref(id: string): string { return '#frame-' + id; }
+export function relativePageHref(page: RelativePage): string { return '#slide-' + page; }
+
+export function frameIdFromHref(href: string): string | undefined {
+	return href.startsWith('#frame-') && isUUID(href.slice(7)) ? href.slice(7) : undefined;
+}
+
+function relativePageFromHref(href: string): RelativePage | undefined {
+	const page = href.startsWith('#slide-') && href.slice(7);
+	return isRelativePage(page) ? page : undefined;
+}
+
+/** Text runs store a local fragment. Object links use native prototype actions. */
+export function canvasLinkAction(href: string): Pick<InteractionStep, 'action' | 'destination' | 'relative' | 'url'> | undefined {
+	if (isArtifactWebLink(href)) return { action: 'url', url: href };
+	const destination = frameIdFromHref(href);
+	if (destination) return { action: 'navigate', destination };
+	const relative = relativePageFromHref(href);
+	if (relative) return { action: 'navigate', relative };
+	return undefined;
+}
+
+export function canvasLinkHref(step: InteractionStep): string | undefined {
+	if (step.action === 'url' && isArtifactWebLink(step.url)) return step.url;
+	if (step.action !== 'navigate') return undefined;
+	if (step.destination) return frameHref(step.destination);
+	if (step.relative) return relativePageHref(step.relative);
+	return undefined;
+}
+
+export function canvasLinkFrames(shapes: readonly CanvasShape[]) {
+	return interactionFrames(shapes).filter(shape => shape.visible !== false && shape.opacity !== 0);
+}
+
+/** Relative references are resolved against the current visible order at activation or export. */
+export function resolveCanvasPage<T extends { readonly id: string; }>(frames: readonly T[], source: string | undefined, href: string): T | undefined {
+	const id = frameIdFromHref(href);
+	if (id) return frames.find(frame => frame.id === id);
+	const relative = relativePageFromHref(href);
+	if (!relative) return undefined;
+	const index = frames.findIndex(frame => frame.id === source);
+	if (index < 0) return undefined;
+	switch (relative) {
+		case 'next': return frames[index + 1];
+		case 'previous': return frames[index - 1];
+		case 'first': return frames[0];
+		case 'last': return frames.at(-1);
+	}
+}
+
 /** Leave conditional, multi-action and animated prototype interactions to the interaction editor. */
 export function canvasObjectLink(shape: CanvasShape): { href?: string; } | undefined {
 	const clicks = shape.interactions?.filter(item => item.trigger === 'click');
@@ -90,11 +148,14 @@ export function isInteractionUrl(value: string): boolean {
 	try { return ['https:', 'http:', 'mailto:'].includes(new URL(value).protocol); } catch { return false; }
 }
 
+function invalid(): never {
+	throw new TypeError(localize('sessions.design.interactions.invalid', 'Invalid interaction or flow starting point.'));
+}
+
 /** File boundary: legacy single actions are migrated once; the model only owns action arrays. */
 export function parseInteractionProperties(value: Record<string, unknown>): Pick<CanvasShapeGeometry, 'interactions' | 'flowStart' | 'overflowDirection' | 'scrollPosition' | 'layoutPositioning'> {
-	const invalid = (): never => { throw new TypeError(localize('sessions.design.interactions.invalid', 'Invalid interaction or flow starting point.')); };
 	const only = (value: Record<string, unknown>, keys: readonly string[]): boolean => Object.keys(value).every(key => keys.includes(key));
-	const finite = (value: unknown, min: number, max: number): boolean => typeof value === 'number' && Number.isFinite(value) && value >= min && value <= max;
+	const finite = (value: unknown, min: number, max: number): boolean => isFiniteNumber(value) && value >= min && value <= max;
 	if (value.flowStart !== undefined && (value.kind !== 'frame' || typeof value.flowStart !== 'string' || !value.flowStart.trim() || value.flowStart.length > 1024)) { invalid(); }
 	for (const [key, options] of [['overflowDirection', ['none', 'horizontal', 'vertical', 'both']], ['scrollPosition', ['scroll', 'fixed', 'sticky']], ['layoutPositioning', ['auto', 'absolute']]] as const) { if (value[key] !== undefined && !(options as readonly unknown[]).includes(value[key])) { invalid(); } }
 	if (value.overflowDirection !== undefined && value.kind !== 'frame') { invalid(); }
@@ -102,19 +163,19 @@ export function parseInteractionProperties(value: Record<string, unknown>): Pick
 	const parseActions = (value: unknown, depth: number): readonly InteractionStep[] => {
 		if (!Array.isArray(value) || depth > 16 || value.length > 1000) { return invalid(); }
 		return value.map(raw => {
-			if (++actionCount > 1000 || !isRecord(raw) || !only(raw, ['action', 'destination', 'relative', 'url', 'transition', 'overlay', 'variableId', 'value', 'collectionId', 'modeId', 'branches', 'resetScroll']) || !['navigate', 'back', 'overlay', 'swap', 'close', 'url', 'changeTo', 'setVariable', 'setMode', 'conditional', 'scrollTo'].includes(String(raw.action))) { return invalid(); }
+			if (++actionCount > 1000 || !isRecord(raw) || !only(raw, ['action', 'destination', 'relative', 'url', 'transition', 'overlay', 'variableId', 'value', 'collectionId', 'modeId', 'branches', 'resetScroll']) || !isCanvasOption(raw.action, ['navigate', 'back', 'overlay', 'swap', 'close', 'url', 'changeTo', 'setVariable', 'setMode', 'conditional', 'scrollTo'])) { return invalid(); }
 			const { transition, overlay } = raw;
 			if (raw.relative !== undefined) {
 				if (raw.action !== 'navigate' || !isRelativePage(raw.relative) || raw.destination !== undefined || raw.url !== undefined) invalid();
-			} else if (raw.destination !== undefined || ['navigate', 'overlay', 'swap', 'changeTo', 'scrollTo'].includes(String(raw.action))) {
+			} else if (raw.destination !== undefined || isCanvasOption(raw.action, ['navigate', 'overlay', 'swap', 'changeTo', 'scrollTo'])) {
 				if (typeof raw.destination !== 'string' || !isUUID(raw.destination)) invalid();
 			}
 			if (raw.url !== undefined && (typeof raw.url !== 'string' || raw.url.length > 2048 || raw.url !== '' && !isInteractionUrl(raw.url)) || raw.action === 'url' && raw.url === undefined) { invalid(); }
-			if (!isRecord(transition) || !only(transition, ['type', 'duration', 'easing', 'direction', 'spring']) || !['instant', 'dissolve', 'smart', 'moveIn', 'moveOut', 'push', 'slideIn', 'slideOut', 'scroll'].includes(String(transition.type)) || !finite(transition.duration, 1, transition.easing === 'spring' ? 60000 : 10000) || !['linear', 'easeIn', 'easeOut', 'easeInOut', 'spring'].includes(String(transition.easing)) || !['left', 'right', 'top', 'bottom'].includes(String(transition.direction))) { return invalid(); }
-			if (raw.resetScroll !== undefined && (typeof raw.resetScroll !== 'boolean' || !['navigate', 'overlay', 'swap'].includes(String(raw.action))) || (raw.action === 'scrollTo' ? !['instant', 'scroll'].includes(String(transition.type)) : transition.type === 'scroll')) { invalid(); }
+			if (!isRecord(transition) || !only(transition, ['type', 'duration', 'easing', 'direction', 'spring']) || !isCanvasOption(transition.type, ['instant', 'dissolve', 'smart', 'moveIn', 'moveOut', 'push', 'slideIn', 'slideOut', 'scroll']) || !finite(transition.duration, 1, transition.easing === 'spring' ? 60000 : 10000) || !isCanvasOption(transition.easing, ['linear', 'easeIn', 'easeOut', 'easeInOut', 'spring']) || !isCanvasOption(transition.direction, ['left', 'right', 'top', 'bottom'])) { return invalid(); }
+			if (raw.resetScroll !== undefined && (typeof raw.resetScroll !== 'boolean' || !isCanvasOption(raw.action, ['navigate', 'overlay', 'swap'])) || (raw.action === 'scrollTo' ? !isCanvasOption(transition.type, ['instant', 'scroll']) : transition.type === 'scroll')) { invalid(); }
 			const spring = transition.spring;
 			if (spring !== undefined && (!isRecord(spring) || !only(spring, ['mass', 'stiffness', 'damping', 'initialVelocity']) || !finite(spring.mass, 0.1, 100) || !finite(spring.stiffness, 1, 10000) || !finite(spring.damping, 0.1, 1000) || !finite(spring.initialVelocity, -100, 100)) || transition.easing === 'spring' && spring === undefined) { invalid(); }
-			if (overlay !== undefined && (!isRecord(overlay) || !only(overlay, ['position', 'closeOutside', 'background']) || !['center', 'topLeft', 'topRight', 'bottomLeft', 'bottomRight'].includes(String(overlay.position)) || typeof overlay.closeOutside !== 'boolean' || typeof overlay.background !== 'boolean')) { invalid(); }
+			if (overlay !== undefined && (!isRecord(overlay) || !only(overlay, ['position', 'closeOutside', 'background']) || !isCanvasOption(overlay.position, ['center', 'topLeft', 'topRight', 'bottomLeft', 'bottomRight']) || typeof overlay.closeOutside !== 'boolean' || typeof overlay.background !== 'boolean')) { invalid(); }
 			if (raw.variableId !== undefined && (typeof raw.variableId !== 'string' || !isUUID(raw.variableId)) || raw.collectionId !== undefined && (typeof raw.collectionId !== 'string' || !isUUID(raw.collectionId)) || raw.modeId !== undefined && (typeof raw.modeId !== 'string' || !isUUID(raw.modeId))) { invalid(); }
 			if (raw.action === 'setVariable' && (typeof raw.variableId !== 'string' || !isUUID(raw.variableId) || raw.value === undefined) || raw.action === 'setMode' && (typeof raw.collectionId !== 'string' || !isUUID(raw.collectionId) || typeof raw.modeId !== 'string' || !isUUID(raw.modeId))) { invalid(); }
 			const expression = raw.value === undefined ? undefined : readInteractionExpression(raw.value);
@@ -135,7 +196,7 @@ export function parseInteractionProperties(value: Record<string, unknown>): Pick
 		const ids = new Set<string>();
 		interactions = value.interactions.map(raw => {
 			if (!isRecord(raw) || !only(raw, ['id', 'trigger', 'actions', 'action', 'destination', 'delay', 'key', 'url', 'transition', 'overlay'])) { return invalid(); }
-			if (typeof raw.id !== 'string' || !isUUID(raw.id) || ids.has(raw.id) || !['click', 'hover', 'press', 'drag', 'enter', 'leave', 'down', 'up', 'key', 'delay'].includes(String(raw.trigger))) { return invalid(); }
+			if (typeof raw.id !== 'string' || !isUUID(raw.id) || ids.has(raw.id) || !isCanvasOption(raw.trigger, ['click', 'hover', 'press', 'drag', 'enter', 'leave', 'down', 'up', 'key', 'delay'])) { return invalid(); }
 			ids.add(raw.id);
 			if (raw.delay !== undefined && !finite(raw.delay, 1, 60000) || raw.trigger === 'delay' && raw.delay === undefined) { invalid(); }
 			if (raw.key !== undefined && (typeof raw.key !== 'string' || !raw.key || raw.key.length > 64) || raw.trigger === 'key' && raw.key === undefined) { invalid(); }
@@ -150,17 +211,39 @@ export function parseInteractionProperties(value: Record<string, unknown>): Pick
 	return { ...Object.fromEntries(['overflowDirection', 'scrollPosition', 'layoutPositioning'].filter(key => value[key] !== undefined).map(key => [key, value[key]])), ...(interactions ? { interactions } : {}), ...(value.flowStart === undefined ? {} : { flowStart: value.flowStart as string }) };
 }
 
-export function validateInteractionExpressions(shapes: readonly CanvasShape[], resources?: CanvasResources): void {
-	const catalog = getCanvasResourceCatalog(resources);
-	for (const shape of flattenCanvasShapes(shapes)) {
+function scrollTargets(shapes: readonly CanvasShape[], id: string): ReadonlySet<string | undefined> {
+	const scope = interactionScrollScope(shapes, id);
+	return new Set(scope ? flattenCanvasShapes([scope]).flatMap(shape => [shape.id, shape.sourceId]) : []);
+}
+
+/** Validate all actions in one pass. Only a scroll action needs its enclosing frame and descendants. */
+export function validateCanvasInteractions(shapes: readonly CanvasShape[], ids: ReadonlySet<string>, variables: readonly CanvasVariable[]): void {
+	const objects = flattenCanvasShapes(shapes);
+	const targets = new Set(interactionFrames(shapes).map(frame => frame.id));
+	const variants = new Set(objects.filter(shape => shape.kind === 'frame' && shape.component?.kind === 'main').map(shape => shape.id));
+	for (const shape of objects) {
+		if (shape.flowStart && !targets.has(shape.id)) invalid();
+		let allowed: ReadonlySet<string | undefined> | undefined;
 		for (const interaction of shape.interactions ?? []) {
 			for (const action of flattenInteractionActions(interaction.actions)) {
-				const invalid = (): never => { throw new TypeError(localize('sessions.design.interactions.invalidExpression', 'Enter a valid expression with compatible values and operators.')); };
-				if (action.action === 'setVariable') {
-					const type = interactionExpressionType(action.value!, catalog.variables), variable = catalog.variables.find(item => item.id === action.variableId);
-					if (type && variable && type !== variable.type && !(variable.type === 'color' && type === 'string' && action.value!.kind === 'literal' && isCanvasColor(action.value!.value))) { invalid(); }
+				const { destination } = action;
+				if (destination && ids.has(destination)) {
+					if (action.action === 'scrollTo') {
+						allowed ??= scrollTargets(shapes, shape.id);
+						if (!allowed.has(destination)) invalid();
+					} else if (action.action === 'changeTo' ? !variants.has(destination) :
+						['navigate', 'overlay', 'swap'].includes(action.action) && !targets.has(destination)) invalid();
 				}
-				for (const branch of action.branches ?? []) { if (branch.condition) { const type = interactionExpressionType(branch.condition, catalog.variables); if (type && type !== 'boolean') { invalid(); } } }
+				if (action.action === 'setVariable') {
+					const type = interactionExpressionType(action.value!, variables);
+					const variable = variables.find(item => item.id === action.variableId);
+					if (type && variable && type !== variable.type && !(variable.type === 'color' && type === 'string' &&
+						action.value!.kind === 'literal' && isCanvasColor(action.value!.value))) invalidInteractionExpression();
+				}
+				for (const branch of action.branches ?? []) {
+					const type = branch.condition && interactionExpressionType(branch.condition, variables);
+					if (type && type !== 'boolean') invalidInteractionExpression();
+				}
 			}
 		}
 	}
@@ -177,14 +260,16 @@ export function reconcileInteractionLinks(shapes: readonly CanvasShape[], previo
 	return mapCanvasShapes(shapes, shape => {
 		let result = shape;
 		if (shape.interactions) {
-			const scope = interactionScrollScope(shapes, shape.id), allowed = new Set(scope ? flattenCanvasShapes([scope]).flatMap(shape => [shape.id, shape.sourceId]) : []);
+			let allowed: ReadonlySet<string | undefined> | undefined;
 			result = {
 				...result, interactions: shape.interactions.map(interaction => ({
 					...interaction, actions: mapInteractionActions(interaction.actions, action => {
 						if (!action.destination) { return action; }
 						if ((action.action === 'scrollTo' ? removedLayers : removed).has(action.destination)) { return; }
 						// Reparenting a target to another screen also removes the wire in this history entry.
-						return action.action === 'scrollTo' && currentIds.has(action.destination) && !allowed.has(action.destination) ? undefined : action;
+						if (action.action !== 'scrollTo' || !currentIds.has(action.destination)) return action;
+						allowed ??= scrollTargets(shapes, shape.id);
+						return allowed.has(action.destination) ? action : undefined;
 					})
 				})).filter(interaction => interaction.actions.length)
 			};
@@ -219,7 +304,7 @@ export function readInteractionExpression(value: unknown): InteractionExpression
 	const visit = (raw: unknown, depth: number): InteractionExpression => {
 		if (!isRecord(raw) || ++count > 256 || depth > 32) { return invalidInteractionExpression(); }
 		const only = (keys: readonly string[]): boolean => Object.keys(raw).every(key => keys.includes(key));
-		if (raw.kind === 'literal' && only(['kind', 'value']) && (typeof raw.value === 'boolean' || typeof raw.value === 'number' && Number.isFinite(raw.value) || typeof raw.value === 'string' && raw.value.length <= 4096)) { return { kind: 'literal', value: raw.value as InteractionValue }; }
+		if (raw.kind === 'literal' && only(['kind', 'value']) && (typeof raw.value === 'boolean' || isFiniteNumber(raw.value) || typeof raw.value === 'string' && raw.value.length <= 4096)) { return { kind: 'literal', value: raw.value as InteractionValue }; }
 		if (raw.kind === 'variable' && only(['kind', 'id']) && typeof raw.id === 'string' && isUUID(raw.id)) { return { kind: 'variable', id: raw.id }; }
 		if (raw.kind === 'unary' && only(['kind', 'operator', 'operand']) && (raw.operator === '-' || raw.operator === 'not')) { return { kind: 'unary', operator: raw.operator, operand: visit(raw.operand, depth + 1) }; }
 		if (raw.kind === 'binary' && only(['kind', 'operator', 'left', 'right']) && typeof raw.operator === 'string' && Object.hasOwn(interactionOperatorPrecedence, raw.operator)) { return { kind: 'binary', operator: raw.operator as InteractionOperator, left: visit(raw.left, depth + 1), right: visit(raw.right, depth + 1) }; }

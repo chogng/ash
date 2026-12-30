@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { canvasPreviewScene, documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAutoLayout, type CanvasShape } from '../../common/model/canvasDocument.js';
-import { flattenCanvasShapes, mapCanvasShapes } from '../../common/model/canvasShapes.js';
+import { flattenCanvasShapes, mapCanvasShapes, getCanvasShapeEntries } from '../../common/model/canvasShapes.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
-import { isCanvasConnector, connectorGeometry, connectorRoute } from '../../common/model/canvasConnectors.js';
+import { isCanvasConnector, connectorRoute } from '../../common/model/canvasConnectors.js';
+import { canvasPathGeometry } from '../../common/model/canvasVector.js';
 import { CanvasSelection } from '../../common/canvasSelection.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
-import { getCanvasShapeEntries, hitTestCanvasShapes } from '../../common/model/hitTest.js';
+import { hitTestCanvasShapes } from '../../common/model/hitTest.js';
 import { sampleDesignMotion } from '../../../motion/common/motion.js';
 import { CanvasWorkspaceId } from '../../common/canvasKinds.js';
 
@@ -78,12 +79,43 @@ test('Batch edits skip locked subtrees and retain unchanged branches', () => {
 	assert.equal(next[0], frame);
 	assert.equal(other.x, 5);
 	model.replace(documentFromShapes(shapes));
-	new DocumentCommands(model).updateShapes([{ ...child, x: 25 }, next[1]]);
+	const commands = new DocumentCommands(model);
+	commands.updateShape({ ...child, x: 25 });
+	assert.equal(model.canUndo, false);
+	commands.updateShapes([{ ...child, x: 25 }, next[1]]);
 	assert.equal(model.getShapeEntry(child.id)?.shape.x, 5);
 	assert.equal(model.getShapeEntry(other.id)?.shape.x, 50);
 	model.undo();
 	assert.equal(model.getShapeEntry(other.id)?.shape.x, 5);
 	assert.equal(model.canUndo, false);
+});
+
+test('Canvas snapshots reuse untouched paths and own nested values even in shallow-frozen input', () => {
+	using model = new CanvasModel();
+	const anchor = { x: 0, y: 0 };
+	const corner = { x: 1, y: 1 };
+	const nodes = [{ ...anchor, incoming: anchor, outgoing: anchor }, { ...corner, incoming: corner, outgoing: corner }];
+	const path: CanvasShape = Object.freeze({
+		id: generateUuid(), kind: 'path', x: 0, y: 0, width: 50, height: 20, rotation: 0, fill: '#112233',
+		nodes, strokeWidth: 2, closed: false,
+	});
+	const other: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 10, y: 10, width: 12, height: 20, rotation: 0, fill: '#000000' };
+	model.replace(documentFromShapes([path, other]));
+	const saved = model.value.shapes[0];
+	assert.ok(saved.kind === 'path' && Object.isFrozen(saved.nodes[0].incoming));
+	anchor.x = .25;
+	assert.equal(saved.nodes[0].incoming.x, 0);
+	const commands = new DocumentCommands(model);
+	commands.updateShape({ ...other, x: 40 });
+	assert.equal(model.value.shapes[0], saved);
+	commands.updateShape({ ...saved, x: 15 });
+	const moved = model.value.shapes[0];
+	assert.ok(moved.kind === 'path');
+	assert.equal(moved.nodes, saved.nodes);
+	assert.equal(saved.x, 0);
+	model.undo();
+	assert.equal(model.value.shapes[0], saved);
+	assert.deepEqual(parseCanvasDocument(model.serialized), model.value);
 });
 
 test('Canvas rejects files saved in the retired prototype workspace', () => {
@@ -256,7 +288,7 @@ test('Canvas arrows track object bounds through edits, copies, deletion and relo
 	const [a, b] = model.value.shapes;
 	const arrow: CanvasShape = {
 		id: generateUuid(), kind: 'path', fill: '#445566', closed: false, strokeWidth: 2,
-		connector: { from, to }, ...connectorGeometry(connectorRoute(a, b), undefined, 'triangle-arrow'),
+		connector: { from, to }, ...canvasPathGeometry(connectorRoute(a, b), undefined, 'triangle-arrow'),
 	};
 	commands.insertShape(arrow);
 	const points = () => {
@@ -295,6 +327,27 @@ test('Design transparent fills survive serialization and the committed undo hist
 	for (const fill of ['#fff', '#ff80004', '#ff8000400', 'rgba(255, 0, 0, 0.5)']) {
 		assert.throws(() => parseCanvasDocument(JSON.stringify({ version: 1, shapes: [{ ...model.value.shapes[0], fill }] })), TypeError);
 	}
+});
+
+test('Metadata edits retain geometry and Save As replaces the identity on both sides of undo', () => {
+	using model = new CanvasModel();
+	new DocumentCommands(model).addShape('rectangle', { x: 10, y: 15 });
+	const entries = model.shapeEntries;
+	model.setTitle('Draft');
+	model.setBackground('#123456');
+	model.undo();
+	const id = generateUuid();
+	model.changeIdentity(id);
+	assert.equal(model.shapeEntries, entries);
+	model.undo();
+	assert.equal(model.value.title, undefined);
+	assert.equal(model.value.documentId, id);
+	model.redo();
+	model.redo();
+	assert.equal(model.value.title, 'Draft');
+	assert.equal(model.value.background, '#123456');
+	assert.equal(model.value.documentId, id);
+	assert.equal(model.shapeEntries, entries);
 });
 
 test('Design documents round trip fractional coordinates and discard redo after a new edit', () => {
@@ -342,8 +395,11 @@ test('Design motion validates ordered keyframes and keeps animation positions th
 	const second = commands.addShape('ellipse', { x: 200, y: 40 });
 	const group = commands.group(new Set([id, second]))!;
 	commands.updateGeometry(model.value.shapes[0], 'rotation', 90);
+	commands.updateGeometry(model.value.shapes[0], 'width', model.value.shapes[0].width * 2);
+	const placed = model.getShapeEntry(id)!.world;
 	commands.ungroup(group);
 	const animated = model.value.shapes.find(shape => shape.id === id)!;
+	assert.deepEqual(animated, placed);
 	assert.equal(animated.motion!.keyframes[1].rotation, 180);
 	assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(model.value)), model.value);
 	assert.ok(Object.isFrozen(animated.motion!.keyframes[0]));
@@ -424,6 +480,7 @@ test('Design files reject malformed text, path points, groups and duplicate nest
 		{ ...text, text: null }, { ...text, fontSize: -1 },
 		{ ...path, nodes: [] }, { ...path, strokeWidth: -1 }, { ...path, closed: 'false' },
 		{ ...path, nodes: [{ ...path.nodes[0], incoming: { x: Infinity, y: 0 } }, path.nodes[1]] },
+		{ ...path, nodes: [{ ...path.nodes[0], mirroring: ['angle'] }, path.nodes[1]] },
 		{ ...group, children: [text, text] }, { ...group, height: group.height * 2 },
 	]) { assert.throws(() => parseCanvasDocument(JSON.stringify({ version: 1, shapes: [shape] })), TypeError); }
 });
@@ -578,7 +635,7 @@ function layoutFrame(children: readonly CanvasShape[], autoLayout?: CanvasAutoLa
 }
 
 test('Canvas page links remap duplicated destinations and disappear with deleted frames in the same undo entry', async () => {
-	const { frameHref, relativePageHref, resolveCanvasPage } = await import('../../common/model/canvasPageLinks.js');
+	const { frameHref, relativePageHref, resolveCanvasPage } = await import('../../common/model/canvasInteractions.js');
 	const { canvasObjectLink } = await import('../../common/model/canvasInteractions.js');
 	using model = new CanvasModel(CanvasWorkspaceId.Slides);
 	const target = layoutFrame([]);

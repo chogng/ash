@@ -1,29 +1,25 @@
+import type { SheetEditorWidget } from './sheetEditorWidget.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
-import { rangeLabel, type SheetRange, parseSheetRange } from '../common/sheetRanges.js';
+import { rangeLabel, type SheetRange, parseSheetRange, parseDisplayNumber } from '../common/sheetCells.js';
 import { ruleKinds, ruleLabel, invalidRange } from './sheetLabels.js';
-import type { ConditionalFormat } from '../common/conditionalFormats.js';
-import { parseDisplayNumber } from '../common/sheetCells.js';
-import { SheetValueMenu } from './sheetMenu.js';
+import type { ConditionalFormat } from '../common/sheetConditions.js';
+import { SheetValueMenu, sheetAccentColors } from './sheetMenu.js';
 import { h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
-import { sheetAccentColors } from './sheetColorMenu.js';
 import { conditionFields, sheetField, sheetInput, sheetRangeInput, showSheetDialog } from './sheetForm.js';
 
 const icons = { highlight: Lxicon.highlightCells, colorScale: Lxicon.colorScale, dataBar: Lxicon.dataBar };
 
-export function sheetRuleMenu(
-	rules: readonly ConditionalFormat[],
-	edit: (kind: ConditionalFormat['kind'], index?: number) => void,
-	save: (next: ConditionalFormat[]) => void,
-): ToolBarMenu {
+export function sheetRuleMenu(editor: SheetEditorWidget): ToolBarMenu {
+	const rules = editor.source.sheet.conditionalFormats ?? [];
 	const create = (kind: ConditionalFormat['kind']): IAction => ({
-		id: 'sheet.rules.' + kind, label: ruleKinds[kind], icon: icons[kind], tooltip: '', enabled: true, run: () => edit(kind),
+		id: 'sheet.rules.' + kind, label: ruleKinds[kind], icon: icons[kind], tooltip: '', enabled: true, run: () => editor.editRule(kind),
 	});
 	const entries = rules.map((rule, index) => {
 		const id = 'sheet.rule.' + index;
@@ -31,7 +27,7 @@ export function sheetRuleMenu(
 			const next = [...rules];
 			next.splice(index, 1);
 			next.splice(index + direction, 0, rule);
-			save(next);
+			editor.saveRules(next);
 		};
 		const up = localize({ bundle: 'ash.artifacts', key: 'ruleUp' }, 'Move up');
 		const down = localize({ bundle: 'ash.artifacts', key: 'ruleDown' }, 'Move down');
@@ -39,12 +35,12 @@ export function sheetRuleMenu(
 		const inlineActions: IAction[] = [
 			{ id: id + '.up', label: up, tooltip: up, icon: Lxicon.arrowUp, enabled: index > 0, run: () => move(-1) },
 			{ id: id + '.down', label: down, tooltip: down, icon: Lxicon.arrowDown, enabled: index < rules.length - 1, run: () => move(1) },
-			{ id: id + '.remove', label: remove, tooltip: remove, icon: Lxicon.trash, enabled: true, run: () => save(rules.filter((_, i) => i !== index)) },
+			{ id: id + '.remove', label: remove, tooltip: remove, icon: Lxicon.trash, enabled: true, run: () => editor.saveRules(rules.filter((_, i) => i !== index)) },
 		];
 		return {
 			id, label: ruleLabel(rule), labelDescription: rangeLabel(rule.range), enabled: true, tooltip: '',
 			class: 'ash-sheet-rule-row ash-sheet-swatch', icon: Lxicon.primitiveSquareFilled, iconColor: rule.color,
-			inlineActions, run: () => edit(rule.kind, index),
+			inlineActions, run: () => editor.editRule(rule.kind, index),
 		};
 	});
 	const show = localize({ bundle: 'ash.artifacts', key: 'ruleList' }, 'Show rules');

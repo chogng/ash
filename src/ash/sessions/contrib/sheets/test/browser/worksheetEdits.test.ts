@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { worksheetEdits, createWorksheet } from '../../common/worksheet.js';
-import { parseSheetRange } from '../../common/sheetRanges.js';
+import { parseSheetRange } from '../../common/sheetCells.js';
 
 test('Bound edits reject the entire batch on protected cells and follow structural changes', () => {
 	const sheet = createWorksheet([['a', 'b'], ['c', 'd']]);

@@ -11,8 +11,7 @@ import type { ChatContextAttachment } from '../../../../../workbench/services/ch
 import { appendArtifactToChatDraft } from '../../../artifact/browser/artifactConversationActions.js';
 import { registerArtifactAskActions } from '../../../artifact/browser/artifactContextActions.js';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
-import { layerName } from '../canvasLayersView.js';
-import { canvasShapeLabel, describeCanvasShape } from '../canvasLabels.js';
+import { layerName, canvasShapeLabel, describeCanvasShape } from '../../common/model/canvasShapes.js';
 import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
 import { canvasAIEnabled, canvasEditable, canvasHasSelection, canvasObjectSelection, canvasObjectWorkspace } from '../widget/canvasObjectContext.js';
 import { canvasTextSelection } from '../widget/canvasTextToolbar.js';
@@ -78,10 +77,7 @@ export function askCanvas(editor: CanvasEditorWidget, accessor: ServicesAccessor
 			? { ...shape, text: shape.text.slice(range.start, range.end), name: undefined } : shape);
 	if (selected.length ? !editor.canRun(canvasHasSelection.isEqualTo(true)) : editor.selection.ids.size) return;
 	const scope = options.context?.(editor, selected);
-	const document = workingCopy.artifactKind && {
-		kind: workingCopy.artifactKind, documentId: workingCopy.model.value.documentId, resource: workingCopy.resource,
-	};
-	const objects = selected.length ? selected : scope?.objects ?? (document ? [] : workingCopy.model.value.shapes);
+	const objects = selected.length ? selected : scope?.objects ?? (workingCopy.artifactKind ? [] : workingCopy.model.value.shapes);
 	const artwork = visibleArtwork(objects);
 	const selection = selected.length ? selectionAttachment(editor, selected, artwork, options, scope?.attachment) : undefined;
 	const lines = artwork.map((shape, index) => {
@@ -90,7 +86,7 @@ export function askCanvas(editor: CanvasEditorWidget, accessor: ServicesAccessor
 		return shape.name;
 	});
 	const draft = [instruction, workingCopy.name, scope?.title, ...lines.filter(value => value !== selection?.name)].filter(Boolean).join('\n');
-	return appendArtifactToChatDraft(accessor, draft + '\n', editor.captureSelection(), document, selection);
+	return appendArtifactToChatDraft(accessor, draft + '\n', editor.captureSelection(), selection);
 }
 
 export function canvasAskCommandId(kind: CanvasWorkingCopy['kind']): string {

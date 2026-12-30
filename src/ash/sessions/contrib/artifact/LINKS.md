@@ -15,14 +15,14 @@ A link belongs to a selection in one editor. A destination belongs to the curren
 
 Each family has a typed registry. Only provider descriptors live across invocations. Target enumeration is lazy. Never cache an editor, a list of headings or a slide order in a contribution.
 
-| Selection                                                                      | Command prefix           | Storage                                      |
-| ------------------------------------------------------------------------------ | ------------------------ | -------------------------------------------- |
-| [Canvas text](../canvasEditor/browser/controller/canvasSelectionActions.ts)    | `sessions.design.text`   | Character runs                               |
-| [Canvas objects](../canvasEditor/browser/controller/canvasSelectionActions.ts) | `sessions.canvas.object` | A click interaction                          |
-| [Docs text](../docs/browser/docsToolbar.ts)                                    | `sessions.docs`          | A Markdown link around the label             |
-| [Docs image](../docs/browser/docsToolbar.ts)                                   | `sessions.docs.image`    | A Markdown link around the original image    |
-| [Sheets cell](../sheets/browser/sheetActions.ts)                               | `sheet`                  | Worksheet `links` keyed by the cell address  |
-| [Data card](../data/browser/dataLinkActions.ts)                                | `data`                   | Data document `links` keyed by the widget ID |
+| Selection                                                             | Command prefix           | Storage                                      |
+| --------------------------------------------------------------------- | ------------------------ | -------------------------------------------- |
+| [Canvas text](../canvasEditor/browser/controller/canvasActions.ts)    | `sessions.design.text`   | Character runs                               |
+| [Canvas objects](../canvasEditor/browser/controller/canvasActions.ts) | `sessions.canvas.object` | A click interaction                          |
+| [Docs text](../docs/browser/docsToolbar.ts)                           | `sessions.docs`          | A Markdown link around the label             |
+| [Docs image](../docs/browser/docsToolbar.ts)                          | `sessions.docs.image`    | A Markdown link around the original image    |
+| [Sheets cell](../sheets/browser/sheetActions.ts)                      | `sheet`                  | Worksheet `links` keyed by the cell address  |
+| [Data card](../data/browser/dataLinkActions.ts)                       | `data`                   | Data document `links` keyed by the widget ID |
 
 The context menu, selection toolbar, properties and Ctrl/Cmd+K dispatch the same `.link` command for each row. The Link submenu and properties also expose `.openLink`, `.copyLink` and `.removeLink`. A selection containing several different links can be edited or cleared. Opening and copying require a single destination. The host checks the editor, document revision and selection again after asynchronous work.
 
@@ -32,7 +32,7 @@ The [web provider](common/artifactWebLink.ts) accepts HTTP and HTTPS without cre
 
 [Canvas page links](../canvasEditor/browser/canvasFrameNavigator.ts) enumerate visible top-level frames, excluding component definitions. A page editor reveals the target page. A free canvas selects and fits the target artboard. [Design](../design/browser/design.contribution.ts) supplies artboard labels. [Slides](../slides/browser/slides.contribution.ts) supplies numbered slide labels and a separate navigation group. Whiteboard pictures keep their existing web links.
 
-[Page references](../canvasEditor/common/model/canvasPageLinks.ts) convert between text fragments and native click actions.
+[Page references](../canvasEditor/common/model/canvasInteractions.ts) convert between text fragments and native click actions.
 
 | Destination    | Text run                                                        | Object action                 |
 | -------------- | --------------------------------------------------------------- | ----------------------------- |
@@ -81,7 +81,7 @@ Opening or cancelling the picker leaves legacy workbooks untouched. [WorkbookMod
 
 A worksheet can retain legacy HTTP, HTTPS and email links that no longer meet the address policy. They are shown as unavailable and can be replaced or removed. They cannot be opened, copied or exported as links.
 
-One writable cell can own a link. Existing values and formulas stay intact. A blank cell receives a label. Ctrl/Cmd+click follows a link. Protected cells retain navigation and copying. Temporary filter views keep their own read-only navigation. [Shared workbooks](../sheets/browser/sheetShare.ts) map visible sheets and rendered cells to public anchors. Ranges and names land on the first cell of the resolved area, accounting for merges. Targets outside the rendered grid and hidden sheets receive no anchor.
+One writable cell can own a link. Existing values and formulas stay intact. A blank cell receives a label. Ctrl/Cmd+click follows a link. Protected cells retain navigation and copying. Temporary filter views keep their own read-only navigation. [Shared workbooks](../sheets/browser/sheetDraft.ts) map visible sheets and rendered cells to public anchors. Ranges and names land on the first cell of the resolved area, accounting for merges. Targets outside the rendered grid and hidden sheets receive no anchor.
 
 ## Data destinations
 

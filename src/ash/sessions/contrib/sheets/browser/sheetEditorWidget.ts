@@ -1,6 +1,5 @@
-import { IArtifactDraftService } from '../../artifact/common/artifactDraftService.js';
-import { cellRange, type MergeMode, type SheetRange, rangeLabel, cellName, fitsSheet, parseAddress } from '../common/sheetRanges.js';
-import { sheetShareSource } from './sheetShare.js';
+import { cellRange, type MergeMode, type SheetRange, rangeLabel, cellName, fitsSheet, parseAddress, selectionText, setTableCells, type CellAddress } from '../common/sheetCells.js';
+import { sheetDraft } from './sheetDraft.js';
 import './sheetEditorWidget.css';
 import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
@@ -14,11 +13,10 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import type { ArtifactLinkSelection, ArtifactLocation } from '../../artifact/browser/artifactLinkCommands.js';
 import { isArtifactEmailLink, isArtifactWebLink } from '../../artifact/common/artifactWebLink.js';
 import { resolveSheetLocation, sheetHref, type SheetLocation } from '../common/sheetLinks.js';
-import { sheetCellLinked, sheetLinkFocus, sheetSingleCell, historyFocus, filterViewActive, formattingFocus, resolveSheetSubmenu, setSheetMenuTarget, filterViewsCommand, sheetNavigationToolbar } from './sheetActions.js';
+import { updateLineContext, sheetCellLinked, sheetLinkFocus, sheetSingleCell, historyFocus, filterViewActive, formattingFocus, resolveSheetSubmenu, setSheetMenuTarget, filterViewsCommand, sheetNavigationToolbar } from './sheetActions.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -31,24 +29,22 @@ import { ArtifactComments } from '../../artifact/browser/artifactComments.js';
 import type { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
 import { ArtifactContextMenu } from '../../artifact/browser/artifactContextMenu.js';
 import { chartRange, type ChartType, type SheetChart } from '../common/sheetCharts.js';
-import type { ConditionalFormat } from '../common/conditionalFormats.js';
-import { createDropdown, editDropdown, dropdownAt, type SheetDropdown } from '../common/sheetDropdowns.js';
+import type { ConditionalFormat } from '../common/sheetConditions.js';
+import { editDropdown, dropdownAt, type SheetDropdown } from '../common/sheetDropdowns.js';
 import { sameNumberFormat, type CellNumberFormat, CellFormat, type CellColors, withBorders, type BorderMode } from '../common/sheetFormats.js';
-import { selectionText, setTableCells, type CellAddress } from '../common/sheetCells.js';
 import { SheetBlock, SheetPaste } from '../common/sheetFill.js';
 import type { SheetCellSnapshot, WorkbookModel } from '../common/workbookModel.js';
 import { cellProtected, isProtected, type Worksheet } from '../common/worksheet.js';
 import { getColumnName } from '../../../common/delimitedText.js';
-import { dropdownErrors, dropdownPresets, editDropdownOptions, showDropdown, type DropdownActions } from './sheetDropdownActions.js';
+import { editDropdownOptions } from './sheetDropdownActions.js';
 import { createDynamicSheet, DynamicSheetPanel } from './dynamicSheetPanel.js';
-import { editChart } from './sheetChartActions.js';
-import { pickSheetColor } from './sheetColorMenu.js';
+import { editChart } from './sheetChartView.js';
+import { pickSheetColor, sheetMenuOptions } from './sheetMenu.js';
 import { getSheetContextMenuItem, SheetToolbar } from './sheetToolbar.js';
-import { sheetMenuOptions } from './sheetMenu.js';
 import { SheetFilterViews } from './sheetFilterViews.js';
-import { SheetFormulaBar, type FormulaBarHost } from './sheetFormulaBar.js';
+import { SheetFormulaBar } from './sheetFormulaBar.js';
 import { SheetGrid, cellAddress, headerAxis } from './sheetGrid.js';
-import type { SheetWorkerStartup } from './sheetWorkerClient.js';
+import { ISheetWorkerStartup, type SheetWorkerStartup } from './sheetWorkerClient.js';
 import { excelImportNotice, pickWorksheets, type SheetImportSource } from './sheetImport.js';
 import { editSheetNumber, type NumberDialog } from './sheetNumberActions.js';
 import { editSheetRule } from './sheetRuleActions.js';
@@ -70,7 +66,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	private editing = false;
 	private typing = false;
 	private current: Worksheet | undefined;
-	private readonly grid: SheetGrid;
+	readonly grid: SheetGrid;
 	private readonly dynamic: DynamicSheetPanel;
 	private readonly imports = new AbortController();
 	readonly formulaBar: SheetFormulaBar;
@@ -85,16 +81,16 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 
 	constructor(
 		document: Document, title: string, readonly source: WorkbookModel, header: ArtifactEditorToolbar,
-		worker: SheetWorkerStartup, readonly showVersions: () => Promise<void>,
+		readonly showVersions: () => Promise<void>,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@INotificationService private readonly notifications: INotificationService,
 		@IClipboardService private readonly clipboard: IClipboardService,
 		@IContextKeyService contextKeys: IContextKeyService,
-		@IContextMenuService private readonly menus: IContextMenuService,
-		@IConfigurationService private readonly config: IConfigurationService,
+		@IConfigurationService readonly config: IConfigurationService,
+		@ISheetWorkerStartup readonly worker: SheetWorkerStartup,
 	) {
 		super();
-		this.shareSource = sheetShareSource(instantiation, source, () => !this.isDisposed);
+		this.shareSource = sheetDraft.share(instantiation, source, () => !this.isDisposed);
 		this.domNode = h(document, 'section', { className: 'ash-sheets-editor', attributes: { 'data-artifact-mode': 'sheet' } });
 		this._register(toDisposable(() => this.domNode.remove()));
 		const bar = h(document, 'div', { className: 'ash-sheet-bar' });
@@ -107,23 +103,17 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		const filtering = filterViewActive.bindTo(scope);
 		const headerFiltering = filterViewActive.bindTo(header.scope);
 		this._register(toDisposable(() => headerFiltering.reset()));
-		this.filterViews = this._register(instantiation.createInstance(SheetFilterViews, bar, this.domNode, source, {
-			column: () => this.viewCell.get()?.column ?? this.active.column,
-			calculation: () => this.grid.values,
-			inspect: (cell: CellAddress | undefined) => this.viewCell.set(cell),
-			changed: (active: boolean) => {
-				if (active) {
-					this.hideMenus();
-					this.typing = this.editing = false;
-				}
-				this.grid.element.inert = active;
-				this.formulaBar.setVisible(!active);
-				this.comments.setVisible(!active);
-				filtering.set(active);
-				headerFiltering.set(active);
-				tabs.setReadOnly(active);
-			},
-			focus: () => this.grid.activeInput?.focus({ preventScroll: true }),
+		this.filterViews = this._register(instantiation.createInstance(SheetFilterViews, bar, this, (active: boolean) => {
+			if (active) {
+				this.hideMenus();
+				this.typing = this.editing = false;
+			}
+			this.grid.element.inert = active;
+			this.formulaBar.setVisible(!active);
+			this.comments.setVisible(!active);
+			filtering.set(active);
+			headerFiltering.set(active);
+			tabs.setReadOnly(active);
 		}));
 		this._register(scoped.createInstance(MenuWorkbenchToolBar, navigation, sheetNavigationToolbar, {
 			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'sheetNavigation' }, 'Sheet navigation'),
@@ -131,37 +121,12 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			highlightToggledItems: true, iconOnly: true,
 			actionViewItemProvider: (action, options) => action.id === filterViewsCommand ? this.filterViews.createMenuItem(action, options) : undefined,
 		} satisfies IMenuWorkbenchToolBarOptions));
-		this.grid = this._register(new SheetGrid(document, source, config, {
-			worker,
-			createCommentPin: (parent, key) => this.comments.createPin(parent, anchor => {
-				if (this.select(parseAddress(key)!)) this.comments.open(this.commentTarget(this.source.activeSheet, key), anchor);
-			}),
-			calculated: () => this.updateToolbar(),
-			resizeColumn: (column, width) => this.change(() => source.setColumnWidth(column, width)),
-			resizeRow: (row, height) => this.change(() => source.setRowHeight(row, height)),
-			changeChart: (chart, action) => {
-				if (action === 'edit') void this.openChart(chart.type, chart);
-				else this.saveChart(chart, action === 'remove' ? undefined : action);
-			},
-		}));
-		this.formulaBar = this._register(scoped.createInstance(SheetFormulaBar, document, source, this.grid, {
-			selection: () => this.range,
-			navigate: target => this.navigate(target),
-			change: run => this.change(run),
-			focusGrid: () => this.grid.activeInput?.focus({ preventScroll: true }),
-			cancelEdit: () => this.cancelEdit(),
-		} satisfies FormulaBarHost));
+		this.grid = this._register(new SheetGrid(this));
+		this.formulaBar = this._register(scoped.createInstance(SheetFormulaBar, this));
 		bar.append(this.formulaBar.element);
 		this.setTitle(title);
 		const tabRow = h(document, 'div', { className: 'ash-sheet-footer' });
-		const tabs = this._register(instantiation.createInstance(SheetTabs, tabRow, source, {
-			activate: (index: number) => this.activateSheet(index),
-			change: (run: () => void) => this.changeWorkbook(run),
-			focusGrid: () => this.focus(),
-			importSheet: (source: SheetImportSource) => this.importSheet(source),
-			addDynamic: () => this.addDynamic(),
-			copyLocation: (sheet: Worksheet) => this.instantiation.get(ICommandService).executeCommand('sheet.copyLocationLink', this, sheet),
-		}));
+		const tabs = this._register(instantiation.createInstance(SheetTabs, tabRow, this));
 		const tools = h(document, 'div', { className: 'ash-sheet-tools' });
 		this.toolbar = this._register(scoped.createInstance(SheetToolbar, tools, this));
 		this.contextMenu = this._register(scoped.createInstance(ArtifactContextMenu, {
@@ -170,12 +135,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			getMenuActionViewItem: getSheetContextMenuItem,
 		}));
 		this._register(toDisposable(() => this.imports.abort()));
-		this.dynamic = this._register(new DynamicSheetPanel(document, source, {
-			display: (at, calculation) => this.grid.displayCell(at, calculation),
-			select: at => this.select(at),
-			change: (run, adjusting) => this.change(run, adjusting),
-			finish: () => this.finishEdit(),
-		}));
+		this.dynamic = this._register(new DynamicSheetPanel(this));
 		this.domNode.append(this.grid.element, tools, this.formulaBar.names.element, this.dynamic.element);
 		this._register(new EditorFooterControl(this.domNode, tabRow));
 		for (const target of [this.dynamic.element, this.formulaBar.input, tools]) {
@@ -264,15 +224,19 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		this.comments.open(target, this.grid.activeInput ?? this.comments.element);
 	}
 
-	private captureLinkSelection() {
+	private captureSelection(): () => boolean {
 		const { source, active, end, selectedLine } = this;
 		const version = source.version.get();
+		return () => !this.isDisposed && this.domNode.isConnected && !this.filterViews.active &&
+			version === source.version.get() && this.active === active && this.end === end && this.selectedLine === selectedLine;
+	}
+
+	private captureLinkSelection() {
 		return {
-			identity: { type: source.kind, id: source.id },
+			identity: { type: this.source.kind, id: this.source.id },
 			anchor: this.grid.activeInput,
-			isCurrent: () => !this.isDisposed && this.domNode.isConnected && !this.filterViews.active &&
-				version === source.version.get() && this.active === active && this.end === end && this.selectedLine === selectedLine,
-			focus: () => this.grid.activeInput?.focus({ preventScroll: true }),
+			isCurrent: this.captureSelection(),
+			focus: () => this.grid.focus(),
 		};
 	}
 
@@ -310,7 +274,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		return true;
 	}
 
-	private navigate({ sheet, range }: SheetLocation): void {
+	navigate({ sheet, range }: SheetLocation): void {
 		if (range && !fitsSheet(sheet, range.bottom, range.right)) {
 			status(localize({ bundle: 'ash.artifacts', key: 'sheetLimit' }, 'This range exceeds the worksheet size limit.'));
 			return;
@@ -325,7 +289,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 
 	toggleCellProtection(): void {
 		this.change(() => this.source.toggleCellProtection(this.range));
-		this.grid.activeInput?.focus({ preventScroll: true });
+		this.grid.focus();
 	}
 
 	canFreeze(rows: number, columns: number): boolean {
@@ -336,7 +300,13 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		if (!this.canFreeze(rows, columns)) return;
 		this.change(() => this.source.setFrozen(rows, columns));
 		this.update(this.active);
-		this.grid.activeInput?.focus({ preventScroll: true });
+		this.grid.focus();
+	}
+
+	createCommentPin(parent: HTMLElement, key: string) {
+		return this.comments.createPin(parent, anchor => {
+			if (this.select(parseAddress(key)!)) this.comments.open(this.commentTarget(this.source.activeSheet, key), anchor);
+		});
 	}
 
 	private commentTarget(index: number, key: string): CommentTarget {
@@ -353,10 +323,10 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		this.formulaBar.hideMenus();
 		this.comments.hide();
 		this.contextMenu.hide();
-		this.toolbar.hide();
+		this.toolbar.actions.hideDropdown();
 	}
 
-	private activateSheet(index: number): void {
+	activateSheet(index: number): void {
 		this.localEdit = true;
 		try { this.source.selectSheet(index); } finally { this.localEdit = false; }
 	}
@@ -368,8 +338,9 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		return this.source.merges.expand(cellRange(this.active, this.end));
 	}
 	get selectionProtected(): boolean { return isProtected(this.source.sheet, this.range); }
+	get isEditing(): boolean { return this.editing; }
 	private get multiple(): boolean { return !!this.selectedLine || this.active.row !== this.end.row || this.active.column !== this.end.column; }
-	private get raw(): string { return this.source.rows[this.active.row]?.[this.active.column] ?? ''; }
+	get raw(): string { return this.source.rows[this.active.row]?.[this.active.column] ?? ''; }
 	private get selectionName(): string {
 		if (this.selectedLine) {
 			const name = this.selectedLine === 'row' ? String(this.active.row + 1) : getColumnName(this.active.column);
@@ -399,7 +370,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		this.setSelection(start, this.source.merges.anchor({ row: bottom, column: right }), start);
 	}
 
-	private select(next: CellAddress, extend = false, reveal = true): boolean {
+	select(next: CellAddress, extend = false, reveal = true): boolean {
 		if (next.row < 0 || next.column < 0) return false;
 		next = this.source.merges.anchor(next);
 		return this.setSelection(extend ? undefined : next, next, reveal ? next : undefined);
@@ -427,16 +398,16 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		return false;
 	}
 
-	private change(run: () => void, typing = false): void {
+	change(run: () => void, typing = false): void {
 		if (!this.source.sheet.protected) this.changeWorkbook(run, typing);
 	}
 
-	private finishEdit(): void {
+	finishEdit(): void {
 		if (this.typing) this.source.finishEdit();
 		this.editing = this.typing = false;
 	}
 
-	private changeWorkbook(run: () => void, typing = false, cells?: SheetRange): void {
+	changeWorkbook(run: () => void, typing = false, cells?: SheetRange): void {
 		if (this.filterViews.active) return;
 		if (!typing || !this.typing) {
 			// Links can be removed by a blank paste. Dynamic inputs also change
@@ -508,7 +479,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			} else if (input) {
 				const address = cellAddress(input)!;
 				if (input.parentElement?.getAttribute('aria-selected') === 'true') {
-					this.grid.activeInput?.focus({ preventScroll: true });
+					this.grid.focus();
 				} else if (!this.select(address, false, false)) return;
 			}
 			const focusTarget = axis ? target : this.grid.activeInput;
@@ -531,11 +502,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			if (address.row !== this.active.row || address.column !== this.active.column) this.select(address);
 			else if (!this.editing) this.grid.activeInput?.select();
 		}));
-		this.grid.bindSelection((cell, extend) => this.select(cell, extend), (target, axis) => this.selectHeader(target, axis), {
-			isEditing: () => this.editing,
-			point: (cell, extend) => this.formulaBar.point(cell, extend),
-			fill: () => { if (this.multiple) this.fill('anchor'); },
-		});
+		this.grid.bindSelection((cell, extend) => this.select(cell, extend), (target, axis) => this.selectHeader(target, axis));
 		this._register(addDisposableListener(grid, 'click', event => {
 			if (this.multiple || this.editing || event.shiftKey || event.target !== this.grid.activeInput) return;
 			if ((event.metaKey || event.ctrlKey) && this.source.sheet.links?.[cellName(this.active)]) this.runGridCommand('sheet.openLink');
@@ -598,11 +565,8 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 
 	async useClipboard(operation: ArtifactClipboardOperation, transfer?: DataTransfer): Promise<void> {
 		if (this.editing || this.filterViews.active || operation !== 'copy' && this.selectionProtected) return;
-		const version = this.source.version.get();
-		const sheet = this.source.sheet;
-		const selection = this.selectionName;
-		const valid = () => !this.isDisposed && !this.editing && !this.filterViews.active && this.domNode.isConnected
-			&& this.source.sheet === sheet && this.source.version.get() === version && this.selectionName === selection && !this.selectionProtected;
+		const isCurrent = this.captureSelection();
+		const valid = () => isCurrent() && !this.editing && !this.selectionProtected;
 		if (operation === 'paste') {
 			const text = transfer ? transfer.getData('text/plain') : await this.clipboard.readText();
 			if (text && valid()) this.pasteText(text);
@@ -621,7 +585,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		this.focus();
 	}
 
-	private canEditRange(range: SheetRange): boolean {
+	canEditRange(range: SheetRange): boolean {
 		if (!isProtected(this.source.sheet, range)) return true;
 		this.notifications.warn(localize({ bundle: 'ash.artifacts', key: 'protectedCells' }, 'Unprotect the selected cells before editing them.'));
 		return false;
@@ -666,7 +630,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		if (input) this.formulaBar.updateReferences(input);
 	}
 
-	private cancelEdit(): void {
+	cancelEdit(): void {
 		if (this.typing) this.undo();
 		else this.focus();
 	}
@@ -693,21 +657,11 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		if (event.altKey) return;
 		const key = event.key;
 		if (event.target !== this.formulaBar.input && event.target !== this.grid.activeInput
-			&& !(this.selectedLine && headerAxis(event.target as HTMLElement))
-			&& !((event.metaKey || event.ctrlKey) && /^[zy]$/iu.test(key) && (event.target as Element).closest('.ash-sheet-chart'))) return;
+			&& !(this.selectedLine && headerAxis(event.target as HTMLElement))) return;
 		if (event.metaKey || event.ctrlKey) {
-			if (this.selectionProtected && !/^[zy]$/iu.test(key)) return;
-			switch (key.toLowerCase()) {
-				case 'z': event.shiftKey ? this.redo() : this.undo(); break;
-				case 'y': this.redo(); break;
-				case 'd': case 'r':
-					if (!this.multiple || this.editing || event.target === this.formulaBar.input) return;
-					this.fill(key.toLowerCase() === 'd' ? 'down' : 'right');
-					break;
-				default: return;
-			}
-			event.preventDefault();
-			event.stopPropagation();
+			if (this.selectionProtected || !this.multiple || this.editing || event.target === this.formulaBar.input || !/^[dr]$/iu.test(key)) return;
+			stopEvent(event);
+			this.fill(key.toLowerCase() === 'd' ? 'down' : 'right');
 			return;
 		}
 		if (key === 'Escape') {
@@ -717,26 +671,14 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		}
 		if (event.target === this.formulaBar.input && key !== 'Enter') return;
 		if (this.editing && key !== 'Enter' && key !== 'Tab') return;
+		if (key === 'F2') { event.preventDefault(); this.beginEdit(); return; }
+		if (key === 'Delete' || key === 'Backspace') { event.preventDefault(); this.runGridCommand('sheet.clearContents'); return; }
 		const extend = event.shiftKey && key.startsWith('Arrow');
-		let { row, column } = extend ? this.end : this.active;
-		const merge = this.source.merges.at(row, column);
-		switch (key) {
-			case 'ArrowRight': column = (merge?.right ?? column) + 1; break;
-			case 'ArrowLeft': column--; break;
-			case 'ArrowUp': row--; break;
-			case 'ArrowDown': row = (merge?.bottom ?? row) + 1; break;
-			case 'Enter': row = event.shiftKey ? Math.max(0, row - 1) : (merge?.bottom ?? row) + 1; break;
-			case 'Tab':
-				if (event.shiftKey && column === 0) { event.preventDefault(); this.formulaBar.input.focus(); return; }
-				if ((merge?.right ?? column) === this.grid.columnCount - 1 && !event.shiftKey) return;
-				column = event.shiftKey ? column - 1 : (merge?.right ?? column) + 1;
-				break;
-			case 'F2': event.preventDefault(); this.beginEdit(); return;
-			case 'Delete': case 'Backspace': event.preventDefault(); this.runGridCommand('sheet.clearContents'); return;
-			default: return;
-		}
+		const next = this.grid.nextCell(event, extend ? this.end : this.active);
+		if (!next || key === 'Tab' && next.column >= this.grid.columnCount) return;
 		event.preventDefault();
-		this.select({ row, column }, extend);
+		if (key === 'Tab' && next.column < 0) this.formulaBar.input.focus();
+		else this.select(next, extend);
 	}
 
 	private selectionText(): string {
@@ -769,7 +711,8 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		return false;
 	}
 
-	private fill(direction: 'anchor' | 'down' | 'right'): void {
+	fill(direction: 'anchor' | 'down' | 'right'): void {
+		if (direction === 'anchor' && !this.multiple) return;
 		const { top, bottom, left, right } = this.range;
 		if (this.selectionProtected || !this.fits(bottom, right) || !this.canFill(this.range)) return;
 		const range = this.range;
@@ -777,7 +720,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		const version = this.source.version.get();
 		this.changeWorkbook(() => this.source.setCells(top, left, block), false, range);
 		if (!this.source.sheet.dynamic && this.source.version.get() === version + 1) this.paste.filled(block, version + 1, range);
-		this.grid.activeInput?.focus({ preventScroll: true });
+		this.grid.focus();
 	}
 
 	private formatSelection(update: (key: string) => boolean, commit: () => void, keepOpen = false): void {
@@ -790,7 +733,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			}
 		}
 		if (changed) this.change(commit);
-		if (!keepOpen) this.grid.activeInput?.focus({ preventScroll: true });
+		if (!keepOpen) this.grid.focus();
 	}
 
 	format(flag: number, mask?: CellFormat): void {
@@ -834,23 +777,16 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		return dropdownAt(this.source.sheet.dropdowns, this.active, true);
 	}
 
-	dropdownActions(): DropdownActions {
-		return {
-			edit: add => {
-				const list = this.currentDropdown;
-				if (list) return this.editDropdownList(list, add);
-			},
-			remove: () => {
-				const list = this.currentDropdown;
-				if (!list || !this.canEditRange(list.range)) return;
-				this.change(() => this.source.replaceSheet(editDropdown(this.source.sheet, list)));
-				this.grid.activeInput?.focus({ preventScroll: true });
-			},
-		};
+	removeDropdown(): void {
+		const list = this.currentDropdown;
+		if (!list || !this.canEditRange(list.range)) return;
+		this.change(() => this.source.replaceSheet(editDropdown(this.source.sheet, list)));
+		this.grid.focus();
 	}
 
-	private async editDropdownList(list: SheetDropdown, add: boolean): Promise<void> {
-		if (!this.canEditRange(list.range)) return;
+	async editDropdownList(add: boolean): Promise<void> {
+		const list = this.currentDropdown;
+		if (!list || !this.canEditRange(list.range)) return;
 		const version = this.source.version.get();
 		const result = await this.instantiation.invokeFunction(editDropdownOptions, this.domNode, this.source.sheet, this.range, list, add);
 		if (this.isDisposed) return;
@@ -862,58 +798,18 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			if (!this.canEditRange(result.list.range)) return;
 			this.change(() => this.source.replaceSheet(editDropdown(this.source.sheet, list, result.list, result.renamed)));
 		}
-		this.grid.activeInput?.focus({ preventScroll: true });
-	}
-
-	openDropdown(): void {
-		if (this.selectionProtected) return;
-		const { sheet } = this.source;
-		let list = this.currentDropdown;
-		if (!list) {
-			const next = createDropdown(sheet, this.range, dropdownPresets.map(preset => preset.options));
-			if (typeof next === 'string') {
-				this.notifications.warn(dropdownErrors[next]);
-				return;
-			}
-			this.change(() => this.source.replaceSheet(editDropdown(sheet, undefined, next)));
-			list = next;
-		}
-		if (list.header && list.range.top === this.active.row) {
-			void this.editDropdownList(list, false);
-			return;
-		}
-		const anchor = this.grid.activeInput;
-		if (!anchor) return;
-		const cell = this.active;
-		const current = list;
-		showDropdown(this.menus, anchor, cellName(cell), current, this.raw, {
-			...this.dropdownActions(),
-			choose: (value, option) => {
-				if (this.currentDropdown !== current || this.active !== cell) return;
-				if (option) {
-					if (!this.canEditRange(current.range)) return;
-					const next = { ...current, options: [...current.options, option] };
-					this.change(() => this.source.replaceSheet(editDropdown(sheet, current, next, undefined, { cell, value })));
-				} else if (value !== this.raw) this.change(() => this.source.setCell(cell.row, cell.column, value));
-				if (!current.multiple || option) anchor.focus({ preventScroll: true });
-			},
-			preset: options => {
-				if (this.currentDropdown !== current || !this.canEditRange(current.range)) return;
-				this.change(() => this.source.replaceSheet(editDropdown(sheet, current, { ...current, options })));
-				this.openDropdown();
-			},
-		});
+		this.grid.focus();
 	}
 
 	async editNumber(type: NumberDialog): Promise<void> {
 		const { sheet } = this.source;
-		const version = this.source.version.get();
+		const isCurrent = this.captureSelection();
 		const key = cellName(this.active);
 		const current = sheet.numberFormats?.[key];
-		const result = await this.instantiation.invokeFunction(editSheetNumber, this.domNode, type, this.source,
+		const result = await this.instantiation.invokeFunction(editSheetNumber, this.domNode, type, this.source.numbers,
 			this.grid.activeValue(), current?.kind === 'custom' ? current.pattern : undefined);
 		if (!result || this.isDisposed) return;
-		if (this.source.version.get() !== version || cellName(this.active) !== key) {
+		if (!isCurrent()) {
 			this.notifications.warn(localize({ bundle: 'ash.artifacts', key: 'sheetNumberChanged' }, 'The sheet changed. Reopen the format menu.'));
 			return;
 		}
@@ -929,7 +825,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		} else if (result.locale !== this.source.locale || result.timeZone !== this.source.timeZone) {
 			this.change(() => this.source.setNumberSettings(result));
 		}
-		this.grid.activeInput?.focus({ preventScroll: true });
+		this.grid.focus();
 	}
 
 	mixedNumbers(range: SheetRange, active: CellNumberFormat | undefined, percent: boolean): boolean {
@@ -963,7 +859,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		this.saveChart(current, result);
 	}
 
-	private saveChart(current?: SheetChart, next?: SheetChart): void {
+	saveChart(current?: SheetChart, next?: SheetChart): void {
 		const charts = [...this.source.sheet.charts ?? []];
 		const index = current ? charts.indexOf(current) : charts.length;
 		if (index < 0) return;
@@ -971,12 +867,12 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		else charts.splice(index, 1);
 		this.change(() => this.source.setCharts(charts));
 		if (next) this.grid.focusChart(next, !!current && (current.width !== next.width || current.height !== next.height));
-		else this.grid.activeInput?.focus({ preventScroll: true });
+		else this.grid.focus();
 	}
 
 	saveRules(rules: readonly ConditionalFormat[]): void {
 		this.change(() => this.source.setConditionalFormats(rules));
-		this.grid.activeInput?.focus({ preventScroll: true });
+		this.grid.focus();
 	}
 
 	async editRule(kind: ConditionalFormat['kind'], index?: number): Promise<void> {
@@ -1000,7 +896,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		const sheet = this.source.sheet;
 		const next = withBorders(sheet, this.source.merges, range, mode, this.toolbar.borderTool.stroke);
 		if (next !== sheet) this.change(() => this.source.setFormats(next.formats, sheet.colors, next.borderStyles));
-		this.grid.activeInput?.focus({ preventScroll: true });
+		this.grid.focus();
 	}
 
 	async customizeBorderColor(): Promise<void> {
@@ -1026,9 +922,9 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 
 	async customizeColor(channel: keyof CellColors): Promise<void> {
 		const sheet = this.source.sheet;
-		const selection = this.selectionName;
+		const isCurrent = this.captureSelection();
 		const color = await this.instantiation.invokeFunction(pickSheetColor, this.domNode, channel, sheet.colors?.[cellName(this.active)]?.[channel]);
-		if (color && !this.isDisposed && this.source.sheet === sheet && selection === this.selectionName) this.setColor(channel, color);
+		if (color && isCurrent()) this.setColor(channel, color);
 	}
 
 	merge(mode: MergeMode): void {
@@ -1041,28 +937,24 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		this.change(() => this.source.merge(range, mode));
 		this.end = this.source.merges.anchor(this.end);
 		this.update(start);
-		this.grid.activeInput?.focus({ preventScroll: true });
+		this.grid.focus();
 	}
 
-	private updateToolbar(): void {
+	updateToolbar(): void {
 		const href = this.multiple ? undefined : this.source.sheet.links?.[cellName(this.active)];
 		this.scope.bufferChangeEvents(() => {
 			this.scope.setContext(sheetSingleCell.key, !this.multiple);
 			this.scope.setContext(sheetCellLinked.key, !!href);
+			updateLineContext(this, this.range);
+			this.toolbar.update(this.config.getValue<boolean>(ChatAIDisabledSettingId) !== true);
 		});
 		this.linkLabel.set(href ? this.source.linkLabel(href) : undefined, undefined);
-		this.toolbar.update({
-			canAsk: this.config.getValue<boolean>(ChatAIDisabledSettingId) !== true,
-			undo: !!this.undoStack.length, redo: !!this.redoStack.length,
-		});
 	}
 
 	toggleGridlines(): void {
 		this.change(() => this.source.toggleGridlines());
-		this.grid.activeInput?.focus({ preventScroll: true });
+		this.grid.focus();
 	}
-
-	numberSample(): string { return this.grid.numberSample(); }
 
 	ask(request = ''): Promise<void> {
 		const selection = this.source.sheet.name + '!' + this.selectionName;
@@ -1071,11 +963,8 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 	}
 
 	private appendToChat(text: string): Promise<void> {
-		const { source } = this;
-		const { sheet, kind, id } = source;
-		const resource = this.instantiation.get(IArtifactDraftService).resource(source);
-		return this.instantiation.invokeFunction(appendArtifactToChatDraft, text,
-			() => !this.isDisposed && source.sheet === sheet, { resource, kind, documentId: id });
+		const { sheet } = this.source;
+		return this.instantiation.invokeFunction(appendArtifactToChatDraft, text, () => !this.isDisposed && this.source.sheet === sheet);
 	}
 
 	insertLine(axis: keyof CellAddress, index: number): void {
@@ -1091,7 +980,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		this.focus();
 	}
 
-	private async importSheet(source: SheetImportSource): Promise<void> {
+	async importSheet(source: SheetImportSource): Promise<void> {
 		const sheet = this.source.sheet;
 		this.grid.prepareCalculation();
 		try {
@@ -1110,11 +999,11 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		}
 	}
 
-	private async addDynamic(): Promise<void> {
+	async addDynamic(): Promise<void> {
 		const source = this.source.sheet;
 		const version = this.source.version.get();
 		const selection = this.multiple ? this.range : { top: 0, left: 0, bottom: source.rows.length - 1, right: this.source.columnCount - 1 };
-		const result = await this.instantiation.invokeFunction(createDynamicSheet, this.domNode, source, selection, this.active,
+		const result = await this.instantiation.invokeFunction(createDynamicSheet, this.domNode, this.source, selection, this.active,
 			this.config.getValue<boolean>(ChatAIDisabledSettingId) !== true);
 		if (!result || this.isDisposed) return;
 		if (version !== this.source.version.get()) {

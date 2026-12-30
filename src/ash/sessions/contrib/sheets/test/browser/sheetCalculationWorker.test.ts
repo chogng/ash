@@ -3,13 +3,12 @@ import { test } from 'mocha';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { WebWorkerClient } from '../../../../../base/common/worker/webWorker.js';
-import { SheetCalculationWorker } from './sheetJsWorker.js';
+import { SheetCalculationWorker, testSheetDelta } from './sheetJsWorker.js';
 import { PackedSheetPort, SheetResults, SheetWorkerClient, SheetWorkerStartup } from '../../browser/sheetWorkerClient.js';
-import { cellKey } from '../../common/sheetDependencies.js';
+import { cellKey, parseSheetRange } from '../../common/sheetCells.js';
 import { SheetCalculation } from '../../common/sheetFormula.js';
-import { sheetMagic, type SheetMetadata, type SheetUpdate } from '../../common/sheetPacket.js';
+import { readSheetDelta, sheetMagic, type SheetMetadata, type SheetUpdate } from '../../common/sheetPacket.js';
 import { createWorksheet } from '../../common/worksheet.js';
-import { parseSheetRange } from '../../common/sheetRanges.js';
 
 test('Prewarming starts one empty worker, transfers ownership once and disposes an unused spare', () => {
 	let started = 0, closed = 0;
@@ -40,6 +39,12 @@ test('Prewarming starts one empty worker, transfers ownership once and disposes 
 	assert.equal(closed, 3);
 });
 
+function deltaValues(buffer: ArrayBuffer) {
+	const pairs: unknown[] = [];
+	const { height, width } = readSheetDelta(buffer, (key, value) => pairs.push(key, value));
+	return [height, width, ...pairs];
+}
+
 test('A full input sweep preserves conditional dependencies and only reports changed values', async () => {
 	const worker = new SheetCalculationWorker();
 	const rows = [['1', '2', '4', '=IF(A1,B1,C1)', '=D1*2', '=42']];
@@ -49,7 +54,7 @@ test('A full input sweep preserves conditional dependencies and only reports cha
 	assert.equal(update.byteLength, 16);
 	const delta = await worker.$calculate({ kind: 'edit', height: 1, width: 6, keys: [2], values: ['7'] });
 	assert.ok(delta instanceof ArrayBuffer);
-	assert.deepEqual([...new Float64Array(delta)], [1, 6, 3, 7, 4, 14]);
+	assert.deepEqual(deltaValues(delta), [1, 6, 3, 7, 4, 14]);
 });
 
 test('Rewriting the entire sheet drops previous spills and keeps names and unchanged results', async () => {
@@ -58,11 +63,12 @@ test('Rewriting the entire sheet drops previous spills and keeps names and uncha
 	const names = [{ name: 'Price', range: parseSheetRange('A1')! }];
 	await worker.$calculate({ kind: 'open', rows, names, merges: undefined, text: [] });
 	const reply = await worker.$calculate({ kind: 'block', top: 0, left: 0, columns: 4, values: ['3', '=Price+1', 'text', '=Price+1'] });
-	assert.ok(!(reply instanceof ArrayBuffer));
-	assert.deepEqual(new Map(reply.keys.map((key, i) => [key, reply.values[i]])), new Map([[1, 4], [-3, undefined]]));
+	const changes = new Map<number, unknown>();
+	readSheetDelta(reply, (key, value) => changes.set(key, value));
+	assert.deepEqual(changes, new Map([[1, 4], [-3, undefined]]));
 	const delta = await worker.$calculate({ kind: 'edit', height: 1, width: 4, keys: [0], values: ['6'] });
 	assert.ok(delta instanceof ArrayBuffer);
-	assert.deepEqual([...new Float64Array(delta)], [1, 4, 1, 7, 3, 7]);
+	assert.deepEqual(deltaValues(delta), [1, 4, 1, 7, 3, 7]);
 });
 
 test('Complete unordered rectangles omit coordinates, while duplicates and holes use sparse edits', async () => {
@@ -76,7 +82,7 @@ test('Complete unordered rectangles omit coordinates, while duplicates and holes
 		send(message) {
 			const request = structuredClone(message) as { requestId: number; args: [SheetUpdate]; };
 			requests.push(request.args[0]);
-			messages.fire({ ...request, kind: 'result', result: new Float64Array([256, 2]).buffer });
+			messages.fire({ ...request, kind: 'result', result: testSheetDelta(256, 2, []) });
 		},
 	});
 	using owner = new SheetWorkerClient(calculation, sheet, transport, () => { }, () => assert.fail('Unexpected failure'));
@@ -138,11 +144,11 @@ test('Worker sends just changed numeric results and keeps dependencies even when
 	const rows = [['1', '3', '3', '=IF(A1,B1,C1)', '=D1*2', '=123']];
 	const open = await worker.$calculate({ kind: 'open', rows, text: [], names: undefined, merges: undefined });
 	assert.ok(open instanceof ArrayBuffer);
-	assert.equal(open.byteLength, 16 + 3 * 16);
+	assert.equal(open.byteLength, 16 + 3 * 12);
 	const edit = async (column: number, value: string) => {
 		const result = await worker.$calculate({ kind: 'edit', keys: [column], values: [value], height: 1, width: 6 });
 		assert.ok(result instanceof ArrayBuffer);
-		return Array.from(new Float64Array(result));
+		return deltaValues(result);
 	};
 	assert.deepEqual(await edit(0, '0'), [1, 6]);
 	assert.deepEqual(await edit(1, '7'), [1, 6]);
@@ -185,6 +191,19 @@ test('Worker treats a change in text format as an input edit, including A1', asy
 		sheet.numberFormats = text ? { A1: { kind: 'text' } } : {};
 		results.apply(await worker.$calculate({ kind: 'edit', height: 1, width: 3, keys: [text ? -1 : 0], values: ['=3'] }));
 		assert.deepEqual([0, 1, 2].map(column => results.display(0, column)), text ? ['=3', 'FALSE', '0'] : ['3', 'TRUE', '3']);
+	}
+});
+
+test('Immediate and deferred replies enforce the same numeric run bounds', () => {
+	const sheet = createWorksheet([['=1', '=2', '=3']]);
+	for (const defer of [true, false]) {
+		for (const [first, step] of [[0, 0], [0, 2], [3, 1]]) {
+			const packet = new Uint32Array([sheetMagic, 1, 1, 3, first, step, 0, 0, 0, 0, 0, 0]).buffer;
+			const results = new SheetResults(sheet);
+			assert.throws(() => results.apply(packet, defer), /Invalid numeric sheet run/);
+			results.apply(testSheetDelta(1, 3, []));
+			assert.equal(results.display(0, 0), '…');
+		}
 	}
 });
 
@@ -294,7 +313,7 @@ test('Worker-owned pastes keep volatile edits visible and rebuild local queues o
 	const calculation = SheetCalculation.forSheet(sheet);
 	assert.equal(calculation.pendingCount, 256);
 	let batches = 0;
-	const unregister = calculation.onInputsChanged(() => batches++);
+	const subscription = calculation.onDidChangeInputs(() => batches++);
 	const changes = sheet.rows.map((line, row) => {
 		line[1] = row === 0 ? '=SPLIT("a,b",",")' : '=A' + (row + 1) + '*4';
 		return { row, column: 1 };
@@ -307,7 +326,7 @@ test('Worker-owned pastes keep volatile edits visible and rebuild local queues o
 	calculation.updateFormats({ B2: { kind: 'text' } });
 	assert.ok(calculation.workerSafe);
 	assert.equal(batches, 3);
-	unregister();
+	subscription.dispose();
 	assert.ok(calculation.hasPendingFormulas);
 	assert.equal(calculation.pendingCount, 255);
 	assert.equal(calculation.display(0, 2), 'b');

@@ -12,3 +12,11 @@ export function formula(family, i, factor) {
 	if (family === 'fanout' && i > 0) return '=' + ref + '+B1';
 	return '=' + ref + '*' + factor;
 }
+
+// Old snapshots import coordinates from two modules that the harness no longer copies.
+export function previousSheetImports(source) {
+	return source.replaceAll('/sheetRanges.js', '/sheetCells.js')
+		.replace(/import { cellAddress, cellKey(, SheetDependencies)? } from '([^']*\/)sheetDependencies\.js';/g, (_, deps, folder) =>
+			"import { cellAddress, cellKey } from '" + folder + "sheetCells.js';" +
+			(deps ? "import { SheetDependencies } from '" + folder + "sheetDependencies.js';" : ''));
+}

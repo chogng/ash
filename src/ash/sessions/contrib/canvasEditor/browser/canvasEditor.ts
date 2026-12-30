@@ -1,4 +1,6 @@
-import { CanvasWorkspace } from './canvasWorkspace.js';
+import { CanvasWorkspace, canvasVersions } from './canvasWorkspace.js';
+import { getCanvasExportActions } from './canvasDocumentOptions.js';
+import { showArtifactVersions } from '../../artifact/browser/artifactVersionDialog.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -83,8 +85,6 @@ export class CanvasEditor extends EditorPane {
 	public override focus(): void { this.workspace?.focus(); }
 }
 
-const pages = new WeakMap<Element, CanvasWorkspaceHost>();
-
 /** One workspace per pane. The editor group retains its selection, viewport and title actions. */
 export class CanvasWorkspaceHost extends Disposable {
 	public readonly domNode: HTMLElement;
@@ -100,7 +100,8 @@ export class CanvasWorkspaceHost extends Disposable {
 		header: HTMLElement,
 		document: CanvasWorkingCopy,
 		close: () => Promise<void>,
-		@IInstantiationService instantiation: IInstantiationService,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
+		@ICanvasWorkingCopyService private readonly copies: ICanvasWorkingCopyService,
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IAuxiliaryWindowService private readonly auxiliaryWindows: IAuxiliaryWindowService,
 		@IArtifactPinService private readonly pins: IArtifactPinService,
@@ -116,10 +117,8 @@ export class CanvasWorkspaceHost extends Disposable {
 			}));
 			this._register(contextKeys.createScoped(header)).createKey('sessionsArtifactsFocused', true);
 			this.bindTitle(document, close);
-			pages.set(this.domNode, this);
-			pages.set(workspace.domNode, this);
-			pages.set(header, this);
-			this._register(toDisposable(() => { pages.delete(header); pages.delete(workspace.domNode); pages.delete(this.domNode); }));
+			this._register(workspace.registerTarget(this.domNode));
+			this._register(workspace.registerTarget(header));
 		} catch (error) {
 			this.dispose();
 			throw error;
@@ -129,39 +128,38 @@ export class CanvasWorkspaceHost extends Disposable {
 	private bindTitle(document: CanvasWorkingCopy, close: () => Promise<void>): void {
 		const workspace = this.workspace;
 		const identity = document.workspaceKey ? parseArtifactKey(document.workspaceKey) : undefined;
+		const editable = () => !!document.artifactKind && !document.isBusy;
 		this.artifactEditorToolbar.setTitleActions(() => {
-			const remove = workspace.delete;
 			return {
-				title: workspace.title, identity, shareResource: workspace.shareSource?.resource, exportActions: workspace.exportActions, showVersions: workspace.showVersions,
-				getCodeAttachment: () => workspace.getCodeAttachment(),
+				title: document.name, identity, shareResource: workspace.shareSource?.resource,
+				exportActions: getCanvasExportActions(document, () => workspace.canvasEditor.currentPage?.id),
+				showVersions: document.artifactKind ? async () => {
+					await document.loadAllPages();
+					await this.instantiation.invokeFunction(showArtifactVersions, document.name, canvasVersions(document));
+				} : undefined,
+				getCodeAttachment: async () => {
+					await document.loadAllPages();
+					return { name: `${document.name}.ash-design.json`, content: document.backup() };
+				},
 				popOut: () => this.popOut(workspace),
-				delete: remove && (async () => {
+				delete: editable() ? async () => {
 					workspace.domNode.inert = true;
-					try { await remove(); }
+					try { await this.copies.deleteArtifactDocument(document); }
 					catch (error) {
 						workspace.domNode.inert = false;
 						throw error;
 					}
 					if (identity) this.pins.setPinned(identity, false);
 					await close();
-				}),
+				} : undefined,
 			};
-		}, () => workspace.rename);
+		}, () => editable() ? title => document.rename(title) : undefined);
 		const updateTitle = () => {
 			this.artifactEditorToolbar.setTitle(workspace.title);
 			this.domNode.setAttribute('aria-label', workspace.title);
 		};
 		this._register(workspace.onDidChangeTitle(updateTitle));
 		updateTitle();
-	}
-
-	public static getFocused(element: HTMLElement): CanvasWorkspaceHost | undefined {
-		// The workspace and its toolbar can move to a different window.
-		for (let node: HTMLElement | null = element; node; node = node.parentElement) {
-			const host = pages.get(node);
-			if (host) return host;
-		}
-		return undefined;
 	}
 
 	public setVisible(visible: boolean): void {
@@ -207,8 +205,7 @@ export class CanvasWorkspaceHost extends Disposable {
 			const header = h(document, 'header', { className: 'ash-artifact-popout-header' });
 			const title = h(document, 'h1');
 			header.append(title);
-			pages.set(header, this);
-			resources.add(toDisposable(() => { pages.delete(header); }));
+			resources.add(workspace.registerTarget(header));
 			resources.add(this.artifactEditorToolbar.moveActionsTo(header));
 			const updateTitle = () => { title.textContent = title.title = document.title = workspace.title; };
 			updateTitle();
@@ -251,9 +248,6 @@ export class CanvasWorkspaceHost extends Disposable {
 			window.dispose();
 			throw error;
 		}
-	}
-	public getWorkspaceAccessibilityHelp(): string {
-		return this.workspace.comments.help + '\n';
 	}
 	public getAccessibleContent(): string {
 		return this.workspace.getAccessibleContent();

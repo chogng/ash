@@ -1,16 +1,12 @@
-import { registerStandaloneCanvas } from './canvasCatalog.js';
 import type { ArtifactEditorToolbarOptions } from '../../artifact/browser/artifactEditorToolbar.js';
-import { AgentWindowModeContext, ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { createCanvasShareSource } from './canvasShare.js';
-import { getCanvasDocumentOptions, getCanvasExportActions, offersCanvasCopy, registerCanvasDocumentOptions, type CanvasDocumentOptions, type CanvasWorkspaceDescriptor } from './canvasDocumentOptions.js';
+import { getCanvasDocumentOptions, offersCanvasCopy } from './canvasDocumentOptions.js';
 import type { IAssetPickerTarget } from '../../assets/browser/assetPickerWidget.js';
 import { ArtifactAssetMount } from '../../artifact/browser/artifactAssets.js';
-import { showArtifactVersions } from '../../artifact/browser/artifactVersionDialog.js';
 import './canvasWorkspace.css';
 import { addDisposableListener, h, type IDimension } from '../../../../base/browser/dom.js';
-import { Disposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { Event } from '../../../../base/common/event.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { Action2, type IAction2Options, registerAction2 } from '../../../../platform/actions/common/actions.js';
@@ -19,9 +15,7 @@ import { RawContextKey, type ContextKeyExpression, type IContextKey } from '../.
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { Constructor } from '../../../../platform/instantiation/common/descriptors.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
-import { localize2 } from '../../../../nls.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
 import { type CanvasShape, serializeCanvasDocument } from '../common/model/canvasDocument.js';
 import { CanvasEditorMode, CanvasWorkspaceId } from '../common/canvasKinds.js';
 import { CanvasFrameNavigator } from './canvasFrameNavigator.js';
@@ -43,34 +37,13 @@ export function registerCanvasWorkspaceAction<T extends CanvasWorkspace>(
 	});
 }
 
-export function registerCanvasWorkspace(id: CanvasWorkspaceId, options: CanvasDocumentOptions & { readonly workspace: CanvasWorkspaceDescriptor; }): void {
-	registerCanvasDocumentOptions(id, options);
-	registerStandaloneCanvas(id, options.workspace.detail);
-	registerAction2(class OpenWorkspace extends Action2 {
-		constructor() {
-			super({
-				id: `sessions.artifacts.open.${id}`, title: localize2('sessions.artifacts.openMode', 'Open {0}', getArtifactTitle(id)),
-				f1: true, precondition: AgentWindowModeContext.isEqualTo('chat'),
-			});
-		}
-		public override async run(accessor: ServicesAccessor): Promise<void> {
-			if (accessor.get(IContextKeyService).getValue(AgentWindowModeContext.key) !== 'chat') return;
-			await accessor.get(ICommandService).executeCommand('sessions.artifacts.openMode', id);
-		}
-	});
-}
-
-export function isCanvasWorkspace(value: unknown): value is CanvasWorkspaceId {
-	return typeof value === 'string' && !!getCanvasDocumentOptions(value as CanvasWorkspaceId)?.workspace;
-}
-
 export const ActiveArtifactWorkspace = new RawContextKey<CanvasWorkspaceId | undefined>('sessions.artifacts.activeCanvasWorkspace', undefined);
 export const ArtifactWorkspaceCanEdit = new RawContextKey<boolean>('sessions.artifacts.canvasWorkspaceCanEdit', false);
 export const CanvasOpenDocumentMenu = new RawContextKey<string | undefined>('sessions.artifacts.canvasOpenDocumentMenu', undefined);
 
 /** Canvas modes borrow document lifecycle and geometry; their contribution owns all mode-specific controls. */
 export class CanvasWorkspace extends Disposable {
-	private static readonly owners = new WeakMap<CanvasEditorWidget, CanvasWorkspace>();
+	private static readonly targets = new WeakMap<HTMLElement, CanvasWorkspace>();
 	public editorToolbarOptions?: ArtifactEditorToolbarOptions;
 
 	public static mount(instantiation: IInstantiationService, container: HTMLElement, document: CanvasWorkingCopy): CanvasWorkspace {
@@ -105,35 +78,30 @@ export class CanvasWorkspace extends Disposable {
 	public get onDidChangeTitle() { return Event.any(this.document.onDidChangeLabel, this.document.onDidChangeContent); }
 	public get artifactKind() { return this.document.kind; }
 
-	public get rename(): ((title: string) => Promise<void>) | undefined {
-		return this.document.artifactKind && !this.document.isBusy ? title => this.document.rename(title) : undefined;
-	}
-	public get delete(): (() => Promise<void>) | undefined {
-		return this.document.artifactKind && !this.document.isBusy ? () => this.workingCopies.deleteArtifactDocument(this.document) : undefined;
-	}
-	public get showVersions(): (() => Promise<void>) | undefined {
-		return this.document.artifactKind ? async () => {
-			await this.document.loadAllPages();
-			await this.instantiation.invokeFunction(showArtifactVersions, this.title, canvasVersions(this.document));
-		} : undefined;
-	}
-	public async getCodeAttachment() {
-		await this.document.loadAllPages();
-		return { name: `${this.title}.ash-design.json`, content: this.document.backup() };
-	}
-	public get exportActions() { return getCanvasExportActions(this.document, () => this.editor.currentPage?.id); }
-
 	constructor(
 		protected readonly document: CanvasWorkingCopy,
 		@IInstantiationService protected readonly instantiation: IInstantiationService,
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@ICanvasEditorService private readonly canvasEditors: ICanvasEditorService,
-		@ICanvasWorkingCopyService private readonly workingCopies: ICanvasWorkingCopyService,
 	) { super(); }
 
 	/** A forwarded action can outlive its menu, selection or editor. */
 	protected canRun(precondition: ContextKeyExpression | undefined): boolean {
 		return !this.isDisposed && this.activeWorkspace?.get() === this.document.mode && this.editor.canRun(precondition);
+	}
+
+	/** The body and title bar may live in different windows while a workspace is popped out. */
+	public registerTarget(element: HTMLElement): IDisposable {
+		CanvasWorkspace.targets.set(element, this);
+		return toDisposable(() => CanvasWorkspace.targets.delete(element));
+	}
+
+	public static getFocused(element: HTMLElement): CanvasWorkspace | undefined {
+		for (let node: HTMLElement | null = element; node; node = node.parentElement) {
+			const workspace = CanvasWorkspace.targets.get(node);
+			if (workspace) return workspace;
+		}
+		return undefined;
 	}
 
 	/** Only shortcut-enabled actions may resolve an omitted source from the focused canvas. */
@@ -142,7 +110,7 @@ export class CanvasWorkspace extends Disposable {
 	): T | undefined {
 		if (source === undefined && focusFallback) source = getFocusedCanvasEditor(focusFallback);
 		if (source instanceof CanvasEditorWidget) {
-			const owner = CanvasWorkspace.owners.get(source);
+			const owner = CanvasWorkspace.getFocused(source.domNode);
 			if (!(owner instanceof type) || owner.canvasEditor !== source) return undefined;
 			source = owner;
 		}
@@ -167,8 +135,7 @@ export class CanvasWorkspace extends Disposable {
 			if (this.activeWorkspace?.get()) { this.canvasEditors.setActiveEditor(this.editor); }
 		}));
 		CanvasOpenDocumentMenu.bindTo(scope).set(offersCanvasCopy(document) ? undefined : this.openDocumentMenu.id);
-		CanvasWorkspace.owners.set(this.editor, this);
-		this.editor.toolbar.actions.context = this;
+		this._register(this.registerTarget(this.domNode));
 		this.createModeContent(scopedInstantiation);
 		this.assetPicker = this._register(scopedInstantiation.createInstance(ArtifactAssetMount, this, this.contentDomNode, {
 			get documentId() { return document.model.value.documentId; },
@@ -257,7 +224,6 @@ export class CanvasWorkspace extends Disposable {
 
 	protected override disposeCore(): void {
 		if (this.editor) {
-			CanvasWorkspace.owners.delete(this.editor);
 			this.editor.setVisible(false);
 			this.canvasEditors.removeEditor(this.editor);
 		}

@@ -1,3 +1,4 @@
+import { equalSets } from '../../../../base/common/collections.js';
 import type { CanvasModel } from './model/canvasModel.js';
 import type { CanvasShape } from './model/canvasDocument.js';
 
@@ -37,6 +38,18 @@ export class CanvasSelection {
 	}
 
 	public get ids(): ReadonlySet<string> { return this.selectedIds; }
+
+	/** A path can keep its object ID while a menu or asynchronous edit targets different nodes. */
+	public capture(): () => boolean {
+		const ids = new Set(this.ids);
+		const { editingVector, contourIndex, nodeIndex, editingWidth, paintingVector } = this;
+		const nodes = editingVector && new Set(this.nodeIndices);
+		const widths = editingWidth && new Set(this.widthPointIds);
+		return () => equalSets(ids, this.ids) && editingVector === this.editingVector &&
+			editingWidth === this.editingWidth && paintingVector === this.paintingVector &&
+			(!nodes || contourIndex === this.contourIndex && nodeIndex === this.nodeIndex && equalSets(nodes, this.nodeIndices)) &&
+			(!widths || equalSets(widths, this.widthPointIds));
+	}
 
 	public matches(shapes: readonly CanvasShape[]): boolean {
 		return this.selectedIds.size === shapes.length && shapes.every(shape => this.selectedIds.has(shape.id));

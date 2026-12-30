@@ -1,7 +1,4 @@
-import { addDisposableListener, stopEvent } from '../../../../base/browser/dom.js';
-import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
-import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
-import type { MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
+import { ArtifactMenuInput } from './artifactContextMenu.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
@@ -129,52 +126,14 @@ export class ArtifactFolders {
 			menuDescription: localize('sessions.artifacts.noFolderDetail', 'Moves it out of any folder.'),
 			enabled: true, checked: !current, run: () => move(),
 		};
-		const search = new FolderSearchAction(query => {
+		const results = (query: string) => {
 			if (!query) return Separator.join([none], destinations, [this.createAndMove(id)]);
 			const lower = query.toLocaleLowerCase();
 			const matches = destinations.filter(item => item.label.toLocaleLowerCase().includes(lower));
 			const exact = matches.find(item => item.label.toLocaleLowerCase() === lower);
 			return exact ? [exact, ...matches.filter(item => item !== exact)] : Separator.join(matches, [this.createAndMove(id, query)]);
-		});
-		return [search, ...search.results('')];
+		};
+		const search = new ArtifactMenuInput('sessions.artifacts.searchFolders', localize('sessions.artifacts.searchFolders', 'Search or create a folder'), results);
+		return [search, ...results('')];
 	}
-}
-
-class FolderSearchAction implements IAction {
-	readonly id = 'sessions.artifacts.searchFolders';
-	readonly label = localize('sessions.artifacts.searchFolders', 'Search or create a folder');
-	readonly tooltip = '';
-	readonly enabled = true;
-	constructor(readonly results: (query: string) => readonly IAction[]) { }
-	run(): void { }
-}
-
-export function folderSearchViewItem(action: IAction, options: MenuActionViewItemOptions): ActionViewItem | undefined {
-	return action instanceof FolderSearchAction ? new FolderSearchViewItem(action, options) : undefined;
-}
-
-class FolderSearchViewItem extends ActionViewItem {
-	private search!: InputBox;
-
-	constructor(private readonly filter: FolderSearchAction, private readonly options: MenuActionViewItemOptions) {
-		super(filter, options);
-	}
-
-	override render(container: HTMLElement): void {
-		container.classList.add('ash-artifacts-folder-search');
-		const search = this.search = this._register(new InputBox(container, { presentation: 'filter', ariaLabel: this.filter.label }));
-		const results = () => this.filter.results(search.value.trim());
-		this._register(search.onDidChange(() => this.options.setMenuActions?.([this.filter, ...results()])));
-		this._register(addDisposableListener(search.inputElement, 'keydown', event => {
-			if (!event.isComposing && (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Tab' || event.key === 'Escape')) return;
-			event.stopPropagation();
-			if (event.key === 'Enter' && !event.isComposing) {
-				stopEvent(event);
-				if (search.value.trim()) this.runActionWithContext(results()[0]);
-			}
-		}));
-	}
-
-	override focus(): void { this.search.focus(); }
-	override setTabbable(tabbable: boolean): void { this.search.inputElement.tabIndex = tabbable ? 0 : -1; }
 }

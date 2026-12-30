@@ -1,11 +1,10 @@
 import type { ICanvasEditor } from '../canvasEditorBrowser.js';
 import { bindPropertyFields } from './canvasPropertyFields.js';
-import { canvasBlendLabel as blendLabel } from '../canvasLabels.js';
+import { canvasBlendLabel as blendLabel, addCanvasGradientStop, canvasBlendModes, canvasPaints, createCanvasPaint, getCanvasGradientStop, getCanvasPaint, maxGradientStops, moveCanvasGradientHandle, moveCanvasGradientStop, withCanvasPaint, type CanvasPaint } from '../../common/model/canvasPaint.js';
 import { h } from '../../../../../base/browser/dom.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
-import { addCanvasGradientStop, canvasBlendModes, canvasPaints, createCanvasPaint, getCanvasGradientStop, getCanvasPaint, maxGradientStops, moveCanvasGradientHandle, moveCanvasGradientStop, withCanvasPaint, type CanvasBlendMode, type CanvasPaint } from '../../common/model/canvasPaint.js';
 
 export class PaintPropertiesWidget extends Disposable {
 	public readonly domNode: HTMLElement;
@@ -20,7 +19,7 @@ export class PaintPropertiesWidget extends Disposable {
 		select(localize('sessions.design.layerBlend', 'Layer blend mode'), [['pass-through', blendLabel('pass-through')], ...canvasBlendModes.map(mode => [mode, blendLabel(mode)] as const)], () => this.shape?.blendMode ?? 'pass-through', value => {
 			const shape = this.shape;
 			if (shape) {
-				editor.commands.updateShape({ ...shape, blendMode: value as CanvasBlendMode | 'pass-through' });
+				editor.commands.updateShape({ ...shape, blendMode: value });
 			}
 		});
 		number(localize('sessions.design.layerOpacityPercent', 'Layer opacity (%)'), () => (this.shape?.opacity ?? 1) * 100, value => {
@@ -65,7 +64,7 @@ export class PaintPropertiesWidget extends Disposable {
 			if (!paint) {
 				return;
 			}
-			const next = createCanvasPaint(value as CanvasPaint['type'], paint.type === 'solid' ? paint.color : paint.stops[0].color);
+			const next = createCanvasPaint(value, paint.type === 'solid' ? paint.color : paint.stops[0].color);
 			this.edit({
 				...next,
 				id: paint.id,
@@ -85,7 +84,7 @@ export class PaintPropertiesWidget extends Disposable {
 		}, () => this.canFill && !!this.paint, percent);
 		select(localize('sessions.design.paintBlend', 'Fill blend mode'), canvasBlendModes.map(mode => [mode, blendLabel(mode)]), () => this.paint?.blendMode ?? 'normal', value => {
 			if (this.paint) {
-				this.edit({ ...this.paint, blendMode: value as CanvasBlendMode });
+				this.edit({ ...this.paint, blendMode: value });
 			}
 		}, () => this.canFill && !!this.paint, () => !this.shape?.styleBindings?.fill);
 		select(localize('sessions.design.gradientStop', 'Gradient stop'),

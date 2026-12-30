@@ -1,5 +1,6 @@
 import { expect, test as base, type Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
+import { startArtifactChat } from '../../automation/artifacts.js';
 
 const test = base.extend({
 	page: async ({ page }, use) => {
@@ -70,8 +71,7 @@ test('Motion opens a local template as editable scenes and restores it from the 
 	await expect(player.locator('.ash-motion-shot')).toHaveCount(3);
 	await player.locator('.ash-motion-shot').nth(1).click();
 	await expect(player.locator('.ash-motion-picture')).toContainText('A place for everyone.');
-	await expect(page.locator('[data-part="sessions"]')).toBeHidden();
-	await page.getByRole('toolbar', { name: 'Workspace actions' }).getByRole('button', { name: 'Chat', exact: true }).click();
+	await startArtifactChat(page);
 	await expect(page.locator('.ash-motion-draft-card:visible')).toContainText('3 scenes · 20s · 16:9');
 	await expect(page.locator('.ash-chat-input-editor:visible')).toContainText('A launch video for City Lab');
 	await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
@@ -311,7 +311,7 @@ test('Motion fits the film above the bottom controls on the Slides workspace bac
 	}
 });
 
-test('Motion scene chat follows the selected film without mixing drafts between tabs', async ({ page }) => {
+test('Motion scene chat follows the selected film without mixing drafts across workspaces', async ({ page }) => {
 	const player = await openCityFilm(page);
 	const draft = page.locator('.ash-motion-draft-card:visible');
 	const input = page.locator('.ash-chat-input-editor:visible');
@@ -326,14 +326,19 @@ test('Motion scene chat follows the selected film without mixing drafts between 
 	await expect(draft).toContainText('3 scenes');
 	await expect(input).toContainText('City Lab');
 	const tabs = page.locator('[data-part="titlebar"] .ash-editor-tab-strip-hosted').getByRole('tab');
-	await tabs.filter({ hasText: 'The city rides' }).click();
+	await expect(tabs.filter({ hasText: 'The city rides' })).toHaveCount(0);
+	const films = page.locator('.ash-artifacts-card.motion');
+	await library.click();
+	await films.filter({ hasText: 'The city rides' }).click();
 	await expect(player.locator('.ash-motion-shot')).toHaveCount(5);
 	await player.locator('.ash-motion-shot').nth(1).click();
 	await player.getByRole('button', { name: 'Chat', exact: true }).click();
 	await expect(draft).toContainText('The city rides');
 	await expect(input).toContainText('Scene 2 “Q3 share”');
 	await expect(input).not.toContainText('City Lab');
-	await tabs.filter({ hasText: /Untitled motion/i }).click();
+	await expect(tabs.filter({ hasText: /Untitled motion/i })).toHaveCount(0);
+	await library.click();
+	await films.filter({ hasText: /Untitled motion/i }).click();
 	await expect(player.locator('.ash-motion-shot')).toHaveCount(3);
 	await player.getByRole('button', { name: 'Chat', exact: true }).click();
 	await expect(draft).toContainText('3 scenes');

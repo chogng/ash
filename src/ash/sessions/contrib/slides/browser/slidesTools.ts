@@ -27,9 +27,8 @@ import { renderCanvasShapePicker } from '../../canvasEditor/browser/widget/canva
 import { CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { defaultInteractionTransition } from '../../canvasEditor/common/model/canvasInteractions.js';
-import { createCanvasTable } from '../../canvasEditor/common/model/canvasShapes.js';
+import { createCanvasTable, type ShapeEntry } from '../../canvasEditor/common/model/canvasShapes.js';
 import type { CanvasTextShape } from '../../canvasEditor/common/model/canvasText.js';
-import type { ShapeEntry } from '../../canvasEditor/common/model/hitTest.js';
 import { createSlideShape, type SlideShape, shapeIconPath } from './slideShapes.js';
 import './media/slidesTools.css';
 
@@ -124,7 +123,7 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		} else {
 			this.placeholder.remove();
 		}
-		this.videos.update(scale, shapes);
+		this.videos.update(scale, entries);
 	}
 
 	updateSelection(): void {

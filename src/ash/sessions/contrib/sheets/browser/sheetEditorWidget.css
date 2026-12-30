@@ -1086,7 +1086,7 @@
 	color: var(--ash-sheet-option-color);
 }
 
-.ash-sheet-menu.ash-sheet-dropdown-menu .ash-sheet-menu-search {
+.ash-sheet-menu.ash-sheet-dropdown-menu .ash-artifact-menu-input {
 	width: min(232px, 75vw);
 }
 
@@ -1096,14 +1096,10 @@
 	color: var(--ash-description-foreground);
 }
 
-.ash-sheet-menu .ash-sheet-menu-search {
+.ash-sheet-menu .ash-artifact-menu-input {
 	box-sizing: border-box;
 	width: min(300px, 75vw);
 	max-width: 100%;
-	padding: 0 var(--ash-menu-content-inset) var(--ash-spacing-size60);
-	margin-bottom: var(--ash-spacing-size40);
-	border-bottom: var(--ash-strokeThickness) solid
-		var(--ash-menu-divider-color);
 }
 
 /* Keep the three primary series distinct on white. High contrast uses the theme palette. */

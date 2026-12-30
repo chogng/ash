@@ -1,10 +1,8 @@
 // Previous JS worker, retained for differential tests and the browser benchmark.
-import { cellAddress } from '../../common/sheetDependencies.js';
+import { cellAddress, cellName, type CellAddress } from '../../common/sheetCells.js';
 import { SheetCalculation } from '../../common/sheetFormula.js';
 import type { Scalar } from '../../common/sheetFunctionRuntime.js';
-import type { SheetReply, SheetUpdate } from '../../common/sheetPacket.js';
-import { cellName } from '../../common/sheetRanges.js';
-import type { CellAddress } from '../../common/sheetCells.js';
+import { sheetMagic, type SheetUpdate } from '../../common/sheetPacket.js';
 import type { Worksheet } from '../../common/worksheet.js';
 
 interface Output {
@@ -86,7 +84,7 @@ export class SheetCalculationWorker {
 		calculation.invalidate(changes);
 	}
 
-	async $calculate(update: SheetUpdate): Promise<SheetReply> {
+	async $calculate(update: SheetUpdate): Promise<ArrayBuffer> {
 		if (update.kind === 'open') {
 			this.outputs.clear();
 			this.changes.length = 0;
@@ -122,34 +120,63 @@ export class SheetCalculationWorker {
 		return this.reply(calculation.rowCount, calculation.columnCount);
 	}
 
-	private reply(height: number, width: number): SheetReply {
+	private reply(height: number, width: number): ArrayBuffer {
 		// A spill or formula can be withdrawn and reinstated within the same
 		// batch. Compact in place once, after all slices have finished.
 		const changes = this.changes;
-		let numeric = true, count = 0;
+		let count = 0;
 		for (const output of changes) {
 			output.queued = false;
 			if (output.value === undefined) this.outputs.delete(output.key);
 			if (output.sent === output.value) continue;
 			output.sent = output.value;
 			changes[count++] = output;
-			if (typeof output.value !== 'number') numeric = false;
 		}
 		changes.length = count;
-		if (!numeric) {
-			const result = { height, width, keys: changes.map(o => o.key), values: changes.map(o => o.value) };
-			changes.length = 0;
-			return result;
-		}
-		const pairs = new Float64Array(2 + count * 2);
-		pairs[0] = height;
-		pairs[1] = width;
-		let i = 2;
-		for (const { key, value } of changes) {
-			pairs[i++] = key;
-			pairs[i++] = value as number;
-		}
+		const delta = testSheetDelta(height, width, changes);
 		changes.length = 0;
-		return pairs.buffer;
+		return delta;
 	}
+}
+
+// The differential worker exercises the same SHW1 reader as Wasm, including withdrawn spills.
+export function testSheetDelta(height: number, width: number, changes: readonly Pick<Output, 'key' | 'value'>[]): ArrayBuffer {
+	const numeric = changes.every(change => typeof change.value === 'number');
+	const flag = 0x80000000;
+	const encoder = new TextEncoder();
+	const strings = new Map<string, Uint8Array>();
+	let size = 16;
+	for (const { key, value } of changes) {
+		size += (key < 0 ? 8 : 4) + (numeric ? 0 : 4);
+		if (typeof value === 'number') size += 8;
+		else if (typeof value === 'string') {
+			const bytes = strings.get(value) ?? encoder.encode(value);
+			strings.set(value, bytes);
+			size += bytes.length;
+		}
+	}
+	const buffer = new ArrayBuffer(size);
+	const view = new DataView(buffer);
+	let offset = 0;
+	const word = (n: number) => { view.setUint32(offset, n, true); offset += 4; };
+	word(sheetMagic);
+	word(numeric ? 2 : 3);
+	word(height);
+	word(width);
+	for (const { key, value } of changes) {
+		const { row, column } = cellAddress(key < 0 ? -key - 1 : key);
+		if (key < 0) { word(flag + row); word(column); }
+		else word(row * width + column);
+		if (typeof value === 'number') {
+			if (!numeric) word(4);
+			view.setFloat64(offset, value, true);
+			offset += 8;
+		} else if (typeof value === 'string') {
+			const bytes = strings.get(value)!;
+			word(flag + bytes.length);
+			new Uint8Array(buffer, offset, bytes.length).set(bytes);
+			offset += bytes.length;
+		} else word(value === undefined ? 0 : value === null ? 1 : value ? 3 : 2);
+	}
+	return buffer;
 }

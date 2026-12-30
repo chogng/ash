@@ -10,8 +10,7 @@ import type { ArtifactCommentPin } from '../../artifact/browser/artifactCommentP
 import { ArtifactComments } from '../../artifact/browser/artifactComments.js';
 import type { CommentTarget } from '../../../../workbench/contrib/comments/common/resourceComments.js';
 import { canvasBounds, type CanvasPoint } from '../common/canvasGeometry.js';
-import type { ShapeEntry } from '../common/model/hitTest.js';
-import { canvasShapeLabel, describeCanvasShape } from './canvasLabels.js';
+import { type ShapeEntry, canvasShapeLabel, describeCanvasShape } from '../common/model/canvasShapes.js';
 import type { CanvasFrameNavigator } from './canvasFrameNavigator.js';
 import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 
@@ -94,7 +93,7 @@ export class CanvasComments extends Disposable {
 		const id = selection.ids.size ? this.editor.objectContext.current?.[0]?.id : this.pages()?.selectedId;
 		if (!id && (selection.ids.size || this.pages())) return;
 		if (id && !point) {
-			const anchors = this.editor.objectToolbar.selectionAnchor;
+			const anchors = this.editor.objectContext.selectionAnchor;
 			this.open(id, textAnchor ?? anchors?.anchor ?? this.markers.get(id)?.element, anchors?.horizontalAnchor);
 			return;
 		}

@@ -1,6 +1,5 @@
 import { isRecord } from '../../../../base/common/types.js';
-import { cellName, isMultiCell, validSheetRange, type SheetRange } from './sheetRanges.js';
-import { parseDisplayNumber } from './sheetCells.js';
+import { cellName, isMultiCell, validSheetRange, type SheetRange, parseDisplayNumber } from './sheetCells.js';
 import { CellFormat } from './sheetFormats.js';
 import { getColumnName } from '../../../common/delimitedText.js';
 import type { SheetCalculation } from './sheetFormula.js';
