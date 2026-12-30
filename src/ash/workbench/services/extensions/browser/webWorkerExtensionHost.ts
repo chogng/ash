@@ -10,7 +10,8 @@ import { IAgentConnection } from '../../../../platform/agentHost/common/agentSer
 import { IExtensionApi, type ExtensionDescriptor } from '../../../../platform/extensions/common/extensionApi.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import type { ExtensionClientHandler, ExtensionClientOperation } from '../../../api/common/extHost.protocol.js';
-import type { HomeEffectHost, HomeEffectTransfer } from './modSurface.js';
+import type { HomeEffectHost } from './modSurface.js';
+import type { HomeEffectTransfer } from './modAnimationProtocol.js';
 import { modsExtensionPoint, validateHomeEffectPackage } from '../common/extensionManifest.js';
 import type { BrowserExtensionHostRequest } from '../common/extensionHostProtocol.js';
 import { IWorkspaceTrustManagementService } from '../../../../platform/workspace/common/workspaceTrust.js';

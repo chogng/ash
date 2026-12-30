@@ -1,6 +1,6 @@
 import type { HomeEffectLayout, HomeEffectRenderer, HomeEffectSurface } from '@ash/sdk';
 import { connectAnimationSurface } from './modAnimation/animationSurface.js';
-import type { HomeEffectTransfer } from '../../services/extensions/browser/modSurface.js';
+import type { HomeEffectTransfer } from '../../services/extensions/browser/modAnimationProtocol.js';
 import type { BrowserExtensionHostRequest } from '../../services/extensions/common/extensionHostProtocol.js';
 import type { JsonValue } from '../../../platform/extensions/common/extensionHostApi.js';
 
