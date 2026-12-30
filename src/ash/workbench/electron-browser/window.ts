@@ -13,6 +13,7 @@ import { parseOpenSessionLinkUri } from '../../platform/agentHost/common/openSes
 import { OPEN_IDE_SESSION_CHANNEL } from '../../platform/window/common/window.js';
 import { WINDOW_OPEN_FILES_CHANNEL, WINDOW_OPEN_FILES_RESPONSE_CHANNEL, validateWindowFilesRequest, type IWindowFilesRequest } from '../../platform/window/common/window.js';
 import { IEditorService } from '../services/editor/common/editorService.js';
+import { createDiffEditorInput } from '../common/editor/diffEditorInput.js';
 import { IEditorGroupsService } from '../services/editor/common/editorGroupsService.js';
 import { INativeHostService } from '../common/services.js';
 import { IIntegrityService } from '../services/integrity/common/integrity.js';
@@ -26,7 +27,7 @@ import { IHostService } from '../services/host/browser/host.js';
 
 /** The renderer owns file completion because it owns every editor group, including moved tabs. */
 export class ElectronWindow extends Disposable {
-	private readonly waiting = new Map<number, IWindowFilesRequest>();
+	private readonly waiting = new Map<number, readonly URI[]>();
 	private opening: Promise<void> = Promise.resolve();
 
 	constructor(
@@ -95,13 +96,19 @@ export class ElectronWindow extends Disposable {
 	private async openFiles(request: IWindowFilesRequest): Promise<void> {
 		this.assertNotDisposed();
 		try {
-			for (const file of request.files) {
-				const selection = file.line === undefined ? undefined : new Range(file.line, file.column ?? 1, file.line, file.column ?? 1);
-				// Explicit launch files and Explorer opens share the target recovery path.
-				await this.editors.openEditor({ resource: URI.parse(file.uri) }, { pinned: true, selection, ignoreError: true, source: EditorOpenSource.USER });
-			}
-			if (request.wait) {
-				this.waiting.set(request.id, request);
+			const options = { pinned: true, ignoreError: true, source: EditorOpenSource.USER };
+			const resources = request.files.map(file => URI.parse(file.uri));
+			if (request.diff) {
+				const input = createDiffEditorInput({ resource: resources[0]! }, { resource: resources[1]! });
+				await this.editors.openEditor(input, options);
+				// The comparison has its own tab identity, independent of either file's other editors.
+				if (request.wait) this.waiting.set(request.id, [input.resource]);
+			} else {
+				for (const [index, file] of request.files.entries()) {
+					const selection = file.line === undefined ? undefined : new Range(file.line, file.column ?? 1, file.line, file.column ?? 1);
+					await this.editors.openEditor({ resource: resources[index]! }, { ...options, selection });
+				}
+				if (request.wait) this.waiting.set(request.id, resources);
 			}
 			await this.ipc.invoke<void>(WINDOW_OPEN_FILES_RESPONSE_CHANNEL, { kind: 'opened', id: request.id });
 			this.completeClosedFiles();
@@ -111,9 +118,10 @@ export class ElectronWindow extends Disposable {
 	}
 
 	private completeClosedFiles(): void {
+		if (!this.waiting.size) return;
 		const open = new Set(this.groups.groups.flatMap(group => group.inputs.map(input => extUriBiasedIgnorePathCase.getComparisonKey(input.resource))));
-		for (const [id, request] of this.waiting) {
-			if (request.files.every(file => !open.has(extUriBiasedIgnorePathCase.getComparisonKey(URI.parse(file.uri))))) {
+		for (const [id, resources] of this.waiting) {
+			if (resources.every(resource => !open.has(extUriBiasedIgnorePathCase.getComparisonKey(resource)))) {
 				this.waiting.delete(id);
 				void this.ipc.invoke<void>(WINDOW_OPEN_FILES_RESPONSE_CHANNEL, { kind: 'closed', id }).catch(error => console.error('Failed to acknowledge closed launch files', error));
 			}

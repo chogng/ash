@@ -5,6 +5,7 @@ import {
 import {
 	ToggleDevToolsAction,
 } from './actions/developerActions.js';
+import { InstallShellScriptAction, UninstallShellScriptAction, UpdateShellScriptAction } from './actions/installActions.js';
 import './parts/dialogs/dialog.contribution.js';
 import '../contrib/files/electron-browser/fileActions.contribution.js';
 import { IInstantiationService } from '../../platform/instantiation/common/instantiation.js';
@@ -201,6 +202,9 @@ Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration).regis
 });
 
 registerAction2(ToggleDevToolsAction);
+registerAction2(InstallShellScriptAction);
+registerAction2(UpdateShellScriptAction);
+registerAction2(UninstallShellScriptAction);
 registerAction2(CloseWindowAction);
 registerAction2(CloseOtherWindowsAction);
 registerAction2(FocusWindowAction);

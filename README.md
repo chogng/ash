@@ -38,9 +38,22 @@ ash ask "Explain how this project is organized"
 ash exec "Review the current changes and run the relevant tests"
 ```
 
-`ash app .` opens the current project in the installed Ash desktop app;
-`ash` opens the terminal interface. Use `ash app --app-path PATH .` to select
-a desktop installation outside the standard locations.
+`ash` opens the terminal interface. `ash app` opens the current directory
+in the installed desktop app. Use `--app-path PATH` to select an installation
+outside the standard locations.
+
+| Command                           | Desktop action                                                 |
+| --------------------------------- | -------------------------------------------------------------- |
+| `ash app -n .`                    | Open the current project in a new window (`--new-window`).     |
+| `ash app -r README.md`            | Reuse the last active window (`--reuse-window`).               |
+| `ash app -g src/main.ts:12:3`     | Go to line 12, column 3 (`--goto`). The column is optional.    |
+| `ash app -d before.txt after.txt` | Compare the original and modified files in one tab (`--diff`). |
+| `ash app -w README.md`            | Wait for the editor to close (`--wait`).                       |
+
+Paths must exist. Pass `--` before filenames that start with a dash.
+`--wait` follows all requested files, the comparison tab for `--diff`, or
+the window for a project opened on its own. For example,
+`ash app -r -w -d before.txt after.txt` returns when the comparison closes.
 
 ## Getting started
 

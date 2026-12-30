@@ -25,7 +25,7 @@ import { PolicyChannel } from '../../platform/policy/common/policyIpc.js';
 import { randomUUID } from 'node:crypto';
 import { Worker, MessageChannel } from 'node:worker_threads';
 import { WebviewProtocolProvider } from '../../platform/webview/electron-main/webviewProtocolProvider.js';
-import { isAdmin, TerminalWindowTransferHost } from '../../platform/native/electron-main/nativeHostMainService.js';
+import { createShellCommandService, isAdmin, TerminalWindowTransferHost } from '../../platform/native/electron-main/nativeHostMainService.js';
 import { ChecksumService, checksumChannel } from '../../platform/checksum/electron-main/checksumService.js';
 import { ProcessMainService } from '../../platform/process/electron-main/processMainService.js';
 import { NullTelemetryServiceShape } from '../../platform/telemetry/common/telemetryUtils.js';
@@ -340,6 +340,9 @@ export class AshApplication extends Disposable {
 	// Product resources follow platform-owned windows; this map does not select or reuse windows.
 	private readonly workbenchWindowData = new Map<number, WorkbenchWindowRecord>();
 	private readonly openingWindowSessionIds = new Set<string>();
+	private readonly shellCommands = createShellCommandService(app.isPackaged
+		? join(app.getAppPath(), 'resources', 'cli')
+		: join(app.getAppPath(), 'build', 'code'));
 	private readonly terminalWindowTransfers = this._register(new TerminalWindowTransferHost({
 		getWindow: windowId => {
 			const record = this.workbenchWindowData.get(windowId);
@@ -2332,6 +2335,7 @@ export class AshApplication extends Disposable {
 			},
 			releaseAgentsWindowInvitation: id => this.agentsWindowInvitations.release(window.id, id),
 			isAdmin,
+			...this.shellCommands,
 			performDialogOperation: operation => this.dialogs.perform(window, operation),
 			pickFolder: async () => {
 				const result = await this.dialogs.showOpenDialog({ title: 'Add Directory', properties: ['openDirectory'] }, window);

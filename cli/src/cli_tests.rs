@@ -52,7 +52,7 @@ fn app_defaults_to_the_current_directory_and_accepts_an_explicit_installation() 
     let Some(Command::App(options)) = Cli::try_parse_from(["ash", "app"]).unwrap().command else {
         panic!("expected desktop command");
     };
-    assert_eq!(options.path, PathBuf::from("."));
+    assert_eq!(options.paths, [PathBuf::from(".")]);
     assert!(options.app_path.is_none());
     let Some(Command::App(options)) =
         Cli::try_parse_from(["ash", "app", "--app-path", "Ash.app", "my project"])
@@ -61,7 +61,7 @@ fn app_defaults_to_the_current_directory_and_accepts_an_explicit_installation() 
     else {
         panic!("expected desktop command");
     };
-    assert_eq!(options.path, PathBuf::from("my project"));
+    assert_eq!(options.paths, [PathBuf::from("my project")]);
     assert_eq!(options.app_path, Some(PathBuf::from("Ash.app")));
 }
 

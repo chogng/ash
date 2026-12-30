@@ -10,11 +10,14 @@ $archive = "ash-code-$target.tar.gz"
 $base = "https://github.com/$repository/releases/latest/download"
 $temporary = Join-Path ([System.IO.Path]::GetTempPath()) ("ash-install-" + [guid]::NewGuid())
 New-Item -ItemType Directory -Path $temporary | Out-Null
+$previousProgressPreference = $ProgressPreference
 try {
+    # Windows PowerShell renders progress for every read, even when launched without a console.
+    $ProgressPreference = "SilentlyContinue"
     $archivePath = Join-Path $temporary $archive
     $checksumPath = "$archivePath.sha256"
-    Invoke-WebRequest -Uri "$base/$archive" -OutFile $archivePath
-    Invoke-WebRequest -Uri "$base/$archive.sha256" -OutFile $checksumPath
+    Invoke-WebRequest -UseBasicParsing -Uri "$base/$archive" -OutFile $archivePath
+    Invoke-WebRequest -UseBasicParsing -Uri "$base/$archive.sha256" -OutFile $checksumPath
     $fields = ((Get-Content -Raw $checksumPath).Trim() -split "\s+")
     if ($fields.Count -ne 2 -or $fields[1].TrimStart("*") -ne $archive) {
         throw "The Ash Code checksum file is invalid."
@@ -33,5 +36,6 @@ try {
     & (Join-Path $package "bin/ash.exe") install-managed --package $package --install-root $installRoot --bin-dir $launcherRoot
     if ($LASTEXITCODE -ne 0) { throw "Could not publish the Ash Code installation." }
 } finally {
+    $ProgressPreference = $previousProgressPreference
     Remove-Item -Recurse -Force -ErrorAction SilentlyContinue $temporary
 }

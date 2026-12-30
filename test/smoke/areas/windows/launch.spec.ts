@@ -178,7 +178,10 @@ test.extend({
 		const folder = join(testWorkspace.directory, 'launch-folder');
 		await mkdir(folder);
 		await launch(['--reuse-window', '--folder', folder]);
+		const loaded = newPage.waitForEvent('domcontentloaded');
 		await newPage.getByRole('button', { name: 'Trust Folder', exact: true }).click();
+		await loaded;
+		await expect(newPage.locator('.ash-workbench-editor[data-part="editor"]')).toBeVisible();
 		try {
 			await expect.poll(() => newPage.evaluate(() => {
 				const ipc = (globalThis as unknown as { ash: { ipcRenderer: { invoke(channel: string): Promise<{ folders: { uri: string; }[]; }>; }; }; }).ash.ipcRenderer;
@@ -193,6 +196,39 @@ test.extend({
 	} finally {
 		if (!newPage.isClosed()) {
 			await newPage.close();
+		}
+	}
+});
+
+test('a waiting diff ends when the comparison closes even if its original file stays open', { tag: ['@electron-app-server'] }, async ({ application, testWorkspace, workbench }) => {
+	if (!('windows' in application)) return;
+	const original = join(testWorkspace.directory, 'before file.txt');
+	const modified = join(testWorkspace.directory, 'after file.txt');
+	await writeFile(original, 'original text\n');
+	await writeFile(modified, 'modified text\n');
+	await application.evaluate(({ app }, file) => {
+		app.emit('second-instance', {}, [], process.cwd(), { launchArguments: ['-r', '--', file] });
+	}, original);
+	const group = workbench.editors.groupAt(0);
+	await group.editor.waitForEditorContents(text => text.includes('original text'));
+	const configuration = await application.evaluate(({ app }) => ({ executable: process.execPath, appPath: app.getAppPath(), userData: app.getPath('userData'), environment: process.env, cwd: process.cwd() }));
+	const child = spawn(configuration.executable, [configuration.appPath, `--user-data-dir=${configuration.userData}`, '-r', '-d', '-w', '--', original, modified], { cwd: configuration.cwd, env: configuration.environment, windowsHide: true, stdio: 'ignore' });
+	try {
+		const diff = group.content.locator('.stanza-diff-editor:visible');
+		// Narrow groups render the removed line inline instead of showing a separate original editor.
+		await expect(diff).toContainText('original text');
+		await expect(diff).toContainText('modified text');
+		expect(child.exitCode).toBeNull();
+		await workbench.quickaccess.runCommand('workbench.action.closeActiveEditor');
+		await expect(diff).toHaveCount(0);
+		await group.editor.waitForEditorContents(text => text.includes('original text'));
+		await expect.poll(() => child.exitCode).toBe(0);
+		expect(application.windows()).toHaveLength(1);
+	} finally {
+		if (child.exitCode === null) {
+			const exited = once(child, 'exit');
+			child.kill();
+			await exited;
 		}
 	}
 });

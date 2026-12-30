@@ -102,7 +102,7 @@ export interface EditorGroupOptions extends IEditorGroupViewOptions {
 	readonly languageDiagnosticsService?: ILanguageDiagnosticsService;
 	readonly workingCopyService?: IWorkingCopyService;
 	readonly onSave?: (group: IEditorGroupView, input: IResourceEditorInput, pane: IEditorPane) => Promise<IResourceEditorInput | undefined>;
-	readonly onWillCloseEditor?: (group: IEditorGroupView, input: IResourceEditorInput, pane: IEditorPane, closingGroups?: readonly GroupIdentifier[], closingEditors?: readonly IEditorIdentifier[], discards?: EditorCloseDiscards) => Promise<boolean>;
+	readonly onWillCloseEditor?: (group: IEditorGroupView, input: IResourceEditorInput, pane: IEditorPane, closingGroups?: readonly GroupIdentifier[], closingEditors?: readonly IEditorIdentifier[], discards?: EditorCloseDiscards, reason?: EditorCloseReason) => Promise<boolean>;
 	readonly onOpenLocation?: (location: LocationLink) => void | Promise<void>;
 	readonly onApplyWorkspaceEdit?: (edit: WorkspaceEdit, options?: IBulkEditOptions) => void | boolean | Promise<void | boolean>;
 	readonly titleActions?: EditorHeaderActions;
@@ -924,11 +924,11 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		return !this.isDisposed && this.entry(input) === entry && !getEditorWorkingCopies(pane).some(copy => copy.isDirty) ? entry.input : undefined;
 	}
 
-	async confirmCloseEditor(input: IResourceEditorInput, closingGroups?: readonly GroupIdentifier[], closingEditors?: readonly IEditorIdentifier[], discards?: EditorCloseDiscards): Promise<boolean> {
+	async confirmCloseEditor(input: IResourceEditorInput, closingGroups?: readonly GroupIdentifier[], closingEditors?: readonly IEditorIdentifier[], discards?: EditorCloseDiscards, reason?: EditorCloseReason): Promise<boolean> {
 		const entry = this.entry(input);
 		if (!entry) return true;
 		// A clean file can still have unresolved save recovery; let the resource owner settle first.
-		if (this.onWillCloseEditor) return this.onWillCloseEditor(this, entry.input, entry.paneInstance.pane, closingGroups, closingEditors, discards);
+		if (this.onWillCloseEditor) return this.onWillCloseEditor(this, entry.input, entry.paneInstance.pane, closingGroups, closingEditors, discards, reason);
 		const pane = entry.paneInstance.pane;
 		return !getEditorWorkingCopies(pane).some(copy => copy.isDirty) && (await pane.confirmClose?.() ?? true);
 	}
@@ -940,7 +940,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		const entry = this.entry(input);
 		if (!entry) return false;
 		const discards = options.discards ?? new EditorCloseDiscards();
-		if (!options.skipConfirmation && !await this.confirmCloseEditor(input, undefined, undefined, discards)) return false;
+		if (!options.skipConfirmation && !await this.confirmCloseEditor(input, undefined, undefined, discards, options.reason)) return false;
 		if (this.paneEntries.get(entry.instanceId) !== entry) return true;
 		this.doCloseEditor(entry, options.reason ?? 'close', discards);
 		return true;

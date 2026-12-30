@@ -1,4 +1,4 @@
-import type { EditorCloseDiscards, IResourceEditorInput, IEditorPane, IEditorIdentifier, EditorTabsMode, GroupIdentifier, IEditorInstanceIdentifier, EditorInstanceId } from '../../../common/editor.js';
+import type { EditorCloseDiscards, EditorCloseReason, IResourceEditorInput, IEditorPane, IEditorIdentifier, EditorTabsMode, GroupIdentifier, IEditorInstanceIdentifier, EditorInstanceId } from '../../../common/editor.js';
 import type { IDimension } from '../../../../base/browser/dom.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import type { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
@@ -101,7 +101,7 @@ export interface IEditorGroupView extends IEditorGroup {
 	reopenEditorWith(input: IResourceEditorInput, preferredEditorId: string, preserveFocus?: boolean): Promise<IEditorPane | undefined>;
 	getEditorPane(input: IResourceEditorInput): IEditorPane | undefined;
 	activateEditor(input: IResourceEditorInput): IEditorPane;
-	confirmCloseEditor(input: IResourceEditorInput, closingGroups?: readonly GroupIdentifier[], closingEditors?: readonly IEditorIdentifier[], discards?: EditorCloseDiscards): Promise<boolean>;
+	confirmCloseEditor(input: IResourceEditorInput, closingGroups?: readonly GroupIdentifier[], closingEditors?: readonly IEditorIdentifier[], discards?: EditorCloseDiscards, reason?: EditorCloseReason): Promise<boolean>;
 	replaceEditor(input: IResourceEditorInput, replacement: IResourceEditorInput, beforeClose?: (pane: IEditorPane) => Promise<void>): Promise<void>;
 	moveEditorTo(input: IResourceEditorInput, target: IEditorGroupView, targetIndex: number): Promise<void>;
 	setContent(content: Element): Promise<boolean>;

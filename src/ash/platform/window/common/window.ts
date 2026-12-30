@@ -328,6 +328,7 @@ export interface IWindowFilesRequest {
 	readonly id: number;
 	readonly files: readonly IWindowFileOpen[];
 	readonly wait: boolean;
+	readonly diff?: true;
 }
 
 export type WindowFilesResponse =
@@ -339,12 +340,19 @@ export function validateWindowFilesRequest(value: unknown): IWindowFilesRequest 
 	if (!isRecord(value)) {
 		throw new TypeError('Invalid file open request');
 	}
-	if (Object.keys(value).sort().join(',') !== 'files,id,wait' || !Number.isSafeInteger(value.id) || (value.id as number) <= 0 || typeof value.wait !== 'boolean' || !Array.isArray(value.files) || value.files.length === 0) {
+	const expectedKeys = value.diff === true ? 'diff,files,id,wait' : 'files,id,wait';
+	if (Object.keys(value).sort().join(',') !== expectedKeys || !Number.isSafeInteger(value.id) || (value.id as number) <= 0 || typeof value.wait !== 'boolean' || !Array.isArray(value.files) || value.files.length === 0) {
 		throw new TypeError('Invalid file open request');
+	}
+	if (value.diff && value.files.length !== 2) {
+		throw new TypeError('A diff request requires exactly two files');
 	}
 	for (const file of value.files) {
 		if (!isRecord(file) || typeof file.uri !== 'string' || Object.keys(file).some(key => key !== 'uri' && key !== 'line' && key !== 'column')) {
 			throw new TypeError('Invalid launch file');
+		}
+		if (value.diff && (file.line !== undefined || file.column !== undefined)) {
+			throw new TypeError('A diff request cannot include file positions');
 		}
 		const uri = URI.parse(file.uri, true);
 		if (uri.scheme !== 'file' || !uri.path.startsWith('/') || uri.query || uri.fragment) {

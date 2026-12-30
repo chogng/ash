@@ -4,6 +4,7 @@ import type { IMainProcessService } from '../../ipc/common/mainProcessService.js
 import {
 	NATIVE_HOST_MEDIA_ACCESS_STATUS_CHANNEL, NATIVE_HOST_APP_WINDOWS_CHANNEL, NATIVE_HOST_CAPTURE_APP_WINDOW_CHANNEL, NATIVE_HOST_SCREEN_CAPTURE_ACCESS_CHANNEL, validateAppWindows,
 	NATIVE_HOST_IS_ADMIN_CHANNEL,
+	NATIVE_HOST_SHELL_COMMAND_CHANNEL, type ShellCommandOperation,
 	NATIVE_HOST_GET_TITLE_BAR_STYLE_CHANNEL,
 	NATIVE_HOST_ACCESSIBILITY_SUPPORT_CHANGED_CHANNEL,
 	validateColorScheme,
@@ -54,6 +55,15 @@ import {
 	validateAgentHostEditorState, validateAgentsWindowInvitation,
 } from '../common/nativeHost.js';
 
+function shellCommand(operation: 'resolveShellCommand'): Promise<string | undefined>;
+function shellCommand(operation: Exclude<ShellCommandOperation, 'resolveShellCommand'>): Promise<string>;
+async function shellCommand(operation: ShellCommandOperation): Promise<string | undefined> {
+	const result = await invoke<unknown>(NATIVE_HOST_SHELL_COMMAND_CHANNEL, operation);
+	if (operation === 'resolveShellCommand' && result === undefined) return undefined;
+	if (typeof result !== 'string' || !result || result.includes('\0')) throw new TypeError('Invalid shell command result');
+	return result;
+}
+
 export function createNativeHostApi(mainProcessService: IMainProcessService): INativeHostApi {
 	const gpu = mainProcessService.getChannel('gpuCompositing');
 	function validateCompositing(value: unknown): boolean {
@@ -64,6 +74,10 @@ export function createNativeHostApi(mainProcessService: IMainProcessService): IN
 	const power = mainProcessService.getChannel('powerMonitor');
 	return {
 		_serviceBrand: undefined,
+		resolveShellCommand: () => shellCommand('resolveShellCommand'),
+		installShellCommand: () => shellCommand('installShellCommand'),
+		updateShellCommand: () => shellCommand('updateShellCommand'),
+		uninstallShellCommand: removeData => shellCommand(removeData === true ? 'uninstallShellCommandAndData' : 'uninstallShellCommand'),
 		async showToast(options, token) {
 			if (token.isCancellationRequested) return { supported: true, clicked: false };
 			const pending = invoke<unknown>(SHOW_TOAST_CHANNEL, options);

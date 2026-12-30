@@ -12,6 +12,7 @@ export function parseLaunchArguments(args: readonly string[]): IParsedLaunchArgu
 	let newWindow = false;
 	let reuseWindow = false;
 	let goto = false;
+	let diff = false;
 	let wait = false;
 	let waitMarkerFilePath: string | undefined;
 	let positionalOnly = false;
@@ -81,6 +82,10 @@ export function parseLaunchArguments(args: readonly string[]): IParsedLaunchArgu
 			case '-g':
 				goto = true;
 				break;
+			case '--diff':
+			case '-d':
+				diff = true;
+				break;
 			case '--wait':
 			case '-w':
 				wait = true;
@@ -109,6 +114,9 @@ export function parseLaunchArguments(args: readonly string[]): IParsedLaunchArgu
 	if (newWindow && reuseWindow) {
 		throw new Error('--new-window and --reuse-window cannot be combined');
 	}
+	if (diff && (goto || paths.length !== 2 || workspaceArgs.length || urls.length)) {
+		throw new Error('--diff requires exactly two files and cannot be combined with --goto, a workspace or a URL');
+	}
 	if (waitMarkerFilePath && !wait) {
 		throw new Error('--waitMarkerFilePath requires --wait');
 	}
@@ -118,7 +126,7 @@ export function parseLaunchArguments(args: readonly string[]): IParsedLaunchArgu
 		}
 		workspaceArgs.push('--folder', paths.pop()!);
 	}
-	return { ...(log.length ? { log } : {}), ...(verbose ? { verbose } : {}), ...(useInMemorySecretStorage ? { useInMemorySecretStorage } : {}), paths, urls, workspace: parseWorkspaceLaunchArguments(workspaceArgs), newWindow, reuseWindow, goto, wait, waitMarkerFilePath };
+	return { ...(log.length ? { log } : {}), ...(verbose ? { verbose } : {}), ...(useInMemorySecretStorage ? { useInMemorySecretStorage } : {}), paths, urls, workspace: parseWorkspaceLaunchArguments(workspaceArgs), newWindow, reuseWindow, goto, diff, wait, waitMarkerFilePath };
 }
 
 /** Parses one project target from desktop launch arguments. */

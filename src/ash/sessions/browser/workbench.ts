@@ -624,6 +624,8 @@ export abstract class Workbench extends Disposable {
 		// Shared inspectors create transient models; this window owns their registry and shutdown.
 		services.registerSingleton(IModelService, () => new ModelService(configurationService, services.get(ITextResourcePropertiesService), languageService, services.get(ILanguageFeaturesService), services.get(ILanguageConfigurationService)));
 		services.registerInstance(ICodeEditorService, this._register(new StandaloneCodeEditorService()));
+		// Chat editing can request a diff before the editor parts are created.
+		services.registerSingleton(IDiffService, () => services.createInstance(DiffService));
 		services.registerSingleton(IInlineCompletionsService, () => services.createInstance(InlineCompletionsService));
 		services.registerSingleton(IMarkerDecorationsService, () => services.createInstance(MarkerDecorationsService));
 		// Window errors must terminate at the host logger. The default handler rethrows,
@@ -1093,8 +1095,7 @@ export abstract class Workbench extends Disposable {
 	): EditorParts {
 		const menus = services.get(IMenuService);
 		const contextMenus = services.get(IContextMenuService);
-		const diffService = services.createInstance(DiffService);
-		services.registerInstance(IDiffService, diffService);
+		const diffService = services.get(IDiffService);
 		const titlebarHeight = observableFromEvent(this, titlebar.onDidChangeConstraints, () => titlebar.minimumHeight);
 		const fileDialogService = services.get(IFileDialogService);
 		const artifactAutoSave = services.get(IArtifactAutoSaveService);

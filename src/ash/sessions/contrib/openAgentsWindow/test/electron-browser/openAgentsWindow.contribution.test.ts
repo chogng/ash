@@ -1,3 +1,4 @@
+import { unusedShellCommands } from '../../../../../platform/native/test/common/testShellCommands.js';
 import { Keybinding, logicalKey, resolveKeybinding } from '../../../../../base/common/keybindings.js';
 import { ResolvedKeybindingItem } from '../../../../../platform/keybinding/common/resolvedKeybindingItem.js';
 import assert from 'node:assert/strict';
@@ -98,6 +99,7 @@ class Fixture extends Disposable {
 			getWindowClientSize: async () => undefined,
 			onDidChangeWindowClientSize: () => ({ dispose() { } }),
 			isAdmin: async () => false,
+			...unusedShellCommands,
 			getOSColorScheme: async () => ({ dark: false, highContrast: false }),
 			isGPUCompositingEnabled: async () => false,
 			onDidChangeGPUCompositing: BaseEvent.None,

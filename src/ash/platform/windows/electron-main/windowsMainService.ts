@@ -474,7 +474,10 @@ export class WindowsMainService<TWindow extends IWorkbenchWindow<TWindow>> exten
 		if (configuration.files.length === 0) {
 			return { whenClosed, whenFilesClosed: whenClosed };
 		}
-		const request = new WindowFileRequest(window.id, { id: ++this.nextFileRequest, files: configuration.files, wait: configuration.waitForFiles });
+		const request = new WindowFileRequest(window.id, {
+			id: ++this.nextFileRequest, files: configuration.files, wait: configuration.waitForFiles,
+			...(configuration.diffMode ? { diff: true } : {}),
+		});
 		this.fileRequests.set(request.request.id, request);
 		this.getWindowById(window.id)!.sendWhenReady(WINDOW_OPEN_FILES_CHANNEL, request.token, request.request);
 		await request.whenOpened;

@@ -1,3 +1,4 @@
+import { unusedShellCommands } from '../../../../../../platform/native/test/common/testShellCommands.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import assert from 'node:assert/strict';
 import { registerTestTitlebarServices } from '../../../../../test/common/testTitlebarServices.js';
@@ -106,6 +107,7 @@ test('Electron titlebars apply the active theme and release their subscriptions 
 			getWindowClientSize: async () => undefined,
 			onDidChangeWindowClientSize: () => ({ dispose() { } }),
 			isAdmin: async () => false,
+			...unusedShellCommands,
 			onDidRequestOpenExternalUri: () => ({ dispose() { } }),
 			openExternal: async () => { throw new Error('unused'); },
 			showMessageBox: async () => { throw new Error('unused'); },

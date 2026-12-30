@@ -1414,8 +1414,8 @@ test('Chat groups revisions into their original conversation and only shows expl
 	assert.equal(entries.length, 1);
 	assert.equal(root.rootThreadId, 'chat');
 	assert.equal(root.forkTarget?.threadId, 'retry');
-	assert.equal(root.readStatus?.(undefined)?.state, 'idle');
-	assert.equal(forkEntries[0].readStatus?.(undefined)?.state, 'working');
+	assert.equal(root.status?.state, 'idle');
+	assert.equal(forkEntries[0].status?.state, 'working');
 	assert.equal(root.selected, true);
 	assert.deepEqual(forkEntries.map(row => row.forkTarget?.threadId), ['fork-edit', 'saved']);
 	const [fork, saved] = forkEntries;

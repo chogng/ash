@@ -31,6 +31,7 @@ export interface IParsedLaunchArguments {
 	readonly newWindow: boolean;
 	readonly reuseWindow: boolean;
 	readonly goto: boolean;
+	readonly diff: boolean;
 	readonly wait: boolean;
 	readonly waitMarkerFilePath?: string;
 }

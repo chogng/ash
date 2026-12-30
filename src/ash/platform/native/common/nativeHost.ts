@@ -36,6 +36,17 @@ export const AGENTS_WINDOW_INVITATION_RELEASE_CHANNEL = 'ash:native-host:invitat
 export const NATIVE_HOST_GET_TITLE_BAR_STYLE_CHANNEL = 'ash:native-host:get-title-bar-style';
 
 export const NATIVE_HOST_IS_ADMIN_CHANNEL = 'ash:native-host:is-admin';
+export const NATIVE_HOST_SHELL_COMMAND_CHANNEL = 'ash:native-host:shell-command';
+
+/** The host chooses the local launcher and all arguments, including the uninstall data policy. */
+export interface IShellCommandService {
+	resolveShellCommand(): Promise<string | undefined>;
+	installShellCommand(): Promise<string>;
+	updateShellCommand(): Promise<string>;
+	uninstallShellCommand(removeData?: boolean): Promise<string>;
+}
+
+export type ShellCommandOperation = keyof IShellCommandService | 'uninstallShellCommandAndData';
 
 export const NATIVE_HOST_OPEN_IMAGE_CHANNEL = 'ash:host:openImage';
 export const NATIVE_HOST_IMAGE_APPLICATIONS_CHANNEL = 'ash:host:imageOpeningApplications';
@@ -240,7 +251,7 @@ export function validateTerminalWindowTransferResult(value: unknown): ITerminalW
 }
 
 /** Window-scoped native capabilities exposed to an Electron renderer. */
-export interface INativeHostApi extends ICommonNativeHostService {
+export interface INativeHostApi extends ICommonNativeHostService, IShellCommandService {
 	readonly _serviceBrand: undefined;
 	onDidSuspendOS(listener: () => void): DisposableHandle;
 	onDidResumeOS(listener: () => void): DisposableHandle;

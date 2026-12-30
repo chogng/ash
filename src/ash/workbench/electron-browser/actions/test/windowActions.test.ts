@@ -1,3 +1,4 @@
+import { unusedShellCommands } from '../../../../platform/native/test/common/testShellCommands.js';
 import { Event as BaseEvent } from '../../../../base/common/event.js';
 import assert from 'node:assert/strict';
 import { test, suiteSetup, suiteTeardown } from 'mocha';
@@ -37,6 +38,7 @@ test('desktop dialog and window routes reject malformed requests', async () => {
 		releaseAgentsWindowInvitation: () => { throw new Error('Unused invitation capability'); },
 		getTitleBarStyle: () => 'custom',
 		isAdmin: async () => false,
+		...unusedShellCommands,
 		performDialogOperation: operation => { operations.push(operation); },
 		pickFolder: async () => undefined, showOpenDialog: async () => ({ canceled: true, filePaths: [] }), openWorkspace: async () => { },
 		openWindow: async options => { operations.push(options); },
@@ -114,6 +116,7 @@ test('desktop window commands reach the window host', async () => {
 		getWindowClientSize: async () => undefined,
 		onDidChangeWindowClientSize: () => ({ dispose() { } }),
 		isAdmin: async () => false,
+		...unusedShellCommands,
 		onDidRequestOpenExternalUri: () => ({ dispose() { } }),
 		openExternal: async () => { throw new Error('unused'); },
 		showMessageBox: async () => { throw new Error('unused'); },

@@ -18,9 +18,13 @@ const unusedDevelopmentWindows = {
 
 test('launch parsing separates files, project options, window policy and literal filenames', () => {
 	assert.deepEqual(parseLaunchArguments(['--folder', 'project', '--reuse-window', '--goto', 'one.ts:2:7', 'two.ts', '--', '-literal']), {
-		paths: ['one.ts:2:7', 'two.ts', '-literal'], urls: [], workspace: { kind: WorkspaceOpenTargetKind.Folder, path: 'project' }, newWindow: false, reuseWindow: true, goto: true, wait: false, waitMarkerFilePath: undefined,
+		paths: ['one.ts:2:7', 'two.ts', '-literal'], urls: [], workspace: { kind: WorkspaceOpenTargetKind.Folder, path: 'project' }, newWindow: false, reuseWindow: true, goto: true, diff: false, wait: false, waitMarkerFilePath: undefined,
 	});
 	assert.throws(() => parseLaunchArguments(['-n', '-r']), /cannot be combined/);
+	for (const args of [['--diff', 'one'], ['-d', 'one', 'two', 'three'], ['-g', '-d', 'one', 'two'], ['--folder', '.', '-d', 'one', 'two']]) {
+		assert.throws(() => parseLaunchArguments(args), /--diff requires exactly two files/);
+	}
+	assert.equal(parseLaunchArguments(['--', '--diff', 'a']).diff, false);
 	assert.throws(() => parseLaunchArguments(['--waitMarkerFilePath=x']), /requires --wait/);
 	assert.throws(() => parseLaunchArguments(['--open-url=https://example.com']), /Unsupported launch URL/);
 	const callback = 'ash://publisher.extension/callback?state=a%26b&windowId=7';
@@ -53,8 +57,14 @@ test('launch creation requires the window service and resolves folders and file 
 		using launch = services.createInstance(LaunchMainService);
 		await launch.start({ args: parseLaunchArguments(['project', '-g', 'one.ts:2:3']), cwd: root });
 		assert.deepEqual(opened, {
-			workspace: { kind: WorkspaceOpenTargetKind.Folder, path: join(root, 'project') }, cwd: root, files: [{ uri: pathToFileURL(join(root, 'one.ts')).href, line: 2, column: 3 }], forceNewWindow: false, forceReuseWindow: false, waitForFiles: false,
+			workspace: { kind: WorkspaceOpenTargetKind.Folder, path: join(root, 'project') }, cwd: root, files: [{ uri: pathToFileURL(join(root, 'one.ts')).href, line: 2, column: 3 }], diffMode: false, forceNewWindow: false, forceReuseWindow: false, waitForFiles: false,
 		});
+		await launch.start({ args: parseLaunchArguments(['-d', '-r', '-w', '--', 'one.ts', '-two.ash-workspace']), cwd: root });
+		assert.deepEqual(opened, {
+			workspace: undefined, cwd: root, diffMode: true, forceNewWindow: false, forceReuseWindow: true, waitForFiles: true,
+			files: ['one.ts', '-two.ash-workspace'].map(name => ({ uri: pathToFileURL(join(root, name)).href, line: undefined, column: undefined })),
+		});
+		await assert.rejects(launch.start({ args: parseLaunchArguments(['--diff', 'project', 'one.ts']), cwd: root }), /--diff requires two files/);
 	} finally {
 		await rm(root, { recursive: true, force: true });
 	}

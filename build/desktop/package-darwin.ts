@@ -47,6 +47,7 @@ try {
 		else await cp(join(buildRoot, part), join(appStage, 'dist', part), { recursive: true });
 	}
 	await cp(join(repositoryRoot, 'resources', 'tray'), join(appStage, 'resources', 'tray'), { recursive: true });
+	await cp(join(repositoryRoot, 'build', 'code', 'install.sh'), join(appStage, 'resources', 'cli', 'install.sh'));
 	await mkdir(join(appStage, 'resources', 'darwin'), { recursive: true });
 	await cp(join(repositoryRoot, 'resources', 'darwin', 'ash.png'), join(appStage, 'resources', 'darwin', 'ash.png'));
 	const electronMetadata = JSON.parse(await readFile(join(appRoot, 'node_modules', 'electron', 'package.json'), 'utf8'));

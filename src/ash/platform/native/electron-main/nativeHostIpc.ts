@@ -11,6 +11,7 @@ import type {
 } from '../../ipc/electron-main/trustedIpcRouter.js';
 import {
 	NATIVE_HOST_IS_ADMIN_CHANNEL,
+	NATIVE_HOST_SHELL_COMMAND_CHANNEL, type IShellCommandService, type ShellCommandOperation,
 	NATIVE_HOST_GET_TITLE_BAR_STYLE_CHANNEL,
 	NATIVE_HOST_PICK_FOLDER_CHANNEL,
 	NATIVE_HOST_PICK_FILE_CHANNEL,
@@ -62,7 +63,7 @@ import {
 } from '../common/nativeHost.js';
 
 /** Main-process implementation of native operations for one window. */
-export interface INativeHostMainService {
+export interface INativeHostMainService extends IShellCommandService {
 	getTitleBarStyle(): TitleBarStyleConfiguration;
 	isAdmin(): Promise<boolean>;
 	performDialogOperation(operation: NativeDialogOperation): unknown;
@@ -95,6 +96,19 @@ export function nativeHostIpcRoutes(
 	service: INativeHostMainService,
 ): readonly IpcRoute<unknown, unknown>[] {
 	return [
+		{
+			channel: NATIVE_HOST_SHELL_COMMAND_CHANNEL,
+			validate: (operation): ShellCommandOperation => {
+				if (operation !== 'resolveShellCommand' && operation !== 'installShellCommand'
+					&& operation !== 'updateShellCommand' && operation !== 'uninstallShellCommand' && operation !== 'uninstallShellCommandAndData') {
+					throw new TypeError('Invalid shell command operation');
+				}
+				return operation;
+			},
+			invoke: operation => operation === 'uninstallShellCommandAndData'
+				? service.uninstallShellCommand(true)
+				: service[operation as keyof IShellCommandService](),
+		},
 		{
 			channel: NATIVE_HOST_TERMINAL_MOVE_CHANNEL,
 			validate: validateTerminalWindowTransferMove,

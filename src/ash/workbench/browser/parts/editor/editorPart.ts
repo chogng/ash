@@ -9,7 +9,7 @@ import { IUriIdentityService } from '../../../../platform/uriIdentity/common/uri
 import type { IAction } from '../../../../base/common/actions.js';
 import { localize } from '../../../../nls.js';
 import Severity from '../../../../base/common/severity.js';
-import { EditorCloseDiscards, getEditorWorkingCopies, createEditorOpenError, isEditorOpenError, isEditorPaneWithSelection, type IResourceEditorInput, type IEditorIdentifier, type IEditorPane } from '../../../common/editor.js';
+import { EditorCloseDiscards, getEditorWorkingCopies, createEditorOpenError, isEditorOpenError, isEditorPaneWithSelection, type EditorCloseReason, type IResourceEditorInput, type IEditorIdentifier, type IEditorPane } from '../../../common/editor.js';
 import './media/editorpart.css';
 import { basename } from '../../../../base/common/resources.js';
 import { observeResize } from '../../../../base/browser/observer.js';
@@ -338,7 +338,7 @@ export interface IEditorPartOptions {
 	/** Hosts modal editors outside an editor region that can be hidden independently. */
 	readonly modalContainer?: HTMLElement;
 	/** Waits for resource-owned save recovery before reading dirty state or releasing a pane. */
-	readonly beforeCloseEditor?: (resource: URI) => Promise<boolean>;
+	readonly beforeCloseEditor?: (resource: URI, reason: EditorCloseReason) => Promise<boolean>;
 	readonly prepareRestoredInput?: EditorGroupOptions['prepareRestoredInput'];
 	/** Allows the owning window to reveal this Part before an interactive editor open. */
 	readonly revealOnOpen?: () => void;
@@ -468,7 +468,7 @@ export class EditorPart extends Part implements IEditorPart {
 			accessibilityService: options.accessibilityService,
 			languageDiagnosticsService: options.languageDiagnosticsService,
 			workingCopyService: options.workingCopyService,
-			onWillCloseEditor: (group, input, pane, closingGroups, closingEditors, discards) => this.confirmEditorClose(group, input, pane, closingGroups, closingEditors, discards),
+			onWillCloseEditor: (...args) => this.confirmEditorClose(...args),
 			onOpenLocation: location => this.openEditor({ resource: location.uri }, { selection: Range.lift(location.targetSelectionRange ?? location.range), selectionSource: TextEditorSelectionSource.JUMP }).then(() => undefined),
 			onApplyWorkspaceEdit: options.bulkEditService ? (edit, bulkOptions) => options.bulkEditService!.apply(edit, bulkOptions).then(result => result.isApplied) : undefined,
 			titleActions: options.titleActions,
@@ -1026,7 +1026,7 @@ export class EditorPart extends Part implements IEditorPart {
 		];
 		for (const { input, pane } of modals) {
 			if (closingEditors.some(candidate => candidate.groupId === -1 && candidate.editor === input)
-				&& !await this.confirmEditorClose(undefined, input, pane, closingGroups, closingEditors, options.discards)) return false;
+				&& !await this.confirmEditorClose(undefined, input, pane, closingGroups, closingEditors, options.discards, options.reason)) return false;
 		}
 		for (const { group, inputs } of inputsByGroup) {
 			for (const input of inputs) {
@@ -1039,7 +1039,7 @@ export class EditorPart extends Part implements IEditorPart {
 					)).map(candidate => candidate.group.id);
 					confirmingGroups = closingGroups.filter(id => !retainedGroups.includes(id));
 				}
-				if (!await group.confirmCloseEditor(input, confirmingGroups, closingEditors, options.discards)) { return false; }
+				if (!await group.confirmCloseEditor(input, confirmingGroups, closingEditors, options.discards, options.reason)) { return false; }
 			}
 		}
 		return true;
@@ -1291,7 +1291,7 @@ export class EditorPart extends Part implements IEditorPart {
 		return !input || await this.closeEditor(input);
 	}
 
-	private async confirmEditorClose(group: IEditorGroupView | undefined, input: IResourceEditorInput, pane: IEditorPane, closingGroups: readonly GroupIdentifier[] = [], closingEditors: readonly IEditorIdentifier[] = [{ editor: input, groupId: group?.id ?? -1 }], discards?: EditorCloseDiscards, checkedHandler = false): Promise<boolean> {
+	private async confirmEditorClose(group: IEditorGroupView | undefined, input: IResourceEditorInput, pane: IEditorPane, closingGroups: readonly GroupIdentifier[] = [], closingEditors: readonly IEditorIdentifier[] = [{ editor: input, groupId: group?.id ?? -1 }], discards?: EditorCloseDiscards, reason: EditorCloseReason = 'close', checkedHandler = false): Promise<boolean> {
 		if (pane.confirmClose && !await pane.confirmClose()) return false;
 		if (!checkedHandler && input.closeHandler && await input.closeHandler.showConfirm()) {
 			const matches = (other: IResourceEditorInput): boolean => other.editorId === input.editorId && this.uriIdentity.extUri.isEqual(other.resource, input.resource);
@@ -1306,7 +1306,7 @@ export class EditorPart extends Part implements IEditorPart {
 		const copies = getEditorWorkingCopies(pane);
 		if (this.beforeCloseEditor) {
 			for (const resource of copies.length ? copies.map(copy => copy.resource) : [input.resource]) {
-				if (!await this.beforeCloseEditor(resource)) return false;
+				if (!await this.beforeCloseEditor(resource, reason)) return false;
 			}
 		}
 		// Prompt only for files that lose their last retained editor, including files in other multi-diffs.
@@ -1722,7 +1722,7 @@ export class EditorPart extends Part implements IEditorPart {
 		const closingGroupIds = closing.map(({ group }) => group.id);
 		const discards = new EditorCloseDiscards();
 		for (const { group, input, pane } of closingEntries) {
-			if (pane && group.getEditorPane(input) === pane && !isDirty(pane) && !await this.confirmEditorClose(group, input, pane, closingGroupIds, closingEditors, discards, true)) {
+			if (pane && group.getEditorPane(input) === pane && !isDirty(pane) && !await this.confirmEditorClose(group, input, pane, closingGroupIds, closingEditors, discards, 'reset', true)) {
 				throw new CancellationError('Applying the editor working set was cancelled');
 			}
 		}

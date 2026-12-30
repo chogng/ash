@@ -1,8 +1,15 @@
+import { execFile } from 'node:child_process';
+import { access, constants, readlink } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { delimiter, isAbsolute, join, relative } from 'node:path';
+import { promisify } from 'node:util';
+import { TaskQueue } from '../../../base/common/async.js';
+import { localize } from '../../../nls.js';
 import { SCREENSHOT_MAX_BYTES, SCREENSHOT_MAX_PIXELS, type INativeAppWindows, type IAppWindowOptions, type DesktopScreenshot } from '../common/native.js';
 import type { BrowserWindow } from 'electron/main';
 import type { IRectangle } from '../../window/common/window.js';
 import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
-import type { ITerminalWindowTransfer, ITerminalWindowTransferResult } from '../common/nativeHost.js';
+import type { IShellCommandService, ITerminalWindowTransfer, ITerminalWindowTransferResult } from '../common/nativeHost.js';
 import { VSBuffer } from '../../../base/common/buffer.js';
 
 /** Main owns the sender's capture target and converts CSS coordinates to window DIPs. */
@@ -55,6 +62,86 @@ export async function isAdmin(): Promise<boolean> {
 		return isElevated();
 	}
 	return process.geteuid!() === 0;
+}
+
+/** All desktop windows share the same installation. The CLI owns package validation, locking and version selection. */
+export function createShellCommandService(installerDirectory: string, env = process.env): IShellCommandService {
+	const queue = new TaskQueue();
+	const windows = process.platform === 'win32';
+	const bin = env.ASH_BIN_DIR || (windows
+		? join(env.LOCALAPPDATA ?? '', 'Microsoft', 'WindowsApps')
+		: join(env.HOME || homedir(), '.local', 'bin'));
+	// An explicit launcher directory selects one installation, even when another one is on PATH.
+	const directories = env.ASH_BIN_DIR ? [bin].filter(isAbsolute) : [...new Set([bin, ...(env.PATH ?? '').split(delimiter)].filter(isAbsolute))];
+	const run = promisify(execFile);
+	const options = { env, cwd: homedir(), windowsHide: true, timeout: 15 * 60_000 };
+	const version = (file: string) => run(file, ['--version'], { ...options, timeout: 5000 });
+
+	async function managedLauncher(directory: string): Promise<string | undefined> {
+		// The Windows adapter forwards argv directly. Never pass conversation IDs through ash.cmd.
+		const launcher = join(directory, windows ? 'ash-launcher.exe' : 'ash');
+		try {
+			if (windows) {
+				await access(join(directory, 'ash-launcher.json'));
+			} else if (!(await readlink(launcher)).endsWith('/current/bin/ash')) {
+				return undefined;
+			}
+			// The adapter can outlive its selected package. The CLI handles --version without opening a profile.
+			await version(launcher);
+			return launcher;
+		} catch { return undefined; }
+	}
+
+	async function findManagedLauncher(): Promise<string | undefined> {
+		for (const directory of directories) {
+			const launcher = await managedLauncher(directory);
+			if (launcher) return launcher;
+		}
+		return undefined;
+	}
+
+	async function maintain(...args: ['update'] | ['uninstall'] | ['uninstall', '--purge']): Promise<string> {
+		const launcher = await findManagedLauncher();
+		if (!launcher) throw new Error(localize('workbench.cli.notManaged', 'No managed Ash CLI installation was found. Run Install Ash CLI first.'));
+		const { stdout } = await run(launcher, args, options);
+		return stdout.trim();
+	}
+
+	return {
+		async resolveShellCommand() {
+			const managed = await findManagedLauncher();
+			if (managed) return managed;
+			// Existing standalone builds can resume sessions. Some Unix systems also ship a shell named ash.
+			for (const directory of directories) {
+				const candidate = join(directory, windows ? 'ash.exe' : 'ash');
+				if (relative(process.execPath, candidate) === '') continue;
+				try {
+					await access(candidate, constants.X_OK);
+					const { stdout } = await version(candidate);
+					if (/^ash \d+\./i.test(stdout)) return candidate;
+				} catch { /* Try the next executable on PATH. */ }
+			}
+			return undefined;
+		},
+		installShellCommand: () => queue.schedule(async () => {
+			const existing = await findManagedLauncher();
+			if (existing) return existing;
+			if (!isAbsolute(bin)) throw new Error(localize('workbench.cli.invalidBin', 'Ash CLI requires an absolute launcher directory.'));
+			if (windows) {
+				const powershell = join(env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
+				// Windows PowerShell must discover its own Get-FileHash, even when Desktop inherited PowerShell 7 modules.
+				const installerEnv = Object.fromEntries(Object.entries(env).filter(([key]) => key.toLowerCase() !== 'psmodulepath'));
+				await run(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'RemoteSigned', '-File', join(installerDirectory, 'install.ps1')], { ...options, env: installerEnv });
+			} else {
+				await run('/bin/sh', [join(installerDirectory, 'install.sh')], options);
+			}
+			const launcher = await managedLauncher(bin);
+			if (!launcher) throw new Error(localize('workbench.cli.launcherMissing', 'No managed Ash CLI launcher was found in {0}. Check for an existing command or set ASH_BIN_DIR to another directory.', bin));
+			return launcher;
+		}),
+		updateShellCommand: () => queue.schedule(() => maintain('update')),
+		uninstallShellCommand: removeData => queue.schedule(() => removeData === true ? maintain('uninstall', '--purge') : maintain('uninstall')),
+	};
 }
 
 interface TerminalTransferWindow {

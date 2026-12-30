@@ -30,6 +30,8 @@ import { installEditorTestDom } from '../../../editor/test/browser/editorTestGlo
 import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { MenuId } from '../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
+import type { INativeHostApi } from '../../../platform/native/common/nativeHost.js';
+import { INativeHostService } from '../../../workbench/common/services.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { Part } from '../../../workbench/browser/part.js';
@@ -76,6 +78,13 @@ test('Continue in Terminal launches the exact local conversation from Code', asy
 		},
 	};
 	services.registerInstance(IChatSessionNavigationService, navigation as unknown as IChatSessionNavigationService);
+	let launcher: string | undefined = '/user tools/ash';
+	services.registerInstance(INativeHostService, { resolveShellCommand: async () => launcher } as INativeHostApi);
+	const installCommands: string[] = [];
+	let install: () => string | undefined = () => undefined;
+	services.registerInstance(ICommandService, {
+		executeCommand: async (id: string) => { installCommands.push(id); return install(); },
+	} as ICommandService);
 	services.registerInstance(ITerminalService, {
 		onDidDisposeInstance: Event.None,
 		createTerminal: async (options: ICreateTerminalOptions) => { opened.push(options); return instance; },
@@ -86,9 +95,20 @@ test('Continue in Terminal launches the exact local conversation from Code', asy
 	await run();
 	assert.deepEqual(opened, [{
 		location: TerminalLocation.Editor, cwd: path, env: { ASH_WORKSPACE_ROOT: path },
-		execution: { type: 'process', program: 'ash', args: ['resume', 'session', 'side:thread'] },
+		execution: { type: 'process', program: launcher, args: ['resume', 'session', 'side:thread'] },
 		skipContributedProfileCheck: true,
 	}]);
+	assert.equal(installCommands.length, 0);
+	launcher = undefined;
+	await run();
+	assert.deepEqual(installCommands, ['workbench.action.installCommandLine']);
+	assert.equal(opened.length, 1);
+	install = () => { navigation.revision++; return '/new/ash'; };
+	await run();
+	assert.equal(opened.length, 1);
+	install = () => '/new/ash';
+	await run();
+	assert.deepEqual(opened[1]?.execution, { type: 'process', program: '/new/ash', args: ['resume', 'session', 'side:thread'] });
 	const pending = new DeferredPromise<Awaited<typeof prepared>>();
 	prepared = pending.p;
 	const stale = run();
@@ -97,9 +117,10 @@ test('Continue in Terminal launches the exact local conversation from Code', asy
 	await stale;
 	contextKeys.setContext(CodeConversationPageContext.key, false);
 	await run();
-	assert.equal(opened.length, 1);
+	assert.equal(opened.length, 2);
+	assert.equal(installCommands.length, 3);
 	exit.fire(0);
-	assert.deepEqual(closed, [instance]);
+	assert.deepEqual(closed, [instance, instance]);
 });
 
 class TestPart extends Part {

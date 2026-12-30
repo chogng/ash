@@ -75,6 +75,7 @@ async function assembleBundle(stage: string, bundlePath: string, options: Map<st
 	await copyPreloadOutput(join(buildRoot, 'preload'), join(appStage, 'dist', 'preload'));
 	await cp(join(buildRoot, 'renderer'), join(appStage, 'dist', 'renderer'), { recursive: true });
 	await cp(join(repositoryRoot, 'resources', 'tray'), join(appStage, 'resources', 'tray'), { recursive: true });
+	await cp(join(repositoryRoot, 'build', 'code', 'install.ps1'), join(appStage, 'resources', 'cli', 'install.ps1'));
 
 	const electronMetadata = JSON.parse(await readFile(join(appRoot, 'node_modules', 'electron', 'package.json'), 'utf8'));
 	await lstat(python);

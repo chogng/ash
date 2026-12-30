@@ -325,6 +325,11 @@ test('renderer readiness follows the latest load and rejects a window that close
 test('file launch IPC rejects extra fields, invalid positions, invalid resource schemes and malformed responses', () => {
 	const request = { id: 1, wait: true, files: [{ uri: 'file:///C:/project/file.ts', line: 2, column: 3 }] };
 	assert.deepEqual(validateWindowFilesRequest(request), request);
+	const diff = { ...request, diff: true, files: [{ uri: 'file:///C:/original' }, { uri: 'file:///C:/modified' }] };
+	assert.deepEqual(validateWindowFilesRequest(diff), diff);
+	assert.throws(() => validateWindowFilesRequest({ ...diff, diff: 'yes' }), /Invalid file open request/);
+	assert.throws(() => validateWindowFilesRequest({ ...diff, files: diff.files.slice(1) }), /exactly two files/);
+	assert.throws(() => validateWindowFilesRequest({ ...diff, files: [...request.files, diff.files[0]] }), /cannot include file positions/);
 	assert.throws(() => validateWindowFilesRequest({ ...request, files: [{ uri: 'https://example.com/file' }] }), /absolute file URIs/);
 	assert.throws(() => validateWindowFilesRequest({ ...request, files: [{ uri: request.files[0]!.uri, line: 0 }] }), /positive integers/);
 	assert.throws(() => validateWindowFilesRequest({ ...request, extra: true }), /Invalid file open request/);

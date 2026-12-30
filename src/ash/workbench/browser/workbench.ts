@@ -1028,7 +1028,7 @@ export class Workbench extends Disposable {
 			// Page teardown clears font caches before async shutdown joins complete.
 			saveFontInfo();
 			event.veto(textModelService.waitForSaveRecovery().then(() => false), 'text save recovery');
-			if (event.reason === 'load') event.veto(editorParts.confirmCloseAllEditors().then(confirmed => !confirmed), 'workspace editor changes');
+			if (event.reason === 'load') event.veto(editorParts.confirmCloseAllEditors({ reason: 'reset' }).then(confirmed => !confirmed), 'workspace editor changes');
 			event.veto(workingCopyBackupTracker.flush().then(() => false), 'working-copy backup flush');
 		}));
 		this._register(lifecycleService.onBeforeShutdownError(event => {

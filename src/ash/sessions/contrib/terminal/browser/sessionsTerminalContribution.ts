@@ -8,7 +8,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
-import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
@@ -17,6 +17,7 @@ import { TerminalLocation } from '../../../../platform/terminal/common/terminal.
 import type { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import type { IEditorGroupView } from '../../../../workbench/browser/parts/editor/editor.js';
 import { ActiveEditorContext, AppServerAvailableContext, EditorGroupEditorsCountContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
+import { INativeHostService } from '../../../../workbench/common/services.js';
 import { ITerminalEditorService, ITerminalService, type ITerminalInstance } from '../../../../workbench/contrib/terminal/browser/terminal.js';
 import { ChatContextKeys } from '../../../../workbench/contrib/chat/common/actions/chatContextKeys.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
@@ -254,19 +255,26 @@ export function registerSessionsTerminalContribution(
 				const terminals = accessor.get(ITerminalService);
 				const selected = navigation.getActiveConversation();
 				if (!selected || !navigation.prepareConversation) return;
+				const host = accessor.get(INativeHostService);
+				const commands = accessor.get(ICommandService);
 				const revision = navigation.revision;
+				const isCurrent = () => !disposables.isDisposed && revision === navigation.revision && contextKeys.contextMatchesRules(canContinue);
 				const { link, directory } = await navigation.prepareConversation(selected.sessionId, selected.threadId);
-				if (disposables.isDisposed || revision !== navigation.revision || !contextKeys.contextMatchesRules(canContinue)) return;
+				if (!isCurrent()) return;
 				if (link.connectionAuthority !== 'local' || directory?.type !== 'local') {
 					throw new Error(localize('sessions.chat.continueInTerminalLocal', 'Continue in Terminal requires a session in a local folder.'));
 				}
+				const launcher = await host.resolveShellCommand();
+				if (!isCurrent()) return;
+				const program = launcher ?? await commands.executeCommand<string | undefined>('workbench.action.installCommandLine');
+				if (!program || !isCurrent()) return;
 				// The user invokes the independently installed CLI. Pass IDs as process
 				// arguments so opaque conversation identities never become shell input.
 				const instance = await terminals.createTerminal({
 					location: TerminalLocation.Editor,
 					cwd: directory.root,
 					env: { ASH_WORKSPACE_ROOT: directory.root },
-					execution: { type: 'process', program: 'ash', args: ['resume', link.sessionId, link.threadId] },
+					execution: { type: 'process', program, args: ['resume', link.sessionId, link.threadId] },
 					skipContributedProfileCheck: true,
 				});
 				if (disposables.isDisposed) return;

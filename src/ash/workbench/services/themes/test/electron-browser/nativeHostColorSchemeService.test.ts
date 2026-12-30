@@ -1,3 +1,4 @@
+import { unusedShellCommands } from '../../../../../platform/native/test/common/testShellCommands.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { Emitter, Event as BaseEvent } from '../../../../../base/common/event.js';
@@ -35,6 +36,7 @@ test('a system event wins over an older startup read and disposed windows ignore
 		getWindowClientSize: async () => undefined,
 		onDidChangeWindowClientSize: () => ({ dispose() { } }),
 		isAdmin: unexpected,
+		...unusedShellCommands,
 		getOSColorScheme: () => new Promise(resolve => pending.push(resolve)),
 		isGPUCompositingEnabled: async () => false,
 		onDidChangeGPUCompositing: BaseEvent.None,

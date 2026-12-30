@@ -1,3 +1,4 @@
+import { unusedShellCommands } from '../../../../platform/native/test/common/testShellCommands.js';
 import { Event as BaseEvent } from '../../../../base/common/event.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
@@ -73,6 +74,7 @@ test('native host routes validate folder picking and developer tools', async () 
 		releaseAgentsWindowInvitation: () => { throw new Error('Unused invitation capability'); },
 		getTitleBarStyle: () => 'custom',
 		isAdmin: async () => false,
+		...unusedShellCommands,
 		performDialogOperation: () => undefined,
 		pickFolder: async () => {
 			pickedFolder = '/tmp/trusted-folder';
@@ -221,6 +223,7 @@ test('desktop commands are available from the command palette', async () => {
 		getWindowClientSize: async () => undefined,
 		onDidChangeWindowClientSize: () => ({ dispose() { } }),
 		isAdmin: async () => false,
+		...unusedShellCommands,
 		onDidRequestOpenExternalUri: () => ({ dispose() { } }),
 		openExternal: async () => { throw new Error('unused'); },
 		showMessageBox: async () => { throw new Error('unused'); },

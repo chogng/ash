@@ -124,9 +124,11 @@ export class AgentsChatPartEditors extends Disposable {
 			// Opening a local chat must not reveal the main editor or restore a file input.
 			revealOnOpen: undefined,
 			prepareRestoredInput: undefined,
-			beforeCloseEditor: async resource => {
+			beforeCloseEditor: async (resource, reason) => {
 				const editor = [...this.editors.values()].find(editor => editor.input.resource.toString() === resource.toString());
 				if (editor && !editor.tab.detached) await editor.tab.pane.captureDraft();
+				// A workspace reset replaces the chat host. Only a tab close should hide the last chat.
+				if (reason === 'reset') return true;
 				if (editor && !this.isDisposed && this.editors.get(editor.tab.pane) === editor &&
 					![...this.editors.values()].some(other => other !== editor && !other.tab.detached && !other.closing)) {
 					this.delegate.hide();

@@ -59,7 +59,10 @@ export class LaunchMainService extends Disposable implements ILaunchMainService 
 						throw error;
 					}
 				}
-				if (isDirectory || hasWorkspaceFileExtension(path)) {
+				if (isDirectory && args.diff) {
+					throw new Error('--diff requires two files, not a directory');
+				}
+				if (isDirectory || (!args.diff && !location && hasWorkspaceFileExtension(path))) {
 					if (workspace) {
 						throw new Error('One launch request may open only one workspace');
 					}
@@ -73,7 +76,10 @@ export class LaunchMainService extends Disposable implements ILaunchMainService 
 					files.push({ uri: URI.file(path).toString(), line, column });
 				}
 			}
-			const opened = await this.windows.open({ workspace, cwd, files, forceNewWindow: args.newWindow, forceReuseWindow: args.reuseWindow, waitForFiles: args.wait });
+			const opened = await this.windows.open({
+				workspace, cwd, files, diffMode: args.diff,
+				forceNewWindow: args.newWindow, forceReuseWindow: args.reuseWindow, waitForFiles: args.wait,
+			});
 			if (args.waitMarkerFilePath) {
 				// The secondary process waits on the marker; launch completion must not block startup or later requests.
 				const finished = files.length > 0 ? opened.whenFilesClosed : opened.whenClosed;

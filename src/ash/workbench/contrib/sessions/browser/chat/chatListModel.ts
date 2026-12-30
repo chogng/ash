@@ -391,7 +391,7 @@ export class NativeChatCatalogSource extends Disposable implements ChatListSourc
 					updatedAt: (thread.updatedAt.read(reader) ?? session.updatedAt.read(reader))?.getTime() ?? state?.statusChangedAtUnixMs ?? thread.createdAt?.getTime(),
 					selected: selectedId === id,
 					selectedThreadId,
-					status: getSessionListStatus(session, { reader, management: state }),
+					status: getSessionListStatus(session, { reader, management: state, mainChat: children.length ? thread : undefined }),
 					defaultIcon: Lxicon.chatSession,
 					forkSource: forkSource(root.source),
 					pinned: isPinned,

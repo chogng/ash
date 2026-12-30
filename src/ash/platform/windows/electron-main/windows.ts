@@ -7,6 +7,7 @@ export interface IOpenConfiguration {
 	readonly workspace?: IWorkspaceOpenTarget;
 	readonly cwd: string;
 	readonly files: readonly IWindowFileOpen[];
+	readonly diffMode?: boolean;
 	readonly forceNewWindow: boolean;
 	readonly forceReuseWindow: boolean;
 	readonly waitForFiles: boolean;
