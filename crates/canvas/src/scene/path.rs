@@ -316,7 +316,9 @@ impl Region {
         for layer in &self.strokes {
             for contour in &layer.contours {
                 for &point in contour.points.bounds() {
-                    include(point, layer.tolerance);
+                    // Hit tolerance includes three design pixels. A miter
+                    // can project further than the centerline hit band.
+                    include(point, layer.tolerance.max(4.0 * (layer.tolerance - 3.0)));
                 }
             }
         }

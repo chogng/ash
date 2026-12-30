@@ -16,7 +16,8 @@ import './canvasEditorWidget.css';
 import '../../../artifact/browser/artifactSurface.css';
 import { addDisposableListener, h, isElement, type IDimension } from '../../../../../base/browser/dom.js';
 import type { IMouseWheelEvent } from '../../../../../base/browser/mouseEvent.js';
-import { observeResize } from '../../../../../base/browser/observer.js';
+import { PixelRatio } from '../../../../../base/browser/pixelRatio.js';
+import { observeElementSize, observeResize } from '../../../../../base/browser/observer.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { localize, onDidChangeLanguage } from '../../../../../nls.js';
@@ -82,6 +83,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	public get imageSources(): ReadonlyMap<string, CanvasImageSource> { return this.mediaPreview.sources.get(this.workingCopy.model.value); }
 	private readonly camera = new CanvasViewport();
 	private readonly canvas: CanvasEditorView;
+	private canvasSize?: IDimension;
 	public readonly properties: CanvasPropertiesWidget;
 	private readonly contentDomNode: HTMLElement;
 	private readonly messageDomNode: HTMLElement;
@@ -122,7 +124,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		updateAI();
 		this._register(config.onDidChangeConfiguration(event => { if (event.affectsConfiguration(ChatAIDisabledSettingId)) updateAI(); }));
 		this._register(registerCanvasEditorTarget(this.domNode, this));
-		this.canvas = this._register(instantiationService.createInstance(CanvasEditorView, ownerDocument));
+		this.canvas = this._register(instantiationService.createInstance(CanvasEditorView, ownerDocument, this.scene));
 		this.canvas.setTool(this.tool);
 		const stage = h(ownerDocument, 'div', { className: 'ash-sessions-design-stage ash-artifact-surface ash-fade-vertical' });
 		this.text = this._register(instantiationService.createInstance(CanvasTextEditor, this));
@@ -241,6 +243,11 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		}));
 		this.input = this._register(new CanvasEditorInputController(this, this.camera, this.tools));
 		this.canvasDomNode.dataset.canvasEngine = 'rust';
+		this._register(observeElementSize(this.canvasDomNode, size => {
+			this.canvasSize = size;
+			if (size.width && size.height) this.renderShapes();
+		}));
+		if (ownerDocument.defaultView?.Path2D) this._register(PixelRatio.getInstance(ownerDocument.defaultView).onDidChange(() => this.renderShapes()));
 		this.renderShapes();
 
 		this._register(onDidChangeLanguage(() => {
@@ -819,7 +826,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		const selected = entries.filter(entry => this.selection.ids.has(entry.shape.id));
 		const editPath = this.selection.editingVector && !selected.some(entry => this.commands.components.isInstanceChild(entry.shape.id));
 		this.canvas.render({
-			shapes,
+			shapes, camera: this.camera, size: this.canvasSize,
 			selectedShapes: selected.map(entry => entry.world),
 			images: this.imageSources,
 			draft: this.input.draft,

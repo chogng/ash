@@ -1,5 +1,5 @@
 import { canvasSvgRotation } from '../rendering/canvasPaintRendering.js';
-import { svg as createSvg, addDisposableListener, h } from '../../../../../base/browser/dom.js';
+import { svg as createSvg, addDisposableListener, h, type IDimension } from '../../../../../base/browser/dom.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
@@ -16,6 +16,8 @@ import { CanvasConfiguration } from '../../common/canvasEditorConfiguration.js';
 import { CanvasTool } from '../../common/canvasKinds.js';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
 import type { CanvasImageSource } from '../rendering/canvasMedia.js';
+import type { WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
+import { CanvasBoard } from '../rendering/canvasBoard.js';
 import { renderCanvasShape } from '../rendering/canvasSvgRenderer.js';
 
 interface CanvasRenderState {
@@ -31,6 +33,8 @@ interface CanvasRenderState {
 	readonly selectionRect?: CanvasBounds;
 	readonly activeContour?: number;
 	readonly selectedNodes?: ReadonlySet<number>;
+	readonly camera: CanvasViewport;
+	readonly size?: IDimension;
 	readonly scale: number;
 	readonly opacity: ReadonlyMap<string, number> | undefined;
 }
@@ -45,12 +49,12 @@ export class CanvasEditorView extends Disposable {
 	private readonly shapesDomNode: SVGSVGElement;
 	private readonly selectionDomNode: SVGGElement;
 	public readonly overlayDomNode: SVGGElement;
-	private readonly renderedShapes = new Map<string, SVGGraphicsElement>();
-	private retained?: WeakMap<Element, CanvasShape>;
+	private readonly board: CanvasBoard;
 	private drawingDomNode: SVGGraphicsElement | undefined;
 
 	constructor(
 		ownerDocument: Document,
+		scene: WasmCanvasScene,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 		@IThemeService private readonly themeService: IThemeService,
 	) {
@@ -61,6 +65,7 @@ export class CanvasEditorView extends Disposable {
 		this.selectionDomNode = createSvg(ownerDocument, 'g', { className: 'ash-sessions-design-selection', attributes: { 'aria-hidden': 'true' } });
 		this.overlayDomNode = createSvg(ownerDocument, 'g');
 		this.shapesDomNode = createSvg(ownerDocument, 'svg', { className: 'ash-sessions-design-shapes' }, this.selectionDomNode, this.overlayDomNode);
+		this.board = new CanvasBoard(this.shapesDomNode, scene);
 		this.worldDomNode.append(this.shapesDomNode, this.boundsDomNode);
 		this.domNode.append(this.worldDomNode);
 		this._register(toDisposable(() => this.domNode.remove()));
@@ -90,27 +95,12 @@ export class CanvasEditorView extends Disposable {
 	}
 
 	public render(state: CanvasRenderState): void {
-		const ids = new Set(state.shapes.map(shape => shape.id));
-		for (const [id, element] of this.renderedShapes) {
-			if (!ids.has(id)) { element.remove(); this.renderedShapes.delete(id); }
-		}
-		const backdrop: SVGGraphicsElement[] = [];
-		this.retained = !state.opacity ? this.retained ?? new WeakMap() : undefined;
-		let cursor = this.shapesDomNode.firstElementChild;
-		for (const shape of state.shapes) {
-			const previous = this.renderedShapes.get(shape.id);
-			// Apply animation opacity before rendering so isolated paint groups and filter sources agree.
-			const appearance = (shape: CanvasShape): CanvasShape => ({ ...shape, opacity: state.opacity?.get(shape.id) ?? shape.opacity, ...(shape.kind === 'frame' || shape.kind === 'group' ? { children: shape.children.map(appearance) } : {}) });
-			const element = renderCanvasShape(state.opacity ? appearance(shape) : shape, previous, state.images, backdrop, this.retained);
-			backdrop.push(element);
-			if (previous !== element) {
-				element.setAttribute('aria-hidden', 'true');
-				if (previous === cursor) cursor = previous.nextElementSibling;
-				previous?.remove();
-				this.renderedShapes.set(shape.id, element);
-			}
-			if (element !== cursor) this.shapesDomNode.insertBefore(element, cursor);
-			cursor = element.nextElementSibling;
+		const { width, height } = state.size ?? { width: 0, height: 0 };
+		// A detached pane gets its first projection from the resize observer.
+		if (width && height || !this.domNode.ownerDocument.defaultView?.Path2D) {
+			this.board.render(state.shapes, state.images, {
+				...state.camera.toWorld({ x: 0, y: 0 }), width: width / state.scale, height: height / state.scale,
+			}, state.scale, state.opacity);
 		}
 		const draft = state.draft;
 		if (draft) {

@@ -11,6 +11,17 @@ export interface CanvasPathContour {
 }
 export type CanvasPath = Extract<CanvasShape, { kind: 'path'; }>;
 
+/** Local cubic controls depend on the design size, but not the layer pose or paint. */
+export function sameCanvasPathGeometry(a: CanvasPath, b: CanvasPath): boolean {
+	return a.nodes === b.nodes && a.subpaths === b.subpaths && a.network === b.network
+		&& a.closed === b.closed && a.cornerSmoothing === b.cornerSmoothing && a.width === b.width && a.height === b.height;
+}
+
+export function needsCanvasPathGroup(shape: CanvasPath): boolean {
+	return !!(shape.network || shape.strokeAlignment && shape.strokeAlignment !== 'center' || shape.nodes.some(node => node.endpoint)
+		|| shape.widthPoints?.length || shape.subpaths?.some(contour => contour.closed !== shape.closed || contour.fill || contour.nodes.some(node => node.endpoint)));
+}
+
 /** The first contour retains the original file contract; subpaths contain only additional contours. */
 export function canvasPathContours(path: CanvasPath): readonly CanvasPathContour[] {
 	return path.network ? canvasNetworkContours(path.network) : [{ nodes: path.nodes, closed: path.closed }, ...(path.subpaths ?? [])];

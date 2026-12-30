@@ -1,6 +1,6 @@
 // Run from the workspace root. Everything except the normal WASM build stays in memory.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { cpus } from 'node:os';
 import { chromium } from '@playwright/test';
 import { build } from 'esbuild';
@@ -8,8 +8,12 @@ import { build } from 'esbuild';
 execFileSync(process.execPath, ['build/python.ts', '-B', '-c',
 	'from build.browser_wasm import CANVAS, prepare; prepare(CANVAS)'], { stdio: 'inherit' });
 const wasm = readFileSync('.build/canvas/web/ash_canvas_bg.wasm');
+const board = process.argv.includes('--board');
+const hasBoard = existsSync('src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasBoard.ts');
+const pipeline = process.argv.includes('--pipeline');
 const bundle = await build({
-	entryPoints: ['test/benchmarks/canvas/page.mjs'],
+	define: { HAS_BOARD: String(hasBoard) },
+	entryPoints: [board ? 'test/benchmarks/canvas/board.mjs' : pipeline ? 'test/benchmarks/canvas/open.mjs' : 'test/benchmarks/canvas/page.mjs'],
 	bundle: true, format: 'esm', platform: 'browser', write: false,
 });
 const historical = process.argv.includes('--baseline') ? await import('./baseline.mjs') : undefined;
@@ -31,15 +35,50 @@ try {
 	const smoke = process.argv.includes('--smoke');
 	const saved = process.argv.includes('--saved');
 	console.log({ cpu: cpus()[0].model, chromium: browser.version(), wasmBytes: wasm.length, baseline: historical?.baseline });
-	for (const features of saved || process.argv.includes('--features') ? [true] : [false, true]) {
-		const sizes = features ? [100, 500] : [1000, 10000];
-		for (const size of smoke ? [features ? 10 : 100] : sizes) {
-			const rows = await page.evaluate(async ({ size, rounds, historical, features, saved }) => {
-				const { compare } = await import('/page.js');
-				return compare(size, rounds, historical ? await import('/baseline.js') : undefined, features, saved);
-			}, { size, rounds: smoke ? 1 : 9, historical: !!baseline, features, saved });
-			console.table(rows);
-			if (!features) console.log(await page.evaluate(async size => (await import('/page.js')).compareScene(size), size));
+	if (board) {
+		if (hasBoard && !process.argv.includes('--timing-only')) {
+			console.log(await page.evaluate(async () => (await import('/page.js')).verifyIncremental()));
+			const mixed = [];
+			for (const legacy of [true, false]) {
+				await page.evaluate(async legacy => (await import('/page.js')).showMixed(legacy), legacy);
+				mixed.push((await page.screenshot()).toString('base64'));
+			}
+			console.log('Mixed', await page.evaluate(async images => (await import('/page.js')).difference(images), mixed));
+			for (const fit of [false, true]) {
+				const reference = new Map();
+				for (const legacy of [true, false]) {
+					for (const action of ['open', 'pan', 'preview', 'commit', 'undo', 'close']) {
+						const count = await page.evaluate(async args => (await import('/page.js')).showBoard(...args), [fit, legacy, action]);
+						if (action === 'close') continue;
+						const image = (await page.screenshot()).toString('base64');
+						if (legacy) reference.set(action, image);
+						else {
+							const stats = await page.evaluate(async images => (await import('/page.js')).difference(images), [reference.get(action), image]);
+							console.log({ fit, action, count, ...stats });
+						}
+					}
+				}
+			}
+		}
+		console.table(await page.evaluate(async rounds => (await import('/page.js')).compareBoard(rounds), smoke ? 1 : 9));
+	} else if (pipeline) {
+		const result = await page.evaluate(async ({ rounds, historical, fit }) => {
+			const { compareOpen } = await import('/page.js');
+			return compareOpen(500, rounds, historical ? await import('/baseline.js') : undefined, fit);
+		}, { rounds: smoke ? 1 : 9, historical: !!baseline, fit: process.argv.includes('--fit') });
+		console.log(result.cache, result.commands);
+		console.table(result.rows);
+	} else {
+		for (const features of saved || process.argv.includes('--features') ? [true] : [false, true]) {
+			const sizes = features ? [100, 500] : [1000, 10000];
+			for (const size of smoke ? [features ? 10 : 100] : sizes) {
+				const rows = await page.evaluate(async ({ size, rounds, historical, features, saved }) => {
+					const { compare } = await import('/page.js');
+					return compare(size, rounds, historical ? await import('/baseline.js') : undefined, features, saved);
+				}, { size, rounds: smoke ? 1 : 9, historical: !!baseline, features, saved });
+				console.table(rows);
+				if (!features) console.log(await page.evaluate(async size => (await import('/page.js')).compareScene(size), size));
+			}
 		}
 	}
 } finally {

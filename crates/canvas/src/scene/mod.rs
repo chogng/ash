@@ -9,6 +9,7 @@ mod tests;
 use std::sync::Arc;
 
 use rstar::AABB;
+use rstar::Envelope;
 use rstar::RTree;
 use rstar::RTreeObject;
 use serde::Deserialize;
@@ -181,6 +182,8 @@ struct Node {
     #[serde(default)]
     atomic: bool,
     regions: Option<Arc<[Region]>>,
+    #[serde(default)]
+    reuse_regions: bool,
 }
 
 impl Node {
@@ -298,6 +301,9 @@ pub struct Scene {
     placements: Vec<Placement>,
     ends: Vec<usize>,
     index: RTree<Bounds>,
+    // Text ink can extend beyond its layout frame until fonts settle.
+    text: Vec<usize>,
+    paint_marks: Vec<bool>,
     drag: Option<Drag>,
 }
 
@@ -349,6 +355,7 @@ impl Scene {
                 clip: properties.clip,
                 atomic: properties.atomic,
                 regions: properties.regions,
+                reuse_regions: false,
             };
             node.bind(&mut curves)?;
             if node.regions.is_none() {
@@ -388,7 +395,14 @@ impl Scene {
             }
         }
         let index = RTree::bulk_load(placements.iter().map(|p| p.bounds).collect());
+        let text = nodes
+            .iter()
+            .enumerate()
+            .filter_map(|(i, n)| (n.kind == Kind::Text).then_some(i))
+            .collect();
         Ok(Self {
+            text,
+            paint_marks: vec![false; nodes.len()],
             nodes,
             placements,
             ends,
@@ -418,6 +432,18 @@ impl Scene {
         for (slot, node) in &mut edits {
             node.bind(&mut curves)?;
             let old = self.nodes.get(*slot).ok_or(SceneError::InvalidScene)?;
+            if std::mem::take(&mut node.reuse_regions) {
+                // Controls are local design pixels. A pose change leaves the
+                // bound curves and their lazily sampled hit contours intact.
+                if node.kind != Kind::Path
+                    || node.regions.is_some()
+                    || old.frame.width != node.frame.width
+                    || old.frame.height != node.frame.height
+                {
+                    return Err(SceneError::InvalidScene);
+                }
+                node.regions.clone_from(&old.regions);
+            }
             if !node.valid() || old.kind != node.kind || old.parent != node.parent {
                 return Err(SceneError::InvalidScene);
             }
@@ -473,6 +499,51 @@ impl Scene {
             placement.write(&mut output);
         }
         Ok(output)
+    }
+
+    /// The camera can pan over an already complete backing store without
+    /// transferring slots or submitting another draw.
+    pub fn covered_by(&self, min: Point, max: Point) -> bool {
+        AABB::from_corners(min, max).contains_envelope(&self.index.root().envelope())
+    }
+
+    /// Paint candidates in document order. None keeps the existing full tree.
+    /// An overflowing descendant needs its ancestors even when their own
+    /// frames miss the viewport. Clipping stays with the painter.
+    pub fn viewport(&mut self, min: Point, max: Point) -> Option<Vec<u32>> {
+        if !min.into_iter().chain(max).all(f64::is_finite) || self.nodes.is_empty() {
+            return None;
+        }
+        if self.covered_by(min, max) {
+            return None;
+        }
+        let view = AABB::from_corners(min, max);
+        // Reuse the marks and clear only visited slots on sparse pans.
+        let selected = &mut self.paint_marks;
+        let mut slots = Vec::new();
+        for mut slot in self
+            .index
+            .locate_in_envelope_intersecting(view)
+            .map(|item| item.slot)
+            .chain(self.text.iter().copied())
+        {
+            while !selected[slot] {
+                selected[slot] = true;
+                slots.push(slot as u32);
+                let Some(parent) = self.nodes[slot].parent else {
+                    break;
+                };
+                slot = parent;
+            }
+        }
+        for &slot in &slots {
+            selected[slot as usize] = false;
+        }
+        if slots.len() == self.nodes.len() {
+            return None;
+        }
+        slots.sort_unstable();
+        Some(slots)
     }
 
     pub fn hit(&self, point: Point, deep: bool, contours: bool) -> Option<usize> {

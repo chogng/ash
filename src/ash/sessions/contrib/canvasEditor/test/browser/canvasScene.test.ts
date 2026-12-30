@@ -159,3 +159,46 @@ test('Sibling resize keeps the opposite world corner pinned through nested rotat
 		scene.update(preview, '1');
 	}
 });
+
+test('Paint projection preserves ancestors and order without narrowing picking or export', () => {
+	using scene = new WasmCanvasScene();
+	const child = { ...box, rotation: 0, x: -500 };
+	const sibling = { ...box, id: 'far', x: 100 };
+	const parent = { ...frame, x: 500, y: 0, rotation: 0, clip: false, children: [child, sibling] };
+	const front = { ...box, id: 'front' };
+	const roots = [parent, front];
+	const area = { x: 0, y: 0, width: 60, height: 60 };
+	scene.update(roots, '1');
+	assert.deepEqual(scene.paintShapes(area), [{ ...parent, children: [child] }, front]);
+	assert.equal(scene.paintShapes({ ...area, x: -50, y: -50, width: 900, height: 900 }), roots);
+	assert.equal(scene.hit({ x: 620, y: 22 }, true, false), sibling);
+	assert.equal(roots[0], parent);
+	assert.equal(parent.children.length, 2);
+	const moved = { ...parent, x: 1100 };
+	scene.update([moved, front], '2');
+	assert.deepEqual(scene.paintShapes(area), [front]);
+	const composite = [moved, { ...front, blendMode: 'plus-darker' as const }];
+	scene.update(composite, '3');
+	assert.equal(scene.paintShapes(area), composite);
+	scene.update(roots, '4');
+	assert.deepEqual(scene.paintShapes(area), [{ ...parent, children: [child] }, front]);
+});
+
+test('Moved paths keep their local hit contours and refresh stroke and scale changes', () => {
+	using scene = new WasmCanvasScene();
+	const node = (x: number) => ({ x, y: .5, incoming: { x, y: .5 }, outgoing: { x, y: .5 } });
+	const path = { ...box, x: 0, y: 0, rotation: 0, width: 100, height: 100, kind: 'path', nodes: [node(0), node(1)], closed: false, strokeWidth: 2 } as const;
+	const moved = { ...path, x: 300 };
+	scene.update([path], '1');
+	scene.update([moved], '1');
+	assert.equal(scene.hit({ x: 310, y: 50 }, false, false), moved);
+	assert.equal(scene.hit({ x: 10, y: 50 }, false, false), undefined);
+	assert.equal(scene.hit({ x: 310, y: 62 }, false, false), undefined);
+	assert.deepEqual(scene.paintShapes({ x: 10, y: 40, width: 10, height: 20 }), []);
+	const wide = { ...moved, strokeWidth: 30 };
+	scene.update([wide], '2');
+	assert.equal(scene.hit({ x: 310, y: 62 }, false, false), wide);
+	const scaled = { ...wide, width: 200 };
+	scene.update([scaled], '3');
+	assert.equal(scene.hit({ x: 470, y: 62 }, false, false), scaled);
+});
