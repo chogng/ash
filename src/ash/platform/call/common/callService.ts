@@ -26,7 +26,16 @@ export interface CallState {
 export interface CallInvitation { readonly url: string; readonly credential: string; }
 export type ScreenTarget = { readonly type: 'display' | 'window'; readonly id: string; };
 export interface ScreenSource { readonly target: ScreenTarget; readonly title: string; readonly width: number; readonly height: number; }
-export interface ScreenFrame { readonly trackId: string; readonly participantId: string; readonly data: Uint8Array<ArrayBuffer>; }
+export interface ScreenChunk {
+	readonly data: Uint8Array<ArrayBuffer>;
+	readonly sequence: number;
+	readonly key: boolean;
+	readonly rotation: number;
+}
+export type ScreenFrame = { readonly trackId: string; readonly participantId: string } & (
+	| { readonly data: Uint8Array<ArrayBuffer>; readonly chunks?: undefined }
+	| { readonly chunks: readonly ScreenChunk[]; readonly data?: undefined }
+);
 export interface ICallService {
 	readonly _serviceBrand: undefined;
 	readonly canStart?: boolean;

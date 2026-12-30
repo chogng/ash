@@ -22,13 +22,21 @@ to OpenH264. Software encoding is capped at 30 fps on all platforms.
 
 Capture updates drive publication independently of the monitor refresh rate.
 The publisher skips stale frames and sends a keyframe every second so late
-subscribers can see a static desktop. The receiver accepts H.264 and legacy
-VP8, applies rotation and compresses the frame once for the desktop. For
-unrotated HD H.264 it sends the decoded I420 planes directly to libjpeg-turbo
-after expanding the sample range. Building the media host requires CMake.
-The media process sends a JPEG of at most 2 MiB per frame over IPC. The app
-server still accepts RGBA from older providers. Update the media process and
-desktop together to enable the new transport.
+subscribers can see a static desktop.
+
+At call start the renderer probes WebCodecs for hardware H.264 decoding and
+opts in via `screenH264`. The same choice applies when rejoining a room. For
+these viewers the media process reassembles RTP into H.264 Annex B access
+units. The app server forwards the original compressed bytes through the
+existing base64 RPC. It keeps up to 12 ordered units and 2 MiB per track.
+After a sequence gap the renderer waits for an IDR with both parameter sets.
+Each track owns a WebCodecs decoder and draws VideoFrames onto a canvas,
+closing each frame immediately after drawing it.
+
+Viewers without this capability and legacy VP8 tracks use the JPEG path.
+The media process decodes, rotates and compresses once with libjpeg-turbo
+(CMake required at build time). The server accepts older RGBA sources too.
+Deploy the media process, app server and renderer together for direct video.
 
 For a local call, the desktop and the managed LiveKit Server both enable
 loopback ICE candidates. The server limits media addresses to `127.0.0.1/32`.
@@ -44,7 +52,7 @@ ASH_TEST_LIVEKIT_SERVER=/absolute/path/livekit-server just test ash-livekit-host
 ```
 
 The screen test sends synthetic audio while sharing 720p and 1080p in sequence.
-It checks the independent viewer process, decoded dimensions, changing images,
+It checks both direct H.264 and JPEG delivery, decoded dimensions, changing images,
 frame rate, track removal and republication. It does not access the microphone.
 By default it uses generated frames at 30 fps. To exercise native capture, set
 `ASH_TEST_SCREEN_WINDOWS` to two comma-separated window IDs for animated test
@@ -57,6 +65,17 @@ encoder test needs no screen recording permission.
 ```sh
 cargo test --locked --profile dev-small -p ash-screen-capture --features h264 --lib hardware_encodes -- --ignored --nocapture
 ```
+
+### Desktop playback
+
+For a GPU-enabled two-profile test, set `ASH_TEST_CALL_SCREEN_WINDOW` to
+the unique title of a synthetic, animated 1920 × 1080 window and set
+`ASH_TEST_LIVEKIT_SERVER` as above. Run
+`pnpm test:smoke:desktop test/smoke/areas/call/channel-call.spec.ts`.
+Both microphones stay muted. The test checks the decoder reported by
+Chromium on macOS and measures decoded frames drawn to the receiving
+canvas and frames presented by its capture stream over eight seconds.
+This measures local desktop playback, not physical display scanout.
 
 ### 频道通话联调
 

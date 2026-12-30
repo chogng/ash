@@ -211,6 +211,22 @@ fn desktop_jpeg(frame: &impl YUVSource) -> Option<Vec<u8>> {
         .map(|bytes| bytes.to_vec())
 }
 
+/// An Annex B chunk can start a fresh WebCodecs decoder only when its
+/// IDR slices are accompanied by both parameter sets.
+pub(crate) fn is_random_access(access_unit: &[u8]) -> bool {
+    let mut sets = (false, false);
+    for nal in openh264::nal_units(access_unit) {
+        // nal_units normalizes the prefix to 00 00 01.
+        match nal.get(3).map(|header| header & 0x1f) {
+            Some(7) => sets.0 = true,
+            Some(8) => sets.1 = true,
+            Some(5) => return sets.0 && sets.1,
+            _ => {}
+        }
+    }
+    false
+}
+
 pub(crate) enum ScreenDecoder {
     H264(openh264::decoder::Decoder),
     Vp8(VideoDecoder),

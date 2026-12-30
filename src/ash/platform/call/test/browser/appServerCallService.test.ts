@@ -152,3 +152,19 @@ test('call document changes use the resource and current revision and expose onl
 	service.dispose();
 	client.dispose();
 });
+
+test('screen polling delivers all H.264 chunks in order and clears the batch on reconnect', async () => {
+	const transport = new Transport();
+	const client = new AppServerProtocolClient(transport);
+	await client.connect();
+	const service = new AppServerCallService(client);
+	try {
+		await service.start({ type: 'local' });
+		const frames = [1, 2, 3].map(sequence => ({ trackId: 'screen', participantId: 'peer', sequence, key: sequence === 1, rotation: 90, h264: btoa(String.fromCharCode(sequence)) }));
+		transport.reply(await pending(transport), { mediaEpoch: 1, tracks: ['screen'], frames });
+		await pending(transport);
+		assert.deepEqual(service.screens[0]?.chunks?.map(chunk => [chunk.data[0], chunk.sequence, chunk.key]), [[1, 1, true], [2, 2, false], [3, 3, false]]);
+		transport.changed('reconnecting');
+		assert.equal(service.screens.length, 0);
+	} finally { service.dispose(); client.dispose(); }
+});

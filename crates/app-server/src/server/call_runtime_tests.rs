@@ -30,6 +30,7 @@ async fn blocked_call_host_is_rejected_before_starting_local_devices() {
         .start(
             1,
             CallStartParams {
+                screen_h264: None,
                 resource_id: "call-1".into(),
                 operation_id: "start-1".into(),
                 device_id: "device-1".into(),

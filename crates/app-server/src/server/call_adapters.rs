@@ -26,6 +26,7 @@ fn media_failure(error: livekit_client::MediaError) -> Result<MediaOutcome, Stri
 }
 
 pub(super) struct Room {
+    screen_h264: bool,
     provider: std::path::PathBuf,
     _provider_lease: Option<ash_package_store::PackageLease>,
     room: Option<MediaRoom>,
@@ -41,9 +42,11 @@ impl Room {
         network_policy: OutboundNetworkPolicy,
         provider: std::path::PathBuf,
         provider_lease: Option<ash_package_store::PackageLease>,
+        screen_h264: bool,
     ) -> Self {
         Self {
             provider,
+            screen_h264,
             _provider_lease: provider_lease,
             room: Some(room),
             mixer: AudioMixer::default(),
@@ -195,7 +198,7 @@ impl call::Media for Room {
             // settings for those removed tracks must not accumulate across epochs.
             self.mixer = AudioMixer::default();
             call::Media::close(self).await?;
-            match MediaRoom::connect(
+            match MediaRoom::connect_with_video(
                 &self.provider,
                 &grant.server_url,
                 &grant.participant_token,
@@ -204,6 +207,7 @@ impl call::Media for Room {
                 } else {
                     AudioPublication::SubscribeOnly
                 },
+                self.screen_h264,
             )
             .await
             {

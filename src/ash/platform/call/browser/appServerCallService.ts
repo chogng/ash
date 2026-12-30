@@ -1,3 +1,4 @@
+import { supportsDirectVideo } from './screenVideo.js';
 import { Emitter } from '../../../base/common/event.js';
 import { RunOnceScheduler } from '../../../base/common/async.js';
 import { decodeBase64 } from '../../../base/common/buffer.js';
@@ -5,7 +6,7 @@ import { Disposable } from '../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { APP_SERVER_METHODS, type CallStatus, type CallControl } from '../../../../../.build/protocol/typescript/index.js';
-import type { CallDeployment, CallDocument, CallInvitation, CallState, ICallService, ScreenFrame, ScreenSource, ScreenTarget } from '../common/callService.js';
+import type { CallDeployment, CallDocument, CallInvitation, CallState, ICallService, ScreenChunk, ScreenFrame, ScreenSource, ScreenTarget } from '../common/callService.js';
 
 const screenInterval = 1000 / 60;
 const idleScreenInterval = 125;
@@ -53,7 +54,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 		this.resource = generateUuid();
 		this.sequence = -1;
 		try {
-			this.accept(await this.client.request(APP_SERVER_METHODS['call/start'], { resourceId: this.resource, operationId: generateUuid(), deviceId: this.device, deployment }));
+			this.accept(await this.client.request(APP_SERVER_METHODS['call/start'], { resourceId: this.resource, operationId: generateUuid(), deviceId: this.device, deployment, screenH264: await supportsDirectVideo() }));
 		} catch (error) {
 			this.resource = undefined;
 			throw error;
@@ -147,15 +148,27 @@ export class AppServerCallService extends Disposable implements ICallService {
 		try {
 			const result = await this.client.request(APP_SERVER_METHODS['call/screenFrames'], { resourceId: resource });
 			if (this.isDisposed || resource !== this.resource || epoch !== this.mediaEpoch || generation !== this.screenGeneration || result.mediaEpoch !== epoch || this.current?.connection !== 'connected') { return; }
-			if (result.tracks.length > 8 || result.frames.length > 8) { throw new Error('Too many shared screens.'); }
+			if (result.tracks.length > 8 || result.frames.length > 8 * 12) { throw new Error('Too many shared screens.'); }
 			let changed = !!this.screenError || result.frames.length > 0;
 			for (const id of this.frames.keys()) {
 				if (!result.tracks.includes(id)) { this.frames.delete(id); changed = true; }
 			}
+			// Interdependent chunks from one poll must reach the decoder together, in order.
+			const batches = new Map<string, ScreenChunk[]>();
 			for (const frame of result.frames) {
-				if (!result.tracks.includes(frame.trackId) || frame.jpeg.length > 2_796_204) { throw new Error('Invalid shared screen frame.'); }
-				const data = byteArray.fromBase64?.(frame.jpeg) ?? decodeBase64(frame.jpeg).buffer;
-				this.frames.set(frame.trackId, { trackId: frame.trackId, participantId: frame.participantId, data });
+				const { trackId, participantId } = frame;
+				const encoded = 'h264' in frame ? frame.h264 : frame.jpeg;
+				if (!result.tracks.includes(trackId) || !encoded || encoded.length > 2_796_204) { throw new Error('Invalid shared screen frame.'); }
+				const data = byteArray.fromBase64?.(encoded) ?? decodeBase64(encoded).buffer;
+				if ('h264' in frame) {
+					const chunks = batches.get(trackId) ?? [];
+					if (chunks.length >= 12 || ![0, 90, 180, 270].includes(frame.rotation) || frame.sequence !== (frame.sequence >>> 0)) { throw new Error('Invalid shared screen chunk.'); }
+					chunks.push({ data, sequence: frame.sequence, key: frame.key, rotation: frame.rotation });
+					batches.set(trackId, chunks);
+					this.frames.set(trackId, { trackId, participantId, chunks });
+				} else {
+					this.frames.set(trackId, { trackId, participantId, data });
+				}
 			}
 			if (result.frames.length) { this.lastFrameAt = performance.now(); }
 			this.screenError = undefined;

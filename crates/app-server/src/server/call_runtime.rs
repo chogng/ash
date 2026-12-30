@@ -269,10 +269,11 @@ impl Calls {
             .check_url(&joined.server_url)
             .map_err(|error| error.to_string())?;
         let policy = self.network_policy.clone();
+        let screen_h264 = params.screen_h264.unwrap_or(false);
         let opened = async {
             let connect = async {
                 tokio::time::timeout(Duration::from_secs(20), async {
-                    let room = MediaRoom::connect(
+                    let room = MediaRoom::connect_with_video(
                         &media,
                         &joined.server_url,
                         &joined.participant_token,
@@ -281,6 +282,7 @@ impl Calls {
                         } else {
                             AudioPublication::SubscribeOnly
                         },
+                        screen_h264,
                     )
                     .await
                     .map_err(|e| e.to_string())?;
@@ -371,7 +373,7 @@ impl Calls {
                 let _ = policy_commands.send((None, reply)).await;
             }));
             call::SessionRuntime {
-                media: Box::new(super::call_adapters::Room::new(room, worker_screens, room_policy, worker_media, worker_media_lease)),
+                media: Box::new(super::call_adapters::Room::new(room, worker_screens, room_policy, worker_media, worker_media_lease, screen_h264)),
                 devices: Box::new(super::call_adapters::Devices::new(audio)),
                 status,
                 changed: Arc::new(move |status| {

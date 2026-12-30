@@ -4,6 +4,26 @@ use livekit_client::ScreenFrame;
 use livekit_client::ScreenImage;
 pub(super) fn encode(frame: ScreenFrame) -> Result<CallScreenFrame, String> {
     let jpeg = match frame.image {
+        ScreenImage::H264 {
+            data,
+            sequence,
+            key,
+        } => {
+            if data.len() > 2 * 1024 * 1024
+                || !matches!(frame.rotation, 0 | 90 | 180 | 270)
+                || !(data.starts_with(&[0, 0, 1]) || data.starts_with(&[0, 0, 0, 1]))
+            {
+                return Err("Invalid H.264 access unit".into());
+            }
+            return Ok(CallScreenFrame::H264 {
+                track_id: frame.track_id,
+                participant_id: frame.participant_id,
+                h264: base64::engine::general_purpose::STANDARD.encode(data),
+                sequence,
+                key,
+                rotation: frame.rotation,
+            });
+        }
         ScreenImage::Jpeg(bytes) => {
             if frame.rotation != 0
                 || !(1..=1920).contains(&frame.width)
@@ -19,7 +39,7 @@ pub(super) fn encode(frame: ScreenFrame) -> Result<CallScreenFrame, String> {
     if jpeg.len() > 2 * 1024 * 1024 {
         return Err("Video frame exceeds transport limit".into());
     }
-    Ok(CallScreenFrame {
+    Ok(CallScreenFrame::Jpeg {
         track_id: frame.track_id,
         participant_id: frame.participant_id,
         jpeg: base64::engine::general_purpose::STANDARD.encode(jpeg),

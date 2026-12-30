@@ -15,9 +15,11 @@ fn frame(id: &str, value: u8) -> ScreenFrame {
 
 #[test]
 fn transport_frames_are_valid_jpeg_with_rotation_applied() {
-    let encoded = encode(frame("one", 120)).unwrap();
+    let CallScreenFrame::Jpeg { jpeg, .. } = encode(frame("one", 120)).unwrap() else {
+        panic!()
+    };
     let bytes = base64::engine::general_purpose::STANDARD
-        .decode(encoded.jpeg)
+        .decode(jpeg)
         .unwrap();
     let decoded = image::load_from_memory(&bytes).unwrap();
     assert_eq!((decoded.width(), decoded.height()), (16, 32));
@@ -29,8 +31,11 @@ fn provider_jpeg_is_forwarded_without_another_lossy_encode() {
     frame.rotation = 0;
     let bytes = encode_pixels(32, 16, 0, vec![42; 32 * 16 * 4]).unwrap();
     frame.image = livekit_client::ScreenImage::Jpeg(bytes.clone());
+    let CallScreenFrame::Jpeg { jpeg, .. } = encode(frame).unwrap() else {
+        panic!()
+    };
     assert_eq!(
-        encode(frame).unwrap().jpeg,
+        jpeg,
         base64::engine::general_purpose::STANDARD.encode(bytes)
     );
 }
@@ -84,4 +89,24 @@ async fn screen_calls_require_product_authority_before_accessing_devices_or_sess
         .unwrap();
         assert_eq!(response["error"]["message"], "PermissionRequired", "{method}");
     }
+}
+
+#[test]
+fn h264_round_trips_without_image_conversion() {
+    let mut source = frame("one", 7);
+    let data = vec![0, 0, 0, 1, 0x65, 8, 9];
+    source.image = ScreenImage::H264 {
+        data: data.clone(),
+        sequence: 22,
+        key: true,
+    };
+    let wire = serde_json::to_value(encode(source).unwrap()).unwrap();
+    assert_eq!(
+        wire["h264"],
+        base64::engine::general_purpose::STANDARD.encode(data)
+    );
+    assert_eq!(wire["key"], true);
+    assert_eq!(wire["rotation"], 90);
+    assert_eq!(wire["sequence"], 22);
+    assert!(wire.get("jpeg").is_none());
 }

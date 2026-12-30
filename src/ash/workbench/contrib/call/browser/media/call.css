@@ -65,7 +65,8 @@
 	margin: 0;
 	min-width: 0;
 }
-.ash-call .call-screen img {
+.ash-call .call-screen img,
+.ash-call .call-screen canvas {
 	display: block;
 	width: 100%;
 	height: auto;

@@ -140,3 +140,13 @@ fn h264_desktop_uses_chroma_and_padded_decoder_strides() {
         }
     }
 }
+
+#[test]
+fn annex_b_recovery_requires_parameter_sets_and_an_idr() {
+    use crate::codec::is_random_access;
+    let mut unit = vec![0, 0, 0, 1, 0x67, 0x42, 0xc0, 0x2a, 0, 0, 1, 0x68, 1];
+    assert!(!is_random_access(&unit));
+    assert!(!is_random_access(&[0, 0, 0, 1, 0x65, 1]));
+    unit.extend([0, 0, 0, 1, 0x65, 1]);
+    assert!(is_random_access(&unit));
+}

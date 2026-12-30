@@ -19,23 +19,29 @@ pub struct AudioFrame {
     pub samples: Vec<i16>,
 }
 
-/// A display-ready JPEG or pixels supplied by an older media provider.
+/// An H.264 access unit for direct playback, or an independently displayable image.
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ScreenImage {
     Rgba(#[serde(with = "bytes")] Vec<u8>),
     Jpeg(#[serde(with = "bytes")] Vec<u8>),
+    H264 {
+        #[serde(with = "bytes")]
+        data: Vec<u8>,
+        sequence: u32,
+        key: bool,
+    },
 }
 
 impl ScreenImage {
     pub fn bytes(&self) -> &[u8] {
         match self {
-            Self::Rgba(data) | Self::Jpeg(data) => data,
+            Self::Rgba(data) | Self::Jpeg(data) | Self::H264 { data, .. } => data,
         }
     }
 }
 
-/// Decoded screen video, independently bounded from audio and control events.
+/// Screen video, independently bounded from audio and control events.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ScreenFrame {
     pub participant_id: String,

@@ -49,6 +49,7 @@ use livekit_client::ScreenFrame;
 type Publications = Arc<Mutex<HashMap<String, oneshot::Sender<proto::TrackInfo>>>>;
 
 struct RoomEvents {
+    screen_h264: bool,
     events: mpsc::Sender<MediaEvent>,
     audio: mpsc::Sender<AudioFrame>,
     video: mpsc::Sender<ScreenFrame>,
@@ -135,6 +136,15 @@ impl MediaRoom {
         token: &str,
         publish: AudioPublication,
     ) -> Result<Self, MediaError> {
+        Self::connect_with_video(server_url, token, publish, false).await
+    }
+
+    pub async fn connect_with_video(
+        server_url: &str,
+        token: &str,
+        publish: AudioPublication,
+        screen_h264: bool,
+    ) -> Result<Self, MediaError> {
         livekit_client::validate_url(server_url)?;
         crate::transport::install()?;
         let (rtc, join, receiver) = timeout(DEADLINE, RtcTransport::connect(server_url, token))
@@ -143,7 +153,7 @@ impl MediaRoom {
         let rtc = Arc::new(rtc);
         let (event_tx, events) = mpsc::channel(64);
         let (audio_tx, audio) = mpsc::channel(128);
-        let (video_tx, video) = mpsc::channel(2);
+        let (video_tx, video) = mpsc::channel(if screen_h264 { 8 } else { 2 });
         let (stop, stopped) = oneshot::channel();
         let (ready, connected) = oneshot::channel();
         let mut required = HashSet::from([proto::SignalTarget::Subscriber]);
@@ -164,6 +174,7 @@ impl MediaRoom {
             join,
             receiver,
             RoomEvents {
+                screen_h264,
                 events: event_tx,
                 audio: audio_tx,
                 video: video_tx,
@@ -634,6 +645,7 @@ async fn receive(
     mut required: HashSet<proto::SignalTarget>,
 ) -> Result<(), MediaError> {
     let RoomEvents {
+        screen_h264,
         events,
         audio,
         video,
@@ -912,13 +924,22 @@ async fn receive(
                     {
                         let tx = video.clone();
                         let mime = info.mime_type.clone();
+                        let direct = screen_h264.then_some((info.width, info.height));
                         let id = track_id.clone();
                         let orientation = orientation_extension(&rtc).await;
                         tracks.insert(
                             track_id.clone(),
                             tokio::spawn(async move {
-                                receive_video(track, participant_id, id, tx, orientation, mime)
-                                    .await;
+                                receive_video(
+                                    track,
+                                    participant_id,
+                                    id,
+                                    tx,
+                                    orientation,
+                                    mime,
+                                    direct,
+                                )
+                                .await;
                             }),
                         );
                         None
@@ -1054,7 +1075,9 @@ async fn receive_video(
     tx: mpsc::Sender<ScreenFrame>,
     orientation: Option<u8>,
     mime: String,
+    direct: Option<(u32, u32)>,
 ) {
+    let mut sequence = 0u32;
     let mut decoder = None;
     let mut h264 = false;
     let mut fragments = H264Packet::default();
@@ -1067,7 +1090,7 @@ async fn receive_video(
         let TrackRemoteEvent::OnRtpPacket(packet) = event else {
             continue;
         };
-        if decoder.is_none() {
+        if decoder.is_none() && !h264 {
             let mime = track
                 .codec(packet.header.ssrc)
                 .await
@@ -1078,12 +1101,17 @@ async fn receive_video(
             if !h264 && !mime.eq_ignore_ascii_case("video/VP8") {
                 return;
             }
-            decoder = codec::ScreenDecoder::new(h264);
-            if decoder.is_none() {
-                return;
+            if !h264 || direct.is_none() {
+                decoder = codec::ScreenDecoder::new(h264);
+                if decoder.is_none() {
+                    return;
+                }
             }
         }
         if timestamp != Some(packet.header.timestamp) {
+            // Count even damaged and dropped frames so a receiver never decodes
+            // predictive slices against a missing reference.
+            sequence = sequence.wrapping_add(1);
             timestamp = Some(packet.header.timestamp);
             fragments = H264Packet::default();
             encoded.clear();
@@ -1119,6 +1147,31 @@ async fn receive_video(
             .unwrap_or(0);
         let received_at = Instant::now();
         let access_unit = std::mem::take(&mut encoded);
+        if h264 && let Some((width, height)) = direct {
+            if access_unit.len() > 2 * 1024 * 1024 {
+                continue;
+            }
+            let key = codec::is_random_access(&access_unit);
+            if tx
+                .try_send(ScreenFrame {
+                    participant_id: participant_id.clone(),
+                    track_id: track_id.clone(),
+                    received_at,
+                    width,
+                    height,
+                    rotation,
+                    image: livekit_client::ScreenImage::H264 {
+                        data: access_unit,
+                        key,
+                        sequence,
+                    },
+                })
+                .is_err_and(|err| matches!(err, mpsc::error::TrySendError::Closed(_)))
+            {
+                break;
+            }
+            continue;
+        }
         let Some(mut current) = decoder.take() else {
             return;
         };

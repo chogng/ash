@@ -11,7 +11,8 @@ import { launchElectron } from '../../../automation/playwrightElectron.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { expect, test } from '../../../automation/test.js';
 
-test.use({ openWorkspace: false });
+const screenWindow = process.env.ASH_TEST_CALL_SCREEN_WINDOW;
+test.use({ openWorkspace: false, electronWindowMode: screenWindow ? 'active' : undefined });
 
 test('Channel calls connect two Desktop profiles and apply live membership changes', { tag: ['@electron-app-server'] }, async ({ workbench, testWorkspace }, testInfo) => {
 	test.skip(!process.env.ASH_TEST_LIVEKIT_SERVER, 'Requires the pinned LiveKit server executable and physical audio devices.');
@@ -27,7 +28,7 @@ test('Channel calls connect two Desktop profiles and apply live membership chang
 	const administrator = randomBytes(32).toString('hex');
 	const url = `http://127.0.0.1:${port}`;
 	const config = join(testWorkspace.directory, 'livekit.yaml');
-	await writeFile(config, `port: ${signal}\nbind_addresses: [127.0.0.1]\nrtc:\n  udp_port: ${udp}\n  tcp_port: 0\n  node_ip: 127.0.0.1\n  use_external_ip: false\nkeys:\n  ash-test: ${secret}\nlogging:\n  level: error\n`, { mode: 0o600 });
+	await writeFile(config, `port: ${signal}\nbind_addresses: [127.0.0.1]\nrtc:\n  udp_port: ${udp}\n  tcp_port: 0\n  node_ip: 127.0.0.1\n  use_external_ip: false\n  enable_loopback_candidate: true\n  ips:\n    includes: [127.0.0.1/32]\nkeys:\n  ash-test: ${secret}\nlogging:\n  level: error\n`, { mode: 0o600 });
 	const start = (binary: string, args: string[], env: NodeJS.ProcessEnv) => {
 		const child = spawn(binary, args, { env, stdio: 'pipe', windowsHide: true });
 		children.push(child);
@@ -57,18 +58,28 @@ test('Channel calls connect two Desktop profiles and apply live membership chang
 		let space = await request('create', administrator, { name: 'LiveKit collaboration', memberName: 'Alice', credential: ownerKey });
 		space = await request('edit', ownerKey, { spaceId: space.id, revision: space.revision, change: { type: 'create', name: 'engineering' } });
 		await request('invite', ownerKey, { params: { spaceId: space.id, revision: space.revision, name: 'Bob', role: 'editor' }, credential: peerKey });
-		peer = await launchElectron({ appServerMode: 'required', userDataDirectory: join(testWorkspace.directory, 'peer') });
+		peer = await launchElectron({ appServerMode: 'required', windowMode: screenWindow ? 'active' : undefined, userDataDirectory: join(testWorkspace.directory, 'peer') });
 		const alice = workbench.page;
 		const bob = peer.driver.workbench.page;
 		await peer.application.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
 		await joinChannel(alice, url, ownerKey);
+		await expect(alice.locator('.ash-call').getByRole('status')).toHaveText('Connected · Microphone off', { timeout: 30_000 });
 		await joinChannel(bob, url, peerKey);
 		const ownerCall = alice.locator('.ash-call');
 		const peerCall = bob.locator('.ash-call');
 		for (const call of [ownerCall, peerCall]) {
 			await expect(call.getByRole('status')).toHaveText('Connected · Microphone off', { timeout: 30_000 });
 			await expect(call.getByRole('button', { name: 'Invite speaker', exact: true })).toBeHidden();
-			await expect(call.getByRole('list', { name: 'People in this call' }).getByRole('listitem')).toHaveCount(2);
+		}
+		// The participant list contains remote peers. The local microphone is shown in the status.
+		for (const call of [ownerCall, peerCall]) {
+			await expect(call.getByRole('list', { name: 'People in this call' }).getByRole('listitem')).toHaveCount(1);
+		}
+		if (screenWindow) {
+			await measureScreenShare(alice, bob, screenWindow);
+			await ownerCall.getByRole('button', { name: 'End for everyone', exact: true }).click();
+			await expect(ownerCall.getByRole('status')).toHaveText('Call ended · Microphone off');
+			return;
 		}
 		for (const [speaker, receiver] of [[peerCall, ownerCall], [ownerCall, peerCall]] as const) {
 			await speaker.getByRole('button', { name: 'Unmute microphone', exact: true }).click();
@@ -86,7 +97,7 @@ test('Channel calls connect two Desktop profiles and apply live membership chang
 			await expect(speaker.getByRole('status')).toHaveText('Connected · Microphone on');
 			await expect(receiver.getByRole('listitem').filter({ hasText: /^Participant \d+$/ })).toHaveCount(1);
 			await speaker.getByRole('button', { name: 'Mute microphone', exact: true }).click();
-			await expect(receiver.getByRole('listitem').filter({ hasText: /microphone off/ })).toHaveCount(2);
+			await expect(receiver.getByRole('listitem').filter({ hasText: /microphone off/ })).toHaveCount(1);
 		}
 		await peerCall.getByRole('button', { name: 'Stop listening', exact: true }).click();
 		await peerCall.getByRole('button', { name: 'Resume listening', exact: true }).click();
@@ -133,6 +144,91 @@ test('Channel calls connect two Desktop profiles and apply live membership chang
 		}
 	}
 });
+
+// Only opt in with the unique title of a synthetic 1920 × 1080 window.
+// Leave both microphones muted and use the product's GPU-enabled compositor.
+async function measureScreenShare(alice: Page, bob: Page, title: string): Promise<void> {
+	const media = await bob.context().newCDPSession(bob);
+	const properties = new Map<string, string>();
+	media.on('Media.playerPropertiesChanged', event => {
+		for (const property of event.properties) {
+			if (/decoder|platform|hardware/i.test(property.name)) { properties.set(property.name, property.value); }
+		}
+	});
+	await media.send('Media.enable');
+	const owner = alice.locator('.ash-call');
+	await alice.bringToFront();
+	await owner.getByRole('button', { name: 'Share screen', exact: true }).click();
+	const picker = owner.getByRole('combobox', { name: 'Display or window to share' });
+	await expect(picker).toBeVisible();
+	const match = picker.locator('option').filter({ hasText: title });
+	await expect(match).toHaveCount(1);
+	await expect(match).toHaveText('Window: ' + title + ' (1920 × 1080)');
+	await picker.selectOption(await match.getAttribute('value') as string);
+	await owner.getByRole('button', { name: 'Start sharing', exact: true }).click();
+	await bob.bringToFront();
+	const canvas = bob.locator('.call-screen canvas');
+	try {
+		await expect(canvas).toHaveJSProperty('width', 1920, { timeout: 15_000 });
+		await expect(canvas).toHaveJSProperty('height', 1080);
+		await expect(canvas).toBeVisible();
+		await expect(bob.locator('.call-screen img')).toBeHidden();
+		const result = await canvas.evaluate(async (element: HTMLCanvasElement) => {
+			const context = element.getContext('2d')!;
+			const original = context.drawImage;
+			let drawn = 0;
+			// Observe actual decoder outputs without copying or reading back GPU surfaces.
+			context.drawImage = new Proxy(original, {
+				apply(target, receiver, args) {
+					const result = Reflect.apply(target, receiver, args);
+					if (args[0] instanceof VideoFrame) { drawn++; }
+					return result;
+				},
+			});
+			const video = document.createElement('video');
+			const stream = element.captureStream();
+			video.muted = true;
+			video.srcObject = stream;
+			let presented = 0;
+			const record: VideoFrameRequestCallback = (_, metadata) => {
+				presented = metadata.presentedFrames;
+				callback = video.requestVideoFrameCallback(record);
+			};
+			let callback = video.requestVideoFrameCallback(record);
+			try {
+				await video.play();
+				await new Promise(resolve => setTimeout(resolve, 1000));
+				const start = performance.now();
+				const baseline = drawn;
+				const first = presented;
+				await new Promise(resolve => setTimeout(resolve, 8000));
+				const seconds = (performance.now() - start) / 1000;
+				return {
+					width: video.videoWidth, height: video.videoHeight,
+					drawnFPS: (drawn - baseline) / seconds,
+					presentedFPS: (presented - first) / seconds,
+				};
+			} finally {
+				video.cancelVideoFrameCallback(callback);
+				context.drawImage = original;
+				stream.getTracks().forEach(track => track.stop());
+				video.srcObject = null;
+			}
+		});
+		console.log('Desktop screen playback', result, Object.fromEntries(properties));
+		if (process.platform === 'darwin') {
+			expect(properties.get('kVideoDecoderName')).toBe('VideoToolboxVideoDecoder');
+			expect(properties.get('kIsPlatformVideoDecoder')).toBe('true');
+		}
+		expect(result.drawnFPS).toBeGreaterThanOrEqual(54);
+		expect(result.presentedFPS).toBeGreaterThanOrEqual(54);
+	} finally {
+		await media.detach();
+		await alice.bringToFront();
+		await owner.getByRole('button', { name: 'Stop sharing', exact: true }).click();
+		await expect(canvas).toHaveCount(0);
+	}
+}
 
 async function command(page: Page, commandId: string): Promise<void> {
 	await page.bringToFront();

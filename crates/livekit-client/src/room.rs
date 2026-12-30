@@ -34,6 +34,16 @@ impl MediaRoom {
         token: &str,
         publication: AudioPublication,
     ) -> Result<Self, MediaError> {
+        Self::connect_with_video(executable, server_url, token, publication, false).await
+    }
+
+    pub async fn connect_with_video(
+        executable: &Path,
+        server_url: &str,
+        token: &str,
+        publication: AudioPublication,
+        screen_h264: bool,
+    ) -> Result<Self, MediaError> {
         crate::validate_url(server_url)?;
         let worker = open(executable).await?;
         let incarnation = worker.snapshot().incarnation;
@@ -44,13 +54,14 @@ impl MediaRoom {
                     server_url: server_url.into(),
                     token: token.into(),
                     publication,
+                    screen_h264,
                 },
             )
             .await?,
         )?;
         let (event_tx, events) = mpsc::channel(64);
         let (audio_tx, audio) = mpsc::channel(128);
-        let (video_tx, video) = mpsc::channel(2);
+        let (video_tx, video) = mpsc::channel(if screen_h264 { 8 } else { 2 });
         let source = Arc::clone(&worker);
         let pump = tokio::spawn(async move {
             while !event_tx.is_closed() {

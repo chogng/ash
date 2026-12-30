@@ -505,6 +505,16 @@ async fn static_window_reaches_late_viewer_and_closes_across_cancelled_polls() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "requires the pinned LiveKit Server executable"]
 async fn screen_share_transmits_decoded_frames_and_republishes_after_stop() {
+    screen_share_round_trip(false).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires the pinned LiveKit Server executable"]
+async fn screen_share_forwards_annex_b_in_decode_order() {
+    screen_share_round_trip(true).await;
+}
+
+async fn screen_share_round_trip(direct: bool) {
     let server = Server::start();
     server.service.create_room("screen-test").await.unwrap();
     let publisher = server
@@ -538,11 +548,12 @@ async fn screen_share_transmits_decoded_frames_and_republishes_after_stop() {
     )
     .await
     .unwrap();
-    let mut viewer = livekit_client::MediaRoom::connect(
+    let mut viewer = livekit_client::MediaRoom::connect_with_video(
         std::path::Path::new(env!("CARGO_BIN_EXE_ash-livekit-client")),
         &listener.server_url,
         listener.token(),
         AudioPublication::SubscribeOnly,
+        direct,
     )
     .await
     .unwrap();
@@ -574,6 +585,8 @@ async fn screen_share_transmits_decoded_frames_and_republishes_after_stop() {
         assert!(presenter.is_screen_sharing());
         let track = timeout(Duration::from_secs(15), async {
             let mut received = 0;
+            let mut previous_sequence: Option<u32> = None;
+            let mut reference = openh264::decoder::Decoder::new().unwrap();
             let mut heard = 0;
             let mut audio = tokio::time::interval(Duration::from_millis(10));
             audio.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -605,22 +618,37 @@ async fn screen_share_transmits_decoded_frames_and_republishes_after_stop() {
                 }
                 if let livekit_client::MediaEvent::Video(frame) = event {
                     assert_eq!(frame.participant_id, "presenter");
-                    ages.push(frame.received_at.elapsed());
+                    let arrived = Instant::now();
+                    ages.push(arrived.saturating_duration_since(frame.received_at));
                     assert_eq!((frame.width, frame.height), (width, height));
-                    assert!(frame.image.bytes().starts_with(&[0xff, 0xd8]));
-                    if received == 0 {
-                        start = Instant::now();
+                    if direct {
+                        use openh264::formats::YUVSource;
+                        let livekit_client::ScreenImage::H264 { data, key, sequence } = &frame.image else {
+                            panic!("direct mode received an image")
+                        };
+                        if let Some(previous) = previous_sequence {
+                            assert_eq!(previous.wrapping_add(1), *sequence);
+                        } else if !key { continue; }
+                        previous_sequence = Some(*sequence);
+                        let image = reference.decode(data).unwrap().expect("decodable access unit");
+                        assert_eq!(image.dimensions(), (width as usize, height as usize));
+                    } else if received == 0 {
+                        assert!(frame.image.bytes().starts_with(&[0xff, 0xd8]));
                         let image = image::load_from_memory(frame.image.bytes()).unwrap();
                         assert_eq!((image.width(), image.height()), (width, height));
+                    }
+                    if received == 0 {
+                        start = arrived;
                         heard = 0;
                     }
                     different.insert(std::hash::BuildHasher::hash_one(&hasher, frame.image.bytes()));
                     received += 1;
                     if received == target * 3 + 1 {
-                        let fps = f64::from(received - 1) / start.elapsed().as_secs_f64();
+                        let fps = f64::from(received - 1) / arrived.duration_since(start).as_secs_f64();
                         ages.sort_unstable();
                         let p95 = ages[ages.len() * 95 / 100];
-                        eprintln!("Receive to client, including decode and IPC, p95 {p95:?}");
+                        let path = if direct { "Annex B + IPC, before desktop decode" } else { "decode + JPEG + IPC" };
+                        eprintln!("Receive to client ({path}), p95 {p95:?}");
                         eprintln!("{width}x{height} received {fps:.2} fps, {} distinct images, {heard} audio packets", different.len());
                         assert!(heard > 180, "microphone stream stalled during screen sharing");
                         assert!(different.len() > target as usize, "screen image stopped changing");

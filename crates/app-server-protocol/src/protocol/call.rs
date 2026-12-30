@@ -23,6 +23,10 @@ pub struct CallStartParams {
     pub operation_id: String,
     pub device_id: String,
     pub deployment: CallDeployment,
+    /// The viewer can decode Annex B H.264 access units directly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub screen_h264: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
@@ -111,11 +115,21 @@ pub struct CallScreenSources {
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct CallScreenFrame {
-    pub track_id: String,
-    pub participant_id: String,
-    pub jpeg: String,
+#[serde(untagged, rename_all_fields = "camelCase")]
+pub enum CallScreenFrame {
+    Jpeg {
+        track_id: String,
+        participant_id: String,
+        jpeg: String,
+    },
+    H264 {
+        track_id: String,
+        participant_id: String,
+        h264: String,
+        sequence: u32,
+        key: bool,
+        rotation: u16,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]

@@ -1,5 +1,6 @@
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { ScreenVideo } from '../../../../platform/call/browser/screenVideo.js';
 import { ICallService, type CallDocument, type ScreenFrame, type ScreenSource } from '../../../../platform/call/common/callService.js';
 import { Disposable, DisposableMap, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
@@ -367,6 +368,8 @@ class CallDocumentItem extends Disposable {
 
 class SharedScreen extends Disposable {
 	private readonly imageDomNode: HTMLImageElement;
+	private readonly canvas: HTMLCanvasElement;
+	private readonly video = this._register(new MutableDisposable<ScreenVideo>());
 	private readonly captionDomNode: HTMLElement;
 	private readonly imageUrl = this._register(new MutableDisposable());
 	private frame: ScreenFrame | undefined;
@@ -377,16 +380,36 @@ class SharedScreen extends Disposable {
 		figure.className = 'call-screen';
 		this.imageDomNode = h(container.ownerDocument, 'img');
 		this.captionDomNode = h(container.ownerDocument, 'figcaption');
-		figure.append(this.imageDomNode, this.captionDomNode);
+		this.canvas = h(container.ownerDocument, 'canvas');
+		this.canvas.hidden = true;
+		this.canvas.setAttribute('role', 'img');
+		figure.append(this.imageDomNode, this.canvas, this.captionDomNode);
 		container.append(figure);
 		this._register(toDisposable(() => { this.imageDomNode.removeAttribute('src'); figure.remove(); }));
 	}
 
 	public update(frame: ScreenFrame, label: string): void {
-		this.imageDomNode.alt = label;
-		this.captionDomNode.textContent = label;
+		if (this.imageDomNode.alt !== label) {
+			this.imageDomNode.alt = label;
+			this.canvas.setAttribute('aria-label', label);
+			this.captionDomNode.textContent = label;
+		}
 		if (this.frame === frame) { return; }
 		this.frame = frame;
+		if (frame.chunks) {
+			if (!this.video.value) {
+				this.imageUrl.clear();
+				this.imageDomNode.removeAttribute('src');
+				this.imageDomNode.hidden = true;
+				this.canvas.hidden = false;
+				this.video.value = new ScreenVideo(this.canvas);
+			}
+			this.video.value.submit(frame.chunks);
+			return;
+		}
+		this.video.clear();
+		this.canvas.hidden = true;
+		this.imageDomNode.hidden = false;
 		const url = URL.createObjectURL(new Blob([frame.data], { type: 'image/jpeg' }));
 		this.imageDomNode.src = url;
 		this.imageUrl.value = toDisposable(() => URL.revokeObjectURL(url));

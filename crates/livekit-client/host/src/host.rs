@@ -77,6 +77,7 @@ impl Shared {
                 server_url,
                 token: credential,
                 publication,
+                screen_h264,
             } => {
                 if server_url.len() > 8192 || credential.is_empty() || credential.len() > 64 * 1024
                 {
@@ -90,7 +91,7 @@ impl Shared {
                     *state = State::Starting;
                 }
                 let result = tokio::select! {
-                    room = MediaRoom::connect(&server_url, &credential, publication) => room,
+                    room = MediaRoom::connect_with_video(&server_url, &credential, publication, screen_h264) => room,
                     _ = cancelled(token) => Err(MediaError::Timeout),
                 };
                 let mut state = self.state.lock().map_err(|_| MediaError::Connection)?;

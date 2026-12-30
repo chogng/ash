@@ -43,6 +43,8 @@ pub enum Request {
         server_url: String,
         token: String,
         publication: AudioPublication,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        screen_h264: bool,
     },
     SendAudio {
         samples: Vec<i16>,
