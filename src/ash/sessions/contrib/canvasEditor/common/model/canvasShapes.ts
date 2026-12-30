@@ -1,5 +1,5 @@
 import { bufferedPath } from './canvasPathBuffer.js';
-import { canvasRuntime, type CanvasFrames } from '../engine/canvasRuntime.js';
+import { canvasRuntime, type CanvasFrames, type CanvasScene } from '../engine/canvasRuntime.js';
 import { isFiniteNumber } from '../../../../../base/common/numbers.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { localize, localize2 } from '../../../../../nls.js';
@@ -91,13 +91,13 @@ function preorder(shapes: readonly CanvasShape[], parents?: (number | undefined)
 class PlacedPath implements ShapeEntry {
 	#placed?: CanvasShape;
 	constructor(
-		readonly shape: CanvasShape,
+		readonly shape: Extract<CanvasShape, { kind: 'path'; }>,
 		readonly worldFrame: CanvasFrame,
 		readonly parentScale: number,
 		readonly parent: Container,
 		readonly ancestors: readonly string[],
 	) { }
-	get world(): CanvasShape { return this.#placed ??= { ...this.shape, ...this.worldFrame }; }
+	get world(): CanvasShape { return this.#placed ??= bufferedPath(this.shape)!.placed(this.worldFrame); }
 }
 
 /** A Rust patch lists changed frames in parent-before-child order. */
@@ -146,9 +146,15 @@ export class CanvasFrameSet {
 	private index?: ReadonlyMap<string, number>;
 	get byId(): ReadonlyMap<string, number> { return this.index ??= canvasSlotIndex(this.slots.flat); }
 
-	readonly frames: CanvasFrames;
-	constructor(readonly shapes: readonly CanvasShape[], readonly slots = canvasSlots(shapes)) {
-		const { flat, parents } = slots;
+	constructor(readonly shapes: readonly CanvasShape[], readonly slots = canvasSlots(shapes)) { }
+
+	private local?: CanvasFrames;
+	private native?: CanvasScene;
+	get scene(): CanvasScene | undefined { return this.native; }
+
+	get frames(): CanvasFrames {
+		if (this.local) return this.local;
+		const { flat, parents } = this.slots;
 		const rows = new Float64Array(flat.length * 7);
 		for (let i = 0; i < flat.length; i++) {
 			const shape = flat[i], offset = i * 7;
@@ -160,21 +166,26 @@ export class CanvasFrameSet {
 			rows[offset + 5] = shape.rotation;
 			rows[offset + 6] = shape.kind === 'group' ? shape.contentWidth : 0;
 		}
-		this.frames = new (canvasRuntime().CanvasFrames)(rows, JSON.stringify(flat.map(shape => shape.kind)));
+		return this.local = new (canvasRuntime().CanvasFrames)(rows, JSON.stringify(flat.map(shape => shape.kind)));
 	}
 
 	private pathSlots?: ReadonlySet<number>;
 
 	hasPath(slot: number): boolean { return this.pathSlots?.has(slot) ?? false; }
 
-	attach(paths: Uint32Array): void {
-		if (paths.length) this.pathSlots = new Set(paths);
+	attach(source: Uint32Array | CanvasScene): void {
+		if (source instanceof Uint32Array) {
+			if (source.length) this.pathSlots = new Set(source);
+		} else {
+			this.native = source;
+		}
 		CanvasFrameSet.active.set(this.shapes, this);
 	}
 
 	dispose(): void {
 		if (CanvasFrameSet.get(this.shapes) === this) CanvasFrameSet.active.delete(this.shapes);
-		this.frames.free();
+		this.native?.free();
+		this.local?.free();
 	}
 
 	[Symbol.dispose](): void { this.dispose(); }
@@ -183,8 +194,8 @@ export class CanvasFrameSet {
 export function getCanvasShapeEntries(shapes: readonly CanvasShape[]): readonly ShapeEntry[] {
 	const shared = CanvasFrameSet.get(shapes);
 	using local = shared ? undefined : new CanvasFrameSet(shapes);
-	const { slots, frames } = shared ?? local!;
-	return canvasShapeEntries(slots, frames.geometry());
+	const set = shared ?? local!;
+	return canvasShapeEntries(set.slots, (set.scene ?? set.frames).geometry());
 }
 
 /** Containers retain the only copy of their children; consumers derive identity lookup from this tree. */

@@ -139,6 +139,65 @@ impl<'a> Reader<'a, '_> {
         Ok((s, (6 << 28) | self.strings.count))
     }
 
+    // A packed path needs no property names or nested contour records on
+    // the wire. Keep the original descriptors for every other shape. The
+    // caller still validates the row, coordinates and controls before export.
+    fn project_path(&mut self, start: usize, row: &Value) {
+        let mut fields = [0; 11];
+        fields[0] = 11 << 28;
+        let mut next = start + 1;
+        let mut contours = None;
+        for (key, value) in row.as_object().unwrap() {
+            let position = match key.as_str() {
+                "id" => 1,
+                "x" => 2,
+                "y" => 3,
+                "width" => 4,
+                "height" => 5,
+                "rotation" => 6,
+                "fill" => 7,
+                "fillRule" if value == "evenodd" || value == "nonzero" => 8,
+                "closed" => 9,
+                "strokeWidth" => 10,
+                "kind" | "nodes" => 0,
+                "subpaths" => {
+                    let Some(items) = value.as_array() else {
+                        return;
+                    };
+                    if items.len() > 1000
+                        || !items.iter().all(|item| {
+                            item.as_object().is_some_and(|o| o.len() == 2)
+                                && item["closed"] == row["closed"]
+                                && item["nodes"].is_u64()
+                        })
+                    {
+                        return;
+                    }
+                    fields[0] |= (items.len() + 1) as u32;
+                    contours = Some(items);
+                    next += 2 + 5 * items.len();
+                    continue;
+                }
+                _ => return,
+            };
+            if value.is_array() || value.is_object() {
+                return;
+            }
+            if position != 0 {
+                fields[position] = self.fields[next + 1];
+            }
+            next += 2;
+        }
+        self.fields.truncate(start);
+        self.fields.extend(fields);
+        self.fields.push(row["nodes"].as_u64().unwrap() as u32);
+        if let Some(items) = contours {
+            for item in items {
+                self.fields.push(item["nodes"].as_u64().unwrap() as u32);
+            }
+        }
+    }
+
     fn value(&mut self, depth: u8) -> Result<Value, Error> {
         if depth > 96 {
             return Err(invalid());
@@ -462,7 +521,11 @@ impl Archive {
                 return Err(invalid());
             }
             for _ in 0..count {
+                let start = r.fields.len();
                 let row = r.value(0)?;
+                if row["kind"] == "path" && row["nodes"].is_u64() {
+                    r.project_path(start, &row);
+                }
                 if saved.is_some()
                     && !matches!(
                         row["kind"].as_str(),

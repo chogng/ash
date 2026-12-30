@@ -1,4 +1,4 @@
-import { CanvasPathReader, isBufferedContour } from './canvasPathBuffer.js';
+import { bufferedPath, CanvasPathReader, isBufferedContour, NativePath } from './canvasPathBuffer.js';
 import { canvasInput, canvasRuntime } from '../engine/canvasRuntime.js';
 import { isFiniteNumber, isPositiveSafeInteger } from '../../../../../base/common/numbers.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
@@ -342,8 +342,15 @@ function prepareShape(shape: CanvasShape): CanvasShape | undefined {
 		}
 		return text;
 	}
+	if (shape.kind === 'path' && bufferedPath(shape)) {
+		snapshots.add(shape);
+		return undefined;
+	}
 	// A dense path can contain tens of thousands of handles. Track the immutable array as a unit.
-	if (shape.kind === 'path' && isBufferedContour(shape.nodes)) snapshots.add(shape.nodes);
+	if (shape.kind === 'path' && isBufferedContour(shape.nodes)) {
+		snapshots.add(shape.nodes);
+		if (shape.subpaths && isBufferedContour(shape.subpaths)) snapshots.add(shape.subpaths);
+	}
 	if (shape.kind === 'path' && !snapshots.has(shape.nodes)) {
 		const nodes = Object.freeze(shape.nodes.map(node => Object.freeze({
 			...node, incoming: Object.freeze({ ...node.incoming }), outgoing: Object.freeze({ ...node.outgoing }),
@@ -400,7 +407,9 @@ export function readCanvasHeader(value: unknown, controls?: Float64Array | reado
 		let length = 0;
 		for (const segment of controls instanceof Float64Array ? [controls] : controls) {
 			length += segment.length;
-			for (let i = 0; i < segment.length; i++) if (!Number.isFinite(segment[i])) throw new Error('Invalid cached canvas controls');
+			// ASH4 validates each control in PackedPath::read. Legacy cache
+			// entries and ASH3 buffers still need the browser check.
+			if (!rows) for (let i = 0; i < segment.length; i++) if (!Number.isFinite(segment[i])) throw new Error('Invalid cached canvas controls');
 		}
 		if (reader.length !== length) throw new Error('Invalid cached canvas size');
 	}
@@ -450,6 +459,12 @@ function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPa
 		if (typeof id !== 'string' || !isUUID(id) || ids.has(id)) { throw new TypeError(localize('sessions.design.invalidObjectOwnership', 'Invalid design object ownership')); }
 		const object = rows ? rows[cursor++] : objects[id];
 		if (!isRecord(object) || object.id !== id) { throw new TypeError(localize('sessions.design.invalidObjectReference', 'Invalid design object reference')); }
+		if (rows && reader && object instanceof NativePath) {
+			const path = reader.readNative(object);
+			ids.add(id);
+			snapshots.add(path);
+			return path;
+		}
 		if ((object.kind === 'group' || object.kind === 'frame') && !Array.isArray(object.children)) { throw new TypeError(localize('sessions.design.invalidContainer', 'Invalid design container')); }
 		return parseShape(object, ids, readObject, reader);
 	}
@@ -481,7 +496,9 @@ function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPa
 		return { id, name: asset.name, versions };
 	});
 	const sourcePages = new Set<number>();
+	let interactions = false;
 	for (const shape of flattenCanvasShapes(shapes)) {
+		if (shape.flowStart || shape.interactions) interactions = true;
 		if (shape.kind === 'frame' && shape.sourcePage !== undefined) {
 			if (mode !== CanvasWorkspaceId.Slides || !shapes.includes(shape) || sourcePages.has(shape.sourcePage)) {
 				throw new TypeError(localize('sessions.design.invalidFrame', 'Invalid design frame'));
@@ -494,7 +511,7 @@ function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPa
 		if (!allowLibraries) { throw new TypeError(localize('sessions.design.invalidResources', 'Invalid design resource, binding, or circular variable alias.')); }
 		return readDocument(value, false);
 	});
-	validateCanvasInteractions(shapes, ids, getCanvasResourceCatalog(resources).variables);
+	if (interactions) validateCanvasInteractions(shapes, ids, getCanvasResourceCatalog(resources).variables);
 	const libraryShapes = getCanvasLibraryShapes(resources);
 	for (const shape of flattenCanvasShapes(libraryShapes)) {
 		if (ids.has(shape.id)) throw new TypeError(localize('sessions.design.invalidObjectOwnership', 'Invalid design object ownership'));

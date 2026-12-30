@@ -109,6 +109,15 @@ impl CanvasStore {
             .commit(edit.0.take().ok_or(Error::StaleVersion)?, group)?)
     }
 
+    pub fn restore(
+        &mut self,
+        base: &str,
+        saved: &CanvasCheckpoint,
+        projection: JsValue,
+    ) -> Result<(), JsError> {
+        Ok(self.0.restore(base, &saved.0, projection)?)
+    }
+
     pub fn reopen(
         &mut self,
         base: &str,
@@ -241,6 +250,10 @@ pub fn manual_size(
 
 #[wasm_bindgen]
 impl CanvasCheckpoint {
+    pub fn scene(&self) -> Result<Option<super::CanvasScene>, JsError> {
+        Ok(self.0.scene()?.map(super::CanvasScene))
+    }
+
     pub fn duplicate(&self) -> Self {
         Self(self.0.clone())
     }

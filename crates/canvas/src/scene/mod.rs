@@ -32,7 +32,7 @@ pub enum SceneError {
 
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
-enum Kind {
+pub(crate) enum Kind {
     Rectangle,
     Ellipse,
     Frame,
@@ -166,24 +166,24 @@ impl Frame {
     }
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Node {
-    parent: Option<usize>,
-    kind: Kind,
-    frame: Frame,
-    content_width: Option<f64>,
+pub(crate) struct Node {
+    pub(crate) parent: Option<usize>,
+    pub(crate) kind: Kind,
+    pub(crate) frame: Frame,
+    pub(crate) content_width: Option<f64>,
     #[serde(default)]
-    hidden: bool,
+    pub(crate) hidden: bool,
     #[serde(default)]
-    locked: bool,
+    pub(crate) locked: bool,
     #[serde(default)]
-    clip: bool,
+    pub(crate) clip: bool,
     #[serde(default)]
-    atomic: bool,
-    regions: Option<Arc<[Region]>>,
+    pub(crate) atomic: bool,
+    pub(crate) regions: Option<Arc<[Region]>>,
     #[serde(default)]
-    reuse_regions: bool,
+    pub(crate) reuse_regions: bool,
 }
 
 impl Node {
@@ -295,19 +295,33 @@ impl Placement {
     }
 }
 
-/// Each view indexes only its presented board or slide. Replacing the scope drops its drag.
-pub struct Scene {
+// A checkpoint and its panes can share all placement and hit data until
+// the first local patch. Neither a drag nor a viewport query detaches it.
+#[derive(Clone)]
+struct SpatialIndex {
     nodes: Vec<Node>,
     placements: Vec<Placement>,
     ends: Vec<usize>,
     index: RTree<Bounds>,
     // Text ink can extend beyond its layout frame until fonts settle.
     text: Vec<usize>,
+}
+
+pub struct Scene {
+    spatial: Arc<SpatialIndex>,
     paint_marks: Vec<bool>,
     drag: Option<Drag>,
 }
 
 impl Scene {
+    pub fn fork(&self) -> Self {
+        Self {
+            spatial: Arc::clone(&self.spatial),
+            paint_marks: Vec::new(),
+            drag: None,
+        }
+    }
+
     pub fn open(input: &str) -> Result<Self, SceneError> {
         let mut nodes: Vec<Node> =
             serde_json::from_str(input).map_err(|_| SceneError::InvalidScene)?;
@@ -370,7 +384,7 @@ impl Scene {
         Self::build(nodes, Some(frames))
     }
 
-    fn build(nodes: Vec<Node>, frames: Option<&FrameTree>) -> Result<Self, SceneError> {
+    pub(crate) fn build(nodes: Vec<Node>, frames: Option<&FrameTree>) -> Result<Self, SceneError> {
         let mut placements = Vec::with_capacity(nodes.len());
         let mut ends = vec![nodes.len(); nodes.len()];
         let mut ancestors = Vec::<usize>::new();
@@ -401,20 +415,22 @@ impl Scene {
             .filter_map(|(i, n)| (n.kind == Kind::Text).then_some(i))
             .collect();
         Ok(Self {
-            text,
-            paint_marks: vec![false; nodes.len()],
-            nodes,
-            placements,
-            ends,
-            index,
+            spatial: Arc::new(SpatialIndex {
+                text,
+                nodes,
+                placements,
+                ends,
+                index,
+            }),
+            paint_marks: Vec::new(),
             drag: None,
         })
     }
 
     /// Seven numbers per slot, in the same format as the sparse patch response.
     pub fn geometry(&self) -> Vec<f64> {
-        let mut output = Vec::with_capacity(self.nodes.len() * 7);
-        for placement in &self.placements {
+        let mut output = Vec::with_capacity(self.spatial.nodes.len() * 7);
+        for placement in &self.spatial.placements {
             placement.write(&mut output);
         }
         output
@@ -431,7 +447,11 @@ impl Scene {
             serde_json::from_str(input).map_err(|_| SceneError::InvalidScene)?;
         for (slot, node) in &mut edits {
             node.bind(&mut curves)?;
-            let old = self.nodes.get(*slot).ok_or(SceneError::InvalidScene)?;
+            let old = self
+                .spatial
+                .nodes
+                .get(*slot)
+                .ok_or(SceneError::InvalidScene)?;
             if std::mem::take(&mut node.reuse_regions) {
                 // Controls are local design pixels. A pose change leaves the
                 // bound curves and their lazily sampled hit contours intact.
@@ -458,7 +478,7 @@ impl Scene {
         }
         let node_at = |i: usize| match edits.binary_search_by_key(&i, |edit| edit.0) {
             Ok(index) => &edits[index].1,
-            Err(_) => &self.nodes[i],
+            Err(_) => &self.spatial.nodes[i],
         };
         let mut pending: Vec<Placement> = Vec::with_capacity(edits.len());
         let mut end = 0;
@@ -466,9 +486,9 @@ impl Scene {
             if start < end {
                 continue;
             }
-            let old = &self.nodes[start];
+            let old = &self.spatial.nodes[start];
             end = if old.frame != node.frame || old.content_width != node.content_width {
-                self.ends[start]
+                self.spatial.ends[start]
             } else {
                 start + 1
             };
@@ -477,23 +497,27 @@ impl Scene {
                 let parent = node.parent.map(|i| {
                     let placement = match pending.binary_search_by_key(&i, |p| p.bounds.slot) {
                         Ok(index) => pending[index],
-                        Err(_) => self.placements[i],
+                        Err(_) => self.spatial.placements[i],
                     };
                     (placement, node_at(i).scale())
                 });
                 pending.push(Placement::new(slot, node, parent)?);
             }
         }
+        if edits.is_empty() {
+            return Ok(Vec::new());
+        }
+        let spatial = Arc::make_mut(&mut self.spatial);
         for (slot, node) in edits {
-            self.nodes[slot] = node;
+            spatial.nodes[slot] = node;
         }
         let mut output = Vec::with_capacity(pending.len() * 7);
         for placement in pending {
             let slot = placement.bounds.slot;
-            let previous = &mut self.placements[slot];
+            let previous = &mut spatial.placements[slot];
             if previous.bounds != placement.bounds {
-                self.index.remove(&previous.bounds);
-                self.index.insert(placement.bounds);
+                spatial.index.remove(&previous.bounds);
+                spatial.index.insert(placement.bounds);
             }
             *previous = placement;
             placement.write(&mut output);
@@ -504,14 +528,14 @@ impl Scene {
     /// The camera can pan over an already complete backing store without
     /// transferring slots or submitting another draw.
     pub fn covered_by(&self, min: Point, max: Point) -> bool {
-        AABB::from_corners(min, max).contains_envelope(&self.index.root().envelope())
+        AABB::from_corners(min, max).contains_envelope(&self.spatial.index.root().envelope())
     }
 
     /// Paint candidates in document order. None keeps the existing full tree.
     /// An overflowing descendant needs its ancestors even when their own
     /// frames miss the viewport. Clipping stays with the painter.
     pub fn viewport(&mut self, min: Point, max: Point) -> Option<Vec<u32>> {
-        if !min.into_iter().chain(max).all(f64::is_finite) || self.nodes.is_empty() {
+        if !min.into_iter().chain(max).all(f64::is_finite) || self.spatial.nodes.is_empty() {
             return None;
         }
         if self.covered_by(min, max) {
@@ -520,17 +544,19 @@ impl Scene {
         let view = AABB::from_corners(min, max);
         // Reuse the marks and clear only visited slots on sparse pans.
         let selected = &mut self.paint_marks;
+        selected.resize(self.spatial.nodes.len(), false);
         let mut slots = Vec::new();
         for mut slot in self
+            .spatial
             .index
             .locate_in_envelope_intersecting(view)
             .map(|item| item.slot)
-            .chain(self.text.iter().copied())
+            .chain(self.spatial.text.iter().copied())
         {
             while !selected[slot] {
                 selected[slot] = true;
                 slots.push(slot as u32);
-                let Some(parent) = self.nodes[slot].parent else {
+                let Some(parent) = self.spatial.nodes[slot].parent else {
                     break;
                 };
                 slot = parent;
@@ -539,7 +565,7 @@ impl Scene {
         for &slot in &slots {
             selected[slot as usize] = false;
         }
-        if slots.len() == self.nodes.len() {
+        if slots.len() == self.spatial.nodes.len() {
             return None;
         }
         slots.sort_unstable();
@@ -548,6 +574,7 @@ impl Scene {
 
     pub fn hit(&self, point: Point, deep: bool, contours: bool) -> Option<usize> {
         let mut candidates: Vec<_> = self
+            .spatial
             .index
             .locate_in_envelope_intersecting(AABB::from_point(point))
             .map(|bounds| bounds.slot)
@@ -560,13 +587,13 @@ impl Scene {
 
     fn matches(&self, slot: usize, mut point: Point, deep: bool, contours: bool) -> bool {
         let mut ancestors = Vec::new();
-        let mut parent = self.nodes[slot].parent;
+        let mut parent = self.spatial.nodes[slot].parent;
         while let Some(index) = parent {
             ancestors.push(index);
-            parent = self.nodes[index].parent;
+            parent = self.spatial.nodes[index].parent;
         }
         for index in ancestors.into_iter().rev() {
-            let ancestor = &self.nodes[index];
+            let ancestor = &self.spatial.nodes[index];
             let local = ancestor.frame.local(point);
             let inside = ancestor.inside(local);
             if ancestor.hidden
@@ -579,7 +606,7 @@ impl Scene {
             }
             point = local.map(|value| value / ancestor.scale());
         }
-        let node = &self.nodes[slot];
+        let node = &self.spatial.nodes[slot];
         if node.hidden {
             return false;
         }

@@ -36,15 +36,19 @@ impl Scene {
         let mut targets = Vec::with_capacity(slots.len());
         for &slot in slots {
             let slot = slot as usize;
-            let node = self.nodes.get(slot).ok_or(SceneError::InvalidScene)?;
+            let node = self
+                .spatial
+                .nodes
+                .get(slot)
+                .ok_or(SceneError::InvalidScene)?;
             let mut current = Some(node);
             while let Some(ancestor) = current {
                 if ancestor.hidden || ancestor.locked {
                     return Ok(false);
                 }
-                current = ancestor.parent.map(|i| &self.nodes[i]);
+                current = ancestor.parent.map(|i| &self.spatial.nodes[i]);
             }
-            let placement = self.placements[slot];
+            let placement = self.spatial.placements[slot];
             let angle = node.frame.rotation - placement.world.rotation;
             let (sin, cos) = sin_cos(angle);
             targets.push(Target {
@@ -57,15 +61,15 @@ impl Scene {
         let Some(&first) = slots.first() else {
             return Ok(false);
         };
-        let parent = self.nodes[first as usize].parent;
+        let parent = self.spatial.nodes[first as usize].parent;
         let siblings = (slots.len() > 1
             && slots
                 .iter()
-                .all(|&i| self.nodes[i as usize].parent == parent))
+                .all(|&i| self.spatial.nodes[i as usize].parent == parent))
         .then(|| {
             (
                 Frame::union(targets.iter().map(|t| t.placement.world)),
-                parent.map(|i| self.placements[i].world),
+                parent.map(|i| self.spatial.placements[i].world),
             )
         });
         self.drag = Some(Drag {

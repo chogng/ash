@@ -5,6 +5,7 @@ import { generateUuid } from '../../../../../base/common/uuid.js';
 import { artifactDigest } from '../../../artifact/common/artifactStorage.js';
 import { CanvasDocumentCache } from '../../browser/canvasDocumentCache.js';
 import { CanvasPackageMedia, readCanvasPackage } from '../../browser/canvasPackageFiles.js';
+import { WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
 import { CanvasWorkspaceId } from '../../common/canvasKinds.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
@@ -61,6 +62,85 @@ test('Large native controls survive unaligned reads and reach the Rust writer wi
 	assert.equal(next.document, document);
 	assert.equal(calls.length, 2);
 	assert.deepEqual(document, parseCanvasDocument(source));
+});
+
+test('Native panes share a rotated compound path without expanding anchors or leaking a preview', async () => {
+	const square = (a: number, b: number) => [[a, a], [b, a], [b, b], [a, b]].map(([x, y]) => ({ x, y, incoming: { x, y }, outgoing: { x, y } }));
+	const ring = {
+		id: generateUuid(), kind: 'path' as const, x: 10, y: 10, width: 100, height: 100, rotation: 0, fill: '#111111',
+		closed: true, strokeWidth: 1, fillRule: 'evenodd' as const, nodes: square(0, 1), subpaths: [{ closed: true, nodes: square(.3, .7) }],
+	};
+	const frame = { id: generateUuid(), kind: 'frame' as const, x: 0, y: 0, width: 240, height: 240, rotation: 90, fill: '#ffffff', clip: true, children: [ring] };
+	const { file, files, source } = await fixture([frame]);
+	using cache = new CanvasDocumentCache(false);
+	const { document } = await readCanvasPackage(files, cache, file, signal);
+	using model = new CanvasModel();
+	model.replace(document);
+	const { version } = model;
+	const entry = model.getShapeEntry(ring.id)!;
+	assert.ok(entry.shape.kind === 'path');
+	const block = bufferedPath(entry.shape)!;
+	assert.equal(entry.world.rotation, 90);
+	using first = new WasmCanvasScene();
+	using second = new WasmCanvasScene();
+	first.update(model.value.shapes, version);
+	second.update(model.value.shapes, version);
+	const point = { x: 180, y: 30 };
+	assert.equal(first.hit(point, true, true)?.id, ring.id);
+	assert.equal(first.hit({ x: 180, y: 60 }, true, true)?.id, frame.id);
+	assert.ok(first.beginDrag(version, [entry.shape]));
+	const [moved] = first.preview(version, [entry.shape], { x: 0, y: 160 })!;
+	first.update([{ ...frame, children: [moved] }], version);
+	assert.ok(first.endDrag(version));
+	assert.equal(first.hit(point, true, true)?.id, frame.id);
+	assert.equal(first.hit({ x: 180, y: 250 }, true, true), undefined);
+	assert.equal(second.hit(point, true, true)?.id, ring.id);
+	model.replaceShape(moved);
+	assert.equal(model.getShapeEntry(ring.id)!.shape.x, 170);
+	const original = parseCanvasDocument(source);
+	const parent = original.shapes[0];
+	assert.ok(parent.kind === 'frame');
+	const expected = { ...parent, children: [{ ...parent.children[0], x: moved.x, y: moved.y }] };
+	const edited = serializeCanvasDocument({ ...original, shapes: [expected] });
+	assert.equal(model.serialized, edited);
+	const snapshot = model.nativeSnapshot();
+	using saved = snapshot.root;
+	const encoded = await encodeNativePackage(snapshot, 'Moved');
+	const restored = await decodeCanvasPackage(encoded.index, async hash => encoded.blocks.get(hash)!);
+	using reopened = new CanvasModel();
+	reopened.replace(restored.document);
+	assert.equal(reopened.serialized, edited);
+	model.undo();
+	assert.equal(model.serialized, source);
+	model.redo();
+	assert.equal(model.serialized, edited);
+	model.replace((await readCanvasPackage(files, cache, file, signal)).document);
+	first.update(model.value.shapes, model.version);
+	assert.equal(first.hit(point, true, true)?.id, ring.id);
+	assert.equal(block.materialized, false);
+});
+
+test('Compact native rows preserve optional fields and reject invalid fill rules', async () => {
+	const shape = path(5);
+	assert.ok(shape.kind === 'path');
+	const { index, blocks, source } = await fixture([
+		{ ...shape, fillRule: 'evenodd', subpaths: [] },
+		{ ...shape, id: generateUuid(), stroke: '#ff0000', strokeAlignment: 'outside' },
+		{ ...shape, id: generateUuid(), closed: false },
+	]);
+	const { document } = await decodeCanvasPackage(index, async hash => blocks.get(hash)!);
+	using model = new CanvasModel();
+	model.replace(document);
+	using pane = new WasmCanvasScene();
+	pane.update(model.value.shapes, model.version);
+	assert.equal(serializeCanvasDocument(model.value), source);
+	assert.equal(model.serialized, source);
+	const bytes = blocks.get(index.blocks[0][0])!.slice();
+	const rule = new TextEncoder().encode('evenodd');
+	const offset = bytes.findIndex((_, i) => rule.every((v, j) => bytes[i + j] === v));
+	assert.ok(offset >= 0);
+	bytes.set(new TextEncoder().encode('invalid'), offset);
+	await assert.rejects(decodeCanvasPackage({ ...index, blocks: [[await artifactDigest(bytes), bytes.length]] }, async () => bytes));
 });
 
 test('Rust field offsets preserve Unicode, a leading BOM, wide integers and nested styles', async () => {

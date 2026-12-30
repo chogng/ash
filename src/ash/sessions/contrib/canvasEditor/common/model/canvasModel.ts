@@ -1,10 +1,10 @@
-import { takeNativeRoot, type NativeSnapshot } from './canvasPackage.js';
-import { bufferedPath } from './canvasPathBuffer.js';
+import { canvasBoardStart, takeNativeRoot, type NativeSnapshot } from './canvasPackage.js';
+import { bufferedPath, samePathContours } from './canvasPathBuffer.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
 import { LRUCachedFunction } from '../../../../../base/common/cache.js';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { canvasEdits } from '../commands/canvasEdits.js';
-import { canvasInput, canvasRuntime, type CanvasStore, type CanvasWrite } from '../engine/canvasRuntime.js';
+import { canvasInput, canvasRuntime, type CanvasScene, type CanvasStore, type CanvasWrite } from '../engine/canvasRuntime.js';
 import { CanvasFrameSet, canvasSlotIndex, flattenCanvasShapes, getCanvasShapeEntries, mapCanvasShapes, type ShapeEntry } from './canvasShapes.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
 import { CanvasWorkspaceId, type CanvasKind } from '../canvasKinds.js';
@@ -33,9 +33,9 @@ function changedLayers(before: readonly CanvasShape[], after: readonly CanvasSha
 			if (!structuralEquals(fields, { ...previous, children: null })) result.push(fields);
 			if (!changedLayers(previous.children, shape.children, result)) return false;
 		} else if (shape.kind === 'path' && previous.kind === 'path' && !shape.network && !previous.network
-			&& previous.nodes === shape.nodes && previous.subpaths === shape.subpaths) {
+			&& samePathContours(previous, shape)) {
 			// Keep the original field positions while borrowing this revision's contours.
-			result.push({ ...shape, nodes: null, subpaths: shape.subpaths ? null : undefined });
+			result.push(bufferedPath(shape)?.packed(shape, true) ?? { ...shape, nodes: null, subpaths: shape.subpaths ? null : undefined });
 		} else {
 			result.push(shape);
 		}
@@ -87,7 +87,7 @@ function packLayers(frames: CanvasFrameSet) {
 		if (block) {
 			if (!contiguous) block.copyTo(controls, offset);
 			offset += block.length;
-			return block.packed;
+			return block.packed(shape);
 		}
 		if (canPackCanvasPath(shape)) {
 			return { ...shape, nodes: pack(shape.nodes), subpaths: shape.subpaths?.map(contour => ({ ...contour, nodes: pack(contour.nodes) })) };
@@ -99,7 +99,11 @@ function packLayers(frames: CanvasFrameSet) {
 
 // Only the bounded manifest cache owns reusable writer roots. Projection
 // identity protects against layout changes and separate revisions of the file.
-type OpenRoot = { checkpoint?: ReturnType<CanvasStore['checkpoint']>; };
+interface OpenRoot {
+	checkpoint?: ReturnType<CanvasStore['checkpoint']>;
+	scene?: CanvasScene;
+	fixedLayout?: boolean;
+}
 const openRoots = new WeakMap<CanvasDocument, OpenRoot>();
 
 export function retainCanvasFile(document: CanvasDocument) {
@@ -107,6 +111,7 @@ export function retainCanvasFile(document: CanvasDocument) {
 	openRoots.set(document, entry);
 	return toDisposable(() => {
 		openRoots.delete(document);
+		entry.scene?.free();
 		entry.checkpoint?.free();
 	});
 }
@@ -241,21 +246,34 @@ export class CanvasModel extends Disposable {
 		const base = this.version;
 		// Files retain materialized instances for orphan recovery. A surviving main
 		// still owns inherited fields when loading an externally edited document.
+		const entry = openRoots.get(document);
 		const resources = document.resources ?? emptyCanvasResources;
-		const source = resolveCanvasResources(document.shapes, resources);
-		const next = documentFromShapes(this.resolveComponents(source, resources), document, document.assets);
+		const next = entry?.fixedLayout ? document : documentFromShapes(
+			this.resolveComponents(resolveCanvasResources(document.shapes, resources), resources), document, document.assets);
 		const frames = new CanvasFrameSet(next.shapes);
 		try {
-			const cached = next.shapes === document.shapes ? openRoots.get(document) : undefined;
+			const cached = next.shapes === document.shapes ? entry : undefined;
 			const native = takeNativeRoot(document);
 			const checkpoint = cached?.checkpoint ?? (next.shapes === document.shapes ? native : undefined);
 			using owned = native;
 			if (checkpoint) {
-				frames.attach(this.store.reopen(base, checkpoint, next, frames.frames));
+				const scene = cached?.scene?.fork() ?? checkpoint.scene();
+				if (scene) {
+					frames.attach(scene);
+					this.store.restore(base, checkpoint, next);
+					if (cached && !cached.scene) cached.scene = scene.fork();
+				} else {
+					frames.attach(this.store.reopen(base, checkpoint, next, frames.frames));
+				}
 			} else {
 				const { shapes, controls } = packLayers(frames);
 				frames.attach(this.store.replace(base, canvasInput({ ...next, shapes }), next, frames.frames, controls));
 				if (cached) cached.checkpoint = this.store.checkpoint();
+			}
+			// Only reuse a layout that resolved to the exact input. Text can
+			// change when a font arrives, including inside library instances.
+			if (cached && cached.fixedLayout === undefined) {
+				cached.fixedLayout = !document.resources && !frames.slots.flat.some(shape => shape.kind === 'text' || shape.kind === 'frame' && shape.instance);
 			}
 		} catch (error) {
 			frames.dispose();
@@ -370,12 +388,27 @@ export class CanvasModel extends Disposable {
 		const entry = this.getShapeEntry(shape.id);
 		if (!entry || (shape === entry.shape && (!assets || assets === this.document.assets))) return;
 		const replace = (siblings: readonly CanvasShape[], value: CanvasShape) => siblings.map(sibling => sibling.id === value.id ? value : sibling);
+		const leaf = shape;
 		let parent = entry.parent;
 		while (parent) {
 			shape = { ...parent, children: replace(parent.children, shape) };
 			parent = this.getShapeEntry(parent.id)?.parent;
 		}
-		this.applyEdit(replace(this.document.shapes, shape), assets, undefined, undoGroup);
+		const shapes = replace(this.document.shapes, shape);
+		// A placed view can only change the frame. On an independent board
+		// translation cannot affect layout, bindings, connectors or other layers.
+		if (leaf.kind === 'path' && entry.shape.kind === 'path' && (!assets || assets === this.document.assets)
+			&& leaf.width === entry.shape.width && leaf.height === entry.shape.height && leaf.rotation === entry.shape.rotation) {
+			const block = bufferedPath(leaf);
+			if (block && block === bufferedPath(entry.shape)
+				&& canvasBoardStart(this.document, this.frames.value?.slots.flat ?? flattenCanvasShapes(this.document.shapes), 0) !== undefined) {
+				const next = documentFromShapes(shapes, this.document, this.document.assets);
+				using edit = this.store.prepareLayers(this.version, canvasInput([block.packed(leaf, true)]), next);
+				this.commitEdit(edit, undoGroup);
+				return;
+			}
+		}
+		this.applyEdit(shapes, assets, undefined, undoGroup);
 	}
 
 	public editSiblings(parentId: string | undefined, edit: (shapes: readonly CanvasShape[]) => readonly CanvasShape[]): void {

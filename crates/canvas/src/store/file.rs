@@ -20,7 +20,11 @@ use super::path::PackedPath;
 use super::validate_id;
 use crate::Error;
 use crate::scene::FrameTree;
+use crate::scene::Kind;
+use crate::scene::Node;
 use crate::scene::Region;
+use crate::scene::Scene;
+use crate::scene::SceneError;
 
 use super::invalid;
 
@@ -178,6 +182,57 @@ fn same_layer_bytes(a: &Layer, b: &Layer) -> bool {
         return codec::Writer::same_value(&left.fields, &right.fields);
     }
     codec::Writer::same_value(a, b)
+}
+
+impl super::Checkpoint {
+    /// Construct in ownership order without a host frame table. Boolean
+    /// operands and paths needing host stroke outlines use the pane builder.
+    pub fn scene(&self) -> Result<Option<Scene>, SceneError> {
+        let root = &self.0;
+        let mut nodes = Vec::with_capacity(root.layers.len());
+        for (slot, layer) in root.layers.iter().enumerate() {
+            let fields = layer.record().unwrap_or(&Value::Null);
+            let frame = match layer.as_ref() {
+                Layer::Primitive { frame, .. } => *frame,
+                _ => coordinates(fields).ok_or(SceneError::InvalidScene)?,
+            };
+            let kind = match layer.kind() {
+                "rectangle" => Kind::Rectangle,
+                "ellipse" => Kind::Ellipse,
+                "image" => Kind::Image,
+                "text" => Kind::Text,
+                "frame" => Kind::Frame,
+                "group" if fields.get("booleanOperation").is_none() => Kind::Group,
+                "path" => Kind::Path,
+                _ => return Ok(None),
+            };
+            let regions = if kind == Kind::Path {
+                let Layer::Path(path) = layer.as_ref() else {
+                    return Ok(None);
+                };
+                let Some(region) = path.region() else {
+                    return Ok(None);
+                };
+                Some(Arc::from([region]))
+            } else {
+                None
+            };
+            nodes.push(Node {
+                kind,
+                frame: frame.into(),
+                parent: root.index.parents[slot],
+                content_width: fields["contentWidth"].as_f64(),
+                hidden: fields["visible"] == false,
+                locked: fields["locked"] == true,
+                clip: kind == Kind::Frame && fields["clip"] == true,
+                atomic: kind == Kind::Frame
+                    && (fields.get("instance").is_some() || fields["component"]["kind"] == "main"),
+                regions,
+                reuse_regions: false,
+            });
+        }
+        Scene::build(nodes, None).map(Some)
+    }
 }
 
 impl Root {

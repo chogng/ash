@@ -58,7 +58,9 @@ async function open(fit, legacy = false, shared, packageFile) {
 	const bounds = svg.getBBox();
 	const end = performance.now();
 	if (!bounds.width || board && (!svg.querySelector('canvas') || svg.querySelector('path'))) throw new Error('Missing board or unexpected SVG path');
-	const target = entries[276] ?? entries[1];
+	// Sparse packages may omit any prefix of the frame's children.
+	const target = loaded ? entries.find(entry => entry.shape.id === loaded.target) : entries[276] ?? entries[1];
+	const child = target && frame.children.indexOf(target.shape);
 	const version = model.version;
 	const refresh = shapes => {
 		scene.update(shapes, model.version);
@@ -69,17 +71,17 @@ async function open(fit, legacy = false, shared, packageFile) {
 	return {
 		counts, svg, scene, model, roots, view, zoom, target, loaded, start,
 		pan(dx, dy) { view.x += dx / zoom; view.y += dy / zoom; refresh(roots); },
-		preview() {
-			if (!scene.beginDrag(version, [target.shape])) throw new Error('Invalid drag');
-			const [moved] = scene.preview(version, [target.shape], { x: 12, y: 0 });
+		preview(dx = 12, begin = true, end = true) {
+			if (begin && !scene.beginDrag(version, [target.shape])) throw new Error('Invalid drag');
+			const [moved] = scene.preview(version, [target.shape], { x: dx, y: 0 });
 			const children = frame.children.slice();
-			children[275] = moved;
+			children[child] = moved;
 			refresh([{ ...frame, children }]);
-			if (!scene.endDrag(version)) throw new Error('Stale drag');
+			if (end && !scene.endDrag(version)) throw new Error('Stale drag');
 			return moved;
 		},
-		commit(moved) { new DocumentCommands(model).updateShapes([moved]); refresh(model.value.shapes); return model.serialized; },
-		undo() { model.undo(); refresh(model.value.shapes); return model.serialized; },
+		commit(moved) { new DocumentCommands(model).updateShapes([moved]); refresh(model.value.shapes); if (!loaded) return model.serialized; },
+		undo() { model.undo(); refresh(model.value.shapes); if (!loaded) return model.serialized; },
 		dispose() { loaded?.preview.dispose(); svg.remove(); model.dispose(); scene.dispose(); if (!shared) cache?.dispose(); },
 	};
 }
@@ -408,6 +410,39 @@ async function packageFixture(withMedia, count = 500) {
 				return { phase: 'projection', fields, controls: archive.controls?.().byteLength ?? 0 };
 			} finally { archive.free(); }
 		},
+		async measureEdit(fit, rounds) {
+			const samples = [];
+			for (let i = 0; i <= rounds; i++) {
+				const cache = new Cache(false);
+				const run = await open(fit, false, cache, this);
+				try {
+					if (!run.target || !run.scene.paintShapes(run.view)[0].children.includes(run.target.shape)) throw new Error('Edit target outside viewport');
+					const world = run.target.worldFrame ?? run.target.world;
+					const point = { x: world.x + world.width / 2, y: world.y + world.height / 2 + world.width * .2 };
+					const pick = performance.now();
+					const hit = run.scene.hit(point, true, true);
+					const picked = performance.now();
+					if (hit !== run.target.shape) throw new Error('Incorrect exact pick');
+					const start = performance.now();
+					let moved = run.preview(1, true, false);
+					const first = performance.now();
+					for (let dx = 2; dx <= 12; dx++) moved = run.preview(dx, false, dx === 12);
+					const preview = performance.now();
+					run.commit(moved);
+					const commit = performance.now();
+					if (!run.model.canUndo || run.model.getShapeEntry(moved.id).shape.y === run.target.shape.y) throw new Error('Missing committed drag');
+					const undo = performance.now();
+					run.undo();
+					const end = performance.now();
+					await run.loaded.verify(run.model);
+					if (i) samples.push({ hit: picked - pick, first: first - start, preview: (preview - first) / 11, commit: commit - preview, undo: end - undo });
+				} finally { run.dispose(); cache.dispose(); }
+			}
+			return {
+				phase: 'edit', media: false, fit, ...Object.fromEntries(Object.keys(samples[0]).map(key =>
+					[key, +samples.map(sample => sample[key]).sort((a, b) => a - b)[Math.floor(rounds / 2)].toFixed(3)]))
+			};
+		},
 		async measurePan(rounds) {
 			// The frame is rotated by 90 degrees. Move along its local Y axis
 			// one paint range at a time, then jump back to the first view.
@@ -524,7 +559,7 @@ async function packageFixture(withMedia, count = 500) {
 				}));
 			}
 			return {
-				document, size, preview: new CanvasMediaPreview(version => map.get(version.sha256)),
+				document, size, target: frame.children[275].id, preview: new CanvasMediaPreview(version => map.get(version.sha256)),
 				async verify(model) {
 					let expected = content;
 					if (result.tiles && !result.tiles.complete) {
@@ -592,7 +627,10 @@ export async function comparePackages(rounds) {
 			}
 		}
 		if (!media) {
-			if (codec.encodeNativePackage) rows.push(await fixture.projectionBytes());
+			if (codec.encodeNativePackage) {
+				rows.push(await fixture.projectionBytes());
+				for (const fit of [false, true]) rows.push(await fixture.measureEdit(fit, rounds));
+			}
 			rows.push(...await fixture.measureSave(rounds));
 		}
 	}

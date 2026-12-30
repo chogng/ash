@@ -4,7 +4,7 @@ import { artifactDigest } from '../../../artifact/common/artifactDigest.js';
 import { CanvasWorkspaceId } from '../canvasKinds.js';
 import { canvasRuntime } from '../engine/canvasRuntime.js';
 import type { CanvasBounds } from '../canvasGeometry.js';
-import { bufferedPath } from './canvasPathBuffer.js';
+import { bufferedPath, NativePath } from './canvasPathBuffer.js';
 import { flattenCanvasShapes, getCanvasShapeEntries, type ShapeEntry } from './canvasShapes.js';
 import { documentFromShapes, readCanvasFile, readCanvasHeader, serializeCanvasDocument, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
 
@@ -130,6 +130,17 @@ function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[
 				return record;
 			}
 			case 9: return Number(data.getBigUint64(n, true));
+			case 11: {
+				// Fixed scalar order from Reader::project_path. Zero means no
+				// subpaths property, one means an explicitly empty array.
+				const id = value() as string, x = value() as number, y = value() as number;
+				const width = value() as number, height = value() as number, rotation = value() as number;
+				const fill = value() as string, fillRule = value() as 'evenodd' | 'nonzero' | null;
+				const closed = value() as boolean, strokeWidth = value() as number;
+				const counts = [fields[next++]];
+				for (let i = 1; i < n; i++) counts.push(fields[next++]);
+				return new NativePath({ id, x, y, width, height, rotation, fill, ...(fillRule && { fillRule }) }, closed, strokeWidth, counts, !!n);
+			}
 			default: throw new TypeError('Invalid canvas field');
 		}
 	}
@@ -374,7 +385,9 @@ export function canvasBlockHashes(index?: CanvasDirectory): Set<string> {
 	return hashes;
 }
 
-function spatialStart(doc: CanvasDocument, flat: readonly CanvasShape[], minimum = 128): number | undefined {
+/** First independent paint slot. These boards have no derived sibling
+ * geometry, so a position edit and a range save can both stay local. */
+export function canvasBoardStart(doc: CanvasDocument, flat: readonly CanvasShape[], minimum = 128): number | undefined {
 	if (doc.mode === CanvasWorkspaceId.Slides || doc.resources || flat.length < minimum || flat.length > 32768) return;
 	const start = doc.shapes.length === 1 && flat[0]?.kind === 'frame' ? 1 : 0;
 	for (let i = 0; i < flat.length; i++) {
@@ -405,7 +418,7 @@ export function canPatchTiles(snapshot: NativeSnapshot, previous: PreviousPackag
 	if (!root || !index.tiles || !snapshot.root.sameOrder(root)) return false;
 	const first = index.tiles[0][0];
 	return (!first || snapshot.root.unchanged(root, 0, first))
-		&& spatialStart(snapshot.document, flattenCanvasShapes(snapshot.document.shapes), 0) === first;
+		&& canvasBoardStart(snapshot.document, flattenCanvasShapes(snapshot.document.shapes), 0) === first;
 }
 
 /** Pin a Rust root before starting any asynchronous hash or file operation. */
@@ -421,7 +434,7 @@ export async function encodeNativePackage(snapshot: NativeSnapshot, name: string
 		if (!prior.has(hash)) blocks.set(hash, bytes);
 		return [hash, bytes.length];
 	};
-	const start = spatialStart(document, flat);
+	const start = canvasBoardStart(document, flat);
 	const empty = new Uint32Array();
 	const split = (bytes: Uint8Array) => {
 		const parts: Promise<Chunk>[] = [];

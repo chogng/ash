@@ -20,6 +20,7 @@ use file::Root;
 
 pub use file::binary::Archive;
 pub use file::encode_projection;
+pub(crate) use path::Geometry;
 pub use properties::{group_size, manual_size, replace_text_runs, translate_motion};
 pub use tools::ToolError;
 pub use tools::plan_tools;
@@ -168,8 +169,13 @@ impl<T> Store<T> {
         frames: &mut FrameTree,
         projection: T,
     ) -> Result<(), Error> {
-        self.check(base)?;
+        self.restore(base, saved, projection)?;
         frames.paths = saved.0.shared_paths();
+        Ok(())
+    }
+
+    pub fn restore(&mut self, base: &str, saved: &Checkpoint, projection: T) -> Result<(), Error> {
+        self.check(base)?;
         *self = Self::from_shared(Arc::clone(&saved.0), projection);
         Ok(())
     }

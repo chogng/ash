@@ -21,12 +21,17 @@ index and immutable layers. The reader emits 32-bit field descriptors and
 a UTF-8 string pool during validation. The high four bits identify the
 field type and the low 28 bits carry a small integer, length, string index
 or byte offset. Strings containing a NUL reference the original bytes.
-The browser consumes rows in preorder, validates the schema and takes
+Tag 11 represents an ordinary packed path. Its payload is zero for an
+absent subpath list or one plus the list length. Ten field words follow in
+the order ID, x, y, width, height, rotation, fill, optional fill rule, closed
+and stroke width. The last words are the primary and additional anchor counts.
+Rust only emits this form for known scalar keys and compatible contours. The
+browser consumes rows in preorder, validates remaining schema rules and takes
 packed controls from the verified input. Each group owns its control buffer
 so a retained path cannot pin every other group's coordinates. These field
 descriptors are private to the WASM boundary. The on-disk format is unchanged.
-The editor reopens the constructed checkpoint. The native save path does not serialize
-the object tree to JSON. Independent slide bodies and nonspatial documents
+The editor reopens the constructed checkpoint. The native save path does
+not serialize the object tree to JSON. Independent slide bodies and nonspatial documents
 use physical chunks up to 512 KiB.
 
 - For 128–32,768 layers on a flat board or inside a single plain frame, the
@@ -61,6 +66,39 @@ use physical chunks up to 512 KiB.
   failures do not invalidate an accepted save. This is bounded retirement,
   not a scan of orphan files left by interrupted writes. Media is excluded.
   Active undo uses in-memory roots, independent of retired files.
+
+### Sharing the native scene
+
+Previously, the browser walked the tree after decoding to send seven
+numbers per layer and a JSON array of kinds back to Rust. Each pane then
+scanned the layers for hit properties, passed them back separately and
+rebuilt the spatial index. Compound paths also acquired scaled cubic arrays
+even when no pointer ever hit them.
+
+[Checkpoint scene construction](../../crates/canvas/src/store/file.rs)
+uses the validated parent slots, local frames, kinds and flags directly.
+The [spatial index](../../crates/canvas/src/scene/mod.rs) shares placements,
+the R-tree and hit regions between the bounded file cache and panes with
+the same resolved roots. A camera query or drag start uses private state.
+A pane detaches the index on its first valid nonempty patch. Shared path
+regions stream the normalized anchors to calculate bounds. Only an exact
+hit candidate needs sampled contours, shared by fill and stroke.
+
+TypeScript still owns the immutable editing projection, including the
+resident shape tree, ID lookup and the numeric controls used by Path2D.
+The browser receives placed frames for the resident slots and asks Rust
+for visible slots in paint order. Selection and translation reuse the
+buffer without expanding anchors. Reading the individual nodes or exporting
+JSON materializes them. A translation that retains the same immutable path
+buffer, size, rotation and assets can use a single layer write when the board
+passes the same independence checks as a range save. It still replaces the
+changed ancestors in the editing projection and uses the normal undo group.
+Other edits use the full dependency and layout pass.
+
+The stored scene is only reused when layout and resource resolution leave
+the shape tree intact. Text and instance layout are checked again on reopen.
+Scoped slides, boolean groups, unpacked paths and strokes needing host
+outlines can still use the frame builder.
 
 ### Paired file-to-board and save results
 
@@ -182,6 +220,74 @@ string pool total 114,804 bytes (−77.9%). This counts the archive projection
 returned to JS, excluding the original file upload and runtime overhead.
 WASM grew from 635,141 to 639,083 bytes (+0.6%), or 246,598 to 247,753 bytes
 with gzip -9 (+0.5%).
+
+### Shared scene measurements
+
+Both trees ran the same [package benchmark](../../test/benchmarks/canvas/board.mjs)
+with independent WASM builds. The baseline is `1da4fd1c3a`. The Apple M5,
+Chromium 149.0.7827.55, OPFS fixtures, cache definitions and timing boundaries
+match the preceding comparison. Each tree ran a smoke warmup before five
+alternating pairs (AB, BA, AB, BA, AB). Each run discarded one iteration
+and measured nine. Values are medians of the five run medians in milliseconds,
+baseline → shared scene.
+
+| Fixture | View   | Cache   | Read          | Ready         | Ready change |
+| ------- | ------ | ------- | ------------- | ------------- | ------------ |
+| paths   | center | first   | 1.320 → 1.205 | 1.985 → 1.830 | -7.8%        |
+| paths   | center | memory  | 0.325 → 0.315 | 0.955 → 0.820 | -14.1%       |
+| paths   | center | restart | 1.325 → 1.195 | 1.955 → 1.775 | -9.2%        |
+| paths   | fit    | first   | 2.990 → 2.465 | 4.390 → 3.820 | -13.0%       |
+| paths   | fit    | memory  | 0.320 → 0.305 | 1.715 → 1.230 | -28.3%       |
+| paths   | fit    | restart | 2.905 → 2.445 | 4.280 → 3.800 | -11.2%       |
+| media   | center | first   | 1.875 → 1.720 | 5.170 → 4.965 | -4.0%        |
+| media   | center | memory  | 0.635 → 0.640 | 3.925 → 3.770 | -3.9%        |
+| media   | center | restart | 1.890 → 1.735 | 5.155 → 4.990 | -3.2%        |
+| media   | fit    | first   | 3.245 → 2.850 | 8.705 → 8.030 | -7.8%        |
+| media   | fit    | memory  | 0.630 → 0.635 | 5.830 → 5.325 | -8.7%        |
+| media   | fit    | restart | 3.250 → 2.825 | 8.715 → 8.060 | -7.5%        |
+
+Index creation moved into model replacement. For the first full path
+view, replacement took 0.260 → 0.380 ms while total time from the start
+of the read through scene setup fell from 3.485 to 2.925 ms. A warm full
+view reused the index and fixed layout, bringing that total to 0.340 ms
+from 0.765 ms. The first full media view still spent 3.395 ms decoding
+the PNG and poster. Video playback remains outside the timer.
+
+The additional edit case opens a fresh package, checks that path 275 is
+visible and times the first exact hit. The first drag sample includes
+press and the first local index patch. The next column averages eleven
+further samples, including release on the last one. Each sample, commit
+and undo includes scene update, board draw and forced layout. Verification
+checks the committed position and exact restored bytes outside these
+intervals. The earlier JSON board benchmark also times serialization,
+so its edit numbers are not directly comparable.
+
+| View   | Exact hit     | First sample  | Further samples | Commit        | Undo          |
+| ------ | ------------- | ------------- | --------------- | ------------- | ------------- |
+| center | 0.125 → 0.125 | 0.065 → 0.065 | 0.029 → 0.033   | 0.100 → 0.075 | 0.030 → 0.035 |
+| fit    | 0.115 → 0.115 | 0.100 → 0.105 | 0.059 → 0.060   | 0.155 → 0.110 | 0.050 → 0.050 |
+
+| Operation            | Time            | Change |
+| -------------------- | --------------- | ------ |
+| 23 moves             | 64.185 → 61.575 | -4.1%  |
+| Return to start      | 3.015 → 2.845   | -5.6%  |
+| First save           | 3.715 → 3.750   | 0.9%   |
+| Incremental save     | 1.320 → 1.305   | -1.1%  |
+| Save with retirement | 1.620 → 1.615   | -0.3%  |
+
+Commit time fell 25.0% at center and 29.0% at fit. The first patch must
+detach shared index data. First samples, further samples and undo changed
+by at most 0.005 ms in absolute terms. More samples would be needed to
+separate small differences from timer granularity and run variation.
+The 1,536-path sweep still peaked at 256 resident leaves and 196,608
+control bytes. Both versions read 1,525,632 bytes after the initial view.
+Save byte counts were unchanged at 518,839 for a full save and 64,718 for
+a one-range edit. The save timings differ by at most 1.1%.
+
+For 500 paths, WASM returned 76,804 bytes of fields and strings, down from
+114,804 (−33.1%). The original file upload and the placed-frame output
+are outside this count. WASM grew from 639,083 to 648,681 bytes (+1.5%),
+or 247,753 to 252,299 bytes with gzip -9 (+1.8%).
 
 ## Earlier v3 package reads
 

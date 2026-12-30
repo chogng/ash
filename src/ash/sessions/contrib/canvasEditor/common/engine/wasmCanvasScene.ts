@@ -2,6 +2,7 @@ import { canvasRuntime, type CanvasScene } from './canvasRuntime.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import type { CanvasBounds, CanvasPoint } from '../canvasGeometry.js';
 import { snapshotShapeEntries, type CanvasShape } from '../model/canvasDocument.js';
+import { bufferedPath } from '../model/canvasPathBuffer.js';
 import { CanvasFrameSet, canvasShapeEntries, canvasSlotIndex, canvasSlots, type ShapeEntry } from '../model/canvasShapes.js';
 import { canvasPathFillContours, sameCanvasPathGeometry, type CanvasPathContour } from '../model/canvasVector.js';
 import { canvasEndpointContours, canvasStrokeLayers, canvasVariableStrokeContours } from '../model/canvasVectorStroke.js';
@@ -81,7 +82,7 @@ function project(shape: CanvasShape, previous: CanvasShape, parent: number | und
 	};
 }
 
-/** A view owns its scoped Rust index and drag. The working copy retains the rich Ash objects. */
+/** A pane shares immutable placement and hit data until its first local patch. */
 export class WasmCanvasScene extends Disposable {
 	private scene: CanvasScene | undefined;
 	private roots: readonly CanvasShape[] | undefined;
@@ -159,7 +160,7 @@ export class WasmCanvasScene extends Disposable {
 		let entries: readonly ShapeEntry[];
 		const changed: number[] = [];
 		const curves: number[] = [];
-		const rebuild = !this.scene || resolve !== this.contours || flat.length !== this.entries.length || flat.some((shape, i) => {
+		const rebuild = !!shared?.scene || !this.scene || resolve !== this.contours || flat.length !== this.entries.length || flat.some((shape, i) => {
 			const previous = this.entries[i].shape;
 			if (this.parents[i] !== parents[i]) return true;
 			if (shape === previous) return false;
@@ -167,7 +168,13 @@ export class WasmCanvasScene extends Disposable {
 			changed.push(i);
 			return false;
 		});
-		if (rebuild) {
+		if (shared?.scene) {
+			this.reset();
+			this.scene = shared.scene.fork();
+			this.slots = shared.byId;
+			for (let i = 0; i < flat.length; i++) this.trackComposite(i, flat[i]);
+			entries = snapshotShapeEntries(shapes, () => canvasShapeEntries(slots, this.scene!.geometry()));
+		} else if (rebuild) {
 			this.reset();
 			using local = shared ? undefined : new CanvasFrameSet(shapes, slots);
 			const { frames } = shared ?? local!;
@@ -223,7 +230,9 @@ export class WasmCanvasScene extends Disposable {
 			const x = transforms[offset] + (dx * cos - dy * sin);
 			const y = transforms[offset + 1] + (dx * sin + dy * cos);
 			if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('invalidScene');
-			preview[i] = { ...shapes[i], x, y };
+			const shape = shapes[i];
+			const path = shape.kind === 'path' ? bufferedPath(shape)?.placed(shape, x, y) : undefined;
+			preview[i] = path ?? { ...shape, x, y };
 		}
 		return preview;
 	}

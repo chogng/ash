@@ -11,6 +11,7 @@ use serde::de::value::MapAccessDeserializer;
 use serde::de::value::SeqAccessDeserializer;
 
 use super::SceneError;
+use crate::store::Geometry;
 
 pub(super) type Point = [f64; 2];
 
@@ -134,15 +135,21 @@ impl Points {
         let Self::Curve(curve) = self else {
             return self.bounds();
         };
-        curve.samples.get_or_init(|| {
-            let mut points = vec![curve.controls[0]];
-            for segment in curve.controls.windows(4).step_by(3) {
-                flatten(segment.try_into().unwrap(), 0.05, 0, &mut points);
-            }
-            points.dedup_by(|a, b| distance(*a, *b) <= 1e-9);
-            points
-        })
+        curve.samples.get_or_init(|| sample(&curve.controls))
     }
+}
+
+fn sample(controls: &[Point]) -> Vec<Point> {
+    let mut points = vec![controls[0]];
+    for segment in controls.windows(4).step_by(3) {
+        flatten(segment.try_into().unwrap(), 0.05, 0, &mut points);
+    }
+    points.dedup_by(|a, b| distance(*a, *b) <= 1e-9);
+    points
+}
+
+fn inside(even_odd: bool, sum: i32) -> bool {
+    if even_odd { sum % 2 != 0 } else { sum != 0 }
 }
 
 fn distance(a: Point, b: Point) -> f64 {
@@ -178,9 +185,31 @@ fn flatten([a, b, c, d]: [Point; 4], tolerance: f64, depth: u8, output: &mut Vec
     flatten([center, right, cd, d], tolerance, depth + 1, output);
 }
 
-#[derive(Debug, Deserialize)]
+// Native contours borrow the writer's normalized anchors. Most paths are
+// never hit, so do not allocate a second set of cubic controls at open.
+#[derive(Deserialize)]
+#[serde(from = "Outline")]
+pub(crate) enum Region {
+    Outline(Outline),
+    Packed {
+        geometry: Arc<Geometry>,
+        size: Point,
+        closed: bool,
+        even_odd: bool,
+        stroke: f64,
+        samples: OnceLock<Vec<(bool, Vec<Point>)>>,
+    },
+}
+
+impl From<Outline> for Region {
+    fn from(value: Outline) -> Self {
+        Self::Outline(value)
+    }
+}
+
+#[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct Region {
+pub(crate) struct Outline {
     #[serde(default)]
     even_odd: bool,
     fill: Vec<Points>,
@@ -227,42 +256,91 @@ fn near(points: &[Point], [x, y]: Point, tolerance: f64) -> bool {
         .any(|pair| project_segment([x, y], pair[0], pair[1])[1] <= tolerance)
 }
 
+fn stroke_padding(tolerance: f64) -> f64 {
+    // Hit tolerance includes three design pixels. A miter can project
+    // further than the centerline hit band.
+    tolerance.max(4.0 * (tolerance - 3.0))
+}
+
 impl Region {
-    /// The writer has both handles for each anchor, in normalized coordinates.
-    /// Centered strokes can share the same curves as the closed fill contours.
-    pub(crate) fn centered(
+    pub(crate) fn packed(
+        geometry: Arc<Geometry>,
+        size: Point,
+        closed: bool,
         even_odd: bool,
-        width: f64,
-        contours: impl Iterator<Item = (bool, Vec<Point>)>,
+        stroke: f64,
     ) -> Self {
-        let mut fill = Vec::new();
-        let contours = contours
-            .map(|(closed, controls)| {
-                let curve = Arc::new(Curve {
-                    controls,
-                    samples: OnceLock::new(),
-                });
-                if closed {
-                    fill.push(Points::Curve(Arc::clone(&curve)));
-                }
-                Contour {
-                    closed,
-                    points: Points::Curve(curve),
-                }
-            })
-            .collect();
-        Self {
+        Self::Packed {
+            geometry,
+            size,
+            closed,
             even_odd,
-            fill,
-            strokes: vec![Stroke {
-                alignment: Alignment::Center,
-                tolerance: width / 2.0 + 3.0,
-                contours,
-            }],
+            stroke,
+            samples: OnceLock::new(),
         }
     }
 
     pub(super) fn bind(&mut self, curves: &mut Curves<'_>) -> Result<(), SceneError> {
+        let Self::Outline(outline) = self else {
+            return Err(SceneError::InvalidScene);
+        };
+        outline.bind(curves)
+    }
+
+    pub(super) fn hit(&self, point: Point) -> bool {
+        match self {
+            Self::Outline(outline) => outline.hit(point),
+            Self::Packed {
+                geometry,
+                size,
+                closed,
+                even_odd,
+                stroke,
+                samples,
+            } => {
+                // Cache only the sampled contours. Fill and stroke share them.
+                let contours = samples.get_or_init(|| {
+                    geometry
+                        .contours(*closed, *size)
+                        .map(|(closed, controls)| (closed, sample(&controls.collect::<Vec<_>>())))
+                        .collect()
+                });
+                let sum = contours
+                    .iter()
+                    .filter(|c| c.0)
+                    .map(|c| winding(&c.1, point))
+                    .sum();
+                inside(*even_odd, sum)
+                    || contours
+                        .iter()
+                        .any(|c| near(&c.1, point, *stroke / 2.0 + 3.0))
+            }
+        }
+    }
+
+    pub(super) fn bounds(&self, mut include: impl FnMut(Point, f64)) {
+        match self {
+            Self::Outline(outline) => outline.bounds(include),
+            Self::Packed {
+                geometry,
+                size,
+                closed,
+                stroke,
+                ..
+            } => {
+                let pad = stroke_padding(*stroke / 2.0 + 3.0);
+                for (_, controls) in geometry.contours(*closed, *size) {
+                    for point in controls {
+                        include(point, pad);
+                    }
+                }
+            }
+        }
+    }
+}
+
+impl Outline {
+    fn bind(&mut self, curves: &mut Curves<'_>) -> Result<(), SceneError> {
         for points in &mut self.fill {
             curves.bind(points)?;
         }
@@ -274,14 +352,8 @@ impl Region {
         Ok(())
     }
 
-    pub(super) fn hit(&self, point: Point) -> bool {
-        let inside = |sum: i32| {
-            if self.even_odd {
-                sum % 2 != 0
-            } else {
-                sum != 0
-            }
-        };
+    fn hit(&self, point: Point) -> bool {
+        let inside = |sum| inside(self.even_odd, sum);
         if inside(self.fill.iter().map(|p| winding(p.samples(), point)).sum()) {
             return true;
         }
@@ -309,16 +381,14 @@ impl Region {
         })
     }
 
-    pub(super) fn bounds(&self, mut include: impl FnMut(Point, f64)) {
+    fn bounds(&self, mut include: impl FnMut(Point, f64)) {
         for &point in self.fill.iter().flat_map(Points::bounds) {
             include(point, 0.0);
         }
         for layer in &self.strokes {
             for contour in &layer.contours {
                 for &point in contour.points.bounds() {
-                    // Hit tolerance includes three design pixels. A miter
-                    // can project further than the centerline hit band.
-                    include(point, layer.tolerance.max(4.0 * (layer.tolerance - 3.0)));
+                    include(point, stroke_padding(layer.tolerance));
                 }
             }
         }

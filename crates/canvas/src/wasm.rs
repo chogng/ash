@@ -33,6 +33,14 @@ impl CanvasScene {
     ) -> Result<CanvasScene, JsError> {
         Ok(Self(Scene::from_curves(&frames.0, extras, curves)?))
     }
+    pub fn fork(&self) -> Self {
+        Self(self.0.fork())
+    }
+
+    pub fn geometry(&self) -> Vec<f64> {
+        self.0.geometry()
+    }
+
     pub fn patch(&mut self, input: &str, curves: &[f64]) -> Result<Vec<f64>, JsError> {
         Ok(self.0.patch_curves(input, curves)?)
     }

@@ -1,3 +1,4 @@
+import { samePathContours } from './canvasPathBuffer.js';
 import { WeakCachedFunction } from '../../../../../base/common/cache.js';
 import { canvasPointBounds, canvasPointFromCenter, splitCubicBezier, cubicBezierPoint, type CanvasPoint } from '../canvasGeometry.js';
 import { canvasNetworkContours, canvasNetworkNodes, canvasNetworkFillContours, canvasNetworkStrokeContours } from './canvasVectorNetwork.js';
@@ -13,7 +14,7 @@ export type CanvasPath = Extract<CanvasShape, { kind: 'path'; }>;
 
 /** Local cubic controls depend on the design size, but not the layer pose or paint. */
 export function sameCanvasPathGeometry(a: CanvasPath, b: CanvasPath): boolean {
-	return a.nodes === b.nodes && a.subpaths === b.subpaths && a.network === b.network
+	return samePathContours(a, b) && a.network === b.network
 		&& a.closed === b.closed && a.cornerSmoothing === b.cornerSmoothing && a.width === b.width && a.height === b.height;
 }
 

@@ -65,7 +65,7 @@ pub(super) struct PackedPath {
 }
 
 #[derive(PartialEq)]
-struct Geometry {
+pub(crate) struct Geometry {
     nodes: Vec<Anchor>,
     subpaths: Vec<PackedPath>,
 }
@@ -153,27 +153,43 @@ impl PackedPath {
         let width = fields["width"].as_f64()?;
         let height = fields["height"].as_f64()?;
         let stroke = fields["strokeWidth"].as_f64()?;
-        let contours = std::iter::once(self)
-            .chain(&self.geometry.subpaths)
-            .map(|path| {
-                let nodes = &path.geometry.nodes;
-                let closed = path.fields["closed"] == true;
-                let mut points = Vec::with_capacity(1 + nodes.len() * 3);
-                points.push([nodes[0].x.0 * width, nodes[0].y.0 * height]);
-                for i in 0..nodes.len() - usize::from(!closed) {
-                    let a = &nodes[i];
-                    let b = &nodes[(i + 1) % nodes.len()];
-                    points.push([a.outgoing.x.0 * width, a.outgoing.y.0 * height]);
-                    points.push([b.incoming.x.0 * width, b.incoming.y.0 * height]);
-                    points.push([b.x.0 * width, b.y.0 * height]);
-                }
-                (closed, points)
-            });
-        Some(Region::centered(
+        Some(Region::packed(
+            Arc::clone(&self.geometry),
+            [width, height],
+            fields["closed"] == true,
             fields["fillRule"] == "evenodd",
             stroke,
-            contours,
         ))
+    }
+}
+
+impl Geometry {
+    /// Stream the same cubic sequence to the hull and the exact hit sampler.
+    /// Exclude the unused endpoint handles on open contours.
+    pub(crate) fn contours(
+        &self,
+        closed: bool,
+        [width, height]: [f64; 2],
+    ) -> impl Iterator<Item = (bool, impl Iterator<Item = [f64; 2]>)> {
+        std::iter::once((closed, &self.nodes))
+            .chain(
+                self.subpaths
+                    .iter()
+                    .map(|path| (path.fields["closed"] == true, &path.geometry.nodes)),
+            )
+            .map(move |(closed, nodes)| {
+                let first = [nodes[0].x.0 * width, nodes[0].y.0 * height];
+                let segments = (0..nodes.len() - usize::from(!closed)).flat_map(move |i| {
+                    let a = &nodes[i];
+                    let b = &nodes[(i + 1) % nodes.len()];
+                    [
+                        [a.outgoing.x.0 * width, a.outgoing.y.0 * height],
+                        [b.incoming.x.0 * width, b.incoming.y.0 * height],
+                        [b.x.0 * width, b.y.0 * height],
+                    ]
+                });
+                (closed, std::iter::once(first).chain(segments))
+            })
     }
 }
 

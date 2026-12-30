@@ -14,6 +14,23 @@ fn scene(nodes: &[Value]) -> Scene {
 }
 
 #[test]
+fn fork_shares_the_index_until_a_valid_patch_and_has_its_own_gesture() {
+    let mut original = scene(&[node("rectangle", 0, None)]);
+    assert!(original.begin_drag("a", &[0]).unwrap());
+    let mut pane = original.fork();
+    assert!(!pane.end_drag("a"));
+    assert_eq!(pane.viewport([60., 0.], [100., 40.]), Some(vec![]));
+    assert!(pane.patch("[]x").is_err());
+    assert!(std::sync::Arc::ptr_eq(&original.spatial, &pane.spatial));
+    let edit = json!([[0, node("rectangle", 60, None)]]);
+    pane.patch(&edit.to_string()).unwrap();
+    assert!(!std::sync::Arc::ptr_eq(&original.spatial, &pane.spatial));
+    assert_eq!(pane.hit([80., 20.], true, true), Some(0));
+    assert_eq!(original.hit([80., 20.], true, true), None);
+    assert!(original.end_drag("a"));
+}
+
+#[test]
 fn picks_in_reverse_paint_order_and_respects_ancestor_policy() {
     let mut nodes = [
         node("rectangle", 0, None),
