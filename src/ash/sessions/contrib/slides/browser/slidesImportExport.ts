@@ -435,7 +435,11 @@ async function powerPointPage(copy: CanvasWorkingCopy, snapshot: CanvasDocument,
 			if (behind) children.push(behind);
 			behind = { ...parent, children };
 		}
-		const width = shape.width * scale, height = distance * scale;
+		// Independently transformed pictures round to different screen pixels in PowerPoint.
+		// Extend the three outer edges of each mask without moving the viewport boundary.
+		const animated = path.some(parent => parent.kind === 'group' && parent.motion);
+		const bleed = animated ? 2 / ratio : 0;
+		const width = shape.width * scale + 2 * bleed, height = distance * scale + bleed;
 		const cx = x + (shape.x + shape.width / 2) * scale, cy = y + (shape.y + shape.height / 2) * scale;
 		const angle = shape.rotation * Math.PI / 180;
 		for (const side of [-1, 1]) {
@@ -446,7 +450,7 @@ async function powerPointPage(copy: CanvasWorkingCopy, snapshot: CanvasDocument,
 				width, height, rotation: shape.rotation,
 			};
 			const bounds = canvasExportBounds([{ ...shape, ...strip }]);
-			if (bounds.x >= frame.width || bounds.y >= frame.height || bounds.x + bounds.width <= 0 || bounds.y + bounds.height <= 0) continue;
+			if (!animated && (bounds.x >= frame.width || bounds.y >= frame.height || bounds.x + bounds.width <= 0 || bounds.y + bounds.height <= 0)) continue;
 			// Counter-rotate the underlying artwork inside the clip so its page position stays unchanged.
 			const center = toCanvasLocal(strip, { x: frame.width / 2, y: frame.height / 2 });
 			const cover: SlideFrame = {

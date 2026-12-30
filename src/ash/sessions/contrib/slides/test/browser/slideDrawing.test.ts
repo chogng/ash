@@ -244,6 +244,40 @@ test('PowerPoint rotates the scroll vector and scales each layer around the same
 	}
 });
 
+test('PowerPoint composes nested rotation, scaling and scrolling in hierarchy order', async () => {
+	const page = { width: 1000, height: 500 };
+	const targets = new Map([
+		['outer', { start: 0, end: 1, scale: 1, center: { x: 200, y: 200 } }],
+		['inner', { start: 0, end: 1, scale: 1, center: { x: 260, y: 240 } }],
+		['frame', { start: 0, end: 1, scale: 1, scroll: { layer: 0, distance: 100 } }],
+	]);
+	const layers = [{ kind: 'addShape' as const, args: ['rect', { ...bounds, x: 140, y: 210 }] as ['rect', typeof bounds] }];
+	const worker = new PptxWorker({ $readXml: async () => assert.fail() });
+	for (const reverse of [false, true]) {
+		const group = { ...bounds, kind: 'group' as const, contentWidth: 320, contentHeight: 180, fill: '#ffffff' };
+		const initial = presetMotion(bounds, 'move', false);
+		const spin = { ...initial, keyframes: [initial.keyframes[0], { ...initial.keyframes[0], offset: 1, rotation: 90 }] };
+		const zoom = { ...presetMotion(bounds, 'grow', false), duration: 1000, cue: { ...initial.cue, effect: 'grow' as const, index: 1 } };
+		const frame: CanvasShape = {
+			...bounds, id: 'frame', kind: 'frame', clip: true, fill: '#ffffff', children: [],
+			motion: presetMotion(bounds, 'scroll', false, { step: 1, index: 2, after: false, delay: 0 })
+		};
+		const inner = { ...group, id: 'inner', motion: reverse ? spin : zoom, children: [frame] };
+		const outer = { ...group, id: 'outer', motion: reverse ? zoom : spin, children: [inner] };
+		const animations = powerPointAnimations([outer], targets, page, layers);
+		assert.deepEqual(animations.map(a => a.trigger), ['onClick', 'withPrevious', 'withPrevious']);
+		assert.equal(animations[0].entrance, 'zoomIn');
+		assert.deepEqual(animations.map(a => a.additiveMotion), [false, true, true]);
+		const position = (axis: number) => 300 + animations.reduce((sum, a) => sum + a.transform!.points[32].values[axis], 0) * (axis ? page.height : page.width);
+		// Halfway through, the layer center has scrolled from (300,300) to (300,250).
+		const expected = reverse ? [254 + 27 * Math.SQRT1_2, 236 + 45 * Math.SQRT1_2] : [200 + 47 * Math.SQRT1_2, 200 + 145 * Math.SQRT1_2];
+		for (const axis of [0, 1]) assert.ok(Math.abs(position(axis) - expected[axis]) < .001);
+		const data = await worker.$export('Nested', page.width * emuPerPixel, page.height * emuPerPixel, [{ background: '#ffffff', layers, animations }]);
+		const [slide] = (await new PptxHandler().load(data)).slides;
+		assert.deepEqual(slide.nativeAnimations?.map(a => a.startMode), ['onClick', 'withPrevious', 'withPrevious']);
+	}
+});
+
 test('expanded groups share a trigger, scroll only moves the content and a reversed cue suppresses its later exit', () => {
 	const group = presetMotion(bounds, 'pop', true, { step: 1, index: 0, delay: 0, after: false });
 	const shapes: CanvasShape[] = [

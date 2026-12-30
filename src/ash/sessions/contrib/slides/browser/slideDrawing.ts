@@ -3,7 +3,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import type { CanvasShape, CanvasPathNode, CanvasMotion, CanvasMotionCue, CanvasTransitionEffect } from '../../canvasEditor/common/model/canvasDocument.js';
 import type { CanvasEffect } from '../../canvasEditor/common/model/canvasEffects.js';
 import type { CanvasPaint } from '../../canvasEditor/common/model/canvasPaint.js';
-import { canvasGroupChildGeometry, mapCanvasShapes, pathNode, roundedRectangle } from '../../canvasEditor/common/model/canvasShapes.js';
+import { canvasGroupChildGeometry, flattenCanvasShapes, mapCanvasShapes, pathNode, roundedRectangle } from '../../canvasEditor/common/model/canvasShapes.js';
 import type { CanvasTextRun, CanvasTextStyle } from '../../canvasEditor/common/model/canvasText.js';
 import { motionCue, presetMotion, scheduleSlide, slideSteps, type AnimatedShape } from '../common/slideAnimation.js';
 import type { PptxAnimation, PptxLayer } from './pptxWorker.js';
@@ -84,6 +84,7 @@ export function powerPointAnimations(shapes: readonly CanvasShape[], targets: Re
 	const animations: PptxAnimation[] = [];
 	const steps = slideSteps(shapes);
 	const timeline = new Map(scheduleSlide(steps).map(item => [item.shape, item]));
+	const order = new Map(flattenCanvasShapes(shapes).map((shape, i) => [shape.id, i]));
 	const transforms = new Map<number, LayerMotion[]>();
 	const moving = new Set<number>();
 	// Edge covers reproduce the background. Fading them exposes the overhang midway through a fade.
@@ -93,7 +94,10 @@ export function powerPointAnimations(shapes: readonly CanvasShape[], targets: Re
 	}
 	for (const step of steps) {
 		let trigger: PptxAnimation['trigger'] = step.start === 'click' ? 'onClick' : step.start === 'after' ? 'afterPrevious' : 'withPrevious';
-		for (const shape of [...step.shapes, ...(step.exits ?? [])]) {
+		// PowerPoint uses the first effect on a layer to decide whether it is visible before the click.
+		const entrance = (shape: AnimatedShape) => shape.kind === 'group' && !shape.motion.cue?.exit && (shape.motion.cue?.effect === 'grow' || shape.motion.cue?.effect === 'pop');
+		const parallel = [...step.shapes].sort((a, b) => Number(entrance(b)) - Number(entrance(a)));
+		for (const shape of [...parallel, ...(step.exits ?? [])]) {
 			const target = targets.get(shape.id);
 			if (!target) continue;
 			const cue = motionCue(shape);
@@ -105,7 +109,7 @@ export function powerPointAnimations(shapes: readonly CanvasShape[], targets: Re
 				const { click, offset } = timeline.get(shape)!;
 				if (layers && (cue.effect === 'scroll' || shape.kind === 'group' && target.center && (effect.emphasis === 'spin' || cue.effect === 'grow' || cue.effect === 'pop'))) {
 					const list = transforms.get(layer) ?? [];
-					list.push({ shape, click, offset, center: target.center, scale: target.scale, index: animations.length, cover: covers.has(layer) });
+					list.push({ shape, click, offset, order: order.get(shape.id)!, center: target.center, distance: (target.scroll?.distance ?? 0) * target.scale, index: animations.length, cover: covers.has(layer) });
 					transforms.set(layer, list);
 				}
 				animations.push({
