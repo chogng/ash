@@ -4,7 +4,7 @@ import { addDisposableListener, getShadowRoot, getWindow, stopEvent } from '../.
 import { GlobalPointerMoveMonitor } from '../../globalPointerMoveMonitor.js';
 import { disposableWindowTimeout } from '../../scheduler.js';
 import { getWindows, getWindowScreenInfo, onWillUnregisterWindow, suspendWindowDrag } from '../../window.js';
-import { DragPreview, DropFeedback, setDragging, type DragImageOptions, type DropTarget } from './dnd.js';
+import { DragPreview, DropFeedback, setPointerCursor, type DragImageOptions, type DropTarget } from './dnd.js';
 
 /** Coordinates and hit element belong to the receiving document, even during capture. */
 export interface PointerDragEvent extends Pick<MouseEvent, 'clientX' | 'clientY' | 'altKey' | 'ctrlKey' | 'metaKey' | 'shiftKey'> {
@@ -95,48 +95,6 @@ function waitForDrag(gesture: DisposableStore, handle: HTMLElement, down: Pointe
 		pending.dispose();
 		start(event);
 	}));
-}
-
-/** Pointer capture makes the pressed surface the cursor owner, even outside its bounds. */
-function setPointerCursor(capture: HTMLElement, effect: 'move' | 'copy' | 'none' | undefined): void {
-	if (effect === undefined) delete capture.dataset.dndCursor;
-	else if (capture.dataset.dndCursor !== effect) capture.dataset.dndCursor = effect;
-}
-
-/** Feedback for a custom reorder preview, such as a slide thumbnail. */
-export class PointerDragFeedback extends Disposable {
-	private readonly receiver = this._register(new DropFeedback());
-	private handle?: HTMLElement;
-
-	constructor(
-		private readonly capture: HTMLElement,
-		private readonly down: PointerEvent,
-		private readonly preview: HTMLElement,
-		private readonly copy: boolean,
-	) {
-		super();
-		preview.setAttribute('aria-hidden', 'true');
-		this._register(toDisposable(() => preview.remove()));
-		const mode = copy ? 'ash-list-copying' : 'ash-list-reordering';
-		capture.classList.add(mode);
-		this._register(toDisposable(() => {
-			this.setHandle(undefined);
-			capture.classList.remove(mode);
-			setPointerCursor(capture, undefined);
-		}));
-	}
-
-	setHandle(handle: HTMLElement | undefined): void {
-		if (this.handle !== handle) setDragging(this.handle, false);
-		this.handle = handle;
-		setDragging(handle, true);
-	}
-
-	show(point: PointerEvent, target: DropTarget | undefined): void {
-		this.preview.style.transform = `translate(${point.clientX - this.down.clientX}px, ${point.clientY - this.down.clientY}px)`;
-		setPointerCursor(this.capture, !target ? 'none' : this.copy ? 'copy' : 'move');
-		this.receiver.show(target);
-	}
 }
 
 /** A gesture stays captured in its source window. Only registered sibling windows share the gesture. */

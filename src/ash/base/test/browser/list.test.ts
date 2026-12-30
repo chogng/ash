@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { JSDOM } from 'jsdom';
-import { DragAndDropDataKind } from '../../browser/ui/dnd/dnd.js';
+import { DragAndDropDataKind } from '../../browser/dnd.js';
 import { ListDragOverEffectPosition, ListDragTargetSector } from '../../browser/ui/list/list.js';
 import { ListView } from '../../browser/ui/list/listView.js';
 import { List } from '../../browser/ui/list/listWidget.js';

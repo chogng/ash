@@ -149,6 +149,12 @@ export function setDragging(element: HTMLElement | undefined, dragging: boolean)
 	element?.classList.toggle(DndCssClasses.Dragging, dragging);
 }
 
+/** Pointer capture makes the pressed surface the cursor owner, even outside its bounds. */
+export function setPointerCursor(capture: HTMLElement, effect: 'move' | 'copy' | 'none' | undefined): void {
+	if (effect === undefined) delete capture.dataset.dndCursor;
+	else if (capture.dataset.dndCursor !== effect) capture.dataset.dndCursor = effect;
+}
+
 export function setDropEffect(event: DragEvent, effect: 'move' | 'copy' | 'none'): void {
 	if (event.dataTransfer) event.dataTransfer.dropEffect = effect;
 }
@@ -212,30 +218,4 @@ export class DropFeedback extends Disposable {
 		this.clear();
 		super.disposeCore();
 	}
-}
-
-export const DragAndDropDataKind = Object.freeze({
-	Internal: 'internal',
-	External: 'external',
-	Native: 'native',
-} as const);
-
-export type DragAndDropDataKind = typeof DragAndDropDataKind[keyof typeof DragAndDropDataKind];
-
-/** One collection drag payload as observed by a browser UI component. */
-export interface DragAndDropData<T> {
-	readonly kind: DragAndDropDataKind;
-	readonly elements: readonly T[];
-	readonly types: readonly string[];
-	readonly files: readonly File[];
-}
-
-/** Projects collection elements without erasing native or cross-list origin. */
-export function mapDragAndDropData<T, R>(data: DragAndDropData<T>, map: (element: T) => R): DragAndDropData<R> {
-	return {
-		kind: data.kind,
-		elements: data.elements.map(map),
-		types: data.types,
-		files: data.files,
-	};
 }

@@ -1,5 +1,6 @@
+import type { DragAndDropData } from '../../dnd.js';
 import type { PointerDragAndDrop } from '../dnd/pointerDnd.js';
-import { DropPosition as ListDragOverEffectPosition, type DragAndDropData } from '../dnd/dnd.js';
+import { DropPosition as ListDragOverEffectPosition } from '../dnd/dnd.js';
 import type { VirtualRange } from '../../../common/virtualizer.js';
 
 export interface IKeyboardNavigationLabelProvider<T> {

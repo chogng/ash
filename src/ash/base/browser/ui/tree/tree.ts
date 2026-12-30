@@ -1,4 +1,4 @@
-import { mapDragAndDropData, type DragAndDropData } from '../dnd/dnd.js';
+import { mapDragAndDropData, type DragAndDropData } from '../../dnd.js';
 import type { IListRenderer, ListDragAndDrop, ListDragOverReaction, ListDragTargetSector } from '../list/list.js';
 import type { ContextMenuAnchor } from '../../contextmenu.js';
 

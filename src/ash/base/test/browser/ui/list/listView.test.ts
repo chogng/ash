@@ -100,11 +100,14 @@ suite('ListView reordering', () => {
 			pointer('pointermove', 73);
 			assert.equal(preview.isConnected, false);
 			pointer('pointermove', 20);
+			assert.equal(view.domNode.dataset.dndCursor, 'move');
 			assert.equal(view.row(1)!.classList.contains('ash-dnd-drop-before'), true);
 			assert.equal(preview.isConnected, true);
 			pointer('pointermove', -1);
+			assert.equal(view.domNode.dataset.dndCursor, 'none');
 			assert.equal(view.element.querySelector('.ash-dnd-drop-before'), null);
 			pointer('pointerup', -1);
+			assert.equal(view.domNode.dataset.dndCursor, undefined);
 			assert.equal(preview.isConnected, false);
 			pointer('pointerdown', 75);
 			pointer('pointermove', 5);
@@ -114,6 +117,7 @@ suite('ListView reordering', () => {
 			pointer('pointermove', 5);
 			view.splice(0, 1);
 			assert.equal(preview.isConnected, false);
+			assert.equal(view.domNode.dataset.dndCursor, undefined);
 			assert.equal(source.classList.contains('ash-dnd-dragging'), false);
 			window.dispatchEvent(new window.PointerEvent('pointerup', { pointerId: 1, clientY: 5 }));
 			assert.equal(drops.length, 1);

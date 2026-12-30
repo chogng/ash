@@ -1,3 +1,4 @@
+import { DragAndDropDataKind, type DragAndDropData } from '../../dnd.js';
 import { addDisposableListener, isNode, h } from '../../dom.js';
 import { equals } from '../../../common/arrays.js';
 import { Emitter, type Event } from '../../../common/event.js';
@@ -8,8 +9,8 @@ import { getRevealOffset, getVisibleRange, type RangeGeometry, type VirtualRange
 import { disposableWindowTimeout, scheduleAtNextAnimationFrame } from '../../scheduler.js';
 import { observeResize } from '../../observer.js';
 import { setAriaAttribute, setRole } from '../aria/aria.js';
-import { applyDragImage, DropFeedback, setDraggable, setDragging, DragPreview, type DropTarget, DragAndDropDataKind, type DragAndDropData, type DragAndDropDataKind as DragDataKind } from '../dnd/dnd.js';
-import { PointerDragAndDrop, PointerDragFeedback, trackPointerReorder } from '../dnd/pointerDnd.js';
+import { applyDragImage, DragPreview, DropFeedback, setDraggable, setDragging, setPointerCursor, type DropTarget } from '../dnd/dnd.js';
+import { PointerDragAndDrop, trackPointerReorder } from '../dnd/pointerDnd.js';
 import { ScrollableElement } from '../scrollbar/scrollableElement.js';
 import { RangeMap } from './rangeMap.js';
 import { RowCache, type IRow } from './rowCache.js';
@@ -1475,12 +1476,48 @@ class ListViewDragAndDrop<T> extends Disposable {
 	}
 }
 
+/** Feedback for a custom reorder preview, such as a slide thumbnail. */
+class PointerDragFeedback extends Disposable {
+	private readonly receiver = this._register(new DropFeedback());
+	private handle?: HTMLElement;
+
+	constructor(
+		private readonly capture: HTMLElement,
+		private readonly down: PointerEvent,
+		private readonly preview: HTMLElement,
+		private readonly copy: boolean,
+	) {
+		super();
+		preview.setAttribute('aria-hidden', 'true');
+		this._register(toDisposable(() => preview.remove()));
+		const mode = copy ? 'ash-list-copying' : 'ash-list-reordering';
+		capture.classList.add(mode);
+		this._register(toDisposable(() => {
+			this.setHandle(undefined);
+			capture.classList.remove(mode);
+			setPointerCursor(capture, undefined);
+		}));
+	}
+
+	setHandle(handle: HTMLElement | undefined): void {
+		if (this.handle !== handle) setDragging(this.handle, false);
+		this.handle = handle;
+		setDragging(handle, true);
+	}
+
+	show(point: PointerEvent, target: DropTarget | undefined): void {
+		this.preview.style.transform = `translate(${point.clientX - this.down.clientX}px, ${point.clientY - this.down.clientY}px)`;
+		setPointerCursor(this.capture, !target ? 'none' : this.copy ? 'copy' : 'move');
+		this.receiver.show(target);
+	}
+}
+
 class MutableElementDragAndDropData<T> implements MutableDragAndDropData<T> {
 	readonly elements: readonly T[];
 	readonly types: string[];
 	readonly files: File[];
 
-	constructor(readonly kind: DragDataKind, elements: readonly T[], types: readonly string[] = [], files: readonly File[] = []) {
+	constructor(readonly kind: DragAndDropDataKind, elements: readonly T[], types: readonly string[] = [], files: readonly File[] = []) {
 		this.elements = [...elements];
 		this.types = [...types];
 		this.files = [...files];

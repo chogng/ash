@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { JSDOM } from 'jsdom';
-import { DragAndDropDataKind } from '../../browser/ui/dnd/dnd.js';
+import { DragAndDropDataKind } from '../../browser/dnd.js';
 import { PointerDragAndDrop } from '../../browser/ui/dnd/pointerDnd.js';
 import { AbstractTree } from '../../browser/ui/tree/abstractTree.js';
 import { AsyncDataTree, CompressibleAsyncDataTree } from '../../browser/ui/tree/asyncDataTree.js';
