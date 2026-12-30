@@ -1,8 +1,8 @@
-import '../../../automation/canvas.js';
+import { readSavedCanvas } from '../../../automation/canvas.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
 import { openArtifactExportMenu } from '../../../automation/artifacts.js';
-import { clickCanvasBackgroundMenu, inspectCanvasMenu, paintColor, paintPixel } from '../../../automation/design.js';
+import { clickCanvasBackgroundMenu, openDesignWithProperties, inspectCanvasMenu, paintColor, paintPixel } from '../../../automation/design.js';
 import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
 import type { PlaywrightApplication } from '../../../automation/playwrightDriver.js';
@@ -16,7 +16,7 @@ import { URI } from '../../../../src/ash/base/common/uri.js';
 import { artifactFilesRoot } from '../../../../src/ash/platform/artifactCatalog/common/artifactFiles.js';
 import { getSingleFolderWorkspaceIdentifier } from '../../../../src/ash/platform/workspaces/node/workspaces.js';
 import { CanvasWorkspaceId } from '../../../../src/ash/sessions/contrib/canvasEditor/common/canvasKinds.js';
-import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } from '../../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.js';
+import { documentFromShapes, serializeCanvasDocument } from '../../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.js';
 import { createSlides } from '../../../../src/ash/sessions/test/browser/fixtures/artifactExampleShapes.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 import { connectProfile } from './sessionProfileFixture.js';
@@ -606,14 +606,6 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await page.locator('[data-part="titlebar"]').getByRole('button', { name: '切换侧面板', exact: true, pressed: true }).press('Enter');
 	await expect(header).toHaveCount(0);
 });
-
-async function openDesignWithProperties(page: Page): Promise<void> {
-	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
-	// Geometry cases need room for the toolbar and the rightmost control points.
-	await page.getByRole('button', { name: 'Maximize editor', exact: true }).click();
-	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show Canvas Properties', exact: true }).click();
-}
 
 test('Sessions Design vector booleans keep editable operands, holes, history and exported paths', async ({ target, workbench }, testInfo) => {
 	let page = await workbench.openAgentsWindow(target.kind);
@@ -1364,7 +1356,7 @@ restartTest('Sessions Slides autosaves a saved artifact and exports an independe
 		await page.keyboard.press('Escape');
 		await clickCanvasBackgroundMenu(workspace.getByRole('region', { name: 'Design canvas' }), 'Save a copy');
 		await expect(workspace.locator('.ash-sessions-design-message')).toHaveText('Saved slides.ash-design');
-		const exported = () => readFile(join(path, 'manifest.json'), 'utf8').then(parseCanvasDocument);
+		const exported = () => readSavedCanvas(join(path, 'manifest.json'));
 		const snapshot = await exported();
 		expect(snapshot.shapes).toHaveLength(2);
 
@@ -1460,8 +1452,8 @@ test('Sessions Design automatically retains an untitled draft across window reop
 		const drafts = join(profile, 'Artifacts');
 		const manifests = (await readdir(drafts, { recursive: true })).filter(path => path.endsWith('manifest.json'));
 		expect(manifests).toHaveLength(1);
-		const saved = JSON.parse(await readFile(join(drafts, manifests[0]), 'utf8')) as { artifacts: Record<string, { objects: Record<string, { x: number; }>; }>; };
-		expect(Object.values(saved.artifacts).map(artifact => artifact.objects[id!])).toContainEqual(expect.objectContaining({ x: Number(movedX) }));
+		const saved = await readSavedCanvas(join(drafts, manifests[0]));
+		expect(saved.shapes.find(shape => shape.id === id)?.x).toBe(Number(movedX));
 	}
 	await page.screenshot({ path: testInfo.outputPath('design-restored-after-close.png') });
 });

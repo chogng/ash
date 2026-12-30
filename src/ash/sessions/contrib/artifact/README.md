@@ -298,13 +298,13 @@ Shift+A 为所选画板添加横向自动布局，或将同级选区包入新画
 
 ## 文件与导出
 
-可编辑文件使用目录形式的 `.ash-design` 包，`manifest.json` 保存严格的 `schemaVersion: 2` 结构，`assets/<sha256>` 保存原始图片字节。当前一个文档包含一个排版成果；清单保存文档与成果身份、根对象顺序、按身份索引的对象表和素材版本。运行时只保留一个不可变对象树，解析和序列化负责对象表与树的转换，不维护两份可变内容。解析拒绝重复归属、包含环、未归属对象、缺失素材版本及包外路径。打开先验证完整结构和媒体摘要，再替换当前模型；失败保留当前内容。
+Editable canvases use a directory package ending in `.ash-design`. Its v3 `manifest.json` lists verified binary bodies under `blocks/<sha256>`. Media stays under `assets/<sha256>`. The editor also opens v1 JSON files and v2 manifests. See the [file contract](../../../../../docs/research/canvas-open.md#file-contract) for byte layout, deferred pages and migration behavior.
 
 `fill` 使用 sRGB 六位 `#RRGGBB` 或带不透明度的八位 `#RRGGBBAA`。纯色仍保存六位值，透明色保存八位值，画布、SVG 和 HTML 导出读取同一填色值。颜色输入格式是编辑器显示方式，不改变保存格式。
 
-A save captures a snapshot, writes the immutable media, then writes the manifest with the expected revision. Only the successful manifest write advances the saved baseline. Later edits remain dirty. Saving a copy creates a new document identity and keeps object identities intact. Moving the entire package preserves its identity and relative media paths.
+A save captures a snapshot, writes immutable media and blocks, then writes the manifest with the expected revision. Only the successful manifest write advances the saved baseline. Later edits remain dirty. Saving a copy creates a new document identity and keeps object identities intact. Moving the entire package preserves its identity and relative media paths.
 
-File notifications match the physical manifest or an ancestor. Unscoped notifications recheck every saved copy. A burst schedules one read per affected copy. A newer notification or a change to the saved baseline invalidates any pending result. Backups include the manifest and media bytes. Undo history can still refer to removed images, so the working copy keeps the media until disposal.
+File notifications match the physical manifest or an ancestor. Unscoped notifications recheck every saved copy. A burst schedules one read per affected copy. A newer notification or a change to the saved baseline invalidates any pending result. Backups include a JSON snapshot and media bytes. An unloaded movie may reference the exact saved revision. Portable attachments include the movie bytes. Undo history can still refer to removed images, so the working copy keeps the media until disposal.
 
 Design 仍可导入版本 1 的 `.ash-design.json`，保留原对象、分组、文字、路径和动画；首次保存选择版本 2 包，不改写旧文件。配置和 UI 存储各自保存偏好，不承接文档内容。对象可携带 `motion`，包含毫秒时长、循环标记及从 0 到 1 严格递增的关键帧；每帧保存父坐标系中的位置、旋转和透明度。所有关键帧编辑经过同一个撤销历史。格式版本、模型编辑令牌和磁盘读取版本分别表示文件结构、当前编辑状态和文件写入依据。
 

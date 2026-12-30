@@ -2,6 +2,7 @@ import './canvasVideos.css';
 import { addDisposableListener, svg } from '../../../../base/browser/dom.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { localize } from '../../../../nls.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import type { ICanvasEditor } from './canvasEditorBrowser.js';
@@ -40,13 +41,21 @@ export class CanvasVideos extends Disposable {
 
 	public play(id: string | undefined, preview?: HTMLElement): void {
 		const source = id && this.sources.get(id);
-		if (!source || this.player.value) { return; }
-		const { ownerDocument, domNode, workingCopy } = this.context;
+		if (!source || this.player.value || this.isDisposed) return;
 		const store = this.player.value = new DisposableStore();
+		void this.open(store, source, preview).catch(error => {
+			if (this.player.value === store) { this.close(); onUnexpectedError(error); }
+		});
+	}
+
+	private async open(store: DisposableStore, source: { name: string; video: CanvasVideoSource; }, preview?: HTMLElement): Promise<void> {
+		const { ownerDocument, domNode, workingCopy } = this.context;
+		const bytes = await workingCopy.loadVideo(source.video);
+		if (store.isDisposed) return;
 		const video = ownerDocument.createElement('video');
 		video.controls = true;
 		video.setAttribute('aria-label', source.name);
-		store.add(attachCanvasVideo(video, workingCopy.readMedia(source.video), source.video.mediaType));
+		store.add(attachCanvasVideo(video, bytes, source.video.mediaType));
 		const dialog = store.add(new Dialog(preview ?? domNode, source.name, [], createWorkbenchDialogOptions({
 			extraClasses: ['ash-canvas-video'], layout: 'form', disableDefaultAction: true, closeOnBackdropClick: true,
 			renderBody: body => body.append(video),
@@ -69,7 +78,9 @@ export class CanvasVideos extends Disposable {
 		}
 		if (!this.sources.size || this.context.currentTool !== CanvasTool.Select || workingCopy.isBusy) { return; }
 		const hidden = new Set<string>();
-		for (const { world, ancestors } of entries) {
+		for (const entry of entries) {
+			if (entry.shape.kind === 'path') continue;
+			const { world, ancestors } = entry;
 			if (world.visible === false || world.opacity === 0) { hidden.add(world.id); }
 			if (world.kind !== 'image' || hidden.has(world.id) || ancestors.some(id => hidden.has(id))) { continue; }
 			const source = this.sources.get(world.assetVersionId);

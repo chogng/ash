@@ -139,6 +139,7 @@ export class CanvasWorkspaceHost extends Disposable {
 				} : undefined,
 				getCodeAttachment: async () => {
 					await document.loadAllPages();
+					await document.loadVideoSources();
 					return { name: `${document.name}.ash-design.json`, content: document.backup() };
 				},
 				popOut: () => this.popOut(workspace),

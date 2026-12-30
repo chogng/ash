@@ -1,3 +1,4 @@
+import { CanvasPackageMedia, readCanvasPackage, writeCanvasPackage } from './canvasPackageFiles.js';
 import { CanvasDocumentCache } from './canvasDocumentCache.js';
 import { artifactDigest, managedArtifactResource, readArtifactState } from '../../artifact/common/artifactStorage.js';
 import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
@@ -110,6 +111,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public readonly onDidChangeExternalChange = this.externalChangeEmitter.event;
 	public get hasExternalChange(): boolean { return this.externalChange; }
 	private media = new Map<string, Uint8Array>();
+	private packageMedia?: CanvasPackageMedia;
 	private readonly lifetime = new AbortController();
 	public readonly model: CanvasModel;
 	private readonly changeEmitter = this._register(new Emitter<{ readonly message?: string; readonly autoSave?: boolean; }>());
@@ -236,6 +238,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		return !this.saved.value?.matches();
 	}
 
+	private nativePage?: Awaited<ReturnType<typeof readCanvasPackage>>['page'];
 	private readonly pageReads = new TaskQueue();
 	private readonly pageReader = this._register(new MutableDisposable<CanvasPageReader>());
 
@@ -267,6 +270,26 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	}
 
 	private async readPages(indices: readonly number[]): Promise<void> {
+		if (this.nativePage) {
+			const read = this.nativePage;
+			const pages = [];
+			for (const index of indices) {
+				const frame = await read(index);
+				if (this.isDisposed || this.nativePage !== read) throw versionConflict();
+				pages.push(frame);
+			}
+			const clean = !this.isDirty;
+			this.model.resolvePages(indices, pages, [], {
+				baseline: clean ? undefined : this.saved.value?.document,
+				beforeNotify: baseline => {
+					if (clean) this.saved.value = this.model.checkpoint();
+					else if (baseline && baseline !== this.saved.value?.document) {
+						this.saved.value = this.model.checkpoint({ document: baseline, content: serializeCanvasDocument(baseline) });
+					}
+				},
+			});
+			return;
+		}
 		const create = this.pageViewOptions?.createPageReader;
 		if (!create || !this.artifact || this.artifact.id !== this.model.value.documentId) throw versionConflict();
 		const { signal } = this.lifetime;
@@ -287,6 +310,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		await source.loadAllPages();
 		const { documentId, artifactId, title, createdAt } = this.model.value;
 		const snapshot = source.model.value;
+		await source.loadVideoSources(snapshot);
 		for (const asset of snapshot.assets) {
 			for (const version of assetFiles(asset)) this.media.set(version.sha256, source.readMedia(version));
 		}
@@ -334,7 +358,16 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	}
 	public backup(): string {
 		const document = this.model.value;
-		return JSON.stringify({ manifest: this.model.serialized, baseRevision: this.file?.revision, media: Object.fromEntries(document.assets.flatMap(asset => assetFiles(asset).map(version => [version.sha256, encodeBase64(VSBuffer.wrap(this.readMedia(version)))]))) });
+		const media: Record<string, string> = {};
+		for (const asset of document.assets) {
+			for (const version of assetFiles(asset)) {
+				// A recovery backup can reference an unchanged movie from its exact
+				// saved baseline. Portable attachments load all sources beforehand.
+				if (this.file && this.packageMedia?.has(version.sha256) && !this.media.has(version.sha256)) continue;
+				media[version.sha256] = encodeBase64(VSBuffer.wrap(this.readMedia(version)));
+			}
+		}
+		return JSON.stringify({ manifest: this.model.serialized, baseRevision: this.file?.revision, media });
 	}
 	public restoreBackup(content: string): void {
 		if (this.isReadOnly) throw canvasWriteConflict();
@@ -349,6 +382,8 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		for (const asset of document.assets) {
 			for (const version of assetFiles(asset)) {
 				const encoded = value.media[version.sha256];
+				if (encoded === undefined && this.file && value.baseRevision === this.file.revision && this.packageMedia?.has(version.sha256)
+					&& !('id' in version)) continue;
 				if (!isEncodedMedia(encoded)) { throw new TypeError(localize('sessions.design.backupMediaMissing', 'Missing design backup media')); }
 				media.set(version.sha256, decodeBase64(encoded).buffer);
 			}
@@ -359,6 +394,20 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 
 	public installMedia(media: ReadonlyMap<string, Uint8Array>): void {
 		for (const [key, bytes] of media) { this.media.set(key, bytes); }
+	}
+
+	public async loadVideo(source: CanvasVideoSource): Promise<Uint8Array> {
+		if (this.media.has(source.sha256) || !this.packageMedia) return this.readMedia(source);
+		const media = this.packageMedia;
+		const bytes = await media.video(source);
+		if (this.isDisposed || this.packageMedia !== media) throw versionConflict();
+		return bytes;
+	}
+
+	public async loadVideoSources(document: CanvasDocument = this.model.value): Promise<void> {
+		for (const asset of document.assets) for (const version of asset.versions) {
+			if (version.video) await this.loadVideo(version.video);
+		}
 	}
 
 	public readMedia(version: CanvasAssetVersion | CanvasVideoSource): Uint8Array {
@@ -579,8 +628,14 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		}
 	}
 
+	// Both the editor and the working copy service can veto the same shutdown.
+	private discardDecision?: Promise<boolean>;
+	public confirmDiscard(): Promise<boolean> {
+		return this.discardDecision ??= this.confirmDiscardOnce().finally(() => { this.discardDecision = undefined; });
+	}
+
 	/** Returns a shutdown/open veto, including a cancelled or failed save. */
-	public async confirmDiscard(): Promise<boolean> {
+	private async confirmDiscardOnce(): Promise<boolean> {
 		if (this.automaticallySaves) {
 			if (await this.flushAutoSave()) return false;
 			if ((!this.isReadOnly && !this.hasExternalChange) || !this.isDirty || !this.file) return true;
@@ -647,19 +702,22 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		this.lifetime.signal.throwIfAborted();
 		const read = await this.files.readFile(isPackage ? selected.joinPathSegment('manifest.json') : selected);
 		this.lifetime.signal.throwIfAborted();
-		const document = await this.cache.read(read);
+		const { document, page } = await readCanvasPackage(this.files, this.cache, read, this.lifetime.signal);
 		this.lifetime.signal.throwIfAborted();
 		if (document.mode !== this.mode) { throw new TypeError(localize('sessions.artifacts.wrongMode', 'This document belongs to {0}. Open it in that Artifacts mode.', getArtifactTitle(document.mode))); }
 		if (this.artifact && document.documentId !== this.artifact.id) {
 			throw new TypeError(localize('sessions.design.invalidDocument', 'Invalid design document'));
 		}
-		const media = await this.readDocumentMedia(document, root);
+		const media = new CanvasPackageMedia(this.files, root, this.lifetime.signal);
+		await media.open(document);
 		if (this.isDisposed) { return; }
 		this.model.replace(document, () => {
 			if (reserved) reserved.adopt();
 			else this.access.clear();
 			this.file = attached ? { resource: root, revision: read.revision } : undefined;
-			this.media = media;
+			this.nativePage = page;
+			this.packageMedia = media;
+			this.media = media.bytes;
 			this.saved.value = this.automaticallySaves && !this.file ? undefined : this.model.checkpoint();
 			this.setExternalChange(false);
 			this.labelChange.fire();
@@ -672,31 +730,14 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		const document = parseCanvasDocument(content);
 		if (!this.artifact || document.mode !== this.mode || document.documentId !== this.artifact.id || this.model.version !== expected || document.artifactId !== this.model.value.artifactId) throw versionConflict();
 		const generation = this.writeGeneration;
-		const media = await this.readDocumentMedia(document, this.artifact.resource);
+		const media = new CanvasPackageMedia(this.files, this.artifact.resource, this.lifetime.signal);
+		await media.open(document);
+		for (const asset of document.assets) for (const version of asset.versions) {
+			if (version.video) await media.video(version.video);
+		}
 		if (this.isDisposed || this.isBusy || generation !== this.writeGeneration || this.hasExternalChange || this.model.version !== expected) throw versionConflict();
-		this.model.replace(document, () => this.installMedia(media));
+		this.model.replace(document, () => this.installMedia(media.bytes));
 		if (!await this.flushAutoSave()) throw new Error(this.saveStatus);
-	}
-
-	private async readDocumentMedia(document: CanvasDocument, root: URI): Promise<Map<string, Uint8Array>> {
-		const media = new Map<string, Uint8Array>();
-		// Different asset versions can point to the same immutable package file.
-		// Verify each distinct file on every open, even on a manifest cache hit.
-		const files = new Map<string, string>();
-		for (const asset of document.assets) {
-			for (const version of assetFiles(asset)) files.set(version.sha256, asset.name);
-		}
-		const pending = [...files];
-		for (let i = 0; i < pending.length; i += 4) {
-			this.lifetime.signal.throwIfAborted();
-			await Promise.all(pending.slice(i, i + 4).map(async ([sha256, name]) => {
-				const data = await this.files.readFileBytes(URI.joinPath(root, 'assets', sha256));
-				this.lifetime.signal.throwIfAborted();
-				if (await artifactDigest(data.bytes) !== sha256) { throw new Error(localize('sessions.design.mediaCorrupt', 'Media content does not match its saved version: {0}', name)); }
-				media.set(sha256, data.bytes);
-			}));
-		}
-		return media;
 	}
 
 	public async saveDocument(target?: URI): Promise<boolean> {
@@ -745,12 +786,15 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 				try { expectedRevision = (await this.files.readFile(manifest)).revision; }
 				catch (error) { if (!(error instanceof FileNotFoundError)) { throw error; } }
 			}
-			if (isCopy) await this.loadAllPages();
+			// A standalone save cannot retain placeholders from an earlier revision.
+			if (this.nativePage) await this.loadAllPages(true);
+			else if (isCopy) await this.loadAllPages();
 			const snapshot = isCopy ? documentFromShapes(this.model.value.shapes, { ...this.model.value, documentId: generateUuid() }, this.model.value.assets) : pinned?.document ?? this.model.value;
 			const content = isCopy ? serializeCanvasDocument(snapshot) : pinned?.content ?? this.model.serialized;
 			reserved.check();
 			await this.files.createDirectory(resource);
 			await this.files.createDirectory(resource.joinPathSegment('assets'));
+			await this.loadVideoSources(snapshot);
 			for (const asset of snapshot.assets) {
 				for (const version of assetFiles(asset)) {
 					const bytes = this.readMedia(version);
@@ -764,9 +808,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 					} else { await this.files.writeFileBytes(target, bytes, { create: true, overwrite: false, ...reserved.check() }); }
 				}
 			}
-			const result = await this.files.writeFile({ resource: manifest, content, expectedRevision }, {
-				create: expectedRevision === undefined, overwrite: expectedRevision !== undefined, ...reserved.check(),
-			});
+			const result = await writeCanvasPackage(this.files, resource, content, canvasDocumentName(snapshot, this.kind), expectedRevision, reserved.check);
 			if (this.isDisposed) { return false; }
 			if (copyOnly) {
 				this.changeEmitter.fire({ message: localize('sessions.design.saved', 'Saved {0}', basename(resource)) });
@@ -833,15 +875,18 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			reserved.check();
 			if (latest.revision !== file.revision) {
 				if (this.isDirty) { this.setExternalChange(true); return; }
-				const next = await this.cache.read(latest);
+				const { document: next, page } = await readCanvasPackage(this.files, this.cache, latest, this.lifetime.signal);
 				if (this.isDisposed || this.file !== file || this.isDirty) return;
 				if (next.documentId !== this.model.value.documentId || next.mode !== this.mode) throw versionConflict();
-				const media = await this.readDocumentMedia(next, file.resource);
+				const media = new CanvasPackageMedia(this.files, file.resource, this.lifetime.signal);
+				await media.open(next);
 				if (this.isDisposed || this.file !== file || this.isDirty) return;
 				reserved.check();
 				this.model.replace(next, () => {
 					this.file = { resource: file.resource, revision: latest.revision };
-					this.media = media;
+					this.nativePage = page;
+					this.packageMedia = media;
+					this.media = media.bytes;
 					this.saved.value = this.model.checkpoint();
 					reserved.adopt();
 				});
@@ -947,6 +992,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			const assets = source.assets.flatMap(asset => { const versions = asset.versions.filter(version => images.some(shape => shape.assetId === asset.id && shape.assetVersionId === version.id)); return versions.length ? [{ ...asset, versions }] : []; });
 			const document = documentFromShapes(shapes, { ...source, resources: { ...getCanvasResourceCatalog(resources), libraries: [], modes: resources.modes } }, assets);
 			const media: Record<string, string> = {};
+			await this.loadVideoSources(document);
 			for (const asset of document.assets) {
 				for (const version of assetFiles(asset)) {
 					const bytes = this.readMedia(version);

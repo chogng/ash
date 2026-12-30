@@ -1,6 +1,92 @@
 # Canvas open, path data and visible drawing
 
-## First open and reopen
+## Native package reads
+
+The previous cache sped up repeat parsing but the file service still read and
+hashed the full JSON source and every movie on every open. That cost dominated
+the first screen even with all 500 paths visible. The new
+[package codec](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasPackage.ts)
+stores the geometry the reader needs. The catalog reads only a small v3
+directory. A model open verifies its blocks, reconstructs the object table,
+and passes the aligned numeric controls to the existing Rust writer. Contiguous
+controls use one typed view up to the WASM boundary. The transfer into WASM
+and construction of the picking index still take place.
+
+### File contract
+
+- `manifest.json` names immutable `blocks/<sha256>` by digest and length.
+  The [file adapter](../../src/ash/sessions/contrib/canvasEditor/browser/canvasPackageFiles.ts)
+  writes the blocks and media before conditionally replacing the directory
+  against its exact disk revision. A failed save leaves the previous revision
+  readable. Superseded blocks remain on disk. The writer still encodes from
+  a pinned v2 snapshot, so these measurements do not cover save performance.
+- A body starts with `ASH3`, then three little-endian 32-bit lengths for
+  UTF-8 metadata bytes, object count and number of control doubles. The v2
+  object table omits frame coordinates and packed anchors. Eight-byte aligned
+  little-endian doubles store x, y, width, height and rotation in table order.
+  Ordinary path controls occupy separate blocks of up to 512 KiB in tree order.
+  The reader checks hashes, sizes, schema and geometry before model construction.
+  The directory is limited to 128 Ki characters and its blocks to 256 MiB total.
+- Independent decks of at least 64 Ki characters and 2–129 frames retain
+  the first slide, cover and editable frame metadata in the root. Selecting
+  another slide requests just its body. Resolving children across undo roots
+  preserves edits to the frame. Linked decks, shared resources and a single
+  continuous board load their full graph for validation and synchronous
+  picking. Viewport culling limits drawing on a board, not its initial reads.
+- Images and video posters load for the first screen. Original movies load
+  with digest verification on demand for playback, copying, saving or export.
+  File import is independent of reopening a saved package. Existing v1 JSON
+  imports and v2 packages open without migration writes. New saves use v3.
+  Portable snapshots and tool input retain the JSON contract.
+
+### Matched file-to-board runs
+
+Run `node test/benchmarks/canvas/run.mjs --package` with FFmpeg and libvpx.
+Copy the same [harness](../../test/benchmarks/canvas/board.mjs) and other
+benchmark modules into a clean tree at `36e1aca97d`. Each tree builds its own
+WASM. The runs used an Apple M5 and Chromium 149.0.7827.55. After a smoke run
+in each tree, five pairs alternated which revision ran first. Each run used
+a fresh browser with one warmup and nine timed iterations per view. The table
+shows the median of the five run medians, in milliseconds, before → after.
+
+The center view contains 32 paths before overscan. Fit shows all 500. Media
+adds a PNG and a three-second 1280×720 WebM with a PNG poster in both views.
+Each iteration creates a model, scene and board. First clears the document
+cache, memory reuses it, and restart recreates the cache and reconnects to
+IndexedDB in the same browser. This allows the old persistent cache to hit.
+The test does not restart Chromium or flush OS disk caches.
+
+Read includes real origin-private filesystem reads, content revisions,
+validation and media transfers. Replace measures model replacement. Ready
+includes both, scene indexing, board draw, forced SVG layout and decoding
+both displayed image URLs. Timings exclude fixture preparation, startup,
+desktop IPC, compositor presentation, idle writes and video playback. After
+timing, each sample checks the exact Rust snapshot, empty undo history,
+initial video read count and the digest of the requested movie.
+
+| Fixture | View   | Cache   | Read          | Replace       | Ready          | Ready reduction |
+| ------- | ------ | ------- | ------------- | ------------- | -------------- | --------------- |
+| paths   | center | first   | 5.495 → 2.480 | 1.665 → 1.615 | 8.105 → 5.015  | 38.1%           |
+| paths   | center | memory  | 2.010 → 0.405 | 0.375 → 0.315 | 3.230 → 1.485  | 54.0%           |
+| paths   | center | restart | 3.930 → 2.355 | 1.645 → 1.590 | 6.405 → 4.870  | 24.0%           |
+| paths   | fit    | first   | 5.100 → 2.220 | 1.585 → 1.525 | 7.945 → 5.020  | 36.8%           |
+| paths   | fit    | memory  | 2.025 → 0.390 | 0.365 → 0.275 | 3.695 → 1.890  | 48.8%           |
+| paths   | fit    | restart | 3.560 → 2.235 | 1.580 → 1.525 | 6.315 → 5.030  | 20.3%           |
+| media   | center | first   | 8.140 → 2.765 | 1.770 → 1.600 | 13.700 → 8.145 | 40.5%           |
+| media   | center | memory  | 3.465 → 0.795 | 0.390 → 0.315 | 7.595 → 4.580  | 39.7%           |
+| media   | center | restart | 5.345 → 2.745 | 1.655 → 1.610 | 10.815 → 8.045 | 25.6%           |
+| media   | fit    | first   | 8.005 → 2.625 | 1.695 → 1.595 | 15.230 → 9.720 | 36.2%           |
+| media   | fit    | memory  | 3.390 → 0.780 | 0.385 → 0.340 | 9.230 → 6.465  | 30.0%           |
+| media   | fit    | restart | 5.360 → 2.710 | 1.615 → 1.590 | 12.410 → 9.770 | 21.3%           |
+
+First and restart read 1,878,702 → 532,797 bytes for paths and
+3,020,205 → 546,434 for media. Memory reopens read 301 and 12,322 bytes
+respectively, down from the same baseline totals. In the full media view,
+first read saved 5.380 ms and model replacement saved 0.100 ms. The remaining
+cost includes about 4 ms to decode the image and poster. WASM size was
+unchanged at 606,843 bytes, or 235,500 bytes with gzip -9.
+
+## Earlier JSON first open and reopen
 
 The [catalog](../../src/ash/sessions/contrib/canvasEditor/browser/canvasWorkingCopyService.ts)
 and [working copy](../../src/ash/sessions/contrib/canvasEditor/browser/canvasWorkingCopy.ts)

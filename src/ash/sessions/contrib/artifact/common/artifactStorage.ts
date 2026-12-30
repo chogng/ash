@@ -1,4 +1,3 @@
-import { encodeHex, VSBuffer } from '../../../../base/common/buffer.js';
 import { basename, dirname, extUri } from '../../../../base/common/resources.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
@@ -25,11 +24,7 @@ export function clearActiveArtifact(storage: IStorageService, resource: URI, kin
 	if (value !== undefined && storage.get(key, StorageScope.WORKSPACE) === value) storage.remove(key, StorageScope.WORKSPACE);
 }
 
-export async function artifactDigest(content: string | Uint8Array): Promise<string> {
-	const bytes = typeof content === 'string' ? VSBuffer.fromString(content) : VSBuffer.wrap(content);
-	const digest = await crypto.subtle.digest('SHA-256', bytes.buffer);
-	return encodeHex(VSBuffer.wrap(new Uint8Array(digest)));
-}
+export { artifactDigest } from './artifactDigest.js';
 
 export function artifactDraftHome(profileLocation: URI, kind: 'sheet' | 'data' | 'docs'): URI {
 	return artifactFilesRoot(profileLocation).joinPathSegment(kind === 'sheet' ? 'sheets' : kind);

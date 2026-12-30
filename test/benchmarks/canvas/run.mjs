@@ -1,4 +1,4 @@
-// Run from the workspace root. Everything except the normal WASM build stays in memory.
+// Run from the workspace root. Package fixtures use temporary Chromium profile storage.
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { cpus } from 'node:os';
@@ -8,12 +8,14 @@ import { build } from 'esbuild';
 execFileSync(process.execPath, ['build/python.ts', '-B', '-c',
 	'from build.browser_wasm import CANVAS, prepare; prepare(CANVAS)'], { stdio: 'inherit' });
 const wasm = readFileSync('.build/canvas/web/ash_canvas_bg.wasm');
-const board = process.argv.includes('--board');
+const packages = process.argv.includes('--package');
+const board = packages || process.argv.includes('--board');
 const hasBoard = existsSync('src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasBoard.ts');
 const pipeline = process.argv.includes('--pipeline');
 const bundle = await build({
 	define: {
 		HAS_BOARD: String(hasBoard),
+		HAS_PACKAGE: String(existsSync('src/ash/sessions/contrib/canvasEditor/common/model/canvasPackage.ts')),
 		HAS_CACHE: String(existsSync('src/ash/sessions/contrib/canvasEditor/browser/canvasDocumentCache.ts')),
 	},
 	entryPoints: [board ? 'test/benchmarks/canvas/board.mjs' : pipeline ? 'test/benchmarks/canvas/open.mjs' : 'test/benchmarks/canvas/page.mjs'],
@@ -29,6 +31,11 @@ try {
 		['/page.js', ['text/javascript', bundle.outputFiles[0].text]],
 		['/ash_canvas_bg.wasm', ['application/wasm', wasm]],
 	]);
+	if (packages) {
+		const video = execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=24:duration=3',
+			'-an', '-c:v', 'libvpx', '-threads', '1', '-deadline', 'realtime', '-b:v', '3M', '-fflags', '+bitexact', '-flags:v', '+bitexact', '-f', 'webm', 'pipe:1'], { maxBuffer: 8 * 1024 * 1024 });
+		assets.set('/fixture.webm', ['video/webm', video]);
+	}
 	if (baseline) assets.set('/baseline.js', ['text/javascript', baseline]);
 	await page.route('**/*', route => {
 		const asset = assets.get(new URL(route.request().url()).pathname);
@@ -38,7 +45,11 @@ try {
 	const smoke = process.argv.includes('--smoke');
 	const saved = process.argv.includes('--saved');
 	console.log({ cpu: cpus()[0].model, chromium: browser.version(), wasmBytes: wasm.length, baseline: historical?.baseline });
-	if (board) {
+	if (packages) {
+		const rows = await page.evaluate(async rounds => (await import('/page.js')).comparePackages(rounds), smoke ? 1 : 9);
+		console.table(rows);
+		console.log('PACKAGES', JSON.stringify(rows));
+	} else if (board) {
 		if (hasBoard && !process.argv.includes('--timing-only')) {
 			console.log(await page.evaluate(async () => (await import('/page.js')).verifyDocumentCache()));
 			console.log(await page.evaluate(async () => (await import('/page.js')).verifyIncremental()));

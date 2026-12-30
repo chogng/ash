@@ -1,3 +1,4 @@
+import { QuickAccess } from './quickaccess.js';
 import { expect, type Page, type Locator } from '@playwright/test';
 
 export async function drawImageAnnotation(preview: Locator): Promise<void> {
@@ -75,4 +76,13 @@ export async function rightClickCanvasShape(shape: Locator): Promise<void> {
 	expect(bounds).not.toBeNull();
 	// The viewport owns pointer input; SVG objects deliberately do not receive it.
 	await shape.page().mouse.click(bounds!.x + bounds!.width / 2, bounds!.y + bounds!.height / 2, { button: 'right' });
+}
+
+export async function openDesignWithProperties(page: Page): Promise<void> {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	// Geometry cases need room for the toolbar and the rightmost control points.
+	const maximize = page.getByRole('button', { name: 'Maximize editor', exact: true });
+	if (await maximize.isVisible()) await maximize.click();
+	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show Canvas Properties', exact: true }).click();
 }

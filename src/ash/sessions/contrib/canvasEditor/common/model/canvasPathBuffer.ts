@@ -72,6 +72,10 @@ class BufferedPath {
 
 	get materialized(): boolean { return !!this.nodes; }
 	get length(): number { return this.values.length; }
+	adjacentTo(start: BufferedPath, offset: number): boolean {
+		return start.values.buffer === this.values.buffer && this.values.byteOffset === start.values.byteOffset + offset * 8;
+	}
+	span(length: number): Float64Array { return new Float64Array(this.values.buffer, this.values.byteOffset, length); }
 	copyTo(target: Float64Array, offset: number): void { target.set(this.values, offset); }
 	at(index: number): number { return this.values[index]; }
 }

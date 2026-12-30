@@ -89,7 +89,7 @@ async function renderMotion(copy: CanvasWorkingCopy, scope: MotionExportScope, f
 				renderer = new MotionRenderer(owner, shot.frame, film, images);
 				renderer.element.setAttribute('width', String(canvas.width));
 				renderer.element.setAttribute('height', String(canvas.height));
-				renderer.attachVideos(copy, 'export');
+				await renderer.attachVideos(copy, 'export');
 			}
 			renderer.sample(sourceTime);
 			if (renderer.hasVideo) await renderer.captureVideoFrames(sourceTime, signal);

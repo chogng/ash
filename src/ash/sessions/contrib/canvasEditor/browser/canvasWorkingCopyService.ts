@@ -2,6 +2,7 @@ import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/a
 import { extUri } from '../../../../base/common/resources.js';
 import { FileWorkingCopyManager } from '../../../../workbench/services/workingCopy/common/fileWorkingCopyManager.js';
 import { canvasDocumentName } from './canvasDocumentOptions.js';
+import { canvasDirectory } from '../common/model/canvasPackage.js';
 import { CanvasDocumentCache } from './canvasDocumentCache.js';
 import type { CanvasShape } from '../common/model/canvasDocument.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -224,6 +225,11 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 			void this.cache.connect();
 			const read = await this.files.readFile(savedResource);
 			if (this.isDisposed) return undefined;
+			const index = canvasDirectory(read.content);
+			if (index) {
+				if (index.documentId !== id || index.mode !== canvasModes[kind]) return undefined;
+				return { id, kind, resource: managedArtifactResource(kind, id), savedResource, name: index.name, createdAt: index.createdAt, hasContent: index.hasContent };
+			}
 			const document = await this.cache.read(read);
 			if (this.isDisposed) return undefined;
 			if (document.documentId !== id || document.mode !== canvasModes[kind]) return undefined;

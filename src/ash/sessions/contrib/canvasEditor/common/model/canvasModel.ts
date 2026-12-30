@@ -46,17 +46,24 @@ function changedLayers(before: readonly CanvasShape[], after: readonly CanvasSha
 // vertex fields and custom order remain in the ordinary JSON representation.
 function packLayers(frames: CanvasFrameSet) {
 	let size = 0;
+	// A native file already owns a contiguous control stream in traversal
+	// order. Only changed layouts and mixed representations need repacking.
+	let start: ReturnType<typeof bufferedPath>;
+	let contiguous = true;
 	for (const shape of frames.slots.flat) {
 		const block = shape.kind === 'path' && bufferedPath(shape);
 		if (block) {
+			start ??= block;
+			if (!block.adjacentTo(start, size * 6)) contiguous = false;
 			size += block.length / 6;
 			continue;
 		}
 		if (!canPackCanvasPath(shape)) continue;
+		contiguous = false;
 		size += shape.nodes.length;
 		for (const contour of shape.subpaths ?? []) size += contour.nodes.length;
 	}
-	const controls = new Float64Array(size * 6);
+	const controls = start && contiguous ? start.span(size * 6) : new Float64Array(size * 6);
 	let offset = 0;
 	const pack = (nodes: readonly CanvasPathNode[]) => {
 		for (const { x, y, incoming, outgoing } of nodes) {
@@ -77,7 +84,7 @@ function packLayers(frames: CanvasFrameSet) {
 		if (shape.kind === 'frame' || shape.kind === 'group') return { ...shape, children: shape.children.map(packLayer) };
 		const block = shape.kind === 'path' && bufferedPath(shape);
 		if (block) {
-			block.copyTo(controls, offset);
+			if (!contiguous) block.copyTo(controls, offset);
 			offset += block.length;
 			return block.packed;
 		}
@@ -205,7 +212,7 @@ export class CanvasModel extends Disposable {
 	}
 
 	/** Resolve host-dependent changes outside the WASM borrow and publish all roots atomically. */
-	private rewriteHistory(change: (document: CanvasDocument) => CanvasDocument, identity?: string): void {
+	private rewriteHistory(change: (document: CanvasDocument) => CanvasDocument, identity?: string, beforeNotify?: () => void): void {
 		const base = this.version;
 		const slots: number[] = [], inputs: string[] = [], views: CanvasDocument[] = [];
 		for (let i = 0; ; i++) {
@@ -217,7 +224,7 @@ export class CanvasModel extends Disposable {
 			inputs.push(canvasInput(next));
 			views.push(next);
 		}
-		if (this.store.rewrite(base, identity, Uint32Array.from(slots), inputs, views)) this.publish('edit');
+		if (this.store.rewrite(base, identity, Uint32Array.from(slots), inputs, views)) this.publish('edit', beforeNotify);
 	}
 
 	public changeIdentity(documentId: string): void {
@@ -255,7 +262,7 @@ export class CanvasModel extends Disposable {
 	}
 
 	/** Loading a page must neither create an undo step nor undo a move or deletion made while reading. */
-	public resolvePages(indices: readonly number[], frames: readonly CanvasShape[], assets: readonly CanvasAsset[]): void {
+	public resolvePages(indices: readonly number[], frames: readonly CanvasShape[], assets: readonly CanvasAsset[], native?: { baseline?: CanvasDocument; beforeNotify: (baseline?: CanvasDocument) => void; }): void {
 		const imported = documentFromShapes(resolveCanvasLayout(frames, frames, this.measureText), undefined, assets);
 		const pages = new Map(indices.map((index, slot) => [index, imported.shapes[slot]]));
 		const resolve = (document: CanvasDocument): CanvasDocument => {
@@ -265,11 +272,20 @@ export class CanvasModel extends Disposable {
 				const page = pages.get(shape.sourcePage);
 				if (!page) return shape;
 				changed = true;
+				if (native) {
+					// The root owns the editable frame, including newer notes and styles.
+					if (page.kind !== 'frame' || page.id !== shape.id) throw new TypeError('Invalid canvas page');
+					const { sourcePage: _, ...frame } = shape;
+					return Object.freeze({ ...frame, children: page.children });
+				}
 				return Object.freeze({ ...page, id: shape.id, x: shape.x, y: shape.y });
 			});
 			return changed ? Object.freeze({ ...document, shapes: Object.freeze(shapes), assets: Object.freeze([...document.assets, ...imported.assets]) }) : document;
 		};
-		this.rewriteHistory(resolve);
+		// The saved root is outside the undo stack. Resolve its placeholders
+		// as well so undoing the last edit still matches the saved revision.
+		const baseline = native?.baseline && resolve(native.baseline);
+		this.rewriteHistory(resolve, undefined, native && (() => native.beforeNotify(baseline)));
 	}
 
 	/** Font availability changes derived geometry in every history entry, never adds an edit. */

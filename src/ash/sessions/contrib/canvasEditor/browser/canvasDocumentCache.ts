@@ -6,6 +6,7 @@ import { Disposable, type IDisposable } from '../../../../base/common/lifecycle.
 import type { IFileContent } from '../../../../platform/files/common/files.js';
 import { artifactDigest } from '../../artifact/common/artifactStorage.js';
 import { readCanvasFile, readCanvasHeader, type CanvasDocument } from '../common/model/canvasDocument.js';
+import { decodeCanvasPackage, type CanvasDirectory, type CanvasBlockReader } from '../common/model/canvasPackage.js';
 import { retainCanvasFile } from '../common/model/canvasModel.js';
 
 const store = 'documents';
@@ -95,26 +96,28 @@ export class CanvasDocumentCache extends Disposable {
 		super.dispose();
 	}
 
-	async read({ resource, content, revision }: IFileContent): Promise<CanvasDocument> {
+	async read({ resource, content, revision }: IFileContent, native?: { index: CanvasDirectory; read: CanvasBlockReader; }): Promise<CanvasDocument> {
 		const key = resource.toString();
 		const previous = this.recent.get(key);
 		if (revision && previous?.revision === revision) return previous.document;
 		if (previous) this.evict(key);
-		if (!revision || content.length > maxBytes || this.isDisposed) return readCanvasFile(content).document;
+		const index = native?.index;
+		const cacheable = !!revision && (index ? index.blocks.reduce((size, block) => size + block[1], 0) : content.length) <= maxBytes;
+		if (!index && (!cacheable || this.isDisposed)) return readCanvasFile(content).document;
 
 		// Fixed slots bound persistent storage. Collisions cause a miss because
 		// each checked record contains the full resource and exact revision.
 		const slot = hash(key) & 15;
-		const disk = this.persistent && content.length >= minPersistentChars && typeof indexedDB !== 'undefined';
+		const disk = !index && this.persistent && content.length >= minPersistentChars && typeof indexedDB !== 'undefined';
 		let cached: Parsed | undefined;
 		if (disk && this.ready && this.occupied.has(slot)) {
 			try {
 				cached = await decode(key, revision, await this.ready.runInTransaction(store, 'readonly', table => table.get(slot)));
 			} catch { /* Incompatible, damaged or unavailable cache. Read the manifest. */ }
 		}
-		const parsed = cached ?? readCanvasFile(content);
+		const parsed = native ? await decodeCanvasPackage(native.index, native.read, true) : cached ?? readCanvasFile(content);
 		const { document } = parsed;
-		if (!parsed.cacheable || this.isDisposed) return document;
+		if (!cacheable || !parsed.cacheable || this.isDisposed) return document;
 		// A concurrent catalog read can finish while the editor waits for storage.
 		if (this.recent.peek(key)?.revision === revision) return this.recent.get(key)!.document;
 		this.evict(key);
