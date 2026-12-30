@@ -31,6 +31,7 @@ async fn blocked_call_host_is_rejected_before_starting_local_devices() {
             1,
             CallStartParams {
                 screen_h264: None,
+                screen_binary: None,
                 resource_id: "call-1".into(),
                 operation_id: "start-1".into(),
                 device_id: "device-1".into(),
@@ -101,7 +102,7 @@ struct Room {
 }
 
 impl call::Media for Room {
-    fn share_screen(&mut self, _: call::ScreenTarget) -> Operation<'_, ()> {
+    fn share_screen(&mut self, _: call::ScreenTarget, _: Option<u32>) -> Operation<'_, ()> {
         Box::pin(async {
             self.capture.active.store(true, Ordering::SeqCst);
             Ok(())
@@ -270,6 +271,7 @@ impl RunningCall {
                 owner,
                 "resource",
                 Some(call::CallControl::ShareScreen {
+                    fps: None,
                     target: call::ScreenTarget::Display("1".into()),
                 }),
             )

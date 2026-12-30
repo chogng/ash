@@ -19,7 +19,9 @@ pub struct HardwareEncoder {
 
 impl HardwareEncoder {
     pub fn new(width: u32, height: u32, fps: u32, bitrate: u32) -> Option<Self> {
-        if !(2..=1920).contains(&width) || !(2..=1080).contains(&height) || !(1..=60).contains(&fps)
+        if !(2..=1920).contains(&width)
+            || !(2..=1080).contains(&height)
+            || !(1..=120).contains(&fps)
         {
             return None;
         }

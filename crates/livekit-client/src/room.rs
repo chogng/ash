@@ -18,6 +18,7 @@ use tokio::sync::mpsc;
 /// One media resource in one provider incarnation. Dropping it releases the process;
 /// an async consumer cancelling `next_event` never steals a pending control event.
 pub struct MediaRoom {
+    channel: Option<protocol::ScreenChannel>,
     worker: Arc<ExtensionHostSupervisor>,
     incarnation: u64,
     events: mpsc::Receiver<MediaEvent>,
@@ -28,13 +29,24 @@ pub struct MediaRoom {
 }
 
 impl MediaRoom {
+    pub fn screen_channel(&self) -> Option<&protocol::ScreenChannel> {
+        self.channel.as_ref()
+    }
+
     pub async fn connect(
         executable: &Path,
         server_url: &str,
         token: &str,
         publication: AudioPublication,
     ) -> Result<Self, MediaError> {
-        Self::connect_with_video(executable, server_url, token, publication, false).await
+        Self::connect_with_video(
+            executable,
+            server_url,
+            token,
+            publication,
+            protocol::VideoOptions::default(),
+        )
+        .await
     }
 
     pub async fn connect_with_video(
@@ -42,26 +54,30 @@ impl MediaRoom {
         server_url: &str,
         token: &str,
         publication: AudioPublication,
-        screen_h264: bool,
+        video_options: protocol::VideoOptions,
     ) -> Result<Self, MediaError> {
         crate::validate_url(server_url)?;
         let worker = open(executable).await?;
         let incarnation = worker.snapshot().incarnation;
-        done(
-            request(
-                &worker,
-                Request::Connect {
-                    server_url: server_url.into(),
-                    token: token.into(),
-                    publication,
-                    screen_h264,
-                },
-            )
-            .await?,
-        )?;
+        let channel = match request(
+            &worker,
+            Request::Connect {
+                server_url: server_url.into(),
+                token: token.into(),
+                publication,
+                screen_h264: video_options.h264,
+                screen_binary: video_options.binary,
+            },
+        )
+        .await?
+        {
+            Response::ScreenChannel(endpoint) if video_options.binary => Some(endpoint),
+            Response::Done => None,
+            _ => return Err(MediaError::Protocol),
+        };
         let (event_tx, events) = mpsc::channel(64);
         let (audio_tx, audio) = mpsc::channel(128);
-        let (video_tx, video) = mpsc::channel(if screen_h264 { 8 } else { 2 });
+        let (video_tx, video) = mpsc::channel(if video_options.h264 { 8 } else { 2 });
         let source = Arc::clone(&worker);
         let pump = tokio::spawn(async move {
             while !event_tx.is_closed() {
@@ -79,7 +95,12 @@ impl MediaRoom {
                         }
                     }
                     Ok(Response::Event(None)) => {}
-                    Ok(Response::Done | Response::Stats(_) | Response::ScreenSources(_))
+                    Ok(
+                        Response::Done
+                        | Response::ScreenChannel(_)
+                        | Response::Stats(_)
+                        | Response::ScreenSources(_),
+                    )
                     | Err(_) => {
                         let _ = event_tx.send(MediaEvent::Disconnected).await;
                         break;
@@ -88,6 +109,7 @@ impl MediaRoom {
             }
         });
         Ok(Self {
+            channel,
             worker,
             incarnation,
             events,
@@ -121,9 +143,10 @@ impl MediaRoom {
     pub async fn stats(&self) -> Result<MediaStats, MediaError> {
         match request(&self.worker, Request::Stats).await? {
             Response::Stats(stats) => Ok(stats),
-            Response::Done | Response::Event(_) | Response::ScreenSources(_) => {
-                Err(MediaError::Protocol)
-            }
+            Response::Done
+            | Response::ScreenChannel(_)
+            | Response::Event(_)
+            | Response::ScreenSources(_) => Err(MediaError::Protocol),
         }
     }
     pub async fn next_event(&mut self) -> Option<MediaEvent> {
@@ -203,16 +226,19 @@ pub async fn screen_sources(executable: &Path) -> Result<Vec<ScreenSource>, Medi
     let _ = worker.shutdown().await;
     match response? {
         Response::ScreenSources(sources) => Ok(sources),
-        Response::Done | Response::Event(_) | Response::Stats(_) => Err(MediaError::Protocol),
+        Response::Done | Response::ScreenChannel(_) | Response::Event(_) | Response::Stats(_) => {
+            Err(MediaError::Protocol)
+        }
     }
 }
 
 pub(crate) fn done(response: Response) -> Result<(), MediaError> {
     match response {
         Response::Done => Ok(()),
-        Response::Event(_) | Response::Stats(_) | Response::ScreenSources(_) => {
-            Err(MediaError::Protocol)
-        }
+        Response::ScreenChannel(_)
+        | Response::Event(_)
+        | Response::Stats(_)
+        | Response::ScreenSources(_) => Err(MediaError::Protocol),
     }
 }
 

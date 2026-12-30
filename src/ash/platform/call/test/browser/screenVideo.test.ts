@@ -24,7 +24,7 @@ test('screen decoder waits for a keyframe after loss, releases stale output and 
 		width: 0, height: 0,
 		getContext: () => ({ setTransform() {}, rotate() {}, drawImage() { draws++; } }),
 	} as unknown as HTMLCanvasElement;
-	const chunk = (sequence: number, key = false) => ({ sequence, key, rotation: 90, data: new Uint8Array(1) });
+	const chunk = (sequence: number, key = false) => ({ sequence, key, rotation: 90, data: key ? new Uint8Array([0, 0, 0, 1, 0x67, 0x42, 0xe0, 0x33]) : new Uint8Array(1) });
 	try {
 		Object.defineProperty(globalThis, 'VideoDecoder', { configurable: true, value: Decoder });
 		Object.defineProperty(globalThis, 'EncodedVideoChunk', { configurable: true, value: class {
@@ -34,6 +34,7 @@ test('screen decoder waits for a keyframe after loss, releases stale output and 
 		video.submit([chunk(0), chunk(1, true), chunk(2)]);
 		const first = instances[0];
 		assert.equal(first.config?.hardwareAcceleration, 'prefer-hardware');
+		assert.equal(first.config?.codec, 'avc1.42e033');
 		assert.deepEqual(first.chunks.map(c => c.type), ['key', 'delta']);
 		first.emit();
 		assert.deepEqual([canvas.width, canvas.height, draws, closed], [1080, 1920, 1, 1]);

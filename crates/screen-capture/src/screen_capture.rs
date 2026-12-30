@@ -16,6 +16,8 @@ pub use macos::sck::ScreenSurface;
 mod windows;
 #[cfg(windows)]
 use windows as platform;
+#[cfg(all(windows, feature = "h264"))]
+pub use windows::h264::HardwareEncoder;
 
 #[cfg(not(any(target_os = "macos", windows)))]
 mod fallback;

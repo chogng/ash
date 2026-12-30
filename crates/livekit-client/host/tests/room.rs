@@ -553,7 +553,10 @@ async fn screen_share_round_trip(direct: bool) {
         &listener.server_url,
         listener.token(),
         AudioPublication::SubscribeOnly,
-        direct,
+        livekit_client::protocol::VideoOptions {
+            h264: direct,
+            binary: false,
+        },
     )
     .await
     .unwrap();
@@ -561,7 +564,9 @@ async fn screen_share_round_trip(direct: bool) {
     let windows = std::env::var("ASH_TEST_SCREEN_WINDOWS").ok();
     // Synthetic sources copy RGBA. Native windows pass surfaces directly to hardware.
     let target = if windows.is_some() {
-        livekit_client::protocol::DEFAULT_SCREEN_FPS
+        std::env::var("ASH_TEST_SCREEN_FPS")
+            .map(|s| s.parse::<u32>().unwrap())
+            .unwrap_or(livekit_client::protocol::DEFAULT_SCREEN_FPS)
     } else {
         30
     };

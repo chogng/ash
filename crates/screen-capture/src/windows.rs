@@ -1,5 +1,8 @@
 #![allow(unsafe_code)]
 
+#[cfg(feature = "h264")]
+pub(crate) mod h264;
+
 use crate::CaptureError;
 use crate::CaptureTarget;
 use crate::CapturedFrame;
@@ -203,8 +206,8 @@ impl ScreenCaptureSource for Source {
         fps: u32,
         on_frame: Box<dyn Fn(CapturedFrame) + Send + Sync + 'static>,
     ) -> Result<Box<dyn ScreenCaptureStream>, CaptureError> {
-        if !(1..=60).contains(&fps) {
-            return Err(failure("capture frame rate must be 1..60"));
+        if !(1..=120).contains(&fps) {
+            return Err(failure("capture frame rate must be 1..120"));
         }
         let target = self.target.clone();
         let active = Arc::new(AtomicBool::new(true));
@@ -225,22 +228,28 @@ impl ScreenCaptureSource for Source {
                         return Ok(());
                     }
                     let interval = Duration::from_secs_f64(1.0 / f64::from(fps));
-                    let mut previous = Instant::now() - interval;
+                    let mut deadline = Instant::now();
                     while running.load(Ordering::Acquire) {
                         let _ = notifications.recv_timeout(Duration::from_millis(100));
                         if !running.load(Ordering::Acquire) {
                             break;
                         }
-                        let remaining = interval.saturating_sub(previous.elapsed());
+                        let remaining = deadline.saturating_duration_since(Instant::now());
                         if !remaining.is_zero() {
                             thread::park_timeout(remaining);
                         }
                         if !running.load(Ordering::Acquire) {
                             break;
                         }
+                        let now = Instant::now();
                         if let Some(frame) = capture.frame()? {
                             on_frame(frame);
-                            previous = Instant::now();
+                            // Readback and color conversion are part of this frame's budget.
+                            deadline = if now >= deadline + interval {
+                                now + interval
+                            } else {
+                                deadline + interval
+                            };
                         }
                     }
                     Ok(())
@@ -417,12 +426,10 @@ impl Capture {
                 .CreateCaptureSession(&capture.item)
                 .map_err(failure)?,
         );
-        capture
-            .session
-            .as_ref()
-            .expect("created session")
-            .StartCapture()
-            .map_err(failure)?;
+        let session = capture.session.as_ref().expect("created session");
+        // Older Windows builds lack this interface. The worker also paces the capture.
+        let _ = session.SetMinUpdateInterval(windows::Foundation::TimeSpan { Duration: 0 });
+        session.StartCapture().map_err(failure)?;
         Ok(capture)
     }
 

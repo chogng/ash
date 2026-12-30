@@ -11,7 +11,7 @@ path = "src/screen_capture.rs"
 
 [features]
 default = []
-h264 = ["dep:videotoolbox", "dep:apple-cf", "dep:screencapturekit"]
+h264 = ["dep:videotoolbox", "dep:apple-cf", "dep:screencapturekit", "windows/Win32_Media_MediaFoundation", "windows/Win32_System_Com_StructuredStorage", "windows/Win32_System_Ole", "windows/Win32_System_Variant"]
 
 [dependencies]
 thiserror = { workspace = true }

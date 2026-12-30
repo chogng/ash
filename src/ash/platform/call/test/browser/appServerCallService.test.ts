@@ -168,3 +168,59 @@ test('screen polling delivers all H.264 chunks in order and clears the batch on 
 		assert.equal(service.screens.length, 0);
 	} finally { service.dispose(); client.dispose(); }
 });
+
+test('desktop screen sockets retire on reconnect and reject stale frames and unknown tracks', async () => {
+	const original = Object.getOwnPropertyDescriptor(globalThis, 'WebSocket');
+	const sockets: Socket[] = [];
+	class Socket {
+		public onmessage: ((event: { data: ArrayBuffer }) => void) | undefined;
+		public closed = false;
+		public acks = 0;
+		constructor(public readonly url: string, public readonly protocol: string) { sockets.push(this); }
+		public close(): void { this.closed = true; }
+		public send(): void { this.acks++; }
+	}
+	const transport = new Transport();
+	const client = new AppServerProtocolClient(transport);
+	await client.connect();
+	const service = new AppServerCallService(client, true, true);
+	const channel = { port: 54321, ticket: 'a'.repeat(64) };
+	const response = { channel, mediaEpoch: 1, tracks: ['s'], frames: [] };
+	const packet = { data: new Uint8Array([1, 2, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 115, 97, 255]).buffer };
+	try {
+		Object.defineProperty(globalThis, 'WebSocket', { configurable: true, value: Socket });
+		await service.start({ type: 'local' });
+		transport.reply(await pending(transport), response);
+		const next = await pending(transport);
+		const first = sockets[0];
+		assert.equal(first.url, 'ws://127.0.0.1:54321/screen');
+		assert.equal(first.protocol, 'ash-screen.' + channel.ticket);
+		const receive = first.onmessage!;
+		const unknown = packet.data.slice(0);
+		new Uint8Array(unknown)[12] = 120;
+		receive({ data: unknown });
+		assert.equal(service.screens.length, 0);
+		receive(packet);
+		assert.equal(first.acks, 2);
+		assert.equal(service.screens[0].chunks?.[0].data[0], 255);
+		transport.changed('reconnecting');
+		assert.equal(first.closed, true);
+		transport.changed('connected');
+		transport.reply(next, response);
+		transport.reply(await pending(transport), { ...response, channel: { ...channel, ticket: 'b'.repeat(64) } });
+		const end = await pending(transport);
+		receive(packet);
+		assert.equal(service.screens.length, 0);
+		sockets[1].onmessage!(packet);
+		assert.equal(service.screens.length, 1);
+		transport.reply(end, { mediaEpoch: 1, tracks: [], frames: [] });
+		await pending(transport);
+		assert.equal(sockets[1].closed, true);
+		assert.equal(service.screens.length, 0);
+	} finally {
+		service.dispose();
+		client.dispose();
+		if (original) { Object.defineProperty(globalThis, 'WebSocket', original); }
+		else { Reflect.deleteProperty(globalThis, 'WebSocket'); }
+	}
+});

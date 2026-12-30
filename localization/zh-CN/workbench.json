@@ -463,6 +463,8 @@
     "call.leave": "离开通话",
     "call.end": "为所有人结束",
     "call.source": "要共享的显示器或窗口",
+    "call.frameRate": "最高帧率",
+    "call.fpsExperimental": "120 FPS（实验性）",
     "call.startShare": "开始共享",
     "call.chooseSource": "请选择显示器或窗口。",
     "call.cancelShare": "取消共享",

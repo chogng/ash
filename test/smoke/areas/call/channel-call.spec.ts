@@ -148,6 +148,15 @@ test('Channel calls connect two Desktop profiles and apply live membership chang
 // Only opt in with the unique title of a synthetic 1920 × 1080 window.
 // Leave both microphones muted and use the product's GPU-enabled compositor.
 async function measureScreenShare(alice: Page, bob: Page, title: string): Promise<void> {
+	const fps = Number(process.env.ASH_TEST_SCREEN_FPS ?? 60);
+	let binaryFrames = 0;
+	bob.on('websocket', socket => {
+		if (/^ws:\/\/127\.0\.0\.1:\d+\/screen$/.test(socket.url())) {
+			socket.on('framereceived', ({ payload }) => {
+				if (Buffer.isBuffer(payload) && payload[0] === 1 && payload[1] !== 0) { binaryFrames++; }
+			});
+		}
+	});
 	const media = await bob.context().newCDPSession(bob);
 	const properties = new Map<string, string>();
 	media.on('Media.playerPropertiesChanged', event => {
@@ -165,6 +174,7 @@ async function measureScreenShare(alice: Page, bob: Page, title: string): Promis
 	await expect(match).toHaveCount(1);
 	await expect(match).toHaveText('Window: ' + title + ' (1920 × 1080)');
 	await picker.selectOption(await match.getAttribute('value') as string);
+	await owner.getByRole('combobox', { name: 'Maximum frame rate' }).selectOption(String(fps));
 	await owner.getByRole('button', { name: 'Start sharing', exact: true }).click();
 	await bob.bringToFront();
 	const canvas = bob.locator('.call-screen canvas');
@@ -177,6 +187,16 @@ async function measureScreenShare(alice: Page, bob: Page, title: string): Promis
 			const context = element.getContext('2d')!;
 			const original = context.drawImage;
 			let drawn = 0;
+			let refreshes = 0;
+			let presentedDraws = 0;
+			let last = 0;
+			const refresh = () => {
+				if (drawn !== last) { presentedDraws++; }
+				last = drawn;
+				refreshes++;
+				animation = requestAnimationFrame(refresh);
+			};
+			let animation = requestAnimationFrame(refresh);
 			// Observe actual decoder outputs without copying or reading back GPU surfaces.
 			context.drawImage = new Proxy(original, {
 				apply(target, receiver, args) {
@@ -200,28 +220,36 @@ async function measureScreenShare(alice: Page, bob: Page, title: string): Promis
 				await new Promise(resolve => setTimeout(resolve, 1000));
 				const start = performance.now();
 				const baseline = drawn;
+				const initialRefreshes = refreshes;
+				const initialDraws = presentedDraws;
 				const first = presented;
 				await new Promise(resolve => setTimeout(resolve, 8000));
 				const seconds = (performance.now() - start) / 1000;
 				return {
 					width: video.videoWidth, height: video.videoHeight,
 					drawnFPS: (drawn - baseline) / seconds,
+					refreshHz: (refreshes - initialRefreshes) / seconds,
+					updatedFPS: (presentedDraws - initialDraws) / seconds,
 					presentedFPS: (presented - first) / seconds,
 				};
 			} finally {
+				cancelAnimationFrame(animation);
 				video.cancelVideoFrameCallback(callback);
 				context.drawImage = original;
 				stream.getTracks().forEach(track => track.stop());
 				video.srcObject = null;
 			}
 		});
-		console.log('Desktop screen playback', result, Object.fromEntries(properties));
+		console.log('Desktop screen playback', { fps, binaryFrames, ...result }, Object.fromEntries(properties));
 		if (process.platform === 'darwin') {
 			expect(properties.get('kVideoDecoderName')).toBe('VideoToolboxVideoDecoder');
+		}
+		if (process.platform === 'darwin' || process.platform === 'win32') {
 			expect(properties.get('kIsPlatformVideoDecoder')).toBe('true');
 		}
-		expect(result.drawnFPS).toBeGreaterThanOrEqual(54);
-		expect(result.presentedFPS).toBeGreaterThanOrEqual(54);
+		expect(binaryFrames).toBeGreaterThan(0);
+		expect(result.drawnFPS).toBeGreaterThanOrEqual(fps * 0.9);
+		expect(result.updatedFPS).toBeGreaterThanOrEqual(Math.min(result.refreshHz, fps) * 0.9);
 	} finally {
 		await media.detach();
 		await alice.bringToFront();

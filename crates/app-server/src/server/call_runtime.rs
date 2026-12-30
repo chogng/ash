@@ -269,7 +269,10 @@ impl Calls {
             .check_url(&joined.server_url)
             .map_err(|error| error.to_string())?;
         let policy = self.network_policy.clone();
-        let screen_h264 = params.screen_h264.unwrap_or(false);
+        let video = livekit_client::protocol::VideoOptions {
+            h264: params.screen_h264.unwrap_or(false),
+            binary: params.screen_binary.unwrap_or(false),
+        };
         let opened = async {
             let connect = async {
                 tokio::time::timeout(Duration::from_secs(20), async {
@@ -282,7 +285,7 @@ impl Calls {
                         } else {
                             AudioPublication::SubscribeOnly
                         },
-                        screen_h264,
+                        video,
                     )
                     .await
                     .map_err(|e| e.to_string())?;
@@ -350,6 +353,10 @@ impl Calls {
         };
         let state = Arc::new(Mutex::new(status.clone()));
         let screens = Arc::new(Mutex::new(livekit_client::ScreenTracks::default()));
+        screens
+            .lock()
+            .map_err(|_| "Screen state unavailable")?
+            .channel = room.screen_channel().cloned();
         let worker_screens = screens.clone();
         let (commands, receiver) = mpsc::channel(16);
         let worker_state = state.clone();
@@ -373,7 +380,7 @@ impl Calls {
                 let _ = policy_commands.send((None, reply)).await;
             }));
             call::SessionRuntime {
-                media: Box::new(super::call_adapters::Room::new(room, worker_screens, room_policy, worker_media, worker_media_lease, screen_h264)),
+                media: Box::new(super::call_adapters::Room::new(room, worker_screens, room_policy, worker_media, worker_media_lease, video)),
                 devices: Box::new(super::call_adapters::Devices::new(audio)),
                 status,
                 changed: Arc::new(move |status| {

@@ -492,6 +492,7 @@ impl<'a> VoiceRequestProcessor<'a> {
                     session.owner,
                     ash_app_server_protocol::protocol::call::CallStartParams {
                         screen_h264: None,
+                        screen_binary: None,
                         resource_id: call_id.clone(),
                         operation_id: session.spec.operation_id.clone(),
                         device_id: session.spec.device_id.clone(),

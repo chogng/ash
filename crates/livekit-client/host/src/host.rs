@@ -1,4 +1,5 @@
 use ash_livekit_host::backend::MediaRoom;
+use ash_livekit_host::screen_channel::ScreenSender;
 use external_ext_sdk::CancellationToken;
 use external_ext_sdk::Extension;
 use external_ext_sdk::ExtensionContext;
@@ -78,6 +79,7 @@ impl Shared {
                 token: credential,
                 publication,
                 screen_h264,
+                screen_binary,
             } => {
                 if server_url.len() > 8192 || credential.is_empty() || credential.len() > 64 * 1024
                 {
@@ -90,6 +92,11 @@ impl Shared {
                     }
                     *state = State::Starting;
                 }
+                let channel = if screen_binary {
+                    ScreenSender::bind().await.ok()
+                } else {
+                    None
+                };
                 let result = tokio::select! {
                     room = MediaRoom::connect_with_video(&server_url, &credential, publication, screen_h264) => room,
                     _ = cancelled(token) => Err(MediaError::Timeout),
@@ -97,8 +104,14 @@ impl Shared {
                 let mut state = self.state.lock().map_err(|_| MediaError::Connection)?;
                 match result {
                     Ok(room) => {
-                        *state = State::Room(start_room(room));
-                        Ok(Response::Done)
+                        let (sender, response) = match channel {
+                            Some((sender, channel)) => {
+                                (Some(sender), Response::ScreenChannel(channel))
+                            }
+                            None => (None, Response::Done),
+                        };
+                        *state = State::Room(start_room(room, sender));
+                        Ok(response)
                     }
                     Err(error) => {
                         *state = State::Idle;
@@ -183,7 +196,7 @@ async fn cancelled(token: &CancellationToken) {
     }
 }
 
-fn start_room(mut room: MediaRoom) -> Arc<Room> {
+fn start_room(mut room: MediaRoom, screen: Option<ScreenSender>) -> Arc<Room> {
     let (commands, mut receiver) = mpsc::channel::<Job>(32);
     let (events, incoming) = mpsc::channel(128);
     let (completion, finished) = tokio::sync::watch::channel(None);
@@ -208,6 +221,9 @@ fn start_room(mut room: MediaRoom) -> Arc<Room> {
                 event = room.next_event() => {
                     let Some(event) = event else { break; };
                     match event {
+                        MediaEvent::Video(frame) if screen.is_some() => {
+                            if let Some(stream) = &screen { stream.push(frame); }
+                        }
                         MediaEvent::Audio(_) | MediaEvent::Video(_) => { let _ = events.try_send(event); }
                         event => { if events.send(event).await.is_err() { break; } }
                     }

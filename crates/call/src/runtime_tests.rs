@@ -32,7 +32,7 @@ struct Room {
     log: Log,
 }
 impl Media for Room {
-    fn share_screen(&mut self, _: crate::ScreenTarget) -> Operation<'_, ()> {
+    fn share_screen(&mut self, _: crate::ScreenTarget, _: Option<u32>) -> Operation<'_, ()> {
         Box::pin(async {
             self.log.lock().unwrap().push("screen-started");
             Ok(())
@@ -260,8 +260,8 @@ struct RejoiningRoom {
     ready: mpsc::Receiver<MediaOutcome>,
 }
 impl Media for RejoiningRoom {
-    fn share_screen(&mut self, target: crate::ScreenTarget) -> Operation<'_, ()> {
-        self.inner.share_screen(target)
+    fn share_screen(&mut self, target: crate::ScreenTarget, fps: Option<u32>) -> Operation<'_, ()> {
+        self.inner.share_screen(target, fps)
     }
     fn stop_screen_share(&mut self) -> Operation<'_, ()> {
         self.inner.stop_screen_share()
@@ -558,6 +558,7 @@ async fn screen_permission_is_checked_before_starting_capture() {
         call.commands
             .send((
                 Some(CallControl::ShareScreen {
+                    fps: None,
                     target: crate::ScreenTarget::Window("42".into()),
                 }),
                 reply,
@@ -571,6 +572,25 @@ async fn screen_permission_is_checked_before_starting_capture() {
 }
 
 #[tokio::test]
+async fn unsupported_screen_rate_is_rejected_before_starting_capture() {
+    let call = RunningCall::with_role(crate::CallRole::Speaker);
+    let (reply, response) = oneshot::channel();
+    call.commands
+        .send((
+            Some(CallControl::ShareScreen {
+                fps: Some(121),
+                target: crate::ScreenTarget::Window("42".into()),
+            }),
+            reply,
+        ))
+        .await
+        .unwrap();
+    assert!(response.await.unwrap().unwrap_err().contains("frame rate"));
+    assert!(!call.log.lock().unwrap().contains(&"screen-started"));
+    call.leave().await;
+}
+
+#[tokio::test]
 async fn screen_state_follows_stop_capture_failure_and_reconnect_without_restarting() {
     let mut call = RunningCall::with_role(crate::CallRole::Speaker);
     for stop in [Some(CallControl::StopScreenShare), None] {
@@ -578,6 +598,7 @@ async fn screen_state_follows_stop_capture_failure_and_reconnect_without_restart
         call.commands
             .send((
                 Some(CallControl::ShareScreen {
+                    fps: None,
                     target: crate::ScreenTarget::Window("42".into()),
                 }),
                 reply,
@@ -607,6 +628,7 @@ async fn screen_state_follows_stop_capture_failure_and_reconnect_without_restart
     call.commands
         .send((
             Some(CallControl::ShareScreen {
+                fps: None,
                 target: crate::ScreenTarget::Display("1".into()),
             }),
             reply,

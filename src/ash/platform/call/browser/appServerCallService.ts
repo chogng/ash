@@ -1,3 +1,4 @@
+import { ScreenChannel } from './screenChannel.js';
 import { supportsDirectVideo } from './screenVideo.js';
 import { Emitter } from '../../../base/common/event.js';
 import { RunOnceScheduler } from '../../../base/common/async.js';
@@ -20,6 +21,8 @@ export class AppServerCallService extends Disposable implements ICallService {
 	public readonly onDidChangeScreens = this.screensChanged.event;
 	private readonly screenPoll = this._register(new RunOnceScheduler(() => { void this.readScreens(); }, screenInterval));
 	private readonly frames = new Map<string, ScreenFrame>();
+	private channel: ScreenChannel | undefined;
+	private activeTracks = new Set<string>();
 	private readingScreens = false;
 	private nextScreenPoll = 0;
 	private lastFrameAt = -Infinity;
@@ -34,7 +37,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 	private readonly device = generateUuid();
 	public get state(): CallState | undefined { return this.current; }
 
-	constructor(private readonly client: AppServerProtocolClient, public readonly canStart = true) {
+	constructor(private readonly client: AppServerProtocolClient, public readonly canStart = true, private readonly localBinary = false) {
 		super();
 		this._register(client.onNotification(notification => {
 			if (notification.method === 'call/changed') { this.accept(notification.params); }
@@ -54,7 +57,11 @@ export class AppServerCallService extends Disposable implements ICallService {
 		this.resource = generateUuid();
 		this.sequence = -1;
 		try {
-			this.accept(await this.client.request(APP_SERVER_METHODS['call/start'], { resourceId: this.resource, operationId: generateUuid(), deviceId: this.device, deployment, screenH264: await supportsDirectVideo() }));
+			this.accept(await this.client.request(APP_SERVER_METHODS['call/start'], {
+				resourceId: this.resource, operationId: generateUuid(), deviceId: this.device, deployment,
+				screenH264: await supportsDirectVideo(),
+				...(this.localBinary ? { screenBinary: true } : {}),
+			}));
 		} catch (error) {
 			this.resource = undefined;
 			throw error;
@@ -68,7 +75,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 		const result = await this.client.request(APP_SERVER_METHODS['call/screenSources'], { resourceId: this.requireResource() });
 		return result.sources.map(source => ({ target: { type: source.target.type, id: source.target.id }, title: source.title, width: source.width, height: source.height }));
 	}
-	public shareScreen(target: ScreenTarget): Promise<void> { return this.control({ type: 'shareScreen', target }); }
+	public shareScreen(target: ScreenTarget, fps?: number): Promise<void> { return this.control({ type: 'shareScreen', target, fps }); }
 	public stopScreenShare(): Promise<void> { return this.control({ type: 'stopScreenShare' }); }
 	public async invite(): Promise<CallInvitation> {
 		return this.client.request(APP_SERVER_METHODS['call/invite'], { resourceId: this.requireResource(), operationId: generateUuid(), revision: this.revision, role: 'speaker' });
@@ -127,12 +134,19 @@ export class AppServerCallService extends Disposable implements ICallService {
 
 	private clearScreens(): void {
 		this.screenGeneration++;
+		this.closeChannel();
 		this.screenPoll.cancel();
 		this.nextScreenPoll = 0;
 		this.lastFrameAt = -Infinity;
 		this.frames.clear();
 		this.screenError = undefined;
 		this.screensChanged.fire();
+	}
+
+	private closeChannel(): void {
+		this.channel?.dispose();
+		this.channel = undefined;
+		this.activeTracks.clear();
 	}
 
 	private async readScreens(): Promise<void> {
@@ -150,6 +164,29 @@ export class AppServerCallService extends Disposable implements ICallService {
 			if (this.isDisposed || resource !== this.resource || epoch !== this.mediaEpoch || generation !== this.screenGeneration || result.mediaEpoch !== epoch || this.current?.connection !== 'connected') { return; }
 			if (result.tracks.length > 8 || result.frames.length > 8 * 12) { throw new Error('Too many shared screens.'); }
 			let changed = !!this.screenError || result.frames.length > 0;
+			const endpoint = this.localBinary ? result.channel : undefined;
+			if (this.channel && (!endpoint || !this.channel.matches(endpoint))) {
+				this.closeChannel();
+				this.frames.clear();
+				changed = true;
+			}
+			if (endpoint) {
+				this.activeTracks = new Set(result.tracks);
+				if (!this.channel) {
+					const channel: ScreenChannel = new ScreenChannel(endpoint, frame => {
+						if (this.channel !== channel || !this.activeTracks.has(frame.trackId)) { return; }
+						this.frames.set(frame.trackId, frame);
+						this.screensChanged.fire();
+					}, () => {
+						if (this.channel !== channel) { return; }
+						this.closeChannel();
+						this.frames.clear();
+						this.screenError = 'Shared screen disconnected. Reconnecting…';
+						this.screensChanged.fire();
+					});
+					this.channel = channel;
+				}
+			}
 			for (const id of this.frames.keys()) {
 				if (!result.tracks.includes(id)) { this.frames.delete(id); changed = true; }
 			}
@@ -175,6 +212,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 			if (changed) { this.screensChanged.fire(); }
 		} catch (error) {
 			if (!this.isDisposed && resource === this.resource && epoch === this.mediaEpoch && generation === this.screenGeneration && this.current?.connection === 'connected') {
+				this.closeChannel();
 				this.frames.clear();
 				this.screenError = error instanceof Error ? error.message : 'Could not receive shared screens.';
 				this.screensChanged.fire();
@@ -184,7 +222,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 			if (!this.isDisposed && this.current?.connection === 'connected') {
 				// Back off for static shares as well as rooms with no shared screens.
 				const finished = performance.now();
-				const active = this.frames.size && finished - this.lastFrameAt < idleScreenInterval;
+				const active = !this.channel && this.frames.size && finished - this.lastFrameAt < idleScreenInterval;
 				const delay = active ? Math.max(0, this.nextScreenPoll - finished) : idleScreenInterval;
 				this.screenPoll.schedule(this.screenError ? 1000 : delay);
 			}

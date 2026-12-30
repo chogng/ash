@@ -1,11 +1,21 @@
 import { Disposable } from '../../../base/common/lifecycle.js';
 import type { ScreenChunk } from '../common/callService.js';
 
-// The media host negotiates constrained baseline at level 4.2. With no
-// description WebCodecs accepts the Annex B access units from RTP directly.
+// Probe the default 1080p60 mode. Annex B keyframes provide the actual
+// profile and level for this track, including higher refresh rates.
 const screenDecoderConfig: VideoDecoderConfig = {
 	codec: 'avc1.42E02A', hardwareAcceleration: 'prefer-hardware', optimizeForLatency: true,
 };
+
+function codecForKeyFrame(data: Uint8Array): string {
+	// The SPS NAL starts with profile_idc, constraint flags and level_idc.
+	for (let i = 0; i + 6 < data.byteLength; i++) {
+		if (data[i] === 0 && data[i + 1] === 0 && data[i + 2] === 1 && (data[i + 3] & 31) === 7) {
+			return 'avc1.' + Array.from(data.subarray(i + 4, i + 7), byte => byte.toString(16).padStart(2, '0')).join('');
+		}
+	}
+	return screenDecoderConfig.codec;
+}
 
 export async function supportsDirectVideo(): Promise<boolean> {
 	if (typeof VideoDecoder === 'undefined' || typeof EncodedVideoChunk === 'undefined') { return false; }
@@ -43,7 +53,11 @@ export class ScreenVideo extends Disposable {
 						error: () => { if (decoder === this.decoder) { this.recover(); } },
 					});
 					this.decoder = decoder;
-					decoder.configure(this.fallback ? { ...screenDecoderConfig, hardwareAcceleration: 'no-preference' } : screenDecoderConfig);
+					decoder.configure({
+						...screenDecoderConfig,
+						codec: codecForKeyFrame(chunk.data),
+						hardwareAcceleration: this.fallback ? 'no-preference' : 'prefer-hardware',
+					});
 				}
 				const timestamp = this.timestamp = Math.max(this.timestamp + 1, Math.round(performance.now() * 1000));
 				this.rotations.set(timestamp, chunk.rotation);

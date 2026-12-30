@@ -5,6 +5,7 @@
 pub mod backend;
 mod codec;
 mod rtc;
+pub mod screen_channel;
 mod transport;
 
 #[cfg(test)]

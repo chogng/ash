@@ -49,7 +49,7 @@ export interface ICallService {
 	deafen(deafened: boolean): Promise<void>;
 	selectDevice(): Promise<void>;
 	screenSources(): Promise<readonly ScreenSource[]>;
-	shareScreen(target: ScreenTarget): Promise<void>;
+	shareScreen(target: ScreenTarget, fps?: number): Promise<void>;
 	stopScreenShare(): Promise<void>;
 	invite(): Promise<CallInvitation>;
 	shareDocument(document: CallDocument): Promise<void>;

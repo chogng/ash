@@ -29,8 +29,8 @@ pub(crate) fn screen_codec() -> RTCRtpCodecParameters {
         rtp_codec: RTCRtpCodec {
             mime_type: "video/H264".into(),
             clock_rate: 90_000,
-            // Constrained Baseline Level 4.2 accommodates 1080p at 60 fps.
-            sdp_fmtp_line: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e02a"
+            // Constrained Baseline Level 5.1 accommodates 1080p at 120 fps.
+            sdp_fmtp_line: "level-asymmetry-allowed=1;packetization-mode=1;profile-level-id=42e033"
                 .into(),
             ..Default::default()
         },

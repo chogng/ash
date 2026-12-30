@@ -11,12 +11,14 @@ path = "src/main.rs"
 required-features = ["host"]
 
 [features]
-host = ["dep:ash-http-client", "dep:ash-screen-capture", "dep:ash-websocket-client", "dep:async-trait", "dep:bytes", "dep:image", "dep:livekit-net", "dep:livekit-protocol", "dep:livekit-signaling", "dep:opus-rs", "dep:oxideav-vp8", "dep:openh264", "dep:turbojpeg", "dep:rand", "dep:rtc", "dep:webrtc"]
+host = ["dep:tokio-tungstenite", "dep:futures", "dep:ash-http-client", "dep:ash-screen-capture", "dep:ash-websocket-client", "dep:async-trait", "dep:bytes", "dep:image", "dep:livekit-net", "dep:livekit-protocol", "dep:livekit-signaling", "dep:opus-rs", "dep:oxideav-vp8", "dep:openh264", "dep:turbojpeg", "dep:rand", "dep:rtc", "dep:webrtc"]
 
 [lints]
 workspace = true
 
 [dependencies]
+tokio-tungstenite = { workspace = true, optional = true }
+futures = { workspace = true, optional = true }
 ash-http-client = { workspace = true, optional = true }
 ash-package-store.workspace = true
 ash-screen-capture = { workspace = true, optional = true, features = ["h264"] }
@@ -45,14 +47,12 @@ ash-http-client.workspace = true
 ash-external-ext.workspace = true
 ash-secrets.workspace = true
 call = { package = "ash-call", path = "../../call", features = ["runtime"] }
-futures.workspace = true
 image = { workspace = true, features = ["jpeg"] }
 livekit-api = { package = "ash-livekit-api", path = "../../livekit-api" }
 realtime-voice = { package = "ash-realtime-voice", path = "../../realtime-voice" }
 rustls.workspace = true
 tempfile.workspace = true
 tokio-rustls.workspace = true
-tokio-tungstenite.workspace = true
 url.workspace = true
 voice-host = { package = "ash-voice-host", path = "../../voice-host" }
 

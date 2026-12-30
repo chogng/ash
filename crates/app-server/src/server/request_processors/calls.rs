@@ -114,10 +114,19 @@ impl<'a> CallRequestProcessor<'a> {
                         .collect();
                     result(&CallScreenSources { sources })
                 } else {
-                    let (tracks, frames) = screens
-                        .lock()
-                        .map_err(|_| failure("Screen state unavailable".into()))?
-                        .take();
+                    let (tracks, frames, channel) = {
+                        let mut screens = screens
+                            .lock()
+                            .map_err(|_| failure("Screen state unavailable".into()))?;
+                        let (tracks, frames) = screens.take();
+                        let channel = screens.channel.as_ref().filter(|_| !tracks.is_empty()).map(
+                            |endpoint| ash_app_server_protocol::protocol::call::CallScreenChannel {
+                                port: endpoint.port,
+                                ticket: endpoint.ticket.clone(),
+                            },
+                        );
+                        (tracks, frames, channel)
+                    };
                     let frames = frames
                         .into_iter()
                         .map(super::call_video::encode)
@@ -125,6 +134,7 @@ impl<'a> CallRequestProcessor<'a> {
                         .map_err(failure)?;
                     result(&ash_app_server_protocol::protocol::call::CallScreenFrames {
                         media_epoch: status.call.media_epoch,
+                        channel,
                         tracks,
                         frames,
                     })

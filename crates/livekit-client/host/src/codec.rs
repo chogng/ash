@@ -59,7 +59,7 @@ pub(crate) fn pixels(frame: &CapturedFrame) -> Option<Cow<'_, [u8]>> {
 }
 
 enum EncoderBackend {
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     Hardware(screen_capture::HardwareEncoder),
     Software(Box<Encoder>),
 }
@@ -97,7 +97,7 @@ impl VideoEncoder {
 
     pub(crate) fn force_keyframe(&mut self) {
         match &mut self.backend {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             Some(EncoderBackend::Hardware(encoder)) => encoder.force_keyframe(),
             Some(EncoderBackend::Software(encoder)) => encoder.force_intra_frame(),
             None => {} // An encoder always starts with a keyframe.
@@ -129,11 +129,11 @@ impl VideoEncoder {
             VideoFrame::Pixels(raw) => screen_size(raw.width(), raw.height()),
         };
         // Allow extra detail during motion while keeping bitrate growth sublinear.
-        let bitrate = (width * height * (30 + self.fps) / 20).clamp(250_000, 9_500_000);
+        let bitrate = (width * height * (30 + self.fps) / 20).clamp(250_000, 16_000_000);
         if self.dimensions != (width, height) {
             self.dimensions = (width, height);
             self.backend = None;
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             {
                 self.backend =
                     screen_capture::HardwareEncoder::new(width, height, self.fps, bitrate)
@@ -154,12 +154,6 @@ impl VideoEncoder {
             // Start a new software stream with fresh parameter sets if VT stops accepting frames.
             self.backend = None;
         }
-        if self.backend.is_none() {
-            self.backend = Some(self.software(bitrate)?);
-        }
-        let Some(EncoderBackend::Software(encoder)) = &mut self.backend else {
-            return Err(MediaError::ScreenShare);
-        };
         let data = match frame {
             #[cfg(target_os = "macos")]
             VideoFrame::Surface(data) => data.rgba().map(Cow::Owned),
@@ -170,6 +164,19 @@ impl VideoEncoder {
             &data,
             (width as usize, height as usize),
         ));
+        #[cfg(windows)]
+        if let Some(EncoderBackend::Hardware(encoder)) = &mut self.backend {
+            if let Some(encoded) = encoder.encode_i420(yuv.y(), yuv.u(), yuv.v()) {
+                return Ok(encoded);
+            }
+            self.backend = None;
+        }
+        if self.backend.is_none() {
+            self.backend = Some(self.software(bitrate)?);
+        }
+        let Some(EncoderBackend::Software(encoder)) = &mut self.backend else {
+            return Err(MediaError::ScreenShare);
+        };
         encoder
             .encode(&yuv)
             .map(|bits| bits.to_vec())

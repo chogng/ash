@@ -14,6 +14,7 @@ const MAX_ENCODED_BYTES_PER_TRACK: usize = 2 * 1024 * 1024;
 /// Independent images replace each other. H.264 must be drained in decode order.
 #[derive(Default)]
 pub struct ScreenTracks {
+    pub channel: Option<crate::protocol::ScreenChannel>,
     tracks: BTreeMap<String, (String, Vec<ScreenFrame>)>,
 }
 
@@ -73,6 +74,7 @@ impl ScreenTracks {
         self.tracks.retain(|_, (participant, _)| participant != id);
     }
     pub fn clear(&mut self) {
+        self.channel = None;
         self.tracks.clear();
     }
 

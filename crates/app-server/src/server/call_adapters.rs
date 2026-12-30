@@ -26,7 +26,7 @@ fn media_failure(error: livekit_client::MediaError) -> Result<MediaOutcome, Stri
 }
 
 pub(super) struct Room {
-    screen_h264: bool,
+    video: livekit_client::protocol::VideoOptions,
     provider: std::path::PathBuf,
     _provider_lease: Option<ash_package_store::PackageLease>,
     room: Option<MediaRoom>,
@@ -42,11 +42,11 @@ impl Room {
         network_policy: OutboundNetworkPolicy,
         provider: std::path::PathBuf,
         provider_lease: Option<ash_package_store::PackageLease>,
-        screen_h264: bool,
+        video: livekit_client::protocol::VideoOptions,
     ) -> Self {
         Self {
             provider,
-            screen_h264,
+            video,
             _provider_lease: provider_lease,
             room: Some(room),
             mixer: AudioMixer::default(),
@@ -62,14 +62,17 @@ impl Room {
     }
 }
 impl call::Media for Room {
-    fn share_screen(&mut self, target: call::ScreenTarget) -> Operation<'_, ()> {
+    fn share_screen(&mut self, target: call::ScreenTarget, fps: Option<u32>) -> Operation<'_, ()> {
         Box::pin(async move {
             let source = match target {
                 call::ScreenTarget::Display(id) => livekit_client::ScreenTarget::Display(id),
                 call::ScreenTarget::Window(id) => livekit_client::ScreenTarget::Window(id),
             };
             self.room()?
-                .start_screen_share(source, livekit_client::protocol::DEFAULT_SCREEN_FPS)
+                .start_screen_share(
+                    source,
+                    fps.unwrap_or(livekit_client::protocol::DEFAULT_SCREEN_FPS),
+                )
                 .await
                 .map_err(|error| error.to_string())
         })
@@ -207,11 +210,15 @@ impl call::Media for Room {
                 } else {
                     AudioPublication::SubscribeOnly
                 },
-                self.screen_h264,
+                self.video,
             )
             .await
             {
                 Ok(room) => {
+                    self.screens
+                        .lock()
+                        .map_err(|_| "Screen state unavailable")?
+                        .channel = room.screen_channel().cloned();
                     self.room = Some(room);
                     Ok(MediaOutcome::Complete)
                 }

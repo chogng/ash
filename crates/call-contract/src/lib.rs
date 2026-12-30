@@ -101,6 +101,9 @@ pub enum CallControl {
     Undeafen,
     ShareScreen {
         target: ScreenTarget,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        fps: Option<u32>,
     },
     StopScreenShare,
     SelectDevice {

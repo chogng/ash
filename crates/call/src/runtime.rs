@@ -69,7 +69,7 @@ pub enum MediaOutcome {
 
 /// The media adapter owns SDK tracks and bounded playback queues, independently of devices.
 pub trait Media: Send {
-    fn share_screen(&mut self, target: crate::ScreenTarget) -> Operation<'_, ()>;
+    fn share_screen(&mut self, target: crate::ScreenTarget, fps: Option<u32>) -> Operation<'_, ()>;
     fn stop_screen_share(&mut self) -> Operation<'_, ()>;
     fn next_event(&mut self) -> Operation<'_, Option<MediaEvent>>;
     fn send_audio<'a>(&'a mut self, samples: &'a [i16]) -> Operation<'a, MediaOutcome>;
@@ -305,7 +305,10 @@ impl SessionRuntime {
 
     async fn control(&mut self, control: CallControl) -> Result<(), Failure> {
         match control {
-            CallControl::ShareScreen { target } => {
+            CallControl::ShareScreen { target, fps } => {
+                if !matches!(fps, None | Some(30 | 60 | 120)) {
+                    return Err("Unsupported screen frame rate".into());
+                }
                 if self.status.connection != CallConnection::Connected {
                     return Err("Wait for the call to connect before sharing".into());
                 }
@@ -315,7 +318,7 @@ impl SessionRuntime {
                     return Err("You do not have screen sharing permission".into());
                 }
                 self.stop_screen_share().await?;
-                self.media.share_screen(target).await?;
+                self.media.share_screen(target, fps).await?;
                 self.status.screen_sharing = true;
                 self.status.error = None;
             }

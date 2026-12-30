@@ -12,28 +12,41 @@
 - 设备采集、播放及 AEC/NS/AGC 由 `voice-host` 负责。
 ## Screen sharing
 
-On macOS the call service requests up to 60 fps for both 720p and 1080p.
-The sender preserves the aspect ratio, rounds to even dimensions and caps
-the image at 1920 × 1080. ScreenCaptureKit can supply up to two updates per
-output interval to tolerate jitter. Only the latest BGRA surface is retained
-and handed to VideoToolbox. The compression session requires hardware
-acceleration. If it cannot start or fails during a call, the sender switches
-to OpenH264. Software encoding is capped at 30 fps on all platforms.
+The desktop offers 30, 60 (default) and experimental 120 fps limits. The
+sender preserves the aspect ratio, rounds to even dimensions and caps video
+at 1920 × 1080. The selected rate is an upper bound. Window updates,
+capture cadence, encoder throughput, network capacity, decoding and the
+viewer's display can each reduce the observed rate. The publisher samples
+the latest frame and refreshes static content with a keyframe once a second
+for late subscribers. It does not interpolate frames.
 
-Capture updates drive publication independently of the monitor refresh rate.
-The publisher skips stale frames and sends a keyframe every second so late
-subscribers can see a static desktop.
+- On macOS, ScreenCaptureKit passes native BGRA surfaces to VideoToolbox.
+  The compression session requires hardware acceleration.
+- On Windows, Windows Graphics Capture supplies D3D11 frames. After CPU
+  readback and conversion to NV12, a dedicated MTA worker tries low-latency
+  hardware H.264 transforms in Media Foundation. The worker checks the
+  output for Annex B framing and parameter sets on keyframes.
+- If hardware initialization or encoding fails, the sender falls back to
+  OpenH264 at up to 30 fps. A device that cannot encode the selected rate
+  may therefore perform better with a lower limit.
 
-At call start the renderer probes WebCodecs for hardware H.264 decoding and
-opts in via `screenH264`. The same choice applies when rejoining a room. For
-these viewers the media process reassembles RTP into H.264 Annex B access
-units. The app server forwards the original compressed bytes through the
-existing base64 RPC. It keeps up to 12 ordered units and 2 MiB per track.
-After a sequence gap the renderer waits for an IDR with both parameter sets.
-Each track owns a WebCodecs decoder and draws VideoFrames onto a canvas,
-closing each frame immediately after drawing it.
+The renderer probes WebCodecs for hardware H.264 decoding at call start
+and opts in via `screenH264`. The media process reassembles RTP into Annex B
+access units. The decoder reads the actual AVC profile and level from the
+SPS. After a sequence gap it waits for a fresh IDR. Each track owns a
+WebCodecs decoder and closes each VideoFrame after drawing it to a canvas.
 
-Viewers without this capability and legacy VP8 tracks use the JPEG path.
+Local desktop calls request `screenBinary`. The media process binds one
+loopback WebSocket per room. An authorized `call/screenFrames` request returns
+the track list and a room capability. The renderer sends the ticket in the
+WebSocket subprotocol, never in a URL. Compressed frames go directly to the
+renderer without JSON or Base64 at either IPC hop. The channel permits one
+outstanding frame and keeps at most eight queued frames. Lost or stale frames
+are discarded. Rejoining retires the socket and issues a new capability.
+Remote app servers, older clients and unavailable loopback listeners retain
+the bounded RPC path.
+
+Viewers without WebCodecs H.264 support and legacy VP8 tracks use the JPEG path.
 The media process decodes, rotates and compresses once with libjpeg-turbo
 (CMake required at build time). The server accepts older RGBA sources too.
 Deploy the media process, app server and renderer together for direct video.
@@ -72,10 +85,18 @@ For a GPU-enabled two-profile test, set `ASH_TEST_CALL_SCREEN_WINDOW` to
 the unique title of a synthetic, animated 1920 × 1080 window and set
 `ASH_TEST_LIVEKIT_SERVER` as above. Run
 `pnpm test:smoke:desktop test/smoke/areas/call/channel-call.spec.ts`.
-Both microphones stay muted. The test checks the decoder reported by
-Chromium on macOS and measures decoded frames drawn to the receiving
-canvas and frames presented by its capture stream over eight seconds.
-This measures local desktop playback, not physical display scanout.
+Both microphones stay muted. Set `ASH_TEST_SCREEN_FPS=120` to opt into the
+high-refresh test. Use a source that produces at least the selected rate.
+The test counts binary H.264 messages, checks Chromium's platform decoder on
+macOS and Windows, and measures canvas draws, distinct animation ticks with
+new content and canvas capture-stream presentations over eight seconds. It
+requires at least 90% of the target draw rate and 90% of the lesser of the
+target and observed display rate for distinct updates. These are local
+playback measurements. They cannot establish physical panel scanout.
+
+For a separate Windows hardware check on a machine with a compatible
+encoder, run the ignored `hardware_encodes_annex_b` test in
+`ash-screen-capture` with the `h264` feature.
 
 ### 频道通话联调
 

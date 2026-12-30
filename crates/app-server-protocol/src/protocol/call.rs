@@ -27,6 +27,10 @@ pub struct CallStartParams {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub screen_h264: Option<bool>,
+    /// Only local desktop viewers can reach the media process over loopback.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub screen_binary: Option<bool>,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
@@ -132,9 +136,27 @@ pub enum CallScreenFrame {
     },
 }
 
+#[derive(Clone, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CallScreenChannel {
+    pub port: u16,
+    pub ticket: String,
+}
+
+impl std::fmt::Debug for CallScreenChannel {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("CallScreenChannel")
+            .field("port", &self.port)
+            .finish_non_exhaustive()
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CallScreenFrames {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub channel: Option<CallScreenChannel>,
     #[ts(type = "number")]
     pub media_epoch: u64,
     pub tracks: Vec<String>,

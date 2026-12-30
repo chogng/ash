@@ -114,11 +114,20 @@ export class CallWidget extends Disposable {
 		this.sourcePickerDomNode.hidden = true;
 		this.sourceDomNode = h(document, 'select');
 		this.field(this.sourcePickerDomNode, localize('call.source', 'Display or window to share'), this.sourceDomNode);
+		const rate = h(document, 'select');
+		for (const fps of [30, 60, 120]) {
+			const option = h(document, 'option');
+			option.value = String(fps);
+			option.textContent = fps === 120 ? localize('call.fpsExperimental', '120 FPS (experimental)') : fps + ' FPS';
+			option.selected = fps === 60;
+			rate.append(option);
+		}
+		this.field(this.sourcePickerDomNode, localize('call.frameRate', 'Maximum frame rate'), rate);
 		this.sourcePickerDomNode.append(
 			this.button(localize('call.startShare', 'Start sharing'), 'start-share', async () => {
 				const source = this.sources[Number(this.sourceDomNode.value)];
 				if (!source) { throw new Error(localize('call.chooseSource', 'Choose a display or window.')); }
-				await this.calls.shareScreen(source.target);
+				await this.calls.shareScreen(source.target, Number(rate.value));
 				this.sourcePickerDomNode.hidden = true;
 			}),
 			this.button(localize('call.cancelShare', 'Cancel sharing'), 'cancel-share', async () => { this.sourcePickerDomNode.hidden = true; }),

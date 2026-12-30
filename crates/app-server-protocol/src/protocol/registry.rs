@@ -660,6 +660,8 @@ use crate::protocol::call::CallResourceParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::call::CallRoleParams;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::call::CallScreenChannel;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::call::CallScreenFrame;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::call::CallScreenFrames;
@@ -7695,6 +7697,7 @@ typescript_bindings! {
     DictationModelList,
     CallScreenSource,
     CallScreenSources,
+    CallScreenChannel,
     CallScreenFrame,
     CallScreenFrames,
     ScreenTarget,
