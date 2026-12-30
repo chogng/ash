@@ -106,7 +106,29 @@ async fn forward(
         tokio::spawn(async move {
             let _permit = permit;
             if let Ok(upgraded) = hyper::upgrade::on(request).await {
-                crate::server::tunnel(TokioIo::new(upgraded), upstream, context).await;
+                let client = TokioIo::new(upgraded);
+                #[cfg(feature = "host-https")]
+                let (client, upstream) = {
+                    let mut client = client;
+                    let mut upstream = upstream;
+                    if context.https_for(&target).is_some() {
+                        let check = crate::host_https::check_client_hello(
+                            &mut client,
+                            &mut upstream,
+                            target.host(),
+                        );
+                        tokio::select! {
+                            _ = context.cancellation.cancelled() => return,
+                            result = timeout(HANDSHAKE_TIMEOUT, check) => {
+                                if !matches!(result, Ok(Ok(()))) {
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    (client, upstream)
+                };
+                crate::server::tunnel(client, upstream, context).await;
             }
         });
         return Response::new(full(""));

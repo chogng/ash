@@ -2,9 +2,18 @@ use super::*;
 
 #[test]
 fn proxy_allows_only_approved_public_https_destinations() {
-    let hosts = ["api.example.com", "localhost", "a.localhost", "127.0.0.1"]
-        .map(str::to_owned)
-        .into();
+    let hosts = [
+        "api.example.com",
+        "localhost",
+        "a.localhost",
+        "127.0.0.1",
+        "198.18.0.2",
+        "10.0.0.1",
+        "169.254.169.254",
+        "::1",
+    ]
+    .map(str::to_owned)
+    .into();
     for (host, protocol, port, allow) in [
         ("api.example.com", NetworkProtocol::HttpsConnect, 443, true),
         (
@@ -25,6 +34,10 @@ fn proxy_allows_only_approved_public_https_destinations() {
         ("localhost", NetworkProtocol::HttpsConnect, 443, false),
         ("a.localhost", NetworkProtocol::HttpsConnect, 443, false),
         ("127.0.0.1", NetworkProtocol::HttpsConnect, 443, false),
+        ("198.18.0.2", NetworkProtocol::HttpsConnect, 443, false),
+        ("10.0.0.1", NetworkProtocol::HttpsConnect, 443, false),
+        ("169.254.169.254", NetworkProtocol::HttpsConnect, 443, false),
+        ("::1", NetworkProtocol::HttpsConnect, 443, false),
     ] {
         let request = NetworkRequest::new(protocol, host, port).unwrap();
         assert_eq!(
@@ -153,6 +166,7 @@ async fn managed_network_blocks_direct_connections_and_rejects_an_unlisted_tunne
     std::fs::create_dir(&package).unwrap();
     let local = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = local.local_addr().unwrap().port();
+    let blocked = ["127.0.0.1", "198.18.0.2", "10.0.0.1", "other.example.org"];
     let script = r#"
         IFS= read -r request
         test "$NODE_USE_ENV_PROXY" = 1 || exit 10
@@ -162,7 +176,11 @@ async fn managed_network_blocks_direct_connections_and_rejects_an_unlisted_tunne
         if /usr/bin/nc -z -w 1 127.0.0.1 "$1"; then printf bypass > "$PLUGIN_DATA/direct"; fi
         addr=${HTTPS_PROXY#http://}
         addr=${addr%/}
-        printf 'CONNECT 127.0.0.1:443 HTTP/1.1\r\nHost: 127.0.0.1:443\r\n\r\n' | /usr/bin/nc -w 2 "${addr%:*}" "${addr##*:}" > "$PLUGIN_DATA/reply"
+        shift
+        for target in "$@"; do
+            printf 'CONNECT %s:443 HTTP/1.1\r\nHost: %s:443\r\n\r\n' "$target" "$target" |
+                /usr/bin/nc -w 2 "${addr%:*}" "${addr##*:}" > "$PLUGIN_DATA/$target"
+        done
         printf '%s\n' '{"jsonrpc":"2.0","id":0,"result":{"protocolVersion":"2025-03-26","capabilities":{},"serverInfo":{"name":"fixture","version":"1"}}}'
         while IFS= read -r request; do :; done
     "#;
@@ -175,6 +193,7 @@ async fn managed_network_blocks_direct_connections_and_rejects_an_unlisted_tunne
         StdioServerCommand::new("/bin/sh")
             .with_args(["-c", script, "fixture"])
             .with_arg(port.to_string())
+            .with_args(blocked)
             .with_env("NODE_USE_ENV_PROXY", "0")
             .with_env("npm_config_noproxy", "*")
             .with_env("No_Proxy", "*")
@@ -206,8 +225,10 @@ async fn managed_network_blocks_direct_connections_and_rejects_an_unlisted_tunne
     );
     assert!(endpoint.port().is_some());
     assert!(!data.join("direct").exists());
-    let response = std::fs::read_to_string(data.join("reply")).unwrap();
-    assert!(response.starts_with("HTTP/1.1 403"), "{response}");
+    for target in blocked {
+        let response = std::fs::read_to_string(data.join(target)).unwrap();
+        assert!(response.starts_with("HTTP/1.1 403"), "{target} {response}");
+    }
     client.shutdown().await.unwrap();
     #[cfg(target_os = "macos")]
     assert!(std::net::TcpStream::connect(proxy.trim().strip_prefix("http://").unwrap()).is_err());

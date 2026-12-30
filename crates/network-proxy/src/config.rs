@@ -176,7 +176,7 @@ impl Policy {
         }
     }
 
-    /// Check the entire answer before trying any address. The caller dials these exact sockets.
+    /// Check the entire answer before trying any address.
     pub(crate) fn check_addresses(
         &self,
         request: &NetworkRequest,
@@ -199,15 +199,24 @@ impl Policy {
             {
                 return Err(BlockReason::NotAllowedLocal);
             }
-            let host = ip.to_string();
-            if self.rules.denies(&host) {
-                return Err(BlockReason::Denied);
-            }
-            // A decision on a hostname alone cannot satisfy a review of a different
-            // destination. The host must itself have gone through mandatory review.
-            if self.rules.reviews(&host) && !self.rules.reviews(request.host()) {
-                return Err(BlockReason::NotAllowed);
-            }
+            self.check_address_rules(request, ip)?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn check_address_rules(
+        &self,
+        request: &NetworkRequest,
+        ip: IpAddr,
+    ) -> Result<(), BlockReason> {
+        let host = ip.to_string();
+        if self.rules.denies(&host) {
+            return Err(BlockReason::Denied);
+        }
+        // A decision on a hostname alone cannot satisfy a review of a different
+        // destination. The host must itself have gone through mandatory review.
+        if self.rules.reviews(&host) && !self.rules.reviews(request.host()) {
+            return Err(BlockReason::NotAllowed);
         }
         Ok(())
     }

@@ -33,7 +33,7 @@ ash-sandboxing.workspace = true
 arg0.workspace = true
 exec-server-protocol.workspace = true
 exec-server = { workspace = true, features = ["local-sandbox"] }
-network-proxy = { workspace = true, features = ["server"] }
+network-proxy = { workspace = true, features = ["host-https"] }
 tempfile.workspace = true
 url = { workspace = true }
 zeroize = { workspace = true }

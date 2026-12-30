@@ -38,6 +38,8 @@ const MAX_CONNECTIONS: usize = 64;
 #[derive(Default)]
 pub struct NetworkProxyBuilder {
     config: NetworkProxyConfig,
+    #[cfg(feature = "host-https")]
+    host_https: Option<crate::host_https::HostHttps>,
     decider: Option<NetworkPolicyHandle>,
     observer: Option<NetworkPolicyAuditObserver>,
 }
@@ -56,6 +58,14 @@ impl NetworkProxyBuilder {
     pub fn policy_audit_observer(mut self, observer: NetworkPolicyAuditObserver) -> Self {
         self.observer = Some(observer);
         self
+    }
+
+    /// Snapshot the execution host's HTTPS routes for individually approved plugin hosts.
+    /// Explicit execution gateways take precedence. Children never receive upstream settings.
+    #[cfg(feature = "host-https")]
+    pub fn host_https(mut self) -> io::Result<Self> {
+        self.host_https = Some(crate::host_https::HostHttps::new()?);
+        Ok(self)
     }
 
     pub fn start(self, parent: &CancellationToken) -> io::Result<NetworkProxy> {
@@ -85,6 +95,8 @@ impl NetworkProxyBuilder {
         let cancellation = parent.child_source();
         let context = Arc::new(Context {
             policy,
+            #[cfg(feature = "host-https")]
+            host_https: self.host_https,
             decider: self.decider,
             observer: self.observer,
             cancellation: cancellation.token(),
@@ -147,6 +159,8 @@ impl Drop for NetworkProxy {
 
 pub(crate) struct Context {
     pub(crate) policy: Policy,
+    #[cfg(feature = "host-https")]
+    host_https: Option<crate::host_https::HostHttps>,
     decider: Option<NetworkPolicyHandle>,
     observer: Option<NetworkPolicyAuditObserver>,
     pub(crate) cancellation: CancellationToken,
@@ -216,6 +230,18 @@ impl Context {
         }
     }
 
+    #[cfg(feature = "host-https")]
+    pub(crate) fn https_for(
+        &self,
+        request: &NetworkRequest,
+    ) -> Option<&crate::host_https::HostHttps> {
+        self.host_https.as_ref().filter(|_| {
+            self.policy.tcp_upstream_proxy.is_none()
+                && request.protocol() == crate::NetworkProtocol::HttpsConnect
+                && request.port() == 443
+        })
+    }
+
     async fn connect_authorized(&self, request: &NetworkRequest) -> Result<Upstream, ConnectError> {
         // DNS is also outbound traffic. Reject unapproved hosts before consulting the resolver.
         let admission = self
@@ -244,16 +270,40 @@ impl Context {
         if addresses.is_empty() {
             return Err(io::Error::other("network target has no addresses").into());
         }
-        self.policy
-            .check_addresses(request, self.proxy_port, &addresses)
-            .map_err(Block::from)?;
+        let check_direct = || {
+            self.policy
+                .check_addresses(request, self.proxy_port, &addresses)
+                .map_err(Block::from)
+        };
+        #[cfg(feature = "host-https")]
+        let route = if source == NetworkDecisionSource::Decider
+            && let Some(host) = self.https_for(request)
+        {
+            Some(
+                timeout(
+                    HANDSHAKE_TIMEOUT,
+                    host.route(request, self.proxy_port, &addresses, &self.policy),
+                )
+                .await
+                .map_err(io::Error::from)?
+                .map_err(Block::from)?,
+            )
+        } else {
+            check_direct()?;
+            None
+        };
+        #[cfg(not(feature = "host-https"))]
+        check_direct()?;
         self.cancellation.check().map_err(|_| interrupted())?;
         self.observe(request, source, NetworkDecision::Allow);
-        // A socket slice prevents a second name lookup between policy and the actual dial.
-        Ok(timeout(
-            HANDSHAKE_TIMEOUT,
-            tcp_upstream::connect(self.policy.tcp_upstream_proxy, &addresses),
-        )
+        // Direct connections and mandatory execution gateways use only the checked sockets.
+        Ok(timeout(HANDSHAKE_TIMEOUT, async {
+            #[cfg(feature = "host-https")]
+            if let Some(route) = route {
+                return route.connect(&addresses).await;
+            }
+            tcp_upstream::connect(self.policy.tcp_upstream_proxy, &addresses).await
+        })
         .await
         .map_err(io::Error::from)??)
     }

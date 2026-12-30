@@ -260,7 +260,10 @@ impl StdioExecutor for PluginSandbox {
                 let decision = decide_network(&hosts, &request);
                 async move { decision }
             });
-            let proxy = NetworkProxy::start(policy, cancellation)?;
+            let proxy = NetworkProxy::builder()
+                .policy_decider(policy)
+                .host_https()?
+                .start(cancellation)?;
             let port = proxy.port().try_into().expect("bound port");
             request = request.with_network_proxy(ManagedNetworkAccess::new(port));
             proxy.environment().apply_to_sandbox(&mut env);

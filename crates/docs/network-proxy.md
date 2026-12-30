@@ -63,6 +63,30 @@ one offered subprotocol. Other HTTP responses stay HTTP. After the switch the pr
 bytes, including any early frames, until disconnect, cancellation or execution end.
 An opaque CONNECT to a `wss://` destination still requires a CONNECT grant.
 
+### Sandboxed MCP HTTPS
+
+The [MCP launcher](../ext/mcp/src/stdio_server_launcher.rs) opts into
+[`host-https`](../network-proxy/src/host_https.rs) for network-enabled packages.
+The only endpoint available to the child is its managed proxy. Ash checks the exact
+hostname grant and port 443 before asking the OS to resolve the name. Local addresses,
+IP literals and mixed public and synthetic answers are denied. The launcher snapshots
+the host proxy settings with Hyper's system matcher, including `NO_PROXY`.
+
+- Direct public connections use the checked sockets.
+- A host HTTP, HTTPS or SOCKS5 proxy receives the approved hostname and port. Credentials
+  stay with the host. A refusal ends the request without a direct retry.
+- If all answers are IPv4 addresses in `198.18.0.0/15` and no proxy applies, Ash checks
+  the [OS route](../network-proxy/src/host_tun.rs) without sending a probe packet.
+  It requires an active point-to-point interface with a synthetic source, rejects
+  local interface addresses and binds the connection to the selected source.
+  macOS and Linux also bind the socket to the interface index.
+
+Ash checks the [TLS ClientHello](../network-proxy/src/host_tls.rs) for the approved
+server name before forwarding plugin bytes. The plugin handles TLS and certificate
+verification. Ash relies on the host proxy or tunnel for the final destination behind
+that route. It cannot inspect the final IP there. There is no additional DNS service
+or plugin setting. Shell network rules remain unchanged.
+
 ### Optional upstream gateway
 
 An [Exec Server](../exec-server/src/main.rs) operator can append
@@ -117,9 +141,9 @@ settings. They do not add shell configuration keys or alter existing shell appro
   This is a method filter. A server can still implement side effects on a GET.
 
 The listener uses one ephemeral IPv4 loopback port for all four protocols.
-Each HTTP request gets its own upstream connection. The proxy checks every DNS result and
-dials only those checked addresses. A DNS hostname cannot authorize a private address by
-changing its resolution. Localhost may resolve to loopback with explicit authorization.
+Each HTTP request gets its own upstream connection. Direct connections and explicit
+execution gateways use only checked addresses. Sandboxed MCP HTTPS can also use
+the host routes described above. Localhost may resolve to loopback with explicit authorization.
 IP denials and reviews cover mapped IPv4 and the well-known NAT64 prefix. A hostname grant
 cannot satisfy a separate IP review unless the hostname itself underwent mandatory review.
 Approvals are serialized within an execution. Dropping the proxy cancels pending reviews,
@@ -149,7 +173,7 @@ drop events without blocking authorization.
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Listener and policy lifetime | Codex supports configurable listeners and policy reload. Ash freezes the listener and policy per execution to keep approvals tied to the reviewed revision. Cancel the execution to revoke active tunnels.                                                                                                                                 |
 | Protocols                    | Ash exposes `http`, `ws`, `https_connect` and `socks5_tcp`. Its sandbox permits one TCP endpoint. UDP association would require a datagram relay and packet-level authorization. Transparent TCP would require OS-enforced redirection and original destination metadata. Unix socket forwarding would also need filesystem authorization. |
-| Upstream                     | Codex can discover proxies from the environment. Ash requires an explicit gateway and checks addresses on the execution host. Automatic discovery, proxy authentication and remote DNS are unavailable.                                                                                                                                    |
+| Upstream                     | Codex can discover proxies from the environment. Ash discovers host routes for sandboxed MCP HTTPS. Managed commands use an explicit gateway when configured. Both Ash paths check destination IPs on the execution host.                                                                                                                  |
 | Child environment            | [ProxyEnvironment](../network-proxy/src/environment.rs) resets inherited proxy aliases and bypass lists, enables Node and Electron proxy support and supplies HTTP, WebSocket and SOCKS routes. Direct clients also get package-manager and Docker variables. Ash keeps bypass lists empty.                                                |
 | macOS                        | MXC Seatbelt shares the proxy's loopback address. The child receives tool-specific proxy URLs. A private port alone cannot prove the connecting process belongs to an execution.                                                                                                                                                           |
 | Linux and WSL                | The sandbox may remap the host listener to a gateway. Only standard URL variables understood by the backend cross that boundary. Tool-specific host URLs are removed. Linux isolation depends on Bubblewrap, slirp4netns, util-linux and iptables.                                                                                         |
@@ -184,6 +208,7 @@ just verify ash-execpolicy-rules
 just verify ash-execpolicy
 just verify ash-network-proxy
 just verify ash-network-proxy --features server
+just verify ash-network-proxy --features host-https
 just test ash-exec-server --lib network_approval
 just test ash-exec-server --lib managed_session_read_failure
 just test ash-exec-server --test execution -- network:: rejects_wrong_credential_version_and_incarnation_before_mutation

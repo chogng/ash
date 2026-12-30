@@ -27,6 +27,8 @@ mod config;
 mod decision;
 #[cfg(feature = "server")]
 mod domain_matcher;
+#[cfg(feature = "host-https")]
+mod host_https;
 #[cfg(feature = "server")]
 mod http;
 #[cfg(feature = "server")]

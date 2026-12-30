@@ -13,6 +13,8 @@ use hyper_util::rt::TokioIo;
 use std::io;
 use std::net::SocketAddr;
 use std::str::FromStr;
+use tokio::io::AsyncRead;
+use tokio::io::AsyncWrite;
 use tokio::net::TcpStream;
 use tokio_util::either::Either;
 
@@ -52,48 +54,53 @@ impl TcpUpstreamProxy {
             && !(target.port() == self.0.port()
                 && restriction_ip(target.ip()) == restriction_ip(self.0.ip()))
     }
+}
 
-    async fn tunnel(self, target: SocketAddr) -> io::Result<TokioIo<Upgraded>> {
-        let transport = TcpStream::connect(self.0).await?;
-        let (mut client, driver) = http1::Builder::new()
-            .max_buf_size(32 * 1024)
-            .handshake(TokioIo::new(transport))
+pub(crate) async fn tunnel(
+    transport: impl AsyncRead + AsyncWrite + Unpin + Send + 'static,
+    authority: &str,
+    authorization: Option<&header::HeaderValue>,
+) -> io::Result<TokioIo<Upgraded>> {
+    let (mut client, driver) = http1::Builder::new()
+        .max_buf_size(32 * 1024)
+        .handshake(TokioIo::new(transport))
+        .await
+        .map_err(io::Error::other)?;
+    // The gateway only receives the host-selected authority and its own credentials.
+    let mut request = Request::builder()
+        .method(Method::CONNECT)
+        .uri(authority)
+        .header(header::HOST, authority);
+    if let Some(value) = authorization {
+        request = request.header(header::PROXY_AUTHORIZATION, value);
+    }
+    let request = request
+        .body(Empty::<Bytes>::new())
+        .map_err(io::Error::other)?;
+    let establish = async {
+        let response = client
+            .send_request(request)
             .await
             .map_err(io::Error::other)?;
-        // Keep the original Host and any client headers inside the tunnel. The gateway
-        // sees only the pinned IP and port, so it cannot repeat the hostname lookup.
-        let authority = target.to_string();
-        let request = Request::builder()
-            .method(Method::CONNECT)
-            .uri(&authority)
-            .header(header::HOST, &authority)
-            .body(Empty::<Bytes>::new())
-            .map_err(io::Error::other)?;
-        let establish = async {
-            let response = client
-                .send_request(request)
-                .await
-                .map_err(io::Error::other)?;
-            if !response.status().is_success()
-                || response.headers().contains_key(header::TRANSFER_ENCODING)
-                || response.headers().contains_key(header::UPGRADE)
-                || response
-                    .headers()
-                    .get(header::CONTENT_LENGTH)
-                    .is_some_and(|length| length != "0")
-            {
-                return Err(io::Error::other("upstream proxy rejected CONNECT"));
-            }
-            hyper::upgrade::on(response).await.map_err(io::Error::other)
-        };
-        // Keep the driver in this future. Cancellation or timeout drops the socket even
-        // while the gateway is silent. Upgraded preserves bytes following the response.
-        let (_, stream) = tokio::try_join!(
-            async { driver.with_upgrades().await.map_err(io::Error::other) },
-            establish
-        )?;
-        Ok(TokioIo::new(stream))
-    }
+        if !response.status().is_success()
+            || response.headers().contains_key(header::TRANSFER_ENCODING)
+            || response.headers().contains_key(header::UPGRADE)
+            || response
+                .headers()
+                .get(header::CONTENT_LENGTH)
+                .is_some_and(|length| length != "0")
+        {
+            return Err(io::Error::other("upstream proxy rejected CONNECT"));
+        }
+        hyper::upgrade::on(response).await.map_err(io::Error::other)
+    };
+    // Keep the driver in this future. Cancellation or timeout drops the socket even
+    // while the gateway is silent. Upgraded preserves bytes following the response.
+    let (_, stream) = tokio::try_join!(
+        async { driver.with_upgrades().await.map_err(io::Error::other) },
+        establish
+    )?;
+    Ok(TokioIo::new(stream))
 }
 
 pub(crate) async fn connect(
@@ -107,7 +114,10 @@ pub(crate) async fn connect(
             let target = checked
                 .first()
                 .ok_or_else(|| io::Error::other("missing checked address"))?;
-            proxy.tunnel(*target).await.map(Either::Right)
+            let transport = TcpStream::connect(proxy.0).await?;
+            tunnel(transport, &target.to_string(), None)
+                .await
+                .map(Either::Right)
         }
     }
 }

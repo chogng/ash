@@ -11,6 +11,17 @@ doctest = false
 
 [features]
 default = []
+host-https = [
+    "server",
+    "dep:ash-http-client",
+    "dep:getifs",
+    "dep:rustls",
+    "dep:socket2",
+    "dep:tower-service",
+    "hyper-util/client-legacy",
+    "hyper-util/client-proxy",
+    "hyper-util/client-proxy-system",
+]
 server = [
     "dep:base64",
     "dep:bytes",
@@ -25,6 +36,11 @@ server = [
 ]
 
 [dependencies]
+ash-http-client = { workspace = true, optional = true }
+getifs = { workspace = true, optional = true }
+rustls = { workspace = true, optional = true }
+socket2 = { workspace = true, features = ["all"], optional = true }
+tower-service = { workspace = true, optional = true }
 network-policy-types.workspace = true
 base64 = { workspace = true, optional = true }
 bytes = { workspace = true, optional = true }
