@@ -33,6 +33,7 @@
 }
 
 .stanza-editor .view-lines {
+	contain: layout style;
 	position: absolute;
 	left: var(--stanza-editor-gutter-width);
 	right: 0;

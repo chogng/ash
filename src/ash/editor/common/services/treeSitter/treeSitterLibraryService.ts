@@ -30,7 +30,7 @@ export interface TreeSitterSyntaxSession extends IDisposable {
 export interface ITreeSitterLibraryService {
 	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
-	supportsLanguage(languageId: string): boolean;
+	supportsLanguage(languageId: string, snapshot?: boolean): boolean;
 	createSession(model: TextModel): TreeSitterSyntaxSession;
 }
 

@@ -144,6 +144,24 @@ test('Stanza text model service shares one model and preserves edits across pane
 	assert.throws(() => second.model.getText(), /disposed/);
 });
 
+test('only supplied read-only text opts into snapshot syntax on model creation', async () => {
+	using languages = new LanguageService();
+	using language = languages.registerLanguage({ id: 'demo' });
+	using features = new LanguageFeaturesService();
+	const sessions = new Map<string, boolean>();
+	using models = uriIdentityServices.createInstance(BrowserTextModelService, new BrowserTextResourceStore(new TestTextFileService('disk')), {
+		languageService: languages, languageFeaturesService: features,
+		createSyntaxSession: (model, snapshot) => { sessions.set(model.uri.path, snapshot); return undefined; },
+	});
+	const signal = new AbortController().signal;
+	using snapshot = await models.acquire({ resource: URI.parse('snapshot:/review.demo'), languageId: 'demo', readOnly: true, initialText: '' }, signal);
+	using live = await models.acquire({ resource: URI.file('/live.demo'), languageId: 'demo', readOnly: true }, signal);
+	using writable = await models.acquire({ resource: URI.file('/editable.demo'), languageId: 'demo', initialText: 'editable' }, signal);
+	assert.equal(sessions.get(snapshot.resource.path), true);
+	assert.equal(sessions.get(live.resource.path), false);
+	assert.equal(sessions.get(writable.resource.path), false);
+});
+
 test('file model acquisition waits for lexical presentation and cancellation releases only its own reference', async () => {
 	using languages = new LanguageService();
 	using language = languages.registerLanguage({ id: 'demo' });

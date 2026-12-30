@@ -208,17 +208,26 @@ export class ViewPartRows extends Disposable {
 }
 
 function reconcileChildren(parent: HTMLElement, ordered: readonly HTMLElement[]): void {
-	const retained = new Set<Node>(ordered);
-	for (const child of [...parent.childNodes]) {
-		if (!retained.has(child)) child.remove();
+	// Virtual rows retain their order across scrolls. Drop the old prefix
+	// before inserting new rows so a one-line scroll never moves retained DOM.
+	const first = ordered.find(row => row.parentNode === parent);
+	if (!first) {
+		parent.replaceChildren(...ordered);
+		return;
 	}
-	let next = parent.firstChild;
+	while (parent.firstChild !== first) parent.firstChild!.remove();
+	let next: ChildNode | null = first;
 	for (const child of ordered) {
 		if (child === next) {
 			next = next.nextSibling;
 		} else {
 			parent.insertBefore(child, next);
 		}
+	}
+	while (next) {
+		const stale = next;
+		next = next.nextSibling;
+		stale.remove();
 	}
 }
 

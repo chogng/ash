@@ -42,7 +42,7 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 	private styledRows = new WeakMap<readonly RelativeToken[], { line: number; length: number; language: string; tokens: readonly LanguageToken[]; }>();
 	private readonly accurate = new Set<number>();
 	private readonly previousLine = (line: number) => this.accurate.has(line - 1) ? this.rows.get(line - 1) : undefined;
-	private readonly styles = new Map<string, TreeSitterTokenStyle | undefined>();
+	private readonly styles = new Map<string, Map<string, Pick<LanguageToken, 'tokenType' | 'modifiers' | 'presentation'> | undefined>>();
 	private visible: readonly LineRange[] = [new LineRange(1, 2)];
 	private pending: Promise<void> = Promise.resolve();
 	private controller: CancellationTokenSource | undefined;
@@ -66,6 +66,7 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		private readonly resolveStyle: (capture: string, language: string) => TreeSitterTokenStyle | undefined,
 		private readonly measure?: (sample: TreeSitterTokenizationMeasure) => void,
 		onContentChange: Event<TextModelChange> = model.onDidChangeContent,
+		private readonly snapshot = false,
 	) {
 		super();
 		this.eol = model.getEOL();
@@ -273,14 +274,30 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		const modelLanguage = this.model.getLanguageId();
 		const cached = this.styledRows.get(row);
 		if (cached?.line === line && cached.length === length && cached.language === modelLanguage) return cached.tokens;
-		const tokens = row.flatMap(token => {
+		const tokens: LanguageToken[] = [];
+		for (const token of row) {
+			if (token.start >= length) continue;
 			const language = token.languageId ?? modelLanguage;
-			const key = JSON.stringify([token.name, language]);
-			if (!this.styles.has(key)) this.styles.set(key, this.resolveStyle(token.name, language));
-			const style = this.styles.get(key); if ((!style && !token.languageId) || token.start >= length) return [];
-			const { tokenType, modifiers, ...presentation } = style ?? { tokenType: 'source' };
-			return [{ range: new Range(line, token.start + 1, line, Math.min(length, token.end) + 1), tokenType, languageId: token.languageId, modifiers: modifiers ?? [], presentation }];
-		});
+			let styles = this.styles.get(language);
+			if (!styles) this.styles.set(language, styles = new Map());
+			if (!styles.has(token.name)) {
+				const resolved = this.resolveStyle(token.name, language);
+				if (resolved) {
+					const { tokenType, modifiers, ...presentation } = resolved;
+					if (presentation.fontStyle) presentation.fontStyle = Object.freeze([...presentation.fontStyle]);
+					styles.set(token.name, { tokenType, modifiers: modifiers ?? [], presentation: Object.freeze(presentation) });
+				} else {
+					styles.set(token.name, undefined);
+				}
+			}
+			const style = styles.get(token.name);
+			if (!style && !token.languageId) continue;
+			tokens.push({
+				range: new Range(line, token.start + 1, line, Math.min(length, token.end) + 1),
+				tokenType: style?.tokenType ?? 'source', languageId: token.languageId,
+				modifiers: style?.modifiers ?? [], presentation: style?.presentation ?? {},
+			});
+		}
 		// Most visible code rows have few tokens and are revisited by both
 		// layout and painting. Bound retained styles even on a long scroll.
 		if (++this.recentStyledRows > 512) {
@@ -364,6 +381,13 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 	}
 	private coversCurrentViewport(): boolean {
 		const covered = this.controller && !this.controller.token.isCancellationRequested ? this.requestedRanges : this.coveredRanges.ranges;
+		if (this.snapshot && this.execution === 'rust' && this.visible.length === 1) {
+			// Ask for another batch while the current frame is still fully colored.
+			const range = this.visible[0]!;
+			const start = Math.max(1, range.startLineNumber - 20);
+			const end = Math.min(this.model.getLineCount() + 1, range.endLineNumberExclusive + 20);
+			return covered.some(r => r.startLineNumber <= start && r.endLineNumberExclusive >= end);
+		}
 		return this.visible.every(range => covered.some(requested => requested.containsRange(range)));
 	}
 	private queueRefresh(immediate = false): void {
@@ -380,10 +404,11 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		this.cancelBackground();
 		const lineCount = this.model.getLineCount();
 		const viewport = new LineRangeSet();
+		const batch = this.snapshot && this.execution === 'rust' && this.visible.length === 1;
 		for (const range of this.visible) {
 			viewport.addRange(new LineRange(
-				Math.max(1, Math.min(lineCount, range.startLineNumber)),
-				Math.max(2, Math.min(lineCount + 1, range.endLineNumberExclusive)),
+				Math.max(1, Math.min(lineCount, range.startLineNumber - (batch ? 64 : 0))),
+				Math.max(2, Math.min(lineCount + 1, range.endLineNumberExclusive + (batch ? 64 : 0))),
 			));
 		}
 		const missing = viewport.ranges.flatMap(range => this.coveredRanges.subtractFrom(range).ranges);
@@ -412,7 +437,7 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 			this.applyBracketCoverage(viewport, result.brackets ?? []);
 			const appliedAt = performance.now(), applyMs = appliedAt - applyStart;
 			for (const sample of result.measures) this.measure?.(sample.operation === 'query' ? { ...sample, applyMs, appliedAt, version } : sample);
-			if (this.execution === 'rust') this.prefetch.schedule();
+			if (!batch && this.execution === 'rust') this.prefetch.schedule();
 			this.changeEmitter.fire(ranges.map(range => ({ fromLineNumber: range.startLineNumber, toLineNumber: range.endLineNumber })));
 		}, error => {
 			if (controller.token.isCancellationRequested || this.isDisposed) { stale(); return; }

@@ -84,6 +84,8 @@ export interface ISyntaxTreeTextModelPart extends IDisposable {
 }
 
 export interface TextModelSyntaxSession {
+	/** Read-only source whose viewport can be prepared ahead of scrolling. */
+	readonly snapshot?: boolean;
 	readonly session: TreeSitterSyntaxSession;
 	readonly resolveStyle: (capture: string, language: string) => TreeSitterTokenStyle | undefined;
 	readonly measure?: (sample: TreeSitterTokenizationMeasure) => void;

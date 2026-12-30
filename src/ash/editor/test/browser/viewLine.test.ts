@@ -28,6 +28,31 @@ test('ViewLine clips spanning inline decorations to each visible row', () => {
 	}
 });
 
+test('fresh virtual rows share syntax styles without sharing text, decoration classes or columns', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const host = dom.window.document.body;
+		using configuration = createTestConfiguration(host, { renderWhitespace: 'none' });
+		const options = new ViewLineOptions(configuration, ColorScheme.Dark);
+		const syntaxPresentation = Object.freeze({ foreground: '#123456' });
+		const token = { startColumn: 1, endColumn: 3, syntaxPresentation };
+		const first = new ViewLine(host, 0, options, 4);
+		const second = new ViewLine(host, 1, options, 4);
+		first.renderLine('a😊x', [token], 0, [new InlineDecoration(new Range(1, 2, 1, 4), 'change', InlineDecorationType.Regular)]);
+		second.renderLine('abcd', [token], 0, [], 2);
+		const marked = first.getDomNode().querySelector<HTMLElement>('.change')!;
+		const plain = second.getDomNode().querySelector<HTMLElement>('.stanza-editor-token')!;
+		assert.equal(marked.textContent, '😊');
+		assert.equal(plain.textContent, 'bc');
+		assert.equal(plain.classList.contains('change'), false);
+		assert.equal(plain.style.getPropertyValue('--ash-editor-token-foreground'), '#123456');
+		assert.equal(first.getColumnOfNodeOffset(marked, 2), 4);
+		assert.equal(second.getColumnOfNodeOffset(plain, 1), 3);
+	} finally {
+		dom.window.close();
+	}
+});
+
 test('ViewLine owns rendering, character mapping, geometry, and width state', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using configuration = createTestConfiguration(dom.window.document.body, { renderWhitespace: 'none' });
@@ -206,6 +231,27 @@ test('Plain ASCII widths reuse measured font advances and reset eligibility with
 		line.renderLine('plain', []);
 		assert.equal(line.getWidth(null), 91);
 		assert.equal(reads, 2);
+	} finally {
+		dom.window.close();
+	}
+});
+
+test('leading tabs use the character mapping only with matching editor tab stops', () => {
+	const dom = new JSDOM('<!doctype html><body><div class="stanza-editor" style="tab-size:4"></div></body>');
+	try {
+		const host = dom.window.document.querySelector<HTMLElement>('.stanza-editor')!;
+		using configuration = createTestConfiguration(host);
+		const options = new ViewLineOptions(configuration, ColorScheme.Dark);
+		const line = new ViewLine(host, 0, options, 4);
+		host.append(line.getDomNode());
+		line.renderLine('\t\treturn', []);
+		assert.ok(line.getWidthIsFast());
+		assert.equal(line.getWidth(null), 14 * options.spaceWidth);
+		line.renderLine('a\tb', []);
+		assert.equal(line.getWidthIsFast(), false);
+		host.style.tabSize = '2';
+		line.renderLine('\treturn', []);
+		assert.equal(line.getWidthIsFast(), false);
 	} finally {
 		dom.window.close();
 	}

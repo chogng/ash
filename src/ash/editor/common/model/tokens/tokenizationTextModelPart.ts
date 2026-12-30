@@ -67,7 +67,7 @@ export class TokenizationTextModelPart extends Disposable implements ITokenizati
 			? this._register(new Emitter<TextModelChange>()) : undefined;
 		this.createSyntaxTokenBackend = options.createSyntaxTokenBackend ?? (options.createSyntaxSession ? model => {
 			const source = options.createSyntaxSession!(model);
-			return source ? new TreeSitterSyntaxTokenBackend(model, source.session, source.resolveStyle, source.measure, syntaxEdits?.event) : undefined;
+			return source ? new TreeSitterSyntaxTokenBackend(model, source.session, source.resolveStyle, source.measure, syntaxEdits?.event, source.snapshot) : undefined;
 		} : undefined);
 		this.tokenStore = this._register(createLanguageTokenStore(textModel));
 		this.coordinator = this._register(new LanguageRequestCoordinator(textModel, () => createSyntaxWorker(this.syntaxProviderRegistry, options.syntaxService ?? {}, this.languageIdCodec, textModel)));

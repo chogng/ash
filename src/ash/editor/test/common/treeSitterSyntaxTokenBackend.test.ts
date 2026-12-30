@@ -244,6 +244,51 @@ test('whole-document bracket reads do not expand the syntax viewport', async () 
 	assert.deepEqual(requests[1], { ranges: [{ startLineNumber: 50, endLineNumber: 50 }] });
 });
 
+test('native snapshots keep a bounded syntax window ahead of scrolling and discard obsolete jumps', async () => {
+	using model = new TextModel('abc\n'.repeat(5_000));
+	const requests: { startLineNumber: number; endLineNumber: number; }[][] = [];
+	const jumped = new DeferredPromise<CancellationToken>();
+	const resume = new DeferredPromise<void>();
+	using backend = new TreeSitterSyntaxTokenBackend(model, {
+		execution: 'rust', update() { }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
+		async request(operation, data, token) {
+			assert.equal(operation, 'highlight');
+			const { ranges } = data as { ranges: { startLineNumber: number; endLineNumber: number; }[]; };
+			requests.push(ranges);
+			if (requests.length === 3) {
+				await jumped.complete(token);
+				await resume.p;
+			}
+			const rows = ranges.flatMap(range => Array.from({ length: range.endLineNumber - range.startLineNumber + 1 }, (_, index) => ({
+				row: range.startLineNumber - 1 + index, tokens: [{ start: 0, end: 3, name: 'keyword' }],
+			})));
+			return { revision: model.version, measures: [], rows };
+		},
+	}, tokenType => ({ tokenType, foreground: '#ff0000' }), undefined, undefined, true);
+	const show = async (start: number) => {
+		backend.setVisibleLines([{ startLineNumber: start, endLineNumber: start + 39 }]);
+		await backend.whenReady(CancellationToken.None);
+	};
+	await show(1);
+	await show(18);
+	assert.equal(requests.length, 1);
+	assert.ok(backend.hasAccurateTokensForLine(57));
+	await show(49);
+	assert.equal(requests.length, 2);
+	assert.equal(requests[1]![0]!.startLineNumber, requests[0]![0]!.endLineNumber + 1);
+	assert.ok(requests[1]![0]!.endLineNumber < 200);
+	assert.equal(backend.getLanguageTokens(88)[0]!.range.startLineNumber, 88);
+	backend.setVisibleLines([{ startLineNumber: 1100, endLineNumber: 1140 }]);
+	const cancelled = await jumped.p;
+	await show(4_961);
+	assert.ok(cancelled.isCancellationRequested);
+	await resume.complete();
+	await Promise.resolve();
+	assert.ok(backend.hasAccurateTokensForLine(5_000));
+	assert.equal(backend.hasAccurateTokensForLine(1100), false);
+	assert.equal(requests.at(-1)![0]!.endLineNumber, model.getLineCount());
+});
+
 test('visible syntax is ready before nearby work and a new viewport preempts prefetch', async () => {
 	using model = new TextModel('x\n'.repeat(400));
 	const calls: number[][] = [];

@@ -60,8 +60,12 @@ export class TreeSitterLibraryService extends Disposable implements ITreeSitterL
 		this.changed.fire();
 	}
 
-	supportsLanguage(languageId: string): boolean {
+	supportsLanguage(languageId: string, snapshot = false): boolean {
 		const builtin = syntaxLanguageForEditorLanguage(languageId);
+		// The Desktop syntax service links these review grammars even without
+		// their editor packages. Use the shared tree for viewport queries only
+		// on supplied read-only snapshots. Installed grammars still take precedence.
+		if (snapshot && !isWeb && this.syntax.isAvailable && (builtin === 'rust' || builtin === 'typescript' || builtin === 'typescriptreact')) return true;
 		return this.extensionGrammars.has(builtin ?? languageId) || builtin !== undefined && bundledEditorSyntaxLanguages.has(builtin) && (isWeb || this.syntax.isAvailable);
 	}
 	private async loadViewport() {
@@ -175,12 +179,12 @@ function decodeResult(value: unknown, model: TextModel): TreeSitterSyntaxResult 
 
 let nextTelemetrySession = 0;
 
-export function createTreeSitterSyntaxSession(model: TextModel, configuration: IConfigurationService, library: ITreeSitterLibraryService, themes: IThemeService): TextModelSyntaxSession | undefined {
-	if (!library.supportsLanguage(model.getLanguageId())) return undefined;
+export function createTreeSitterSyntaxSession(model: TextModel, configuration: IConfigurationService, library: ITreeSitterLibraryService, themes: IThemeService, snapshot = false): TextModelSyntaxSession | undefined {
+	if (!library.supportsLanguage(model.getLanguageId(), snapshot)) return undefined;
 	const session = library.createSession(model);
 	const sessionId = ++nextTelemetrySession;
 	return {
-		session, resolveStyle: (capture, language) => {
+		session, snapshot, resolveStyle: (capture, language) => {
 			const [tokenType, ...modifiers] = capture.split('.');
 			const theme = themes.getColorTheme();
 			const metadata = theme.getTokenStyleMetadata(tokenType!, modifiers, language);

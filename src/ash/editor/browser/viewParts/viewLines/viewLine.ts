@@ -15,6 +15,7 @@ import { Range } from '../../../common/core/range.js';
 interface MonospaceMetrics {
 	readonly spaceWidth: number;
 	readonly requiresNormalWeight: boolean;
+	readonly indentedWithTabs: boolean;
 }
 
 // The built-in bracket palette in editor.css changes only foreground color.
@@ -154,7 +155,9 @@ class RenderedViewLine {
 		private readonly textElement: HTMLSpanElement,
 		readonly tabSize: number,
 	) {
-		this.characterMapping = projectStanzaSemanticTokenLine(this.textElement, '', [], this.tabSize);
+		// Newly virtualized lines are rendered before insertion. Avoid building
+		// and immediately discarding an empty DOM subtree for every row.
+		this.characterMapping = new CharacterMapping(1, 1, [0, 0]);
 	}
 
 	get canReadWidthWithoutLayout(): boolean {
@@ -165,13 +168,13 @@ class RenderedViewLine {
 		if (!this.monospaceMetrics) {
 			return false;
 		}
-		if (!this.monospaceMetrics.requiresNormalWeight) {
-			return true;
-		}
+		const { requiresNormalWeight, indentedWithTabs } = this.monospaceMetrics;
+		if (!requiresNormalWeight && !indentedWithTabs) return true;
 		// Neutral token styles reset weight to normal. The editor stamps its
 		// normalized font declaration, so no computed-style/layout read is needed.
-		const weight = (this.domNode.domNode.closest('.stanza-editor') as HTMLElement | null)?.style.fontWeight;
-		return weight === 'normal' || weight === '400';
+		const style = this.domNode.domNode.closest<HTMLElement>('.stanza-editor')?.style;
+		if (indentedWithTabs && style?.tabSize !== String(this.tabSize)) return false;
+		return !requiresNormalWeight || style?.fontWeight === 'normal' || style?.fontWeight === '400';
 	}
 
 	get canCheckMonospaceAssumptions(): boolean {
@@ -195,10 +198,10 @@ class RenderedViewLine {
 		// Retained inputs keep their eligibility with the width cache. Arbitrary
 		// decorations, font styles and non-basic text still require DOM advances.
 		this.monospaceMetrics = this.useMonospaceMeasurement && options.useMonospaceOptimizations && options.fontLigatures === EditorFontLigatures.OFF
-			&& /^[\x20-\x7e]*$/u.test(text) && inlineDecorations.every(preservesMonospaceWidth)
+			&& /^\t*[\x20-\x7e]*$/u.test(text) && inlineDecorations.every(preservesMonospaceWidth)
 			&& tokens.every(token => !token.modifiers?.length && !token.syntaxPresentation?.fontStyle?.length)
 			&& (stopRenderingLineAfter < 0 || text.length <= stopRenderingLineAfter)
-			? { spaceWidth: options.spaceWidth, requiresNormalWeight: tokens.some(token => token.syntaxPresentation?.fontStyle !== undefined) } : undefined;
+			? { spaceWidth: options.spaceWidth, indentedWithTabs: text.startsWith('\t'), requiresNormalWeight: tokens.some(token => token.syntaxPresentation?.fontStyle !== undefined) } : undefined;
 		this.shouldUpdateWidth = false;
 		return changed;
 	}
@@ -242,7 +245,9 @@ class RenderedViewLine {
 	getWidth(context: DomReadingContext | null): number {
 		if (this.cachedWidth !== undefined) return this.cachedWidth;
 		if (this.canUseMonospaceMetrics) {
-			this.cachedWidth = this.wrappedTextIndentWidth + this.renderedText.length * this.monospaceMetrics!.spaceWidth;
+			// The character map includes leading tabs expanded at the editor's tab stops.
+			const columns = this.characterMapping.getHorizontalOffset(this.renderedText.length + 1);
+			this.cachedWidth = this.wrappedTextIndentWidth + columns * this.monospaceMetrics!.spaceWidth;
 			return this.cachedWidth;
 		}
 		const width = context
@@ -393,7 +398,10 @@ export function projectStanzaSemanticTokenLine(
 	const old = sameTokens ? previous.segments : undefined;
 	const reuse = segments && old && old.boundaries.length === boundaries.length
 		&& boundaries.every((value, index) => value === old.boundaries[index]) ? old : undefined;
-	const characterMapping = new CharacterMapping(visibleText.length + 1, Math.max(1, boundaries.length - 1));
+	// With no tabs every UTF-16 offset is its own horizontal offset. The
+	// span boundaries already encode the complete column mapping.
+	const direct = visibleText.length > 0 && !visibleText.includes('\t') && !lineDecorations.some(d => d.type === InlineDecorationType.WidthOnly);
+	const characterMapping = new CharacterMapping(visibleText.length + 1, Math.max(1, boundaries.length - 1), direct ? boundaries : undefined);
 	let visibleColumn = 0;
 	if (visibleText.length === 0) {
 		const appendDecorations = (type: InlineDecorationType.Before | InlineDecorationType.After) => {
@@ -417,11 +425,13 @@ export function projectStanzaSemanticTokenLine(
 	for (let index = 0; index + 1 < boundaries.length; index += 1) {
 		const startColumn = boundaries[index]!;
 		const endColumn = boundaries[index + 1]!;
-		for (let offset = startColumn; offset < endColumn; offset += 1) {
-			characterMapping.setColumnInfo(offset + 1, index, offset - startColumn, visibleColumn);
-			visibleColumn += visibleText.charCodeAt(offset) === 9 ? tabSize - visibleColumn % tabSize : 1;
+		if (!direct) {
+			for (let offset = startColumn; offset < endColumn; offset += 1) {
+				characterMapping.setColumnInfo(offset + 1, index, offset - startColumn, visibleColumn);
+				visibleColumn += visibleText.charCodeAt(offset) === 9 ? tabSize - visibleColumn % tabSize : 1;
+			}
+			if (endColumn === visibleText.length) characterMapping.setColumnInfo(visibleText.length + 1, index, endColumn - startColumn, visibleColumn);
 		}
-		if (endColumn === visibleText.length) characterMapping.setColumnInfo(visibleText.length + 1, index, endColumn - startColumn, visibleColumn);
 		if (patchText) {
 			const node = patchText[index]!;
 			const text = visibleText.slice(startColumn, endColumn);
@@ -439,16 +449,16 @@ export function projectStanzaSemanticTokenLine(
 		const decorations = lineDecorations.filter(decoration => decoration.type !== InlineDecorationType.WidthOnly && decoration.range.startColumn - 1 <= startColumn && decoration.range.endColumn - 1 >= endColumn);
 		if (decorations.length) segments?.decorated.add(index);
 		else if (reuse && !reuse.decorated.has(index)) continue;
-		const tokenElement = h(ownerDocument, 'span');
-		if (token || decorations.length > 0) tokenElement.className = 'stanza-editor-token';
-		if (token?.presentation) tokenElement.classList.add(token.presentation);
+		const tokenElement = token?.syntaxPresentation
+			? createStyledSpan(ownerDocument, token.syntaxPresentation) : h(ownerDocument, 'span');
+		if (token || decorations.length > 0) tokenElement.className = token?.presentation
+			? `stanza-editor-token ${token.presentation}` : 'stanza-editor-token';
 		for (const modifier of token?.modifiers ?? []) tokenElement.classList.add(modifier);
 		if (token?.semanticType) {
 			tokenElement.dataset.ashSemanticType = token.semanticType;
 			tokenElement.dataset.ashSemanticModifiers = token.semanticModifiers?.join(' ') ?? '';
 			if (token.semanticLanguage) tokenElement.dataset.ashSemanticLanguage = token.semanticLanguage;
 		}
-		if (token?.syntaxPresentation) applySyntaxPresentation(tokenElement, token.syntaxPresentation);
 		for (const decoration of decorations) tokenElement.classList.add(...decoration.inlineClassName.split(/\s+/u).filter(Boolean));
 		tokenElement.textContent = visibleText.slice(startColumn, endColumn);
 		const fixedWidth = decorations.find(decoration => decoration.widthInEm !== undefined)?.widthInEm;
@@ -521,7 +531,15 @@ function validateModifiers(modifiers: readonly SemanticTokenModifier[] | undefin
 	}
 }
 
-function applySyntaxPresentation(element: HTMLElement, presentation: NonNullable<LanguageToken['presentation']>): void {
+// Native grammar captures share one immutable presentation per theme and
+// token type. Clone its parsed inline style without retaining source rows.
+const styledSpans = new WeakMap<Document, WeakMap<NonNullable<LanguageToken['presentation']>, HTMLSpanElement>>();
+
+function createStyledSpan(document: Document, presentation: NonNullable<LanguageToken['presentation']>): HTMLSpanElement {
+	let templates = styledSpans.get(document);
+	const template = templates?.get(presentation);
+	if (template) return template.cloneNode(false) as HTMLSpanElement;
+	const element = h(document, 'span');
 	if (presentation.foreground !== undefined) {
 		element.style.setProperty('--ash-editor-token-foreground', presentation.foreground);
 	}
@@ -532,4 +550,9 @@ function applySyntaxPresentation(element: HTMLElement, presentation: NonNullable
 	}
 	const decorations = presentation.fontStyle?.filter(style => style === 'underline' || style === 'strikethrough').map(style => style === 'strikethrough' ? 'line-through' : style) ?? [];
 	if (presentation.fontStyle !== undefined) element.style.textDecorationLine = decorations.length ? decorations.join(' ') : 'none';
+	if (Object.isFrozen(presentation) && (!presentation.fontStyle || Object.isFrozen(presentation.fontStyle))) {
+		if (!templates) styledSpans.set(document, templates = new WeakMap());
+		templates.set(presentation, element.cloneNode(false) as HTMLSpanElement);
+	}
+	return element;
 }

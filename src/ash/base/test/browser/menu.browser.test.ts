@@ -596,6 +596,25 @@ suite('Menu browser behavior', () => {
 		await expect(browser.page.locator('#outside')).toBeFocused();
 	});
 
+	test('Alt wheel consumed by the editor preserves focus on modifier release', async () => {
+		await open('menubar');
+		const outside = browser.page.locator('#outside');
+		await outside.focus();
+		await outside.hover();
+		await outside.evaluate(element => element.addEventListener('wheel', event => {
+			event.preventDefault();
+			event.stopPropagation();
+			element.setAttribute('data-alt-wheel', String((event as WheelEvent).altKey));
+		}, { once: true, passive: false }));
+		await browser.page.keyboard.down('Alt');
+		await browser.page.mouse.wheel(0, 120);
+		await expect(outside).toHaveAttribute('data-alt-wheel', 'true');
+		await browser.page.keyboard.up('Alt');
+		await expect(outside).toBeFocused();
+		await browser.page.keyboard.press('Alt');
+		await expect(browser.page.getByRole('menuitem', { name: 'File', exact: true })).toBeFocused();
+	});
+
 	test('bare Alt including repeated keydown toggles menu focus and returns to its origin', async () => {
 		await open('menubar');
 		await browser.page.locator('#outside').focus();

@@ -78,6 +78,9 @@ export class MenuBar extends Disposable {
 			queueMicrotask(() => { if (!this.isDisposed) this.updateFocus(); });
 		}, true));
 		this._register(addDisposableListener(document, 'pointerdown', () => { this.altOnly = false; }, true));
+		// An Alt-modified wheel gesture (for example fast editor scrolling)
+		// must not transfer focus to the menu when the modifier is released.
+		this._register(addDisposableListener(keyObserver, 'wheel', () => { this.altOnly = false; }, { capture: true, passive: true }));
 		this._register(addDisposableListener(document, 'keydown', event => this.onKeyDown(event), true));
 		this._register(addDisposableListener(document, 'keyup', event => {
 			if (event.key === 'Alt') {

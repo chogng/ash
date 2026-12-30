@@ -1,4 +1,4 @@
-import type { TextModelTokenizationOptions as TokenizationTextModelPartOptions } from '../../../../editor/common/tokenizationTextModelPart.js';
+import type { TextModelSyntaxSession, TextModelTokenizationOptions as TokenizationTextModelPartOptions } from '../../../../editor/common/tokenizationTextModelPart.js';
 import type { ILanguageConfigurationService } from '../../../../editor/common/languages/languageConfigurationRegistry.js';
 import { CancellationTokenSource, throwIfCancelled } from '../../../../base/common/cancellation.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
@@ -124,7 +124,7 @@ function acquireTextKernel() {
 export interface BrowserTextModelServiceOptions {
 	readonly useRustTextBuffer?: () => boolean;
 	readonly createSyntaxTokenBackend?: TokenizationTextModelPartOptions['createSyntaxTokenBackend'];
-	readonly createSyntaxSession?: TokenizationTextModelPartOptions['createSyntaxSession'];
+	readonly createSyntaxSession?: (model: TextModel, snapshot: boolean) => TextModelSyntaxSession | undefined;
 	readonly onDidChangeSyntaxBackend?: Event<void>;
 	/** Browser-owned maintenance policy applied to newly acquired text models. */
 	readonly maintenance?: TextModelMaintenanceOptions;
@@ -299,6 +299,8 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 					? this.options.languageService.createByMimeType(input.contentType)
 					: this.options.languageService.createByFilepathOrFirstLine(resource, firstLine(content.text))
 			: undefined;
+		const snapshot = input.readOnly === true && input.initialText !== undefined;
+		const createSyntaxSession = this.options.createSyntaxSession;
 		const model = new TextModel(modelText(content), {
 			...(textKernel ? { textKernel } : {}),
 			resource,
@@ -308,7 +310,7 @@ export class BrowserTextModelService extends Disposable implements IFileTextMode
 			...(this.options.languageService && this.options.languageFeaturesService ? {
 				tokenization: {
 					createSyntaxTokenBackend: this.options.createSyntaxTokenBackend,
-					createSyntaxSession: this.options.createSyntaxSession,
+					createSyntaxSession: createSyntaxSession && (model => createSyntaxSession(model, snapshot)),
 					onDidChangeSyntaxBackend: this.options.onDidChangeSyntaxBackend,
 					languageIdCodec: this.options.languageService.languageIdCodec,
 					syntaxProviderRegistry: this.options.languageFeaturesService.syntaxProvider,
