@@ -2119,6 +2119,7 @@ test('settingsLayout is the single projection from registered settings to catego
 	assert.equal(findSettingCategory(layout, 'comments.thread.experimental.style'), 'github');
 	assert.equal(findSettingCategory(layout, 'comments.openView'), 'github');
 	assert.equal(findSettingCategory(layout, 'comments.thread.confirmOnCollapse'), 'github');
+	assert.equal(findSettingCategory(layout, 'chat.showVersionPicker'), 'chat-appearance');
 
 	assert.deepEqual(
 		SettingsCategories.map(category => category.id),

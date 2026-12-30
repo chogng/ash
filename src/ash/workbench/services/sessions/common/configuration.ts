@@ -67,6 +67,7 @@ export const SessionsConfiguration = Object.freeze({
 			throw new TypeError(localize('sessions.layoutScope.invalid', 'Choose a Code layout scope.'));
 		},
 		setting: {
+			included: false,
 			valueType: 'select',
 			get title() { return localize('sessions.layoutScope.title', 'Code layout scope'); },
 			get description() { return localize('sessions.layoutScope.description', 'Choose how Code remembers editor tabs and side panel visibility. Workspace sessions can share panel visibility. Reload the window to apply changes.'); },

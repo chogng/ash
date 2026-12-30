@@ -152,7 +152,10 @@ async fn verify_document_control(server: StandaloneMcpServer, application: &'sta
     bind["grant"] = json!(grant);
     assert_eq!(call(bind).await.unwrap()["kind"], "bound");
     let bindings = providers.documents(id.as_str()).unwrap();
-    assert_eq!(bindings.handle("s", "t").as_deref(), handle.as_str());
+    assert_eq!(
+        bindings.handle_for("s", "t", None).as_deref(),
+        handle.as_str()
+    );
     assert_eq!(
         call(json!({"action":"revoke","id":grant})).await.unwrap()["kind"],
         "revoked"
