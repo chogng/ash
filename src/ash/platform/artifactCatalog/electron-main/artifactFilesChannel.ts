@@ -124,13 +124,25 @@ export class ArtifactFilesChannel extends Disposable implements IServerChannel<s
 			throw new Error('Artifact directory unavailable');
 		}
 		if (!this.accepts(context)) throw new Error('Unavailable artifact storage');
-		if (command === 'deleteOwned') {
+		if (command === 'deleteOwned' || command === 'collectBlocks') {
 			const { root, generation } = this.fenceRequest(value);
 			const fence = this.fences.get(extUriBiasedIgnorePathCase.getComparisonKey(root));
 			if (!fence || fence.context !== context || fence.generation !== generation || !isRecord(value) || typeof value.expectedRevision !== 'string') throw new FileRevisionConflictError(root);
 			const manifest = root.joinPathSegment('manifest.json');
-			const read = await this.disk.call<{ revision: string; }>(context, 'readFile', { resource: manifest.toString() }, token);
+			const read = await this.disk.call<{ revision: string; bytes: string; }>(context, 'readFile', { resource: manifest.toString() }, token);
 			if (read.revision !== value.expectedRevision || this.overlap(root) !== fence) throw new FileRevisionConflictError(root);
+			if (command === 'collectBlocks') {
+				// Hold the same queue as the manifest commit. A renderer cannot
+				// collect a live block or outlive the write generation.
+				const content = Buffer.from(read.bytes, 'base64').toString('utf8');
+				if (!Array.isArray(value.hashes) || value.hashes.length > 1024 || JSON.parse(content).schemaVersion !== 4
+					|| !value.hashes.every(key => typeof key === 'string' && /^[a-f0-9]{64}$/.test(key) && !content.includes(key))) throw new FileRevisionConflictError(root);
+				for (const hash of value.hashes) {
+					if (this.overlap(root) !== fence) throw new FileRevisionConflictError(root);
+					await this.disk.call(context, 'delete', { resource: URI.joinPath(root, 'blocks', hash).toString(), missing: 'ignore', mode: 'fileOrEmptyDirectory' }, token);
+				}
+				return undefined as T;
+			}
 			return this.disk.call<T>(context, 'delete', { resource: root.toString(), missing: 'error', mode: 'recursive' }, token);
 		}
 		if (isRecord(value) && typeof value.resource === 'string') {

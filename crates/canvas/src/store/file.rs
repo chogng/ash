@@ -1,6 +1,8 @@
 //! Lossless v2 persistence for resolved Ash documents, including embedded libraries.
 //! Store the ordered object table separately so history can share unchanged layers.
 
+pub(super) mod binary;
+
 use std::collections::HashMap;
 use std::collections::HashSet;
 use std::sync::Arc;

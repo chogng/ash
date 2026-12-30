@@ -70,6 +70,7 @@ export class CanvasEditorInputController extends Disposable {
 	private drawing?: Drawing;
 	private penVertex: { id: string; index: number; } | undefined;
 	private connecting = false;
+	private pointerSequence = 0;
 	public selectionRect: { x: number; y: number; width: number; height: number; } | undefined;
 
 	constructor(private readonly editor: CanvasEditorWidget, private readonly camera: CanvasViewport, private readonly tools?: ICanvasEditorContribution) {
@@ -138,6 +139,43 @@ export class CanvasEditorInputController extends Disposable {
 	private handlePointerDown(event: PointerEvent): void {
 		if (event.defaultPrevented || !event.isPrimary || (event.button !== 0 && event.button !== 1) || this.isGesturing) return;
 		const input = this.input(event);
+		const sequence = ++this.pointerSequence;
+		if (event.button === 0 && this.editor.currentTool === CanvasTool.Select && this.workingCopy.needsPoint(input.world)) {
+			// Capture before awaiting I/O. A quick click can finish before the
+			// curve arrives. Run the same picking, modifiers and drag code.
+			event.preventDefault();
+			const canvas = this.editor.canvasDomNode;
+			let latest: MouseEvent | undefined, release: MouseEvent | undefined, started = false;
+			this.monitor.startMonitoring(canvas, event.pointerId, event.buttons, move => {
+				if (started) this.update(this.input(move));
+				else latest = move;
+			}, end => {
+				canvas.classList.remove('moving');
+				if (!isPointerRelease(end)) return this.cancelGesture();
+				if (started) this.end(this.input(end));
+				else release = end;
+				end.preventDefault();
+			}, event.pointerType);
+			void this.workingCopy.loadBoard({ ...input.world, width: 0, height: 0 }).then(() => {
+				if (this.isDisposed || sequence !== this.pointerSequence) return;
+				if (this.workingCopy.isBusy || this.workingCopy.needsPoint(input.world)) return this.cancelGesture();
+				const action = this.begin(input);
+				if (action === CanvasPointerAction.None || action === CanvasPointerAction.Handled) {
+					this.monitor.stopMonitoring(false);
+					return;
+				}
+				started = true;
+				this.editor.domNode.focus();
+				canvas.classList.toggle('moving', !release && action === CanvasPointerAction.Move);
+				if (latest) this.update(this.input(latest));
+				if (release) this.end(this.input(release));
+			}).catch(error => {
+				if (this.isDisposed || sequence !== this.pointerSequence) return;
+				this.cancelGesture();
+				status(String(error));
+			});
+			return;
+		}
 		const action = this.begin(input);
 		if (action === CanvasPointerAction.None) return;
 		if (action !== CanvasPointerAction.Handled) {
@@ -612,6 +650,7 @@ export class CanvasEditorInputController extends Disposable {
 	}
 
 	public cancelGesture(): void {
+		this.pointerSequence++;
 		this.monitor.stopMonitoring(false);
 		this.editor.canvasDomNode.classList.remove('panning', 'moving');
 		this.penVertex = undefined;

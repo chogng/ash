@@ -596,3 +596,40 @@ fn reopening_a_checkpoint_is_a_new_session_with_independent_history() {
     writer.undo(&writer.version()).unwrap();
     assert!(writer.matches(&original));
 }
+
+#[test]
+fn native_ranges_and_sparse_views_keep_the_original_file_intact() {
+    let mut input = projection(30);
+    let mut duplicate = input["shapes"][0]["children"][0].clone();
+    duplicate["id"] = json!("11223344-1234-4888-9555-123456789011");
+    input["shapes"][0]["children"]
+        .as_array_mut()
+        .unwrap()
+        .push(duplicate);
+    let mut store = Store::open(&input.to_string(), ()).unwrap();
+    let saved = store.checkpoint();
+    let mut bytes = saved.binary(0, 1, Some(DOC), &[]).unwrap();
+    let a = saved.binary(1, 2, None, &[]).unwrap();
+    let b = saved.binary(2, 3, None, &[]).unwrap();
+    bytes.extend(&a);
+    assert!(super::Archive::read(&bytes, false).is_err());
+    let view = super::Archive::read(&bytes, true).unwrap();
+    assert_eq!(view.checkpoint.0.encode(None), FIXTURE);
+    bytes.extend(&b);
+    let full = super::Archive::read(&bytes, false).unwrap();
+    assert!(store.matches(&full.checkpoint));
+    let mut change = input["shapes"][0]["children"][0].clone();
+    change["x"] = json!(10);
+    let write = store
+        .prepare_layers(&store.version(), &json!([change]).to_string(), ())
+        .unwrap();
+    store.commit(write, None).unwrap();
+    let next = store.checkpoint();
+    assert!(!next.unchanged(&saved, 1, 2));
+    assert!(next.unchanged(&saved, 2, 3));
+    for i in [0, 1, 4, 8, 12, 16, bytes.len() - 1] {
+        assert!(super::Archive::read(&bytes[..i], false).is_err());
+    }
+    bytes[0] = 0;
+    assert!(super::Archive::read(&bytes, true).is_err());
+}

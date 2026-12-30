@@ -1,6 +1,118 @@
 # Canvas open, path data and visible drawing
 
-## Native package reads
+## Viewport reads and incremental saves
+
+### File contract
+
+The [v4 package](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasPackage.ts)
+keeps the catalog projection and atomic commit point in `manifest.json`.
+The directory lists lengths and digests for immutable `blocks/<sha256>`.
+Original media stays in `assets/<sha256>`. The reader accepts v1 JSON imports,
+v2 manifests and v3 binary packages. Saving writes v4. No migration runs on open.
+Tool payloads, portable snapshots and recovery backups keep their JSON contract.
+
+The [Rust codec](../../crates/canvas/src/store/file/binary.rs) writes the
+pinned writer root directly. Each ASH4 record group has a 16-byte prefix
+with the magic, total length, control offset and row count (little-endian u32).
+It contains a document header or null, ordered typed rows with a local field
+dictionary, zero padding and aligned little-endian f64 path controls. The
+first group owns the ordered IDs. On read, Rust reconstructs the ownership
+index and immutable layers. The browser still validates a compact JSON
+projection and receives packed controls for rendering. It can reopen the
+already constructed checkpoint. The native save path does not serialize
+the object tree to JSON. Independent slide bodies and nonspatial documents
+use physical chunks up to 512 KiB.
+
+- For 128–32,768 layers on a flat board or inside a single plain frame, the
+  directory indexes runs of up to 64 consecutive leaves in paint order. Each
+  entry holds the first slot, exclusive end and conservative world bounds.
+  Rectangles, ellipses, images and independent paths qualify. The path hull
+  includes off-frame control points, rotation and stroke padding. Text,
+  effects, cross-object dependencies, other containers and automatic layout
+  require a complete graph. Paint order can limit selectivity on interleaved
+  boards. Zooming to fit, structural saves, export, sharing and whole-document
+  commands explicitly load remaining ranges.
+- [Viewport and point queries](../../src/ash/sessions/contrib/canvasEditor/browser/canvasPackageFiles.ts)
+  fetch the header and intersecting ranges, verify lengths and digests, then
+  use the existing Rust scene for exact picking. The renderer overscans by
+  48 CSS pixels. Additional ranges accumulate for this working copy. Expansion
+  can decode the union again but reuses resident block bytes. The model merges
+  newly visible leaves into the working tree and undo/redo roots. Recovery
+  uses the saved revision and original range selection even if the new camera
+  starts elsewhere.
+- Stable leaf edits reuse untouched block references, even outside the loaded
+  ranges. A save writes new immutable blocks before the conditional manifest
+  commit. The directory retains hashes retired by that commit for one generation.
+  After a later successful commit the writer can remove those hashes if absent
+  from both live sets. Managed desktop deletion checks the write generation,
+  exact revision and current manifest inside the file channel. Collection
+  failures do not invalidate an accepted save. This is bounded retirement,
+  not a scan of orphan files left by interrupted writes. Media is excluded.
+  Active undo uses in-memory roots, independent of retired files.
+
+### Paired file-to-board and save results
+
+Run `node test/benchmarks/canvas/run.mjs --package` with the same
+[benchmark modules](../../test/benchmarks/canvas/board.mjs) in a clean
+`abfdf23670` tree and the v4 tree. Each builds its own WASM. On Apple M5
+and Chromium 149.0.7827.55, each revision ran a smoke warmup followed by
+five alternating pairs (AB, BA, AB, BA, AB). Each run discarded one warmup
+and measured nine iterations per view. Tables show the median of the five
+run medians in milliseconds, v3 → v4. Negative changes mean less time.
+
+Center shows 32 of 500 paths before overscan. Fit shows all 500. Media adds
+a PNG and the poster for a three-second 1280×720 WebM. First clears the
+document cache, memory reuses it, and restart creates a new cache and
+reconnects to IndexedDB in the same browser. OS caches stay warm. Read covers
+OPFS, revision hashing, verification, decoding and media reads. In v4 this
+includes construction of the native root. Replace attaches it to the model.
+Ready includes both stages, scene indexing, drawing, forced SVG layout and
+image decoding. Startup, desktop IPC, compositor presentation, idle writes
+and playback are excluded. Outside timing, each sample checks exact snapshot
+bytes for the loaded IDs, coverage against the full scene, empty undo and
+one verified movie read only on demand.
+
+| Fixture | View   | Cache   | Read          | Replace       | Ready         | Ready change |
+| ------- | ------ | ------- | ------------- | ------------- | ------------- | ------------ |
+| paths   | center | first   | 2.380 → 1.475 | 1.570 → 0.090 | 4.765 → 2.200 | -53.8%       |
+| paths   | center | memory  | 0.360 → 0.375 | 0.305 → 0.095 | 1.360 → 1.115 | -18.0%       |
+| paths   | center | restart | 2.310 → 1.460 | 1.580 → 0.090 | 4.660 → 2.130 | -54.3%       |
+| paths   | fit    | first   | 2.230 → 3.295 | 1.505 → 0.265 | 4.920 → 4.705 | -4.4%        |
+| paths   | fit    | memory  | 0.330 → 0.340 | 0.270 → 0.275 | 1.725 → 1.735 | 0.6%         |
+| paths   | fit    | restart | 2.190 → 3.205 | 1.515 → 0.255 | 4.875 → 4.640 | -4.8%        |
+| media   | center | first   | 2.615 → 2.030 | 1.590 → 0.130 | 7.655 → 5.385 | -29.7%       |
+| media   | center | memory  | 0.730 → 0.710 | 0.355 → 0.150 | 4.465 → 4.045 | -9.4%        |
+| media   | center | restart | 2.520 → 2.090 | 1.585 → 0.130 | 7.495 → 5.395 | -28.0%       |
+| media   | fit    | first   | 2.510 → 3.585 | 1.575 → 0.315 | 9.215 → 8.900 | -3.4%        |
+| media   | fit    | memory  | 0.690 → 0.690 | 0.360 → 0.360 | 6.040 → 6.035 | -0.1%        |
+| media   | fit    | restart | 2.575 → 3.595 | 1.570 → 0.320 | 9.300 → 8.965 | -3.6%        |
+
+Center first reads fell from 532,797 to 149,327 bytes for paths and from
+546,434 to 214,707 with media. Fit still reads all ranges. More file accesses
+and native decoding shift time into read, offset by cheaper model replacement.
+The 0.010 ms increase for a warm full board and 0.005 ms decrease with media
+are too small to establish a meaningful difference. WASM grew from 606,843
+to 635,141 bytes (+4.7%), or 235,500 to 246,598 bytes with gzip -9 (+4.7%).
+
+Save starts with a fresh model and empty block directory, then moves path
+275 by one pixel for each subsequent save. The third save includes retirement
+in v4. Timings cover checkpoint or serialization, encoding, hashing, block
+I/O, conditional OPFS manifest write and applicable collection. They exclude
+fixture setup, edits, the desktop lease, media persistence and verification
+of the complete reopened document after each save. Bytes include the manifest.
+The block count excludes it.
+
+| Save        | Time          | Change | Written bytes   | Read bytes    | Blocks written |
+| ----------- | ------------- | ------ | --------------- | ------------- | -------------- |
+| save        | 8.845 → 3.805 | -57.0% | 532797 → 518839 | 0 → 0         | 2 → 9          |
+| incremental | 6.000 → 1.395 | -76.8% | 148797 → 64718  | 384000 → 0    | 1 → 1          |
+| collection  | 5.890 → 1.705 | -71.1% | 148797 → 64718  | 384000 → 1150 | 1 → 1          |
+
+The initial v4 save trades more parallel writes for smaller independent
+ranges. A stable move writes one range without rereading unchanged controls.
+Collection adds a directory reread and removes the first superseded range.
+
+## Earlier v3 package reads
 
 The previous cache sped up repeat parsing but the file service still read and
 hashed the full JSON source and every movie on every open. That cost dominated
@@ -12,7 +124,7 @@ and passes the aligned numeric controls to the existing Rust writer. Contiguous
 controls use one typed view up to the WASM boundary. The transfer into WASM
 and construction of the picking index still take place.
 
-### File contract
+### Earlier v3 file contract
 
 - `manifest.json` names immutable `blocks/<sha256>` by digest and length.
   The [file adapter](../../src/ash/sessions/contrib/canvasEditor/browser/canvasPackageFiles.ts)

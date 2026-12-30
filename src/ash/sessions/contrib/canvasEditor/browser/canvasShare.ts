@@ -51,7 +51,7 @@ export function createCanvasShareSource(document: CanvasWorkingCopy, active: () 
 		canRender: () => layout === 'presentation' ? !!canvasLinkFrames(document.model.value.shapes).length
 			: (options.sequence?.frames(document.model.value) ?? document.model.value.shapes).some(layout === 'board' || layout === 'motion' ? isVisible : isVisibleFrame),
 		render: async () => {
-			if (layout === 'presentation') await document.loadAllPages();
+			await document.loadAllPages();
 			const snapshot = document.model.value;
 			const sequence = options.sequence;
 			const frames = sequence?.frames(snapshot);

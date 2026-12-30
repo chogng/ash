@@ -871,7 +871,7 @@ test(
 		await clickCanvasBackgroundMenu(canvas, 'Save a copy');
 		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Saved design.ash-design');
 		const saved = JSON.parse(await readFile(filePath, 'utf8'));
-		expect(saved.schemaVersion).toBe(3);
+		expect(saved.schemaVersion).toBe(4);
 		expect((await readSavedCanvas(filePath)).shapes).toMatchObject([
 			{ kind: 'rectangle', width: 120.5, fill: '#2670ee80' },
 		]);
@@ -949,7 +949,7 @@ test(
 			const design = await folder.getDirectoryHandle('design.ash-design');
 			return JSON.parse(await (await (await design.getFileHandle('manifest.json')).getFile()).text());
 		}, folderName);
-		expect(saved.schemaVersion).toBe(3);
+		expect(saved.schemaVersion).toBe(4);
 		expect((await readSavedCanvas('design.ash-design/manifest.json', { page, folder: folderName })).shapes).toMatchObject([
 			{ kind: 'ellipse', width: 120, height: 80 },
 		]);
@@ -1013,7 +1013,7 @@ test(
 			};
 		}, folderName);
 		expect(migrated.legacy).toBe(legacy);
-		expect(JSON.parse(migrated.manifest).schemaVersion).toBe(3);
+		expect(JSON.parse(migrated.manifest).schemaVersion).toBe(4);
 		expect((await readSavedCanvas('migrated.ash-design/manifest.json', { page, folder: folderName })).shapes).toEqual(JSON.parse(legacy).shapes);
 	},
 );

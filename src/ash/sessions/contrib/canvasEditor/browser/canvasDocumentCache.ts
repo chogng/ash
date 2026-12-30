@@ -96,8 +96,8 @@ export class CanvasDocumentCache extends Disposable {
 		super.dispose();
 	}
 
-	async read({ resource, content, revision }: IFileContent, native?: { index: CanvasDirectory; read: CanvasBlockReader; }): Promise<CanvasDocument> {
-		const key = resource.toString();
+	async read({ resource, content, revision }: IFileContent, native?: { index: CanvasDirectory; read: CanvasBlockReader; slots?: readonly number[]; }): Promise<CanvasDocument> {
+		const key = resource.toString() + (native?.slots ? '#tiles=' + native.slots.join(',') : '');
 		const previous = this.recent.get(key);
 		if (revision && previous?.revision === revision) return previous.document;
 		if (previous) this.evict(key);
@@ -115,7 +115,7 @@ export class CanvasDocumentCache extends Disposable {
 				cached = await decode(key, revision, await this.ready.runInTransaction(store, 'readonly', table => table.get(slot)));
 			} catch { /* Incompatible, damaged or unavailable cache. Read the manifest. */ }
 		}
-		const parsed = native ? await decodeCanvasPackage(native.index, native.read, true) : cached ?? readCanvasFile(content);
+		const parsed = native ? await decodeCanvasPackage(native.index, native.read, true, native.slots?.map(i => native.index.blocks[i])) : cached ?? readCanvasFile(content);
 		const { document } = parsed;
 		if (!cacheable || !parsed.cacheable || this.isDisposed) return document;
 		// A concurrent catalog read can finish while the editor waits for storage.

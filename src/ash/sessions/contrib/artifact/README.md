@@ -300,7 +300,7 @@ Shift+A 为所选画板添加横向自动布局，或将同级选区包入新画
 
 ## 文件与导出
 
-Editable canvases use a directory package ending in `.ash-design`. Its v3 `manifest.json` lists verified binary bodies under `blocks/<sha256>`. Media stays under `assets/<sha256>`. The editor also opens v1 JSON files and v2 manifests. See the [file contract](../../../../../docs/research/canvas-open.md#file-contract) for byte layout, deferred pages and migration behavior.
+Editable canvases use a directory package ending in `.ash-design`. Its v4 `manifest.json` indexes verified binary ranges under `blocks/<sha256>`. Media stays under `assets/<sha256>`. The editor also opens v1 JSON files, v2 manifests and v3 packages. See the [file contract](../../../../../docs/research/canvas-open.md#file-contract) for byte layout, deferred pages and migration behavior.
 
 `fill` 使用 sRGB 六位 `#RRGGBB` 或带不透明度的八位 `#RRGGBBAA`。纯色仍保存六位值，透明色保存八位值，画布、SVG 和 HTML 导出读取同一填色值。颜色输入格式是编辑器显示方式，不改变保存格式。
 

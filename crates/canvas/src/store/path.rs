@@ -106,6 +106,30 @@ impl PackedPath {
         })
     }
 
+    pub(super) fn pack(&self, controls: &mut Vec<f64>) -> Value {
+        let mut fields = self.fields.clone();
+        for a in &self.geometry.nodes {
+            controls.extend([
+                a.x.0,
+                a.y.0,
+                a.incoming.x.0,
+                a.incoming.y.0,
+                a.outgoing.x.0,
+                a.outgoing.y.0,
+            ]);
+        }
+        if fields.get("subpaths").is_some() {
+            fields["subpaths"] = Value::Array(
+                self.geometry
+                    .subpaths
+                    .iter()
+                    .map(|p| p.pack(controls))
+                    .collect(),
+            );
+        }
+        fields
+    }
+
     pub(super) fn with_fields(&self, fields: Value) -> Self {
         Self {
             fields,

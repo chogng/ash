@@ -1,10 +1,11 @@
+import { takeNativeRoot, type NativeSnapshot } from './canvasPackage.js';
 import { bufferedPath } from './canvasPathBuffer.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
 import { LRUCachedFunction } from '../../../../../base/common/cache.js';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { canvasEdits } from '../commands/canvasEdits.js';
 import { canvasInput, canvasRuntime, type CanvasStore, type CanvasWrite } from '../engine/canvasRuntime.js';
-import { CanvasFrameSet, canvasSlotIndex, getCanvasShapeEntries, mapCanvasShapes, type ShapeEntry } from './canvasShapes.js';
+import { CanvasFrameSet, canvasSlotIndex, flattenCanvasShapes, getCanvasShapeEntries, mapCanvasShapes, type ShapeEntry } from './canvasShapes.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
 import { CanvasWorkspaceId, type CanvasKind } from '../canvasKinds.js';
 import { Emitter } from '../../../../../base/common/event.js';
@@ -102,7 +103,7 @@ type OpenRoot = { checkpoint?: ReturnType<CanvasStore['checkpoint']>; };
 const openRoots = new WeakMap<CanvasDocument, OpenRoot>();
 
 export function retainCanvasFile(document: CanvasDocument) {
-	const entry: OpenRoot = {};
+	const entry: OpenRoot = { checkpoint: takeNativeRoot(document) };
 	openRoots.set(document, entry);
 	return toDisposable(() => {
 		openRoots.delete(document);
@@ -131,7 +132,7 @@ export class CanvasModel extends Disposable {
 		this._register(toDisposable(() => this.writer.free()));
 	}
 
-	private readonly changeEmitter = this._register(new Emitter<'edit' | 'replace'>());
+	private readonly changeEmitter = this._register(new Emitter<'edit' | 'replace' | 'hydrate'>());
 	/** Replacement resets per-view selection; edits retain surviving object IDs. */
 	public readonly onDidChange = this.changeEmitter.event;
 
@@ -172,16 +173,20 @@ export class CanvasModel extends Disposable {
 
 	public snapshot() { return { version: this.version, content: this.serialized } as const; }
 	/** Retain the immutable file root without exporting a manifest just to check for changes. */
-	public checkpoint(written?: { readonly document: CanvasDocument; readonly content: string; }) {
+	public nativeSnapshot(): NativeSnapshot {
+		return { document: this.document, root: this.store.checkpoint() };
+	}
+
+	public checkpoint(written?: { readonly document: CanvasDocument; readonly content?: string; readonly root?: NativeSnapshot['root']; }) {
 		const document = written?.document ?? this.document;
 		// A pinned tool write or Save As can finish after a newer edit. Only
 		// the bytes of that write can serve as its baseline in that case.
-		const root = document === this.document ? this.store.checkpoint() : undefined;
+		const root = written?.root ?? (document === this.document ? this.store.checkpoint() : undefined);
 		const fallback = root ? undefined : written?.content;
 		let checked: string | undefined;
 		let clean = false;
 		return Object.assign(toDisposable(() => root?.free()), {
-			document,
+			document, root,
 			matches: () => {
 				if (this.document === document) return true;
 				if (checked !== this.version) {
@@ -202,7 +207,7 @@ export class CanvasModel extends Disposable {
 	public get canUndo(): boolean { return !this.isDisposed && this.store.canUndo; }
 	public get canRedo(): boolean { return !this.isDisposed && this.store.canRedo; }
 
-	private publish(kind: 'edit' | 'replace', beforeNotify?: () => void): void {
+	private publish(kind: 'edit' | 'replace' | 'hydrate', beforeNotify?: () => void): void {
 		this.document = this.store.projection(0);
 		if (this.frames.value?.shapes !== this.document.shapes) this.frames.clear();
 		this.content = undefined;
@@ -232,7 +237,7 @@ export class CanvasModel extends Disposable {
 		this.rewriteHistory(document => snapshotCanvasValue({ ...document, documentId }), documentId);
 	}
 
-	public replace(document: CanvasDocument, beforeNotify?: () => void): void {
+	public replace(document: CanvasDocument, beforeNotify?: () => void, kind: 'edit' | 'replace' | 'hydrate' = 'replace'): void {
 		const base = this.version;
 		// Files retain materialized instances for orphan recovery. A surviving main
 		// still owns inherited fields when loading an externally edited document.
@@ -242,8 +247,11 @@ export class CanvasModel extends Disposable {
 		const frames = new CanvasFrameSet(next.shapes);
 		try {
 			const cached = next.shapes === document.shapes ? openRoots.get(document) : undefined;
-			if (cached?.checkpoint) {
-				frames.attach(this.store.reopen(base, cached.checkpoint, next, frames.frames));
+			const native = takeNativeRoot(document);
+			const checkpoint = cached?.checkpoint ?? (next.shapes === document.shapes ? native : undefined);
+			using owned = native;
+			if (checkpoint) {
+				frames.attach(this.store.reopen(base, checkpoint, next, frames.frames));
 			} else {
 				const { shapes, controls } = packLayers(frames);
 				frames.attach(this.store.replace(base, canvasInput({ ...next, shapes }), next, frames.frames, controls));
@@ -254,7 +262,45 @@ export class CanvasModel extends Disposable {
 			throw error;
 		}
 		this.frames.value = frames;
-		this.publish('replace', beforeNotify);
+		this.publish(kind, beforeNotify);
+	}
+
+	/** Newly visible leaves are inserted before their next loaded sibling in
+	 * each history root. Keep moves, deletions and user-created layers intact. */
+	public expandBoard(before: CanvasDocument, after: CanvasDocument, ready: (root: NativeSnapshot['root']) => void): void {
+		const base = this.version;
+		const frame = before.shapes.length === 1 && before.shapes[0].kind === 'frame' ? before.shapes[0] : undefined;
+		const previous = new Set((frame?.children ?? before.shapes).map(shape => shape.id));
+		const all = frame && after.shapes[0].kind === 'frame' ? after.shapes[0].children : after.shapes;
+		const merge = (current: readonly CanvasShape[]) => {
+			const present = new Set(current.map(s => s.id));
+			const additions = new Map<string | undefined, CanvasShape[]>();
+			let pending: CanvasShape[] = [];
+			for (const shape of all) {
+				if (!previous.has(shape.id)) pending.push(shape);
+				else if (pending.length && present.has(shape.id)) { additions.set(shape.id, pending); pending = []; }
+			}
+			return [...current.flatMap(shape => [...additions.get(shape.id) ?? [], shape]), ...pending];
+		};
+		const disk = canvasSlotIndex(flattenCanvasShapes(after.shapes));
+		const plan: number[] = [], views: CanvasDocument[] = [];
+		for (let i = 0; ; i++) {
+			const doc: CanvasDocument | undefined = this.store.projection(i);
+			if (!doc) break;
+			const shapes = frame ? doc.shapes.map(shape => shape.id === frame.id && shape.kind === 'frame'
+				? { ...shape, children: merge(shape.children) } : shape) : merge(doc.shapes);
+			const next = documentFromShapes(shapes, doc, doc.assets);
+			const old = canvasSlotIndex(flattenCanvasShapes(doc.shapes));
+			const flat = flattenCanvasShapes(next.shapes);
+			plan.push(flat.length);
+			for (const layer of flat) plan.push(old.get(layer.id) ?? ~disk.get(layer.id)!);
+			views.push(next);
+		}
+		const root = takeNativeRoot(after) ?? openRoots.get(after)?.checkpoint?.duplicate();
+		if (!root) throw new Error('Missing native canvas root');
+		try { this.store.expand(base, root, Uint32Array.from(plan), views); }
+		catch (error) { root.free(); throw error; }
+		this.publish('hydrate', () => ready(root));
 	}
 
 	public pendingPages(includeHistory = false): number[] {

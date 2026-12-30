@@ -155,6 +155,16 @@ impl CanvasStore {
         self.0.pending_pages(history)
     }
 
+    pub fn expand(
+        &mut self,
+        base: &str,
+        source: &CanvasCheckpoint,
+        order: &[u32],
+        views: Vec<JsValue>,
+    ) -> Result<(), JsError> {
+        Ok(self.0.expand(base, &source.0, order, views)?)
+    }
+
     pub fn rewrite(
         &mut self,
         base: &str,
@@ -226,4 +236,52 @@ pub fn manual_size(
         }
     }
     Ok(settings.to_string())
+}
+
+#[wasm_bindgen]
+impl CanvasCheckpoint {
+    pub fn duplicate(&self) -> Self {
+        Self(self.0.clone())
+    }
+
+    pub fn binary(
+        &self,
+        start: usize,
+        end: usize,
+        document: Option<String>,
+        deferred: &[u32],
+    ) -> Result<Vec<u8>, JsError> {
+        Ok(self.0.binary(start, end, document.as_deref(), deferred)?)
+    }
+    #[wasm_bindgen(js_name = sameOrder)]
+    pub fn same_order(&self, previous: &CanvasCheckpoint) -> bool {
+        self.0.same_order(&previous.0)
+    }
+
+    pub fn unchanged(&self, previous: &CanvasCheckpoint, start: usize, end: usize) -> bool {
+        self.0.unchanged(&previous.0, start, end)
+    }
+}
+
+#[wasm_bindgen]
+pub struct CanvasArchive(store::Archive);
+
+#[wasm_bindgen]
+impl CanvasArchive {
+    #[wasm_bindgen(constructor)]
+    pub fn new(bytes: &[u8], partial: bool) -> Result<Self, JsError> {
+        Ok(Self(store::Archive::read(bytes, partial)?))
+    }
+
+    pub fn projection(&mut self) -> String {
+        std::mem::take(&mut self.0.projection)
+    }
+
+    pub fn controls(&mut self) -> Vec<f64> {
+        std::mem::take(&mut self.0.controls)
+    }
+
+    pub fn checkpoint(self) -> CanvasCheckpoint {
+        CanvasCheckpoint(self.0.checkpoint)
+    }
 }

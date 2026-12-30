@@ -8,6 +8,7 @@ export interface ArtifactWriteLease extends IDisposable {
 	readonly valid: boolean;
 	readonly generation?: string;
 	readonly onDidLose: Event<void>;
+	collectBlocks?(expectedRevision: string, hashes: readonly string[]): Promise<void>;
 	deletePackage?(expectedRevision: string): Promise<void>;
 }
 

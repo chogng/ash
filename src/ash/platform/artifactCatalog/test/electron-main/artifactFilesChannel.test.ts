@@ -122,7 +122,26 @@ test('The artifact mount fences writes, deletes and delayed releases by IPC owne
 		const written = await write('second', next, saved.revision);
 		const remove = (expectedRevision: string) => channel.call('second', 'deleteOwned', { resource: root.toString(), generation: next, expectedRevision });
 		await assert.rejects(remove('stale'), { name: 'FileRevisionConflictError' });
-		await remove(written.revision);
+		const stale = 'a'.repeat(64), live = 'b'.repeat(64);
+		const block = root.joinPathSegment('blocks').joinPathSegment(stale);
+		await channel.call('second', 'writeFile', {
+			resource: block.toString(), bytes: 'AQ==', options: { create: true, overwrite: false, writeGeneration: next },
+		});
+		const latest = await channel.call<{ revision: string; }>('second', 'writeFile', {
+			resource: resource.toString(), bytes: Buffer.from(JSON.stringify({ schemaVersion: 4, blocks: [[live, 8]] })).toString('base64'),
+			options: { create: false, overwrite: true, writeGeneration: next, expectedRevision: written.revision },
+		});
+		const collect = (owner: string, rev: string, hashes: string[]) => channel.call(owner, 'collectBlocks', {
+			resource: root.toString(), generation: next, expectedRevision: rev, hashes,
+		});
+		await assert.rejects(collect('first', latest.revision, [stale]));
+		await assert.rejects(collect('second', written.revision, [stale]));
+		await assert.rejects(collect('second', latest.revision, [stale, live]));
+		await assert.rejects(collect('second', latest.revision, ['../manifest.json']));
+		assert.deepEqual([...await readFile(block.fsPath)], [1]);
+		await collect('second', latest.revision, [stale]);
+		await assert.rejects(readFile(block.fsPath), { code: 'ENOENT' });
+		await remove(latest.revision);
 		await assert.rejects(readFile(resource.fsPath), { code: 'ENOENT' });
 	} finally {
 		await rm(directory, { recursive: true, force: true });

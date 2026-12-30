@@ -18,6 +18,7 @@ use crate::Error;
 use crate::scene::FrameTree;
 use file::Root;
 
+pub use file::binary::Archive;
 pub use file::encode_projection;
 pub use properties::{group_size, manual_size, replace_text_runs, translate_motion};
 pub use tools::ToolError;
@@ -46,6 +47,7 @@ struct State<T> {
 
 /// A saved file owns one immutable root, independent of undo grouping,
 /// asynchronous saves and replacements of the live working copy.
+#[derive(Clone)]
 pub struct Checkpoint(Arc<Root>);
 
 pub struct Prepared<T> {
@@ -287,6 +289,35 @@ impl<T> Store<T> {
         pages.sort_unstable();
         pages.dedup();
         pages
+    }
+
+    /// Expand the same newly loaded ranges across the live root and both
+    /// history stacks. Publish nothing if any projection is incompatible.
+    pub fn expand(
+        &mut self,
+        base: &str,
+        disk: &Checkpoint,
+        mut order: &[u32],
+        views: Vec<T>,
+    ) -> Result<(), Error> {
+        self.check(base)?;
+        let mut roots = Vec::new();
+        for state in self.states() {
+            let count = *order.split_off_first().ok_or_else(invalid)? as usize;
+            let plan = order.split_off(..count).ok_or_else(invalid)?;
+            roots.push(Arc::new(state.root.expand(&disk.0, plan)?));
+        }
+        if !order.is_empty() || roots.len() != views.len() {
+            return Err(invalid());
+        }
+        let states = std::iter::once(&mut self.current)
+            .chain(&mut self.undo)
+            .chain(&mut self.redo);
+        for ((state, root), projection) in states.zip(roots).zip(views) {
+            *state = State { root, projection };
+        }
+        self.revision += 1;
+        Ok(())
     }
 
     /// Stage font reflow, page hydration or Save As for all affected roots before publishing any.

@@ -6109,6 +6109,100 @@ test('An interrupted binary save leaves the previous directory and its reference
 	assert.equal((await fixture.readActive()).title, 'Changed');
 });
 
+test('Viewport reads preserve offscreen paint order, sparse edits, exact picking, undo and block collection', async () => {
+	using fixture = new AutoSaveFixture();
+	const id = generateUuid();
+	const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), 'design', id + '.ash-design');
+	const shapes = Array.from({ length: 256 }, (_, n) => ({
+		kind: 'rectangle' as const, id: generateUuid(), x: n * 100, y: 0, width: 50, height: 50, rotation: 0, fill: '#008888',
+	}));
+	using owner = fixture.child.createInstance(CanvasWorkingCopy, { kind: 'design', id, resource, shapes });
+	assert.ok(await owner.flushAutoSave());
+	const manifest = owner.savedResource!;
+	const directory = async () => canvasDirectory((await fixture.files.readFile(manifest)).content)!;
+	const first = await directory();
+	assert.equal(first.tiles?.length, 4);
+	owner.dispose();
+	const reads: string[] = [], writes: string[] = [];
+	fixture.beforeRead = async file => { if (file.path.includes('/blocks/')) reads.push(file.path.split('/').at(-1)!); };
+	fixture.beforeWrite = async file => { if (file.path.includes('/blocks/')) writes.push(file.path.split('/').at(-1)!); };
+	using copy = fixture.child.createInstance(CanvasWorkingCopy, { kind: 'design', id, resource });
+	copy.setViewport({ x: 0, y: 0, width: 400, height: 300 });
+	await copy.ready;
+	assert.deepEqual(copy.model.value.shapes, shapes.slice(0, 64));
+	assert.deepEqual(reads.sort(), first.blocks.slice(0, 2).map(b => b[0]).sort());
+	const edit = new DocumentCommands(copy.model);
+	edit.updateShape({ ...shapes[4], x: 401 });
+	assert.ok(await copy.flushAutoSave());
+	assert.ok(copy.hasPendingTiles);
+	assert.equal(writes.length, 1);
+	assert.ok(!reads.includes(first.blocks[3][0]));
+	const second = await directory();
+	assert.deepEqual(second.blocks.slice(2), first.blocks.slice(2));
+	edit.updateShape({ ...shapes[4], x: 402 });
+	assert.ok(await copy.flushAutoSave());
+	assert.equal(writes.length, 2);
+	const block = (digest: string) => URI.joinPath(resource, 'blocks', digest);
+	await assert.rejects(fixture.files.stat(block(first.blocks[1][0])));
+	assert.ok(await fixture.files.stat(block(second.blocks[1][0])));
+	using editor = fixture.child.createInstance(CanvasEditorWidget, browser.window.document, copy);
+	const target = { x: shapes[143].x + 5, y: 15 };
+	assert.ok(copy.needsPoint(target));
+	assert.equal((await editor.hitTestAt(target, true))?.id, shapes[143].id);
+	assert.ok(!copy.needsPoint(target));
+	assert.ok(copy.hasPendingTiles);
+	assert.equal(copy.isDirty, false);
+	assert.ok(!reads.includes(first.blocks[4][0]));
+	copy.model.undo();
+	copy.model.undo();
+	assert.equal(copy.model.value.shapes[4].x, shapes[4].x);
+	const committing = new DeferredPromise<void>(), release = new DeferredPromise<void>();
+	fixture.beforeWrite = async file => {
+		if (file.toString() !== manifest.toString()) return;
+		await committing.complete();
+		await release.p;
+	};
+	const saving = copy.flushAutoSave();
+	await committing.p;
+	const expand = copy.loadBoard();
+	try {
+		assert.ok(copy.hasPendingTiles);
+		assert.ok(!reads.includes(first.blocks[4][0]));
+	} finally { await release.complete(); }
+	assert.ok(await saving);
+	await expand;
+	assert.equal(copy.hasPendingTiles, false);
+	assert.deepEqual(copy.model.value.shapes, shapes);
+	assert.deepEqual((await readPackage(fixture.files, manifest)).shapes, shapes);
+	assert.equal(copy.isDirty, false);
+});
+
+test('Recovery uses the edited ranges from the backup even when the camera moved', async () => {
+	using fixture = new AutoSaveFixture();
+	const id = generateUuid();
+	const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), 'design', id + '.ash-design');
+	const shapes = Array.from({ length: 192 }, (_, n) => ({
+		kind: 'rectangle' as const, id: generateUuid(), x: n * 100, y: 0, width: 50, height: 50, rotation: 0, fill: '#008888',
+	}));
+	using owner = fixture.child.createInstance(CanvasWorkingCopy, { kind: 'design', id, resource, shapes });
+	assert.ok(await owner.flushAutoSave());
+	owner.dispose();
+	using copy = fixture.child.createInstance(CanvasWorkingCopy, { kind: 'design', id, resource });
+	copy.setViewport({ x: 0, y: 0, width: 400, height: 300 });
+	await copy.ready;
+	new DocumentCommands(copy.model).updateShape({ ...shapes[2], y: 12 });
+	const backup = copy.backup();
+	copy.dispose();
+	using recovered = fixture.child.createInstance(CanvasWorkingCopy, { kind: 'design', id, resource });
+	recovered.setViewport({ x: 15100, y: 0, width: 400, height: 300 });
+	await recovered.ready;
+	assert.equal(recovered.model.value.shapes[0].id, shapes[128].id);
+	await recovered.restoreBackup(backup);
+	await recovered.loadBoard();
+	assert.deepEqual(recovered.model.value.shapes, shapes.map((shape, n) => n === 2 ? { ...shape, y: 12 } : shape));
+	assert.ok(recovered.isDirty);
+});
+
 test('Native slide hydration does not dirty an untouched deck or lose pending slides on save', async () => {
 	using fixture = new AutoSaveFixture();
 	const id = generateUuid();

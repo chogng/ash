@@ -6,6 +6,7 @@ import { WasmCanvasScene } from '../../../src/ash/sessions/contrib/canvasEditor/
 import { parseCanvasDocument } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts';
 import { DocumentCommands } from '../../../src/ash/sessions/contrib/canvasEditor/common/commands/documentCommands.ts';
 import { renderCanvasShape, exportCanvasSvg } from '../../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasSvgRenderer.ts';
+import { FileNotFoundError } from '../../../src/ash/platform/files/common/files.ts';
 import { URI } from '../../../src/ash/base/common/uri.ts';
 import { artifactDigest } from '../../../src/ash/sessions/contrib/artifact/common/artifactStorage.ts';
 import { CanvasMediaPreview, createCanvasAssetVersion } from '../../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasMedia.ts';
@@ -26,7 +27,7 @@ async function open(fit, legacy = false, shared, packageFile) {
 	const cache = shared ?? (!legacy && Cache ? new Cache(false) : undefined);
 	const start = performance.now();
 	const model = new CanvasModel();
-	const loaded = packageFile && await packageFile.load(cache);
+	const loaded = packageFile && await packageFile.load(cache, fit);
 	const parsed = loaded ? loaded.document : cache ? await cache.read(file) : parseCanvasDocument(text);
 	const read = performance.now();
 	model.replace(parsed);
@@ -57,7 +58,7 @@ async function open(fit, legacy = false, shared, packageFile) {
 	const bounds = svg.getBBox();
 	const end = performance.now();
 	if (!bounds.width || board && (!svg.querySelector('canvas') || svg.querySelector('path'))) throw new Error('Missing board or unexpected SVG path');
-	const target = entries[276];
+	const target = entries[276] ?? entries[1];
 	const version = model.version;
 	const refresh = shapes => {
 		scene.update(shapes, model.version);
@@ -339,16 +340,46 @@ async function packageFixture(withMedia) {
 		URL.revokeObjectURL(url);
 		content = serializeCanvasDocument(parseCanvasDocument(serializeCanvasDocument({ ...doc, shapes: [{ ...frame, children }], assets: entries })));
 	}
-	const encoded = await codec?.encodeCanvasPackage(content, 'Fixture');
+	const original = parseCanvasDocument(content);
+	const [frame] = original.shapes;
+	const view = { x: frame.x + (frame.width - width) / 2 - 48, y: frame.y + (frame.height - height) / 2 - 48, width: width + 96, height: height + 96 };
+	const writer = new CanvasModel();
+	writer.replace(original);
+	const pin = writer.nativeSnapshot?.();
+	const encoded = pin ? await Reflect.get(codec, 'encodeNativePackage')(pin, 'Fixture') : await Reflect.get(codec, 'encodeCanvasPackage')(content, 'Fixture');
+	pin?.root.free();
+	writer.dispose();
 	for (const [hash, data] of encoded?.blocks ?? []) await save(blocks, hash, data);
 	await save(directory, 'manifest.json', encoded?.manifest ?? content);
-	let size, videoReads;
+	let size, videoReads, written, writes;
+	let revision;
 	const files = {
+		async createDirectory() { /* The test pre-creates both directories. */ },
+		async writeFileBytes(target, bytes) {
+			written += bytes.length;
+			writes++;
+			await save(blocks, target.path.split('/').at(-1), bytes);
+		},
+		async writeFile(request) {
+			if (request.expectedRevision !== revision) throw new Error('Revision mismatch');
+			const data = new TextEncoder().encode(request.content);
+			written += data.length;
+			await save(directory, 'manifest.json', data);
+			revision = await artifactDigest(data);
+			return { revision };
+		},
+		async readFile(target) {
+			const file = await files.readFileBytes(target);
+			return { ...file, content: new TextDecoder().decode(file.bytes) };
+		},
+		async delete(target) { await blocks.removeEntry(target.path.split('/').at(-1)); },
 		async readFileBytes(resource) {
 			const parts = resource.path.split('/');
 			const parent = parts.at(-2) === 'assets' ? assets : parts.at(-2) === 'blocks' ? blocks : directory;
 			if (parts.at(-1) === movie?.sha256) videoReads++;
-			const file = await (await parent.getFileHandle(parts.at(-1))).getFile();
+			let file;
+			try { file = await (await parent.getFileHandle(parts.at(-1))).getFile(); }
+			catch (error) { if (error.name === 'NotFoundError') throw new FileNotFoundError(resource); throw error; }
 			const bytes = new Uint8Array(await file.arrayBuffer());
 			size += bytes.length;
 			return { resource, bytes, revision: await artifactDigest(bytes) };
@@ -357,11 +388,49 @@ async function packageFixture(withMedia) {
 	const signal = new AbortController().signal;
 	return {
 		manifest, content,
-		async load(cache) {
+		async measureSave(rounds) {
+			const model = new CanvasModel();
+			model.replace(original);
+			const fresh = [], incremental = [], collection = [];
+			let previous;
+			try {
+				for (let n = 0; n <= rounds; n++) {
+					model.replace(original);
+					for await (const key of blocks.keys()) await blocks.removeEntry(key);
+					revision = undefined;
+					for (const list of [fresh, incremental, collection]) {
+						if (list !== fresh) {
+							const shape = model.value.shapes[0].children[275];
+							new DocumentCommands(model).updateShapes([{ ...shape, x: shape.x + 1 }]);
+						}
+						size = written = writes = 0;
+						const start = performance.now();
+						const snapshot = model.nativeSnapshot?.();
+						const result = await storage.writeCanvasPackage(files, root, snapshot ?? model.serialized, 'Fixture', revision, () => ({}), previous);
+						const time = performance.now() - start;
+						if (n) list.push({ time, written, writes, bytes: size });
+						previous?.root.free();
+						previous = snapshot && { index: result.index, root: snapshot.root };
+						const index = codec.canvasDirectory((await files.readFile(manifest)).content);
+						const restored = await codec.decodeCanvasPackage(index, async hash => (await files.readFileBytes(root.joinPathSegment('blocks').joinPathSegment(hash))).bytes);
+						if (serializeCanvasDocument(restored.document) !== model.serialized) throw new Error('Incorrect committed package');
+						codec.takeNativeRoot?.(restored.document)?.free();
+					}
+					previous?.root.free();
+					previous = undefined;
+				}
+			} finally { previous?.root.free(); model.dispose(); }
+			return [fresh, incremental, collection].map((list, i) => ({
+				phase: ['save', 'incremental', 'collection'][i], ...Object.fromEntries(Object.keys(list[0]).map(key =>
+					[key, +list.map(s => s[key]).sort((a, b) => a - b)[Math.floor(rounds / 2)].toFixed(3)]))
+			}));
+		},
+		async load(cache, fit) {
 			size = videoReads = 0;
 			const file = await files.readFileBytes(manifest);
 			const read = { ...file, content: new TextDecoder('utf-8', { fatal: true }).decode(file.bytes) };
-			const document = storage ? (await storage.readCanvasPackage(files, cache, read, signal)).document : await cache.read(read);
+			const result = storage ? await storage.readCanvasPackage(files, cache, read, signal, fit ? undefined : view) : { document: await cache.read(read) };
+			const { document } = result;
 			const media = storage && new storage.CanvasPackageMedia(files, root, signal);
 			const map = media?.bytes ?? new Map();
 			if (media) await media.open(document);
@@ -376,7 +445,20 @@ async function packageFixture(withMedia) {
 			}
 			return {
 				document, size, preview: new CanvasMediaPreview(version => map.get(version.sha256)),
-				async verify() {
+				async verify(model) {
+					let expected = content;
+					if (result.tiles) {
+						const ids = new Set(model.value.shapes[0].children.map(s => s.id));
+						const children = frame.children.filter(s => ids.has(s.id));
+						expected = serializeCanvasDocument({ ...original, shapes: [{ ...frame, children }] });
+						if (!children.length || children.length >= frame.children.length) throw new Error('Expected a sparse viewport');
+						const scene = new WasmCanvasScene();
+						scene.update(original.shapes, 'full');
+						const visible = scene.paintShapes(view)[0].children;
+						scene.dispose();
+						if (visible.some(s => !ids.has(s.id))) throw new Error('Visible shape missing');
+					}
+					if (model.canUndo || model.serialized !== expected) throw new Error('Package mismatch');
 					if (!movie) return;
 					if (videoReads !== (storage ? 0 : 1)) throw new Error('Unexpected initial video reads');
 					const data = media ? await media.video(movie) : map.get(movie.sha256);
@@ -417,9 +499,8 @@ export async function comparePackages(rounds) {
 								await image.decode();
 							}));
 							const end = performance.now(), decode = end - start;
-							if (run.model.canUndo || run.model.serialized !== fixture.content) throw new Error('Package mismatch');
 							if (i) list.push({ ...run.counts, decode, ready: end - run.start, bytes: run.loaded.size });
-							await run.loaded.verify();
+							await run.loaded.verify(run.model);
 							if (phase === 'first') await cache.flush();
 						} finally { run.dispose(); }
 					}
@@ -430,6 +511,7 @@ export async function comparePackages(rounds) {
 				rows.push({ media, fit, phase, ...Object.fromEntries(Object.keys(list[0]).map(key => [key, median(key)])) });
 			}
 		}
+		if (!media) rows.push(...await fixture.measureSave(rounds));
 	}
 	return rows;
 }

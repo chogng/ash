@@ -81,7 +81,7 @@ for (const kind of canvasKinds) {
 			if (document.isReadOnly) await document.retryWriteAccess();
 			if (document.isReadOnly) throw canvasWriteConflict();
 			let generation = document.writeGeneration;
-			if (kind === 'slides') await document.loadAllPages();
+			await document.loadAllPages();
 			signal.throwIfAborted();
 			const current = document.model.value;
 			const { content, version } = document.model.snapshot();

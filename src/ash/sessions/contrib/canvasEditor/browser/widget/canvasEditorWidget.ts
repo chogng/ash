@@ -196,7 +196,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		this._register(addDisposableListener(this.domNode, 'focus', () => { active.set(true); this.canvas.setFocused(this.domNode.matches(':focus-visible')); }));
 		this._register(addDisposableListener(this.domNode, 'blur', () => { active.set(false); this.canvas.setFocused(false); }));
 		this._register(this.workingCopy.model.onDidChange(kind => {
-			this.input.cancelGesture();
+			if (kind !== 'hydrate') this.input.cancelGesture();
 			if (kind === 'replace') { this.clipboard.reset(); this.text.finish(false); this.select([]); }
 			else if (this.selection.retain()) { this.announceSelection(); }
 			this.render();
@@ -470,6 +470,10 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	}
 
 	public fitContent(): void {
+		if (this.workingCopy.hasPendingTiles) {
+			void this.workingCopy.loadBoard().then(() => { if (!this.isDisposed) this.fitContent(); }, error => this.notifications.error(error));
+			return;
+		}
 		if (this.pageView) { return; }
 		const bounds = canvasBounds(this.workingCopy.model.value.shapes.filter(shape => shape.visible !== false));
 		this.camera.fitBounds(bounds, this.dimension.width, this.canvas.domNode.clientHeight - this.toolbar.element.offsetHeight, { x: 40, y: 48 });
@@ -479,6 +483,10 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	public revealShape(id: string): void {
 		if (this.pageView) { return; }
 		const entry = this.workingCopy.model.getShapeEntry(id);
+		if (!entry && this.workingCopy.hasPendingTiles) {
+			void this.workingCopy.loadBoard().then(() => { if (!this.isDisposed) this.revealShape(id); }, error => this.notifications.error(error));
+			return;
+		}
 		if (!entry) { return; }
 		this.selectShapes([id]);
 		const inset = this.activeContribution?.layer?.offsetTop;
@@ -522,6 +530,10 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	public undo(): void { if (this.workingCopy.isBusy) { return; } this.input.cancelGesture(); this.workingCopy.model.undo(); }
 	public redo(): void { if (this.workingCopy.isBusy) { return; } this.input.cancelGesture(); this.workingCopy.model.redo(); }
 	public selectAll(): void {
+		if (this.workingCopy.hasPendingTiles) {
+			void this.workingCopy.loadBoard().then(() => { if (!this.isDisposed) this.selectAll(); }, error => this.notifications.error(error));
+			return;
+		}
 		if (this.text.editingId) { this.text.selectAll(); return; }
 		if (this.selection.editingVector && this.selectedShape?.kind === 'path') { this.selection.nodeIndices.clear(); canvasPathEditingContours(this.selectedShape)[this.selection.contourIndex].nodes.forEach((_, index) => this.selection.nodeIndices.add(index)); this.render(); return; }
 		if (this.workingCopy.isBusy) { return; }
@@ -595,6 +607,10 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	}
 
 	public setMode(mode: CanvasEditorMode): void {
+		if (mode === CanvasEditorMode.Code && this.workingCopy.hasPendingTiles) {
+			void this.workingCopy.loadBoard().then(() => { if (!this.isDisposed) this.setMode(mode); }, error => this.notifications.error(error));
+			return;
+		}
 		this.comments.view.setReviewing(false);
 		if (this.workingCopy.isPageBased && mode !== CanvasEditorMode.Design) return;
 		const action = getCanvasMode(mode);
@@ -812,6 +828,13 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		}
 		this.canvas.domNode.style.backgroundColor = this.pageView ? '' : this.properties.background ?? '#ffffff';
 		this.fitPage();
+		if (!this.pageView && this.canvasSize?.width && this.canvasSize.height) {
+			const { scale } = this.camera;
+			this.workingCopy.setViewport({
+				...this.camera.toWorld({ x: -48, y: -48 }),
+				width: (this.canvasSize.width + 96) / scale, height: (this.canvasSize.height + 96) / scale
+			});
+		}
 		const scene = this.activeContribution?.getScene?.();
 		const { preview } = this.input;
 		const fill = this.properties.preview;
@@ -852,6 +875,12 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		this.comments.update(canComment && (this.tool === CanvasTool.Select || this.tool === CanvasTool.Text || this.comments.view.isReviewing) ? entries : [], canComment);
 		for (const feature of this.contributions) feature.afterRender?.(this.camera.scale, shapes, entries);
 		this.viewChange.fire();
+	}
+
+	public async hitTestAt(point: CanvasPoint, deep = false, contours = false): Promise<CanvasShape | undefined> {
+		if (this.workingCopy.needsPoint(point)) await this.workingCopy.loadBoard({ ...point, width: 0, height: 0 });
+		if (!this.isDisposed) return this.hitTest(point, deep, contours);
+		return undefined;
 	}
 
 	public hitTest(point: CanvasPoint, deep = false, contours = false): CanvasShape | undefined {

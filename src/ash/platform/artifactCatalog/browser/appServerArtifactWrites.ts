@@ -60,6 +60,7 @@ export class AppServerArtifactWrites implements IArtifactWriteService {
 				get valid() { return !lifetime.isDisposed && current(); },
 				generation: mounted ? generation : undefined,
 				onDidLose: lost.event,
+				collectBlocks: mounted ? (expectedRevision, hashes) => this.files.call<void>('collectBlocks', { ...fence, expectedRevision, hashes }) : undefined,
 				deletePackage: mounted ? expectedRevision => this.files.call<void>('deleteOwned', { ...fence, expectedRevision }) : undefined,
 				dispose, [Symbol.dispose]: dispose,
 			};
