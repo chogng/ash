@@ -2,7 +2,7 @@ import { canvasRuntime, type CanvasScene } from './canvasRuntime.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import type { CanvasPoint } from '../canvasGeometry.js';
 import { snapshotShapeEntries, type CanvasShape } from '../model/canvasDocument.js';
-import { canvasShapeEntries, canvasSlots, type ShapeEntry } from '../model/canvasShapes.js';
+import { CanvasFrameSet, canvasShapeEntries, canvasSlotIndex, canvasSlots, type ShapeEntry } from '../model/canvasShapes.js';
 import { canvasPathFillContours, type CanvasPathContour } from '../model/canvasVector.js';
 import { canvasEndpointContours, canvasStrokeLayers, canvasVariableStrokeContours, sampleCanvasContour } from '../model/canvasVectorStroke.js';
 
@@ -41,14 +41,20 @@ function regions(shape: CanvasShape, resolve?: Contours) {
 	return undefined;
 }
 
+function properties(shape: CanvasShape, resolve?: Contours) {
+	const clip = shape.kind === 'frame' && shape.clip;
+	const atomic = shape.kind === 'frame' && (!!shape.instance || shape.component?.kind === 'main');
+	const contours = regions(shape, resolve);
+	if (!shape.locked && shape.visible !== false && !clip && !atomic && !contours) return undefined;
+	return { locked: shape.locked, hidden: shape.visible === false, clip, atomic, regions: contours };
+}
+
 function project(shape: CanvasShape, parent: number | undefined, resolve?: Contours) {
-	const { kind, x, y, width, height, rotation, locked } = shape;
+	const { kind, x, y, width, height, rotation } = shape;
 	return {
-		kind, parent, frame: [x, y, width, height, rotation], locked, hidden: shape.visible === false,
+		kind, parent, frame: [x, y, width, height, rotation],
 		contentWidth: shape.kind === 'group' ? shape.contentWidth : undefined,
-		clip: shape.kind === 'frame' && shape.clip,
-		atomic: shape.kind === 'frame' && (!!shape.instance || shape.component?.kind === 'main'),
-		regions: regions(shape, resolve),
+		...properties(shape, resolve),
 	};
 }
 
@@ -57,11 +63,11 @@ export class WasmCanvasScene extends Disposable {
 	private scene: CanvasScene | undefined;
 	private roots: readonly CanvasShape[] | undefined;
 	private entries: readonly ShapeEntry[] = [];
-	private readonly slots = new Map<string, number>();
+	private slots: ReadonlyMap<string, number> = new Map();
 	private parents: (number | undefined)[] = [];
 	private version?: string;
 	private contours?: Contours;
-	private dragging = false;
+	private transforms?: Float64Array;
 
 	override dispose(): void {
 		this.reset();
@@ -69,38 +75,55 @@ export class WasmCanvasScene extends Disposable {
 	}
 
 	private reset(): void {
-		this.dragging = false;
+		this.transforms = undefined;
 		this.scene?.free();
 		this.scene = undefined;
 		this.entries = [];
 		this.roots = undefined;
-		this.slots.clear();
+		this.parents = [];
+		this.slots = new Map();
 	}
 
 	/** A new topology gets a fresh index. Same-order edits transfer only the modified nodes. */
 	update(shapes: readonly CanvasShape[], version: string, resolve?: Contours): readonly ShapeEntry[] {
 		if (this.roots === shapes && this.version === version && this.contours === resolve) return this.entries;
-		const slots = canvasSlots(shapes);
+		const shared = CanvasFrameSet.get(shapes);
+		const slots = shared?.slots ?? canvasSlots(shapes);
 		const { flat, parents } = slots;
-		let geometry: Float64Array | undefined;
-		if (!this.scene || resolve !== this.contours || flat.length !== this.entries.length || flat.some((shape, i) =>
-			this.slots.get(shape.id) !== i || this.parents[i] !== parents[i] || this.entries[i].shape.kind !== shape.kind)) {
+		let entries: readonly ShapeEntry[];
+		const changed: number[] = [];
+		const rebuild = !this.scene || resolve !== this.contours || flat.length !== this.entries.length || flat.some((shape, i) => {
+			const previous = this.entries[i].shape;
+			if (this.parents[i] !== parents[i]) return true;
+			if (shape === previous) return false;
+			if (shape.id !== previous.id || shape.kind !== previous.kind) return true;
+			changed.push(i);
+			return false;
+		});
+		if (rebuild) {
 			this.reset();
-			this.scene = new (canvasRuntime().CanvasScene)(JSON.stringify(flat.map((shape, i) => project(shape, parents[i], resolve))));
-			flat.forEach((shape, i) => this.slots.set(shape.id, i));
+			using local = shared ? undefined : new CanvasFrameSet(shapes, slots);
+			const { frames } = shared ?? local!;
+			const extras = [];
+			for (let i = 0; i < flat.length; i++) {
+				const shape = flat[i];
+				const extra = properties(shape, resolve);
+				if (extra) extras.push([i, extra]);
+			}
+			this.slots = shared?.byId ?? canvasSlotIndex(flat);
+			this.scene = new (canvasRuntime().CanvasScene)(frames, JSON.stringify(extras));
+			entries = snapshotShapeEntries(shapes, () => canvasShapeEntries(slots, frames.geometry()));
 		} else {
 			if (version !== this.version) this.cancelDrag();
-			const patches = [];
-			for (const [i, shape] of flat.entries()) {
-				if (shape !== this.entries[i].shape) patches.push([i, project(shape, parents[i], resolve)]);
-			}
-			geometry = patches.length ? this.scene.patch(JSON.stringify(patches)) : new Float64Array();
+			const patches = changed.map(i => [i, project(flat[i], parents[i], resolve)]);
+			const geometry = patches.length ? this.scene!.patch(JSON.stringify(patches)) : undefined;
+			entries = snapshotShapeEntries(shapes, () => geometry ? canvasShapeEntries(slots, geometry, this.entries) : this.entries);
 		}
 		this.roots = shapes;
 		this.version = version;
 		this.contours = resolve;
 		this.parents = parents;
-		this.entries = snapshotShapeEntries(shapes, () => canvasShapeEntries(slots, geometry ?? this.scene!.geometry(), this.entries));
+		this.entries = entries;
 		return this.entries;
 	}
 
@@ -112,18 +135,32 @@ export class WasmCanvasScene extends Disposable {
 	beginDrag(version: string, shapes: readonly CanvasShape[]): boolean {
 		this.cancelDrag();
 		if (!this.scene || this.version !== version || shapes.some(shape => !this.slots.has(shape.id))) return false;
-		this.dragging = this.scene.beginDrag(version, Uint32Array.from(shapes, shape => this.slots.get(shape.id)!));
-		return this.dragging;
+		const transforms = this.scene.beginDrag(version, Uint32Array.from(shapes, shape => this.slots.get(shape.id)!));
+		if (!transforms.length) return false;
+		this.transforms = transforms;
+		return true;
 	}
 
 	preview(version: string, shapes: readonly CanvasShape[], delta: CanvasPoint): CanvasShape[] | undefined {
-		if (!this.dragging || !this.scene || this.version !== version) return undefined;
-		const positions = this.scene.preview(version, delta.x, delta.y);
-		return shapes.map((shape, i) => ({ ...shape, x: positions[i * 2], y: positions[i * 2 + 1] }));
+		const transforms = this.transforms;
+		if (!transforms || this.version !== version || shapes.length * 5 !== transforms.length) return undefined;
+		// Rust fixes the inverse parent transforms at press. Samples need no
+		// string conversion, trigonometry or allocation on the WASM heap.
+		const preview = new Array<CanvasShape>(shapes.length);
+		for (let i = 0; i < shapes.length; i++) {
+			const offset = i * 5;
+			const scale = transforms[offset + 2], cos = transforms[offset + 3], sin = transforms[offset + 4];
+			const dx = delta.x / scale, dy = delta.y / scale;
+			const x = transforms[offset] + (dx * cos - dy * sin);
+			const y = transforms[offset + 1] + (dx * sin + dy * cos);
+			if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('invalidScene');
+			preview[i] = { ...shapes[i], x, y };
+		}
+		return preview;
 	}
 
 	resize(version: string, delta: CanvasPoint, corner: CanvasPoint, proportional: boolean) {
-		if (!this.dragging || !this.scene || this.version !== version) return undefined;
+		if (!this.transforms || !this.scene || this.version !== version) return undefined;
 		const values = this.scene.resize(version, delta.x, delta.y, corner.x, corner.y, proportional);
 		if (!values.length) return undefined;
 		const [x, y, width, height, scale, pivotX, pivotY] = values;
@@ -131,12 +168,12 @@ export class WasmCanvasScene extends Disposable {
 	}
 
 	endDrag(version: string): boolean {
-		this.dragging = false;
+		this.transforms = undefined;
 		return this.scene?.endDrag(version) ?? false;
 	}
 
 	cancelDrag(): void {
-		this.dragging = false;
+		this.transforms = undefined;
 		this.scene?.cancelDrag();
 	}
 }

@@ -1,4 +1,4 @@
-import { canvasRuntime } from '../engine/canvasRuntime.js';
+import { canvasRuntime, type CanvasFrames } from '../engine/canvasRuntime.js';
 import { isFiniteNumber } from '../../../../../base/common/numbers.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { localize, localize2 } from '../../../../../nls.js';
@@ -66,16 +66,21 @@ export function placeCanvasShape(parent: CanvasFrame, shape: CanvasShape, scale:
 
 /** Model and pane queries use identical preorder slots, including sampled motion and slide scopes. */
 export function canvasSlots(shapes: readonly CanvasShape[]) {
-	const flat: CanvasShape[] = [], parents: (number | undefined)[] = [];
+	const parents: (number | undefined)[] = [];
+	return { flat: preorder(shapes, parents), parents };
+}
+
+function preorder(shapes: readonly CanvasShape[], parents?: (number | undefined)[]) {
+	const flat: CanvasShape[] = [];
 	const visit = (siblings: readonly CanvasShape[], parent?: number) => {
 		for (const shape of siblings) {
 			const slot = flat.push(shape) - 1;
-			parents.push(parent);
+			parents?.push(parent);
 			if (shape.kind === 'frame' || shape.kind === 'group') visit(shape.children, slot);
 		}
 	};
 	visit(shapes);
-	return { flat, parents };
+	return flat;
 }
 
 /** A Rust patch lists changed frames in parent-before-child order. */
@@ -90,24 +95,66 @@ export function canvasShapeEntries({ flat, parents }: ReturnType<typeof canvasSl
 		});
 		next[i] = { shape, world, parentScale, parent: parent?.shape as Container | undefined, ancestors: parent ? [...parent.ancestors, parent.shape.id] : [] };
 	}
-	if (previous) for (const [i, parent] of parents.entries()) {
+	if (previous) for (let i = 0; i < parents.length; i++) {
+		const parent = parents[i];
 		if (parent !== undefined && next[i].parent !== flat[parent]) next[i] = { ...next[i], parent: flat[parent] as Container };
 	}
 	return next;
 }
 
-export function getCanvasShapeEntries(shapes: readonly CanvasShape[]): readonly ShapeEntry[] {
-	const slots = canvasSlots(shapes);
-	const rows = new Float64Array(slots.flat.length * 7);
-	for (const [i, shape] of slots.flat.entries()) {
-		rows.set([slots.parents[i] ?? -1, shape.x, shape.y, shape.width, shape.height, shape.rotation, shape.kind === 'group' ? shape.contentWidth : 0], i * 7);
+export function canvasSlotIndex(flat: readonly CanvasShape[]): ReadonlyMap<string, number> {
+	const slots = new Map<string, number>();
+	for (let i = 0; i < flat.length; i++) slots.set(flat[i].id, i);
+	return slots;
+}
+
+// Only the current immutable projection can lend frames to a pane. A preview
+// or different slide gets its own short-lived tree and an independent index.
+export class CanvasFrameSet {
+	private static readonly active = new WeakMap<readonly CanvasShape[], CanvasFrameSet>();
+
+	static get(shapes: readonly CanvasShape[]) { return this.active.get(shapes); }
+
+	private index?: ReadonlyMap<string, number>;
+	get byId(): ReadonlyMap<string, number> { return this.index ??= canvasSlotIndex(this.slots.flat); }
+
+	readonly frames: CanvasFrames;
+	constructor(readonly shapes: readonly CanvasShape[], readonly slots = canvasSlots(shapes)) {
+		const { flat, parents } = slots;
+		const rows = new Float64Array(flat.length * 7);
+		for (let i = 0; i < flat.length; i++) {
+			const shape = flat[i], offset = i * 7;
+			rows[offset] = parents[i] ?? -1;
+			rows[offset + 1] = shape.x;
+			rows[offset + 2] = shape.y;
+			rows[offset + 3] = shape.width;
+			rows[offset + 4] = shape.height;
+			rows[offset + 5] = shape.rotation;
+			rows[offset + 6] = shape.kind === 'group' ? shape.contentWidth : 0;
+		}
+		this.frames = new (canvasRuntime().CanvasFrames)(rows, JSON.stringify(flat.map(shape => shape.kind)));
 	}
-	return canvasShapeEntries(slots, canvasRuntime().resolveFrames(rows));
+
+	attach(): void { CanvasFrameSet.active.set(this.shapes, this); }
+
+	dispose(): void {
+		if (CanvasFrameSet.get(this.shapes) === this) CanvasFrameSet.active.delete(this.shapes);
+		this.frames.free();
+	}
+
+	[Symbol.dispose](): void { this.dispose(); }
+}
+
+export function getCanvasShapeEntries(shapes: readonly CanvasShape[]): readonly ShapeEntry[] {
+	const shared = CanvasFrameSet.get(shapes);
+	using local = shared ? undefined : new CanvasFrameSet(shapes);
+	const { slots, frames } = shared ?? local!;
+	return canvasShapeEntries(slots, frames.geometry());
 }
 
 /** Containers retain the only copy of their children; consumers derive identity lookup from this tree. */
 export function flattenCanvasShapes(shapes: readonly CanvasShape[]): readonly CanvasShape[] {
-	return shapes.flatMap(shape => [shape, ...(shape.kind === 'group' || shape.kind === 'frame' ? flattenCanvasShapes(shape.children) : [])]);
+	return preorder(shapes);
 }
 
 /** Place a child and its motion in the parent coordinate space of a uniformly scaled group. */

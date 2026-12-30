@@ -251,10 +251,12 @@ winding and segment projection share the [Rust geometry functions](../crates/can
 
 [The pane adapter](../src/ash/sessions/contrib/canvasEditor/common/engine/wasmCanvasScene.ts)
 feeds the active slide, board or sampled motion scene into Rust. It retains
-the editor's immutable shape objects and projects geometry and sampled path
-regions only. Rust resolves world frames, indexes bounds, picks in paint
-order and computes translation and resize previews from the press snapshot.
-A hidden or locked ancestor prevents a drag. Siblings resize together about
+the editor's immutable shape objects. Rust resolves world frames, indexes
+bounds and picks in paint order. At press, Rust checks ancestor visibility
+and locks and returns the original positions, scales and inverse rotations
+of the selected layers. The adapter applies these fixed transforms to each
+translation sample after checking the scene version. Rust handles resizing
+from the same press snapshot. Siblings resize together about
 the opposite world corner. Rust converts the pivot back to the parent's
 coordinate system, including rotation and uniform group scale. A selection
 spanning parents can translate but has no common resize pivot.
@@ -263,10 +265,14 @@ specialized handles, connector routing and layout commands. A release uses
 the existing command path once. A page switch, cancellation or intervening
 edit discards the gesture.
 
-Panes and the command model can reuse world entries for the exact same
-immutable tree. Weak references allow projections to expire while their
-documents remain in history. Every pane keeps its own spatial index and
-gesture. Mutable drafts and sampled trees bypass the shared cache.
+On replacement the model transfers local frames in preorder as a numeric
+buffer plus layer kinds. The Rust frame tree computes world coordinates once.
+A pane opening that exact tree borrows those coordinates and the ID lookup.
+It supplies only extra picking properties and sampled contours, then builds
+its own spatial index. A different slide or sampled tree uses a temporary
+frame tree. Replacing the shape array or disposing the model releases its
+frame handle. Weak references let shared world entries expire independently
+of document history.
 
 Structural changes rebuild the pane index. A stable topology sends changed
 nodes and receives affected world frames. The adapter still scans shape
@@ -358,7 +364,18 @@ continues to handle both creation and edits.
 ### File compatibility
 
 [The reader](../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts)
-accepts legacy `version: 1` inputs. The [Rust writer](../crates/canvas/src/store/file.rs)
+registers each v2 owner as it follows the corresponding reference, rejecting
+duplicate edges and cycles before descending. Documents without instances
+resolve layout once after resource binding. Siblings in stable order reuse
+their indices, with an ID lookup for reordered or inserted children.
+
+On replacement plain rectangles and ellipses send their ID and fill alongside
+the shared frame tree. Rust validates ownership and stores typed coordinates.
+Optional fields, containers and embedded resources retain ordered records.
+The store checks that rich layers agree with the corresponding local frames
+before publishing the new root. The compact representation is internal.
+
+The reader accepts legacy `version: 1` inputs. The [Rust writer](../crates/canvas/src/store/file.rs)
 emits `schemaVersion: 2`. Preserve document, artifact, node and version IDs, root
 and child order, embedded libraries, overrides, media hashes, materialized
 instances for orphan recovery and persisted layout fields. World entries,

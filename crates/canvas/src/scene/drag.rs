@@ -4,11 +4,26 @@ use super::Point;
 use super::Scene;
 use super::SceneError;
 use super::rotate;
+use super::sin_cos;
 
 pub(super) struct Drag {
     version: String,
-    targets: Vec<(Frame, Placement)>,
+    targets: Vec<Target>,
     siblings: Option<(Frame, Option<Frame>)>,
+}
+
+struct Target {
+    frame: Frame,
+    placement: Placement,
+    sin: f64,
+    cos: f64,
+}
+
+impl Target {
+    fn local_delta(&self, delta: Point) -> Point {
+        let [x, y] = delta.map(|v| v / self.placement.scale);
+        [x * self.cos - y * self.sin, x * self.sin + y * self.cos]
+    }
 }
 
 pub fn parent_delta(rotation: f64, scale: f64, delta: Point) -> Point {
@@ -29,7 +44,15 @@ impl Scene {
                 }
                 current = ancestor.parent.map(|i| &self.nodes[i]);
             }
-            targets.push((node.frame, self.placements[slot]));
+            let placement = self.placements[slot];
+            let angle = node.frame.rotation - placement.world.rotation;
+            let (sin, cos) = sin_cos(angle);
+            targets.push(Target {
+                frame: node.frame,
+                placement,
+                sin,
+                cos,
+            });
         }
         let Some(&first) = slots.first() else {
             return Ok(false);
@@ -41,7 +64,7 @@ impl Scene {
                 .all(|&i| self.nodes[i as usize].parent == parent))
         .then(|| {
             (
-                Frame::union(targets.iter().map(|(_, p)| p.world)),
+                Frame::union(targets.iter().map(|t| t.placement.world)),
                 parent.map(|i| self.placements[i].world),
             )
         });
@@ -60,17 +83,24 @@ impl Scene {
             .ok_or(SceneError::StalePreview)
     }
 
+    /// Give the host the fixed inverse transforms once per gesture. Keep
+    /// division before rotation so subpixel coordinates match native previews.
+    pub fn drag_transforms(&self, version: &str) -> Result<Vec<f64>, SceneError> {
+        let drag = self.drag_at(version)?;
+        let mut output = Vec::with_capacity(drag.targets.len() * 5);
+        for t in &drag.targets {
+            output.extend([t.frame.x, t.frame.y, t.placement.scale, t.cos, t.sin]);
+        }
+        Ok(output)
+    }
+
     /// Every sample is measured from press, even after a preview has updated the index.
     pub fn preview(&self, version: &str, delta: Point) -> Result<Vec<f64>, SceneError> {
         let drag = self.drag_at(version)?;
         let mut output = Vec::with_capacity(drag.targets.len() * 2);
-        for (frame, placement) in &drag.targets {
-            let [dx, dy] = parent_delta(
-                frame.rotation - placement.world.rotation,
-                placement.scale,
-                delta,
-            );
-            output.extend([frame.x + dx, frame.y + dy]);
+        for target in &drag.targets {
+            let [dx, dy] = target.local_delta(delta);
+            output.extend([target.frame.x + dx, target.frame.y + dy]);
         }
         if !output.iter().all(|v| v.is_finite()) {
             return Err(SceneError::InvalidScene);
@@ -87,13 +117,11 @@ impl Scene {
         proportional: bool,
     ) -> Result<Vec<f64>, SceneError> {
         let drag = self.drag_at(version)?;
-        if let [(frame, placement)] = drag.targets.as_slice() {
-            let local = parent_delta(
-                frame.rotation - placement.world.rotation,
-                placement.scale,
-                delta,
-            );
-            return Ok(frame.resize(local, corner, proportional)?.to_vec());
+        if let [target] = drag.targets.as_slice() {
+            return Ok(target
+                .frame
+                .resize(target.local_delta(delta), corner, proportional)?
+                .to_vec());
         }
         // A mixed selection can translate, but cannot share a single local resize pivot.
         let Some((frame, parent)) = drag.siblings else {
@@ -105,7 +133,7 @@ impl Scene {
         ];
         let pivot = parent
             .map_or(anchor, |parent| parent.local(anchor))
-            .map(|v| v / drag.targets[0].1.scale);
+            .map(|v| v / drag.targets[0].placement.scale);
         let bounds = frame.resize(delta, corner, true)?;
         let mut output = bounds.to_vec();
         output.extend([bounds[2] / frame.width, pivot[0], pivot[1]]);

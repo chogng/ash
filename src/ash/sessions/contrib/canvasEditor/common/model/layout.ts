@@ -24,8 +24,28 @@ export function withManualCanvasSize(shape: CanvasShape, axis: Axis | 'both'): C
 
 /** Resolve at the history boundary so canvas, hit testing, files and exports share one geometry. */
 export function resolveCanvasLayout(shapes: readonly CanvasShape[], previous: readonly CanvasShape[] = [], measureText?: CanvasTextMeasurer): readonly CanvasShape[] {
-	const before = new Map(previous.map(shape => [shape.id, shape]));
-	return shapes.map(shape => layoutShape(shape, before.get(shape.id), {}, measureText));
+	const before = previousSiblings(previous);
+	return layoutSiblings(shapes, (shape, index) => layoutShape(shape, before(shape, index), {}, measureText));
+}
+
+// Most edits retain paint order. Build an ID lookup only after a move or insertion.
+function previousSiblings(previous: readonly CanvasShape[]) {
+	let byId: Map<string, CanvasShape> | undefined;
+	return (shape: CanvasShape, index: number) => {
+		if (previous[index]?.id === shape.id) return previous[index];
+		byId ??= new Map(previous.map(item => [item.id, item]));
+		return byId.get(shape.id);
+	};
+}
+
+function layoutSiblings(shapes: readonly CanvasShape[], resolve: (shape: CanvasShape, index: number) => CanvasShape): readonly CanvasShape[] {
+	let changed: CanvasShape[] | undefined;
+	for (let i = 0; i < shapes.length; i++) {
+		const next = resolve(shapes[i], i);
+		if (next !== shapes[i]) changed ??= shapes.slice(0, i);
+		changed?.push(next);
+	}
+	return changed ?? shapes;
 }
 
 function lowerBound(shape: CanvasShape, axis: Axis): number {
@@ -53,6 +73,7 @@ function layoutShape(input: CanvasShape, previous?: CanvasShape, imposed: Dimens
 	const shape = layoutContents(input, previous, imposed, measureText);
 	if (shape.kind !== 'frame' && shape.kind !== 'group') { return shape; }
 	// Fixed layers must leave auto layout before they can be pinned. Paint order is canonical.
+	if (!shape.children.some(child => child.scrollPosition === 'fixed')) return shape;
 	const children = shape.children.map(child => shape.kind === 'frame' && shape.autoLayout && child.scrollPosition === 'fixed' && child.layoutPositioning !== 'absolute' ? { ...child, scrollPosition: 'scroll' as const } : child);
 	return { ...shape, children: [...children.filter(child => child.scrollPosition !== 'fixed'), ...children.filter(child => child.scrollPosition === 'fixed')] };
 }
@@ -61,7 +82,8 @@ function layoutContents(input: CanvasShape, previous?: CanvasShape, imposed: Dim
 	const width = limit(input, 'width', imposed.width ?? input.width), height = limit(input, 'height', imposed.height ?? input.height);
 	const shape = width === input.width && height === input.height ? input : { ...input, width, height };
 	if (shape.kind === 'group') {
-		return { ...shape, children: resolveCanvasLayout(shape.children, previous?.kind === 'group' ? previous.children : [], measureText) };
+		const children = resolveCanvasLayout(shape.children, previous?.kind === 'group' ? previous.children : [], measureText);
+		return children === shape.children ? shape : { ...shape, children };
 	}
 	if (shape.kind === 'text' && measureText && shape.textAutoResize && shape.textAutoResize !== 'none') {
 		const autoWidth = shape.textAutoResize === 'width' && imposed.width === undefined;
@@ -74,28 +96,32 @@ function layoutContents(input: CanvasShape, previous?: CanvasShape, imposed: Dim
 	}
 	if (shape.kind !== 'frame') { return shape; }
 	const oldFrame = previous?.kind === 'frame' ? previous : undefined;
-	const before = new Map(oldFrame?.children.map(child => [child.id, child]) ?? []);
+	const before = previousSiblings(oldFrame?.children ?? []);
 	const layout = shape.autoLayout;
-	const freeChild = (child: CanvasShape, frame: Frame): CanvasShape => {
+	const freeChild = (child: CanvasShape, index: number, frame: Frame): CanvasShape => {
+		const old = before(child, index);
 		let resized = child;
-		if (oldFrame && before.has(child.id) && (oldFrame.width !== frame.width || oldFrame.height !== frame.height)) {
+		if (oldFrame && old && (oldFrame.width !== frame.width || oldFrame.height !== frame.height)) {
 			const [x, width] = constrain(child.x, child.width, oldFrame.width, frame.width, child.constraints?.horizontal ?? 'start');
 			const [y, height] = constrain(child.y, child.height, oldFrame.height, frame.height, child.constraints?.vertical ?? 'start');
 			resized = { ...moveCanvasShape(child, x, y), width, height };
 		}
-		return layoutShape(resized, before.get(child.id), {}, measureText);
+		return layoutShape(resized, old, {}, measureText);
 	};
-	if (!layout) { return { ...shape, children: shape.children.map(child => freeChild(child, shape)) }; }
+	if (!layout) {
+		const children = layoutSiblings(shape.children, (child, index) => freeChild(child, index, shape));
+		return children === shape.children ? shape : { ...shape, children };
+	}
 	const visible = shape.children.filter(inCanvasLayout);
-	const measured = visible.map(child => layoutShape(child, before.get(child.id), {}, measureText));
+	const measured = visible.map((child, index) => layoutShape(child, before(child, index), {}, measureText));
 	// Each allocation starts from the input tree, not an already resized subtree: free-frame
 	// constraints and animation offsets must be applied only once to the final dimensions.
-	const resize = (index: number, size: Dimensions): CanvasShape => layoutShape(visible[index], before.get(visible[index].id), size, measureText);
+	const resize = (index: number, size: Dimensions): CanvasShape => layoutShape(visible[index], before(visible[index], index), size, measureText);
 	const result = layout.direction === 'grid' && layout.grid
 		? layoutGrid({ ...shape, children: visible }, layout, layout.grid, measured, imposed, resize)
 		: layoutFlow({ ...shape, children: visible }, layout, measured, imposed, resize);
 	const resolved = new Map(result.children.map(child => [child.id, child]));
-	return { ...result, children: shape.children.map(child => resolved.get(child.id) ?? (child.layoutPositioning === 'absolute' ? freeChild(child, result) : child)) };
+	return { ...result, children: shape.children.map((child, index) => resolved.get(child.id) ?? (child.layoutPositioning === 'absolute' ? freeChild(child, index, result) : child)) };
 }
 
 function offset(alignment: 'start' | 'center' | 'end' | 'space-between', available: number): number {

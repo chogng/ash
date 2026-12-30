@@ -15,6 +15,7 @@ use serde_json::json;
 use super::codec;
 use super::validate_id;
 use crate::Error;
+use crate::scene::FrameTree;
 
 use super::invalid;
 
@@ -31,29 +32,109 @@ impl Serialize for Js<'_> {
     }
 }
 
+// Keep plain geometry typed through save. Only a tool inspecting a leaf or
+// building a full draft needs an editable JSON object for it.
+#[derive(PartialEq)]
+pub(super) enum Layer {
+    Primitive {
+        id: String,
+        kind: &'static str,
+        fill: String,
+        frame: [f64; 5],
+    },
+    Rich(Value),
+}
+
+impl Layer {
+    fn id(&self) -> &str {
+        match self {
+            Self::Primitive { id, .. } => id,
+            Self::Rich(shape) => shape["id"].as_str().unwrap(),
+        }
+    }
+
+    fn kind(&self) -> &str {
+        match self {
+            Self::Primitive { kind, .. } => kind,
+            Self::Rich(shape) => shape["kind"].as_str().unwrap(),
+        }
+    }
+
+    fn record(&self) -> Option<&Value> {
+        match self {
+            Self::Primitive { .. } => None,
+            Self::Rich(shape) => Some(shape),
+        }
+    }
+
+    pub(super) fn materialize(&self) -> Value {
+        match self {
+            Self::Primitive { .. } => serde_json::to_value(self).expect("finite canvas geometry"),
+            Self::Rich(shape) => shape.clone(),
+        }
+    }
+}
+
+impl Serialize for Layer {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Rich(shape) => Js(shape).serialize(serializer),
+            Self::Primitive {
+                id,
+                kind,
+                fill,
+                frame,
+            } => {
+                let mut map = serializer.serialize_map(Some(8))?;
+                map.serialize_entry("id", id)?;
+                for (name, value) in ["x", "y", "width", "height", "rotation"]
+                    .into_iter()
+                    .zip(frame)
+                {
+                    map.serialize_entry(name, &codec::Coordinate(*value))?;
+                }
+                map.serialize_entry("fill", fill)?;
+                map.serialize_entry("kind", kind)?;
+                map.end()
+            }
+        }
+    }
+}
+
 #[derive(Clone, PartialEq)]
 pub(super) struct Root {
     header: Arc<Value>,
-    layers: Vec<Arc<Value>>,
+    layers: Vec<Arc<Layer>>,
     // Reuse the ownership check's lookup table for all writes with stable topology.
     index: Arc<Index>,
 }
 
-#[derive(Default, PartialEq)]
+#[derive(PartialEq)]
 struct Index {
     slots: HashMap<String, usize>,
     parents: Vec<Option<usize>>,
 }
 
+impl Index {
+    fn register(&mut self, id: &str, parent: Option<usize>) -> Result<(), Error> {
+        validate_id(id)?;
+        if self
+            .slots
+            .insert(id.to_owned(), self.parents.len())
+            .is_some()
+        {
+            return Err(Error::InvalidOwnership);
+        }
+        self.parents.push(parent);
+        Ok(())
+    }
+}
+
 /// Stream shared layers directly into the ordered v2 table on save.
-struct Objects<'a>(&'a [Arc<Value>]);
+struct Objects<'a>(&'a [Arc<Layer>]);
 impl Serialize for Objects<'_> {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_map(
-            self.0
-                .iter()
-                .map(|layer| (layer["id"].as_str().unwrap(), Js(layer))),
-        )
+        serializer.collect_map(self.0.iter().map(|layer| (layer.id(), layer)))
     }
 }
 
@@ -100,9 +181,11 @@ impl Root {
     }
 
     pub fn pages(&self) -> impl Iterator<Item = u32> + '_ {
-        self.layers
-            .iter()
-            .filter_map(|item| item["sourcePage"].as_u64().and_then(|i| i.try_into().ok()))
+        self.layers.iter().filter_map(|item| {
+            item.record()?["sourcePage"]
+                .as_u64()
+                .and_then(|i| i.try_into().ok())
+        })
     }
 
     pub fn encode(&self) -> String {
@@ -119,7 +202,10 @@ impl Root {
             self.index.parents[slot]
         };
         while let Some(i) = current {
-            if self.layers[i]["locked"] == true {
+            if self.layers[i]
+                .record()
+                .is_some_and(|shape| shape["locked"] == true)
+            {
                 return true;
             }
             current = self.index.parents[i];
@@ -133,12 +219,16 @@ impl Root {
 
     pub(super) fn parent(&self, id: &str) -> Option<&Value> {
         let &i = self.index.slots.get(id)?;
-        Some(&self.layers[self.index.parents[i]?])
+        self.layers[self.index.parents[i]?].record()
     }
 
-    pub(super) fn leaf(&self, id: &str) -> Option<&Value> {
+    pub(super) fn leaf(&self, id: &str) -> Option<&Layer> {
         let shape = &self.layers[*self.index.slots.get(id)?];
-        shape.get("children").is_none().then_some(shape)
+        shape
+            .record()
+            .and_then(|s| s.get("children"))
+            .is_none()
+            .then_some(shape)
     }
 
     pub fn manifest(&self) -> Value {
@@ -146,12 +236,7 @@ impl Root {
         let table = self
             .layers
             .iter()
-            .map(|shape| {
-                (
-                    shape["id"].as_str().unwrap().to_owned(),
-                    shape.as_ref().clone(),
-                )
-            })
+            .map(|shape| (shape.id().to_owned(), shape.materialize()))
             .collect();
         file["artifacts"][self.artifact()]["objects"] = Value::Object(table);
         file
@@ -165,7 +250,7 @@ impl Root {
         {
             for library in libraries {
                 let nested = library.get_mut("document").ok_or_else(invalid)?;
-                *nested = Self::resolve(nested.take(), None, validate)?.manifest();
+                *nested = Self::resolve(nested.take(), None, validate, None)?.manifest();
             }
         }
         Ok(())
@@ -182,16 +267,17 @@ impl Root {
             let id = change["id"].as_str().ok_or(Error::InvalidOwnership)?;
             let &index = self.index.slots.get(id).ok_or(Error::InvalidOwnership)?;
             let slot = &mut next.layers[index];
+            let children = slot.record().and_then(|shape| shape.get("children"));
             if index < start
-                || change["kind"] != slot["kind"]
+                || change["kind"] != slot.kind()
                 || !change["children"].is_null()
-                || (change.get("children").is_some() && slot.get("children").is_none())
+                || (change.get("children").is_some() && children.is_none())
             {
                 return Err(Error::InvalidOwnership);
             }
             start = index + 1;
             validate_shape(&change, assets)?;
-            if let Some(children) = slot.get("children") {
+            if let Some(children) = children {
                 change["children"] = children.clone();
             }
             *slot = layer(Some(slot), change);
@@ -201,10 +287,20 @@ impl Root {
 
     pub fn new(input: &str, previous: Option<&Self>) -> Result<Self, Error> {
         let data = serde_json::from_str(input).map_err(|_| invalid())?;
-        Self::resolve(data, previous, true)
+        Self::resolve(data, previous, true, None)
     }
 
-    fn resolve(mut data: Value, previous: Option<&Self>, validate: bool) -> Result<Self, Error> {
+    pub(super) fn from_frames(input: &str, frames: &FrameTree) -> Result<Self, Error> {
+        let data = serde_json::from_str(input).map_err(|_| invalid())?;
+        Self::resolve(data, None, true, Some(frames))
+    }
+
+    fn resolve(
+        mut data: Value,
+        previous: Option<&Self>,
+        validate: bool,
+        frames: Option<&FrameTree>,
+    ) -> Result<Self, Error> {
         let doc = data.as_object_mut().ok_or_else(invalid)?;
         let document_id = doc
             .get("documentId")
@@ -261,8 +357,12 @@ impl Root {
                 composition[key] = value;
             }
         }
-        let mut layers = Vec::new();
-        let mut index = Index::default();
+        let count = frames.map_or(0, FrameTree::len);
+        let mut layers = Vec::with_capacity(count);
+        let mut index = Index {
+            slots: HashMap::with_capacity(count),
+            parents: Vec::with_capacity(count),
+        };
         let mut shapes = doc.shift_remove("shapes").ok_or_else(invalid)?;
         composition["roots"] = ids(&shapes)?;
         let mut pending: Vec<_> = shapes
@@ -273,13 +373,46 @@ impl Root {
             .map(|shape| (shape, None))
             .collect();
         while let Some((mut shape, parent)) = pending.pop() {
+            if let Some(frames) = frames {
+                let (kind, frame, content) = frames
+                    .local(layers.len(), parent)
+                    .ok_or(Error::InvalidOwnership)?;
+                // Packed leaves carry only [id, fill]. Rich records keep their
+                // field order and must agree with the shared geometry.
+                if let Value::Array(fields) = shape {
+                    let [Value::String(id), Value::String(fill)]: [Value; 2] =
+                        fields.try_into().map_err(|_| invalid())?
+                    else {
+                        return Err(invalid());
+                    };
+                    let frame = frame.values();
+                    if !matches!(kind, "rectangle" | "ellipse")
+                        || !valid_color(&fill)
+                        || frame[2] <= 0.0
+                        || frame[3] <= 0.0
+                    {
+                        return Err(invalid());
+                    }
+                    index.register(&id, parent)?;
+                    layers.push(Arc::new(Layer::Primitive {
+                        id,
+                        kind,
+                        fill,
+                        frame,
+                    }));
+                    continue;
+                }
+                if shape["kind"] != kind
+                    || coordinates(&shape) != Some(frame.values())
+                    || content.is_some() && shape["contentWidth"].as_f64() != content
+                {
+                    return Err(invalid());
+                }
+            }
             let id = shape["id"].as_str().ok_or_else(invalid)?;
             let kind = shape["kind"].as_str().ok_or_else(invalid)?;
             if validate {
-                validate_id(id)?;
-                if index.slots.insert(id.to_owned(), layers.len()).is_some() {
-                    return Err(Error::InvalidOwnership);
-                }
+                index.register(id, parent)?;
                 validate_shape(&shape, &assets)?;
             }
             if matches!(kind, "frame" | "group") {
@@ -298,8 +431,10 @@ impl Root {
                 return Err(Error::InvalidOwnership);
             }
             let old = previous.and_then(|root| root.layers.get(layers.len()));
-            index.parents.push(parent);
             layers.push(layer(old, shape));
+        }
+        if frames.is_some() && count != layers.len() {
+            return Err(invalid());
         }
         file["artifactOrder"] = json!([artifact]);
         file["artifacts"] = json!({(artifact):composition});
@@ -312,14 +447,22 @@ impl Root {
     }
 }
 
+fn coordinates(shape: &Value) -> Option<[f64; 5]> {
+    Some([
+        shape["x"].as_f64()?,
+        shape["y"].as_f64()?,
+        shape["width"].as_f64()?,
+        shape["height"].as_f64()?,
+        shape["rotation"].as_f64()?,
+    ])
+}
+
 fn validate_shape(shape: &Value, assets: &Map<String, Value>) -> Result<(), Error> {
     let kind = shape["kind"].as_str().ok_or_else(invalid)?;
     if !matches!(
         kind,
         "frame" | "group" | "path" | "image" | "text" | "rectangle" | "ellipse"
-    ) || ["x", "y", "width", "height", "rotation"]
-        .iter()
-        .any(|key| shape[key].as_f64().is_none())
+    ) || coordinates(shape).is_none()
         || !shape["fill"].as_str().is_some_and(valid_color)
         || shape["width"].as_f64().is_none_or(|v| v <= 0.0)
         || shape["height"].as_f64().is_none_or(|v| v <= 0.0)
@@ -388,14 +531,33 @@ fn order_primitive(shape: &mut Value) {
     }
 }
 
-fn layer(previous: Option<&Arc<Value>>, mut shape: Value) -> Arc<Value> {
+fn layer(previous: Option<&Arc<Layer>>, mut shape: Value) -> Arc<Layer> {
+    if let Some(kind) = ["rectangle", "ellipse"]
+        .into_iter()
+        .find(|&kind| shape["kind"] == kind)
+        && shape.as_object().is_some_and(|o| o.len() == 8)
+        && let Some(frame) = coordinates(&shape)
+        // Native JSON can contain exact integers beyond the JS safe range.
+        && frame.iter().all(|v| v.abs() <= codec::MAX_SAFE_INTEGER)
+        && let Some(fill) = shape["fill"].as_str()
+    {
+        return share(
+            previous,
+            Layer::Primitive {
+                id: shape["id"].as_str().unwrap().to_owned(),
+                kind,
+                fill: fill.to_owned(),
+                frame,
+            },
+        );
+    }
     order_primitive(&mut shape);
     if shape["kind"] == "path" && shape.get("network").is_some() {
         let record = shape.as_object_mut().unwrap();
         record.shift_remove("nodes");
         record.shift_remove("closed");
     }
-    share(previous, shape)
+    share(previous, Layer::Rich(shape))
 }
 
 fn ids(items: &Value) -> Result<Value, Error> {
@@ -404,12 +566,18 @@ fn ids(items: &Value) -> Result<Value, Error> {
             .as_array()
             .ok_or_else(invalid)?
             .iter()
-            .map(|s| s["id"].clone())
+            .map(|s| {
+                if s.is_array() {
+                    s[0].clone()
+                } else {
+                    s["id"].clone()
+                }
+            })
             .collect(),
     ))
 }
 
-fn share(previous: Option<&Arc<Value>>, value: Value) -> Arc<Value> {
+fn share<T: PartialEq>(previous: Option<&Arc<T>>, value: T) -> Arc<T> {
     if let Some(old) = previous
         && **old == value
     {
@@ -421,7 +589,7 @@ fn share(previous: Option<&Arc<Value>>, value: Value) -> Arc<Value> {
 /// Standalone codec for export, Save As and compatibility checks. Live writes use a checked root.
 pub fn encode_projection(input: &str) -> Result<String, Error> {
     let data = serde_json::from_str(input).map_err(|_| invalid())?;
-    Ok(Root::resolve(data, None, false)?.encode())
+    Ok(Root::resolve(data, None, false, None)?.encode())
 }
 
 pub(super) fn valid_color(color: &str) -> bool {

@@ -50,8 +50,12 @@ pub struct Frame {
     rotation: f64,
 }
 
+fn sin_cos(degrees: f64) -> (f64, f64) {
+    (degrees * std::f64::consts::PI / 180.0).sin_cos()
+}
+
 pub fn rotate([x, y]: Point, degrees: f64) -> Point {
-    let (sin, cos) = (degrees * std::f64::consts::PI / 180.0).sin_cos();
+    let (sin, cos) = sin_cos(degrees);
     [x * cos - y * sin, x * sin + y * cos]
 }
 
@@ -103,7 +107,7 @@ impl Frame {
 
     fn bounds(self) -> (Point, Point) {
         let (w, h) = (self.width / 2.0, self.height / 2.0);
-        let (sin, cos) = (self.rotation * std::f64::consts::PI / 180.0).sin_cos();
+        let (sin, cos) = sin_cos(self.rotation);
         (
             [self.x + w, self.y + h],
             [w * cos.abs() + h * sin.abs(), w * sin.abs() + h * cos.abs()],
@@ -226,6 +230,10 @@ impl Placement {
         let (world, scale) = node
             .frame
             .resolve(parent.map(|(p, factor)| (p.world, p.scale * factor)));
+        Self::resolved(slot, node, world, scale)
+    }
+
+    fn resolved(slot: usize, node: &Node, world: Frame, scale: f64) -> Result<Self, SceneError> {
         let (w, h) = (world.width / 2.0, world.height / 2.0);
         let (center, mut half) = world.bounds();
         for region in node.regions.iter().flatten() {
@@ -284,6 +292,49 @@ pub struct Scene {
 impl Scene {
     pub fn open(input: &str) -> Result<Self, SceneError> {
         let nodes: Vec<Node> = serde_json::from_str(input).map_err(|_| SceneError::InvalidScene)?;
+        Self::build(nodes, None)
+    }
+
+    /// A pane adds its own contours and index to the model's resolved frames.
+    pub fn from_frames(frames: &FrameTree, extras: &str) -> Result<Self, SceneError> {
+        #[derive(Deserialize, Default)]
+        #[serde(default)]
+        struct Properties {
+            hidden: bool,
+            locked: bool,
+            clip: bool,
+            atomic: bool,
+            regions: Option<Vec<Region>>,
+        }
+
+        let extras: Vec<(usize, Properties)> =
+            serde_json::from_str(extras).map_err(|_| SceneError::InvalidScene)?;
+        let mut extras = extras.into_iter().peekable();
+        let mut nodes = Vec::with_capacity(frames.len());
+        for (slot, frame) in frames.rows.iter().enumerate() {
+            let properties = extras
+                .next_if(|(i, _)| *i == slot)
+                .map(|(_, p)| p)
+                .unwrap_or_default();
+            nodes.push(Node {
+                parent: frame.parent,
+                frame: frame.local,
+                content_width: frame.content_width,
+                kind: frames.kinds[slot],
+                hidden: properties.hidden,
+                locked: properties.locked,
+                clip: properties.clip,
+                atomic: properties.atomic,
+                regions: properties.regions,
+            });
+        }
+        if extras.next().is_some() {
+            return Err(SceneError::InvalidScene);
+        }
+        Self::build(nodes, Some(frames))
+    }
+
+    fn build(nodes: Vec<Node>, frames: Option<&FrameTree>) -> Result<Self, SceneError> {
         let mut placements = Vec::with_capacity(nodes.len());
         let mut ends = vec![nodes.len(); nodes.len()];
         let mut ancestors = Vec::<usize>::new();
@@ -294,8 +345,13 @@ impl Scene {
             if !node.valid() {
                 return Err(SceneError::InvalidScene);
             }
-            let parent = node.parent.map(|i| (placements[i], nodes[i].scale()));
-            placements.push(Placement::new(slot, node, parent)?);
+            placements.push(if let Some(frames) = frames {
+                let frame = &frames.rows[slot];
+                Placement::resolved(slot, node, frame.world, frame.scale)?
+            } else {
+                let parent = node.parent.map(|i| (placements[i], nodes[i].scale()));
+                Placement::new(slot, node, parent)?
+            });
             if matches!(node.kind, Kind::Group | Kind::Frame) {
                 ancestors.push(slot);
             } else {
@@ -416,44 +472,108 @@ impl Scene {
     }
 }
 
-/// Resolve model queries without allocating a spatial index or sampling path contours.
-/// Rows are parent slot (-1 for a root), local frame and optional group content width.
-pub fn resolve_frames(rows: &[f64]) -> Result<Vec<f64>, SceneError> {
-    let (rows, remainder) = rows.as_chunks::<7>();
-    if !remainder.is_empty() {
-        return Err(SceneError::InvalidScene);
-    }
-    let mut parents = Vec::with_capacity(rows.len());
-    let mut result = Vec::with_capacity(rows.len() * 7);
-    for (slot, row) in rows.iter().enumerate() {
-        if !row.iter().all(|value| value.is_finite()) {
+struct ResolvedFrame {
+    parent: Option<usize>,
+    local: Frame,
+    content_width: Option<f64>,
+    world: Frame,
+    scale: f64,
+}
+
+/// Immutable geometry shared by a working copy and panes with the exact same scope.
+pub struct FrameTree {
+    rows: Vec<ResolvedFrame>,
+    kinds: Vec<Kind>,
+}
+
+impl FrameTree {
+    /// Each row contains a parent slot (-1 for roots), local frame and group content width.
+    pub fn new(rows: &[f64], kinds: &str) -> Result<Self, SceneError> {
+        let kinds: Vec<Kind> = serde_json::from_str(kinds).map_err(|_| SceneError::InvalidScene)?;
+        let rows = Self::resolve(rows)?;
+        if kinds.len() != rows.len()
+            || kinds
+                .iter()
+                .zip(&rows)
+                .any(|(kind, row)| (*kind == Kind::Group) != row.content_width.is_some())
+        {
             return Err(SceneError::InvalidScene);
         }
-        let &[parent, x, y, width, height, rotation, content] = row;
-        let ancestor = if parent == -1.0 {
-            None
-        } else {
-            if parent < 0. || parent.fract() != 0. {
+        Ok(Self { rows, kinds })
+    }
+
+    fn resolve(rows: &[f64]) -> Result<Vec<ResolvedFrame>, SceneError> {
+        let (rows, remainder) = rows.as_chunks::<7>();
+        if !remainder.is_empty() {
+            return Err(SceneError::InvalidScene);
+        }
+        let mut frames = Vec::<ResolvedFrame>::with_capacity(rows.len());
+        for row in rows {
+            let &[parent, x, y, width, height, rotation, content] = row;
+            if !row.iter().all(|value| value.is_finite())
+                || content < 0.0
+                || parent < -1.0
+                || parent.fract() != 0.0
+                || parent >= frames.len() as f64
+            {
                 return Err(SceneError::InvalidScene);
             }
-            Some(
-                *parents
-                    .get(parent as usize)
-                    .ok_or(SceneError::InvalidScene)?,
-            )
-        };
-        let (world, scale) = Frame::from([x, y, width, height, rotation]).resolve(ancestor);
-        result.push(slot as f64);
-        result.extend(world.values());
-        result.push(scale);
-        parents.push((
-            world,
-            if content > 0. {
-                scale * (width / content)
-            } else {
-                scale
-            },
-        ));
+            let parent = (parent != -1.0).then_some(parent as usize);
+            let ancestor = parent.map(|slot| {
+                let p = &frames[slot];
+                let factor = p.content_width.map_or(1.0, |w| p.local.width / w);
+                (p.world, p.scale * factor)
+            });
+            let local = Frame::from([x, y, width, height, rotation]);
+            let (world, scale) = local.resolve(ancestor);
+            frames.push(ResolvedFrame {
+                parent,
+                local,
+                content_width: (content > 0.0).then_some(content),
+                world,
+                scale,
+            });
+        }
+        Ok(frames)
     }
-    Ok(result)
+
+    pub(crate) fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub(crate) fn local(
+        &self,
+        slot: usize,
+        parent: Option<usize>,
+    ) -> Option<(&'static str, Frame, Option<f64>)> {
+        let row = self.rows.get(slot).filter(|frame| frame.parent == parent)?;
+        let kind = match self.kinds[slot] {
+            Kind::Rectangle => "rectangle",
+            Kind::Ellipse => "ellipse",
+            Kind::Frame => "frame",
+            Kind::Group => "group",
+            Kind::Path => "path",
+            Kind::Image => "image",
+            Kind::Text => "text",
+        };
+        Some((kind, row.local, row.content_width))
+    }
+
+    pub fn geometry(&self) -> Vec<f64> {
+        Self::write(&self.rows)
+    }
+
+    fn write(rows: &[ResolvedFrame]) -> Vec<f64> {
+        let mut result = Vec::with_capacity(rows.len() * 7);
+        for (slot, frame) in rows.iter().enumerate() {
+            result.push(slot as f64);
+            result.extend(frame.world.values());
+            result.push(frame.scale);
+        }
+        result
+    }
+}
+
+pub fn resolve_frames(rows: &[f64]) -> Result<Vec<f64>, SceneError> {
+    Ok(FrameTree::write(&FrameTree::resolve(rows)?))
 }

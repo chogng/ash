@@ -3,12 +3,12 @@ import { LRUCachedFunction } from '../../../../../base/common/cache.js';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { canvasEdits } from '../commands/canvasEdits.js';
 import { canvasInput, canvasRuntime, type CanvasStore, type CanvasWrite } from '../engine/canvasRuntime.js';
-import { getCanvasShapeEntries, mapCanvasShapes, type ShapeEntry } from './canvasShapes.js';
+import { CanvasFrameSet, canvasSlotIndex, getCanvasShapeEntries, mapCanvasShapes, type ShapeEntry } from './canvasShapes.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
 import { CanvasWorkspaceId, type CanvasKind } from '../canvasKinds.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
-import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { documentFromShapes, getChangedCanvasOverrides, snapshotCanvasValue, snapshotShapeEntries, type CanvasAsset, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
 import { resolveCanvasComponents } from './components.js';
 import { detachEditedBindings, emptyCanvasResources, getCanvasLibraryShapes, resolveCanvasResources, type CanvasResources } from './canvasResources.js';
@@ -33,9 +33,21 @@ function changedLayers(before: readonly CanvasShape[], after: readonly CanvasSha
 	return true;
 }
 
+// Only plain leaves can omit geometry. Preserve the full ordered record for
+// optional fields, embedded libraries and host-resolved feature data.
+function packLayer(shape: CanvasShape): object {
+	if ((shape.kind === 'rectangle' || shape.kind === 'ellipse') && Object.keys(shape).length === 8
+		&& [shape.x, shape.y, shape.width, shape.height, shape.rotation].every(value => Number.isFinite(value) && Math.abs(value) <= Number.MAX_SAFE_INTEGER)) {
+		return [shape.id, shape.fill];
+	}
+	if (shape.kind === 'frame' || shape.kind === 'group') return { ...shape, children: shape.children.map(packLayer) };
+	return shape;
+}
+
 /** Read projection and command adapter for the working copy's single Rust writer. */
 export class CanvasModel extends Disposable {
 	private readonly writer: CanvasStore;
+	private readonly frames = this._register(new MutableDisposable<CanvasFrameSet>());
 	private get store(): CanvasStore {
 		if (this.isDisposed) throw new Error('disposed');
 		return this.writer;
@@ -43,6 +55,7 @@ export class CanvasModel extends Disposable {
 	private readonly groups = new WeakMap<object, string>();
 	private document: CanvasDocument;
 	private content?: string;
+	private revision?: string;
 
 	constructor(mode: CanvasWorkspaceId = CanvasWorkspaceId.Design, public readonly measureText?: CanvasTextMeasurer, private readonly checkWrite?: () => void) {
 		super();
@@ -59,11 +72,16 @@ export class CanvasModel extends Disposable {
 	// Retain geometry for one committed shape tree. Preview scenes have their own coordinates.
 	private readonly shapeIndex = new LRUCachedFunction((shapes: readonly CanvasShape[]) => {
 		const entries = snapshotShapeEntries(shapes, () => getCanvasShapeEntries(shapes));
-		return { entries, byId: new Map(entries.map(entry => [entry.shape.id, entry])) };
+		const byId = CanvasFrameSet.get(shapes)?.byId ?? canvasSlotIndex(entries.map(entry => entry.shape));
+		return { entries, byId };
 	});
 
 	public get shapeEntries(): readonly ShapeEntry[] { return this.shapeIndex.get(this.document.shapes).entries; }
-	public getShapeEntry(id: string): ShapeEntry | undefined { return this.shapeIndex.get(this.document.shapes).byId.get(id); }
+	public getShapeEntry(id: string): ShapeEntry | undefined {
+		const { byId, entries } = this.shapeIndex.get(this.document.shapes);
+		const slot = byId.get(id);
+		return slot === undefined ? undefined : entries[slot];
+	}
 
 	/** Keep document order. Editing a container can include its descendants in one operation. */
 	public getShapeEntries(ids: ReadonlySet<string>, options?: { readonly rootsOnly?: boolean; }): readonly ShapeEntry[] {
@@ -89,13 +107,18 @@ export class CanvasModel extends Disposable {
 	public snapshot() { return { version: this.version, content: this.serialized } as const; }
 	public get serialized(): string { return this.content ??= this.store.serialized; }
 	public get value(): CanvasDocument { return this.document; }
-	public get version(): string { return this.store.version; }
+	public get version(): string {
+		const store = this.store;
+		return this.revision ??= store.version;
+	}
 	public get canUndo(): boolean { return !this.isDisposed && this.store.canUndo; }
 	public get canRedo(): boolean { return !this.isDisposed && this.store.canRedo; }
 
 	private publish(kind: 'edit' | 'replace', beforeNotify?: () => void): void {
 		this.document = this.store.projection(0);
+		if (this.frames.value?.shapes !== this.document.shapes) this.frames.clear();
 		this.content = undefined;
+		this.revision = undefined;
 		beforeNotify?.();
 		this.changeEmitter.fire(kind);
 	}
@@ -128,7 +151,15 @@ export class CanvasModel extends Disposable {
 		const resources = document.resources ?? emptyCanvasResources;
 		const source = resolveCanvasResources(document.shapes, resources);
 		const next = documentFromShapes(this.resolveComponents(source, resources), document, document.assets);
-		this.store.replace(base, canvasInput(next), next);
+		const frames = new CanvasFrameSet(next.shapes);
+		try {
+			this.store.replace(base, canvasInput({ ...next, shapes: next.shapes.map(packLayer) }), next, frames.frames);
+		} catch (error) {
+			frames.dispose();
+			throw error;
+		}
+		this.frames.value = frames;
+		frames.attach();
 		this.publish('replace', beforeNotify);
 	}
 
@@ -199,7 +230,13 @@ export class CanvasModel extends Disposable {
 		});
 	}
 
-	private resolveComponents(shapes: readonly CanvasShape[], resources = emptyCanvasResources): readonly CanvasShape[] {
+	private resolveComponents(shapes: readonly CanvasShape[], resources = emptyCanvasResources, previous?: readonly CanvasShape[]): readonly CanvasShape[] {
+		// Inputs already have their resources resolved. Only inherited fields need
+		// another binding and layout pass after component expansion.
+		const hasInstance = (shape: CanvasShape): boolean => (shape.kind === 'frame' || shape.kind === 'group')
+			&& (shape.kind === 'frame' && !!shape.instance || shape.children.some(hasInstance));
+		if (!shapes.some(hasInstance)) return resolveCanvasLayout(shapes, previous ?? shapes, this.measureText);
+		if (previous) shapes = resolveCanvasLayout(shapes, previous, this.measureText);
 		const library = resolveCanvasResources(getCanvasLibraryShapes(resources), resources);
 		const instances = resolveCanvasComponents(shapes, library, this.measureText);
 		const resolved = resolveCanvasResources(instances, resources);
@@ -233,9 +270,8 @@ export class CanvasModel extends Disposable {
 			return old?.kind === 'text' && old.text !== shape.text;
 		});
 		const source = resolveCanvasResources(this.recordEdits(charts), resources);
-		const layout = resolveCanvasLayout(source, this.document.shapes, this.measureText);
 		// Removing a wire target is derived cleanup, not an explicit instance override.
-		const resolved = reconcileInteractionLinks(this.resolveComponents(layout, resources), this.document.shapes);
+		const resolved = reconcileInteractionLinks(this.resolveComponents(source, resources, this.document.shapes), this.document.shapes);
 		const { coverFrameId, resources: _previousResources, ...identity } = this.document;
 		const next = documentFromShapes(resolved, {
 			...identity,

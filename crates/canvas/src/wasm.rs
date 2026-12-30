@@ -3,7 +3,22 @@ mod store;
 
 use wasm_bindgen::prelude::*;
 
+use crate::scene::FrameTree;
 use crate::scene::Scene;
+
+#[wasm_bindgen]
+pub struct CanvasFrames(FrameTree);
+
+#[wasm_bindgen]
+impl CanvasFrames {
+    #[wasm_bindgen(constructor)]
+    pub fn new(rows: &[f64], kinds: &str) -> Result<Self, JsError> {
+        Ok(Self(FrameTree::new(rows, kinds)?))
+    }
+    pub fn geometry(&self) -> Vec<f64> {
+        self.0.geometry()
+    }
+}
 
 #[wasm_bindgen]
 pub struct CanvasScene(Scene);
@@ -11,11 +26,8 @@ pub struct CanvasScene(Scene);
 #[wasm_bindgen]
 impl CanvasScene {
     #[wasm_bindgen(constructor)]
-    pub fn new(input: &str) -> Result<CanvasScene, JsError> {
-        Ok(Self(Scene::open(input)?))
-    }
-    pub fn geometry(&self) -> Vec<f64> {
-        self.0.geometry()
+    pub fn new(frames: &CanvasFrames, extras: &str) -> Result<CanvasScene, JsError> {
+        Ok(Self(Scene::from_frames(&frames.0, extras)?))
     }
     pub fn patch(&mut self, input: &str) -> Result<Vec<f64>, JsError> {
         Ok(self.0.patch(input)?)
@@ -24,11 +36,11 @@ impl CanvasScene {
         self.0.hit([x, y], deep, contours)
     }
     #[wasm_bindgen(js_name = beginDrag)]
-    pub fn begin_drag(&mut self, version: &str, slots: &[u32]) -> Result<bool, JsError> {
-        Ok(self.0.begin_drag(version, slots)?)
-    }
-    pub fn preview(&self, version: &str, dx: f64, dy: f64) -> Result<Vec<f64>, JsError> {
-        Ok(self.0.preview(version, [dx, dy])?)
+    pub fn begin_drag(&mut self, version: &str, slots: &[u32]) -> Result<Vec<f64>, JsError> {
+        if !self.0.begin_drag(version, slots)? {
+            return Ok(Vec::new());
+        }
+        Ok(self.0.drag_transforms(version)?)
     }
     pub fn resize(
         &self,

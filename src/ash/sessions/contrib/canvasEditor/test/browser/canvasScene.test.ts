@@ -59,6 +59,9 @@ test('Canvas Rust drag uses the original parent transforms and expires on versio
 	a.update(roots, '1');
 	b.update(roots, '1');
 	assert.ok(a.beginDrag('1', selected));
+	assert.equal(a.preview('2', selected, delta), undefined);
+	assert.equal(a.preview('1', [box], delta), undefined);
+	assert.throws(() => a.preview('1', selected, { x: Infinity, y: 1 }), /invalidScene/);
 	for (const d of [delta, { x: 4, y: 8 }, delta]) {
 		const preview = a.preview('1', selected, d)!;
 		for (const [i, shape] of selected.entries()) {
@@ -70,6 +73,7 @@ test('Canvas Rust drag uses the original parent transforms and expires on versio
 	}
 	assert.equal(b.endDrag('1'), false);
 	assert.equal(a.endDrag('1'), true);
+	assert.equal(a.preview('1', selected, delta), undefined);
 	assert.equal(a.endDrag('1'), false);
 	assert.ok(a.beginDrag('1', selected));
 	a.update(roots, '2');

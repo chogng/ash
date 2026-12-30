@@ -79,34 +79,82 @@ input-to-paint latency and frame rates require separate measurements.
 
 ### Local measurements
 
-Median milliseconds after one warmup and nine measured runs on macOS,
-Apple M5, Chromium 149.0.7827.55. The release WASM module was 823,607
-bytes. Rust/WASM includes the TypeScript host and binding calls. The hit
-and drag columns are totals for 100 picks and 1,000 position samples.
+The table compares Rust/WASM before (`2f32722a99`) and after the change
+on macOS, Apple M5, Chromium 149.0.7827.55. Both revisions ran the same
+`--baseline` command in three pairs, reversing order for the middle pair.
+Each cell is the median of the three run medians in milliseconds. Each run
+had one warmup and nine measured iterations. P0 TS shows the control from
+the three runs with the updated engine. Hit and drag are totals for 100
+picks and 1,000 position samples. The release WASM module grew from
+823,607 to 868,158 bytes.
 
-| Kind       | Engine    | Rectangles |   Open | Hit ×100 | Drag ×1000 | Projection | Commit |  Undo |   Tool |
-| ---------- | --------- | ---------: | -----: | -------: | ---------: | ---------: | -----: | ----: | -----: |
-| slides     | P0 TS     |       1000 |  2.680 |    0.730 |      0.045 |      0.095 |  1.540 | 0.270 |  3.620 |
-| slides     | Rust/WASM |       1000 |  4.795 |    0.055 |      0.235 |      0.105 |  1.185 | 0.365 |  1.425 |
-| design     | P0 TS     |       1000 |  2.080 |    0.470 |      0.055 |      0.085 |  1.190 | 0.270 |  2.910 |
-| design     | Rust/WASM |       1000 |  4.145 |    0.040 |      0.225 |      0.090 |  1.005 | 0.360 |  1.090 |
-| whiteboard | P0 TS     |       1000 |  2.305 |    0.460 |      0.060 |      0.095 |  1.255 | 0.275 |  2.985 |
-| whiteboard | Rust/WASM |       1000 |  3.980 |    0.040 |      0.195 |      0.115 |  1.005 | 0.365 |  1.110 |
-| motion     | P0 TS     |       1000 |  1.715 |    0.460 |      0.040 |      0.085 |  1.100 | 0.265 |  2.550 |
-| motion     | Rust/WASM |       1000 |  3.855 |    0.040 |      0.185 |      0.095 |  0.955 | 0.360 |  1.055 |
-| slides     | P0 TS     |      10000 | 20.485 |    5.190 |      0.065 |      0.815 | 13.565 | 3.660 | 29.290 |
-| slides     | Rust/WASM |      10000 | 41.900 |    0.040 |      0.200 |      0.680 | 10.460 | 3.685 | 11.065 |
-| design     | P0 TS     |      10000 | 19.060 |    5.035 |      0.060 |      0.835 | 13.695 | 3.615 | 28.135 |
-| design     | Rust/WASM |      10000 | 40.330 |    0.040 |      0.190 |      0.510 |  9.800 | 3.685 | 11.230 |
-| whiteboard | P0 TS     |      10000 | 19.085 |    5.175 |      0.060 |      0.820 | 13.005 | 3.600 | 28.860 |
-| whiteboard | Rust/WASM |      10000 | 40.015 |    0.040 |      0.190 |      0.510 |  9.805 | 3.695 | 11.105 |
-| motion     | P0 TS     |      10000 | 18.965 |    5.145 |      0.065 |      0.820 | 12.870 | 3.675 | 27.810 |
-| motion     | Rust/WASM |      10000 | 40.085 |    0.040 |      0.195 |      0.485 |  9.820 | 3.715 | 10.630 |
+| Kind       | Engine | Rectangles |   Open | Hit ×100 | Drag ×1000 | Projection | Commit |  Undo |   Tool |
+| ---------- | ------ | ---------: | -----: | -------: | ---------: | ---------: | -----: | ----: | -----: |
+| slides     | P0 TS  |       1000 |  2.960 |    0.460 |      0.045 |      0.100 |  1.315 | 0.280 |  3.520 |
+| slides     | before |       1000 |  4.970 |    0.055 |      0.245 |      0.135 |  1.170 | 0.355 |  1.255 |
+| slides     | after  |       1000 |  2.055 |    0.050 |      0.050 |      0.060 |  0.750 | 0.350 |  0.850 |
+| design     | P0 TS  |       1000 |  1.805 |    0.475 |      0.045 |      0.080 |  1.190 | 0.265 |  2.785 |
+| design     | before |       1000 |  4.185 |    0.040 |      0.215 |      0.100 |  1.020 | 0.335 |  1.080 |
+| design     | after  |       1000 |  1.495 |    0.035 |      0.045 |      0.050 |  0.610 | 0.335 |  0.685 |
+| whiteboard | P0 TS  |       1000 |  2.365 |    0.460 |      0.065 |      0.090 |  1.265 | 0.270 |  3.135 |
+| whiteboard | before |       1000 |  4.125 |    0.040 |      0.190 |      0.115 |  1.070 | 0.350 |  1.140 |
+| whiteboard | after  |       1000 |  1.490 |    0.040 |      0.040 |      0.055 |  0.630 | 0.335 |  0.715 |
+| motion     | P0 TS  |       1000 |  2.210 |    0.460 |      0.045 |      0.085 |  1.110 | 0.260 |  2.535 |
+| motion     | before |       1000 |  4.120 |    0.040 |      0.190 |      0.110 |  0.960 | 0.355 |  1.045 |
+| motion     | after  |       1000 |  1.400 |    0.040 |      0.040 |      0.045 |  0.595 | 0.330 |  0.680 |
+| slides     | P0 TS  |      10000 | 19.860 |    5.145 |      0.065 |      0.810 | 13.425 | 3.545 | 29.380 |
+| slides     | before |      10000 | 41.975 |    0.045 |      0.195 |      0.655 | 10.035 | 3.525 | 10.915 |
+| slides     | after  |      10000 | 14.535 |    0.045 |      0.045 |      0.380 |  6.045 | 3.410 |  6.620 |
+| design     | P0 TS  |      10000 | 19.760 |    5.105 |      0.065 |      0.790 | 13.220 | 3.580 | 28.840 |
+| design     | before |      10000 | 40.180 |    0.040 |      0.185 |      0.620 |  9.680 | 3.600 | 11.025 |
+| design     | after  |      10000 | 14.205 |    0.045 |      0.045 |      0.340 |  6.010 | 3.380 |  6.890 |
+| whiteboard | P0 TS  |      10000 | 19.890 |    5.280 |      0.045 |      0.775 | 13.380 | 3.555 | 29.595 |
+| whiteboard | before |      10000 | 40.175 |    0.040 |      0.190 |      0.615 |  9.950 | 3.545 | 10.730 |
+| whiteboard | after  |      10000 | 13.950 |    0.045 |      0.040 |      0.345 |  5.990 | 3.405 |  6.875 |
+| motion     | P0 TS  |      10000 | 19.295 |    5.185 |      0.045 |      0.755 | 13.435 | 3.570 | 28.910 |
+| motion     | before |      10000 | 40.670 |    0.040 |      0.195 |      0.585 |  9.685 | 3.550 | 10.715 |
+| motion     | after  |      10000 | 13.605 |    0.045 |      0.040 |      0.350 |  5.890 | 3.410 |  6.715 |
 
-On the same harness before the changes, the P5 build (`ae225f93eb`) took
-33.955 ms for a Design tool edit at 10,000 rectangles. Returning the
-edited leaf avoids a full manifest round trip. The host still runs feature
-resolution and serializes the accepted document. Picking and commits were
-faster across all four kinds at this size. Opening the document and computing
-single-target positions were slower. This workload does not measure complex
-paths, font layout, overlapping objects or animated playback.
+At 10,000 rectangles open time fell by 64.6–66.5% and translation time fell
+by 75.7–79.5%. The single scene update fell by 40.2–45.2%. A separate SVG probe
+took a median of 8.485 ms before and 6.375 ms after, with 24 mutations
+and zero unrelated changes in each run. A few microseconds separate some
+drag results. Individual 10,000-rectangle runs reached 0.110 ms for
+Slides and 0.105 ms for Whiteboard. The 1,000-rectangle Slides median
+still exceeded P0 by 0.005 ms. Small-document undo also remained slower
+than P0. These results cover one rotated frame with plain leaves. Complex
+paths, font layout, overlapping objects and playback need separate workloads.
+
+### Where the time went
+
+A separate instrumented Design run with 10,000 rectangles timed the
+reader, model replacement, first lookup and first pane update. The
+following medians use 15 samples after two warmups. Instrumented timings
+are independent of the comparison above.
+
+| Stage                                     | Before (ms) | After (ms) |
+| ----------------------------------------- | ----------: | ---------: |
+| Read, validate and freeze the manifest    |      13.955 |      6.355 |
+| Resolve features and prepare store inputs |       6.635 |      3.775 |
+| Replace the Rust root through the binding |      10.305 |      1.825 |
+| Materialize world entries and ID lookup   |       1.970 |      0.885 |
+| Initialize the pane and picking index     |       5.020 |      1.345 |
+
+The reader previously expanded the object table before parsing the tree.
+Component resolution also laid out free frames repeatedly. The reader now
+checks each edge while parsing. Trees without instances skip component
+expansion and resolve layout once. The model and pane share the loaded
+tree's resolved frames and ID lookup.
+
+For that input the old writer and scene JSON occupied 1,351,635 and
+1,021,388 UTF-8 bytes. The new writer, layer kinds and sparse picking
+properties occupy 510,334, 120,009 and 49 bytes. Including the 560,056-byte
+local frame buffer in both cases, those host-to-WASM inputs fell from
+2,933,079 to 1,190,448 bytes. This counts the payloads above and excludes
+return buffers, handle arguments and the empty store constructor.
+
+Translation used to send a version string and two numbers to Rust and
+copy back a new positions array per sample. Rust now returns the press
+transforms once. In a separate check with 10,000 varying deltas the
+median fell from 1.820 ms to 0.380 ms. Picking, scene patches, resizing
+and release still use the pane's Rust scene.

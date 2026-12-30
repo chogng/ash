@@ -4,6 +4,7 @@ use serde_json::json;
 use super::Store;
 use super::plan_tools;
 use crate::Error;
+use crate::scene::FrameTree;
 
 const FIXTURE: &str = include_str!("../../tests/fixtures/rotated-frame.json");
 const DOC: &str = "11223344-1234-4888-9555-123456789014";
@@ -239,6 +240,9 @@ fn manifest_numbers_use_javascript_exponent_boundaries() {
     assert!(bytes.contains(r#""y": 0.000001"#));
     assert!(bytes.contains(r#""rotation": 1e-7"#));
     assert!(!bytes.contains(r#""x": -0"#));
+    input["shapes"][0]["children"][0]["x"] = json!(9_007_199_254_740_993_u64);
+    let native = Store::open(&input.to_string(), ()).unwrap();
+    assert!(native.serialized().contains(r#""x": 9007199254740993"#));
 }
 
 #[test]
@@ -336,4 +340,49 @@ fn keyframes_keep_subpixel_precision_on_large_transforms() {
         motion["keyframes"][0],
         json!({"x":2.25,"y":0.75,"rotation":1})
     );
+}
+
+#[test]
+fn packed_replacement_matches_normal_writes_and_rejects_inconsistent_frames_atomically() {
+    let mut store = Store::open(&projection(30).to_string(), 30).unwrap();
+    let mut packed = projection(30);
+    packed["shapes"][0]["children"][0] = json!([ITEM, "#000000"]);
+    let rows = [
+        [-1., 0., 0., 240., 180., 90., 0.],
+        [0., 20., 30., 12., 12., 0., 0.],
+    ];
+    let frames = FrameTree::new(rows.as_flattened(), r#"["frame","rectangle"]"#).unwrap();
+    store
+        .replace_frames(&store.version(), &packed.to_string(), &frames, 30)
+        .unwrap();
+    assert_eq!(store.serialized(), FIXTURE);
+    assert!(!edit(&mut store, 30, None));
+    assert!(edit(&mut store, 31, None));
+    let base = store.version();
+    let saved = store.serialized();
+    for (field, value) in [
+        ("id", json!(ITEM)),
+        ("width", json!(1)),
+        ("children", json!([])),
+        ("children", json!([[ITEM, "bad"]])),
+    ] {
+        let mut invalid = packed.clone();
+        invalid["shapes"][0][field] = value;
+        assert!(
+            store
+                .replace_frames(&base, &invalid.to_string(), &frames, 0)
+                .is_err()
+        );
+    }
+    let mut wrong_parent = rows;
+    wrong_parent[1][0] = -1.;
+    let detached = FrameTree::new(wrong_parent.as_flattened(), r#"["frame","rectangle"]"#).unwrap();
+    assert_eq!(
+        store.replace_frames(&base, &packed.to_string(), &detached, 0),
+        Err(Error::InvalidOwnership)
+    );
+    assert_eq!(store.version(), base);
+    assert_eq!(store.serialized(), saved);
+    assert!(store.undo(&base).unwrap());
+    assert_eq!(store.serialized(), FIXTURE);
 }

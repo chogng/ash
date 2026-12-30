@@ -7,11 +7,6 @@ fn frame(input: &[f64]) -> Result<Frame, JsError> {
     Ok(Frame::from(values))
 }
 
-#[wasm_bindgen(js_name = resolveFrames)]
-pub fn resolve_frames(rows: &[f64]) -> Result<Vec<f64>, JsError> {
-    Ok(scene::resolve_frames(rows)?)
-}
-
 #[wasm_bindgen(js_name = frameBounds)]
 pub fn frame_bounds(input: &[f64]) -> Result<Vec<f64>, JsError> {
     let (frames, remainder) = input.as_chunks::<5>();

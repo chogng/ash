@@ -13,6 +13,7 @@ use std::sync::atomic::AtomicUsize;
 use std::sync::atomic::Ordering;
 
 use crate::Error;
+use crate::scene::FrameTree;
 use file::Root;
 
 pub use file::encode_projection;
@@ -57,17 +58,18 @@ pub struct Store<T> {
 
 impl<T> Store<T> {
     pub fn open(input: &str, projection: T) -> Result<Self, Error> {
-        Ok(Self {
-            current: State {
-                root: Root::new(input, None)?,
-                projection,
-            },
+        Ok(Self::from_root(Root::new(input, None)?, projection))
+    }
+
+    fn from_root(root: Root, projection: T) -> Self {
+        Self {
+            current: State { root, projection },
             undo: Vec::new(),
             redo: Vec::new(),
             epoch: epoch(),
             revision: 0,
             group: None,
-        })
+        }
     }
 
     pub fn version(&self) -> String {
@@ -118,6 +120,18 @@ impl<T> Store<T> {
     pub fn replace(&mut self, base: &str, input: &str, projection: T) -> Result<(), Error> {
         self.check(base)?;
         *self = Self::open(input, projection)?;
+        Ok(())
+    }
+
+    pub fn replace_frames(
+        &mut self,
+        base: &str,
+        input: &str,
+        frames: &FrameTree,
+        projection: T,
+    ) -> Result<(), Error> {
+        self.check(base)?;
+        *self = Self::from_root(Root::from_frames(input, frames)?, projection);
         Ok(())
     }
 

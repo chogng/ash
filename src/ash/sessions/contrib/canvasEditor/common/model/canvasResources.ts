@@ -173,6 +173,10 @@ export function resolveCanvasVariable(resources: CanvasResources, id: string, mo
 }
 export function resolveCanvasResources(shapes: readonly CanvasShape[], resources: CanvasResources = emptyCanvasResources, overrides: Readonly<Record<string, string | number | boolean>> = {}): readonly CanvasShape[] {
 	const catalog = getCanvasResourceCatalog(resources);
+	if (!catalog.styles.length && !catalog.variables.length) {
+		const hasLimits = (shape: CanvasShape): boolean => !!shape.sizeLimits || ((shape.kind === 'frame' || shape.kind === 'group') && shape.children.some(hasLimits));
+		if (!shapes.some(hasLimits)) return shapes;
+	}
 	const resolve = createCanvasVariableResolver(catalog, overrides);
 	const defaults = resources.modes ?? {};
 	const visit = (shape: CanvasShape, inherited: Readonly<Record<string, string>>): CanvasShape => {

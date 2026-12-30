@@ -3,6 +3,7 @@
 
 use wasm_bindgen::prelude::*;
 
+use super::CanvasFrames;
 use crate::Error;
 use crate::store;
 use crate::store::Prepared;
@@ -97,8 +98,14 @@ impl CanvasStore {
             .commit(edit.0.take().ok_or(Error::StaleVersion)?, group)?)
     }
 
-    pub fn replace(&mut self, base: &str, input: &str, projection: JsValue) -> Result<(), JsError> {
-        Ok(self.0.replace(base, input, projection)?)
+    pub fn replace(
+        &mut self,
+        base: &str,
+        input: &str,
+        projection: JsValue,
+        frames: &CanvasFrames,
+    ) -> Result<(), JsError> {
+        Ok(self.0.replace_frames(base, input, &frames.0, projection)?)
     }
 
     pub fn undo(&mut self, base: &str) -> Result<bool, JsError> {

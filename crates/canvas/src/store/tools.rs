@@ -556,7 +556,7 @@ pub(super) fn plan_live(
                 if root.locked(id, true) {
                     draft.locked.insert(id.clone());
                 }
-                draft.objects.insert(id.clone(), layer.clone());
+                draft.objects.insert(id.clone(), layer.materialize());
             }
         }
         draft.run(items)?;

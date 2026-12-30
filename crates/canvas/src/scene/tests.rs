@@ -1,6 +1,7 @@
 use serde_json::Value;
 use serde_json::json;
 
+use super::FrameTree;
 use super::Scene;
 use super::SceneError;
 
@@ -212,4 +213,33 @@ fn world_placement_is_reversible_with_rotation_and_parent_scale() {
     for (a, b) in resolved.values().into_iter().zip(local.values()) {
         assert!((a - b).abs() < 1e-10);
     }
+}
+
+#[test]
+fn panes_share_resolved_geometry_and_keep_separate_picking_and_gestures() {
+    let rows = [
+        [-1., 0., 0., 40., 40., 90., 20.],
+        [0., 2., 3., 10., 10., 0., 0.],
+    ];
+    let kinds = r#"["group","ellipse"]"#;
+    assert!(FrameTree::new(rows.as_flattened(), r#"["group"]"#).is_err());
+    assert!(FrameTree::new(rows.as_flattened(), r#"["frame","ellipse"]"#).is_err());
+    let frames = FrameTree::new(rows.as_flattened(), kinds).unwrap();
+    for bad in ["[[2,{}]]", "[[1,{}],[1,{}]]", "[[1,{}],[0,{}]]"] {
+        assert!(Scene::from_frames(&frames, bad).is_err());
+    }
+    let mut a = Scene::from_frames(&frames, "[]").unwrap();
+    let mut b = Scene::from_frames(&frames, r#"[[0,{"locked":true}]]"#).unwrap();
+    assert_eq!(a.geometry(), frames.geometry());
+    assert_eq!(b.geometry(), a.geometry());
+    assert_eq!(a.hit([24., 14.], true, false), Some(1));
+    assert_eq!(b.hit([24., 14.], true, false), Some(0));
+    assert!(!b.begin_drag("v", &[1]).unwrap());
+    assert!(a.begin_drag("v", &[1]).unwrap());
+    let moved = a.preview("v", [8., 0.]).unwrap();
+    assert!((moved[0] - 2.).abs() < 1e-12);
+    assert_eq!(moved[1], -1.);
+    assert_eq!(a.drag_transforms("other"), Err(SceneError::StalePreview));
+    assert!(a.end_drag("v"));
+    assert_eq!(a.drag_transforms("v"), Err(SceneError::StalePreview));
 }

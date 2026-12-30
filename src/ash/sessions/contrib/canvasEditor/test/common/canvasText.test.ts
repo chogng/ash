@@ -153,3 +153,26 @@ test('loading an unrelated font preserves the canvas revision and active control
 	assert.equal(model.version, version);
 	assert.equal(changes, 0);
 });
+
+test('Opening a free frame measures nested text once and keeps unaffected siblings', () => {
+	let measurements = 0;
+	using model = new CanvasModel(undefined, () => {
+		measurements++;
+		return { width: 48, height: 24 };
+	});
+	const auto = { ...text(), textAutoResize: 'width' as const };
+	const fixed = text('Fixed');
+	const frame: CanvasShape = { id: generateUuid(), kind: 'frame', x: 0, y: 0, width: 160, height: 90, rotation: 0, fill: '#ffffff', clip: true, children: [auto, fixed] };
+	const document = documentFromShapes([{ ...frame, id: generateUuid(), children: [frame] }]);
+	model.replace(document);
+	assert.equal(measurements, 1);
+	assert.equal(model.getShapeEntry(auto.id)?.world.width, 48);
+	const outer = document.shapes[0];
+	assert.ok(outer.kind === 'frame');
+	const inner = outer.children[0];
+	assert.ok(inner.kind === 'frame');
+	assert.equal(model.getShapeEntry(fixed.id)?.shape, inner.children[1]);
+	model.refreshTextLayout();
+	assert.equal(measurements, 2);
+	assert.equal(model.canUndo, false);
+});

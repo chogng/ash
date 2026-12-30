@@ -337,3 +337,31 @@ test('Property inputs and tools share proportional group sizing and explicit tex
 		assert.equal(model.serialized, edited);
 	}
 });
+
+test('Packed and rich siblings preserve precision, optional fields and history through failed replacement', async () => {
+	using model = open('design', await fixture);
+	const root = model.value.shapes[0];
+	assert.ok(root.kind === 'frame');
+	const plain = { ...root.children[0], kind: 'ellipse' as const, x: 0.000001, y: -3.125, rotation: 1e-7, fill: '#aBcDeF80' };
+	const rich = { ...plain, id: added, name: 'Second', locked: true, visible: false, opacity: 0.75 };
+	const source = serializeCanvasDocument(documentFromShapes([{ ...root, children: [plain, rich] }], model.value));
+	model.replace(parseCanvasDocument(source));
+	const canonical = model.serialized;
+	assert.equal(canonical, serializeCanvasDocument(model.value));
+	assert.deepEqual(model.getShapeEntry(child)?.shape, plain);
+	assert.deepEqual(model.getShapeEntry(added)?.shape, rich);
+	assert.ok(model.isLocked(added));
+	assert.ok(canonical.includes('"rotation": 1e-7'));
+	const shapes = model.value.shapes;
+	const before = model.shapeEntries;
+	assert.throws(() => model.replace(documentFromShapes([plain, plain])), /invalidOwnership/);
+	assert.equal(model.value.shapes, shapes);
+	using scene = new WasmCanvasScene();
+	assert.equal(scene.update(shapes, model.version), before);
+	apply(model, model.version, [{ type: 'update', id: child, fields: { y: 17.5 } }]);
+	assert.equal(model.serialized, canonical.replace('"y": -3.125', '"y": 17.5'));
+	assert.equal(scene.update(model.value.shapes, model.version)[1].world.x, before[1].world.x - 20.625);
+	model.undo();
+	assert.equal(model.serialized, canonical);
+	assert.deepEqual(scene.update(model.value.shapes, model.version), before);
+});
