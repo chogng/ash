@@ -1,5 +1,5 @@
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
-import { getThreadArtifactBindings, selectArtifactBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
+import { getThreadArtifactBindings, observeBoundArtifactResources, selectArtifactBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { discardUntitledArtifact, isUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { OpenChatDebugCommandId } from '../../../../workbench/contrib/chat/common/chatDebug.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -405,6 +405,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		const chatConversation = ChatConversationPageContext.bindTo(this.contextKeys);
 		const editorPageHasConversation = SessionsEditorPageHasConversationContext.bindTo(this.contextKeys);
 		const editorPageCanStartChat = SessionsEditorPageCanStartChatContext.bindTo(this.contextKeys);
+		const boundArtifacts = observeBoundArtifactResources(storage);
 		this._register(toDisposable(() => {
 			codeEditor.reset();
 			chatConversation.reset();
@@ -416,12 +417,14 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			const chat = this.chatConversation.read(reader);
 			const entry = this.activeEntry.read(reader);
 			const customView = this.customViews.activeCustomView.read(reader);
+			const editor = !customView && entry?.content === 'editor';
+			// A Library tab can have a bound thread without hosting its conversation.
+			const standalone = editor && entry.sessionsVisibility === 'optional' && !!entry.openDocumentConversation;
+			const canStart = standalone && !!entry.editorInput && !boundArtifacts.read(reader).has(entry.editorInput.resource);
 			this.contextKeys.bufferChangeEvents(() => {
 				codeEditor.set(code);
 				chatConversation.set(chat);
-				const editor = !customView && entry?.content === 'editor';
-				const canStart = editor && entry.sessionsVisibility === 'optional' && !!entry.openDocumentConversation;
-				editorPageHasConversation.set(editor && entry.sessionsVisibility !== undefined && !canStart);
+				editorPageHasConversation.set(editor && entry.sessionsVisibility !== undefined && !standalone);
 				editorPageCanStartChat.set(canStart);
 			});
 		}));

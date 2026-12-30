@@ -8,7 +8,7 @@ Artifacts 用于继续编辑作品。[资源库素材分区](../assets/browser/a
 
 The seven creation shortcuts select a type in a new chat. Removing the type keeps the message and attachments. Questions and clarifications leave the document uncreated. The model submits a title and initial content with `create_artifact`. An explicitly requested blank document can have empty content. Saving binds the artifact to the conversation. The active conversation opens its editor, while background conversations retain an artifact card. Generated DOCX cards return to the source chat, which can open the file in Ash Docs.
 
-Library opens an artifact in the standalone editor, even when the artifact has a bound thread. **Show chat** restores the bound conversation or starts a draft for the document. The first accepted turn binds a managed document to its thread. Failed submissions leave it unbound.
+Library opens an artifact in the standalone editor, even when the artifact has a bound thread. **Show chat** is available only for unbound artifacts and opens a draft for the document. **Ask Ash** returns to the bound conversation when one exists. The first accepted turn binds a managed document to its thread. Failed submissions leave it unbound.
 
 The Library hides the editor tab strip and supports filtering by artifact type. Its catalog comes from generated files, document editors, canvas documents, workbooks and data dashboards without persisting a second index.
 

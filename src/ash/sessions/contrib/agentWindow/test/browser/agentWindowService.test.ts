@@ -52,7 +52,9 @@ import { ISessionsService } from '../../../../../workbench/contrib/sessions/brow
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SESSIONS_NAVIGATION_CONTAINER_ID } from '../../../sessions/browser/views/sessionsView.js';
 import { ISessionsConversationService } from '../../../../../workbench/services/sessions/common/sessionsConversation.js';
-import { SessionsEditorPageHasConversationContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { prepareArtifactSessionBinding, saveArtifactSessionBinding } from '../../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
+import { SessionsEditorPageCanStartChatContext, SessionsEditorPageHasConversationContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { ISessionChangesService } from '../../../../../workbench/services/sessions/common/sessionChangesService.js';
 import { AgentWindowService, documentEntry } from '../../browser/agentWindowService.js';
 import { SessionChangesEditorInput } from '../../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.js';
@@ -668,7 +670,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 		}
 	});
 
-	test('a standalone editor ignores the previous desktop thread until Show chat restores its own thread', async () => {
+	test('a bound standalone editor hides Show chat and can still restore its own thread', async () => {
 		const chatSelection = observableValue('chatSelection', { kind: 'thread' as const, sessionId: 'session', threadId: 'previous' });
 		using fixture = new EntryFixture(undefined, undefined, { chatSelection });
 		const requests: unknown[] = [];
@@ -678,11 +680,14 @@ suite('AgentWindowService lifecycle and focus', () => {
 			return { ...chatEntry, chatSource: ASH_CHAT_SOURCE };
 		});
 		const resource = URI.file('/local.docx');
+		await saveArtifactSessionBinding(fixture.storage, { resource, kind: 'docs', sessionId: 'session', threadId: 'bound' });
 		await fixture.service.openEntry({
 			...chatEntry, id: 'docs', content: 'editor', editorTool: 'artifacts', sessionsVisibility: 'optional', editorInput: { resource },
 			openDocumentConversation: async () => { chatSelection.set({ ...chatSelection.get(), threadId: 'bound' }, undefined); },
 		});
 		assert.equal(fixture.service.activeArtifactOwner, undefined);
+		assert.equal(fixture.contextKeys.getValue(SessionsEditorPageCanStartChatContext.key), false);
+		assert.equal(fixture.contextKeys.getValue(SessionsEditorPageHasConversationContext.key), false);
 		assert.deepEqual(requests, []);
 		assert.equal(fixture.visible.get('sessions'), false);
 		await fixture.service.setConversationVisible(true);
@@ -690,6 +695,24 @@ suite('AgentWindowService lifecycle and focus', () => {
 		assert.deepEqual(fixture.service.activeArtifactOwner, { kind: 'session', sessionId: 'session', threadId: 'bound' });
 		assert.equal(fixture.visible.get('sessions'), true);
 		assert.equal(fixture.chatSource.at(-1), ASH_CHAT_SOURCE);
+	});
+
+	test('Show chat tracks a provisional binding and rollback before the first save', async () => {
+		using fixture = new EntryFixture();
+		const resource = URI.file('/new.docx');
+		registerUntitledArtifact(fixture.storage, resource, () => true);
+		await fixture.service.openEntry({
+			...chatEntry, id: 'docs', content: 'editor', editorTool: 'artifacts', sessionsVisibility: 'optional',
+			editorInput: { resource }, openDocumentConversation: async () => { },
+		});
+		const canStart = () => fixture.contextKeys.getValue(SessionsEditorPageCanStartChatContext.key);
+		assert.equal(canStart(), true);
+		const binding = prepareArtifactSessionBinding(fixture.storage, { resource, kind: 'docs', sessionId: 'session', threadId: 'thread' })!;
+		await binding.ready;
+		assert.equal(canStart(), false);
+		binding.rollback();
+		assert.equal(canStart(), true);
+		resolveUntitledArtifact(fixture.storage, resource, false);
 	});
 
 	test('a standalone artifact starts Chat on demand while links from Chat keep the originating conversation', async () => {

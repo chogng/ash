@@ -1,5 +1,8 @@
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { Emitter } from '../../../../base/common/event.js';
+import { combinedDisposable } from '../../../../base/common/lifecycle.js';
+import { ResourceSet } from '../../../../base/common/map.js';
+import { derived, observableSignalFromEvent, type IObservable } from '../../../../base/common/observable.js';
 import { isUntitledArtifact, onDidResolveUntitledArtifact, rememberArtifact, selectedArtifact } from './untitledArtifact.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -41,6 +44,24 @@ export function readArtifactSessionBindings(storage: IStorageService): readonly 
 	return [...new Set([...storage.keys(StorageScope.WORKSPACE, StorageTarget.MACHINE), ...temporary.get(storage)?.keys() ?? []])]
 		.filter(key => key.startsWith(artifactSessionBindingKeyPrefix))
 		.flatMap(key => readThreadBindings(storage, key));
+}
+
+/** Share the lookup across tab switches while a standalone editor is active. */
+export function observeBoundArtifactResources(storage: IStorageService): IObservable<ReadonlySet<URI>> {
+	const changed = observableSignalFromEvent(storage, listener => combinedDisposable(
+		storage.onDidChangeValue(event => {
+			if (event.scope === StorageScope.WORKSPACE && event.key.startsWith(artifactSessionBindingKeyPrefix)) listener(undefined);
+		}),
+		onDidChangeDraftArtifactBindings(event => {
+			if (event.storage === storage) listener(undefined);
+		}),
+	));
+	return derived(reader => {
+		changed.read(reader);
+		const resources = new ResourceSet(resource => extUri.getComparisonKey(resource));
+		for (const binding of readArtifactSessionBindings(storage)) resources.add(binding.resource);
+		return resources;
+	});
 }
 
 export function artifactBindingKey(sessionId: string, threadId: string): string {
