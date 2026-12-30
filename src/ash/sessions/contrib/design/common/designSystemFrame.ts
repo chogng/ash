@@ -3,7 +3,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { createCanvasVariableResolver, getCanvasResourceCatalog, resolveCanvasResources, type CanvasLibrary, type CanvasResources, type CanvasStyle } from '../../canvasEditor/common/model/canvasResources.js';
 
-type Frame = Extract<CanvasShape, { kind: 'frame' }>;
+type Frame = Extract<CanvasShape, { kind: 'frame'; }>;
 interface Swatch { readonly fill: string; readonly bindings?: { readonly fill: string; }; }
 
 /** The card renders the same bound layers that the editor inserts. Use the document's current modes. */

@@ -34,7 +34,8 @@
 .ash-comments-row:hover {
 	background: var(--ash-list-hoverBackground);
 }
-.ash-comments-row:focus-visible, .ash-comments-list summary:focus-visible {
+.ash-comments-row:focus-visible,
+.ash-comments-list summary:focus-visible {
 	outline: 1px solid var(--ash-focusBorder);
 	outline-offset: -1px;
 }

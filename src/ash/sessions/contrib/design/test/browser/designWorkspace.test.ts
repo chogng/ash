@@ -167,7 +167,7 @@ suite('Design workspace', () => {
 			type: 'draftDesignSystem', name: 'Overview', tokensJson, guidance: 'Use ink on paper.', sources: ['theme.css'],
 		}), manifest);
 		await page.getByRole('button', { name: 'Save design system' }).click();
-		const { id } = await proposal as { id: string };
+		const { id } = await proposal as { id: string; };
 		const frame = crypto.randomUUID(), text = crypto.randomUUID();
 		const create: CreateArtifactOperation = {
 			type: 'createArtifact',
@@ -176,7 +176,7 @@ suite('Design workspace', () => {
 		const result = await page.evaluate(operation => window.ashSessionsIntegration.designSystemTool(operation), create);
 		expect(result).toMatchObject({ saved: true, title: 'Overview' });
 		const read = async () => {
-			const snapshot = await page.evaluate(() => window.ashSessionsIntegration.designSystemTool({ type: 'readBoundArtifact' })) as { revision: string; content: string };
+			const snapshot = await page.evaluate(() => window.ashSessionsIntegration.designSystemTool({ type: 'readBoundArtifact' })) as { revision: string; content: string; };
 			const document = JSON.parse(snapshot.content);
 			expect(snapshot.content).not.toContain('Use ink on paper.');
 			expect(document.resources.libraries).toEqual([{ id, name: 'Overview', version: expect.any(String) }]);
@@ -184,7 +184,7 @@ suite('Design workspace', () => {
 		};
 		const dark = await read();
 		const { systems: [system] } = await page.evaluate(() => window.ashSessionsIntegration.designSystemTool({ type: 'listDesignSystems', offset: 0 })) as {
-			systems: { variables: { name: string; id: string }[]; textStyles: { id: string }[]; effects: { id: string }[] }[];
+			systems: { variables: { name: string; id: string; }[]; textStyles: { id: string; }[]; effects: { id: string; }[]; }[];
 		};
 		expect(dark.objects[frame]).toMatchObject({ fill: '#112233', width: 360, styleBindings: { effect: system.effects[0].id } });
 		expect(dark.objects[text]).toMatchObject({

@@ -6,11 +6,11 @@ Research snapshot • 2026-12-29 • Claude Desktop for macOS 20.3155.2
 
 Three independent layers share the word “design”. A user can change a brand without changing the application theme. A canvas can render an old brand after the publisher has changed it.
 
-| Layer | Claude owner | Ash owner |
-| --- | --- | --- |
-| Application UI | CDS theme, density, controls, editor chrome | Shared controls and the Agent Window theme |
-| Reusable visual identity | A design system with its own identity, files, versions and selection policy | Canvas variables, styles, components and versioned libraries |
-| Work in progress | Design artifact with live artboards, local copies of chosen systems, selection and conversation | Design workspace, canvas working copy and Sessions conversation |
+| Layer                    | Claude owner                                                                                    | Ash owner                                                       |
+| ------------------------ | ----------------------------------------------------------------------------------------------- | --------------------------------------------------------------- |
+| Application UI           | CDS theme, density, controls, editor chrome                                                     | Shared controls and the Agent Window theme                      |
+| Reusable visual identity | A design system with its own identity, files, versions and selection policy                     | Canvas variables, styles, components and versioned libraries    |
+| Work in progress         | Design artifact with live artboards, local copies of chosen systems, selection and conversation | Design workspace, canvas working copy and Sessions conversation |
 
 The highest-value port connects rows two and three. Start from a system, see the actual colors and type before committing, create editable layers, switch modes, then review a source update without losing local changes. Keep the existing blank start and the option to work offline.
 
@@ -20,10 +20,10 @@ The [official Design overview](https://support.claude.com/en/articles/14604416-g
 
 The source available locally is shipped JavaScript, CSS, manifests and authoring references. Neither archive contains a source map in its member inventory. No signed-in requests, modifications to Claude, execution of bundled code or server inspection were involved. All offsets below are approximate zero-based JavaScript string offsets (UTF-16) inside the named member. Markdown line numbers start at one. Search by field or symbol after a version change.
 
-| Archive under `/Applications/Claude.app/Contents/Resources/` | SHA-256 | REA parent evidence |
-| --- | --- | --- |
-| `app.asar` | `c63e605efc07bcad9005eb2955c349b549c135723430d428fa67de703a26ed7d` | `ev_0e9be8ff66a9eadeb80cc57891922ca05d9af2015b2eaf0ee3aec0473ee47668` |
-| `ion-dist.asar` | `b5ec899b6e4161a6bf2644dafe7bb4376c30405cdd351f3e803d05c5c94ed6b4` | `ev_7697d7bbe674e123a19a01e45a7cfd00e26a647d694ea061aa5571c25f89bec1` |
+| Archive under `/Applications/Claude.app/Contents/Resources/` | SHA-256                                                            | REA parent evidence                                                   |
+| ------------------------------------------------------------ | ------------------------------------------------------------------ | --------------------------------------------------------------------- |
+| `app.asar`                                                   | `c63e605efc07bcad9005eb2955c349b549c135723430d428fa67de703a26ed7d` | `ev_0e9be8ff66a9eadeb80cc57891922ca05d9af2015b2eaf0ee3aec0473ee47668` |
+| `ion-dist.asar`                                              | `b5ec899b6e4161a6bf2644dafe7bb4376c30405cdd351f3e803d05c5c94ed6b4` | `ev_7697d7bbe674e123a19a01e45a7cfd00e26a647d694ea061aa5571c25f89bec1` |
 
 REA analyzed a selection of the Design manifest and runtime helpers (four JavaScript files parsed, one skipped) and six renderer chunks. Nine unpacked native companion entries disagreed with the first archive's integrity metadata. Those entries were excluded from the conclusions. The traces below also use direct reads of the packed members, including the large editor, local worker and renderer bundles outside those selections. The IDs identify the analysis runs. Reproduction uses the archive digests and anchors, independent of retained tool state.
 
@@ -42,13 +42,13 @@ To verify the traces, use Electron's ASAR reader to list the members of each arc
 
 The local token parser is in the worker near `Q7` at 595060. CSS generation is near 607600–610220. The Design renderer below has its own bounded reader.
 
-| Input | Meaning | Important behavior |
-| --- | --- | --- |
-| `color.themes[]` | Ordered IDs and display names | First theme supplies fallback values. Missing themes default to light. |
-| `color.tokens[]` | Name, value and optional usage | Values may be literals, per-theme maps or references in braces. A legacy group representation also exists. A DTCG object tree needs conversion. |
-| `type.fonts`, `type.families`, `type.groups[].styles` | Font files, named stacks and named styles | Groups can select a family. Styles carry size, line height, weight and tracking. A CSS stack cannot guarantee that the font is installed. |
-| `spacing`, `radius`, `shadow`, extra families | Lists of named measurements or effects | The same CSS custom property namespace is shared across families. Names must be unique. |
-| `components/` | Bundles, declarations, documentation and previews | A preview and an executable component have different lifecycles. The editor can use declarations to expose typed properties. |
+| Input                                                 | Meaning                                           | Important behavior                                                                                                                              |
+| ----------------------------------------------------- | ------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `color.themes[]`                                      | Ordered IDs and display names                     | First theme supplies fallback values. Missing themes default to light.                                                                          |
+| `color.tokens[]`                                      | Name, value and optional usage                    | Values may be literals, per-theme maps or references in braces. A legacy group representation also exists. A DTCG object tree needs conversion. |
+| `type.fonts`, `type.families`, `type.groups[].styles` | Font files, named stacks and named styles         | Groups can select a family. Styles carry size, line height, weight and tracking. A CSS stack cannot guarantee that the font is installed.       |
+| `spacing`, `radius`, `shadow`, extra families         | Lists of named measurements or effects            | The same CSS custom property namespace is shared across families. Names must be unique.                                                         |
+| `components/`                                         | Bundles, declarations, documentation and previews | A preview and an executable component have different lifecycles. The editor can use declarations to expose typed properties.                    |
 
 In `app.asar/resources/frame/types/design/artifact-type/app.js`, look near 1700547, 1705969, 1721097, 1728370 and 1731765. Observed budgets include 1,048,576 JS characters per token file, 8 themes, 600 colors, 12 families, 12 groups, 80 styles, 60 entries per other family, 16 alias hops in the picker and 65,536 characters of fallback CSS. The generated fallback uses the first eligible definition for a name. These are build-specific limits. They do not define Ash's file format.
 
@@ -58,17 +58,17 @@ The editor can display swatches from JSON while a board loads stylesheets and co
 
 All relative Design references below start under `app.asar/resources/frame/types/design/`.
 
-| Stage | Observation | Reproduction anchor |
-| --- | --- | --- |
-| Bootstrap | Sibling `design.artifact.json` declares key `design`, contract 0.2.47, custom comment anchors, rooms, assets, data rules and flags. The HTML host leads into the editor. | Manifest lines 2–48, `index.html` lines 13–41 |
-| Persistence | `project/canvas.json` v3 holds pages, board records keyed by path, order, notes, attachments and design system references. Individual `.dc.html` files hold editable artboards. Sections group by geometry. | `SKILL.md` lines 35–40, `artifact-type/reference/sections.md` |
-| Install | Copy dependencies to `project/ds/<namespace>/` and add a record with title, namespace, artifact, version and copied time. The index and files travel together. Versions can be null. Up to four systems are installed. Refresh is explicit. | `artifact-type/reference/design-system-components.md` lines 7–68 and 84–137, `app.js` 36277–40000 |
-| First board | Derive surface, text, muted text, accent, on-accent and type roles. Show up to four usable previews and Plain. Fall back to sizes if no system yields a theme. Create and fit a board. | `app.js` 5766940, 5769740, 5772648, 5775740 |
-| Editing | The board template and optional logic support conditional content, repetition, props and imports. A draft maps DOM elements by template identity and removes editor-only markers when serializing. | `artifact-type/reference/format.md` lines 10–99 and 112–206, `dc-runtime.js` 143387, 183997, 212705, 232237, `app.js` 3159544 |
-| Agent context | Canvas or focused view, page, visible boards, selected elements, text range, edits and errors are distinct. A selection can identify a file, template element and child path. | `artifact-type/reference/view-state.md` lines 12–158, `app.js` 1087439 |
-| Theme change | The flagged theme tool chooses a playing board, selected boards or the page. It uses contextual roles, contrast and an undo group. It checks the base before committing a modified template. | `app.js` 962080, 4813313, 5465712, 5655490, `theme.js` 18870, 38920, 87180 |
-| Collaboration | Index records merge by namespace. The client can defer a change, patch the live board or rebuild dependencies. A conflicting local version may survive alongside the remote one. | `app.js` 1290059, 4039592, 5601050–5602150 |
-| Delivery | Play, comments, direct editing, code and export are separate surfaces. Authoring references describe PNG, PDF, HTML and ZIP. Export, photo tools and theme code load independently. | `artifact-type/reference/what-people-can-do.md` lines 7–29, `app.js` 1555020, `export.js` |
+| Stage         | Observation                                                                                                                                                                                                                                 | Reproduction anchor                                                                                                           |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| Bootstrap     | Sibling `design.artifact.json` declares key `design`, contract 0.2.47, custom comment anchors, rooms, assets, data rules and flags. The HTML host leads into the editor.                                                                    | Manifest lines 2–48, `index.html` lines 13–41                                                                                 |
+| Persistence   | `project/canvas.json` v3 holds pages, board records keyed by path, order, notes, attachments and design system references. Individual `.dc.html` files hold editable artboards. Sections group by geometry.                                 | `SKILL.md` lines 35–40, `artifact-type/reference/sections.md`                                                                 |
+| Install       | Copy dependencies to `project/ds/<namespace>/` and add a record with title, namespace, artifact, version and copied time. The index and files travel together. Versions can be null. Up to four systems are installed. Refresh is explicit. | `artifact-type/reference/design-system-components.md` lines 7–68 and 84–137, `app.js` 36277–40000                             |
+| First board   | Derive surface, text, muted text, accent, on-accent and type roles. Show up to four usable previews and Plain. Fall back to sizes if no system yields a theme. Create and fit a board.                                                      | `app.js` 5766940, 5769740, 5772648, 5775740                                                                                   |
+| Editing       | The board template and optional logic support conditional content, repetition, props and imports. A draft maps DOM elements by template identity and removes editor-only markers when serializing.                                          | `artifact-type/reference/format.md` lines 10–99 and 112–206, `dc-runtime.js` 143387, 183997, 212705, 232237, `app.js` 3159544 |
+| Agent context | Canvas or focused view, page, visible boards, selected elements, text range, edits and errors are distinct. A selection can identify a file, template element and child path.                                                               | `artifact-type/reference/view-state.md` lines 12–158, `app.js` 1087439                                                        |
+| Theme change  | The flagged theme tool chooses a playing board, selected boards or the page. It uses contextual roles, contrast and an undo group. It checks the base before committing a modified template.                                                | `app.js` 962080, 4813313, 5465712, 5655490, `theme.js` 18870, 38920, 87180                                                    |
+| Collaboration | Index records merge by namespace. The client can defer a change, patch the live board or rebuild dependencies. A conflicting local version may survive alongside the remote one.                                                            | `app.js` 1290059, 4039592, 5601050–5602150                                                                                    |
+| Delivery      | Play, comments, direct editing, code and export are separate surfaces. Authoring references describe PNG, PDF, HTML and ZIP. Export, photo tools and theme code load independently.                                                         | `artifact-type/reference/what-people-can-do.md` lines 7–29, `app.js` 1555020, `export.js`                                     |
 
 The local worker around 520000, 526042 and 528709 resolves a system for read access, provides token metadata and supports file copies with a base version. A canvas revision changes the copy. It does not write through to the original. Slides also holds per-namespace records in its own v4 index (`resources/frame/types/slides/artifact-type/app.js` around 508591 and 1641535).
 
@@ -76,12 +76,12 @@ The local worker around 520000, 526042 and 528709 resolves a system for read acc
 
 The renderer stylesheet `assets/v1/c6a992d55-9KJAE0A4.css` uses CDS semantic roles. The values here assume 16 px per rem and a scale of one. Density and user preferences can change them.
 
-| Anchor | Client behavior | Ash counterpart |
-| --- | --- | --- |
-| 259236–260440 | 8 px radius, 14 px composer radius, 32 px controls, 22 px nested controls, 20 px icons. Padding steps 6/8/12/16/24 and gaps 8/12/16/28/40 px. | [Size tokens](../../src/ash/platform/theme/common/sizes/baseSizes.ts) and host-specific sizing |
-| 264294, 275300–276200 | Sans for controls, serif voice, separate code typography. Weight axes and line heights vary by role. | [Shared styling ownership](../ui-styling-ownership.md) |
-| 265196–274153, 285862–290665 | Neutral palette, semantic surfaces, neutral primary fill and distinct foreground roles. Dark mode reassigns surfaces and text. | [Agent Window appearance](../../.agents/skills/agent-window-design/SKILL.md) |
-| 359884–363118 | Local density scopes override control height, padding, radius and line height as a group. | Scoped component options and variants |
+| Anchor                       | Client behavior                                                                                                                               | Ash counterpart                                                                                |
+| ---------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
+| 259236–260440                | 8 px radius, 14 px composer radius, 32 px controls, 22 px nested controls, 20 px icons. Padding steps 6/8/12/16/24 and gaps 8/12/16/28/40 px. | [Size tokens](../../src/ash/platform/theme/common/sizes/baseSizes.ts) and host-specific sizing |
+| 264294, 275300–276200        | Sans for controls, serif voice, separate code typography. Weight axes and line heights vary by role.                                          | [Shared styling ownership](../ui-styling-ownership.md)                                         |
+| 265196–274153, 285862–290665 | Neutral palette, semantic surfaces, neutral primary fill and distinct foreground roles. Dark mode reassigns surfaces and text.                | [Agent Window appearance](../../.agents/skills/agent-window-design/SKILL.md)                   |
+| 359884–363118                | Local density scopes override control height, padding, radius and line height as a group.                                                     | Scoped component options and variants                                                          |
 
 The Design editor's `artifact-type/app.css` derives its canvas from the page and neutral tokens. The bundled `reference/brand-colors.md` and `brand-typography.md` describe artwork. Applying those brand examples globally would conflate the document and the editor.
 
@@ -105,11 +105,11 @@ The [extraction command](../../src/ash/sessions/contrib/design/browser/designSys
 
 The [application tools](../../crates/ext/app-tools/src/tools/artifacts.rs) advertise operations according to the artifact intent. The existing [app server bridge](../../crates/app-server/src/server/request_processors/app_tools.rs) checks tool membership. A [renderer service](../../src/ash/sessions/contrib/design/browser/designSystemTools.ts) resolves the caller and owns review and paged access.
 
-| Operation | Contract |
-| --- | --- |
-| `draft_design_system` | Design chat only. Validate the serialized v1 manifest, reported relative source labels and guidance. The user can rename, save or decline. Saving makes the reviewed version available in the same turn. A pending creation thread also retains its choice. The proposal itself creates no artwork. |
-| `list_design_systems` | Design or Slides chat. Start at offset zero and follow `nextOffset`. Return at most 40 definitions from one system per page. Opaque IDs explain the bindings in a canvas read. File paths, disabled libraries and unselected profile items stay out of the result. |
-| `create_artifact` | The [canvas provider](../../src/ash/sessions/contrib/canvasEditor/browser/canvasDrafts.ts) installs the captured versions and applies the initial edits before saving. |
+| Operation                                     | Contract                                                                                                                                                                                                                                                                                                             |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `draft_design_system`                         | Design chat only. Validate the serialized v1 manifest, reported relative source labels and guidance. The user can rename, save or decline. Saving makes the reviewed version available in the same turn. A pending creation thread also retains its choice. The proposal itself creates no artwork.                  |
+| `list_design_systems`                         | Design or Slides chat. Start at offset zero and follow `nextOffset`. Return at most 40 definitions from one system per page. Opaque IDs explain the bindings in a canvas read. File paths, disabled libraries and unselected profile items stay out of the result.                                                   |
+| `create_artifact`                             | The [canvas provider](../../src/ash/sessions/contrib/canvasEditor/browser/canvasDrafts.ts) installs the captured versions and applies the initial edits before saving.                                                                                                                                               |
 | `read_bound_artifact` and `edit_bound_canvas` | Read the current revision and native object IDs. [Canvas edits](../../src/ash/sessions/contrib/canvasEditor/common/commands/canvasEdits.ts) support `bindDesign` by system ID and exact definition names. Invalid targets or stale revisions reject the batch. Literal field changes can detach individual bindings. |
 
 ### The document owns its installed version

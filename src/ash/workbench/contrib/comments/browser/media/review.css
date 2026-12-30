@@ -87,14 +87,16 @@
 
 .ash-comment-range {
 	background: color-mix(in srgb, var(--ash-focusBorder) 14%, transparent);
-	outline: 1px solid color-mix(in srgb, var(--ash-focusBorder) 55%, transparent);
+	outline: 1px solid
+		color-mix(in srgb, var(--ash-focusBorder) 55%, transparent);
 }
 
 .ash-comment-range-resolved {
 	background: color-mix(in srgb, var(--ash-foreground) 8%, transparent);
 }
 
-.ash-comment-discussion, .ash-comment-form {
+.ash-comment-discussion,
+.ash-comment-form {
 	display: flex;
 	flex-wrap: wrap;
 	gap: var(--ash-spacing-size60);
@@ -102,7 +104,9 @@
 	min-width: 0;
 }
 
-.ash-comment-message, .ash-comment-form, .ash-comment-form .ash-input-box {
+.ash-comment-message,
+.ash-comment-form,
+.ash-comment-form .ash-input-box {
 	flex-basis: 100%;
 	min-width: 0;
 }

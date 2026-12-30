@@ -718,12 +718,12 @@ Use `commentingRangeProvider` to return a list of ranges or an object with
 person replying. Reassign `thread.comments` after changing a comment's body,
 mode or reactions. Dispose the controller when the extension stops.
 
-| Menu | Argument received by the owning extension |
-| --- | --- |
+| Menu                             | Argument received by the owning extension           |
+| -------------------------------- | --------------------------------------------------- |
 | `comments/commentThread/context` | A `CommentReply` with the thread and submitted text |
-| `comments/commentThread/title` | The selected `CommentThread` |
-| `comments/comment/title` | The selected `Comment` |
-| `comments/comment/context` | The same `Comment` with its edited body |
+| `comments/commentThread/title`   | The selected `CommentThread`                        |
+| `comments/comment/title`         | The selected `Comment`                              |
+| `comments/comment/context`       | The same `Comment` with its edited body             |
 
 Use `commentController`, `commentThread` and `comment` in menu conditions.
 `commentThreadIsEmpty` distinguishes a new discussion from an existing one.
