@@ -751,6 +751,12 @@ debug = "line-tables-only"
 split-debuginfo = "off"
 strip = false
 
+[profile.canvas-wasm]
+# Deduplicate the browser writer and scene without disabling hot-path inlining.
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+
 [profile.dev]
 # Keep line tables and backtraces without generating full variable debug information.
 debug = "limited"

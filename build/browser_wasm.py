@@ -35,7 +35,7 @@ class BrowserModule:
 
 
 ARKDOWN = BrowserModule("arkdown", "dev-small", ("collab-text", "utils/markdown-math"))
-CANVAS = BrowserModule("canvas", "release")
+CANVAS = BrowserModule("canvas", "canvas-wasm")
 DIFF = BrowserModule("diff", "release")
 EDITOR_VIEW = BrowserModule("editor-view", "release")
 SYNTAX_VIEWPORT = BrowserModule("syntax-viewport", "release")
@@ -164,11 +164,18 @@ def prepare(module: BrowserModule, root: Path = ROOT) -> Path:
         with tempfile.TemporaryDirectory(
             prefix="bindings-", dir=directory
         ) as temporary:
-            subprocess.run(
-                [str(executable), str(wasm), "--target", "web", "--out-dir", temporary],
-                cwd=root,
-                check=True,
-            )
+            bindings = [
+                str(executable),
+                str(wasm),
+                "--target",
+                "web",
+                "--out-dir",
+                temporary,
+            ]
+            if module == CANVAS:
+                # Keep Rust names in the Cargo artifact for profiling.
+                bindings.append("--remove-name-section")
+            subprocess.run(bindings, cwd=root, check=True)
             if module == CANVAS:
                 canvas_runtime(Path(temporary))
             output.mkdir(exist_ok=True)

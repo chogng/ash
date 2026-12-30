@@ -229,17 +229,46 @@ fn layer_updates_match_full_writes_and_cannot_change_ownership() {
 }
 
 #[test]
+fn undo_restores_exact_v2_bytes_for_nested_values_and_escaped_strings() {
+    let mut input = projection(30);
+    let mut nested = json!([{}, [], {"label": "a\tb\n\"\\🍂", "empty": []}, null, false]);
+    for _ in 0..24 {
+        nested = json!({"rows": [nested], "next": {}});
+    }
+    input["resources"] = json!({"metadata": nested, "libraries": []});
+    let mut store = Store::open(&input.to_string(), 30).unwrap();
+    let mut expected = Vec::new();
+    let mut reference = serde_json::Serializer::with_formatter(
+        &mut expected,
+        serde_json::ser::PrettyFormatter::with_indent(b"\t"),
+    );
+    serde::Serialize::serialize(&store.current.root.manifest(), &mut reference).unwrap();
+    expected.push(b'\n');
+
+    assert!(edit(&mut store, 18, None));
+    let moved = store.serialized();
+    assert!(store.undo(&store.version()).unwrap());
+    assert_eq!(store.serialized().as_bytes(), expected);
+    assert!(store.redo(&store.version()).unwrap());
+    assert_eq!(store.serialized(), moved);
+}
+
+#[test]
 fn manifest_numbers_use_javascript_exponent_boundaries() {
     let mut input = projection(30);
     let child = &mut input["shapes"][0]["children"][0];
     child["x"] = json!(-0.0);
     child["y"] = json!(0.000001);
     child["rotation"] = json!(1e-7);
+    input["resources"] = json!({"values": [-0.0, 1e-7, 1e-6, 1e20, 1e21]});
     let store = Store::open(&input.to_string(), ()).unwrap();
     let bytes = store.serialized();
     assert!(bytes.contains(r#""y": 0.000001"#));
     assert!(bytes.contains(r#""rotation": 1e-7"#));
     assert!(!bytes.contains(r#""x": -0"#));
+    assert!(bytes.contains(
+        "\n\t\t\t0,\n\t\t\t1e-7,\n\t\t\t0.000001,\n\t\t\t100000000000000000000,\n\t\t\t1e+21\n"
+    ));
     input["shapes"][0]["children"][0]["x"] = json!(9_007_199_254_740_993_u64);
     let native = Store::open(&input.to_string(), ()).unwrap();
     assert!(native.serialized().contains(r#""x": 9007199254740993"#));

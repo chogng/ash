@@ -38,7 +38,7 @@ Run from the repository root.
 
 ```sh
 just verify ash-canvas
-just rust-warnings ash-canvas --target wasm32-unknown-unknown --features wasm --profile release
+just rust-warnings ash-canvas --target wasm32-unknown-unknown --features wasm --profile canvas-wasm
 pnpm test:unit src/ash/sessions/contrib/canvasEditor/test/browser/{canvasTransactions,canvasScene}.test.ts src/ash/sessions/test/browser/canvasEditorWidget.test.ts
 pnpm build
 pnpm smoketest-no-compile test/smoke/areas/sessions/canvas-windows.spec.ts --workers=1
@@ -77,7 +77,76 @@ position. It excludes host authorization, media, archival and disk writes.
 The timings measure individual operations in headless Chromium. Desktop
 input-to-paint latency and frame rates require separate measurements.
 
-### Local measurements
+### Undo and browser module size
+
+The following measurements compare `08bf19c5c8` with the updated encoder and
+browser build on macOS, Apple M5, Chromium 149.0.7827.55. Three pairs ran
+the unchanged `--baseline` command, reversing order in the middle pair.
+Each result is the median of three run medians in milliseconds, with one
+warmup and nine samples per run. Arrows show Rust/WASM before and after.
+TS undo uses the P0 control from the three updated runs.
+
+| Kind       | Rectangles | TS undo |          Undo |        Commit |          Tool |            Open |      Hit ×100 |    Drag ×1000 |    Projection |
+| ---------- | ---------: | ------: | ------------: | ------------: | ------------: | --------------: | ------------: | ------------: | ------------: |
+| slides     |       1000 |   0.280 | 0.330 → 0.230 | 0.740 → 0.620 | 0.850 → 0.735 |   1.995 → 2.035 | 0.050 → 0.050 | 0.050 → 0.045 | 0.065 → 0.065 |
+| design     |       1000 |   0.265 | 0.330 → 0.235 | 0.595 → 0.495 | 0.690 → 0.590 |   1.485 → 1.510 | 0.035 → 0.035 | 0.045 → 0.040 | 0.050 → 0.050 |
+| whiteboard |       1000 |   0.270 | 0.330 → 0.230 | 0.630 → 0.520 | 0.700 → 0.610 |   1.490 → 1.515 | 0.040 → 0.040 | 0.045 → 0.045 | 0.055 → 0.055 |
+| motion     |       1000 |   0.265 | 0.325 → 0.230 | 0.595 → 0.485 | 0.685 → 0.590 |   1.390 → 1.380 | 0.040 → 0.035 | 0.040 → 0.040 | 0.040 → 0.045 |
+| slides     |      10000 |   3.575 | 3.470 → 2.330 | 6.050 → 4.915 | 6.840 → 5.670 | 14.550 → 14.370 | 0.045 → 0.040 | 0.045 → 0.045 | 0.445 → 0.420 |
+| design     |      10000 |   3.560 | 3.440 → 2.410 | 6.160 → 4.830 | 6.835 → 5.745 | 14.105 → 13.875 | 0.045 → 0.040 | 0.040 → 0.045 | 0.415 → 0.335 |
+| whiteboard |      10000 |   3.585 | 3.405 → 2.415 | 6.075 → 4.935 | 6.850 → 5.715 | 14.320 → 14.180 | 0.045 → 0.040 | 0.045 → 0.040 | 0.335 → 0.335 |
+| motion     |      10000 |   3.520 | 3.425 → 2.425 | 6.005 → 4.955 | 6.755 → 5.595 | 13.470 → 13.760 | 0.045 → 0.040 | 0.035 → 0.045 | 0.355 → 0.325 |
+
+Undo fell by 28.8–30.3% at 1,000 rectangles and 29.1–32.9% at 10,000.
+Open changed by up to 2.2% in either direction. Motion at 10,000 rectangles
+took 0.010 ms more for 1,000 drag samples. The SVG probe recorded 24
+mutations and zero unrelated changes in every run. These timings cover
+plain rectangles in one rotated frame.
+
+#### Cost of reading a restored document
+
+Both engines restore a snapshot. The timed operation then reads the entire
+v2 file. P0 uses `JSON.stringify`. Rust writes UTF-8 and the browser decodes
+it. A separate Design probe measured the first read after undo with six
+warmups and 29 samples. At 1,000 rectangles (286,648 bytes), switching
+history and notifying the model took at most 0.005 ms at the median.
+Decoding took 0.025 ms in both builds. The rest of the read, including
+encoding and binding overhead, fell from 0.300 to 0.205 ms.
+
+The [formatter](src/store/codec.rs) writes the separator, newline and
+indentation together. Previously each tab required a separate write.
+Floating-point values now go directly from the JavaScript-compatible
+number formatter to the output. This removes the extra JSON parse per
+decimal and the recursive serialization adapter. The integer rectangle
+fixture mainly exercises indentation. No serialized history cache is needed.
+
+#### Browser build
+
+The previous geometry change added 44,551 bytes (5.4%). The code section
+grew by 33,038 bytes, including new frame handling, sparse property
+deserialization and typed layer serialization. The name section grew by
+10,743 bytes and data by 704 bytes. Section sizes below include payloads
+only. The file totals include section headers and all other sections.
+The gzip column uses Python 3.12 with compression level 9.
+
+| Build                        |    Code |   Names | Total bytes | gzip -9 |
+| ---------------------------- | ------: | ------: | ----------: | ------: |
+| Before shared geometry       | 587,773 | 165,432 |     823,607 | 258,986 |
+| Shared geometry              | 620,811 | 176,175 |     868,158 | 270,795 |
+| Canvas build profile         | 555,503 | 128,561 |     752,335 | 252,782 |
+| LTO and updated writer       | 538,645 | 123,805 |     730,370 | 246,596 |
+| Browser module without names | 538,645 |       0 |     606,561 | 232,201 |
+
+The Canvas-only Cargo profile uses one code generation unit and full
+link-time optimization at release speed. A separate `opt-level = "z"`
+trial reduced code to 435,192 bytes but raised Design undo to 0.780 ms
+at 1,000 rectangles. The [binding step](../../build/browser_wasm.py)
+omits debug names from the web module. For profiling, run `wasm-bindgen`
+with `--target web` on the symbolized Cargo output at
+`.build/cargo/wasm32-unknown-unknown/canvas-wasm/ash_canvas.wasm` in a
+separate output directory.
+
+### Earlier open and drag measurements
 
 The table compares Rust/WASM before (`2f32722a99`) and after the change
 on macOS, Apple M5, Chromium 149.0.7827.55. Both revisions ran the same
@@ -125,7 +194,7 @@ still exceeded P0 by 0.005 ms. Small-document undo also remained slower
 than P0. These results cover one rotated frame with plain leaves. Complex
 paths, font layout, overlapping objects and playback need separate workloads.
 
-### Where the time went
+#### Where open and drag time went
 
 A separate instrumented Design run with 10,000 rectangles timed the
 reader, model replacement, first lookup and first pane update. The

@@ -19,19 +19,6 @@ use crate::scene::FrameTree;
 
 use super::invalid;
 
-struct Js<'a>(&'a Value);
-
-impl Serialize for Js<'_> {
-    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        match self.0 {
-            Value::Array(items) => serializer.collect_seq(items.iter().map(Js)),
-            Value::Object(items) => serializer.collect_map(items.iter().map(|(k, v)| (k, Js(v)))),
-            Value::Number(n) if n.is_f64() => codec::number(&n.as_f64().unwrap(), serializer),
-            scalar => scalar.serialize(serializer),
-        }
-    }
-}
-
 // Keep plain geometry typed through save. Only a tool inspecting a leaf or
 // building a full draft needs an editable JSON object for it.
 #[derive(PartialEq)]
@@ -78,7 +65,7 @@ impl Layer {
 impl Serialize for Layer {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
-            Self::Rich(shape) => Js(shape).serialize(serializer),
+            Self::Rich(shape) => shape.serialize(serializer),
             Self::Primitive {
                 id,
                 kind,
@@ -146,10 +133,18 @@ impl Serialize for Composition<'_> {
             .unwrap();
         let mut map = serializer.serialize_map(Some(fields.len() + 1))?;
         for (key, value) in fields {
-            map.serialize_entry(key, &Js(value))?;
+            map.serialize_entry(key, value)?;
         }
         map.serialize_entry("objects", &Objects(&self.0.layers))?;
         map.end()
+    }
+}
+
+struct Artifacts<'a>(&'a Root);
+
+impl Serialize for Artifacts<'_> {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_map(std::iter::once((self.0.artifact(), Composition(self.0))))
     }
 }
 
@@ -159,12 +154,9 @@ impl Serialize for Root {
         let mut map = serializer.serialize_map(Some(fields.len()))?;
         for (key, value) in fields {
             if key == "artifacts" {
-                map.serialize_entry(
-                    key,
-                    &std::collections::BTreeMap::from([(self.artifact(), Composition(self))]),
-                )?;
+                map.serialize_entry(key, &Artifacts(self))?;
             } else {
-                map.serialize_entry(key, &Js(value))?;
+                map.serialize_entry(key, value)?;
             }
         }
         map.end()
