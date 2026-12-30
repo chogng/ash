@@ -698,7 +698,7 @@ if (new URLSearchParams(location.search).has('pane') || new URLSearchParams(loca
 			metadata: (level, cwd, prompt) => { integration = level; metadataCwd = cwd; metadataPrompt = prompt; hoverOutput.push({ sequence: ++metadataSequence, data: new Uint8Array() }); },
 			sequence: (event, text = '') => { hoverOutput.push({ sequence: ++metadataSequence, data: new TextEncoder().encode(text), shellIntegration: event }); },
 			environment: enabled => enabled ? services.get(IEnvironmentVariableService).set('acme.environment', { persistent: false, map: new Map([['MODE', { variable: 'MODE', type: 1, value: 'extension' }]]) }) : services.get(IEnvironmentVariableService).delete('acme.environment'),
-			newWindowState: () => ({ parts: editorParts?.parts.length, editors: editorParts?.editorsMru.map(editor => editor.input.resource.toString()), input: writes.join('') }),
+			newWindowState: () => ({ parts: editorParts?.parts.length, editors: editorParts?.editorsMru.map(entry => entry.editor.resource.toString()), input: writes.join('') }),
 			menuEffects: async () => ({ ...menuEffects, configuration: menuEffects.editors.length ? (await services.get(IFileService).readFile(URI.parse(menuEffects.editors.at(-1)!))).content : undefined }),
 			createdProfiles: () => [...createdProfiles],
 			launches: () => [...launches],
@@ -1468,8 +1468,9 @@ if (new URLSearchParams(location.search).has('input')) {
 			if (new URLSearchParams(location.search).has('editor')) {
 				// Individual scenarios enable the shared confirmation policy when testing close preflight.
 				await services.get(IConfigurationService).updateValue('terminal.integrated.confirmOnKill', 'never');
-				const [{ EditorPart }, { EditorService }, { IEditorService }, { IEditorGroupsService }, { TestUriIdentityServices }, { IUriIdentityService }] = await Promise.all([
+				const [{ EditorPart }, { EditorParts }, { EditorService }, { IEditorService }, { IEditorGroupsService }, { TestUriIdentityServices }, { IUriIdentityService }] = await Promise.all([
 					import('../../../src/ash/workbench/browser/parts/editor/editorPart.js'),
+					import('../../../src/ash/workbench/browser/parts/editor/editorParts.js'),
 					import('../../../src/ash/workbench/services/editor/browser/editorService.js'),
 					import('../../../src/ash/workbench/services/editor/common/editorService.js'),
 					import('../../../src/ash/workbench/services/editor/common/editorGroupsService.js'),
@@ -1487,7 +1488,7 @@ if (new URLSearchParams(location.search).has('input')) {
 				part.layout({ width: 900, height: 300 });
 				const editors = store.add(new EditorService(part));
 				services.registerInstance(IEditorService, editors);
-				services.registerInstance(IEditorGroupsService, part);
+				services.registerInstance(IEditorGroupsService, store.add(editorServices.createInstance(EditorParts, part, editorServices.get(IAuxiliaryWindowService), undefined)));
 				const [{ ITerminalEditorService }, { TerminalEditorService }] = await Promise.all([
 					import('../../../src/ash/workbench/contrib/terminal/browser/terminal.js'),
 					import('../../../src/ash/workbench/contrib/terminal/browser/terminalEditorService.js'),
@@ -1528,12 +1529,12 @@ if (new URLSearchParams(location.search).has('input')) {
 					disconnect: () => connectionChanged.fire('stopped'),
 					close: async () => { const input = editors.activeEditor; if (input) await part.activeGroup.closeEditor(input); },
 					restore: async () => {
-						const { EditorInputSerializers } = await import('../../../src/ash/workbench/services/editor/common/editorInputSerializer.js');
+						const { editorFactoryRegistry } = await import('../../../src/ash/workbench/common/editor.js');
 						const input = editors.activeEditor!;
-						const saved = EditorInputSerializers.serialize(input);
+						const saved = editorFactoryRegistry.serialize(input);
 						await part.activeGroup.closeEditor(input);
 						await terminal.close();
-						await editors.openEditor(EditorInputSerializers.deserialize(saved), { pinned: true });
+						await editors.openEditor(editorFactoryRegistry.deserialize(saved), { pinned: true });
 					},
 				};
 			}

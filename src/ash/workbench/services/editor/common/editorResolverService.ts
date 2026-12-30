@@ -4,6 +4,20 @@ import { createDecorator, type ServicesAccessor } from '../../../../platform/ins
 import type { IResourceEditorInput } from '../../../common/editor.js';
 import type { EditorOpenOptions } from './editorService.js';
 
+export const editorsAssociationsSettingId = 'workbench.editorAssociations';
+export const diffEditorsAssociationsSettingId = 'workbench.diffEditorAssociations';
+export type EditorAssociations = Readonly<Record<string, string>>;
+
+export function parseEditorAssociations(value: unknown): EditorAssociations {
+	if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new TypeError('Editor associations must map file patterns to editor IDs');
+	const result: Record<string, string> = {};
+	for (const [pattern, editorId] of Object.entries(value)) {
+		if (!pattern || typeof editorId !== 'string' || !editorId) throw new TypeError('Editor associations require non-empty patterns and editor IDs');
+		result[pattern] = editorId;
+	}
+	return result;
+}
+
 interface EditorInputFactory {
 	readonly id: string;
 	createInput?(source: IResourceEditorInput): IResourceEditorInput;

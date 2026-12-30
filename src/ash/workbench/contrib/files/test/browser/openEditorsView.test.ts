@@ -12,8 +12,8 @@ import { JSDOM } from 'jsdom';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
-import type { IEditorGroup } from '../../../../services/editor/common/editorGroupsService.js';
-import type { EditorInstanceState, EditorPartChangeEvent } from '../../../../services/editor/common/editorState.js';
+import type { IEditorGroup, IEditorPartChangeEvent } from '../../../../services/editor/common/editorGroupsService.js';
+import type { IEditorInstanceState } from '../../../../common/editor/editorGroupModel.js';
 import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import { NumberBadge, type IActivityService } from '../../../../services/activity/common/activity.js';
 import type { IWorkingCopy } from '../../../../services/workingCopy/common/workingCopy.js';
@@ -33,7 +33,7 @@ test('Open Editors follows editor groups, dirty state, activation, and close', a
 	const browser = new JSDOM('<!doctype html><body></body>');
 	const installedGlobals = installDomGlobals(browser);
 	using windowLifetime = getWindowById(getWindowId(browser.window as unknown as Window)!)!.disposables;
-	using changes = new Emitter<EditorPartChangeEvent>();
+	using changes = new Emitter<IEditorPartChangeEvent>();
 	using configuration = new InMemoryConfigurationService();
 	const first = editor(1, 'first', 'first.ts', false);
 	const second = editor(2, 'second', 'second.ts', false);
@@ -44,11 +44,11 @@ test('Open Editors follows editor groups, dirty state, activation, and close', a
 		get groups() { return groups; },
 		get activeGroup() { return groups[0]!; },
 		onDidChangeEditors: changes.event,
-		activateEditorIdentifier: (entry: EditorInstanceState) => { activated = entry.instanceId; },
-		closeEditorIdentifier: async (entry: EditorInstanceState) => {
+		activateEditorIdentifier: (entry: IEditorInstanceState) => { activated = entry.instanceId; },
+		closeEditorIdentifier: async (entry: IEditorInstanceState) => {
 			closed = entry.instanceId;
 			groups = groups.map(candidate => group(candidate.id, candidate.editors.filter(editor => editor.instanceId !== entry.instanceId)));
-			changes.fire({ kind: 'groupChanged', groupId: entry.groupId, event: { kind: 'editorClosed', editor: entry, reason: 'close' } });
+			changes.fire({ kind: 'groupChanged', groupId: entry.groupId, event: { kind: 'editorClosed', ...entry, reason: 'close' } });
 			return true;
 		},
 	} as unknown as IEditorPart;
@@ -64,7 +64,7 @@ test('Open Editors follows editor groups, dirty state, activation, and close', a
 	services.registerInstance(IAccessibleViewService, accessibility);
 	using decorationChanges = new Emitter<readonly URI[]>();
 	let decoration: IDecorationData | undefined;
-	using decorationProvider = services.get(IDecorationsService).registerDecorationsProvider({ label: 'Test', onDidChange: decorationChanges.event, provideDecorations: resource => resource.toString() === first.input.resource.toString() ? decoration : undefined });
+	using decorationProvider = services.get(IDecorationsService).registerDecorationsProvider({ label: 'Test', onDidChange: decorationChanges.event, provideDecorations: resource => resource.toString() === first.editor.resource.toString() ? decoration : undefined });
 
 	try {
 		using view = services.createInstance(OpenEditorsView, browser.window.document.body, { id: OpenEditorsView.ID, title: 'Open Editors' });
@@ -72,7 +72,7 @@ test('Open Editors follows editor groups, dirty state, activation, and close', a
 		assert.match(view.getAccessibleContent(), /first\.ts/);
 		const label = view.element.querySelector('.ash-open-editors-label')!;
 		decoration = { letter: 'M', color: 'description.foreground', tooltip: 'Modified' };
-		decorationChanges.fire([first.input.resource]);
+		decorationChanges.fire([first.editor.resource]);
 		assert.equal(label.getAttribute('aria-label'), 'first.ts, Modified');
 		assert.match(view.getAccessibleContent(), /first\.ts, Modified/u);
 		assert.equal(view.element.querySelector('.ash-open-editors-label'), label);
@@ -168,12 +168,12 @@ test('Dirty file activity follows working copy registration and dirty state', ()
 	assert.equal(activeBadge, undefined);
 });
 
-function editor(groupId: number, instanceId: string, label: string, isDirty: boolean): EditorInstanceState {
+function editor(groupId: number, instanceId: string, label: string, isDirty: boolean): IEditorInstanceState {
 	return {
 		groupId,
 		instanceId,
 		paneId: 'text',
-		input: { resource: URI.parse(`file:///C:/project/${label}`), label },
+		editor: { resource: URI.parse(`file:///C:/project/${label}`), label },
 		index: 0,
 		isActive: true,
 		isPreview: false,
@@ -184,7 +184,7 @@ function editor(groupId: number, instanceId: string, label: string, isDirty: boo
 	};
 }
 
-function group(id: number, editors: readonly EditorInstanceState[]): IEditorGroup {
+function group(id: number, editors: readonly IEditorInstanceState[]): IEditorGroup {
 	return { id, editors } as IEditorGroup;
 }
 

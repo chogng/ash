@@ -11,8 +11,7 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IEditorPart } from '../../../../browser/parts/editor/editorPart.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
-import { IEditorGroupsService, type IEditorGroup } from '../../../../services/editor/common/editorGroupsService.js';
-import type { EditorPartChangeEvent } from '../../../../services/editor/common/editorState.js';
+import { IEditorGroupsService, type IEditorGroup, type IEditorPartChangeEvent } from '../../../../services/editor/common/editorGroupsService.js';
 import type { IResourceEditorInput } from '../../../../common/editor.js';
 import { emptyEditorServiceState } from '../../../../test/common/testEditorService.js';
 import { CanvasService } from '../../electron-browser/canvasService.js';
@@ -304,7 +303,7 @@ function fixture(snapshot: readonly IBrowserViewInfo[] = [], pendingSnapshot?: P
 	const resources = new DisposableStore();
 	const services = resources.add(new InstantiationService());
 	const events = resources.add(new Emitter<BrowserViewEvent>());
-	const changes = resources.add(new Emitter<EditorPartChangeEvent>());
+	const changes = resources.add(new Emitter<IEditorPartChangeEvent>());
 	const visibility = resources.add(new Emitter<void>());
 	const inputs: IResourceEditorInput[] = [];
 	const opened: IResourceEditorInput[] = [];
@@ -317,7 +316,7 @@ function fixture(snapshot: readonly IBrowserViewInfo[] = [], pendingSnapshot?: P
 		closeEditor: async (input: IResourceEditorInput, options?: { reason?: string; }) => {
 			const index = inputs.indexOf(input);
 			if (index >= 0) { inputs.splice(index, 1); }
-			changes.fire({ kind: 'groupChanged', event: { kind: 'editorClosed', editor: { input }, reason: options?.reason } } as unknown as EditorPartChangeEvent);
+			changes.fire({ kind: 'groupChanged', event: { kind: 'editorClosed', editor: input, reason: options?.reason } } as unknown as IEditorPartChangeEvent);
 			return true;
 		},
 	};

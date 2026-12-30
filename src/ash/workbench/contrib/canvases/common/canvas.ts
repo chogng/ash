@@ -6,7 +6,7 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 import type { ICanvas, ICanvasOwner, ICanvasReference } from '../../../common/canvasReference.js';
 import { EditorInputCapabilities } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
-import { IEditorGroupsService, type IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
+import { IEditorGroupsService, type IEditorGroupsView, type IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
 import type { IBrowserViewModel } from '../../browserView/common/browserView.js';
 import type { IReader } from '../../../../base/common/observable.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
@@ -160,7 +160,7 @@ export class CanvasInput extends EditorInput {
 	private readonly labelChanged = this._register(new Emitter<void>());
 	readonly onDidChangeLabel = this.labelChanged.event;
 
-	constructor(readonly reference: ICanvasReference, canvas: ICanvas, @IEditorGroupsService private readonly groups: IEditorGroupsService) {
+	constructor(readonly reference: ICanvasReference, canvas: ICanvas, @IEditorGroupsService private readonly groups: IEditorGroupsView) {
 		super();
 		this.resource = URI.from({ scheme: 'session-canvas', path: reference.canvas.path });
 		this.canvas = observableValue(this, canvas);

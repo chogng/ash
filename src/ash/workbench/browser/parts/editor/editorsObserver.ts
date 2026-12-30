@@ -1,10 +1,6 @@
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import type {
-	EditorIdentifier,
-	EditorInstanceId,
-	EditorPartChangeEvent,
-	IEditorStateSource,
-} from '../../../services/editor/common/editorState.js';
+import type { IEditorInstanceIdentifier, EditorInstanceId } from '../../../common/editor.js';
+import type { IEditorPartChangeEvent, IEditorStateSource } from '../../../services/editor/common/editorGroupsService.js';
 
 /** Tracks activation order across the editor groups of one editor part. */
 export class EditorsObserver extends Disposable {
@@ -15,23 +11,20 @@ export class EditorsObserver extends Disposable {
 		this._register(source.onDidChangeEditors(event => this.onEditorChange(event)));
 	}
 
-	get editors(): readonly EditorIdentifier[] {
+	get editors(): readonly IEditorInstanceIdentifier[] {
 		const editorsById = this.openEditorsById();
 		return Object.freeze(this.recentIds.flatMap(id => {
-			const editor = editorsById.get(id);
-			return editor ? [Object.freeze({
-				groupId: editor.groupId,
-				instanceId: editor.instanceId,
-				paneId: editor.paneId,
-				input: editor.input,
-			})] : [];
+			const entry = editorsById.get(id);
+			if (!entry) return [];
+			const { groupId, instanceId, paneId, editor } = entry;
+			return [Object.freeze({ groupId, instanceId, paneId, editor })];
 		}));
 	}
 
-	private onEditorChange(event: EditorPartChangeEvent): void {
+	private onEditorChange(event: IEditorPartChangeEvent): void {
 		if (event.kind === 'groupChanged') {
 			if (event.event.kind === 'activeEditorChanged' && event.event.editor) {
-				this.touch(event.event.editor.instanceId);
+				this.touch(event.event.instanceId);
 			} else if (event.event.kind === 'editorClosed') {
 				this.pruneClosedEditors();
 			}

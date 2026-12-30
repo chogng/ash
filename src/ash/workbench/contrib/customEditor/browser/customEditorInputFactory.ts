@@ -1,20 +1,20 @@
-import type { IResourceEditorInput } from '../../../common/editor.js';
-import { EditorInputSerializers, requireRecord, requireString, type EditorInputSerializer, type EditorInputSerializerRegistry, type SerializedEditorInput } from '../../../services/editor/common/editorInputSerializer.js';
+import { type IResourceEditorInput, editorFactoryRegistry, requireRecord, requireString, type IEditorSerializer, type IEditorFactoryRegistry } from '../../../common/editor.js';
+import type { ISerializedEditorInput } from '../../../common/editor/editorGroupModel.js';
 import { CustomEditorInput } from './customEditorInput.js';
 
-export class CustomEditorInputSerializer implements EditorInputSerializer {
+export class CustomEditorInputSerializer implements IEditorSerializer {
 	public readonly typeId = CustomEditorInput.ID;
 	public canSerialize(input: IResourceEditorInput): boolean { return input instanceof CustomEditorInput; }
-	public serialize(input: IResourceEditorInput, registry: EditorInputSerializerRegistry): unknown {
+	public serialize(input: IResourceEditorInput, registry: IEditorFactoryRegistry): unknown {
 		if (!(input instanceof CustomEditorInput)) {
 			throw new TypeError('Expected a custom editor input');
 		}
 		return { editorId: input.editorId, source: registry.serialize(input.toUntyped()) };
 	}
-	public deserialize(value: unknown, registry: EditorInputSerializerRegistry): CustomEditorInput {
+	public deserialize(value: unknown, registry: IEditorFactoryRegistry): CustomEditorInput {
 		const input = requireRecord(value, 'custom editor input');
-		return new CustomEditorInput(registry.deserialize(input.source as SerializedEditorInput), requireString(input.editorId, 'custom editor ID'));
+		return new CustomEditorInput(registry.deserialize(input.source as ISerializedEditorInput), requireString(input.editorId, 'custom editor ID'));
 	}
 }
 
-EditorInputSerializers.registerStatic(new CustomEditorInputSerializer());
+editorFactoryRegistry.registerStaticEditorSerializer(new CustomEditorInputSerializer());

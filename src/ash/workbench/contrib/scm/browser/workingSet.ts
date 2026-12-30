@@ -4,7 +4,7 @@ import { observableConfigValue } from '../../../../platform/observable/common/pl
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { StorageScope, StorageTarget, type IStorageService } from '../../../../platform/storage/common/storage.js';
 import type { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
-import type { EditorWorkingSet } from '../../../services/editor/common/editorWorkingSet.js';
+import type { IEditorWorkingSet, IEditorWorkingSets } from '../../../services/editor/common/editorGroupsService.js';
 import type { ISCMViewService } from '../common/scm.js';
 
 const WorkingSetsStorageKey = 'scm.workingSets';
@@ -13,17 +13,18 @@ interface SerializedRepositoryWorkingSets {
 	readonly repositoryKey: string;
 	/** Persisted ref that owns the visible working set. */
 	readonly currentRef: string;
-	readonly editorWorkingSets: readonly (readonly [string, EditorWorkingSet])[];
+	readonly editorWorkingSets: readonly (readonly [string, IEditorWorkingSet])[];
 }
 
 interface RepositoryWorkingSets {
 	workingSetRef: string;
-	readonly editorWorkingSets: Map<string, EditorWorkingSet>;
+	readonly editorWorkingSets: Map<string, IEditorWorkingSet>;
 }
 
 export interface ScmWorkingSetControllerOptions {
 	readonly configurationService: IConfigurationService;
-	readonly editorPart: IEditorPart;
+	readonly editorPart: Pick<IEditorPart, 'domNode'>;
+	readonly editorGroupsService: IEditorWorkingSets;
 	readonly scmViewService: ISCMViewService;
 	readonly storageService: IStorageService;
 }
@@ -49,11 +50,15 @@ export class ScmWorkingSetController extends Disposable {
 		this.repositoryWorkingSets.clear();
 		this.lastObservedRefIdentity = undefined;
 		this.providerListener.clear();
+		this.load(enabled);
 		if (!enabled) {
+			for (const repository of this.repositoryWorkingSets.values()) {
+				for (const workingSet of repository.editorWorkingSets.values()) this.options.editorGroupsService.deleteWorkingSet(workingSet);
+			}
+			this.repositoryWorkingSets.clear();
 			this.options.storageService.remove(WorkingSetsStorageKey, StorageScope.WORKSPACE);
 			return;
 		}
-		this.load();
 		this.enabledResources.add(this.options.scmViewService.onDidChangeActiveRepository(() => this.bindProvider()));
 		this.bindProvider();
 	}
@@ -83,12 +88,16 @@ export class ScmWorkingSetController extends Disposable {
 		}
 		const previousRef = repository.workingSetRef;
 		if (previousRef === ref) return;
-		repository.editorWorkingSets.set(previousRef, this.options.editorPart.saveWorkingSet(previousRef));
+		const previous = repository.editorWorkingSets.get(previousRef);
+		repository.editorWorkingSets.set(previousRef, this.options.editorGroupsService.saveWorkingSet(previousRef));
+		this.store();
+		if (previous) this.options.editorGroupsService.deleteWorkingSet(previous);
 		const workingSet = repository.editorWorkingSets.get(ref)
 			?? (this.options.configurationService.getValue('scm.workingSets.default') === 'empty' ? 'empty' : undefined);
 		try {
 			if (workingSet) {
-				await this.options.editorPart.applyWorkingSet(workingSet, { preserveFocus: !this.hasEditorFocus() });
+				const applied = await this.options.editorGroupsService.applyWorkingSet(workingSet, { preserveFocus: !this.hasEditorFocus() });
+				if (!applied) repository.editorWorkingSets.delete(ref);
 			}
 			// Closing confirmation can veto restoration while Git remains on the new ref.
 			repository.workingSetRef = ref;
@@ -101,23 +110,39 @@ export class ScmWorkingSetController extends Disposable {
 		return this.options.editorPart.domNode.contains(this.options.editorPart.domNode.ownerDocument.activeElement);
 	}
 
-	private load(): void {
+	private load(migrate: boolean): void {
 		const raw = this.options.storageService.get(WorkingSetsStorageKey, StorageScope.WORKSPACE);
 		if (!raw) return;
+		let repositories: SerializedRepositoryWorkingSets[];
 		try {
-			const parsed = JSON.parse(raw) as unknown;
+			const parsed: unknown = JSON.parse(raw);
 			if (!Array.isArray(parsed)) throw new TypeError('SCM working sets must be an array');
-			for (const entry of parsed) {
-				const serialized = validateSerializedRepository(entry);
-				this.repositoryWorkingSets.set(serialized.repositoryKey, {
-					workingSetRef: serialized.currentRef,
-					editorWorkingSets: new Map(serialized.editorWorkingSets),
-				});
-			}
+			repositories = parsed.map(validateSerializedRepository);
 		} catch {
-			this.repositoryWorkingSets.clear();
 			this.options.storageService.remove(WorkingSetsStorageKey, StorageScope.WORKSPACE);
+			return;
 		}
+
+		let migrated = false;
+		for (const serialized of repositories) {
+			const editorWorkingSets = new Map<string, IEditorWorkingSet>();
+			for (const [ref, saved] of serialized.editorWorkingSets) {
+				if (typeof saved.id === 'string' && typeof saved.name === 'string') {
+					editorWorkingSets.set(ref, { id: saved.id, name: saved.name });
+				} else if (migrate) {
+					// Earlier versions stored the complete editor part inline.
+					try {
+						editorWorkingSets.set(ref, this.options.editorGroupsService.importWorkingSet(ref, saved));
+					} catch (error) {
+						// A malformed legacy snapshot must not discard the other branches.
+						if (!(error instanceof TypeError)) throw error;
+					}
+					migrated = true;
+				}
+			}
+			this.repositoryWorkingSets.set(serialized.repositoryKey, { workingSetRef: serialized.currentRef, editorWorkingSets });
+		}
+		if (migrated) this.store();
 	}
 
 	private store(): void {

@@ -1,5 +1,6 @@
+import { generateUuid } from '../../../../base/common/uuid.js';
 import { Direction } from '../../../../base/browser/ui/grid/grid.js';
-import { EditorCloseDiscards, EditorInputCapabilities, type IResourceEditorInput, type IEditorPane, type IEditorIdentifier } from '../../../common/editor.js';
+import { EditorCloseDiscards, EditorInputCapabilities, type IResourceEditorInput, type IEditorPane, type IEditorIdentifier, type GroupIdentifier, type IEditorInstanceIdentifier } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
 import { CODE_EDITOR_ID } from '../../../common/editor/codeEditorId.js';
 import { EditorPanes, type IEditorPaneDescriptor } from '../../editor.js';
@@ -14,32 +15,45 @@ import { IInstantiationService, createServiceIdentifier } from '../../../../plat
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../services/editor/common/editorService.js';
-import type { ApplyEditorWorkingSetOptions, EditorWorkingSet, EditorWorkingSetTarget, StartupEditorRestoration } from '../../../services/editor/common/editorWorkingSet.js';
-import type { EditorGroupId, EditorIdentifier, EditorPartChangeEvent, EditorPartState } from '../../../services/editor/common/editorState.js';
 import { localize } from '../../../../nls.js';
-import { EditorCloseEmptyGroupsConfiguration } from '../../../services/editor/common/editorConfiguration.js';
+import { EditorCloseEmptyGroupsConfiguration } from '../../../common/configuration.js';
 import { parseAuxiliaryWindowState, type AuxiliaryWindowOpenOptions, type AuxiliaryWindowState, type IAuxiliaryWindow, type IAuxiliaryWindowService } from '../../../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 
 import { editorInputKey } from './editorTabsControl.js';
-import { EditorOpenSupersededError, EditorPart, type EditorCloseAllOptions, type IEditorPart, type IEditorPartOptions } from './editorPart.js';
+import {
+	EditorOpenSupersededError,
+	parseEditorPartState,
+	EditorPart,
+	type EditorCloseAllOptions,
+	type IEditorPart,
+	type IEditorPartOptions,
+	type IEditorPartStateOptions,
+	type IEditorPartUIState,
+	type EditorPartStateTarget,
+	type StartupEditorRestoration,
+} from './editorPart.js';
 import type { IEditorGroupView } from './editor.js';
 import { bindEditorPartsToWindow, getEditorMoveVeto } from '../../../services/editor/browser/editorPartWindowBinding.js';
-import { editorGroupEvent, GroupDirection, type GroupsOrder, type IEditorGroup, type IFindGroupScope } from '../../../services/editor/common/editorGroupsService.js';
+import { editorGroupEvent, GroupDirection, type GroupsOrder, type IEditorGroup, type IFindGroupScope, type IEditorPartChangeEvent, type IEditorPartState, type IEditorWorkingSets, type IEditorWorkingSet, type IEditorWorkingSetOptions } from '../../../services/editor/common/editorGroupsService.js';
 import {
 	AuxiliaryEditorPart,
 	type AuxiliaryEditorPartCreation,
 	type AuxiliaryEditorPartFactory,
 } from './auxiliaryEditorPart.js';
 
+interface IEditorWorkingSetState extends IEditorWorkingSet {
+	readonly state: IEditorPartUIState;
+}
+
 export interface EditorPartsState {
 	readonly version: 1;
 	readonly active: number;
-	readonly parts: readonly EditorWorkingSet[];
+	readonly parts: readonly IEditorPartUIState[];
 	readonly windows?: readonly (AuxiliaryWindowState | null)[];
 }
 
 /** Multi-window coordinator exposed to commands and editor services. */
-export interface IEditorPartsService extends IEditorPart {
+export interface IEditorPartsService extends IEditorPart, IEditorWorkingSets {
 	readonly mainPart: IEditorPart;
 	readonly parts: readonly IEditorPart[];
 	readonly activePart: IEditorPart;
@@ -53,7 +67,7 @@ export interface IEditorPartsService extends IEditorPart {
 	whenReadyForWindowEditorReturn(): Promise<void>;
 	createAuxiliaryEditorPart(options?: AuxiliaryWindowOpenOptions): Promise<IEditorPart>;
 	/** Opens one window for the selected instances; copies share content but receive new instance identities. */
-	openEditorsInNewWindow(editors: readonly EditorIdentifier[], mode: 'move' | 'copy'): Promise<IEditorPart | undefined>;
+	openEditorsInNewWindow(editors: readonly IEditorInstanceIdentifier[], mode: 'move' | 'copy'): Promise<IEditorPart | undefined>;
 	closeAuxiliaryEditorPart(part: IEditorPart): Promise<boolean>;
 	replaceEditorResource(source: IEditorGroupView, input: IResourceEditorInput, replacement: IResourceEditorInput): Promise<void>;
 	savePartsState(): EditorPartsState;
@@ -67,9 +81,10 @@ export const IEditorPartsService = createServiceIdentifier<IEditorPartsService>(
 /** Coordinates one primary EditorPart and zero or more auxiliary-window parts. */
 export class EditorParts extends Disposable implements IEditorPartsService {
 	declare readonly _serviceBrand: undefined;
+	private static readonly workingSetsStorageKey = 'editor.workingSets';
 	private static readonly stateStorageKey = 'editorparts.state';
 	private static readonly windowStateStorageKey = 'auxiliaryEditorWindowState';
-	private readonly editorChangeEmitter = this._register(new Emitter<EditorPartChangeEvent>());
+	private readonly editorChangeEmitter = this._register(new Emitter<IEditorPartChangeEvent>());
 	private readonly auxiliaryCreatedEmitter = this._register(new Emitter<IEditorPart>());
 	private readonly partWindows = new Map<IEditorPart, IAuxiliaryWindow>();
 	private readonly embedded = new Map<IEditorPart, { readonly accepts: (input: IResourceEditorInput) => boolean; readonly reveal: () => void; }>();
@@ -200,14 +215,14 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 	get activeGroup(): IEditorGroupView { return this._activePart.activeGroup; }
 	get count(): number { return this.groups.length; }
 	getGroups(order?: GroupsOrder): readonly IEditorGroupView[] { return this.parts.flatMap(part => part.getGroups(order)); }
-	getGroup(id: EditorGroupId): IEditorGroupView | undefined { return this.groups.find(group => group.id === id); }
+	getGroup(id: GroupIdentifier): IEditorGroupView | undefined { return this.groups.find(group => group.id === id); }
 	public findGroup(scope: IFindGroupScope, source: IEditorGroup = this.activeGroup): IEditorGroup | undefined {
 		const part = this.parts.find(candidate => candidate.groups.some(group => group.id === source.id))!;
 		return part.findGroup(scope, source);
 	}
 	toggleActiveGroupLock(): boolean { return this._activePart.toggleActiveGroupLock(); }
 	hasMaximizedGroup(): boolean { return this._activePart.hasMaximizedGroup(); }
-	toggleMaximizeGroup(group: IEditorGroup | EditorGroupId = this.activeGroup): void {
+	toggleMaximizeGroup(group: IEditorGroup | GroupIdentifier = this.activeGroup): void {
 		const id = typeof group === 'number' ? group : group.id;
 		this.parts.find(part => part.groups.some(candidate => candidate.id === id))?.toggleMaximizeGroup(group);
 	}
@@ -216,15 +231,67 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 	get isModalEditorVisible(): boolean { return this._activePart.isModalEditorVisible; }
 	get canMoveModalEditorToEditorArea(): boolean { return this._activePart.canMoveModalEditorToEditorArea; }
 	get modalEditors(): readonly IResourceEditorInput[] { return this._activePart.modalEditors; }
-	get editorsMru(): readonly EditorIdentifier[] {
+	get editorsMru(): readonly IEditorInstanceIdentifier[] {
 		return uniqueEditors([this._activePart, ...this.parts.filter(part => part !== this._activePart)].flatMap(part => part.editorsMru));
 	}
 
-	getEditorState(): EditorPartState { return this._activePart.getEditorState(); }
+	getEditorState(): IEditorPartState { return this._activePart.getEditorState(); }
+
+	saveWorkingSet(name: string): IEditorWorkingSet {
+		return this.storeWorkingSet(name, this.createState(name));
+	}
+
+	importWorkingSet(name: string, state: unknown): IEditorWorkingSet {
+		const lastGroupId = Math.max(0, ...this.groups.map(group => group.id));
+		return this.storeWorkingSet(name, parseEditorPartState(state as IEditorPartUIState, lastGroupId));
+	}
+
+	private storeWorkingSet(name: string, state: IEditorPartUIState): IEditorWorkingSet {
+		const id = generateUuid();
+		this.saveWorkingSets([...this.readWorkingSets(), { id, name, state }]);
+		return { id, name };
+	}
+
+	getWorkingSets(): readonly IEditorWorkingSet[] {
+		return this.readWorkingSets().map(({ id, name }) => ({ id, name }));
+	}
+
+	async applyWorkingSet(workingSet: IEditorWorkingSet | 'empty', options?: IEditorWorkingSetOptions): Promise<boolean> {
+		const state = workingSet === 'empty' ? 'empty' : this.readWorkingSets().find(entry => entry.id === workingSet.id)?.state;
+		if (!state) return false;
+		await this.applyState(state, options);
+		return true;
+	}
+
+	deleteWorkingSet(workingSet: IEditorWorkingSet): void {
+		const entries = this.readWorkingSets();
+		const remaining = entries.filter(entry => entry.id !== workingSet.id);
+		if (remaining.length !== entries.length) this.saveWorkingSets(remaining);
+	}
+
+	private readWorkingSets(): IEditorWorkingSetState[] {
+		const raw = this.storage.get(EditorParts.workingSetsStorageKey, StorageScope.WORKSPACE);
+		if (!raw) return [];
+		try {
+			const data: unknown = JSON.parse(raw);
+			if (Array.isArray(data)) {
+				return data.filter(entry => entry && typeof entry.id === 'string' && typeof entry.name === 'string' && entry.state && typeof entry.state === 'object');
+			}
+		} catch { /* Ignore unreadable workspace storage. */ }
+		return [];
+	}
+
+	private saveWorkingSets(entries: readonly IEditorWorkingSetState[]): void {
+		if (entries.length > 0) {
+			this.storage.store(EditorParts.workingSetsStorageKey, JSON.stringify(entries), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+		} else {
+			this.storage.remove(EditorParts.workingSetsStorageKey, StorageScope.WORKSPACE);
+		}
+	}
 
 	savePartsState(): EditorPartsState {
 		const parts = [this.mainPart, ...this.auxiliary.keys()];
-		return { version: 1, active: Math.max(0, parts.indexOf(this._activePart)), parts: parts.map(part => part.saveWorkingSet('lastSession', this.getEmptySessionGroups(part).map(group => group.id))), windows: parts.map(part => this.partWindows.get(part)?.createState() ?? null) };
+		return { version: 1, active: Math.max(0, parts.indexOf(this._activePart)), parts: parts.map(part => part.createState('lastSession', this.getEmptySessionGroups(part).map(group => group.id))), windows: parts.map(part => this.partWindows.get(part)?.createState() ?? null) };
 	}
 
 	private getEmptySessionGroups(part: IEditorPart): readonly IEditorGroupView[] {
@@ -274,8 +341,8 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 			throw new TypeError('Invalid saved editor parts state');
 		}
 		if (state.windows !== undefined && (!Array.isArray(state.windows) || state.windows.length !== state.parts.length || state.windows.some(window => window !== null && !parseAuxiliaryWindowState(JSON.stringify(window))))) throw new TypeError('Invalid saved auxiliary windows');
-		const options: ApplyEditorWorkingSetOptions = { preserveFocus: true, excludeEmptyGroups: this.configurationService.getValue<boolean>(EditorCloseEmptyGroupsConfiguration) !== false };
-		if (!startup) await this.mainPart.applyWorkingSet(state.parts[0]!, options);
+		const options: IEditorPartStateOptions = { preserveFocus: true, excludeEmptyGroups: this.configurationService.getValue<boolean>(EditorCloseEmptyGroupsConfiguration) !== false };
+		if (!startup) await this.mainPart.applyState(state.parts[0]!, options);
 		const restoredParts = [this.mainPart];
 		for (const [index, workingSet] of state.parts.slice(1).entries()) {
 			const savedWindow = state.windows?.[index + 1];
@@ -283,16 +350,16 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 			if (savedWindow != null && !windowOptions) throw new TypeError('Invalid saved auxiliary window state');
 			const part = await this.createAuxiliaryEditorPart(windowOptions);
 			restoredParts.push(part);
-			if (!startup) await part.applyWorkingSet(workingSet, options);
+			if (!startup) await part.applyState(workingSet, options);
 		}
 		if (startup) {
 			// Native windows can activate when created. Finish creating them before
 			// the primary editor accepts input, then load their saved tabs later.
 			this.setActivePart(this.mainPart);
-			await this.mainPart.applyWorkingSet(state.parts[0]!, { ...options, startup });
+			await this.mainPart.applyState(state.parts[0]!, { ...options, startup });
 			for (const [index, part] of restoredParts.slice(1).entries()) {
 				if (this.isDisposed) return;
-				if (this.auxiliary.has(part)) await part.applyWorkingSet(state.parts[index + 1]!, options);
+				if (this.auxiliary.has(part)) await part.applyState(state.parts[index + 1]!, options);
 			}
 		}
 		const savedPart = restoredParts[state.active]!;
@@ -332,9 +399,9 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 		return creation.part;
 	}
 
-	async openEditorsInNewWindow(editors: readonly EditorIdentifier[], mode: 'move' | 'copy'): Promise<IEditorPart | undefined> {
+	async openEditorsInNewWindow(editors: readonly IEditorInstanceIdentifier[], mode: 'move' | 'copy'): Promise<IEditorPart | undefined> {
 		if (mode === 'copy') editors = editors.filter(editor => {
-			const input = this.groups.find(group => group.id === editor.groupId)?.editors.find(candidate => candidate.instanceId === editor.instanceId)?.input;
+			const input = this.groups.find(group => group.id === editor.groupId)?.editors.find(candidate => candidate.instanceId === editor.instanceId)?.editor;
 			return !((input?.capabilities ?? EditorInputCapabilities.None) & EditorInputCapabilities.Singleton);
 		});
 		if (editors.length === 0) return undefined;
@@ -348,12 +415,12 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 				const current = sourceGroup?.editors.find(candidate => candidate.instanceId === editor.instanceId);
 				if (!sourceGroup || !current) continue;
 				if (mode === 'move') {
-					await sourceGroup.moveEditorTo(current.input, target.activeGroup, target.activeGroup.inputs.length);
+					await sourceGroup.moveEditorTo(current.editor, target.activeGroup, target.activeGroup.inputs.length);
 				} else {
-					const viewState = sourceGroup.saveEditorViewState(current.input);
-					await target.activeGroup.openEditor(current.input, { pinned: true, preferredEditorId: current.paneId });
-					if (current.isSticky) target.activeGroup.stickEditor(current.input);
-					target.activeGroup.restoreEditorViewState(current.input, viewState);
+					const viewState = sourceGroup.saveEditorViewState(current.editor);
+					await target.activeGroup.openEditor(current.editor, { pinned: true, preferredEditorId: current.paneId });
+					if (current.isSticky) target.activeGroup.stickEditor(current.editor);
+					target.activeGroup.restoreEditorViewState(current.editor, viewState);
 				}
 			}
 			if (target.activeGroup.inputs.length === 0) {
@@ -404,13 +471,13 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 			part.activateEditorIdentifier(veto.editor);
 			return false;
 		}
-		const editors = part.groups.flatMap(group => group.editors.map(editor => ({ group, editor })));
-		for (const { group, editor } of editors) {
+		const editors = part.groups.flatMap(group => group.editors.map(({ editor, isDirty }) => ({ group, editor, isDirty })));
+		for (const { group, editor, isDirty } of editors) {
 			if (this.isDisposed || !this.auxiliary.has(part) || part.isModalEditorVisible) return false;
-			if (editor.isDirty) {
-				await group.moveEditorTo(editor.input, target, target.inputs.length);
+			if (isDirty) {
+				await group.moveEditorTo(editor, target, target.inputs.length);
 			} else {
-				await group.closeEditor(editor.input, { skipConfirmation: true, reason: 'move' });
+				await group.closeEditor(editor, { skipConfirmation: true, reason: 'move' });
 			}
 		}
 		if (part.isModalEditorVisible || part.groups.some(group => group.inputs.length > 0)) return false;
@@ -454,15 +521,15 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 		return pane;
 	}
 
-	public addGroup(location: IEditorGroup | EditorGroupId, direction: GroupDirection): IEditorGroupView {
+	public addGroup(location: IEditorGroup | GroupIdentifier, direction: GroupDirection): IEditorGroupView {
 		const id = typeof location === 'number' ? location : location.id;
 		return this.parts.find(part => part.getGroup(id))!.addGroup(id, direction);
 	}
-	public removeGroup(group: IEditorGroup | EditorGroupId): Promise<boolean> {
+	public removeGroup(group: IEditorGroup | GroupIdentifier): Promise<boolean> {
 		const id = typeof group === 'number' ? group : group.id;
 		return this.parts.find(part => part.groups.some(group => group.id === id))?.removeGroup(id) ?? Promise.resolve(true);
 	}
-	public activateGroup(group: IEditorGroup | EditorGroupId): IEditorGroup {
+	public activateGroup(group: IEditorGroup | GroupIdentifier): IEditorGroup {
 		const id = typeof group === 'number' ? group : group.id;
 		const part = this.parts.find(part => part.getGroup(id));
 		if (!part) throw new RangeError(`Editor group is not open: ${id}`);
@@ -470,10 +537,10 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 		this.setActivePart(part);
 		return active;
 	}
-	public isGroupVisible(id: EditorGroupId): boolean {
+	public isGroupVisible(id: GroupIdentifier): boolean {
 		return this.parts.find(part => part.groups.some(group => group.id === id))!.isGroupVisible(id);
 	}
-	public setGroupVisible(id: EditorGroupId, visible: boolean): void {
+	public setGroupVisible(id: GroupIdentifier, visible: boolean): void {
 		this.parts.find(part => part.groups.some(group => group.id === id))!.setGroupVisible(id, visible);
 	}
 
@@ -483,7 +550,7 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 		return part.activateEditor(input);
 	}
 
-	activateEditorIdentifier(identifier: EditorIdentifier): IEditorPane | undefined {
+	activateEditorIdentifier(identifier: IEditorInstanceIdentifier): IEditorPane | undefined {
 		const part = this.parts.find(candidate => candidate.groups.some(group => group.id === identifier.groupId));
 		if (!part) return undefined;
 		this.setActivePart(part);
@@ -517,7 +584,7 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 		this.setActivePart(activePart);
 	}
 
-	closeEditorIdentifier(identifier: EditorIdentifier): Promise<boolean> {
+	closeEditorIdentifier(identifier: IEditorInstanceIdentifier): Promise<boolean> {
 		const part = this.parts.find(candidate => candidate.groups.some(group => group.id === identifier.groupId));
 		return part?.closeEditorIdentifier(identifier) ?? Promise.resolve(false);
 	}
@@ -556,7 +623,7 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 	splitActiveGroup(direction: Direction): Promise<void> { return this._activePart.splitActiveGroup(direction); }
 	splitActiveGroupHorizontal(): Promise<void> { return this._activePart.splitActiveGroupHorizontal(); }
 	splitActiveGroupVertical(): Promise<void> { return this._activePart.splitActiveGroupVertical(); }
-	splitEditors(groupId: EditorGroupId, inputs: readonly IResourceEditorInput[], direction: Direction): Promise<void> {
+	splitEditors(groupId: GroupIdentifier, inputs: readonly IResourceEditorInput[], direction: Direction): Promise<void> {
 		const part = this.parts.find(candidate => candidate.groups.some(group => group.id === groupId));
 		if (!part) throw new RangeError(`Editor group is not open: ${groupId}`);
 		return part.splitEditors(groupId, inputs, direction);
@@ -565,8 +632,8 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 		return this._activePart.getEditorPaneChoices(input, options);
 	}
 	reopenActiveEditorWith(preferredEditorId: string, preserveFocus?: boolean): Promise<IEditorPane | undefined> { return this._activePart.reopenActiveEditorWith(preferredEditorId, preserveFocus); }
-	saveWorkingSet(id: string, excludedGroups?: readonly EditorGroupId[]): EditorWorkingSet { return this._activePart.saveWorkingSet(id, excludedGroups); }
-	applyWorkingSet(workingSet: EditorWorkingSetTarget, options?: ApplyEditorWorkingSetOptions): Promise<void> { return this._activePart.applyWorkingSet(workingSet, options); }
+	createState(id: string, excludedGroups?: readonly GroupIdentifier[]): IEditorPartUIState { return this._activePart.createState(id, excludedGroups); }
+	applyState(workingSet: EditorPartStateTarget, options?: IEditorPartStateOptions): Promise<void> { return this._activePart.applyState(workingSet, options); }
 	layout(dimension: IDimension): void { this.mainPart.layout(dimension); }
 	focus(): void { this._activePart.focus(); }
 
@@ -611,7 +678,7 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 	private async returnEditorsToMainPart(part: IEditorPart): Promise<void> {
 		const activeGroup = part.activeGroup;
 		const activeInput = activeGroup.activeInput;
-		const editors = part.groups.flatMap(group => group.editors.filter(editor => editor.isDirty).map(editor => ({ group, input: editor.input })));
+		const editors = part.groups.flatMap(group => group.editors.filter(editor => editor.isDirty).map(({ editor }) => ({ group, input: editor })));
 		const active = editors.find(editor => editor.group === activeGroup && editor.input === activeInput);
 		try {
 			for (const editor of editors) {
@@ -659,12 +726,12 @@ export class EditorParts extends Disposable implements IEditorPartsService {
 	}
 }
 
-function isActivationEvent(event: EditorPartChangeEvent): boolean {
+function isActivationEvent(event: IEditorPartChangeEvent): boolean {
 	return event.kind === 'activeGroupChanged'
 		|| (event.kind === 'groupChanged' && event.event.kind === 'activeEditorChanged' && !event.event.preserveFocus);
 }
 
-function uniqueEditors(editors: readonly EditorIdentifier[]): readonly EditorIdentifier[] {
+function uniqueEditors(editors: readonly IEditorInstanceIdentifier[]): readonly IEditorInstanceIdentifier[] {
 	const ids = new Set<string>();
 	return editors.filter(editor => {
 		if (ids.has(editor.instanceId)) return false;

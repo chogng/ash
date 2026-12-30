@@ -3,7 +3,6 @@ import { getThreadArtifactBindings, observeBoundArtifactResources, selectArtifac
 import { discardUntitledArtifact, isUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { OpenChatDebugCommandId } from '../../../../workbench/contrib/chat/common/chatDebug.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { EditorInputSerializers } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
 import { editorTool } from '../../../browser/parts/editorTool.js';
 import { isArtifactEditorInput, libraryAssetScheme, restoreArtifactEntry } from '../../../common/artifactEditors.js';
 import type { DockedView } from '../../../common/views.js';
@@ -26,7 +25,7 @@ import { IStorageService, StorageScope, StorageTarget } from '../../../../platfo
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
-import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
+import { type IResourceEditorInput, editorFactoryRegistry } from '../../../../workbench/common/editor.js';
 import { IEditorService, type EditorOpenTarget } from '../../../../workbench/services/editor/common/editorService.js';
 import { ILifecycleService, StartupKind } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
@@ -499,11 +498,11 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		this._register((editor as EditorParts).onDidRevealActiveEditor(() => revealActiveEditor(true)));
 		this._register(editor.onDidChangeEditors(event => {
 			if (event.kind === 'groupChanged' && this.artifactTabs && !this.isChangingContent
-				&& (event.event.kind === 'editorClosed' || event.event.kind === 'editorMoved') && isArtifactEditorInput(event.event.editor.input)) {
+				&& (event.event.kind === 'editorClosed' || event.event.kind === 'editorMoved') && isArtifactEditorInput(event.event.editor)) {
 				this.saveArtifactEditors(editorParts);
 			}
 			if (event.kind === 'groupChanged' && event.event.kind === 'editorClosed') {
-				const { input, isActive } = event.event.editor;
+				const { editor: input, isActive } = event.event;
 				if (event.event.reason !== 'move' && isUntitledArtifact(this.storage, input.resource)) queueMicrotask(() => {
 					if (!editor.groups.some(group => group.inputs.some(item => extUri.isEqual(item.resource, input.resource)))) {
 						discardUntitledArtifact(this.storage, input.resource);
@@ -1147,7 +1146,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			this.workingSets.saveArtifactWorkingSet(tabs.owner, undefined);
 			return;
 		}
-		const state = parts.mainPart.saveWorkingSet('artifacts', parts.mainWindowGroups.filter(group => group !== owner).map(group => group.id));
+		const state = parts.mainPart.createState('artifacts', parts.mainWindowGroups.filter(group => group !== owner).map(group => group.id));
 		const groups = state.groups.map(group => {
 			const inputs = owner.inputs;
 			const editors = group.editors.filter((_, index) => {
@@ -1166,7 +1165,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		const selected = group.editors[group.activeEditorIndex];
 		for (const tab of [selected, ...group.editors.filter(tab => tab !== selected)]) {
 			try {
-				const input = EditorInputSerializers.deserialize(tab.input);
+				const input = editorFactoryRegistry.deserialize(tab.input);
 				const entry = this.editorEntries.get(extUri.getComparisonKey(input.resource)) ?? await restoreArtifactEntry(this.instantiation, input);
 				if (entry?.editorInput) return entry;
 			} catch {
@@ -1191,7 +1190,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		for (const tab of editors) {
 			if (this.isDisposed) return;
 			try {
-				const restored = EditorInputSerializers.deserialize(tab.input);
+				const restored = editorFactoryRegistry.deserialize(tab.input);
 				const id = extUri.getComparisonKey(restored.resource);
 				const live = this.editorEntries.get(id);
 				const entry = id === key ? selected : live ?? await restoreArtifactEntry(this.instantiation, restored);

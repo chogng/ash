@@ -1,11 +1,11 @@
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
-import { GroupsOrder, preferredSideBySideGroupDirection, type IEditorGroup, type IEditorGroupsService } from './editorGroupsService.js';
-import type { EditorGroupId } from './editorState.js';
+import { GroupsOrder, preferredSideBySideGroupDirection, type IEditorGroup, type IEditorGroupsView } from './editorGroupsService.js';
+import type { GroupIdentifier } from '../../../common/editor.js';
 
 /** Zero-based grid position. Extension commands expose one-based view columns. */
 export type EditorGroupColumn = number;
 
-export function columnToEditorGroup(groups: IEditorGroupsService, configuration: IConfigurationService, column: EditorGroupColumn): EditorGroupId | 'sideGroup' {
+export function columnToEditorGroup(groups: IEditorGroupsView, configuration: IConfigurationService, column: EditorGroupColumn): GroupIdentifier | 'sideGroup' {
 	if (!Number.isInteger(column) || column < 0) return 'sideGroup';
 
 	let ordered = groups.getGroups(GroupsOrder.GRID_APPEARANCE);
@@ -24,7 +24,7 @@ export function columnToEditorGroup(groups: IEditorGroupsService, configuration:
 	return ordered[column]?.id ?? 'sideGroup';
 }
 
-export function editorGroupToColumn(groups: IEditorGroupsService, group: IEditorGroup | EditorGroupId): EditorGroupColumn {
+export function editorGroupToColumn(groups: IEditorGroupsView, group: IEditorGroup | GroupIdentifier): EditorGroupColumn {
 	const target = typeof group === 'number' ? groups.getGroup(group) ?? groups.activeGroup : group;
 	return groups.getGroups(GroupsOrder.GRID_APPEARANCE).indexOf(target);
 }

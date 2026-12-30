@@ -1,11 +1,10 @@
 import { structuralEquals } from '../../../../base/common/equals.js';
-import { EditorInputSerializers } from '../../../services/editor/common/editorInputSerializer.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { Icon } from '../../../../base/common/icon.js';
 import { IMultiDiffSourceResolverService } from './multiDiffSourceResolverService.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
-import type { IResourceEditorInput, ISaveOptions } from '../../../common/editor.js';
+import { type IResourceEditorInput, type ISaveOptions, editorFactoryRegistry } from '../../../common/editor.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
 import type { IWorkingCopy } from '../../../services/workingCopy/common/workingCopy.js';
@@ -52,7 +51,7 @@ import {
 	ActiveEditorContext, ActiveEditorReadonlyContext, IsSessionsWindowContext, StaticResourceContextKey,
 } from '../../../common/contextkeys.js';
 import { CodeEditorConfiguration } from '../../codeEditor/common/editorConfiguration.js';
-import { getDiffComputationOptions, getDiffWordWrap } from '../../../services/editor/common/editorConfiguration.js';
+import { getDiffComputationOptions, getDiffWordWrap } from '../../../common/editor/editorOptions.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { IResourceLabelService, type IResourceLabel } from '../../../browser/labels.js';
 import { WorkbenchConfiguration } from '../../../common/configuration.js';
@@ -927,7 +926,7 @@ class MultiDiffEditorSession extends Disposable {
 
 	public updateInput(next: MultiDiffEditorInput): void {
 		// An unchanged snapshot must retain the models used by an in-flight toolbar action.
-		if (structuralEquals(EditorInputSerializers.serialize(this.paneInput), EditorInputSerializers.serialize(next))) return;
+		if (structuralEquals(editorFactoryRegistry.serialize(this.paneInput), editorFactoryRegistry.serialize(next))) return;
 		const state = this.editor?.saveViewState();
 		const resources = new DisposableStore();
 		const items = this.createItems(next, resources);

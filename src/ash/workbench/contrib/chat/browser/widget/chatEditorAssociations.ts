@@ -1,7 +1,6 @@
 import { Range } from '../../../../../editor/common/core/range.js';
 import type { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
-import type { EditorAssociations } from '../../../../services/editor/common/editorConfiguration.js';
-import { getMatchingEditorIds } from '../../../../services/editor/common/editorResolverService.js';
+import { getMatchingEditorIds, type EditorAssociations } from '../../../../services/editor/common/editorResolverService.js';
 import type { EditorOpenOptions } from '../../../../services/editor/common/editorService.js';
 import { ChatConfiguration } from '../../common/constants.js';
 import type { FileReference } from '../../common/widget/annotations.js';

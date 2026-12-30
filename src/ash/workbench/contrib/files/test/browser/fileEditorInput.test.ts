@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { URI } from '../../../../../base/common/uri.js';
-import { EditorInputSerializers } from '../../../../services/editor/common/editorInputSerializer.js';
+import { editorFactoryRegistry } from '../../../../common/editor.js';
 import { FileEditorInputSerializer } from '../../browser/editors/fileEditorHandler.js';
 import { FileEditorInput } from '../../browser/editors/fileEditorInput.js';
 import { FILE_EDITOR_INPUT_ID } from '../../common/files.js';
@@ -9,9 +9,9 @@ import { FILE_EDITOR_INPUT_ID } from '../../common/files.js';
 test('File editor input restores its file identity and selected language after a working-set round trip', () => {
 	const resource = URI.parse('file:///C:/project/notes.txt');
 	using input = new FileEditorInput(resource, { label: 'Notes', languageId: 'markdown', readOnly: true });
-	const serialized = EditorInputSerializers.serialize(input);
+	const serialized = editorFactoryRegistry.serialize(input);
 	assert.equal(serialized.typeId, FILE_EDITOR_INPUT_ID);
-	const restored = EditorInputSerializers.deserialize(serialized);
+	const restored = editorFactoryRegistry.deserialize(serialized);
 	assert.ok(restored instanceof FileEditorInput);
 	try {
 		assert.equal(restored.resource.toString(), resource.toString());
@@ -32,7 +32,7 @@ test('File editor input rejects non-file resources and corrupt restored data', (
 
 test('file resource names remain decoded and retain identity through restoration', () => {
 	using input = new FileEditorInput(URI.from({ scheme: 'file', path: '/project/hello %中.txt' }));
-	const restored = EditorInputSerializers.deserialize(EditorInputSerializers.serialize(input));
+	const restored = editorFactoryRegistry.deserialize(editorFactoryRegistry.serialize(input));
 	assert.ok(restored instanceof FileEditorInput);
 	try {
 		assert.deepEqual([input.getName(), restored.getName(), restored.matches(input)], ['hello %中.txt', 'hello %中.txt', true]);

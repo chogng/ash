@@ -1,12 +1,11 @@
 import { URI } from '../../../../base/common/uri.js';
 import { Orientation } from '../../../../base/browser/ui/grid/grid.js';
-import type { IResourceEditorInput } from '../../../common/editor.js';
-import { requireRecord, requireString, type EditorInputSerializer } from '../../../services/editor/common/editorInputSerializer.js';
+import { type IResourceEditorInput, requireRecord, requireString, type IEditorSerializer } from '../../../common/editor.js';
 import { TerminalEditorInput, type TerminalEditorPaneLayout, type TerminalEditorPaneState } from './terminalEditorInput.js';
 import { parseTerminalUri } from './terminalUri.js';
 
 /** Persist tab and pane identities without executable or process launch data. */
-export class TerminalInputSerializer implements EditorInputSerializer {
+export class TerminalInputSerializer implements IEditorSerializer {
 	readonly typeId = TerminalEditorInput.ID;
 	canSerialize(input: IResourceEditorInput): boolean { return input instanceof TerminalEditorInput; }
 	serialize(input: IResourceEditorInput): unknown {

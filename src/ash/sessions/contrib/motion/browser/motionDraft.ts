@@ -170,7 +170,7 @@ export class MotionDraft extends Disposable {
 			editors: accessor.get(IEditorPart), storage: accessor.get(IStorageService),
 		}));
 		for (const group of editors.groups) {
-			for (const { input } of [...group.editors]) {
+			for (const { editor: input } of [...group.editors]) {
 				if (extUri.isEqual(input.resource, copy.resource) && !await group.closeEditor(input)) return;
 			}
 		}

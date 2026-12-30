@@ -93,6 +93,8 @@ import { IViewsService } from '../../../../services/views/common/viewsService.js
 
 import { EditorPaneRegistry } from '../../../../browser/editor.js';
 import { EditorPaneMatch } from '../../../../browser/parts/editor/editorPane.js';
+import { IAuxiliaryWindowService } from '../../../../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
+import { EditorParts } from '../../../../browser/parts/editor/editorParts.js';
 import { EditorPart, IEditorPart } from '../../../../browser/parts/editor/editorPart.js';
 import { EditorService } from '../../../../services/editor/browser/editorService.js';
 import { IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
@@ -108,7 +110,7 @@ import { IFileTextModelService, ITextModelResourceService } from '../../../../se
 import { BrowserTextModelService } from '../../../../services/textmodelResolver/browser/browserTextModelService.js';
 import type { ITextResourceStore } from '../../../../services/textmodelResolver/common/textResourceStore.js';
 import { URI } from '../../../../../base/common/uri.js';
-import type { IEditorPane } from '../../../../common/editor.js';
+import type { IEditorPane, EditorTabSizing } from '../../../../common/editor.js';
 import '../../../../browser/parts/sessions/media/sessionsPart.css';
 import '../../../../contrib/sessions/browser/parts/media/sessionsGridContent.css';
 import { SessionGridLayout } from '../../../../browser/parts/sessions/sessionGridLayout.js';
@@ -123,8 +125,7 @@ import { FileEditorInput } from '../../../../contrib/files/browser/editors/fileE
 import { StandaloneServices } from '../../../../../editor/standalone/browser/standaloneServices.js';
 import { CodeEditorWidget } from '../../../../../editor/browser/widget/codeEditor/codeEditorWidget.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
-import { WorkbenchConfiguration, type ModernUIEditorTabStyle } from '../../../../common/configuration.js';
-import { EditorTabSizingConfiguration, type EditorTabSizing } from '../../../../services/editor/common/editorConfiguration.js';
+import { WorkbenchConfiguration, type ModernUIEditorTabStyle, EditorTabSizingConfiguration } from '../../../../common/configuration.js';
 import { TestThemeService } from '../../../../../platform/theme/test/common/testThemeService.js';
 import { createColorTheme, darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../../../platform/theme/common/colorTheme.js';
 
@@ -660,7 +661,7 @@ const editor = resources.add(editorServices.createInstance(EditorPart, editorHos
 if (editorMenu) {
 	editorServices.registerInstance(IEditorPart, editor);
 	const editors = resources.add(new EditorService(editor));
-	editorServices.registerInstance(IEditorGroupsService, editor);
+	editorServices.registerSingleton(IEditorGroupsService, () => editorServices.createInstance(EditorParts, editor, editorServices.get(IAuxiliaryWindowService), undefined));
 	resources.add(new WorkbenchEditorContextKeysHandler(editorServices.get(IContextKeyService), editor, editors));
 	window.ashEditorTitleIntegration = {
 		async split() { await editor.splitActiveGroup(Direction.Right); },

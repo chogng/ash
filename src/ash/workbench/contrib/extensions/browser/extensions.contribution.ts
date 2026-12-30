@@ -25,7 +25,7 @@ import { registerSettingsSection } from '../../preferences/browser/settingsTreeM
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { EditorPanes } from '../../../browser/editor.js';
 import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
-import { EditorInputSerializers } from '../../../services/editor/common/editorInputSerializer.js';
+import { editorFactoryRegistry } from '../../../common/editor.js';
 import { extensionsInputSerializer, extensionsCapabilityInputSerializer } from '../common/extensionsInput.js';
 import { agentPluginEditorInputSerializer } from '../common/agentPluginEditorInput.js';
 import { ExtensionEditor } from './extensionEditor.js';
@@ -109,9 +109,9 @@ registerWorkbenchContribution('workbench.contrib.extensionRecommendations', Work
 
 registerWorkbenchContribution('workbench.contrib.extensions', WorkbenchPhase.BlockStartup, () => {
 	const registrations = new DisposableStore();
-	registrations.add(EditorInputSerializers.register(extensionsInputSerializer));
-	registrations.add(EditorInputSerializers.register(extensionsCapabilityInputSerializer));
-	registrations.add(EditorInputSerializers.register(agentPluginEditorInputSerializer));
+	registrations.add(editorFactoryRegistry.registerEditorSerializer(extensionsInputSerializer));
+	registrations.add(editorFactoryRegistry.registerEditorSerializer(extensionsCapabilityInputSerializer));
+	registrations.add(editorFactoryRegistry.registerEditorSerializer(agentPluginEditorInputSerializer));
 	registrations.add(EditorPanes.registerEditorPane({
 		id: 'ash.extensions.editor', get name() { return localize({ bundle: 'ash.extensions', key: 'extensionList' }, 'Extensions'); },
 		canOpen: input => extensionDetailRegistry.supports(input) ? EditorPaneMatch.Default : EditorPaneMatch.None,

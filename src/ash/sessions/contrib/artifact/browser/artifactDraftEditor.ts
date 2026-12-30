@@ -104,7 +104,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 				showVersions: () => this.showVersions(source),
 				getCodeAttachment: () => ({ name: `${this.getDocumentTitle(source)}.${draftCodec(source.kind).exportFormat.extension}`, content: source.exportText() }),
 				popOut: async () => {
-					const editor = this.group?.editors.find(editor => extUri.isEqual(editor.input.resource, this.store.resource(source)));
+					const editor = this.group?.editors.find(entry => extUri.isEqual(entry.editor.resource, this.store.resource(source)));
 					if (editor) await this.editorParts.openEditorsInNewWindow([editor], 'move');
 				},
 				delete: async () => {

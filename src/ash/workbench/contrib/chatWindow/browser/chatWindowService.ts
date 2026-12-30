@@ -50,7 +50,7 @@ import { ChatWindowEditorInput } from './chatWindowParts.js';
 import { ChatWindowPartFactory } from './chatWindowPartFactory.js';
 import { ChatWindowsRestoration } from './chatWindowsRestoration.js';
 import { type ChatWindowLayoutMode, ChatWindowTerminalPosition } from '../common/chatWindowLayout.js';
-import type { IStoredChatWindow } from '../common/chatWindowState.js';
+import type { IStoredChatWindow } from './chatWindowState.js';
 
 function defaultChatWindowTitle(): string {
 	return localize({ bundle: 'ash.workbench', key: 'chatWindow.title' }, 'Chat Window');
@@ -138,12 +138,12 @@ export class ChatWindowService extends Disposable implements IChatWindowService 
 		const tabs = group.editors;
 		const title = active.label || basename(active.resource);
 		return this.openWindow(title, undefined, async window => {
-			await movePartEditors(tabs.map(({ input }) => ({ group, input, target: destinationPart(window, input).activeGroup })));
+			await movePartEditors(tabs.map(({ editor: input }) => ({ group, input, target: destinationPart(window, input).activeGroup })));
 			if (window.isDisposed) return;
 			const target = destinationPart(window, active);
 			target.activateEditor(active);
 			target.focus();
-		}, () => isCurrent() && group.activeInput === active && tabs.every(tab => group.getEditorIdentifier(tab.instanceId)?.input === tab.input));
+		}, () => isCurrent() && group.activeInput === active && tabs.every(tab => group.getEditorIdentifier(tab.instanceId)?.editor === tab.editor));
 	}
 
 	public getWindow(windowId: number): ChatWindow | undefined {
@@ -347,7 +347,7 @@ class ChatWindow extends Disposable implements IChatWindow {
 			this._register(window.onWillLayout(size => this.grid.layout(new Dimension(size.width, Math.max(0, size.height - this.titlebar.header.offsetHeight)))));
 			this._register(this.chatPart.onDidChangeEditors(event => {
 				if (event.kind === 'groupChanged' && event.event.kind === 'editorClosed') {
-					const input = event.event.editor.input;
+					const input = event.event.editor;
 					if (input instanceof ChatWindowEditorInput) {
 						this.tabs.deleteAndDispose(input.element);
 						this.closeWhenEmpty();
@@ -430,23 +430,23 @@ class ChatWindow extends Disposable implements IChatWindow {
 			terminalPosition: this.grid.terminalPosition,
 			inputOnly: this.grid.inputOnly,
 			sizes: this.grid.sizes,
-			editors: this.mainPart.saveWorkingSet('chatWindow.editors'),
-			terminals: this.terminalsPart.saveWorkingSet('chatWindow.terminals'),
-			createdParts: this.grid.partGrid.createState(part => part.saveWorkingSet('chatWindow.edge')),
+			editors: this.mainPart.createState('chatWindow.editors'),
+			terminals: this.terminalsPart.createState('chatWindow.terminals'),
+			createdParts: this.grid.partGrid.createState(part => part.createState('chatWindow.edge')),
 		};
 	}
 
 	async restoreLayout(state: IStoredChatWindow): Promise<void> {
 		this.setLayoutMode(state.layout);
 		this.grid.setTerminalPosition(state.terminalPosition);
-		await this.mainPart.applyWorkingSet(state.editors, { preserveFocus: true });
+		await this.mainPart.applyState(state.editors, { preserveFocus: true });
 		if (this.isDisposed) return;
-		await this.terminalsPart.applyWorkingSet(state.terminals, { preserveFocus: true });
+		await this.terminalsPart.applyState(state.terminals, { preserveFocus: true });
 		if (this.isDisposed) return;
 		// Terminal visibility belongs to the window's outer split, not its single editor group.
 		this.terminalsPart.setGroupVisible(this.terminalsPart.activeGroup.id, true);
 		await this.grid.partGrid.restore(state.createdParts, async (part, editors) => {
-			await part.applyWorkingSet(editors, { preserveFocus: true });
+			await part.applyState(editors, { preserveFocus: true });
 		});
 		if (this.isDisposed) return;
 		if (state.sizes) this.grid.restoreSizes(state.sizes);

@@ -1,3 +1,4 @@
+import type { EditorAutoSaveMode } from '../../../services/filesConfiguration/common/filesConfigurationService.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { assertEncoding, GUESSABLE_ENCODINGS, getEncodingLabel, SUPPORTED_ENCODINGS } from '../../../services/textfile/common/encoding.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
@@ -28,6 +29,36 @@ import './fileActions.contribution.js';
 EditorPanes.registerEditorPane(binaryFileEditorDescriptor());
 
 const configuration = Registry.as<IConfigurationRegistry>(Extensions.Configuration);
+configuration.registerConfiguration<EditorAutoSaveMode>({
+	key: 'files.autoSave',
+	defaultValue: 'off',
+	parse: value => value === 'afterDelay' || value === 'onFocusChange' || value === 'onWindowChange' ? value : 'off',
+	setting: {
+		title: 'Files: Auto Save',
+		description: 'Controls when editors with unsaved changes are saved automatically.',
+		valueType: 'select',
+		options: [
+			{ value: 'off', label: 'Off' },
+			{ value: 'afterDelay', label: 'After Delay' },
+			{ value: 'onFocusChange', label: 'On Focus Change' },
+			{ value: 'onWindowChange', label: 'On Window Change' },
+		],
+	},
+});
+
+configuration.registerConfiguration<number>({
+	key: 'files.autoSaveDelay',
+	defaultValue: 1_000,
+	parse: value => typeof value === 'number' && Number.isFinite(value) ? Math.min(60_000, Math.max(100, Math.round(value))) : 1_000,
+	setting: {
+		title: 'Files: Auto Save Delay',
+		description: 'Delay in milliseconds before a dirty editor is automatically saved.',
+		valueType: 'number',
+		minimum: 100,
+		maximum: 60_000,
+	},
+});
+
 configuration.registerConfiguration<string>({
 	key: 'files.encoding', defaultValue: 'utf8', scope: ConfigurationScope.LANGUAGE_OVERRIDABLE,
 	schema: { type: 'string', enum: Object.keys(SUPPORTED_ENCODINGS).filter(id => !SUPPORTED_ENCODINGS[id].hidden) },

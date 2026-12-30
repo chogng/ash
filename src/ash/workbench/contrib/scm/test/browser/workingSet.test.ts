@@ -7,8 +7,7 @@ import { CancellationError } from '../../../../../base/common/errors.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { StorageScope, type IStorageService } from '../../../../../platform/storage/common/storage.js';
-import type { IEditorPart } from '../../../../browser/parts/editor/editorPart.js';
-import type { EditorWorkingSet, EditorWorkingSetTarget } from '../../../../services/editor/common/editorWorkingSet.js';
+import type { IEditorWorkingSet } from '../../../../services/editor/common/editorGroupsService.js';
 import type { ISCMProvider } from '../../common/scm.js';
 import { SCMService } from '../../common/scmService.js';
 import { SCMViewService } from '../../browser/scmViewService.js';
@@ -24,20 +23,26 @@ test('SCM working sets save and restore editor state across branch changes', asy
 	using repository = scmService.registerSCMProvider(provider);
 	const storage = new TestStorageService();
 	const saved: string[] = [];
-	const applied: EditorWorkingSetTarget[] = [];
-	const editorPart = {
+	const removed: string[] = [];
+	const applied: (IEditorWorkingSet | 'empty')[] = [];
+	const editorGroupsService = {
+		getWorkingSets: () => [],
 		domNode: globalThis.document?.body ?? ({ ownerDocument: { activeElement: undefined }, contains: () => false } as unknown as HTMLElement),
-		saveWorkingSet(id: string): EditorWorkingSet {
+		saveWorkingSet(id: string): IEditorWorkingSet {
 			saved.push(id);
 			return workingSet(id);
 		},
-		async applyWorkingSet(target: EditorWorkingSetTarget): Promise<void> {
+		async applyWorkingSet(target: IEditorWorkingSet | 'empty'): Promise<boolean> {
 			applied.push(target);
+			return true;
 		},
-	} as unknown as IEditorPart;
+		deleteWorkingSet(set: IEditorWorkingSet) { removed.push(set.name); },
+		importWorkingSet(): never { throw new Error('Unexpected migration'); },
+	};
 	using controller = new ScmWorkingSetController({
 		configurationService: configuration,
-		editorPart,
+		editorPart: editorGroupsService,
+		editorGroupsService,
 		scmViewService: viewService,
 		storageService: storage as unknown as IStorageService,
 	});
@@ -56,6 +61,7 @@ test('SCM working sets save and restore editor state across branch changes', asy
 
 	await configuration.updateValue('scm.workingSets.enabled', false);
 	assert.equal(storage.get('scm.workingSets', StorageScope.WORKSPACE), undefined);
+	assert.deepEqual(removed, ['main', 'feature']);
 	provider.accept('other');
 	await nextTask();
 	assert.deepEqual(saved, ['main', 'feature']);
@@ -70,7 +76,8 @@ test('SCM preserves the target working set when closing editors is cancelled', a
 	using repository = scmService.registerSCMProvider(provider);
 	const storage = new TestStorageService();
 	const main = workingSet('main');
-	const feature: EditorWorkingSet = {
+	const feature = workingSet('feature');
+	const legacy = {
 		id: 'feature',
 		activeGroupIndex: 1,
 		groups: [
@@ -86,27 +93,36 @@ test('SCM preserves the target working set when closing editors is cancelled', a
 			},
 		],
 	};
-	const persisted = { repositoryKey: repository.id, currentRef: 'main', editorWorkingSets: [['feature', feature]] };
+	const persisted = { repositoryKey: repository.id, currentRef: 'main', editorWorkingSets: [['feature', legacy]] };
 	storage.store('scm.workingSets', JSON.stringify([persisted]));
 	let visible = main;
 	const saved: string[] = [];
-	const applied: EditorWorkingSetTarget[] = [];
-	const editorPart = {
+	const applied: (IEditorWorkingSet | 'empty')[] = [];
+	const editorGroupsService = {
+		getWorkingSets: () => [],
 		domNode: document.body,
-		saveWorkingSet(id: string): EditorWorkingSet {
+		saveWorkingSet(id: string): IEditorWorkingSet {
 			saved.push(id);
 			return { ...visible, id };
 		},
-		async applyWorkingSet(target: EditorWorkingSetTarget): Promise<void> {
+		async applyWorkingSet(target: IEditorWorkingSet | 'empty'): Promise<boolean> {
 			applied.push(target);
 			if (applied.length === 1) throw new CancellationError();
 			assert.ok(target !== 'empty');
 			visible = target;
+			return true;
 		},
-	} as unknown as IEditorPart;
+		deleteWorkingSet(): void { },
+		importWorkingSet(name: string, state: unknown): IEditorWorkingSet {
+			assert.equal(name, 'feature');
+			assert.deepEqual(state, legacy);
+			return feature;
+		},
+	};
 	using controller = new ScmWorkingSetController({
 		configurationService: configuration,
-		editorPart,
+		editorPart: editorGroupsService,
+		editorGroupsService,
 		scmViewService: viewService,
 		storageService: storage as unknown as IStorageService,
 	});
@@ -135,12 +151,8 @@ test('SCM preserves the target working set when closing editors is cancelled', a
 	}]);
 });
 
-function workingSet(id: string): EditorWorkingSet {
-	return {
-		id,
-		activeGroupIndex: 0,
-		groups: [{ activeEditorIndex: -1, editors: [], size: 1 }],
-	};
+function workingSet(id: string): IEditorWorkingSet {
+	return { id, name: id };
 }
 
 class TestSCMProvider implements ISCMProvider {

@@ -1,15 +1,14 @@
 import { URI } from '../../../base/common/uri.js';
 import { Schemas } from '../../../base/common/network.js';
 import { isRemoteResource } from '../../../platform/remote/common/remote.js';
-import { isResourceDiffEditorInput, type IResourceDiffEditorInput, type IResourceEditorInput } from '../editor.js';
+import { isResourceDiffEditorInput, type IResourceDiffEditorInput, type IResourceEditorInput, editorFactoryRegistry, requireRecord, requireSerializedEditorInput } from '../editor.js';
 
-import { EditorInputSerializers, requireRecord, requireSerializedEditorInput } from '../../services/editor/common/editorInputSerializer.js';
 import { SideBySideEditorInput } from './sideBySideEditorInput.js';
 
 export const DIFF_EDITOR_ID = 'stanza.editor.diff';
 export const DIFF_EDITOR_CONTENT_TYPE = 'application/vnd.stanza.editor-diff';
 
-EditorInputSerializers.registerStatic({
+editorFactoryRegistry.registerStaticEditorSerializer({
 	typeId: 'workbench.editorInput.diff',
 	canSerialize: isDiffEditorInput,
 	serialize: (input, registry) => {
@@ -90,7 +89,7 @@ export function isBinaryDiffEditorInput(input: IResourceEditorInput): input is B
 		canReadBinary(input.original) && canReadBinary(input.modified);
 }
 
-EditorInputSerializers.registerStatic({
+editorFactoryRegistry.registerStaticEditorSerializer({
 	typeId: 'workbench.editorInput.binaryDiff',
 	canSerialize: isBinaryDiffEditorInput,
 	serialize: (input, registry) => {

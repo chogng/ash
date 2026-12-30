@@ -260,7 +260,7 @@ export class SessionArtifactLifecycle extends Disposable implements ISessionArti
 		}
 		if (shared() || !unchanged() || changed()) return false;
 		for (const group of editors.groups) {
-			for (const { input } of [...group.editors]) {
+			for (const { editor: input } of [...group.editors]) {
 				if (extUri.isEqual(input.resource, resource) && !await group.closeEditor(input)) throw new Error('Artifact editor is still open');
 			}
 		}

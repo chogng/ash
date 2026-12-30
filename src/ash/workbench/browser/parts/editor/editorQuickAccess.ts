@@ -5,11 +5,11 @@ import { PickerQuickAccessProvider, TriggerAction, type IPickerQuickAccessItem, 
 import { filterQuickPickItems } from '../../../../platform/quickinput/browser/quickInputList.js';
 import { getCustomEditorLabel, ICustomEditorLabelService } from '../../../services/editor/common/customEditorLabelService.js';
 import { GroupsOrder } from '../../../services/editor/common/editorGroupsService.js';
-import type { EditorIdentifier } from '../../../services/editor/common/editorState.js';
+import type { IEditorInstanceIdentifier } from '../../../common/editor.js';
 import { IEditorPart } from './editorPart.js';
 
 interface EditorQuickPickItem extends IPickerQuickAccessItem {
-	readonly editor: EditorIdentifier;
+	readonly editor: IEditorInstanceIdentifier;
 }
 
 /** Searches open editors in the order they were last used. */
@@ -26,31 +26,31 @@ export class AllEditorsByMostRecentlyUsedQuickAccess extends PickerQuickAccessPr
 		this._register(editorPart.onDidChangeEditors(() => this.refresh()));
 	}
 
-	protected getEditors(): readonly EditorIdentifier[] { return this.editorPart.editorsMru; }
+	protected getEditors(): readonly IEditorInstanceIdentifier[] { return this.editorPart.editorsMru; }
 
 	protected override _getPicks(filter: string): Picks<EditorQuickPickItem> {
 		const groups = this.editorPart.getGroups(GroupsOrder.GRID_APPEARANCE);
 		const columns = new Map(groups.map((group, index) => [group.id, index + 1]));
 		const editorState = new Map(groups.flatMap(group => group.editors.map(editor => [editor.instanceId, editor] as const)));
-		return filterQuickPickItems(this.getEditors().map(editor => ({
-			editor,
-			accept: () => { this.editorPart.activateEditorIdentifier(editor); this.editorPart.focus(); },
+		return filterQuickPickItems(this.getEditors().map(identifier => ({
+			editor: identifier,
+			accept: () => { this.editorPart.activateEditorIdentifier(identifier); this.editorPart.focus(); },
 			trigger: async () => {
-				try { await this.editorPart.closeEditorIdentifier(editor); }
+				try { await this.editorPart.closeEditorIdentifier(identifier); }
 				catch (error) { console.error('Could not close editor from Quick Pick', error); }
 				return TriggerAction.REFRESH_PICKER;
 			},
-			className: editorState.get(editor.instanceId)?.isDirty
+			className: editorState.get(identifier.instanceId)?.isDirty
 				? 'ash-editor-quick-pick-item dirty'
 				: 'ash-editor-quick-pick-item',
 			buttons: [{ id: 'close', label: localize('workbench.closeEditor', 'Close') }],
-			label: getCustomEditorLabel(editor.input, this.customLabels) ?? editorInputLabel(editor.input),
+			label: getCustomEditorLabel(identifier.editor, this.customLabels) ?? editorInputLabel(identifier.editor),
 			description: localize(
 				'workbench.editorGroupNumber',
 				'Group {0}',
-				columns.get(editor.groupId),
+				columns.get(identifier.groupId),
 			),
-			detail: editor.input.resource.toString(),
+			detail: identifier.editor.resource.toString(),
 		})), filter);
 	}
 
@@ -64,12 +64,12 @@ export class ActiveGroupEditorsByMostRecentlyUsedQuickAccess extends AllEditorsB
 		super(editorPart, customLabels, ActiveGroupEditorsByMostRecentlyUsedQuickAccess.PREFIX);
 	}
 
-	protected override getEditors(): readonly EditorIdentifier[] {
+	protected override getEditors(): readonly IEditorInstanceIdentifier[] {
 		return this.editorPart.editorsMru.filter(editor => editor.groupId === this.editorPart.activeGroup.id);
 	}
 }
 
-function editorInputLabel(input: EditorIdentifier['input']): string {
+function editorInputLabel(input: IEditorInstanceIdentifier['editor']): string {
 	if (input.label?.trim()) return input.label;
 	return basename(input.resource) || input.resource.toString();
 }

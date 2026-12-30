@@ -1,4 +1,4 @@
-import type { IResourceEditorInput } from '../../../common/editor.js';
+import { type IResourceEditorInput, type IEditorSerializer, requireRecord, requireString } from '../../../common/editor.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -12,7 +12,6 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
 
-import { type EditorInputSerializer, requireRecord, requireString } from '../../../services/editor/common/editorInputSerializer.js';
 import { BrowserViewModel, IBrowserViewWorkbenchService, type IBrowserViewModel } from './browserView.js';
 import { BrowserViewUri } from '../../../../platform/browserView/common/browserViewUri.js';
 
@@ -126,7 +125,7 @@ export class BrowserEditorInput extends EditorInput {
 	}
 }
 
-export class BrowserEditorSerializer implements EditorInputSerializer {
+export class BrowserEditorSerializer implements IEditorSerializer {
 	public readonly typeId = 'workbench.editorInput.browser';
 
 	constructor(@IBrowserViewWorkbenchService private readonly views: IBrowserViewWorkbenchService) { }

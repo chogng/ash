@@ -1,10 +1,9 @@
 import { Schemas } from '../../../../base/common/network.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import type { IResourceEditorInput } from '../../../common/editor.js';
+import { type IResourceEditorInput, editorFactoryRegistry } from '../../../common/editor.js';
 import { localize } from '../../../../nls.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { URI } from '../../../../base/common/uri.js';
-import { EditorInputSerializers } from '../../editor/common/editorInputSerializer.js';
 
 export const SettingsEditorContentType = 'application/vnd.ash.settings-editor';
 export const SettingsEditorResource = URI.parse('ash-settings-editor:/settings');
@@ -34,7 +33,7 @@ export function createUserSettingsEditorInput(): IResourceEditorInput {
 }
 
 // Working sets persist identity, while the restored input resolves its label in the new locale.
-EditorInputSerializers.registerStatic({
+editorFactoryRegistry.registerStaticEditorSerializer({
 	typeId: 'workbench.editorInput.userSettings',
 	canSerialize: input => input.resource.toString() === UserSettingsResource.toString(),
 	serialize: () => UserSettingsResource.toString(),

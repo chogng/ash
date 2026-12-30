@@ -11,7 +11,7 @@ import { WorkbenchConfiguration } from '../../../common/configuration.js';
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { localize } from '../../../../nls.js';
-import { IEditorGroupsService } from '../../editor/common/editorGroupsService.js';
+import { IEditorGroupsService, type IEditorGroupsView } from '../../editor/common/editorGroupsService.js';
 import { IEditorService, type EditorOpenTarget } from '../../editor/common/editorService.js';
 import { IFileTextModelService } from '../../textmodelResolver/common/textModelResourceService.js';
 import { getSettingsEditorOptions, validateSettingsEditorOptions, type IOpenSettingsOptions, type IOpenKeybindingsEditorOptions, type IKeybindingsEditorPane, type IPreferencesService } from '../common/preferences.js';
@@ -34,7 +34,7 @@ export class PreferencesService extends Disposable implements IPreferencesServic
 		@IInstantiationService private readonly instantiationService: IInstantiationService,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
-		@IEditorGroupsService private readonly editorGroups: IEditorGroupsService,
+		@IEditorGroupsService private readonly editorGroups: IEditorGroupsView,
 	) {
 		super();
 		this._register(toDisposable(() => this.lifetime.abort()));

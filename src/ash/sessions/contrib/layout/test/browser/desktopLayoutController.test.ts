@@ -38,7 +38,7 @@ import { UserDataProfileService } from '../../../../../workbench/services/userDa
 import { IUserDataProfileService } from '../../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { ILifecycleService, LifecyclePhase } from '../../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { AbstractLifecycleService } from '../../../../../workbench/services/lifecycle/common/lifecycleService.js';
-import type { EditorWorkingSet, EditorWorkingSetTarget } from '../../../../../workbench/services/editor/common/editorWorkingSet.js';
+import type { IEditorPartUIState, EditorPartStateTarget } from '../../../../../workbench/browser/parts/editor/editorPart.js';
 import { ISessionsService, SessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { FILE_EDITOR_INPUT_ID } from '../../../../../workbench/contrib/files/common/files.js';
@@ -182,7 +182,7 @@ suite('DesktopLayoutController', () => {
 		workingSets.saveArtifactWorkingSet(undefined, workingSet('draft', 'draft.docx'));
 		const thread = 'session:["a","a-thread"]';
 		workingSets.saveArtifactWorkingSet(thread, workingSet('thread', 'thread.docx'));
-		const snapshot = () => JSON.parse(storage.get('sessions.singlePane.layoutState', StorageScope.WORKSPACE)!) as { sessionResource: string; editorWorkingSet?: EditorWorkingSet; }[];
+		const snapshot = () => JSON.parse(storage.get('sessions.singlePane.layoutState', StorageScope.WORKSPACE)!) as { sessionResource: string; editorWorkingSet?: IEditorPartUIState; }[];
 		const saved = (owner?: string) => snapshot().find(entry => entry.sessionResource === artifactWorkingSetKey(owner))?.editorWorkingSet;
 		assert.ok(workingSets.getArtifactWorkingSet(undefined));
 		assert.equal(saved(), undefined);
@@ -269,7 +269,7 @@ suite('DesktopLayoutController', () => {
 		fixture.editorVisible = false;
 		await fixture.open('b'); await fixture.open('a');
 		assert.notEqual(fixture.editor.current, 'empty');
-		const restored = fixture.editor.current as EditorWorkingSet;
+		const restored = fixture.editor.current as IEditorPartUIState;
 		assert.deepEqual(restored.groups.map(group => group.size), [0.25, 0.75]);
 		assert.equal(restored.groups[0]!.editors.length, 2);
 	});
@@ -582,7 +582,7 @@ suite('DesktopLayoutController', () => {
 		assert.equal(selection?.kind === 'session' ? selection.active.threadId : undefined, 'b-second');
 		assert.deepEqual(fixture.errors, []);
 		await fixture.storage.flush();
-		const persisted = JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!) as { sessionResource: string; editorWorkingSet: EditorWorkingSet; }[];
+		const persisted = JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!) as { sessionResource: string; editorWorkingSet: IEditorPartUIState; }[];
 		assert.deepEqual(persisted.find(entry => entry.sessionResource === 'session:["a","a-thread"]')?.editorWorkingSet, workingSet('session:["a","a-thread"]', 'unsaved-source.ts'));
 	});
 
@@ -815,7 +815,7 @@ suite('DesktopLayoutController', () => {
 		assert.equal(closed, false);
 		await pending.complete();
 		await closing;
-		const saved = JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!) as { sessionResource: string; editorWorkingSet: EditorWorkingSet; }[];
+		const saved = JSON.parse(fixture.storage.get(storageKey, StorageScope.WORKSPACE)!) as { sessionResource: string; editorWorkingSet: IEditorPartUIState; }[];
 		assert.deepEqual(saved.find(entry => entry.sessionResource === 'session:["b","b-thread"]')?.editorWorkingSet, workingSet('session:["b","b-thread"]', 'b.ts'));
 	});
 
@@ -843,21 +843,21 @@ class TestEditors extends Disposable {
 	public get documentGroups() { return this.groups; }
 	public readonly filesDetailsOpen = false;
 	public started = new DeferredPromise<void>();
-	public current: EditorWorkingSetTarget = 'empty';
-	public readonly applied: EditorWorkingSetTarget[] = [];
-	public mergeWorkingSets(first: EditorWorkingSet, second: EditorWorkingSet) {
+	public current: EditorPartStateTarget = 'empty';
+	public readonly applied: EditorPartStateTarget[] = [];
+	public mergeWorkingSets(first: IEditorPartUIState, second: IEditorPartUIState) {
 		return { ...first, groups: [...first.groups, ...second.groups] };
 	}
 	public pending: Promise<void> | undefined;
-	public set(value: EditorWorkingSetTarget): void {
+	public set(value: EditorPartStateTarget): void {
 		this.current = value;
 		this.mainPart.hasContent = value !== 'empty' && value.groups.some(group => group.editors.length > 0);
 	}
 	public activateDocumentGroup(): void { }
-	public saveWorkingSet(id: string): EditorWorkingSet {
+	public createState(id: string): IEditorPartUIState {
 		return this.current === 'empty' ? workingSet(id) : { ...this.current, id };
 	}
-	public async applyWorkingSet(value: EditorWorkingSetTarget): Promise<void> {
+	public async applyState(value: EditorPartStateTarget): Promise<void> {
 		this.applied.push(value);
 		this.set('empty');
 		if (!this.started.isSettled) {
@@ -1040,6 +1040,6 @@ async function initializeFixture(fixture: LayoutFixture): Promise<LayoutFixture>
 
 class TestLifecycle extends AbstractLifecycleService { }
 
-function workingSet(id: string, file?: string, typeId = 'workbench.editorInput.resource'): EditorWorkingSet {
+function workingSet(id: string, file?: string, typeId = 'workbench.editorInput.resource'): IEditorPartUIState {
 	return { id, activeGroupIndex: 0, groups: [{ editors: file ? [{ input: { typeId, value: { resource: `file:///${file}` } }, preview: false }] : [], activeEditorIndex: file ? 0 : -1, size: 1 }] };
 }

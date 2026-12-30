@@ -62,7 +62,7 @@ registerAction2(class CompareBinaryEditorsAction extends Action2 {
 		const modified = editors.activeInput;
 		if (!modified || !isFileInput(modified)) { return; }
 		const candidates = editors.editorsMru
-			.map(editor => editor.input)
+			.map(({ editor }) => editor)
 			.filter(input => isFileInput(input) && !extUri.isEqual(input.resource, modified.resource));
 		if (candidates.length === 0) { return; }
 		const picker = accessor.get(IQuickInputService).createQuickPick<BinaryComparisonItem>();

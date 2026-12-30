@@ -11,7 +11,7 @@ import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/edit
 import { IsSessionsWindowContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { NEW_UNTITLED_FILE_COMMAND_ID, newUntitledFileTitle } from '../../../../workbench/contrib/files/browser/fileConstants.js';
 import { EmptyFileEditorInput, EmptyFileEditorSerializer } from '../../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
-import { EditorInputSerializers } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
+import { editorFactoryRegistry } from '../../../../workbench/common/editor.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ChatConversationPageContext, EmptyFileEditorFocusedContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { OPEN_SESSION_FILE_COMMAND_ID } from '../../../common/sessionCommands.js';
@@ -27,7 +27,7 @@ registerEditorPane({
 });
 
 const serializer = new EmptyFileEditorSerializer();
-EditorInputSerializers.registerStatic(serializer);
+editorFactoryRegistry.registerStaticEditorSerializer(serializer);
 registerSingleton(ISessionFileSearchService, SessionFileSearchService, InstantiationType.Delayed);
 
 const code = SessionsCodeEditorContext.isEqualTo(true);

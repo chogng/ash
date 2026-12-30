@@ -4,11 +4,12 @@ import type { IContextKey } from '../../../../platform/contextkey/common/context
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { isTextResourceLanguageInput, resolveTextResourceLanguageId, type TextResourceLanguageResolver } from '../../../../platform/language/common/textResourceLanguage.js';
 import { ActiveEditorAvailableEditorIdsContext, ActiveEditorCanRevertContext, ActiveEditorContext, ActiveEditorDirtyContext, ActiveEditorFirstInGroupContext, ActiveEditorLastInGroupContext, ActiveEditorPinnedContext, ActiveEditorStickyContext, ActiveEditorReadonlyContext, EditorGroupEditorsCountContext, EditorPartModalCanMoveToEditorAreaContext, EditorPartModalVisibleContext, StaticResourceContextKey } from '../../../common/contextkeys.js';
-import type { EditorGroupChangeEvent, EditorGroupState, EditorIdentifier, IEditorStateSource } from '../../../services/editor/common/editorState.js';
+import type { IGroupModelChangeEvent, IEditorGroupState } from '../../../common/editor/editorGroupModel.js';
+import type { IEditorStateSource } from '../../../services/editor/common/editorGroupsService.js';
 import type { IWorkingCopy } from '../../../services/workingCopy/common/workingCopy.js';
 
 import type { IEditorPaneRegistry } from '../../editor.js';
-import { EditorResourceAccessor, SideBySideEditor, type IResourceEditorInput, type IEditorPane } from '../../../common/editor.js';
+import { EditorResourceAccessor, SideBySideEditor, type IResourceEditorInput, type IEditorPane, type IEditorInstanceIdentifier } from '../../../common/editor.js';
 import { isDiffEditorInput } from '../../../common/editor/diffEditorInput.js';
 
 export interface EditorContextKeySource extends IEditorStateSource {
@@ -18,15 +19,15 @@ export interface EditorContextKeySource extends IEditorStateSource {
 }
 
 export interface EditorGroupContextKeySource {
-	readonly onDidChangeEditors: Event<EditorGroupChangeEvent>;
-	getEditorState(): EditorGroupState;
+	readonly onDidModelChange: Event<IGroupModelChangeEvent>;
+	getEditorState(): IEditorGroupState;
 }
 
 /** Projects editor-owned state into the Workbench context used by editor actions. */
 export class EditorContextKeyController extends Disposable {
 	private readonly keys: EditorContextKeyBindings;
 	private readonly workingCopyListener = this._register(new MutableDisposable<IDisposable>());
-	private projectedEditor: EditorIdentifier | undefined;
+	private projectedEditor: IEditorInstanceIdentifier | undefined;
 	private activeWorkingCopy: IWorkingCopy | undefined;
 
 	constructor(
@@ -43,7 +44,7 @@ export class EditorContextKeyController extends Disposable {
 		});
 		this._register(this.source.onDidChangeEditors(change => {
 			if (change.kind === 'groupChanged' && change.event.kind === 'editorStateChanged' && change.event.dirtyOnly) {
-				const { editor } = change.event;
+				const editor = change.event;
 				if (this.projectedEditor?.groupId === editor.groupId && this.projectedEditor.instanceId === editor.instanceId) {
 					this.keys.activeEditorDirty.set(editor.isDirty);
 				}
@@ -60,7 +61,7 @@ export class EditorContextKeyController extends Disposable {
 		const group = state.groups.find(candidate => candidate.id === state.activeGroupId);
 		const activeEditor = group?.editors.find(candidate => candidate.instanceId === state.activeEditor?.instanceId);
 		this.projectedEditor = state.isModalEditorVisible ? undefined : state.activeEditor;
-		const input = state.isModalEditorVisible ? this.source.activeInput : activeEditor?.input;
+		const input = state.isModalEditorVisible ? this.source.activeInput : activeEditor?.editor;
 		const pane = state.isModalEditorVisible ? this.source.activePane : undefined;
 		const workingCopy = pane?.workingCopy;
 		this.updateWorkingCopyListener(workingCopy, keys.activeEditorDirty);
@@ -114,9 +115,9 @@ export class EditorGroupContextKeyController extends Disposable {
 			this.update(keys);
 			return keys;
 		});
-		this._register(this.source.onDidChangeEditors(event => {
+		this._register(this.source.onDidModelChange(event => {
 			if (event.kind === 'editorStateChanged' && event.dirtyOnly) {
-				if (event.editor.isActive) this.keys.activeEditorDirty.set(event.editor.isDirty);
+				if (event.isActive) this.keys.activeEditorDirty.set(event.isDirty);
 				return;
 			}
 			this.update();
@@ -128,7 +129,7 @@ export class EditorGroupContextKeyController extends Disposable {
 		const state = this.source.getEditorState();
 		const activeEditor = state.editors.find(candidate => candidate.instanceId === state.activeEditorInstanceId);
 		applyEditorContextKeys(this.contextKeyService, keys, this.editorRegistry, this.languageResolver, {
-			input: activeEditor?.input,
+			input: activeEditor?.editor,
 			paneId: activeEditor?.paneId,
 			isDirty: activeEditor?.isDirty ?? false,
 			isPreview: activeEditor?.isPreview ?? false,

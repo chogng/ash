@@ -25,7 +25,7 @@ import { Direction } from '../../../../../../base/browser/ui/grid/grid.js';
 import { IHistoryService } from '../../../../../services/history/common/history.js';
 import { SubmenuAction } from '../../../../../../base/common/actions.js';
 import { IEditorPartsService } from '../../editorParts.js';
-import type { EditorIdentifier } from '../../../../../services/editor/common/editorState.js';
+import type { IEditorInstanceIdentifier } from '../../../../../common/editor.js';
 import { IPreferencesService, type IOpenSettingsOptions } from '../../../../../services/preferences/common/preferences.js';
 import { ConfigureEditorAction } from '../../../../actions/layoutActions.js';
 import { localize2, resetNlsResolver, setNlsMessages } from '../../../../../../nls.js';
@@ -82,9 +82,9 @@ test('new window tab menus resolve the clicked tab, multiselection and invalid t
 	await import('../../editor.contribution.js');
 	const { MoveEditorToNewWindowCommandId, CopyEditorToNewWindowCommandId } = await import('../../editorActions.js');
 	const inputs = ['first', 'clicked', 'active'].map(name => ({ resource: URI.file(`/project/${name}.ts`) }));
-	const editors = inputs.map((input, index) => ({ input, groupId: 1, instanceId: `editor-${index}`, paneId: 'test.editor' }));
+	const editors = inputs.map((input, index) => ({ editor: input, groupId: 1, instanceId: `editor-${index}`, paneId: 'test.editor' }));
 	const group = { id: 1, inputs, editors, activeInput: inputs[2], selectedInputs: [inputs[2]] } as unknown as IEditorGroup;
-	const opened: { editors: readonly EditorIdentifier[]; mode: string; }[] = [];
+	const opened: { editors: readonly IEditorInstanceIdentifier[]; mode: string; }[] = [];
 	using services = new InstantiationService();
 	services.registerInstance(IEditorGroupsService, {
 		groups: [group], activeGroup: group, getGroup: (id: number) => id === group.id ? group : undefined,
@@ -146,7 +146,7 @@ test('tab close and split menus operate on the clicked group and selected editor
 	let cancelled = false;
 	const group = {
 		id: 1, inputs, selectedInputs: [inputs[2]], activeInput: inputs[2],
-		editors: inputs.map((input, index) => ({ input, index, isSticky: index === 0, isDirty: index === 2 })),
+		editors: inputs.map((input, index) => ({ editor: input, index, isSticky: index === 0, isDirty: index === 2 })),
 		isSticky: (input: unknown) => input === inputs[0],
 		closeEditor: async (input: unknown) => { closed.push(input); return !cancelled; },
 	} as unknown as IEditorGroup;
@@ -295,7 +295,7 @@ test('editor commands close the active tab and reopen it with a chosen editor', 
 			id: 1,
 			inputs: [activeInput],
 			selectedInputs: [activeInput],
-			editors: [{ input: activeInput }],
+			editors: [{ editor: activeInput }],
 			activeInput,
 			closeEditor: async (input: typeof activeInput) => { closed = input; closedInputs.push(input); return !cancelClose; },
 		};
@@ -305,7 +305,7 @@ test('editor commands close the active tab and reopen it with a chosen editor', 
 			reopenEditorWith: async () => { reopenedOtherGroup = true; },
 			inputs: [otherInput],
 			selectedInputs: [otherInput],
-			editors: [{ input: otherInput }],
+			editors: [{ editor: otherInput }],
 			activeInput: otherInput,
 			closeEditor: async (input: typeof activeInput) => { closed = input; return true; },
 		};
@@ -390,14 +390,14 @@ test('editor commands close the active tab and reopen it with a chosen editor', 
 test('empty editor windows and whole-group commands use the shared coordinator and preserve lock state', async () => {
 	using services = new InstantiationService();
 	const inputs = [URI.file('/a.ts'), URI.file('/b.ts')].map(resource => ({ resource }));
-	const editors = inputs.map((input, index) => ({ input, groupId: 1, instanceId: `group-editor-${index}`, paneId: 'test.editor' }));
+	const editors = inputs.map((input, index) => ({ editor: input, groupId: 1, instanceId: `group-editor-${index}`, paneId: 'test.editor' }));
 	const source = { id: 1, inputs, editors, activeInput: inputs[1], selectedInputs: [inputs[1]], isLocked: true } as unknown as IEditorGroup;
 	const calls: unknown[] = [];
 	const target = { activeGroup: { focus: () => calls.push('focus'), setLocked: (locked: boolean) => calls.push(['locked', locked]) } };
 	services.registerInstance(IEditorGroupsService, { groups: [source], activeGroup: source, getGroup: () => source } as unknown as IEditorGroupsService);
 	services.registerInstance(IEditorPartsService, {
 		createAuxiliaryEditorPart: async () => { calls.push('empty'); return target; },
-		openEditorsInNewWindow: async (selected: readonly EditorIdentifier[], mode: string) => { calls.push([mode, selected.map(editor => editor.instanceId)]); return target; },
+		openEditorsInNewWindow: async (selected: readonly IEditorInstanceIdentifier[], mode: string) => { calls.push([mode, selected.map(editor => editor.instanceId)]); return target; },
 	} as unknown as IEditorPartsService);
 	using commands = new CommandService(services);
 	await commands.executeCommand('workbench.action.newEmptyEditorWindow');

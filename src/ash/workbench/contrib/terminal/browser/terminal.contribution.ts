@@ -4,7 +4,7 @@ import { registerTerminalConfiguration } from '../common/terminalConfiguration.j
 import { terminalStrings } from '../common/terminalStrings.js';
 import { registerEditorPane } from '../../../browser/editor.js';
 import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
-import { EditorInputSerializers } from '../../../services/editor/common/editorInputSerializer.js';
+import { editorFactoryRegistry } from '../../../common/editor.js';
 import { TerminalEditor } from './terminalEditor.js';
 import { TerminalEditorInput } from './terminalEditorInput.js';
 import { TerminalInputSerializer } from './terminalEditorSerializer.js';
@@ -76,7 +76,7 @@ export function registerTerminalView(registry: WorkbenchViewRegistry = ViewsRegi
 }
 
 registerSingleton(ITerminalEditorService, TerminalEditorService, InstantiationType.Delayed);
-EditorInputSerializers.registerStatic(new TerminalInputSerializer());
+editorFactoryRegistry.registerStaticEditorSerializer(new TerminalInputSerializer());
 registerEditorPane({
 	id: TerminalEditorInput.ID,
 	name: terminalStrings.terminal,

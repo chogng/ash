@@ -17,9 +17,8 @@ import { IWorkspaceContextService, WorkbenchState } from '../../../../platform/w
 import { IWorkspaceTrustManagementService } from '../../../../platform/workspace/common/workspaceTrust.js';
 import { IWorkspacesService, recentWorkspaceUri } from '../../../../platform/workspaces/common/workspaces.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
-import type { IResourceEditorInput } from '../../../common/editor.js';
+import type { IResourceEditorInput, IEditorSerializer } from '../../../common/editor.js';
 import { IViewDescriptorService } from '../../../common/views.js';
-import type { EditorInputSerializer } from '../../../services/editor/common/editorInputSerializer.js';
 import { captureChatDraft } from '../../../services/chat/common/chatContextService.js';
 import { ILifecycleService, LifecyclePhase } from '../../../services/lifecycle/common/lifecycle.js';
 import { IHostService } from '../../../services/host/browser/host.js';
@@ -224,7 +223,7 @@ export class AgentSessionsWelcomePage extends EditorPane {
 	}
 }
 
-export class AgentSessionsWelcomeInputSerializer implements EditorInputSerializer {
+export class AgentSessionsWelcomeInputSerializer implements IEditorSerializer {
 	public readonly typeId = AgentSessionsWelcomeInput.TYPE_ID;
 	public canSerialize(input: IResourceEditorInput): boolean { return input instanceof AgentSessionsWelcomeInput; }
 	public serialize(_input: IResourceEditorInput): unknown { return { version: 1 }; }

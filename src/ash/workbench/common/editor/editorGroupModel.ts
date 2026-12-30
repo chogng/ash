@@ -1,8 +1,101 @@
-import { EditorInputCapabilities, type IResourceEditorInput } from '../editor.js';
+import { validateJsonValue, type JsonValue } from '../../../base/common/jsonValue.js';
+import { isSerializedEditorInput, migrateLegacyEditorId, UnknownEditorInputSerializerError, EditorInputCapabilities, type IResourceEditorInput, type IEditorFactoryRegistry, type IEditorInstanceIdentifier, type EditorCloseReason, type GroupIdentifier, type EditorInstanceId } from '../editor.js';
 import { extUri, type IExtUri } from '../../../base/common/resources.js';
 import { EditorInput } from './editorInput.js';
 
-import type { EditorGroupId, EditorInstanceId } from '../../services/editor/common/editorState.js';
+/** Observable state of one editor instance without exposing its browser pane. */
+export interface IEditorInstanceState extends IEditorInstanceIdentifier {
+	readonly index: number;
+	readonly isActive: boolean;
+	readonly isPreview: boolean;
+	readonly isSticky: boolean;
+	readonly isDirty: boolean;
+	readonly canRevert: boolean;
+	readonly hasExternalChange: boolean;
+}
+
+/** Ordered editor state owned by one Workbench editor group. */
+export interface IEditorGroupState {
+	readonly id: GroupIdentifier;
+	readonly editors: readonly IEditorInstanceState[];
+	readonly activeEditorInstanceId: EditorInstanceId | undefined;
+}
+
+export type IGroupModelChangeEvent =
+	| (IEditorInstanceState & { readonly kind: 'editorOpened'; })
+	| (IEditorInstanceState & { readonly kind: 'editorClosed'; readonly reason: EditorCloseReason; })
+	| ((IEditorInstanceState | { readonly editor: undefined; }) & {
+		readonly kind: 'activeEditorChanged';
+		/** The tab selection can change while another editor part remains active. */
+		readonly preserveFocus?: true;
+	})
+	| (IEditorInstanceState & { readonly kind: 'editorMoved'; readonly previousIndex: number; })
+	| (IEditorInstanceState & { readonly kind: 'editorStateChanged'; readonly dirtyOnly?: true; });
+
+export interface ISerializedEditorInput {
+	readonly typeId: string;
+	readonly value: unknown;
+}
+
+/** Pane-owned, JSON-safe state scoped to one concrete editor instance. */
+export interface ISerializedEditorViewState {
+	readonly typeId: string;
+	readonly value: JsonValue;
+}
+
+export interface ISerializedEditorGroupEntry {
+	readonly input: ISerializedEditorInput;
+	/** Reopening a source with another view does not change its resource input identity. */
+	readonly paneId?: string;
+	readonly preview: boolean;
+	readonly sticky?: boolean;
+	readonly viewState?: ISerializedEditorViewState;
+}
+
+/** A document owner's groups and selection, independent of grid geometry. */
+export interface ISerializedEditorGroups {
+	readonly id: string;
+	readonly activeGroupIndex: number;
+	readonly groups: readonly ISerializedEditorGroupModel[];
+}
+
+export interface ISerializedEditorGroupModel {
+	/** Stable identity used by the serialized two-dimensional layout tree. */
+	readonly id?: number;
+	readonly locked?: boolean;
+	readonly editors: readonly ISerializedEditorGroupEntry[];
+	readonly activeEditorIndex: number;
+	/** Legacy horizontal-layout ratio retained for backward compatibility. */
+	readonly size: number;
+}
+
+/** Validate stored tab metadata before any live editor is closed or replaced. */
+export function parseSerializedEditorGroup(group: ISerializedEditorGroupModel): ISerializedEditorGroupModel {
+	if (!group || typeof group !== 'object' || !Array.isArray(group.editors) || !Number.isInteger(group.activeEditorIndex) || group.activeEditorIndex < -1 || group.activeEditorIndex >= group.editors.length || (group.locked !== undefined && typeof group.locked !== 'boolean') || !Number.isFinite(group.size) || group.size < 0) {
+		throw new TypeError('Invalid editor group working set');
+	}
+	for (const editor of group.editors) {
+		if (!editor || typeof editor !== 'object' || typeof editor.preview !== 'boolean' || (editor.sticky !== undefined && typeof editor.sticky !== 'boolean') || (editor.sticky === true && editor.preview) || !isSerializedEditorInput(editor.input)) {
+			throw new TypeError('Invalid editor working set entry');
+		}
+		if (editor.paneId !== undefined && (typeof editor.paneId !== 'string' || !editor.paneId.trim() || editor.paneId.length > 256)) {
+			throw new TypeError('Invalid editor working set pane ID');
+		}
+		if (editor.viewState !== undefined) {
+			if (!editor.viewState || typeof editor.viewState !== 'object' || typeof editor.viewState.typeId !== 'string' || !/^[A-Za-z][A-Za-z0-9._-]{0,127}$/u.test(editor.viewState.typeId) || !('value' in editor.viewState)) {
+				throw new TypeError('Invalid editor working set view state');
+			}
+			validateJsonValue(editor.viewState.value, { path: 'editor working set view state' });
+		}
+	}
+	return {
+		...group,
+		editors: group.editors.map(editor => {
+			const paneId = migrateLegacyEditorId(editor.paneId);
+			return paneId === editor.paneId ? editor : { ...editor, paneId };
+		}),
+	};
+}
 
 export interface IEditorGroupModelEntry {
 	readonly input: IResourceEditorInput;
@@ -32,7 +125,7 @@ export interface IEditorOpenResult {
 
 /** Owns tab order and selection; panes and their resources belong to the group view. */
 export class EditorGroupModel {
-	public readonly id: EditorGroupId;
+	public readonly id: GroupIdentifier;
 	private readonly editors: EditorEntry[] = [];
 	private readonly selection = new Set<EditorInstanceId>();
 	private readonly recentEditors: EditorInstanceId[] = [];
@@ -40,9 +133,34 @@ export class EditorGroupModel {
 	private selectionAnchor: EditorInstanceId | undefined;
 	private locked = false;
 
-	constructor(id?: EditorGroupId, public readonly editorLimit?: 1, private readonly resourceIdentity: IExtUri = extUri) {
+	constructor(id?: GroupIdentifier, public readonly editorLimit?: 1, private readonly resourceIdentity: IExtUri = extUri) {
 		this.id = id ?? ++editorGroupId;
 		editorGroupId = Math.max(editorGroupId, this.id);
+	}
+
+	serialize(registry: IEditorFactoryRegistry, size: number, getView: (input: IResourceEditorInput) => Pick<ISerializedEditorGroupEntry, 'paneId' | 'viewState'>): ISerializedEditorGroupModel {
+		return Object.freeze({
+			id: this.id,
+			locked: this.locked,
+			editors: Object.freeze(this.editors.map(({ input, preview, sticky }) => Object.freeze({
+				input: registry.serialize(input),
+				preview,
+				sticky,
+				...getView(input),
+			}))),
+			activeEditorIndex: this.active ? this.editors.indexOf(this.active) : -1,
+			size,
+		});
+	}
+
+	/** A missing contribution only invalidates the tab it owns. */
+	static deserializeEditor(registry: IEditorFactoryRegistry, entry: ISerializedEditorGroupEntry): IResourceEditorInput | undefined {
+		try {
+			return registry.deserialize(entry.input);
+		} catch (error) {
+			if (error instanceof UnknownEditorInputSerializerError) return undefined;
+			throw error;
+		}
 	}
 
 	public get entries(): readonly IEditorGroupModelEntry[] {

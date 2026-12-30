@@ -164,7 +164,7 @@ registerArtifactCatalogSource(accessor => {
 					command: { id: OPEN_DOCS_ARTIFACT_COMMAND_ID, args: [identity] },
 				});
 			}
-			for (const input of editors.groups.flatMap(group => group.editors.map(editor => editor.input))) {
+			for (const input of editors.groups.flatMap(group => group.editors.map(({ editor }) => editor))) {
 				if (!isRetainedDocsInput(input, generated, docs)) continue;
 				// Code and Artifacts can display the same working copy in separate editor groups.
 				if (isUntitledArtifact(storage, input.resource)) continue;

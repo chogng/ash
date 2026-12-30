@@ -2,7 +2,7 @@ import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { DisposableMap, Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import type { IWorkbenchContribution } from '../../../common/contributions.js';
-import { EditorAutoSaveConfiguration, EditorAutoSaveDelayConfiguration, type EditorAutoSaveMode } from '../../../services/editor/common/editorConfiguration.js';
+import type { EditorAutoSaveMode } from '../../../services/filesConfiguration/common/filesConfigurationService.js';
 import { IWorkingCopyService } from '../../../services/workingCopy/common/workingCopyService.js';
 import type { IWorkingCopy } from '../../../services/workingCopy/common/workingCopy.js';
 import { IEditorPart } from './editorPart.js';
@@ -32,9 +32,9 @@ export class EditorAutoSave extends Disposable implements IWorkbenchContribution
 			for (const copy of workingCopies.getAll()) this.schedule(copy);
 		}));
 		this._register(configuration.onDidChangeConfiguration(event => {
-			if (!event.affectsConfiguration(EditorAutoSaveConfiguration) && !event.affectsConfiguration(EditorAutoSaveDelayConfiguration)) return;
+			if (!event.affectsConfiguration('files.autoSave') && !event.affectsConfiguration('files.autoSaveDelay')) return;
 			this.clearTimers();
-			if (event.affectsConfiguration(EditorAutoSaveConfiguration) && this.mode !== 'off') {
+			if (event.affectsConfiguration('files.autoSave') && this.mode !== 'off') {
 				for (const workingCopy of workingCopies.getAll()) void this.save(workingCopy, SaveReason.AUTO);
 			}
 			if (this.mode === 'afterDelay') {
@@ -51,7 +51,7 @@ export class EditorAutoSave extends Disposable implements IWorkbenchContribution
 	}
 
 	private get mode(): EditorAutoSaveMode {
-		return this.configuration.getValue(EditorAutoSaveConfiguration);
+		return this.configuration.getValue('files.autoSave');
 	}
 
 	private attachWindow(ownerWindow: Window | null): void {
@@ -79,7 +79,7 @@ export class EditorAutoSave extends Disposable implements IWorkbenchContribution
 		const handle = ownerWindow.setTimeout(() => {
 			this.timers.delete(workingCopy);
 			void this.save(workingCopy, SaveReason.AUTO);
-		}, this.configuration.getValue(EditorAutoSaveDelayConfiguration));
+		}, this.configuration.getValue('files.autoSaveDelay'));
 		this.timers.set(workingCopy, { ownerWindow, handle });
 	}
 

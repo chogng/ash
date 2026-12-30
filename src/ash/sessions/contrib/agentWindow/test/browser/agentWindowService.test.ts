@@ -42,7 +42,7 @@ import { BrowserStorageService } from '../../../../../workbench/services/storage
 import { TestWorkspaceService } from '../../../../../workbench/services/configuration/test/common/testServices.js';
 import { IEditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
 import { IEditorService, type EditorOpenOptions } from '../../../../../workbench/services/editor/common/editorService.js';
-import type { EditorPartChangeEvent } from '../../../../../workbench/services/editor/common/editorState.js';
+import type { IEditorPartChangeEvent } from '../../../../../workbench/services/editor/common/editorGroupsService.js';
 import type { IResourceEditorInput } from '../../../../../workbench/common/editor.js';
 import { ILifecycleService, StartupKind } from '../../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { AbstractLifecycleService } from '../../../../../workbench/services/lifecycle/common/lifecycleService.js';
@@ -1523,7 +1523,7 @@ class EntryFixture extends Disposable {
 	public readonly contextKeys = this._register(new ContextKeyService());
 	public readonly customViews = this._register(new CustomViewService(undefined, new NullLoggerService(), this.storage));
 	private readonly workspace = this._register(new TestWorkspaceService({ id: 'sessions', folders: [] }));
-	public readonly editorChanged = this._register(new Emitter<EditorPartChangeEvent>());
+	public readonly editorChanged = this._register(new Emitter<IEditorPartChangeEvent>());
 	public readonly visibleEditorsChanged = this._register(new Emitter<void>());
 	public readonly activeEditorChanged = this._register(new Emitter<void>());
 	public readonly partVisibilityChanged = this._register(new Emitter<{ partId: string; visible: boolean; }>());
@@ -1561,10 +1561,9 @@ class EntryFixture extends Disposable {
 		assert.equal(await group.closeEditor(input), true);
 		this.editorChanged.fire({
 			kind: 'groupChanged', groupId: group.id, event: {
-				kind: 'editorClosed', reason: 'close', editor: {
-					groupId: group.id, instanceId: 'fixture-editor', paneId: 'fixture-pane', input, index: 0,
-					isActive: true, isPreview: false, isSticky: false, isDirty: false, canRevert: false, hasExternalChange: false,
-				},
+				kind: 'editorClosed', reason: 'close',
+				groupId: group.id, instanceId: 'fixture-editor', paneId: 'fixture-pane', editor: input, index: 0,
+				isActive: true, isPreview: false, isSticky: false, isDirty: false, canRevert: false, hasExternalChange: false,
 			},
 		});
 	}
@@ -1637,8 +1636,8 @@ class EntryFixture extends Disposable {
 					? groups.filter(group => tools.has(group.id)) : [documentGroup];
 			},
 			get activeDocumentGroup() { return openGroup('chat'); },
-			saveWorkingSet: (id: string) => ({ id, groups: [], activeGroupIndex: 0, tabs: groups.filter(group => tools.has(group.id)).map(group => ({ tool: tools.get(group.id), inputs: [...group.inputs] })) }),
-			applyWorkingSet: async (saved: 'empty' | { id: string; tabs?: SavedTool[]; }) => {
+			createState: (id: string) => ({ id, groups: [], activeGroupIndex: 0, tabs: groups.filter(group => tools.has(group.id)).map(group => ({ tool: tools.get(group.id), inputs: [...group.inputs] })) }),
+			applyState: async (saved: 'empty' | { id: string; tabs?: SavedTool[]; }) => {
 				groups.splice(2);
 				tools.clear();
 				activeGroup = documentGroup;
@@ -1673,7 +1672,7 @@ class EntryFixture extends Disposable {
 				isDocument: (input: IResourceEditorInput) => !pageGroup.inputs.includes(input),
 				get hasContent() { return groups.some(group => group.id !== pageGroup.id && (fixture.groupVisibility.get(group.id) ?? true) && group.inputs.length > 0); },
 				isEditorVisible: false, onDidChangeDetailsVisibility: Event.None, setEditorVisible() { }, hideDetails() { fixture.filesDetailsOpen = false; }, toggleDetails() { fixture.filesDetailsOpen = !fixture.filesDetailsOpen; }, showDetails() { fixture.filesDetailsOpen = true; }, auxiliaryBar: { focus() { fixture.focused = 'files'; } }, fileGroups: [documentGroup],
-				saveWorkingSet: (id: string) => ({ id, groups: [], activeGroupIndex: 0 }),
+				createState: (id: string) => ({ id, groups: [], activeGroupIndex: 0 }),
 			},
 			showEmptyGroup: (id = documentGroup.id) => {
 				activeGroup = groups.filter((group): group is typeof documentGroup => 'closeEditor' in group).find(group => group.id === id)!;

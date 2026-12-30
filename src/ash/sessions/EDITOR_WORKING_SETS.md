@@ -1,6 +1,6 @@
 # Agent Window editor working sets
 
-`AgentWindowService` supplies the active entry and its working-set identity. `BaseLayoutController` coordinates Chat, Code and project restoration through one queue. Document owners call `saveWorkingSet` and `applyWorkingSet`. Saving captures the active groups without changing ownership.
+`AgentWindowService` supplies the active entry and its working-set identity. `BaseLayoutController` coordinates Chat, Code and project restoration through one queue. Document owners call `createState` and `applyState` on their editor part. Named working sets expose only an identifier and a name to SCM. Saving captures the active groups without changing ownership.
 
 When two compatible working sets share a single editor group, Workbench `EditorPart` keeps the current pane visible until the incoming selection is ready. Matching clean tabs reuse their panes and restore the destination's saved view state. For other transitions, `EditorPart` closes clean tabs and restores the saved layout. Dirty working copies and inputs that require close confirmation keep their live panes across switches.
 

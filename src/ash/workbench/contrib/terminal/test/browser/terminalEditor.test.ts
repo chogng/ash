@@ -15,14 +15,14 @@ import { URI } from '../../../../../base/common/uri.js';
 import { TerminalEditorInput } from '../../browser/terminalEditorInput.js';
 import { TerminalInputSerializer } from '../../browser/terminalEditorSerializer.js';
 import { getTerminalUri, parseTerminalUri, getInstanceFromResource } from '../../browser/terminalUri.js';
-import { EditorInputSerializerRegistry } from '../../../../services/editor/common/editorInputSerializer.js';
+import { EditorFactoryRegistry } from '../../../../common/editor.js';
 
 ensureNoDisposablesAreLeakedInTestSuite();
 
 suite('Terminal editor resource boundary', () => {
 	test('working sets persist only identity, not executable configuration', () => {
-		const registry = new EditorInputSerializerRegistry();
-		using registration = registry.register(new TerminalInputSerializer());
+		const registry = new EditorFactoryRegistry();
+		using registration = registry.registerEditorSerializer(new TerminalInputSerializer());
 		const resource = getTerminalUri('session-one', 3, 'Shell');
 		const saved = registry.serialize(new TerminalEditorInput(resource));
 		assert.deepEqual(saved.value, { resource: resource.toString() });
@@ -144,8 +144,8 @@ function splitFixture(expectedDirection = GroupDirection.RIGHT) {
 	const source = { resource: getTerminalUri('split', 1), target: TerminalLocation.Editor, state: 'running', onDidChangeState: state.event, shellLaunchConfig: { executable: '/bin/bash', env: { TEST: 'retained' } } } as unknown as ITerminalInstance;
 	const created = { resource: getTerminalUri('split', 2), target: TerminalLocation.Editor } as ITerminalInstance;
 	const input = new TerminalEditorInput(source.resource!, source);
-	const origin = { id: 7, inputs: [input], onDidChangeEditors: Event.None } as unknown as IEditorGroup;
-	const destination = { id: 8, inputs: [], onDidChangeEditors: Event.None } as unknown as IEditorGroup;
+	const origin = { id: 7, inputs: [input], onDidModelChange: Event.None } as unknown as IEditorGroup;
+	const destination = { id: 8, inputs: [], onDidModelChange: Event.None } as unknown as IEditorGroup;
 	const allGroups = [origin];
 	const instances = [source];
 	const closed: ITerminalInstance[] = [];

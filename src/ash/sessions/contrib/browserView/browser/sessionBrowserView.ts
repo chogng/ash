@@ -4,7 +4,7 @@ import { autorun, observableSignalFromEvent } from '../../../../base/common/obse
 import { IBrowserViewService } from '../../../../platform/browserView/common/browserView.js';
 import { BrowserViewUri } from '../../../../platform/browserView/common/browserViewUri.js';
 import { StorageScope, type IStorageService } from '../../../../platform/storage/common/storage.js';
-import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
+import { IEditorPart, parseEditorPartState } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import type { IWorkbenchContribution } from '../../../../workbench/common/contributions.js';
 import { BrowserEditorInput } from '../../../../workbench/contrib/browserView/common/browserEditorInput.js';
 import { IBrowserViewWorkbenchService, type IBrowserViewFilterContext } from '../../../../workbench/contrib/browserView/common/browserView.js';
@@ -16,8 +16,7 @@ import { IAgentWindowService, type IConversationWorkingSet } from '../../../../w
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { AgentWindowModeContext, SessionBrowserTabsAvailableContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
-import { parseEditorWorkingSet } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
-import { EditorInputSerializers, UnknownEditorInputSerializerError } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
+import { editorFactoryRegistry, UnknownEditorInputSerializerError } from '../../../../workbench/common/editor.js';
 import { LEGACY_CODE_BROWSER_STATE_KEY } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 
 type SessionReference = { readonly kind: 'session' | 'untitled'; readonly id: string; };
@@ -26,7 +25,7 @@ type BrowserOwner = SessionReference | ({ readonly kind: 'conversation'; } & ICo
 export async function restoreLegacyCodeBrowserEditors(editor: EditorParts, storage: IStorageService): Promise<void> {
 	const saved = storage.get(LEGACY_CODE_BROWSER_STATE_KEY, StorageScope.WORKSPACE);
 	if (!saved || editor.groups.some(group => group.inputs.some(input => input.resource.scheme === BrowserViewUri.scheme))) return;
-	const state = parseEditorWorkingSet(JSON.parse(saved), Math.max(...editor.groups.map(group => group.id)));
+	const state = parseEditorPartState(JSON.parse(saved), Math.max(...editor.groups.map(group => group.id)));
 	const group = editor.activeDocumentGroup;
 	const selected = state.groups[state.activeGroupIndex]!;
 	const active = group.activeInput ? undefined : selected.editors[selected.activeEditorIndex];
@@ -34,7 +33,7 @@ export async function restoreLegacyCodeBrowserEditors(editor: EditorParts, stora
 	for (const tab of state.groups.flatMap(item => item.editors)) {
 		let input;
 		try {
-			input = EditorInputSerializers.deserialize(tab.input);
+			input = editorFactoryRegistry.deserialize(tab.input);
 		} catch (error) {
 			if (error instanceof UnknownEditorInputSerializerError) continue;
 			throw error;

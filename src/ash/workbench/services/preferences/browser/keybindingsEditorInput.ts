@@ -1,6 +1,5 @@
-import type { IResourceEditorInput } from '../../../common/editor.js';
+import { type IResourceEditorInput, editorFactoryRegistry, requireString } from '../../../common/editor.js';
 import { localize } from '../../../../nls.js';
-import { EditorInputSerializers, requireString } from '../../editor/common/editorInputSerializer.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Event } from '../../../../base/common/event.js';
@@ -77,7 +76,7 @@ export function createKeybindingsJsonEditorInput(resource: URI): IResourceEditor
 	});
 }
 
-EditorInputSerializers.registerStatic({
+editorFactoryRegistry.registerStaticEditorSerializer({
 	typeId: 'workbench.editorInput.keybindingsJson',
 	canSerialize: input => input.resource.scheme === Schemas.vscodeUserData && input.resource.path === '/user/keybindings.json' && !input.resource.authority && !input.resource.query && !input.resource.fragment,
 	serialize: input => input.resource.toString(),

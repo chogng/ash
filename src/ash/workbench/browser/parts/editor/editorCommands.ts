@@ -284,7 +284,7 @@ for (const definition of [
 					if (definition.id === CLOSE_EDITORS_TO_THE_RIGHT_COMMAND_ID) return editor.index > boundary;
 					return true;
 				});
-				for (const { input } of targets) {
+				for (const { editor: input } of targets) {
 					if (!await group.closeEditor(input)) return;
 				}
 			}

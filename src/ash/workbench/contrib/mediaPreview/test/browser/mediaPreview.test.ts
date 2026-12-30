@@ -28,11 +28,10 @@ import { MediaPreview } from '../../browser/mediaPreview.js';
 import { AUDIO_PREVIEW_EDITOR_ID, VIDEO_PREVIEW_EDITOR_ID, PLAYBACK_PREVIEW_MAX_BYTES } from '../../common/mediaPreview.js';
 import { createTestFileService, registerTestComponentServices } from '../../../../test/common/testEditorServices.js';
 import '../../browser/mediaPreview.contribution.js';
-import type { IResourceEditorInput } from '../../../../common/editor.js';
+import { type IResourceEditorInput, editorFactoryRegistry } from '../../../../common/editor.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { ImagePreviewEditorInput } from '../../browser/imagePreviewEditorInput.js';
 import { MediaPlayerEditorInput } from '../../browser/mediaPlayerEditorInput.js';
-import { EditorInputSerializers } from '../../../../services/editor/common/editorInputSerializer.js';
 
 for (const kind of ['image', 'audio', 'video'] as const) {
 	test(`${kind} input preserves resource metadata, copies identity and restores its concrete type`, () => {
@@ -53,9 +52,9 @@ for (const kind of ['image', 'audio', 'video'] as const) {
 		assert.equal(untyped.editorId, undefined);
 		assert.equal(untyped.readOnly, undefined);
 		assert.equal(untyped.canMove?.(1, 2), 'Transfer blocked');
-		const serialized = EditorInputSerializers.serialize(input);
+		const serialized = editorFactoryRegistry.serialize(input);
 		assert.equal(serialized.typeId, kind === 'image' ? ImagePreviewEditorInput.ID : MediaPlayerEditorInput.typeId);
-		const restored = EditorInputSerializers.deserialize(JSON.parse(JSON.stringify(serialized)));
+		const restored = editorFactoryRegistry.deserialize(JSON.parse(JSON.stringify(serialized)));
 		assert.ok(restored instanceof (kind === 'image' ? ImagePreviewEditorInput : MediaPlayerEditorInput));
 		assert.equal(input.matches(restored), true);
 		assert.equal(restored.preferredResource?.toString(), source.preferredResource!.toString());
@@ -74,8 +73,8 @@ test('Media input identity distinguishes player kind and validates persisted kin
 	assert.equal(audio.matches(video), false);
 	assert.equal(audio.matches({ resource }), false);
 	assert.equal(audio.toUntyped().readOnly, true);
-	assert.throws(() => EditorInputSerializers.deserialize({ typeId: MediaPlayerEditorInput.typeId, value: { kind: 'image' } }), /kind/);
-	assert.throws(() => EditorInputSerializers.deserialize({ typeId: MediaPlayerEditorInput.typeId, value: { kind: 'audio', source: {} } }), /serialized media resource/);
+	assert.throws(() => editorFactoryRegistry.deserialize({ typeId: MediaPlayerEditorInput.typeId, value: { kind: 'image' } }), /kind/);
+	assert.throws(() => editorFactoryRegistry.deserialize({ typeId: MediaPlayerEditorInput.typeId, value: { kind: 'audio', source: {} } }), /serialized media resource/);
 });
 
 test('Built-in media declarations activate from the package catalog, localize, refresh and revoke', async () => {

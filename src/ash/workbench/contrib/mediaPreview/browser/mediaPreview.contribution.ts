@@ -11,7 +11,7 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { EditorPanes, registerBuiltinEditorPane } from '../../../browser/editor.js';
 import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
 import { SideBySideEditor } from '../../../browser/parts/editor/sideBySideEditor.js';
-import { isResourceDiffEditorInput } from '../../../common/editor.js';
+import { isResourceDiffEditorInput, editorFactoryRegistry, requireRecord, requireSerializedEditorInput } from '../../../common/editor.js';
 import { IMAGE_PREVIEW_EDITOR_ID, AUDIO_PREVIEW_EDITOR_ID, VIDEO_PREVIEW_EDITOR_ID, ImagePreviewConfiguration, imagePreviewFormats, isImageResource } from '../common/mediaPreview.js';
 import { ImagePreviewEditor } from './imagePreviewEditor.js';
 import { registerWorkbenchContribution2 } from '../../../common/contributions.js';
@@ -20,13 +20,12 @@ import { MediaPreviewStatusBarContribution } from './mediaPreviewStatusBar.js';
 import { MediaPreview } from './mediaPreview.js';
 import { ImagePreviewEditorInput } from './imagePreviewEditorInput.js';
 import { MediaPlayerEditorInput, isMediaPlayerKind } from './mediaPlayerEditorInput.js';
-import { EditorInputSerializers, requireRecord, requireSerializedEditorInput } from '../../../services/editor/common/editorInputSerializer.js';
 
 registerAction2(CopyImageAction);
 registerAction2(SelectImageZoomLevelAction);
 registerWorkbenchContribution2('workbench.contrib.mediaPreviewStatusBar', MediaPreviewStatusBarContribution, { editorTypeId: IMAGE_PREVIEW_EDITOR_ID });
 
-EditorInputSerializers.registerStatic({
+editorFactoryRegistry.registerStaticEditorSerializer({
 	typeId: ImagePreviewEditorInput.ID,
 	canSerialize: input => input instanceof ImagePreviewEditorInput,
 	serialize: (input, registry) => {
@@ -36,7 +35,7 @@ EditorInputSerializers.registerStatic({
 	deserialize: (value, registry) => new ImagePreviewEditorInput(registry.deserialize(requireSerializedEditorInput(value, 'serialized image resource'))),
 });
 
-EditorInputSerializers.registerStatic({
+editorFactoryRegistry.registerStaticEditorSerializer({
 	typeId: MediaPlayerEditorInput.typeId,
 	canSerialize: input => input instanceof MediaPlayerEditorInput,
 	serialize: (input, registry) => {

@@ -1,5 +1,5 @@
 import { PART_GRID_TOP_STRIP_CLASS } from './partGridClass.js';
-import type { IResourceEditorInput, IEditorPane } from '../../../common/editor.js';
+import type { IResourceEditorInput, IEditorPane, EditorTabsMode, GroupIdentifier } from '../../../common/editor.js';
 import './media/editorTitleControl.css';
 import { DragAndDropObserver } from '../../../../base/browser/dnd.js';
 import { DndCssClasses } from '../../../../base/browser/ui/dnd/dnd.js';
@@ -9,20 +9,11 @@ import { autorun } from '../../../../base/common/observable.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { Extensions as ConfigurationExtensions, type IConfigurationRegistry, type IRegisteredConfiguration } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import {
-	EditorLabelFormatConfiguration,
-	EditorShowIconsConfiguration,
-	EditorTabSizingConfiguration,
-	EditorTabSizingFixedMaxWidthConfiguration,
-	EditorTabSizingFixedMinWidthConfiguration,
-	EditorTabsModeConfiguration,
-	type EditorTabsMode,
-} from '../../../services/editor/common/editorConfiguration.js';
+import { EditorLabelFormatConfiguration, EditorShowIconsConfiguration, EditorTabSizingConfiguration, EditorTabSizingFixedMaxWidthConfiguration, EditorTabSizingFixedMinWidthConfiguration, EditorTabsModeConfiguration } from '../../../common/configuration.js';
 
 import type { FileElement } from './breadcrumbsModel.js';
 import { EditorHeaderControl, type EditorHeaderActions } from './editorHeaderControl.js';
 import type { IBreadcrumbsService } from './breadcrumbs.js';
-import type { EditorGroupId } from '../../../services/editor/common/editorState.js';
 import type { ILanguageFeaturesService } from '../../../../editor/common/services/languageFeatures.js';
 import type { DocumentSymbol } from '../../../../editor/common/languages.js';
 import type { Range } from '../../../../editor/common/core/range.js';
@@ -71,7 +62,7 @@ export class EditorTitleControl extends Disposable {
 		titleActions: EditorHeaderActions | undefined,
 		configurationService: IConfigurationService | undefined,
 		onSelectBreadcrumb: ((element: FileElement) => void) | undefined,
-		group: EditorGroupId | undefined,
+		group: GroupIdentifier | undefined,
 		breadcrumbsService: IBreadcrumbsService | undefined,
 		languageFeatures: ILanguageFeaturesService | undefined,
 		showSymbolPicker: ((symbols: readonly DocumentSymbol[], selected: DocumentSymbol, reveal: (range: Range) => void) => void) | undefined,

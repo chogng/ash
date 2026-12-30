@@ -169,7 +169,7 @@ test('title service shares the resolved title with its registered part and relea
 		activeGroup: {
 			createEditorActions: () => ({ actions: { primary: [], secondary: [] }, onDidChange: Event.None }),
 			get activeInput() { return activeEditor; },
-			onDidChangeEditors: (listener: Parameters<IEditorGroup['onDidChangeEditors']>[0]) => activeChanged.event(() => listener({ kind: 'activeEditorChanged', editor: undefined })),
+			onDidModelChange: (listener: Parameters<IEditorGroup['onDidModelChange']>[0]) => activeChanged.event(() => listener({ kind: 'activeEditorChanged', editor: undefined })),
 		} as unknown as IEditorGroup,
 		onDidChangeActiveGroup: Event.None,
 	};
@@ -222,7 +222,7 @@ test('title service shares the resolved title with its registered part and relea
 		activeGroup: {
 			createEditorActions: () => ({ get titleControl() { return popupTitleControl; }, actions: { primary: [], secondary: [] }, onDidChange: Event.None }),
 			get activeInput() { return popupInput; },
-			onDidChangeEditors: (listener: Parameters<IEditorGroup['onDidChangeEditors']>[0]) => popupChanged.event(() => listener({ kind: 'activeEditorChanged', editor: undefined })),
+			onDidModelChange: (listener: Parameters<IEditorGroup['onDidModelChange']>[0]) => popupChanged.event(() => listener({ kind: 'activeEditorChanged', editor: undefined })),
 		} as unknown as IEditorGroup,
 		onDidChangeActiveGroup: Event.None,
 	};

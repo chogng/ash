@@ -17,8 +17,7 @@ import { ServiceCollection } from '../../../../../platform/instantiation/common/
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import '../../../../../platform/uriIdentity/common/uriIdentityService.js';
 import { IWorkspaceContextService } from '../../../../../platform/workspace/common/workspace.js';
-import type { IResourceEditorInput } from '../../../../common/editor.js';
-import { EditorInputSerializers } from '../../../../services/editor/common/editorInputSerializer.js';
+import { type IResourceEditorInput, editorFactoryRegistry } from '../../../../common/editor.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { productLanguagePackCatalogs } from '../../../../services/localization/common/localizationCatalogs.js';
 import { UserDataProfileService } from '../../../../services/userDataProfile/browser/userDataProfileService.js';
@@ -236,7 +235,7 @@ test('review opens a read-only diff with revision-bound file contents and serial
 	const { original, modified } = input.items[0]!;
 	assert.equal((await fixture.files.readFile(original.resource)).content, 'before\n');
 	assert.equal((await fixture.files.readFile(modified.resource)).content, 'after\n');
-	assert.doesNotMatch(JSON.stringify(EditorInputSerializers.serialize(input)), /initialText|YmVmb3Jl|YWZ0ZXI/);
+	assert.doesNotMatch(JSON.stringify(editorFactoryRegistry.serialize(input)), /initialText|YmVmb3Jl|YWZ0ZXI/);
 
 	await fixture.runSource(store);
 	const action = input.source?.kind === 'snapshot' ? input.source.actions?.[0] : undefined;

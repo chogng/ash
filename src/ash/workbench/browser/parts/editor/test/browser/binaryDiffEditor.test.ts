@@ -12,7 +12,7 @@ import { createBinaryDiffEditorInput } from '../../../../../common/editor/diffEd
 import { EditorPaneMatch } from '../../editorPane.js';
 import { BinaryResourceDiffEditor, binaryDiffEditorDescriptor } from '../../binaryDiffEditor.js';
 import { BaseBinaryResourceEditor } from '../../binaryEditor.js';
-import { EditorInputSerializers } from '../../../../../services/editor/common/editorInputSerializer.js';
+import { editorFactoryRegistry } from '../../../../../common/editor.js';
 import { initializeTestLocalization } from '../../../../../services/localization/test/common/localizationTestUtils.js';
 import { resetNlsResolver } from '../../../../../../nls.js';
 
@@ -22,7 +22,7 @@ test('Binary diff keeps both byte previews and metadata through working-set seri
 	const original = { resource: URI.file('C:\\project\\before.bin'), label: 'before.bin' };
 	const modified = { resource: URI.file('C:\\project\\after.bin'), label: 'after.bin' };
 	const input = createBinaryDiffEditorInput(original, modified);
-	const restored = EditorInputSerializers.deserialize(EditorInputSerializers.serialize(input));
+	const restored = editorFactoryRegistry.deserialize(editorFactoryRegistry.serialize(input));
 	assert.equal(binaryDiffEditorDescriptor().canOpen(restored), EditorPaneMatch.Builtin);
 	using services = new InstantiationService();
 	services.registerSingleton(IFileService, () => createTestFileService(new BinaryEditorTestFileSystemProvider(new Uint8Array([0x48, 0x69, 0x00, 0xff]))));
@@ -56,7 +56,7 @@ test('historical binary comparisons restore immutable bytes without a filesystem
 			{ resource: URI.parse('git-commit:/repo/base/image.bin'), initialBytes: new Uint8Array([0, 1]), readOnly: true },
 			{ resource: URI.parse('git-commit:/repo/head/image.bin'), initialBytes: new Uint8Array([0, 255, 2]), readOnly: true },
 		);
-		const restored = EditorInputSerializers.deserialize(JSON.parse(JSON.stringify(EditorInputSerializers.serialize(input))));
+		const restored = editorFactoryRegistry.deserialize(JSON.parse(JSON.stringify(editorFactoryRegistry.serialize(input))));
 		using services = new InstantiationService();
 		registerTestComponentServices(services, dom.window.document);
 		registerCodeEditorServices(services);
@@ -81,6 +81,6 @@ test('historical binary comparisons restore immutable bytes without a filesystem
 			assert.equal(summaries[1].textContent, '修改后 · 3 B · 预览中 2 个字节不同（按偏移比较）');
 		} finally { resetNlsResolver(); }
 		pane.dispose();
-		assert.throws(() => EditorInputSerializers.deserialize({ typeId: 'workbench.editorInput.resource', value: { resource: 'git-commit:/broken', initialBytes: '!not base64!' } }), /bounded base64/);
+		assert.throws(() => editorFactoryRegistry.deserialize({ typeId: 'workbench.editorInput.resource', value: { resource: 'git-commit:/broken', initialBytes: '!not base64!' } }), /bounded base64/);
 	} finally { dom.window.close(); }
 });

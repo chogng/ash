@@ -56,7 +56,7 @@ import type { TurnChangeSetSummary } from '../../../platform/agentHost/common/ag
 import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IViewsService } from '../../../workbench/services/views/common/viewsService.js';
 import { IEditorService } from '../../../workbench/services/editor/common/editorService.js';
-import { EditorInputSerializers } from '../../../workbench/services/editor/common/editorInputSerializer.js';
+import { editorFactoryRegistry } from '../../../workbench/common/editor.js';
 import { TestWorkspaceService } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { BrowserStorageService } from '../../../workbench/services/storage/browser/storageService.js';
 import { createTurnMultiDiffEditorInput, readTurnChangesComparison } from '../../../workbench/contrib/sessions/browser/turnMultiDiffSource.js';
@@ -433,7 +433,7 @@ test('Sessions contributes Turn changes and commit actions to the shared multi-d
 	opened.pop();
 	assert.equal(opened.length, 1);
 
-	const restored = EditorInputSerializers.deserialize(EditorInputSerializers.serialize(input)) as MultiDiffEditorInput;
+	const restored = editorFactoryRegistry.deserialize(editorFactoryRegistry.serialize(input)) as MultiDiffEditorInput;
 	assert.deepEqual(restored.source, input.source);
 	summaries.push({ ...summaries[1]!, changeSetId: 'three', turnId: 'turn-three', revision: 3 });
 	const resolved = await resolvers.resolve(restored.resource);

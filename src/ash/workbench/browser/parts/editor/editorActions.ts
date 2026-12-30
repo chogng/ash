@@ -483,7 +483,7 @@ registerAction2(class CopyEditorToNewWindowAction extends Action2 {
 async function openEditorsInNewWindow(accessor: ServicesAccessor, args: readonly unknown[], mode: 'move' | 'copy'): Promise<void> {
 	const parts = accessor.get(IEditorPartsService);
 	const context = resolveCommandsContext(args, accessor.get(IEditorGroupsService));
-	const editors = context.groupedEditors.flatMap(({ group, editors }) => group.editors.filter(editor => editors.includes(editor.input)));
+	const editors = context.groupedEditors.flatMap(({ group, editors }) => group.editors.filter(({ editor }) => editors.includes(editor)));
 	await parts.openEditorsInNewWindow(editors, mode);
 }
 

@@ -13,6 +13,7 @@ import { SCMActiveRepositoryController, ScmStatusContribution } from './activity
 import { ScmViewPane } from './scmViewPane.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
+import { IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
 import { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
 import { ScmWorkingSetController } from './workingSet.js';
 import { ScmHistoryChatContextContribution } from './scmHistoryChatContext.js';
@@ -451,6 +452,7 @@ registerWorkbenchContribution('workbench.contrib.scmStatus', WorkbenchPhase.Bloc
 registerWorkbenchContribution('workbench.contrib.scmWorkingSets', WorkbenchPhase.BlockRestore, accessor => new ScmWorkingSetController({
 	configurationService: accessor.get(IConfigurationService),
 	editorPart: accessor.get(IEditorPart),
+	editorGroupsService: accessor.get(IEditorGroupsService),
 	scmViewService: accessor.get(ISCMViewService),
 	storageService: accessor.get(IStorageService),
 }));

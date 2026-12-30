@@ -83,7 +83,7 @@ export class CanvasService extends Disposable implements ICanvasService {
 		this._register(editorPart.onDidChangeEditors(event => {
 			if (event.kind !== 'groupChanged' || event.event.kind !== 'editorClosed' || event.event.reason === 'move' || event.event.reason === 'reset') { return; }
 			for (const entry of this.live.values()) {
-				if (entry.input === event.event.editor.input) {
+				if (entry.input === event.event.editor) {
 					entry.dismissed = true;
 					entry.requested = false;
 					const instanceId = entry.input.canvas.get().instanceId;

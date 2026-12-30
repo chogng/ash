@@ -12,6 +12,8 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { ResourceGlobMatcher } from '../../../common/resources.js';
 
+export type EditorAutoSaveMode = 'off' | 'afterDelay' | 'onFocusChange' | 'onWindowChange';
+
 const registry = Registry.as<IConfigurationRegistry>(Extensions.Configuration);
 const expressionSettings = [
 	['files.readonlyInclude', localize('files.readonlyIncludeTitle', 'Read-only file patterns'), localize('files.readonlyIncludeDescription', 'Open matching files as read-only. Add writable exceptions below to allow editing specific files.')],

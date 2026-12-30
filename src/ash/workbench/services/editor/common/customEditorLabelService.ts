@@ -12,7 +12,7 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 import { isRemoteResource } from '../../../../platform/remote/common/remote.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import type { IResourceEditorInput } from '../../../common/editor.js';
-import { EditorCustomLabelsEnabledConfiguration, EditorCustomLabelsPatternsConfiguration } from './editorConfiguration.js';
+import { EditorCustomLabelsEnabledConfiguration, EditorCustomLabelsPatternsConfiguration } from '../../../common/configuration.js';
 
 export const ICustomEditorLabelService = createServiceIdentifier<ICustomEditorLabelService>('customEditorLabelService');
 

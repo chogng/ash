@@ -8,17 +8,16 @@ import { isEditorPaneWithViewState } from '../../../workbench/browser/parts/edit
 import { DockedEditorInput } from '../../../workbench/browser/parts/editor/dockedEditorInput.js';
 import { TextEditorSelectionSource } from '../../../platform/editor/common/editor.js';
 import { onUnexpectedError } from '../../../base/common/errors.js';
-import { EditorCloseEmptyGroupsConfiguration } from '../../../workbench/services/editor/common/editorConfiguration.js';
+import { EditorCloseEmptyGroupsConfiguration } from '../../../workbench/common/configuration.js';
 import { Emitter } from '../../../base/common/event.js';
 import { DisposableStore, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { isRecord } from '../../../base/common/types.js';
 import { EditorParts as WorkbenchEditorParts } from '../../../workbench/browser/parts/editor/editorParts.js';
-import { IEditorPart, EditorPart, type IEditorPartOptions } from '../../../workbench/browser/parts/editor/editorPart.js';
+import { IEditorPart, EditorPart, type IEditorPartOptions, type IEditorPartStateOptions, type IEditorPartUIState, type EditorPartStateTarget } from '../../../workbench/browser/parts/editor/editorPart.js';
 import type { IEditorGroupView } from '../../../workbench/browser/parts/editor/editor.js';
 import type { IResourceEditorInput, IEditorPane } from '../../../workbench/common/editor.js';
 import { findGroup, type IEditorGroupScope } from '../../../workbench/services/editor/common/editorGroupFinder.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../workbench/services/editor/common/editorService.js';
-import { type ApplyEditorWorkingSetOptions, type EditorWorkingSet, type EditorWorkingSetTarget } from '../../../workbench/services/editor/common/editorWorkingSet.js';
 import { WorkbenchEditorToolsAvailable } from '../../../workbench/common/contextkeys.js';
 import { EmptyFileEditorInput } from '../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
@@ -59,7 +58,7 @@ export class EditorParts extends WorkbenchEditorParts {
 		this._register(resources);
 		this._register(this.onDidChangeEditors(event => {
 			if (event.kind !== 'groupChanged' || event.event.kind !== 'editorClosed' || main.hasProductPage
-				|| (event.event.reason !== 'close' && event.event.reason !== 'move') || main.isPage(event.event.editor.input)) return;
+				|| (event.event.reason !== 'close' && event.event.reason !== 'move') || main.isPage(event.event.editor)) return;
 			const group = main.groups.find(candidate => candidate.id === event.groupId);
 			if (!group || group.inputs.some(input => main.isDocument(input))) return;
 			if (main.groups.length === 1) {
@@ -117,7 +116,7 @@ export class EditorParts extends WorkbenchEditorParts {
 		return this.groupScope().activeGroup;
 	}
 
-	public mergeWorkingSets(first: EditorWorkingSet, second: EditorWorkingSet): EditorWorkingSet {
+	public mergeWorkingSets(first: IEditorPartUIState, second: IEditorPartUIState): IEditorPartUIState {
 		const all = [...first.groups, ...second.groups];
 		return { id: first.id, activeGroupIndex: first.activeGroupIndex, groups: all.map((group, i) => ({ ...group, id: i + 1, size: 1 / all.length })) };
 	}
@@ -313,11 +312,11 @@ export class EditorParts extends WorkbenchEditorParts {
 		if (focused && next) next.focus();
 	}
 
-	public override saveWorkingSet(id: string, excludedGroups?: readonly number[]): EditorWorkingSet {
+	public override createState(id: string, excludedGroups?: readonly number[]): IEditorPartUIState {
 		return this.mainPart.saveDocuments(id, excludedGroups);
 	}
 
-	public override applyWorkingSet(saved: EditorWorkingSetTarget, options?: ApplyEditorWorkingSetOptions): Promise<void> {
-		return this.mainPart.applyWorkingSet(saved, options);
+	public override applyState(saved: EditorPartStateTarget, options?: IEditorPartStateOptions): Promise<void> {
+		return this.mainPart.applyState(saved, options);
 	}
 }

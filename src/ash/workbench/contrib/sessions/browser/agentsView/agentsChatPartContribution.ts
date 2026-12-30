@@ -8,7 +8,7 @@ import { registerEditorPane } from '../../../../browser/editor.js';
 import { EditorPaneMatch } from '../../../../browser/parts/editor/editorPane.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../common/contributions.js';
 import { ViewContainerLocation, ViewsRegistry } from '../../../../common/views.js';
-import { EditorInputSerializers } from '../../../../services/editor/common/editorInputSerializer.js';
+import { editorFactoryRegistry } from '../../../../common/editor.js';
 import { IViewsService } from '../../../../services/views/common/viewsService.js';
 import { ChatEditor } from '../../../chat/browser/widgetHosts/editor/chatEditor.js';
 import { ChatEditorInput, ChatEditorInputSerializer } from '../../../chat/browser/widgetHosts/editor/chatEditorInput.js';
@@ -41,7 +41,7 @@ export function registerAgentsChatPart(): void {
 		ctorDescriptor: new SyncDescriptor(SessionChatViewPane),
 	}]);
 
-	EditorInputSerializers.registerStatic(new ChatEditorInputSerializer());
+	editorFactoryRegistry.registerStaticEditorSerializer(new ChatEditorInputSerializer());
 	registerEditorPane({
 		id: ChatEditorInput.EditorID,
 		name: localize({ bundle: 'ash.views', key: 'chat' }, 'Chat'),

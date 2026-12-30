@@ -347,8 +347,8 @@ test('Working set restoration drops retired Language Models tabs', async () => {
 	const { services, root } = setup(resources);
 	const registry = resources.add(new EditorPaneRegistry());
 	const part = resources.add(services.createInstance(EditorPart, root, { registry }));
-	const workingSet = part.saveWorkingSet('legacy-models');
-	await part.applyWorkingSet({
+	const workingSet = part.createState('legacy-models');
+	await part.applyState({
 		...workingSet,
 		groups: workingSet.groups.map((group, index) => index === 0 ? {
 			...group,
@@ -357,7 +357,7 @@ test('Working set restoration drops retired Language Models tabs', async () => {
 		} : group),
 	});
 	assert.equal(part.activeInput, undefined);
-	assert.deepEqual(part.saveWorkingSet('current').groups.flatMap(group => group.editors), []);
+	assert.deepEqual(part.createState('current').groups.flatMap(group => group.editors), []);
 });
 
 test('A hidden or disposed catalog ignores pending results and no longer observes model changes', async () => {

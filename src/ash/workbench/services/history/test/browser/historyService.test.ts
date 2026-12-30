@@ -12,13 +12,12 @@ import { EditorPane, EditorPaneMatch } from '../../../../browser/parts/editor/ed
 import { EditorPaneRegistry } from '../../../../browser/editor.js';
 import { EditorPart, IEditorPart } from '../../../../browser/parts/editor/editorPart.js';
 import '../../../../browser/parts/editor/editorActions.js';
-import type { IResourceEditorInput } from '../../../../common/editor.js';
+import { type IResourceEditorInput, editorFactoryRegistry } from '../../../../common/editor.js';
 import { createTestEditorServices, registerTestComponentServices } from '../../../../test/common/testEditorServices.js';
 import { CommandService } from '../../../commands/common/commandService.js';
 import { HistoryService } from '../../browser/historyService.js';
 import { IHistoryService } from '../../common/history.js';
 import { EditorInput } from '../../../../common/editor/editorInput.js';
-import { EditorInputSerializers } from '../../../editor/common/editorInputSerializer.js';
 
 class HistoryFixture extends Disposable {
 	readonly services = this._register(registerTestComponentServices(createTestEditorServices(undefined, undefined, browserEnvironment.window.document)));
@@ -300,7 +299,7 @@ test('reopen recreates a disposed live input from its close-time snapshot', asyn
 		title = 'Initial page';
 		getName(): string { this.assertNotDisposed(); return this.title; }
 	}
-	using serializer = EditorInputSerializers.register({
+	using serializer = editorFactoryRegistry.registerEditorSerializer({
 		typeId: 'ash.test.history.live',
 		canSerialize: input => input instanceof LiveInput,
 		serialize: input => ({ title: (input as LiveInput).getName() }),

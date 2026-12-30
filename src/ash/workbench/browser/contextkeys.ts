@@ -6,7 +6,7 @@ import type { IWorkbenchEnvironmentService } from '../services/environment/commo
 import { type IWorkspaceContextService, workbenchStateToString } from '../../platform/workspace/common/workspace.js';
 import { ActiveEditorGroupEmptyContext, ActiveEditorGroupIndexContext, ActiveEditorGroupLastContext, AuxiliaryBarMaximizedContext, AuxiliaryBarVisibleContext, BrowserLocalFolderSupportContext, DirtyWorkingCopiesContext, EditorAreaVisibleContext, EditorsVisibleContext, MultipleEditorGroupsContext, OpenFolderWorkspaceSupportContext, PanelMaximizedContext, PanelVisibleContext, PanelPositionContext, SideBarVisibleContext, WorkbenchStateContext, WorkspaceFolderCountContext } from '../common/contextkeys.js';
 import { ChatPartVisibleContext, EditorAreaHiddenByChatContext } from '../common/contextkeys.js';
-import type { IEditorGroupsService } from '../services/editor/common/editorGroupsService.js';
+import type { IEditorGroupsView } from '../services/editor/common/editorGroupsService.js';
 import type { IEditorService } from '../services/editor/common/editorService.js';
 import { positionToString, type IWorkbenchLayoutService, type WorkbenchPartId } from '../services/layout/browser/layoutService.js';
 import type { IWorkingCopyService } from '../services/workingCopy/common/workingCopyService.js';
@@ -16,7 +16,7 @@ export class WorkbenchContextKeysHandler extends Disposable {
 	constructor(
 		private readonly contextKeyService: IContextKeyService,
 		private readonly workspaceContextService: IWorkspaceContextService,
-		private readonly editorGroupsService: IEditorGroupsService,
+		private readonly editorGroupsService: IEditorGroupsView,
 		private readonly editorService: IEditorService,
 		private readonly layoutService: IWorkbenchLayoutService,
 		private readonly workingCopyService: IWorkingCopyService,
@@ -117,7 +117,7 @@ export class WorkbenchContextKeysHandler extends Disposable {
 
 /** Shares window editor bindings with Sessions without requiring its layout to be Workbench layout. */
 export class WorkbenchEditorContextKeysHandler extends Disposable {
-	constructor(contextKeyService: IContextKeyService, editorGroupsService: IEditorGroupsService, editorService: IEditorService) {
+	constructor(contextKeyService: IContextKeyService, editorGroupsService: IEditorGroupsView, editorService: IEditorService) {
 		super();
 		const keys = bufferContextKeyChanges(contextKeyService, () => ({
 			activeEditorGroupEmpty: ActiveEditorGroupEmptyContext.bindTo(contextKeyService),

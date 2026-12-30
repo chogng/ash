@@ -5,7 +5,6 @@ import '../../../editor/test/browser/testEditorDom.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { Registry } from '../../../platform/registry/common/platform.js';
 import { Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../platform/configuration/common/configurationRegistry.js';
-import { EditorCustomLabelsEnabledConfiguration, EditorCustomLabelsPatternsConfiguration, EditorShowIconsConfiguration, EditorLabelFormatConfiguration, EditorTabSizingConfiguration, EditorTabSizingFixedMinWidthConfiguration, EditorTabSizingFixedMaxWidthConfiguration } from '../../services/editor/common/editorConfiguration.js';
 import { createTestEditorServices } from '../common/testEditorServices.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
@@ -23,10 +22,20 @@ import type { EditorTabsDelegate } from '../../browser/parts/editor/editorTabsCo
 import { MultiEditorTabsControl } from '../../browser/parts/editor/multiEditorTabsControl.js';
 import { updateConnectedTabClipping } from '../../browser/parts/editor/connectedTabClipping.js';
 import { EditorTitleControl } from '../../browser/parts/editor/editorTitleControl.js';
-import { EditorTabsModeConfiguration, EditorTitleScrollbarPositionConfiguration } from '../../services/editor/common/editorConfiguration.js';
 import { BreadcrumbsEnabledConfiguration, BreadcrumbsFilePathConfiguration, BreadcrumbsSymbolPathConfiguration } from '../../browser/parts/editor/breadcrumbs.js';
 
-import { WorkbenchConfiguration } from '../../common/configuration.js';
+import {
+	WorkbenchConfiguration,
+	EditorCustomLabelsEnabledConfiguration,
+	EditorCustomLabelsPatternsConfiguration,
+	EditorShowIconsConfiguration,
+	EditorLabelFormatConfiguration,
+	EditorTabSizingConfiguration,
+	EditorTabSizingFixedMinWidthConfiguration,
+	EditorTabSizingFixedMaxWidthConfiguration,
+	EditorTabsModeConfiguration,
+	EditorTitleScrollbarPositionConfiguration,
+} from '../../common/configuration.js';
 import { EditorBreadcrumbsControl } from '../../browser/parts/editor/breadcrumbsControl.js';
 import { setNlsResolver, resetNlsResolver } from '../../../nls.js';
 import { productLanguagePackCatalogs } from '../../services/localization/common/localizationCatalogs.js';

@@ -8,17 +8,16 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
-import { WorkbenchConfiguration, type ModernUIEditorTabStyle } from '../../../common/configuration.js';
 import {
+	WorkbenchConfiguration,
+	type ModernUIEditorTabStyle,
 	EditorTabSizingConfiguration,
 	EditorTabSizingFixedMinWidthConfiguration,
 	EditorTabSizingFixedMaxWidthConfiguration,
 	EditorTitleScrollbarSizingConfiguration,
 	EditorTitleScrollbarVisibilityConfiguration,
-	type EditorTabSizing,
-	type EditorTitleScrollbarSizing,
-	type EditorTitleScrollbarVisibility,
-} from '../../../services/editor/common/editorConfiguration.js';
+} from '../../../common/configuration.js';
+import type { EditorTabSizing, EditorTitleScrollbarSizing, EditorTitleScrollbarVisibility } from '../../../common/editor.js';
 import { clearConnectedTabClipping, updateConnectedTabClipping } from './connectedTabClipping.js';
 import { CONNECTED_EDITOR_TABS_CLASS } from './editor.js';
 

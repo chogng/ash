@@ -1,11 +1,9 @@
-import type { EditorCloseDiscards, IResourceEditorInput, IEditorPane, IEditorIdentifier } from '../../../common/editor.js';
+import type { EditorCloseDiscards, IResourceEditorInput, IEditorPane, IEditorIdentifier, EditorTabsMode, GroupIdentifier, IEditorInstanceIdentifier, EditorInstanceId } from '../../../common/editor.js';
 import type { IDimension } from '../../../../base/browser/dom.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import type { IEditorGroup } from '../../../services/editor/common/editorGroupsService.js';
-import type { EditorTabsMode } from '../../../services/editor/common/editorConfiguration.js';
 import type { EditorOpenOptions } from '../../../services/editor/common/editorService.js';
-import type { EditorGroupId, EditorIdentifier, EditorInstanceId } from '../../../services/editor/common/editorState.js';
-import type { SerializedEditorViewState } from '../../../services/editor/common/editorWorkingSet.js';
+import type { ISerializedEditorViewState } from '../../../common/editor/editorGroupModel.js';
 import type { ISaveEditorsOptions } from '../../../services/editor/common/editorService.js';
 import type { MenuId } from '../../../../platform/actions/common/actions.js';
 import type { Event } from '../../../../base/common/event.js';
@@ -31,7 +29,7 @@ export interface IEditorGroupEmptyState extends IDisposable {
 
 export interface IEditorGroupEmptyStateContext {
 	readonly document: Document;
-	readonly groupId: EditorGroupId;
+	readonly groupId: GroupIdentifier;
 	readonly contextKeyService: IContextKeyService | undefined;
 	readonly contextMenuProvider: IContextMenuProvider;
 }
@@ -93,17 +91,17 @@ export interface IEditorGroupView extends IEditorGroup {
 	readonly minimumWidth: number;
 	readonly isOpening: boolean;
 	readonly activePane: IEditorPane | undefined;
-	readonly activeEditor: EditorIdentifier | undefined;
-	getEditorIdentifier(instanceId: EditorInstanceId): EditorIdentifier | undefined;
+	readonly activeEditor: IEditorInstanceIdentifier | undefined;
+	getEditorIdentifier(instanceId: EditorInstanceId): IEditorInstanceIdentifier | undefined;
 	saveEditor(input: IResourceEditorInput, options?: ISaveEditorsOptions): Promise<IResourceEditorInput | undefined>;
-	saveEditorViewState(input: IResourceEditorInput): SerializedEditorViewState | undefined;
-	restoreEditorViewState(input: IResourceEditorInput, state: SerializedEditorViewState | undefined): boolean;
+	saveEditorViewState(input: IResourceEditorInput): ISerializedEditorViewState | undefined;
+	restoreEditorViewState(input: IResourceEditorInput, state: ISerializedEditorViewState | undefined): boolean;
 	/** An open for a move rejects on failure even when it displays an error page. */
 	openEditor(input: IResourceEditorInput, options?: EditorOpenOptions, transferredInstanceId?: EditorInstanceId): Promise<IEditorPane>;
 	reopenEditorWith(input: IResourceEditorInput, preferredEditorId: string, preserveFocus?: boolean): Promise<IEditorPane | undefined>;
 	getEditorPane(input: IResourceEditorInput): IEditorPane | undefined;
 	activateEditor(input: IResourceEditorInput): IEditorPane;
-	confirmCloseEditor(input: IResourceEditorInput, closingGroups?: readonly EditorGroupId[], closingEditors?: readonly IEditorIdentifier[], discards?: EditorCloseDiscards): Promise<boolean>;
+	confirmCloseEditor(input: IResourceEditorInput, closingGroups?: readonly GroupIdentifier[], closingEditors?: readonly IEditorIdentifier[], discards?: EditorCloseDiscards): Promise<boolean>;
 	replaceEditor(input: IResourceEditorInput, replacement: IResourceEditorInput, beforeClose?: (pane: IEditorPane) => Promise<void>): Promise<void>;
 	moveEditorTo(input: IResourceEditorInput, target: IEditorGroupView, targetIndex: number): Promise<void>;
 	setContent(content: Element): Promise<boolean>;

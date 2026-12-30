@@ -108,7 +108,7 @@ services.registerInstance(IDialogService, { prompt: async () => { calls.push('sh
 services.registerInstance(IChatSessionNavigationService, { getConversations: () => [] } as unknown as IChatSessionNavigationService);
 services.registerInstance(IChatContextPickService, new ChatContextPickService());
 // This component fixture has one pane and no workspace file watchers.
-const editorChanges = resources.add(new Emitter<import('../../../../../../services/editor/common/editorState.js').EditorPartChangeEvent>());
+const editorChanges = resources.add(new Emitter<import('../../../../../../services/editor/common/editorGroupsService.js').IEditorPartChangeEvent>());
 services.registerInstance(IEditorPart, { groups: [], get activePane() { return editor; }, onDidChangeEditors: editorChanges.event } as unknown as IEditorPart);
 services.registerInstance(IEditorService, { get activeEditor() { return editor.input; } } as IEditorService);
 services.registerInstance(IExternalUriOpenerService, { _serviceBrand: undefined, registerExternalOpenerProvider: () => toDisposable(() => { }), getOpener: async () => undefined });

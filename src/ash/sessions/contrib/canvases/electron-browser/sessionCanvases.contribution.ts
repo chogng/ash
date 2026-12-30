@@ -7,7 +7,7 @@ import { SessionCanvasContextService, SessionCanvasRegistryService } from './ses
 import { ISessionCanvasRegistryService } from '../common/sessionCanvas.js';
 import { NewCanvasSessionAction, registerSessionCanvasActions } from './sessionCanvasActions.js';
 import { registerAction2 } from '../../../../platform/actions/common/actions.js';
-import { EditorInputSerializers } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
+import { editorFactoryRegistry } from '../../../../workbench/common/editor.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
@@ -32,7 +32,7 @@ registerWorkbenchContribution('sessions.contrib.canvases', WorkbenchPhase.BlockR
 	}));
 	resources.add(accessor.get(IInstantiationService).createInstance(PinnedCanvasPageContribution));
 	resources.add(registerPinnedCanvasSidebar(accessor.get(IPinnedCanvasService), accessor.get(INotificationService)));
-	resources.add(EditorInputSerializers.register(accessor.get(IInstantiationService).createInstance(SessionCanvasSerializer)));
+	resources.add(editorFactoryRegistry.registerEditorSerializer(accessor.get(IInstantiationService).createInstance(SessionCanvasSerializer)));
 	resources.add(registerCanvasContextPicker(accessor));
 	resources.add(registerSessionCanvasActions(canvases, accessor.get(ISessionCanvasRegistryService), accessor.get(ICanvasContextService)));
 	return resources;

@@ -2,8 +2,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { DockedEditorInput } from '../../../browser/parts/editor/dockedEditorInput.js';
-import type { IResourceEditorInput } from '../../../common/editor.js';
-import { requireRecord, type EditorInputSerializer } from '../../../services/editor/common/editorInputSerializer.js';
+import { type IResourceEditorInput, requireRecord, type IEditorSerializer } from '../../../common/editor.js';
 
 export class EmptyFileEditorInput extends DockedEditorInput {
 	static readonly ID = 'sessions.editorInput.files';
@@ -18,7 +17,7 @@ export class EmptyFileEditorInput extends DockedEditorInput {
 }
 
 /** The active session supplies the workspace when the editor is restored. */
-export class EmptyFileEditorSerializer implements EditorInputSerializer {
+export class EmptyFileEditorSerializer implements IEditorSerializer {
 	readonly typeId = EmptyFileEditorInput.ID;
 
 	canSerialize(input: IResourceEditorInput): boolean { return input instanceof EmptyFileEditorInput; }

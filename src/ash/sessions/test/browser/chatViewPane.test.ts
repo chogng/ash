@@ -50,7 +50,7 @@ import { ChatEditor } from '../../../workbench/contrib/chat/browser/widgetHosts/
 import { ChatEditorInput } from '../../../workbench/contrib/chat/browser/widgetHosts/editor/chatEditorInput.js';
 import { DraggedEditorIdentifier } from '../../../workbench/browser/parts/editor/editorTabDragAndDrop.js';
 import { LocalSelectionTransfer } from '../../../platform/dnd/browser/dnd.js';
-import { EditorInputSerializers } from '../../../workbench/services/editor/common/editorInputSerializer.js';
+import { editorFactoryRegistry } from '../../../workbench/common/editor.js';
 import { emptyEditorGroupsService } from '../../../workbench/test/common/testWorkbenchContextKeys.js';
 import { IWorkspaceContextService } from '../../../platform/workspace/common/workspace.js';
 import { ISearchService } from '../../../workbench/services/search/common/search.js';
@@ -7225,7 +7225,7 @@ for (const locale of ['en', 'zh-CN']) test(`Independent Chat editor tabs retain 
 		assert.equal(chatPane.hidden, true);
 		editor.setVisible(true);
 		assert.equal(chatPane.hidden, false);
-		const restored = EditorInputSerializers.deserialize(EditorInputSerializers.serialize(editorInput));
+		const restored = editorFactoryRegistry.deserialize(editorFactoryRegistry.serialize(editorInput));
 		assert.ok(restored instanceof ChatEditorInput);
 		assert.equal(restored.paneId, 'session:session-1');
 		assert.equal(restored.getName(), editorInput.getName());
@@ -7421,8 +7421,8 @@ for (const locale of ['en', 'zh-CN']) test(`Chat editor borrows one composer and
 		dom.window.document.body.append(host);
 		using editor = inputServices.createInstance(ChatEditor);
 		editor.create(host);
-		const savedInput = EditorInputSerializers.serialize(new ChatEditorInput());
-		await editor.setInput(EditorInputSerializers.deserialize(savedInput), new AbortController().signal);
+		const savedInput = editorFactoryRegistry.serialize(new ChatEditorInput());
+		await editor.setInput(editorFactoryRegistry.deserialize(savedInput), new AbortController().signal);
 		editor.setVisible(true);
 		editor.layout(new Dimension(900, 600));
 		editor.focus();

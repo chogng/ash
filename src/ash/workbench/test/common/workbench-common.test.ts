@@ -34,8 +34,7 @@ import {
 	WorkbenchContributionsRegistry,
 	WorkbenchPhase,
 } from '../../../workbench/common/contributions.js';
-import { WorkbenchConfiguration } from '../../../workbench/common/configuration.js';
-import { EditorTabSizingConfiguration, EditorTabSizingFixedMinWidthConfiguration, EditorTabSizingFixedMaxWidthConfiguration } from '../../services/editor/common/editorConfiguration.js';
+import { WorkbenchConfiguration, EditorTabSizingConfiguration, EditorTabSizingFixedMinWidthConfiguration, EditorTabSizingFixedMaxWidthConfiguration } from '../../common/configuration.js';
 
 const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 import { DialogsModel } from '../../../workbench/common/dialogs.js';

@@ -10,7 +10,7 @@ import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { IsSessionsWindowContext } from '../../../common/contextkeys.js';
-import { EditorOpenSideBySideDirectionConfiguration } from '../../../services/editor/common/editorConfiguration.js';
+import { EditorOpenSideBySideDirectionConfiguration } from '../../../common/configuration.js';
 import type { EditorGroupView } from './editorGroupView.js';
 import { editorTabPointerDrag, isEditorTabCopyRequested, type EditorGroupDropAction, type EditorGroupDropOperation, type IEditorTabDragAndDrop } from './editorTabDragAndDrop.js';
 

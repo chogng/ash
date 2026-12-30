@@ -155,8 +155,8 @@ test('opening Files creates one tab and reuses its owned AuxiliaryBarPart', asyn
 	editor.setGroupVisible(group.id, false);
 	editor.setGroupVisible(group.id, true);
 	assert.equal(auxiliary.domNode.hidden, false);
-	const saved = editor.saveWorkingSet('legacy-files');
-	await editor.applyWorkingSet({
+	const saved = editor.createState('legacy-files');
+	await editor.applyState({
 		...saved, groups: saved.groups.map(group => ({
 			...group, activeEditorIndex: 1,
 			editors: [
@@ -1272,12 +1272,12 @@ test('Sessions starts with one group and restores legacy string identities as nu
 	using editor = registerTestComponentServices(services).createInstance(MainEditorPart, browserEnvironment.window.document.body, {});
 
 	assert.equal(editor.groups.length, 1);
-	await editor.applyWorkingSet({ id: 'legacy', activeGroupIndex: 1, groups: [1, 2].map(id => ({ id: 'editor-group-' + id, editors: [], activeEditorIndex: -1, size: 0.5 })) } as unknown as import('../../../workbench/services/editor/common/editorWorkingSet.js').EditorWorkingSet);
+	await editor.applyState({ id: 'legacy', activeGroupIndex: 1, groups: [1, 2].map(id => ({ id: 'editor-group-' + id, editors: [], activeEditorIndex: -1, size: 0.5 })) } as unknown as import('../../../workbench/browser/parts/editor/editorPart.js').IEditorPartUIState);
 
 	assert.equal(editor.groups.length, 2);
 	assert.ok(editor.groups.every(group => typeof group.id === 'number'));
 	assert.equal(new Set(editor.groups.map(group => group.id)).size, 2);
-	await editor.applyWorkingSet('empty');
+	await editor.applyState('empty');
 	assert.equal(editor.groups.length, 1);
 	assert.equal(editor.activeGroup, editor.groups[0]);
 });
@@ -1406,20 +1406,20 @@ test('session working sets rebuild clean files and preserve live browser geometr
 	const file = { resource: URI.file('/fixture/a.txt') };
 	await editor.openEditor(file, { pinned: true });
 	const first = editor.activeGroup;
-	const savedA = editor.saveWorkingSet('session:a');
-	await editor.applyWorkingSet('empty', { preserveFocus: true });
+	const savedA = editor.createState('session:a');
+	await editor.applyState('empty', { preserveFocus: true });
 	await editor.openEditor({ resource: URI.parse('ash-browser:/fixture/b') }, { pinned: true });
 	const second = editor.activeGroup, secondPane = second.activePane;
-	const savedB = editor.saveWorkingSet('session:b');
-	await editor.applyWorkingSet(savedA, { preserveFocus: true });
+	const savedB = editor.createState('session:b');
+	await editor.applyState(savedA, { preserveFocus: true });
 
 	assert.equal(editor.activeGroup, first);
 	assert.equal(editor.activeGroup, second);
 	assert.equal(editor.activeGroup.activeInput?.resource.path, file.resource.path);
-	await editor.applyWorkingSet(savedB, { preserveFocus: true });
+	await editor.applyState(savedB, { preserveFocus: true });
 	editor.setDocumentGroupsVisible(false);
 	assert.equal(editor.groups[0]!.activeInput, undefined);
-	const hiddenSnapshot = editor.saveWorkingSet('session:b');
+	const hiddenSnapshot = editor.createState('session:b');
 	assert.deepEqual(hiddenSnapshot.layout, savedB.layout);
 	assert.deepEqual(hiddenSnapshot.groups.map(group => group.size), savedB.groups.map(group => group.size));
 	editor.setDocumentGroupsVisible(true);

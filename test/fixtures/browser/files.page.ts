@@ -15,9 +15,8 @@ import { InstantiationService } from '../../../src/ash/platform/instantiation/co
 import { IFileService } from '../../../src/ash/platform/files/common/files.js';
 import { FileService } from '../../../src/ash/platform/files/common/fileService.js';
 import { BinaryResourceDiffEditor } from '../../../src/ash/workbench/browser/parts/editor/binaryDiffEditor.js';
-import { EditorResourceAccessor, SideBySideEditor } from '../../../src/ash/workbench/common/editor.js';
+import { EditorResourceAccessor, SideBySideEditor, editorFactoryRegistry } from '../../../src/ash/workbench/common/editor.js';
 import { createBinaryDiffEditorInput } from '../../../src/ash/workbench/common/editor/diffEditorInput.js';
-import { EditorInputSerializers } from '../../../src/ash/workbench/services/editor/common/editorInputSerializer.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
 import { Schemas } from '../../../src/ash/base/common/network.js';
 import { IndexedDBFileSystemProvider } from '../../../src/ash/platform/files/browser/indexedDBFileSystemProvider.js';
@@ -417,9 +416,9 @@ const integration = {
 			await files.writeFile(before, new Uint8Array([0x48, 0x69]), { create: true, overwrite: false });
 			await files.writeFile(after, new Uint8Array([0x48, 0x69, 0x00, 0xff]), { create: true, overwrite: false });
 			const input = createBinaryDiffEditorInput({ resource: before }, { resource: after }, 'Review bytes');
-			localStorage.setItem('binary-comparison', JSON.stringify(EditorInputSerializers.serialize(input)));
+			localStorage.setItem('binary-comparison', JSON.stringify(editorFactoryRegistry.serialize(input)));
 		}
-		const input = EditorInputSerializers.deserialize(JSON.parse(localStorage.getItem('binary-comparison')!));
+		const input = editorFactoryRegistry.deserialize(JSON.parse(localStorage.getItem('binary-comparison')!));
 		const services = binaryResources.add(new InstantiationService());
 		services.registerSingleton(IFileService, () => createTestFileService(files));
 		registerTestComponentServices(services);
@@ -447,7 +446,7 @@ const integration = {
 		originalName = 'Before';
 		const original = { resource: originalResource, get label() { return originalName; }, onDidChangeLabel: comparisonChanges.event };
 		const input = restored
-			? binaryResources.add(EditorInputSerializers.deserialize(JSON.parse(localStorage.getItem('comparison-groups')!)) as ReturnType<typeof createBinaryDiffEditorInput>)
+			? binaryResources.add(editorFactoryRegistry.deserialize(JSON.parse(localStorage.getItem('comparison-groups')!)) as ReturnType<typeof createBinaryDiffEditorInput>)
 			: binaryResources.add(createBinaryDiffEditorInput(original, { resource: modifiedResource, label: 'After' }));
 		if (!restored) {
 			await files.writeFile(originalResource, new Uint8Array([0x48, 0x69]), { create: true, overwrite: false });
@@ -477,7 +476,7 @@ const integration = {
 		await group.closeEditor(group.activeInput!);
 	},
 	async saveAndCloseComparisons(): Promise<boolean> {
-		localStorage.setItem('comparison-groups', JSON.stringify(EditorInputSerializers.serialize(comparisonGroups!.activeInput!)));
+		localStorage.setItem('comparison-groups', JSON.stringify(editorFactoryRegistry.serialize(comparisonGroups!.activeInput!)));
 		await comparisonGroups!.closeAllEditors();
 		return comparisonChanges!.hasListeners();
 	},

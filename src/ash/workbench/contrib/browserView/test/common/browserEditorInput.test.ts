@@ -18,7 +18,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/tes
 import { IBrowserViewService, BrowserViewStorageScope, type BrowserViewEvent, type IBrowserViewInfo, type IBrowserViewService as BrowserService } from '../../../../../platform/browserView/common/browserView.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
-import { EditorInputSerializerRegistry } from '../../../../services/editor/common/editorInputSerializer.js';
+import { EditorFactoryRegistry } from '../../../../common/editor.js';
 import { BrowserEditorInput, BrowserEditorSerializer, type IBrowserEditorInputData } from '../../common/browserEditorInput.js';
 import { IBrowserViewWorkbenchService, type IBrowserViewModel } from '../../common/browserView.js';
 import { BrowserViewUri } from '../../../../../platform/browserView/common/browserViewUri.js';
@@ -100,8 +100,8 @@ suite('Browser editor page model and restoration', () => {
 		f.info = { ...f.info, owner: { type: 'agent', sessionId: 'agent-thread' }, session: { scope: BrowserViewStorageScope.Agent, affinity: 'agent-thread' } };
 		const input = f.input(data);
 		await input.resolve();
-		const registry = new EditorInputSerializerRegistry();
-		using registration = registry.register(f.instantiation.createInstance(BrowserEditorSerializer));
+		const registry = new EditorFactoryRegistry();
+		using registration = registry.registerEditorSerializer(f.instantiation.createInstance(BrowserEditorSerializer));
 		const serialized = registry.serialize(input);
 		const restored = registry.deserialize(serialized);
 		assert.deepEqual(serialized, { typeId: 'workbench.editorInput.browser', value: { ...data, title: 'Live page', session: { scope: BrowserViewStorageScope.Ephemeral } } });

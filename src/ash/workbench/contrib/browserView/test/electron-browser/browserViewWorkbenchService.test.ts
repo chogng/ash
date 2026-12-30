@@ -19,7 +19,6 @@ import { createProviderRemoteWorkspaceUri } from '../../../../../platform/remote
 import { DialogService } from '../../../../services/dialogs/common/dialogService.js';
 import type { IResourceEditorInput } from '../../../../common/editor.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
-import type { EditorPartChangeEvent } from '../../../../services/editor/common/editorState.js';
 import { BrowserViewWorkbenchService } from '../../electron-browser/browserViewWorkbenchService.js';
 import { ITelemetryService } from '../../../../../platform/telemetry/common/telemetry.js';
 import { NullTelemetryServiceShape } from '../../../../../platform/telemetry/common/telemetryUtils.js';
@@ -37,7 +36,7 @@ import { CONTEXT_BROWSER_DEVTOOLS_OPEN } from '../../electron-browser/features/b
 import { ChatContextKeys } from '../../../chat/common/actions/chatContextKeys.js';
 import { DialogResult, DialogSeverity, IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../nls.js';
-import { IEditorGroupsService, type IEditorGroup } from '../../../../services/editor/common/editorGroupsService.js';
+import { IEditorGroupsService, type IEditorGroup, type IEditorPartChangeEvent } from '../../../../services/editor/common/editorGroupsService.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { URI } from '../../../../../base/common/uri.js';
 
@@ -532,7 +531,7 @@ suite('Browser Workbench page lifecycle', () => {
 function fixture() {
 	const resources = new DisposableStore();
 	const events = resources.add(new Emitter<BrowserViewEvent>());
-	const editorEvents = resources.add(new Emitter<EditorPartChangeEvent>());
+	const editorEvents = resources.add(new Emitter<IEditorPartChangeEvent>());
 	const f = {
 		trusted: true, trustUnavailable: false, remote: undefined as string | undefined, state: WorkbenchState.FOLDER, active: undefined as IResourceEditorInput | undefined,
 		hosts: [] as IAgentHostConnectionInfo[],

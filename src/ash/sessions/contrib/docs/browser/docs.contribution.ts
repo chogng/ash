@@ -143,7 +143,7 @@ CommandsRegistry.register(OPEN_DOCS_ARTIFACT_COMMAND_ID, (accessor, value, label
 	if (draft) return createDocsOpener(accessor)(draft, { label: basename(draft) });
 	// Other card targets must still belong to a retained document editor.
 	const generated = accessor.get(IArtifactCatalogService);
-	const input = accessor.get(IEditorPart).groups.flatMap(group => group.editors.map(editor => editor.input)).find(input =>
+	const input = accessor.get(IEditorPart).groups.flatMap(group => group.editors.map(({ editor }) => editor)).find(input =>
 		input.resource.toString() === value && isRetainedDocsInput(input, generated, accessor.get(IDocsService)));
 	if (!input) { throw new TypeError(localize('sessions.artifacts.unavailableDocument', 'This document is no longer open.')); }
 	return createDocsOpener(accessor)(input.resource, { label: input.label });

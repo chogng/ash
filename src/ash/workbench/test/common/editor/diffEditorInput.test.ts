@@ -3,9 +3,8 @@ import { suite, test } from 'mocha';
 import { URI } from '../../../../base/common/uri.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { createSshRemoteWorkspaceUri } from '../../../../platform/remote/common/remote.js';
-import { EditorResourceAccessor, SideBySideEditor, isResourceDiffEditorInput } from '../../../common/editor.js';
+import { EditorResourceAccessor, SideBySideEditor, isResourceDiffEditorInput, editorFactoryRegistry } from '../../../common/editor.js';
 import { createBinaryDiffEditorInput, createDiffEditorInput, isBinaryDiffEditorInput, isDiffEditorInput } from '../../../common/editor/diffEditorInput.js';
-import { EditorInputSerializers } from '../../../services/editor/common/editorInputSerializer.js';
 
 suite('Comparison editor inputs', () => {
 	for (const [kind, createInput, matches] of [
@@ -41,10 +40,10 @@ suite('Comparison editor inputs', () => {
 				{ resource: URI.file('/project/after.bin'), label: 'After', readOnly: true },
 				'Review bytes',
 			);
-			const serialized = EditorInputSerializers.serialize(input);
-			const restored = EditorInputSerializers.deserialize(JSON.parse(JSON.stringify(serialized)));
+			const serialized = editorFactoryRegistry.serialize(input);
+			const restored = editorFactoryRegistry.deserialize(JSON.parse(JSON.stringify(serialized)));
 			assert.ok(matches(restored));
-			assert.deepEqual(EditorInputSerializers.serialize(restored), serialized);
+			assert.deepEqual(editorFactoryRegistry.serialize(restored), serialized);
 			assert.deepEqual(EditorResourceAccessor.getOriginalUri(restored, { supportSideBySide: SideBySideEditor.BOTH }), {
 				primary: input.modified.resource,
 				secondary: input.original.resource,
@@ -59,7 +58,7 @@ suite('Comparison editor inputs', () => {
 			{ resource: URI.parse('git-change:/unstaged/TODO.md?side=original'), preferredResource },
 			{ resource: snapshot, preferredResource, initialText: '# Heading', readOnly: true },
 		);
-		const restored = EditorInputSerializers.deserialize(JSON.parse(JSON.stringify(EditorInputSerializers.serialize(comparison))));
+		const restored = editorFactoryRegistry.deserialize(JSON.parse(JSON.stringify(editorFactoryRegistry.serialize(comparison))));
 		assert.equal(EditorResourceAccessor.getOriginalUri(restored, { supportSideBySide: SideBySideEditor.PRIMARY })?.toString(), preferredResource.toString());
 		assert.ok(isResourceDiffEditorInput(restored));
 		assert.equal(restored.modified.resource.toString(), snapshot.toString());

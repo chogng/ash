@@ -2,7 +2,7 @@ import './canvases.contribution.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { registerSingleton, InstantiationType } from '../../../../platform/instantiation/common/extensions.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../common/contributions.js';
-import { EditorInputSerializers, UnknownEditorInputSerializerError } from '../../../services/editor/common/editorInputSerializer.js';
+import { editorFactoryRegistry, UnknownEditorInputSerializerError } from '../../../common/editor.js';
 import { registerCanvasContextPicker } from '../browser/canvasContextPicker.js';
 import { registerEditorCanvasActions } from '../browser/editorCanvasActions.js';
 import { CanvasInput, ICanvasContextService, ICanvasService } from '../common/canvas.js';
@@ -15,7 +15,7 @@ registerWorkbenchContribution('workbench.contrib.editorCanvasActions', Workbench
 	const canvases = accessor.get(ICanvasService);
 	resources.add(registerCanvasContextPicker(accessor));
 	resources.add(registerEditorCanvasActions(accessor));
-	resources.add(EditorInputSerializers.register({
+	resources.add(editorFactoryRegistry.registerEditorSerializer({
 		typeId: CanvasInput.ID,
 		canSerialize: input => input instanceof CanvasInput,
 		serialize: input => (input as CanvasInput).serializationId,

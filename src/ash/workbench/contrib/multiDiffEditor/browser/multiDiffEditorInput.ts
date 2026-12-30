@@ -1,13 +1,12 @@
 import type { DiffSnapshotAlignment } from '../../../../editor/common/diff/documentDiffProvider.js';
-import type { IResourceEditorInput } from '../../../common/editor.js';
+import { type IResourceEditorInput, editorFactoryRegistry, requireRecord, requireSerializedEditorInput, requireString } from '../../../common/editor.js';
 import { URI } from '../../../../base/common/uri.js';
 import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
-import { EditorInputSerializers, requireRecord, requireSerializedEditorInput, requireString } from '../../../services/editor/common/editorInputSerializer.js';
 
 export const MULTI_DIFF_EDITOR_ID = 'stanza.editor.multiDiff';
 export const MULTI_DIFF_EDITOR_CONTENT_TYPE = 'application/vnd.stanza.editor-multi-diff';
 
-EditorInputSerializers.registerStatic({
+editorFactoryRegistry.registerStaticEditorSerializer({
 	typeId: 'workbench.editorInput.multiDiff',
 	canSerialize: isMultiDiffEditorInput,
 	serialize: (input, registry) => {

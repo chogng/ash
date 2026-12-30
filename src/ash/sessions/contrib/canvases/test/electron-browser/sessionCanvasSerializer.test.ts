@@ -12,7 +12,7 @@ import { IStorageService } from '../../../../../platform/storage/common/storage.
 import { EditorPaneRegistry } from '../../../../../workbench/browser/editor.js';
 import { EditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
 import { EditorPane, EditorPaneMatch } from '../../../../../workbench/browser/parts/editor/editorPane.js';
-import { EditorInputSerializerRegistry } from '../../../../../workbench/services/editor/common/editorInputSerializer.js';
+import { EditorFactoryRegistry } from '../../../../../workbench/common/editor.js';
 import { createTestEditorServices } from '../../../../../workbench/test/common/testEditorServices.js';
 
 suite('Session Canvas persistence', () => {
@@ -53,35 +53,35 @@ suite('Session Canvas persistence', () => {
 				create: () => new WorkingSetTestPane(id, services.get(IThemeService), services.get(IStorageService)),
 			}));
 		}
-		const serializers = new EditorInputSerializerRegistry();
+		const serializers = new EditorFactoryRegistry();
 		using part = services.createInstance(EditorPart, document.createElement('div'), { registry: panes, inputSerializers: serializers });
 		part.layout({ width: 900, height: 600 });
 		const resource = URI.parse('agent-host-canvas:/board');
 		using canvas = new CanvasInput({
 			providerId: 'local-agent-host', session: URI.parse('ash-session:/a'), chat: URI.parse('ash-thread:/a'), canvas: resource,
 		}, { resource, instanceId: 'board', title: 'Board', source: URI.parse('https://example.test/board') }, part);
-		using serializer = serializers.register(new SessionCanvasSerializer({
+		using serializer = serializers.registerEditorSerializer(new SessionCanvasSerializer({
 			restoreCanvasInput: id => id === canvas.serializationId ? canvas : undefined,
 		} as ICanvasService));
 		const fileA = { resource: URI.file('/a.txt') };
 		const fileB = { resource: URI.file('/b.txt') };
 		await part.openEditor(fileB, { pinned: true });
-		const savedB = part.saveWorkingSet('b');
-		await part.applyWorkingSet('empty');
+		const savedB = part.createState('b');
+		await part.applyState('empty');
 		await part.openEditor(fileA, { pinned: true });
 		await part.openEditor(canvas, { pinned: true });
-		const savedA = part.saveWorkingSet('a');
+		const savedA = part.createState('a');
 
-		await part.applyWorkingSet(savedB, { preserveFocus: true });
+		await part.applyState(savedB, { preserveFocus: true });
 		assert.deepEqual(part.activeGroup.inputs.map(input => input.resource.path), [fileB.resource.path]);
-		await part.applyWorkingSet(savedA, { preserveFocus: true });
+		await part.applyState(savedA, { preserveFocus: true });
 		assert.deepEqual(part.activeGroup.inputs.map(input => input.resource.path), [fileA.resource.path, canvas.resource.path]);
 		assert.equal(part.activeInput, canvas, 'Restoration must reuse the live input');
 
 		await part.closeEditor(canvas);
-		const dismissedA = part.saveWorkingSet('a');
-		await part.applyWorkingSet(savedB, { preserveFocus: true });
-		await part.applyWorkingSet(dismissedA, { preserveFocus: true });
+		const dismissedA = part.createState('a');
+		await part.applyState(savedB, { preserveFocus: true });
+		await part.applyState(dismissedA, { preserveFocus: true });
 		assert.deepEqual(part.activeGroup.inputs.map(input => input.resource.path), [fileA.resource.path]);
 	});
 });

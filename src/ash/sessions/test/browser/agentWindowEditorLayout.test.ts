@@ -2,7 +2,7 @@ import '../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { Orientation } from '../../../base/browser/ui/sash/sash.js';
-import type { EditorWorkingSetLayout } from '../../../workbench/services/editor/common/editorWorkingSet.js';
+import type { IEditorPartLayout } from '../../../workbench/browser/parts/editor/editorPart.js';
 import { URI } from '../../../base/common/uri.js';
 import { EditorInputCapabilities } from '../../../workbench/common/editor.js';
 import { AgentWindowEditorColumns, AgentWindowSideList, editorPaneWidth, layoutEditorRegion, planEditorTransfer, projectEditorWidth, type EditorRow, type EditorTitlebarSpace } from '../../browser/agentWindowEditorLayout.js';
@@ -89,7 +89,7 @@ suite('Agent Window editor layout', () => {
 
 	test('temporary stacking restores saved proportions only for the original groups', () => {
 		const columns = new AgentWindowEditorColumns();
-		const layout: EditorWorkingSetLayout = {
+		const layout: IEditorPartLayout = {
 			width: 800, height: 600, orientation: Orientation.HORIZONTAL,
 			root: {
 				type: 'branch', size: 600, data: [

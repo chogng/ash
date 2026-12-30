@@ -7,8 +7,8 @@ import { TextEditorSelectionSource } from '../../../../platform/editor/common/ed
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
-import { EditorPaneSelectionChangeReason, isEditorPaneWithSelection } from '../../../common/editor.js';
-import type { EditorIdentifier, EditorPartChangeEvent } from '../../editor/common/editorState.js';
+import { EditorPaneSelectionChangeReason, isEditorPaneWithSelection, type IEditorInstanceIdentifier, editorFactoryRegistry } from '../../../common/editor.js';
+import type { IEditorPartChangeEvent } from '../../editor/common/editorGroupsService.js';
 import { GoFilter, type IHistoryService } from '../common/history.js';
 import type { IExpression } from '../../../../base/common/glob.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -20,7 +20,6 @@ import { extUri } from '../../../../base/common/resources.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import type { IResourceEditorInput } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
-import { EditorInputSerializers } from '../../editor/common/editorInputSerializer.js';
 
 interface HistoryEntry {
 	readonly editorId: string;
@@ -180,8 +179,8 @@ export class HistoryService extends Disposable implements IHistoryService {
 		try {
 			if (input instanceof EditorInput) {
 				// Live inputs can be disposed after the close event. Retain their restoration data instead.
-				const snapshot = EditorInputSerializers.serialize(input);
-				restore = () => EditorInputSerializers.deserialize(snapshot);
+				const snapshot = editorFactoryRegistry.serialize(input);
+				restore = () => editorFactoryRegistry.deserialize(snapshot);
 			} else {
 				const resourceInput = input.toUntyped?.() ?? input;
 				restore = () => resourceInput;
@@ -200,10 +199,10 @@ export class HistoryService extends Disposable implements IHistoryService {
 		}
 	}
 
-	private onEditorsChanged(event: EditorPartChangeEvent): void {
+	private onEditorsChanged(event: IEditorPartChangeEvent): void {
 		if (!this.isDisposed && event.kind === 'groupChanged' && event.event.kind === 'editorClosed' && event.event.reason === 'close') {
-			const editor = event.event.editor;
-			this.recordClosedEditor(editor.input, editor.paneId, editor.index);
+			const { editor, paneId, index } = event.event;
+			this.recordClosedEditor(editor, paneId, index);
 		} else if (!this.isDisposed && event.kind === 'modalEditorChanged' && event.closedEditor) {
 			this.recordClosedEditor(event.closedEditor.input, event.closedEditor.paneId, 0);
 		}
@@ -234,9 +233,9 @@ export class HistoryService extends Disposable implements IHistoryService {
 			this.saveHistory();
 		}
 		if (this.isNavigating) return;
-		const editor = this.editorPart.activeGroup.activeEditor;
-		if (!editor || this.resourceExcludeMatcher.matches(editor.input.resource)) return;
-		const editorId = editor.instanceId;
+		const identifier = this.editorPart.activeGroup.activeEditor;
+		if (!identifier || this.resourceExcludeMatcher.matches(identifier.editor.resource)) return;
+		const editorId = identifier.instanceId;
 		const timeline = this.timeline(GoFilter.NONE);
 		if (timeline.entries[timeline.index]?.editorId === editorId) return;
 		const pane = this.editorPart.activePane;
@@ -248,13 +247,13 @@ export class HistoryService extends Disposable implements IHistoryService {
 		if (this.isNavigating) return;
 		const pane = this.editorPart.activePane;
 		if (!isEditorPaneWithSelection(pane)) return;
-		const editor = this.editorPart.activeGroup.activeEditor;
-		if (!editor || this.resourceExcludeMatcher.matches(editor.input.resource)) return;
+		const identifier = this.editorPart.activeGroup.activeEditor;
+		if (!identifier || this.resourceExcludeMatcher.matches(identifier.editor.resource)) return;
 		const selection = pane.getSelection();
 		if (!selection) return;
 		const all = this.timeline(GoFilter.NONE);
 		const previous = all.entries[all.index];
-		const entry: HistoryEntry = { editorId: editor.instanceId, selection, fromActivation: false };
+		const entry: HistoryEntry = { editorId: identifier.instanceId, selection, fromActivation: false };
 		if (!previous) {
 			this.append(all, entry);
 			this.updateContextKeys();
@@ -283,8 +282,8 @@ export class HistoryService extends Disposable implements IHistoryService {
 	}
 
 	private appendIfDistinct(timeline: HistoryTimeline, entry: HistoryEntry, reason: EditorPaneSelectionChangeReason): void {
-		const editor = this.findEditor(entry.editorId);
-		if (!editor || this.resourceExcludeMatcher.matches(editor.input.resource)) return;
+		const identifier = this.findEditor(entry.editorId);
+		if (!identifier || this.resourceExcludeMatcher.matches(identifier.editor.resource)) return;
 		const current = timeline.entries[timeline.index];
 		if (current && !this.isDistinct(current, entry, reason)) {
 			timeline.entries.splice(timeline.index + 1);
@@ -316,7 +315,7 @@ export class HistoryService extends Disposable implements IHistoryService {
 		const timeline = this.timeline(filter);
 		const current = timeline.entries[timeline.index];
 		const active = this.editorPart.activeGroup.activeEditor;
-		const activeExcluded = active && this.resourceExcludeMatcher.matches(active.input.resource);
+		const activeExcluded = active && this.resourceExcludeMatcher.matches(active.editor.resource);
 		const index = direction === -1 && (filter !== GoFilter.NONE || activeExcluded) && current && !this.matchesActiveLocation(current, active?.instanceId)
 			? timeline.index
 			: timeline.index + direction;
@@ -347,9 +346,9 @@ export class HistoryService extends Disposable implements IHistoryService {
 	private pruneClosedEditors(): void {
 		const openIds = new Set<string>();
 		for (const group of this.editorPart.groups) {
-			for (const editor of group.editors) {
-				if (!this.resourceExcludeMatcher.matches(editor.input.resource)) {
-					openIds.add(editor.instanceId);
+			for (const { editor, instanceId } of group.editors) {
+				if (!this.resourceExcludeMatcher.matches(editor.resource)) {
+					openIds.add(instanceId);
 				}
 			}
 		}
@@ -362,7 +361,7 @@ export class HistoryService extends Disposable implements IHistoryService {
 		}
 	}
 
-	private findEditor(editorId: string): EditorIdentifier | undefined {
+	private findEditor(editorId: string): IEditorInstanceIdentifier | undefined {
 		for (const group of this.editorPart.groups) {
 			const editor = group.getEditorIdentifier(editorId);
 			if (editor) {
@@ -381,7 +380,7 @@ export class HistoryService extends Disposable implements IHistoryService {
 		const edits = this.timeline(GoFilter.EDITS);
 		const navigation = this.timeline(GoFilter.NAVIGATION);
 		const active = this.editorPart.activeGroup.activeEditor;
-		this.canNavigateBack.set(all.index > 0 || all.index >= 0 && !!active && this.resourceExcludeMatcher.matches(active.input.resource));
+		this.canNavigateBack.set(all.index > 0 || all.index >= 0 && !!active && this.resourceExcludeMatcher.matches(active.editor.resource));
 		this.canNavigateForward.set(all.index < all.entries.length - 1);
 		this.canNavigateBackInEdits.set(edits.index > 0 || edits.index >= 0 && !this.matchesActiveLocation(edits.entries[edits.index]!, active?.instanceId));
 		this.canNavigateForwardInEdits.set(edits.index >= 0 && edits.index < edits.entries.length - 1);

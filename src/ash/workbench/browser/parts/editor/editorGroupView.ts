@@ -1,5 +1,5 @@
 import { IEditorPaneService } from '../../../services/editor/common/editorPaneService.js';
-import { IEditorResolverService, type EditorResolverContext, type ResolvedEditor } from '../../../services/editor/common/editorResolverService.js';
+import { IEditorResolverService, type EditorResolverContext, type ResolvedEditor, diffEditorsAssociationsSettingId, editorsAssociationsSettingId, type EditorAssociations } from '../../../services/editor/common/editorResolverService.js';
 import { getActionBarActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import type { IActiveEditorActions } from '../../../services/editor/common/editorGroupsService.js';
 import type { IBulkEditOptions } from '../../../../editor/browser/services/bulkEditService.js';
@@ -37,7 +37,22 @@ import type { IEditorGroupEmptyState, IEditorGroupView, IEditorGroupViewOptions,
 import { ActiveEditorContext, ActiveEditorFirstInGroupContext, ActiveEditorLastInGroupContext, ActiveEditorPinnedContext, ActiveEditorStickyContext, EditorGroupEditorsCountContext, MultipleEditorsSelectedInGroupContext, ResourceContext, ResourceLanguageIdContext, ResourceSchemeContext } from '../../../common/contextkeys.js';
 import type { TextResourceLanguageResolver } from '../../../../platform/language/common/textResourceLanguage.js';
 
-import { EditorCloseDiscards, getEditorWorkingCopies, EditorInputCapabilities, EditorResourceAccessor, SideBySideEditor, type IResourceEditorInput, type IEditorIdentifier, isEditorPaneWithStatus, type IEditorPane } from '../../../common/editor.js';
+import {
+	EditorCloseDiscards,
+	getEditorWorkingCopies,
+	EditorInputCapabilities,
+	EditorResourceAccessor,
+	SideBySideEditor,
+	type IResourceEditorInput,
+	type IEditorIdentifier,
+	isEditorPaneWithStatus,
+	type IEditorPane,
+	type EditorCloseReason,
+	type GroupIdentifier,
+	type IEditorInstanceIdentifier,
+	type IEditorFactoryRegistry,
+	type EditorInstanceId,
+} from '../../../common/editor.js';
 import { isEditorPaneWithViewState } from './editorWithViewState.js';
 import { EditorPanes, type EditorPaneInstance } from './editorPanes.js';
 import { extractExternalEditorInputs } from './editorDropData.js';
@@ -46,7 +61,7 @@ import type { IEditorPaneDescriptor, IEditorPaneRegistry } from '../../editor.js
 import type { IEditorTabDragAndDrop, EditorTabDropPosition } from './editorTabDragAndDrop.js';
 import './media/editorgroupview.css';
 import { h } from '../../../../base/browser/dom.js';
-import { EditorGroupModel, type IEditorGroupModelEntry } from '../../../common/editor/editorGroupModel.js';
+import { EditorGroupModel, type IEditorGroupModelEntry, type IGroupModelChangeEvent, type IEditorGroupState, type IEditorInstanceState, type ISerializedEditorViewState, type ISerializedEditorGroupModel } from '../../../common/editor/editorGroupModel.js';
 import { EditorGroupWatermark } from './editorGroupWatermark.js';
 import { EditorTitleControl } from './editorTitleControl.js';
 import { ErrorPlaceholderEditor } from './editorPlaceholder.js';
@@ -59,8 +74,6 @@ import { IContextKeyService, type IScopedContextKeyService } from '../../../../p
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { getFlatContextMenuActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { MenuId } from '../../../../platform/actions/common/actions.js';
-import type { EditorCloseReason, EditorGroupChangeEvent, EditorGroupId, EditorGroupState, EditorIdentifier, EditorInstanceId, EditorInstanceState } from '../../../services/editor/common/editorState.js';
-import type { SerializedEditorViewState } from '../../../services/editor/common/editorWorkingSet.js';
 import { EditorGroupContextKeyController } from './editorContextKeys.js';
 import type { FileElement } from './breadcrumbsModel.js';
 import type { IBreadcrumbsService } from './breadcrumbs.js';
@@ -69,11 +82,11 @@ import type { DocumentSymbol } from '../../../../editor/common/languages.js';
 import { Range } from '../../../../editor/common/core/range.js';
 import { EditorEnablePreviewConfiguration } from './editorConfiguration.js';
 import { ActiveEditorGroupLockedContext } from '../../../common/contextkeys.js';
-import { DiffEditorAssociationsConfiguration, EditorAssociationsConfiguration, EditorFocusRecentEditorAfterCloseConfiguration, type EditorAssociations } from '../../../services/editor/common/editorConfiguration.js';
+import { EditorFocusRecentEditorAfterCloseConfiguration } from '../../../common/configuration.js';
 
 /** Construction inputs for one independently navigable EditorGroup. */
 export interface EditorGroupOptions extends IEditorGroupViewOptions {
-	readonly id?: EditorGroupId;
+	readonly id?: GroupIdentifier;
 	/** Ash extension: a single-content host replaces its item even when pinned; VS Code groups normally retain multiple tabs. */
 	readonly editorLimit?: 1;
 	readonly registry: IEditorPaneRegistry;
@@ -89,7 +102,7 @@ export interface EditorGroupOptions extends IEditorGroupViewOptions {
 	readonly languageDiagnosticsService?: ILanguageDiagnosticsService;
 	readonly workingCopyService?: IWorkingCopyService;
 	readonly onSave?: (group: IEditorGroupView, input: IResourceEditorInput, pane: IEditorPane) => Promise<IResourceEditorInput | undefined>;
-	readonly onWillCloseEditor?: (group: IEditorGroupView, input: IResourceEditorInput, pane: IEditorPane, closingGroups?: readonly EditorGroupId[], closingEditors?: readonly IEditorIdentifier[], discards?: EditorCloseDiscards) => Promise<boolean>;
+	readonly onWillCloseEditor?: (group: IEditorGroupView, input: IResourceEditorInput, pane: IEditorPane, closingGroups?: readonly GroupIdentifier[], closingEditors?: readonly IEditorIdentifier[], discards?: EditorCloseDiscards) => Promise<boolean>;
 	readonly onOpenLocation?: (location: LocationLink) => void | Promise<void>;
 	readonly onApplyWorkspaceEdit?: (edit: WorkspaceEdit, options?: IBulkEditOptions) => void | boolean | Promise<void | boolean>;
 	readonly titleActions?: EditorHeaderActions;
@@ -133,11 +146,11 @@ class EditorGroupEntry extends Disposable implements EditorTabDescriptor {
  * Tab state belongs to EditorGroupModel.
  */
 export class EditorGroupView extends Disposable implements IEditorGroupView {
-	readonly id: EditorGroupId;
+	readonly id: GroupIdentifier;
 	readonly minimumWidth: number;
 	readonly domNode: HTMLElement;
-	private readonly editorChangeEmitter = this._register(new Emitter<EditorGroupChangeEvent>());
-	readonly onDidChangeEditors: Event<EditorGroupChangeEvent> = this.editorChangeEmitter.event;
+	private readonly editorChangeEmitter = this._register(new Emitter<IGroupModelChangeEvent>());
+	readonly onDidModelChange: Event<IGroupModelChangeEvent> = this.editorChangeEmitter.event;
 	private readonly sizeChangeEmitter = this._register(new Emitter<void>());
 	readonly onDidChange: Event<void> = this.sizeChangeEmitter.event;
 	private readonly contentDomNode: HTMLDivElement;
@@ -281,7 +294,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		this.instantiationService = this._register(instantiationService.createChild(services));
 		this.resolverContext = {
 			registry: this.registry,
-			getAssociations: diff => this.configurationService?.getValue<EditorAssociations>(diff ? DiffEditorAssociationsConfiguration : EditorAssociationsConfiguration),
+			getAssociations: diff => this.configurationService?.getValue<EditorAssociations>(diff ? diffEditorsAssociationsSettingId : editorsAssociationsSettingId),
 			getLanguageId: input => this.languageResolver?.resolveLanguageId({ resource: input.resource, ...(input.contentType === undefined ? {} : { contentType: input.contentType }) }),
 			invokeInputFactory: factory => this.instantiationService.invokeFunction(factory),
 		};
@@ -442,7 +455,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		return this.model.selectedEditors;
 	}
 
-	get editors(): readonly EditorInstanceState[] {
+	get editors(): readonly IEditorInstanceState[] {
 		// Entries already follow model order; resolving each position again turns a
 		// state read on every cursor change into quadratic URI identity work.
 		return this.entries.map((entry, index) => this.editorState(entry, index));
@@ -452,14 +465,14 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		return this.activeEntry?.input;
 	}
 
-	public get activeEditor(): EditorIdentifier | undefined {
+	public get activeEditor(): IEditorInstanceIdentifier | undefined {
 		const id = this.model.activeEditorInstanceId;
 		return id === undefined ? undefined : this.getEditorIdentifier(id);
 	}
 
-	public getEditorIdentifier(instanceId: EditorInstanceId): EditorIdentifier | undefined {
+	public getEditorIdentifier(instanceId: EditorInstanceId): IEditorInstanceIdentifier | undefined {
 		const entry = this.paneEntries.get(instanceId);
-		return entry && Object.freeze({ groupId: this.id, instanceId, paneId: entry.paneInstance.pane.id, input: entry.input });
+		return entry && Object.freeze({ groupId: this.id, instanceId, paneId: entry.paneInstance.pane.id, editor: entry.input });
 	}
 
 	get isLocked(): boolean {
@@ -493,7 +506,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		return this.panes.activePane;
 	}
 
-	getEditorState(): EditorGroupState {
+	getEditorState(): IEditorGroupState {
 		return Object.freeze({
 			id: this.id,
 			editors: Object.freeze(this.editors),
@@ -501,7 +514,18 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		});
 	}
 
-	saveEditorViewState(input: IResourceEditorInput): SerializedEditorViewState | undefined {
+	serialize(registry: IEditorFactoryRegistry, size: number): ISerializedEditorGroupModel {
+		return this.model.serialize(registry, size, input => {
+			const pane = this.getEditorPane(input)!;
+			const viewState = this.saveEditorViewState(input);
+			return {
+				...(pane instanceof ErrorPlaceholderEditor ? {} : { paneId: pane.id }),
+				...(viewState ? { viewState } : {}),
+			};
+		});
+	}
+
+	saveEditorViewState(input: IResourceEditorInput): ISerializedEditorViewState | undefined {
 		const pane = this.entry(input)?.paneInstance.pane;
 		if (!pane || !isEditorPaneWithViewState(pane)) return undefined;
 		return Object.freeze({
@@ -510,7 +534,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		});
 	}
 
-	restoreEditorViewState(input: IResourceEditorInput, state: SerializedEditorViewState | undefined): boolean {
+	restoreEditorViewState(input: IResourceEditorInput, state: ISerializedEditorViewState | undefined): boolean {
 		const pane = this.entry(input)?.paneInstance.pane;
 		if (!pane || !state || !isEditorPaneWithViewState(pane) || pane.viewStateTypeId !== state.typeId) return false;
 		pane.restoreViewState(validateJsonValue(state.value, { path: 'editor view state' }));
@@ -563,7 +587,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 			this.model.unstick(input);
 		}
 		if (this.model.indexOf(input) !== previousIndex) {
-			this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorMoved', editor: this.editorState(entry), previousIndex }));
+			this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorMoved', ...this.editorState(entry), previousIndex }));
 		}
 		this.publishEditorState(entry);
 		if (focusedTabId) {
@@ -670,7 +694,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 			this.model.updateEditor(input, { ...options, pinned: options.pinned ?? (options.index !== undefined) });
 			if (this.model.indexOf(input) !== previousIndex) {
 				this.model.pin(input);
-				this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorMoved', editor: this.editorState(existing), previousIndex }));
+				this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorMoved', ...this.editorState(existing), previousIndex }));
 			}
 			existing.labelListener.value = input.onDidChangeLabel?.(() => this.publishEditorState(existing));
 			if (options.inactive && this.activeInput) {
@@ -785,7 +809,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		const entry = new EditorGroupEntry(state, paneInstance, this.uriIdentity.retainUri(input.resource));
 		this.paneEntries.set(entry.instanceId, entry);
 		if (closedState) {
-			this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorClosed', editor: closedState, reason: existing || this.model.editorLimit === 1 ? 'replace' : 'previewReplace' }));
+			this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorClosed', ...closedState, reason: existing || this.model.editorLimit === 1 ? 'replace' : 'previewReplace' }));
 		}
 		entry.labelListener.value = input.onDidChangeLabel?.(() => this.publishEditorState(entry));
 		if (isEditorPaneWithStatus(pane)) {
@@ -802,11 +826,11 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 			} else if (this.paneEntries.get(entry.instanceId) === entry) {
 				const editor = this.editorState(entry);
 				this.titleControl.updateWorkingCopy(entry.instanceId, editor.isDirty, editor.hasExternalChange);
-				this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorStateChanged', editor, ...(change === 'dirty' && { dirtyOnly: true as const }) }));
+				this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorStateChanged', ...editor, ...(change === 'dirty' && { dirtyOnly: true as const }) }));
 			}
 		});
 		this.ordinaryContent = undefined;
-		this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorOpened', editor: this.editorState(entry) }));
+		this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorOpened', ...this.editorState(entry) }));
 		if (options.inactive && (this.activeInput || options.restoring)) {
 			paneInstance.setVisible(false);
 			this.renderContent();
@@ -900,7 +924,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		return !this.isDisposed && this.entry(input) === entry && !getEditorWorkingCopies(pane).some(copy => copy.isDirty) ? entry.input : undefined;
 	}
 
-	async confirmCloseEditor(input: IResourceEditorInput, closingGroups?: readonly EditorGroupId[], closingEditors?: readonly IEditorIdentifier[], discards?: EditorCloseDiscards): Promise<boolean> {
+	async confirmCloseEditor(input: IResourceEditorInput, closingGroups?: readonly GroupIdentifier[], closingEditors?: readonly IEditorIdentifier[], discards?: EditorCloseDiscards): Promise<boolean> {
 		const entry = this.entry(input);
 		if (!entry) return true;
 		// A clean file can still have unresolved save recovery; let the resource owner settle first.
@@ -936,7 +960,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		discards.apply(entry.paneInstance.pane);
 		this.paneEntries.deleteAndDispose(entry.instanceId);
 		this.panes.disposePane(entry.paneInstance);
-		this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorClosed', editor: closedState, reason }));
+		this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorClosed', ...closedState, reason }));
 		if (wasActive) {
 			let next = nextInput ? this.entry(nextInput) : undefined;
 			// A retained page can be more recent than the other tabs. Stay in the strip while tabs remain.
@@ -1009,7 +1033,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		if (!options?.preservePreview) this.model.pin(input);
 		this.renderContent();
 		this.renderChrome();
-		this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorMoved', editor: this.editorState(entry), previousIndex: sourceIndex }));
+		this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorMoved', ...this.editorState(entry), previousIndex: sourceIndex }));
 		if (wasPreview !== entry.preview) this.publishEditorState(entry);
 	}
 
@@ -1190,7 +1214,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		if (changed) {
 			this.editorChangeEmitter.fire(Object.freeze({
 				kind: 'activeEditorChanged',
-				editor: this.editorState(entry),
+				...this.editorState(entry),
 				...(options.preserveFocus ? { preserveFocus: true as const } : {}),
 			}));
 		}
@@ -1283,16 +1307,16 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 	private publishEditorState(entry: EditorGroupEntry): void {
 		if (this.paneEntries.get(entry.instanceId) !== entry) return;
 		this.renderChrome();
-		this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorStateChanged', editor: this.editorState(entry) }));
+		this.editorChangeEmitter.fire(Object.freeze({ kind: 'editorStateChanged', ...this.editorState(entry) }));
 	}
 
-	private editorState(entry: EditorGroupEntry, index = this.model.indexOf(entry.input)): EditorInstanceState {
+	private editorState(entry: EditorGroupEntry, index = this.model.indexOf(entry.input)): IEditorInstanceState {
 		const workingCopies = getEditorWorkingCopies(entry.paneInstance.pane);
 		return Object.freeze({
 			groupId: this.id,
 			instanceId: entry.instanceId,
 			paneId: entry.paneInstance.pane.id,
-			input: entry.input,
+			editor: entry.input,
 			index,
 			isActive: this.model.activeEditor === entry.input,
 			isPreview: entry.preview,

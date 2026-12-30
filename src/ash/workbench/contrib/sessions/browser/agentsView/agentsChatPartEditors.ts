@@ -10,13 +10,10 @@ import { IMenuService } from '../../../../../platform/actions/common/actions.js'
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import type { IEditorGroupView } from '../../../../browser/parts/editor/editor.js';
-import type { IEditorPart } from '../../../../browser/parts/editor/editorPart.js';
+import type { IEditorPart, IEditorPartUIState } from '../../../../browser/parts/editor/editorPart.js';
 import { IEditorPartsService } from '../../../../browser/parts/editor/editorParts.js';
-import type { IResourceEditorInput } from '../../../../common/editor.js';
-import { GroupDirection } from '../../../../services/editor/common/editorGroupsService.js';
-import { EditorInputSerializerRegistry } from '../../../../services/editor/common/editorInputSerializer.js';
-import type { EditorPartChangeEvent } from '../../../../services/editor/common/editorState.js';
-import type { EditorWorkingSet } from '../../../../services/editor/common/editorWorkingSet.js';
+import { type IResourceEditorInput, EditorFactoryRegistry } from '../../../../common/editor.js';
+import { GroupDirection, type IEditorPartChangeEvent } from '../../../../services/editor/common/editorGroupsService.js';
 import type { IChatViewPaneEntry } from '../../../chat/browser/widgetHosts/viewPane/chatViewPane.js';
 import { ChatEditorInput } from '../../../chat/browser/widgetHosts/editor/chatEditorInput.js';
 import { ChatWindowEditorInput } from '../../../chatWindow/browser/chatWindowParts.js';
@@ -57,12 +54,12 @@ export class AgentsChatPartEditors extends Disposable {
 	private updating = false;
 	private showTabs = true;
 	private selected: Tab | undefined;
-	private restoring: EditorWorkingSet | undefined;
+	private restoring: IEditorPartUIState | undefined;
 
 	constructor(
 		parent: HTMLElement,
 		private readonly delegate: ChatEditorDelegate,
-		restored: EditorWorkingSet | undefined,
+		restored: IEditorPartUIState | undefined,
 		@IEditorPartsService parts: IEditorPartsService,
 		@IContextKeyService keys: IContextKeyService,
 		@IMenuService menuService: IMenuService,
@@ -76,8 +73,8 @@ export class AgentsChatPartEditors extends Disposable {
 		const context = this._register(keys.createScoped(this.container));
 		InAgentsChatPartContext.bindTo(context).set(true);
 
-		const serializers = new EditorInputSerializerRegistry();
-		this._register(serializers.register({
+		const serializers = new EditorFactoryRegistry();
+		this._register(serializers.registerEditorSerializer({
 			typeId: ChatWindowEditorInput.ID,
 			canSerialize: input => !!this.lookup(input),
 			serialize: input => this.lookup(input)!.tab.id,
@@ -260,7 +257,7 @@ export class AgentsChatPartEditors extends Disposable {
 						typeof input.value === 'string' && available.delete(input.value));
 					return { ...group, editors, activeEditorIndex: active ? editors.indexOf(active) : -1 };
 				});
-				await this.part.applyWorkingSet({ ...saved, groups }, { allocateNewGroupIds: true, preserveFocus: true, excludeEmptyGroups: true });
+				await this.part.applyState({ ...saved, groups }, { allocateNewGroupIds: true, preserveFocus: true, excludeEmptyGroups: true });
 				this.restoring = undefined;
 				if (this.isDisposed) return;
 				this.updateHeaders();
@@ -324,10 +321,10 @@ export class AgentsChatPartEditors extends Disposable {
 		});
 	}
 
-	private onEditorsChanged(event: EditorPartChangeEvent): void {
+	private onEditorsChanged(event: IEditorPartChangeEvent): void {
 		if (this.updating || this.isDisposed) return;
 		if (event.kind === 'groupChanged' && event.event.kind === 'editorClosed' && event.event.reason === 'close') {
-			const editor = this.lookup(event.event.editor.input);
+			const editor = this.lookup(event.event.editor);
 			if (!editor) return;
 			// Removing an empty group can change selection before the close reaches the catalog.
 			editor.closing = true;
@@ -351,7 +348,7 @@ export class AgentsChatPartEditors extends Disposable {
 		});
 	}
 
-	save(): EditorWorkingSet | undefined {
-		return this.restoring ?? (this.editors.size ? this.part.saveWorkingSet('chat') : undefined);
+	save(): IEditorPartUIState | undefined {
+		return this.restoring ?? (this.editors.size ? this.part.createState('chat') : undefined);
 	}
 }

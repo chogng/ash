@@ -9,7 +9,7 @@ import type { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
 import type { IEditorPartsService } from '../../../browser/parts/editor/editorParts.js';
 import type { EditorOpenOptions, EditorOpenTarget, IEditorService, ISaveAllEditorsOptions, ISaveEditorsOptions, ISaveEditorsResult } from '../common/editorService.js';
 import { findGroup } from '../common/editorGroupFinder.js';
-import type { EditorPartChangeEvent, EditorPartState } from '../common/editorState.js';
+import type { IEditorPartChangeEvent, IEditorPartState } from '../common/editorGroupsService.js';
 
 /** Projects the Editor Part into the resource-oriented Workbench editor contract. */
 export class EditorService extends Disposable implements IEditorService {
@@ -39,11 +39,11 @@ export class EditorService extends Disposable implements IEditorService {
 		this._register(toDisposable(() => { void this.pendingOpensFinished?.complete(); }));
 	}
 
-	get onDidChangeEditors(): Event<EditorPartChangeEvent> {
+	get onDidChangeEditors(): Event<IEditorPartChangeEvent> {
 		return this.editorPart.onDidChangeEditors;
 	}
 
-	getEditorState(): EditorPartState {
+	getEditorState(): IEditorPartState {
 		return this.editorPart.getEditorState();
 	}
 
@@ -146,8 +146,7 @@ export class EditorService extends Disposable implements IEditorService {
 		// Snapshot identities rather than activate tabs: retained panes own save
 		// participants and read-only recovery even when their group is hidden.
 		const editors = this.editorPart.groups.flatMap(group => group.editors
-			.filter(editor => editor.isDirty && (!excludeSticky || !editor.isSticky) && (includeUntitled || editor.input.resource.scheme !== Schemas.untitled))
-			.map(editor => ({ editor: editor.input, groupId: group.id })));
+			.filter(({ editor, isDirty, isSticky }) => isDirty && (!excludeSticky || !isSticky) && (includeUntitled || editor.resource.scheme !== Schemas.untitled)));
 		return this.save(editors, saveOptions);
 	}
 

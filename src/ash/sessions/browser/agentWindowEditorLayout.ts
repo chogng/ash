@@ -3,7 +3,7 @@ import { Orientation } from '../../base/browser/ui/sash/sash.js';
 import { clamp } from '../../base/common/numbers.js';
 import type { IEditorGroupViewOptions } from '../../workbench/browser/parts/editor/editor.js';
 import { EditorInputCapabilities, type IResourceEditorInput } from '../../workbench/common/editor.js';
-import type { EditorLayoutNode, EditorWorkingSetLayout } from '../../workbench/services/editor/common/editorWorkingSet.js';
+import type { EditorLayoutNode, IEditorPartLayout } from '../../workbench/browser/parts/editor/editorPart.js';
 import type { SessionsDetailsPosition } from '../../workbench/services/sessions/common/configuration.js';
 
 /** Agent Window opts in here. Workbench and the standalone IDE retain their own group defaults. */
@@ -154,11 +154,11 @@ export class AgentWindowSideList {
 
 /** Keep the original grid and sash proportions across a temporary vertical arrangement. */
 export class AgentWindowEditorColumns {
-	private saved: { layout: EditorWorkingSetLayout; minimum: number; groups: readonly number[]; } | undefined;
+	private saved: { layout: IEditorPartLayout; minimum: number; groups: readonly number[]; } | undefined;
 
-	get preferredLayout(): EditorWorkingSetLayout | undefined { return this.saved?.layout; }
+	get preferredLayout(): IEditorPartLayout | undefined { return this.saved?.layout; }
 
-	resize(width: number, minimum: number, groups: readonly number[], readLayout: () => EditorWorkingSetLayout): EditorWorkingSetLayout | undefined {
+	resize(width: number, minimum: number, groups: readonly number[], readLayout: () => IEditorPartLayout): IEditorPartLayout | undefined {
 		const previous = this.saved?.groups;
 		if (previous && (previous.length !== groups.length || groups.some(id => !previous.includes(id)))) {
 			this.saved = undefined;

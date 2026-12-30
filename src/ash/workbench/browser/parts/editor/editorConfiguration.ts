@@ -1,3 +1,4 @@
+import { editorsAssociationsSettingId, diffEditorsAssociationsSettingId, parseEditorAssociations, type EditorAssociations } from '../../../services/editor/common/editorResolverService.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
@@ -7,6 +8,18 @@ import { EditorPanes, type IEditorPaneRegistry } from '../../editor.js';
 
 const configurationRegistry = Registry.as<IConfigurationRegistry>(ConfigurationExtensions.Configuration);
 const binaryEditorOptions: { value: string; label: string; }[] = [{ value: '', get label() { return localize('workbench.editor.defaultBinaryEditor.default', 'Default'); } }];
+
+configurationRegistry.registerConfiguration<EditorAssociations>({
+	key: editorsAssociationsSettingId,
+	defaultValue: {},
+	parse: parseEditorAssociations,
+});
+
+configurationRegistry.registerConfiguration<EditorAssociations>({
+	key: diffEditorsAssociationsSettingId,
+	defaultValue: {},
+	parse: parseEditorAssociations,
+});
 
 export const EditorEnablePreviewConfiguration = configurationRegistry.registerConfiguration<boolean>({
 	key: 'workbench.editor.enablePreview', scope: ConfigurationScope.WINDOW,

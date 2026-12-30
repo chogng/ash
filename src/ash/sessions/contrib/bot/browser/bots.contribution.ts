@@ -25,7 +25,7 @@ import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPa
 import { SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { CHANNELS_VIEW_ID } from '../../../../workbench/contrib/collab/common/collab.js';
-import { EditorInputSerializers } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
+import { editorFactoryRegistry } from '../../../../workbench/common/editor.js';
 import { IViewsService } from '../../../../workbench/services/views/common/viewsService.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
@@ -56,7 +56,7 @@ registerEditorPane({
 	canOpen: input => input instanceof ContactsInput ? EditorPaneMatch.Default : EditorPaneMatch.None,
 	create: options => options.instantiationService!.createInstance(ContactsEditor),
 });
-EditorInputSerializers.registerStatic({
+editorFactoryRegistry.registerStaticEditorSerializer({
 	typeId: 'sessions.editorInput.contacts',
 	canSerialize: input => input instanceof ContactsInput,
 	serialize: () => ({}),

@@ -99,7 +99,7 @@ export class EditorProgressIndicator extends ScopedProgressIndicator {
 
 	constructor(bar: ProgressBar, private readonly group: IEditorGroupView) {
 		super(bar, { isActive: true, onDidChangeActive: Event.None });
-		this._register(group.onDidChangeEditors(event => {
+		this._register(group.onDidModelChange(event => {
 			if (event.kind === 'activeEditorChanged' || (event.kind === 'editorClosed' && !group.activeInput)) {
 				this.current?.done();
 				this.current = undefined;

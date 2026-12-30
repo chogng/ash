@@ -3,7 +3,7 @@ import { IStorageService } from '../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
 import { IUriIdentityService } from '../../../platform/uriIdentity/common/uriIdentity.js';
 import { IInstantiationService } from '../../../platform/instantiation/common/instantiation.js';
-import { EditorPart as WorkbenchEditorPart, type IEditorPartOptions } from '../../../workbench/browser/parts/editor/editorPart.js';
+import { EditorPart as WorkbenchEditorPart, type IEditorPartOptions, parseEditorPartState, type EditorPartStateTarget, type IEditorPartStateOptions, type IEditorPartUIState } from '../../../workbench/browser/parts/editor/editorPart.js';
 import { EDITOR_PART_MINIMUM_WIDTH } from '../../../workbench/browser/parts/sessions/editorPartSizing.js';
 import type { IResourceEditorInput } from '../../../workbench/common/editor.js';
 import { EditorGroupView } from '../../../workbench/browser/parts/editor/editorGroupView.js';
@@ -11,7 +11,6 @@ import type { EditorTabDropEvent } from '../../../workbench/browser/parts/editor
 import { editorTool } from './editorTool.js';
 import { SessionsEditorToolContext, type DesktopEditorTool } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { IEditorGroupView } from '../../../workbench/browser/parts/editor/editor.js';
-import { parseEditorWorkingSet, type EditorWorkingSetTarget, type ApplyEditorWorkingSetOptions, type EditorWorkingSet } from '../../../workbench/services/editor/common/editorWorkingSet.js';
 import { isArtifactEditorInput } from '../../common/artifactEditors.js';
 import { GroupDirection } from '../../../workbench/services/editor/common/editorGroupsService.js';
 import { isConversationWorkingSet } from '../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
@@ -25,7 +24,7 @@ export class MainEditorPart extends WorkbenchEditorPart {
 	private readonly pages = new WeakSet<IResourceEditorInput>();
 	private readonly lastDocument = new WeakMap<IEditorGroupView, IResourceEditorInput>();
 	private readonly toolKeys = new WeakMap<IEditorGroupView, IContextKey<DesktopEditorTool>>();
-	private covered: { readonly active: IEditorGroupView; readonly visible: ReadonlySet<IEditorGroupView>; readonly state: EditorWorkingSet; } | undefined;
+	private covered: { readonly active: IEditorGroupView; readonly visible: ReadonlySet<IEditorGroupView>; readonly state: IEditorPartUIState; } | undefined;
 
 	constructor(
 		container: HTMLElement,
@@ -159,11 +158,11 @@ export class MainEditorPart extends WorkbenchEditorPart {
 	public override get minimumWidth(): number { return Math.max(EDITOR_PART_MINIMUM_WIDTH, super.minimumWidth); }
 	public override get minimumHeight(): number { return Math.max(120, super.minimumHeight); }
 
-	public saveDocuments(id: string, excluded: readonly number[] = []): EditorWorkingSet {
+	public saveDocuments(id: string, excluded: readonly number[] = []): IEditorPartUIState {
 		if (this.covered && !excluded.length) return { ...this.covered.state, id };
 		const dormant = this.groups.filter(group => group !== this.activeGroup && !this.isGroupVisible(group.id)
 			&& group.inputs.length && group.inputs.every(input => !this.isDocument(input)));
-		const state = super.saveWorkingSet(id, [...excluded, ...dormant.map(group => group.id)]);
+		const state = super.createState(id, [...excluded, ...dormant.map(group => group.id)]);
 		const groups = state.groups.map(saved => {
 			const group = this.groups.find(group => group.id === saved.id)!;
 			const inputs = group.inputs;
@@ -175,12 +174,12 @@ export class MainEditorPart extends WorkbenchEditorPart {
 		return { ...state, groups };
 	}
 
-	public override async applyWorkingSet(saved: EditorWorkingSetTarget, options: ApplyEditorWorkingSetOptions = {}): Promise<void> {
-		const state = saved === 'empty' ? undefined : parseEditorWorkingSet(saved, Math.max(...this.groups.map(group => group.id)));
+	public override async applyState(saved: EditorPartStateTarget, options: IEditorPartStateOptions = {}): Promise<void> {
+		const state = saved === 'empty' ? undefined : parseEditorPartState(saved, Math.max(...this.groups.map(group => group.id)));
 		const selected = state?.groups[state.activeGroupIndex];
 		const active = selected?.editors[selected.activeEditorIndex];
 		// Legacy tool grids included an empty placeholder for every unopened tool.
-		let target: EditorWorkingSetTarget = state ?? 'empty';
+		let target: EditorPartStateTarget = state ?? 'empty';
 		if (state && (isConversationWorkingSet(state.id) || 'toolParts' in state)) {
 			const groups = state.groups.filter(group => group.editors.length);
 			if (isConversationWorkingSet(state.id) || !groups.length) {

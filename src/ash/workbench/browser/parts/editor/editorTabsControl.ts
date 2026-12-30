@@ -1,11 +1,10 @@
-import type { IResourceEditorInput } from '../../../common/editor.js';
+import type { IResourceEditorInput, EditorInstanceId } from '../../../common/editor.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import type { ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import './media/editortabscontrol.css';
 import type { TabListDropPosition } from '../../../../base/browser/ui/tablist/tabList.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { h } from '../../../../base/browser/dom.js';
-import type { EditorInstanceId } from '../../../services/editor/common/editorState.js';
 import { isPointerDragEvent, type PointerDragEvent } from '../../../../base/browser/ui/dnd/pointerDnd.js';
 import { containsExternalEditorDrop } from './editorDropData.js';
 import { isEditorTabCopyRequested, type EditorTabDropEffect } from './editorTabDragAndDrop.js';

@@ -4,7 +4,7 @@ import { IconLabel } from '../../../../base/browser/ui/iconlabel/iconlabel.js';
 import { SymbolKinds } from '../../../../editor/common/languages.js';
 import { IResourceLabelService, type ResourceLabels } from '../../labels.js';
 import { FileKind } from '../../../../platform/files/common/files.js';
-import { EditorResourceAccessor, SideBySideEditor, isResourceDiffEditorInput, type IResourceEditorInput } from '../../../common/editor.js';
+import { EditorResourceAccessor, SideBySideEditor, isResourceDiffEditorInput, type IResourceEditorInput, type EditorTitleScrollbarSizing, type EditorTitleScrollbarVisibility } from '../../../common/editor.js';
 import './media/breadcrumbscontrol.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { BreadcrumbsItem, BreadcrumbsWidget } from '../../../../base/browser/ui/breadcrumbs/breadcrumbsWidget.js';
@@ -15,7 +15,6 @@ import { localize } from '../../../../nls.js';
 import { BreadcrumbsModel, FileElement, SymbolElement } from './breadcrumbsModel.js';
 import type { BreadcrumbsPathMode } from './breadcrumbs.js';
 import { ScrollbarVisibility } from '../../../../base/common/scrollable.js';
-import type { EditorTitleScrollbarSizing, EditorTitleScrollbarVisibility } from '../../../services/editor/common/editorConfiguration.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { defaultBreadcrumbsWidgetStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 

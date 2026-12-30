@@ -4,8 +4,7 @@ import { Schemas } from '../../../../../../base/common/network.js';
 import type { IExtUri } from '../../../../../../base/common/resources.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { localize } from '../../../../../../nls.js';
-import { EditorInputCapabilities, type IResourceEditorInput } from '../../../../../common/editor.js';
-import type { EditorInputSerializer } from '../../../../../services/editor/common/editorInputSerializer.js';
+import { EditorInputCapabilities, type IResourceEditorInput, type IEditorSerializer } from '../../../../../common/editor.js';
 import { EditorInput, type IEditorCloseHandler } from '../../../../../common/editor/editorInput.js';
 
 /** Borrows either the window canvas or one retained conversation from its existing owner. */
@@ -48,7 +47,7 @@ export class ChatEditorInput extends EditorInput {
 }
 
 /** Editor restoration carries only canvas identity; the conversation owner restores its drafts. */
-export class ChatEditorInputSerializer implements EditorInputSerializer {
+export class ChatEditorInputSerializer implements IEditorSerializer {
 	readonly typeId = ChatEditorInput.TypeID;
 	canSerialize(input: IResourceEditorInput): boolean { return input instanceof ChatEditorInput; }
 	serialize(input: IResourceEditorInput): unknown {

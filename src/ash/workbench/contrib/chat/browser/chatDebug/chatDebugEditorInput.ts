@@ -1,8 +1,7 @@
 import { chatDebugTitle } from '../../common/chatDebug.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { isRecord } from '../../../../../base/common/types.js';
-import { EditorInputSerializers } from '../../../../services/editor/common/editorInputSerializer.js';
-import type { IResourceEditorInput } from '../../../../common/editor.js';
+import { type IResourceEditorInput, editorFactoryRegistry } from '../../../../common/editor.js';
 import { localize } from '../../../../../nls.js';
 
 export type ChatDebugView = 'overview' | 'logs' | 'flowchart' | 'cache' | 'wirelog';
@@ -77,7 +76,7 @@ export function createChatDebugInput(resource: URI): IResourceEditorInput {
 }
 
 // Restore the viewer without persisting the last inspected conversation or imported content.
-EditorInputSerializers.registerStatic({
+editorFactoryRegistry.registerStaticEditorSerializer({
 	typeId: chatDebugEditorId,
 	canSerialize: input => input.resource.scheme === 'ash-agent-trace',
 	serialize: () => '',

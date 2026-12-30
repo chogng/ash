@@ -5,7 +5,7 @@ import type { IResourceEditorInput } from '../../common/editor.js';
 import { EditorPane } from '../../browser/parts/editor/editorPane.js';
 import { InMemoryConfigurationService } from '../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { createBinaryDiffEditorInput } from '../../common/editor/diffEditorInput.js';
-import { DiffEditorAssociationsConfiguration, EditorAssociationsConfiguration } from '../../services/editor/common/editorConfiguration.js';
+import { diffEditorsAssociationsSettingId, editorsAssociationsSettingId } from '../../services/editor/common/editorResolverService.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
@@ -130,7 +130,7 @@ test('EditorGroupView reorders tabs and moves them between groups', async () => 
 		const second = input('second');
 		await source.openEditor(first);
 		await source.openEditor(second);
-		const secondInstanceId = source.editors.find(editor => editor.input === second)?.instanceId;
+		const secondInstanceId = source.editors.find(entry => entry.editor === second)?.instanceId;
 
 		source.moveEditor(first, source.getEditorInsertionIndex(second, 'after'));
 		assert.deepEqual(source.inputs, [second, first]);
@@ -145,7 +145,7 @@ test('EditorGroupView reorders tabs and moves them between groups', async () => 
 		target.stickEditor(second);
 		const targetInstanceId = target.editors[0]!.instanceId;
 		const changes: string[] = [];
-		using listener = target.onDidChangeEditors(event => changes.push(event.kind));
+		using listener = target.onDidModelChange(event => changes.push(event.kind));
 		target.stickEditor(second);
 		assert.deepEqual(changes, []);
 		await source.moveEditorTo(second, target, 0);
@@ -233,8 +233,8 @@ test('binary comparisons select the diff association using the modified file pat
 		const { EditorPaneMatch } = await import('../../browser/parts/editor/editorPane.js');
 		const { EditorPaneRegistry } = await import('../../browser/editor.js');
 		using configuration = new InMemoryConfigurationService();
-		await configuration.updateValue(EditorAssociationsConfiguration, { '*.bin': 'regular.editor' });
-		await configuration.updateValue(DiffEditorAssociationsConfiguration, { '*.bin': 'comparison.editor' });
+		await configuration.updateValue(editorsAssociationsSettingId, { '*.bin': 'regular.editor' });
+		await configuration.updateValue(diffEditorsAssociationsSettingId, { '*.bin': 'comparison.editor' });
 		const registry = new EditorPaneRegistry();
 		using regular = registry.registerEditorPane({ id: 'regular.editor', name: 'Regular', canOpen: () => EditorPaneMatch.Default, create: () => new TestEditorPane('regular.editor') });
 		using comparison = registry.registerEditorPane({ id: 'comparison.editor', name: 'Comparison', canOpen: () => EditorPaneMatch.Default, create: () => new TestEditorPane('comparison.editor') });
@@ -242,7 +242,7 @@ test('binary comparisons select the diff association using the modified file pat
 		using group = services.createInstance(EditorGroupView, dom.window.document.body, { registry, configurationService: configuration });
 		const input = createBinaryDiffEditorInput({ resource: URI.file('/project/before.dat') }, { resource: URI.file('/project/after.bin') });
 		await group.openEditor(input, { pinned: true, ignoreError: true });
-		assert.deepEqual(group.editors.map(editor => ({ paneId: editor.paneId, input: editor.input })), [{ paneId: 'comparison.editor', input }]);
+		assert.deepEqual(group.editors.map(({ paneId, editor }) => ({ paneId, input: editor })), [{ paneId: 'comparison.editor', input }]);
 	} finally {
 		if (originalWindow) Object.defineProperty(globalThis, 'window', originalWindow);
 		else Reflect.deleteProperty(globalThis, 'window');

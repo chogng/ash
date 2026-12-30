@@ -1,5 +1,5 @@
 import { PART_GRID_CLASS } from '../../partGridClass.js';
-import { DiffEditorAssociationsConfiguration, EditorAssociationsConfiguration } from '../../../../../services/editor/common/editorConfiguration.js';
+import { diffEditorsAssociationsSettingId, editorsAssociationsSettingId } from '../../../../../services/editor/common/editorResolverService.js';
 import { createTestMenuToolbarServices } from '../../../../../../platform/actions/test/browser/testMenuToolbarServices.js';
 import { testWorkbenchHostServices } from '../../../../../test/common/workbenchHostTestServices.js';
 import { IHostService } from '../../../../../services/host/browser/host.js';
@@ -32,11 +32,10 @@ import { IDocumentEditorTextModelService } from '../../../../../services/documen
 import { IWorkingCopyService } from '../../../../../services/workingCopy/common/workingCopyService.js';
 import { IOpenerService } from '../../../../../../platform/opener/common/opener.js';
 import { OpenerService } from '../../../../../../editor/browser/services/openerService.js';
-import { SaveReason, type IResourceEditorInput, type ISaveOptions } from '../../../../../common/editor.js';
+import { SaveReason, type IResourceEditorInput, type ISaveOptions, EditorFactoryRegistry } from '../../../../../common/editor.js';
 import { WorkbenchWindowBarHeight, StatusbarHeight } from '../../../workbenchPartDimensions.js';
 import { Direction } from '../../../../../../base/browser/ui/grid/grid.js';
 import { observableValue } from '../../../../../../base/common/observable.js';
-import { EditorInputSerializerRegistry } from '../../../../../services/editor/common/editorInputSerializer.js';
 import { Dimension } from '../../../../../../base/browser/dom.js';
 import type { IEditorPartOptions } from '../../editorPart.js';
 import Severity from '../../../../../../base/common/severity.js';
@@ -78,10 +77,7 @@ import {
 } from '../../editorConfiguration.js';
 import { createDiffEditorInput } from '../../../../../common/editor/diffEditorInput.js';
 import { InMemoryConfigurationService } from '../../../../../../platform/configuration/common/inMemoryConfigurationService.js';
-import {
-	EditorCloseEmptyGroupsConfiguration,
-	EditorFocusRecentEditorAfterCloseConfiguration,
-} from '../../../../../services/editor/common/editorConfiguration.js';
+import { EditorCloseEmptyGroupsConfiguration, EditorFocusRecentEditorAfterCloseConfiguration } from '../../../../../common/configuration.js';
 import { TestWorkspaceService } from '../../../../../services/configuration/test/common/testServices.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { FileNotFoundError, IFileService } from '../../../../../../platform/files/common/files.js';
@@ -237,6 +233,13 @@ function createEditorPart(
 		options.titleActions.menuService, options.titleActions.contextMenuProvider, services,
 	)) : services;
 	return registerTestComponentServices(scope).createInstance(EditorPart, container, options);
+}
+
+function registerEditorGroupsService(services: InstantiationService, main: InstanceType<typeof EditorPart>): void {
+	services.registerSingleton(IEditorGroupsService, () => {
+		const scope = editorTestServices.add(createTestEditorServices(undefined, services, main.domNode.ownerDocument));
+		return scope.createInstance(EditorParts, main, editorTestServices.add(new TestAuxiliaryWindowService()), undefined);
+	});
 }
 
 function createAgentWindowEditorPart(document: Document, registry: EditorPaneRegistry) {
@@ -417,7 +420,7 @@ test('single-content editor groups replace pinned and sticky content without cre
 	const group = editor.activeGroup;
 	group.stickEditor(first);
 	const reasons: string[] = [];
-	using listener = group.onDidChangeEditors(event => {
+	using listener = group.onDidModelChange(event => {
 		if (event.kind === 'editorClosed') reasons.push(event.reason);
 	});
 	await editor.openEditor(second, { pinned: true });
@@ -470,11 +473,11 @@ test('working sets close clean tabs and keep dirty and confirming panes without 
 	await editor.openEditor(dirty);
 	copy.markDirty();
 	await editor.openEditor(tool);
-	const saved = editor.saveWorkingSet('live');
+	const saved = editor.createState('live');
 	await editor.openEditor(input('C:/project/clean.js'));
-	await editor.applyWorkingSet('empty', { preserveFocus: true });
+	await editor.applyState('empty', { preserveFocus: true });
 	assert.deepEqual(editor.groups.flatMap(group => group.inputs), [dirty, tool]);
-	await editor.applyWorkingSet(saved, { preserveFocus: true });
+	await editor.applyState(saved, { preserveFocus: true });
 	assert.deepEqual(editor.groups.flatMap(group => group.inputs), [dirty, tool]);
 	assert.ok(copy.isDirty && !pane.disposed);
 	dom.window.close();
@@ -799,11 +802,11 @@ test('EditorPart chooses a registered editor from file associations', async () =
 		descriptor('ash.test.associated', '.other', () => new TestEditorPane('ash.test.associated')),
 	);
 	using configuration = new InMemoryConfigurationService();
-	await configuration.updateValue(EditorAssociationsConfiguration, { '*.ts': 'ash.test.associated' });
+	await configuration.updateValue(editorsAssociationsSettingId, { '*.ts': 'ash.test.associated' });
 	const editor = createEditorPart(dom.window.document.body, { registry, configurationService: configuration });
 	await editor.openEditor(input('C:\\project\\associated.ts'));
 	assert.equal(editor.activePane?.id, 'ash.test.associated');
-	await configuration.updateValue(EditorAssociationsConfiguration, {});
+	await configuration.updateValue(editorsAssociationsSettingId, {});
 	await editor.openEditor(input('C:\\project\\default.ts'));
 	assert.equal(editor.activePane?.id, 'ash.test.default');
 	editor.dispose();
@@ -818,7 +821,7 @@ test('EditorPart prefers specific registered associations and falls back when a 
 	using broad = registry.registerEditorPane(descriptor('broad', '.other', () => new TestEditorPane('broad')));
 	using specific = registry.registerEditorPane(descriptor('specific', '.other', () => new TestEditorPane('specific')));
 	using configuration = new InMemoryConfigurationService();
-	await configuration.updateValue(EditorAssociationsConfiguration, { '*.test.ts': 'specific', '*.ts': 'broad' });
+	await configuration.updateValue(editorsAssociationsSettingId, { '*.test.ts': 'specific', '*.ts': 'broad' });
 	using part = createEditorPart(dom.window.document.body, { registry, configurationService: configuration });
 	assert.equal((await part.openEditor(input('/first.test.ts'))).id, 'specific');
 	assert.equal((await part.openEditor(input('/second.test.ts'), { preferredEditorId: 'standard' })).id, 'standard');
@@ -842,10 +845,10 @@ test('EditorPart inherits eligible file associations for comparisons unless a di
 	using configuration = new InMemoryConfigurationService();
 	using part = createEditorPart(dom.window.document.body, { registry, configurationService: configuration });
 	const diff = (name: string) => createDiffEditorInput(input('/original.txt'), input(name));
-	await configuration.updateValue(EditorAssociationsConfiguration, { '*.ts': 'special', '*.js': 'explicit' });
+	await configuration.updateValue(editorsAssociationsSettingId, { '*.ts': 'special', '*.js': 'explicit' });
 	assert.equal((await part.openEditor(diff('/first.ts'))).id, 'special');
 	assert.equal((await part.openEditor(diff('/second.js'))).id, 'standard');
-	await configuration.updateValue(DiffEditorAssociationsConfiguration, { '*.ts': 'explicit' });
+	await configuration.updateValue(diffEditorsAssociationsSettingId, { '*.ts': 'explicit' });
 	assert.equal((await part.openEditor(diff('/third.ts'))).id, 'explicit');
 });
 
@@ -859,7 +862,7 @@ test('EditorPart applies diff editor associations to the modified resource', asy
 		descriptor('ash.test.associatedDiff', '.other', () => new TestEditorPane('ash.test.associatedDiff')),
 	);
 	using configuration = new InMemoryConfigurationService();
-	await configuration.updateValue(DiffEditorAssociationsConfiguration, { '*.ts': 'ash.test.associatedDiff' });
+	await configuration.updateValue(diffEditorsAssociationsSettingId, { '*.ts': 'ash.test.associatedDiff' });
 	using contextKeys = new ContextKeyService();
 	const editor = createEditorPart(dom.window.document.body, {
 		registry,
@@ -919,7 +922,7 @@ test('side opens follow the configured grid direction and reuse a locked neighbo
 	const source = part.activeGroup;
 	const right = part.addGroup(source, GroupDirection.RIGHT);
 	const below = part.addGroup(source, GroupDirection.DOWN);
-	const groups: IEditorGroupsService = part;
+	const groups = part;
 	const activated: number[] = [];
 	using listener = groups.onDidChangeActiveGroup(group => activated.push(group.id));
 	const target = input('/right.ts');
@@ -975,12 +978,12 @@ test('EditorPart routes implicit opens away from automatically locked groups', a
 	assert.deepEqual(editor.activeGroup.inputs, [original, next]);
 	assert.equal(editor.toggleActiveGroupLock(), true);
 	assert.equal(editor.activeGroup.isLocked, true);
-	const saved = editor.saveWorkingSet('locked-groups');
+	const saved = editor.createState('locked-groups');
 	assert.equal(editor.toggleActiveGroupLock(), false);
-	await editor.applyWorkingSet(saved);
+	await editor.applyState(saved);
 	assert.equal(editor.activeGroup.isLocked, true);
 	assert.equal(editor.activeGroup.id, saved.groups[saved.activeGroupIndex]!.id);
-	await editor.applyWorkingSet(saved, { allocateNewGroupIds: true });
+	await editor.applyState(saved, { allocateNewGroupIds: true });
 	assert.ok(editor.groups.every(group => !saved.groups.some(previous => previous.id === group.id)));
 	assert.equal(editor.activeGroup.activeInput?.resource.path, next.resource.path);
 	assert.equal(editor.activeGroup.isLocked, true);
@@ -1916,7 +1919,7 @@ test('dropping a tab above its group preserves the zero-valued Up direction and 
 		assert.equal(editor.groups.length, 2);
 		assert.deepEqual(editor.activeGroup.inputs, [first]);
 		assert.deepEqual(source.inputs, [second]);
-		const layout = editor.saveWorkingSet('upward-drop').layout;
+		const layout = editor.createState('upward-drop').layout;
 		const split = layout?.root;
 		assert.equal(split?.type, 'branch');
 		assert.equal(layout?.orientation, Orientation.VERTICAL);
@@ -1943,7 +1946,7 @@ for (const move of ['drop', 'moveEditorTo', 'openEditor'] as const) {
 			await group.openEditor(last);
 			const previewId = group.editors[1]!.instanceId;
 			const changes: string[] = [];
-			using listener = group.onDidChangeEditors(event => changes.push(event.kind));
+			using listener = group.onDidModelChange(event => changes.push(event.kind));
 			const movePreview = async (index: number): Promise<void> => {
 				if (move === 'openEditor') await group.openEditor(preview, { index, pinned: false, inactive: true });
 				else if (move === 'moveEditorTo') await group.moveEditorTo(preview, group, index);
@@ -1993,7 +1996,7 @@ test('EditorPart keeps an existing preview when reopened at an explicit position
 		await group.openEditor(preview, { pinned: false });
 		const instanceId = group.editors[0]!.instanceId;
 		const changes: string[] = [];
-		using listener = group.onDidChangeEditors(event => changes.push(event.kind));
+		using listener = group.onDidModelChange(event => changes.push(event.kind));
 
 		await group.openEditor(preview, { index: 0 });
 		assert.equal(group.isPreview(preview), false);
@@ -2118,7 +2121,7 @@ test('EditorPart keeps the source when the destination closes before the move co
 		const other = input('/project/other.ts');
 		await target.openEditor(other);
 		let destinationClose: Promise<boolean> | undefined;
-		using listener = target.onDidChangeEditors(event => {
+		using listener = target.onDidModelChange(event => {
 			if (event.kind === 'editorOpened') {
 				queueMicrotask(() => { destinationClose = target.closeEditor(resource, { skipConfirmation: true }); });
 			}
@@ -2709,7 +2712,7 @@ test('EditorPart pins an already dirty working copy before opening another previ
 		await editor.openEditor(clean, { pinned: false });
 		assert.deepEqual(
 			editor.activeGroup.editors.map(entry => ({
-				input: entry.input,
+				input: entry.editor,
 				preview: entry.isPreview,
 				dirty: entry.isDirty,
 			})),
@@ -2769,7 +2772,7 @@ test('preview replacement stops old pane status listeners before clearing its in
 		const stateChanges: string[] = [];
 		using listener = editor.onDidChangeEditors(event => {
 			if (event.kind === 'groupChanged' && event.event.kind === 'editorStateChanged')
-				stateChanges.push(event.event.editor.input.resource.toString());
+				stateChanges.push(event.event.editor.resource.toString());
 		});
 		labelsChanged.fire();
 		panes[0]!.updateLanguage('python');
@@ -3172,7 +3175,7 @@ test('EditorPart closes empty groups when closing all editors, including previou
 		await editor.closeAllEditors();
 		assert.equal(editor.groups.length, 1);
 		assert.equal(editor.activeGroup.inputs.length, 0);
-		assert.equal(editor.saveWorkingSet('closed').groups.length, 1);
+		assert.equal(editor.createState('closed').groups.length, 1);
 		editor.addGroup(editor.activeGroup.id, GroupDirection.RIGHT);
 		await editor.closeAllEditors();
 		assert.equal(editor.groups.length, 1);
@@ -3439,15 +3442,15 @@ for (const kind of ['image', 'audio', 'video'] as const) {
 			assert.notEqual(editor.activeInput, original);
 			assert.deepEqual((editor.activePane as TestViewStateEditorPane).restoredViewState, pane.viewState);
 			(editor.activePane as TestViewStateEditorPane).viewState = pane.viewState;
-			const saved = editor.saveWorkingSet('media');
+			const saved = editor.createState('media');
 			assert.equal(saved.groups[0]!.editors[0]!.input.typeId, kind === 'image' ? ImagePreviewEditorInput.ID : MediaPlayerEditorInput.typeId);
-			await editor.applyWorkingSet(JSON.parse(JSON.stringify(saved)));
+			await editor.applyState(JSON.parse(JSON.stringify(saved)));
 			assert.ok(editor.activeInput instanceof type);
 			assert.deepEqual((editor.activePane as TestViewStateEditorPane).restoredViewState, pane.viewState);
 			// Older windows stored an ordinary resource plus the chosen pane ID.
 			const legacy = JSON.parse(JSON.stringify(saved));
 			legacy.groups[0].editors[0].input = { typeId: 'workbench.editorInput.resource', value: { resource: raw.resource.toString() } };
-			await editor.applyWorkingSet(legacy);
+			await editor.applyState(legacy);
 			assert.ok(editor.groups[0]!.activeInput instanceof type);
 			assert.deepEqual((editor.groups[0]!.activePane as TestViewStateEditorPane).restoredViewState, pane.viewState);
 			const empty = editor.addGroup(editor.activeGroup.id, GroupDirection.RIGHT);
@@ -3890,8 +3893,8 @@ test('EditorPart restoration notifies active group subscribers and rebinds the r
 		using listener = editor.onDidChangeActiveGroup(group => activated.push(group.id));
 		await editor.openEditor(input('/project/first.ts'));
 		const previousGroup = editor.activeGroup;
-		const saved = editor.saveWorkingSet('restore');
-		await editor.applyWorkingSet(saved);
+		const saved = editor.createState('restore');
+		await editor.applyState(saved);
 		assert.notEqual(editor.activeGroup, previousGroup);
 		assert.deepEqual(activated, [editor.activeGroup.id]);
 		assert.match(dom.window.document.title, /first.ts/u);
@@ -3915,7 +3918,7 @@ test('EditorParts restores supported editors around missing serializers and pres
 		await editor.openEditor(second!, { pinned: true });
 		editor.activeGroup.stickEditor(second!);
 		await editor.openEditor(third!, { pinned: false });
-		const saved = JSON.parse(JSON.stringify(editor.saveWorkingSet('lastSession')));
+		const saved = JSON.parse(JSON.stringify(editor.createState('lastSession')));
 		saved.groups[0].editors.find(
 			(entry: { input: { value: { resource: string; }; }; }) =>
 				entry.input.value.resource === first!.resource.toString(),
@@ -3956,7 +3959,7 @@ test('EditorParts restores supported editors around missing serializers and pres
 		assert.ok(storage.get('editorparts.state', StorageScope.WORKSPACE));
 		const corrupt = JSON.parse(JSON.stringify(saved));
 		corrupt.groups[0].editors[0].input.value.resource = 42;
-		await assert.rejects(editor.applyWorkingSet(corrupt), TypeError);
+		await assert.rejects(editor.applyState(corrupt), TypeError);
 		assert.equal(editor.activeInput!.resource.path, third!.resource.path);
 	} finally {
 		dom.window.close();
@@ -4008,7 +4011,7 @@ test('EditorPart resolves migrated resources before routing and restoring active
 		assert.equal(editor.activePane?.id, 'test.migrated');
 		assert.equal(editor.activeInput, migrated);
 		assert.deepEqual([migrations, inputsCreated], [1, 1]);
-		const saved = editor.saveWorkingSet('legacy');
+		const saved = editor.createState('legacy');
 		const legacy = {
 			...saved, groups: saved.groups.map(group => ({
 				...group, editors: group.editors.map(entry => ({
@@ -4016,7 +4019,7 @@ test('EditorPart resolves migrated resources before routing and restoring active
 				}))
 			}))
 		};
-		await editor.applyWorkingSet(legacy);
+		await editor.applyState(legacy);
 		assert.deepEqual([migrations, inputsCreated], [2, 2]);
 		assert.equal(editor.activePane?.id, 'test.migrated');
 		assert.equal(editor.activeInput?.resource.toString(), migrated.resource.toString());
@@ -4043,12 +4046,12 @@ test('EditorPart saves and restores groups, tabs, previews, active state, and pa
 	await editor.openEditor(third, { pinned: true });
 	editor.groups[0]!.activateEditor(first);
 	editor.groups[1]!.activateEditor(third);
-	const saved = editor.saveWorkingSet('main');
+	const saved = editor.createState('main');
 	const originalPanes = [...panes];
 
 	const minimumWidths: number[] = [];
 	using constraints = editor.onDidRemoveGroup(() => minimumWidths.push(editor.minimumWidth));
-	await editor.applyWorkingSet('empty', { preserveFocus: true });
+	await editor.applyState('empty', { preserveFocus: true });
 	assert.ok(minimumWidths.length > 0 && minimumWidths.every(width => width > 0));
 	assert.equal(editor.groups.length, 1);
 	assert.deepEqual(editor.groups[0]?.inputs, []);
@@ -4058,7 +4061,7 @@ test('EditorPart saves and restores groups, tabs, previews, active state, and pa
 		true,
 	);
 
-	await editor.applyWorkingSet(saved, { preserveFocus: true });
+	await editor.applyState(saved, { preserveFocus: true });
 	assert.deepEqual(
 		editor.groups.map(group => group.inputs.map(candidate => candidate.resource.fsPath)),
 		[
@@ -4097,7 +4100,7 @@ test('a working set preserves an editor opened while closing confirmation is pen
 	}));
 	await editor.openEditor(original, { pinned: true });
 	const originalPane = editor.activePane as TestEditorPane;
-	const applying = editor.applyWorkingSet('empty');
+	const applying = editor.applyState('empty');
 	await confirming.p;
 	let concurrentPane: IEditorPane;
 	try {
@@ -4122,7 +4125,7 @@ test('a file requested during startup opens after recovery and takes precedence 
 	const restored = input('C:/project/restored.ts');
 	const requested = input('C:/project/requested.ts');
 	await editor.openEditor(restored, { pinned: true });
-	const saved = editor.saveWorkingSet('startup');
+	const saved = editor.createState('startup');
 	await editor.closeAllEditors();
 	const opening = editors.openEditor(requested, { source: EditorOpenSource.USER, pinned: true }, 'activeGroup');
 	let opensFinished = false;
@@ -4130,7 +4133,7 @@ test('a file requested during startup opens after recovery and takes precedence 
 	assert.equal(await editors.openEditor(input('C:/project/fallback.ts'), { onlyWhenEmpty: true }), undefined);
 	assert.equal(opensFinished, false);
 	assert.equal(editor.activeGroup.inputs.length, 0);
-	await editor.applyWorkingSet(saved);
+	await editor.applyState(saved);
 	assert.equal(editor.activeInput?.resource.toString(), restored.resource.toString());
 	await recovery.complete();
 	assert.equal(await opening, editor.activePane);
@@ -4162,11 +4165,11 @@ test('startup restores saved tabs around an explicit open without replacing its 
 		await editor.openEditor(delayedTab);
 		const oldTarget = await editor.openEditor(requested) as TestViewStateEditorPane;
 		oldTarget.viewState = { caret: 7 };
-		const saved = editor.saveWorkingSet('startup');
+		const saved = editor.createState('startup');
 		await editor.closeAllEditors();
 		delaySavedTab = true;
 		let opened = false;
-		const restoration = editor.applyWorkingSet(saved, {
+		const restoration = editor.applyState(saved, {
 			preserveFocus: true,
 			startup: {
 				beforeEditors: async () => { },
@@ -4216,9 +4219,9 @@ test('working-set restoration retains excluded live groups and hidden pane state
 	editor.layout(new Dimension(120, 600));
 	assert.equal(documentPane.dimension!.width, 0);
 	editor.layout(new Dimension(1000, 600));
-	const saved = editor.saveWorkingSet('documents', [retained.id]);
+	const saved = editor.createState('documents', [retained.id]);
 	assert.equal(saved.groups.length, 1);
-	await editor.applyWorkingSet(saved, { preserveGroups: [retained.id], preserveFocus: true });
+	await editor.applyState(saved, { preserveGroups: [retained.id], preserveFocus: true });
 	assert.equal(
 		editor.groups.find(group => group.id === retained.id),
 		retained,
@@ -4259,7 +4262,7 @@ test('editor commands share group state for keep open, selected pins and close o
 	});
 	using editors = new EditorService(editor);
 	services.registerInstance(IEditorPart, editor);
-	services.registerInstance(IEditorGroupsService, editor);
+	registerEditorGroupsService(services, editor);
 	using commands = new CommandService(services);
 	using bindings = createTestWorkbenchContextKeysHandler(contextKeys, {
 		editorService: editors,
@@ -4361,6 +4364,40 @@ test('moving a modal editor retains the source on failure and restores state aft
 	assert.deepEqual((group.activePane as TestViewStateEditorPane).restoredViewState, state);
 });
 
+test('EditorParts stores named working sets separately from public handles and accepts legacy snapshots', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost' });
+	try {
+		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'named-sets', flushInterval: 0 });
+		using services = createTestEditorServices(undefined, undefined, dom.window.document, storage);
+		using registry = new EditorPaneRegistry();
+		using registration = registry.registerEditorPane(descriptor('test.namedSet', '.ts', () => new TestEditorPane('test.namedSet')));
+		using main = createEditorPart(dom.window.document.body, { registry }, services);
+		using windows = new TestAuxiliaryWindowService();
+		using parts = services.createInstance(EditorParts, main, windows, undefined);
+		const file = input('/project/saved.ts');
+		await main.openEditor(file, { pinned: true });
+		main.activeGroup.stickEditor(file);
+		const saved = parts.saveWorkingSet('branch');
+		assert.deepEqual(saved, { id: saved.id, name: 'branch' });
+		const legacy = main.createState('branch');
+		const imported = parts.importWorkingSet('branch', JSON.parse(JSON.stringify(legacy)));
+		assert.notEqual(saved.id, imported.id);
+		assert.deepEqual(parts.getWorkingSets(), [saved, imported]);
+		assert.throws(() => parts.importWorkingSet('broken', { ...legacy, groups: [] }), /Invalid editor working set groups/);
+		assert.ok(await parts.applyWorkingSet('empty'));
+		assert.equal(main.activeGroup.inputs.length, 0);
+		assert.ok(await parts.applyWorkingSet(saved));
+		assert.equal(main.activeInput?.resource.toString(), file.resource.toString());
+		assert.ok(main.activeGroup.isSticky(main.activeInput!));
+		parts.deleteWorkingSet(saved);
+		assert.equal(await parts.applyWorkingSet(saved), false);
+		assert.deepEqual(parts.getWorkingSets(), [imported]);
+		assert.ok(await parts.applyWorkingSet(imported));
+		parts.deleteWorkingSet(imported);
+		assert.equal(storage.get('editor.workingSets', StorageScope.WORKSPACE), undefined);
+	} finally { dom.window.close(); }
+});
+
 for (const closeEmptyGroups of [true, false]) {
 	test(`EditorParts session persistence ${closeEmptyGroups ? 'omits' : 'retains'} empty groups created by opening to the side`, async () => {
 		const dom = new JSDOM('<!doctype html><body></body>', { url: 'http://localhost' });
@@ -4402,7 +4439,7 @@ for (const closeEmptyGroups of [true, false]) {
 			editor.activeGroup.stickEditor(file);
 			const empty = editor.addGroup(editor.activeGroup.id, GroupDirection.DOWN);
 			empty.focus();
-			const legacy = editor.saveWorkingSet('lastSession');
+			const legacy = editor.createState('lastSession');
 			assert.deepEqual(
 				editor.groups.map(group => group.inputs.length),
 				[0, 1, 1, 0],
@@ -4440,7 +4477,7 @@ for (const closeEmptyGroups of [true, false]) {
 			assert.equal(populated[0]!.isPreview(populated[0]!.activeInput!), true);
 			assert.equal(populated[1]!.isSticky(populated[1]!.activeInput!), true);
 			if (closeEmptyGroups) {
-				const layout = editor.saveWorkingSet('normalized').layout!;
+				const layout = editor.createState('normalized').layout!;
 				assert.equal(layout.root.type, 'branch');
 				assert.equal(layout.orientation, Orientation.VERTICAL);
 			}
@@ -4575,7 +4612,7 @@ test('EditorParts session persistence keeps one active group when every group is
 	const second = editor.addGroup(first.id, GroupDirection.RIGHT);
 	const third = editor.addGroup(second.id, GroupDirection.DOWN);
 	third.focus();
-	const legacy = editor.saveWorkingSet('lastSession');
+	const legacy = editor.createState('lastSession');
 	assert.deepEqual(
 		parts.savePartsState().parts[0]!.groups.map(group => group.id),
 		[third.id],
@@ -4600,7 +4637,7 @@ test('closing a restored empty editor group preserves files and persists one gro
 	using editor = createEditorPart(container, { registry }, services);
 	using editors = new EditorService(editor);
 	services.registerInstance(IEditorPart, editor);
-	services.registerInstance(IEditorGroupsService, editor);
+	registerEditorGroupsService(services, editor);
 	using commands = new CommandService(services);
 	const { CLOSE_EDITOR_GROUP_COMMAND_ID } = await import('../../editorCommands.js');
 	const { resolveCommandsContext } = await import('../../editorCommandsContext.js');
@@ -4621,8 +4658,8 @@ test('closing a restored empty editor group preserves files and persists one gro
 	assert.equal(localize('workbench.closeEditorGroup', 'Close Editor Group'), '关闭编辑器组');
 	const file = input('/project/restored.ts');
 	await editor.openEditor(file, { pinned: true }, { groupId: documentGroup.id });
-	const saved = JSON.parse(JSON.stringify(editor.saveWorkingSet('lastSession')));
-	await editor.applyWorkingSet(saved, { preserveFocus: true });
+	const saved = JSON.parse(JSON.stringify(editor.createState('lastSession')));
+	await editor.applyState(saved, { preserveFocus: true });
 	assert.deepEqual(
 		editor.groups.map(group => group.inputs.map(input => input.resource.path)),
 		[[], [file.resource.path]],
@@ -4638,8 +4675,8 @@ test('closing a restored empty editor group preserves files and persists one gro
 	assert.equal(editor.activePane, pane);
 	assert.equal((pane as TestEditorPane).disposed, false);
 	assert.equal(editor.domNode.querySelectorAll('.ash-editor-group').length, 1);
-	const restored = editor.saveWorkingSet('lastSession');
-	await editor.applyWorkingSet(restored, { preserveFocus: true });
+	const restored = editor.createState('lastSession');
+	await editor.applyState(restored, { preserveFocus: true });
 	assert.deepEqual(
 		editor.groups.map(group => group.inputs.map(input => input.resource.path)),
 		[[file.resource.path]],
@@ -4658,7 +4695,7 @@ test('closing an explicitly targeted empty group preserves external focus and ig
 	using services = createTestEditorServices();
 	using editor = createEditorPart(container, {}, services);
 	services.registerInstance(IEditorPart, editor);
-	services.registerInstance(IEditorGroupsService, editor);
+	registerEditorGroupsService(services, editor);
 	using commands = new CommandService(services);
 	const { CLOSE_EDITOR_GROUP_COMMAND_ID } = await import('../../editorCommands.js');
 	const first = editor.activeGroup;
@@ -4689,7 +4726,7 @@ test('double-clicking a preview keeps the tab without making it sticky', async (
 		await editor.openEditor(current, { pinned: false });
 		const group = editor.activeGroup;
 		const changes: string[] = [];
-		using listener = group.onDidChangeEditors(event => changes.push(event.kind));
+		using listener = group.onDidModelChange(event => changes.push(event.kind));
 		const label = group.domNode.querySelector<HTMLButtonElement>('.ash-tab-label')!;
 		const tabId = label.id;
 		label.dispatchEvent(new dom.window.MouseEvent('click', { bubbles: true, detail: 1 }));
@@ -4710,8 +4747,8 @@ test('double-clicking a preview keeps the tab without making it sticky', async (
 		assert.deepEqual(changes, ['editorStateChanged']);
 		await editor.openEditor(next, { pinned: false });
 		assert.deepEqual(group.inputs, [current, next]);
-		const saved = editor.saveWorkingSet('kept-preview');
-		await editor.applyWorkingSet(saved, { preserveFocus: true });
+		const saved = editor.createState('kept-preview');
+		await editor.applyState(saved, { preserveFocus: true });
 		assert.deepEqual(
 			editor.activeGroup.editors.map(state => ({ preview: state.isPreview, sticky: state.isSticky })),
 			[
@@ -4750,8 +4787,8 @@ test('Editor tabs keep sticky editors in their own row across working-set restor
 		'--ash-editor-tab-rows: 2;',
 	);
 
-	const saved = editor.saveWorkingSet('sticky');
-	await editor.applyWorkingSet(saved, { preserveFocus: true });
+	const saved = editor.createState('sticky');
+	await editor.applyState(saved, { preserveFocus: true });
 	assert.equal(editor.activeGroup.isSticky(first), true);
 	assert.equal(editor.domNode.querySelectorAll('.ash-sticky-editor-tabs-row .ash-tab').length, 1);
 
@@ -4832,13 +4869,13 @@ test('EditorPart tracks MRU editors and reopens with another pane', async () => 
 	await editor.openEditor(second);
 
 	assert.deepEqual(
-		editor.editorsMru.map(candidate => candidate.input),
+		editor.editorsMru.map(candidate => candidate.editor),
 		[second, first],
 	);
 	editor.activateEditorMru(1);
 	assert.equal(editor.activeInput, first);
 	assert.deepEqual(
-		editor.editorsMru.map(candidate => candidate.input),
+		editor.editorsMru.map(candidate => candidate.editor),
 		[first, second],
 	);
 	const instanceId = editor.getEditorState().activeEditor?.instanceId;
@@ -4850,10 +4887,10 @@ test('EditorPart tracks MRU editors and reopens with another pane', async () => 
 	await editor.reopenActiveEditorWith('test.editor.alternate');
 	assert.equal(editor.activePane?.id, 'test.editor.alternate');
 	assert.equal(editor.getEditorState().activeEditor?.instanceId, instanceId);
-	const saved = JSON.parse(JSON.stringify(editor.saveWorkingSet('alternate-pane')));
+	const saved = JSON.parse(JSON.stringify(editor.createState('alternate-pane')));
 	assert.equal(saved.groups[0].editors[0].paneId, 'test.editor.alternate');
-	await editor.applyWorkingSet('empty');
-	await editor.applyWorkingSet(saved);
+	await editor.applyState('empty');
+	await editor.applyState(saved);
 	assert.equal(editor.activePane?.id, 'test.editor.alternate');
 	assert.equal(editor.activeInput?.resource.toString(), first.resource.toString());
 
@@ -5090,9 +5127,9 @@ test('EditorPart refreshes the tab when an input changes its label and custom ic
 	labelChanges.fire();
 	assert.equal(editor.domNode.querySelector('.ash-tab .ash-icon-label-text')?.textContent, 'Scratch');
 	assert.equal(editor.domNode.querySelector<HTMLImageElement>('.ash-icon-label-image')?.src, icon.toString());
-	const workingSet = JSON.parse(JSON.stringify(editor.saveWorkingSet('custom-icon')));
-	await editor.applyWorkingSet('empty');
-	await editor.applyWorkingSet(workingSet);
+	const workingSet = JSON.parse(JSON.stringify(editor.createState('custom-icon')));
+	await editor.applyState('empty');
+	await editor.applyState(workingSet);
 	assert.equal(editor.domNode.querySelector<HTMLImageElement>('.ash-icon-label-image')?.src, icon.toString());
 	editor.dispose();
 	dom.window.close();
@@ -5126,10 +5163,10 @@ test('comparison labels update in every group, survive restoration and release l
 		name = 'Still open';
 		changes.fire();
 		assert.equal(editor.domNode.querySelector('.ash-tab .ash-icon-label-text')?.textContent, 'Still open ↔ After');
-		const workingSet = JSON.parse(JSON.stringify(editor.saveWorkingSet('comparison-labels')));
+		const workingSet = JSON.parse(JSON.stringify(editor.createState('comparison-labels')));
 		await editor.closeAllEditors();
 		assert.equal(changes.hasListeners(), false);
-		await editor.applyWorkingSet(workingSet);
+		await editor.applyState(workingSet);
 		assert.equal(editor.domNode.querySelector('.ash-tab .ash-icon-label-text')?.textContent, 'Still open ↔ After');
 		assert.equal(changes.isDisposed, false);
 	} finally {
@@ -5161,9 +5198,9 @@ test('working-set restoration preserves the custom editor for an untitled JSON d
 	try {
 		await editor.openEditor(draft, { pinned: true });
 		assert.equal(editor.activePane?.id, 'test.theme');
-		const workingSet = JSON.parse(JSON.stringify(editor.saveWorkingSet('theme-draft')));
-		await editor.applyWorkingSet('empty');
-		await editor.applyWorkingSet(workingSet);
+		const workingSet = JSON.parse(JSON.stringify(editor.createState('theme-draft')));
+		await editor.applyState('empty');
+		await editor.applyState(workingSet);
 		assert.equal(editor.activePane?.id, 'test.theme');
 		assert.deepEqual(editor.activeInput, draft);
 		assert.equal(editor.activeGroup.inputs.length, 1);
@@ -5174,7 +5211,7 @@ test('working-set restoration preserves the custom editor for an untitled JSON d
 });
 
 test('editor input snapshots reject malformed editor IDs and accept legacy inputs', () => {
-	const registry = new EditorInputSerializerRegistry();
+	const registry = new EditorFactoryRegistry();
 	const input = { resource: URI.file('/project/theme.json') };
 	const snapshot = JSON.parse(JSON.stringify(registry.serialize(input)));
 	assert.deepEqual(registry.deserialize(snapshot), input);
@@ -5188,15 +5225,15 @@ test('retired Arkdown file views restore as source without changing Chat Docs id
 		using registry = new EditorPaneRegistry();
 		using registration = registry.registerEditorPane(descriptor('stanza.editor.code', '.md', () => new TestEditorPane('stanza.editor.code')));
 		using editor = createEditorPart(dom.window.document.body, { registry });
-		const serializers = new EditorInputSerializerRegistry();
+		const serializers = new EditorFactoryRegistry();
 		const initialText = '# Retained draft\n\nUnsaved content';
 		const input = serializers.serialize({ resource: URI.parse('untitled:/retained.md'), editorId: 'ash.editor.markdown', languageId: 'markdown', initialText });
 		const saved = { id: 'retired-arkdown', activeGroupIndex: 0, groups: [{ id: 1, size: 1, activeEditorIndex: 0, editors: [{ input, paneId: 'ash.editor.markdown', preview: false }] }] };
-		await editor.applyWorkingSet(saved);
+		await editor.applyState(saved);
 		assert.equal(editor.activePane?.id, 'stanza.editor.code');
 		assert.equal(editor.activeInput?.editorId, 'stanza.editor.code');
 		assert.equal(editor.activeInput?.initialText, initialText);
-		assert.equal(editor.saveWorkingSet('migrated').groups[0].editors[0].paneId, 'stanza.editor.code');
+		assert.equal(editor.createState('migrated').groups[0].editors[0].paneId, 'stanza.editor.code');
 		assert.equal(saved.groups[0].editors[0].paneId, 'ash.editor.markdown');
 		const docs = serializers.deserialize(serializers.serialize({ resource: URI.parse('untitled:/docs.md'), editorId: 'sessions.editor.docs', initialText }));
 		assert.equal(docs.editorId, 'sessions.editor.docs');
@@ -5205,7 +5242,7 @@ test('retired Arkdown file views restore as source without changing Chat Docs id
 });
 
 test('editor input snapshots preserve semantic icon colors and reject malformed icons', () => {
-	const registry = new EditorInputSerializerRegistry();
+	const registry = new EditorFactoryRegistry();
 	const icon = { id: 'home', color: { id: 'editor.foreground' } };
 	const input: IResourceEditorInput = { resource: URI.parse('ash-welcome:/welcome'), getIcon: () => icon };
 	const snapshot = JSON.parse(JSON.stringify(registry.serialize(input)));
@@ -5228,18 +5265,18 @@ test('EditorPart keeps MRU order across groups and removes closed editors', asyn
 	const firstEditor = editor.editorsMru[0]!;
 	await editor.openEditor(second, {}, 'sideGroup');
 	assert.deepEqual(
-		editor.editorsMru.map(candidate => candidate.input),
+		editor.editorsMru.map(candidate => candidate.editor),
 		[second, first],
 	);
 
 	editor.activateEditorIdentifier(firstEditor);
 	assert.deepEqual(
-		editor.editorsMru.map(candidate => candidate.input),
+		editor.editorsMru.map(candidate => candidate.editor),
 		[first, second],
 	);
 	await editor.closeEditor(first);
 	assert.deepEqual(
-		editor.editorsMru.map(candidate => candidate.input),
+		editor.editorsMru.map(candidate => candidate.editor),
 		[second],
 	);
 
@@ -5262,14 +5299,14 @@ test('EditorPart persists JSON-safe pane view state in working sets', async () =
 	const resourceInput = { ...input('C:\\project\\view-state.ts'), showBreadcrumbs: false };
 	await editor.openEditor(resourceInput);
 	panes[0]!.viewState = { cursorLine: 42, scrollTop: 320 };
-	const saved = editor.saveWorkingSet('view-state');
+	const saved = editor.createState('view-state');
 
 	assert.deepEqual(saved.groups[0]!.editors[0]!.viewState, {
 		typeId: 'test.textView',
 		value: { cursorLine: 42, scrollTop: 320 },
 	});
-	await editor.applyWorkingSet('empty', { preserveFocus: true });
-	await editor.applyWorkingSet(saved, { preserveFocus: true });
+	await editor.applyState('empty', { preserveFocus: true });
+	await editor.applyState(saved, { preserveFocus: true });
 	assert.deepEqual(panes[1]!.restoredViewState, { cursorLine: 42, scrollTop: 320 });
 	assert.equal(editor.activeInput?.showBreadcrumbs, false);
 	assert.equal(editor.domNode.querySelector<HTMLElement>('.ash-editor-breadcrumbs')?.hidden, true);
@@ -5601,7 +5638,7 @@ test('tab split commands copy multiple inactive tabs beside their source group',
 		using editor = createEditorPart(dom.window.document.body, { registry });
 		using services = new InstantiationService();
 		services.registerInstance(IEditorPart, editor);
-		services.registerInstance(IEditorGroupsService, editor);
+		registerEditorGroupsService(services, editor);
 		using commands = new CommandService(services);
 		dom.window.document.body.append(editor.domNode);
 		editor.layout({ width: 960, height: 640 });
@@ -5649,24 +5686,24 @@ test('EditorPart restores nested horizontal and vertical Grid layouts', async ()
 	await editor.splitActiveGroupVertical();
 	await editor.openEditor(input('C:\\project\\bottom-right.ts'));
 	assert.equal(editor.domNode.querySelectorAll('.ash-split-view-separator-border').length, 2);
-	const saved = editor.saveWorkingSet('nested-grid');
+	const saved = editor.createState('nested-grid');
 
 	assert.equal(saved.layout?.root.type, 'branch');
 	assert.equal(saved.layout?.orientation, Orientation.HORIZONTAL);
 	assert.equal(saved.layout.root.data[1]?.type, 'branch');
 	const groupIds = saved.groups.map(group => group.id);
 
-	await editor.applyWorkingSet('empty', { preserveFocus: true });
-	await editor.applyWorkingSet(saved, { preserveFocus: true });
+	await editor.applyState('empty', { preserveFocus: true });
+	await editor.applyState(saved, { preserveFocus: true });
 	assert.deepEqual(
 		editor.groups.map(group => group.id),
 		groupIds,
 	);
 	assert.equal(editor.domNode.querySelectorAll('.ash-split-view-separator-border').length, 2);
-	const restored = editor.saveWorkingSet('nested-grid-restored');
+	const restored = editor.createState('nested-grid-restored');
 	assert.deepEqual(restored.layout, saved.layout);
 
-	const oldNode = (node: import('../../../../../services/editor/common/editorWorkingSet.js').EditorLayoutNode, orientation: number): unknown =>
+	const oldNode = (node: import('../../editorPart.js').EditorLayoutNode, orientation: number): unknown =>
 		node.type === 'leaf' ? { ...node, visible: node.visible !== false, priority: 0 } :
 			{ type: 'branch', priority: 0, orientation, size: node.size, children: node.data.map(child => oldNode(child, 1 - orientation)) };
 	const legacy = JSON.parse(
@@ -5676,8 +5713,8 @@ test('EditorPart restores nested horizontal and vertical Grid layouts', async ()
 					: key === 'priority' ? ['normal', 'low', 'high'][value] : value,
 		),
 	) as typeof saved;
-	await editor.applyWorkingSet(legacy, { preserveFocus: true });
-	const migrated = editor.saveWorkingSet('migrated');
+	await editor.applyState(legacy, { preserveFocus: true });
+	const migrated = editor.createState('migrated');
 	assert.ok(migrated.groups.every(group => typeof group.id === 'number'));
 	assert.equal(new Set(migrated.groups.map(group => group.id)).size, 3);
 	assert.deepEqual(
@@ -5685,8 +5722,8 @@ test('EditorPart restores nested horizontal and vertical Grid layouts', async ()
 		saved.groups.map(group => group.editors),
 	);
 	assert.equal(editor.domNode.querySelectorAll('.ash-split-view-separator-border').length, 2);
-	await editor.applyWorkingSet(migrated, { preserveFocus: true });
-	assert.deepEqual(editor.saveWorkingSet('round-trip').layout, migrated.layout);
+	await editor.applyState(migrated, { preserveFocus: true });
+	assert.deepEqual(editor.createState('round-trip').layout, migrated.layout);
 
 	editor.dispose();
 	dom.window.close();
@@ -5701,13 +5738,13 @@ test('EditorPart validates Grid layouts before closing current editors', async (
 	const editor = createEditorPart(dom.window.document.body, { registry });
 	const current = input('C:\\project\\safe.ts');
 	await editor.openEditor(current);
-	const saved = editor.saveWorkingSet('safe');
+	const saved = editor.createState('safe');
 	const invalid = {
 		...saved,
 		layout: { ...saved.layout, root: { ...saved.layout!.root, data: [{ type: 'leaf', size: 1, data: { groupId: -1 } }] } },
 	} as typeof saved;
 
-	await assert.rejects(editor.applyWorkingSet(invalid), /Editor Grid/);
+	await assert.rejects(editor.applyState(invalid), /Editor Grid/);
 	assert.equal(editor.activeInput, current);
 
 	editor.dispose();
@@ -5810,7 +5847,7 @@ test('Diff title menu follows each group and updates layout and whitespace check
 	assert.equal(diffActions().length, 2);
 	const invoked: unknown[] = [];
 	services.registerInstance(IEditorPart, editor);
-	services.registerInstance(IEditorGroupsService, editor);
+	registerEditorGroupsService(services, editor);
 	services.registerInstance(IDiffEditorCommandsService, {
 		setViewMode: async (mode: string) => {
 			invoked.push({ group: editor.activeGroup.id, mode });
@@ -5856,7 +5893,7 @@ test('Editor title toolbar splits the active group and owns More Actions', async
 		titleActions: { menuService: menus, contextMenuProvider: { showContextMenu() { } } },
 	});
 	services.registerInstance(IEditorPart, editor);
-	services.registerInstance(IEditorGroupsService, editor);
+	registerEditorGroupsService(services, editor);
 	dom.window.document.body.append(editor.domNode);
 	const activeInput = input('C:\\project\\main.ts');
 	await editor.openEditor(activeInput);
@@ -6127,7 +6164,7 @@ test('editor context keys follow preview, readonly, dirty, and close transitions
 	const dirtyChanges: boolean[] = [];
 	using dirtyListener = editor.onDidChangeEditors(change => {
 		if (change.kind === 'groupChanged' && change.event.kind === 'editorStateChanged' && change.event.dirtyOnly) {
-			dirtyChanges.push(change.event.editor.isDirty);
+			dirtyChanges.push(change.event.isDirty);
 		}
 	});
 	await workingCopy?.save();
@@ -6192,7 +6229,7 @@ test('EditorPart shows a retryable placeholder when an editor cannot open', asyn
 	await editor.openEditor(retryable);
 	assert.equal(editor.activeInput, retryable);
 	assert.equal(editor.activePane?.id, 'workbench.editor.openError');
-	assert.equal(editor.saveWorkingSet('retryable').groups[0]!.editors[0]!.paneId, undefined);
+	assert.equal(editor.createState('retryable').groups[0]!.editors[0]!.paneId, undefined);
 	assert.match(editor.domNode.textContent ?? '', /Unable to open document\.retry/);
 	assert.doesNotMatch(editor.domNode.textContent ?? '', /Cannot set properties/);
 	const placeholder = editor.domNode.querySelector('.ash-editor-open-error');
@@ -6453,11 +6490,11 @@ test('working set restores other tabs when a saved file cannot resolve its path 
 	await editor.openEditor(locked, { pinned: true });
 	await editor.openEditor(readable, { pinned: true });
 	editor.activeGroup.activateEditor(locked);
-	const saved = editor.saveWorkingSet('before-permission-change');
+	const saved = editor.createState('before-permission-change');
 
 	denyFile = true;
 	connectionChanged.fire();
-	await editor.applyWorkingSet(saved);
+	await editor.applyState(saved);
 	const group = editor.activeGroup;
 	assert.deepEqual(group.inputs.map(input => input.resource.path), ['/project/locked.ts', '/project/readable.ts']);
 	assert.equal(group.activePane?.id, 'workbench.editor.openError');
@@ -8623,11 +8660,11 @@ test('layout listeners observe registered groups throughout grid structure chang
 	assert.deepEqual(errors, []);
 	const third = editor.addGroup(second.id, GroupDirection.DOWN);
 	editor.moveGroup(first, third, GroupDirection.DOWN);
-	const saved = editor.saveWorkingSet('documents', [first.id]);
+	const saved = editor.createState('documents', [first.id]);
 	editor.restoreLayout(saved.layout!, new Map([[second.id, second.id], [third.id, third.id]]));
 	editor.activateGroup(second.id);
 	await editor.removeGroup(second);
-	await editor.applyWorkingSet(saved, { preserveGroups: [first.id], preserveFocus: true });
+	await editor.applyState(saved, { preserveGroups: [first.id], preserveFocus: true });
 	assert.deepEqual(errors, []);
 	assert.ok(layouts.length > 0);
 	assert.ok(layouts.every(groups => groups.length > 0));
@@ -8661,7 +8698,7 @@ test('maximizing a group preserves hidden groups, saved layout and activation re
 	const second = editor.addGroup(first.id, GroupDirection.RIGHT);
 	const hidden = editor.addGroup(second.id, GroupDirection.DOWN);
 	editor.setGroupVisible(hidden.id, false);
-	const layout = editor.saveWorkingSet('before').layout;
+	const layout = editor.createState('before').layout;
 	const pane = second.domNode.parentElement;
 	editor.toggleMaximizeGroup(second);
 	assert.equal(editor.hasMaximizedGroup(), true);
@@ -8670,11 +8707,11 @@ test('maximizing a group preserves hidden groups, saved layout and activation re
 		[false, true, false],
 	);
 	assert.equal(context.getContext(second.domNode).getValue('editorPartMaximizedEditorGroup'), true);
-	const maximized = editor.saveWorkingSet('maximized').layout!;
+	const maximized = editor.createState('maximized').layout!;
 	const column = maximized.root.data[1]!;
 	assert.ok(column.type === 'branch' && column.data[0]?.type === 'leaf' && column.data[0].maximized);
 	editor.toggleMaximizeGroup(second);
-	assert.deepEqual(editor.saveWorkingSet('restored').layout, layout);
+	assert.deepEqual(editor.createState('restored').layout, layout);
 	assert.equal(second.domNode.parentElement, pane);
 	assert.equal(editor.hasMaximizedGroup(), false);
 	assert.deepEqual(
@@ -8750,7 +8787,7 @@ test('ordered editor state reads do not resolve every tab identity again', async
 		'already identified entries need no repeated URI lookup to read their order and active state',
 	);
 	assert.deepEqual(
-		states.map(state => ({ input: state.input, index: state.index, active: state.isActive })),
+		states.map(state => ({ input: state.editor, index: state.index, active: state.isActive })),
 		inputs.map((input, index) => ({ input, index, active: index === inputs.length - 1 })),
 	);
 	await editor.openEditor(inputs[3]!);
@@ -8760,7 +8797,7 @@ test('ordered editor state reads do not resolve every tab identity again', async
 	const moved = editor.activeGroup.editors;
 	assert.equal(resourceReads, 0);
 	assert.deepEqual(
-		moved.map(state => ({ input: state.input, index: state.index, active: state.isActive })),
+		moved.map(state => ({ input: state.editor, index: state.index, active: state.isActive })),
 		reordered.map((input, index) => ({ input, index, active: index === 0 })),
 	);
 });

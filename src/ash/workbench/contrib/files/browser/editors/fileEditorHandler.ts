@@ -1,18 +1,11 @@
-import type { IResourceEditorInput } from '../../../../common/editor.js';
+import { type IResourceEditorInput, editorFactoryRegistry, optionalString, requireRecord, requireString, type IEditorSerializer } from '../../../../common/editor.js';
 import { URI } from '../../../../../base/common/uri.js';
-import {
-	EditorInputSerializers,
-	optionalString,
-	requireRecord,
-	requireString,
-	type EditorInputSerializer,
-} from '../../../../services/editor/common/editorInputSerializer.js';
 
 import { FILE_EDITOR_INPUT_ID } from '../../common/files.js';
 import { FileEditorInput } from './fileEditorInput.js';
 
 /** Persists file-specific editor identity and caller-selected display details. */
-export class FileEditorInputSerializer implements EditorInputSerializer {
+export class FileEditorInputSerializer implements IEditorSerializer {
 	readonly typeId = FILE_EDITOR_INPUT_ID;
 
 	canSerialize(input: IResourceEditorInput): boolean {
@@ -43,4 +36,4 @@ export class FileEditorInputSerializer implements EditorInputSerializer {
 	}
 }
 
-EditorInputSerializers.registerStatic(new FileEditorInputSerializer());
+editorFactoryRegistry.registerStaticEditorSerializer(new FileEditorInputSerializer());

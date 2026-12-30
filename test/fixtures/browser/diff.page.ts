@@ -116,7 +116,7 @@ function wireReplacer(this: Record<string, unknown>, key: string, value: unknown
 import { MultiDiffEditor } from '../../../src/ash/workbench/contrib/multiDiffEditor/browser/multiDiffEditor.js';
 import { TextResourceEditor, CODE_EDITOR_ID } from '../../../src/ash/workbench/browser/parts/editor/textResourceEditor.js';
 import { SessionChangesEditorInput } from '../../../src/ash/workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.js';
-import { EditorInputSerializers } from '../../../src/ash/workbench/services/editor/common/editorInputSerializer.js';
+import { editorFactoryRegistry } from '../../../src/ash/workbench/common/editor.js';
 import { DeferredPromise } from '../../../src/ash/base/common/async.js';
 import { constObservable } from '../../../src/ash/base/common/observable.js';
 import { ISessionChangesService } from '../../../src/ash/workbench/services/sessions/common/sessionChangesService.js';
@@ -278,7 +278,7 @@ let sessionOpenState = 'idle';
 let supersededSessionRead: DeferredPromise<void> | undefined;
 let supersededSessionController: AbortController | undefined;
 let pendingViewedState = 'idle';
-let closedSessionEditor: { input: ReturnType<typeof EditorInputSerializers.serialize>; state: unknown; } | undefined;
+let closedSessionEditor: { input: ReturnType<typeof editorFactoryRegistry.serialize>; state: unknown; } | undefined;
 let sessionFileReads = 0;
 const sessionOpenedFiles: string[] = [];
 const sessionPreparedFiles: unknown[] = [];
@@ -947,29 +947,29 @@ const harness = {
 	},
 	async reopenSessionChanges(): Promise<void> {
 		const state = this.readSessionViewState();
-		const serialized = JSON.parse(JSON.stringify(EditorInputSerializers.serialize(sessionInput!)));
+		const serialized = JSON.parse(JSON.stringify(editorFactoryRegistry.serialize(sessionInput!)));
 		sessionPane.clear();
 		const pane = createSessionChangesPane();
-		sessionInput = EditorInputSerializers.deserialize(serialized) as SessionChangesEditorInput;
+		sessionInput = editorFactoryRegistry.deserialize(serialized) as SessionChangesEditorInput;
 		await pane.setInput(sessionInput, new AbortController().signal);
 		if (isEditorPaneWithViewState(pane)) pane.restoreViewState(state);
 		pane.setVisible(true);
 	},
 	closeSessionChanges(): void {
-		closedSessionEditor = { input: JSON.parse(JSON.stringify(EditorInputSerializers.serialize(sessionInput!))), state: this.readSessionViewState() };
+		closedSessionEditor = { input: JSON.parse(JSON.stringify(editorFactoryRegistry.serialize(sessionInput!))), state: this.readSessionViewState() };
 		sessionPane.value!.setVisible(false);
 		sessionPane.value!.clearInput();
 		sessionPane.clear();
 	},
 	async reopenClosedSessionChanges(): Promise<void> {
 		const pane = createSessionChangesPane();
-		sessionInput = EditorInputSerializers.deserialize(closedSessionEditor!.input) as SessionChangesEditorInput;
+		sessionInput = editorFactoryRegistry.deserialize(closedSessionEditor!.input) as SessionChangesEditorInput;
 		await pane.setInput(sessionInput, new AbortController().signal);
 		pane.restoreViewState(closedSessionEditor!.state);
 		pane.setVisible(true);
 	},
 	saveSessionWindow(): void {
-		window.sessionStorage.setItem('ash.diff.integration.sessionEditor', JSON.stringify({ input: EditorInputSerializers.serialize(sessionInput!), state: this.readSessionViewState() }));
+		window.sessionStorage.setItem('ash.diff.integration.sessionEditor', JSON.stringify({ input: editorFactoryRegistry.serialize(sessionInput!), state: this.readSessionViewState() }));
 	},
 	async switchSessionChanges(): Promise<void> {
 		await sessionPane.value!.setInput(new SessionChangesEditorInput(URI.parse('ash-session-changes:/other?thread=other-thread'), { kind: 'id', id: 'review-change' }), new AbortController().signal);

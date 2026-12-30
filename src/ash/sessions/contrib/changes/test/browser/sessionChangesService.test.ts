@@ -12,8 +12,7 @@ import { createThreadChangeFileResource, IChatService } from '../../../../../wor
 import type { TurnChangeDetails } from '../../../../../platform/agentHost/common/agentTurnChanges.js';
 import { IDecorationsService, type IDecorationsProvider } from '../../../../../workbench/services/decorations/common/decorations.js';
 import { IEditorService, type EditorOpenOptions, type EditorOpenTarget } from '../../../../../workbench/services/editor/common/editorService.js';
-import { EditorInputSerializers } from '../../../../../workbench/services/editor/common/editorInputSerializer.js';
-import type { IResourceEditorInput } from '../../../../../workbench/common/editor.js';
+import { type IResourceEditorInput, editorFactoryRegistry } from '../../../../../workbench/common/editor.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { SessionsChatResponseFileChangesProvider } from '../../../../../workbench/contrib/sessions/browser/chat/sessionTurnChanges.js';
 import type { IChatResponseFileChangesProvider } from '../../../../../workbench/contrib/chat/browser/chatResponseFileChangesService.js';
@@ -148,7 +147,7 @@ suite('Session Changes opening and capture contract', () => {
 		assert.equal(request.options?.preserveFocus, true);
 		assert.equal(request.options?.forceReload, true);
 		assert.equal(request.options?.viewState, viewState);
-		const restored = EditorInputSerializers.deserialize(JSON.parse(JSON.stringify(EditorInputSerializers.serialize(request.input)))) as SessionChangesEditorInput;
+		const restored = editorFactoryRegistry.deserialize(JSON.parse(JSON.stringify(editorFactoryRegistry.serialize(request.input)))) as SessionChangesEditorInput;
 		assert.equal(restored.resource.toString(), editor.toString());
 		assert.deepEqual(restored.changesetSelection, { kind: 'id', id: 'capture' });
 		using modelChanged = new Emitter<undefined>();
@@ -192,7 +191,7 @@ suite('Session Changes opening and capture contract', () => {
 		assert.deepEqual((opened[1]?.input as SessionChangesEditorInput).changesetSelection, { kind: 'id', id: 'capture' });
 		assert.deepEqual(opened[1]?.options?.viewState, viewState);
 		await turn.review();
-		const turnInput = EditorInputSerializers.deserialize(JSON.parse(JSON.stringify(EditorInputSerializers.serialize(opened[2]!.input)))) as SessionChangesEditorInput;
+		const turnInput = editorFactoryRegistry.deserialize(JSON.parse(JSON.stringify(editorFactoryRegistry.serialize(opened[2]!.input)))) as SessionChangesEditorInput;
 		assert.deepEqual(turnInput.changesetSelection, { kind: 'turn', turnId: 'turn' });
 		assert.equal(opened[2]?.options?.viewState, undefined);
 		const replySource = { sessionId: 'session', threadId: 'thread', turnId: 'turn' };

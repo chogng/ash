@@ -8,7 +8,6 @@ import { BrowserTextModelService } from '../../../textmodelResolver/browser/brow
 import { EditorTitleControl } from '../../../../browser/parts/editor/editorTitleControl.js';
 import { EditorGroupModel } from '../../../../common/editor/editorGroupModel.js';
 import { createDiffEditorInput } from '../../../../common/editor/diffEditorInput.js';
-import { EditorShowIconsConfiguration, EditorTabsModeConfiguration } from '../../../editor/common/editorConfiguration.js';
 import type { EditorTabsDelegate } from '../../../../browser/parts/editor/editorTabsControl.js';
 import { ITelemetryService } from '../../../../../platform/telemetry/common/telemetry.js';
 import { NullTelemetryService } from '../../../../../platform/telemetry/common/telemetryUtils.js';
@@ -26,7 +25,7 @@ import { TestWorkspaceService } from '../../../configuration/test/common/testSer
 import { URI } from '../../../../../base/common/uri.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
-import { WorkbenchConfiguration } from '../../../../common/configuration.js';
+import { WorkbenchConfiguration, EditorShowIconsConfiguration, EditorTabsModeConfiguration } from '../../../../common/configuration.js';
 import { WorkbenchFileIconThemesRegistry } from '../../../themes/common/themeExtensionPoints.js';
 import { TestConfigurationService as WorkbenchConfigurationService } from '../../../configuration/test/common/testServices.js';
 import { FileIconThemeData } from '../../browser/fileIconThemeData.js';

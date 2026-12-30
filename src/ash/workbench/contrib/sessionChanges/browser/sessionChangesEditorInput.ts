@@ -4,8 +4,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import type { SessionsViewSelection } from '../../../services/sessions/browser/visibleSessions.js';
 import { DockedEditorInput } from '../../../browser/parts/editor/dockedEditorInput.js';
-import { EditorInputCapabilities, type IResourceEditorInput } from '../../../common/editor.js';
-import { EditorInputSerializers, requireRecord, requireString } from '../../../services/editor/common/editorInputSerializer.js';
+import { EditorInputCapabilities, type IResourceEditorInput, editorFactoryRegistry, requireRecord, requireString } from '../../../common/editor.js';
 import type { ISessionChangesEditorOptions } from '../../../services/sessions/common/sessionChangesService.js';
 import type { IEditorGroupView } from '../../../browser/parts/editor/editor.js';
 import './media/sessionChangesEditorInput.css';
@@ -67,7 +66,7 @@ export async function retargetSessionChangesEditors(
 	return isCurrent(owner.group);
 }
 
-EditorInputSerializers.registerStatic({
+editorFactoryRegistry.registerStaticEditorSerializer({
 	typeId: 'sessions.editorInput.changes',
 	canSerialize: input => input.resource.scheme === 'ash-session-changes',
 	serialize: input => ({

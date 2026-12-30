@@ -5,7 +5,7 @@ import { isRecord } from '../../../../base/common/types.js';
 import { DockedEditorInput } from '../../../../workbench/browser/parts/editor/dockedEditorInput.js';
 import type { ISessionComposerState } from '../../../../workbench/services/sessions/common/session.js';
 import { readUntitledSession } from '../../../../workbench/services/sessions/browser/sessionGridState.js';
-import { EditorInputSerializers, requireRecord, requireString } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
+import { editorFactoryRegistry, requireRecord, requireString } from '../../../../workbench/common/editor.js';
 import type { IEditorCloseHandler } from '../../../../workbench/common/editor/editorInput.js';
 
 type SideChatReference = { readonly draft: ISessionComposerState; } | {
@@ -28,7 +28,7 @@ export class SessionSideChatEditorInput extends DockedEditorInput {
 	getIcon(): typeof Lxicon.chat { return Lxicon.chat; }
 }
 
-EditorInputSerializers.registerStatic({
+editorFactoryRegistry.registerStaticEditorSerializer({
 	typeId: SessionSideChatEditorInput.ID,
 	canSerialize: input => input instanceof SessionSideChatEditorInput,
 	serialize: input => {

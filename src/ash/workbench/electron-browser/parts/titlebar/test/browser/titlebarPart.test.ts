@@ -173,7 +173,7 @@ test('Electron titlebars apply the active theme and release their subscriptions 
 		assert.equal(environment.window.document.querySelector('.ash-electron-titlebar'), null);
 		using editorServices = createTestEditorServices(undefined, services, environment.window.document);
 		const groups: IEditorGroupsContainer = {
-			activeGroup: { createEditorActions: () => ({ actions: { primary: [], secondary: [] }, onDidChange: Event.None }), activeInput: undefined, onDidChangeEditors: Event.None } as unknown as IEditorGroup,
+			activeGroup: { createEditorActions: () => ({ actions: { primary: [], secondary: [] }, onDidChange: Event.None }), activeInput: undefined, onDidModelChange: Event.None } as unknown as IEditorGroup,
 			onDidChangeActiveGroup: Event.None,
 		};
 		using titleService = editorServices.createInstance(ElectronTitleService, environment.window.document.body, 'Ash Code', factory, groups);

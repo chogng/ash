@@ -19,7 +19,25 @@ import { EditorGroupModel } from '../../../common/editor/editorGroupModel.js';
 import { FileEditorInput } from '../../../contrib/files/browser/editors/fileEditorInput.js';
 import '../../../contrib/files/browser/editors/fileEditorHandler.js';
 import { CustomEditorInput } from '../../../contrib/customEditor/browser/customEditorInput.js';
-import { EditorInputSerializers } from '../../../services/editor/common/editorInputSerializer.js';
+import { Registry } from '../../../../platform/registry/common/platform.js';
+import { editorFactoryRegistry, EditorExtensions, EditorFactoryRegistry, type IEditorFactoryRegistry } from '../../../common/editor.js';
+
+test('the editor factory resolves registered serializers and protects the resource fallback', () => {
+	assert.equal(Registry.as<IEditorFactoryRegistry>(EditorExtensions.EditorFactory), editorFactoryRegistry);
+	const registry = new EditorFactoryRegistry();
+	const input = { resource: URI.file('/project/example.ts') };
+	const fallback = registry.serialize(input);
+	const serializer = registry.getEditorSerializer(fallback.typeId)!;
+	assert.throws(() => registry.registerEditorSerializer(serializer), /already registered/);
+	const custom = { ...serializer, typeId: 'test.resource' };
+	{
+		using registration = registry.registerEditorSerializer(custom);
+		assert.equal(registry.getEditorSerializer(custom.typeId), custom);
+		assert.equal(registry.serialize(input).typeId, custom.typeId);
+	}
+	assert.equal(registry.getEditorSerializer(custom.typeId), undefined);
+	assert.deepEqual(registry.serialize(input), fallback);
+});
 
 const uriIdentityServices = new TestUriIdentityServices();
 suiteTeardown(() => uriIdentityServices.dispose());
@@ -97,12 +115,12 @@ for (const [kind, createInput] of [['text', createDiffEditorInput], ['binary', c
 		firstView.clear();
 		name = 'Renamed';
 		originalChanges.fire();
-		const snapshot = EditorInputSerializers.serialize(input);
-		const restored = EditorInputSerializers.deserialize(JSON.parse(JSON.stringify(snapshot)));
+		const snapshot = editorFactoryRegistry.serialize(input);
+		const restored = editorFactoryRegistry.deserialize(JSON.parse(JSON.stringify(snapshot)));
 		assert.ok(restored instanceof EditorInput);
 		try {
 			assert.deepEqual([labels, restored.label, snapshot.value], [[`second:Renamed ↔ After`], 'Renamed ↔ After', {
-				original: EditorInputSerializers.serialize(original), modified: EditorInputSerializers.serialize(modified),
+				original: editorFactoryRegistry.serialize(original), modified: editorFactoryRegistry.serialize(modified),
 			}]);
 		} finally { restored.dispose(); }
 		secondView.clear();

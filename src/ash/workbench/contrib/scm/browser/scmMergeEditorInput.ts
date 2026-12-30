@@ -1,6 +1,5 @@
-import type { IResourceEditorInput } from '../../../common/editor.js';
+import { type IResourceEditorInput, editorFactoryRegistry, requireRecord, requireString } from '../../../common/editor.js';
 import { URI } from '../../../../base/common/uri.js';
-import { EditorInputSerializers, requireRecord, requireString } from '../../../services/editor/common/editorInputSerializer.js';
 import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
 
 export const SCM_MERGE_EDITOR_ID = 'ash.editor.scmMerge';
@@ -37,7 +36,7 @@ export function matchScmMergeEditor(input: IResourceEditorInput): EditorPaneMatc
 	return isScmMergeEditorInput(input) ? EditorPaneMatch.Default : EditorPaneMatch.None;
 }
 
-EditorInputSerializers.registerStatic({
+editorFactoryRegistry.registerStaticEditorSerializer({
 	typeId: 'workbench.editorInput.scmMerge',
 	canSerialize: isScmMergeEditorInput,
 	serialize: input => {

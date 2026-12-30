@@ -126,9 +126,9 @@ export class TerminalEditorService extends Disposable implements ITerminalEditor
 		for (const group of this.editorGroups.groups) {
 			if (!this.groups.has(group.id)) {
 				const lifetime = new DisposableStore();
-				lifetime.add(group.onDidChangeEditors(event => {
-					if (event.kind === 'editorClosed' && event.reason !== 'move' && event.editor.input instanceof TerminalEditorInput) {
-						this.closeTerminalIfUnhosted(event.editor.input);
+				lifetime.add(group.onDidModelChange(event => {
+					if (event.kind === 'editorClosed' && event.reason !== 'move' && event.editor instanceof TerminalEditorInput) {
+						this.closeTerminalIfUnhosted(event.editor);
 					}
 				}));
 				this.groups.set(group.id, lifetime);

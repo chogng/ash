@@ -107,7 +107,7 @@ export class ArtifactCardActions {
 			const resource = card.editorResource ?? card.resource;
 			if (resource) {
 				for (const group of this.editors.groups) {
-					for (const { input } of [...group.editors]) {
+					for (const { editor: input } of [...group.editors]) {
 						if (extUri.isEqual(input.resource, resource) && !await group.closeEditor(input)) {
 							throw new Error(localize('sessions.artifacts.closeFailed', 'Close the artifact before deleting it.'));
 						}

@@ -79,7 +79,7 @@ export class BrowserViewWorkbenchService extends Disposable implements IBrowserV
 		}));
 		this._register(editorPart.onDidChangeEditors(event => {
 			if (event.kind !== 'groupChanged' || event.event.kind !== 'editorClosed' || event.event.reason === 'move' || event.event.reason === 'reset') { return; }
-			const input = event.event.editor.input;
+			const input = event.event.editor;
 			if (!(input instanceof BrowserEditorInput)) { return; }
 			const id = BrowserViewUri.getId(input.resource)!;
 			if (this.inputs.get(id) !== input) { return; }

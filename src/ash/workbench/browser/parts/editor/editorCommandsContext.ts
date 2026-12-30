@@ -1,6 +1,6 @@
 import type { IResourceEditorInput } from '../../../common/editor.js';
 import { URI } from '../../../../base/common/uri.js';
-import type { IEditorGroup, IEditorGroupsService } from '../../../services/editor/common/editorGroupsService.js';
+import type { IEditorGroup, IEditorGroupsView } from '../../../services/editor/common/editorGroupsService.js';
 import { getActiveDocument } from '../../../../base/browser/dom.js';
 import { extUri } from '../../../../base/common/resources.js';
 
@@ -18,7 +18,7 @@ export interface IResolvedEditorCommandsContext {
 }
 
 /** Resolves explicit editor command arguments against the currently open groups. */
-export function resolveCommandsContext(commandArgs: readonly unknown[], editorGroups: IEditorGroupsService): IResolvedEditorCommandsContext {
+export function resolveCommandsContext(commandArgs: readonly unknown[], editorGroups: IEditorGroupsView): IResolvedEditorCommandsContext {
 	const grouped = new Map<IEditorGroup, IResourceEditorInput[]>();
 	let preserveFocus = false;
 	let args = commandArgs;
@@ -51,7 +51,7 @@ export function resolveCommandsContext(commandArgs: readonly unknown[], editorGr
 	};
 }
 
-function resolveTarget(argument: unknown, editorGroups: IEditorGroupsService): { group: IEditorGroup; editor: IResourceEditorInput | undefined; preserveFocus: boolean; } | undefined {
+function resolveTarget(argument: unknown, editorGroups: IEditorGroupsView): { group: IEditorGroup; editor: IResourceEditorInput | undefined; preserveFocus: boolean; } | undefined {
 	if (argument instanceof URI) {
 		for (const group of editorGroups.groups) {
 			const editor = group.inputs.find(input => extUri.isEqual(input.resource, argument));
@@ -72,7 +72,7 @@ function resolveTarget(argument: unknown, editorGroups: IEditorGroupsService): {
 	if (argument.editor !== undefined) {
 		editor = group.inputs.find(input => input === argument.editor);
 	} else {
-		editor = argument.editorIndex === undefined ? group.activeInput : group.editors[argument.editorIndex]?.input;
+		editor = argument.editorIndex === undefined ? group.activeInput : group.editors[argument.editorIndex]?.editor;
 	}
 	if (!editor && (group.inputs.length > 0 || argument.editorIndex !== undefined)) return undefined;
 	return { group, editor, preserveFocus: argument.preserveFocus === true };

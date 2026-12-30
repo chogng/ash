@@ -271,8 +271,8 @@ window.themeEditorTest = {
 			: await editors.save({ editor: parts.activeGroup.activeInput!, groupId: parts.activeGroup.id });
 		return result.success;
 	},
-	detach: async () => { const group = parts.activeGroup; const editor = group.editors.find(editor => editor.input === group.activeInput)!; await parts.openEditorsInNewWindow([editor], 'move'); },
-	mainEditors: () => main.groups.flatMap(group => group.editors.map(editor => ({ resource: editor.input.resource.toString(), label: editor.input.label, dirty: editor.isDirty }))),
+	detach: async () => { const group = parts.activeGroup; const editor = group.editors.find(entry => entry.editor === group.activeInput)!; await parts.openEditorsInNewWindow([editor], 'move'); },
+	mainEditors: () => main.groups.flatMap(group => group.editors.map(({ editor, isDirty }) => ({ resource: editor.resource.toString(), label: editor.label, dirty: isDirty }))),
 	openJsonSource: async () => { await main.openEditor({ resource, languageId: 'jsonc' }, { preferredEditorId: CODE_EDITOR_ID, pinned: true }); },
 	mainSource: () => services.get(IFileTextModelService).getModel(resource)!.getText(),
 	extensionCatalogReads: reset => { const count = extensionCatalogReads; if (reset) extensionCatalogReads = 0; return count; },
@@ -284,7 +284,7 @@ window.themeEditorTest = {
 	waitForWrite: () => writeGate!.started.p,
 	releaseWrite: async () => { await writeGate?.release.complete(); },
 	reloadThemes: async () => { await Promise.all([extensions.reload(), users.reload()]); },
-	editors: () => parts.parts.flatMap(part => part.groups.flatMap(group => group.editors.map(editor => ({ resource: editor.input.resource.toString(), label: editor.input.label, dirty: editor.isDirty })))),
+	editors: () => parts.parts.flatMap(part => part.groups.flatMap(group => group.editors.map(({ editor, isDirty }) => ({ resource: editor.resource.toString(), label: editor.label, dirty: isDirty })))),
 	useWritableThemeSources: async (installed = false) => {
 		installedThemeSources = installed;
 		const root = URI.file('/extension-sources/theme-defaults');

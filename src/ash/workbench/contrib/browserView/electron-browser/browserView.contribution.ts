@@ -21,7 +21,7 @@ import { BrowserEditorSerializer } from '../common/browserEditorInput.js';
 import { BrowserViewUri } from '../../../../platform/browserView/common/browserViewUri.js';
 import { BrowserViewEditorId, IBrowserViewWorkbenchService } from '../common/browserView.js';
 import { BrowserViewWorkbenchService } from './browserViewWorkbenchService.js';
-import { EditorInputSerializers } from '../../../services/editor/common/editorInputSerializer.js';
+import { editorFactoryRegistry } from '../../../common/editor.js';
 import { registerSingleton, InstantiationType } from '../../../../platform/instantiation/common/extensions.js';
 import { IBrowserZoomService, BrowserZoomService } from '../common/browserZoomService.js';
 import './features/browserTabManagementFeatures.js';
@@ -63,7 +63,7 @@ registerWorkbenchContribution('workbench.contrib.browserView', WorkbenchPhase.Bl
 			};
 		},
 	}));
-	store.add(EditorInputSerializers.register(instantiation.createInstance(BrowserEditorSerializer)));
+	store.add(editorFactoryRegistry.registerEditorSerializer(instantiation.createInstance(BrowserEditorSerializer)));
 	void views.initialize().catch(error => console.error('Failed to read browser pages', error));
 	store.add(EditorPanes.registerEditorPane({
 		id: BrowserViewEditorId, name: 'Browser',

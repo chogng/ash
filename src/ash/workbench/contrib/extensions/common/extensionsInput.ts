@@ -5,7 +5,7 @@ import { getAllLxicons, Lxicon } from '../../../../base/common/lxicons.js';
 import type { ThemeIcon } from '../../../../base/common/themables.js';
 import { encodeBase64, VSBuffer } from '../../../../base/common/buffer.js';
 import type { ExtensionsPackageSummary } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
-import { requireRecord, requireString, optionalString, type EditorInputSerializer } from '../../../services/editor/common/editorInputSerializer.js';
+import { requireRecord, requireString, optionalString, type IEditorSerializer } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
 
 export enum ExtensionsInputSource {
@@ -77,7 +77,7 @@ export class ExtensionsInput extends EditorInput {
 }
 
 // Persist identity and inert metadata, then resolve the installation from the backend on restore.
-export const extensionsInputSerializer: EditorInputSerializer = {
+export const extensionsInputSerializer: IEditorSerializer = {
 	typeId: 'ash.extensions.input',
 	canSerialize: input => input instanceof ExtensionsInput && input.typeId === 'ash.extensions.input',
 	serialize: input => {
@@ -123,7 +123,7 @@ export class ExtensionsCapabilityInput extends EditorInput {
 	public getName(): string { return this.target.kind === 'skill' ? this.target.name : this.target.kind === 'connector' ? this.target.connectorId : this.target.serverId; }
 }
 
-export const extensionsCapabilityInputSerializer: EditorInputSerializer = {
+export const extensionsCapabilityInputSerializer: IEditorSerializer = {
 	typeId: 'ash.extensions.capabilityInput',
 	canSerialize: input => input instanceof ExtensionsCapabilityInput,
 	serialize: input => {

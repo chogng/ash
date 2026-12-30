@@ -62,7 +62,7 @@ const { WorkbenchKeybindingService } = await import('../../../../../workbench/se
 const { IKeybindingEditingService } = await import('../../../../services/keybinding/common/keybindingEditing.js');
 const { KeybindingsEditorInput, isKeybindingsEditorInput } = await import('../../../../../workbench/services/preferences/browser/keybindingsEditorInput.js');
 const { PreferencesService } = await import('../../../../../workbench/services/preferences/browser/preferencesService.js');
-const { EditorInputSerializers } = await import('../../../../services/editor/common/editorInputSerializer.js');
+const { editorFactoryRegistry } = await import('../../../../common/editor.js');
 const { isSettingsEditorInput } = await import('../../../../../workbench/services/preferences/common/settingsEditorInput.js');
 await import('../../browser/preferencesActions.js');
 
@@ -409,11 +409,11 @@ test('Keyboard Shortcuts reuses one modal and reconciles resource rows across ed
 	assert.ok(targetGroup.inputs[0] === openedInput, 'Moving the recorded tab input opens the target before the source releases it');
 	assert.ok(await (targetGroup.inputs[0] as InstanceType<typeof KeybindingsEditorInput>).resolve() === openedModel);
 	assert.deepEqual([openedInput.isDisposed, openedModel.isDisposed(), modelDisposals], [false, false, 0]);
-	const serializedInput = EditorInputSerializers.serialize(openedInput);
+	const serializedInput = editorFactoryRegistry.serialize(openedInput);
 	assert.equal(await editor.closeEditor(openedInput), true);
 	assert.deepEqual([openedInput.isDisposed, openedModel.isDisposed(), modelDisposals], [true, true, 1]);
 
-	const restoredResource = EditorInputSerializers.deserialize(serializedInput);
+	const restoredResource = editorFactoryRegistry.deserialize(serializedInput);
 	await editorService.openEditor(restoredResource, { pinned: true });
 	const restoredInput = KeybindingsEditorInput.getOrCreate(restoredResource, editorServices);
 	const restoredModel = await restoredInput.resolve();
@@ -481,7 +481,7 @@ test('restored shortcut resource inputs rehydrate and release the input-owned mo
 test('disposed shortcut inputs and frozen restored resources replace retired cached inputs', async () => {
 	using disposables = new DisposableStore();
 	const { resources, editor, editorInput } = await createRecorderFixture(disposables);
-	const restoredResource = EditorInputSerializers.deserialize(EditorInputSerializers.serialize(editorInput));
+	const restoredResource = editorFactoryRegistry.deserialize(editorFactoryRegistry.serialize(editorInput));
 	assert.equal(Object.isFrozen(restoredResource), true);
 	editor.clearInput();
 	assert.equal(editorInput.isDisposed, true);

@@ -224,7 +224,7 @@ export class PartGrid extends Disposable {
 		try {
 			if (copy) {
 				for (const input of inputs) {
-					const preferredEditorId = source.editors.find(editor => editor.input === input)?.paneId;
+					const preferredEditorId = source.editors.find(entry => entry.editor === input)?.paneId;
 					const copied = input.copy?.() ?? input;
 					await target.openEditor(copied, { pinned: true, preferredEditorId });
 					target.restoreEditorViewState(copied, source.saveEditorViewState(input));

@@ -399,7 +399,7 @@ export class BrowserTitlebarPart extends WebTitlebarPart implements ITitlebarPar
 		const editorGroupsContainer = options.editorGroupsContainer;
 		if (editorGroupsContainer) {
 			const watchGroup = (): void => {
-				this.editorGroupListener.value = editorGroupsContainer.activeGroup.onDidChangeEditors(event => {
+				this.editorGroupListener.value = editorGroupsContainer.activeGroup.onDidModelChange(event => {
 					// The existing menu observes dirty context changes without replacing the pane.
 					if (event.kind === 'editorStateChanged' && event.dirtyOnly) return;
 					this.updateEditorActions();

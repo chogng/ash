@@ -20,7 +20,7 @@ import type { ITerminalProcessCreation, ITerminalReconnectLease } from '../../..
 import type { ITerminalTabLayoutInfoById } from '../../../../platform/terminal/common/terminal.js';
 import type { TerminalEditorInput } from './terminalEditorInput.js';
 import type { IExtensionTerminalProfile, ITerminalProfile as IShellProfile } from '../../../../platform/terminal/common/terminal.js';
-import type { EditorGroupId } from '../../../services/editor/common/editorState.js';
+import type { GroupIdentifier } from '../../../common/editor.js';
 
 /** Provider coordinates refer to UTF-16 offsets in the complete wrapped output line. */
 export interface ITerminalExternalLinkProvider {
@@ -142,7 +142,7 @@ export type ITerminalLocationOptions = TerminalLocation | TerminalEditorLocation
 
 /** Captures a group in the main or an auxiliary editor part. */
 export interface TerminalEditorLocation {
-	readonly viewColumn?: EditorGroupId;
+	readonly viewColumn?: GroupIdentifier;
 	readonly preserveFocus?: boolean;
 }
 

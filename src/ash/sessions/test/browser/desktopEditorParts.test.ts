@@ -36,7 +36,7 @@ import { FileEditorInput } from '../../../workbench/contrib/files/browser/editor
 import { TerminalEditorInput } from '../../../workbench/contrib/terminal/browser/terminalEditorInput.js';
 import { SearchEditorID } from '../../../workbench/contrib/searchEditor/browser/constants.js';
 import { EmptyFileEditorInput, EmptyFileEditorSerializer } from '../../../workbench/contrib/sessions/browser/emptyFileEditorInput.js';
-import { EditorInputSerializerRegistry, EditorInputSerializers } from '../../../workbench/services/editor/common/editorInputSerializer.js';
+import { EditorFactoryRegistry, editorFactoryRegistry } from '../../../workbench/common/editor.js';
 import { IAuxiliaryWindowService } from '../../../workbench/services/auxiliaryWindow/browser/auxiliaryWindowService.js';
 import { createTestEditorServices } from '../../../workbench/test/common/testEditorServices.js';
 import { createDesktopEditorTestServices } from './desktopEditorTestServices.js';
@@ -65,19 +65,19 @@ function fixture(onSetInput?: () => Promise<void>) {
 			}(id, services.get(IThemeService), services.get(IStorageService)),
 		}));
 	}
-	const inputSerializers = new EditorInputSerializerRegistry();
+	const inputSerializers = new EditorFactoryRegistry();
 	for (const [scheme, typeId] of [
 		['ash-browser', 'workbench.editorInput.browser'],
 		['ash-session-changes', 'sessions.editorInput.changes'],
 		['vscode-terminal', TerminalEditorInput.ID],
 	]) {
-		resources.add(inputSerializers.register({
+		resources.add(inputSerializers.registerEditorSerializer({
 			typeId: typeId!, canSerialize: input => input.resource.scheme === scheme,
 			serialize: input => input.resource.toString(),
 			deserialize: value => scheme === 'vscode-terminal' ? new TerminalEditorInput(URI.parse(value as string)) : { resource: URI.parse(value as string) },
 		}));
 	}
-	resources.add(inputSerializers.register(new EmptyFileEditorSerializer()));
+	resources.add(inputSerializers.registerEditorSerializer(new EmptyFileEditorSerializer()));
 	const hosts = resources.add(createDesktopEditorTestServices(services, { registry, inputSerializers }, browserEnvironment.window.document));
 	return Object.assign(resources, { services, inputSerializers, storage: services.get(IStorageService), editor: hosts.editor, mainPart: hosts.mainPart, contextKeys: services.get(IContextKeyService) });
 }
@@ -166,7 +166,7 @@ suite('Desktop editor groups', () => {
 		using hosts = fixture();
 		const input = { resource: URI.file('/first.txt') };
 		await hosts.editor.openEditor(input, { pinned: true });
-		const saved = hosts.editor.saveWorkingSet('legacy-launcher');
+		const saved = hosts.editor.createState('legacy-launcher');
 		const groups = saved.groups.map(group => group.id === hosts.editor.activeGroup.id ? {
 			...group,
 			editors: [...group.editors, {
@@ -176,7 +176,7 @@ suite('Desktop editor groups', () => {
 			activeEditorIndex: 1,
 		} : group);
 		using restored = fixture();
-		await restored.editor.applyWorkingSet({ ...saved, groups });
+		await restored.editor.applyState({ ...saved, groups });
 		assert.deepEqual(restored.editor.activeGroup.inputs.map(editor => editor.resource.toString()), [input.resource.toString()]);
 	});
 
@@ -199,15 +199,15 @@ suite('Desktop editor groups', () => {
 		await editor.openEditor(shared, { pinned: true });
 		await editor.openEditor(notes, { pinned: false });
 		group.activateEditor(changes('b'));
-		const incoming = editor.saveWorkingSet('session:b');
-		await editor.applyWorkingSet('empty');
+		const incoming = editor.createState('session:b');
+		await editor.applyState('empty');
 		await editor.openEditor(shared, { pinned: false });
 		const retained = group.activePane;
 		assert.ok(group.restoreEditorViewState(shared, { typeId: 'fixture.cursor', value: 42 }));
 		await editor.openEditor(changes('a'), { pinned: true, index: 0 });
 		const outgoing = group.activePane!;
 		const transitions: string[] = [];
-		hosts.add(group.onDidChangeEditors(event => {
+		hosts.add(group.onDidModelChange(event => {
 			if (event.kind === 'activeEditorChanged') transitions.push(group.activeInput?.resource.path ?? 'empty');
 			if (!group.inputs.length) transitions.push('empty group');
 		}));
@@ -218,7 +218,7 @@ suite('Desktop editor groups', () => {
 		observer.observe(group.domNode, { subtree: true, childList: true });
 		try {
 			delay = true;
-			const switching = editor.applyWorkingSet(incoming, { preserveFocus: true });
+			const switching = editor.applyState(incoming, { preserveFocus: true });
 			await pending.p;
 			assert.equal(group.activePane, outgoing);
 			assert.ok(outgoing.isVisible());
@@ -247,12 +247,12 @@ suite('Desktop editor groups', () => {
 		const b = { resource: URI.file('/b.ts') };
 		const c = { resource: URI.file('/c.ts') };
 		for (const input of [a, b, c]) await editor.openEditor(input, { pinned: input !== b });
-		const saved = editor.saveWorkingSet('session:a');
+		const saved = editor.createState('session:a');
 		const group = editor.activeGroup;
 		const panes = group.inputs.map(input => group.getEditorPane(input));
 		await group.moveEditorTo(c, group, 0);
 		group.activateEditor(a);
-		await editor.applyWorkingSet(saved, { preserveFocus: true });
+		await editor.applyState(saved, { preserveFocus: true });
 		for (const [index, input] of [a, b, c].entries()) assert.equal(group.getEditorPane(input), panes[index]);
 		assert.deepEqual(group.inputs, [a, b, c]);
 		assert.equal(group.activePane, panes[2]);
@@ -264,19 +264,19 @@ suite('Desktop editor groups', () => {
 		using hosts = fixture();
 		const { editor, inputSerializers } = hosts;
 		let restored = live;
-		hosts.add(inputSerializers.register({
+		hosts.add(inputSerializers.registerEditorSerializer({
 			typeId: live.typeId,
 			canSerialize: input => input instanceof FileEditorInput,
 			serialize: input => input.resource.toString(),
 			deserialize: () => restored,
 		}));
 		await editor.openEditor(live, { pinned: true });
-		const saved = editor.saveWorkingSet('session:file');
+		const saved = editor.createState('session:file');
 		const pane = editor.activeGroup.activePane;
-		await editor.applyWorkingSet(saved);
+		await editor.applyState(saved);
 		assert.equal(live.isDisposed, false);
 		restored = new FileEditorInput(live.resource);
-		await editor.applyWorkingSet(saved);
+		await editor.applyState(saved);
 		assert.ok(restored.isDisposed);
 		assert.equal(live.isDisposed, false);
 		assert.equal(editor.activeGroup.activePane, pane);
@@ -292,13 +292,13 @@ suite('Desktop editor groups', () => {
 		const group = editor.activeGroup;
 		const next = { resource: URI.file('/next.ts') };
 		await editor.openEditor(next, { pinned: true });
-		const saved = editor.saveWorkingSet('next');
-		await editor.applyWorkingSet('empty');
+		const saved = editor.createState('next');
+		await editor.applyState('empty');
 		const previous = { resource: URI.file('/previous.ts') };
 		await editor.openEditor(previous, { pinned: true });
 		const pane = group.activePane;
 		cancel = true;
-		await assert.rejects(editor.applyWorkingSet(saved), CancellationError);
+		await assert.rejects(editor.applyState(saved), CancellationError);
 		assert.equal(group.activePane, pane);
 		assert.deepEqual(group.inputs, [previous]);
 		cancel = false;
@@ -312,22 +312,22 @@ suite('Desktop editor groups', () => {
 		const group = editor.activeGroup;
 		const input = { resource: URI.file('/review.ts'), initialText: 'first' };
 		await editor.openEditor(input, { pinned: false });
-		const preview = editor.saveWorkingSet('session:preview');
+		const preview = editor.createState('session:preview');
 		group.pinEditor(input);
-		await editor.applyWorkingSet(preview);
+		await editor.applyState(preview);
 		assert.ok(group.isPreview(input));
 		group.stickEditor(input);
-		const sticky = editor.saveWorkingSet('session:sticky');
-		await editor.applyWorkingSet(preview);
+		const sticky = editor.createState('session:sticky');
+		await editor.applyState(preview);
 		assert.ok(!group.isSticky(input) && group.isPreview(input));
-		await editor.applyWorkingSet(sticky);
+		await editor.applyState(sticky);
 		assert.ok(group.isSticky(input));
 
 		group.unstickEditor(input);
-		const saved = editor.saveWorkingSet('session:first');
-		await editor.applyWorkingSet('empty');
+		const saved = editor.createState('session:first');
+		await editor.applyState('empty');
 		await editor.openEditor({ ...input, initialText: 'second' }, { pinned: true });
-		await editor.applyWorkingSet(saved);
+		await editor.applyState(saved);
 		assert.equal(group.activeInput?.initialText, 'first');
 	});
 
@@ -336,14 +336,14 @@ suite('Desktop editor groups', () => {
 		const { editor } = hosts;
 		const group = editor.activeGroup;
 		await editor.openEditor({ resource: URI.file('/notes.ts') }, { pinned: true });
-		const saved = editor.saveWorkingSet('session:notes');
+		const saved = editor.createState('session:notes');
 		const tool = {
 			resource: URI.file('/tool'),
 			closeHandler: { showConfirm: () => true, confirm: async () => assert.fail('Unexpected close prompt') },
 		};
 		await editor.openEditor(tool, { pinned: true });
 		const retained = group.activePane;
-		await editor.applyWorkingSet(saved);
+		await editor.applyState(saved);
 		assert.equal(group.getEditorPane(tool), retained);
 		assert.deepEqual(editor.documentInputs.map(input => input.resource.path), ['/notes.ts']);
 		assert.equal(group.activeInput?.resource.path, '/notes.ts');
@@ -359,7 +359,7 @@ suite('Desktop editor groups', () => {
 		const { editor } = hosts;
 		const opening = editor.openEditor({ resource: URI.file('/pending.txt') }, { pinned: true });
 		await started.p;
-		await editor.applyWorkingSet('empty', { preserveFocus: true });
+		await editor.applyState('empty', { preserveFocus: true });
 		await finish.complete();
 		await assert.rejects(opening, { name: 'EditorOpenSupersededError' });
 		assert.deepEqual(editor.documentGroups.flatMap(group => group.inputs), []);
@@ -370,12 +370,12 @@ suite('Desktop editor groups', () => {
 		const { editor } = hosts;
 		const browser = () => editor.activeGroup;
 		browser().setLocked(true);
-		const locked = editor.saveWorkingSet('locked');
+		const locked = editor.createState('locked');
 		editor.addGroup(editor.activeGroup, GroupDirection.RIGHT);
-		await editor.applyWorkingSet('empty', { preserveFocus: true });
+		await editor.applyState('empty', { preserveFocus: true });
 		assert.equal(browser().isLocked, false);
 		assert.equal(editor.groups.length, 1);
-		await editor.applyWorkingSet(locked, { preserveFocus: true });
+		await editor.applyState(locked, { preserveFocus: true });
 		assert.equal(browser().isLocked, true);
 	});
 
@@ -385,20 +385,20 @@ suite('Desktop editor groups', () => {
 		const terminal = new TerminalEditorInput(URI.parse('vscode-terminal:/fixture/1'));
 		await editor.openEditor(terminal, { pinned: true });
 		terminal.closeHandler = { showConfirm: async () => true, confirm: async () => assert.fail('Unexpected terminal close') };
-		const saved = editor.saveWorkingSet('code');
+		const saved = editor.createState('code');
 		const pane = editor.activeGroup.activePane;
-		await editor.applyWorkingSet('empty', { preserveFocus: true });
+		await editor.applyState('empty', { preserveFocus: true });
 		assert.equal(editor.activeGroup.activePane, undefined);
 		assert.equal(editor.activeGroup.getEditorPane(terminal), pane);
 		assert.deepEqual(editor.documentInputs, []);
 		assert.equal(editor.getToolGroups(input => input instanceof TerminalEditorInput).length, 0);
 		await editor.openEditor({ resource: URI.file('/other.txt') }, { pinned: true });
-		assert.equal(editor.saveWorkingSet('other').groups[0]!.editors.length, 1);
-		await editor.applyWorkingSet(saved, { preserveFocus: true });
+		assert.equal(editor.createState('other').groups[0]!.editors.length, 1);
+		await editor.applyState(saved, { preserveFocus: true });
 		assert.equal(editor.activeGroup.activePane, pane);
 		assert.deepEqual(editor.documentGroups.flatMap(group => group.inputs), [terminal]);
 		terminal.closeHandler = { showConfirm: async () => false, confirm: async () => assert.fail('Unexpected terminal close') };
-		await editor.applyWorkingSet('empty', { preserveFocus: true });
+		await editor.applyState('empty', { preserveFocus: true });
 		assert.deepEqual(editor.documentGroups.flatMap(group => group.inputs), []);
 	});
 
@@ -407,11 +407,11 @@ suite('Desktop editor groups', () => {
 		using hosts = fixture();
 		const { editor } = hosts;
 		await editor.openEditor({ resource: URI.file('/legacy.txt') }, { pinned: true });
-		const first = editor.saveWorkingSet('chat:one');
-		await editor.applyWorkingSet('empty');
+		const first = editor.createState('chat:one');
+		await editor.applyState('empty');
 		await editor.openEditor({ resource: URI.parse('ash-browser:/legacy') }, { pinned: true });
-		const second = editor.saveWorkingSet('one');
-		await editor.applyWorkingSet(editor.mergeWorkingSets(first, second), { preserveFocus: true });
+		const second = editor.createState('one');
+		await editor.applyState(editor.mergeWorkingSets(first, second), { preserveFocus: true });
 		assert.equal(editor.groups.length, 1);
 		assert.deepEqual(editor.activeGroup.inputs.map(input => input.resource.path), ['/legacy.txt', '/legacy']);
 		assert.equal(editor.activeGroup.activeInput?.resource.path, '/legacy.txt');
@@ -426,7 +426,7 @@ suite('Desktop editor groups', () => {
 		const pane = group.activePane;
 		const groups = [1, 2].map(id => ({
 			id, size: 0.5, activeEditorIndex: 0,
-			editors: [{ input: EditorInputSerializers.serialize({ resource: URI.parse('ash-browser:/' + id) }), preview: false }],
+			editors: [{ input: editorFactoryRegistry.serialize({ resource: URI.parse('ash-browser:/' + id) }), preview: false }],
 		}));
 		storage.store(LEGACY_CODE_BROWSER_STATE_KEY, JSON.stringify({ id: 'browser', activeGroupIndex: 1, groups }), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		await restoreLegacyCodeBrowserEditors(editor, storage);
@@ -440,7 +440,7 @@ suite('Desktop editor groups', () => {
 		using hosts = fixture();
 		const { editor } = hosts;
 		await editor.openEditor({ resource: URI.file('/legacy.txt') }, { pinned: true });
-		const saved = editor.saveWorkingSet('code');
+		const saved = editor.createState('code');
 		const legacy = {
 			id: saved.id, activeGroupIndex: 1, toolParts: {},
 			groups: [
@@ -448,7 +448,7 @@ suite('Desktop editor groups', () => {
 				{ ...saved.groups[0]!, id: 43, size: 0.5 },
 			],
 		};
-		await editor.applyWorkingSet(legacy);
+		await editor.applyState(legacy);
 		assert.equal(editor.groups.length, 1);
 		assert.equal(editor.activeGroup.activeInput?.resource.path, '/legacy.txt');
 	});
@@ -518,10 +518,10 @@ suite('Desktop editor groups', () => {
 		assert.deepEqual(bottom.inputs, [files, terminal]);
 		mainPart.setSize(top, { width: 1200, height: 520 });
 		const height = mainPart.getSize(top).height;
-		const saved = editor.saveWorkingSet('code');
-		await editor.applyWorkingSet('empty');
+		const saved = editor.createState('code');
+		await editor.applyState('empty');
 		assert.equal(editor.groups.length, 1);
-		await editor.applyWorkingSet(saved);
+		await editor.applyState(saved);
 		assert.equal(editor.groups.length, 2);
 		const lower = editor.activeGroup;
 		const upper = editor.mainPart.topGroups[0]!;
@@ -547,18 +547,18 @@ suite('Desktop editor groups', () => {
 		await editor.openEditor(file, { pinned: true });
 		const group = editor.activeGroup;
 		const pane = group.activePane;
-		const saved = editor.saveWorkingSet('code');
+		const saved = editor.createState('code');
 		mainPart.retainPage(library);
 		editor.setDocumentGroupsVisible(false);
 		await editor.openEditor(library, { pinned: true });
 		assert.equal(editor.activeGroup, group);
 		assert.equal(group.activeInput, library);
-		assert.deepEqual(editor.saveWorkingSet('code'), saved);
+		assert.deepEqual(editor.createState('code'), saved);
 		editor.setDocumentGroupsVisible(true);
 		assert.equal(group.activePane, pane);
 		assert.deepEqual(editor.documentInputs, [file]);
 		assert.equal(editor.groups.length, 1);
-		await editor.applyWorkingSet('empty');
+		await editor.applyState('empty');
 		assert.equal(editor.groups.length, 1);
 		assert.deepEqual(editor.documentInputs, []);
 		assert.deepEqual(group.inputs, [library]);
@@ -615,9 +615,9 @@ suite('Desktop editor groups', () => {
 		assert.deepEqual(top.inputs, [changes, first]);
 		assert.deepEqual(bottom.inputs, [second]);
 		assert.equal(editor.mainPart.isToolVisible('terminal'), true);
-		const saved = editor.saveWorkingSet('split');
+		const saved = editor.createState('split');
 		using restored = fixture();
-		await restored.editor.applyWorkingSet(saved);
+		await restored.editor.applyState(saved);
 		const lower = restored.editor.activeGroup;
 		const upper = restored.editor.mainPart.topGroups[0]!;
 		assert.equal(restored.mainPart.findGroup({ direction: GroupDirection.UP }, lower)?.id, upper.id);
@@ -657,7 +657,7 @@ suite('Desktop editor groups', () => {
 		assert.equal(source.mainPart.isToolVisible('terminal'), false);
 
 		using restored = fixture();
-		await restored.editor.applyWorkingSet(source.editor.saveWorkingSet('mixed-tools'));
+		await restored.editor.applyState(source.editor.createState('mixed-tools'));
 		const restoredGroup = restored.editor.activeGroup;
 		const toggleTerminal = () => restored.editor.toggleToolEditors(input => input instanceof TerminalEditorInput);
 		assert.equal(restoredGroup.activeInput?.resource.toString(), changes.resource.toString());
@@ -674,10 +674,10 @@ suite('Desktop editor groups', () => {
 		await hosts.editor.openEditor({ resource: URI.file('/fixture/a.txt') }, { pinned: true });
 		const group = hosts.editor.activeGroup;
 		await hosts.editor.openEditor({ resource: URI.parse('ash-browser:/fixture') }, { pinned: true });
-		const saved = structuredClone(hosts.editor.saveWorkingSet('invalid-later-part'));
+		const saved = structuredClone(hosts.editor.createState('invalid-later-part'));
 		const entry = saved.groups.find(group => group.editors.some(editor => editor.input.typeId === 'workbench.editorInput.browser'))!.editors[0]!;
 		(entry as unknown as Record<string, unknown>).preview = 'invalid';
-		await assert.rejects(hosts.editor.applyWorkingSet(saved), /Invalid editor working set entry/);
+		await assert.rejects(hosts.editor.applyState(saved), /Invalid editor working set entry/);
 		assert.equal(hosts.editor.activeGroup, group);
 		assert.equal(group.inputs.length, 2);
 	});

@@ -18,17 +18,16 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import type { ProjectScope, ProjectSummary } from '../../../../platform/projects/common/projectService.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
-import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
+import { IEditorPart, parseEditorPartState, type IEditorPartUIState } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { EditorAreaVisibleContext, SessionsCodeEditorContext } from '../../../../workbench/common/contextkeys.js';
-import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
+import { type IResourceEditorInput, editorFactoryRegistry } from '../../../../workbench/common/editor.js';
 import { FILE_EDITOR_INPUT_ID } from '../../../../workbench/contrib/files/common/files.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { TOGGLE_SIDE_PANEL_COMMAND_ID } from '../../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { getSessionById, ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { isUntitledArtifact, onDidResolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
-import { EditorInputSerializers } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
-import { parseEditorWorkingSet, type EditorWorkingSet, type EditorWorkingSetEntry } from '../../../../workbench/services/editor/common/editorWorkingSet.js';
+import type { ISerializedEditorGroupEntry, ISerializedEditorGroups } from '../../../../workbench/common/editor/editorGroupModel.js';
 import { ILifecycleService, LifecyclePhase } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { type SessionsViewSelection, type SessionsViewReference, referenceForSelection, referenceKey } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
 import { SessionsConfiguration, type SessionsLayoutScope } from '../../../../workbench/services/sessions/common/configuration.js';
@@ -56,8 +55,8 @@ export interface ISessionPartVisibility {
 }
 
 class WorkingSetLayout extends Disposable {
-	editorWorkingSet?: EditorWorkingSet;
-	untitledArtifacts?: ReadonlyMap<EditorWorkingSetEntry, URI>;
+	editorWorkingSet?: IEditorPartUIState;
+	untitledArtifacts?: ReadonlyMap<ISerializedEditorGroupEntry, URI>;
 	partVisibility?: ISessionPartVisibility;
 	private views?: Map<string, ISettableObservable<string | undefined>>;
 
@@ -210,18 +209,18 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		return this.retainedEditors.has(input);
 	}
 
-	public getArtifactWorkingSet(owner: string | undefined): EditorWorkingSet | undefined {
+	public getArtifactWorkingSet(owner: string | undefined): IEditorPartUIState | undefined {
 		return this.workingSets.get(artifactWorkingSetKey(owner))?.editorWorkingSet;
 	}
 
-	public saveArtifactWorkingSet(owner: string | undefined, state: EditorWorkingSet | undefined): void {
+	public saveArtifactWorkingSet(owner: string | undefined, state: ISerializedEditorGroups | undefined): void {
 		const key = artifactWorkingSetKey(owner);
 		if (state) {
 			const layout = this.layoutFor(key);
 			layout.editorWorkingSet = { ...state, id: key };
-			const untitled = new Map<EditorWorkingSetEntry, URI>();
+			const untitled = new Map<ISerializedEditorGroupEntry, URI>();
 			for (const group of state.groups) for (const tab of group.editors) {
-				const resource = EditorInputSerializers.deserialize(tab.input).resource;
+				const resource = editorFactoryRegistry.deserialize(tab.input).resource;
 				if (isUntitledArtifact(this.storage, resource)) untitled.set(tab, resource);
 			}
 			layout.untitledArtifacts = untitled.size ? untitled : undefined;
@@ -251,7 +250,7 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 				}
 				// The editor owns validation and deserialization of its persisted working sets.
 				if (entry.editorWorkingSet) {
-					const saved = entry.editorWorkingSet as unknown as EditorWorkingSet;
+					const saved = entry.editorWorkingSet as unknown as IEditorPartUIState;
 					if (isArtifactWorkingSet(entry.sessionResource)) {
 						this.loadArtifactWorkingSet(entry.sessionResource, saved);
 					} else {
@@ -280,11 +279,11 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		if (legacy !== undefined) {
 			const stored: unknown = JSON.parse(legacy);
 			if (!isRecord(stored)) throw new TypeError(localize('sessions.layout.invalidState', 'Saved session editor layout is invalid.'));
-			const migrated = new Map<string, EditorWorkingSet>();
+			const migrated = new Map<string, IEditorPartUIState>();
 			for (const [id, state] of Object.entries(stored)) {
 				const key = conversationWorkingSetKey(id.startsWith('files:') ? id.slice(6) : id);
 				if (this.workingSets.get(key)?.editorWorkingSet) continue;
-				const saved = parseEditorWorkingSet(state as EditorWorkingSet, Math.max(0, ...this.editor.groups.map(group => group.id)));
+				const saved = parseEditorPartState(state as IEditorPartUIState, Math.max(0, ...this.editor.groups.map(group => group.id)));
 				const previous = migrated.get(key);
 				migrated.set(key, previous ? this.editor.mergeWorkingSets(previous, saved) : { ...saved, id: key });
 			}
@@ -302,9 +301,9 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		}
 	}
 
-	private loadArtifactWorkingSet(key: string, raw: EditorWorkingSet | string): void {
+	private loadArtifactWorkingSet(key: string, raw: IEditorPartUIState | string): void {
 		try {
-			const state = parseEditorWorkingSet(typeof raw === 'string' ? JSON.parse(raw) : raw, Math.max(0, ...this.editor.groups.map(group => group.id)));
+			const state = parseEditorPartState(typeof raw === 'string' ? JSON.parse(raw) : raw, Math.max(0, ...this.editor.groups.map(group => group.id)));
 			if (state.groups.length === 1) this.layoutFor(key).editorWorkingSet = { ...state, id: key };
 		} catch {
 			// A damaged tab strip must not block unrelated layouts at startup.
@@ -608,7 +607,7 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		// Never recapture the departing owner with the incoming layout during directory hydration.
 		if (this.activeWorkingSet !== this.requestedWorkingSet) return false;
 		if (this.activeWorkingSet && this.host?.restoreEnabled.get() && (force || (!this.isRestoringEditors && this.host.canCapture()))) {
-			let snapshot = this.editor.saveWorkingSet(this.activeWorkingSet);
+			let snapshot = this.editor.createState(this.activeWorkingSet);
 			const previous = this.workingSets.get(this.activeWorkingSet)?.editorWorkingSet;
 			if (previous && !this.layout.isPartVisible('editor') && this.editor.groups.some(group => group.inputs.some(input => this.shouldRetainEditor(input)))
 				&& snapshot.groups.length === previous.groups.length && snapshot.groups.every(group => group.id !== undefined && previous.groups.some(saved => saved.id === group.id))) {
@@ -637,7 +636,7 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		if (isConversationWorkingSet(key) && !from && this.editor.documentInputs.length > 0) {
 			// A window can have live documents before its first Code selection.
 			from = this.activeWorkingSet = emptyWindowKey;
-			this.layoutFor(from).editorWorkingSet = this.editor.saveWorkingSet(from);
+			this.layoutFor(from).editorWorkingSet = this.editor.createState(from);
 		}
 		let saved = this.workingSets.get(key)?.editorWorkingSet;
 		if (!saved && selection && !isConversationWorkingSet(this.activeWorkingSet) && (selection.kind === 'untitled' || this.activeWorkingSet === undefined)) {
@@ -652,7 +651,7 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 		this.restoring = true;
 		this.state.set({ ...this.state.get(), applying: true }, undefined);
 		try {
-			await this.editor.applyWorkingSet(saved ?? 'empty', { preserveFocus: true });
+			await this.editor.applyState(saved ?? 'empty', { preserveFocus: true });
 			if (this.isDisposed) return;
 			// The live groups still belong to the applied working set if a newer request has queued.
 			this.activeWorkingSet = selection ? this.sessionKey(selection) : key;
@@ -751,7 +750,7 @@ function legacyProjectId(owner: string): string | undefined {
 }
 
 /** Preserve group IDs referenced by the layout, including groups left empty by the switch. */
-function createDraftWorkingSet(outgoing: EditorWorkingSet, id: string, isSessionScoped: ISessionEditorWorkingSetHost['isSessionScopedEditor']): EditorWorkingSet | undefined {
+function createDraftWorkingSet(outgoing: IEditorPartUIState, id: string, isSessionScoped: ISessionEditorWorkingSetHost['isSessionScopedEditor']): IEditorPartUIState | undefined {
 	if (!outgoing.groups.some(group => group.editors.some(entry => isSessionScoped(entry.input)))) return undefined;
 	const groups = outgoing.groups.map(group => {
 		const editors = group.editors.filter(entry => !isSessionScoped(entry.input));
@@ -766,7 +765,7 @@ function createDraftWorkingSet(outgoing: EditorWorkingSet, id: string, isSession
 }
 
 /** Retired page resources must not return as Code tabs when restoring an older working set. */
-function removeLegacyPageEditors(workingSet: EditorWorkingSet): EditorWorkingSet {
+function removeLegacyPageEditors(workingSet: IEditorPartUIState): IEditorPartUIState {
 	return {
 		...workingSet,
 		groups: workingSet.groups.map(group => {

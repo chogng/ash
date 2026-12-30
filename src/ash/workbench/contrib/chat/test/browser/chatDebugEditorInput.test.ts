@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { resetNlsResolver, setNlsMessages } from '../../../../../nls.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { EditorInputSerializers } from '../../../../services/editor/common/editorInputSerializer.js';
+import { editorFactoryRegistry } from '../../../../common/editor.js';
 import { createChatDebugInput, createChatDebugResource, readChatDebugLocation, type ChatDebugLocation } from '../../browser/chatDebug/chatDebugEditorInput.js';
 
 suite('Agent Debug Logs location', () => {
@@ -16,9 +16,9 @@ suite('Agent Debug Logs location', () => {
 
 	test('restores only the home input without serializing a session or filter', () => {
 		const input = createChatDebugInput(createChatDebugResource({ sessionId: 'private', filter: 'sensitive' }));
-		const saved = EditorInputSerializers.serialize(input);
+		const saved = editorFactoryRegistry.serialize(input);
 		assert.deepEqual(saved, { typeId: 'workbench.editor.chatDebug', value: '' });
-		assert.equal(EditorInputSerializers.deserialize(saved).resource.toString(), 'ash-agent-trace:/import');
+		assert.equal(editorFactoryRegistry.deserialize(saved).resource.toString(), 'ash-agent-trace:/import');
 	});
 
 	test('preserves a direct view and filter in a live link', () => {

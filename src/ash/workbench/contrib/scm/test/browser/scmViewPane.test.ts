@@ -3,10 +3,9 @@ import { TestViewDescriptorService } from '../../../../test/browser/workbenchTes
 import type { IQuickPick, IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
 import { TestQuickInputService } from '../../../../../platform/quickinput/test/browser/testQuickInputService.js';
 import { createTestComponentServices } from '../../../../test/common/testEditorServices.js';
-import type { IResourceEditorInput } from '../../../../common/editor.js';
+import { type IResourceEditorInput, editorFactoryRegistry } from '../../../../common/editor.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../../base/common/cancellation.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { EditorInputSerializers } from '../../../../services/editor/common/editorInputSerializer.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IProgressService } from '../../../../../platform/progress/common/progress.js';
 import { TestNotificationService } from '../../../../services/notification/test/common/testNotificationService.js';
@@ -1495,8 +1494,8 @@ test('SCM history opens a commit multi-diff from its inline action and context m
 		assert.equal(commit.getAttribute('aria-expanded'), 'false', 'Opening the multi-diff does not expand the commit');
 		const input = opened[0].input;
 		assert.ok(isMultiDiffEditorInput(input));
-		const serialized = JSON.parse(JSON.stringify(EditorInputSerializers.serialize(input)));
-		assert.deepEqual(EditorInputSerializers.serialize(EditorInputSerializers.deserialize(serialized)), serialized);
+		const serialized = JSON.parse(JSON.stringify(editorFactoryRegistry.serialize(input)));
+		assert.deepEqual(editorFactoryRegistry.serialize(editorFactoryRegistry.deserialize(serialized)), serialized);
 		assert.deepEqual(input.items.map(item => ({ label: item.label, before: item.original.initialText, after: item.modified.initialText, readOnly: [item.original.readOnly, item.modified.readOnly] })), [
 			{ label: 'modified.ts', before: 'before\n', after: 'after\n', readOnly: [true, true] },
 			{ label: 'added.ts', before: '', after: 'after\n', readOnly: [true, true] },

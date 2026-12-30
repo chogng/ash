@@ -4,9 +4,9 @@ import { noneDisposable } from '../../../base/common/lifecycle.js';
 import type { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { WorkbenchState, type IWorkspaceContextService } from '../../../platform/workspace/common/workspace.js';
 import { WorkbenchContextKeysHandler } from '../../browser/contextkeys.js';
-import type { IEditorGroup, IEditorGroupsService } from '../../services/editor/common/editorGroupsService.js';
+import type { IEditorGroup, IEditorGroupsService, IEditorGroupsView } from '../../services/editor/common/editorGroupsService.js';
 import type { IEditorService } from '../../services/editor/common/editorService.js';
-import type { EditorGroupState } from '../../services/editor/common/editorState.js';
+import type { IEditorGroupState } from '../../common/editor/editorGroupModel.js';
 import { Position, type IWorkbenchLayoutService } from '../../services/layout/browser/layoutService.js';
 import type { IWorkingCopyService } from '../../services/workingCopy/common/workingCopyService.js';
 import { emptyEditorServiceState } from './testEditorService.js';
@@ -15,7 +15,7 @@ import { Schemas } from '../../../base/common/network.js';
 
 export interface TestWorkbenchContextKeyServices {
 	readonly workspaceContextService?: IWorkspaceContextService;
-	readonly editorGroupsService?: IEditorGroupsService;
+	readonly editorGroupsService?: IEditorGroupsView;
 	readonly editorService?: IEditorService;
 	readonly layoutService?: IWorkbenchLayoutService;
 	readonly workingCopyService?: IWorkingCopyService;
@@ -39,11 +39,11 @@ export function createTestWorkbenchContextKeysHandler(contextKeyService: IContex
 	);
 }
 
-const emptyGroupState: EditorGroupState = Object.freeze({ id: 1, editors: Object.freeze([]), activeEditorInstanceId: undefined });
+const emptyGroupState: IEditorGroupState = Object.freeze({ id: 1, editors: Object.freeze([]), activeEditorInstanceId: undefined });
 const emptyGroup: IEditorGroup = Object.freeze({
 	createEditorActions: () => ({ actions: { primary: [], secondary: [] }, onDidChange: Event.None }),
 	...emptyGroupState,
-	onDidChangeEditors: Event.None,
+	onDidModelChange: Event.None,
 	inputs: Object.freeze([]),
 	selectedInputs: Object.freeze([]),
 	activeInput: undefined,
@@ -73,6 +73,11 @@ const emptyWorkspaceContextService: IWorkspaceContextService = Object.freeze({
 export const emptyEditorGroupsService: IEditorGroupsService = Object.freeze({
 	_serviceBrand: undefined,
 	whenReady: Promise.resolve(),
+	getWorkingSets: () => [],
+	importWorkingSet: () => { throw new Error('Unexpected working set import in context-key fixture'); },
+	saveWorkingSet: () => { throw new Error('Unexpected working set save in context-key fixture'); },
+	applyWorkingSet: async () => false,
+	deleteWorkingSet: () => { },
 	onDidChangeGroups: Event.None,
 	onDidAddGroup: Event.None,
 	onDidRemoveGroup: Event.None,

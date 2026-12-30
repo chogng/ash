@@ -13,6 +13,7 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { SET_DIFF_VIEW_MODE_AUTOMATIC, SET_DIFF_VIEW_MODE_INLINE, SET_DIFF_VIEW_MODE_SIDE_BY_SIDE, TOGGLE_DIFF_SIDE_BY_SIDE } from '../../../../../workbench/browser/parts/editor/diffEditorCommands.js';
 import { IDiffEditorCommandsService } from '../../../../../workbench/browser/parts/editor/diffEditorCommandsService.js';
 import { IEditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
+import { emptyEditorGroupsService } from '../../../../../workbench/test/common/testWorkbenchContextKeys.js';
 import { IEditorGroupsService } from '../../../../../workbench/services/editor/common/editorGroupsService.js';
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import { registerChangesEditorTitleActions } from '../../../changes/browser/changesActions.js';
@@ -49,7 +50,7 @@ test('Changes can set the shared diff view without a mounted diff and the single
 			paneId = SessionChangesEditor.ID;
 		},
 	} as unknown as IEditorPart);
-	services.registerInstance(IEditorGroupsService, services.get(IEditorPart));
+	services.registerInstance(IEditorGroupsService, { ...emptyEditorGroupsService, activateGroup: services.get(IEditorPart).activateGroup });
 	services.registerInstance(IEditorService, {
 		...emptyEditorServiceState,
 		openEditor: async () => undefined,

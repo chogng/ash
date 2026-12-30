@@ -11,7 +11,7 @@ import { IContextKeyService, ContextKeyService } from '../../../../../../platfor
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { IQuickInputService } from '../../../../../../platform/quickinput/common/quickInput.js';
 import { ICustomEditorLabelService, CustomEditorLabelService } from '../../../../../services/editor/common/customEditorLabelService.js';
-import { EditorCustomLabelsPatternsConfiguration } from '../../../../../services/editor/common/editorConfiguration.js';
+import { EditorCustomLabelsPatternsConfiguration } from '../../../../../common/configuration.js';
 import { TestWorkspaceService } from '../../../../../services/configuration/test/common/testServices.js';
 import { CommandService } from '../../../../../services/commands/common/commandService.js';
 import { productLanguagePackCatalogs } from '../../../../../services/localization/common/localizationCatalogs.js';
@@ -19,7 +19,7 @@ import { TestQuickInputService } from '../../../../../../platform/quickinput/tes
 import { IEditorPart, type IEditorPart as EditorPartContract } from '../../editorPart.js';
 import { AllEditorsByMostRecentlyUsedQuickAccess } from '../../editorQuickAccess.js';
 import { BreadcrumbsSymbolPicker } from '../../breadcrumbsPicker.js';
-import type { EditorPartChangeEvent } from '../../../../../services/editor/common/editorState.js';
+import type { IEditorPartChangeEvent } from '../../../../../services/editor/common/editorGroupsService.js';
 
 test('Show All Editors opens the MRU quick access mode and activates the chosen editor', async () => {
 	const dom = new JSDOM('<!doctype html><body><button>Editor</button></body>');
@@ -45,8 +45,8 @@ test('Show All Editors opens the MRU quick access mode and activates the chosen 
 			formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 		await import('../../editor.contribution.js');
 		const { ShowAllEditorsCommandId } = await import('../../editorActions.js');
-		const selected = { groupId: 1, instanceId: 'editor-1', paneId: 'pane-1', input: { resource: URI.parse('file:///C:/project/main.ts') } };
-		const changes = new Emitter<EditorPartChangeEvent>();
+		const selected = { groupId: 1, instanceId: 'editor-1', paneId: 'pane-1', editor: { resource: URI.parse('file:///C:/project/main.ts') } };
+		const changes = new Emitter<IEditorPartChangeEvent>();
 		let activated: string | undefined;
 		let focused = false;
 		const editorPart = {

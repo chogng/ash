@@ -1,7 +1,7 @@
+import { isNonEmptyArray } from '../../../../base/common/arrays.js';
 import { isEditorPaneWithViewState } from './editorWithViewState.js';
 import { Orientation, type IBoundarySashes } from '../../../../base/browser/ui/sash/sash.js';
-import { ErrorPlaceholderEditor } from './editorPlaceholder.js';
-import { EditorInputCapabilities } from '../../../common/editor.js';
+import { EditorInputCapabilities, editorFactoryRegistry, type IEditorFactoryRegistry, type GroupIdentifier, type IEditorInstanceIdentifier } from '../../../common/editor.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IThemeService } from '../../../../platform/theme/common/themeService.js';
@@ -53,7 +53,20 @@ import { Range } from '../../../../editor/common/core/range.js';
 import { EditorDropTarget, type EditorSplitPreviewProvider } from './editorDropTarget.js';
 import { EditorsObserver } from './editorsObserver.js';
 import { editorTabPointerDrag, EditorTabDragAndDropController, type EditorTabDropEvent } from './editorTabDragAndDrop.js';
-import { editorGroupEvent, GroupDirection, GroupLocation, GroupsOrder, preferredSideBySideGroupDirection, type IEditorGroup, type IEditorGroupsService, type IFindGroupScope } from '../../../services/editor/common/editorGroupsService.js';
+import {
+	editorGroupEvent,
+	GroupDirection,
+	GroupLocation,
+	GroupsOrder,
+	preferredSideBySideGroupDirection,
+	type IEditorGroup,
+	type IEditorGroupsView,
+	type IFindGroupScope,
+	type IEditorWorkingSetOptions,
+	type IEditorPartChangeEvent,
+	type IEditorPartState,
+	type IEditorStateSource,
+} from '../../../services/editor/common/editorGroupsService.js';
 import { findGroupInPart, findSideGroup, type IEditorGroupScopeProvider } from '../../../services/editor/common/editorGroupFinder.js';
 import type { EditorOpenOptions, EditorOpenTarget } from '../../../services/editor/common/editorService.js';
 import type { TextResourceLanguageResolver } from '../../../../platform/language/common/textResourceLanguage.js';
@@ -63,15 +76,10 @@ import type { IWorkingCopy } from '../../../services/workingCopy/common/workingC
 import { EditorPanes, type IEditorPaneDescriptor, type IEditorPaneRegistry } from '../../editor.js';
 import type { IBulkEditService } from '../../../../editor/browser/services/bulkEditService.js';
 import type { ILanguageDiagnosticsService } from '../../../services/language/common/languageDiagnosticsService.js';
-import { EditorInputSerializers, type EditorInputSerializerRegistry, UnknownEditorInputSerializerError } from '../../../services/editor/common/editorInputSerializer.js';
-import { projectLayout, type EditorLayoutNode } from '../../../services/editor/common/editorWorkingSet.js';
-import type { ApplyEditorWorkingSetOptions, EditorGroupWorkingSet, EditorWorkingSet, EditorWorkingSetEntry, EditorWorkingSetLayout, EditorWorkingSetTarget } from '../../../services/editor/common/editorWorkingSet.js';
+import { EditorGroupModel, parseSerializedEditorGroup, type ISerializedEditorGroups, type ISerializedEditorGroupModel, type ISerializedEditorGroupEntry, type IGroupModelChangeEvent } from '../../../common/editor/editorGroupModel.js';
 import type { ResolvedEditor } from '../../../services/editor/common/editorResolverService.js';
-import { parseEditorWorkingSet, isEditorGroupId } from '../../../services/editor/common/editorWorkingSet.js';
 import { ModalEditorPart, type ModalEditorPartOptions } from './modalEditorPart.js';
-import type { EditorGroupChangeEvent, EditorGroupId, EditorIdentifier, EditorPartChangeEvent, EditorPartState, IEditorStateSource } from '../../../services/editor/common/editorState.js';
-import { WorkbenchConfiguration } from '../../../common/configuration.js';
-import { EditorCloseEmptyGroupsConfiguration } from '../../../services/editor/common/editorConfiguration.js';
+import { WorkbenchConfiguration, EditorCloseEmptyGroupsConfiguration } from '../../../common/configuration.js';
 import { EditorPartMaximizedEditorGroupContext, EditorPartMultipleEditorGroupsContext, EditorPartSupportsGroupSplittingContext } from '../../../common/contextkeys.js';
 
 export { EditorOpenSupersededError } from './editorGroupView.js';
@@ -90,19 +98,181 @@ const gridDirection = {
 	[GroupDirection.RIGHT]: Direction.Right,
 };
 
+export type EditorLayoutNode =
+	| { type: 'leaf'; data: { groupId: number; }; size: number; visible?: boolean; maximized?: boolean; }
+	| { type: 'branch'; data: EditorLayoutNode[]; size: number; visible?: boolean; };
+
+export interface IEditorPartLayout {
+	orientation: 0 | 1;
+	width: number;
+	height: number;
+	root: Extract<EditorLayoutNode, { type: 'branch'; }>;
+}
+
+/** Read legacy trees only at the storage boundary, before creating any live groups. */
+export function parseEditorPartLayout(value: unknown, groupIds: ReadonlySet<number>, legacyIds?: Map<string, number>): IEditorPartLayout {
+	const seen = new Set<number>();
+	const record = (candidate: unknown) => {
+		if (!candidate || typeof candidate !== 'object' || Array.isArray(candidate)) throw new TypeError('Invalid Editor Grid layout node');
+		return candidate as Record<string, unknown>;
+	};
+	const sizeOf = (size: unknown) => {
+		if (typeof size !== 'number' || !Number.isFinite(size) || size < 0) throw new TypeError('Invalid Editor Grid layout geometry');
+		return size;
+	};
+	const source = record(value);
+	const legacy = !('root' in source);
+	const axis = (v: unknown) => legacy && v === 'vertical' ? 0 : legacy && v === 'horizontal' ? 1 : v;
+	const orientation = legacy && source.type === 'leaf' ? 1 : axis(source.orientation);
+	if (orientation !== 0 && orientation !== 1) throw new TypeError('Invalid Editor Grid orientation');
+	let maximized = false;
+	const visit = (candidate: unknown, direction: number, depth: number): EditorLayoutNode => {
+		const node = record(candidate);
+		const size = sizeOf(node.size);
+		if (depth > 64 || (legacy && ![0, 1, 2, 'normal', 'low', 'high'].includes(node.priority as number)) ||
+			(node.visible !== undefined && typeof node.visible !== 'boolean')) throw new TypeError('Invalid Editor Grid layout geometry');
+		const visible = node.visible === false ? { visible: false } : {};
+		if (node.type === 'leaf') {
+			const id = record(node.data).groupId;
+			const groupId = typeof id === 'string' ? legacyIds?.get(id) : id;
+			if ((legacy && typeof node.visible !== 'boolean') || !isEditorGroupId(groupId) || !groupIds.has(groupId) || seen.has(groupId)) {
+				throw new TypeError('Invalid Editor Grid group reference');
+			}
+			if ((node.maximized !== undefined && typeof node.maximized !== 'boolean') || (node.maximized && (maximized || node.visible === false))) throw new TypeError('Invalid maximized Editor Grid group');
+			seen.add(groupId);
+			if (node.maximized) maximized = true;
+			return { type: 'leaf', data: { groupId }, size, ...visible, ...(node.maximized && { maximized: true }) };
+		}
+		const children = legacy ? node.children : node.data;
+		if (node.type !== 'branch' || (legacy && axis(node.orientation) !== direction) || !Array.isArray(children) || !children.length) throw new TypeError('Invalid Editor Grid branch');
+		return { type: 'branch', size, ...visible, data: children.map(child => visit(child, 1 - direction, depth + 1)) };
+	};
+	const tree = visit(legacy ? source : source.root, orientation, 0);
+	if (!seen.size || seen.size !== groupIds.size) throw new TypeError('Editor Grid layout does not contain every group');
+	if (!legacy) {
+		if (tree.type !== 'branch') throw new TypeError('Invalid Editor Grid root');
+		return { root: tree, orientation, width: sizeOf(source.width), height: sizeOf(source.height) };
+	}
+	// The old root stored the primary extent. A nested split can supply the missing cross extent.
+	const data = tree.type === 'branch' ? tree.data : [tree];
+	const cross = Math.max(1, ...data.map(child => child.type === 'branch' ? child.data.reduce((sum, item) => sum + item.size, 0) : 0));
+	return { root: { type: 'branch', data, size: cross }, orientation, width: orientation ? tree.size : cross, height: orientation ? cross : tree.size };
+}
+
+/** Prune absent groups and remap retained identities without changing the axis of nested splits. */
+export function projectLayout(layout: IEditorPartLayout, ids: ReadonlySet<number>, mapping?: ReadonlyMap<number, number>): IEditorPartLayout | undefined {
+	const visit = (node: EditorLayoutNode): EditorLayoutNode[] => {
+		if (node.type === 'leaf') {
+			const id = node.data.groupId;
+			return ids.has(id) ? [{ ...node, data: { groupId: mapping?.get(id) ?? id } }] : [];
+		}
+		const data = node.data.flatMap(visit);
+		if (!data.length) return [];
+		if (data.length === 1) {
+			const child = data[0]!;
+			if (child.type === 'leaf') return [{ ...child, size: node.size }];
+			const sum = child.data.reduce((total, item) => total + item.size, 0);
+			return child.data.map(item => ({ ...item, size: sum ? item.size * node.size / sum : node.size / child.data.length }));
+		}
+		return [{ ...node, data }];
+	};
+	const data = layout.root.data.flatMap(visit);
+	if (!data.length) return undefined;
+	if (data.length === 1 && data[0]!.type === 'branch') return { ...layout, orientation: layout.orientation ? 0 : 1, root: data[0]! };
+	return { ...layout, root: { ...layout.root, data } };
+}
+
+/** Serializable editor groups, tabs, preview state, selection, and layout. */
+export interface IEditorPartUIState extends ISerializedEditorGroups {
+	/** Exact nested editor-group geometry. Absent in legacy linear working sets. */
+	readonly layout?: IEditorPartLayout;
+}
+
+export type EditorPartStateTarget = IEditorPartUIState | 'empty';
+
+/** Coordinates saved-tab loading with explicit opens during Workbench startup. */
+export interface StartupEditorRestoration {
+	readonly beforeEditors: (restoreTargetState?: StartupEditorViewState) => Promise<void>;
+	readonly waitForOpen: () => Promise<void>;
+	readonly hasOpened: () => boolean;
+	readonly ownsResource: (resource: string) => boolean;
+}
+
+export type StartupEditorViewState = (pane: IEditorPane, input: IResourceEditorInput) => void;
+
+export interface IEditorPartStateOptions extends IEditorWorkingSetOptions {
+	/** Allocate fresh IDs when a snapshot can overlap live groups in another Part. */
+	readonly allocateNewGroupIds?: boolean;
+	/** Session restoration omits empty groups before creating their Grid views. */
+	readonly excludeEmptyGroups?: boolean;
+	/** Retained groups stay alive while the remaining groups restore their document working set. */
+	readonly preserveGroups?: readonly number[];
+	readonly startup?: StartupEditorRestoration;
+}
+
+/** Normalize persisted group identities and validate every document before a host mutates live groups. */
+export function parseEditorPartState(value: IEditorPartUIState, lastGroupId: number): IEditorPartUIState {
+	if (!value || typeof value !== 'object' || typeof value.id !== 'string' || !value.id.trim()) {
+		throw new TypeError('Invalid editor working set');
+	}
+	if (!isNonEmptyArray(value.groups) || !Number.isInteger(value.activeGroupIndex) || value.activeGroupIndex < 0 || value.activeGroupIndex >= value.groups.length) {
+		throw new TypeError('Invalid editor working set groups');
+	}
+	value = migratePartGroupIds({ ...value, groups: value.groups.map(parseSerializedEditorGroup) }, lastGroupId);
+	let sizeTotal = 0;
+	const groupIds = new Set<GroupIdentifier>();
+	for (const group of value.groups) {
+		if (group.id !== undefined) {
+			if (!isEditorGroupId(group.id) || groupIds.has(group.id)) throw new TypeError('Invalid editor working set group ID');
+			groupIds.add(group.id);
+		}
+		sizeTotal += group.size;
+	}
+	if (value.layout !== undefined) {
+		if (groupIds.size !== value.groups.length) throw new TypeError('Editor Grid layout requires an ID for every group');
+		return { ...value, layout: parseEditorPartLayout(value.layout, groupIds) };
+	}
+	if (sizeTotal === 0) {
+		// A snapshot of hidden groups can have no measurable area for the legacy split.
+		const size = 1 / value.groups.length;
+		return { ...value, groups: value.groups.map(group => ({ ...group, size })) };
+	}
+	return value;
+}
+
+/** Old snapshots name groups with strings. Resolve those names once before restoring live groups. */
+function migratePartGroupIds(value: IEditorPartUIState, lastGroupId: number): IEditorPartUIState {
+	if (!value.groups.some(group => group && typeof group.id === 'string')) return value;
+	const ids = new Map<string, number>();
+	let nextId = Math.max(lastGroupId, ...value.groups.map(group => isEditorGroupId(group?.id) ? group.id : 0));
+	const groups = value.groups.map(group => {
+		const id: unknown = group?.id;
+		if (typeof id !== 'string') return group;
+		if (!id.length || id.length > 128 || ids.has(id) || !Number.isSafeInteger(nextId + 1)) throw new TypeError('Invalid legacy editor group ID');
+		ids.set(id, ++nextId);
+		return { ...group, id: nextId };
+	});
+	const layout = value.layout && parseEditorPartLayout(value.layout, new Set(groups.map(group => group.id!)), ids);
+	return { ...value, groups, layout };
+}
+
+export function isEditorGroupId(value: unknown): value is GroupIdentifier {
+	return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+}
+
 /** Editor-region operations available to Workbench contributions. */
-export interface IEditorPart extends IEditorGroupScopeProvider, IEditorStateSource, IDisposable, IEditorGroupsService {
+export interface IEditorPart extends IEditorGroupScopeProvider, IEditorStateSource, IDisposable, IEditorGroupsView {
 	readonly domNode: HTMLElement;
 	setBoundarySashes?(sashes: IBoundarySashes): void;
-	readonly onDidChangeEditors: Event<EditorPartChangeEvent>;
+	readonly onDidChangeEditors: Event<IEditorPartChangeEvent>;
 	readonly groups: readonly IEditorGroupView[];
 	getGroups(order?: GroupsOrder): readonly IEditorGroupView[];
 	readonly activeGroup: IEditorGroupView;
-	addGroup(location: IEditorGroup | EditorGroupId, direction: GroupDirection): IEditorGroupView;
-	isGroupVisible(id: EditorGroupId): boolean;
-	setGroupVisible(id: EditorGroupId, visible: boolean): void;
+	addGroup(location: IEditorGroup | GroupIdentifier, direction: GroupDirection): IEditorGroupView;
+	isGroupVisible(id: GroupIdentifier): boolean;
+	setGroupVisible(id: GroupIdentifier, visible: boolean): void;
 	hasMaximizedGroup(): boolean;
-	toggleMaximizeGroup(group?: IEditorGroup | EditorGroupId): void;
+	toggleMaximizeGroup(group?: IEditorGroup | GroupIdentifier): void;
 	toggleActiveGroupLock(): boolean;
 	readonly activeInput: IResourceEditorInput | undefined;
 	readonly activePane: IEditorPane | undefined;
@@ -110,16 +280,16 @@ export interface IEditorPart extends IEditorGroupScopeProvider, IEditorStateSour
 	readonly canMoveModalEditorToEditorArea: boolean;
 	/** The active modal editor first, followed by the pages it covers. */
 	readonly modalEditors: readonly IResourceEditorInput[];
-	readonly editorsMru: readonly EditorIdentifier[];
+	readonly editorsMru: readonly IEditorInstanceIdentifier[];
 
 	openEditor(input: IResourceEditorInput, options?: EditorOpenOptions, target?: EditorOpenTarget): Promise<IEditorPane>;
 	activateEditor(input: IResourceEditorInput): IEditorPane;
-	activateEditorIdentifier(identifier: EditorIdentifier): IEditorPane | undefined;
+	activateEditorIdentifier(identifier: IEditorInstanceIdentifier): IEditorPane | undefined;
 	activateEditorMru(offset: number): IEditorPane | undefined;
 	closeEditor(input: IResourceEditorInput): Promise<boolean>;
 	/** Confirm and close the entire modal stack before its window releases any tabs. */
 	closeModalEditors(): Promise<boolean>;
-	closeEditorIdentifier(identifier: EditorIdentifier): Promise<boolean>;
+	closeEditorIdentifier(identifier: IEditorInstanceIdentifier): Promise<boolean>;
 	confirmCloseAllEditors(options?: EditorCloseAllOptions, closingEditors?: readonly IEditorIdentifier[]): Promise<boolean>;
 	closeAllEditors(options?: EditorCloseAllOptions, closingEditors?: readonly IEditorIdentifier[]): Promise<boolean>;
 	moveActiveEditorTo(target: IEditorPart): Promise<boolean>;
@@ -127,13 +297,13 @@ export interface IEditorPart extends IEditorGroupScopeProvider, IEditorStateSour
 	setContent(content: Element): Promise<void>;
 	splitActiveGroup(direction: Direction): Promise<void>;
 	/** Copies the requested tabs beside their source group without activating a source tab. */
-	splitEditors(groupId: EditorGroupId, inputs: readonly IResourceEditorInput[], direction: Direction): Promise<void>;
+	splitEditors(groupId: GroupIdentifier, inputs: readonly IResourceEditorInput[], direction: Direction): Promise<void>;
 	splitActiveGroupHorizontal(): Promise<void>;
 	splitActiveGroupVertical(): Promise<void>;
 	getEditorPaneChoices(input?: IResourceEditorInput, options?: { readonly includeExplicit?: boolean; }): readonly IEditorPaneDescriptor[];
 	reopenActiveEditorWith(preferredEditorId: string, preserveFocus?: boolean): Promise<IEditorPane | undefined>;
-	saveWorkingSet(id: string, excludedGroups?: readonly EditorGroupId[]): EditorWorkingSet;
-	applyWorkingSet(workingSet: EditorWorkingSetTarget, options?: ApplyEditorWorkingSetOptions): Promise<void>;
+	createState(id: string, excludedGroups?: readonly GroupIdentifier[]): IEditorPartUIState;
+	applyState(workingSet: EditorPartStateTarget, options?: IEditorPartStateOptions): Promise<void>;
 	layout(dimension: IDimension): void;
 	focus(): void;
 }
@@ -199,14 +369,14 @@ export interface IEditorPartOptions {
 	readonly showBreadcrumbSymbolPicker?: (symbols: readonly DocumentSymbol[], selected: DocumentSymbol, reveal: (range: Range) => void) => void;
 	readonly saveAsResource?: (defaultName: string) => Promise<URI | undefined>;
 	readonly replaceEditorResource?: (source: IEditorGroupView, input: IResourceEditorInput, replacement: IResourceEditorInput) => Promise<void>;
-	readonly inputSerializers?: EditorInputSerializerRegistry;
+	readonly inputSerializers?: IEditorFactoryRegistry;
 }
 
 /** Owns EditorGroupView layout and delegates editor behavior to the active group. */
 export class EditorPart extends Part implements IEditorPart {
 	declare readonly _serviceBrand: undefined;
-	private readonly editorChangeEmitter = this._register(new Emitter<EditorPartChangeEvent>());
-	readonly onDidChangeEditors: Event<EditorPartChangeEvent> = this.editorChangeEmitter.event;
+	private readonly editorChangeEmitter = this._register(new Emitter<IEditorPartChangeEvent>());
+	readonly onDidChangeEditors: Event<IEditorPartChangeEvent> = this.editorChangeEmitter.event;
 	readonly whenReady = Promise.resolve();
 	readonly onDidChangeGroups = Event.map(this.onDidChangeEditors, () => undefined);
 	readonly onDidAddGroup = editorGroupEvent(this.onDidChangeEditors, 'groupAdded', event => event.group);
@@ -219,7 +389,7 @@ export class EditorPart extends Part implements IEditorPart {
 	private readonly gridChanges = this._register(new MutableDisposable<IDisposable>());
 	private readonly layoutEmitter = this._register(new PauseableEmitter<Dimension>({ merge: events => events.at(-1)! }));
 	public readonly onDidLayout = this.layoutEmitter.event;
-	private readonly groupHosts = this._register(new DisposableMap<EditorGroupId, EditorGroupHost>());
+	private readonly groupHosts = this._register(new DisposableMap<GroupIdentifier, EditorGroupHost>());
 	private readonly modalEditor: ModalEditorPart;
 	private closingModal: Promise<boolean> | undefined;
 	private movingModalEditor = false;
@@ -238,13 +408,13 @@ export class EditorPart extends Part implements IEditorPart {
 	private hiddenContentGroup: IEditorGroupView | undefined;
 	private readonly saveAsResource: ((defaultName: string) => Promise<URI | undefined>) | undefined;
 	private readonly replaceEditorResource: ((source: IEditorGroupView, input: IResourceEditorInput, replacement: IResourceEditorInput) => Promise<void>) | undefined;
-	private readonly inputSerializers: EditorInputSerializerRegistry;
+	private readonly inputSerializers: IEditorFactoryRegistry;
 	private readonly dialogService: IDialogService | undefined;
 	private readonly fileDialogService: IFileDialogService | undefined;
 	private readonly beforeCloseEditor: IEditorPartOptions['beforeCloseEditor'];
 	private readonly canDropEditor: IEditorPartOptions['canDropEditor'];
 	private readonly editorsObserver: EditorsObserver;
-	private readonly openingIdentities = new Map<string | EditorGroupId, AbortController>();
+	private readonly openingIdentities = new Map<string | GroupIdentifier, AbortController>();
 	private readonly dragOverlays = this._register(new DisposableStore());
 	private splitPreview: EditorSplitPreviewProvider | undefined;
 
@@ -313,7 +483,7 @@ export class EditorPart extends Part implements IEditorPart {
 		this.saveAsResource = options.saveAsResource;
 		this.replaceEditorResource = options.replaceEditorResource;
 		if (this.saveAsResource && !this.replaceEditorResource) throw new Error('Editor Save As requires editor-wide replacement');
-		this.inputSerializers = options.inputSerializers ?? EditorInputSerializers;
+		this.inputSerializers = options.inputSerializers ?? editorFactoryRegistry;
 		this.dialogService = options.dialogService;
 		this.fileDialogService = options.fileDialogService;
 		this.tabDragAndDrop = new EditorTabDragAndDropController(event => this.dropEditor(event), () => this.dragOverlays.clear(),
@@ -412,16 +582,16 @@ export class EditorPart extends Part implements IEditorPart {
 		return groups;
 	}
 
-	getGroup(id: EditorGroupId): IEditorGroupView | undefined {
+	getGroup(id: GroupIdentifier): IEditorGroupView | undefined {
 		return this.groupHosts.get(id)?.group;
 	}
 
-	public addGroup(location: IEditorGroup | EditorGroupId, direction: GroupDirection): IEditorGroupView {
+	public addGroup(location: IEditorGroup | GroupIdentifier, direction: GroupDirection): IEditorGroupView {
 		const source = this.groupHosts.get(typeof location === 'number' ? location : location.id)!.group;
 		return this.supportsGroupSplitting ? this.insertGroup(source, gridDirection[direction]).group : source;
 	}
 
-	public activateGroup(group: IEditorGroup | EditorGroupId): IEditorGroupView {
+	public activateGroup(group: IEditorGroup | GroupIdentifier): IEditorGroupView {
 		const id = typeof group === 'number' ? group : group.id;
 		const host = this.groupHosts.get(id);
 		if (!host) throw new RangeError(`Editor group is not open: ${id}`);
@@ -429,24 +599,24 @@ export class EditorPart extends Part implements IEditorPart {
 		return host.group;
 	}
 
-	public getSize(group: IEditorGroupView | EditorGroupId): IDimension {
+	public getSize(group: IEditorGroupView | GroupIdentifier): IDimension {
 		const host = this.groupHosts.get(typeof group === 'number' ? group : group.id)!;
 		return host.view.contentSize(this.editorGrid.getViewSize(host.view));
 	}
 
-	public setSize(group: IEditorGroupView | EditorGroupId, size: IDimension): void {
+	public setSize(group: IEditorGroupView | GroupIdentifier, size: IDimension): void {
 		const host = this.groupHosts.get(typeof group === 'number' ? group : group.id)!;
 		const inset = this.getGroupInsets(host.group) * 2;
 		this.editorGrid.resizeView(host.view, new Dimension(size.width + inset, size.height + inset));
 	}
 
 	/** Ash extension: expose the same Grid state used by working sets without serializing editor inputs. */
-	public serializeLayout(): EditorWorkingSetLayout {
-		return this.editorGrid.serialize() as EditorWorkingSetLayout;
+	public serializeLayout(): IEditorPartLayout {
+		return this.editorGrid.serialize() as IEditorPartLayout;
 	}
 
 	/** Rebind saved group identities while retaining the live panes and their focus. Missing groups are pruned. */
-	public restoreLayout(layout: EditorWorkingSetLayout, groupMapping: ReadonlyMap<EditorGroupId, EditorGroupId>): void {
+	public restoreLayout(layout: IEditorPartLayout, groupMapping: ReadonlyMap<GroupIdentifier, GroupIdentifier>): void {
 		const rebound = projectLayout(layout, new Set(groupMapping.keys()), groupMapping);
 		if (!rebound) return;
 		const mapped = new Set(groupMapping.values());
@@ -468,7 +638,7 @@ export class EditorPart extends Part implements IEditorPart {
 		});
 	}
 
-	public moveGroup(group: IEditorGroupView | EditorGroupId, location: IEditorGroupView | EditorGroupId, direction: GroupDirection): IEditorGroupView {
+	public moveGroup(group: IEditorGroupView | GroupIdentifier, location: IEditorGroupView | GroupIdentifier, direction: GroupDirection): IEditorGroupView {
 		const source = this.groupHosts.get(typeof group === 'number' ? group : group.id)!;
 		const target = this.groupHosts.get(typeof location === 'number' ? location : location.id)!;
 		if (!this.supportsGroupSplitting || source === target) return source.group;
@@ -482,17 +652,17 @@ export class EditorPart extends Part implements IEditorPart {
 	}
 
 	/** Checks for open editors and in-flight opens before a layout owner releases a group. */
-	public isGroupEmpty(id: EditorGroupId): boolean {
+	public isGroupEmpty(id: GroupIdentifier): boolean {
 		const group = this.groupHosts.get(id)?.group;
 		return !!group && group.inputs.length === 0 && !group.isOpening && !this.openingIdentities.has(id);
 	}
 
-	public async removeGroup(group: IEditorGroup | EditorGroupId): Promise<boolean> {
+	public async removeGroup(group: IEditorGroup | GroupIdentifier): Promise<boolean> {
 		const host = this.groupHosts.get(typeof group === 'number' ? group : group.id);
 		if (!host || this._groups.length === 1) return true;
 		// Layout-only owners can replace this group synchronously in the same turn.
-		if (!this.beforeCloseEditor && host.group.editors.every(editor => !editor.isDirty && !editor.input.closeHandler
-			&& !host.group.getEditorPane(editor.input)?.confirmClose)) {
+		if (!this.beforeCloseEditor && host.group.editors.every(({ editor, isDirty }) => !isDirty && !editor.closeHandler
+			&& !host.group.getEditorPane(editor)?.confirmClose)) {
 			this.removeGroupHost(host);
 			return true;
 		}
@@ -527,13 +697,13 @@ export class EditorPart extends Part implements IEditorPart {
 		return undefined;
 	}
 
-	public isGroupVisible(id: EditorGroupId): boolean {
+	public isGroupVisible(id: GroupIdentifier): boolean {
 		// A window can still publish editor changes while its group hosts are being disposed.
 		const host = this.groupHosts.get(id);
 		return !!host && !!this.gridSlot.value?.isViewVisible(host.view);
 	}
 
-	public setGroupVisible(id: EditorGroupId, visible: boolean): void {
+	public setGroupVisible(id: GroupIdentifier, visible: boolean): void {
 		const host = this.groupHosts.get(id)!;
 		if (this.hasMaximizedGroup() && visible !== this.editorGrid.isViewMaximized(host.view)) this.restoreMaximizedGroup();
 		if (this.editorGrid.isViewVisible(host.view) === visible) return;
@@ -546,7 +716,7 @@ export class EditorPart extends Part implements IEditorPart {
 
 	hasMaximizedGroup(): boolean { return this.gridSlot.value?.hasMaximizedView() ?? false; }
 
-	toggleMaximizeGroup(group: IEditorGroup | EditorGroupId = this.activeGroup): void {
+	toggleMaximizeGroup(group: IEditorGroup | GroupIdentifier = this.activeGroup): void {
 		if (!this.supportsGroupSplitting) return;
 		const id = typeof group === 'number' ? group : group.id;
 		const host = this.groupHosts.get(id);
@@ -589,11 +759,11 @@ export class EditorPart extends Part implements IEditorPart {
 		return this.modalEditor.editors.map(entry => entry.input);
 	}
 
-	get editorsMru(): readonly EditorIdentifier[] {
+	get editorsMru(): readonly IEditorInstanceIdentifier[] {
 		return this.editorsObserver.editors;
 	}
 
-	getEditorState(): EditorPartState {
+	getEditorState(): IEditorPartState {
 		return Object.freeze({
 			groups: Object.freeze(this._groups.map(({ group }) => group.getEditorState())),
 			activeGroupId: this._activeGroup.id,
@@ -764,12 +934,12 @@ export class EditorPart extends Part implements IEditorPart {
 		return this._activeGroup.activateEditor(input);
 	}
 
-	activateEditorIdentifier(identifier: EditorIdentifier): IEditorPane | undefined {
+	activateEditorIdentifier(identifier: IEditorInstanceIdentifier): IEditorPane | undefined {
 		const host = this._groups.find(candidate => candidate.group.id === identifier.groupId);
-		const editor = host?.group.getEditorIdentifier(identifier.instanceId);
+		const editor = host?.group.getEditorIdentifier(identifier.instanceId)?.editor;
 		if (!host || !editor) return undefined;
 		this.setActiveGroup(host.group);
-		return host.group.activateEditor(editor.input);
+		return host.group.activateEditor(editor);
 	}
 
 	activateEditorMru(offset: number): IEditorPane | undefined {
@@ -813,10 +983,10 @@ export class EditorPart extends Part implements IEditorPart {
 		return true;
 	}
 
-	async closeEditorIdentifier(identifier: EditorIdentifier): Promise<boolean> {
+	async closeEditorIdentifier(identifier: IEditorInstanceIdentifier): Promise<boolean> {
 		const host = this._groups.find(candidate => candidate.group.id === identifier.groupId);
-		const editor = host?.group.getEditorIdentifier(identifier.instanceId);
-		return host && editor ? host.group.closeEditor(editor.input) : false;
+		const editor = host?.group.getEditorIdentifier(identifier.instanceId)?.editor;
+		return host && editor ? host.group.closeEditor(editor) : false;
 	}
 
 	async closeAllEditors(options: EditorCloseAllOptions = {}, closingEditors?: readonly IEditorIdentifier[]): Promise<boolean> {
@@ -864,8 +1034,8 @@ export class EditorPart extends Part implements IEditorPart {
 				// A retained sticky view still owns the document even when its other views close.
 				let confirmingGroups = closingGroups;
 				if (options.excludeSticky) {
-					const retainedGroups = inputsByGroup.filter(candidate => candidate.group.editors.some(editor =>
-						editor.isSticky && editor.canRevert && this.uriIdentity.extUri.isEqual(editor.input.resource, input.resource),
+					const retainedGroups = inputsByGroup.filter(candidate => candidate.group.editors.some(({ editor, isSticky, canRevert }) =>
+						isSticky && canRevert && this.uriIdentity.extUri.isEqual(editor.resource, input.resource),
 					)).map(candidate => candidate.group.id);
 					confirmingGroups = closingGroups.filter(id => !retainedGroups.includes(id));
 				}
@@ -943,7 +1113,7 @@ export class EditorPart extends Part implements IEditorPart {
 		await this.splitEditors(this._activeGroup.id, this._activeGroup.activeInput ? [this._activeGroup.activeInput] : [], direction);
 	}
 
-	async splitEditors(groupId: EditorGroupId, inputs: readonly IResourceEditorInput[], direction: Direction): Promise<void> {
+	async splitEditors(groupId: GroupIdentifier, inputs: readonly IResourceEditorInput[], direction: Direction): Promise<void> {
 		if (!this.supportsGroupSplitting) return;
 		const splittable = inputs.filter(input => !((input.capabilities ?? EditorInputCapabilities.None) & EditorInputCapabilities.Singleton));
 		if (inputs.length > 0 && splittable.length === 0) return;
@@ -955,7 +1125,7 @@ export class EditorPart extends Part implements IEditorPart {
 		this.setActiveGroup(created.group);
 		try {
 			for (const input of splittable) {
-				const preferredEditorId = source.editors.find(editor => editor.input === input)?.paneId;
+				const preferredEditorId = source.editors.find(entry => entry.editor === input)?.paneId;
 				const viewState = viewStates.get(input);
 				source.restoreEditorViewState(input, viewState);
 				const copied = input.copy?.() ?? input;
@@ -1121,7 +1291,7 @@ export class EditorPart extends Part implements IEditorPart {
 		return !input || await this.closeEditor(input);
 	}
 
-	private async confirmEditorClose(group: IEditorGroupView | undefined, input: IResourceEditorInput, pane: IEditorPane, closingGroups: readonly EditorGroupId[] = [], closingEditors: readonly IEditorIdentifier[] = [{ editor: input, groupId: group?.id ?? -1 }], discards?: EditorCloseDiscards, checkedHandler = false): Promise<boolean> {
+	private async confirmEditorClose(group: IEditorGroupView | undefined, input: IResourceEditorInput, pane: IEditorPane, closingGroups: readonly GroupIdentifier[] = [], closingEditors: readonly IEditorIdentifier[] = [{ editor: input, groupId: group?.id ?? -1 }], discards?: EditorCloseDiscards, checkedHandler = false): Promise<boolean> {
 		if (pane.confirmClose && !await pane.confirmClose()) return false;
 		if (!checkedHandler && input.closeHandler && await input.closeHandler.showConfirm()) {
 			const matches = (other: IResourceEditorInput): boolean => other.editorId === input.editorId && this.uriIdentity.extUri.isEqual(other.resource, input.resource);
@@ -1140,7 +1310,7 @@ export class EditorPart extends Part implements IEditorPart {
 			}
 		}
 		// Prompt only for files that lose their last retained editor, including files in other multi-diffs.
-		const isClosing = (id: EditorGroupId, editor: IResourceEditorInput) => closingEditors.some(candidate => candidate.groupId === id && candidate.editor === editor);
+		const isClosing = (id: GroupIdentifier, editor: IResourceEditorInput) => closingEditors.some(candidate => candidate.groupId === id && candidate.editor === editor);
 		const retains = (other: IEditorPane | undefined, copy: IWorkingCopy) => other && getEditorWorkingCopies(other).some(candidate =>
 			// Independent snapshots may name the same file as an editable pane.
 			pane.discardWorkingCopyOnClose && pane.workingCopy === copy ? candidate === copy : this.uriIdentity.extUri.isEqual(candidate.resource, copy.resource));
@@ -1231,7 +1401,7 @@ export class EditorPart extends Part implements IEditorPart {
 		}
 	}
 
-	private createGroup(id?: EditorGroupId): EditorGroupHost {
+	private createGroup(id?: GroupIdentifier): EditorGroupHost {
 		const part = this;
 		const startGroup = (source: EditorGroupView): void => {
 			this.tabDragAndDrop.startGroup(source);
@@ -1271,7 +1441,7 @@ export class EditorPart extends Part implements IEditorPart {
 			this.moveGroup(group, neighbor.id, direction);
 		};
 		listeners.add(addDisposableListener(group.domNode, 'keydown', moveGroupFromHeader));
-		listeners.add(group.onDidChangeEditors(event => {
+		listeners.add(group.onDidModelChange(event => {
 			this.handleEditorGroupChange(event);
 			this.editorChangeEmitter.fire(Object.freeze({ kind: 'groupChanged', groupId: group.id, event }));
 		}));
@@ -1432,7 +1602,7 @@ export class EditorPart extends Part implements IEditorPart {
 			for (const input of inputs) {
 				let dropped = input;
 				if (source && event.copy && !((input.capabilities ?? EditorInputCapabilities.None) & EditorInputCapabilities.Singleton)) {
-					const preferredEditorId = source.editors.find(editor => editor.input === input)?.paneId;
+					const preferredEditorId = source.editors.find(entry => entry.editor === input)?.paneId;
 					dropped = input.copy?.() ?? input;
 					await target.openEditor(dropped, { index, pinned: true, preferredEditorId });
 				} else if (source) {
@@ -1460,7 +1630,7 @@ export class EditorPart extends Part implements IEditorPart {
 		});
 	}
 
-	saveWorkingSet(id: string, excludedGroups: readonly EditorGroupId[] = []): EditorWorkingSet {
+	createState(id: string, excludedGroups: readonly GroupIdentifier[] = []): IEditorPartUIState {
 		if (!id.trim()) throw new TypeError('Editor working set requires a non-empty ID');
 		const included = this._groups.filter(host => !excludedGroups.includes(host.group.id));
 		if (!included.length) throw new Error('An editor working set must include a group');
@@ -1469,72 +1639,52 @@ export class EditorPart extends Part implements IEditorPart {
 			return size.width * size.height;
 		});
 		const totalArea = areas.reduce((sum, area) => sum + area, 0);
-		const state: EditorWorkingSet = Object.freeze({
+		const state: IEditorPartUIState = Object.freeze({
 			id,
 			activeGroupIndex: Math.max(0, included.findIndex(({ group }) => group === this._activeGroup)),
-			groups: Object.freeze(included.map(({ group }, index) => Object.freeze({
-				id: group.id,
-				locked: group.isLocked,
-				editors: Object.freeze(group.inputs.map(input => {
-					const viewState = group.saveEditorViewState(input);
-					const pane = group.getEditorPane(input)!;
-					return Object.freeze({
-						input: this.inputSerializers.serialize(input),
-						...(pane instanceof ErrorPlaceholderEditor ? {} : { paneId: pane.id }),
-						preview: group.isPreview(input),
-						sticky: group.isSticky(input),
-						...(viewState ? { viewState } : {}),
-					});
-				})),
-				activeEditorIndex: group.activeInput ? group.inputs.indexOf(group.activeInput) : -1,
-				size: totalArea > 0 ? areas[index]! / totalArea : 1 / included.length,
-			}))),
+			groups: Object.freeze(included.map(({ group }, index) =>
+				group.serialize(this.inputSerializers, totalArea > 0 ? areas[index]! / totalArea : 1 / included.length))),
 			layout: this.serializeLayout(),
 		});
 		if (excludedGroups.length === 0) return state;
 		return { ...state, layout: projectLayout(state.layout!, new Set(state.groups.map(group => group.id!)))! };
 	}
 
-	async applyWorkingSet(workingSet: EditorWorkingSetTarget, options: ApplyEditorWorkingSetOptions = {}): Promise<void> {
+	async applyState(workingSet: EditorPartStateTarget, options: IEditorPartStateOptions = {}): Promise<void> {
 		await this.restoreEditors(workingSet, options);
 	}
 
 	/** Only clean, compatible tabs can change working sets without a close or a new pane. */
-	private sharedEditorsForSwap(group: EditorGroupView, target: EditorGroupWorkingSet, entries: readonly {
-		editor: EditorWorkingSetEntry; resolution: ResolvedEditor<IEditorPaneDescriptor>;
-	}[]): Map<IResourceEditorInput, EditorWorkingSetEntry> | undefined {
+	private sharedEditorsForSwap(group: EditorGroupView, target: ISerializedEditorGroupModel, entries: readonly {
+		editor: ISerializedEditorGroupEntry; resolution: ResolvedEditor<IEditorPaneDescriptor>;
+	}[]): Map<IResourceEditorInput, ISerializedEditorGroupEntry> | undefined {
 		if (!group.activeInput || !entries.length || this.groupOptions.editorLimit === 1
 			|| (target.id !== undefined && target.id !== group.id) || !!target.locked !== group.isLocked) return undefined;
 		const open = group.editors;
-		if (open.some(tab => tab.isDirty || tab.isSticky || tab.input.closeHandler)) return undefined;
-		const shared = new Map<IResourceEditorInput, EditorWorkingSetEntry>();
+		if (open.some(tab => tab.isDirty || tab.isSticky || tab.editor.closeHandler)) return undefined;
+		const shared = new Map<IResourceEditorInput, ISerializedEditorGroupEntry>();
 		for (const { editor, resolution } of entries) {
 			if (editor.sticky || 'error' in resolution) return undefined;
-			const tab = open.find(tab => this.isSameEditor(tab.input, resolution.input));
+			const tab = open.find(tab => this.isSameEditor(tab.editor, resolution.input));
 			if (!tab) continue;
 			// A resource may have another pane or carry a different snapshot (for example a review).
 			if (tab.paneId !== resolution.descriptor.id || (editor.preview && !tab.isPreview)
-				|| (tab.input !== resolution.input && !structuralEquals(this.inputSerializers.serialize(tab.input), editor.input))) return undefined;
-			shared.set(tab.input, editor);
+				|| (tab.editor !== resolution.input && !structuralEquals(this.inputSerializers.serialize(tab.editor), editor.input))) return undefined;
+			shared.set(tab.editor, editor);
 		}
 		return shared;
 	}
 
 	/** Return live inputs that belong to the previous working set and could not be closed. */
-	protected async restoreEditors(workingSet: EditorWorkingSetTarget, options: ApplyEditorWorkingSetOptions, retain?: (input: IResourceEditorInput) => boolean): Promise<readonly IResourceEditorInput[]> {
-		const target = workingSet === 'empty' ? emptyWorkingSet() : parseEditorWorkingSet(workingSet, Math.max(...this._groups.map(host => host.group.id)));
+	protected async restoreEditors(workingSet: EditorPartStateTarget, options: IEditorPartStateOptions, retain?: (input: IResourceEditorInput) => boolean): Promise<readonly IResourceEditorInput[]> {
+		const target = workingSet === 'empty' ? emptyEditorPartState() : parseEditorPartState(workingSet, Math.max(...this._groups.map(host => host.group.id)));
 		this.restoreMaximizedGroup();
 		const startup = options.startup;
-		const resolveEditors = async (group: EditorGroupWorkingSet) => (await Promise.all(group.editors.map(async (editor, index) => {
-			try {
-				const source = this.inputSerializers.deserialize(editor.input);
-				const resolution = await this._activeGroup.resolveEditor(source, { preferredEditorId: editor.paneId });
-				return [{ editor, index, input: resolution.input, resolution }];
-			}
-			catch (error) {
-				if (error instanceof UnknownEditorInputSerializerError) { return []; }
-				throw error;
-			}
+		const resolveEditors = async (group: ISerializedEditorGroupModel) => (await Promise.all(group.editors.map(async (editor, index) => {
+			const source = EditorGroupModel.deserializeEditor(this.inputSerializers, editor);
+			if (!source) return [];
+			const resolution = await this._activeGroup.resolveEditor(source, { preferredEditorId: editor.paneId });
+			return [{ editor, index, input: resolution.input, resolution }];
 		}))).flat();
 		const restoredGroups = await Promise.all(target.groups.map(async group => ({
 			...group, resolved: startup ? undefined : await resolveEditors(group),
@@ -1609,7 +1759,7 @@ export class EditorPart extends Part implements IEditorPart {
 			}
 		}
 		const retained = this._groups.filter(host => !inGrid.has(host) && (preserved.has(host.group.id) || host.group.inputs.length > 0));
-		const retainedLayout = retained.length ? projectLayout(this.editorGrid.serialize() as EditorWorkingSetLayout, new Set(retained.map(host => host.group.id))) : undefined;
+		const retainedLayout = retained.length ? projectLayout(this.editorGrid.serialize() as IEditorPartLayout, new Set(retained.map(host => host.group.id))) : undefined;
 		const inPlace = retain && this._groups.length === 1 && groups.length === 1 && reused.has(0);
 		if (!inPlace) this.changeGrid(() => this.rebuildGroups(groups, layout, activeGroupIndex, retained, retainedLayout, options.allocateNewGroupIds, reused));
 		const destinations = groups.map((state, index) => ({ state, group: this._groups[retained.length + index]!.group }));
@@ -1622,14 +1772,10 @@ export class EditorPart extends Part implements IEditorPart {
 				if (!destination || !isEditorPaneWithViewState(pane)) return;
 				for (const saved of destination.state.editors) {
 					if (saved.paneId !== pane.id || saved.viewState?.typeId !== pane.viewStateTypeId) continue;
-					try {
-						const savedInput = this.inputSerializers.deserialize(saved.input);
-						if (this.isSameEditor(savedInput, input)) {
-							pane.restoreViewState(saved.viewState.value);
-							break;
-						}
-					} catch (error) {
-						if (!(error instanceof UnknownEditorInputSerializerError)) throw error;
+					const savedInput = EditorGroupModel.deserializeEditor(this.inputSerializers, saved);
+					if (savedInput && this.isSameEditor(savedInput, input)) {
+						pane.restoreViewState(saved.viewState.value);
+						break;
 					}
 				}
 			});
@@ -1710,11 +1856,11 @@ export class EditorPart extends Part implements IEditorPart {
 	}
 
 	private rebuildGroups(
-		groups: readonly { readonly id?: EditorGroupId; readonly size: number; }[],
-		layout: EditorWorkingSetLayout | undefined,
+		groups: readonly { readonly id?: GroupIdentifier; readonly size: number; }[],
+		layout: IEditorPartLayout | undefined,
 		activeGroupIndex: number,
 		retained: readonly EditorGroupHost[] = [],
-		retainedLayout?: EditorWorkingSetLayout,
+		retainedLayout?: IEditorPartLayout,
 		allocateNewGroupIds = false,
 		reused: ReadonlyMap<number, EditorGroupHost> = new Map(),
 	): void {
@@ -1762,14 +1908,14 @@ export class EditorPart extends Part implements IEditorPart {
 		}
 	}
 
-	private handleEditorGroupChange(event: EditorGroupChangeEvent): void {
+	private handleEditorGroupChange(event: IGroupModelChangeEvent): void {
 		if (event.kind === 'editorOpened' && this._groups.length > 1) {
-			const group = this._groups.find(host => host.group.id === event.editor.groupId)?.group;
+			const group = this._groups.find(host => host.group.id === event.groupId)?.group;
 			const autoLock = this.groupOptions.configurationService?.getValue<AutoLockGroups>(AutoLockGroupsConfiguration);
-			if (group?.inputs.length === 1 && autoLock?.[event.editor.paneId]) group.setLocked(true);
+			if (group?.inputs.length === 1 && autoLock?.[event.paneId]) group.setLocked(true);
 		}
 		if (event.kind === 'editorClosed' && (event.reason === 'close' || event.reason === 'move')) {
-			const group = this._groups.find(host => host.group.id === event.editor.groupId)?.group;
+			const group = this._groups.find(host => host.group.id === event.groupId)?.group;
 			if (group && group.inputs.length === 0) {
 				// Finish the group's close events and rendering before disposing their owner.
 				queueMicrotask(() => this.removeEmptyGroup(group));
@@ -1796,15 +1942,15 @@ export class EditorPart extends Part implements IEditorPart {
 }
 
 /** Pruning a working set preserves the exact geometry of the selected group subtree. */
-function columns(layout: EditorWorkingSetLayout): EditorLayoutNode[] {
+function columns(layout: IEditorPartLayout): EditorLayoutNode[] {
 	return layout.orientation === Orientation.HORIZONTAL ? layout.root.data : [layout.root];
 }
 
-function horizontalLayout(data: EditorLayoutNode[], { width, height }: IDimension): EditorWorkingSetLayout {
+function horizontalLayout(data: EditorLayoutNode[], { width, height }: IDimension): IEditorPartLayout {
 	return { orientation: Orientation.HORIZONTAL, width, height, root: { type: 'branch', data, size: height } };
 }
 
-function emptyWorkingSet(): EditorWorkingSet {
+function emptyEditorPartState(): IEditorPartUIState {
 	return Object.freeze({
 		id: 'empty',
 		activeGroupIndex: 0,
@@ -1812,7 +1958,7 @@ function emptyWorkingSet(): EditorWorkingSet {
 	});
 }
 
-export function editorGroupIdFromGridData(value: unknown): EditorGroupId {
+export function editorGroupIdFromGridData(value: unknown): GroupIdentifier {
 	if (!value || typeof value !== 'object' || Array.isArray(value) || !('groupId' in value) || !isEditorGroupId(value.groupId)) {
 		throw new TypeError('Invalid Editor Grid group data');
 	}

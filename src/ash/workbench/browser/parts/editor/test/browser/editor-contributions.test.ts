@@ -1,4 +1,5 @@
-import type { EditorPartChangeEvent } from '../../../../../services/editor/common/editorState.js';
+import '../../../../../contrib/files/browser/files.contribution.js';
+import type { IEditorPartChangeEvent } from '../../../../../services/editor/common/editorGroupsService.js';
 import { StatusbarService } from '../../../statusbar/statusbarPart.js';
 import { IFileTextModelService } from '../../../../../services/textmodelResolver/common/textModelResourceService.js';
 import '../../../../../../editor/test/browser/testEditorDom.js';
@@ -19,7 +20,6 @@ import { InMemoryConfigurationService } from '../../../../../../platform/configu
 import { BrowserWorkingCopyService } from '../../../../../services/workingCopy/browser/browserWorkingCopyService.js';
 import type { IWorkingCopy } from '../../../../../services/workingCopy/common/workingCopy.js';
 import { IStatusbarService, StatusbarAlignment } from '../../../../../services/statusbar/browser/statusbar.js';
-import { EditorAutoSaveConfiguration, EditorAutoSaveDelayConfiguration } from '../../../../../services/editor/common/editorConfiguration.js';
 import { EditorPane } from '../../editorPane.js';
 
 import { IEditorPart } from '../../editorPart.js';
@@ -52,8 +52,8 @@ test('EditorAutoSave saves dirty copies after the configured delay and skips con
 		onDidChangeEditors: editorChanges.event,
 	} as unknown as IEditorPart;
 	const configuration = new InMemoryConfigurationService();
-	await configuration.updateValue(EditorAutoSaveConfiguration, 'afterDelay');
-	await configuration.updateValue(EditorAutoSaveDelayConfiguration, 100);
+	await configuration.updateValue('files.autoSave', 'afterDelay');
+	await configuration.updateValue('files.autoSaveDelay', 100);
 	using workingCopies = uriIdentityServices.createInstance(BrowserWorkingCopyService);
 	using workingCopy = new TestWorkingCopy(URI.file('C:\\project\\auto-save.ts'));
 	using registration = workingCopies.register(workingCopy);
@@ -84,7 +84,7 @@ test('EditorAutoSave observes auxiliary editor window blur', async () => {
 		onDidChangeEditors: editorChanges.event,
 	} as unknown as IEditorPart;
 	const configuration = new InMemoryConfigurationService();
-	await configuration.updateValue(EditorAutoSaveConfiguration, 'onWindowChange');
+	await configuration.updateValue('files.autoSave', 'onWindowChange');
 	using workingCopies = uriIdentityServices.createInstance(BrowserWorkingCopyService);
 	using workingCopy = new TestWorkingCopy(URI.file('C:\\project\\auxiliary-auto-save.ts'));
 	using registration = workingCopies.register(workingCopy);
@@ -112,7 +112,7 @@ test('EditorAutoSave saves dirty working copies when focus mode loses window foc
 		onDidChangeEditors: editorChanges.event,
 	} as unknown as IEditorPart;
 	const configuration = new InMemoryConfigurationService();
-	await configuration.updateValue(EditorAutoSaveConfiguration, 'onFocusChange');
+	await configuration.updateValue('files.autoSave', 'onFocusChange');
 	using workingCopies = uriIdentityServices.createInstance(BrowserWorkingCopyService);
 	using workingCopy = new TestWorkingCopy(URI.file('C:\\project\\focus-auto-save.ts'));
 	using registration = workingCopies.register(workingCopy);
@@ -146,7 +146,7 @@ test('EditorAutoSave saves existing dirty working copies when auto save is enabl
 
 	workingCopy.markDirty();
 	untitled.markDirty();
-	await configuration.updateValue(EditorAutoSaveConfiguration, 'onFocusChange');
+	await configuration.updateValue('files.autoSave', 'onFocusChange');
 	await waitFor(() => workingCopy.saveCount === 1);
 	dom.window.dispatchEvent(new dom.window.Event('blur'));
 	assert.equal(untitled.saveCount, 0);
@@ -167,8 +167,8 @@ test('EditorAutoSave clears a delay timer through the window that created it', a
 		onDidChangeEditors: editorChanges.event,
 	} as unknown as IEditorPart;
 	const configuration = new InMemoryConfigurationService();
-	await configuration.updateValue(EditorAutoSaveConfiguration, 'afterDelay');
-	await configuration.updateValue(EditorAutoSaveDelayConfiguration, 100);
+	await configuration.updateValue('files.autoSave', 'afterDelay');
+	await configuration.updateValue('files.autoSaveDelay', 100);
 	using workingCopies = uriIdentityServices.createInstance(BrowserWorkingCopyService);
 	using workingCopy = new TestWorkingCopy(URI.file('C:\\project\\window-timer.ts'));
 	using registration = workingCopies.register(workingCopy);
@@ -177,7 +177,7 @@ test('EditorAutoSave clears a delay timer through the window that created it', a
 	workingCopy.markDirty();
 	state.domNode = auxiliary.window.document.body;
 	editorChanges.fire();
-	await configuration.updateValue(EditorAutoSaveConfiguration, 'off');
+	await configuration.updateValue('files.autoSave', 'off');
 	await delay(130);
 	assert.equal(workingCopy.saveCount, 0);
 
@@ -189,7 +189,7 @@ test('EditorAutoSave clears a delay timer through the window that created it', a
 
 test('EditorStatusContribution projects and clears active pane status', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const editorChanges = new Emitter<EditorPartChangeEvent>();
+	const editorChanges = new Emitter<IEditorPartChangeEvent>();
 	const workingCopy = new TestWorkingCopy(URI.file('C:\\project\\status.ts'));
 	const pane = new TestStatusPane(dom.window.document, workingCopy);
 	const input: IResourceEditorInput = { resource: workingCopy.resource, languageId: 'typescript' };
@@ -224,10 +224,8 @@ test('EditorStatusContribution projects and clears active pane status', () => {
 		kind: 'groupChanged', groupId: 1,
 		event: {
 			kind: 'editorStateChanged', dirtyOnly: true,
-			editor: {
-				groupId: 1, instanceId: 'test', paneId: pane.id, input, index: 0, isActive: true,
-				isPreview: false, isSticky: false, isDirty: true, canRevert: true, hasExternalChange: false,
-			},
+			groupId: 1, instanceId: 'test', paneId: pane.id, editor: input, index: 0, isActive: true,
+			isPreview: false, isSticky: false, isDirty: true, canRevert: true, hasExternalChange: false,
 		},
 	});
 	assert.equal(pane.statusReads, reads);

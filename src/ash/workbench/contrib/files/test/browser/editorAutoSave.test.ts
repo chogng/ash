@@ -1,3 +1,5 @@
+import '../../../../../editor/test/browser/testEditorDom.js';
+import '../../browser/files.contribution.js';
 import { TestUriIdentityServices } from '../../../../../platform/uriIdentity/test/common/uriIdentityTestServices.js';
 import assert from 'node:assert/strict';
 import { test, suiteTeardown } from 'mocha';
@@ -7,7 +9,6 @@ import { URI } from '../../../../../base/common/uri.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import type { IEditorPart } from '../../../../browser/parts/editor/editorPart.js';
 import { EditorAutoSave } from '../../../../browser/parts/editor/editorAutoSave.js';
-import { EditorAutoSaveConfiguration, EditorAutoSaveDelayConfiguration } from '../../../../services/editor/common/editorConfiguration.js';
 import { BrowserWorkingCopyService } from '../../../../services/workingCopy/browser/browserWorkingCopyService.js';
 import type { IWorkingCopy } from '../../../../services/workingCopy/common/workingCopy.js';
 
@@ -48,8 +49,8 @@ test('File auto save defers to a domain policy and resumes after its final lease
 		onDidChangeEditors: Event.None,
 	} as unknown as IEditorPart;
 	try {
-		await configuration.updateValue(EditorAutoSaveDelayConfiguration, 100);
-		await configuration.updateValue(EditorAutoSaveConfiguration, 'afterDelay');
+		await configuration.updateValue('files.autoSaveDelay', 100);
+		await configuration.updateValue('files.autoSave', 'afterDelay');
 		using autoSave = new EditorAutoSave(editorPart, workingCopies, configuration);
 		using registration = workingCopies.register(copy);
 		dirty = true;

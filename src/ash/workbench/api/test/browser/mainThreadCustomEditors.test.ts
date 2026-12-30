@@ -7,7 +7,7 @@ import { type ExtensionHostRegistration, type JsonValue } from '../../../../plat
 import { EditorGroupModel } from '../../../common/editor/editorGroupModel.js';
 import { CustomEditorInput } from '../../../contrib/customEditor/browser/customEditorInput.js';
 import { CustomEditorInputSerializer } from '../../../contrib/customEditor/browser/customEditorInputFactory.js';
-import { EditorInputSerializerRegistry } from '../../../services/editor/common/editorInputSerializer.js';
+import { EditorFactoryRegistry } from '../../../common/editor.js';
 import { URI } from '../../../../base/common/uri.js';
 import { MainThreadCustomEditors } from '../../browser/mainThreadCustomEditors.js';
 import { EditorPanes } from '../../../browser/editor.js';
@@ -237,8 +237,8 @@ test('custom editor tabs retain source identity and survive working-set serializ
 	group.openEditor(preview, { pinned: true });
 	assert.deepEqual(group.getEditors(), [source, preview]);
 	assert.equal(preview.toUntyped(), source);
-	const serializers = new EditorInputSerializerRegistry();
-	using registration = serializers.register(new CustomEditorInputSerializer());
+	const serializers = new EditorFactoryRegistry();
+	using registration = serializers.registerEditorSerializer(new CustomEditorInputSerializer());
 	const restored = serializers.deserialize(JSON.parse(JSON.stringify(serializers.serialize(preview))));
 	assert.ok(restored instanceof CustomEditorInput);
 	assert.deepEqual({ id: restored.editorId, uri: restored.resource.toString(), text: restored.initialText, language: restored.languageId }, {

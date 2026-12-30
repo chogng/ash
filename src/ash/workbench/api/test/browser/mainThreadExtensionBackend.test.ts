@@ -23,7 +23,7 @@ import type { IAppServerApi, IAppServerConnectionRecovery, IServerEventApi } fro
 import type { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { ConfigurationTarget, type IConfigurationChangeEvent, type IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { MainThreadExtensionBackend } from '../../browser/mainThreadExtensionBackend.js';
-import type { EditorPartChangeEvent } from '../../../services/editor/common/editorState.js';
+import type { IEditorPartChangeEvent } from '../../../services/editor/common/editorGroupsService.js';
 
 const source = { extensionId: 'ash.git', activationGeneration: 1, incarnation: 1 };
 const manifest = { ashFrontend: { capabilities: { 'git.repository': { methods: { read: { route: 'config/read', fields: [], resultFields: ['revision', 'git', 'gitConfigured'] }, write: { route: 'config/update', fields: ['commandId', 'expectedRevision', 'git'] }, transport: { route: 'git/transport', cancellationRoute: 'git/transport/cancel', fields: ['operationId', 'repositoryId'] } }, notifications: ['config/changed'] } } } };
@@ -82,7 +82,7 @@ test('client settings invalidate backend state without fabricating a server conf
 test('editor folder changes are retained separately from resets and same-folder blame wakeups', async () => {
 	mock.timers.enable({ apis: ['setTimeout'] });
 	try {
-		using events = new Emitter<EditorPartChangeEvent>();
+		using events = new Emitter<IEditorPartChangeEvent>();
 		const inputs = [{ resource: URI.file('/repo/first.ts') }];
 		const editors = { activeGroup: { activeInput: inputs[0] }, groups: [{ inputs }], onDidChangeEditors: events.event } as unknown as IEditorPart;
 		const value = fixture('builtIn', undefined, undefined, undefined, editors);

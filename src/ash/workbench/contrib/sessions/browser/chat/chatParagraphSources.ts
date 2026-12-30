@@ -19,11 +19,10 @@ import { IThemeService } from '../../../../../platform/theme/common/themeService
 import { registerEditorPane } from '../../../../browser/editor.js';
 import { DockedEditorInput } from '../../../../browser/parts/editor/dockedEditorInput.js';
 import { EditorPane, EditorPaneMatch } from '../../../../browser/parts/editor/editorPane.js';
-import { EditorInputCapabilities, type IResourceEditorInput } from '../../../../common/editor.js';
+import { EditorInputCapabilities, type IResourceEditorInput, editorFactoryRegistry, requireRecord, requireString } from '../../../../common/editor.js';
 import type { ChatParagraphSourcesOpener } from '../../../chat/browser/widget/chatContentParts/chatMarkdownDecorationsRenderer.js';
 import { ChatRichLinkDecorator, createChatLinkPreview, createChatLinkPreviewRow } from '../../../chat/browser/widget/chatContentParts/chatRichLink.js';
 import { chatSourcePreviewClass } from '../../../chat/browser/widget/chatMarkdownRichContent.js';
-import { EditorInputSerializers, requireRecord, requireString } from '../../../../services/editor/common/editorInputSerializer.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { Menus } from '../menus.js';
 import { AgentWindowModeContext, ChatConversationPageContext, SessionBrowserTabsAvailableContext } from '../../common/sessionContextKeys.js';
@@ -227,7 +226,7 @@ export function registerChatParagraphSources(): void {
 		canOpen: input => input instanceof ChatParagraphSourcesInput ? EditorPaneMatch.Default : EditorPaneMatch.None,
 		create: options => options.instantiationService!.createInstance(ChatParagraphSourcesEditor),
 	});
-	EditorInputSerializers.registerStatic({
+	editorFactoryRegistry.registerStaticEditorSerializer({
 		typeId: ChatParagraphSourcesInput.ID,
 		canSerialize: input => input instanceof ChatParagraphSourcesInput,
 		serialize: input => ({ id: input.resource.path.slice(1) }),

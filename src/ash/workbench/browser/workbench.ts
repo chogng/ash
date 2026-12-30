@@ -47,8 +47,7 @@ import { getMediaMime, getMediaOrTextMime } from '../../base/common/mime.js';
 import { extname } from '../../base/common/path.js';
 import { CODE_EDITOR_ID } from '../common/editor/codeEditorId.js';
 import { isEditorPaneWithSelection, isResourceDiffEditorInput, type IEditorPane, type IResourceEditorInput } from '../common/editor.js';
-import { EditorAssociationsConfiguration } from '../services/editor/common/editorConfiguration.js';
-import { getMatchingEditorIds } from '../services/editor/common/editorResolverService.js';
+import { getMatchingEditorIds, editorsAssociationsSettingId } from '../services/editor/common/editorResolverService.js';
 import type { IFileSystemProvider } from '../../platform/files/common/files.js';
 import { IUserDataProfileService } from '../services/userDataProfile/common/userDataProfile.js';
 import { UserDataProfileService } from '../services/userDataProfile/browser/userDataProfileService.js';
@@ -228,7 +227,7 @@ import type { Part } from './part.js';
 import { AuxiliaryBarPart } from './parts/auxiliarybar/auxiliaryBarPart.js';
 import { IAgentsChatPartFrame } from './parts/chat/chatHostPart.js';
 import { EditorContextKeyController } from './parts/editor/editorContextKeys.js';
-import { EditorOpenSupersededError, EditorPart, IEditorPart, type IEditorPartOptions } from './parts/editor/editorPart.js';
+import { EditorOpenSupersededError, EditorPart, IEditorPart, type IEditorPartOptions, type StartupEditorRestoration, type StartupEditorViewState } from './parts/editor/editorPart.js';
 import { BreadcrumbsFilePicker, BreadcrumbsSymbolPicker } from './parts/editor/breadcrumbsPicker.js';
 import { BreadcrumbsService, IBreadcrumbsService } from './parts/editor/breadcrumbs.js';
 import { EditorWorkingCopyFileOperations } from './parts/editor/editorWorkingCopyFileOperations.js';
@@ -330,7 +329,6 @@ import { IOutputService } from '../services/output/common/output.js';
 import { IWorkbenchHostService } from '../services/host/common/workbenchHostService.js';
 import { EditorService } from '../services/editor/browser/editorService.js';
 import { IEditorService, type EditorOpenOptions, type EditorOpenTarget } from '../services/editor/common/editorService.js';
-import type { StartupEditorRestoration, StartupEditorViewState } from '../services/editor/common/editorWorkingSet.js';
 import { IUriIdentityService } from '../../platform/uriIdentity/common/uriIdentity.js';
 import { TextEditorSelectionSource } from '../../platform/editor/common/editor.js';
 import { IEditorGroupsService, type IEditorGroupsContainer } from '../services/editor/common/editorGroupsService.js';
@@ -1327,7 +1325,7 @@ export class Workbench extends Disposable {
 			// Keep the early path conservative. Other formats and explicit associations
 			// use the existing editor registry once their contributions are available.
 			if (!preferred && input.resource.scheme === Schemas.file && input.contentType === undefined && !isResourceDiffEditorInput(input)
-				&& !getMatchingEditorIds(input.resource, configuration.getValue(EditorAssociationsConfiguration)).length
+				&& !getMatchingEditorIds(input.resource, configuration.getValue(editorsAssociationsSettingId)).length
 				&& !getMediaMime(path)
 				&& (getMediaOrTextMime(path) !== undefined || /^\.(?:[cm]?[jt]s|[jt]sx|rs|py|go|java|kt|swift|c|cc|cpp|h|hpp|sh|ps1|rb|php|toml|ya?ml)$/u.test(extname(path).toLowerCase()))) {
 				return CODE_EDITOR_ID;

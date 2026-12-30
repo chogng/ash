@@ -28,7 +28,7 @@ import { ILocalizationService } from '../../../../../services/localization/commo
 import { WorkbenchLocalizationService } from '../../../../../services/localization/browser/workbenchLocalizationService.js';
 import { initializeTestLocalization } from '../../../../../services/localization/test/common/localizationTestUtils.js';
 import type { IEditorGroup, IEditorGroupsContainer } from '../../../../../services/editor/common/editorGroupsService.js';
-import type { EditorGroupChangeEvent } from '../../../../../services/editor/common/editorState.js';
+import type { IGroupModelChangeEvent } from '../../../../../common/editor/editorGroupModel.js';
 import { WindowTitle } from '../../windowTitle.js';
 
 const uriIdentityServices = new TestUriIdentityServices();
@@ -197,7 +197,7 @@ test('WindowTitle uses the selected Chinese language for administrator decoratio
 });
 
 class TestEditorService extends Disposable implements IEditorGroupsContainer {
-	private readonly activeChanged = this._register(new Emitter<EditorGroupChangeEvent>());
+	private readonly activeChanged = this._register(new Emitter<IGroupModelChangeEvent>());
 	public readonly onDidChangeActiveGroup = Event.None;
 	public readonly activeGroup: IEditorGroup;
 	constructor() {
@@ -205,7 +205,7 @@ class TestEditorService extends Disposable implements IEditorGroupsContainer {
 		const owner = this;
 		this.activeGroup = {
 			get activeInput() { return owner.activeEditor; },
-			onDidChangeEditors: this.activeChanged.event,
+			onDidModelChange: this.activeChanged.event,
 		} as IEditorGroup;
 	}
 	public readonly onDidVisibleEditorsChange = Event.None;

@@ -1,7 +1,7 @@
 import { URI } from '../../../../base/common/uri.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { parseAuxiliaryWindowState, type AuxiliaryWindowOpenOptions } from '../../../services/auxiliaryWindow/browser/auxiliaryWindowService.js';
-import { readChatWindowState, type IStoredChatWindow } from '../common/chatWindowState.js';
+import { readChatWindowState, type IStoredChatWindow } from './chatWindowState.js';
 import type { IChatWindow, IChatWindowOpenOptions } from './chatWindow.js';
 
 const storageKey = 'sessions.chatWindow.openChats';

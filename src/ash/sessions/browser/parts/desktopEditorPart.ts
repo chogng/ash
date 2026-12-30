@@ -6,12 +6,11 @@ import { IContextKeyService } from '../../../platform/contextkey/browser/context
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import type { IDimension } from '../../../base/browser/dom.js';
 import { AgentWindowEditorColumns, agentWindowEditorGroupOptions } from '../agentWindowEditorLayout.js';
-import type { EditorWorkingSetLayout } from '../../../workbench/services/editor/common/editorWorkingSet.js';
 import { toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { Emitter } from '../../../base/common/event.js';
 import { SessionsCodeEditorContext } from '../../../workbench/common/contextkeys.js';
 import type { IEditorGroupView } from '../../../workbench/browser/parts/editor/editor.js';
-import type { IEditorPartOptions } from '../../../workbench/browser/parts/editor/editorPart.js';
+import type { IEditorPartOptions, IEditorPartLayout } from '../../../workbench/browser/parts/editor/editorPart.js';
 import { DesktopDetailPanelCoordinator, SESSIONS_FILES_CONTAINER_ID } from '../desktopDetailPanelCoordinator.js';
 import { DockedAuxiliaryBarController } from '../dockedAuxiliaryBarController.js';
 import { MainEditorPart } from './editorPart.js';
@@ -141,7 +140,7 @@ export class DesktopMainEditorPart extends MainEditorPart {
 		if (layout) this.restoreLayout(layout, new Map(this.groups.map(group => [group.id, group.id])));
 	}
 
-	public override serializeLayout(): EditorWorkingSetLayout {
+	public override serializeLayout(): IEditorPartLayout {
 		return this.columns.preferredLayout ?? super.serializeLayout();
 	}
 

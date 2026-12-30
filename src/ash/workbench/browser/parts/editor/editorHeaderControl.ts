@@ -1,5 +1,5 @@
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
-import { isResourceDiffEditorInput, type IResourceEditorInput, type IEditorPane } from '../../../common/editor.js';
+import { isResourceDiffEditorInput, type IResourceEditorInput, type IEditorPane, type GroupIdentifier, type EditorTitleScrollbarSizing, type EditorTitleScrollbarVisibility } from '../../../common/editor.js';
 import { h } from '../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { localize } from '../../../../nls.js';
@@ -25,13 +25,12 @@ import {
 } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { BreadcrumbsEnabledConfiguration, BreadcrumbsFilePathConfiguration, BreadcrumbsSymbolPathConfiguration, type BreadcrumbsPathMode, type IBreadcrumbsService } from './breadcrumbs.js';
-import type { EditorGroupId } from '../../../services/editor/common/editorState.js';
 import { EditorBreadcrumbsControl } from './breadcrumbsControl.js';
 import { EditorAddTabControl } from './editorAddTabControl.js';
 import { BreadcrumbsModel, type FileElement, type SymbolElement } from './breadcrumbsModel.js';
 
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { EditorTitleScrollbarSizingConfiguration, EditorTitleScrollbarVisibilityConfiguration, type EditorTitleScrollbarSizing, type EditorTitleScrollbarVisibility } from '../../../services/editor/common/editorConfiguration.js';
+import { EditorTitleScrollbarSizingConfiguration, EditorTitleScrollbarVisibilityConfiguration } from '../../../common/configuration.js';
 import type { IEditorPaneDescriptor } from '../../editor.js';
 import { createEditorTypeActions } from './editorTypePicker.js';
 import { BreadcrumbsShowEditorTypeConfiguration } from './breadcrumbs.js';
@@ -76,7 +75,7 @@ export class EditorHeaderControl extends Disposable {
 		private readonly actions: EditorHeaderActions | undefined,
 		configurationService: IConfigurationService | undefined,
 		onSelectBreadcrumb: ((element: FileElement) => void) | undefined,
-		group: EditorGroupId | undefined,
+		group: GroupIdentifier | undefined,
 		breadcrumbsService: IBreadcrumbsService | undefined,
 		private readonly languageFeatures: ILanguageFeaturesService | undefined,
 		private readonly showSymbolPicker: ((symbols: readonly DocumentSymbol[], selected: DocumentSymbol, reveal: (range: Range) => void) => void) | undefined,

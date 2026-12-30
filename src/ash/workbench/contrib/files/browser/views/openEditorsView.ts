@@ -13,13 +13,13 @@ import { IContextKeyService } from '../../../../../platform/contextkey/browser/c
 import { IResourceLabelService, type ResourceLabels } from '../../../../browser/labels.js';
 import { ViewPane, type IViewPaneOptions } from '../../../../browser/parts/views/viewPane.js';
 import { IEditorPart } from '../../../../browser/parts/editor/editorPart.js';
-import type { EditorInstanceState } from '../../../../services/editor/common/editorState.js';
+import type { IEditorInstanceState } from '../../../../common/editor/editorGroupModel.js';
 import { IDecorationsService } from '../../../../services/decorations/common/decorations.js';
 import { OpenEditorsFocusedContext } from '../../common/files.js';
 
 type OpenEditorsRow =
 	| { readonly kind: 'group'; readonly id: string; readonly label: string; }
-	| { readonly kind: 'editor'; readonly id: string; readonly editor: EditorInstanceState; readonly isActive: boolean; };
+	| { readonly kind: 'editor'; readonly id: string; readonly editor: IEditorInstanceState; readonly isActive: boolean; };
 
 /** Shows the editor instances already owned by the Workbench editor groups. */
 export class OpenEditorsView extends ViewPane {
@@ -104,10 +104,10 @@ export class OpenEditorsView extends ViewPane {
 		}
 		for (const [index, group] of groups.entries()) {
 			if (groups.length > 1) lines.push(localize('files.openEditors.group', 'Group {0}', index + 1));
-			for (const editor of group.editors) {
-				const label = editor.input.label ?? basenameOrAuthority(editor.input.resource);
-				using decoration = this.decorationsService.getDecoration(editor.input.resource, false);
-				const state = editor.isDirty ? localize('files.openEditors.unsaved', 'Unsaved changes') : '';
+			for (const { editor, isDirty } of group.editors) {
+				const label = editor.label ?? basenameOrAuthority(editor.resource);
+				using decoration = this.decorationsService.getDecoration(editor.resource, false);
+				const state = isDirty ? localize('files.openEditors.unsaved', 'Unsaved changes') : '';
 				lines.push([label, decoration?.tooltip, state].filter(Boolean).join(', '));
 			}
 		}
@@ -138,7 +138,7 @@ export class OpenEditorsView extends ViewPane {
 		this.tree.domNode.hidden = !this.emptyDomNode.hidden;
 	}
 
-	private editorRow(editor: EditorInstanceState, groupId: number): OpenEditorsRow {
+	private editorRow(editor: IEditorInstanceState, groupId: number): OpenEditorsRow {
 		return { kind: 'editor', id: `editor:${groupId}:${editor.instanceId}`, editor, isActive: this.editorPart.activeGroup.id === groupId && editor.isActive };
 	}
 
@@ -154,10 +154,11 @@ export class OpenEditorsView extends ViewPane {
 		this.rowDisposables.set(row.id, resources);
 		content.classList.toggle('active', row.isActive);
 		content.classList.toggle('preview', row.editor.isPreview);
-		const name = row.editor.input.label ?? basenameOrAuthority(row.editor.input.resource);
+		const { editor } = row.editor;
+		const name = editor.label ?? basenameOrAuthority(editor.resource);
 		const label = resources.add(this.labels.create(content));
 		label.element.classList.add('ash-open-editors-label');
-		label.setResource({ resource: row.editor.input.resource, name }, { ariaLabel: name, fileDecorations: { colors: true, badges: true }, reserveIconSpace: true });
+		label.setResource({ resource: editor.resource, name }, { ariaLabel: name, fileDecorations: { colors: true, badges: true }, reserveIconSpace: true });
 		if (row.editor.isDirty) {
 			const dirty = h(document, 'span');
 			dirty.className = 'ash-open-editors-dirty';
@@ -181,11 +182,11 @@ export class OpenEditorsView extends ViewPane {
 		return content;
 	}
 
-	private activate(editor: EditorInstanceState): void {
+	private activate(editor: IEditorInstanceState): void {
 		this.editorPart.activateEditorIdentifier(editor);
 	}
 
-	private async close(editor: EditorInstanceState): Promise<void> {
+	private async close(editor: IEditorInstanceState): Promise<void> {
 		if (await this.editorPart.closeEditorIdentifier(editor)) this.focus();
 	}
 }

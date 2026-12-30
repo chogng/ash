@@ -3,7 +3,7 @@ import { ChatViewSessionsListProvider } from './chatViewSessionsList.js';
 import { IAgentsChatPartService } from './agentsChatPart.js';
 import { AgentsChatPartEditors } from './agentsChatPartEditors.js';
 import { SPLIT_CHAT_DOWN, SPLIT_CHAT_RIGHT } from './agentsChatPartActions.js';
-import { parseEditorWorkingSet, type EditorWorkingSet } from '../../../../services/editor/common/editorWorkingSet.js';
+import { parseEditorPartState, type IEditorPartUIState } from '../../../../browser/parts/editor/editorPart.js';
 import { type ISessionBinding, ISessionHostService } from '../../../../services/sessions/browser/sessionHost.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
 import { logSessionHistoryBinding } from '../sessionOpenTelemetryService.js';
@@ -244,7 +244,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 
 	private restoreViewState(raw: string | undefined): {
 		readonly selection?: { readonly sessionId: string; readonly threadId: string; };
-		readonly groups?: EditorWorkingSet;
+		readonly groups?: IEditorPartUIState;
 	} | undefined {
 		if (!raw) return undefined;
 		const restoreSelection = !this.sessionService.active && !this.sessionService.activeUntitledSession;
@@ -272,7 +272,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 				: active.kind !== 'session' || typeof active.sessionId !== 'string' || !active.sessionId || typeof active.threadId !== 'string' || !active.threadId))) {
 				throw new TypeError(localize('chat.selection.invalid', 'Invalid stored Chat selection.'));
 			}
-			let groups: EditorWorkingSet | undefined;
+			let groups: IEditorPartUIState | undefined;
 			if (value.version === 2) {
 				const opened = value.opened;
 				if (!Array.isArray(opened) || !opened.every(id => typeof id === 'string' && /^(untitled|session):.+$/u.test(id))
@@ -284,7 +284,7 @@ export class SessionChatViewPane extends ChatViewPane<ChatWidgetModel> {
 				this.openedPaneIds = [...opened];
 				if (isRecord(value.groups)) {
 					try {
-						groups = parseEditorWorkingSet(value.groups as unknown as EditorWorkingSet, 0);
+						groups = parseEditorPartState(value.groups as unknown as IEditorPartUIState, 0);
 					} catch {
 						// Invalid group geometry must not prevent recovery of the tabs and their drafts.
 					}

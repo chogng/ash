@@ -1,5 +1,5 @@
 import type { ExtensionsPackageSummary } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
-import { optionalString, requireRecord, requireString, type EditorInputSerializer } from '../../../services/editor/common/editorInputSerializer.js';
+import { optionalString, requireRecord, requireString, type IEditorSerializer } from '../../../common/editor.js';
 import { ExtensionsInput, ExtensionsInputSource } from './extensionsInput.js';
 
 /** A local package tab tracks the immutable artifact reviewed by the user. */
@@ -11,7 +11,7 @@ export class AgentPluginEditorInput extends ExtensionsInput {
 	}
 }
 
-export const agentPluginEditorInputSerializer: EditorInputSerializer = {
+export const agentPluginEditorInputSerializer: IEditorSerializer = {
 	typeId: 'ash.extensions.agentPluginInput',
 	canSerialize: input => input instanceof AgentPluginEditorInput,
 	serialize: input => {

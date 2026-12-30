@@ -1,9 +1,8 @@
 import { CanvasInput, ICanvasService } from '../../../../workbench/contrib/canvases/common/canvas.js';
-import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
-import { UnknownEditorInputSerializerError, type EditorInputSerializer } from '../../../../workbench/services/editor/common/editorInputSerializer.js';
+import { type IResourceEditorInput, UnknownEditorInputSerializerError, type IEditorSerializer } from '../../../../workbench/common/editor.js';
 
 /** Persistence contains only a versioned nonce admitted by this live renderer. It never grants URL reconstruction. */
-export class SessionCanvasSerializer implements EditorInputSerializer {
+export class SessionCanvasSerializer implements IEditorSerializer {
 	readonly typeId = CanvasInput.ID;
 	constructor(@ICanvasService private readonly canvases: ICanvasService) { }
 	canSerialize(input: IResourceEditorInput): boolean { return input instanceof CanvasInput; }

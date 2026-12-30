@@ -22,7 +22,7 @@ import type { BrowserEditorInput } from '../../../../../workbench/contrib/browse
 import { IBrowserViewWorkbenchService } from '../../../../../workbench/contrib/browserView/common/browserView.js';
 import { BrowserViewWorkbenchService } from '../../../../../workbench/contrib/browserView/electron-browser/browserViewWorkbenchService.js';
 import { IEditorService, type EditorOpenOptions } from '../../../../../workbench/services/editor/common/editorService.js';
-import type { EditorPartChangeEvent } from '../../../../../workbench/services/editor/common/editorState.js';
+import type { IEditorPartChangeEvent } from '../../../../../workbench/services/editor/common/editorGroupsService.js';
 import { emptyEditorServiceState } from '../../../../../workbench/test/common/testEditorService.js';
 import { ISessionsProvidersService } from '../../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { ISessionsService } from '../../../../../workbench/contrib/sessions/browser/sessionsService.js';
@@ -152,10 +152,9 @@ suite('Session browser page policy', () => {
 			f.groupInputs.length = 0;
 			f.editorEvents.fire({
 				kind: 'groupChanged', groupId: 1, event: {
-					kind: 'editorClosed', reason, editor: {
-						input, groupId: 1, instanceId: 'browser', paneId: 'browser', index: 0,
-						isActive: true, isPreview: false, isSticky: false, isDirty: false, canRevert: false, hasExternalChange: false,
-					},
+					kind: 'editorClosed', reason,
+					editor: input, groupId: 1, instanceId: 'browser', paneId: 'browser', index: 0,
+					isActive: true, isPreview: false, isSticky: false, isDirty: false, canRevert: false, hasExternalChange: false,
 				},
 			});
 		};
@@ -193,10 +192,9 @@ suite('Session browser page policy', () => {
 		f.groupInputs.length = 0;
 		f.editorEvents.fire({
 			kind: 'groupChanged', groupId: 1, event: {
-				kind: 'editorClosed', reason: 'reset', editor: {
-					input: foreground, groupId: 1, instanceId: 'browser', paneId: 'browser', index: 0,
-					isActive: true, isPreview: false, isSticky: false, isDirty: false, canRevert: false, hasExternalChange: false,
-				},
+				kind: 'editorClosed', reason: 'reset',
+				editor: foreground, groupId: 1, instanceId: 'browser', paneId: 'browser', index: 0,
+				isActive: true, isPreview: false, isSticky: false, isDirty: false, canRevert: false, hasExternalChange: false,
 			}
 		});
 		f.selection.set(selected(first));
@@ -487,7 +485,7 @@ function node(threadId: string, children: readonly AgentTreeNode[] = []): AgentT
 function fixture() {
 	const resources = new DisposableStore();
 	const events = resources.add(new Emitter<BrowserViewEvent>());
-	const editorEvents = resources.add(new Emitter<EditorPartChangeEvent>());
+	const editorEvents = resources.add(new Emitter<IEditorPartChangeEvent>());
 	const catalogChanged = resources.add(new Emitter<void>());
 	const selection = observableValue<SessionsViewSelection | undefined>('browser foreground', selected(first));
 	const materialized = observableValue<ReadonlyMap<string, { sessionId: string; threadId: string; }>>('browser draft promotion', new Map());

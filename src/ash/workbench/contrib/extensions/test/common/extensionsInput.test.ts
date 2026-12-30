@@ -1,15 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { EditorInputSerializerRegistry } from '../../../../services/editor/common/editorInputSerializer.js';
+import { EditorFactoryRegistry } from '../../../../common/editor.js';
 import { ExtensionsInput, ExtensionsCapabilityInput, ExtensionsInputSource, extensionsInputSerializer, extensionsCapabilityInputSerializer } from '../../common/extensionsInput.js';
 import { AgentPluginEditorInput, agentPluginEditorInputSerializer } from '../../common/agentPluginEditorInput.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 
-const serializers = new EditorInputSerializerRegistry();
-serializers.registerStatic(extensionsInputSerializer);
-serializers.registerStatic(extensionsCapabilityInputSerializer);
-serializers.registerStatic(agentPluginEditorInputSerializer);
+const serializers = new EditorFactoryRegistry();
+serializers.registerStaticEditorSerializer(extensionsInputSerializer);
+serializers.registerStaticEditorSerializer(extensionsCapabilityInputSerializer);
+serializers.registerStaticEditorSerializer(agentPluginEditorInputSerializer);
 
 test('Extension tabs publish pane icon changes without persisting temporary image URLs', () => {
 	const summary = { id: 'ash.bat', version: '1.0.0', displayName: 'Batch', description: '', packageType: 'editorExtension' };

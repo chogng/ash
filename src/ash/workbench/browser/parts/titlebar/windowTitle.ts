@@ -74,7 +74,7 @@ export class WindowTitle extends Disposable {
 	}
 
 	private bindActiveGroup(): void {
-		this.groupListener.value = this.editorGroupsContainer?.activeGroup.onDidChangeEditors(event => {
+		this.groupListener.value = this.editorGroupsContainer?.activeGroup.onDidModelChange(event => {
 			if (event.kind === 'activeEditorChanged') {
 				this.handleActiveEditorChange();
 			}

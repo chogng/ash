@@ -12,7 +12,7 @@ import { DisposableStore, type IDisposable } from '../../../../base/common/lifec
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { CODE_EDITOR_ID } from '../../../../workbench/common/editor/codeEditorId.js';
-import { getDiffWordWrap } from '../../../../workbench/services/editor/common/editorConfiguration.js';
+import { getDiffWordWrap } from '../../../../workbench/common/editor/editorOptions.js';
 import { IDiffEditorOptionsService } from '../../../../workbench/services/editor/common/diffEditorOptionsService.js';
 import { SESSIONS_DIFF_IGNORE_WHITESPACE, SESSIONS_DIFF_HIGHLIGHT_WORDS } from '../../../../workbench/services/sessions/common/editorConfiguration.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';

@@ -1,6 +1,6 @@
 import './media/multiEditorTabsControl.css';
 import { fillEditorsDragData } from '../../dnd.js';
-import { EditorInputCapabilities, EditorResourceAccessor, SideBySideEditor, type IResourceEditorInput } from '../../../common/editor.js';
+import { EditorInputCapabilities, EditorResourceAccessor, SideBySideEditor, type IResourceEditorInput, type EditorLabelFormat } from '../../../common/editor.js';
 import { TAB_CLOSE_ACTION_ID } from '../../../../base/browser/ui/tablist/tabList.js';
 import { stopEvent } from '../../../../base/browser/dom.js';
 import { disposableWindowTimeout } from '../../../../base/browser/scheduler.js';
@@ -22,12 +22,7 @@ import { basename, dirname } from '../../../../base/common/resources.js';
 import { shorten } from '../../../../base/common/labels.js';
 import { Schemas } from '../../../../base/common/network.js';
 import type { EditorGroupModel } from '../../../common/editor/editorGroupModel.js';
-import {
-	EditorLabelFormatConfiguration,
-	EditorShowIconsConfiguration,
-	EditorTitleScrollbarPositionConfiguration,
-	type EditorLabelFormat,
-} from '../../../services/editor/common/editorConfiguration.js';
+import { EditorLabelFormatConfiguration, EditorShowIconsConfiguration, EditorTitleScrollbarPositionConfiguration } from '../../../common/configuration.js';
 import { WorkbenchTabsControl, type WorkbenchTabsOptions } from './workbenchTabsControl.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { isEditorTabCopyRequested } from './editorTabDragAndDrop.js';

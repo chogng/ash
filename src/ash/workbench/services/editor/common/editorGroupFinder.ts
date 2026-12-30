@@ -1,5 +1,5 @@
 import { EditorInputCapabilities, type IResourceEditorInput } from '../../../common/editor.js';
-import type { IEditorGroup, IEditorGroupsService, IFindGroupScope } from './editorGroupsService.js';
+import type { IEditorGroup, IEditorGroupsView, IFindGroupScope } from './editorGroupsService.js';
 import type { EditorOpenOptions, EditorOpenTarget } from './editorService.js';
 
 /** The owner supplies eligible groups without exposing its working-set or window model. */
@@ -32,7 +32,7 @@ export function findGroup(provider: IEditorGroupScopeProvider, input: IResourceE
 }
 
 /** Only reserve a neighbor that can actually receive the open. */
-export function findSideGroup(part: IEditorGroupsService, scope: IFindGroupScope, matches: (candidate: IResourceEditorInput) => boolean): IEditorGroup | undefined {
+export function findSideGroup(part: IEditorGroupsView, scope: IFindGroupScope, matches: (candidate: IResourceEditorInput) => boolean): IEditorGroup | undefined {
 	const neighbor = part.findGroup(scope);
 	if (neighbor?.isLocked && !neighbor.inputs.some(matches)) return undefined;
 	return neighbor;
@@ -43,7 +43,7 @@ export function findSideGroup(part: IEditorGroupsService, scope: IFindGroupScope
  * An absent destination tells the owning part to create a split for this open.
  */
 export function findGroupInPart(
-	part: IEditorGroupsService,
+	part: IEditorGroupsView,
 	input: IResourceEditorInput,
 	options: EditorOpenOptions,
 	target: Exclude<EditorOpenTarget, 'modalGroup'> | undefined,

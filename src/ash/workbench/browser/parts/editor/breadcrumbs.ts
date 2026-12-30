@@ -2,14 +2,14 @@ import { toDisposable, type IDisposable } from '../../../../base/common/lifecycl
 import { Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
-import type { EditorGroupId } from '../../../services/editor/common/editorState.js';
+import type { GroupIdentifier } from '../../../common/editor.js';
 import type { EditorBreadcrumbsControl } from './breadcrumbsControl.js';
 import { localize } from '../../../../nls.js';
 
 export interface IBreadcrumbsService {
 	readonly _serviceBrand: undefined;
-	register(group: EditorGroupId, control: EditorBreadcrumbsControl): IDisposable;
-	getWidget(group: EditorGroupId): EditorBreadcrumbsControl | undefined;
+	register(group: GroupIdentifier, control: EditorBreadcrumbsControl): IDisposable;
+	getWidget(group: GroupIdentifier): EditorBreadcrumbsControl | undefined;
 }
 
 export const IBreadcrumbsService = createServiceIdentifier<IBreadcrumbsService>('editorBreadcrumbsService');
@@ -17,9 +17,9 @@ export const IBreadcrumbsService = createServiceIdentifier<IBreadcrumbsService>(
 /** Keeps the visible breadcrumb control associated with its editor group. */
 export class BreadcrumbsService implements IBreadcrumbsService {
 	declare readonly _serviceBrand: undefined;
-	private readonly controls = new Map<EditorGroupId, EditorBreadcrumbsControl>();
+	private readonly controls = new Map<GroupIdentifier, EditorBreadcrumbsControl>();
 
-	register(group: EditorGroupId, control: EditorBreadcrumbsControl): IDisposable {
+	register(group: GroupIdentifier, control: EditorBreadcrumbsControl): IDisposable {
 		if (this.controls.has(group)) throw new Error(`Breadcrumbs are already registered for editor group ${group}`);
 		this.controls.set(group, control);
 		return toDisposable(() => {
@@ -27,7 +27,7 @@ export class BreadcrumbsService implements IBreadcrumbsService {
 		});
 	}
 
-	getWidget(group: EditorGroupId): EditorBreadcrumbsControl | undefined {
+	getWidget(group: GroupIdentifier): EditorBreadcrumbsControl | undefined {
 		return this.controls.get(group);
 	}
 }

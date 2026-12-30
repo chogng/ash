@@ -1,4 +1,4 @@
-import { EditorInputSerializers } from '../../../../services/editor/common/editorInputSerializer.js';
+import { editorFactoryRegistry } from '../../../../common/editor.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { URI } from '../../../../../base/common/uri.js';
@@ -60,7 +60,7 @@ test('Source-provided identities survive revisions while captured comparisons st
 test('binary metadata survives serialization and never makes a comparison writable', () => {
 	const binary = { label: 'image.bin', binary: true, original: { resource: URI.parse('snapshot:/image.bin') }, modified: { resource: URI.file('/workspace/image.bin') } };
 	const input = createMultiDiffEditorInput(URI.parse('ash-multi-diff:/binary'), [binary], 'Binary review');
-	const restored = EditorInputSerializers.deserialize(JSON.parse(JSON.stringify(EditorInputSerializers.serialize(input))));
+	const restored = editorFactoryRegistry.deserialize(JSON.parse(JSON.stringify(editorFactoryRegistry.serialize(input))));
 	assert.ok(isMultiDiffEditorInput(restored));
 	assert.deepEqual([restored.readOnly, restored.items[0].binary, restored.items[0].modified.resource.toString()], [true, true, binary.modified.resource.toString()]);
 	assert.throws(() => createMultiDiffEditorInput(input.resource, [{ ...binary, binary: 'yes' as unknown as boolean }], input.label), /binary state must be boolean/);
@@ -71,12 +71,12 @@ test('restored comparisons retain disabled file capabilities and reject corrupte
 		label: 'file.ts', original: { resource: URI.parse('snapshot:/before') }, modified: { resource: URI.parse('snapshot:/after') },
 		contextKeys: { 'sessions.changesCanPreview': false },
 	}], 'Capture');
-	const serialized = JSON.parse(JSON.stringify(EditorInputSerializers.serialize(input)));
-	const restored = EditorInputSerializers.deserialize(serialized);
+	const serialized = JSON.parse(JSON.stringify(editorFactoryRegistry.serialize(input)));
+	const restored = editorFactoryRegistry.deserialize(serialized);
 	assert.ok(isMultiDiffEditorInput(restored));
 	assert.deepEqual(restored.items[0]!.contextKeys, { 'sessions.changesCanPreview': false });
 	serialized.value.items[0].contextKeys['sessions.changesCanPreview'] = 'true';
-	assert.throws(() => EditorInputSerializers.deserialize(serialized), /Invalid multi-diff context keys/u);
+	assert.throws(() => editorFactoryRegistry.deserialize(serialized), /Invalid multi-diff context keys/u);
 });
 
 test('an omitted comparison keeps its explanation and read-only state after reopening', () => {
@@ -87,7 +87,7 @@ test('an omitted comparison keeps its explanation and read-only state after reop
 		unavailableMessage: 'Preview omitted because of the size limit.',
 	};
 	const input = createMultiDiffEditorInput(URI.parse('ash-multi-diff:/partial'), [item], 'Changes');
-	const restored = EditorInputSerializers.deserialize(JSON.parse(JSON.stringify(EditorInputSerializers.serialize(input))));
+	const restored = editorFactoryRegistry.deserialize(JSON.parse(JSON.stringify(editorFactoryRegistry.serialize(input))));
 	assert.ok(isMultiDiffEditorInput(restored));
 	assert.equal(restored.readOnly, true);
 	assert.equal(restored.items[0].unavailableMessage, item.unavailableMessage);
@@ -101,22 +101,22 @@ test('restores file list paths and line statistics independently of decorated di
 		label: 'Repository: src/nested/file.ts (mode 100644 → 100755)',
 		original: { resource: URI.parse('snapshot:/before') }, modified: { resource: URI.parse('snapshot:/after') }, fileList,
 	}], 'Changes');
-	const serialized = JSON.parse(JSON.stringify(EditorInputSerializers.serialize(input)));
-	const restored = EditorInputSerializers.deserialize(serialized);
+	const serialized = JSON.parse(JSON.stringify(editorFactoryRegistry.serialize(input)));
+	const restored = editorFactoryRegistry.deserialize(serialized);
 	assert.ok(isMultiDiffEditorInput(restored));
 	assert.deepEqual(restored.items[0].fileList, fileList);
 	serialized.value.items[0].fileList.status = 'invalid';
-	assert.throws(() => EditorInputSerializers.deserialize(serialized), /Invalid multi-diff file list entry/u);
+	assert.throws(() => editorFactoryRegistry.deserialize(serialized), /Invalid multi-diff file list entry/u);
 	delete serialized.value.items[0].fileList.status;
 	serialized.value.items[0].fileList.statistics.deletions = -1;
-	assert.throws(() => EditorInputSerializers.deserialize(serialized), /Invalid multi-diff file list entry/u);
+	assert.throws(() => editorFactoryRegistry.deserialize(serialized), /Invalid multi-diff file list entry/u);
 	delete serialized.value.items[0].fileList.statistics;
 	serialized.value.items[0].fileList.originalPath = '/absolute/path';
-	assert.throws(() => EditorInputSerializers.deserialize(serialized), /Invalid multi-diff file list entry/u);
+	assert.throws(() => editorFactoryRegistry.deserialize(serialized), /Invalid multi-diff file list entry/u);
 	delete serialized.value.items[0].fileList.originalPath;
-	const legacy = EditorInputSerializers.deserialize(serialized);
+	const legacy = editorFactoryRegistry.deserialize(serialized);
 	assert.ok(isMultiDiffEditorInput(legacy));
 	assert.equal(legacy.items[0].fileList?.statistics, undefined);
 	serialized.value.items[0].fileList.path = '../outside';
-	assert.throws(() => EditorInputSerializers.deserialize(serialized), /Invalid multi-diff file list entry/u);
+	assert.throws(() => editorFactoryRegistry.deserialize(serialized), /Invalid multi-diff file list entry/u);
 });

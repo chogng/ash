@@ -21,7 +21,7 @@ import { EditorPaneSelectionChangeReason, type IEditorPaneWithSelection, type IE
 import { DIFF_EDITOR_ID, isDiffEditorInput } from '../../../common/editor/diffEditorInput.js';
 import { BaseTextEditorModel } from '../../../common/editor/textEditorModel.js';
 import { TextDiffEditorModel } from '../../../common/editor/textDiffEditorModel.js';
-import { applyTextEditorOptions } from '../../../common/editor/editorOptions.js';
+import { applyTextEditorOptions, getDiffComputationOptions, getDiffWordWrap } from '../../../common/editor/editorOptions.js';
 import { type ITextResourceStore } from '../../../services/textmodelResolver/common/textResourceStore.js';
 import { DiffModel } from '../../../../editor/common/diff/diffModel.js';
 import { type HideUnchangedRegionsOptions } from '../../../../editor/common/config/diffEditor.js';
@@ -32,7 +32,6 @@ import { type TextModelReference, type ITextModelResourceService } from '../../.
 import { h } from '../../../../base/browser/dom.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { getDiffComputationOptions, getDiffWordWrap } from '../../../services/editor/common/editorConfiguration.js';
 import { toEditorPaneSelectionChangeReason } from './textEditor.js';
 import { editorOptionsRegistry, type IDiffEditorOptions, type IEditorOptions } from '../../../../editor/common/config/editorOptions.js';
 import { FloatingEditorClickWidget } from '../../codeeditor.js';
