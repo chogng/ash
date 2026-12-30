@@ -60,7 +60,7 @@ test('PowerPoint writes native click groups, paths and later exits against the p
 		['title', 'exit', 'afterPrevious', 750, 125],
 		['badge', 'path', 'onClick', 1000, 50],
 	]);
-	assert.equal(slide.nativeAnimations?.at(-1)?.motionPath, 'M 0 0 L 0.125 0 E');
+	assert.equal(slide.nativeAnimations?.at(-1)?.attributeAnimations?.[0].keyframes?.at(-1)?.value, '#ppt_x+0.125000000');
 	const tracks = slide.nativeAnimations!;
 	assert.equal(tracks[1].attributeAnimations?.[1].keyframes?.[0].value, '#ppt_y+' + 48 / page.height);
 	assert.equal(tracks[2].attributeAnimations?.[0].keyframes?.[0].value, '0.8*#ppt_w');
@@ -76,6 +76,31 @@ test('PowerPoint writes native click groups, paths and later exits against the p
 	assert.equal(restored[2].motion?.out?.effect, 'right');
 	assert.equal(restored[2].motion?.out?.after, true);
 	assert.equal(restored[3].motion?.keyframes.at(-1)?.x, bounds.x + 160);
+	assert.equal(restored[3].motion?.cue?.easing, 'ease-in-out');
+});
+
+test('PowerPoint keeps CSS timing distinct for simultaneous moves and a clipped scroll', async () => {
+	const page = { width: 1280, height: 720 };
+	const curves = ['ease', 'ease-in-out', 'ease-in', 'ease-out', 'linear'] as const;
+	const worker = new PptxWorker({ $readXml: async () => assert.fail() });
+	const data = await worker.$export('Curves', page.width * emuPerPixel, page.height * emuPerPixel, [{
+		background: '#ffffff', layers: curves.map(() => ({ kind: 'addShape', args: ['rect', bounds] })),
+		animations: curves.map((easing, layer) => ({
+			easing, layer, trigger: layer ? 'withPrevious' : 'onClick', durationMs: 4000,
+			motionPath: layer === 1 ? 'M 0 0 L 0 -0.3333333333333333 E' : 'M 0 0 L 0.15625 0 E',
+		})),
+	}]);
+	const [slide] = (await new PptxHandler().load(data)).slides;
+	const animate = drawAnimations(slide, page, () => assert.fail('Unrecognized movement'));
+	const shapes: CanvasShape[] = [];
+	for (const element of slide.elements) {
+		shapes.push({ ...bounds, id: element.id, kind: 'rectangle', fill: '#abcdef' });
+		animate(element.id, shapes, shapes.length - 1);
+	}
+	assert.deepEqual(shapes.map(shape => shape.motion?.cue?.easing), curves);
+	assert.ok(Math.abs(shapes[1].motion!.keyframes.at(-1)!.y - bounds.y + 240) < 0.001);
+	assert.equal(slide.nativeAnimations?.[0].attributeAnimations?.[0].keyframes?.[16].tm, 31250);
+	assert.equal(slide.nativeAnimations?.[1].attributeAnimations?.[0].keyframes?.[16].tm, 50000);
 });
 
 test('expanded groups share a trigger, scroll only moves the content and a reversed cue suppresses its later exit', () => {

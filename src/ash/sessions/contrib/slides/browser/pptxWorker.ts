@@ -1,4 +1,6 @@
-import { captureNativeAnimationTemplate, convertPptToPptx, isLegacyPpt, parseOle2, PptxAnimationWriteService, PptxHandlerRuntime, Presentation, type PptxElementAnimation } from 'pptx-viewer-core';
+import { captureNativeAnimationTemplate, convertPptToPptx, isLegacyPpt, parseOle2, PptxAnimationWriteService, PptxHandlerRuntime, Presentation, visitXmlObjects, type PptxElementAnimation, type XmlObject } from 'pptx-viewer-core';
+import { slideCurves } from './slideTiming.js';
+import type { CanvasMotionCue } from '../../canvasEditor/common/model/canvasDocument.js';
 import { Lazy } from '../../../../base/common/lazy.js';
 
 export interface PptxHost {
@@ -10,7 +12,43 @@ export type PptxLayer = {
 	[K in 'addText' | 'addImage' | 'addShape' | 'addFreeform']: { kind: K; args: Parameters<Slide[K]>; }
 }['addText' | 'addImage' | 'addShape' | 'addFreeform'];
 
-export type PptxAnimation = Omit<PptxElementAnimation, 'elementId'> & { readonly layer: number; readonly travel?: number; };
+export type PptxAnimation = Omit<PptxElementAnimation, 'elementId'> & { readonly layer: number; readonly travel?: number; readonly easing?: CanvasMotionCue['easing']; };
+
+// PowerPoint's acceleration percentages collapse ease and ease-in-out into the same motion.
+function applyMotionCurves(timing: XmlObject, effects: readonly PptxAnimation[]) {
+	const paths = effects.filter(effect => effect.motionPath);
+	let nextId = 0, index = 0;
+	visitXmlObjects(timing, (node, tag) => {
+		if (tag === 'p:cTn') nextId = Math.max(nextId, Number(node['@_id']));
+	});
+	visitXmlObjects(timing, node => {
+		const motion = node['p:animMotion'] as XmlObject | undefined;
+		if (!motion) return;
+		const effect = paths[index++];
+		const easing = effect?.easing;
+		const parts = effect?.motionPath?.split(' ');
+		if (!easing || easing === 'linear' || parts?.length !== 7 || parts[1] !== '0' || parts[2] !== '0') return;
+		const points = slideCurves.get(easing)!;
+		const tracks: XmlObject[] = [];
+		for (const [axis, delta] of [Number(parts[4]), Number(parts[5])].entries()) {
+			if (!delta) continue;
+			const property = axis ? 'ppt_y' : 'ppt_x';
+			const behavior = motion['p:cBhvr'] as XmlObject;
+			tracks.push({
+				'@_calcmode': 'lin', '@_valueType': 'num',
+				'p:cBhvr': { ...behavior, '@_additive': 'base', 'p:cTn': { ...behavior['p:cTn'] as XmlObject, '@_id': String(++nextId) }, 'p:attrNameLst': { 'p:attrName': property } },
+				'p:tavLst': {
+					'p:tav': points.map(({ tm, progress }) => ({
+						'@_tm': String(tm), 'p:val': { 'p:strVal': { '@_val': '#' + property + (delta > 0 ? '+' : '-') + Math.abs(delta * progress).toFixed(9) } },
+					}))
+				},
+			});
+		}
+		if (!tracks.length) return;
+		delete node['p:animMotion'];
+		node['p:anim'] = tracks;
+	});
+}
 
 /** Keep PowerPoint's native timing and visibility nodes but match the canvas endpoints and simultaneous fade. */
 function animationTemplate(effect: PptxElementAnimation, travel?: number) {
@@ -97,10 +135,17 @@ export class PptxWorker {
 				// Let the SDK write the complete timeline against the generated element IDs.
 				if (page.animations.length) {
 					const model = slide.build();
-					model.animations = page.animations.map(({ layer, travel, ...effect }, order) => {
-						const animation = { ...effect, order, elementId: model.elements[layer].id };
+					const curves = page.animations.some(a => a.motionPath && a.easing && a.easing !== 'linear');
+					if (curves) model.elements.forEach((element, i) => element.shapeId = String(i + 2));
+					const animations = page.animations.map(({ layer, travel, easing, ...effect }, order) => {
+						const animation = { ...effect, order, elementId: curves ? model.elements[layer].shapeId! : model.elements[layer].id };
+						if (effect.motionPath && easing && effect.motionPath.split(' ').length === 7) animation.timingCurve = 'linear';
 						return { ...animation, nativePaintTemplate: animationTemplate(animation, travel) };
 					});
+					if (curves) {
+						model.rawTiming = new PptxAnimationWriteService().buildTimingXml(animations, undefined);
+						if (model.rawTiming) applyMotionCurves(model.rawTiming, page.animations);
+					} else model.animations = animations;
 				}
 			}
 			return (await deck.save()).slice().buffer;

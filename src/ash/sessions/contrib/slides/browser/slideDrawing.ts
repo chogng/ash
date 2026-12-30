@@ -7,6 +7,7 @@ import { pathNode, roundedRectangle } from '../../canvasEditor/common/model/canv
 import type { CanvasTextRun, CanvasTextStyle } from '../../canvasEditor/common/model/canvasText.js';
 import { motionCue, presetMotion, slideSteps, type AnimatedShape } from '../common/slideAnimation.js';
 import type { PptxAnimation } from './pptxWorker.js';
+import { slideCurves } from './slideTiming.js';
 
 export const emuPerPixel = 9525;
 export type SlideBounds = Pick<CanvasShape, 'x' | 'y' | 'width' | 'height' | 'rotation'>;
@@ -66,6 +67,7 @@ export function powerPointAnimations(shapes: readonly CanvasShape[], targets: Re
 				animations.push({
 					...effect, layer, trigger, durationMs: Math.max(1, Math.round(shape.motion.duration)), delayMs: Math.round(cue.delay),
 					timingCurve: cue.easing === 'ease-in-out' ? 'ease' : cue.easing,
+					easing: cue.easing,
 					repeatMode: shape.motion.loop ? 'untilEndOfSlide' : undefined,
 				});
 				trigger = 'withPrevious';
@@ -108,6 +110,28 @@ function pathOffsets(path: string | undefined, page: SlideSize) {
 	return offsets;
 }
 
+function sampledMotion(item: NativeAnimation, page: SlideSize) {
+	const tracks = item.attributeAnimations;
+	if (!tracks?.length || tracks.length > 2) return undefined;
+	for (const [easing, samples] of slideCurves) {
+		const end = { x: 0, y: 0 };
+		const matches = tracks.every(({ attrName, keyframes }) => {
+			if (!keyframes || keyframes.length !== samples.length || (attrName !== 'ppt_x' && attrName !== 'ppt_y')) return false;
+			const prefix = '#' + attrName;
+			const delta = Number(String(keyframes.at(-1)!.value).slice(prefix.length));
+			if (!Number.isFinite(delta)) return false;
+			if (attrName === 'ppt_x') end.x = page.width * delta;
+			else end.y = page.height * delta;
+			return samples.every(({ tm, progress }, i) => {
+				const value = String(keyframes[i].value);
+				return keyframes[i].tm === tm && value.startsWith(prefix) && Math.abs(Number(value.slice(prefix.length)) - delta * progress) < 1e-8;
+			});
+		});
+		if (matches) return { easing, offsets: [{ x: 0, y: 0 }, end] };
+	}
+	return undefined;
+}
+
 /** One native target can expand to several editable layers, all sharing its timeline. */
 export function drawAnimations(slide: Pick<PptxSlide, 'nativeAnimations'>, page: SlideSize, unsupported: () => void) {
 	type Effect = { cue: CanvasMotionCue; duration: number; offsets?: ReturnType<typeof pathOffsets>; out?: CanvasMotion['out']; };
@@ -117,14 +141,15 @@ export function drawAnimations(slide: Pick<PptxSlide, 'nativeAnimations'>, page:
 		const { targetId, presetClass, durationMs, delayMs } = item;
 		const start = item.startMode ?? item.trigger;
 		const exit = presetClass === 'exit';
-		const offsets = presetClass === 'path' ? pathOffsets(item.motionPath, page) : undefined;
+		const sampled = presetClass === 'path' && !item.motionPath ? sampledMotion(item, page) : undefined;
+		const offsets = sampled?.offsets ?? (presetClass === 'path' ? pathOffsets(item.motionPath, page) : undefined);
 		if (!targetId || !exit && presetClass !== 'entr' && !offsets || item.triggerShapeId) { unsupported(); continue; }
 		if (start === 'onClick' || start === 'afterPrevious' || exit && !step) step++;
 		const effect = transitionEffect(item, unsupported);
 		const duration = Math.max(1, durationMs ?? (item.presetId === 1 ? 1 : 380));
 		const delay = Math.max(0, delayMs ?? item.parGroupDelayMs ?? 0);
 		const easing = item.accel && item.decel ? 'ease-in-out' : item.accel ? 'ease-in' : item.decel ? 'ease-out' : undefined;
-		const cue: CanvasMotionCue = { step, index: index++, after: start === 'afterPrevious', delay, easing };
+		const cue: CanvasMotionCue = { step, index: index++, after: start === 'afterPrevious', delay, easing: sampled?.easing ?? easing ?? (offsets ? 'linear' : undefined) };
 		const previous = effects.get(targetId);
 		if (!previous) effects.set(targetId, { cue: { ...cue, effect: offsets ? 'move' : effect, exit }, duration, offsets });
 		else if (exit && !previous.cue.exit && !previous.out && step > previous.cue.step) previous.out = { ...cue, effect, exit, duration };
