@@ -173,6 +173,26 @@ impl PluginTool {
                 })
     }
 
+    /// Check both the current installation and the live per-tool policy.
+    pub fn is_enabled(&self) -> bool {
+        self.permission() != BuiltInToolPermission::Deny
+    }
+
+    /// A refresh can replace the whole catalog during a long reader call. Its
+    /// result belongs to the same installed tool only while both fences hold.
+    pub fn same_enabled_file_tool(&self, current: &Self) -> bool {
+        self.file_access.is_some()
+            && self.file_access == current.file_access
+            && self.installation_id.is_some()
+            && self.installation_id == current.installation_id
+            && self.server == current.server
+            && self.definition.name == current.definition.name
+            && self.binding.app_id == current.binding.app_id
+            && self.binding.digest == current.binding.digest
+            && self.is_enabled()
+            && (std::ptr::eq(self, current) || current.is_enabled())
+    }
+
     pub(crate) fn permission(&self) -> BuiltInToolPermission {
         if !self.is_current() {
             return BuiltInToolPermission::Deny;

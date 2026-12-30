@@ -18,6 +18,11 @@ pub fn fixture_with_stream(rotation: u16, stream: &str) -> Vec<u8> {
             stream.len()
         ),
     ];
+    pdf_objects(&objects)
+}
+
+pub fn pdf_objects(objects: &[String]) -> Vec<u8> {
+    let size = objects.len() + 1;
     let mut text = "%PDF-1.4\n".to_owned();
     let mut offsets = vec![0];
     for (index, object) in objects.iter().enumerate() {
@@ -25,12 +30,12 @@ pub fn fixture_with_stream(rotation: u16, stream: &str) -> Vec<u8> {
         text.push_str(&format!("{} 0 obj\n{object}\nendobj\n", index + 1));
     }
     let start = text.len();
-    text.push_str("xref\n0 6\n0000000000 65535 f \n");
+    text.push_str(&format!("xref\n0 {size}\n0000000000 65535 f \n"));
     for offset in offsets.into_iter().skip(1) {
         text.push_str(&format!("{offset:010} 00000 n \n"));
     }
     text.push_str(&format!(
-        "trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n"
+        "trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n"
     ));
     text.into_bytes()
 }

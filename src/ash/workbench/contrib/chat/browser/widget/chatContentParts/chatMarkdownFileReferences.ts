@@ -4,9 +4,8 @@ import { Schemas } from '../../../../../../base/common/network.js';
 import { basename, extUri } from '../../../../../../base/common/resources.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { FileKind, IFileService } from '../../../../../../platform/files/common/files.js';
-import { extractSelection } from '../../../../../../platform/opener/common/opener.js';
 import { IFileSearchService, type FileSearchDirectory } from '../../../../../../platform/search/common/fileSearch.js';
-import { parseInlineFileReference } from '../../../common/widget/annotations.js';
+import { extractFileDestination, parseInlineFileReference } from '../../../common/widget/annotations.js';
 
 const pathSegment = String.raw`[\p{L}\p{N}_.@+-]+`;
 const filename = String.raw`(?:\.[\p{L}\p{N}_@+-]+|[\p{L}\p{N}_@+-]+(?:\.[\p{L}\p{N}_@+-]+)+)`;
@@ -128,6 +127,7 @@ export class ChatMarkdownFileReferences extends Disposable {
 		if (explicit) {
 			if (path.includes('?')) return undefined;
 			path = decodeURIComponent(path);
+			fragment = decodeURIComponent(fragment);
 		} else {
 			const suffix = /:(\d+)(?::(\d+))?$/u.exec(path);
 			if (suffix) {
@@ -143,7 +143,7 @@ export class ChatMarkdownFileReferences extends Disposable {
 			? URI.joinPath(this.directory.resource.scheme === Schemas.file ? URI.file(path) : this.directory.resource.with({ path }), '.')
 			: URI.joinPath(this.directory.resource, path);
 		const target = candidate.with({ fragment });
-		if ((hash >= 0 || fragment) && extractSelection(target).uri.fragment) return undefined;
+		if ((hash >= 0 || fragment) && extractFileDestination(target).uri.fragment) return undefined;
 		if (hash >= 0 && !fragment) return undefined;
 		if ((!explicit || !absolute) && !extUri.isEqualOrParent(candidate, this.directory.resource)) return undefined;
 

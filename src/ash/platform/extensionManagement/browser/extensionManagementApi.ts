@@ -5,6 +5,13 @@ import type { IExtensionManagementApi } from '../common/extensionManagementApi.j
 import { localize } from '../../../nls.js';
 import { APP_SERVER_METHODS } from '../../../../../.build/protocol/typescript/index.js';
 
+// Installing a managed plugin may also download and verify its interpreters and
+// dependencies. Match the agent runtime update budget.
+const packageTransfer = { timeoutMs: 660_000 };
+// GlobalSharedRead snapshots queue behind an exclusive install or update. A slow
+// registry must not reconnect the editor or invalidate its open PDF documents.
+const installedSnapshot = { ...packageTransfer, timeoutBehavior: 'rejectRequest' } as const;
+
 export function createDisconnectedExtensionsApi(unavailable: UnavailableOperation): IExtensionManagementApi {
 	return { updates: () => unavailable('extensions.updates'), setUpdatePolicy: () => unavailable('extensions.setUpdatePolicy'), checkForUpdates: () => unavailable('extensions.checkForUpdates'), recommendationEnvironment: () => unavailable('extensionManagement.recommendationEnvironment'), searchPage: () => unavailable('extensionManagement.searchPage'), builtInProviders: () => unavailable('extensions.builtInProviders'), toolDetails: () => unavailable('extensions.toolDetails'), setToolPermission: () => unavailable('extensions.setToolPermission'), setBuiltInProviderEnablement: () => unavailable('extensions.setBuiltInProviderEnablement'), sources: () => unavailable('extensions.sources'), addSource: () => unavailable('extensions.addSource'), setSourceEnabled: () => unavailable('extensions.setSourceEnabled'), lookup: () => unavailable('extensionManagement.lookup'), search: () => unavailable('extensionManagement.search'), icon: () => unavailable('extensionManagement.icon'), get: () => unavailable('extensionManagement.get'), download: () => unavailable('extensionManagement.download'), install: () => unavailable('extensionManagement.install'), update: () => unavailable('extensionManagement.update'), uninstall: () => unavailable('extensionManagement.uninstall'), listInstalled: () => unavailable('extensionManagement.listInstalled'), editorExtensions: () => unavailable('extensionManagement.editorExtensions'), setEditorExtensionPolicy: () => unavailable('extensionManagement.setEditorExtensionPolicy'), acquireCapability: () => unavailable('extensionManagement.acquireCapability'), releaseCapability: () => unavailable('extensionManagement.releaseCapability'), openResource: () => unavailable('extensionManagement.openResource') };
 }
@@ -28,8 +35,8 @@ export function createAppServerExtensionManagementApi(connection: AppServerProto
 			}
 			return connection.request(APP_SERVER_METHODS['extensions/searchPage'], params, { timeoutBehavior: 'rejectRequest' });
 		},
-		builtInProviders: () => appServerRequest(connection, 'extensions/builtInProviders', {}),
-		toolDetails: params => appServerRequest(connection, 'extensions/toolDetails', params),
+		builtInProviders: () => connection.request(APP_SERVER_METHODS['extensions/builtInProviders'], {}, installedSnapshot),
+		toolDetails: params => connection.request(APP_SERVER_METHODS['extensions/toolDetails'], params, installedSnapshot),
 		setToolPermission: params => appServerRequest(connection, 'extensions/setToolPermission', params),
 		setBuiltInProviderEnablement: params => appServerRequest(connection, 'extensions/setBuiltInProviderEnablement', params),
 		sources: () => appServerRequest(connection, 'extensions/sources/list', {}),
@@ -51,12 +58,12 @@ export function createAppServerExtensionManagementApi(connection: AppServerProto
 		// without reconnecting the editor and replaying every open document.
 		icon: params => connection.request(APP_SERVER_METHODS['extensions/icon'], params, { timeoutBehavior: 'rejectRequest' }),
 		get: params => connection.request(APP_SERVER_METHODS['extensions/get'], params, { timeoutBehavior: 'rejectRequest' }),
-		download: params => appServerRequest(connection, 'extensions/download', params),
-		install: params => appServerRequest(connection, 'extensions/install', params),
-		update: params => appServerRequest(connection, 'extensions/update', params),
+		download: params => connection.request(APP_SERVER_METHODS['extensions/download'], params, packageTransfer),
+		install: params => connection.request(APP_SERVER_METHODS['extensions/install'], params, packageTransfer),
+		update: params => connection.request(APP_SERVER_METHODS['extensions/update'], params, packageTransfer),
 		uninstall: params => voidResult(appServerRequest(connection, 'extensions/uninstall', params)),
-		listInstalled: () => appServerRequest(connection, 'extensions/listInstalled', {}),
-		editorExtensions: () => appServerRequest(connection, 'extensions/editorExtensions', {}),
+		listInstalled: () => connection.request(APP_SERVER_METHODS['extensions/listInstalled'], {}, installedSnapshot),
+		editorExtensions: () => connection.request(APP_SERVER_METHODS['extensions/editorExtensions'], {}, installedSnapshot),
 		setEditorExtensionPolicy: params => appServerRequest(connection, 'extensions/setEditorExtensionPolicy', params),
 		acquireCapability: params => appServerRequest(connection, 'extensions/acquireCapability', params),
 		releaseCapability: params => voidResult(appServerRequest(connection, 'extensions/releaseCapability', params)),

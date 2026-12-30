@@ -57,6 +57,22 @@ test('aspdf saves an undo after a renderer crash', { tag: ['@electron-app-server
 	};
 	await expect.poll(isCentered).toBe(true);
 	await testInfo.attach('pdf-centered-desktop', { body: await page.screenshot(), contentType: 'image/png' });
+	await test.step('Search the saved PDF through the desktop App Server without editing it', async () => {
+		await reader.focus();
+		await page.keyboard.press('ControlOrMeta+f');
+		const find = pdf().getByRole('search', { name: 'Find in PDF' });
+		const query = find.getByRole('textbox');
+		await expect(query).toBeFocused();
+		await query.fill('ash pdf');
+		await expect(find.getByRole('status')).toHaveText('1 of 1');
+		await expect(sheet.locator('.ash-pdf-find-matches .current').first()).toBeInViewport();
+		await testInfo.attach('pdf-find-desktop', { body: await page.screenshot(), contentType: 'image/png' });
+		await query.press('Escape');
+		await expect(reader).toBeFocused();
+		await expect(pdf().locator('.ash-pdf-find-matches')).toHaveCount(0);
+		await expect.poll(isCentered).toBe(true);
+		expect(await readFile(path)).toEqual(original);
+	});
 	const toolbarTop = (await controls().boundingBox())!.y;
 	await controls().getByRole('button', { name: 'Fit width', exact: true }).click();
 	const zoomWindow = await application.browserWindow(page);

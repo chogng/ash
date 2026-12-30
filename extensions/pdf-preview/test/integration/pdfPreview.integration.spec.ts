@@ -1,61 +1,54 @@
 import { test, expect, type Page } from '@playwright/test';
+import { createHash } from 'node:crypto';
 import { execFileSync, spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
-import { globSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, globSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, extname } from 'node:path';
 import { createInterface } from 'node:readline';
+import { pdfFixture as pdf, sharingPdf } from '../../../../test/fixtures/pdf.js';
 
 let binary: string;
 let worker: ChildProcessWithoutNullStreams;
+const readerFixture = process.env.ASH_TEST_PDF_READER;
 let sequence = 0;
 const pending = new Map<number, (reply: unknown) => void>();
 
-function pdf(pageCount = 2, landscapePage?: number, stream = 'BT /F1 18 Tf 30 220 Td (aspdf native review) Tj ET', firstPageAnnotations: readonly string[] = [], withOutline = false, pageSize = '300 400'): Buffer {
-	const portrait = `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageSize}] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>`;
-	const objects = ['<< /Type /Catalog /Pages 2 0 R >>', '<< /Type /Pages /Kids [3 0 R 6 0 R] /Count 2 >>', portrait, '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>', `<< /Length ${stream.length} >>\nstream\n${stream}\nendstream`, portrait];
-	for (let number = 3; number <= pageCount; number++) { objects.push(objects[2]); }
-	if (landscapePage !== undefined) {
-		const index = landscapePage === 1 ? 2 : landscapePage + 3;
-		objects[index] = objects[index].replace('300 400', '600 300');
-	}
-	objects[1] = `<< /Type /Pages /Kids [3 0 R ${Array.from({ length: pageCount - 1 }, (_, index) => `${index + 6} 0 R`).join(' ')}] /Count ${pageCount} >>`;
-	if (firstPageAnnotations.length) {
-		const refs = firstPageAnnotations.map((_, index) => `${objects.length + index + 1} 0 R`).join(' ');
-		objects[2] = objects[2].replace(/>>$/, `/Annots [${refs}] >>`);
-		objects.push(...firstPageAnnotations);
-	}
-	if (withOutline) {
-		const root = objects.length + 1;
-		objects[0] = objects[0].replace(/>>$/, `/Outlines ${root} 0 R >>`);
-		objects.push(
-			`<< /Type /Outlines /First ${root + 1} 0 R /Last ${root + 5} 0 R /Count 5 >>`,
-			`<< /Title (Introduction) /Parent ${root} 0 R /Next ${root + 2} 0 R /Dest [3 0 R /Fit] >>`,
-			`<< /Title (Results) /Parent ${root} 0 R /Prev ${root + 1} 0 R /Next ${root + 5} 0 R /First ${root + 3} 0 R /Last ${root + 4} 0 R /Count 2 >>`,
-			`<< /Title (Section start) /Parent ${root + 2} 0 R /Next ${root + 4} 0 R /Dest [6 0 R /Fit] >>`,
-			`<< /Title (Lower section) /Parent ${root + 2} 0 R /Prev ${root + 3} 0 R /A << /S /GoTo /D [6 0 R /XYZ 0 220 null] >> >>`,
-			`<< /Title (External reference) /Parent ${root} 0 R /Prev ${root + 2} 0 R /A << /S /URI /URI (https://example.com) >> >>`,
-		);
-	}
-	let text = '%PDF-1.4\n'; const offsets: number[] = [];
-	for (const [index, object] of objects.entries()) { offsets.push(text.length); text += `${index + 1} 0 obj\n${object}\nendobj\n`; }
-	const start = text.length;
-	text += `xref\n0 ${objects.length + 1}\n0000000000 65535 f \n${offsets.map(offset => `${String(offset).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\nstartxref\n${start}\n%%EOF\n`;
-	return Buffer.from(text);
-}
-
 test.beforeAll(() => {
 	test.setTimeout(120000);
+	if (process.env.ASH_TEST_PDF_NATIVE) { binary = process.env.ASH_TEST_PDF_NATIVE; return; }
 	execFileSync('just', ['test', 'ash-pdf-worker', '--test', 'pdf_process', '--no-run', '--locked'], { timeout: 120000, stdio: 'pipe' });
 	binary = globSync('.build/cargo/ci-test/deps/pdf_process-*').filter(path => extname(path) === (process.platform === 'win32' ? '.exe' : '')).sort((left, right) => statSync(right).mtimeMs - statSync(left).mtimeMs)[0]!;
 	if (!binary) { throw new Error('Native PDF process fixture was not built'); }
 });
 
-test.beforeEach(async ({ page }) => {
-	worker = spawn(resolve(binary), ['--fixture'], { stdio: 'pipe' });
+test.beforeEach(async ({ page }, info) => {
+	const installed = readerFixture && info.title.startsWith('PDF tools installed release');
+	worker = installed
+		? spawn(resolve(readerFixture!), ['pdf_marketplace_reader_fixture', '--ignored', '--nocapture'], { stdio: 'pipe' })
+		: spawn(resolve(binary), ['--fixture'], { stdio: 'pipe' });
+	if (installed) { worker.stderr.pipe(process.stderr, { end: false }); }
 	const lines = createInterface({ input: worker.stdout });
-	lines.on('line', line => { const reply = JSON.parse(line) as { id: number; }; pending.get(reply.id)?.(reply); pending.delete(reply.id); });
+	lines.on('line', line => {
+		if (installed && !line.startsWith('{')) { return; }
+		const reply = JSON.parse(line) as { id: number; };
+		pending.get(reply.id)?.(reply); pending.delete(reply.id);
+	});
+	worker.once('exit', () => { for (const complete of pending.values()) { complete({ error: 'The reader fixture stopped.' }); } });
+	if (installed) {
+		// Installation can outlast a reader RPC on a cold host. Wait for the dispatch
+		// loop with an idempotent close before opening the document in the browser.
+		expect(await fixtureRequest({ method: 'pdf/close', params: { documentId: 'startup' } })).toMatchObject({ result: null });
+	}
 	await routePdfFixture(page);
 });
+
+function fixtureRequest(request: object): Promise<Record<string, unknown>> {
+	return new Promise(resolve => {
+		const id = ++sequence;
+		pending.set(id, value => resolve(value as Record<string, unknown>));
+		worker.stdin.write(JSON.stringify({ ...request, id }) + '\n');
+	});
+}
 
 async function routePdfFixture(page: Page): Promise<void> {
 	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(), contentType: 'application/pdf' }));
@@ -69,11 +62,8 @@ async function routePdfFixture(page: Page): Promise<void> {
 		await route.fulfill({ body, contentType: 'application/octet-stream' });
 	});
 	await page.route('**/__aspdf_rpc', async route => {
-		const request = route.request().postDataJSON(); const id = ++sequence;
-		const reply = await new Promise<Record<string, unknown>>(resolve => {
-			pending.set(id, value => resolve(value as Record<string, unknown>));
-			worker.stdin.write(JSON.stringify({ ...request, id }) + '\n');
-		});
+		const request = route.request().postDataJSON();
+		const reply = await fixtureRequest(request);
 		await route.fulfill({ json: { ...reply, id: request.id } });
 	});
 }
@@ -83,6 +73,1114 @@ test.afterEach(async ({ page }) => {
 	worker.stdin.end();
 	await new Promise<void>(resolve => { if (worker.exitCode !== null) { resolve(); } else { worker.once('exit', () => resolve()); } });
 	pending.clear();
+});
+
+async function openPdfTools(page: Page, bytes: Buffer, ide = false): Promise<void> {
+	await page.setViewportSize({ width: 1200, height: 840 });
+	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: bytes, contentType: 'application/pdf' }));
+	await page.goto('/pdfPreview.html?regions=2&tools');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	if (ide) { await page.locator('#viewer').evaluate(viewer => viewer.classList.remove('ash-sessions-window')); }
+	await page.evaluate(() => window.aspdfTest.open());
+	const tools = page.getByRole('button', { name: 'PDF tools', exact: true });
+	await expect(tools).toBeEnabled({ timeout: 15000 });
+	await tools.click();
+	const icon = tools.locator(ide ? '.ash-icon-layout' : '.ash-icon-layout-grid');
+	await expect(icon).toHaveCSS('font-family', ide ? '"Ash UI Icons"' : '"Ash UI Variable"');
+	await expect(page.getByRole('tab', { name: 'Organize pages' })).toBeVisible();
+}
+
+test('PDF tools keep page instances, selection, blank orientation and undo separate from annotations', async ({ page }, testInfo) => {
+	await openPdfTools(page, pdf(180, 2));
+	const panel = page.locator('.ash-pdf-tool-organize');
+	const items = panel.getByRole('option');
+	const action = (name: string) => panel.getByRole('button', { name, exact: true });
+	await expect(panel.locator('.ash-pdf-plan-page').first()).toBeVisible();
+	expect(await panel.locator('.ash-pdf-plan-page').count()).toBeLessThan(30);
+	await items.nth(1).click();
+	await action('Duplicate pages').click();
+	await action('Rotate 90° clockwise').click();
+	await expect(items.nth(1)).toContainText('Page 2 · 0°');
+	await expect(items.nth(2)).toContainText('Page 2 · 90°');
+	await action('Insert blank page').click();
+	await expect(items.nth(3)).toContainText('300 × 600 pt');
+	await action('Move up').click();
+	await expect(items.nth(2)).toContainText('Blank page');
+	await action('Undo').click();
+	await expect(items.nth(3)).toContainText('Blank page');
+	await action('Redo').click();
+	await action('Remove pages').click();
+	await expect(items.nth(2)).toContainText('Page 2 · 90°');
+	await items.first().click();
+	await page.keyboard.press('Alt+ArrowDown');
+	await expect(items.nth(1)).toContainText('Page 1 · 0°');
+	await items.nth(2).click({ modifiers: ['Shift'] });
+	await expect(panel.getByRole('status')).toContainText('2 selected');
+	await action('Rotate 90° clockwise').click();
+	await expect(items.nth(1)).toContainText('Page 1 · 90°');
+	await expect(items.nth(2)).toContainText('Page 2 · 180°');
+	await page.keyboard.press('Escape');
+	await expect(panel).toBeHidden();
+	expect(await page.evaluate(() => window.aspdfTest.dirty())).toBe(false);
+	await page.getByRole('button', { name: 'PDF tools', exact: true }).click();
+	await expect(panel.getByRole('status')).toContainText('181 pages');
+	await expect(panel.locator('canvas')).toBeVisible();
+	await testInfo.attach('organized-pages', { body: await page.screenshot(), contentType: 'image/png' });
+	await page.evaluate(() => window.aspdfTest.resize(390, 660));
+	await expect(action('Create copy')).toBeInViewport();
+	await expect(items.nth(1)).toBeInViewport();
+});
+
+test('PDF tools validate page ranges, cancel long operations and tolerate a missing package', async ({ page }) => {
+	let cancelled = '';
+	let operation = '';
+	let finish!: () => void;
+	const gate = new Promise<void>(resolve => { finish = resolve; });
+	await page.route('**/__aspdf_rpc', async route => {
+		const { id, method, params } = route.request().postDataJSON();
+		if (method === 'pdf/process') {
+			if (!operation) {
+				operation = params.operationId;
+				expect(params.operation).toEqual({ kind: 'makeSearchable', pages: [1, 2, 5], language: 'chi_sim+eng', includeMixed: true });
+				await gate;
+			}
+			return route.fulfill({ json: { id, result: { kind: 'unavailable' } } });
+		}
+		if (method === 'pdf/cancelRender' && params.operationId === operation) { cancelled = operation; finish(); }
+		return route.fallback();
+	});
+	await openPdfTools(page, pdf(105));
+	await page.getByRole('tab', { name: 'Searchable PDF' }).click();
+	const range = page.getByRole('textbox', { name: 'Pages to recognize' });
+	const create = page.getByRole('button', { name: 'Create copy' });
+	for (const invalid of ['', '5-1', '2,0', '1–101', '106', '10,']) {
+		await range.fill(invalid);
+		await expect(create).toBeDisabled();
+	}
+	await range.fill('1-2, 2, 5');
+	await page.getByRole('checkbox', { name: /Include scans/ }).check();
+	await create.click();
+	await expect.poll(() => !!operation).toBe(true);
+	await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+	await expect.poll(() => cancelled).toBe(operation);
+	await expect(page.locator('.ash-pdf-tools-status')).toContainText('cancelled');
+	await create.click();
+	await expect(page.locator('.ash-pdf-tools-status')).toContainText('Install or enable');
+	await expect(range).toHaveValue('1-2, 2, 5');
+	await page.keyboard.press('Escape');
+	await expect(page.locator('.ash-pdf-tools')).toBeHidden();
+	await expect(page.locator('.ash-sessions-pdf-page:visible').first()).toBeVisible();
+});
+
+test('PDF tools refuse stale and dirty revisions, and close a copy arriving after cancellation', async ({ page }) => {
+	let finish!: () => void;
+	const gate = new Promise<void>(resolve => { finish = resolve; });
+	let pendingOperation = '';
+	let retired = false;
+	await page.route('**/__aspdf_rpc', async route => {
+		const { id, method, params } = route.request().postDataJSON();
+		if (method === 'pdf/process') {
+			pendingOperation = params.operationId;
+			await gate;
+			return route.fulfill({
+				json: {
+					id, result: {
+						kind: 'copy', documentId: 'aborted', pageCount: 2, bytes: 100, sha256: '0'.repeat(64),
+						verification: { warnings: [], ocrPages: [], skippedPages: [], filledFields: [], skippedFields: [] }
+					}
+				}
+			});
+		}
+		if (method === 'pdf/cancelRender' && params.operationId === pendingOperation) { finish(); }
+		if (method === 'pdf/close' && params.documentId === 'aborted') { retired = true; }
+		return route.fallback();
+	});
+	await openPdfTools(page, pdf());
+	const create = page.getByRole('button', { name: 'Create copy' });
+	await create.click();
+	await expect.poll(() => !!pendingOperation).toBe(true);
+	await page.keyboard.press('Escape');
+	await expect.poll(() => retired).toBe(true);
+	await page.evaluate(() => window.aspdfTest.externalWrite());
+	await create.click();
+	await expect(page.locator('.ash-pdf-tools-status')).toContainText('changed');
+	await expect(page.locator('.ash-pdf-tool-review')).toBeHidden();
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Add note', exact: true }).click();
+	await expect.poll(() => page.evaluate(() => window.aspdfTest.dirty())).toBe(true);
+	await page.getByRole('button', { name: 'PDF tools', exact: true }).click();
+	await expect(page.locator('.ash-pdf-tools')).toBeHidden();
+	await expect.poll(() => page.evaluate(() => window.aspdfTest.warnings())).toContain('Save the PDF changes before using this tool.');
+});
+
+test.describe('Installed PDF reader and extension', () => {
+	test.skip(!readerFixture, 'Requires the installed Ash PDF reader fixture');
+	test.setTimeout(150000);
+
+	test('PDF tools installed release exports interleaved pages and compares the saved revisions', async ({ page }, testInfo) => {
+		await openPdfTools(page, pdf(2));
+		const revision = pdf(3, undefined, undefined, [], false, '300 400', { markerPage: 2 });
+		await page.evaluate(bytes => window.aspdfTest.revision(bytes), [...revision]);
+		const panel = page.locator('.ash-pdf-tool-organize');
+		const buttons = (name: string) => page.getByRole('button', { name, exact: true });
+		await buttons('Add PDFs').click();
+		await expect(panel.getByRole('status')).toContainText('5 pages');
+		const items = panel.getByRole('option');
+		await items.nth(3).click();
+		await buttons('Move up').click();
+		await buttons('Move up').click();
+		await buttons('Duplicate pages').click();
+		await buttons('Rotate 90° clockwise').click();
+		await buttons('Insert blank page').click();
+		await expect(panel.getByRole('status')).toContainText('7 pages');
+		await expect(items.nth(1)).toContainText('revision.pdf');
+		await items.nth(1).click();
+		await expect(panel.locator('.ash-pdf-tool-preview canvas:visible')).toHaveCount(1);
+		await testInfo.attach('page-plan', { body: await page.screenshot(), contentType: 'image/png' });
+		await buttons('Create copy').click();
+		const review = page.locator('.ash-pdf-tool-review');
+		await expect(review).toBeVisible({ timeout: 30000 });
+		await expect(review.locator('.ash-pdf-tool-counter')).toHaveText('1 / 7');
+		await page.evaluate(() => window.aspdfTest.saveTarget('cancel'));
+		await buttons('Save copy…').click();
+		await expect(review).toBeVisible();
+		await page.evaluate(() => window.aspdfTest.saveTarget('source'));
+		await buttons('Save copy…').click();
+		await expect(page.locator('.ash-pdf-tools-status.error')).toBeVisible();
+		expect(await page.evaluate(() => window.aspdfTest.saved())).toEqual({ changed: false, pdf: true });
+		await page.evaluate(() => window.aspdfTest.saveTarget('copy'));
+		await buttons('Save copy…').click();
+		await expect(page.locator('.ash-pdf-tools-status')).toContainText('Saved review-copy.pdf');
+		await page.getByRole('tab', { name: 'Compare', exact: true }).click();
+		await buttons('Choose a PDF to compare').click();
+		await expect(page.locator('.ash-pdf-compare-summary')).toHaveText('0 changed · 1 added · 0 removed · 2 unchanged', { timeout: 30000 });
+		await expect(page.locator('.ash-pdf-compare-edits')).toContainText('Unique marker');
+		await expect(page.locator('.ash-pdf-tool-compare .ash-pdf-tool-regions > span')).toHaveCount(1);
+		await page.getByRole('checkbox', { name: 'Highlight changes' }).uncheck();
+		await expect(page.locator('.ash-pdf-tool-compare .ash-pdf-tool-regions > span')).toHaveCount(0);
+		await page.evaluate(bytes => window.aspdfTest.revision(bytes), [...pdf(2, undefined, 'BT /F1 18 Tf 30 220 Td (aspdf revised review) Tj ET')]);
+		await buttons('Choose a PDF to compare').click();
+		await expect(page.locator('.ash-pdf-compare-summary')).toContainText('2 changed', { timeout: 30000 });
+		await page.getByRole('checkbox', { name: 'Highlight changes' }).check();
+		await expect(page.locator('.ash-pdf-diff-old').first()).toContainText('native');
+		await expect(page.locator('.ash-pdf-diff-new').first()).toContainText('revised');
+		await buttons('Next change').click();
+		await expect(page.locator('.ash-pdf-compare-navigation .ash-pdf-tool-counter')).toHaveText('2 / 2');
+		await expect(page.locator('.ash-pdf-compare-pages canvas:visible')).toHaveCount(2);
+		await testInfo.attach('comparison', { body: await page.screenshot(), contentType: 'image/png' });
+		await buttons('Clear comparison').click();
+		await expect(page.locator('.ash-pdf-compare-edits')).toBeEmpty();
+		await expect(buttons('Next change')).toBeDisabled();
+		await expect(page.locator('.ash-pdf-compare-pages canvas:visible')).toHaveCount(1);
+		await page.getByRole('tab', { name: 'Organize pages' }).click();
+		await buttons('Reset plan').click();
+		await expect(panel.getByRole('status')).toContainText('2 pages');
+		await expect(items.nth(1)).toContainText('review.pdf');
+		await page.evaluate(() => window.aspdfTest.open(false, 'review-copy.pdf'));
+		await expect(page.locator('.ash-sessions-pdf-status')).toHaveText('Page 1 of 7');
+		await buttons('Find in PDF').click();
+		const find = page.getByRole('search', { name: 'Find in PDF' });
+		await find.getByRole('textbox').fill('Unique marker');
+		await expect(find.getByRole('status')).toHaveText('1 of 2 · page 4 may need OCR');
+	});
+
+	test('PDF tools installed release fills native fields and reopens their saved values', async ({ page }, testInfo) => {
+		await openPdfTools(page, pdf(2, undefined, undefined, [], false, '300 400', { form: true }));
+		const tab = page.getByRole('tab', { name: 'Fill form' });
+		await tab.click();
+		const name = page.getByRole('textbox', { name: 'Name', exact: true });
+		await expect(name).toHaveValue('Initial', { timeout: 30000 });
+		await expect(page.locator('.ash-pdf-tool-form')).toContainText('Read only');
+		await name.fill('');
+		await expect(page.getByRole('button', { name: 'Create copy' })).toBeDisabled();
+		await name.fill('Ash 2026');
+		await page.getByRole('tab', { name: 'Compare', exact: true }).click();
+		await tab.click();
+		await expect(name).toHaveValue('Ash 2026');
+		await expect(page.locator('.ash-pdf-tool-form .ash-pdf-tool-regions > span')).toBeVisible();
+		await page.getByRole('button', { name: 'Create copy' }).click();
+		await expect(page.locator('.ash-pdf-tool-review')).toContainText('Filled fields (1)', { timeout: 30000 });
+		await expect(page.locator('.ash-pdf-tool-review canvas')).toBeVisible();
+		await testInfo.attach('form-preview', { body: await page.screenshot(), contentType: 'image/png' });
+		await page.getByRole('button', { name: 'Save copy…' }).click();
+		await expect(page.locator('.ash-pdf-tools-status')).toContainText('Saved');
+		expect((await page.evaluate(() => window.aspdfTest.saved())).changed).toBe(false);
+		await page.evaluate(() => window.aspdfTest.open(false, 'review-copy.pdf'));
+		await page.getByRole('button', { name: 'PDF tools', exact: true }).click();
+		await tab.click();
+		await expect(name).toHaveValue('Ash 2026');
+	});
+
+	test('PDF tools installed release navigates changes across comparison batches in both directions', async ({ page }) => {
+		await openPdfTools(page, pdf(41));
+		const revision = pdf(41, undefined, 'BT /F1 18 Tf 30 220 Td (aspdf revised review) Tj ET', [], false, '300 400', { markerPage: 41 });
+		await page.evaluate(bytes => window.aspdfTest.revision(bytes), [...revision]);
+		await page.getByRole('tab', { name: 'Compare', exact: true }).click();
+		const panel = page.locator('.ash-pdf-tool-compare');
+		await panel.getByRole('button', { name: 'Choose a PDF to compare' }).click();
+		await expect(panel.getByRole('status')).toContainText('41 changed', { timeout: 60_000 });
+		const next = panel.getByRole('button', { name: 'Next change' });
+		const previous = panel.getByRole('button', { name: 'Previous change' });
+		const counter = panel.locator('.ash-pdf-compare-navigation .ash-pdf-tool-counter');
+		await expect(previous).toBeDisabled();
+		for (let i = 1; i < 41; i++) { await next.click(); }
+		await expect(counter).toHaveText('41 / 41', { timeout: 60_000 });
+		await expect(next).toBeDisabled();
+		await expect(panel.locator('.ash-pdf-compare-edits')).toContainText('Unique marker');
+		await expect(panel.locator('.ash-pdf-tool-regions > span')).toHaveCount(2);
+		await previous.click();
+		await expect(counter).toHaveText('40 / 41');
+		await expect(panel.locator('.ash-pdf-compare-pages')).toContainText('revision.pdf · Page 40');
+		await expect(panel.locator('.ash-pdf-compare-edits')).toContainText('revised');
+		await expect(panel.locator('.ash-pdf-tool-regions > span').first()).toBeVisible();
+		await next.click();
+		await expect(counter).toHaveText('41 / 41');
+		await expect(panel.locator('.ash-pdf-compare-pages')).toContainText('revision.pdf · Page 41');
+		await expect(panel.locator('.ash-pdf-compare-edits')).toContainText('Page size changed');
+	});
+
+	test('PDF tools installed release preserves choices, radio and checkbox states and multiline text', async ({ page }, testInfo) => {
+		await openPdfTools(page, pdf(2, undefined, undefined, [], false, '300 400', { form: 'controls' }));
+		const tab = page.getByRole('tab', { name: 'Fill form' });
+		await tab.click();
+		const panel = page.locator('.ash-pdf-tool-form');
+		const consent = panel.getByRole('checkbox', { name: 'Consent' });
+		const city = panel.getByRole('combobox', { name: 'City' });
+		const method = panel.getByRole('combobox', { name: 'Method' });
+		const notes = panel.getByRole('textbox', { name: 'Notes' });
+		await expect(city).toContainText('London', { timeout: 30_000 });
+		await expect(method).toContainText('Email');
+		await consent.check();
+		await city.click();
+		await page.getByRole('option', { name: 'Berlin' }).click();
+		await method.click();
+		await page.keyboard.press('End');
+		await page.keyboard.press('Enter');
+		await expect(method).toContainText('Phone');
+		await notes.fill('First line\nAsh \u6587\u6863');
+		await expect(panel.getByRole('status')).toHaveText('4 fields changed');
+		await panel.getByRole('button', { name: 'Create copy' }).click();
+		const review = page.locator('.ash-pdf-tool-review');
+		await expect(review).toContainText('Filled fields (4)', { timeout: 30_000 });
+		await expect(review.locator('.ash-pdf-tool-counter')).toHaveText('2 / 2');
+		await expect(review.locator('canvas')).toBeVisible();
+		await testInfo.attach('form-controls', { body: await page.screenshot(), contentType: 'image/png' });
+		await review.getByRole('button', { name: 'Save copy…' }).click();
+		await expect(page.locator('.ash-pdf-tools-status')).toContainText('Saved');
+		expect((await page.evaluate(() => window.aspdfTest.saved())).changed).toBe(false);
+		await page.evaluate(() => window.aspdfTest.open(false, 'review-copy.pdf'));
+		await page.getByRole('button', { name: 'PDF tools', exact: true }).click();
+		await tab.click();
+		await expect(consent).toBeChecked({ timeout: 30_000 });
+		await expect(city).toContainText('Berlin');
+		await expect(method).toContainText('Phone');
+		await expect(notes).toHaveValue('First line\nAsh \u6587\u6863');
+	});
+
+	test('PDF tools installed release keeps field drafts and saved values across form batches', async ({ page }) => {
+		await openPdfTools(page, pdf(100, undefined, undefined, [], false, '300 400', { form: 'allPages' }));
+		const tab = page.getByRole('tab', { name: 'Fill form' });
+		await tab.click();
+		const panel = page.locator('.ash-pdf-tool-form');
+		const name = panel.getByRole('textbox', { name: 'Name', exact: true });
+		const last = panel.getByRole('textbox', { name: 'Page 100', exact: true });
+		const next = panel.getByRole('button', { name: 'Next fields' });
+		const previous = panel.getByRole('button', { name: 'Previous fields' });
+		await expect(panel).toContainText('Fields 1–100 of 101', { timeout: 30_000 });
+		await expect(previous).toBeDisabled();
+		await name.fill('First part');
+		await next.click();
+		await expect(panel).toContainText('Fields 101–101 of 101', { timeout: 30_000 });
+		await expect(panel).toContainText('Original · Page 100');
+		await expect(next).toBeDisabled();
+		await last.fill('Last part');
+		await previous.click();
+		await expect(name).toHaveValue('First part');
+		await expect(panel.getByRole('status')).toHaveText('2 fields changed');
+		await panel.getByRole('button', { name: 'Create copy' }).click();
+		await expect(page.locator('.ash-pdf-tool-review')).toContainText('Filled fields (2)', { timeout: 30_000 });
+		await page.getByRole('button', { name: 'Save copy…' }).click();
+		await expect(page.locator('.ash-pdf-tools-status')).toContainText('Saved');
+		expect((await page.evaluate(() => window.aspdfTest.saved())).changed).toBe(false);
+		await page.evaluate(() => window.aspdfTest.open(false, 'review-copy.pdf'));
+		await page.getByRole('button', { name: 'PDF tools', exact: true }).click();
+		await tab.click();
+		await expect(name).toHaveValue('First part', { timeout: 30_000 });
+		await next.click();
+		await expect(last).toHaveValue('Last part', { timeout: 30_000 });
+	});
+
+	test('PDF tools installed release keeps signed fields read-only in the localized narrow reader', async ({ page }, testInfo) => {
+		const bytes = pdf(2, undefined, undefined, [], false, '300 400', { form: true, signed: true });
+		const messages: Record<string, string> = JSON.parse(readFileSync('extensions/pdf-preview/browser/l10n/zh-CN/reader.json', 'utf8')).ash;
+		const label = (key: string) => messages['sessions.pdfPreview.tools.' + key]!;
+		await page.setViewportSize({ width: 440, height: 760 });
+		await page.route('**/__aspdf_bytes', route => route.fulfill({ body: bytes, contentType: 'application/pdf' }));
+		await page.goto('/pdfPreview.html?regions=2&tools&locale=zh-CN');
+		await page.waitForFunction(() => !!window.aspdfTest);
+		await page.evaluate(() => window.aspdfTest.open());
+		await page.getByRole('button', { name: label('title'), exact: true }).click();
+		for (const key of ['organize', 'compare', 'ocr']) {
+			await expect(page.getByRole('tab', { name: label(key), exact: true })).toBeVisible();
+		}
+		await page.getByRole('tab', { name: label('form') }).click();
+		const panel = page.locator('.ash-pdf-tool-form');
+		await expect(panel).toContainText(label('restricted'), { timeout: 30_000 });
+		await expect(panel).toContainText('Initial');
+		await expect(panel).toContainText(label('signature'));
+		await expect(panel.getByRole('textbox')).toHaveCount(0);
+		await expect(panel.getByRole('button', { name: label('create') })).toBeDisabled();
+		await expect(panel.getByRole('button', { name: label('create') })).toBeInViewport();
+		await testInfo.attach('protected-form-zh', { body: await page.screenshot(), contentType: 'image/png' });
+		expect(await page.evaluate(() => window.aspdfTest.dirty())).toBe(false);
+	});
+
+	test('PDF tools installed release creates a searchable bilingual scan and finds and copies the new layer', async ({ page, context }, testInfo) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		const bytes = readFileSync(process.env.ASH_TEST_PDF_SCAN!);
+		await openPdfTools(page, bytes);
+		await page.getByRole('tab', { name: 'Searchable PDF' }).click();
+		await page.getByRole('button', { name: 'Create copy' }).click();
+		const review = page.locator('.ash-pdf-tool-review');
+		await expect(review).toContainText('Recognized pages (1)', { timeout: 60000 });
+		await expect(review).toContainText('Page 2 unchanged');
+		await expect(review.locator('canvas')).toBeVisible();
+		await testInfo.attach('ocr-preview', { body: await page.screenshot(), contentType: 'image/png' });
+		await page.getByRole('button', { name: 'Save copy…' }).click();
+		await expect(page.locator('.ash-pdf-tools-status')).toContainText('Saved');
+		expect((await page.evaluate(() => window.aspdfTest.saved())).changed).toBe(false);
+		await page.evaluate(() => window.aspdfTest.open(false, 'review-copy.pdf'));
+		await page.getByRole('button', { name: 'Find in PDF' }).click();
+		const find = page.getByRole('search', { name: 'Find in PDF' });
+		for (const query of ['English Report 2026', '\u4e2d\u6587\u6d4b\u8bd5']) {
+			await find.getByRole('textbox').fill(query);
+			await expect(find.getByRole('status')).toHaveText('1 of 1 · page 2 may need OCR');
+			await expect(page.locator('.ash-pdf-find-matches .current').first()).toBeInViewport();
+		}
+		await page.keyboard.press('Escape');
+		const layer = page.locator('.ash-sessions-pdf-text-content:not([inert])').filter({ hasText: '2026' });
+		await layer.evaluate(element => element.ownerDocument.getSelection()!.selectAllChildren(element));
+		await page.getByRole('toolbar', { name: 'PDF selection actions' }).getByRole('button', { name: 'Copy', exact: true }).click();
+		const clipboard = () => page.evaluate(() => navigator.clipboard.readText());
+		await expect.poll(clipboard).toContain('English Report 2026');
+		await expect.poll(clipboard).toContain('\u4e2d\u6587\u6d4b\u8bd5');
+	});
+});
+
+test('PDF tools drag a selection, copy on Alt-drag and reset without editing the original', async ({ page }) => {
+	await openPdfTools(page, pdf(5), true);
+	const panel = page.locator('.ash-pdf-tool-organize');
+	const items = panel.getByRole('option');
+	const buttons = (name: string) => panel.getByRole('button', { name, exact: true });
+	const drag = async (from: number, to: number) => {
+		const a = (await items.nth(from).boundingBox())!;
+		const b = (await items.nth(to).boundingBox())!;
+		await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2);
+		await page.mouse.down();
+		await page.mouse.move(b.x + b.width / 2, b.y + b.height * (from < to ? 0.85 : 0.15), { steps: 12 });
+		await page.mouse.up();
+	};
+	await items.first().click();
+	await items.nth(1).click({ modifiers: ['Shift'] });
+	await drag(0, 3);
+	await expect(items.nth(0)).toContainText('Page 3');
+	await expect(items.nth(2)).toContainText('Page 1');
+	await expect(items.nth(3)).toContainText('Page 2');
+	await expect(panel.getByRole('status')).toContainText('2 selected · 5 pages');
+	await page.keyboard.down('Alt');
+	try { await drag(2, 0); } finally { await page.keyboard.up('Alt'); }
+	await expect(items.first()).toContainText('Page 1');
+	await expect(panel.getByRole('status')).toContainText('2 selected · 7 pages');
+	await buttons('Undo').click();
+	await expect(items.first()).toContainText('Page 3');
+	await buttons('Reset plan').click();
+	await expect(buttons('Undo')).toBeDisabled();
+	await expect(buttons('Redo')).toBeDisabled();
+	await expect(items.first()).toContainText('Page 1');
+	expect(await page.evaluate(() => window.aspdfTest.dirty())).toBe(false);
+});
+
+test('PDF tools reject a copy if reopened bytes or page count differ from the verified export', async ({ page }) => {
+	const payload = pdf(2);
+	const digest = createHash('sha256').update(payload).digest('hex');
+	let results = 0;
+	let releases = 0;
+	await page.route('**/__aspdf_rpc', async route => {
+		const { id, method, params } = route.request().postDataJSON();
+		if (method === 'pdf/process') {
+			results++;
+			return route.fulfill({
+				json: {
+					id, result: {
+						kind: 'copy', documentId: 'inconsistent', bytes: payload.length,
+						sha256: results === 1 ? '0'.repeat(64) : digest, pageCount: results === 1 ? 2 : 3,
+						verification: { warnings: [], ocrPages: [], skippedPages: [], filledFields: [], skippedFields: [] }
+					}
+				}
+			});
+		}
+		if (params.documentId === 'inconsistent') {
+			if (method === 'pdf/read') { return route.fulfill({ json: { id, result: { dataBase64: payload.toString('base64'), eof: true } } }); }
+			if (method === 'pdf/close') { releases++; return route.fulfill({ json: { id, result: null } }); }
+		}
+		return route.fallback();
+	});
+	await openPdfTools(page, pdf(2));
+	for (let count = 1; count <= 2; count++) {
+		await page.getByRole('button', { name: 'Create copy' }).click();
+		await expect.poll(() => releases).toBe(count);
+		await expect(page.locator('.ash-pdf-tools-status')).toContainText('unexpected result');
+		await expect(page.locator('.ash-pdf-tool-review')).toBeHidden();
+	}
+	expect(await page.evaluate(() => window.aspdfTest.dirty())).toBe(false);
+});
+
+async function createPreparedCopy(page: Page, confirmation: string) {
+	const review = page.locator('.ash-pdf-tool-review');
+	await page.getByRole('button', { name: 'Create copy', exact: true }).click();
+	const outcome = review.or(page.locator('.ash-pdf-tools-status.error'));
+	await expect(outcome).toBeVisible({ timeout: 45_000 });
+	await expect(outcome).toContainText(confirmation);
+	await expect(review.locator('canvas')).toBeVisible();
+	return review;
+}
+
+async function savePreparedCopy(page: Page) {
+	await page.getByRole('button', { name: 'Save copy…' }).click();
+	await expect(page.locator('.ash-pdf-tools-status')).toContainText('Saved review-copy.pdf');
+	expect(await page.evaluate(() => window.aspdfTest.saved())).toEqual({ changed: false, pdf: true });
+	const bytes = Buffer.from(await page.evaluate(() => window.aspdfTest.copyBytes()));
+	expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
+	await page.evaluate(() => window.aspdfTest.open(false, 'review-copy.pdf'));
+	return bytes;
+}
+
+async function dragArea(page: Page, x: number, y: number, width: number, height: number, cancel = false) {
+	const sheet = page.locator('.ash-pdf-tool-sheet.can-draw:visible');
+	await expect(sheet).toBeVisible();
+	const rect = (await sheet.boundingBox())!;
+	await page.mouse.move(rect.x + rect.width * x, rect.y + rect.height * y);
+	await page.mouse.down();
+	await page.mouse.move(rect.x + rect.width * (x + width), rect.y + rect.height * (y + height), { steps: 6 });
+	if (cancel) { await page.keyboard.press('Escape'); }
+	await page.mouse.up();
+}
+
+test.describe('PDF preparation with the installed extension', () => {
+	test.skip(!readerFixture, 'Requires the installed Ash PDF reader fixture');
+	test.setTimeout(150000);
+
+	test('PDF tools installed release prepares a verified smaller scan and reports a missed target', async ({ page }, testInfo) => {
+		const input = readFileSync(process.env.ASH_TEST_PDF_SCAN!);
+		await openPdfTools(page, input, true);
+		await page.getByRole('tab', { name: 'Compress', exact: true }).click();
+		await expect(page.getByRole('textbox', { name: 'Source page' })).toHaveValue('1');
+		const target = page.getByRole('textbox', { name: 'Target size' });
+		const lossy = page.getByRole('checkbox', { name: 'Allow lower image quality' });
+		await expect(lossy).not.toBeChecked();
+		await target.fill('65');
+		await expect(page.getByRole('button', { name: 'Create copy' })).toBeDisabled();
+		await target.fill('0.001');
+		await createPreparedCopy(page, 'Target missed');
+		await page.getByRole('button', { name: 'Back', exact: true }).click();
+		await target.fill('0.024');
+		await lossy.check();
+		const review = await createPreparedCopy(page, 'Target met');
+		await expect(review).toContainText('Image quality was reduced');
+		await expect(review.locator('.ash-pdf-tool-counter')).toHaveText('1 / 2');
+		await expect(review.locator('canvas')).toBeVisible();
+		await review.getByRole('button', { name: 'Zoom to 2×' }).click();
+		await expect.poll(() => review.locator('canvas').evaluate((node: HTMLCanvasElement) => Math.max(node.width, node.height))).toBe(2048);
+		await review.getByRole('button', { name: 'Fit page' }).click();
+		await testInfo.attach('compress-review', { body: await page.screenshot(), contentType: 'image/png' });
+		const copy = await savePreparedCopy(page);
+		expect(copy.length).toBeLessThanOrEqual(Math.floor(0.024 * 1024 * 1024));
+		expect(copy.length).toBeLessThan(input.length);
+	});
+
+	test('PDF tools installed release prepares a sampled batch crop and preserves unselected pages', async ({ page }, testInfo) => {
+		await openPdfTools(page, pdf(16));
+		await page.getByRole('tab', { name: 'Crop', exact: true }).click();
+		const panel = page.locator('.ash-pdf-tool-crop');
+		const range = panel.getByRole('textbox', { name: 'Pages to crop' });
+		const create = panel.getByRole('button', { name: 'Create copy' });
+		await range.fill('17');
+		await expect(create).toBeDisabled();
+		await range.fill('2-16');
+		await expect(panel.getByRole('textbox', { name: 'Source page' })).toHaveValue('2');
+		await panel.getByRole('checkbox', { name: 'Detect margins on each page' }).uncheck();
+		await panel.getByRole('button', { name: 'Compare margins' }).click();
+		await expect(panel).toContainText('Showing 12 of 15 pages overlaid', { timeout: 15000 });
+		await expect(panel.locator('.ash-pdf-page-overlap')).toBeVisible();
+		await dragArea(page, 0.1, 0.1, 0.75, 0.7);
+		const value = (name: string) => panel.getByRole('textbox', { name, exact: true });
+		expect(Number(await value('Width (%)').inputValue())).toBeCloseTo(75, 0);
+		await value('Width (%)').fill('97');
+		await expect(create).toBeDisabled();
+		await expect(value('Width (%)')).toHaveAttribute('aria-invalid', 'true');
+		await dragArea(page, 0.1, 0.1, 0.8, 0.7);
+		await expect(value('Width (%)')).toHaveAttribute('aria-invalid', 'false');
+		await expect(create).toBeEnabled();
+		for (const [name, text] of Object.entries({ 'Left (%)': '10', 'Top (%)': '10', 'Width (%)': '80', 'Height (%)': '70' })) { await value(name).fill(text); }
+		await testInfo.attach('manual-crop', { body: await page.screenshot(), contentType: 'image/png' });
+		await panel.getByRole('button', { name: 'Previous page' }).click();
+		await expect(panel).toContainText('outside the selection');
+		await expect(panel.locator('.ash-pdf-page-overlap')).toHaveCount(0);
+		const review = await createPreparedCopy(page, 'Cropped 15 of 15 selected pages');
+		await expect(review).toContainText('Hidden content can be recovered');
+		await expect(review.locator('.ash-pdf-tool-counter')).toHaveText('2 / 16');
+		const copy = await savePreparedCopy(page);
+		const boxes = [...copy.toString('latin1').matchAll(/\/CropBox\s*\[([^\]]+)\]/g)];
+		expect(boxes).toHaveLength(15);
+		for (const box of boxes) {
+			const values = box[1].trim().split(/\s+/).map(Number);
+			expect(values).toHaveLength(4);
+			[30, 80, 270, 360].forEach((value, i) => expect(values[i]).toBeCloseTo(value, 3));
+		}
+		const sizes = await page.evaluate(() => window.aspdfTest.pageSizes());
+		expect(sizes).toHaveLength(16);
+		expect(sizes[0]).toEqual([300, 400]);
+		for (const [width, height] of sizes.slice(1)) {
+			expect(width).toBeCloseTo(240, 3);
+			expect(height).toBeCloseTo(280, 3);
+		}
+	});
+
+	test('PDF tools installed release prepares a public copy using native search and manual masks', async ({ page }, testInfo) => {
+		const operations: Record<string, unknown>[] = [];
+		page.on('request', request => {
+			if (request.url().endsWith('/__aspdf_rpc') && request.postDataJSON().method === 'pdf/process') { operations.push(request.postDataJSON().params.operation); }
+		});
+		await openPdfTools(page, sharingPdf());
+		await page.getByRole('tab', { name: 'Redact', exact: true }).click();
+		const panel = page.locator('.ash-pdf-tool-redact');
+		const control = (name: string) => panel.getByRole('button', { name, exact: true });
+		await expect(control('Create copy')).toBeDisabled();
+		await dragArea(page, 0.25, 0.2, 0.45, 0.12, true);
+		await expect(control('Create copy')).toBeDisabled();
+		const query = panel.getByRole('textbox', { name: 'Find text to mark' });
+		await query.fill('reviewtoken');
+		await query.press('Enter');
+		await expect(panel).toContainText('Found 3 text matches');
+		await expect(query).toHaveValue('');
+		await expect(panel.locator('.ash-pdf-tool-regions > span')).toHaveCount(1);
+		await testInfo.attach('search-masks', { body: await page.screenshot(), contentType: 'image/png' });
+		await control('Next area').click();
+		await expect(panel).toContainText('Area 2 of 3');
+		await dragArea(page, 0.7, 0.25, 0.2, 0.1);
+		await expect(panel).toContainText('Area 4 of 4');
+		await control('Undo').click();
+		await expect(panel).toContainText('Area 2 of 3');
+		await control('Redo').click();
+		await control('Remove mark').click();
+		await expect(panel).toContainText('Area 3 of 3');
+		await control('Mark whole page').click();
+		await expect(panel).toContainText('Area 4 of 4');
+		await testInfo.attach('redaction-plan', { body: await page.screenshot(), contentType: 'image/png' });
+		const review = await createPreparedCopy(page, 'Removed 4 areas on 3 pages');
+		expect(operations).toHaveLength(1);
+		expect(JSON.stringify(operations)).not.toMatch(/reviewtoken|public notice/i);
+		await expect.poll(() => review.locator('canvas').evaluate((element: HTMLCanvasElement) => {
+			return [...element.getContext('2d')!.getImageData(element.width * 0.24, element.height * 0.435, 1, 1).data];
+		})).toEqual([0, 0, 0, 255]);
+		await testInfo.attach('redaction-review', { body: await page.screenshot(), contentType: 'image/png' });
+		await review.getByRole('button', { name: 'Review page 3' }).click();
+		await expect(review.locator('.ash-pdf-tool-counter')).toHaveText('3 / 3');
+		const copy = await savePreparedCopy(page);
+		expect(copy.toString('latin1')).not.toMatch(/REVIEWTOKEN|CONFIDENTIALFILE|SENSITIVEXMP|INTERNALNOTE|INTERNALLINK|\/Font\b|\/Prev\b/);
+		await page.getByRole('button', { name: 'Find in PDF' }).click();
+		const find = page.getByRole('search', { name: 'Find in PDF' });
+		await find.getByRole('textbox').fill('REVIEWTOKEN');
+		await expect(find.getByRole('status')).toContainText('No matches');
+	});
+
+	test('PDF tools installed release masks the same text across four rotated crops without erasing a nearby rule', async ({ page }, testInfo) => {
+		// The blue rule is four points below the baseline on each source page.
+		const stream = 'BT /F1 18 Tf 38 230 Td (REMOVE) Tj ET 0 0 1 rg 38 224 76 2 re f';
+		await openPdfTools(page, pdf(4, undefined, stream, [], false, '300 400', { rotatedCrops: true }));
+		await page.getByRole('tab', { name: 'Redact', exact: true }).click();
+		const query = page.getByRole('textbox', { name: 'Find text to mark' });
+		await query.fill('REMOVE');
+		await query.press('Enter');
+		await expect(page.locator('.ash-pdf-tool-redact')).toContainText('Found 4 text matches');
+		const review = await createPreparedCopy(page, 'Removed 4 areas on 4 pages');
+		for (let n = 0; n < 4; n++) {
+			await review.getByRole('button', { name: `Review page ${n + 1}`, exact: true }).click();
+			await expect(review.locator('canvas')).toBeVisible();
+			const samples = await review.locator('canvas').evaluate((canvas: HTMLCanvasElement, turns) => {
+				function read(x: number, y: number) {
+					let u = (x - 10) / 280;
+					let v = (380 - y) / 360;
+					for (let i = 0; i < turns; i++) { [u, v] = [1 - v, u]; }
+					return [...canvas.getContext('2d')!.getImageData(Math.floor(u * canvas.width), Math.floor(v * canvas.height), 1, 1).data];
+				}
+				return [read(42, 231), read(76, 238), read(109, 242), read(70, 225), read(75, 260)];
+			}, n);
+			const black = [0, 0, 0, 255];
+			expect(samples, `Page rotated ${n * 90} degrees`).toEqual([black, black, black, [0, 0, 255, 255], [255, 255, 255, 255]]);
+			if (n === 1) { await testInfo.attach('redact-rotated', { body: await page.screenshot(), contentType: 'image/png' }); }
+		}
+		const saved = await savePreparedCopy(page);
+		expect(saved.toString('latin1')).not.toMatch(/REMOVE|\/Font\b|\/Rotate\b/);
+		const sizes = await page.evaluate(() => window.aspdfTest.pageSizes());
+		expect(sizes).toEqual([[280, 360], [360, 280], [280, 360], [360, 280]]);
+	});
+
+	test('PDF tools installed release prepares selective cleanup while preserving the visible text', async ({ page }, testInfo) => {
+		await openPdfTools(page, sharingPdf());
+		await page.getByRole('tab', { name: 'Clean up' }).click();
+		const panel = page.locator('.ash-pdf-tool-sanitize');
+		await expect(panel.getByRole('button', { name: 'Create copy' })).toBeEnabled({ timeout: 30000 });
+		await expect(panel.getByRole('checkbox', { name: 'Embedded files' })).toBeChecked();
+		await panel.getByRole('checkbox', { name: 'Links', exact: true }).check();
+		await expect(panel.getByRole('checkbox', { name: 'All annotations' })).not.toBeChecked();
+		await testInfo.attach('cleanup-plan', { body: await page.screenshot(), contentType: 'image/png' });
+		const review = await createPreparedCopy(page, 'Structures before and after cleanup');
+		await expect(review.locator('.ash-pdf-cleanup-row').filter({ hasText: 'All annotations' })).toContainText('2 → 1');
+		const saved = (await savePreparedCopy(page)).toString('latin1');
+		expect(saved).not.toMatch(/CONFIDENTIALFILE|SENSITIVEXMP|INTERNALLINK|\/OpenAction/);
+		expect(saved).toContain('INTERNALNOTE');
+		await expect(page.locator('.ash-sessions-pdf-text-content:not([inert])').filter({ hasText: 'REVIEWTOKEN' }).first()).toBeAttached();
+	});
+});
+
+test('PDF tools follow the visible reader page across prefetch and reopening without moving redactions', async ({ page }) => {
+	await openPdfTools(page, pdf(105));
+	const source = page.getByRole('textbox', { name: 'Source page', exact: true });
+	const reader = page.getByRole('textbox', { name: 'Page number', exact: true });
+	const marks = page.locator('.ash-pdf-tool-redact .ash-pdf-tool-regions > span');
+	await expect(page.locator('.ash-pdf-tool-organize').getByRole('option', { selected: true })).toContainText('Page 1 ·');
+	await page.getByRole('tab', { name: 'Redact', exact: true }).click();
+	await expect(source).toHaveValue('1');
+	await page.getByRole('button', { name: 'Mark whole page' }).click();
+	await expect(marks).toHaveCount(1);
+	await page.getByRole('button', { name: 'Close PDF tools' }).click();
+	await reader.fill('37');
+	await reader.press('Enter');
+	await expect(page.locator('.ash-sessions-pdf-status')).toHaveText('Page 37 of 105');
+	await page.getByRole('button', { name: 'PDF tools', exact: true }).click();
+	await expect(source).toHaveValue('37');
+	await expect(marks).toHaveCount(0);
+	await page.getByRole('button', { name: 'Previous area' }).click();
+	await expect(source).toHaveValue('1');
+	await expect(marks).toHaveCount(1);
+	await page.getByRole('tab', { name: 'Crop', exact: true }).click();
+	await expect(source).toHaveValue('37');
+	await page.getByRole('tab', { name: 'Searchable PDF' }).click();
+	await expect(page.getByRole('textbox', { name: 'Pages to recognize' })).toHaveValue('37');
+});
+
+test('PDF preparation stays hidden on legacy servers and remains accessible in a narrow reader', async ({ page }, testInfo) => {
+	await page.setViewportSize({ width: 420, height: 820 });
+	for (const legacy of [true, false]) {
+		await page.goto('/pdfPreview.html?regions=2&tools' + (legacy ? '&legacyTools' : '&noSearch'));
+		await page.waitForFunction(() => !!window.aspdfTest);
+		await page.evaluate(() => window.aspdfTest.open());
+		await page.getByRole('button', { name: 'PDF tools', exact: true }).click();
+		const header = page.locator('.ash-pdf-tools-header');
+		await expect(header).toBeVisible();
+		await expect(header.getByRole('tab', { name: 'Organize pages' })).toBeInViewport();
+		await expect(header.getByRole('button', { name: 'Close PDF tools' })).toBeInViewport();
+		if (legacy) {
+			await expect(header.locator('[id$="-redact-tab"]')).toHaveCount(0);
+			continue;
+		}
+		await header.getByRole('button', { name: 'More Tabs' }).click();
+		await page.getByRole('menuitem', { name: 'Redact', exact: true }).click();
+		const panel = page.locator('.ash-pdf-tool-redact');
+		await expect(header.getByRole('tab', { name: 'Redact', exact: true })).toBeInViewport();
+		await expect(panel.getByRole('textbox', { name: 'Find text to mark' })).toHaveCount(0);
+		await page.evaluate(() => window.aspdfTest.colorTheme('hcDark'));
+		await panel.locator('summary').press('Enter');
+		const width = panel.getByRole('textbox', { name: 'Width (%)' });
+		await width.fill('100');
+		await expect(panel.getByText(/area must fit inside the page/)).toBeVisible();
+		await expect(panel.getByRole('button', { name: 'Mark area', exact: true })).toBeDisabled();
+		await width.fill('55');
+		await expect(panel.getByText(/area must fit inside the page/)).toBeHidden();
+		await panel.getByRole('button', { name: 'Mark area', exact: true }).press('Enter');
+		await expect(panel.getByRole('button', { name: 'Create copy' })).toBeEnabled();
+		await expect(panel.getByRole('button', { name: 'Create copy' })).toBeInViewport();
+		await expect(panel.locator('.selected-area')).toBeVisible();
+		const view = (await panel.locator('.ash-pdf-tool-preview').boundingBox())!;
+		const sheet = (await panel.locator('.ash-pdf-tool-sheet').boundingBox())!;
+		expect(Math.abs((view.x + view.width / 2) - (sheet.x + sheet.width / 2))).toBeLessThan(1);
+		await expect(panel.getByRole('button', { name: 'Zoom to 2×' })).toBeInViewport();
+		await testInfo.attach('redact-narrow', { body: await page.screenshot(), contentType: 'image/png' });
+		await panel.getByRole('button', { name: 'Zoom to 2×' }).click();
+		await expect.poll(() => panel.locator('.ash-pdf-tool-preview').evaluate(view => view.scrollHeight > view.clientHeight)).toBeTruthy();
+		await panel.getByRole('button', { name: 'Fit page' }).click();
+		expect(await page.locator('.ash-pdf-tools').evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+	}
+});
+
+test('PDF preparation rejects an incomplete search as a unit and never sends a search term to the package', async ({ page }) => {
+	const source = pdf(35);
+	let bad = true;
+	let requests = 0;
+	const submitted: unknown[] = [];
+	await page.route('**/__aspdf_rpc', async route => {
+		const request = route.request().postDataJSON();
+		if (request.method === 'pdf/search') {
+			requests++;
+			const reply = await fixtureRequest(request);
+			if (bad && requests > 1) {
+				const result = reply.result as { truncatedPages: number[]; };
+				result.truncatedPages = [35];
+			}
+			return route.fulfill({ json: { ...reply, id: request.id } });
+		}
+		if (request.method === 'pdf/process') {
+			submitted.push(request.params.operation);
+			return route.fulfill({ json: { id: request.id, result: { kind: 'unavailable' } } });
+		}
+		return route.fallback();
+	});
+	await openPdfTools(page, source);
+	await page.getByRole('tab', { name: 'Redact', exact: true }).click();
+	const panel = page.locator('.ash-pdf-tool-redact');
+	const query = panel.getByRole('textbox', { name: 'Find text to mark' });
+	const create = panel.getByRole('button', { name: 'Create copy' });
+	await query.fill('native review');
+	await query.press('Enter');
+	await expect(page.locator('.ash-pdf-tools-status.error')).toContainText('No search marks were added');
+	expect(requests).toBeGreaterThan(1);
+	await expect(create).toBeDisabled();
+	await expect(panel.locator('.ash-pdf-tool-regions > span')).toHaveCount(0);
+	bad = false;
+	await query.fill('native review');
+	await query.press('Enter');
+	await expect(panel).toContainText('Found 35 text matches');
+	await panel.getByRole('button', { name: 'Undo' }).click();
+	await expect(create).toBeDisabled();
+	await panel.getByRole('button', { name: 'Redo' }).click();
+	await create.click();
+	await expect(page.locator('.ash-pdf-tools-status.error')).toContainText('Ash PDF 0.5.0');
+	expect(submitted).toHaveLength(1);
+	expect(JSON.stringify(submitted)).not.toContain('native review');
+	await page.evaluate(() => window.aspdfTest.externalWrite());
+	await create.click();
+	await expect(page.locator('.ash-pdf-tools-status.error')).toContainText('changed');
+	expect(submitted).toHaveLength(1);
+});
+
+test('PDF Find locates a rotated match on unmounted page 999, tracks zoom and releases highlights', async ({ page }, testInfo) => {
+	const bytes = pdf(1000, undefined, undefined, [], false, '300 400', { markerPage: 999 });
+	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: bytes, contentType: 'application/pdf' }));
+	const queried: number[] = [];
+	const painted: number[] = [];
+	page.on('request', request => {
+		if (!request.url().endsWith('/__aspdf_rpc')) { return; }
+		const { method, params } = request.postDataJSON();
+		if (method === 'pdf/search') { queried.push(params.search.cursor.page); }
+		if (method === 'pdf/page' || method === 'pdf/renderPage') { painted.push(params.page); }
+	});
+	await page.goto('/pdfPreview.html?regions=2');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open());
+	const viewer = page.locator('.ash-sessions-pdf-preview');
+	const stage = viewer.locator('.ash-sessions-pdf-stage[data-page-number="999"]');
+	await expect(stage).toHaveCount(0);
+	await viewer.locator('.ash-sessions-pdf-page:visible').first().focus();
+	await page.keyboard.press('Control+f');
+	const find = viewer.getByRole('search', { name: 'Find in PDF' });
+	const input = find.getByRole('textbox');
+	await expect(input).toBeFocused();
+	await input.fill('unique marker');
+	await expect(find.getByRole('status')).toHaveText('1 of 1');
+	await expect(viewer.locator('.ash-sessions-pdf-status')).toHaveText('Page 999 of 1000');
+	expect(queried).toHaveLength(32);
+	expect(queried[31]).toBe(993);
+	expect(painted.some(n => n > 20 && n < 980)).toBe(false);
+	const current = stage.locator('.ash-pdf-find-matches .current').first();
+	await expect(current).toBeInViewport();
+	const position = () => current.evaluate(element => {
+		const page = element.closest('.ash-sessions-pdf-stage')!.getBoundingClientRect();
+		const rect = element.getBoundingClientRect();
+		return [(rect.left - page.left) / page.width, (rect.top - page.top) / page.height, rect.width / page.width, rect.height / page.height];
+	});
+	const before = await position();
+	expect(before[3]).toBeGreaterThan(before[2]);
+	await input.press('Control+=');
+	await expect.poll(async () => (await position()).every((v, i) => Math.abs(v - before[i]) < 0.002)).toBe(true);
+	for (const scheme of ['dark', 'light', 'hcDark', 'hcLight'] as const) {
+		await page.evaluate(scheme => window.aspdfTest.colorTheme(scheme), scheme);
+		await expect(current).toHaveCSS('pointer-events', 'none');
+		await expect.poll(async () => current.evaluate(element => getComputedStyle(element).outlineStyle)).toBe('solid');
+		// A white focus outline on white PDF paper can pass a computed-style check.
+		const rect = (await current.boundingBox())!;
+		const clip = { x: rect.x - 5, y: rect.y - 5, width: rect.width + 10, height: rect.height + 10 };
+		const painted = await page.screenshot({ clip });
+		const plain = await page.screenshot({ clip, style: '.ash-pdf-find-matches { visibility: hidden !important; }' });
+		expect(painted.equals(plain), scheme + ' should visibly mark the hit').toBe(false);
+		await testInfo.attach('find-' + scheme, { body: await page.screenshot(), contentType: 'image/png' });
+	}
+	await scrollQuicklyToPage(page, 1, 1000);
+	await expect(stage).toHaveCount(0);
+	await input.press('F3');
+	await expect(current).toBeInViewport();
+	await expect(viewer.locator('.ash-sessions-pdf-status')).toHaveText('Page 999 of 1000');
+	expect(queried).toHaveLength(32);
+	await input.press('Escape');
+	await expect(find).toBeHidden();
+	await expect(viewer.locator('.ash-pdf-find-matches')).toHaveCount(0);
+	expect(await page.evaluate(() => window.aspdfTest.dirty())).toBe(false);
+	expect(await page.evaluate(() => window.aspdfTest.errors())).toEqual([]);
+});
+
+test('PDF Find handles whole words, case, invalid patterns, wrapping, localized controls and a narrow pane', async ({ page }) => {
+	await page.goto('/pdfPreview.html?locale=zh-CN&scrollMode=paged');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open());
+	const messages: Record<string, string> = JSON.parse(readFileSync('extensions/pdf-preview/browser/l10n/zh-CN/reader.json', 'utf8')).ash;
+	const label = (key: string, ...values: number[]) => messages['sessions.pdfPreview.' + key]!.replace(/\{(\d+)\}/g, (_, i) => String(values[Number(i)]));
+	await page.getByRole('button', { name: label('find'), exact: true }).click();
+	const box = page.getByRole('search');
+	const input = box.getByRole('textbox');
+	const results = box.getByRole('status');
+	await input.fill('NATIVE');
+	await expect(results).toHaveText(label('findCount', 1, 2));
+	await input.press('Enter');
+	await expect(page.locator('.ash-sessions-pdf-status')).toHaveText(label('page', 2, 2));
+	await input.press('F3');
+	await expect(page.locator('.ash-sessions-pdf-status')).toHaveText(label('page', 1, 2));
+	await input.press('Shift+Enter');
+	await expect(page.locator('.ash-sessions-pdf-status')).toHaveText(label('page', 2, 2));
+	await box.getByRole('button', { name: label('matchCase') }).click();
+	await expect(results).toHaveText(label('findNone'));
+	await input.fill('nat');
+	await expect(results).toHaveText(label('findCount', 2, 2));
+	await box.getByRole('button', { name: label('wholeWord') }).click();
+	await expect(results).toHaveText(label('findNone'));
+	await box.getByRole('button', { name: label('regex') }).click();
+	await input.fill('[');
+	await expect(input).toHaveAttribute('aria-invalid', 'true');
+	await input.fill('nat.ve');
+	await expect(results).toHaveText(label('findCount', 2, 2));
+	await expect(input).toHaveAttribute('aria-invalid', 'false');
+	await page.evaluate(() => window.aspdfTest.resize(320, 560));
+	expect(await box.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true);
+	await box.getByRole('button', { name: label('findClose') }).click();
+	await expect(box).toBeHidden();
+	await expect(page.locator('.ash-sessions-pdf-page:visible')).toBeFocused();
+});
+
+test('PDF Find starts on a later reading page, wraps once and counts in document order', async ({ page }) => {
+	const bytes = pdf(41, undefined, 'BT /F1 12 Tf 10 100 Td (item item item item) Tj ET');
+	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: bytes, contentType: 'application/pdf' }));
+	const queried: number[] = [];
+	page.on('request', request => {
+		if (!request.url().endsWith('/__aspdf_rpc')) { return; }
+		const { method, params } = request.postDataJSON();
+		if (method === 'pdf/search') { queried.push(params.search.cursor.page); }
+	});
+	await page.goto('/pdfPreview.html?scrollMode=paged');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.cite('page=38'));
+	const pageNumber = page.locator('.ash-sessions-pdf-status');
+	await expect(pageNumber).toHaveText('Page 38 of 41');
+	await page.getByRole('button', { name: 'Find in PDF' }).click();
+	const find = page.getByRole('search');
+	const query = find.getByRole('textbox');
+	await query.fill('item');
+	await expect(find.getByRole('status')).toHaveText('149 of 164');
+	expect(queried).toEqual([38, 1, 33]);
+	await expect(pageNumber).toHaveText('Page 38 of 41');
+	await query.press('Shift+Enter');
+	await expect(find.getByRole('status')).toHaveText('148 of 164');
+	await expect(pageNumber).toHaveText('Page 37 of 41');
+	await query.press('Enter');
+	await expect(pageNumber).toHaveText('Page 38 of 41');
+});
+
+test('PDF Find navigates multiple hits on the current page without requesting another raster', async ({ page }) => {
+	await page.goto('/pdfPreview.html?scrollMode=paged');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open());
+	const renders: number[] = [];
+	page.on('request', request => {
+		if (!request.url().endsWith('/__aspdf_rpc')) { return; }
+		const { method, params } = request.postDataJSON();
+		if ((method === 'pdf/page' || method === 'pdf/renderPage') && !params.rasterOnly) { renders.push(params.page); }
+	});
+	await page.getByRole('button', { name: 'Find in PDF' }).click();
+	const find = page.getByRole('search');
+	const query = find.getByRole('textbox');
+	await query.fill('e');
+	await expect(find.getByRole('status')).toHaveText('1 of 6');
+	const current = page.locator('.ash-pdf-find-matches .current');
+	const start = await current.evaluate(element => element.getBoundingClientRect().left);
+	await query.press('Enter');
+	await expect(find.getByRole('status')).toHaveText('2 of 6');
+	await expect.poll(() => current.evaluate(element => element.getBoundingClientRect().left)).toBeGreaterThan(start);
+	await query.press('Shift+F3');
+	await expect(find.getByRole('status')).toHaveText('1 of 6');
+	expect(renders).toEqual([]);
+});
+
+test('PDF Find cancels the in-flight operation and ignores its late reply', async ({ page }) => {
+	await page.goto('/pdfPreview.html?scrollMode=paged');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open());
+	let release!: () => void;
+	const gate = new Promise<void>(resolve => { release = resolve; });
+	let operation = '';
+	let cancelled = '';
+	await page.route('**/__aspdf_rpc', async route => {
+		const request = route.request().postDataJSON();
+		if (request.method === 'pdf/search' && request.params.search.query === 'review') {
+			operation = request.params.operationId;
+			await gate;
+		}
+		if (request.method === 'pdf/cancelRender') { cancelled = request.params.operationId; }
+		await route.fallback();
+	});
+	await page.getByRole('button', { name: 'Find in PDF' }).click();
+	const input = page.getByRole('search').getByRole('textbox');
+	await input.fill('review');
+	try {
+		await expect.poll(() => operation).not.toBe('');
+		await input.fill('no occurrence');
+		await expect.poll(() => cancelled).toBe(operation);
+	} finally { release(); }
+	await expect(page.getByRole('search').getByRole('status')).toHaveText('No matches');
+	await expect(page.locator('.ash-pdf-find-matches')).toHaveCount(0);
+	expect(await page.evaluate(() => window.aspdfTest.errors())).toEqual([]);
+});
+
+test('PDF Find cancelled during a scroll leaves the reader on the chosen page', async ({ page }) => {
+	const bytes = pdf(40, undefined, undefined, [], false, '300 400', { markerPage: 39 });
+	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: bytes, contentType: 'application/pdf' }));
+	await page.goto('/pdfPreview.html?scrollMode=continuous');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open(true));
+	let release!: () => void;
+	const gate = new Promise<void>(resolve => { release = resolve; });
+	let waiting = false;
+	await page.route('**/__aspdf_rpc', async route => {
+		const { method, params } = route.request().postDataJSON();
+		if (method === 'pdf/search' && params.search.cursor.page === 33) {
+			waiting = true;
+			await gate;
+		}
+		await route.fallback();
+	});
+	await page.getByRole('button', { name: 'Find in PDF' }).click();
+	const query = page.getByRole('search').getByRole('textbox');
+	try {
+		await query.fill('unique marker');
+		await expect.poll(() => waiting).toBe(true);
+		await scrollQuicklyToPage(page, 10, 40);
+		await query.press('Escape');
+	} finally { release(); }
+	const chosen = page.locator('[data-page-number="10"] .ash-sessions-pdf-text-content');
+	await expect(chosen).toHaveText('aspdf native review');
+	await expect(chosen).toBeInViewport();
+	await expect(page.locator('.ash-pdf-find-matches')).toHaveCount(0);
+	await expect(page.getByRole('search')).toBeHidden();
+	expect(await page.evaluate(() => window.aspdfTest.errors())).toEqual([]);
+});
+
+test('PDF Find flags a scanned body even if its native header matches', async ({ page }) => {
+	const scan = 'q 300 0 0 350 0 0 cm BI /W 2 /H 2 /BPC 8 /CS /G /F /AHx ID FFF0F0FF> EI Q\nBT /F1 18 Tf 30 365 Td (Report) Tj ET';
+	const body = pdf(2, undefined, scan, [], false, '300 400', { markerPage: 2 });
+	await page.route('**/__aspdf_bytes', route => route.fulfill({ body, contentType: 'application/pdf' }));
+	await page.goto('/pdfPreview.html?scrollMode=paged');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open());
+	await page.getByRole('button', { name: 'Find in PDF' }).click();
+	const find = page.getByRole('search');
+	await find.getByRole('textbox').fill('Report');
+	await expect(find.getByRole('status')).toHaveText('1 of 1 · page 1 may need OCR');
+	await find.getByRole('textbox').fill('missing');
+	await expect(find.getByRole('status')).toHaveText('No matches · page 1 may need OCR');
+	await expect(page.locator('.ash-pdf-find-matches')).toHaveCount(0);
+});
+
+test('PDF Find explains empty scans and degrades on a connection without native search', async ({ page }) => {
+	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(2, undefined, ''), contentType: 'application/pdf' }));
+	await page.goto('/pdfPreview.html?scrollMode=paged');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open());
+	await page.getByRole('button', { name: 'Find in PDF' }).click();
+	await page.getByRole('search').getByRole('textbox').fill('test');
+	await expect(page.getByRole('search').getByRole('status')).toContainText('2 pages may need OCR');
+	await page.evaluate(() => window.aspdfTest.dispose());
+	await page.goto('/pdfPreview.html?noSearch');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open());
+	await expect(page.getByRole('button', { name: 'Find in PDF' })).toBeDisabled();
+	await expect(page.getByRole('button', { name: 'Next page', exact: true })).toBeEnabled();
+});
+
+test('PDF citations verify the saved digest, storage revision and dirty working copy before revealing', async ({ page }) => {
+	const sha = createHash('sha256').update(pdf()).digest('hex');
+	await page.goto('/pdfPreview.html?regions=2');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	const cite = (fragment: string) => page.evaluate(value => window.aspdfTest.cite(value), fragment);
+	const status = page.locator('.ash-sessions-pdf-status');
+	const mark = page.locator('.ash-sessions-pdf-stage[data-page-number="2"] .ash-pdf-find-matches .current');
+	await cite('page=2&sha256=' + sha + '&rect=100000,400000,200000,500000;220000,400000,270000,500000');
+	await expect(status).toHaveText('Page 2 of 2');
+	await expect(mark).toHaveCount(2);
+	await expect(mark.first()).toBeInViewport();
+	expect(await mark.first().evaluate(el => (el as HTMLElement).style.width)).toBe('10%');
+	await cite('page=1&sha256=' + '0'.repeat(64));
+	await expect.poll(() => page.evaluate(() => window.aspdfTest.warnings().join(' '))).toContain('different PDF version');
+	await expect(status).toHaveText('Page 2 of 2');
+	await expect(mark).toHaveCount(0);
+	await cite('page=1');
+	await expect(status).toHaveText('Page 1 of 2');
+	await page.evaluate(() => window.aspdfTest.externalWrite());
+	await cite('page=2&sha256=' + sha);
+	await expect.poll(() => page.evaluate(() => window.aspdfTest.warnings().join(' '))).toContain('PDF file changed');
+	await expect(status).toHaveText('Page 1 of 2');
+	await page.getByRole('button', { name: 'Add note', exact: true }).click();
+	await expect.poll(() => page.evaluate(() => window.aspdfTest.dirty())).toBe(true);
+	await cite('page=2&sha256=' + sha);
+	await expect.poll(() => page.evaluate(() => window.aspdfTest.warnings().join(' '))).toContain('Save or discard');
+	await expect(status).toHaveText('Page 1 of 2');
+	await expect(page.locator('.ash-sessions-pdf-preview')).toHaveCount(1);
+});
+
+test('PDF Find and incoming citations preserve a pending annotation', async ({ page }) => {
+	await page.goto('/pdfPreview.html?scrollMode=paged');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open());
+	const viewer = page.locator('.ash-sessions-pdf-preview');
+	const find = viewer.getByRole('button', { name: 'Find in PDF', exact: true });
+	await find.click();
+	await viewer.getByRole('search').getByRole('textbox').fill('review');
+	await viewer.getByRole('button', { name: 'Add text box', exact: true }).click();
+	await expect(viewer.getByRole('search')).toBeHidden();
+	await viewer.locator('.ash-sessions-pdf-stage').click();
+	const draft = viewer.getByRole('textbox', { name: 'Text box', exact: true });
+	await draft.fill('Uncommitted edit');
+	await expect(find).toBeDisabled();
+	await page.evaluate(() => window.aspdfTest.cite('page=2'));
+	await expect.poll(() => page.evaluate(() => window.aspdfTest.warnings().join(' '))).toContain('current annotation');
+	await expect(draft).toHaveValue('Uncommitted edit');
+	await expect(viewer.locator('.ash-sessions-pdf-status')).toHaveText('Page 1 of 2');
+	await draft.press('Escape');
+	await expect(find).toBeEnabled();
+	await find.click();
+	await expect(viewer.getByRole('search').getByRole('status')).toHaveText('1 of 2');
+});
+
+test('PDF signed files keep navigation and search while withholding editing actions', async ({ page }) => {
+	const bytes = pdf(2, undefined, undefined, [], false, '300 400', { signed: true });
+	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: bytes, contentType: 'application/pdf' }));
+	await page.goto('/pdfPreview.html?scrollMode=paged');
+	await page.waitForFunction(() => !!window.aspdfTest);
+	await page.evaluate(() => window.aspdfTest.open());
+	for (const name of ['Add note', 'Highlight selection', 'Draw', 'Add text box', 'Erase highlights and drawings']) {
+		await expect(page.getByRole('button', { name, exact: true })).toBeDisabled();
+	}
+	await page.getByRole('button', { name: 'PDF comments', exact: true }).click();
+	await expect(page.getByText('Annotations are unavailable because this PDF has a digital signature.')).toBeVisible();
+	await expect(page.getByRole('textbox', { name: 'Annotation text' })).toBeDisabled();
+	await expect(page.getByRole('button', { name: 'Find in PDF' })).toBeEnabled();
+	await expect(page.getByRole('button', { name: 'Next page', exact: true })).toBeEnabled();
 });
 
 test('The built-in PDF preview can be withdrawn without losing a pending annotation', async ({ page }) => {
@@ -1987,6 +3085,25 @@ async function scrollQuicklyToPage(page: Page, number: number, pageCount: number
 }
 
 test('PDF can fetch the next fling preview while the browser is decoding the previous one', async ({ page }) => {
+	await expectPreviewPipeline(page);
+});
+
+test('PDF keeps the preview pipeline moving when the first fling response arrives after scroll settlement', async ({ page }) => {
+	let delayed = false;
+	await page.route('**/__aspdf_rpc', async route => {
+		const { method, params } = route.request().postDataJSON();
+		if (!delayed && method === 'pdf/page' && params.page === 40 && params.dimension === 256) {
+			delayed = true;
+			// Model a slow thumbnail RPC that crosses the editor's 90 ms scroll-settle timer.
+			await new Promise(resolve => setTimeout(resolve, 180));
+		}
+		await route.fallback();
+	});
+	await expectPreviewPipeline(page);
+	expect(delayed).toBe(true);
+});
+
+async function expectPreviewPipeline(page: Page): Promise<void> {
 	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: pdf(60), contentType: 'application/pdf' }));
 	await page.goto('/pdfPreview.html?scrollMode=continuous');
 	await page.waitForFunction(() => !!window.aspdfTest);
@@ -2015,7 +3132,7 @@ test('PDF can fetch the next fling preview while the browser is decoding the pre
 	} finally { await viewport.dispatchEvent('release-previews'); }
 	await expect(viewport.locator('[data-page-number="40"] .ash-sessions-pdf-text-content')).toHaveText('aspdf native review');
 	expect(await page.evaluate(() => window.aspdfTest.errors())).toEqual([]);
-});
+}
 
 for (const failPreview of [false, true]) {
 	const title = failPreview
@@ -3136,10 +4253,24 @@ for (const modifier of ['Control', 'Meta'] as const) {
 }
 
 // Opt-in sustained workload; generate with scripts/pdf-stress.py --generate-only.
+function stressFixture(name: 'thousand-pages.pdf' | 'large-scan.pdf'): Buffer {
+	const prepared = resolve('.build/aspdf-perf/corpus', name);
+	if (existsSync(prepared)) { return readFileSync(prepared); }
+	const directory = mkdtempSync(resolve(tmpdir(), 'ash-pdf-stress-'));
+	try {
+		execFileSync(process.execPath, [
+			'build/python.ts', '-B', 'scripts/pdf-stress.py', '--generate-only', '--documents', '1',
+			'--corpus', directory, '--output', resolve(directory, 'result.json'),
+		], { timeout: 60_000 });
+		return readFileSync(resolve(directory, name));
+	} finally { rmSync(directory, { recursive: true, force: true, maxRetries: 3 }); }
+}
+
 test('aspdf sustains a thousand page turns with bounded renderer state', async ({ page }, testInfo) => {
 	test.skip(process.env.ASPDF_STRESS !== '1', 'Opt-in performance workload');
 	test.setTimeout(600000);
-	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: readFileSync('.build/aspdf-perf/corpus/thousand-pages.pdf'), contentType: 'application/pdf' }));
+	const body = stressFixture('thousand-pages.pdf');
+	await page.route('**/__aspdf_bytes', route => route.fulfill({ body, contentType: 'application/pdf' }));
 	const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
 	const session = await page.context().newCDPSession(page);
 	const samples: unknown[] = [];
@@ -3180,7 +4311,8 @@ test('aspdf sustains a thousand page turns with bounded renderer state', async (
 test('aspdf opens a 42 MiB scanned PDF and saves an annotation', async ({ page }) => {
 	test.skip(process.env.ASPDF_STRESS !== '1', 'Opt-in performance workload');
 	test.setTimeout(120000);
-	await page.route('**/__aspdf_bytes', route => route.fulfill({ body: readFileSync('.build/aspdf-perf/corpus/large-scan.pdf'), contentType: 'application/pdf' }));
+	const body = stressFixture('large-scan.pdf');
+	await page.route('**/__aspdf_bytes', route => route.fulfill({ body, contentType: 'application/pdf' }));
 	await page.goto('/pdfPreview.html?scrollMode=paged');
 	await page.waitForFunction(() => !!window.aspdfTest);
 	await page.evaluate(() => window.aspdfTest.open());

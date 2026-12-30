@@ -5,7 +5,6 @@ import { onUnexpectedError } from '../../../../../../base/common/errors.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
 import { isMacintosh } from '../../../../../../base/common/platform.js';
-import { Range } from '../../../../../../editor/common/core/range.js';
 import { localize2 } from '../../../../../../nls.js';
 import { Action2 } from '../../../../../../platform/actions/common/actions.js';
 import { IClipboardService } from '../../../../../../platform/clipboard/common/clipboardService.js';
@@ -13,11 +12,9 @@ import { ICommandService } from '../../../../../../platform/commands/common/comm
 import { IInstantiationService, type ServicesAccessor } from '../../../../../../platform/instantiation/common/instantiation.js';
 import { IEditorService } from '../../../../../services/editor/common/editorService.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
-import { parseInlineFileReference } from '../../../common/widget/annotations.js';
-import { getEditorOverrideForChatResource } from '../chatEditorAssociations.js';
+import { type FileReference, parseInlineFileReference } from '../../../common/widget/annotations.js';
+import { getChatEditorOptions } from '../chatEditorAssociations.js';
 import { IChatMarkdownAnchorService } from './chatMarkdownAnchorService.js';
-
-type FileReference = NonNullable<ReturnType<typeof parseInlineFileReference>>;
 
 export function renderFileAnchor(anchor: HTMLAnchorElement, instantiation: IInstantiationService, store: DisposableStore): boolean {
 	const href = anchor.getAttribute('href');
@@ -83,10 +80,7 @@ export class OpenInlineResourceToSideAction extends Action2 {
 	override async run(accessor: ServicesAccessor): Promise<void> {
 		const reference = accessor.get(IChatMarkdownAnchorService).lastFocusedAnchor?.reference;
 		if (!reference) return;
-		const { uri, selection } = reference;
-		const range = selection && new Range(selection.startLineNumber, selection.startColumn,
-			selection.endLineNumber ?? selection.startLineNumber, selection.endColumn ?? selection.startColumn);
-		const preferredEditorId = getEditorOverrideForChatResource(uri, accessor.get(IConfigurationService));
-		await accessor.get(IEditorService).openEditor({ resource: uri }, { selection: range, ...(preferredEditorId ? { preferredEditorId } : {}) }, 'sideGroup');
+		const options = getChatEditorOptions(reference, accessor.get(IConfigurationService));
+		await accessor.get(IEditorService).openEditor({ resource: reference.uri }, options, 'sideGroup');
 	}
 }

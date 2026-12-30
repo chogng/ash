@@ -1,6 +1,37 @@
 use super::*;
 
 #[test]
+fn processing_snapshot_tracks_owner_upload_limit_and_reused_id() {
+    let service = PdfService::new(std::path::PathBuf::from("unused"));
+    service.open(1, "doc", 4).unwrap();
+    assert!(matches!(
+        service.snapshot(1, "doc", 0, 4),
+        Err(PdfError::Invalid)
+    ));
+    service.append(1, "doc", 0, b"data").unwrap();
+    assert!(matches!(
+        service.snapshot(2, "doc", 0, 4),
+        Err(PdfError::NotFound)
+    ));
+    assert!(matches!(
+        service.snapshot(1, "doc", 1, 4),
+        Err(PdfError::Conflict)
+    ));
+    assert!(matches!(
+        service.snapshot(1, "doc", 0, 3),
+        Err(PdfError::Capacity)
+    ));
+    let (revision, bytes) = service.snapshot(1, "doc", 0, 4).unwrap();
+    assert_eq!(bytes, b"data");
+    revision.check().unwrap();
+    service.close(1, "doc");
+    service
+        .open_from_reader(1, "doc", 4, b"more".as_slice())
+        .unwrap();
+    assert!(matches!(revision.check(), Err(PdfError::Cancelled)));
+}
+
+#[test]
 fn imports_are_bounded_and_connection_owned() {
     let service = PdfService::new(std::path::PathBuf::from("unused"));
     service.open(1, "document", 4).unwrap();

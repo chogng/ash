@@ -830,6 +830,39 @@ fn restart_finishes_pending_removal_without_sweeping_other_files() {
 }
 
 #[test]
+fn reinstalling_the_same_package_retires_its_previous_source_handles() {
+    let root = tempfile::tempdir().unwrap();
+    let manager =
+        ExtensionPackageManager::open(root.path(), providers(Arc::new(FakeRegistry))).unwrap();
+    let install = || {
+        manager
+            .install(InstallPackageRequest {
+                package_id: "demo@test".into(),
+                version: Some("1.0.0".into()),
+            })
+            .unwrap()
+    };
+    let source = || {
+        manager
+            .local_capability_sources(CapabilityKind::Skill)
+            .unwrap()
+            .remove(0)
+    };
+    let first = install();
+    let old = source();
+    manager
+        .uninstall(UninstallPackageRequest {
+            installation_id: first.installation_id.clone(),
+            mode: UninstallMode::WhenUnused,
+        })
+        .unwrap();
+    assert_eq!(install().installation_id, first.installation_id);
+    assert!(!manager.local_source_is_current(&old));
+    assert!(manager.acquire_local_source(&old).is_err());
+    assert!(manager.local_source_is_current(&source()));
+}
+
+#[test]
 fn local_capability_sources_revalidate_the_immutable_artifact() {
     let root = tempfile::tempdir().unwrap();
     let manager =
@@ -2355,6 +2388,42 @@ fn a_failed_source_does_not_hide_healthy_source_results() {
             .all(|package| package.id.ends_with("@test"))
     );
     assert!(!result.packages.is_empty());
+}
+
+#[test]
+fn reviewed_file_runtime_matches_only_the_reviewed_pdf_servers_and_permissions() {
+    use crate::extension_packages_activation::reviewed_file_runtime;
+    let mut server = crate::CapabilityDescriptor {
+        reference: crate::CapabilityRef {
+            id: "test".to_owned(),
+        },
+        kind: CapabilityKind::Mcp,
+        id: "pdf".to_owned(),
+        contract_version: "1".to_owned(),
+        permissions: vec![
+            "directory:read".into(),
+            "directory:write".into(),
+            "process:server/pdf.mjs".into(),
+        ],
+        authentication_provider: None,
+    };
+    let official = "ash.pdf@ash";
+    assert_eq!(reviewed_file_runtime(official, &server), Some("pdfium"));
+    for other in ["ash.pdf@local", "other.pdf@ash", "ash.pdf-tools@ash"] {
+        assert_eq!(reviewed_file_runtime(other, &server), None);
+    }
+    server.id = "pdf-files".into();
+    assert_eq!(reviewed_file_runtime(official, &server), None);
+    server.permissions[2] = "process:server/files.py".into();
+    assert_eq!(reviewed_file_runtime(official, &server), Some("pdfium"));
+    server.permissions.push("network.example".into());
+    assert_eq!(reviewed_file_runtime(official, &server), None);
+    server.permissions.pop();
+    server.kind = CapabilityKind::Skill;
+    assert_eq!(reviewed_file_runtime(official, &server), None);
+    server.kind = CapabilityKind::Mcp;
+    server.id = "extra".into();
+    assert_eq!(reviewed_file_runtime(official, &server), None);
 }
 
 struct ProductRegistry(&'static str);

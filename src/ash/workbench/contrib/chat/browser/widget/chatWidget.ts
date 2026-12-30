@@ -1,10 +1,9 @@
 import type { MemoryNamespace } from '../../../../../platform/memories/common/memoriesService.js';
 import { ChatGoalBannerWidget } from './input/chatGoalBannerWidget.js';
-import { Range } from '../../../../../editor/common/core/range.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IChatLayoutService, toCssContentWidth } from '../../common/widget/chatLayoutService.js';
-import { parseInlineFileReference } from '../../common/widget/annotations.js';
-import { getEditorOverrideForChatResource } from './chatEditorAssociations.js';
+import { extractFileDestination, parseInlineFileReference } from '../../common/widget/annotations.js';
+import { getChatEditorOptions } from './chatEditorAssociations.js';
 import { ServiceCollection } from '../../../../../platform/instantiation/common/serviceCollection.js';
 import type { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
@@ -61,7 +60,7 @@ import type { IChatSessionHistoryStatus } from '../../../../../platform/chat/com
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import type { ChatContextAttachment, ChatDraftMedia, ChatImageCapture } from '../../../../services/chat/common/chatContextService.js';
-import { extractSelection, type IOpenerService } from '../../../../../platform/opener/common/opener.js';
+import { type IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import type { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { Schemas } from '../../../../../base/common/network.js';
@@ -1039,11 +1038,7 @@ export async function openChatMarkdownLink(
 	if (/^file:/iu.test(target)) {
 		const reference = parseInlineFileReference(target);
 		if (reference && editorService) {
-			const selection = reference.selection;
-			const range = selection && new Range(selection.startLineNumber, selection.startColumn,
-				selection.endLineNumber ?? selection.startLineNumber, selection.endColumn ?? selection.startColumn);
-			const preferredEditorId = getEditorOverrideForChatResource(reference.uri, configuration);
-			await editorService.openEditor({ resource: reference.uri }, { selection: range, ...(preferredEditorId ? { preferredEditorId } : {}) });
+			await editorService.openEditor({ resource: reference.uri }, getChatEditorOptions(reference, configuration));
 		}
 		return;
 	}
@@ -1061,15 +1056,10 @@ export async function openChatMarkdownLink(
 		return;
 	}
 	if (isEditorResourceScheme(resource.scheme)) {
-		const { uri, selection } = extractSelection(resource);
-		const workspaceResource = resolveMarkdownWorkspaceResource(uri);
+		const reference = extractFileDestination(resource);
+		const workspaceResource = resolveMarkdownWorkspaceResource(reference.uri);
 		if (workspaceResource && editorService) {
-			const range = selection && new Range(selection.startLineNumber, selection.startColumn,
-				selection.endLineNumber ?? selection.startLineNumber, selection.endColumn ?? selection.startColumn);
-			const preferredEditorId = getEditorOverrideForChatResource(workspaceResource, configuration);
-			await editorService.openEditor({ resource: workspaceResource }, range || preferredEditorId ? {
-				...(range ? { selection: range } : {}), ...(preferredEditorId ? { preferredEditorId } : {}),
-			} : undefined);
+			await editorService.openEditor({ resource: workspaceResource }, getChatEditorOptions({ ...reference, uri: workspaceResource }, configuration));
 		}
 		return;
 	}

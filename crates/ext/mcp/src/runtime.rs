@@ -78,10 +78,10 @@ impl McpPreparedCall {
             for (index, source) in sources.iter_mut().enumerate() {
                 source["path"] = path(&input.with_file_name(format!("input-{index}")))?;
             }
-            self.arguments["path"] = path(output.ok_or_else(|| {
-                core_api::CoreError::Policy("Missing file creation slot".into())
-            })?)?;
-            2
+            // Version 3 reads the primary snapshot plus additional inputs.
+            // Access comes from the reviewed binding, never a path argument.
+            self.arguments["path"] = path(output.unwrap_or(input))?;
+            if output.is_some() { 2 } else { 3 }
         } else {
             self.arguments["path"] = path(input)?;
             1

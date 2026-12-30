@@ -1,6 +1,6 @@
 import { Disposable, LRUCache, MutableDisposable, clamp, raceCancellationError, toDisposable } from '../../../sdk/builtin-editor/base.js';
 import { localize } from '../../../sdk/builtin-editor/nls.js';
-import { type PdfPage, type PdfPoint, type PdfRasterImage, type PdfRegionRaster, maxPdfLocalRasterPixels } from '../../../sdk/builtin-editor/pdf.js';
+import { type PdfPage, type PdfPoint, type PdfRasterImage, type PdfRect, type PdfRegionRaster, maxPdfLocalRasterPixels } from '../../../sdk/builtin-editor/pdf.js';
 import { AnimationFrameScheduler, ListView, getWindow, runWhenWindowIdle } from '../../../sdk/builtin-editor/ui.js';
 import type { PdfAnnotationPatch } from './pdfDocumentModel.js';
 import { PdfPageView, type PdfPagePreview, type PdfThumbnail } from './pdfPageView.js';
@@ -41,7 +41,7 @@ interface ContinuousOptions {
 type PageSize = { readonly width: number; readonly height: number; };
 type PdfZoom = 'page' | 'width' | number;
 type ScrollPosition = { readonly left: number; readonly top: number; };
-type RevealTarget = { readonly number: number; readonly restoreTop: number; readonly top: number | undefined; readonly signal?: AbortSignal; };
+type RevealTarget = { readonly number: number; readonly restoreTop: number; readonly top: number | PdfRect | undefined; readonly signal?: AbortSignal; };
 type PreviewPage = PageSize & { readonly index: number; readonly top: number; readonly view: PdfPageView; };
 type WheelPreviewBase = {
 	readonly zoom: number;
@@ -68,6 +68,7 @@ const maxRetainedDetailPixels = 16 * 1024 * 1024;
 const overscanRows = 2;
 const maxMotionPreviewDimension = 1024;
 const maxLocalMotionPreviewDimension = 1280;
+const minPagePrefetchDimension = 768;
 const maxPagePrefetchDimension = 4096;
 const maxFastPagePrefetchDimension = 1440;
 
@@ -104,7 +105,7 @@ export class PdfContinuousView extends Disposable {
 	private lastPreviewLoadMs = 0;
 	private lastMotionPreviewLoadMs = 0;
 	private lastLandingLoadMs = 0;
-	private lastPagePrefetchMs = 0;
+	private lastPagePrefetch: { duration: number; pixelsPerMs: number; } | undefined;
 	private prefetchDeferred = false;
 	private hiddenScrollTop: number | undefined;
 	private revealing: RevealTarget | undefined;
@@ -298,7 +299,9 @@ export class PdfContinuousView extends Disposable {
 			}
 			if (entry.ready || entry === this.decodingPreview || (!visible && preview)) { continue; }
 			if (fast && entry.view.preparedLanding) { continue; }
-			const needsPreview = (activity !== 'idle' || !visible) && !entry.view.geometry && !entry.previewFailed;
+			// When the scroll settles during a thumbnail read, cover the next gap
+			// before a full-page request can block the remaining visible previews.
+			const needsPreview = (activity !== 'idle' || !visible || !!this.decodingPreview) && !entry.view.geometry && !entry.previewFailed;
 			// During a fling, fill visible gaps, then prepare neighbors before sharpening
 			// visible pages. Offscreen sharpening can wait for the gesture to settle.
 			if (!visible && !needsPreview && activity !== 'idle') { continue; }
@@ -397,7 +400,8 @@ export class PdfContinuousView extends Disposable {
 		if (!direction) { return false; }
 		const leading = direction > 0 ? last : first;
 		const center = top + this.list.renderHeight / 2;
-		const horizon = clamp(this.lastPagePrefetchMs || 145, 80, 220);
+		const horizon = clamp(this.lastPagePrefetch?.duration ?? 145, 80, 220);
+		const pixelsPerMs = this.lastPagePrefetch?.pixelsPerMs ?? (1024 * 1024 / horizon);
 		const projected = idle ? leading + direction : this.list.indexAt(Math.max(0, center + velocity * horizon)) + 1;
 		const furthest = leading + direction * overscanRows;
 		const start = (projected - furthest) * direction > 0 ? furthest : projected;
@@ -417,10 +421,15 @@ export class PdfContinuousView extends Disposable {
 			// In fit width, an unmeasured page may be taller than the list estimate.
 			// Give the first raster some headroom within the native pixel budget.
 			const targetEdge = this.zoom === 'width' && !entry.view.geometry ? Math.ceil(physicalEdge * 1.15) : physicalEdge;
-			const dimension = Math.min(targetEdge, pixelBudgetEdge, missesPass ? maxFastPagePrefetchDimension : maxPagePrefetchDimension);
+			// Keep up with the rate at which pages enter the viewport. Budget two
+			// thirds of one page of travel for the raster, leaving time for queueing
+			// and paint. At rest the normal full-resolution budget takes over.
+			const travelPixels = idle ? Infinity : pixelsPerMs * (height / Math.abs(velocity)) * 2 / 3;
+			const travelEdge = Math.max(minPagePrefetchDimension, Math.floor(edge * Math.sqrt(travelPixels / (width * height))));
+			const dimension = Math.min(targetEdge, pixelBudgetEdge, travelEdge, missesPass ? maxFastPagePrefetchDimension : maxPagePrefetchDimension);
 			const existing = Math.max(entry.view.previewDimension, entry.view.wholePageDetailDimension, entry.view.page ? entry.view.dimension : 0);
 			// The whole raster should cover most of the display density. At high zoom, paint only a crop.
-			if (dimension < 768 || pixelBudgetEdge < physicalEdge * 0.8 || existing >= dimension - 1) { continue; }
+			if (dimension < minPagePrefetchDimension || pixelBudgetEdge < physicalEdge * 0.8 || existing >= dimension - 1) { continue; }
 			this.runWarmRaster(entry, true, signal => this.loadWarmPage(entry, dimension, signal), idle);
 			return true;
 		}
@@ -434,7 +443,8 @@ export class PdfContinuousView extends Disposable {
 			if (!result) { entry.pagePrefetchFailed = true; return; }
 			await entry.view.renderPrefetchedPage(result.image, result.version, signal);
 			signal.throwIfAborted();
-			if (dimension > maxFastPagePrefetchDimension) { this.lastPagePrefetchMs = this.notify.targetWindow.performance.now() - started; }
+			const duration = Math.max(1, this.notify.targetWindow.performance.now() - started);
+			this.lastPagePrefetch = { duration, pixelsPerMs: result.image.width * result.image.height / duration };
 			this.measurePage(entry.number, result.image);
 		} catch {
 			if (!signal.aborted) { entry.pagePrefetchFailed = true; }
@@ -527,9 +537,9 @@ export class PdfContinuousView extends Disposable {
 			const thumbnail = await this.options.loadThumbnail(entry.number, signal, dimension);
 			signal.throwIfAborted();
 			const painted = entry.view.renderPreview(thumbnail, signal);
-			// The document revision is free once all bytes are copied. Keep at most
-			// one more native request in flight while Chromium decodes this preview.
-			if (!foreground && !this.decodingPreview && this.options.scrollActivity() === 'fast' && this.outrunsPreviews()) {
+			// A visible gap keeps its place in the pipeline even if the scroll
+			// settled while reading. Allow at most one further native request.
+			if (!foreground && !this.decodingPreview && (entry.wasVisible || (this.options.scrollActivity() === 'fast' && this.outrunsPreviews()))) {
 				this.decodingPreview = entry;
 				this.previewRequest = undefined;
 				this.updateViewport();
@@ -924,7 +934,7 @@ export class PdfContinuousView extends Disposable {
 		}
 	}
 
-	public async reveal(number: number, top?: number, thumbnail?: PdfThumbnail, signal?: AbortSignal): Promise<PdfPageView> {
+	public async reveal(number: number, top?: number | PdfRect, thumbnail?: PdfThumbnail, signal?: AbortSignal): Promise<PdfPageView> {
 		signal?.throwIfAborted();
 		this.commitWheelZoom();
 		const target = this.revealing = { number, top, signal, restoreTop: this.revealing?.restoreTop ?? this.list.scrollTop };
@@ -967,8 +977,13 @@ export class PdfContinuousView extends Disposable {
 		}
 	}
 
-	private positionReveal(number: number, top: number | undefined): void {
-		const offset = top === undefined ? 0 : this.inset + top * this.size(number).height;
+	private positionReveal(number: number, top: number | PdfRect | undefined): void {
+		const size = this.size(number);
+		if (typeof top === 'object') {
+			this.viewport.scrollLeft = (this.documentWidth - size.width) / 2 + (top.x + top.width / 2) * size.width - this.viewport.clientWidth / 2;
+			top = Math.max(0, top.y + top.height / 2 - this.list.renderHeight / (2 * size.height));
+		}
+		const offset = top === undefined ? 0 : this.inset + top * size.height;
 		this.list.scrollTop = this.list.getElementTop(number - 1) + offset;
 	}
 

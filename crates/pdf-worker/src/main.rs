@@ -4,18 +4,21 @@ mod annotations;
 mod engine;
 mod text_layer;
 
-use std::ffi::OsStr;
+use ash_pdf::worker_protocol::{FILE_TOOL_ARGUMENT, PROTOCOL_ARGUMENT};
 use std::process::ExitCode;
 
 fn run() -> Result<(), String> {
-    if !std::env::args_os()
-        .skip(1)
-        .eq([OsStr::new(ash_pdf::worker_protocol::PROTOCOL_ARGUMENT)])
-    {
+    let mut arguments = std::env::args_os().skip(1);
+    let document_info = match arguments.next().as_deref().and_then(|arg| arg.to_str()) {
+        Some(PROTOCOL_ARGUMENT) => true,
+        Some(FILE_TOOL_ARGUMENT) => false,
+        _ => return Err("Unsupported PDF worker protocol".into()),
+    };
+    if arguments.next().is_some() {
         return Err("Unsupported PDF worker protocol".into());
     }
     process_hardening::initialize().map_err(|error| error.to_string())?;
-    engine::serve()
+    engine::serve(document_info)
 }
 
 fn main() -> ExitCode {

@@ -12,6 +12,31 @@ use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 
 impl super::AppServer {
+    pub(super) async fn pdf_process(
+        &self,
+        connection: &ConnectionState,
+        value: &Value,
+        cancellation: &CancellationToken,
+    ) -> Result<Value, RpcError> {
+        if !connection.allows_local_media() {
+            return Err(error(PdfError::Invalid));
+        }
+        let params: PdfProcessParams = decode(value)?;
+        let Some(runtime) = self.local_tool_runtime() else {
+            return result(&PdfProcessResult::Unavailable);
+        };
+        let reply = crate::tool_composition::pdf_editor::process(
+            &self.pdf,
+            connection.connection_id,
+            params,
+            || runtime.plugin_tools(),
+            cancellation,
+        )
+        .await
+        .map_err(error)?;
+        result(&reply)
+    }
+
     pub(super) fn pdf_open(
         &self,
         connection: &ConnectionState,
@@ -161,6 +186,26 @@ impl super::AppServer {
             })
             .map_err(error)?;
         result(&PdfOutlineResult { entries })
+    }
+
+    pub(super) fn pdf_search(
+        &self,
+        connection: &ConnectionState,
+        value: &Value,
+        cancellation: &CancellationToken,
+    ) -> Result<Value, RpcError> {
+        let params: PdfSearchParams = decode(value)?;
+        let batch = self
+            .pdf
+            .search(
+                connection.connection_id,
+                &params.document_id,
+                params.revision,
+                params.search,
+                &|| cancellation.is_cancelled(),
+            )
+            .map_err(error)?;
+        result(&batch)
     }
 
     pub(super) fn pdf_prefetch_region(

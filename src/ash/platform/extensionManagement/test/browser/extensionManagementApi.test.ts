@@ -3,6 +3,33 @@ import { test } from 'mocha';
 import type { AppServerProtocolClient } from '../../../agentHost/browser/appServerProtocolClient.js';
 import { createAppServerExtensionManagementApi } from '../../browser/extensionManagementApi.js';
 
+test('Managed package transfers can finish provisioning without extending ordinary catalog reads', async () => {
+	const calls: unknown[] = [];
+	const connection = {
+		request: async (definition: { method: string; }, _params: unknown, options: unknown) => { calls.push([definition.method, options]); },
+	} as unknown as AppServerProtocolClient;
+	const api = createAppServerExtensionManagementApi(connection);
+	const release = { packageId: 'ash.pdf@ash', version: '0.4.0' };
+	await api.download(release);
+	await api.install(release);
+	await api.update({ installationId: 'pdf', version: release.version });
+	await api.listInstalled();
+	await api.builtInProviders();
+	await api.editorExtensions();
+	await api.toolDetails({ id: 'pdf', tool: 'make_searchable' });
+	await api.get(release);
+	assert.deepEqual(calls, [
+		['extensions/download', { timeoutMs: 660_000 }],
+		['extensions/install', { timeoutMs: 660_000 }],
+		['extensions/update', { timeoutMs: 660_000 }],
+		['extensions/listInstalled', { timeoutMs: 660_000, timeoutBehavior: 'rejectRequest' }],
+		['extensions/builtInProviders', { timeoutMs: 660_000, timeoutBehavior: 'rejectRequest' }],
+		['extensions/editorExtensions', { timeoutMs: 660_000, timeoutBehavior: 'rejectRequest' }],
+		['extensions/toolDetails', { timeoutMs: 660_000, timeoutBehavior: 'rejectRequest' }],
+		['extensions/get', { timeoutBehavior: 'rejectRequest' }],
+	]);
+});
+
 test('Extensions filtered search requires an advertised search contract before sending a request', async () => {
 	const calls: unknown[] = [];
 	const contracts: Record<string, { version: number; }> = {};

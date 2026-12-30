@@ -1553,6 +1553,14 @@ fn registered_cancel_methods_have_reserved_control_execution() {
 #[test]
 fn pdf_render_cancellation_and_close_keep_control_priority() {
     assert_eq!(
+        RequestLane::for_message("pdf/process", &json!({"operationId":"copy"})),
+        RequestLane::Interactive
+    );
+    assert_eq!(
+        RequestLane::for_message("pdf/search", &json!({"operationId":"find"})),
+        RequestLane::Interactive
+    );
+    assert_eq!(
         RequestLane::for_message("pdf/renderPage", &json!({"operationId":"render"})),
         RequestLane::Interactive
     );

@@ -242,6 +242,54 @@ def summary(samples):
     )
 
 
+def search_document(service, path, report, rounds):
+    """Exercise the same revision, continuation and text geometry as the reader."""
+    digest = hashlib.sha256(path.read_bytes()).hexdigest()
+    service.open("search", path)
+    batches = report["samples_ms"]["search_batch"] = []
+    searches = report["samples_ms"]["search_document"] = []
+    try:
+        for index in range(rounds):
+            page = (998 - index * 37) % 1000 + 1
+            query = f"page {page:04d}"
+            cursor = {"page": 1, "offset": 0}
+            matches = []
+            start = time.perf_counter()
+            while cursor:
+                before = time.perf_counter()
+                result = service.rpc(
+                    "pdf/search",
+                    documentId="search",
+                    revision=0,
+                    search=dict(
+                        query=query,
+                        matchCase=False,
+                        wholeWord=True,
+                        isRegex=False,
+                        cursor=cursor,
+                    ),
+                )
+                batches.append((time.perf_counter() - before) * 1000)
+                assert result["sha256"] == digest and result["pageCount"] == 1000
+                assert not result["invalidPattern"] and not result["emptyPages"]
+                assert not result["truncatedPages"] and not result["sparseImagePages"]
+                matches.extend(result["matches"])
+                following = result["next"]
+                if following:
+                    assert cursor["page"] < following["page"] <= 1000
+                    assert following["offset"] == 0
+                cursor = following
+            searches.append((time.perf_counter() - start) * 1000)
+            assert len(matches) == 1
+            hit = matches[0]
+            assert hit["page"] == page and query in hit["excerpt"].lower()
+            assert hit["end"] - hit["start"] == len(query)
+            assert hit["bounds"] and not hit["boundsTruncated"]
+        report["first_search_ms"] = searches[0]
+    finally:
+        service.close("search")
+
+
 def run(args):
     args.output.parent.mkdir(parents=True, exist_ok=True)
     generate(args.corpus, args.documents)
@@ -278,6 +326,11 @@ def run(args):
         sizes = sum(path.stat().st_size for path in paths)
         report["listing_ms"] = (time.perf_counter() - listing) * 1000
         report["library_bytes"] = sizes
+        if args.scenario == "search":
+            search_document(
+                service, args.corpus / "thousand-pages.pdf", report, args.rounds
+            )
+            return
         if args.scenario == "pool":
             for index, path in enumerate(paths[:8]):
                 service.open(str(index), path)
@@ -481,7 +534,9 @@ if __name__ == "__main__":
         "--output", type=Path, default=Path(".build/aspdf-perf/result.json")
     )
     parser.add_argument("--label", default="candidate")
-    parser.add_argument("--scenario", choices=["full", "agent", "pool"], default="full")
+    parser.add_argument(
+        "--scenario", choices=["full", "agent", "pool", "search"], default="full"
+    )
     parser.add_argument("--documents", type=int, default=1000)
     parser.add_argument("--dimension", type=int, default=1600)
     parser.add_argument("--rounds", type=int, default=10)

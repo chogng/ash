@@ -1,20 +1,22 @@
 import { Action, AnchorAlignment, AnchorPosition, Delayer, DisposableStore, type Icon, KeyCode, KeyMod, Lxicon, MutableDisposable, RunOnceScheduler, basename, clamp, isCancellationError, layout2d, toDisposable } from '../../../../sdk/builtin-editor/base.js';
 import { localize } from '../../../../sdk/builtin-editor/nls.js';
-import { type PdfAnnotationEdit, type PdfPage, type PdfPoint, type PdfRect, type PdfRegionRaster } from '../../../../sdk/builtin-editor/pdf.js';
+import { type PdfAnnotationEdit, type PdfDestination, type PdfPage, type PdfPoint, type PdfRect, type PdfRegionRaster, parsePdfDestination } from '../../../../sdk/builtin-editor/pdf.js';
 import { ConfigurationTarget, IConfigurationService, IContextKeyService, IContextMenuService, IInstantiationService, ILogService, INotificationService, IStorageService, IThemeService, KeybindingWeight, KeybindingsRegistry, RawContextKey, WorkbenchToolBar, defaultButtonStyles } from '../../../../sdk/builtin-editor/services.js';
-import { AnimationFrameScheduler, Button, ButtonActionViewItem, type IDimension, ModifierKeyEmitter, MouseWheelClassifier, PixelRatio, ScrollableElement, StandardWheelEvent, ZoomAnchor, addDisposableListener, getActiveElement, getWindow, h, isChrome, isEditableElement, isHTMLElement, observeElementSize, status } from '../../../../sdk/builtin-editor/ui.js';
-import { CopyActionViewItem, EditorPane, type IEditorPaneWithViewState, RedoCommand, UndoCommand, registerResourceEditorAccessibility } from '../../../../sdk/builtin-editor/workbench.js';
+import { AnimationFrameScheduler, Button, ButtonActionViewItem, type IDimension, ModifierKeyEmitter, MouseWheelClassifier, PixelRatio, ScrollableElement, StandardWheelEvent, ZoomAnchor, addDisposableListener, getActiveElement, getWindow, getWindowIcon, h, isChrome, isEditableElement, isHTMLElement, observeElementSize, status } from '../../../../sdk/builtin-editor/ui.js';
+import { CopyActionViewItem, EditorPane, type IEditorOptions, type IEditorPaneWithViewState, RedoCommand, UndoCommand, registerResourceEditorAccessibility } from '../../../../sdk/builtin-editor/workbench.js';
 import { PdfDocumentModel, type PdfAnnotationPatch, type IPdfEditorInput } from '../pdfDocumentModel.js';
 import { IPdfWorkingCopyService } from '../pdfWorkingCopyService.js';
 import { PdfPageView } from '../pdfPageView.js';
 import { PdfRasterWorkerClient } from '../pdfRasterWorkerClient.js';
 import { PdfAnnotations, isReviewAnnotation } from '../annotations/pdfAnnotations.js';
 import { PdfNavigation } from '../navigation/pdfNavigation.js';
+import { PdfTools } from '../tools/pdfTools.js';
 import { PdfContinuousView } from '../pdfContinuousView.js';
 import { getPdfRasterDimension, getPdfVisibleBounds, pdfRasterEncloses, pdfRasterIntersects, type PdfRasterDetail, type PdfZoomProjection } from '../pdfRasterDetail.js';
 import { PdfSelectionActions, type PdfSelectionActionsHost } from '../pdfSelectionActions.js';
 import { PdfScrollMode, pdfScrollModeSetting } from '../pdfConfiguration.js';
 import { PdfEditorLayout } from './layout.js';
+import { PdfFind } from './pdfFind.js';
 import { createPdfToolbar } from './toolbar.js';
 import './media/pdfEditor.css';
 
@@ -48,6 +50,13 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	private navigationAction!: Action;
 	private scrollMode = PdfScrollMode.Paged;
 	private pendingViewState = false;
+	private pendingCitation: PdfDestination | undefined;
+	private citationCheck: AbortController | undefined;
+	private find!: PdfFind;
+	private findAction!: Action;
+	private toolsAction!: Action;
+	private readonly tools = this._register(new MutableDisposable<PdfTools>());
+	private documentContent!: HTMLElement;
 	private viewCreated = false;
 	private element!: HTMLElement;
 	private surface!: HTMLElement;
@@ -150,9 +159,9 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.element = h(document, 'section', { className: 'ash-sessions-pdf-preview' });
 		this._register(toDisposable(() => this.element.remove()));
 		const controls = h(document, 'div', { className: 'ash-editor-pane-toolbar ash-sessions-pdf-controls', attributes: { role: 'group', 'aria-label': localize('sessions.pdfPreview.controls', 'PDF controls') } });
-		this._register(observeElementSize(controls, ({ width }) => controls.classList.toggle('narrow', width < 640)));
+		this._register(observeElementSize(controls, ({ width }) => controls.classList.toggle('narrow', width < 680)));
 		const navigationLabel = localize('sessions.pdfPreview.pageNavigation', 'PDF page navigation');
-		const content = h(document, 'div', { className: 'ash-sessions-pdf-content' });
+		const content = this.documentContent = h(document, 'div', { className: 'ash-sessions-pdf-content' });
 		this.readingArea = h(document, 'div', { className: 'ash-sessions-pdf-reading-area' });
 		this.editorLayout = this._register(this.instantiation.createInstance(PdfEditorLayout,
 			content, this.readingArea, navigationLabel, () => this.annotations.layout(),
@@ -207,9 +216,9 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			ariaLabel: localize('sessions.pdfPreview.next', 'Next page'),
 		}));
 		this.highlightAction = this.action('highlight', localize('sessions.pdfPreview.highlight', 'Highlight selection'), Lxicon.editLine, () => this.highlight(this.annotations.noteText));
-		this.noteAction = this.action('note', localize('sessions.pdfPreview.addNote', 'Add note'), Lxicon.note, () => this.edit({ kind: 'note', bounds: { x: 0.05, y: 0.05, width: 0.04, height: 0.04 }, contents: this.annotations.noteText }));
-		this.inkAction = this.action('ink', localize('sessions.pdfPreview.draw', 'Draw'), Lxicon.editWrite, () => this.selectTool('ink'));
-		this.eraserAction = this.action('eraser', localize('sessions.pdfPreview.erase', 'Erase highlights and drawings'), Lxicon.eraser, () => this.selectTool('eraser'));
+		this.noteAction = this.action('note', localize('sessions.pdfPreview.addNote', 'Add note'), getWindowIcon(document, Lxicon.comment, Lxicon.note), () => this.edit({ kind: 'note', bounds: { x: 0.05, y: 0.05, width: 0.04, height: 0.04 }, contents: this.annotations.noteText }));
+		this.inkAction = this.action('ink', localize('sessions.pdfPreview.draw', 'Draw'), getWindowIcon(document, Lxicon.pen, Lxicon.editWrite), () => this.selectTool('ink'));
+		this.eraserAction = this.action('eraser', localize('sessions.pdfPreview.erase', 'Erase highlights and drawings'), getWindowIcon(document, Lxicon.clearAll, Lxicon.eraser), () => this.selectTool('eraser'));
 		this.textAction = this.action('text', localize('sessions.pdfPreview.addText', 'Add text box'), Lxicon.text, () => this.selectTool('text'));
 		const markup = h(document, 'div', { className: 'ash-sessions-pdf-markup' });
 		this._register(createPdfToolbar(markup, this.contextMenus, [this.noteAction, this.highlightAction, this.inkAction, this.eraserAction, this.textAction], {
@@ -228,11 +237,13 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			}, false));
 		}
 		this.saveAction = this.action('save', localize('sessions.pdfPreview.save', 'Save changes'), Lxicon.save, () => this.saveFromEditor(), false);
-		this.commentsAction = this.action('comments', localize('sessions.pdfPreview.comments', 'PDF comments'), Lxicon.commentSession,
+		this.findAction = this.action('find', localize('sessions.pdfPreview.find', 'Find in PDF'), Lxicon.search, () => this.showFind(), false);
+		this.toolsAction = this.action('tools', localize('sessions.pdfPreview.tools.title', 'PDF tools'), getWindowIcon(document, Lxicon.layout, Lxicon.layoutGrid), () => this.toggleTools(), false);
+		this.commentsAction = this.action('comments', localize('sessions.pdfPreview.comments', 'PDF comments'), getWindowIcon(document, Lxicon.commentDiscussion, Lxicon.commentSession),
 			() => this.editorLayout.setSideVisible('right', !annotationSidebar.visible), false);
 		this.commentsAction.enabled = false;
 		const documentActions = h(document, 'div', { className: 'ash-sessions-pdf-document-actions' });
-		this._register(createPdfToolbar(documentActions, this.contextMenus, [this.fitAction, this.scrollModeAction, this.saveAction, this.commentsAction], {
+		this._register(createPdfToolbar(documentActions, this.contextMenus, [this.findAction, this.toolsAction, this.fitAction, this.scrollModeAction, this.saveAction, this.commentsAction], {
 			ariaLabel: localize('sessions.pdfPreview.documentActions', 'PDF document actions'),
 			sidebarToggle: { action: this.commentsAction, sidebar: annotationSidebar },
 			scrollMode: { action: this.scrollModeAction, choices: this.scrollModeActions },
@@ -246,6 +257,9 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		}));
 		this.surface = this.pageScroll.element;
 		this.surface.classList.add('ash-sessions-pdf-page');
+		for (const keybinding of [KeyMod.CtrlCmd | KeyCode.KeyF, KeyCode.F3, KeyMod.Shift | KeyCode.F3]) {
+			this._register(KeybindingsRegistry.registerKeybindingPassThrough({ keybinding, when: pdfEditorFocus.isEqualTo(true), priority: KeybindingWeight.WorkbenchContrib + 10 }));
+		}
 		for (const key of [KeyCode.Equal, KeyMod.Shift | KeyCode.Equal, KeyCode.Minus, KeyCode.NumpadAdd, KeyCode.NumpadSubtract, KeyCode.Digit0]) {
 			for (const modifier of [KeyMod.CtrlCmd, KeyMod.WinCtrl]) {
 				this._register(KeybindingsRegistry.registerKeybindingPassThrough({ keybinding: modifier | key, when: pdfEditorFocus.isEqualTo(true), priority: KeybindingWeight.WorkbenchContrib + 10 }));
@@ -334,10 +348,18 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		super.create(this.element);
 		this.createEditorToolbar(controls, this.element, content);
 		this.bindEditorContextKey(this.contextKeys, pdfEditorFocus, true);
+		this.find = this._register(new PdfFind(this.element, {
+			model: () => this.model,
+			page: () => this.pageNumber,
+			reveal: (target, signal) => { void this.showPage(target.page, { scrollTarget: target.bounds[0] ?? 0, targetSignal: signal }); },
+			focusPage: () => this.focus(),
+		}, this.instantiation));
 		this._register(registerResourceEditorAccessibility(this.element, this.configuration,
 			() => this.accessibleContent(), () => localize('sessions.pdfPreview.help', 'The page opens centered and fitted to the reading area. Use the arrow keys, Page Up and Page Down to scroll. Use Scroll mode to choose Continuous scrolling or Page scrolling. New PDFs use the last selected mode. Continuous scrolling places pages in one scrollable document. In Page scrolling, scroll the mouse wheel or press Page Up or Page Down at a page boundary to turn pages. Hold Control or Command and use the mouse wheel to zoom around the pointer. With the page focused, Control or Command plus + or - zooms in or out; Control or Command plus 0 restores 100 percent. Enter a page number and press Enter to navigate, or use Previous page and Next page. Select text and choose Highlight selection. Enter annotation text and choose Add note. Choose Draw and drag on the page; with the page focused, press Space to start a stroke, use arrow keys to draw and press Enter to finish. Choose Erase highlights and drawings, then click a mark or focus its erase button and press Enter. Choose Add text box, then click the page or press Enter with the page focused; enter text and press Control+Enter or Command+Enter to apply. Escape cancels the current tool or text box. Fit page and Fit width switch the page size. Save changes writes annotations into the PDF file. Save a copy lets you choose where to write a PDF with your annotations when the source is read-only. Control+Z or Command+Z undoes an edit; add Shift to redo. Existing annotations have Update and Delete controls. When closing a PDF with unsaved changes, choose Save, Don\'t Save, or Cancel.')
 				+ '\n\n' + localize('sessions.pdfPreview.thumbnailsHelp', 'PDF page navigation opens the sidebar to the left of the document. Use Left and Right to focus Thumbnails or Outline, then Enter to switch tabs. In Thumbnails, use Up and Down to change pages, or Home and End to go to the first and last page. Outline is blank when the PDF has no bookmarks. Use the arrow keys to browse bookmarks and Enter to open a chapter. Escape closes the sidebar and returns focus to PDF page navigation.')
 				+ '\n\n' + localize('sessions.pdfPreview.commentsHelp', 'The PDF comments button shows or hides the annotation pane. Press Escape in the pane to close it and return focus to the button.')
+				+ '\n\n' + localize('sessions.pdfPreview.findHelp', 'Press Control+F or Command+F to find text across the PDF. Enter or F3 goes to the next match. Add Shift to go back. Escape clears the temporary highlights. Scanned pages may need OCR.')
+				+ '\n\n' + localize('sessions.pdfPreview.tools.help', 'Open PDF tools to organize, compare, fill, recognize, compress, crop, redact or clean up a PDF. Use Alt+Up and Alt+Down to move selected pages. Escape cancels the current operation or returns to the reader.')
 				+ '\n\n' + localize('sessions.pdfPreview.resizeSidebarsHelp', 'Drag a divider beside the PDF to resize its sidebar. With the divider focused, use Left or Right to resize. Double-click the divider to restore the default width.')
 				+ '\n\n' + localize('sessions.pdfPreview.selectionHelp', 'Selecting text opens the selection toolbar. Press Shift+F10 to focus it, use arrow keys to choose an action, and press Escape to return to the page. Copy copies the selected text. Translate with Ash opens a translation request in the chat draft. Add comment creates a note at the selection and Highlight marks the selected text.'), element => this.containsEditorElement(element)));
 		// Workbench dispatches edit commands before bubbling DOM key events.
@@ -345,10 +367,24 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			this._register(command.addImplementation(120, 'pdf-editor', () => {
 				const target = getActiveElement(document);
 				if (!this.model || !target || !this.containsEditorElement(target) || ['INPUT', 'TEXTAREA'].includes(target.tagName)) { return false; }
+				if (this.tools.value?.visible) { return this.tools.value.history(operation); }
 				return this.applyHistory(operation);
 			}));
 		}
 		this.registerEditorKeydown(event => {
+			if (this.tools.value?.visible || event.isComposing || event.keyCode === 229) { return; }
+			const find = (event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'f';
+			if (this.findAction.enabled && (find || event.key === 'F3')) {
+				event.preventDefault(); event.stopImmediatePropagation();
+				if (find || !this.find.visible) { this.showFind(); }
+				else { this.find.navigate(event.shiftKey); }
+				return;
+			}
+			if (event.key === 'Escape' && this.find.active && !this.textLifetime.value && !this.tool) {
+				event.preventDefault(); event.stopPropagation();
+				this.find.close(true);
+				return;
+			}
 			if ((event.ctrlKey || event.metaKey) && ['+', '=', '-', '0'].includes(event.key)) {
 				event.preventDefault(); event.stopImmediatePropagation();
 				if (!this.busy && !this.stroke && this.displayedPage) {
@@ -382,6 +418,87 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.progress.classList.toggle('loading', loading);
 	}
 
+	private toggleTools(): void {
+		const model = this.model;
+		if (this.tools.value?.visible) { this.tools.value.dismiss(); return; }
+		if (!model?.current || !this.toolsAction.enabled) { return; }
+		if (model.isDirty) {
+			this.notifications.warn(localize('sessions.pdfPreview.tools.saveFirst', 'Save the PDF changes before using this tool.'));
+			return;
+		}
+		this.citationCheck?.abort();
+		this.pendingCitation = undefined;
+		if (this.tool) { this.selectTool(undefined); }
+		this.dismissSelectionToolbar();
+		this.find.close();
+		this.tools.value ??= this.instantiation.createInstance(PdfTools, this.element, model, () => {
+			this.documentContent.inert = false;
+			this.updateControls();
+			this.surface.focus();
+		});
+		this.documentContent.inert = true;
+		this.tools.value.show(this.displayedPage?.page ?? this.pageNumber);
+		this.updateControls();
+	}
+
+	private resetTools(): void {
+		this.tools.clear();
+		this.documentContent.inert = false;
+	}
+
+	private showFind(): void {
+		if (!this.findAction.enabled || this.stroke || this.textLifetime.value) { return; }
+		this.citationCheck?.abort();
+		this.pendingCitation = undefined;
+		if (this.tool) { this.selectTool(undefined); }
+		const selected = this.selectedText()?.text;
+		this.dismissSelectionToolbar();
+		this.find.show(selected);
+	}
+
+	public setOptions(options: IEditorOptions): void {
+		const target = options.resourceFragment && parsePdfDestination(options.resourceFragment);
+		if (!target) { return; }
+		if (this.tools.value?.visible) { this.tools.value.dismiss(); }
+		this.citationCheck?.abort();
+		if (this.stroke || this.textLifetime.value) {
+			this.notifications.warn(localize('sessions.pdfPreview.pendingAnnotation', 'Finish or cancel the current annotation before following the reference.'));
+			return;
+		}
+		if (this.tool) { this.selectTool(undefined); }
+		this.find.close();
+		this.pendingCitation = target;
+		this.restorePendingViewState();
+	}
+
+	private async openCitation(model: PdfDocumentModel, target: PdfDestination): Promise<void> {
+		const controller = this.citationCheck = new AbortController();
+		try {
+			if (target.page > (this.displayedPage?.pageCount ?? 0)) {
+				this.notifications.warn(localize('sessions.pdfPreview.missingPage', 'This page is outside the current PDF.'));
+				return;
+			}
+			const result = target.sha256 ? await model.verifyCitation(target.sha256, controller.signal) : 'match';
+			if (controller.signal.aborted || this.model !== model) { return; }
+			switch (result) {
+				case 'draft':
+					this.notifications.warn(localize('sessions.pdfPreview.draftCitation', 'This reference points to the saved PDF. Save or discard your edits and search again.'));
+					return;
+				case 'differentVersion':
+					this.notifications.warn(localize('sessions.pdfPreview.staleCitation', 'This reference is for a different PDF version. Reopen the current file and search again.'));
+					return;
+				case 'externalChange':
+					this.notifications.warn(localize('sessions.pdfPreview.sourceChanged', 'The PDF file changed. Reopen it to read the current version.'));
+					return;
+			}
+			this.find.cite(target);
+		} catch (error) {
+			if (!controller.signal.aborted && this.model === model) { this.reportReadError(error, true); }
+		} finally {
+			if (this.citationCheck === controller) { this.citationCheck = undefined; }
+		}
+	}
+
 	public override async setInput(input: IPdfEditorInput, signal: AbortSignal): Promise<void> {
 		signal.throwIfAborted();
 		this.clearInput();
@@ -396,6 +513,9 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		store.add(model.onDidRevert(() => this.navigation.resetOutline()));
 		store.add(model.onDidChangeDocument(change => {
 			if (change === 'state') { this.updateSaveAction(); return; }
+			this.resetTools();
+			this.citationCheck?.abort();
+			if (this.find.active) { this.find.refresh(); }
 			this.updateControls();
 			const patch = typeof change === 'object' ? change : undefined;
 			const number = typeof change === 'number' ? change : patch?.page.page;
@@ -458,6 +578,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.readingArea.append(popup);
 		this.selectionLayout = this._register(new AnimationFrameScheduler(getWindow(popup), () => this.layoutSelectionToolbar()));
 		const actions = this.selectionActions = this._register(this.instantiation.createInstance(PdfSelectionActions, {
+			document,
 			getSelection: () => {
 				const selected = this.selectedText();
 				if (!selected) { return; }
@@ -560,7 +681,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			popup.hidden = true;
 			return;
 		}
-		const editable = this.stage.contains(selected.range.commonAncestorContainer);
+		const editable = !this.displayedPage?.annotationRestriction && this.stage.contains(selected.range.commonAncestorContainer);
 		this.selectionActions.setEditable(editable);
 		const left = Math.max(bounds.left, viewport.left);
 		const top = Math.max(bounds.top, viewport.top);
@@ -618,7 +739,8 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			pointerMove: event => this.handlePointerMove(event),
 			pointerUp: event => { if (event.pointerId === this.pointerId) { void this.perform(() => this.finishStroke()); } },
 			pointerCancel: () => this.cancelStroke(),
-		}, (page, dimension, region, signal) => this.model!.renderRegion(page.page, dimension, region, signal, page.annotationVersion), this.rasterWorker);
+		}, (page, dimension, region, signal) => this.model!.renderRegion(page.page, dimension, region, signal, page.annotationVersion),
+			this.rasterWorker, (parent, number) => this.find.attach(parent, number));
 		return view;
 	}
 
@@ -738,17 +860,19 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	}
 
 	private async showPage(number: number, {
-		dimension = initialRasterDimension, refinement = false, scrollTarget = 'start', background = refinement, patch,
-	}: { dimension?: number; refinement?: boolean; scrollTarget?: 'start' | 'end' | number; background?: boolean; patch?: PdfAnnotationPatch; } = {}): Promise<void> {
+		dimension = initialRasterDimension, refinement = false, scrollTarget = 'start', background = refinement, patch, targetSignal,
+	}: { dimension?: number; refinement?: boolean; scrollTarget?: 'start' | 'end' | number | PdfRect; background?: boolean; patch?: PdfAnnotationPatch; targetSignal?: AbortSignal; } = {}): Promise<void> {
 		if (!this.model || (this.busy && this.displayedPage) || !Number.isSafeInteger(number) || number < 1 || number > (this.displayedPage?.pageCount ?? Infinity)) { return; }
 		const previous = this.displayedPage?.page ?? 1;
 		const replacingTurn = this.isNavigating();
+		// Stepping between matches on a ready paged view only moves its viewport.
+		const moveWithinPage = targetSignal !== undefined && !this.pageRender && this.displayedPage?.page === number;
 		const replacesPageRequest = this.pageRender && !this.pageRender.refinement && !refinement;
 		this.pageRender?.controller.abort();
 		const scrollBeforeTurn = this.pageRender?.scrollBeforeTurn ?? this.pageScroll.state;
 		const request = { controller: new AbortController(), refinement, scrollBeforeTurn };
 		this.pageRender = request;
-		const signal = request.controller.signal;
+		const signal = targetSignal ? AbortSignal.any([request.controller.signal, targetSignal]) : request.controller.signal;
 		if (!refinement) { this.cancelDetailRefinement(); }
 		if (number !== previous) {
 			this.zoomRefinement.cancel();
@@ -760,7 +884,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.updateControls();
 		try {
 			const continuous = this.continuous;
-			const returningToDisplayedPage = !continuous && !refinement && replacingTurn && number === this.displayedPage?.page;
+			const reuseDisplayedPage = !continuous && !refinement && (moveWithinPage || (replacingTurn && number === this.displayedPage?.page));
 			if (!continuous && !refinement) {
 				// Draw while the virtual row still owns its decoded image, even if a previous raster is pending.
 				const thumbnail = number !== previous ? this.navigation.thumbnails.getThumbnail(number) : undefined;
@@ -782,14 +906,14 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			// Only the latest request may start once the previous render has released its buffer.
 			await this.pagePaint;
 			if (signal.aborted) { return; }
-			const outlineTop = typeof scrollTarget === 'number' ? scrollTarget : undefined;
+			const outlineTop = typeof scrollTarget === 'string' ? undefined : scrollTarget;
 			let paint: Promise<void> | undefined;
 			if (continuous && !refinement && (number !== previous || replacesPageRequest || outlineTop !== undefined)) {
 				const thumbnail = this.navigation.thumbnails.getThumbnail(number);
 				paint = continuous.reveal(number, outlineTop, thumbnail, signal).then(view => {
 					if (!signal.aborted) { this.activatePage(view); }
 				});
-			} else if (!returningToDisplayedPage) {
+			} else if (!reuseDisplayedPage) {
 				paint = this.paint(undefined, number, dimension, signal, patch);
 			}
 			if (paint) {
@@ -802,7 +926,13 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 					const pageBounds = this.stage.getBoundingClientRect();
 					const viewport = this.pageScroll.scrollableElement.getBoundingClientRect();
 					const pageTop = this.pageScroll.state.top + pageBounds.top - viewport.top;
-					this.pageScroll.scrollTo(0, pageTop + pageBounds.height * outlineTop);
+					if (typeof outlineTop === 'number') {
+						this.pageScroll.scrollTo(0, pageTop + pageBounds.height * outlineTop);
+					} else {
+						const left = this.pageScroll.state.left + pageBounds.left - viewport.left;
+						this.pageScroll.scrollTo(left + pageBounds.width * (outlineTop.x + outlineTop.width / 2) - viewport.width / 2,
+							pageTop + pageBounds.height * (outlineTop.y + outlineTop.height / 2) - viewport.height / 2);
+					}
 				} else if (number !== previous) {
 					this.pageScroll.scrollTo(0, scrollTarget === 'end' ? this.pageScroll.state.maximumTop : 0);
 				}
@@ -820,6 +950,11 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 			this.reportReadError(error, !background);
 		} finally {
 			if (this.pageRender === request) {
+				if (targetSignal?.aborted && this.displayedPage) {
+					this.pageNumber = this.displayedPage.page;
+					this.pageInput.value = String(this.pageNumber);
+					this.pagedView.clearThumbnail();
+				}
 				this.pageRender = undefined;
 				this.pagePaint = undefined;
 				this.updateControls();
@@ -831,6 +966,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 
 	private async edit(edit: PdfAnnotationEdit): Promise<void> {
 		if (!this.model) { return; }
+		if (this.annotationRestriction) { this.notifications.warn(this.annotationRestriction); return; }
 		await this.paint(edit);
 	}
 
@@ -913,8 +1049,9 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.pageInput.value = String(page.page);
 		store.add(view.onDidChangeText(() => this.updateControls()));
 		this.renderEraseTargets();
-		this.annotations.setAnnotations(page.annotations);
-		this.pageInput.style.width = `${Math.max(2, String(page.pageCount).length)}ch`;
+		this.annotations.setAnnotations(page.annotations, this.annotationRestriction);
+		// CSS supplies the minimum square size, even with wider fallback digits.
+		this.pageInput.style.width = `${String(page.pageCount).length}ch`;
 		this.pageCount.textContent = `/${page.pageCount}`;
 		const progress = localize('sessions.pdfPreview.page', 'Page {0} of {1}', page.page, page.pageCount);
 		this.progress.classList.toggle('load-error', false);
@@ -930,7 +1067,14 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.cancelStroke();
 		this.textLifetime.clear();
 		this.tool = tool === this.tool ? undefined : tool;
+		this.updateFindAction();
 		if (!this.stage) { return; }
+		if (this.tool) {
+			// A delayed match or citation must never turn the page under a draft.
+			this.citationCheck?.abort();
+			this.pendingCitation = undefined;
+			if (this.find.active) { this.find.close(); }
+		}
 		this.inkAction.checked = this.tool === 'ink';
 		this.eraserAction.checked = this.tool === 'eraser';
 		this.textAction.checked = this.tool === 'text';
@@ -970,6 +1114,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	private startStroke(point: PdfPoint): void {
 		this.cancelStroke();
 		this.stroke = [point];
+		this.updateFindAction();
 		const svg = this.element.ownerDocument.createElementNS('http://www.w3.org/2000/svg', 'svg');
 		svg.classList.add('ash-sessions-pdf-stroke');
 		svg.setAttribute('viewBox', '0 0 1 1');
@@ -1000,7 +1145,10 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	private cancelStroke(): void {
 		if (this.pointerId !== undefined && this.stage.hasPointerCapture(this.pointerId)) { this.stage.releasePointerCapture(this.pointerId); }
 		this.pointerId = undefined;
-		this.stroke = undefined;
+		if (this.stroke) {
+			this.stroke = undefined;
+			this.updateFindAction();
+		}
 		this.strokePreview?.parentElement?.remove();
 		this.strokePreview = undefined;
 	}
@@ -1089,13 +1237,14 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.textLifetime.clear();
 		const store = new DisposableStore();
 		this.textLifetime.value = store;
+		this.updateFindAction();
 		const document = this.element.ownerDocument;
 		const bounds = { x: Math.min(point.x, 0.65), y: Math.min(point.y, 0.84), width: 0.35, height: 0.16 };
 		const editor = h(document, 'div', { className: 'ash-sessions-pdf-text-editor ash-text-field ash-sessions-composer-field' });
 		this.position(editor, bounds);
 		const input = h(document, 'textarea', { properties: { maxLength: 8192, rows: 3 }, attributes: { 'aria-label': localize('sessions.pdfPreview.textBox', 'Text box') } });
 		const actions = h(document, 'div', { className: 'ash-sessions-pdf-text-actions' });
-		const cancel = () => { this.textLifetime.clear(); this.surface.focus(); };
+		const cancel = () => { this.textLifetime.clear(); this.updateFindAction(); this.surface.focus(); };
 		const apply = async () => {
 			if (!input.value.trim()) { cancel(); return; }
 			await this.edit({ kind: 'text', bounds, contents: input.value });
@@ -1519,27 +1668,47 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.saveAction.enabled = !this.busy && !this.isNavigating() && !!this.model?.isDirty;
 	}
 
+	private get annotationRestriction(): string | undefined {
+		switch (this.displayedPage?.annotationRestriction) {
+			case 'signed': return localize('sessions.pdfPreview.signed', 'Annotations are unavailable because this PDF has a digital signature.');
+			case 'protected': return localize('sessions.pdfPreview.protected', 'Annotations are unavailable because this PDF is protected.');
+			default: return undefined;
+		}
+	}
+
+	private updateFindAction(): void {
+		const ready = !!this.displayedPage && !this.busy && !this.stroke && !this.textLifetime.value;
+		this.findAction.enabled = ready && !this.tools.value?.visible && !!this.model?.supportsSearch;
+		this.toolsAction.checked = !!this.tools.value?.visible;
+		this.toolsAction.enabled = this.toolsAction.checked || ready && !!this.model?.supportsProcessing;
+	}
+
 	private updateControls(): void {
 		if (!this.previous) { return; }
-		const page = this.displayedPage;
+		const page = this.tools.value?.visible ? undefined : this.displayedPage;
 		const navigating = this.isNavigating();
 		this.navigationAction.enabled = !!page;
 		this.commentsAction.enabled = !!page;
-		this.navigation.thumbnails.setPaused(this.busy || !!this.pageRender);
+		this.updateFindAction();
+		this.navigation.thumbnails.setPaused(this.busy || !!this.pageRender || !!this.tools.value?.visible);
 		if (page && !navigating) { this.navigation.setPage(page.page, page.pageCount); }
 		this.previous.enabled = !this.busy && !!page && this.pageNumber > 1;
 		this.next.enabled = !this.busy && !!page && this.pageNumber < page.pageCount;
 		this.updateSaveAction();
-		this.highlightAction.enabled = !this.busy && !navigating && this.activeView.hasText;
+		const restriction = this.annotationRestriction;
+		const editable = !this.busy && !navigating && !!page && !restriction;
+		this.highlightAction.enabled = editable && this.activeView.hasText;
+		this.highlightAction.tooltip = restriction ?? this.highlightAction.label;
 		for (const action of [this.noteAction, this.inkAction, this.eraserAction, this.textAction]) {
-			action.enabled = !this.busy && !navigating && !!page;
+			action.enabled = editable;
+			action.tooltip = restriction ?? action.label;
 		}
 		this.fitAction.enabled = !!page;
 		this.scrollModeAction.enabled = !this.busy && !navigating && !!page;
 		this.scrollModeAction.icon = this.scrollMode === PdfScrollMode.Continuous ? Lxicon.files : Lxicon.file;
 		for (const action of this.scrollModeActions) { action.checked = action.id === `sessions.pdfPreview.${this.scrollMode}`; }
 		this.pageInput.disabled = this.busy || !page;
-		this.annotations.setNoteEnabled(!this.busy && !!page);
+		this.annotations.setNoteEnabled(!this.busy && !!page && !restriction);
 		this.element.setAttribute('aria-busy', String(this.busy || navigating));
 		this.selectionLayout?.schedule();
 	}
@@ -1566,7 +1735,7 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	private accessibleContent(): string {
 		const page = this.displayedPage;
 		if (!page) { return this.progress.textContent ?? ''; }
-		return [this.progress.textContent, page.text || localize('sessions.pdfPreview.noText', 'This page has no extractable text.'),
+		return [this.progress.textContent, this.annotationRestriction, page.text || localize('sessions.pdfPreview.noText', 'This page has no extractable text.'),
 		...page.annotations.filter(isReviewAnnotation).map(annotation => `${annotation.kind}: ${annotation.contents}`),
 		page.textTruncated || page.annotationsTruncated ? localize('sessions.pdfPreview.truncated', 'Some page content exceeds the reading limit.') : ''].filter(Boolean).join('\n\n');
 	}
@@ -1583,6 +1752,10 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 	public override clearInput(): void {
 		// The pane host also clears the input when create() fails before the controls exist.
 		if (!this.viewCreated) { return; }
+		this.resetTools();
+		this.citationCheck?.abort();
+		this.pendingCitation = undefined;
+		this.find.clearInput();
 		this.editorLayout.setSideVisible('left', false);
 		this.navigation.resetOutline();
 		this.dismissSelectionToolbar();
@@ -1613,9 +1786,13 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 		this.editorLayout.setSideVisible('right', false);
 		this.updateControls();
 	}
-	public override focus(): void { this.surface.focus(); }
+	public override focus(): void {
+		if (this.tools.value?.visible) { this.tools.value.focus(); }
+		else { this.surface.focus(); }
+	}
 	public override setVisible(visible: boolean): void {
 		if (!visible) {
+			if (this.find?.visible) { this.find.close(); }
 			this.continuous?.retainViewport();
 			this.zoomRefinement.cancel();
 			this.clearZoomDetail();
@@ -1646,14 +1823,21 @@ export class PdfEditor extends EditorPane implements IEditorPaneWithViewState {
 
 	private restorePendingViewState(): void {
 		// Startup restores inactive panes before their page and viewport are ready.
-		if (!this.pendingViewState || !this.displayedPage || this.busy || this.isNavigating()
+		if ((!this.pendingViewState && !this.pendingCitation) || !this.displayedPage || this.busy || this.isNavigating()
 			|| this.readingArea.clientWidth === 0 || this.readingArea.clientHeight === 0) { return; }
+		const restore = this.pendingViewState;
 		this.pendingViewState = false;
 		const model = this.model;
 		const number = this.savedPage;
 		const mode = this.configuration.getValue<PdfScrollMode>(pdfScrollModeSetting);
 		void this.setScrollMode(mode).then(() => {
-			if (this.model === model && this.savedPage === number && this.configuration.getValue<PdfScrollMode>(pdfScrollModeSetting) === mode && number !== this.pageNumber) { return this.showPage(number, { background: true }); }
+			if (this.model !== model || !model || this.configuration.getValue<PdfScrollMode>(pdfScrollModeSetting) !== mode) { return; }
+			if (this.pendingCitation) {
+				const target = this.pendingCitation;
+				this.pendingCitation = undefined;
+				return this.openCitation(model, target);
+			}
+			if (restore && !this.citationCheck && !this.find.active && this.savedPage === number && number !== this.pageNumber) { return this.showPage(number, { background: true }); }
 		});
 	}
 

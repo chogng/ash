@@ -2,6 +2,7 @@ import { createServiceIdentifier } from '../../instantiation/common/instantiatio
 import type { IDisposable } from '../../../base/common/lifecycle.js';
 import type { IResourceApi } from '../../agentHost/common/appServerApi.js';
 import type { IFileReadSnapshot } from '../../files/common/files.js';
+import type { PdfProcessOperation, PdfProcessResult } from './pdfProcessing.js';
 
 export interface PdfRect { readonly x: number; readonly y: number; readonly width: number; readonly height: number; }
 /** Coordinates in the full raster's pixel grid at the requested dimension. */
@@ -34,6 +35,40 @@ export interface PdfOutlineEntry {
 	readonly children: readonly PdfOutlineEntry[];
 }
 
+export interface PdfSearchCursor {
+	readonly page: number;
+	/** UTF-16 position in the original page text, before normalization. */
+	readonly offset: number;
+}
+
+export interface PdfSearchRequest {
+	readonly query: string;
+	readonly matchCase: boolean;
+	readonly wholeWord: boolean;
+	readonly isRegex: boolean;
+	readonly cursor: PdfSearchCursor;
+}
+
+export interface PdfSearchMatch {
+	readonly page: number;
+	readonly start: number;
+	readonly end: number;
+	readonly excerpt: string;
+	readonly bounds: readonly PdfRect[];
+	readonly boundsTruncated: boolean;
+}
+
+export interface PdfSearchResult {
+	readonly sha256: string;
+	readonly pageCount: number;
+	readonly matches: readonly PdfSearchMatch[];
+	readonly next: PdfSearchCursor | null;
+	readonly truncatedPages: readonly number[];
+	readonly emptyPages: readonly number[];
+	readonly sparseImagePages?: readonly number[];
+	readonly invalidPattern: boolean;
+}
+
 export interface PdfPage {
 	/** Model-local generation of the annotations on this page, independent of other pages. */
 	readonly annotationVersion?: number;
@@ -47,9 +82,11 @@ export interface PdfPage {
 	readonly heightPoints: number;
 	readonly text: string;
 	readonly textTruncated: boolean;
+	readonly sparseImage?: boolean;
 	readonly characters: readonly PdfCharacter[];
 	readonly annotations: readonly PdfAnnotation[];
 	readonly annotationsTruncated: boolean;
+	readonly annotationRestriction?: 'protected' | 'signed';
 	/** Placement of a clipped annotation image in the full-page raster. */
 	readonly imageRegion?: PdfRasterRegion;
 	readonly imageSize: number;
@@ -62,6 +99,11 @@ export interface IPdfDocument extends IDisposable {
 	/** The native snapshot lost its owning connection and must be rebuilt from its source. */
 	readonly isStale?: boolean;
 	outline?(signal: AbortSignal): Promise<readonly PdfOutlineEntry[]>;
+	readonly supportsSearch?: boolean;
+	readonly supportsProcessing?: boolean;
+	readonly supportsPreparation?: boolean;
+	process?(operation: PdfProcessOperation, additional: readonly IPdfDocument[], signal: AbortSignal): Promise<PdfProcessResult>;
+	search?(request: PdfSearchRequest, signal: AbortSignal): Promise<PdfSearchResult>;
 	/** Largest supported page coordinate space for clipped renders, if available. */
 	readonly maximumRegionDimension?: number;
 	/** Render a whole-page image for a preview. Consumers only use its raster and dimensions. */
@@ -82,5 +124,6 @@ export interface IPdfDocument extends IDisposable {
 export const IPdfService = createServiceIdentifier<IPdfService>('pdfService');
 export interface IPdfService {
 	open(bytes: Uint8Array, signal: AbortSignal): Promise<IPdfDocument>;
+	snapshotRevision?(acquire: (owner: IResourceApi) => Promise<IFileReadSnapshot | undefined>, signal: AbortSignal): Promise<string | undefined>;
 	openSnapshot?(acquire: (owner: IResourceApi) => Promise<IFileReadSnapshot | undefined>, signal: AbortSignal): Promise<{ document: IPdfDocument; revision: string; } | undefined>;
 }

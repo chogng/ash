@@ -5,6 +5,8 @@ use crate::PdfOutlineEntry;
 use crate::PdfOutput;
 use crate::PdfPage;
 use crate::PdfRasterRegion;
+use crate::PdfSearchRequest;
+use crate::PdfSearchResult;
 use serde::Deserialize;
 use serde::Serialize;
 
@@ -18,6 +20,8 @@ pub const EXECUTABLE: &str = if cfg!(windows) {
 };
 /// A worker checks this version before reading document requests from stdin.
 pub const PROTOCOL_ARGUMENT: &str = "--pdf-worker-protocol=3";
+/// Installed PDF file tools use the page and search contract that predates document info.
+pub const FILE_TOOL_ARGUMENT: &str = "--pdf-worker-protocol=2";
 
 pub fn pdfium_resource() -> std::path::PathBuf {
     std::path::Path::new("pdfium").join(format!(
@@ -39,6 +43,7 @@ pub enum EngineOperation {
     Page(PageRequest),
     Info,
     Outline,
+    Search(PdfSearchRequest),
 }
 
 impl EngineOperation {
@@ -76,6 +81,7 @@ pub enum EngineResult {
     Page(PdfPage),
     Info(PdfDocumentInfo),
     Outline(Vec<PdfOutlineEntry>),
+    Search(PdfSearchResult),
 }
 
 #[derive(Deserialize, Serialize)]

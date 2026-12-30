@@ -260,9 +260,33 @@ use crate::protocol::pdf::PdfAppendParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::pdf::PdfAppendResult;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfAttachmentPolicy;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::pdf::PdfCancelRenderParams;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfCleanupItem;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfCleanupReport;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::pdf::PdfCloseParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfCompressionReport;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfCopyVerification;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfCropReport;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfFieldLocation;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfFormField;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfFormOption;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfFormValue;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfOcrLanguage;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfOcrPage;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::pdf::PdfOpenParams;
 #[cfg(any(test, feature = "export"))]
@@ -274,15 +298,41 @@ use crate::protocol::pdf::PdfOutlineParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::pdf::PdfOutlineResult;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfPageDifference;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::pdf::PdfPageParams;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfPlanPage;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::pdf::PdfPrefetchRegionParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfPrivacyCounts;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfProcessOperation;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfProcessParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfProcessResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::pdf::PdfReadParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::pdf::PdfReadResult;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfRedactionRegion;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfRedactionReport;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::pdf::PdfRenderPageParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfSearchParams;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfSkippedField;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfSkippedPage;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfSource;
+#[cfg(any(test, feature = "export"))]
+use crate::protocol::pdf::PdfTextDifference;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::session::SessionCatalogPageParams;
 #[cfg(any(test, feature = "export"))]
@@ -372,6 +422,8 @@ use ash_pdf::PdfAnnotation;
 #[cfg(any(test, feature = "export"))]
 use ash_pdf::PdfAnnotationEdit;
 #[cfg(any(test, feature = "export"))]
+use ash_pdf::PdfAnnotationRestriction;
+#[cfg(any(test, feature = "export"))]
 use ash_pdf::PdfCharacter;
 #[cfg(any(test, feature = "export"))]
 use ash_pdf::PdfHistoryRaster;
@@ -387,6 +439,14 @@ use ash_pdf::PdfPoint;
 use ash_pdf::PdfRasterRegion;
 #[cfg(any(test, feature = "export"))]
 use ash_pdf::PdfRect;
+#[cfg(any(test, feature = "export"))]
+use ash_pdf::PdfSearchCursor;
+#[cfg(any(test, feature = "export"))]
+use ash_pdf::PdfSearchMatch;
+#[cfg(any(test, feature = "export"))]
+use ash_pdf::PdfSearchRequest;
+#[cfg(any(test, feature = "export"))]
+use ash_pdf::PdfSearchResult;
 #[cfg(any(test, feature = "export"))]
 use ash_protocol::SymphonyControl;
 #[cfg(any(test, feature = "export"))]
@@ -5518,6 +5578,14 @@ client_methods! {
         params: PdfOutlineParams, response: PdfOutlineResult, serialization: ResourceExclusive("documentId"),
         cancellation: "operationId",
     },
+    PdfProcess => "pdf/process" {
+        params: PdfProcessParams, response: PdfProcessResult, serialization: None,
+        cancellation: "operationId" => PreserveOutcome,
+    },
+    PdfSearch => "pdf/search" {
+        params: PdfSearchParams, response: PdfSearchResult, serialization: ResourceExclusive("documentId"),
+        cancellation: "operationId",
+    },
     PdfCancelRender => "pdf/cancelRender" {
         params: PdfCancelRenderParams, response: (), serialization: None,
     },
@@ -8611,6 +8679,35 @@ typescript_bindings! {
     PdfOutlineParams,
     PdfOutlineResult,
     PdfOutlineTarget,
+    PdfAttachmentPolicy,
+    PdfCopyVerification,
+    PdfCleanupItem,
+    PdfCleanupReport,
+    PdfCompressionReport,
+    PdfCropReport,
+    PdfPrivacyCounts,
+    PdfRedactionRegion,
+    PdfRedactionReport,
+    PdfFieldLocation,
+    PdfFormField,
+    PdfFormOption,
+    PdfFormValue,
+    PdfOcrLanguage,
+    PdfOcrPage,
+    PdfPageDifference,
+    PdfPlanPage,
+    PdfProcessOperation,
+    PdfProcessParams,
+    PdfProcessResult,
+    PdfSkippedField,
+    PdfSkippedPage,
+    PdfSource,
+    PdfTextDifference,
+    PdfSearchCursor,
+    PdfSearchMatch,
+    PdfSearchParams,
+    PdfSearchRequest,
+    PdfSearchResult,
     PdfHistoryRaster,
     PdfRasterRegion,
     PdfPageParams,
@@ -8625,6 +8722,7 @@ typescript_bindings! {
     PdfCharacter,
     PdfAnnotation,
     PdfAnnotationEdit,
+    PdfAnnotationRestriction,
     AssetReadParams,
     AssetReadResult,
     ResourceMetadataParams,

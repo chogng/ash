@@ -51,6 +51,8 @@
 .ash-checkbox {
 	display: inline-grid;
 	grid-auto-flow: column;
+	/* Stretching the first track separates the centered checkmark from the native input. */
+	justify-content: start;
 }
 
 .ash-checkbox > input,

@@ -1,5 +1,6 @@
 use ash_config::McpServerId;
 use ash_rmcp_client::{StdioServerCommand, StreamableHttpServer};
+use std::time::Duration;
 
 /// A transport whose process/network authority has already been materialized by the host.
 #[derive(Debug)]
@@ -18,6 +19,7 @@ pub struct McpServerDefinition {
     id: McpServerId,
     display_name: String,
     transport: McpServerTransport,
+    pub(crate) tool_timeout: Option<Duration>,
 }
 
 impl McpServerDefinition {
@@ -37,7 +39,14 @@ impl McpServerDefinition {
             id,
             display_name,
             transport,
+            tool_timeout: None,
         })
+    }
+
+    /// The host may grant a longer execution budget to a known batch service.
+    pub fn with_tool_timeout(mut self, timeout: Duration) -> Self {
+        self.tool_timeout = Some(timeout);
+        self
     }
 
     pub fn id(&self) -> &McpServerId {

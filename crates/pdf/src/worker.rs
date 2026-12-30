@@ -33,6 +33,7 @@ pub(super) type Handle = Arc<Mutex<Option<Worker>>>;
 static WORKERS: Mutex<Vec<Weak<Mutex<Option<Worker>>>>> = Mutex::new(Vec::new());
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
 const MAX_RETAINED_WORKER_BYTES: u64 = 96 * 1024 * 1024;
+const SEARCH_MEMORY_PROBE_INTERVAL: Duration = Duration::from_millis(200);
 
 pub(super) fn handle() -> Result<Handle, PdfError> {
     let handle = Arc::new(Mutex::new(None));
@@ -91,8 +92,13 @@ pub(super) fn run(
     let result = active.request(request, cancelled);
     // Decoding a scan can leave PDFium and its allocator holding a large arena.
     // Cached page artifacts and the private source outlive the native worker.
-    if result.is_err() || request.operation.modifies_document() || active.exceeds_retention_budget()
-    {
+    let release = match &result {
+        Err(_) => true,
+        Ok(reply) => {
+            request.operation.modifies_document() || active.exceeds_retention_budget(reply)
+        }
+    };
+    if release {
         worker.take();
     }
     result
@@ -185,10 +191,22 @@ pub(super) struct Worker {
     input: ChildStdin,
     replies: mpsc::Receiver<Result<EngineResult, String>>,
     reader: Option<std::thread::JoinHandle<()>>,
+    last_memory_probe: Option<Instant>,
+}
+
+fn needs_memory_probe(result: &EngineResult, elapsed: Option<Duration>) -> bool {
+    // On Windows even one PID lookup takes a system-wide process snapshot.
+    // Coalesce only intermediate text batches. The final batch, outlines and
+    // all image operations still check the retention budget before returning.
+    !matches!(result, EngineResult::Search(batch) if batch.next.is_some())
+        || elapsed.is_none_or(|age| age >= SEARCH_MEMORY_PROBE_INTERVAL)
 }
 
 impl Worker {
-    fn exceeds_retention_budget(&self) -> bool {
+    fn exceeds_retention_budget(&mut self, result: &EngineResult) -> bool {
+        if !needs_memory_probe(result, self.last_memory_probe.map(|probe| probe.elapsed())) {
+            return false;
+        }
         let pid = Pid::from_u32(self.child.id());
         let mut system = System::new();
         system.refresh_processes_specifics(
@@ -196,6 +214,7 @@ impl Worker {
             true,
             ProcessRefreshKind::nothing().with_memory(),
         );
+        self.last_memory_probe = Some(Instant::now());
         system
             .process(pid)
             .is_some_and(|process| process.memory() > MAX_RETAINED_WORKER_BYTES)
@@ -246,6 +265,7 @@ impl Worker {
             input,
             replies,
             reader: Some(reader),
+            last_memory_probe: None,
         })
     }
 
@@ -294,3 +314,7 @@ impl Drop for Worker {
 fn failed(error: impl std::fmt::Display) -> PdfError {
     PdfError::Failed(error.to_string())
 }
+
+#[cfg(test)]
+#[path = "worker_tests.rs"]
+mod tests;

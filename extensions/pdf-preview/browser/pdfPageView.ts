@@ -115,6 +115,7 @@ export class PdfPageView extends Disposable {
 	private detailTargetsCoverViewport = true;
 	private zoomRaster: PdfZoomRaster | undefined;
 	private readonly textLifetime = this._register(new MutableDisposable<DisposableStore>());
+	private readonly findLayer = this._register(new MutableDisposable<IDisposable>());
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChangeText = this.changed.event;
 	private textLayer: HTMLElement | undefined;
@@ -147,7 +148,8 @@ export class PdfPageView extends Disposable {
 		pointerUp(event: PointerEvent): void;
 		pointerCancel(): void;
 	}, private readonly readRegion: (page: PdfPage, dimension: number, region: PdfRasterRegion, signal: AbortSignal) => Promise<PdfRegionRaster | undefined>,
-		private readonly rasterWorker: PdfRasterWorkerClient) {
+		private readonly rasterWorker: PdfRasterWorkerClient,
+		private readonly attachFindLayer?: (parent: HTMLElement, page: number) => IDisposable) {
 		super();
 		this.domNode = h(document, 'div', { className: 'ash-sessions-pdf-stage' });
 		this.rasterLayer = h(document, 'div', { className: 'ash-sessions-pdf-rasters', attributes: { 'aria-hidden': 'true' } });
@@ -279,6 +281,7 @@ export class PdfPageView extends Disposable {
 		this.clearDetails();
 		this.decoding.clear(); this.releaseTextLayer(); this.raster.clear();
 		this.snapshot = undefined;
+		this.findLayer.clear();
 		this.domNode.replaceChildren(this.rasterLayer);
 	}
 
@@ -323,6 +326,7 @@ export class PdfPageView extends Disposable {
 		if (keepLanding) { this.rasterLayer.prepend(image); }
 		else { this.rasterLayer.replaceChildren(image); }
 		this.domNode.replaceChildren(this.rasterLayer);
+		this.findLayer.value = this.attachFindLayer?.(this.domNode, page.page);
 		this.raster.value = next;
 		if (sharpPreview) {
 			// The whole-page preview is already decoded. Retain those pixels while

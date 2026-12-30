@@ -1,13 +1,13 @@
 //! Real helper-process acceptance and a native service fixture for the browser integration.
 use ash_pdf::PdfRenderTarget;
 use ash_pdf::PdfService;
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD;
 use serde_json::Value;
 use serde_json::json;
 use std::io::BufRead;
 use std::io::Write;
 
+#[path = "support/reader.rs"]
+mod reader;
 mod support;
 
 fn main() {
@@ -20,6 +20,7 @@ fn main() {
             assert!(service.page(1, "malformed", 0, 1, 800, None).is_err());
             service.close_owner(1);
             assert!(service.page(1, "malformed", 0, 1, 800, None).is_err());
+            file_tool_protocol();
             title_and_scan_acceptance(&service);
             real_document_acceptance(&service);
             println!("aspdf helper rejects malformed input and releases connection resources");
@@ -27,131 +28,66 @@ fn main() {
     }
 }
 
+fn file_tool_protocol() {
+    use std::process::{Command, Stdio};
+
+    let directory = tempfile::tempdir().unwrap();
+    let source = directory.path().join("file-tool.pdf");
+    std::fs::write(&source, support::fixture(0)).unwrap();
+    let binary = env!("CARGO_BIN_EXE_ash-pdf-worker");
+    let mut child = Command::new(binary)
+        .arg("--pdf-worker-protocol=2")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let mut input = child.stdin.take().unwrap();
+        for operation in [
+            json!({"Page": {"image": directory.path().join("page.png"), "page": 1,
+                "dimension": 256, "area": "Page", "output": "Text"}}),
+            json!({"Search": {"query": "review", "matchCase": false, "wholeWord": false,
+                "isRegex": false, "cursor": {"page": 1, "offset": 0}}}),
+            json!("Info"),
+        ] {
+            writeln!(input, "{}", json!({"source":source,"operation":operation})).unwrap();
+        }
+    }
+    let output = child.wait_with_output().unwrap();
+    assert!(output.status.success());
+    let responses: Vec<Value> = output
+        .stdout
+        .as_slice()
+        .lines()
+        .map(|line| serde_json::from_str(&line.unwrap()).unwrap())
+        .collect();
+    assert_eq!(responses.len(), 3);
+    assert_eq!(responses[0]["Ok"]["Page"]["pageCount"], 1);
+    assert_eq!(responses[1]["Ok"]["Search"]["matches"][0]["page"], 1);
+    assert!(responses[2]["Err"].is_string());
+    for args in [
+        vec!["--pdf-worker-protocol=99"],
+        vec!["--pdf-worker-protocol=2", "extra"],
+    ] {
+        let invalid = Command::new(binary).args(args).output().unwrap();
+        assert!(!invalid.status.success());
+        assert!(
+            String::from_utf8_lossy(&invalid.stderr).contains("Unsupported PDF worker protocol")
+        );
+    }
+}
+
 fn serve() {
     let service = PdfService::new(env!("CARGO_BIN_EXE_ash-pdf-worker").into());
     for line in std::io::stdin().lock().lines() {
         let request: Value = serde_json::from_str(&line.unwrap()).unwrap();
-        let result = dispatch(&service, &request);
+        let result = reader::dispatch(&service, &request);
         let reply = match result {
             Ok(result) => json!({ "id": request["id"], "result": result }),
             Err(error) => json!({ "id": request["id"], "error": error }),
         };
         println!("{reply}");
         std::io::stdout().flush().unwrap();
-    }
-}
-
-fn dispatch(service: &PdfService, request: &Value) -> Result<Value, String> {
-    let params = &request["params"];
-    if request["method"] == "pdf/cancelRender" {
-        return Ok(Value::Null);
-    }
-    let id = params["documentId"].as_str().ok_or("Missing document ID")?;
-    let number = |key: &str| {
-        params[key]
-            .as_u64()
-            .map(|value| value as usize)
-            .ok_or_else(|| key.to_string())
-    };
-    let fail = |error: ash_pdf::PdfError| error.to_string();
-    match request["method"].as_str().ok_or("Missing method")? {
-        "pdf/process" => {
-            let bytes = STANDARD
-                .decode(params["dataBase64"].as_str().ok_or("Missing bytes")?)
-                .map_err(|error| error.to_string())?;
-            let output = match params["output"].as_str() {
-                Some("text") => ash_pdf::PdfOutput::Text,
-                Some("image") => ash_pdf::PdfOutput::Image,
-                _ => return Err("Missing PDF output mode".into()),
-            };
-            let (page, image, modified) = service
-                .process(&bytes, number("page")? as u32, output, None, || false)
-                .map_err(fail)?;
-            Ok(json!({ "page": page, "imageBytes": image.len(), "modified": modified.is_some() }))
-        }
-        "pdf/open" => {
-            service.open(1, id, number("size")?).map_err(fail)?;
-            Ok(Value::Null)
-        }
-        "pdf/append" => {
-            let bytes = STANDARD
-                .decode(params["dataBase64"].as_str().ok_or("Missing bytes")?)
-                .map_err(|error| error.to_string())?;
-            Ok(
-                json!({ "nextOffset": service.append(1, id, number("offset")?, &bytes).map_err(fail)? }),
-            )
-        }
-        "pdf/page" => {
-            let edit = serde_json::from_value(params["edit"].clone())
-                .map_err(|error| error.to_string())?;
-            let revision = number("revision")? as u32;
-            let page = number("page")? as u32;
-            let dimension = number("dimension")? as u32;
-            let history = serde_json::from_value(params["historyRaster"].clone())
-                .map_err(|e| e.to_string())?;
-            let page = match (
-                edit,
-                params["clipToEdit"].as_bool().unwrap_or(false),
-                history,
-            ) {
-                (edit, false, Some(history)) => {
-                    service.history_page(1, id, revision, (page, dimension), history, edit)
-                }
-                (Some(edit), true, None) => {
-                    service.edit_annotation(1, id, revision, page, dimension, edit)
-                }
-                (_, true, _) => return Err("Missing annotation edit".into()),
-                (edit, false, None) => service.page(1, id, revision, page, dimension, edit),
-            }
-            .map_err(fail)?;
-            serde_json::to_value(page).map_err(|error| error.to_string())
-        }
-        method @ ("pdf/renderPage" | "pdf/prefetchRegion") => {
-            let region: Option<ash_pdf::PdfRasterRegion> =
-                serde_json::from_value(params["region"].clone())
-                    .map_err(|error| error.to_string())?;
-            let target = if method == "pdf/prefetchRegion" {
-                region.map_or(PdfRenderTarget::RgbaPageImage, PdfRenderTarget::RgbaTile)
-            } else if params["localRaster"].as_bool() == Some(true) {
-                region.map_or(PdfRenderTarget::LocalPagePreview, PdfRenderTarget::RgbaTile)
-            } else {
-                PdfRenderTarget::from_request(
-                    region,
-                    params["rasterOnly"].as_bool().unwrap_or(false),
-                )
-            };
-            let page = service
-                .render_page(
-                    1,
-                    id,
-                    number("revision")? as u32,
-                    number("page")? as u32,
-                    (number("dimension")? as u32, target),
-                    &|| false,
-                )
-                .map_err(fail)?;
-            serde_json::to_value(page).map_err(|error| error.to_string())
-        }
-        "pdf/outline" => Ok(json!({ "entries": service.outline(1, id, &|| false).map_err(fail)? })),
-        "pdf/read" => {
-            let (bytes, eof) = service
-                .read(
-                    1,
-                    id,
-                    number("revision")? as u32,
-                    params["image"].as_bool().ok_or("Missing image flag")?,
-                    params["imageSha256"].as_str(),
-                    number("offset")?,
-                    number("maxBytes")?,
-                )
-                .map_err(fail)?;
-            Ok(json!({ "dataBase64": STANDARD.encode(bytes), "eof": eof }))
-        }
-        "pdf/close" => {
-            service.close(1, id);
-            Ok(Value::Null)
-        }
-        _ => Err("Unknown fixture method".into()),
     }
 }
 
@@ -266,6 +202,52 @@ fn real_document_acceptance(service: &PdfService) {
         );
     }
     let full = service.page(2, "first", 0, 1, 512, None).unwrap();
+    let query = ash_pdf::PdfSearchRequest {
+        query: "ASPDF native".to_owned(),
+        whole_word: true,
+        match_case: false,
+        is_regex: false,
+        cursor: ash_pdf::PdfSearchCursor { page: 1, offset: 0 },
+    };
+    let batch = service
+        .search(2, "first", 0, query.clone(), &|| false)
+        .unwrap();
+    assert_eq!(batch.sha256, original_digest);
+    assert_eq!(batch.matches.len(), 1);
+    let hit = &batch.matches[0];
+    assert_eq!((hit.page, hit.start, hit.end), (1, 0, 12));
+    assert_eq!(hit.bounds.len(), 1);
+    assert!(hit.excerpt.contains("aspdf native review"));
+    for c in &full.characters[..12] {
+        if c.text.trim().is_empty() {
+            continue;
+        }
+        let r = &hit.bounds[0];
+        let x = c.bounds.x + c.bounds.width / 2.0;
+        let y = c.bounds.y + c.bounds.height / 2.0;
+        assert!(r.x <= x && x <= r.x + r.width && r.y <= y && y <= r.y + r.height);
+    }
+    assert!(matches!(
+        service.search(1, "first", 0, query.clone(), &|| false),
+        Err(ash_pdf::PdfError::NotFound)
+    ));
+    assert!(matches!(
+        service.search(2, "first", 1, query.clone(), &|| false),
+        Err(ash_pdf::PdfError::Conflict)
+    ));
+    assert!(matches!(
+        service.search(2, "first", 0, query.clone(), &|| true),
+        Err(ash_pdf::PdfError::Cancelled)
+    ));
+    let mut invalid = query.clone();
+    invalid.is_regex = true;
+    invalid.query = "(".to_owned();
+    assert!(
+        service
+            .search(2, "first", 0, invalid, &|| false)
+            .unwrap()
+            .invalid_pattern
+    );
     let glyph = &full.characters[0].bounds;
     let glyph_x = (glyph.x * full.width as f32) as u32;
     let glyph_y = (glyph.y * full.height as f32) as u32;
@@ -540,6 +522,17 @@ fn real_document_acceptance(service: &PdfService) {
         )
         .unwrap();
     assert_eq!(erased.revision, 2);
+    assert!(matches!(
+        service.search(2, "first", 0, query.clone(), &|| false),
+        Err(ash_pdf::PdfError::Conflict)
+    ));
+    assert_eq!(
+        service
+            .search(2, "first", 2, query, &|| false)
+            .unwrap()
+            .sha256,
+        erased.sha256
+    );
     assert!(erased.annotations.is_empty());
     let clip = erased.image_region.unwrap();
     assert_eq!(

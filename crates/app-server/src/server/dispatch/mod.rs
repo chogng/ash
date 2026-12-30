@@ -1249,6 +1249,12 @@ fn route_client_method(method: ClientMethod) -> ClientRoute {
         ClientMethod::PdfOutline => ClientRoute::Domain(DomainRoute::Media(MediaMethod::Sync(
             MediaSyncMethod::PdfOutline,
         ))),
+        ClientMethod::PdfProcess => ClientRoute::Domain(DomainRoute::Media(MediaMethod::Async(
+            MediaAsyncMethod::PdfProcess,
+        ))),
+        ClientMethod::PdfSearch => ClientRoute::Domain(DomainRoute::Media(MediaMethod::Sync(
+            MediaSyncMethod::PdfSearch,
+        ))),
         ClientMethod::PdfCancelRender => ClientRoute::Domain(DomainRoute::Media(
             MediaMethod::Sync(MediaSyncMethod::PdfCancelRender),
         )),

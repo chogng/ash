@@ -8,6 +8,8 @@ use crate::PdfOutlineEntry;
 use crate::PdfOutput;
 use crate::PdfPage;
 use crate::PdfRasterRegion;
+use crate::PdfSearchRequest;
+use crate::PdfSearchResult;
 use crate::worker;
 use crate::worker_protocol::EngineOperation;
 use crate::worker_protocol::EngineRequest;
@@ -91,6 +93,25 @@ struct Document {
     /// Pins the source path while a raster worker runs outside the state lock.
     source_lease: RwLock<()>,
     state: Mutex<DocumentState>,
+}
+
+/// A revision guard remains tied to the original document even if its ID is reused.
+pub struct PdfRevision {
+    document: Arc<Document>,
+    revision: u32,
+}
+
+impl PdfRevision {
+    pub fn check(&self) -> Result<(), PdfError> {
+        let state = self.document.state.lock().map_err(failed)?;
+        if self.document.cancelled.load(Ordering::Acquire) {
+            return Err(PdfError::Cancelled);
+        }
+        if state.revision != self.revision {
+            return Err(PdfError::Conflict);
+        }
+        Ok(())
+    }
 }
 
 struct DocumentState {
@@ -426,6 +447,35 @@ impl PdfService {
         Ok(state.uploaded)
     }
 
+    /// Copy an uploaded revision without handing the backing path to a consumer.
+    pub fn snapshot(
+        &self,
+        owner: u64,
+        id: &str,
+        revision: u32,
+        limit: usize,
+    ) -> Result<(PdfRevision, Vec<u8>), PdfError> {
+        let document = self.document(owner, id)?;
+        let state = document.state.lock().map_err(failed)?;
+        if document.cancelled.load(Ordering::Acquire) {
+            return Err(PdfError::Cancelled);
+        }
+        if state.revision != revision {
+            return Err(PdfError::Conflict);
+        }
+        if state.uploaded != document.expected {
+            return Err(PdfError::Invalid);
+        }
+        let mut source = File::open(&state.source).map_err(failed)?;
+        if source.metadata().map_err(failed)?.len() > limit.min(MAX_FILE_BYTES) as u64 {
+            return Err(PdfError::Capacity);
+        }
+        let mut bytes = Vec::new();
+        source.read_to_end(&mut bytes).map_err(failed)?;
+        drop(state);
+        Ok((PdfRevision { document, revision }, bytes))
+    }
+
     /// Imports an authorized snapshot without sending its bytes through the renderer.
     pub fn open_from_reader(
         &self,
@@ -693,7 +743,8 @@ impl PdfService {
         id: &str,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<PdfDocumentInfo, PdfError> {
-        let EngineResult::Info(info) = self.inspect(owner, id, EngineOperation::Info, cancelled)?
+        let EngineResult::Info(info) =
+            self.query(owner, id, None, EngineOperation::Info, cancelled)?
         else {
             return Err(PdfError::Failed("Invalid PDF worker metadata".into()));
         };
@@ -706,18 +757,45 @@ impl PdfService {
         id: &str,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Vec<PdfOutlineEntry>, PdfError> {
-        let EngineResult::Outline(entries) =
-            self.inspect(owner, id, EngineOperation::Outline, cancelled)?
-        else {
-            return Err(PdfError::Failed("Invalid PDF worker outline".into()));
-        };
-        Ok(entries)
+        match self.query(owner, id, None, EngineOperation::Outline, cancelled)? {
+            EngineResult::Outline(entries) => Ok(entries),
+            _ => Err(PdfError::Failed("Invalid PDF worker outline".into())),
+        }
     }
 
-    fn inspect(
+    /// Read one bounded batch. Each request rechecks the revision and gives page turns
+    /// and edits an opportunity to run before the caller requests the next batch.
+    pub fn search(
         &self,
         owner: u64,
         id: &str,
+        revision: u32,
+        request: PdfSearchRequest,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<PdfSearchResult, PdfError> {
+        if request.cursor.page == 0
+            || request.cursor.offset > 120_000
+            || !(1..=512).contains(&request.query.chars().count())
+        {
+            return Err(PdfError::Invalid);
+        }
+        match self.query(
+            owner,
+            id,
+            Some(revision),
+            EngineOperation::Search(request),
+            cancelled,
+        )? {
+            EngineResult::Search(result) => Ok(result),
+            _ => Err(PdfError::Failed("Invalid PDF worker search result".into())),
+        }
+    }
+
+    fn query(
+        &self,
+        owner: u64,
+        id: &str,
+        revision: Option<u32>,
         operation: EngineOperation,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<EngineResult, PdfError> {
@@ -726,6 +804,9 @@ impl PdfService {
         let cancelled = || cancelled() || document.cancelled.load(Ordering::Acquire);
         if state.uploaded != document.expected {
             return Err(PdfError::Invalid);
+        }
+        if revision.is_some_and(|r| r != state.revision) {
+            return Err(PdfError::Conflict);
         }
         let request = EngineRequest {
             source: state.source.clone(),

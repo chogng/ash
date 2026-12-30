@@ -1,4 +1,5 @@
 export { RedoCommand, UndoCommand } from '../../src/ash/editor/browser/editorExtensions.js';
+export { type IEditorOptions } from '../../src/ash/platform/editor/common/editor.js';
 export { AuxiliaryBarPart } from '../../src/ash/sessions/browser/parts/auxiliaryBarPart.js';
 export { EditorPanes, registerBuiltinEditorPane } from '../../src/ash/workbench/browser/editor.js';
 export { EditorPane } from '../../src/ash/workbench/browser/parts/editor/editorPane.js';

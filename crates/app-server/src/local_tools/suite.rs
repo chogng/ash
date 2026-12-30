@@ -265,11 +265,13 @@ impl<B: ash_sandboxing::SandboxBackend> PluginFileAccess for LocalToolSuite<B> {
         let source_files = if let Some(value) = call.arguments.get("source_files") {
             let sources = value
                 .as_array()
-                .filter(|items| items.len() <= 32 && permission == DirPermission::WriteFiles)
+                .filter(|items| match permission {
+                    DirPermission::WriteFiles => items.len() <= 32,
+                    DirPermission::ReadFiles => (1..32).contains(&items.len()),
+                    _ => false,
+                })
                 .ok_or_else(|| {
-                    CoreError::InvalidInput(
-                        "Only file creation accepts up to 32 source files".into(),
-                    )
+                    CoreError::InvalidInput("Use at most 32 source files per operation".into())
                 })?;
 
             let mut resolved = Vec::with_capacity(sources.len());
@@ -281,7 +283,7 @@ impl<B: ash_sandboxing::SandboxBackend> PluginFileAccess for LocalToolSuite<B> {
         } else {
             None
         };
-        let existing = source_files.is_none();
+        let existing = source_files.is_none() || permission == DirPermission::ReadFiles;
         let read = resolve(&path, existing, DirPermission::ReadFiles).await?;
         let write = if permission == DirPermission::WriteFiles {
             Some(resolve(&path, existing, DirPermission::WriteFiles).await?)

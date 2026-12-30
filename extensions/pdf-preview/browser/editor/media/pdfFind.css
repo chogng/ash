@@ -1,0 +1,58 @@
+.ash-sessions-pdf-preview > .ash-pdf-find {
+	grid-row: 2;
+	justify-self: end;
+	min-inline-size: 0;
+	inline-size: min(100%, 420px);
+	border-radius: 0;
+	border-color: transparent;
+	border-block-end-color: var(--ash-border);
+	box-shadow: none;
+}
+
+.ash-pdf-find-matches {
+	position: absolute;
+	inset: 0;
+	overflow: clip;
+	pointer-events: none;
+	user-select: none;
+}
+
+.ash-pdf-find-matches > div {
+	position: absolute;
+	background: var(--ash-search-matchBackground);
+	mix-blend-mode: multiply;
+	opacity: 0.6;
+}
+
+.ash-pdf-find-matches > .current {
+	outline: calc(2 * var(--ash-strokeThickness)) solid var(--ash-focusBorder);
+	opacity: 1;
+}
+
+:is(
+	.hc-black,
+	.hc-light,
+	[data-color-scheme="hcDark"],
+	[data-color-scheme="hcLight"]
+) {
+	.ash-sessions-pdf-preview > .ash-pdf-find {
+		border-color: var(--ash-contrastBorder);
+	}
+
+	.ash-pdf-find-matches > div {
+		opacity: 1;
+		background: transparent;
+		mix-blend-mode: normal;
+		/* PDF paper keeps its own colors. Back the outline with a contrasting stroke. */
+		box-shadow: 0 0 0 var(--ash-strokeThickness)
+			var(--ash-editor-background);
+		outline: var(--ash-strokeThickness) dashed var(--ash-contrastBorder);
+	}
+
+	.ash-pdf-find-matches > .current {
+		box-shadow: 0 0 0 calc(4 * var(--ash-strokeThickness))
+			var(--ash-editor-background);
+		outline: calc(2 * var(--ash-strokeThickness)) solid
+			var(--ash-focusBorder);
+	}
+}

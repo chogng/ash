@@ -35,7 +35,8 @@ import { AppServerExtensionService } from '../../../../src/ash/workbench/service
 import { createEmptyTestLanguagePacks } from '../../../../src/ash/workbench/services/localization/test/common/localizationTestUtils.js';
 import { createBuiltinExtensionFixture } from '../../../../test/fixtures/browser/builtinExtensionsFixture.js';
 import { IEditorPart } from '../../../../src/ash/workbench/browser/parts/editor/editorPart.js';
-import type { EditorPane } from '../../../../src/ash/workbench/browser/parts/editor/editorPane.js';
+import { applyEditorOpenOptions, type EditorPane } from '../../../../src/ash/workbench/browser/parts/editor/editorPane.js';
+import { openChatMarkdownLink } from '../../../../src/ash/workbench/contrib/chat/browser/widget/chatWidget.js';
 import { EditorPanes as EditorPaneHost } from '../../../../src/ash/workbench/browser/parts/editor/editorPanes.js';
 import type { IEditorPaneWithViewState } from '../../../../src/ash/workbench/browser/parts/editor/editorWithViewState.js';
 import { setNlsMessages } from '../../../../src/ash/nls.js';
@@ -63,7 +64,7 @@ import { ILifecycleService } from '../../../../src/ash/workbench/services/lifecy
 import { IViewDescriptorService, WorkbenchViewRegistry } from '../../../../src/ash/workbench/common/views.js';
 import { ViewDescriptorService } from '../../../../src/ash/workbench/services/views/browser/viewDescriptorService.js';
 import { contributionIds } from '../../browser/editor.js';
-import '../../../../src/ash/sessions/browser/media/navigationTabs.css';
+import '../../../../src/ash/sessions/browser/media/style.css';
 import '../../../../src/ash/base/browser/ui/button/button.css';
 
 const localRasters = new URLSearchParams(location.search).has('localRasters');
@@ -83,6 +84,11 @@ class Transport implements AppServerTransport {
 			const result = createTestInitializeResult();
 			result.capabilities.contracts.pdf = { version: 1 };
 			result.capabilities.contracts.pdfOutline = { version: 1 };
+			if (new URLSearchParams(location.search).has('tools')) {
+				result.capabilities.contracts.pdfTools = { version: 1 };
+				if (!new URLSearchParams(location.search).has('legacyTools')) { result.capabilities.contracts.pdfPreparation = { version: 1 }; }
+			}
+			if (!new URLSearchParams(location.search).has('noSearch')) { result.capabilities.contracts.pdfSearch = { version: 1 }; }
 			const regions = new URLSearchParams(location.search).get('regions');
 			if (regions) {
 				result.capabilities.contracts.pdfRender = { version: 1 };
@@ -158,14 +164,16 @@ services.registerInstance(IPdfService, new AppServerPdfService(client, undefined
 } : undefined));
 const resource = URI.file('/fixture/review.pdf');
 const reviewCopy = URI.file('/fixture/review-copy.pdf');
+const revision = URI.file('/fixture/revision.pdf');
+let saveTarget: URI | undefined = reviewCopy;
 const unexpectedDialog = async (): Promise<never> => { throw new Error('Unexpected file dialog'); };
 services.registerInstance(IFileDialogService, {
 	pickFolderAndOpen: unexpectedDialog,
 	pickWorkspaceAndOpen: unexpectedDialog,
 	pickFileToSave: unexpectedDialog,
 	showSaveConfirm: unexpectedDialog,
-	showOpenDialog: unexpectedDialog,
-	showSaveDialog: async () => reviewCopy,
+	showOpenDialog: async () => [revision],
+	showSaveDialog: async () => saveTarget,
 });
 await memory.createDirectory(URI.file('/fixture'));
 const original = new Uint8Array(await (await fetch('/__aspdf_bytes')).arrayBuffer());
@@ -220,6 +228,13 @@ const pdfTest = {
 		}
 		await openPdf({ resource: target });
 	},
+	async revision(bytes: number[]) {
+		await memory.writeFile(revision, new Uint8Array(bytes), { create: true, overwrite: true });
+	},
+	saveTarget(target: 'source' | 'copy' | 'cancel') {
+		saveTarget = target === 'source' ? resource : target === 'copy' ? reviewCopy : undefined;
+	},
+	async copyBytes() { return Array.from((await memory.readFile(reviewCopy)).bytes); },
 	async openToolResponse() {
 		toolResponse = services.get(IChatResponseResourceFileSystemProvider).associate(original, { name: 'tool-report.pdf' });
 		await openPdf({ resource: toolResponse.resource, contentType: 'application/pdf', readOnly: true });
@@ -238,11 +253,32 @@ const pdfTest = {
 		pane?.layout({ width, height });
 	},
 	dirty() { return pane?.workingCopy?.isDirty ?? false; },
+	async pageSizes() {
+		const model = pane?.workingCopy;
+		if (!(model instanceof PdfDocumentModel) || !model.current) { throw new Error('Expected a loaded PDF'); }
+		const sizes: number[][] = [];
+		const signal = new AbortController().signal;
+		for (let number = 1; number <= model.current.pageCount; number++) {
+			const { widthPoints, heightPoints } = await model.renderThumbnail(number, signal);
+			sizes.push([widthPoints, heightPoints]);
+		}
+		return sizes;
+	},
 	characters() {
 		const workingCopy = pane?.workingCopy;
 		return workingCopy instanceof PdfDocumentModel ? workingCopy.current?.characters ?? [] : [];
 	},
 	chatDraft() { return chatDraft; },
+	async cite(fragment: string) {
+		await openChatMarkdownLink(resource.toString() + '#' + fragment, undefined, {
+			async openEditor(input, options) {
+				if (input.resource?.toString() !== resource.toString()) { throw new Error('Citation changed the PDF resource identity'); }
+				const editor = pane ?? await openPdf(input);
+				applyEditorOpenOptions(editor, options ?? {});
+			},
+		});
+	},
+	warnings() { return notifications.model.getNotifications().filter(item => item.severity === Severity.Warning).map(item => item.message); },
 	errors() { return notifications.model.getNotifications().filter(item => item.severity === Severity.Error).map(item => item.message); },
 	setScrollMode(value: unknown) { return configuration.updateValue(pdfScrollModeSetting, value, ConfigurationTarget.USER_LOCAL); },
 	async scrollPreference() { return { value: configuration.getValue(pdfScrollModeSetting), source: (await configuration.read()).source }; },

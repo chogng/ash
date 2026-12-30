@@ -149,6 +149,10 @@ pub(crate) struct InstallationRecord {
     pub capabilities: Vec<CapabilityRecord>,
     #[serde(default)]
     product_runtime_authority: Option<String>,
+    // A scoped file service is still an updatable plugin. Never interpret its
+    // publisher pin as authority for an editor, skill or another MCP server.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file_runtime_authority: Option<String>,
     // Content-derived installation IDs can be reused after uninstall/reinstall. In-flight
     // updates must retain this process-local incarnation; no update survives a restart.
     #[serde(skip)]
@@ -174,6 +178,7 @@ pub(crate) struct CapabilityRecord {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LocalCapabilitySource {
     first_installed_at: Option<u64>,
+    installation_generation: u64,
     package: PackageRef,
     capability: CapabilityRef,
     kind: CapabilityKind,
@@ -185,6 +190,7 @@ pub struct LocalCapabilitySource {
     relative_path: String,
     host_path: PathBuf,
     product_runtime: bool,
+    file_runtime: Option<&'static str>,
     editor_extension_root: Option<PathBuf>,
 }
 
@@ -216,6 +222,12 @@ impl LocalCapabilitySource {
     /// publisher delegation whose trust authority is still selected by this host.
     pub fn is_product_runtime(&self) -> bool {
         self.product_runtime
+    }
+
+    /// A reviewed file service may use only its designated host worker. The
+    /// transport must also validate the managed server and its access requests.
+    pub fn allows_file_runtime(&self, runtime: &str) -> bool {
+        self.is_product_runtime() || self.file_runtime == Some(runtime)
     }
 
     /// Exact editor asset root declared by the same verified package. Executable
@@ -503,7 +515,7 @@ impl ExtensionPackageManager {
 
     /// Check the live installation without cloning the whole catalog for each tool.
     /// Dispatch still acquires and verifies the actual capability.
-    pub fn is_installed_mcp(&self, installation: &str, capability: &CapabilityRef) -> bool {
+    pub fn is_installed_mcp(&self, installation: &str, source: &LocalCapabilitySource) -> bool {
         self.lock_runtime().is_ok_and(|runtime| {
             runtime
                 .durable
@@ -511,9 +523,19 @@ impl ExtensionPackageManager {
                 .get(installation)
                 .is_some_and(|entry| {
                     entry.state == InstallationState::Installed
+                        && entry.generation == source.installation_generation
+                        && entry.package == source.package
                         && entry.capabilities.iter().any(|item| {
-                            item.descriptor.reference == *capability
+                            item.descriptor.reference == source.capability
                                 && item.descriptor.kind == CapabilityKind::Mcp
+                                && self
+                                    .validate_runtime_authority(
+                                        &runtime.durable,
+                                        entry,
+                                        item,
+                                        source,
+                                    )
+                                    .is_ok()
                         })
                 })
         })
@@ -527,6 +549,7 @@ impl ExtensionPackageManager {
         let (installation, capability) = find_capability(durable, &source.capability)?;
         self.ensure_supported_package(&installation.package)?;
         if installation.state != InstallationState::Installed
+            || installation.generation != source.installation_generation
             || installation.package != source.package
             || capability.descriptor.id != source.id
             || capability.descriptor.kind != source.kind
@@ -538,13 +561,26 @@ impl ExtensionPackageManager {
         {
             return Err(installation_in_use());
         }
+        self.validate_runtime_authority(durable, installation, capability, source)?;
+        Ok(installation.installation_id.clone())
+    }
+
+    fn validate_runtime_authority(
+        &self,
+        durable: &DurableState,
+        installation: &InstallationRecord,
+        capability: &CapabilityRecord,
+        source: &LocalCapabilitySource,
+    ) -> Result<(), ExtensionsClientError> {
         let product_runtime = installation.product_runtime_authority.is_some()
             && installation.product_runtime_authority
                 == self.product_runtime_authority(&installation.package.id, durable)?;
-        if source.product_runtime != product_runtime {
+        if source.product_runtime != product_runtime
+            || source.file_runtime != self.file_runtime(installation, capability, durable)?
+        {
             return Err(ExtensionsClientError::package_untrusted());
         }
-        Ok(installation.installation_id.clone())
+        Ok(())
     }
 
     fn insert_lease(
@@ -956,7 +992,9 @@ impl ExtensionPackageManager {
                     }
                     Ok(LocalCapabilitySource {
                         first_installed_at: installation.first_installed_at,
+                        installation_generation: installation.generation,
                         editor_extension_root,
+                        file_runtime: self.file_runtime(installation, capability, &durable)?,
                         product_runtime: installation.product_runtime_authority.is_some()
                             && installation.product_runtime_authority
                                 == self.product_runtime_authority(
@@ -998,6 +1036,21 @@ impl ExtensionPackageManager {
                 ))
         });
         Ok(LocalCapabilitySourceSnapshot { sources, failures })
+    }
+
+    fn file_runtime(
+        &self,
+        installation: &InstallationRecord,
+        capability: &CapabilityRecord,
+        durable: &DurableState,
+    ) -> Result<Option<&'static str>, ExtensionsClientError> {
+        let Some(pin) = &installation.file_runtime_authority else {
+            return Ok(None);
+        };
+        let current = self.product_runtime_authority(&installation.package.id, durable)?;
+        Ok(installation
+            .reviewed_file_runtime(capability)
+            .filter(|_| current.as_ref() == Some(pin)))
     }
 
     fn product_runtime_authority(
@@ -1062,6 +1115,7 @@ impl ExtensionPackageManager {
                 ..summary.clone()
             }),
             product_runtime_authority: None,
+            file_runtime_authority: None,
             generation: 0,
             installation_id: installation_id.clone(),
             package: artifact.package,
@@ -1151,6 +1205,13 @@ impl ExtensionPackageManager {
             .is_some_and(|summary| matches!(summary.package_type.as_str(), "plugin" | "skill"))
         {
             installation.product_runtime_authority =
+                self.product_runtime_authority(&installation.package.id, &runtime.durable)?;
+        } else if installation
+            .capabilities
+            .iter()
+            .any(|capability| installation.reviewed_file_runtime(capability).is_some())
+        {
+            installation.file_runtime_authority =
                 self.product_runtime_authority(&installation.package.id, &runtime.durable)?;
         }
         // Stamp the commit, not the download. Updates can replace both the ID and the digest.
@@ -1573,6 +1634,13 @@ impl ExtensionPackageService for ExtensionPackageManager {
 }
 
 impl InstallationRecord {
+    fn reviewed_file_runtime(&self, capability: &CapabilityRecord) -> Option<&'static str> {
+        if self.summary.as_ref()?.package_type != "plugin" || capability.path != "mcp.json" {
+            return None;
+        }
+        activation::reviewed_file_runtime(&self.package.id, &capability.descriptor)
+    }
+
     fn needs_review(&self, kind: CapabilityKind, id: &str, permissions: &[String]) -> bool {
         !permissions.is_empty()
             && !self.capabilities.iter().any(|cap| {

@@ -310,6 +310,18 @@ impl AppServer {
                 ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
             );
             capabilities.contracts.insert(
+                "pdfPreparation".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+            capabilities.contracts.insert(
+                "pdfTools".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+            capabilities.contracts.insert(
+                "pdfSearch".into(),
+                ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
+            );
+            capabilities.contracts.insert(
                 "pdfRender".into(),
                 ash_app_server_protocol::protocol::initialize::CapabilityContract { version: 1 },
             );

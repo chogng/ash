@@ -24,6 +24,7 @@ pub(super) enum MediaSyncMethod {
     PdfRenderPage,
     PdfPrefetchRegion,
     PdfOutline,
+    PdfSearch,
     PdfCancelRender,
     PdfRead,
     PdfClose,
@@ -40,6 +41,7 @@ pub(super) enum MediaSyncMethod {
 }
 
 pub(super) enum MediaAsyncMethod {
+    PdfProcess,
     AssetCatalog,
     AssetCatalogUpdate,
     AssetCollectionCreate,
@@ -128,6 +130,7 @@ fn dispatch_sync(
         MediaSyncMethod::PdfOutline => {
             server.pdf_outline(connection, &request.params, cancellation)
         }
+        MediaSyncMethod::PdfSearch => server.pdf_search(connection, &request.params, cancellation),
         MediaSyncMethod::PdfCancelRender => server.pdf_cancel_render(connection, &request.params),
         MediaSyncMethod::PdfRead => server.pdf_read(connection, &request.params),
         MediaSyncMethod::PdfClose => server.pdf_close(connection, &request.params),
@@ -173,6 +176,11 @@ async fn dispatch_async<'r>(
     cancellation: &CancellationToken,
 ) -> Result<Reply<'r>, RpcError> {
     match method {
+        MediaAsyncMethod::PdfProcess => {
+            server
+                .pdf_process(connection, &request.params, cancellation)
+                .await
+        }
         MediaAsyncMethod::AssetCatalog => {
             server.asset_processor.asset_catalog(&request.params).await
         }

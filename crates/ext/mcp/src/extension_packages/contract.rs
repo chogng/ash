@@ -87,6 +87,8 @@ impl ExtensionsMcpTransport {
 pub(super) struct FileTools {
     version: u32,
     pub(super) runtime: String,
+    /// Optional managed helper in the same immutable product package.
+    pub(super) companion: Option<String>,
     pub(super) tools: BTreeMap<String, ash_plugin::DirectoryAccess>,
 }
 
@@ -103,6 +105,10 @@ fn file_tools(manifest: &serde_json::Value, id: &str) -> Result<Option<FileTools
         serde_json::from_value(declaration.clone()).map_err(|e| e.to_string())?;
     if files.version != 1
         || files.runtime.is_empty()
+        || files
+            .companion
+            .as_ref()
+            .is_some_and(|other| other.is_empty() || other == id)
         || files.tools.is_empty()
         || files.tools.keys().any(|name| name.is_empty())
     {
@@ -136,13 +142,15 @@ pub(super) fn parse_transport(source: &LocalCapabilitySource) -> Result<ParsedSe
         let McpDefinition::Stdio {
             runtime: Some(_),
             requests,
+            args,
             ..
         } = &definition
         else {
             return Err("File tools require managed stdio".into());
         };
         let allowed = |access| requests.contains(&ash_plugin::Permission::Directory { access });
-        if !source.is_product_runtime()
+        if !source.allows_file_runtime(&declaration.runtime)
+            || (!source.is_product_runtime() && !args.is_empty())
             || !allowed(ash_plugin::DirectoryAccess::Read)
             || !declaration.tools.values().copied().all(allowed)
         {
@@ -164,7 +172,9 @@ pub(super) fn parse_transport(source: &LocalCapabilitySource) -> Result<ParsedSe
             data_root: source.data_root().to_path_buf(),
             current_dir: source.package_root().to_path_buf(),
             managed: runtime.map(|_| Box::new(source.clone())),
-            sandbox: (!source.is_product_runtime()).then(|| {
+            // Only a validated, host-authorized file declaration can use the
+            // product file transport. Other servers in the plugin stay isolated.
+            sandbox: (!source.is_product_runtime() && files.is_none()).then(|| {
                 crate::stdio_server_launcher::PluginSandbox::new(
                     source.package_root(),
                     source.data_root(),

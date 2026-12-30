@@ -47,6 +47,23 @@ pub(crate) fn stdio_permissions(command: &str, requests: &[ash_plugin::Permissio
     permissions
 }
 
+/// Match the exact permission set derived from the verified transport. The
+/// caller also checks the publisher pin on installation, discovery and use.
+pub(crate) fn reviewed_file_runtime(
+    package: &str,
+    capability: &CapabilityDescriptor,
+) -> Option<&'static str> {
+    if package != "ash.pdf@ash" || capability.kind != CapabilityKind::Mcp {
+        return None;
+    }
+    let command = match capability.id.as_str() {
+        "pdf" => "process:server/pdf.mjs",
+        "pdf-files" => "process:server/files.py",
+        _ => return None,
+    };
+    (capability.permissions == ["directory:read", "directory:write", command]).then_some("pdfium")
+}
+
 pub(crate) fn descriptor(
     store: &Store,
     package: &PackageRef,

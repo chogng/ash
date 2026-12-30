@@ -14,7 +14,6 @@ use ash_config::McpServerId;
 use ash_core_plugins::AcquireCapabilityRequest;
 use ash_core_plugins::ActivationSpec;
 use ash_core_plugins::CapabilityKind;
-use ash_core_plugins::CapabilityRef;
 use ash_core_plugins::EditorExtensionPolicy;
 use ash_core_plugins::ExtensionPackageManager;
 use ash_core_plugins::ExtensionPackageService;
@@ -34,6 +33,8 @@ use self::contract::ExtensionsMcpTransport;
 use self::contract::parse_transport;
 
 mod contract;
+
+pub(crate) const PDF_FILE_SERVER: &str = "marketplace:ash.pdf@ash:mcp:pdf-files";
 
 type PythonRuntime = (std::path::PathBuf, std::path::PathBuf, Box<dyn Send + Sync>);
 
@@ -224,7 +225,7 @@ impl PackageContributions {
                     search_label: parsed.search_label,
                     transport: parsed.transport,
                     file_tools: parsed.file_tools,
-                    capability: source.capability().clone(),
+                    source: Arc::new(source.clone()),
                     session_digest: matches!(source.id(), "chat-session" | "chat-archive")
                         .then(|| source.package().digest.clone()),
                 },
@@ -487,15 +488,33 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
                             args,
                             options,
                         );
+                        let mut companion_lease = None;
                         let command = if let Some(files) = &server.file_tools {
                             // A file server cannot fall back to a bare MCP route or a PATH lookup.
                             self.policy.as_ref()?;
                             let path = (self.shared_runtime)(&files.runtime)?;
-                            command.map(|command| command.with_env("ASH_FILE_RUNTIME", path))
+                            let mut command =
+                                command.map(|command| command.with_env("ASH_FILE_RUNTIME", path));
+                            if let Some(other) = &files.companion {
+                                // A missing helper disables only the operation that uses it.
+                                // Never fall back to a different package, PATH or user script.
+                                if let Some((helper, entry)) = self.file_companion(source, other) {
+                                    command = command.map(|command| {
+                                        command
+                                            .with_env(
+                                                "ASH_FILE_COMPANION_RUNTIME",
+                                                helper.program(),
+                                            )
+                                            .with_env("ASH_FILE_COMPANION_ENTRY", entry)
+                                    });
+                                    companion_lease = Some(helper);
+                                }
+                            }
+                            command
                         } else {
                             command
                         };
-                        runtime_lease = Some(Box::new(launch));
+                        runtime_lease = Some(Box::new((launch, companion_lease)));
                         command.map(McpServerTransport::Stdio)
                     }
                     ExtensionsMcpTransport::Stdio {
@@ -575,6 +594,13 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
                 let definition =
                     McpServerDefinition::new(id.clone(), &server.display_name, transport)
                         .map_err(|error| runtime_error(error.to_string()))?;
+                // A multi-page OCR or comparison job can outlive a normal
+                // interactive call. Never accept timeouts from package metadata.
+                let definition = if server.file_tools.is_some() && id.as_str() == PDF_FILE_SERVER {
+                    definition.with_tool_timeout(std::time::Duration::from_secs(540))
+                } else {
+                    definition
+                };
                 Ok(StandaloneMcpServer::new(definition).with_invocation_fence(fence))
             })
             .collect()
@@ -592,6 +618,45 @@ impl ConnectorMcpRuntimeProvider for ExtensionsConnectorMcpRuntimeProvider {
 }
 
 impl ExtensionsConnectorMcpRuntimeProvider {
+    fn file_companion(
+        &self,
+        owner: &LocalCapabilitySource,
+        id: &str,
+    ) -> Option<(ash_core_plugins::McpLaunch, std::path::PathBuf)> {
+        let candidate = self.servers.values().find(|server| {
+            server.installation_id == owner.installation_id()
+                && server.file_tools.is_some()
+                && matches!(&server.transport, ExtensionsMcpTransport::Stdio { managed: Some(other), .. }
+                    if other.package() == owner.package() && other.id() == id)
+        })?;
+        let ExtensionsMcpTransport::Stdio {
+            executable,
+            current_dir,
+            managed: Some(source),
+            args,
+            sandbox: None,
+            ..
+        } = &candidate.transport
+        else {
+            return None;
+        };
+        let runtime = &candidate.file_tools.as_ref()?.runtime;
+        if !owner.allows_file_runtime(runtime)
+            || !source.allows_file_runtime(runtime)
+            || !args.is_empty()
+        {
+            return None;
+        }
+        let launch = self.manager.mcp_launch(source).ok()?;
+        if launch.kind() != RuntimeKind::Node {
+            return None;
+        }
+        let entry = launch
+            .package_root()
+            .join(executable.strip_prefix(current_dir).ok()?);
+        Some((launch, entry))
+    }
+
     fn fence(
         &self,
         server: &ExtensionsMcpServer,
@@ -601,7 +666,7 @@ impl ExtensionsConnectorMcpRuntimeProvider {
             _runtime_lease: runtime_lease,
             manager: Arc::clone(&self.manager),
             tool_set: server.tool_set.clone(),
-            capability: server.capability.clone(),
+            source: Arc::clone(&server.source),
             session_digest: server.session_digest.clone(),
             desktop_application: match &server.transport {
                 ExtensionsMcpTransport::Stdio {
@@ -633,7 +698,7 @@ struct ExtensionsMcpServer {
     search_label: Option<String>,
     transport: ExtensionsMcpTransport,
     file_tools: Option<contract::FileTools>,
-    capability: CapabilityRef,
+    source: Arc<LocalCapabilitySource>,
     session_digest: Option<String>,
 }
 
@@ -644,7 +709,7 @@ struct ExtensionsInvocationFence {
     _runtime_lease: Option<Box<dyn Send + Sync>>,
     tool_set: String,
     manager: Arc<ExtensionPackageManager>,
-    capability: CapabilityRef,
+    source: Arc<LocalCapabilitySource>,
     session_digest: Option<String>,
 }
 
@@ -672,7 +737,7 @@ impl RuntimeInvocationFence for ExtensionsInvocationFence {
             .is_none_or(|owner| owner.policy.is_extension_enabled(&owner.package_id))
             && self
                 .manager
-                .is_installed_mcp(&self.installation_id, &self.capability)
+                .is_installed_mcp(&self.installation_id, &self.source)
     }
 
     async fn acquire(&self) -> Option<Box<dyn RuntimeInvocationLease>> {
@@ -682,7 +747,7 @@ impl RuntimeInvocationFence for ExtensionsInvocationFence {
         let acquired = self
             .manager
             .acquire_capability(AcquireCapabilityRequest {
-                capability: self.capability.clone(),
+                capability: self.source.capability().clone(),
             })
             .ok()?;
         if !matches!(acquired.spec, ActivationSpec::Mcp(_)) {

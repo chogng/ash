@@ -166,6 +166,7 @@ pub struct RmcpClient {
     sandbox_state: Option<serde_json::Value>,
     sandbox_launcher: Option<serde_json::Value>,
     timeouts: RmcpTimeouts,
+    tool_timeout: Duration,
     host: Arc<SessionHost>,
     elicitation_calls: Option<tokio::sync::Mutex<()>>,
 }
@@ -222,6 +223,7 @@ impl RmcpClient {
             process_failure: Arc::default(),
             sandbox_state: None,
             sandbox_launcher: None,
+            tool_timeout: timeouts.request,
             timeouts,
             host,
             elicitation_calls,
@@ -345,6 +347,13 @@ impl RmcpClient {
                 source: ServiceError::UnexpectedResponse,
             }),
         }
+    }
+
+    /// A host-selected deadline for tool execution only. Discovery, queuing,
+    /// startup and shutdown retain their independent request budgets.
+    pub fn with_tool_timeout(mut self, timeout: Duration) -> Self {
+        self.tool_timeout = timeout;
+        self
     }
 
     pub async fn call_tool(
@@ -490,7 +499,12 @@ impl RmcpClient {
         F: Future<Output = String>,
     {
         tokio::pin!(cancellation);
-        let timeout = tokio::time::sleep(self.timeouts.request);
+        let duration = if operation == "tools/call" {
+            self.tool_timeout
+        } else {
+            self.timeouts.request
+        };
+        let timeout = tokio::time::sleep(duration);
         tokio::pin!(timeout);
         tokio::select! {
             biased;
@@ -512,7 +526,7 @@ impl RmcpClient {
                     .await;
                 Err(RmcpClientError::RequestTimeout {
                     operation,
-                    duration: self.timeouts.request,
+                    duration,
                 })
             }
         }

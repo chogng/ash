@@ -1,9 +1,10 @@
 import { Disposable, Emitter, Event, URI, VSBuffer, assert, basename, decodeBase64, encodeBase64, extname, findLast, isValidBasename, structuralEquals, toDisposable } from '../../../sdk/builtin-editor/base.js';
 import { localize } from '../../../sdk/builtin-editor/nls.js';
-import { type IPdfDocument, IPdfService, type PdfAnnotationEdit, type PdfOutlineEntry, type PdfPage, type PdfRasterImage, type PdfRasterRegion, type PdfRegionRaster } from '../../../sdk/builtin-editor/pdf.js';
+import { type IPdfDocument, IPdfService, type PdfAnnotationEdit, type PdfOutlineEntry, type PdfPage, type PdfRasterImage, type PdfRasterRegion, type PdfRegionRaster, type PdfSearchRequest, type PdfSearchResult } from '../../../sdk/builtin-editor/pdf.js';
 import { FileRevisionConflictError, FileSystemProviderErrorCode, IFileDialogService, IFileService, toFileSystemProviderErrorCode } from '../../../sdk/builtin-editor/services.js';
 import { type IResourceEditorInput, type ISaveOptions } from '../../../sdk/builtin-editor/workbench.js';
 import { type IWorkingCopy } from '../../../sdk/builtin-editor/workingCopies.js';
+import type { PdfProcessOperation, PdfProcessResult } from '../../../sdk/builtin-editor/pdf.js';
 
 export interface IPdfEditorInput extends IResourceEditorInput {
 	/** Present the reader while its source and first page load. */
@@ -96,6 +97,68 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 	public get savesCopy(): boolean { return this.sourceFileReadOnly || this.sourceUnavailable || this.input.initialBytes !== undefined; }
 	public get recoveryError(): unknown { return this.failedRecovery?.error; }
 	public get maximumRegionDimension(): number | undefined { return this.document?.maximumRegionDimension; }
+	public get supportsSearch(): boolean { return !!this.document?.supportsSearch; }
+	public get supportsProcessing(): boolean { return !!this.document?.supportsProcessing; }
+	public get supportsPreparation(): boolean { return !!this.document?.supportsPreparation; }
+
+	/** Capture all input identities up front. Long extension work leaves the page-render queue free. */
+	public async processPdf(
+		operation: PdfProcessOperation, additional: readonly PdfDocumentModel[], signal: AbortSignal,
+	): Promise<{ result: PdfProcessResult; check: () => Promise<void>; }> {
+		const sources = [this, ...additional].map(model => ({ model, sha256: model.current?.sha256, document: model.document }));
+		const lifetime = AbortSignal.any([signal, ...sources.map(({ model }) => model.lifetime.signal)]);
+		const check = async () => {
+			for (const { model, sha256, document } of sources) {
+				lifetime.throwIfAborted();
+				if (model.isDirty) { throw new Error(localize('sessions.pdfPreview.tools.saveFirst', 'Save the PDF changes before using this tool.')); }
+				if (!sha256 || !document || document.isStale || model.document !== document || await model.verifyCitation(sha256, lifetime) !== 'match') {
+					throw new Error(localize('sessions.pdfPreview.tools.changed', 'A source PDF changed. Reopen it before continuing.'));
+				}
+			}
+			lifetime.throwIfAborted();
+		};
+		await check();
+		const primary = sources[0].document;
+		if (!primary?.process || !primary.supportsProcessing) { return { result: { kind: 'unavailable' }, check }; }
+		const result = await primary.process(operation, sources.slice(1).map(s => s.document!), lifetime);
+		await check();
+		return { result, check };
+	}
+
+	/** Processing never replaces this working copy or grants overwrite access to an existing file. */
+	public async saveProcessedCopy(bytes: Uint8Array, suffix: string, check: () => Promise<void>, signal: AbortSignal): Promise<URI | undefined> {
+		const stem = basename(this.resource).replace(/\.pdf$/i, '');
+		const target = await this.dialogs.showSaveDialog({
+			title: localize('sessions.pdfPreview.saveCopy', 'Save a copy'),
+			defaultUri: URI.file(`/${isValidBasename(stem) ? stem : 'document'}-${suffix}.pdf`),
+			filters: [{ name: 'PDF', extensions: ['pdf'] }],
+		});
+		if (!target) { return; }
+		if (extname(target.path).toLowerCase() !== '.pdf') {
+			throw new Error(localize('sessions.pdfPreview.tools.extension', 'Choose a new file with a .pdf extension.'));
+		}
+		await check();
+		signal.throwIfAborted();
+		await this.files.writeFileBytes(target, bytes, { create: true, overwrite: false }, signal);
+		return target;
+	}
+
+	/** A saved-file citation must agree with both the working document and the current file. */
+	public verifyCitation(sha256: string, signal: AbortSignal): Promise<'match' | 'draft' | 'differentVersion' | 'externalChange'> {
+		return this.serialize(async () => {
+			const operation = AbortSignal.any([this.lifetime.signal, signal]);
+			operation.throwIfAborted();
+			if (this.isDirty) { return 'draft'; }
+			if (this.hasExternalChange || this.sourceUnavailable) { return 'externalChange'; }
+			if (this.current?.sha256 !== sha256) { return 'differentVersion'; }
+			if (this.input.initialBytes) { return 'match'; }
+			const revision = await this.pdf.snapshotRevision?.(
+				async owner => this.files.openReadSnapshot?.(this.resource, owner, operation), operation,
+			) ?? (await this.files.readFileBytes(this.resource, { size: maxPdfBytes })).revision;
+			operation.throwIfAborted();
+			return revision === this.fileRevision ? 'match' : 'externalChange';
+		});
+	}
 	public annotationVersion(page: number): number { return this.pageVersions.get(page) ?? 0; }
 
 	public open(readBackup?: () => Promise<string | undefined>): Promise<void> {
@@ -209,6 +272,17 @@ export class PdfDocumentModel extends Disposable implements IWorkingCopy {
 		} else {
 			this.dirtyPages.add(number);
 		}
+	}
+
+	/** Yield the native document to viewport and edit requests between search batches. */
+	public search(request: PdfSearchRequest, signal: AbortSignal): Promise<PdfSearchResult> {
+		return this.serialize(async () => {
+			const operation = AbortSignal.any([this.lifetime.signal, signal]);
+			return this.withDocument(operation, async document => {
+				if (!document.search || !document.supportsSearch) { throw new Error(localize('sessions.pdfPreview.searchUnavailable', 'PDF search is unavailable on this connection.')); }
+				return document.search(request, operation);
+			});
+		});
 	}
 
 	public readOutline(signal: AbortSignal): Promise<readonly PdfOutlineEntry[]> {

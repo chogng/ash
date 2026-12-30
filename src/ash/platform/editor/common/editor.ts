@@ -20,6 +20,8 @@ export interface IEditorOptions {
 	readonly pinned?: boolean;
 	/** Reveals an existing tab in its group before opening another copy. */
 	readonly revealIfOpened?: boolean;
+	/** Validated resource-specific destination. Never part of the editor or working-copy identity. */
+	readonly resourceFragment?: string;
 	/** Leaves DOM focus with the navigation surface that requested the open. */
 	readonly preserveFocus?: boolean;
 	/** The caller owns reporting the failure; the editor must not display it. */

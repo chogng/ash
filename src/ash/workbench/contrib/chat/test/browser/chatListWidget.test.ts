@@ -189,6 +189,40 @@ test('Chat exposes explicit file references as streamed destinations complete', 
 	]);
 });
 
+test('Chat opens PDF citations with a clean file identity and rejects unrelated or malformed fragments', async () => {
+	using resources = new DisposableStore();
+	const services = resources.add(createChatListTestServices(resources));
+	const openEditor = mock.fn<IEditorService['openEditor']>(async () => { });
+	let opening: Promise<void> | undefined;
+	using widget = services.createInstance(ChatListWidget, document.createElement('main'), {
+		onDidRequestLink: (target: string) => { opening = openChatMarkdownLink(target, undefined, { openEditor }); },
+	});
+	const uri = 'file:///workspace/Quarterly%20Review.PDF';
+	const fragment = 'page=9&sha256=' + 'a'.repeat(64) + '&rect=100,200,300,400;500,600,700,800';
+	widget.render([{ id: 'pdf', type: 'agentMessage', transient: false, text: '[p. 9](' + uri + '#' + fragment + ')' }]);
+	const link = widget.element.querySelector<HTMLAnchorElement>('a[href^="file:"]')!;
+	assert.equal(link.textContent, 'p. 9');
+	link.click();
+	await opening;
+	assert.deepEqual(openEditor.mock.calls[0]?.arguments, [{ resource: URI.parse(uri) }, { resourceFragment: fragment }]);
+	await openChatMarkdownLink(uri + '#page=3', undefined, { openEditor });
+	assert.deepEqual(openEditor.mock.calls[1]?.arguments, [{ resource: URI.parse(uri) }, { resourceFragment: 'page=3' }]);
+	await openChatMarkdownLink('vscode-remote://ssh-remote+host/src/report.pdf#' + encodeURIComponent(fragment), undefined, { openEditor });
+	assert.deepEqual(openEditor.mock.calls[2]?.arguments, [
+		{ resource: URI.parse('ash-remote://ssh+host/src/report.pdf') }, { resourceFragment: fragment },
+	]);
+	for (const target of [
+		'file:///workspace/note.txt#' + fragment, 'file://host/share/file.pdf#' + fragment, uri + '?open=1#' + fragment,
+		'vscode-remote://ssh-remote+host/src/report.pdf#page=0', 'ash-remote://ssh+host/src/file.ts#' + fragment,
+		uri + '#page=0', uri + '#page=1&rect=1,2,3,4', uri + '#' + fragment + '&action=other',
+		uri + '#' + fragment + ';1,2,1,3', uri + '#' + fragment + ';0,0,1000001,1',
+		uri + '#' + fragment + ';1,2,3,4'.repeat(15), uri + '#' + fragment + '%0A',
+	]) {
+		await openChatMarkdownLink(target, undefined, { openEditor });
+	}
+	assert.equal(openEditor.mock.callCount(), 3);
+});
+
 test('Chat file anchors copy the focused resource and use the most specific editor association in either group', async () => {
 	using resources = new DisposableStore();
 	const workbench = resources.add(createChatListTestServices(resources));
@@ -225,6 +259,15 @@ test('Chat file anchors copy the focused resource and use the most specific edit
 	assert.equal(keydown('Enter', { ctrlKey: true }), false);
 	assert.deepEqual(openEditor.mock.calls[1]?.arguments, [
 		{ resource: URI.file('/workspace/src/main.ts') }, options, 'sideGroup',
+	]);
+	await configuration.updateValue(ChatConfiguration.EditorAssociations, { '*.pdf': 'ash.test.reader' });
+	const fragment = 'page=3&sha256=' + 'b'.repeat(64) + '&rect=10,20,30,40';
+	widget.render([{ ...item, text: '[Page](file:///workspace/a.pdf#' + fragment + ')' }]);
+	const pdfAnchor = widget.element.querySelector<HTMLAnchorElement>('.ash-chat-inline-anchor')!;
+	pdfAnchor.focus();
+	pdfAnchor.dispatchEvent(new browserEnvironment.window.KeyboardEvent('keydown', { key: 'Enter', ctrlKey: true, bubbles: true, cancelable: true }));
+	assert.deepEqual(openEditor.mock.calls[2]?.arguments, [
+		{ resource: URI.file('/workspace/a.pdf') }, { resourceFragment: fragment, preferredEditorId: 'ash.test.reader' }, 'sideGroup',
 	]);
 	widget.render([{ ...item, text: 'Reference removed' }]);
 	assert.equal(focus.lastFocusedAnchor, undefined);

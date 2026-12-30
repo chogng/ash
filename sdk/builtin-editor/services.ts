@@ -15,6 +15,6 @@ export { ILogService } from '../../src/ash/platform/log/common/log.js';
 export { INotificationService } from '../../src/ash/platform/notification/common/notification.js';
 export { Registry } from '../../src/ash/platform/registry/common/platform.js';
 export { IStorageService, StorageScope, StorageTarget } from '../../src/ash/platform/storage/common/storage.js';
-export { defaultButtonStyles, defaultListStyles } from '../../src/ash/platform/theme/browser/defaultStyles.js';
+export { defaultButtonStyles, defaultCheckboxStyles, defaultListStyles, defaultSelectBoxStyles } from '../../src/ash/platform/theme/browser/defaultStyles.js';
 export { IThemeService } from '../../src/ash/platform/theme/common/themeService.js';
 export { IUriIdentityService } from '../../src/ash/platform/uriIdentity/common/uriIdentity.js';

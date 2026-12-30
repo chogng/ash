@@ -51,15 +51,23 @@ export class PdfAnnotations extends Disposable {
 		this.note.value = '';
 	}
 
-	setAnnotations(annotations: readonly PdfAnnotation[]): void {
+	setAnnotations(annotations: readonly PdfAnnotation[], restriction?: string): void {
 		const document = this.annotations.ownerDocument;
 		this.rows.clear();
 		this.annotations.replaceChildren();
+		if (restriction) {
+			this.annotations.append(h(document, 'p', { properties: { textContent: restriction } }));
+		}
 		for (const annotation of annotations.filter(isReviewAnnotation)) {
 			const item = h(document, 'div', { className: 'ash-sessions-pdf-annotation' });
 			item.append(h(document, 'p', { properties: { textContent: `${annotation.kind}${annotation.author ? ` · ${annotation.author}` : ''}` } }));
 			const contents = this.rows.add(this.createNote(item));
 			contents.value = annotation.contents;
+			if (restriction) {
+				contents.inputElement.readOnly = true;
+				this.annotations.append(item);
+				continue;
+			}
 			for (const [label, edit] of [
 				[localize('sessions.pdfPreview.updateAnnotation', 'Update'), () => ({ kind: 'update' as const, index: annotation.index, contents: contents.value })],
 				[localize('sessions.pdfPreview.deleteAnnotation', 'Delete'), () => ({ kind: 'delete' as const, index: annotation.index })],

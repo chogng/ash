@@ -1,10 +1,11 @@
 import { Action, Disposable, type IAction, type Icon, Lxicon } from '../../../sdk/builtin-editor/base.js';
 import { getNLSLanguage, localize } from '../../../sdk/builtin-editor/nls.js';
 import { ChatAIDisabledSettingId, IClipboardService, IConfigurationService, IDialogService } from '../../../sdk/builtin-editor/services.js';
-import { status } from '../../../sdk/builtin-editor/ui.js';
+import { getWindowIcon, status } from '../../../sdk/builtin-editor/ui.js';
 import { type CopyActionOperation, IChatSessionNavigationService } from '../../../sdk/builtin-editor/workbench.js';
 
 export interface PdfSelectionActionsHost {
+	readonly document: Document;
 	getSelection(): { readonly text: string; isCurrent(): boolean; } | undefined;
 	dismiss(): void;
 	addComment(readContents: () => Promise<string | undefined>): Promise<void>;
@@ -30,9 +31,9 @@ export class PdfSelectionActions extends Disposable {
 		super();
 		this.copy = this.createAction('copySelection', localize('sessions.pdfPreview.copy', 'Copy'), Lxicon.copy,
 			() => this.getCopyOperation()?.run());
-		this.translate = this.createAction('translateSelection', localize('sessions.pdfPreview.translate', 'Translate with Ash'), Lxicon.translate,
+		this.translate = this.createAction('translateSelection', localize('sessions.pdfPreview.translate', 'Translate with Ash'), getWindowIcon(host.document, Lxicon.sparkle, Lxicon.translate),
 			() => this.translateSelection());
-		this.comment = this.createAction('commentSelection', localize('sessions.pdfPreview.addComment', 'Add comment'), Lxicon.commentSession,
+		this.comment = this.createAction('commentSelection', localize('sessions.pdfPreview.addComment', 'Add comment'), getWindowIcon(host.document, Lxicon.comment, Lxicon.commentSession),
 			() => host.addComment(() => this.readComment()));
 		this.highlight = this.createAction('highlightSelection', localize('sessions.pdfPreview.applyHighlight', 'Highlight'), Lxicon.editLine,
 			() => host.highlight());

@@ -1833,6 +1833,3 @@ async fn execution_defaults_reach_shell_review_and_process_preparation() {
         assert_eq!(prepared.load(Ordering::SeqCst), 1);
     }
 }
-
-#[path = "tool_composition/pdf_integration_tests.rs"]
-mod pdf_integration;

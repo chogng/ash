@@ -240,11 +240,12 @@ impl Service {
             .check()
             .map_err(|signal| CoreError::Cancelled(signal.reason().to_string()))?;
         let read = target.read;
-        let creating = target.source_files.is_some();
-        let sources = target
-            .source_files
-            .as_deref()
-            .unwrap_or_else(|| std::slice::from_ref(&read));
+        let creating = target.source_files.is_some() && target.write.is_some();
+        let sources = (!creating)
+            .then_some(&read)
+            .into_iter()
+            .chain(target.source_files.iter().flatten())
+            .collect::<Vec<_>>();
         let (stage, input, snapshots) = crate::host_runtime::blocking(|| {
             let stage = staging_directory().map_err(execution_error)?;
             let input = stage.path().join("input");
@@ -258,7 +259,8 @@ impl Service {
                 let snapshot = files
                     .read_file_snapshot(&source.relative, remaining)
                     .map_err(execution_error)?;
-                let (args, slot) = if creating {
+                let (args, slot) = if creating || index > 0 {
+                    let index = if creating { index } else { index - 1 };
                     (
                         &call.arguments["source_files"][index],
                         stage.path().join(format!("input-{index}")),
@@ -269,7 +271,7 @@ impl Service {
                 check_revision(
                     &args["expected_sha256"],
                     &snapshot.content().revision,
-                    target.write.is_some(),
+                    target.write.is_some() || target.source_files.is_some(),
                 )?;
                 let bytes = &snapshot.content().bytes;
                 remaining = remaining
@@ -348,7 +350,7 @@ fn check_revision(
     ))
 }
 
-fn staging_directory() -> std::io::Result<tempfile::TempDir> {
+pub(crate) fn staging_directory() -> std::io::Result<tempfile::TempDir> {
     let mut builder = tempfile::Builder::new();
     builder.prefix("ash-file-tool-");
     #[cfg(unix)]
@@ -359,7 +361,7 @@ fn staging_directory() -> std::io::Result<tempfile::TempDir> {
     builder.tempdir()
 }
 
-fn staged_output(root: &Path) -> Result<ash_file_system::FileReadSnapshot, CoreError> {
+pub(crate) fn staged_output(root: &Path) -> Result<ash_file_system::FileReadSnapshot, CoreError> {
     let output = Path::new("output");
     if !std::fs::symlink_metadata(root.join(output))
         .map_err(execution_error)?

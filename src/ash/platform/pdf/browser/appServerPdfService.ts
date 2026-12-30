@@ -3,19 +3,44 @@ import { decodeBase64, encodeBase64, VSBuffer } from '../../../base/common/buffe
 import { CancellationError } from '../../../base/common/errors.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import { localize } from '../../../nls.js';
+import { APP_SERVER_METHODS } from '../../../../../.build/protocol/typescript/index.js';
 import { appServerRequest } from '../../agentHost/browser/appServerRequest.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import type { IResourceApi } from '../../agentHost/common/appServerApi.js';
 import type { IFileReadSnapshot } from '../../files/common/files.js';
-import type { IPdfDocument, IPdfService, PdfAnnotationEdit, PdfHistoryRaster, PdfOutlineEntry, PdfPage, PdfRasterImage, PdfRasterRegion, PdfRegionRaster } from '../common/pdfService.js';
+import type { IPdfDocument, IPdfService, PdfAnnotationEdit, PdfHistoryRaster, PdfOutlineEntry, PdfPage, PdfRasterImage, PdfRasterRegion, PdfRegionRaster, PdfSearchRequest, PdfSearchResult } from '../common/pdfService.js';
 import type { PdfLocalRasterReader } from '../common/pdfLocalRaster.js';
+import type { PdfProcessOperation, PdfProcessResult } from '../common/pdfProcessing.js';
 
 const pdfChunkBytes = 192 * 1024;
 const concurrentImageReads = 4;
 
+function wireOperation(operation: PdfProcessOperation) {
+	switch (operation.kind) {
+		case 'organize': return { ...operation, pages: [...operation.pages] };
+		case 'makeSearchable': return { ...operation, pages: [...operation.pages] };
+		case 'crop': return { ...operation, pages: [...operation.pages] };
+		case 'fillForm': return { ...operation, fields: [...operation.fields] };
+		case 'redact': return { ...operation, regions: [...operation.regions] };
+		case 'sanitize': return { ...operation, remove: [...operation.remove] };
+		default: return operation;
+	}
+}
+
 /** Generated transport values stay at this adapter; viewers consume only PDF domain values. */
 export class AppServerPdfService implements IPdfService {
 	constructor(private readonly connection: AppServerProtocolClient, private readonly resource?: IResourceApi, private readonly readLocalRaster?: PdfLocalRasterReader) { }
+
+	/** Check an existing editor against storage without streaming the entire PDF to the renderer. */
+	public async snapshotRevision(acquire: (owner: IResourceApi) => Promise<IFileReadSnapshot | undefined>, signal: AbortSignal): Promise<string | undefined> {
+		signal.throwIfAborted();
+		if (!this.resource || !this.connection.isReady) { return undefined; }
+		const snapshot = await acquire(this.resource);
+		try {
+			signal.throwIfAborted();
+			return snapshot?.revision;
+		} finally { snapshot?.dispose(); }
+	}
 
 	public async openSnapshot(acquire: (owner: IResourceApi) => Promise<IFileReadSnapshot | undefined>, signal: AbortSignal): Promise<{ document: IPdfDocument; revision: string; } | undefined> {
 		signal.throwIfAborted();
@@ -91,6 +116,65 @@ class AppServerPdfDocument implements IPdfDocument {
 	public async outline(signal: AbortSignal): Promise<readonly PdfOutlineEntry[]> {
 		this.check(signal);
 		if (this.connection.capabilities?.contracts.pdfOutline?.version !== 1) { return []; }
+		const { entries } = await this.query(signal, operationId => appServerRequest(this.connection, 'pdf/outline', { documentId: this.id, operationId }));
+		return entries;
+	}
+
+	public get supportsSearch(): boolean { return this.connection.capabilities?.contracts.pdfSearch?.version === 1; }
+
+	public get supportsProcessing(): boolean { return this.connection.capabilities?.contracts.pdfTools?.version === 1; }
+	public get supportsPreparation(): boolean { return this.supportsProcessing && this.connection.capabilities?.contracts.pdfPreparation?.version === 1; }
+
+	public async process(operation: PdfProcessOperation, additional: readonly IPdfDocument[], signal: AbortSignal): Promise<PdfProcessResult> {
+		if (!this.supportsProcessing) { return { kind: 'unavailable' }; }
+		if (!this.supportsPreparation && ['compress', 'crop', 'redact', 'inspectPrivacy', 'sanitize'].includes(operation.kind)) {
+			return { kind: 'unavailable' };
+		}
+		const sources = additional.map(document => {
+			if (!(document instanceof AppServerPdfDocument) || document.connection !== this.connection) { throw new CancellationError(); }
+			document.check(signal);
+			return { document, revision: document.revision };
+		});
+		return this.query(signal, async operationId => {
+			// Allow the managed operation, queue and copy verification to finish.
+			// query() still routes cancellation and owns cleanup of a late result.
+			const result = await this.connection.request(APP_SERVER_METHODS['pdf/process'], {
+				documentId: this.id, revision: this.revision, operationId,
+				additional: sources.map(({ document, revision }) => ({ documentId: document.id, revision })),
+				operation: wireOperation(operation),
+			}, { timeoutMs: 660_000 });
+			try {
+				this.check(signal);
+				for (const { document, revision } of sources) {
+					document.check(signal);
+					if (revision !== document.revision) { throw new CancellationError(); }
+				}
+				if (result.kind !== 'copy') { return result; }
+				const { documentId, verification, pageCount, sha256 } = result;
+				if (!Number.isSafeInteger(result.bytes) || result.bytes <= 0 || result.bytes > 64 * 1024 * 1024) {
+					throw new Error(localize('pdf.invalidResponse', 'The PDF service returned inconsistent content.'));
+				}
+				const bytes = await this.read({ revision: 0, imageSize: 0, imageSha256: '', fileSize: result.bytes }, false, signal, concurrentImageReads, documentId);
+				return { kind: 'copy', bytes, verification, pageCount, sha256 } as const;
+			} finally {
+				// A successful export may have crossed a cancellation in flight.
+				if (result.kind === 'copy' && !this.isStale) {
+					await appServerRequest(this.connection, 'pdf/close', { documentId: result.documentId }).catch(() => undefined);
+				}
+			}
+		});
+	}
+
+	public async search(search: PdfSearchRequest, signal: AbortSignal): Promise<PdfSearchResult> {
+		if (!this.supportsSearch) { throw new CancellationError(); }
+		return this.query(signal, operationId => appServerRequest(this.connection, 'pdf/search', {
+			documentId: this.id, revision: this.revision, operationId, search,
+		}));
+	}
+
+	private async query<T>(signal: AbortSignal, run: (operationId: string) => Promise<T>): Promise<T> {
+		this.check(signal);
+		const revision = this.revision;
 		const operationId = generateUuid();
 		const abort = () => {
 			if (!this.isStale && !this.disposed) {
@@ -99,9 +183,10 @@ class AppServerPdfDocument implements IPdfDocument {
 		};
 		signal.addEventListener('abort', abort, { once: true });
 		try {
-			const { entries } = await appServerRequest(this.connection, 'pdf/outline', { documentId: this.id, operationId });
+			const result = await run(operationId);
 			this.check(signal);
-			return entries;
+			if (revision !== this.revision) { throw new CancellationError(); }
+			return result;
 		} catch (error) {
 			signal.throwIfAborted();
 			throw error;
@@ -216,14 +301,14 @@ class AppServerPdfDocument implements IPdfDocument {
 	public image(page: PdfPage, signal: AbortSignal): Promise<Uint8Array> { return this.read(page, true, signal, concurrentImageReads); }
 	public export(page: PdfPage, signal: AbortSignal): Promise<Uint8Array> { return this.read(page, false, signal); }
 
-	private async read(page: PdfPage, image: boolean, signal: AbortSignal, concurrentReads = 1): Promise<Uint8Array> {
+	private async read(page: Pick<PdfPage, 'revision' | 'imageSize' | 'imageSha256' | 'fileSize'>, image: boolean, signal: AbortSignal, concurrentReads = 1, documentId = this.id): Promise<Uint8Array> {
 		this.check(signal);
 		const bytes = new Uint8Array(image ? page.imageSize : page.fileSize);
 		const readRange = async (start: number): Promise<void> => {
 			const end = Math.min(start + pdfChunkBytes, bytes.length);
 			for (let offset = start; offset < end;) {
 				this.check(signal);
-				const result = await appServerRequest(this.connection, 'pdf/read', { documentId: this.id, revision: page.revision, image, imageSha256: image ? page.imageSha256 : null, offset, maxBytes: end - offset });
+				const result = await appServerRequest(this.connection, 'pdf/read', { documentId, revision: page.revision, image, imageSha256: image ? page.imageSha256 : null, offset, maxBytes: end - offset });
 				const chunk = decodeBase64(result.dataBase64).buffer;
 				if (!chunk.length || chunk.length > end - offset || result.eof !== (offset + chunk.length === bytes.length)) {
 					throw new Error(localize('pdf.invalidResponse', 'The PDF service returned inconsistent content.'));

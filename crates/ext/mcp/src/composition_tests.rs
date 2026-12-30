@@ -1141,16 +1141,17 @@ async fn installed_tools_bind_decisions_to_the_reviewed_release_and_check_again_
             .await
             .is_err()
     );
-    let file = compose(
-        "file",
-        Some(BTreeMap::from([(
-            "write".into(),
-            ash_plugin::DirectoryAccess::Read,
-        )])),
-    )
-    .await;
+    let access = |value| Some(BTreeMap::from([("write".into(), value)]));
+    let file = compose("file", access(ash_plugin::DirectoryAccess::Read)).await;
     let reader = &file.plugin_tools[call.name.as_str()];
     assert!(reader.read_only);
+    let refresh = compose("file", access(ash_plugin::DirectoryAccess::Read)).await;
+    let replaced = compose("other", access(ash_plugin::DirectoryAccess::Read)).await;
+    let changed_access = compose("file", access(ash_plugin::DirectoryAccess::Write)).await;
+    assert!(reader.same_enabled_file_tool(&refresh.plugin_tools[call.name.as_str()]));
+    assert!(!reader.same_enabled_file_tool(&replaced.plugin_tools[call.name.as_str()]));
+    assert!(!reader.same_enabled_file_tool(&changed_access.plugin_tools[call.name.as_str()]));
+    assert!(!reader.same_enabled_file_tool(tool));
     let key = BTreeMap::from([(call.name.to_string(), reader.binding.digest.clone())]);
     policy
         .set_tool_permission(

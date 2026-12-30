@@ -97,6 +97,57 @@ pub struct PdfOutlineTarget {
     pub top: Option<f32>,
 }
 
+/// Continuation in the original page text, before whitespace normalization.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PdfSearchCursor {
+    #[schemars(range(min = 1))]
+    pub page: u32,
+    /// Zero-based UTF-16 offset in this physical page.
+    #[schemars(range(max = 120000))]
+    pub offset: u32,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PdfSearchRequest {
+    #[schemars(length(min = 1, max = 512))]
+    pub query: String,
+    pub match_case: bool,
+    pub whole_word: bool,
+    pub is_regex: bool,
+    pub cursor: PdfSearchCursor,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PdfSearchMatch {
+    pub page: u32,
+    /// Half-open UTF-16 range in the saved or working page's original text.
+    pub start: u32,
+    pub end: u32,
+    pub excerpt: String,
+    /// Individual line fragments in displayed page coordinates.
+    pub bounds: Vec<PdfRect>,
+    pub bounds_truncated: bool,
+}
+
+/// A bounded search over one immutable document revision, with no raster output.
+#[derive(Clone, Debug, Deserialize, JsonSchema, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PdfSearchResult {
+    pub sha256: String,
+    pub page_count: u32,
+    pub matches: Vec<PdfSearchMatch>,
+    pub next: Option<PdfSearchCursor>,
+    pub truncated_pages: Vec<u32>,
+    pub empty_pages: Vec<u32>,
+    /// A large image and very little native text, such as a header over a scan.
+    #[serde(default)]
+    pub sparse_image_pages: Vec<u32>,
+    pub invalid_pattern: bool,
+}
+
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", deny_unknown_fields)]
 pub enum PdfAnnotationEdit {
@@ -106,6 +157,14 @@ pub enum PdfAnnotationEdit {
     Ink { points: Vec<PdfPoint> },
     Update { index: u32, contents: String },
     Delete { index: u32 },
+}
+
+/// A full rewrite could invalidate a signature or remove document protection.
+#[derive(Clone, Copy, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum PdfAnnotationRestriction {
+    Signed,
+    Protected,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
@@ -121,9 +180,15 @@ pub struct PdfPage {
     pub height_points: f32,
     pub text: String,
     pub text_truncated: bool,
+    /// A large image coexists with sparse native text. This hint does not run OCR.
+    #[serde(default)]
+    pub sparse_image: bool,
     pub characters: Vec<PdfCharacter>,
     pub annotations: Vec<PdfAnnotation>,
     pub annotations_truncated: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub annotation_restriction: Option<PdfAnnotationRestriction>,
     /// A clipped edit image is placed at this offset in the full page raster.
     /// Text and character geometry are omitted for edits; they belong to the existing base page.
     #[serde(default, skip_serializing_if = "Option::is_none")]

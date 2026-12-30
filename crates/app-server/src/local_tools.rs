@@ -2329,5 +2329,9 @@ impl std::error::Error for LocalToolError {}
 mod tests;
 
 #[cfg(test)]
+#[path = "tool_composition/pdf_integration_tests.rs"]
+mod pdf_integration;
+
+#[cfg(test)]
 #[path = "local_tools_policy_tests.rs"]
 mod policy_tests;

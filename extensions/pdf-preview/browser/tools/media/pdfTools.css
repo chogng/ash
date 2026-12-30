@@ -1,0 +1,473 @@
+.ash-sessions-pdf-preview > .ash-sessions-pdf-content[inert] {
+	grid-column: 1;
+	visibility: hidden;
+}
+
+.ash-pdf-tools {
+	grid-area: 3 / 1;
+	display: grid;
+	grid-template-rows: auto minmax(0, 1fr) auto;
+	min-block-size: 0;
+	min-inline-size: 0;
+	container-type: inline-size;
+	font-size: var(--ash-fontSize-body1);
+	background: var(--ash-editor-background);
+	color: var(--ash-editor-foreground);
+}
+
+.ash-pdf-tools[hidden],
+.ash-pdf-tools [hidden] {
+	display: none;
+}
+
+.ash-pdf-tools-header,
+.ash-pdf-tools-footer,
+.ash-pdf-plan-footer,
+.ash-pdf-form-heading,
+.ash-pdf-tool-actions {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size60);
+	min-inline-size: 0;
+}
+
+.ash-pdf-tools-header,
+.ash-pdf-tools-footer,
+.ash-pdf-plan-footer,
+.ash-pdf-plan-commands,
+.ash-pdf-compare-navigation,
+.ash-pdf-compare-summary {
+	padding: var(--ash-spacing-size60) var(--ash-spacing-size120);
+}
+
+.ash-pdf-tools-header,
+.ash-pdf-plan-commands,
+.ash-pdf-compare-summary {
+	border-block-end: var(--ash-strokeThickness) solid var(--ash-border);
+}
+
+.ash-pdf-tools-header,
+.ash-pdf-plan-footer,
+.ash-pdf-form-heading {
+	justify-content: space-between;
+}
+
+.ash-pdf-tools-tabs {
+	flex: 1;
+	min-inline-size: 0;
+}
+
+.ash-pdf-tools-footer,
+.ash-pdf-plan-footer {
+	border-block-start: var(--ash-strokeThickness) solid var(--ash-border);
+}
+
+.ash-pdf-tools-footer:has(.ash-pdf-tools-status:empty):not(:focus-within) {
+	display: none;
+}
+
+.ash-pdf-tools-status {
+	flex: 1;
+	overflow-wrap: anywhere;
+}
+
+.ash-pdf-tools .error {
+	color: var(--ash-error-foreground);
+}
+
+.ash-pdf-tool-warning {
+	color: var(--ash-warning-foreground);
+	overflow-wrap: anywhere;
+}
+
+.ash-pdf-tools-body,
+.ash-pdf-tool-panel,
+.ash-pdf-tool-page,
+.ash-pdf-tool-settings,
+.ash-pdf-tool-scroll,
+.ash-pdf-plan-list,
+.ash-pdf-plan-content,
+.ash-pdf-compare-pages {
+	min-inline-size: 0;
+	min-block-size: 0;
+}
+
+.ash-pdf-tool-panel {
+	display: grid;
+	block-size: 100%;
+	grid-template-columns: minmax(0, 1fr) clamp(260px, 36%, 400px);
+	grid-template-rows: minmax(0, 1fr);
+}
+
+.ash-pdf-tool-scroll {
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+
+.ash-pdf-tool-settings,
+.ash-pdf-tool-settings > .ash-pdf-tool-scroll,
+.ash-pdf-form-field,
+.ash-pdf-tool-page {
+	display: flex;
+	flex-direction: column;
+	gap: var(--ash-spacing-size120);
+}
+
+.ash-pdf-tool-settings {
+	padding: var(--ash-spacing-size120);
+	border-inline-start: var(--ash-strokeThickness) solid var(--ash-border);
+}
+
+.ash-pdf-tool-settings > .ash-pdf-tool-scroll {
+	flex: 1;
+	padding: var(--ash-spacing-size40);
+}
+
+.ash-pdf-tool-settings > .ash-pdf-tool-scroll > * {
+	flex: none;
+	max-inline-size: 100%;
+	overflow-wrap: anywhere;
+}
+
+.ash-pdf-tool-label,
+.ash-pdf-tool-title {
+	font-weight: var(--ash-fontWeight-semiBold);
+	overflow-wrap: anywhere;
+}
+
+.ash-pdf-tool-actions > .ash-pdf-tool-title {
+	flex: 1;
+}
+
+.ash-pdf-tool-description {
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label1);
+	line-height: 1.5;
+}
+
+.ash-pdf-tool-actions,
+.ash-pdf-plan-footer,
+.ash-pdf-form-heading {
+	flex-wrap: wrap;
+}
+
+.ash-pdf-tool-page {
+	align-items: center;
+	padding: var(--ash-spacing-size120);
+	background: var(--ash-editor-widgetBackground);
+}
+
+.ash-pdf-tool-counter,
+.ash-pdf-plan-index {
+	max-inline-size: 100%;
+	font-variant-numeric: tabular-nums;
+	font-size: var(--ash-fontSize-label1);
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.ash-pdf-tool-preview {
+	position: relative;
+	flex: 1;
+	inline-size: 100%;
+	min-block-size: 0;
+	display: grid;
+	place-items: center;
+	color: var(--ash-description-foreground);
+}
+
+.ash-pdf-tool-sheet {
+	position: absolute;
+	background: Canvas;
+	color-scheme: only light;
+	outline: var(--ash-strokeThickness) solid var(--ash-border);
+	box-shadow: 0 2px 8px var(--ash-widget-shadow);
+}
+
+.ash-pdf-tool-sheet > canvas {
+	display: block;
+	inline-size: 100%;
+	block-size: 100%;
+}
+
+.ash-pdf-tool-regions,
+.ash-pdf-tool-regions > span {
+	position: absolute;
+	inset: 0;
+}
+
+.ash-pdf-tool-regions > span {
+	background: color-mix(
+		in srgb,
+		var(--ash-search-matchBackground) 32%,
+		transparent
+	);
+	outline: calc(2 * var(--ash-strokeThickness)) solid var(--ash-focusBorder);
+	outline-offset: var(--ash-strokeThickness);
+}
+
+.ash-pdf-tool-organize,
+.ash-pdf-tool-compare {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.ash-pdf-tool-organize {
+	grid-template-rows: auto minmax(0, 1fr) auto;
+}
+
+.ash-pdf-plan-content {
+	display: grid;
+	grid-template-columns: clamp(220px, 34%, 340px) minmax(0, 1fr);
+	grid-template-rows: minmax(0, 1fr);
+}
+
+.ash-pdf-plan-list {
+	border-inline-end: var(--ash-strokeThickness) solid var(--ash-border);
+}
+
+.ash-pdf-plan-page {
+	display: grid;
+	align-items: center;
+	grid-template-columns: 3ch 76px minmax(0, 1fr);
+	gap: var(--ash-spacing-size80);
+	padding-inline: var(--ash-spacing-size80);
+	block-size: 100%;
+	inline-size: 100%;
+	box-sizing: border-box;
+	cursor: grab;
+}
+
+.ash-pdf-plan-thumb {
+	display: grid;
+	place-items: center;
+	block-size: 76px;
+	inline-size: 76px;
+}
+
+.ash-pdf-plan-thumb > img,
+.ash-pdf-plan-blank {
+	max-block-size: 76px;
+	max-inline-size: 76px;
+	box-shadow: 0 2px 8px var(--ash-widget-shadow);
+	outline: var(--ash-strokeThickness) solid var(--ash-border);
+}
+
+.ash-pdf-plan-blank {
+	block-size: 100%;
+	color-scheme: only light;
+	background: Canvas;
+}
+
+.ash-pdf-plan-name,
+.ash-pdf-plan-details > .ash-pdf-tool-description {
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	color: inherit;
+}
+
+.ash-pdf-form-field {
+	padding: var(--ash-spacing-size60);
+	border-inline-start: calc(2 * var(--ash-strokeThickness)) solid transparent;
+	gap: var(--ash-spacing-size60);
+}
+
+.ash-pdf-form-field.changed {
+	border-inline-start-color: var(--ash-accent-foreground);
+}
+
+.ash-pdf-tool-compare {
+	grid-template-rows: auto auto minmax(0, 1fr) minmax(0, auto);
+}
+
+.ash-pdf-compare-pages,
+.ash-pdf-diff-pair {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ash-pdf-compare-pages {
+	grid-template-rows: minmax(0, 1fr);
+	column-gap: var(--ash-strokeThickness);
+	background: var(--ash-border);
+}
+
+.ash-pdf-compare-edits {
+	max-block-size: 12em;
+	overflow-wrap: anywhere;
+}
+
+.ash-pdf-compare-edits > .ash-pdf-tool-label,
+.ash-pdf-compare-edits > .ash-pdf-tool-warning,
+.ash-pdf-diff-pair > div {
+	padding: var(--ash-spacing-size60) var(--ash-spacing-size120);
+}
+
+.ash-pdf-diff-pair > div {
+	white-space: pre-wrap;
+	user-select: text;
+}
+
+.ash-pdf-diff-old:not(:empty) {
+	background: var(--ash-diffEditor-removedTextBackground);
+}
+
+.ash-pdf-diff-new:not(:empty) {
+	background: var(--ash-diffEditor-insertedTextBackground);
+}
+
+.ash-pdf-preparation-preview {
+	display: flex;
+	overflow: auto;
+	overscroll-behavior: contain;
+}
+
+.ash-pdf-preparation-preview > .ash-pdf-tool-sheet {
+	position: relative;
+	flex: none;
+	margin: auto;
+}
+
+.ash-pdf-preparation-preview > span {
+	margin: auto;
+}
+
+.ash-pdf-preparation-preview > span:empty {
+	display: none;
+}
+
+.ash-pdf-preparation-pager {
+	justify-content: center;
+}
+
+.ash-pdf-preparation-page {
+	inline-size: 7ch;
+}
+
+.ash-pdf-preparation-page input {
+	text-align: center;
+	font-variant-numeric: tabular-nums;
+}
+
+.ash-pdf-tool-sheet.can-draw {
+	cursor: crosshair;
+	touch-action: none;
+	user-select: none;
+}
+
+.ash-pdf-page-overlap {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.ash-pdf-tool-crop .ash-pdf-tool-regions {
+	overflow: hidden;
+}
+
+.ash-pdf-tool-crop .ash-pdf-tool-regions > span {
+	background: transparent;
+	box-shadow: 0 0 0 100vmax color-mix(in srgb, CanvasText 48%, transparent);
+	outline-offset: 0;
+}
+
+.ash-pdf-tool-redact .ash-pdf-tool-regions > span {
+	background: black;
+	forced-color-adjust: none;
+	outline: var(--ash-strokeThickness) solid white;
+	outline-offset: 0;
+}
+
+.ash-pdf-tool-redact .ash-pdf-tool-regions > .selected-area {
+	outline: calc(2 * var(--ash-strokeThickness)) dashed var(--ash-focusBorder);
+	box-shadow: 0 0 0 calc(2 * var(--ash-strokeThickness)) white;
+}
+
+.ash-pdf-size-row,
+.ash-pdf-redact-search,
+.ash-pdf-cleanup-row,
+.ash-pdf-region-fields {
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) auto;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-pdf-size-row {
+	grid-template-columns: minmax(0, 1fr) minmax(9ch, 30%);
+}
+
+.ash-pdf-region-fields {
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.ash-pdf-region-coordinate,
+.ash-pdf-tool-group {
+	display: flex;
+	flex-direction: column;
+	min-inline-size: 0;
+	gap: var(--ash-spacing-size60);
+}
+
+.ash-pdf-region-coordinate input {
+	font-variant-numeric: tabular-nums;
+}
+
+.ash-pdf-tool-group > .ash-pdf-region-fields,
+.ash-pdf-manual-mark > .ash-pdf-region-fields {
+	margin-block: var(--ash-spacing-size80);
+}
+
+.ash-pdf-manual-mark > summary {
+	cursor: pointer;
+}
+
+.ash-pdf-manual-mark > summary:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: var(--ash-strokeThickness);
+}
+
+.ash-pdf-tool-scroll > .ash-pdf-tool-actions,
+.ash-pdf-tool-scroll > .ash-pdf-cleanup-row {
+	min-inline-size: 0;
+}
+
+.ash-pdf-tool-redact .ash-pdf-tool-actions,
+.ash-pdf-tool-crop .ash-pdf-tool-actions {
+	row-gap: var(--ash-spacing-size40);
+}
+
+@container (width < 540px) {
+	.ash-pdf-tool-panel:not(.ash-pdf-tool-organize, .ash-pdf-tool-compare),
+	.ash-pdf-plan-content {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: minmax(0, 2fr) minmax(0, 3fr);
+	}
+
+	.ash-pdf-plan-content > .ash-pdf-tool-page {
+		grid-row: 1;
+	}
+
+	.ash-pdf-tool-settings,
+	.ash-pdf-plan-list {
+		border-block-start: var(--ash-strokeThickness) solid var(--ash-border);
+		border-inline: none;
+	}
+
+	.ash-pdf-plan-footer .ash-pdf-tool-description {
+		display: none;
+	}
+}
+
+:is(.hc-black, .hc-light) .ash-pdf-tool-sheet,
+:is(.hc-black, .hc-light) .ash-pdf-plan-thumb > img {
+	box-shadow: none;
+	outline-color: var(--ash-contrastBorder);
+}
+
+:is(.hc-black, .hc-light) .ash-pdf-tool-regions > span {
+	outline-color: var(--ash-contrastBorder);
+	outline-style: dashed;
+	box-shadow: 0 0 0 var(--ash-strokeThickness) var(--ash-editor-background);
+}

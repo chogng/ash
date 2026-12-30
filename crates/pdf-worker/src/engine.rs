@@ -3,6 +3,7 @@ use ash_pdf::MAX_PDF_REGION_DIMENSION;
 use ash_pdf::MAX_PDF_REGION_EDGE;
 use ash_pdf::PdfAnnotation;
 use ash_pdf::PdfAnnotationEdit;
+use ash_pdf::PdfAnnotationRestriction;
 use ash_pdf::PdfCharacter;
 use ash_pdf::PdfDocumentInfo;
 use ash_pdf::PdfOutlineEntry;
@@ -34,6 +35,10 @@ use std::io::Write;
 use std::path::Path;
 
 const MAX_PAGE_IMAGE_BYTES: usize = 16 * 1024 * 1024;
+const MAX_TEXT_CHARS: usize = 60_000;
+
+#[path = "search.rs"]
+mod search;
 
 pub(super) fn library_path() -> Result<std::path::PathBuf, String> {
     let resource = ash_pdf::worker_protocol::pdfium_resource();
@@ -53,7 +58,7 @@ pub(super) fn library_path() -> Result<std::path::PathBuf, String> {
     Err("aspdf's bundled PDFium library is unavailable".into())
 }
 
-pub(super) fn serve() -> Result<(), String> {
+pub(super) fn serve(document_info: bool) -> Result<(), String> {
     let mut input = std::io::BufReader::new(std::io::stdin());
     let first = read_request(&mut input)?.ok_or("Missing PDF operation")?;
     let pdfium = bind()?;
@@ -82,6 +87,7 @@ pub(super) fn serve() -> Result<(), String> {
     let file_size = metadata.len() as usize;
     let mut tile_page = None;
     let text_layer = crate::text_layer::TextLayer::new(&pdfium);
+    let mut index = search::Index::default();
     let mut request = Some(first);
     while let Some(next) = request {
         let modified = next.operation.modifies_document();
@@ -95,11 +101,17 @@ pub(super) fn serve() -> Result<(), String> {
                 file_size,
             )
             .map(EngineResult::Page),
+            EngineOperation::Info if !document_info => {
+                Err("Document info requires PDF worker protocol 3".into())
+            }
             EngineOperation::Info => Ok(EngineResult::Info(PdfDocumentInfo {
                 title: document_title(&document),
                 page_count: document.pages().len() as u32,
             })),
             EngineOperation::Outline => Ok(EngineResult::Outline(read_outline(&document))),
+            EngineOperation::Search(request) => index
+                .search(&document, request, &sha256)
+                .map(EngineResult::Search),
         };
         let success = result.is_ok();
         let mut output = std::io::stdout().lock();
@@ -358,6 +370,25 @@ pub(super) fn execute<'a>(
         return Err("Invalid PDF operation".into());
     }
     let page_index = i32::try_from(request.page - 1).map_err(|_| "Page is outside this PDF")?;
+    let annotation_restriction = if !document.signatures().is_empty() {
+        Some(PdfAnnotationRestriction::Signed)
+    } else if !matches!(
+        document.permissions().security_handler_revision(),
+        Ok(PdfSecurityHandlerRevision::Unprotected)
+    ) {
+        Some(PdfAnnotationRestriction::Protected)
+    } else {
+        None
+    };
+    if request.edit.is_some()
+        && let Some(reason) = annotation_restriction
+    {
+        return Err(match reason {
+            PdfAnnotationRestriction::Signed => "Signed PDFs cannot be annotated",
+            PdfAnnotationRestriction::Protected => "Protected PDFs cannot be annotated",
+        }
+        .into());
+    }
     let cached = if tiled {
         tile_page
             .take()
@@ -458,9 +489,11 @@ pub(super) fn execute<'a>(
             height_points,
             text: String::new(),
             text_truncated: false,
+            sparse_image: false,
             characters: Vec::new(),
             annotations: Vec::new(),
             annotations_truncated: false,
+            annotation_restriction,
             image_region: None,
             image_size,
             image_sha256,
@@ -482,6 +515,7 @@ pub(super) fn execute<'a>(
         _ => None,
     };
     let mut saved = None;
+    let mut expected_count = None;
     if let Some(edit) = &request.edit {
         // A deleted annotation has no bounds after the mutation. Inserts and updates
         // use the persisted appearance, including stroke caps and rotated text boxes.
@@ -560,11 +594,17 @@ pub(super) fn execute<'a>(
             | PdfAnnotationEdit::Highlight { .. }
             | PdfAnnotationEdit::Note { .. } => None,
         };
+        let path = request
+            .modified
+            .as_ref()
+            .ok_or("Missing modified PDF path")?;
+        let count = page.annotations().len();
+        expected_count = match edit {
+            PdfAnnotationEdit::Delete { .. } => count.checked_sub(1),
+            PdfAnnotationEdit::Update { .. } => Some(count),
+            _ => count.checked_add(1),
+        };
         if let Some(edit) = extended {
-            let path = request
-                .modified
-                .as_ref()
-                .ok_or("Missing modified PDF path")?;
             let mut output = ArtifactWriter::new(path, MAX_FILE_BYTES)?;
             crate::annotations::apply(
                 &document.save_to_bytes().map_err(pdf_error)?,
@@ -578,6 +618,7 @@ pub(super) fn execute<'a>(
                 .load_pdf_from_file(path, None)
                 .map_err(pdf_error)?;
             page = reopened.pages().get(page_index).map_err(pdf_error)?;
+            verify_edit(document, &reopened, &page, expected_count)?;
         } else {
             apply_edit(&mut page, &config, width, height, edit)?;
         }
@@ -607,7 +648,7 @@ pub(super) fn execute<'a>(
                 Some(text) => text,
                 None => page.text().map_err(pdf_error)?,
             };
-            for (index, character) in text.chars().iter().take(60_000).enumerate() {
+            for (index, character) in text.chars().iter().take(MAX_TEXT_CHARS).enumerate() {
                 let Some(value) = character.unicode_char() else {
                     continue;
                 };
@@ -632,7 +673,8 @@ pub(super) fn execute<'a>(
                     });
                 }
             }
-            text_truncated = text.len() > 60_000 || include_geometry && text.len() > 20_000;
+            text_truncated =
+                text.len() > MAX_TEXT_CHARS as i32 || include_geometry && text.len() > 20_000;
             break;
         }
     }
@@ -693,9 +735,16 @@ pub(super) fn execute<'a>(
     let (file_size, sha256) = if let Some(saved) = saved {
         saved
     } else if let Some(path) = &request.modified {
+        // PDFium finalizes note appearances during rendering. Persist them before
+        // verifying the staged file so undo and replay use the same bounds.
         let mut output = ArtifactWriter::new(path, MAX_FILE_BYTES)?;
         document.save_to_writer(&mut output).map_err(pdf_error)?;
-        output.finish()?
+        let saved = output.finish()?;
+        let pdfium = Pdfium::default();
+        let verified = pdfium.load_pdf_from_file(path, None).map_err(pdf_error)?;
+        let edited = verified.pages().get(page_index).map_err(pdf_error)?;
+        verify_edit(document, &verified, &edited, expected_count)?;
+        saved
     } else {
         (file_size, sha256.into())
     };
@@ -708,11 +757,13 @@ pub(super) fn execute<'a>(
         height: height as u32,
         width_points,
         height_points,
+        sparse_image: !text_truncated && sparse_text_over_image(&page, &all),
         text: all,
         text_truncated,
         characters,
         annotations,
         annotations_truncated: page.annotations().len() > 2_000,
+        annotation_restriction,
         image_region,
         image_size,
         image_sha256,
@@ -720,6 +771,21 @@ pub(super) fn execute<'a>(
         file_size,
     };
     Ok(result)
+}
+
+fn verify_edit(
+    original: &PdfDocument<'_>,
+    saved: &PdfDocument<'_>,
+    page: &pdfium_render::prelude::PdfPage<'_>,
+    expected_count: Option<usize>,
+) -> Result<(), String> {
+    if saved.pages().len() != original.pages().len()
+        || saved.attachments().len() != original.attachments().len()
+        || Some(page.annotations().len()) != expected_count
+    {
+        return Err("PDF annotation output did not pass verification".into());
+    }
+    Ok(())
 }
 
 enum RasterEncoding {
@@ -856,6 +922,76 @@ fn annotation_region(
         y,
         width,
         height,
+    })
+}
+
+/// A page number or heading is not evidence that a scanned body is searchable.
+/// Estimate the union of visible image bounds on a fixed grid without reading
+/// pixels. Inspect only sparse pages and bound the work on object-heavy pages.
+fn sparse_text_over_image(page: &pdfium_render::prelude::PdfPage<'_>, text: &str) -> bool {
+    let count = text
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .take(121)
+        .count();
+    if !(1..=120).contains(&count) {
+        return false;
+    }
+    let mut images = Vec::new();
+    let mut invisible = Vec::new();
+    for object in page.objects().iter().take(256) {
+        if let Some(image) = object.as_image_object()
+            && let Ok(bounds) = image.bounds()
+        {
+            images.push(bounds.to_rect());
+        } else if let Some(text) = object.as_text_object()
+            && text.render_mode() == PdfPageTextRenderMode::Invisible
+            && let Ok(bounds) = text.bounds()
+        {
+            invisible.push(bounds.to_rect());
+        }
+    }
+    if images.is_empty() {
+        return false;
+    }
+    let config = PdfRenderConfig::new().set_fixed_size(1600, 1600);
+    let Ok(transform) = TextPageTransform::new(page, &config, 1600, 1600) else {
+        return false;
+    };
+    const GRID: usize = 16;
+    let mut rows = [0u32; GRID];
+    let edge = |v: f32| (v.clamp(0.0, 1.0) * GRID as f32).round() as usize;
+    for image in images {
+        let rect = transform.rect(image);
+        let left = edge(rect.x);
+        let right = edge(rect.x + rect.width);
+        if right <= left {
+            continue;
+        }
+        let columns = (1u32 << right) - (1u32 << left);
+        for row in rows
+            .iter_mut()
+            .take(edge(rect.y + rect.height))
+            .skip(edge(rect.y))
+        {
+            *row |= columns;
+        }
+    }
+    let covered = rows.iter().map(|row| row.count_ones()).sum::<u32>();
+    if (covered as usize) * 100 < 60 * GRID * GRID {
+        return false;
+    }
+    // A short, already searchable scan also has sparse text. Only suppress the
+    // hint for an invisible text layer over the image, not a header outside it.
+    !invisible.into_iter().any(|bounds| {
+        let rect = transform.rect(bounds);
+        let x = rect.x + rect.width * 0.5;
+        let y = rect.y + rect.height * 0.5;
+        rect.width > 0.0
+            && rect.height > 0.0
+            && (0.0..1.0).contains(&x)
+            && (0.0..1.0).contains(&y)
+            && rows[(y * GRID as f32) as usize] & (1 << (x * GRID as f32) as usize) != 0
     })
 }
 

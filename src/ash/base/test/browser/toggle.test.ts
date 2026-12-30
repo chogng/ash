@@ -166,6 +166,17 @@ suite('Toggle rendering', () => {
 		});
 	}
 
+	test('keeps the checkmark centered in a stretched settings row', async () => {
+		const { page } = browserTests;
+		const input = page.getByRole('checkbox', { name: 'Follow branch', exact: true });
+		await input.evaluate(element => element.closest('label')!.style.inlineSize = '360px');
+		await input.check();
+		const box = (await input.boundingBox())!;
+		const mark = (await page.locator('#checkbox .ash-checkbox-checkmark').boundingBox())!;
+		expect(mark.x + mark.width / 2).toBeCloseTo(box.x + box.width / 2, 1);
+		expect(mark.y + mark.height / 2).toBeCloseTo(box.y + box.height / 2, 1);
+	});
+
 	test('retains label activation, keyboard focus, disabled state and trailing placement', async () => {
 		const { page } = browserTests;
 		const input = page.getByRole('checkbox', { name: 'Follow branch', exact: true });

@@ -79,6 +79,7 @@ impl McpSessionFactory for RmcpSessionFactory {
         options: RmcpClientOptions,
     ) -> McpConnectFuture {
         Box::pin(async move {
+            let tool_timeout = definition.tool_timeout;
             let (_, _, transport) = definition.into_parts();
             let client = match transport {
                 McpServerTransport::Stdio(command) => {
@@ -89,6 +90,10 @@ impl McpSessionFactory for RmcpSessionFactory {
                 }
             }
             .map_err(|error| McpSessionError::Transport(error.to_string()))?;
+            let client = match tool_timeout {
+                Some(timeout) => client.with_tool_timeout(timeout),
+                None => client,
+            };
             Ok(Box::new(RmcpSession { client }) as Box<dyn McpSession>)
         })
     }

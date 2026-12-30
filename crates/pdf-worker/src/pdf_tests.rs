@@ -1,5 +1,6 @@
 use super::engine;
 use ash_pdf::PdfAnnotationEdit;
+use ash_pdf::PdfAnnotationRestriction;
 use ash_pdf::PdfOutput;
 use ash_pdf::PdfPage;
 use ash_pdf::PdfPoint;
@@ -22,6 +23,14 @@ fn execute(bytes: &[u8], edit: Option<PdfAnnotationEdit>) -> TestResult {
 }
 
 fn execute_in_area(bytes: &[u8], edit: Option<PdfAnnotationEdit>, area: RasterArea) -> TestResult {
+    try_execute(bytes, edit, area).unwrap()
+}
+
+fn try_execute(
+    bytes: &[u8],
+    edit: Option<PdfAnnotationEdit>,
+    area: RasterArea,
+) -> Result<TestResult, String> {
     static NATIVE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = NATIVE.lock().unwrap();
     let directory = tempfile::tempdir().unwrap();
@@ -44,13 +53,45 @@ fn execute_in_area(bytes: &[u8], edit: Option<PdfAnnotationEdit>, area: RasterAr
         },
         "test-source",
         bytes.len(),
-    )
-    .unwrap();
-    TestResult {
+    )?;
+    Ok(TestResult {
         page: result,
         image: std::fs::read(image).unwrap(),
         modified: modified.map(|path| std::fs::read(path).unwrap()),
-    }
+    })
+}
+
+#[test]
+fn signed_documents_are_readable_but_never_rewritten() {
+    use lopdf::dictionary;
+    let mut pdf = lopdf::Document::load_mem(&fixture(0)).unwrap();
+    let signature = pdf.add_object(dictionary! {
+        "Type" => "Sig",
+        "Contents" => lopdf::Object::string_literal("fixture"),
+        "ByteRange" => vec![0.into(), 10.into(), 20.into(), 30.into()],
+    });
+    let field = pdf.add_object(dictionary! { "FT" => "Sig", "V" => signature });
+    let form = pdf.add_object(dictionary! { "Fields" => vec![field.into()], "SigFlags" => 3 });
+    pdf.catalog_mut().unwrap().set("AcroForm", form);
+    let mut bytes = Vec::new();
+    pdf.save_to(&mut bytes).unwrap();
+    let page = execute(&bytes, None).page;
+    assert_eq!(
+        page.annotation_restriction,
+        Some(PdfAnnotationRestriction::Signed)
+    );
+    assert!(page.text.contains("aspdf"));
+    let edit = PdfAnnotationEdit::Note {
+        bounds: PdfRect {
+            x: 0.2,
+            y: 0.2,
+            width: 0.1,
+            height: 0.1,
+        },
+        contents: "Review".into(),
+    };
+    assert!(matches!(try_execute(&bytes, Some(edit), RasterArea::Page),
+        Err(error) if error.contains("Signed")));
 }
 
 #[test]

@@ -373,6 +373,11 @@ impl ServerHandler for CancellationServer {
 
 #[tokio::test]
 async fn request_timeout_sends_protocol_cancellation() {
+    assert_tool_timeout(None).await;
+    assert_tool_timeout(Some(Duration::from_millis(90))).await;
+}
+
+async fn assert_tool_timeout(tool_timeout: Option<Duration>) {
     let (server_transport, client_transport) = tokio::io::duplex(8 * 1024);
     let cancelled = Arc::new(Notify::new());
     let server_cancelled = Arc::clone(&cancelled);
@@ -398,6 +403,10 @@ async fn request_timeout_sends_protocol_cancellation() {
     .await
     .expect("initialize client");
 
+    let client = match tool_timeout {
+        Some(timeout) => client.with_tool_timeout(timeout),
+        None => client,
+    };
     let error = client
         .call_tool(CallToolRequestParams::new("wait"))
         .await
@@ -406,8 +415,8 @@ async fn request_timeout_sends_protocol_cancellation() {
         error,
         RmcpClientError::RequestTimeout {
             operation: "tools/call",
-            ..
-        }
+            duration,
+        } if duration == tool_timeout.unwrap_or(Duration::from_millis(25))
     ));
     tokio::time::timeout(Duration::from_secs(1), cancelled.notified())
         .await

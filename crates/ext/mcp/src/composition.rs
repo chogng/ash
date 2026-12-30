@@ -720,7 +720,7 @@ impl McpToolService {
 
     fn tool_enabled(&self, name: &ToolName) -> bool {
         if let Some(tool) = self.plugin_tools.get(name.as_str()) {
-            return tool.permission() != ash_core_plugins::BuiltInToolPermission::Deny;
+            return tool.is_enabled();
         }
         // Undeclared tools from a file server must not fall back to ordinary MCP.
         self.owner
@@ -1021,6 +1021,80 @@ impl ToolService for McpToolService {
 }
 
 impl PluginTool {
+    /// A direct reader action can only run the product PDF file server against
+    /// private snapshots. It grants no workspace access or agent authorization.
+    pub async fn process_pdf_snapshots(
+        &self,
+        arguments: serde_json::Value,
+        input: &std::path::Path,
+        output: Option<&std::path::Path>,
+        cancellation: &CancellationToken,
+    ) -> Option<Result<serde_json::Value, String>> {
+        if self.binding.app_id != "ash.pdf@ash"
+            || self.server.as_str() != crate::extension_packages::PDF_FILE_SERVER
+            || self.installation_id.is_none()
+            || self.file_access().is_none_or(|access| {
+                (access == ash_plugin::DirectoryAccess::Write) != output.is_some()
+            })
+        {
+            return None;
+        }
+        let service = self.service.upgrade()?;
+        let enabled =
+            || !cancellation.is_cancelled() && service.tool_enabled(&self.definition.name);
+        if !enabled() {
+            return None;
+        }
+        let mut prepared = service
+            .owner
+            .prepare_call(&self.definition.name, arguments)
+            .ok()?;
+        let remote = prepared.binding().remote();
+        let write = match remote.remote_name() {
+            "form_fields" | "compare" | "inspect" => false,
+            "fill_form" | "make_searchable" | "organize" | "compress" | "crop" | "redact"
+            | "sanitize" => true,
+            _ => return None,
+        };
+        if remote.server() != &self.server || write != output.is_some() {
+            return None;
+        }
+        let authority = service.authorities.get(&self.server)?;
+        prepared.stage_file(input, output).ok()?;
+        let lease = authority.runtime_fence.as_ref()?.acquire().await?;
+        if !enabled() {
+            return None;
+        }
+        let leases = crate::runtime::CallLeases {
+            _connector: None,
+            _runtime: Some(lease),
+        };
+        let failed = || Err("The PDF extension could not finish this operation.".to_owned());
+        let Ok((invocation, _leases)) = service
+            .owner
+            .call_async(prepared, cancellation.clone(), None, None, leases)
+            .await
+        else {
+            return Some(failed());
+        };
+        if !enabled() {
+            return None;
+        }
+        let Ok(reply) = invocation else {
+            return Some(failed());
+        };
+        let [ToolContent::Text(text)] = reply.content() else {
+            return Some(failed());
+        };
+        if reply.result_confirmation().is_some() || text.len() > 1024 * 1024 {
+            return Some(failed());
+        }
+        Some(match reply.status() {
+            ToolOutputStatus::Success => serde_json::from_str(text).or_else(|_| failed()),
+            ToolOutputStatus::Error => Err(text.chars().take(512).collect()),
+        })
+    }
+
     /// Dispatch against a host-created snapshot after the original target was reviewed.
     pub async fn execute_file(
         &self,

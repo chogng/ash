@@ -8,6 +8,9 @@
   },
   "include": [
     "../../src/typings/css.d.ts",
+    "../../src/typings/thenable.d.ts",
+    "../../src/ash/sessions/contrib/data/browser/dataDraft.ts",
+    "../../src/ash/sessions/contrib/sheets/browser/sheetDraft.ts",
     "../../playwright.config.ts",
     "./**/*.ts",
     "../smoke/**/*.ts"
