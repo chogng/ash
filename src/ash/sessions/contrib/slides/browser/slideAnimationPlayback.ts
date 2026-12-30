@@ -2,15 +2,9 @@ import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle
 import type { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { canvasAnimationKeyframes } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
-import type { CanvasMotionCue, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { motionCue, scheduleSlide, scrollDistance, slideSteps, type AnimatedShape, type SlideStep } from '../common/slideAnimation.js';
-
-function easingFor(cue: CanvasMotionCue): string {
-	if (cue.easing) return cue.easing;
-	if (cue.effect === 'move' || cue.effect === 'scroll') return 'ease-in-out';
-	if (cue.exit) return 'cubic-bezier(0.45, 0, 0.85, 0.6)';
-	return cue.effect === 'pop' ? 'cubic-bezier(0.34, 1.56, 0.64, 1)' : 'cubic-bezier(0.2, 0.7, 0.2, 1)';
-}
+import { slideEasing } from './slideTiming.js';
 
 function framesFor(shape: AnimatedShape): Keyframe[] {
 	const cue = motionCue(shape);
@@ -58,8 +52,9 @@ function play(scene: Element, steps: readonly SlideStep[], store: DisposableStor
 				}
 				return;
 			}
+			const easing = slideEasing(cue);
 			const animation = target.animate(frames, {
-				duration: shape.motion.duration, delay: offset, easing: easingFor(cue), fill: followsAnimation ? 'forwards' : 'both',
+				duration: shape.motion.duration, delay: offset, easing: typeof easing === 'string' ? easing : 'cubic-bezier(' + easing.join(', ') + ')', fill: followsAnimation ? 'forwards' : 'both',
 				iterations: shape.motion.loop && current !== undefined ? Infinity : 1,
 			});
 			animations.push(animation);

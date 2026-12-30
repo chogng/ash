@@ -12,7 +12,7 @@ export type PptxLayer = {
 	[K in 'addText' | 'addImage' | 'addShape' | 'addFreeform']: { kind: K; args: Parameters<Slide[K]>; }
 }['addText' | 'addImage' | 'addShape' | 'addFreeform'];
 
-export type PptxAnimation = Omit<PptxElementAnimation, 'elementId'> & { readonly layer: number; readonly travel?: number; readonly groupDelay?: number; readonly additiveMotion?: boolean; readonly offsets?: readonly number[]; readonly easing?: CanvasMotionCue['easing']; };
+export type PptxAnimation = Omit<PptxElementAnimation, 'elementId'> & { readonly layer: number; readonly transform?: { points: { tm: number; values: number[]; }[]; cover?: boolean; }; readonly travel?: number; readonly groupDelay?: number; readonly additiveMotion?: boolean; readonly offsets?: readonly number[]; readonly easing?: CanvasMotionCue['easing']; };
 
 // PowerPoint's acceleration percentages collapse ease and ease-in-out into the same motion.
 function motionSamples(effect: PptxAnimation) {
@@ -45,8 +45,7 @@ function motionSamples(effect: PptxAnimation) {
 }
 
 function applySlideTiming(timing: XmlObject, effects: readonly PptxAnimation[]) {
-	const paths = effects.filter(effect => effect.motionPath);
-	let nextId = 0, index = 0, effectIndex = 0;
+	let nextId = 0, effectIndex = 0;
 	visitXmlObjects(timing, (node, tag) => {
 		if (tag === 'p:cTn') nextId = Math.max(nextId, Number(node['@_id']));
 	});
@@ -56,37 +55,42 @@ function applySlideTiming(timing: XmlObject, effects: readonly PptxAnimation[]) 
 		const children = node['p:childTnLst'] as XmlObject | undefined;
 		const wrapper = children?.['p:par'] as XmlObject | undefined;
 		const child = wrapper?.['p:cTn'] as XmlObject | undefined;
-		if (child?.['@_presetClass']) {
-			const effect = effects[effectIndex++];
-			const conditions = node['p:stCondLst'] as XmlObject | undefined;
-			const condition = conditions?.['p:cond'] as XmlObject | undefined;
-			if (condition && effect?.groupDelay !== undefined) condition['@_delay'] = String(effect.groupDelay);
-		}
-		const motion = node['p:animMotion'] as XmlObject | undefined;
-		if (!motion) return;
-		const effect = paths[index++];
-		const points = effect && motionSamples(effect);
-		if (!points) return;
+		if (!child?.['@_presetClass']) return;
+		const effect = effects[effectIndex++];
+		const conditions = node['p:stCondLst'] as XmlObject | undefined;
+		const condition = conditions?.['p:cond'] as XmlObject | undefined;
+		if (condition && effect?.groupDelay !== undefined) condition['@_delay'] = String(effect.groupDelay);
+		const tracksNode = child['p:childTnLst'] as XmlObject | undefined;
+		if (!tracksNode || !effect) return;
+		const motion = tracksNode['p:animMotion'] as XmlObject | undefined;
+		const spin = tracksNode['p:animRot'] as XmlObject | undefined;
+		const zoom = tracksNode['p:anim'] as XmlObject[] | undefined;
+		const points = effect.transform?.points ?? (motion && effect.motionPath ? motionSamples(effect) : undefined);
+		if (!points || !(motion || spin || zoom?.[0])) return;
 		// A second position track must add its displacement to the ancestor's current position.
 		const additive = effect.additiveMotion;
 		const tracks: XmlObject[] = [];
-		for (const axis of [0, 1]) {
-			if (!points.some(point => Math.abs(point.values[axis]) > 1e-12)) continue;
-			const property = axis ? 'ppt_y' : 'ppt_x';
-			const behavior = motion['p:cBhvr'] as XmlObject;
+		const properties = spin ? ['ppt_x', 'ppt_y', 'r'] : zoom ? ['ppt_x', 'ppt_y', 'ppt_w', 'ppt_h'] : ['ppt_x', 'ppt_y'];
+		const behavior = (motion ?? spin ?? zoom![0])['p:cBhvr'] as XmlObject;
+		for (const [axis, property] of properties.entries()) {
+			if (axis < 2 && !points.some(point => Math.abs(point.values[axis]) > 1e-12)) continue;
+			const value = (n: number) => axis < 2 ? (additive ? '0' : '#' + property) + (n >= 0 ? '+' : '-') + Math.abs(n).toFixed(9)
+				: spin ? n.toFixed(6) : n.toFixed(9) + '*#' + property;
 			tracks.push({
 				'@_calcmode': 'lin', '@_valueType': 'num',
-				'p:cBhvr': { ...behavior, '@_additive': additive ? 'sum' : 'base', 'p:cTn': { ...behavior['p:cTn'] as XmlObject, '@_id': String(++nextId) }, 'p:attrNameLst': { 'p:attrName': property } },
+				'p:cBhvr': { ...behavior, '@_additive': axis < 2 && additive ? 'sum' : 'base', 'p:cTn': { ...behavior['p:cTn'] as XmlObject, '@_id': String(++nextId) }, 'p:attrNameLst': { 'p:attrName': property } },
 				'p:tavLst': {
 					'p:tav': points.map(({ tm, values }) => ({
-						'@_tm': String(tm), 'p:val': { 'p:strVal': { '@_val': (additive ? '0' : '#' + property) + (values[axis] >= 0 ? '+' : '-') + Math.abs(values[axis]).toFixed(9) } },
+						'@_tm': String(tm), 'p:val': { 'p:strVal': { '@_val': value(values[axis]) } },
 					}))
 				},
 			});
 		}
 		if (!tracks.length) return;
-		delete node['p:animMotion'];
-		node['p:anim'] = tracks;
+		delete tracksNode['p:animMotion'];
+		delete tracksNode['p:animRot'];
+		if (effect.transform?.cover) delete tracksNode['p:animEffect'];
+		tracksNode['p:anim'] = tracks;
 	});
 }
 
@@ -175,9 +179,9 @@ export class PptxWorker {
 				// Let the SDK write the complete timeline against the generated element IDs.
 				if (page.animations.length) {
 					const model = slide.build();
-					const customTiming = page.animations.some(a => a.groupDelay || a.additiveMotion || a.motionPath && (a.offsets || a.easing && a.easing !== 'linear'));
+					const customTiming = page.animations.some(a => a.transform || a.groupDelay || a.additiveMotion || a.motionPath && (a.offsets || a.easing && a.easing !== 'linear'));
 					if (customTiming) model.elements.forEach((element, i) => element.shapeId = String(i + 2));
-					const animations = page.animations.map(({ layer, travel, easing, offsets, groupDelay, additiveMotion, ...effect }, order) => {
+					const animations = page.animations.map(({ layer, travel, easing, offsets, groupDelay, additiveMotion, transform, ...effect }, order) => {
 						const animation = { ...effect, order, elementId: customTiming ? model.elements[layer].shapeId! : model.elements[layer].id };
 						if (effect.motionPath && (offsets || easing)) animation.timingCurve = 'linear';
 						return { ...animation, nativePaintTemplate: animationTemplate(animation, travel) };

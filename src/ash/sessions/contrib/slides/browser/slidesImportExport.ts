@@ -418,7 +418,10 @@ async function powerPointPage(copy: CanvasWorkingCopy, snapshot: CanvasDocument,
 			}
 		}
 		await paint(shape, x, y, scale);
-		if (shape.motion && layers.length > start) targets.set(shape.id, { start, end: layers.length, scale });
+		if (shape.motion && layers.length > start) targets.set(shape.id, {
+			start, end: layers.length, scale,
+			center: { x: x + (shape.x + shape.width / 2) * scale, y: y + (shape.y + shape.height / 2) * scale },
+		});
 	}
 
 	// PowerPoint moves the entire picture. Cover only its overhang with the artwork behind the viewport.
@@ -512,7 +515,7 @@ async function powerPointPage(copy: CanvasWorkingCopy, snapshot: CanvasDocument,
 	const background = !frame.fills?.length && frame.fill.length === 7 && !left && !top;
 	if (!background) await append({ ...frame, kind: 'rectangle' }, left, top, ratio);
 	for (const child of frame.children) await append(child, left, top, ratio);
-	const animations = powerPointAnimations(frame.children, targets, slides[0]);
+	const animations = powerPointAnimations(frame.children, targets, slides[0], layers);
 	return { name: frame.name, notes: frame.speakerNotes, background: background ? frame.fill : snapshot.background ?? '#ffffff', layers, animations };
 }
 

@@ -6,8 +6,8 @@ import type { CanvasPaint } from '../../canvasEditor/common/model/canvasPaint.js
 import { canvasGroupChildGeometry, mapCanvasShapes, pathNode, roundedRectangle } from '../../canvasEditor/common/model/canvasShapes.js';
 import type { CanvasTextRun, CanvasTextStyle } from '../../canvasEditor/common/model/canvasText.js';
 import { motionCue, presetMotion, scheduleSlide, slideSteps, type AnimatedShape } from '../common/slideAnimation.js';
-import type { PptxAnimation } from './pptxWorker.js';
-import { slideCurves } from './slideTiming.js';
+import type { PptxAnimation, PptxLayer } from './pptxWorker.js';
+import { composeGroupMotion, slideCurves, type LayerMotion } from './slideTiming.js';
 
 export const emuPerPixel = 9525;
 export type SlideBounds = Pick<CanvasShape, 'x' | 'y' | 'width' | 'height' | 'rotation'>;
@@ -30,7 +30,8 @@ export function powerPointScrollGroups(shapes: readonly CanvasShape[]): readonly
 		if (!shape.rotation) return shape;
 		// The layer writer already applies the group scale and translation.
 		const local = { ...shape, x: 0, y: 0, width: shape.contentWidth, height: shape.contentHeight };
-		return { ...shape, rotation: 0, children: shape.children.map(child => canvasGroupChildGeometry(local, child)) };
+		const motion = shape.motion && { ...shape.motion, keyframes: shape.motion.keyframes.map(frame => ({ ...frame, rotation: frame.rotation - shape.rotation })) };
+		return { ...shape, motion, rotation: 0, children: shape.children.map(child => canvasGroupChildGeometry(local, child)) };
 	});
 }
 
@@ -39,6 +40,7 @@ export interface SlideAnimationTarget {
 	readonly start: number;
 	readonly end: number;
 	readonly scale: number;
+	readonly center?: { x: number; y: number; };
 	readonly scroll?: { layer: number; distance: number; coverEnd?: number; };
 }
 
@@ -78,10 +80,11 @@ function powerPointEffect(shape: AnimatedShape, cue: CanvasMotionCue, target: Sl
 }
 
 /** Follow playback order independently of paint order. Only the first emitted object starts each step. */
-export function powerPointAnimations(shapes: readonly CanvasShape[], targets: ReadonlyMap<string, SlideAnimationTarget>, page: SlideSize): PptxAnimation[] {
+export function powerPointAnimations(shapes: readonly CanvasShape[], targets: ReadonlyMap<string, SlideAnimationTarget>, page: SlideSize, layers?: readonly PptxLayer[]): PptxAnimation[] {
 	const animations: PptxAnimation[] = [];
 	const steps = slideSteps(shapes);
-	const origins = new Map(scheduleSlide(steps).map(({ shape, offset }) => [shape, offset - motionCue(shape).delay]));
+	const timeline = new Map(scheduleSlide(steps).map(item => [item.shape, item]));
+	const transforms = new Map<number, LayerMotion[]>();
 	const moving = new Set<number>();
 	// Edge covers reproduce the background. Fading them exposes the overhang midway through a fade.
 	const covers = new Set<number>();
@@ -99,8 +102,14 @@ export function powerPointAnimations(shapes: readonly CanvasShape[], targets: Re
 			for (let layer = target.start; layer < target.end; layer++) {
 				if (cue.effect === 'fade' && covers.has(layer)) continue;
 				if (cue.effect === 'scroll' && target.scroll?.layer !== layer) continue;
+				const { click, offset } = timeline.get(shape)!;
+				if (layers && (cue.effect === 'scroll' || shape.kind === 'group' && target.center && (effect.emphasis === 'spin' || cue.effect === 'grow' || cue.effect === 'pop'))) {
+					const list = transforms.get(layer) ?? [];
+					list.push({ shape, click, offset, center: target.center, scale: target.scale, index: animations.length, cover: covers.has(layer) });
+					transforms.set(layer, list);
+				}
 				animations.push({
-					...effect, layer, trigger, groupDelay: Math.round(origins.get(shape) ?? 0),
+					...effect, layer, trigger, groupDelay: Math.round(offset - cue.delay),
 					additiveMotion: !!effect.motionPath && moving.has(layer),
 					durationMs: Math.max(1, Math.round(shape.motion.duration)), delayMs: Math.round(cue.delay),
 					timingCurve: cue.easing === 'ease-in-out' ? 'ease' : cue.easing,
@@ -112,6 +121,7 @@ export function powerPointAnimations(shapes: readonly CanvasShape[], targets: Re
 			}
 		}
 	}
+	if (layers) for (const [layer, list] of transforms) composeGroupMotion(animations, list, layers[layer], page);
 	return animations;
 }
 

@@ -204,6 +204,46 @@ test('parent movement adds to scrolling and automatic steps wait for the whole g
 	}
 });
 
+test('PowerPoint rotates the scroll vector and scales each layer around the same group center', async () => {
+	const page = { width: 1000, height: 500 };
+	const targets = new Map([
+		['group', { start: 0, end: 3, scale: 1, center: { x: 200, y: 150 } }],
+		['frame', { start: 0, end: 2, scale: 1, scroll: { layer: 0, distance: 100, coverEnd: 3 } }],
+	]);
+	const worker = new PptxWorker({ $readXml: async () => assert.fail() });
+	for (const mode of ['simultaneous', 'separate', 'grow', 'pop']) {
+		const spin = mode === 'simultaneous' || mode === 'separate';
+		const parent = presetMotion(bounds, spin ? 'move' : mode === 'pop' ? 'pop' : 'grow', false);
+		const motion = spin ? { ...parent, keyframes: [parent.keyframes[0], { ...parent.keyframes[0], offset: 1, rotation: 90 }] } : parent;
+		const group: CanvasShape = {
+			...bounds, id: 'group', kind: 'group', contentWidth: 320, contentHeight: 180, fill: '#ffffff', motion,
+			children: [{
+				...bounds, id: 'frame', kind: 'frame', clip: true, fill: '#ffffff',
+				children: [{ ...bounds, y: 100, id: 'strip', kind: 'rectangle', fill: '#abcdef' }],
+				motion: presetMotion(bounds, 'scroll', false, { step: mode === 'separate' ? 2 : 1, index: 1, after: false, delay: 0 }),
+			}],
+		};
+		const layers = [200, 150, 300].map(y => ({ kind: 'addShape' as const, args: ['rect' as const, { ...bounds, x: 40, y: y - 90 }] as ['rect', typeof bounds] }));
+		const animations = powerPointAnimations([group], targets, page, layers);
+		const end = animations[0].transform!.points.at(-1)!.values;
+		const scroll = animations[3].transform!.points.at(-1)!.values;
+		assert.equal(animations[3].trigger, mode === 'separate' ? 'onClick' : 'withPrevious');
+		assert.ok(Math.abs((end[0] + scroll[0]) * page.width - (spin ? 50 : 0)) < .001);
+		assert.ok(Math.abs((end[1] + scroll[1]) * page.height - (spin ? -50 : -100)) < .001);
+		const data = await worker.$export('Transforms', page.width * emuPerPixel, page.height * emuPerPixel, [{ background: '#ffffff', layers, animations }]);
+		const [slide] = (await new PptxHandler().load(data)).slides;
+		const effects = slide.nativeAnimations!;
+		assert.equal(effects.length, 4);
+		const track = effects[0].attributeAnimations!.find(a => a.attrName === (spin ? 'r' : 'ppt_w'))!;
+		assert.equal(track.keyframes!.length, 65);
+		if (spin) assert.equal(Number(track.keyframes!.at(-1)!.value), 90);
+		else {
+			assert.equal(track.keyframes![0].value, mode === 'grow' ? '0.800000000*#ppt_w' : '0.500000000*#ppt_w');
+			assert.equal(effects[2].effectFilter, undefined);
+		}
+	}
+});
+
 test('expanded groups share a trigger, scroll only moves the content and a reversed cue suppresses its later exit', () => {
 	const group = presetMotion(bounds, 'pop', true, { step: 1, index: 0, delay: 0, after: false });
 	const shapes: CanvasShape[] = [
