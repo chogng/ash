@@ -1069,6 +1069,7 @@ async fn installed_tools_bind_decisions_to_the_reviewed_release_and_check_again_
                 file_tools,
                 package_id: package.into(),
                 installation_id: installation.into(),
+                search_label: Some("Research Archive".into()),
                 policy: policy.clone(),
             }))),
         };
@@ -1090,6 +1091,7 @@ async fn installed_tools_bind_decisions_to_the_reviewed_release_and_check_again_
     let token = CancellationSource::new().token();
     let tool = &original.plugin_tools[call.name.as_str()];
     assert_eq!(tool.installation_id.as_deref(), Some("original"));
+    assert_eq!(tool.search_label(), Some("Research Archive"));
     let requested = BTreeMap::from([(call.name.to_string(), tool.binding.digest.clone())]);
     let set = |permission| {
         ash_connectors::set_provider_permission(

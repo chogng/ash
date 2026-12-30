@@ -139,6 +139,16 @@ impl PluginTool {
             .collect()
     }
 
+    /// Names from the verified package for search only. They convey no invocation authority.
+    pub fn search_label(&self) -> Option<&str> {
+        self.authority
+            .runtime_fence
+            .as_ref()?
+            .installed_tool_owner()?
+            .search_label
+            .as_deref()
+    }
+
     pub fn file_access(&self) -> Option<ash_plugin::DirectoryAccess> {
         self.file_access
     }

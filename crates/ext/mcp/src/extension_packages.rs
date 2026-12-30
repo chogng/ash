@@ -208,7 +208,7 @@ impl PackageContributions {
         {
             let id =
                 mcp_server_id(source).map_err(|_| ConnectorPackageIssue::InvalidDeclaration)?;
-            let (transport, file_tools) =
+            let parsed =
                 parse_transport(source).map_err(|_| ConnectorPackageIssue::InvalidDeclaration)?;
             if local_servers.insert(source.id(), id.clone()).is_some() {
                 return Err(ConnectorPackageIssue::InvalidDeclaration);
@@ -221,8 +221,9 @@ impl PackageContributions {
                     tool_set: ash_connectors::PackageSource::Marketplace
                         .tool_set(&source.package().id),
                     display_name: format!("{}: {}", source.package().id, source.id()),
-                    transport,
-                    file_tools,
+                    search_label: parsed.search_label,
+                    transport: parsed.transport,
+                    file_tools: parsed.file_tools,
                     capability: source.capability().clone(),
                     session_digest: matches!(source.id(), "chat-session" | "chat-archive")
                         .then(|| source.package().digest.clone()),
@@ -616,6 +617,7 @@ impl ExtensionsConnectorMcpRuntimeProvider {
             owner: self.policy.as_ref().map(|policy| InstalledToolOwner {
                 package_id: server.package_id.clone(),
                 installation_id: server.installation_id.clone(),
+                search_label: server.search_label.clone(),
                 policy: Arc::clone(policy),
                 file_tools: server.file_tools.as_ref().map(|files| files.tools.clone()),
             }),
@@ -628,6 +630,7 @@ struct ExtensionsMcpServer {
     package_id: String,
     tool_set: String,
     display_name: String,
+    search_label: Option<String>,
     transport: ExtensionsMcpTransport,
     file_tools: Option<contract::FileTools>,
     capability: CapabilityRef,

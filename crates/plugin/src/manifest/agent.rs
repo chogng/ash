@@ -377,6 +377,21 @@ fn native_account(id: &str, source: &Value, github: bool) -> Result<bool, Plugin
 }
 
 impl InlineMcp {
+    /// Search terms for one verified capability. Exclude transport, account and sibling metadata.
+    pub fn search_label(plugin: &Value, id: &str) -> Option<String> {
+        let server = &plugin["extensions"][ASH]["servers"][id];
+        let mut names = Vec::new();
+        for value in [&plugin["displayName"], &server["name"]] {
+            if let Some(name) = value.as_str().map(str::trim)
+                && super::validation::valid_display_name(name)
+                && !names.contains(&name)
+            {
+                names.push(name);
+            }
+        }
+        (!names.is_empty()).then(|| names.join(" "))
+    }
+
     /// Join the Ash settings to the exact transports in mcp.json by server ID.
     /// Packages without server settings still use their original declarations.
     pub fn from_package(plugin: &Value, mcp: &[u8]) -> Result<Option<Self>, PluginError> {

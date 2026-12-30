@@ -703,6 +703,31 @@ fn javascript_accepts_ash_and_preserves_legacy_default_for_installed_packages() 
 }
 
 #[test]
+fn tool_search_names_are_plain_text_and_scoped_to_one_server() {
+    let mut plugin = json!({
+        "displayName":"Research Archive",
+        "extensions":{"io.github.chogng.ash":{"servers":{
+            "studies":{"name":"cBioPortal", "url":"https://example.org/api"},
+            "papers":{"name":"Research Archive"},
+            "bad":{"name":"one\ntwo"}
+        }}}
+    });
+    let label = crate::InlineMcp::search_label;
+    assert_eq!(
+        label(&plugin, "studies").as_deref(),
+        Some("Research Archive cBioPortal")
+    );
+    assert_eq!(
+        label(&plugin, "papers").as_deref(),
+        Some("Research Archive")
+    );
+    plugin["displayName"] = json!("x".repeat(1024));
+    assert_eq!(label(&plugin, "studies").as_deref(), Some("cBioPortal"));
+    assert_eq!(label(&plugin, "bad"), None);
+    assert_eq!(label(&plugin, "absent"), None);
+}
+
+#[test]
 fn server_bindings_scope_oauth_and_never_authorize_a_product_account() {
     let mut plugin = json!({"$schema":crate::PLUGIN_SCHEMA,"name":"github","extensions":{"io.github.chogng.ash":{
         "id":"ash/github",

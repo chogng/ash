@@ -90,8 +90,7 @@ pub(super) struct FileTools {
     pub(super) tools: BTreeMap<String, ash_plugin::DirectoryAccess>,
 }
 
-fn file_tools(plugin: &[u8], id: &str) -> Result<Option<FileTools>, String> {
-    let manifest: serde_json::Value = serde_json::from_slice(plugin).map_err(|e| e.to_string())?;
+fn file_tools(manifest: &serde_json::Value, id: &str) -> Result<Option<FileTools>, String> {
     let metadata = &manifest["extensions"]["io.github.chogng.ash"]["metadata"];
     let Some(servers) = metadata.get("ash/file-tools") else {
         return Ok(None);
@@ -112,14 +111,21 @@ fn file_tools(plugin: &[u8], id: &str) -> Result<Option<FileTools>, String> {
     Ok(Some(files))
 }
 
-pub(super) fn parse_transport(
-    source: &LocalCapabilitySource,
-) -> Result<(ExtensionsMcpTransport, Option<FileTools>), String> {
+pub(super) struct ParsedServer {
+    pub(super) transport: ExtensionsMcpTransport,
+    pub(super) file_tools: Option<FileTools>,
+    pub(super) search_label: Option<String>,
+}
+
+pub(super) fn parse_transport(source: &LocalCapabilitySource) -> Result<ParsedServer, String> {
     let mut files = None;
+    let mut label = None;
     let bytes = read_definition(source.host_path(), MAX_DEFINITION_BYTES)?;
     let definition: McpDefinition = if source.relative_path() == "mcp.json" {
         let plugin = read_definition(&source.package_root().join("plugin.json"), 1024 * 1024)?;
-        files = file_tools(&plugin, source.id())?;
+        let manifest = serde_json::from_slice(&plugin).map_err(|e| e.to_string())?;
+        files = file_tools(&manifest, source.id())?;
+        label = ash_plugin::InlineMcp::search_label(&manifest, source.id());
         McpDefinition::from_agent_plugin(&bytes, &plugin, source.id())
             .map_err(|_| "Invalid Agent Plugins MCP server".to_owned())?
     } else {
@@ -186,7 +192,11 @@ pub(super) fn parse_transport(
         }
         _ => Err("Extensions MCP contract version is unsupported".into()),
     };
-    Ok((transport?, files))
+    Ok(ParsedServer {
+        transport: transport?,
+        file_tools: files,
+        search_label: label,
+    })
 }
 
 fn read_definition(path: &Path, limit: u64) -> Result<Vec<u8>, String> {

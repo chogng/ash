@@ -260,11 +260,18 @@ impl ToolSource {
             .expect("static MCP search label");
         if source.mcp_catalog.is_some() {
             for definition in &definitions {
+                let metadata = runtime
+                    .and_then(|mcp| mcp.plugin_tools.get(definition.name.as_str()))
+                    .and_then(|tool| tool.search_label())
+                    .and_then(|label| {
+                        ToolSearchMetadata::new(format!("{} {label}", search.text())).ok()
+                    })
+                    .unwrap_or_else(|| search.clone());
                 source.contributions.push(ToolContribution::from_service(
                     Arc::clone(&tools),
                     definition,
                     ToolExposure::Deferred,
-                    search.clone(),
+                    metadata,
                 )?);
             }
         }
