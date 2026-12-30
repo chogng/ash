@@ -2,6 +2,8 @@
 
 #[cfg(feature = "h264")]
 pub(crate) mod h264;
+#[cfg(feature = "h264")]
+pub(crate) mod video;
 
 use crate::CaptureError;
 use crate::CaptureTarget;
@@ -206,6 +208,42 @@ impl ScreenCaptureSource for Source {
         fps: u32,
         on_frame: Box<dyn Fn(CapturedFrame) + Send + Sync + 'static>,
     ) -> Result<Box<dyn ScreenCaptureStream>, CaptureError> {
+        self.start(fps, on_frame, Capture::read_pixels)
+    }
+
+    #[cfg(feature = "h264")]
+    fn start_video_stream(
+        &self,
+        fps: u32,
+        size: (u32, u32),
+        on_frame: Box<dyn Fn(crate::VideoFrame) + Send + Sync>,
+    ) -> Result<Box<dyn ScreenCaptureStream>, CaptureError> {
+        let mut converter = video::Converter::new(size, fps);
+        self.start(fps, on_frame, move |capture, texture, desc, time| {
+            if let Some(surface) = converter.convert(capture, texture, &desc) {
+                return Ok(crate::VideoFrame::Surface(Arc::new(surface)));
+            }
+            capture
+                .read_pixels(texture, desc, time)
+                .map(crate::VideoFrame::Pixels)
+        })
+    }
+}
+
+impl Source {
+    fn start<T: 'static>(
+        &self,
+        fps: u32,
+        on_frame: Box<dyn Fn(T) + Send + Sync>,
+        mut convert: impl FnMut(
+            &mut Capture,
+            &ID3D11Texture2D,
+            D3D11_TEXTURE2D_DESC,
+            Duration,
+        ) -> Result<T, CaptureError>
+        + Send
+        + 'static,
+    ) -> Result<Box<dyn ScreenCaptureStream>, CaptureError> {
         if !(1..=120).contains(&fps) {
             return Err(failure("capture frame rate must be 1..120"));
         }
@@ -242,7 +280,7 @@ impl ScreenCaptureSource for Source {
                             break;
                         }
                         let now = Instant::now();
-                        if let Some(frame) = capture.frame()? {
+                        if let Some(frame) = capture.frame(&mut convert)? {
                             on_frame(frame);
                             // Readback and color conversion are part of this frame's budget.
                             deadline = if now >= deadline + interval {
@@ -328,7 +366,43 @@ impl Drop for Apartment {
     }
 }
 
-// All GPU state stays on one worker. Event handlers retain only a wake channel or atomic flag.
+fn create_device() -> Result<(ID3D11Device, ID3D11DeviceContext), CaptureError> {
+    let create = |flags| {
+        let mut device = None;
+        let mut context = None;
+        unsafe {
+            D3D11CreateDevice(
+                None,
+                D3D_DRIVER_TYPE_HARDWARE,
+                HMODULE::default(),
+                flags,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )
+        }
+        .map_err(failure)?;
+        let device = device.ok_or_else(|| failure("missing capture device"))?;
+        let context = context.ok_or_else(|| failure("missing capture context"))?;
+        Ok((device, context))
+    };
+    #[cfg(feature = "h264")]
+    {
+        use windows::Win32::Graphics::Direct3D11::D3D11_CREATE_DEVICE_VIDEO_SUPPORT;
+        // The MF DXGI manager needs video support. Preserve ordinary capture
+        // on adapters where the additional device flags cannot be satisfied.
+        if let Ok(pair) =
+            create(D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_VIDEO_SUPPORT)
+        {
+            return Ok(pair);
+        }
+    }
+    create(D3D11_CREATE_DEVICE_BGRA_SUPPORT)
+}
+
+// WGC frames stay on the capture thread. The encoder receives owned textures only.
 struct Capture {
     item: GraphicsCaptureItem,
     closed: Option<i64>,
@@ -359,24 +433,7 @@ impl Capture {
             }
         }
         .map_err(failure)?;
-        let mut device = None;
-        let mut context = None;
-        unsafe {
-            D3D11CreateDevice(
-                None,
-                D3D_DRIVER_TYPE_HARDWARE,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                None,
-                D3D11_SDK_VERSION,
-                Some(&mut device),
-                None,
-                Some(&mut context),
-            )
-        }
-        .map_err(failure)?;
-        let device = device.ok_or_else(|| failure("missing capture device"))?;
-        let context = context.ok_or_else(|| failure("missing capture context"))?;
+        let (device, context) = create_device()?;
         let dxgi: IDXGIDevice = device.cast().map_err(failure)?;
         let interop: IDirect3DDevice = unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi) }
             .map_err(failure)?
@@ -433,13 +490,34 @@ impl Capture {
         Ok(capture)
     }
 
-    fn frame(&mut self) -> Result<Option<CapturedFrame>, CaptureError> {
+    fn frame<T>(
+        &mut self,
+        convert: &mut impl FnMut(
+            &mut Self,
+            &ID3D11Texture2D,
+            D3D11_TEXTURE2D_DESC,
+            Duration,
+        ) -> Result<T, CaptureError>,
+    ) -> Result<Option<T>, CaptureError> {
         // A null frame is reported as E_POINTER by the Rust WinRT binding.
-        let frame = match self.pool.TryGetNextFrame() {
+        let mut frame = match self.pool.TryGetNextFrame() {
             Ok(frame) => frame,
             Err(error) if error.code() == windows::Win32::Foundation::E_POINTER => return Ok(None),
             Err(error) => return Err(failure(error)),
         };
+        // There are two pool buffers. Prefer the newest one after a slow consumer
+        // or when the monitor runs faster than the requested share rate.
+        match self.pool.TryGetNextFrame() {
+            Ok(newer) => {
+                frame.Close().map_err(failure)?;
+                frame = newer;
+            }
+            Err(e) if e.code() == windows::Win32::Foundation::E_POINTER => {}
+            Err(e) => {
+                let _ = frame.Close();
+                return Err(failure(e));
+            }
+        }
         let result = (|| {
             let size = frame.ContentSize().map_err(failure)?;
             if size.Width <= 0 || size.Height <= 0 {
@@ -460,71 +538,10 @@ impl Capture {
             if desc.Width < size.Width as u32 || desc.Height < size.Height as u32 {
                 return Ok(None);
             }
-            if let Some(staging) = &self.staging {
-                let mut previous = D3D11_TEXTURE2D_DESC::default();
-                unsafe {
-                    staging.GetDesc(&mut previous);
-                }
-                if previous.Width != desc.Width || previous.Height != desc.Height {
-                    self.staging = None;
-                }
-            }
-            if self.staging.is_none() {
-                desc.Usage = D3D11_USAGE_STAGING;
-                desc.BindFlags = 0;
-                desc.MiscFlags = 0;
-                desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
-                unsafe {
-                    self.device
-                        .CreateTexture2D(&desc, None, Some(&mut self.staging))
-                }
-                .map_err(failure)?;
-            }
-            let staging = self
-                .staging
-                .as_ref()
-                .ok_or_else(|| failure("missing staging texture"))?;
-            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-            unsafe {
-                self.context.CopyResource(staging, &texture);
-                self.context
-                    .Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
-                    .map_err(failure)?;
-            }
-            let width = size.Width as u32;
-            let height = size.Height as u32;
-            let result = (|| {
-                let stride = width
-                    .checked_mul(4)
-                    .ok_or_else(|| failure("capture dimensions overflow"))?;
-                if mapped.pData.is_null() || mapped.RowPitch < stride {
-                    return Err(failure("invalid capture surface"));
-                }
-                let length = (mapped.RowPitch as usize)
-                    .checked_mul(height as usize)
-                    .ok_or_else(|| failure("capture dimensions overflow"))?;
-                let bytes =
-                    unsafe { std::slice::from_raw_parts(mapped.pData.cast::<u8>(), length) };
-                let mut rgba = Vec::with_capacity(stride as usize * height as usize);
-                for row in bytes.chunks_exact(mapped.RowPitch as usize) {
-                    for pixel in row[..stride as usize].chunks_exact(4) {
-                        rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
-                    }
-                }
-                Ok(Some(CapturedFrame::Rgba {
-                    data: rgba.into(),
-                    width,
-                    height,
-                    stride,
-                    timestamp: Duration::from_nanos(
-                        frame.SystemRelativeTime().map_err(failure)?.Duration.max(0) as u64 * 100,
-                    ),
-                }))
-            })();
-            unsafe {
-                self.context.Unmap(staging, 0);
-            }
-            result
+            let timestamp = Duration::from_nanos(
+                frame.SystemRelativeTime().map_err(failure)?.Duration.max(0) as u64 * 100,
+            );
+            convert(self, &texture, desc, timestamp).map(Some)
         })();
         let size = frame.ContentSize().map_err(failure)?;
         frame.Close().map_err(failure)?;
@@ -539,6 +556,76 @@ impl Capture {
                 .map_err(failure)?;
             self.size = size;
             self.staging = None;
+        }
+        result
+    }
+
+    fn read_pixels(
+        &mut self,
+        texture: &ID3D11Texture2D,
+        mut desc: D3D11_TEXTURE2D_DESC,
+        timestamp: Duration,
+    ) -> Result<CapturedFrame, CaptureError> {
+        if let Some(staging) = &self.staging {
+            let mut previous = D3D11_TEXTURE2D_DESC::default();
+            unsafe {
+                staging.GetDesc(&mut previous);
+            }
+            if previous.Width != desc.Width || previous.Height != desc.Height {
+                self.staging = None;
+            }
+        }
+        if self.staging.is_none() {
+            desc.Usage = D3D11_USAGE_STAGING;
+            desc.BindFlags = 0;
+            desc.MiscFlags = 0;
+            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+            unsafe {
+                self.device
+                    .CreateTexture2D(&desc, None, Some(&mut self.staging))
+            }
+            .map_err(failure)?;
+        }
+        let staging = self
+            .staging
+            .as_ref()
+            .ok_or_else(|| failure("missing staging texture"))?;
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        unsafe {
+            self.context.CopyResource(staging, texture);
+            self.context
+                .Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))
+                .map_err(failure)?;
+        }
+        let width = self.size.Width as u32;
+        let height = self.size.Height as u32;
+        let result = (|| {
+            let stride = width
+                .checked_mul(4)
+                .ok_or_else(|| failure("capture dimensions overflow"))?;
+            if mapped.pData.is_null() || mapped.RowPitch < stride {
+                return Err(failure("invalid capture surface"));
+            }
+            let length = (mapped.RowPitch as usize)
+                .checked_mul(height as usize)
+                .ok_or_else(|| failure("capture dimensions overflow"))?;
+            let bytes = unsafe { std::slice::from_raw_parts(mapped.pData.cast::<u8>(), length) };
+            let mut rgba = Vec::with_capacity(stride as usize * height as usize);
+            for row in bytes.chunks_exact(mapped.RowPitch as usize) {
+                for pixel in row[..stride as usize].as_chunks::<4>().0 {
+                    rgba.extend_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
+                }
+            }
+            Ok(CapturedFrame::Rgba {
+                data: rgba.into(),
+                width,
+                height,
+                stride,
+                timestamp,
+            })
+        })();
+        unsafe {
+            self.context.Unmap(staging, 0);
         }
         result
     }

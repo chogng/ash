@@ -1,32 +1,60 @@
 //! Low latency hardware H.264 transforms stay on their own MTA thread.
-//! Only byte buffers cross threads. A missing, buffered or stalled transform
+//! Only owned D3D11 textures or byte buffers cross threads. A stalled transform
 //! returns control to the software encoder without blocking room shutdown.
+use super::video::ScreenSurface;
 use std::mem::ManuallyDrop;
+use std::sync::Arc;
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
+use windows::Win32::Graphics::Direct3D11::{ID3D11Device, ID3D11Texture2D};
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::core::{GUID, Interface, Result};
 
+enum Input {
+    Memory(Vec<u8>),
+    Surface(Arc<ScreenSurface>),
+}
+
 pub struct HardwareEncoder {
-    pixels: usize,
+    size: (u32, u32),
     key: bool,
-    input: mpsc::SyncSender<(Vec<u8>, bool)>,
+    input: mpsc::SyncSender<(Input, bool)>,
     output: mpsc::Receiver<Vec<u8>>,
 }
 
 impl HardwareEncoder {
     pub fn new(width: u32, height: u32, fps: u32, bitrate: u32) -> Option<Self> {
+        Self::start(width, height, fps, bitrate, None)
+    }
+
+    pub fn for_surface(surface: &ScreenSurface, fps: u32, bitrate: u32) -> Option<Self> {
+        Self::start(
+            surface.width(),
+            surface.height(),
+            fps,
+            bitrate,
+            Some(surface.device.clone()),
+        )
+    }
+
+    fn start(
+        width: u32,
+        height: u32,
+        fps: u32,
+        bitrate: u32,
+        device: Option<ID3D11Device>,
+    ) -> Option<Self> {
         if !(2..=1920).contains(&width)
             || !(2..=1080).contains(&height)
-            || width % 2 != 0
-            || height % 2 != 0
+            || !width.is_multiple_of(2)
+            || !height.is_multiple_of(2)
             || !(1..=120).contains(&fps)
         {
             return None;
         }
-        let (input, frames) = mpsc::sync_channel::<(Vec<u8>, bool)>(1);
+        let (input, frames) = mpsc::sync_channel::<(Input, bool)>(1);
         let (results, output) = mpsc::sync_channel(1);
         let (ready, started) = mpsc::sync_channel(1);
         thread::Builder::new()
@@ -38,15 +66,34 @@ impl HardwareEncoder {
                 let Some(_platform) = Platform::start() else {
                     return;
                 };
-                let Some(mut encoder) = Native::open(width, height, fps, bitrate) else {
+                let open_memory = || Native::open(width, height, fps, bitrate, None);
+                let Some(mut encoder) = device
+                    .as_ref()
+                    .and_then(|d| Native::open(width, height, fps, bitrate, Some(d)))
+                    .or_else(open_memory)
+                else {
                     return;
                 };
                 if ready.send(()).is_err() {
                     return;
                 }
                 for (frame, key) in frames {
-                    let Some(bytes) = encoder.encode(&frame, key) else {
-                        break;
+                    let bytes = match encoder.encode(&frame, key) {
+                        Some(bytes) => bytes,
+                        None if encoder.manager.is_some() => {
+                            // A driver may accept the device manager and reject its first texture.
+                            // Retry the very same picture on a fresh memory-input transform.
+                            drop(encoder);
+                            let Some(memory) = open_memory() else {
+                                break;
+                            };
+                            encoder = memory;
+                            let Some(bytes) = encoder.encode(&frame, true) else {
+                                break;
+                            };
+                            bytes
+                        }
+                        None => break,
                     };
                     if results.send(bytes).is_err() {
                         break;
@@ -56,7 +103,7 @@ impl HardwareEncoder {
             .ok()?;
         started.recv_timeout(Duration::from_secs(2)).ok()?;
         Some(Self {
-            pixels: (width * height) as usize,
+            size: (width, height),
             key: true,
             input,
             output,
@@ -68,16 +115,28 @@ impl HardwareEncoder {
     }
 
     pub fn encode_i420(&mut self, y: &[u8], u: &[u8], v: &[u8]) -> Option<Vec<u8>> {
-        if y.len() != self.pixels || u.len() != self.pixels / 4 || v.len() != self.pixels / 4 {
+        let pixels = (self.size.0 * self.size.1) as usize;
+        if y.len() != pixels || u.len() != pixels / 4 || v.len() != pixels / 4 {
             return None;
         }
-        let mut nv12 = Vec::with_capacity(self.pixels * 3 / 2);
+        let mut nv12 = Vec::with_capacity(pixels * 3 / 2);
         nv12.extend_from_slice(y);
         for (&cb, &cr) in u.iter().zip(v) {
             nv12.extend_from_slice(&[cb, cr]);
         }
+        self.submit(Input::Memory(nv12))
+    }
+
+    pub fn encode_surface(&mut self, data: &Arc<ScreenSurface>) -> Option<Vec<u8>> {
+        if (data.width(), data.height()) != self.size {
+            return None;
+        }
+        self.submit(Input::Surface(data.clone()))
+    }
+
+    fn submit(&mut self, data: Input) -> Option<Vec<u8>> {
         self.input
-            .try_send((nv12, std::mem::take(&mut self.key)))
+            .try_send((data, std::mem::take(&mut self.key)))
             .ok()?;
         self.output.recv_timeout(Duration::from_millis(600)).ok()
     }
@@ -151,6 +210,7 @@ struct Native {
     transform: IMFTransform,
     events: IMFMediaEventGenerator,
     codec: ICodecAPI,
+    manager: Option<IMFDXGIDeviceManager>,
     credits: u32,
     duration: i64,
     pts: i64,
@@ -170,7 +230,13 @@ impl Drop for Native {
 }
 
 impl Native {
-    fn open(width: u32, height: u32, fps: u32, bitrate: u32) -> Option<Self> {
+    fn open(
+        width: u32,
+        height: u32,
+        fps: u32,
+        bitrate: u32,
+        gpu: Option<&ID3D11Device>,
+    ) -> Option<Self> {
         let input = media_type(&MFVideoFormat_NV12, width, height, fps).ok()?;
         let output = media_type(&MFVideoFormat_H264, width, height, fps).ok()?;
         // SAFETY: These types and activations are owned by this MTA.
@@ -185,6 +251,23 @@ impl Native {
                     let attributes = transform.GetAttributes()?;
                     attributes.SetUINT32(&MF_TRANSFORM_ASYNC_UNLOCK, 1)?;
                     let _ = attributes.SetUINT32(&MF_LOW_LATENCY, 1);
+                    let manager = if let Some(gpu) = gpu {
+                        if attributes.GetUINT32(&MF_SA_D3D11_AWARE)? == 0 {
+                            return Err(windows::Win32::Foundation::E_NOINTERFACE.into());
+                        }
+                        let mut token = 0;
+                        let mut manager = None;
+                        MFCreateDXGIDeviceManager(&mut token, &mut manager)?;
+                        let manager = manager.ok_or(windows::Win32::Foundation::E_POINTER)?;
+                        manager.ResetDevice(gpu, token)?;
+                        transform.ProcessMessage(
+                            MFT_MESSAGE_SET_D3D_MANAGER,
+                            manager.as_raw() as usize,
+                        )?;
+                        Some(manager)
+                    } else {
+                        None
+                    };
                     let codec = transform.cast::<ICodecAPI>()?;
                     let _ = codec.SetValue(&CODECAPI_AVLowLatencyMode, &true.into());
                     let _ = codec.SetValue(&CODECAPI_AVEncMPVGOPSize, &fps.into());
@@ -198,6 +281,7 @@ impl Native {
                         transform,
                         events,
                         codec,
+                        manager,
                         credits: 0,
                         duration: 10_000_000 / i64::from(fps),
                         pts: 0,
@@ -243,10 +327,8 @@ impl Native {
         None
     }
 
-    fn encode(&mut self, nv12: &[u8], key: bool) -> Option<Vec<u8>> {
-        self.wait(false)?;
-        // SAFETY: The sample owns a fresh buffer sized exactly for this validated frame.
-        // Unlock it before handing it to the transform. All times are in 100 ns units.
+    fn memory_buffer(nv12: &[u8]) -> Option<IMFMediaBuffer> {
+        // SAFETY: The buffer is sized exactly for this frame and unlocked before use.
         unsafe {
             let len = u32::try_from(nv12.len()).ok()?;
             let buffer = MFCreateMemoryBuffer(len).ok()?;
@@ -255,6 +337,28 @@ impl Native {
             std::ptr::copy_nonoverlapping(nv12.as_ptr(), dst, nv12.len());
             buffer.Unlock().ok()?;
             buffer.SetCurrentLength(len).ok()?;
+            Some(buffer)
+        }
+    }
+
+    fn encode(&mut self, frame: &Input, key: bool) -> Option<Vec<u8>> {
+        self.wait(false)?;
+        // SAFETY: The device manager stays alive for the session. MF holds a
+        // reference to the submitted texture. Its sole subresource is NV12.
+        unsafe {
+            let buffer = match frame {
+                Input::Memory(bytes) => Self::memory_buffer(bytes)?,
+                Input::Surface(data) if self.manager.is_some() => {
+                    let buffer =
+                        MFCreateDXGISurfaceBuffer(&ID3D11Texture2D::IID, &data.texture, 0, false)
+                            .ok()?;
+                    buffer
+                        .SetCurrentLength(data.width() * data.height() * 3 / 2)
+                        .ok()?;
+                    buffer
+                }
+                Input::Surface(data) => Self::memory_buffer(&data.read_nv12()?)?,
+            };
             let sample = MFCreateSample().ok()?;
             sample.AddBuffer(&buffer).ok()?;
             sample.SetSampleTime(self.pts).ok()?;
@@ -344,6 +448,30 @@ fn has_nal(data: &[u8], kind: u8) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "requires a Windows D3D11 video processor and a DXGI-aware hardware encoder"]
+    fn gpu_surface_encodes_without_memory_input() {
+        let _apartment = super::super::Apartment::new().unwrap();
+        let _platform = Platform::start().unwrap();
+        let surface = Arc::new(super::super::video::test_surface());
+        assert_eq!((surface.width(), surface.height()), (1280, 720));
+        // Go directly to the native path so the retry with system memory cannot hide a failure.
+        let mut encoder = Native::open(1280, 720, 60, 4_000_000, Some(&surface.device))
+            .expect("DXGI-aware hardware");
+        let bytes = encoder
+            .encode(&Input::Surface(surface.clone()), true)
+            .expect("texture input");
+        for kind in [5, 7, 8] {
+            assert!(has_nal(&bytes, kind));
+        }
+        // Verify scaled limited-range Rec.709 red and the CPU fallback's plane order.
+        let yuv = surface.i420().unwrap();
+        let n = 1280 * 720;
+        for (offset, value) in [(n / 2, 63), (n + n / 8, 102), (n + n / 4 + n / 8, 240)] {
+            assert!(yuv[offset].abs_diff(value) <= 4);
+        }
+    }
 
     #[test]
     #[ignore = "requires Windows with a low-latency hardware H.264 transform"]

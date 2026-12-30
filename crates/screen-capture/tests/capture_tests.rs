@@ -177,3 +177,62 @@ async fn test_platform_display_stream_lifecycle() {
         assert!(!stream.is_active());
     }
 }
+
+/// Measure native window updates independently of the encoder and network.
+#[cfg(all(feature = "h264", any(target_os = "macos", windows)))]
+#[test]
+#[ignore = "requires the exact title of a dedicated animated 1080p test window"]
+fn native_video_surface_rate() {
+    use screen_capture::VideoFrame;
+    use std::time::Instant;
+    let title = std::env::var("ASH_TEST_CALL_SCREEN_WINDOW").expect("test window title");
+    assert!(!title.trim().is_empty());
+    let windows: Vec<_> = enumerate_windows()
+        .unwrap()
+        .into_iter()
+        .filter(|w| w.title == title)
+        .collect();
+    assert_eq!(windows.len(), 1, "choose a unique test window");
+    let window = &windows[0];
+    assert_eq!((window.width, window.height), (1920, 1080));
+    let fps = std::env::var("ASH_TEST_SCREEN_FPS")
+        .map(|s| s.parse().unwrap())
+        .unwrap_or(60);
+    assert!(matches!(fps, 30 | 60 | 120));
+    let source = create_window_source(&window.id).unwrap();
+    let (send, receive) = std::sync::mpsc::sync_channel(2);
+    let mut stream = source
+        .start_video_stream(
+            fps,
+            (1920, 1080),
+            Box::new(move |frame| {
+                let _ = send.try_send(frame);
+            }),
+        )
+        .unwrap();
+    let next = || {
+        let VideoFrame::Surface(surface) = receive
+            .recv_timeout(Duration::from_secs(3))
+            .expect("missing update")
+        else {
+            panic!("CPU capture fallback")
+        };
+        assert_eq!((surface.width(), surface.height()), (1920, 1080));
+        surface
+    };
+    // Exercise the optional CPU fallback once, outside the timed section.
+    assert_eq!(next().i420().unwrap().len(), 1920 * 1080 * 3 / 2);
+    for _ in 0..8 {
+        next();
+    }
+    let now = Instant::now();
+    let mut frames = 0;
+    while now.elapsed() < Duration::from_secs(4) {
+        next();
+        frames += 1;
+    }
+    let rate = f64::from(frames) / now.elapsed().as_secs_f64();
+    stream.stop();
+    eprintln!("1080p native surfaces: {rate:.2} fps, requested {fps} fps");
+    assert!(rate >= f64::from(fps) * 0.9);
+}

@@ -2,6 +2,8 @@
 #![deny(unsafe_code)]
 
 pub mod mock;
+#[cfg(all(feature = "h264", any(target_os = "macos", windows)))]
+mod nv12;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -18,6 +20,8 @@ mod windows;
 use windows as platform;
 #[cfg(all(windows, feature = "h264"))]
 pub use windows::h264::HardwareEncoder;
+#[cfg(all(windows, feature = "h264"))]
+pub use windows::video::ScreenSurface;
 
 #[cfg(not(any(target_os = "macos", windows)))]
 mod fallback;
@@ -115,7 +119,7 @@ impl CapturedFrame {
 #[derive(Debug, Clone)]
 pub enum VideoFrame {
     Pixels(CapturedFrame),
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", windows))]
     Surface(Arc<ScreenSurface>),
 }
 

@@ -124,7 +124,7 @@ impl VideoEncoder {
 
     pub(crate) fn encode(&mut self, frame: &VideoFrame) -> Result<Vec<u8>, MediaError> {
         let (width, height) = match frame {
-            #[cfg(target_os = "macos")]
+            #[cfg(any(target_os = "macos", windows))]
             VideoFrame::Surface(surface) => (surface.width(), surface.height()),
             VideoFrame::Pixels(raw) => screen_size(raw.width(), raw.height()),
         };
@@ -135,42 +135,48 @@ impl VideoEncoder {
             self.backend = None;
             #[cfg(any(target_os = "macos", windows))]
             {
-                self.backend =
-                    screen_capture::HardwareEncoder::new(width, height, self.fps, bitrate)
-                        .map(EncoderBackend::Hardware);
+                let hardware = match frame {
+                    #[cfg(windows)]
+                    VideoFrame::Surface(data) => {
+                        screen_capture::HardwareEncoder::for_surface(data, self.fps, bitrate)
+                    }
+                    _ => screen_capture::HardwareEncoder::new(width, height, self.fps, bitrate),
+                };
+                self.backend = hardware.map(EncoderBackend::Hardware);
             }
         }
-        #[cfg(target_os = "macos")]
-        if let Some(EncoderBackend::Hardware(encoder)) = &mut self.backend {
-            let encoded = match frame {
-                VideoFrame::Surface(data) => encoder.encode_surface(data),
-                VideoFrame::Pixels(raw) => {
-                    encoder.encode(&pixels(raw).ok_or(MediaError::ScreenShare)?)
+        let size = (width as usize, height as usize);
+        let yuv = match frame {
+            #[cfg(any(target_os = "macos", windows))]
+            VideoFrame::Surface(data) => {
+                if let Some(EncoderBackend::Hardware(encoder)) = &mut self.backend {
+                    if let Some(encoded) = encoder.encode_surface(data) {
+                        return Ok(encoded);
+                    }
+                    self.backend = None;
                 }
-            };
-            if let Some(encoded) = encoded {
-                return Ok(encoded);
+                YUVBuffer::from_vec(data.i420().ok_or(MediaError::ScreenShare)?, size.0, size.1)
             }
-            // Start a new software stream with fresh parameter sets if VT stops accepting frames.
-            self.backend = None;
-        }
-        let data = match frame {
-            #[cfg(target_os = "macos")]
-            VideoFrame::Surface(data) => data.rgba().map(Cow::Owned),
-            VideoFrame::Pixels(raw) => pixels(raw),
-        }
-        .ok_or(MediaError::ScreenShare)?;
-        let yuv = YUVBuffer::from_rgba8_source(RgbaSliceU8::new(
-            &data,
-            (width as usize, height as usize),
-        ));
-        #[cfg(windows)]
-        if let Some(EncoderBackend::Hardware(encoder)) = &mut self.backend {
-            if let Some(encoded) = encoder.encode_i420(yuv.y(), yuv.u(), yuv.v()) {
-                return Ok(encoded);
+            VideoFrame::Pixels(raw) => {
+                let data = pixels(raw).ok_or(MediaError::ScreenShare)?;
+                #[cfg(target_os = "macos")]
+                if let Some(EncoderBackend::Hardware(encoder)) = &mut self.backend {
+                    if let Some(encoded) = encoder.encode(&data) {
+                        return Ok(encoded);
+                    }
+                    self.backend = None;
+                }
+                let yuv = YUVBuffer::from_rgba8_source(RgbaSliceU8::new(&data, size));
+                #[cfg(windows)]
+                if let Some(EncoderBackend::Hardware(encoder)) = &mut self.backend {
+                    if let Some(encoded) = encoder.encode_i420(yuv.y(), yuv.u(), yuv.v()) {
+                        return Ok(encoded);
+                    }
+                    self.backend = None;
+                }
+                yuv
             }
-            self.backend = None;
-        }
+        };
         if self.backend.is_none() {
             self.backend = Some(self.software(bitrate)?);
         }

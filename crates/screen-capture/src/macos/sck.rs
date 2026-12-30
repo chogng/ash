@@ -5,6 +5,7 @@ use screencapturekit::cm::SCFrameStatus;
 use screencapturekit::error::SCStreamErrorCode;
 use screencapturekit::prelude::*;
 use screencapturekit::stream::ErrorHandler;
+use screencapturekit::stream::configuration::color_matrix;
 use std::sync::{Arc, Mutex};
 
 pub struct ScreenSurface(pub(super) CVPixelBuffer);
@@ -26,22 +27,24 @@ impl ScreenSurface {
         self.0.height() as u32
     }
 
-    /// Only used if hardware compression is unavailable.
-    pub fn rgba(&self) -> Option<Vec<u8>> {
-        let guard = self.0.lock_read_only().ok()?;
-        let stride = self.0.bytes_per_row();
-        let width = self.0.width();
-        let height = self.0.height();
-        // SAFETY: ScreenCaptureKit delivered a complete BGRA frame. We retain the
-        // pixel buffer and keep its read lock for the entire lifetime of the slice.
-        let data = unsafe { guard.as_slice()? }.get(..stride.checked_mul(height)?)?;
-        let mut rgba = Vec::with_capacity(width * height * 4);
-        for row in data.chunks_exact(stride) {
-            for px in row.get(..width * 4)?.chunks_exact(4) {
-                rgba.extend_from_slice(&[px[2], px[1], px[0], 255]);
-            }
+    /// Only read back the two planes when the hardware encoder is unavailable.
+    pub fn i420(&self) -> Option<Vec<u8>> {
+        if self.0.pixel_format() != u32::from_be_bytes(*b"420v") || self.0.plane_count() != 2 {
+            return None;
         }
-        Some(rgba)
+        let guard = self.0.lock_read_only().ok()?;
+        // SAFETY: ScreenCaptureKit has finished writing this retained surface.
+        // Both plane slices are copied while the buffer's read lock is held.
+        unsafe {
+            crate::nv12::to_i420(
+                self.0.width(),
+                self.0.height(),
+                guard.plane_data(0)?,
+                guard.bytes_per_row_of_plane(0),
+                guard.plane_data(1)?,
+                guard.bytes_per_row_of_plane(1),
+            )
+        }
     }
 }
 
@@ -86,8 +89,8 @@ pub(super) fn start(
 ) -> Result<Box<dyn ScreenCaptureStream>, CaptureError> {
     if !(2..=1920).contains(&width)
         || !(2..=1080).contains(&height)
-        || width % 2 != 0
-        || height % 2 != 0
+        || !width.is_multiple_of(2)
+        || !height.is_multiple_of(2)
     {
         return Err(CaptureError::Backend("Invalid video size".to_owned()));
     }
@@ -118,11 +121,14 @@ pub(super) fn start(
     let config = SCStreamConfiguration::new()
         .with_width(width)
         .with_height(height)
-        .with_pixel_format(PixelFormat::BGRA)
+        // Capture directly in the bi-planar format consumed by the H.264 encoder.
+        .with_pixel_format(PixelFormat::YCbCr_420v)
+        .with_color_matrix(color_matrix::ITU_R_709_2)
+        .map_err(|e| CaptureError::Backend(e.to_string()))?
         .with_queue_depth(4)
-        // A minimum interval can round down to a divisor of the display rate.
-        // Leave headroom and let the publisher pace the latest surface.
-        .with_fps(fps.clamp(1, 120) * 2)
+        // Above 60 fps let WindowServer deliver every new surface. The sender
+        // samples the latest one on its own clock, without a second 120 Hz timer.
+        .with_fps(if fps > 60 { 0 } else { fps.max(1) * 2 })
         .with_shows_cursor(true);
     let failure = Arc::new(Mutex::new(None));
     let error = failure.clone();

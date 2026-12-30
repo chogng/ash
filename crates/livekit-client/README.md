@@ -20,12 +20,16 @@ viewer's display can each reduce the observed rate. The publisher samples
 the latest frame and refreshes static content with a keyframe once a second
 for late subscribers. It does not interpolate frames.
 
-- On macOS, ScreenCaptureKit passes native BGRA surfaces to VideoToolbox.
-  The compression session requires hardware acceleration.
-- On Windows, Windows Graphics Capture supplies D3D11 frames. After CPU
-  readback and conversion to NV12, a dedicated MTA worker tries low-latency
-  hardware H.264 transforms in Media Foundation. The worker checks the
-  output for Annex B framing and parameter sets on keyframes.
+- On macOS, ScreenCaptureKit delivers video-range NV12 surfaces to
+  VideoToolbox. At high refresh rates the capture stream requests every
+  available update and leaves pacing to the publisher.
+- On Windows, a D3D11 video processor scales Windows Graphics Capture
+  textures and converts BGRA to NV12 in one pass. The Media Foundation
+  encoder uses the capture device through a DXGI device manager. Each
+  encoded input owns a separate surface so capture can release its frame.
+  Drivers that reject texture input can use the same NV12 data in system
+  memory. If video processing itself is unavailable, capture falls back
+  to the CPU pixel path.
 - If hardware initialization or encoding fails, the sender falls back to
   OpenH264 at up to 30 fps. A device that cannot encode the selected rate
   may therefore perform better with a lower limit.
@@ -94,9 +98,25 @@ requires at least 90% of the target draw rate and 90% of the lesser of the
 target and observed display rate for distinct updates. These are local
 playback measurements. They cannot establish physical panel scanout.
 
-For a separate Windows hardware check on a machine with a compatible
-encoder, run the ignored `hardware_encodes_annex_b` test in
-`ash-screen-capture` with the `h264` feature.
+To measure the capture stage alone, use the same dedicated animated test
+window and environment variables, then run
+
+```sh
+cargo test --locked --profile dev-small -p ash-screen-capture --features h264 --test capture_tests native_video_surface_rate -- --ignored --nocapture
+```
+
+A display's configured refresh rate can differ from the rate at which a
+window presents new content. On an M2 Max with a 160 Hz external display,
+Metal scheduled about 160 callbacks per second but only about 80 drawables
+were presented, even before capture started. Selecting 120 Hz at the same
+resolution brought both presentation and native capture to about 120 fps.
+Compare actual presentations with capture before attributing lower rates
+to the encoder. Ash leaves the system display mode unchanged.
+
+On Windows, `gpu_surface_encodes_without_memory_input` in `ash-screen-capture`
+tests the D3D11 scaler, Rec.709 chroma and hardware H.264 texture input.
+It bypasses memory fallback so a driver without DXGI support fails the test.
+Run it with `--features h264 --lib` and `-- --ignored` on a compatible GPU.
 
 ### 频道通话联调
 
