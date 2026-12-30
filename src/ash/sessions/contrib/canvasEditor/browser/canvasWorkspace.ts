@@ -92,7 +92,7 @@ export class CanvasWorkspace extends Disposable {
 	protected readonly openDocumentMenu = Menus.ArtifactFloatingToolbar;
 	public get canvasEditor(): CanvasEditorWidget { return this.editor; }
 	public get shareSource() {
-		return createCanvasShareSource(this.document, () => !this.isDisposed && this.workspaceVisible && !this.navigator?.isPresenting);
+		return createCanvasShareSource(this.document, () => !this.isDisposed && this.workspaceVisible && !this.navigator?.isPresenting, () => this.editor.currentPage?.id);
 	}
 	public get comments() { return this.editor.comments.view; }
 	protected contentDomNode!: HTMLElement;
@@ -112,12 +112,16 @@ export class CanvasWorkspace extends Disposable {
 		return this.document.artifactKind && !this.document.isBusy ? () => this.workingCopies.deleteArtifactDocument(this.document) : undefined;
 	}
 	public get showVersions(): (() => Promise<void>) | undefined {
-		return this.document.artifactKind ? () => this.instantiation.invokeFunction(showArtifactVersions, this.title, canvasVersions(this.document)) : undefined;
+		return this.document.artifactKind ? async () => {
+			await this.document.loadAllPages();
+			await this.instantiation.invokeFunction(showArtifactVersions, this.title, canvasVersions(this.document));
+		} : undefined;
 	}
-	public getCodeAttachment(): { readonly name: string; readonly content: string; } {
+	public async getCodeAttachment() {
+		await this.document.loadAllPages();
 		return { name: `${this.title}.ash-design.json`, content: this.document.backup() };
 	}
-	public get exportActions() { return getCanvasExportActions(this.document); }
+	public get exportActions() { return getCanvasExportActions(this.document, () => this.editor.currentPage?.id); }
 
 	constructor(
 		protected readonly document: CanvasWorkingCopy,

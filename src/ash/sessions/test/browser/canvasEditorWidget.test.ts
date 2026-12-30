@@ -1291,7 +1291,7 @@ test('Registered properties panes only borrow their own active canvas and releas
 	first.setVisible(true);
 	const firstControls = editors.activeEditor.get()!.properties.domNode;
 	const format = firstControls.querySelector<HTMLSelectElement>('[aria-label="Export format"]')!;
-	assert.deepEqual(Array.from(format.options, option => option.value), ['svg']);
+	assert.deepEqual(Array.from(format.options, option => option.value), ['pptx', 'pdf', 'png']);
 	assert.equal(first.domNode.querySelector('.ash-design-code-widget'), null);
 	editors.activeEditor.get()!.setMode(CanvasEditorMode.Code);
 	assert.equal(editors.activeEditor.get()!.currentMode, CanvasEditorMode.Design);
@@ -1301,7 +1301,7 @@ test('Registered properties panes only borrow their own active canvas and releas
 	second.setVisible(true);
 	assert.equal(host.contains(firstControls), false);
 	assert.equal(slides.element.contains(editors.activeEditor.get()!.properties.domNode), true);
-	assert.equal(slides.element.querySelector<HTMLSelectElement>('[aria-label="Export format"]')!.value, 'svg');
+	assert.equal(slides.element.querySelector<HTMLSelectElement>('[aria-label="Export format"]')!.value, 'pptx');
 	slides.setVisible(false);
 	assert.equal(host.contains(editors.activeEditor.get()!.properties.domNode), false);
 	first.setVisible(true);
@@ -1309,7 +1309,7 @@ test('Registered properties panes only borrow their own active canvas and releas
 	slides.setVisible(true);
 	assert.equal(slides.element.contains(firstControls), true);
 	assert.equal(slides.element.querySelector('[aria-label="Export format"]'), format);
-	assert.equal(format.value, 'svg');
+	assert.equal(format.value, 'pptx');
 	assert.equal(slides.element.querySelectorAll('.ash-design-page-properties').length, 1);
 	assert.equal(slides.element.querySelectorAll('.ash-design-resources, .ash-interaction-properties, .ash-design-guide-row').length, 0);
 });
@@ -2163,18 +2163,18 @@ test('Whiteboard shapes round trip as editable labels and export arrows without 
 });
 
 test('Whiteboard stores video and poster separately, rejects invalid sources and exports the poster alone', async () => {
+	const { createCanvasAssetVersion } = await import('../../contrib/canvasEditor/browser/rendering/canvasMedia.js');
 	using fixture = new ArtifactFixture();
 	fixture.openMode(CanvasWorkspaceId.Whiteboard);
 	const editor = fixture.editors.activeEditor.get()!;
 	const copy = editor.workingCopy;
 	const poster = Buffer.from('poster');
 	const movie = Buffer.alloc(1024 * 1024, 42);
-	const media = (bytes: Buffer) => {
-		const sha256 = createHash('sha256').update(bytes).digest('hex');
-		return { sha256, path: `assets/${sha256}` };
-	};
-	const video = { ...media(movie), mediaType: 'video/webm' as const };
-	const version = { id: generateUuid(), ...media(poster), mediaType: 'image/png' as const, width: 160, height: 90, video };
+	const version = await createCanvasAssetVersion({ id: generateUuid(), mediaType: 'image/png', width: 160, height: 90 }, poster, { mediaType: 'video/webm', bytes: movie });
+	const { video } = version;
+	assert.ok(video);
+	assert.equal(version.sha256, createHash('sha256').update(poster).digest('hex'));
+	assert.equal(video.sha256, createHash('sha256').update(movie).digest('hex'));
 	const asset = { id: generateUuid(), name: 'Demo.webm', versions: [version] };
 	const image: CanvasShape = {
 		id: generateUuid(), kind: 'image', assetId: asset.id, assetVersionId: version.id, x: -80, y: -45, width: 160, height: 90,
@@ -4723,7 +4723,7 @@ test('Direct canvas opens share one model and read only the requested package', 
 });
 
 test('Reopening a PowerPoint asset keeps edits to its saved deck and shares the live working copy', async () => {
-	const { openPresentation } = await import('../../contrib/slides/browser/slidesImport.js');
+	const { openPresentation } = await import('../../contrib/slides/browser/slidesImportExport.js');
 	using fixture = new AutoSaveFixture();
 	const id = generateUuid();
 	const [slide] = createSlides();
@@ -4744,6 +4744,79 @@ test('Reopening a PowerPoint asset keeps edits to its saved deck and shares the 
 	await open();
 	assert.equal(view.editors.activeEditor.get()!.workingCopy, saved);
 	assert.deepEqual(view.copies.managedDocuments, [saved]);
+});
+
+test('Slides PNG loads only the selected page or the library cover and ignores a removed target', async () => {
+	const { createCanvasShareSource } = await import('../../contrib/canvasEditor/browser/canvasShare.js');
+	using fixture = new AutoSaveFixture();
+	const dialogs: string[] = [];
+	fixture.child.get(IFileDialogService).showSaveDialog = async options => {
+		dialogs.push(options.filters![0].extensions[0]);
+		return undefined;
+	};
+	using view = new ArtifactFixture(fixture.child);
+	const [first, second] = createSlides();
+	assert.ok(second.kind === 'frame');
+	const pending = [1, 2, 3].map(sourcePage => ({ ...second, id: generateUuid(), sourcePage, children: [], x: 1320 * sourcePage }));
+	const deck = view.copies.createArtifactDocument('slides', [first, ...pending]);
+	deck.model.setSlideCover(pending[1].id);
+	const reads: number[] = [];
+	deck.setPageReader({
+		...Disposable.None,
+		async read(indices) {
+			reads.push(...indices);
+			return { frames: indices.map(() => createSlides()[1]), assets: [], media: new Map() };
+		},
+	});
+	let current = first.id;
+	const editor = createCanvasShareSource(deck, () => true, () => current)!;
+	const png = editor.exportActions!.find(action => action.label === 'Export PNG')!;
+	current = pending[0].id;
+	await png.run();
+	assert.deepEqual(reads, [1]);
+	const library = createCanvasShareSource(deck)!;
+	await library.exportActions!.find(action => action.label === 'Export PNG')!.run();
+	assert.deepEqual(reads, [1, 2]);
+	current = pending[2].id;
+	deck.model.applyEdit(deck.model.value.shapes.slice(0, -1));
+	await png.run();
+	assert.deepEqual(reads, [1, 2]);
+	assert.deepEqual(dialogs, ['png', 'png']);
+});
+
+test('Slides export includes deferred pages and removing the PowerPoint source preserves deleted pages for undo', async () => {
+	const { finishPresentationImport } = await import('../../contrib/slides/browser/slidesImportExport.js');
+	using fixture = new AutoSaveFixture();
+	using view = new ArtifactFixture(fixture.child);
+	const [first, second] = createSlides();
+	assert.ok(second.kind === 'frame');
+	const pending = { ...second, children: [], sourcePage: 1 };
+	const deleted = { ...pending, id: generateUuid(), x: 2640, sourcePage: 2 };
+	const deck = view.copies.createArtifactDocument('slides', [first, pending, deleted]);
+	const reads: number[] = [];
+	deck.setPageReader({
+		...Disposable.None,
+		async read(indices) {
+			reads.push(...indices);
+			return { frames: indices.map(() => createSlides()[1]), assets: [], media: new Map() };
+		},
+	});
+	deck.model.applyEdit([first, pending]);
+	await deck.saveCopy();
+	const manifest = await fixture.files.readFile(fixture.copyResource.joinPathSegment('manifest.json'));
+	const exported = parseCanvasDocument(manifest.content);
+	assert.deepEqual(reads, [1]);
+	assert.deepEqual(exported.shapes.map(shape => shape.id), [first.id, second.id]);
+	const page = exported.shapes[1];
+	assert.ok(page.kind === 'frame' && page.sourcePage === undefined && page.children.length > 0);
+
+	await finishPresentationImport(view.child, deck.model.value.documentId);
+	assert.deepEqual(reads, [1, 2]);
+	assert.equal(deck.isDirty, false);
+	deck.model.undo();
+	const restored = deck.model.value.shapes[2];
+	assert.ok(restored.kind === 'frame' && restored.id === deleted.id && restored.children.length > 0);
+	assert.equal(deck.model.canUndo, false);
 });
 
 test('Canvas lookup rejects an ambiguous legacy ID and checks the package identity and mode before publishing', async () => {
@@ -5420,10 +5493,10 @@ test('Slides documents autosave, export and reopen through the artifact catalog'
 	view.click('Artifact menu');
 	const submenu = contextMenu!.getActions().find(action => action.label === 'Export');
 	assert.ok(submenu instanceof SubmenuAction);
-	assert.deepEqual(submenu.actions.map(action => action.label), ['Export editable copy', 'Export SVG']);
+	assert.deepEqual(submenu.actions.map(action => action.label), ['Export PPTX', 'Export PDF', 'Export PNG']);
 	assert.ok(submenu.actions[0].enabled);
 	services.get(IContextMenuService).hideContextMenu();
-	await submenu.actions[0].run();
+	await deck.saveCopy();
 	const manifest = fixture.copyResource.joinPathSegment('manifest.json');
 	const exported = parseCanvasDocument((await fixture.files.readFile(manifest)).content);
 	assert.notEqual(exported.documentId, id);
@@ -5479,7 +5552,7 @@ test('Slides opens packages and rejects standalone JSON', async () => {
 		error: async (_message, detail) => { errorDetail = detail; },
 	});
 	using source = child.createInstance(CanvasWorkingCopy, CanvasWorkspaceId.Slides);
-	assert.equal(source.copyTitle.value, 'Export editable copy');
+	assert.equal(source.copyTitle.value, 'Save a copy');
 	new DocumentCommands(source.model).addFrame({ x: 0, y: 0 });
 	await fixture.files.createDirectory(URI.file('/'));
 	await fixture.files.writeFile({ resource: loose, content: serializeCanvasDocument(source.model.value) });
@@ -5708,7 +5781,9 @@ test('Design autosave status and Slides artifact export use Chinese localization
 		canvas.selectShapes([]);
 		assert.equal(canvas.isCanvasEditing, true);
 		pressCanvas(canvas, 'F10', { shiftKey: true });
-		assert.ok(contextMenu?.getActions().some(action => action.label === '导出可编辑副本'));
+		const labels = contextMenu!.getActions().map(action => action.label);
+		assert.ok(labels.includes('保存副本'));
+		assert.deepEqual(labels.filter(label => label.startsWith('导出 ')), ['导出 PPTX', '导出 PDF', '导出 PNG']);
 		services.get(IContextMenuService).hideContextMenu();
 	} finally { resetNlsResolver(); }
 });

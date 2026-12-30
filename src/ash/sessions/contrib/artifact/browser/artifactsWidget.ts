@@ -9,7 +9,7 @@ import { addDisposableListener, getWindow, h, scheduleAtNextAnimationFrame } fro
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
 import { Iterable } from '../../../../base/common/iterator.js';
-import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { IntervalTimer } from '../../../../base/common/async.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
@@ -27,7 +27,7 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import type { ILibrarySectionHost, ILibrarySectionWidget, LibraryFolder, LibraryFolderProvider } from '../../library/browser/library.js';
 import { registerLibraryToolbarActions } from '../../library/browser/libraryActions.js';
-import { createLibraryMessage, emptyFolderLabel, folderLabel, LibraryFolders, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
+import { createLibraryMessage, emptyFolderLabel, folderLabel, LibraryCoverObserver, LibraryFolders, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
 import './artifactsWidget.css';
 
 const artifactResultsIds = new IdGenerator('ash-artifacts-results-');
@@ -73,7 +73,7 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 	) {
 		super();
 		this.domNode = scope;
-		this.observePreview = this.createPreviewObserver();
+		this.observePreview = this._register(new LibraryCoverObserver(scope)).observe;
 		this.catalog = getShared(createLibraryArtifactCatalog);
 		this.cardActions = instantiation.createInstance(ArtifactCardActions);
 		this._register(storageService.onDidChangeValue(event => {
@@ -196,24 +196,6 @@ export class ArtifactsWidget extends Disposable implements ILibrarySectionWidget
 				}
 			},
 		];
-	}
-
-	private createPreviewObserver(): ArtifactCardWidgetOptions['observe'] {
-		const listeners = new Map<Element, (visible: boolean) => void>();
-		const Observer = getWindow(this.domNode).IntersectionObserver;
-		if (!Observer) return undefined;
-		const observer = new Observer(entries => {
-			for (const { target, isIntersecting } of entries) listeners.get(target)?.(isIntersecting);
-		});
-		this._register(toDisposable(() => observer.disconnect()));
-		return (cover, onVisibility) => {
-			listeners.set(cover, onVisibility);
-			observer.observe(cover);
-			return toDisposable(() => {
-				observer.unobserve(cover);
-				listeners.delete(cover);
-			});
-		};
 	}
 
 	private filteredCards(folders = this.cardActions.folders.list()): readonly ArtifactCard[] {

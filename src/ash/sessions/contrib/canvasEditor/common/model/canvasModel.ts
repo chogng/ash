@@ -84,6 +84,40 @@ export class CanvasModel extends Disposable {
 		this.changeEmitter.fire('replace');
 	}
 
+	public pendingPages(includeHistory = false): number[] {
+		const pages = new Set<number>();
+		for (const document of includeHistory ? [this.document, ...this.undoStack, ...this.redoStack] : [this.document]) {
+			for (const shape of document.shapes) {
+				if (shape.kind === 'frame' && shape.sourcePage !== undefined) pages.add(shape.sourcePage);
+			}
+		}
+		return [...pages].sort((a, b) => a - b);
+	}
+
+	/** Loading a page must neither create an undo step nor undo a move or deletion made while reading. */
+	public resolvePages(indices: readonly number[], frames: readonly CanvasShape[], assets: readonly CanvasAsset[]): void {
+		const imported = documentFromShapes(resolveCanvasLayout(frames, frames, this.measureText), undefined, assets);
+		const pages = new Map(indices.map((index, slot) => [index, imported.shapes[slot]]));
+		const resolve = (document: CanvasDocument): CanvasDocument => {
+			let changed = false;
+			const shapes = document.shapes.map(shape => {
+				if (shape.kind !== 'frame' || shape.sourcePage === undefined) return shape;
+				const page = pages.get(shape.sourcePage);
+				if (!page) return shape;
+				changed = true;
+				return Object.freeze({ ...page, id: shape.id, x: shape.x, y: shape.y });
+			});
+			return changed ? Object.freeze({ ...document, shapes: Object.freeze(shapes), assets: Object.freeze([...document.assets, ...imported.assets]) }) : document;
+		};
+		for (let index = 0; index < this.undoStack.length; index++) this.undoStack[index] = resolve(this.undoStack[index]);
+		for (let index = 0; index < this.redoStack.length; index++) this.redoStack[index] = resolve(this.redoStack[index]);
+		const next = resolve(this.document);
+		if (next === this.document) return;
+		this.document = next;
+		this.editRevision++;
+		this.changeEmitter.fire('edit');
+	}
+
 	/** Font availability changes derived geometry in every history entry, never adds an edit. */
 	public refreshTextLayout(): void {
 		const refresh = (document: CanvasDocument): CanvasDocument => documentFromShapes(resolveCanvasLayout(document.shapes, document.shapes, this.measureText), document, document.assets);

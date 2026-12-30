@@ -130,9 +130,14 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		const stage = h(ownerDocument, 'div', { className: 'ash-sessions-design-stage ash-artifact-surface ash-fade-vertical' });
 		this.text = this._register(instantiationService.createInstance(CanvasTextEditor, this));
 		this._register(toDisposable(() => { this.contributions.length = 0; }));
-		const exportFormats = new Map<string, () => Promise<void>>([
-			['svg', () => this.runFileOperation(() => workingCopy.exportDocument())],
-		]);
+		const exportFormats = new Map<string, () => Promise<void>>();
+		if (workingCopy.pageViewOptions) {
+			for (const format of workingCopy.pageViewOptions.exportFormats) {
+				exportFormats.set(format.extension, () => this.runFileOperation(() => format.run(workingCopy, this.currentPage?.id)));
+			}
+		} else {
+			exportFormats.set('svg', () => this.runFileOperation(() => workingCopy.exportDocument()));
+		}
 		try {
 			for (const [ctor, descriptor] of getCanvasEditorContributions()) {
 				if (descriptor.kind && descriptor.kind !== workingCopy.kind) continue;

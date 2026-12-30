@@ -11,6 +11,33 @@ import { getCanvasShapeEntries, hitTestCanvasShapes } from '../../common/model/h
 import { sampleDesignMotion } from '../../../motion/common/motion.js';
 import { CanvasWorkspaceId } from '../../common/canvasKinds.js';
 
+test('Deferred slides retain their source order across save, reorder, delete and undo', () => {
+	using model = new CanvasModel(CanvasWorkspaceId.Slides);
+	const first: CanvasShape = { kind: 'frame', id: generateUuid(), x: 0, y: 0, width: 1280, height: 720, fill: '#ffffff', rotation: 0, clip: true, children: [] };
+	const second = { ...first, id: generateUuid(), sourcePage: 1, x: 1320 };
+	const saved = serializeCanvasDocument(documentFromShapes([first, second], model.value));
+	model.replace(parseCanvasDocument(saved));
+	assert.deepEqual(model.pendingPages(), [1]);
+	model.applyEdit([{ ...second, x: 0 }, { ...first, x: 1320, speakerNotes: 'Edited' }]);
+	model.applyEdit([first]);
+	assert.deepEqual(model.pendingPages(), []);
+	assert.deepEqual(model.pendingPages(true), [1]);
+	model.undo();
+	model.resolvePages([1], [{ ...first, id: generateUuid(), speakerNotes: 'Imported' }], []);
+	assert.deepEqual(model.pendingPages(true), []);
+	assert.deepEqual(model.value.shapes.map(shape => [shape.id, shape.x, shape.kind === 'frame' && shape.speakerNotes]), [
+		[second.id, 0, 'Imported'], [first.id, 1320, 'Edited'],
+	]);
+	model.redo();
+	assert.deepEqual(model.value.shapes.map(shape => shape.id), [first.id]);
+	model.undo();
+	model.undo();
+	assert.equal(model.canUndo, false);
+	assert.deepEqual(model.value.shapes[1], { ...first, id: second.id, x: 1320, speakerNotes: 'Imported' });
+	const invalid = documentFromShapes([{ ...second, sourcePage: -1 }], model.value);
+	assert.throws(() => parseCanvasDocument(serializeCanvasDocument(invalid)));
+});
+
 test('One geometry index follows the committed tree while views keep independent selections', () => {
 	using model = new CanvasModel();
 	const first = new CanvasSelection(model), second = new CanvasSelection(model);

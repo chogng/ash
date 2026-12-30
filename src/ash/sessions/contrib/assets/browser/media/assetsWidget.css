@@ -36,6 +36,9 @@
 	font-weight: var(--ash-fontWeight-regular);
 	margin: var(--ash-spacing-size160);
 }
+.ash-assets-widget img.ash-asset-page {
+	height: auto;
+}
 [data-library-folder] .ash-asset-preview {
 	margin: var(--ash-spacing-size80);
 	font-size: var(--ash-fontSize-label1);

@@ -1,4 +1,5 @@
-import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { defaultButtonStyles, defaultProgressBarStyles } from '../../../../platform/theme/browser/defaultStyles.js';
+import { ProgressBar } from '../../../../base/browser/ui/progressbar/progressbar.js';
 import './canvasFrameNavigator.css';
 import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
@@ -31,6 +32,8 @@ export class CanvasFrameNavigator extends Disposable {
 	private readonly presentationChange = this._register(new Emitter<boolean>());
 	public readonly onDidChangePresentation = this.presentationChange.event;
 	private frameId: string | undefined;
+	private pending?: { id: string; };
+	private readonly progress: ProgressBar;
 	private presenting = false;
 	private steps?: { current: number; count: number; render: (step: number, animate: boolean) => void; };
 
@@ -64,6 +67,9 @@ export class CanvasFrameNavigator extends Disposable {
 		this.sceneDomNode = svg(ownerDocument, 'svg', { className: 'ash-artifacts-preview-scene' });
 		this.previewDomNode.append(controls, this.sceneDomNode);
 		content.append(this.previewDomNode);
+		this.progress = this._register(new ProgressBar(content, defaultProgressBarStyles));
+		this.progress.element.classList.add('thin', 'ash-artifacts-page-progress');
+		this.progress.element.hidden = true;
 		this._register(addDisposableListener(this.sceneDomNode, 'click', event => {
 			if (this.steps && !event.defaultPrevented) this.move(1);
 		}));
@@ -82,15 +88,35 @@ export class CanvasFrameNavigator extends Disposable {
 	private get navigableFrames(): readonly CanvasShape[] { return this.presenting ? this.presentationFrames : this.frames; }
 	public get selectedFrame() {
 		const frame = this.document.model.value.shapes.find(shape => shape.id === this.frameId);
-		return frame?.kind === 'frame' ? frame : undefined;
+		return frame?.kind === 'frame' && frame.sourcePage === undefined ? frame : undefined;
 	}
 	public get selectedId(): string | undefined { return this.frameId; }
 	public get isPresenting(): boolean { return this.presenting; }
 	public focus(): void { this.previewDomNode.focus(); }
-	public select(id: string): void {
-		if (!this.navigableFrames.some(frame => frame.id === id)) return;
+	public select(id: string, backwards = false): void {
+		const frame = this.navigableFrames.find(frame => frame.id === id);
+		if (!frame) return;
+		if (frame.kind === 'frame' && frame.sourcePage !== undefined) {
+			if (this.pending?.id === id) return;
+			// Keep the previous page visible until the requested page can be edited.
+			const request = this.pending = { id };
+			this.progress.element.hidden = false;
+			this.progress.element.setAttribute('aria-label', localize('sessions.artifacts.pageLoading', 'Loading page {0}', this.navigableFrames.indexOf(frame) + 1));
+			const current = () => !this.isDisposed && this.pending === request;
+			void this.document.loadPage(id, current).then(loaded => {
+				if (!current()) return;
+				this.pending = undefined;
+				this.progress.element.hidden = true;
+				if (loaded) this.select(id, backwards);
+				else this.updateNavigation();
+			});
+			this.updateNavigation();
+			return;
+		}
+		this.pending = undefined;
+		this.progress.element.hidden = true;
 		this.setSelectedId(id);
-		this.renderPreview();
+		this.renderPreview(backwards);
 	}
 	public showPreview(visible: boolean): void {
 		this.presenting = visible;
@@ -113,12 +139,12 @@ export class CanvasFrameNavigator extends Disposable {
 		render(this.steps.current, !backwards);
 		this.updateNavigation();
 	}
-	private updateNavigation(frames = this.navigableFrames, index = frames.findIndex(frame => frame.id === this.frameId)): void {
+	private updateNavigation(frames = this.navigableFrames, index = frames.findIndex(frame => frame.id === (this.pending?.id ?? this.frameId))): void {
 		this.previous.enabled = index > 0 || !!this.steps?.current;
 		this.next.enabled = index >= 0 && (index < frames.length - 1 || !!this.steps && this.steps.current < this.steps.count);
 	}
 	public move(offset: number): void {
-		if (this.presenting && this.steps) {
+		if (this.presenting && this.steps && !this.pending) {
 			const next = this.steps.current + offset;
 			if (next >= 0 && next <= this.steps.count) {
 				this.steps.current = next;
@@ -128,13 +154,21 @@ export class CanvasFrameNavigator extends Disposable {
 			}
 		}
 		const frames = this.navigableFrames;
-		const index = frames.findIndex(frame => frame.id === this.frameId);
+		const index = frames.findIndex(frame => frame.id === (this.pending?.id ?? this.frameId));
 		const frame = frames[index + offset];
-		if (frame) { this.setSelectedId(frame.id); this.renderPreview(offset < 0); }
+		if (frame) this.select(frame.id, offset < 0);
 	}
 	private update(): void {
 		const frames = this.navigableFrames;
-		if (!frames.some(frame => frame.id === this.frameId)) { this.setSelectedId(frames[0]?.id); }
+		const frame = frames.find(frame => frame.id === this.frameId);
+		if (this.pending && frames.some(page => page.id === this.pending?.id)) {
+			if (!frame) this.setSelectedId(undefined);
+			return;
+		}
+		if (!frame || frame.kind === 'frame' && frame.sourcePage !== undefined) {
+			this.setSelectedId(undefined);
+			if (frames.length) return this.select((frame ?? frames[0]).id);
+		}
 		this.renderPreview();
 	}
 	private renderPreview(backwards = false): void {

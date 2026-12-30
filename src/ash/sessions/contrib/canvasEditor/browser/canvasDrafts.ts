@@ -1,4 +1,4 @@
-import { artifactDigest } from '../../artifact/common/artifactStorage.js';
+import { createCanvasAssetVersion } from './rendering/canvasMedia.js';
 import type { ArtifactCaller, ArtifactCanvasEdit } from '../../../../platform/agentHost/common/appServerApi.js';
 import { IArtifactAssetContextService } from '../../assets/browser/artifactAssetContextService.js';
 import { IDesignSystemContextService } from './designSystemContext.js';
@@ -25,13 +25,9 @@ async function prepareEdits(assetContext: IArtifactAssetContextService | undefin
 		const originals = await assetContext.resolveImages(caller, ids);
 		for (const image of originals) {
 			const bytes = new Uint8Array(await image.blob.arrayBuffer());
-			const sha256 = await artifactDigest(bytes);
-			media.set(sha256, bytes);
-			images.set(image.id, {
-				id: image.id, name: image.title, versions: [{
-					id: image.id, width: image.width, height: image.height, mediaType: image.mediaType, sha256, path: 'assets/' + sha256,
-				}]
-			});
+			const version = await createCanvasAssetVersion(image, bytes);
+			media.set(version.sha256, bytes);
+			images.set(image.id, { id: image.id, name: image.title, versions: [version] });
 		}
 	}
 	return { next: canvasEdits(kind, content, edits, images), media };
@@ -80,6 +76,8 @@ for (const kind of canvasKinds) {
 			const document = reference?.object;
 			if (!document || document.artifactKind !== kind) throw artifactUnavailable();
 			await document.ready;
+			if (kind === 'slides') await document.loadAllPages();
+			signal.throwIfAborted();
 			const current = document.model.value;
 			const content = serializeCanvasDocument(current);
 			return await run({

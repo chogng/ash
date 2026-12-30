@@ -1915,8 +1915,10 @@ suite('Slides view', () => {
 		const menu = page.locator('.ash-artifact-menu:visible');
 		await expect(menu.getByRole('menuitem', { name: 'Move slide earlier' })).toBeVisible();
 		await expect(menu.getByRole('menuitem', { name: 'Import image' })).toBeEnabled();
-		await expect(menu.getByRole('menuitem', { name: 'Export editable copy' })).toBeEnabled();
-		await expect(menu.getByRole('menuitem', { name: 'Export SVG' })).toBeEnabled();
+		for (const name of ['Save a copy', 'Export PPTX', 'Export PDF', 'Export PNG']) {
+			await expect(menu.getByRole('menuitem', { name, exact: true })).toBeEnabled();
+		}
+		await expect(menu.getByRole('menuitem', { name: 'Export SVG' })).toHaveCount(0);
 		await expect(menu.getByRole('menuitem', { name: 'Select all' })).toBeDisabled();
 		await expect(menu).not.toContainText(/Add frame|Create component|Detach instance|Add auto layout|Open design/u);
 		await page.keyboard.press('Escape');

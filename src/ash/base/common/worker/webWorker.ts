@@ -39,19 +39,19 @@ export interface IWebWorkerServer {
 }
 
 /** Reuses a stateless request worker while busy and releases its isolate after idle. */
-export class IdleWebWorkerClient extends Disposable {
-	private readonly client = this._register(new MutableDisposable<IWebWorkerClient<object>>());
+export class IdleWebWorkerClient<T extends object = object> extends Disposable {
+	private readonly client = this._register(new MutableDisposable<IWebWorkerClient<T>>());
 	private readonly failure = this._register(new MutableDisposable());
 	private readonly idle: RunOnceScheduler;
 	private nextRequest = 0;
 	private pending = 0;
 
-	constructor(private readonly createClient: () => IWebWorkerClient<object>, idleTimeoutMs: number) {
+	constructor(private readonly createClient: () => IWebWorkerClient<T>, idleTimeoutMs: number) {
 		super();
 		this.idle = this._register(new RunOnceScheduler(() => this.reset(), idleTimeoutMs));
 	}
 
-	private ensureClient(): IWebWorkerClient<object> {
+	private ensureClient(): IWebWorkerClient<T> {
 		if (!this.client.value) {
 			const client = this.createClient();
 			this.client.value = client;
@@ -68,13 +68,18 @@ export class IdleWebWorkerClient extends Disposable {
 	}
 
 	public async request(data: object, signal: AbortSignal): Promise<unknown> {
-		this.assertNotDisposed();
 		signal.throwIfAborted();
+		return this.run(client => client.request(++this.nextRequest, data, signal));
+	}
+
+	/** Keep the worker alive for the entire operation, including any host callbacks. */
+	public async run<R>(operation: (client: IWebWorkerClient<T>) => Promise<R>): Promise<R> {
+		this.assertNotDisposed();
 		this.idle.cancel();
 		const client = this.ensureClient();
 		this.pending++;
 		try {
-			return await client.request(++this.nextRequest, data, signal);
+			return await operation(client);
 		} finally {
 			this.pending--;
 			if (this.pending === 0 && this.client.value) {

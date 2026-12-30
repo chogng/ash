@@ -170,8 +170,8 @@ export default defineConfig(({ mode, command }): UserConfig => {
 		optimizeDeps: {
 			// The dependency scanner parses source before Vite transforms parameter decorators.
 			noDiscovery: true,
-			// Formula.js imports CommonJS modules bessel and jstat as default exports.
-			include: ['@formulajs/formulajs', '@xterm/xterm', '@xterm/addon-fit', '@vscode/tree-sitter-wasm'],
+			// Formula.js and the PowerPoint worker import CommonJS dependencies (bessel, jstat, @xmldom/xmldom).
+			include: ['@formulajs/formulajs', 'pptx-viewer-core', '@xterm/xterm', '@xterm/addon-fit', '@vscode/tree-sitter-wasm'],
 		},
 		resolve: { alias: rendererDependencyAliases },
 		server: {

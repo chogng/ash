@@ -2121,7 +2121,7 @@ test('Artifact tabs reuse the dock and restore their own property controls and s
 			await expect(width).toBeFocused();
 			await width.fill('1024');
 			await width.press('Tab');
-			await expect(pane(kind).getByRole('combobox', { name: 'Export format' }).locator('option')).toHaveText(['SVG']);
+			await expect(pane(kind).getByRole('combobox', { name: 'Export format' }).locator('option')).toHaveText(['PPTX', 'PDF', 'PNG']);
 			await expect(pane(kind).locator('summary').filter({ hasText: /^(Vector tools|Bézier path|Auto layout|Constraints)$/u })).toHaveCount(0);
 			await expect(pane(kind).getByText('Add auto layout', { exact: true })).toHaveCount(0);
 			await page.screenshot({ path: testInfo.outputPath('slides-properties.png') });
@@ -2132,7 +2132,7 @@ test('Artifact tabs reuse the dock and restore their own property controls and s
 	const host = await dock.elementHandle();
 	await tabs.first().click();
 	await expect(pane('slides').getByRole('spinbutton', { name: 'Width', exact: true })).toHaveValue('1024');
-	await expect(pane('slides').getByRole('combobox', { name: 'Export format' })).toHaveValue('svg');
+	await expect(pane('slides').getByRole('combobox', { name: 'Export format' })).toHaveValue('pptx');
 	await expect(pane('design')).toBeHidden();
 	await tabs.last().click();
 	await expect(pane('design').locator('.ash-design-resources')).toBeVisible();
@@ -6468,7 +6468,7 @@ test('Artifact details share the conversation and dock their views in the editor
 		await expect(header.getByRole('button', { name: 'Export', exact: true })).toHaveCount(0);
 		await header.getByRole('button', { name: 'Artifact menu' }).click();
 		await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
-		const format = kind === 'docs' ? 'Word document (.docx)' : kind === 'sheet' || kind === 'data' ? 'Export CSV' : 'Export SVG';
+		const format = kind === 'docs' ? 'Word document (.docx)' : kind === 'sheet' || kind === 'data' ? 'Export CSV' : kind === 'slides' ? 'Export PPTX' : 'Export SVG';
 		await expect(page.getByRole('menuitem', { name: format, exact: true })).toBeVisible();
 		if (kind === 'design') {
 			await expect(page.getByRole('menuitem', { name: 'Save a copy', exact: true })).toBeVisible();
@@ -6669,8 +6669,9 @@ test('Artifact titlebar exports, maximizes and toggles the editor beside the sid
 	await page.screenshot({ path: testInfo.outputPath('artifact-title-menu-zh-CN.png') });
 	const exportMenu = page.getByRole('menuitem', { name: '导出', exact: true });
 	await exportMenu.press('ArrowRight');
-	await expect(page.getByRole('menuitem', { name: '导出可编辑副本' })).toBeFocused();
-	await expect(page.getByRole('menuitem', { name: '导出 SVG' })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: '导出 PPTX' })).toBeFocused();
+	await expect(page.getByRole('menuitem', { name: '导出 PDF' })).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: '导出 PNG' })).toBeVisible();
 	await page.keyboard.press('ArrowLeft');
 	await expect(exportMenu).toBeFocused();
 	await page.keyboard.press('Escape');
@@ -6850,7 +6851,8 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 			const formats = kind === 'docs' ? ['Word document (.docx)', 'Markdown file (.md)', 'PDF document (.pdf)']
 				: kind === 'sheet' || kind === 'data' ? ['Export CSV']
 					: kind === 'design' ? ['Export SVG', 'Export website']
-						: kind === 'whiteboard' ? ['Export PNG', 'Export SVG'] : ['Export SVG'];
+						: kind === 'whiteboard' ? ['Export PNG', 'Export SVG']
+							: kind === 'slides' ? ['Export PPTX', 'Export PDF', 'Export PNG'] : ['Export SVG'];
 			for (const name of formats) await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
 			await page.keyboard.press('Escape');
 			await expect(dialog).toBeVisible();

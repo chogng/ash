@@ -220,7 +220,11 @@ export type CanvasShape = CanvasShapeGeometry & (
 	| ({ readonly kind: 'text'; readonly text: string; readonly fontSize: number; } & CanvasTextProperties)
 	| { readonly kind: 'path'; readonly connector?: CanvasConnector; readonly network?: CanvasVectorNetwork; readonly nodes: readonly CanvasPathNode[]; readonly closed: boolean; readonly strokeWidth: number; readonly subpaths?: readonly CanvasPathContour[]; readonly fillRule?: 'nonzero' | 'evenodd'; readonly strokeCap?: 'butt' | 'round' | 'square'; readonly strokeAlignment?: 'center' | 'inside' | 'outside'; readonly cornerSmoothing?: number; readonly strokeJoin?: 'miter' | 'round' | 'bevel'; readonly stroke?: string; readonly dashArray?: readonly number[]; readonly widthPoints?: readonly CanvasWidthPoint[]; }
 	| { readonly kind: 'group'; readonly children: readonly CanvasShape[]; readonly contentWidth: number; readonly contentHeight: number; readonly booleanOperation?: CanvasBooleanOperation; }
-	| { readonly kind: 'frame'; readonly children: readonly CanvasShape[]; readonly clip: boolean; readonly scene?: CanvasSceneTiming; readonly speakerNotes?: string; readonly autoLayout?: CanvasAutoLayout; readonly component?: CanvasComponent; readonly instance?: { readonly componentId: string; }; }
+	| {
+		readonly kind: 'frame'; readonly children: readonly CanvasShape[]; readonly clip: boolean; readonly scene?: CanvasSceneTiming; readonly speakerNotes?: string; readonly autoLayout?: CanvasAutoLayout; readonly component?: CanvasComponent; readonly instance?: { readonly componentId: string; };
+		/** Original zero-based page in this document's source asset, until imported. */
+		readonly sourcePage?: number;
+	}
 	| { readonly kind: 'image'; readonly assetId: string; readonly assetVersionId: string; readonly crop: CanvasImageCrop; }
 );
 
@@ -416,7 +420,14 @@ function readDocument(content: string, allowLibraries: boolean): CanvasDocument 
 		});
 		return { id, name: asset.name, versions };
 	});
+	const sourcePages = new Set<number>();
 	for (const shape of flattenCanvasShapes(shapes)) {
+		if (shape.kind === 'frame' && shape.sourcePage !== undefined) {
+			if (mode !== CanvasWorkspaceId.Slides || !shapes.includes(shape) || sourcePages.has(shape.sourcePage)) {
+				throw new TypeError(localize('sessions.design.invalidFrame', 'Invalid design frame'));
+			}
+			sourcePages.add(shape.sourcePage);
+		}
 		if (shape.kind === 'image' && !assets.some(asset => asset.id === shape.assetId && asset.versions.some(version => version.id === shape.assetVersionId))) { throw new TypeError(localize('sessions.design.invalidMissingDesignAssetVersion', 'Missing design asset version')); }
 	}
 	const resources = value.resources === undefined ? undefined : parseCanvasResources(value.resources, value => {
@@ -539,6 +550,12 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 		case 'frame':
 			if (!Array.isArray(value.children) || typeof value.clip !== 'boolean') { throw new TypeError(localize('sessions.design.invalidFrame', 'Invalid design frame')); }
 			keys.push('children', 'clip');
+			if (value.sourcePage !== undefined) {
+				if (typeof value.sourcePage !== 'number' || !Number.isSafeInteger(value.sourcePage) || value.sourcePage < 0 || value.children.length) {
+					throw new TypeError(localize('sessions.design.invalidFrame', 'Invalid design frame'));
+				}
+				keys.push('sourcePage');
+			}
 			if (value.scene !== undefined) { keys.push('scene'); }
 			if (value.speakerNotes !== undefined) {
 				if (typeof value.speakerNotes !== 'string') { throw new TypeError(localize('sessions.design.invalidFrame', 'Invalid design frame')); }
@@ -548,7 +565,7 @@ function parseShape(value: unknown, ids: Set<string>): CanvasShape {
 			if (value.component !== undefined) { keys.push('component'); }
 			if (value.instance !== undefined) { keys.push('instance'); }
 			if (value.instance !== undefined && (!isRecord(value.instance) || typeof value.instance.componentId !== 'string' || !isUUID(value.instance.componentId) || Object.keys(value.instance).length !== 1 || value.component !== undefined)) { throw new TypeError(localize('sessions.design.invalidComponent', 'Invalid component or instance')); }
-			shape = { ...geometry, kind: 'frame', clip: value.clip, ...(value.scene === undefined ? {} : { scene: parseSceneTiming(value.scene) }), ...(value.speakerNotes === undefined ? {} : { speakerNotes: value.speakerNotes }), children: value.children.map(child => parseShape(child, ids)), ...(value.autoLayout === undefined ? {} : { autoLayout: parseAutoLayout(value.autoLayout) }), ...(value.component === undefined ? {} : { component: parseComponent(value.component) }), ...(value.instance === undefined ? {} : { instance: value.instance as { componentId: string; } }) };
+			shape = { ...geometry, kind: 'frame', clip: value.clip, ...(value.sourcePage === undefined ? {} : { sourcePage: value.sourcePage }), ...(value.scene === undefined ? {} : { scene: parseSceneTiming(value.scene) }), ...(value.speakerNotes === undefined ? {} : { speakerNotes: value.speakerNotes }), children: value.children.map(child => parseShape(child, ids)), ...(value.autoLayout === undefined ? {} : { autoLayout: parseAutoLayout(value.autoLayout) }), ...(value.component === undefined ? {} : { component: parseComponent(value.component) }), ...(value.instance === undefined ? {} : { instance: value.instance as { componentId: string; } }) };
 			break;
 		case 'group':
 			if (!Array.isArray(value.children) || value.children.length < 1 || !isPositiveNumber(value.contentWidth) || !isPositiveNumber(value.contentHeight)

@@ -1,5 +1,6 @@
 import type { IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
-import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h, stopEvent } from '../../../../base/browser/dom.js';
+import { observeIntersection } from '../../../../base/browser/observer.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
@@ -11,9 +12,9 @@ import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
-import { Disposable, type DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, type DisposableStore, type IDisposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { autorun } from '../../../../base/common/observable.js';
+import { autorun, autorunWithStore, type IObservable } from '../../../../base/common/observable.js';
 import { localize } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { SubmenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
@@ -160,6 +161,87 @@ type LibraryItemPart = 'card' | 'more' | 'selection';
 interface LibraryFolderSlot {
 	readonly fallback: HTMLElement;
 	readonly preview: HTMLElement;
+}
+
+/** All visible cards and folder slots in a grid share one observer. */
+export class LibraryCoverObserver extends Disposable {
+	private readonly listeners = new Map<Element, (visible: boolean) => void>();
+	private readonly observer?: IntersectionObserver;
+
+	constructor(grid: HTMLElement) {
+		super();
+		const Observer = getWindow(grid).IntersectionObserver;
+		if (!Observer) return;
+		this.observer = new Observer(entries => {
+			for (const { target, isIntersecting } of entries) this.listeners.get(target)?.(isIntersecting);
+		});
+		this._register(toDisposable(() => this.observer?.disconnect()));
+	}
+
+	readonly observe = (cover: Element, onVisibility: (visible: boolean) => void): IDisposable => {
+		this.listeners.set(cover, onVisibility);
+		this.observer?.observe(cover);
+		return toDisposable(() => {
+			this.observer?.unobserve(cover);
+			this.listeners.delete(cover);
+		});
+	};
+}
+
+export interface LibraryCoverContent {
+	readonly content: Element;
+	readonly version: string | number | undefined;
+}
+
+/** Keep the file icon in place until a visible cover has finished rendering. */
+export class LibraryCoverPreview extends Disposable {
+	private displayedPreview?: LibraryCoverContent;
+	get preview(): LibraryCoverContent | undefined { return this.displayedPreview; }
+
+	constructor(
+		cover: HTMLElement,
+		create: (owner: Document, signal: AbortSignal) => Element | undefined | Promise<Element | undefined>,
+		{ observe, preview, previewVersion }: {
+			readonly observe?: LibraryCoverObserver['observe'];
+			readonly preview?: LibraryCoverContent;
+			readonly previewVersion?: IObservable<string | number>;
+		} = {},
+	) {
+		super();
+		if (preview) {
+			this.displayedPreview = preview;
+			cover.append(preview.content);
+		}
+		const subscription = this._register(new MutableDisposable());
+		const load = async (version: LibraryCoverContent['version'], signal: AbortSignal) => {
+			try {
+				const content = await create(cover.ownerDocument, signal);
+				if (signal.aborted) return;
+				this.displayedPreview = content ? { content, version } : undefined;
+				if (content) cover.replaceChildren(content);
+				else cover.replaceChildren();
+			} catch {
+				// A missing or unsupported preview must not prevent opening the item.
+			}
+		};
+		const onVisibility = (visible: boolean) => {
+			if (this.isDisposed) return;
+			if (!visible) {
+				subscription.clear();
+				this.displayedPreview = undefined;
+				cover.replaceChildren();
+				return;
+			}
+			subscription.value = autorunWithStore((reader, store) => {
+				const version = previewVersion?.read(reader);
+				if (this.displayedPreview && this.displayedPreview.version === version) return;
+				const controller = new AbortController();
+				store.add(toDisposable(() => controller.abort()));
+				void load(version, controller.signal);
+			});
+		};
+		this._register(observe ? observe(cover, onVisibility) : observeIntersection(cover, entry => onVisibility(entry.isIntersecting)));
+	}
 }
 
 /** The same entry presents a grid card or a list row without replacing its controls. */

@@ -137,7 +137,7 @@ The Sheets header places [the formula bar](../sheets/browser/sheetFormulaBar.ts)
 
 Slides adds View, Add slide and Present to the shared editor toolbar. Slides registers page ordering and [slide links](../slides/browser/slidesWorkspace.ts) in the shared canvas menus. Slide links use a stable frame ID in the original workspace. The bottom toolbar provides insertion tools. The shared [resize handles](../canvasEditor/browser/widget/canvasObjectToolbar.ts) follow selected objects and text boxes. The [text toolbar](../canvasEditor/browser/widget/canvasTextToolbar.ts) follows a single selected text box. Character formatting applies to the selected box, selected characters or subsequent typing. Lists and alignment apply to paragraphs. Text and object links open web addresses or jump to slides during presentation and on shared pages. Detached editors keep artifact actions in the window header.
 
-Slides registers a page view before the shared canvas creates its tools. The slide background belongs to the active frame and follows that slide through undo, navigation and presentation. The image placeholder, Insert media, Import image and the I key use the same [media insertion](../slides/browser/slidesTools.ts) path. The properties pane exports SVG. Shared presentations and SVG exports omit speaker notes. An editable copy retains them.
+Slides registers a page view before the shared canvas creates its tools. The slide background belongs to the active frame and follows that slide through undo, navigation and presentation. The image placeholder, Insert media, Import image and the I key use the same [media insertion](../slides/browser/slidesTools.ts) path. The title menu, context menu and properties pane offer PPTX, PDF and PNG. PPTX includes speaker notes and preserves editable text, simple shapes and images. Complex layers render as pictures. PDF includes one image per visible slide. PNG exports the current slide in the editor and the cover in the library. Shared presentations, PDF and PNG omit speaker notes. Save a copy retains the full Ash package.
 
 Design keeps its canvas background, frame and component actions, auto layout, pen, vector editing and HTML code export. Page workspaces skip these modes and their shortcuts. Selection, text, appearance, alignment, layer order and image cropping remain shared.
 
@@ -157,7 +157,9 @@ In compact mode, arrows change slides. Hovering over the marks opens a preview a
 
 Click the marks or focus them and press Enter to open the preview immediately. Escape closes it and prevents another hover preview until the pointer leaves the marks.
 
-[PowerPoint import](../slides/browser/slidesImport.ts) uses the asset ID for the editable deck. Reopening the same asset acquires the existing working copy first, preserving changes made after import. The original file stays in Assets.
+[PowerPoint import and export](../slides/browser/slidesImportExport.ts) share one worker implementation. Export uses the same ordered steps as presentation playback. PowerPoint presets and motion paths carry the click groups, delays, durations and later exits. Expanded groups animate their exported layers together. Complex layers use pictures, and custom easing and clipped scrolling can look different in PowerPoint. PDF and PNG show the static slide.
+
+Import uses the asset ID for the editable deck. Reopening the same asset acquires the existing working copy first, preserving changes made after import. The original file stays in Assets.
 
 [SlidesWorkspace](../slides/browser/slidesWorkspace.ts) assembles the page navigator, layout picker, tools and [SlidesView](../slides/browser/slidesView.ts). It commits page order and speaker notes to the document. The view owns the grid, rulers, thumbnails, notes UI and zoom. `CanvasEditorWidget.usePageView` scopes rendering, selection and insertion to the current slide. Scrolling changes pages in fit mode or during a presentation and pans the canvas after manual zoom.
 
@@ -297,7 +299,7 @@ File notifications match the physical manifest or an ancestor. Unscoped notifica
 
 Design 仍可导入版本 1 的 `.ash-design.json`，保留原对象、分组、文字、路径和动画；首次保存选择版本 2 包，不改写旧文件。配置和 UI 存储各自保存偏好，不承接文档内容。对象可携带 `motion`，包含毫秒时长、循环标记及从 0 到 1 严格递增的关键帧；每帧保存父坐标系中的位置、旋转和透明度。所有关键帧编辑经过同一个撤销历史。格式版本、模型编辑令牌和磁盘读取版本分别表示文件结构、当前编辑状态和文件写入依据。
 
-独立的 Slides 作品默认保存到个人配置目录的 `Artifacts/slides/<document-id>.ash-design`。Artifacts 从这些文件包加载作品，可在「我的」重新打开。导出可编辑副本会创建独立文件包，导出 SVG 会生成单独文件。常规 Slides 工作区通过文件包打开已有幻灯片。
+Standalone Slides artifacts autosave to `Artifacts/slides/<document-id>.ash-design` in the user profile. The library reopens saved presentations from these packages. Save a copy creates an independent package.
 
 `CanvasWorkingCopy` 调用已有文件与对话框服务。桌面和连接 App Server 的浏览器沿已有文件服务访问工作区；独立浏览器通过用户选定的文件夹访问文件。手动保存模式在打开其他文档和桌面关闭时会提供保存、放弃或取消；浏览器关闭使用同步的未保存提示。跨窗口写入使用文件版本检查。
 

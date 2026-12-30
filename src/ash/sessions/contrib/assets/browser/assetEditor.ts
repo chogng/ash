@@ -25,37 +25,58 @@ import { AssetImagePreview } from './assetImagePreview.js';
 import { IAssetLibraryService, type SavedAsset, type SavedFile } from './assetLibraryService.js';
 import './media/assetEditor.css';
 
-interface AssetFileOpener {
+export interface AssetFilePreview {
+	readonly layout: 'page' | 'frame';
+	/** Return a thumbnail data URL without opening an editor or creating a working copy. */
+	render(services: IInstantiationService, file: SavedFile, owner: Document, signal: AbortSignal): Promise<string | undefined>;
+}
+
+interface AssetFileHandler {
 	readonly icon: Icon;
+	readonly preview?: AssetFilePreview;
 	matches(file: SavedFile): boolean;
-	open(services: IInstantiationService, file: SavedFile, signal: AbortSignal): Promise<void>;
+	open?(services: IInstantiationService, file: SavedFile, signal: AbortSignal): Promise<void>;
+	beforeRemove?(services: IInstantiationService, file: SavedFile): Promise<void>;
 }
 
 // Formats that need conversion are owned by the destination workspace.
-const fileOpeners: AssetFileOpener[] = [];
-export function registerAssetFileOpener(opener: AssetFileOpener): void {
-	fileOpeners.push(opener);
+const fileHandlers: AssetFileHandler[] = [];
+export function registerAssetFileHandler(handler: AssetFileHandler): void {
+	fileHandlers.push(handler);
 }
 
-function fileOpener(file: SavedFile) {
-	return fileOpeners.find(opener => opener.matches(file));
+function fileHandler(file: SavedFile) {
+	return fileHandlers.find(handler => handler.matches(file));
+}
+
+export async function removeLibraryAsset(services: IInstantiationService, asset: SavedAsset): Promise<void> {
+	if (asset.kind === 'file') await fileHandler(asset)?.beforeRemove?.(services, asset);
+	await services.get(IAssetLibraryService).remove(asset.id);
 }
 
 export function assetIcon(asset: SavedAsset): Icon {
-	return asset.kind === 'file' ? fileOpener(asset)?.icon ?? getBuiltinFileIcon(asset.fileName)
+	return asset.kind === 'file' ? fileHandler(asset)?.icon ?? getBuiltinFileIcon(asset.fileName)
 		: asset.kind === 'image' ? Lxicon.image : Lxicon.fileText;
+}
+
+function fileContentType(file: SavedFile): string {
+	return getMediaOrTextMime(file.fileName) ?? file.blob.type;
+}
+
+export function assetFilePreview(file: SavedFile): AssetFilePreview | undefined {
+	return fileHandler(file)?.preview;
 }
 
 function previewInput(file: SavedFile): IResourceEditorInput | undefined {
 	const resource = assetFileResource(file);
-	const contentType = getMediaOrTextMime(file.fileName) ?? file.blob.type;
+	const contentType = fileContentType(file);
 	const input = { resource, contentType, readOnly: true, showBreadcrumbs: false, label: file.title };
 	const pane = EditorPanes.getEditorPanesForInput(input).find(candidate => candidate.resourceEditor);
 	return pane && { ...input, editorId: pane.id, getIcon: () => getBuiltinFileIcon(resource.path) };
 }
 
 export function hasAssetViewer(asset: SavedAsset): boolean {
-	return asset.kind === 'image' || asset.kind === 'file' && !!(fileOpener(asset) ?? previewInput(asset));
+	return asset.kind === 'image' || asset.kind === 'file' && !!(fileHandler(asset)?.open ?? previewInput(asset));
 }
 
 // Only the stable asset URI and ordinary tab metadata go into the editor working set.
@@ -94,11 +115,11 @@ function assetEntry(asset: SavedAsset, imageIds: readonly string[]): IAgentWindo
 export async function openLibraryAsset(accessor: ServicesAccessor, asset: SavedAsset, imageIds: readonly string[], signal: AbortSignal = new AbortController().signal): Promise<void> {
 	const window = accessor.get(IAgentWindowService);
 	if (asset.kind === 'file') {
-		const opener = fileOpener(asset);
-		if (opener) {
+		const handler = fileHandler(asset);
+		if (handler?.open) {
 			const notifications = accessor.get(INotificationService);
 			try {
-				await opener.open(accessor.get(IInstantiationService), asset, signal);
+				await handler.open(accessor.get(IInstantiationService), asset, signal);
 				return;
 			} catch (error) {
 				if (signal.aborted) return;

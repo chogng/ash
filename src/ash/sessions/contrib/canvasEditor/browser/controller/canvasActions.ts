@@ -101,11 +101,11 @@ registerCanvasAction({
 const menu = { id: Menus.CanvasContext, group: '4_manage' };
 registerCanvasAction({
 	id: 'sessions.design.saveCopy', title: localize2('sessions.design.saveCopy', 'Save a copy'),
-	menu: { ...menu, order: 1, when: ContextKeyExpr.not('sessionsCanvasPageBased') },
+	menu: { ...menu, order: 1, when: ContextKeyExpr.or(ContextKeyExpr.not('sessionsCanvasPageBased'), canvasHasContent.isEqualTo(true)) },
 }, editor => editor.runFileOperation(() => editor.workingCopy.saveCopy()));
 registerCanvasAction({
 	id: 'sessions.design.export', title: localize2('sessions.design.export', 'Export SVG'),
-	precondition: canvasHasContent.isEqualTo(true), menu: { ...menu, order: 2 },
+	precondition: canvasHasContent.isEqualTo(true), menu: { ...menu, order: 2, when: ContextKeyExpr.not('sessionsCanvasPageBased') },
 }, editor => editor.runFileOperation(() => editor.workingCopy.exportDocument()));
 registerCanvasAction({
 	id: 'sessions.design.open', title: localize2('sessions.design.open', 'Open design'),

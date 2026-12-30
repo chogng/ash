@@ -8,6 +8,7 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { registerCanvasAskActions } from '../../canvasEditor/browser/controller/canvasAskActions.js';
+import type { CanvasPageExportFormat } from '../../canvasEditor/browser/canvasDocumentOptions.js';
 import { registerCanvasObjectAction } from '../../canvasEditor/browser/controller/canvasObjectActions.js';
 import { canvasObjectType, canvasObjectWorkspace } from '../../canvasEditor/browser/widget/canvasObjectContext.js';
 import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
@@ -160,11 +161,30 @@ registerCanvasObjectAction({
 	group: 'navigation_1', order: 0, contextMenu: { group: 'navigation', order: 0 }, when: ContextKeyExpr.and(canvasObjectWorkspace.isEqualTo('slides'), canvasObjectType.isEqualTo('placeholder')),
 }, (bar, [shape]) => bar.replaceImage(shape));
 
-export const slidesCopyTitle = localize2('sessions.artifacts.slides.exportCopy', 'Export editable copy');
-MenusRegistry.appendMenuItems([
-	{ id: Menus.CanvasContext, item: { command: { id: 'sessions.design.saveCopy', title: slidesCopyTitle }, group: '4_manage', order: 1, when: HasActiveSlide } },
-	{ id: Menus.SlidesMedia, item: { command: { id: 'sessions.design.importImage', title: localize2('sessions.design.image', 'Image'), icon: Lxicon.image, precondition: SlidesEditable }, group: 'navigation', order: 0, when: HasActiveSlide } },
-]);
+export const slidesExportFormats: readonly CanvasPageExportFormat[] = ([
+	{ extension: 'pptx', title: localize2('sessions.artifacts.slides.exportPptx', 'Export PPTX') },
+	{ extension: 'pdf', title: localize2('sessions.artifacts.slides.exportPdf', 'Export PDF') },
+	{ extension: 'png', title: localize2('sessions.design.exportPng', 'Export PNG') },
+] as const).map(({ extension, title }) => ({
+	id: 'sessions.artifacts.slides.export.' + extension, extension, title,
+	async run(document, pageId) {
+		const { exportPresentation } = await import('./slidesImportExport.js');
+		await exportPresentation(document, extension, title.value, pageId);
+	},
+}));
+
+for (const [index, format] of slidesExportFormats.entries()) {
+	registerCanvasWorkspaceAction(SlidesWorkspace, {
+		id: format.id, title: format.title,
+		precondition: ContextKeyExpr.and(HasActiveSlide, SlidesEditable),
+		menu: { id: Menus.CanvasContext, group: '4_manage', order: 2 + index, when: HasActiveSlide },
+	}, ({ canvasEditor }) => canvasEditor.runFileOperation(() => format.run(canvasEditor.workingCopy, canvasEditor.currentPage?.id)));
+}
+
+MenusRegistry.appendMenuItem(Menus.SlidesMedia, {
+	command: { id: 'sessions.design.importImage', title: localize2('sessions.design.image', 'Image'), icon: Lxicon.image, precondition: SlidesEditable },
+	group: 'navigation', order: 0, when: HasActiveSlide,
+});
 
 CommandsRegistry.register('sessions.artifacts.slides.image', (accessor, source) => {
 	const workspace = CanvasWorkspace.resolveActionTarget(SlidesWorkspace, source, SlidesEditable, accessor);

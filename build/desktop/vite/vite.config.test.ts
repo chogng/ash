@@ -14,11 +14,12 @@ test('Desktop and Web development warmup reads existing source files', async () 
 	}
 });
 
-test('Desktop and Web prebundle Formula.js for its CommonJS dependencies', async () => {
+test('Desktop and Web prebundle worker libraries that depend on CommonJS', async () => {
 	const path = resolve(import.meta.dirname, 'vite.config.ts');
 	for (const mode of ['development', 'web']) {
 		const { config } = (await loadConfigFromFile({ command: 'serve', mode }, path))!;
 		assert.ok(config.optimizeDeps?.include?.includes('@formulajs/formulajs'), mode);
+		assert.ok(config.optimizeDeps?.include?.includes('pptx-viewer-core'), mode);
 	}
 });
 

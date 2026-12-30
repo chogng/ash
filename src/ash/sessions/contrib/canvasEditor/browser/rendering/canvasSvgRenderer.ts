@@ -208,15 +208,19 @@ function animateCanvasSvg(svg: SVGSVGElement, shapes: readonly CanvasShape[]): v
 	svg.prepend(style);
 }
 
+export function canvasExportBounds(shapes: readonly CanvasShape[], margin = 0, animate = false) {
+	const bounds = getCanvasRenderBounds(animate ? shapes.flatMap(shape =>
+		[shape, ...(shape.motion?.keyframes.map(frame => ({ ...shape, ...frame })) ?? [])]) : shapes);
+	const padding = margin + Math.max(0, ...shapes.map(shape => renderStrokePadding(shape) + canvasEffectPadding(shape)));
+	return { x: bounds.x - padding, y: bounds.y - padding, width: bounds.width + padding * 2, height: bounds.height + padding * 2 };
+}
+
 export function exportCanvasSvg(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource> = new Map(), margin = 0, links?: ReadonlyMap<string, string>, animate = false): string {
 	const svg = createSvg(mainWindow.document, 'svg');
-	const bounds = getCanvasRenderBounds(animate ? document.shapes.flatMap(shape =>
-		[shape, ...(shape.motion?.keyframes.map(frame => ({ ...shape, ...frame })) ?? [])]) : document.shapes);
-
-	const padding = margin + Math.max(0, ...document.shapes.map(shape => renderStrokePadding(shape) + canvasEffectPadding(shape)));
-	svg.setAttribute('viewBox', `${bounds.x - padding} ${bounds.y - padding} ${bounds.width + padding * 2} ${bounds.height + padding * 2}`);
-	svg.setAttribute('width', `${bounds.width + padding * 2}`);
-	svg.setAttribute('height', `${bounds.height + padding * 2}`);
+	const { x, y, width, height } = canvasExportBounds(document.shapes, margin, animate);
+	svg.setAttribute('viewBox', `${x} ${y} ${width} ${height}`);
+	svg.setAttribute('width', String(width));
+	svg.setAttribute('height', String(height));
 	const backdrop: SVGGraphicsElement[] = [];
 	for (const shape of document.shapes) { const rendered = renderCanvasShape(shape, undefined, images, backdrop); svg.append(rendered); backdrop.push(rendered); }
 	if (animate) animateCanvasSvg(svg, document.shapes);

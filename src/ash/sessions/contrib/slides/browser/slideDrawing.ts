@@ -1,18 +1,154 @@
-import type { PptxElement, ShapeStyle, TextStyle } from 'pptx-viewer-core';
+import type { PptxElement, PptxSlide, ShapeStyle, TextStyle } from 'pptx-viewer-core';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import type { CanvasShape, CanvasPathNode } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasShape, CanvasPathNode, CanvasMotion, CanvasMotionCue, CanvasTransitionEffect } from '../../canvasEditor/common/model/canvasDocument.js';
 import type { CanvasEffect } from '../../canvasEditor/common/model/canvasEffects.js';
 import type { CanvasPaint } from '../../canvasEditor/common/model/canvasPaint.js';
 import { pathNode, roundedRectangle } from '../../canvasEditor/common/model/canvasShapes.js';
 import type { CanvasTextRun, CanvasTextStyle } from '../../canvasEditor/common/model/canvasText.js';
+import { motionCue, presetMotion, slideSteps, type AnimatedShape } from '../common/slideAnimation.js';
+import type { PptxAnimation } from './pptxWorker.js';
 
+export const emuPerPixel = 9525;
 export type SlideBounds = Pick<CanvasShape, 'x' | 'y' | 'width' | 'height' | 'rotation'>;
 type Drawing = Extract<PptxElement, { type: 'text' | 'shape' | 'connector'; }>;
+
+/** A group may expand into several editable objects, all sharing the same cue. */
+export interface SlideAnimationTarget {
+	readonly start: number;
+	readonly end: number;
+	readonly scale: number;
+	readonly scroll?: { layer: number; distance: number; };
+}
+
+type SlideSize = Pick<SlideBounds, 'width' | 'height'>;
+
+function powerPointEffect(shape: AnimatedShape, cue: CanvasMotionCue, target: SlideAnimationTarget, page: SlideSize): Omit<PptxAnimation, 'layer'> | undefined {
+	const { effect, exit } = cue;
+	const { scale, scroll } = target;
+	switch (effect) {
+		case 'scroll': return scroll && { motionPath: `M 0 0 L 0 ${-scroll.distance * scale / page.height} E` };
+		case 'fade': return exit ? { exit: 'fadeOut' } : { entrance: 'fadeIn' };
+		case 'grow': return exit ? { exit: 'zoomOut', direction: 'outSlightly' } : { entrance: 'zoomIn', direction: 'inSlightly' };
+		case 'pop': return exit ? { exit: 'bounceOut' } : { entrance: 'bounceIn' };
+		case 'rise': case 'drop': case 'left': case 'right': {
+			const direction = ({ rise: 'fromBottom', drop: 'fromTop', left: 'fromLeft', right: 'fromRight' } as const)[effect];
+			const hidden = shape.motion.keyframes[exit ? shape.motion.keyframes.length - 1 : 0];
+			const travel = scale * (effect === 'left' || effect === 'right' ? (hidden.x - shape.x) / page.width : (hidden.y - shape.y) / page.height);
+			return exit ? { exit: 'flyOut', direction, travel } : { entrance: 'flyIn', direction, travel };
+		}
+		default: {
+			const frames = shape.motion.keyframes;
+			if (frames.some(point => point.x !== shape.x || point.y !== shape.y)) {
+				// DrawingML uses fractions of the entire slide, relative to the object's resting position.
+				const path = frames.map(({ x, y }, index) => `${index ? 'L' : 'M'} ${(x - shape.x) * scale / page.width} ${(y - shape.y) * scale / page.height}`);
+				return { motionPath: path.join(' ') + ' E' };
+			}
+			if (frames.some(point => point.rotation !== shape.rotation)) return { emphasis: 'spin' };
+			if (frames[0].opacity !== frames.at(-1)!.opacity) return frames[0].opacity ? { exit: 'fadeOut' } : { entrance: 'fadeIn' };
+			return undefined;
+		}
+	}
+}
+
+/** Follow playback order independently of paint order. Only the first emitted object starts each step. */
+export function powerPointAnimations(shapes: readonly CanvasShape[], targets: ReadonlyMap<string, SlideAnimationTarget>, page: SlideSize): PptxAnimation[] {
+	const animations: PptxAnimation[] = [];
+	for (const step of slideSteps(shapes)) {
+		let trigger: PptxAnimation['trigger'] = step.start === 'click' ? 'onClick' : step.start === 'after' ? 'afterPrevious' : 'withPrevious';
+		for (const shape of [...step.shapes, ...(step.exits ?? [])]) {
+			const target = targets.get(shape.id);
+			if (!target) continue;
+			const cue = motionCue(shape);
+			const effect = powerPointEffect(shape, cue, target, page);
+			if (!effect) continue;
+			for (let layer = target.start; layer < target.end; layer++) {
+				if (cue.effect === 'scroll' && target.scroll?.layer !== layer) continue;
+				animations.push({
+					...effect, layer, trigger, durationMs: Math.max(1, Math.round(shape.motion.duration)), delayMs: Math.round(cue.delay),
+					timingCurve: cue.easing === 'ease-in-out' ? 'ease' : cue.easing,
+					repeatMode: shape.motion.loop ? 'untilEndOfSlide' : undefined,
+				});
+				trigger = 'withPrevious';
+			}
+		}
+	}
+	return animations;
+}
+
+type NativeAnimation = NonNullable<PptxSlide['nativeAnimations']>[number];
+
+function transitionEffect(item: NativeAnimation, unsupported: () => void): CanvasTransitionEffect {
+	// DrawingML preset IDs are shared by entrances and exits, including the edge used by Fly.
+	switch (item.presetId) {
+		case 2: {
+			const edges: Record<number, CanvasTransitionEffect> = { 1: 'drop', 2: 'right', 4: 'rise', 8: 'left' };
+			const edge = edges[item.presetSubtype ?? 4];
+			if (edge) return edge;
+			break;
+		}
+		case 23: return 'grow';
+		case 26: return 'pop';
+		case 37: return 'rise';
+	}
+	const filter = item.effectFilter?.raw;
+	if (filter && filter !== 'fade') unsupported();
+	return filter === 'wipe(down)' ? 'drop' : filter === 'wipe(up)' ? 'rise' : 'fade';
+}
+
+/** Accept relative line segments. A curve or an absolute path needs a different coordinate mapping. */
+function pathOffsets(path: string | undefined, page: SlideSize) {
+	const parts = path?.trim().split(/\s+/u);
+	if (!parts || parts[0] !== 'M' || parts.at(-1) !== 'E' || parts.length < 7 || parts.length % 3 !== 1) return undefined;
+	const offsets = [];
+	for (let i = 0; i < parts.length - 1; i += 3) {
+		const x = Number(parts[i + 1]) * page.width, y = Number(parts[i + 2]) * page.height;
+		if (i && parts[i] !== 'L' || !Number.isFinite(x) || !Number.isFinite(y)) return undefined;
+		offsets.push({ x, y });
+	}
+	return offsets;
+}
+
+/** One native target can expand to several editable layers, all sharing its timeline. */
+export function drawAnimations(slide: Pick<PptxSlide, 'nativeAnimations'>, page: SlideSize, unsupported: () => void) {
+	type Effect = { cue: CanvasMotionCue; duration: number; offsets?: ReturnType<typeof pathOffsets>; out?: CanvasMotion['out']; };
+	const effects = new Map<string, Effect>();
+	let step = 0, index = 0;
+	for (const item of slide.nativeAnimations ?? []) {
+		const { targetId, presetClass, durationMs, delayMs } = item;
+		const start = item.startMode ?? item.trigger;
+		const exit = presetClass === 'exit';
+		const offsets = presetClass === 'path' ? pathOffsets(item.motionPath, page) : undefined;
+		if (!targetId || !exit && presetClass !== 'entr' && !offsets || item.triggerShapeId) { unsupported(); continue; }
+		if (start === 'onClick' || start === 'afterPrevious' || exit && !step) step++;
+		const effect = transitionEffect(item, unsupported);
+		const duration = Math.max(1, durationMs ?? (item.presetId === 1 ? 1 : 380));
+		const delay = Math.max(0, delayMs ?? item.parGroupDelayMs ?? 0);
+		const easing = item.accel && item.decel ? 'ease-in-out' : item.accel ? 'ease-in' : item.decel ? 'ease-out' : undefined;
+		const cue: CanvasMotionCue = { step, index: index++, after: start === 'afterPrevious', delay, easing };
+		const previous = effects.get(targetId);
+		if (!previous) effects.set(targetId, { cue: { ...cue, effect: offsets ? 'move' : effect, exit }, duration, offsets });
+		else if (exit && !previous.cue.exit && !previous.out && step > previous.cue.step) previous.out = { ...cue, effect, exit, duration };
+		else unsupported();
+	}
+	return (id: string, shapes: CanvasShape[], first: number) => {
+		const animation = effects.get(id);
+		if (!animation) return;
+		const { cue, duration, out, offsets } = animation;
+		for (let index = first; index < shapes.length; index++) {
+			const shape = shapes[index];
+			const motion = presetMotion(shape, cue.effect!, !!cue.exit, cue);
+			const keyframes = offsets?.map(({ x, y }, i) => ({
+				...motion.keyframes[0], offset: i / (offsets.length - 1), x: shape.x + x, y: shape.y + y,
+			})) ?? motion.keyframes;
+			shapes[index] = { ...shape, motion: { ...motion, cue, keyframes, duration, ...(out && { out }) } };
+		}
+	};
+}
 
 export function slideBounds(element: PptxElement, inGroup = false): SlideBounds {
 	// The handler normalizes group children to the group's local pixels. Top-level
 	// EMUs retain fractional positions that matter for aligned rules and images.
-	const px = (value: number, emu?: number) => inGroup || emu === undefined ? value : emu / 9525;
+	const px = (value: number, emu?: number) => inGroup || emu === undefined ? value : emu / emuPerPixel;
 	return {
 		x: px(element.x, element.xEmu), y: px(element.y, element.yEmu),
 		width: Math.max(1, px(element.width, element.widthEmu)), height: Math.max(1, px(element.height, element.heightEmu)),

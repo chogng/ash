@@ -1,6 +1,7 @@
-import { encodeBase64, VSBuffer } from '../../../../../base/common/buffer.js';
+import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { Disposable, DisposableMap, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { ImageResource } from '../../../../../base/browser/image.js';
+import { imageDataUrl, ImageResource } from '../../../../../base/browser/image.js';
+import { artifactDigest } from '../../../artifact/common/artifactStorage.js';
 import type { CanvasAssetVersion, CanvasDocument, CanvasVideoSource } from '../../common/model/canvasDocument.js';
 import { flattenCanvasShapes, getCanvasImage } from '../../common/model/canvasShapes.js';
 import { getWindow } from '../../../../../base/browser/dom.js';
@@ -15,6 +16,29 @@ export interface CanvasImageSource {
 	readonly height: number;
 }
 
+/** A video and its poster are separate files in the same editable asset version. */
+export async function createCanvasAssetVersion(
+	{ id, width, height, mediaType }: Pick<CanvasAssetVersion, 'id' | 'width' | 'height' | 'mediaType'>,
+	bytes: Uint8Array,
+	video?: { mediaType: CanvasVideoSource['mediaType']; bytes: Uint8Array; },
+): Promise<CanvasAssetVersion> {
+	const sha256 = await artifactDigest(bytes);
+	const version = { id, width, height, mediaType, sha256, path: `assets/${sha256}` };
+	if (!video) return version;
+	const hash = await artifactDigest(video.bytes);
+	return { ...version, video: { mediaType: video.mediaType, sha256: hash, path: `assets/${hash}` } };
+}
+
+export function embeddedCanvasImageSources(document: CanvasDocument, read: (version: CanvasAssetVersion) => Uint8Array): ReadonlyMap<string, CanvasImageSource> {
+	const sources = new Map<string, CanvasImageSource>();
+	for (const shape of flattenCanvasShapes(document.shapes)) {
+		if (shape.kind !== 'image' || sources.has(shape.assetVersionId)) continue;
+		const { version } = getCanvasImage(document, shape)!;
+		sources.set(version.id, { url: imageDataUrl(read(version), version.mediaType), width: version.width, height: version.height });
+	}
+	return sources;
+}
+
 /** Preview URLs belong to one view; original bytes remain in the document working copy. */
 export class CanvasMediaPreview extends Disposable {
 	private readonly embedded = new WeakMap<ImageResource, string>();
@@ -26,7 +50,7 @@ export class CanvasMediaPreview extends Disposable {
 		const needsEmbedded = shapes.some(shape => shape.blendMode === 'plus-darker' || !!shape.effects);
 		const used = new Set<string>();
 		for (const shape of shapes) {
-			if (shape.kind !== 'image') { continue; }
+			if (shape.kind !== 'image' || sources.has(shape.assetVersionId)) { continue; }
 			const { version } = getCanvasImage(document, shape)!;
 			used.add(version.sha256);
 			let resource = this.urls.get(version.sha256);
@@ -34,7 +58,7 @@ export class CanvasMediaPreview extends Disposable {
 				resource = new ImageResource(read(version), version.mediaType);
 				this.urls.set(version.sha256, resource);
 			}
-			if (needsEmbedded && !this.embedded.has(resource)) { this.embedded.set(resource, `data:${version.mediaType};base64,${encodeBase64(VSBuffer.wrap(read(version)))}`); }
+			if (needsEmbedded && !this.embedded.has(resource)) { this.embedded.set(resource, imageDataUrl(read(version), version.mediaType)); }
 			sources.set(shape.assetVersionId, { url: resource.url, ...(needsEmbedded ? { embeddedUrl: this.embedded.get(resource) } : {}), width: version.width, height: version.height });
 		}
 		for (const [key] of this.urls) { if (!used.has(key)) { this.urls.deleteAndDispose(key); } }
@@ -42,18 +66,24 @@ export class CanvasMediaPreview extends Disposable {
 	}
 }
 
-async function rasterize(owner: Document, source: HTMLImageElement | HTMLVideoElement, width: number, height: number, background?: string): Promise<Uint8Array> {
+function drawCanvasMedia(owner: Document, source: HTMLImageElement | HTMLVideoElement, width: number, height: number, background?: string): HTMLCanvasElement | undefined {
 	const canvas = owner.createElement('canvas');
 	canvas.width = Math.max(1, Math.round(width));
 	canvas.height = Math.max(1, Math.round(height));
 	const context = canvas.getContext('2d');
-	if (!context) { throw new Error(localize('sessions.design.exportFailed', 'Could not export the design.')); }
+	if (!context) return undefined;
 	if (background) {
 		context.fillStyle = background;
 		context.fillRect(0, 0, canvas.width, canvas.height);
 	}
 	context.drawImage(source, 0, 0, canvas.width, canvas.height);
-	const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
+	return canvas;
+}
+
+async function rasterize(owner: Document, source: HTMLImageElement | HTMLVideoElement, width: number, height: number, background?: string, type: 'image/png' | 'image/jpeg' = 'image/png'): Promise<Uint8Array> {
+	const canvas = drawCanvasMedia(owner, source, width, height, background);
+	if (!canvas) { throw new Error(localize('sessions.design.exportFailed', 'Could not export the design.')); }
+	const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, type, 0.95));
 	if (!blob) { throw new Error(localize('sessions.design.exportFailed', 'Could not export the design.')); }
 	return new Uint8Array(await blob.arrayBuffer());
 }
@@ -68,13 +98,24 @@ export function decodeCanvasSvg(image: HTMLImageElement, svg: string): Promise<v
 	return image.decode();
 }
 
-export async function renderCanvasSnapshot(owner: Document, svg: string, background = '#ffffff') {
+/** Keep only a thumbnail, never the full SVG and embedded media in the cache. */
+export async function renderCanvasThumbnail(owner: Document, svg: string, signal: AbortSignal): Promise<string | undefined> {
+	signal.throwIfAborted();
+	const image = owner.createElement('img');
+	await decodeCanvasSvg(image, svg);
+	signal.throwIfAborted();
+	const { naturalWidth: width, naturalHeight: height } = image;
+	const scale = Math.min(640 / width, 360 / height);
+	return drawCanvasMedia(owner, image, width * scale, height * scale)?.toDataURL();
+}
+
+export async function renderCanvasSnapshot(owner: Document, svg: string, background = '#ffffff', type: 'image/png' | 'image/jpeg' = 'image/png') {
 	const image = owner.createElement('img');
 	await decodeCanvasSvg(image, svg);
 	const { naturalWidth: width, naturalHeight: height } = image;
 	// Use two pixels per design unit unless a large board would exceed the bitmap budget.
 	const scale = Math.min(2, 8192 / width, 8192 / height, Math.sqrt(32 * 1024 * 1024 / (width * height)));
-	const bytes = await rasterize(owner, image, width * scale, height * scale, background);
+	const bytes = await rasterize(owner, image, width * scale, height * scale, background, type);
 	return { bytes, width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 

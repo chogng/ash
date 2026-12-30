@@ -1356,8 +1356,11 @@ test('Sessions Slides autosaves a saved artifact and exports an independent copy
 		await openArtifactExportMenu(page);
 		await expect(page.getByRole('menuitem', { name: 'Save document', exact: true })).toHaveCount(0);
 		await expect(page.getByRole('menuitem', { name: 'Open document', exact: true })).toHaveCount(0);
-		await page.getByRole('menuitem', { name: 'Export editable copy', exact: true }).click();
-		await expect(workspace.locator('.ash-sessions-design-message')).toHaveText('Exported slides.ash-design');
+		await expect(page.getByRole('menuitem', { name: 'Export PPTX', exact: true })).toBeVisible();
+		await page.keyboard.press('Escape');
+		await page.keyboard.press('Escape');
+		await clickCanvasBackgroundMenu(workspace.getByRole('region', { name: 'Design canvas' }), 'Save a copy', application);
+		await expect(workspace.locator('.ash-sessions-design-message')).toHaveText('Saved slides.ash-design');
 		const exported = () => readFile(join(path, 'manifest.json'), 'utf8').then(parseCanvasDocument);
 		const snapshot = await exported();
 		expect(snapshot.shapes).toHaveLength(2);

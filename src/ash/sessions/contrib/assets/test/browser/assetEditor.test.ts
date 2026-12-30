@@ -1,11 +1,12 @@
 import { expect, type Page } from '@playwright/test';
 import { suite, test } from 'mocha';
+import { PptxHandler } from 'pptx-viewer-core';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { createZip } from '../../../../../base/common/zip.js';
 import { checkSessionsErrors, openSessionsPage } from '../../../../test/browser/sessionsBrowserTest.js';
 
-function presentation() {
+function presentation(embeddedCover = false, extraParts: Record<string, string> = {}) {
 	const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 	const rels = (...items: string[][]) => '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
 		items.map(([id, type, path]) => `<Relationship Id="${id}" Type="${office}/${type}" Target="${path}"/>`).join('') + '</Relationships>';
@@ -32,10 +33,13 @@ function presentation() {
 			<p:txBody><a:p><a:r><a:t>Itinerary</a:t></a:r></a:p></p:txBody></p:sp>
 		</p:spTree></p:cSld></p:sldLayout>`,
 		'ppt/embeddings/unused.bin': 'inert',
+		...extraParts,
 	};
+	const photo = VSBuffer.wrap(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DQAAAEgQGALFXOsAAAAABJRU5ErkJggg==', 'base64'));
 	return Buffer.from(createZip([
 		...Object.entries(files).map(([path, text]) => ({ path, contents: VSBuffer.fromString(text) })),
-		{ path: 'ppt/media/photo.png', contents: VSBuffer.wrap(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DQAAAEgQGALFXOsAAAAABJRU5ErkJggg==', 'base64')) },
+		{ path: 'ppt/media/photo.png', contents: photo },
+		...(embeddedCover ? [{ path: 'docProps/thumbnail.png', contents: photo }] : []),
 	]).buffer);
 }
 
@@ -63,7 +67,7 @@ suite('Library file editors', () => {
 		await expect(canvas).toContainText('Coastal route');
 		await expect(canvas).toContainText('Itinerary');
 		await expect(canvas.locator('image').first()).toBeVisible();
-		const chat = page.locator('.ash-artifact-editor-header').getByRole('button', { name: 'Chat', exact: true });
+		const chat = page.locator('.ash-artifact-editor-header').getByRole('button', { name: 'Show chat', exact: true });
 		const editor = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor');
 		await expect(chat).toBeVisible();
 		await expect(editor).toBeHidden();
@@ -75,6 +79,12 @@ suite('Library file editors', () => {
 		await expect(title).toHaveCSS('opacity', '0');
 		await preview.press('ArrowRight');
 		await expect(title).toHaveCSS('opacity', '1');
+		await expect(preview.getByRole('status')).toHaveText('1 of 2');
+		await expect(canvas).not.toContainText('Closing notes');
+		await preview.press('ArrowRight');
+		await expect(preview.getByRole('status')).toHaveText('2 of 2');
+		await expect(preview).toContainText('Closing notes');
+		await preview.press('ArrowLeft');
 		await expect(preview.getByRole('status')).toHaveText('1 of 2');
 		await preview.press('Escape');
 		const heading = canvas.locator('.ash-sessions-design-shapes [data-artifact-canvas-text]:visible').filter({ hasText: 'Coastal route' }).first();
@@ -112,6 +122,162 @@ suite('Library file editors', () => {
 		await card.click();
 		await chat.click();
 		await expect(editor).toContainText('Keep the first slide');
+	});
+
+	test('exports editable PowerPoint slides, a paged PDF and only the current slide as PNG', async () => {
+		const { page } = browser;
+		await page.setViewportSize({ width: 1780, height: 900 });
+		await openSessionsPage(page, 'multiHost');
+		const library = await openLibrary(page);
+		await library.locator('input[type=file]').setInputFiles({ name: 'Trip.pptx', mimeType: 'application/octet-stream', buffer: presentation() });
+		await library.getByRole('button', { name: 'Open Trip.pptx', exact: true }).click();
+		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const header = page.locator('.ash-artifact-editor-header');
+		await expect(canvas).toContainText('Coastal route');
+		await header.getByRole('button', { name: 'View', exact: true }).click();
+		await page.locator('.ash-slides-view-menu').getByText('Speaker notes', { exact: true }).click();
+		await canvas.getByRole('textbox', { name: 'Speaker notes' }).fill('Presenter only');
+		await canvas.press('r');
+		await canvas.locator('.ash-canvas-viewport').click();
+
+		const save = async (extension: 'pptx' | 'pdf' | 'png') => {
+			await page.evaluate(ext => window.ashSessionsIntegration.chooseExportFile(ext), extension);
+			await header.getByRole('button', { name: 'Artifact menu' }).click();
+			await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
+			await page.getByRole('menuitem', { name: 'Export ' + extension.toUpperCase(), exact: true }).click();
+			await expect(page.locator('.ash-sessions-design-message')).toHaveText('Exported export.' + extension);
+			return Buffer.from(await page.evaluate(async ext => {
+				const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('inputs');
+				const file = await (await dir.getFileHandle('export.' + ext)).getFile();
+				return Array.from(new Uint8Array(await file.arrayBuffer()));
+			}, extension));
+		};
+
+		// No visit to the second slide before saving. The exporter must resolve the pending source page.
+		const bytes = await save('pptx');
+		const { slides, width, height } = await new PptxHandler().load(Uint8Array.from(bytes).buffer);
+		expect([width, height]).toEqual([1280, 720]);
+		expect(slides).toHaveLength(2);
+		expect(slides[0].notes).toContain('Presenter only');
+		expect(slides[0].elements).toEqual(expect.arrayContaining([
+			expect.objectContaining({ type: 'text', text: 'Coastal route' }),
+			expect.objectContaining({ type: 'picture', imagePath: expect.stringMatching(/\.png$/u) }),
+			expect.objectContaining({ type: 'shape', shapeType: 'rect', width: 160, height: 100 }),
+		]));
+		expect(slides[1].elements).toContainEqual(expect.objectContaining({ type: 'text', text: 'Closing notes' }));
+		for (const [index, slide] of slides.entries()) {
+			const title = slide.elements.find(element => element.type === 'text' && element.text === ['Coastal route', 'Closing notes'][index]);
+			expect(slide.nativeAnimations).toEqual([expect.objectContaining({
+				targetId: title!.id, presetClass: 'entr', presetId: 10, durationMs: 125, startMode: 'onClick',
+			})]);
+		}
+		const pdf = (await save('pdf')).toString('latin1');
+		expect(pdf).toMatch(/^%PDF-/u);
+		expect(pdf.match(/\/MediaBox \[0 0 960 540\]/gu)).toHaveLength(2);
+		expect(pdf).not.toContain('Presenter only');
+
+		await canvas.locator('.ash-slide-thumbnail').nth(1).click();
+		await expect(canvas.locator('.ash-sessions-design-shapes')).toContainText('Closing notes');
+		await header.getByRole('button', { name: 'Show Canvas Properties' }).click();
+		await page.getByRole('button', { name: 'Slide background', exact: true }).click();
+		const color = page.getByRole('textbox', { name: 'Slide background color', exact: true });
+		await color.fill('aadaff');
+		await color.press('Enter');
+		await page.keyboard.press('Escape');
+		const png = await save('png');
+		expect(png.subarray(1, 4).toString()).toBe('PNG');
+		expect(await page.evaluate(async () => {
+			const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('inputs');
+			const image = await createImageBitmap(await (await dir.getFileHandle('export.png')).getFile());
+			const context = new OffscreenCanvas(1, 1).getContext('2d')!;
+			context.drawImage(image, 0, 0);
+			const result = [image.width, image.height, ...context.getImageData(0, 0, 1, 1).data];
+			image.close();
+			return result;
+		})).toEqual([2560, 1440, 170, 218, 255, 255]);
+
+		const reopened = await openLibrary(page);
+		await reopened.locator('input[type=file]').setInputFiles({ name: 'Exported.pptx', mimeType: 'application/octet-stream', buffer: bytes });
+		await reopened.getByRole('button', { name: 'Open Exported.pptx', exact: true }).click();
+		await expect(canvas.locator('.ash-sessions-design-shapes')).toContainText('Coastal route');
+		await expect(canvas.locator('.ash-sessions-design-shapes image').first()).toBeVisible();
+		await header.getByRole('button', { name: 'Present', exact: true }).click();
+		const preview = page.getByRole('region', { name: 'Presentation preview' });
+		const animated = preview.locator('[data-shape-id]').filter({ hasText: 'Coastal route' }).last();
+		await expect(animated).toHaveCSS('opacity', '0');
+		await preview.press('ArrowRight');
+		await expect(animated).toHaveCSS('opacity', '1');
+		await expect(preview.getByRole('status')).toHaveText('1 of 2');
+	});
+
+	test('removing the original keeps unopened slides in the editable presentation', async () => {
+		const { page } = browser;
+		await page.setViewportSize({ width: 1580, height: 900 });
+		await openSessionsPage(page, 'multiHost');
+		const library = await openLibrary(page);
+		await library.locator('input[type=file]').setInputFiles({ name: 'Source.pptx', mimeType: 'application/octet-stream', buffer: presentation() });
+		const card = library.getByRole('button', { name: 'Open Source.pptx', exact: true });
+		await card.click();
+		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		await expect(canvas).toContainText('Coastal route');
+		await expect(canvas).not.toContainText('Closing notes');
+		await openLibrary(page);
+		await card.hover();
+		await library.getByRole('button', { name: 'More actions for Source.pptx' }).click();
+		await page.getByRole('menuitem', { name: 'Remove from library…' }).click();
+		await page.getByRole('button', { name: 'Remove', exact: true }).click();
+		await expect(card).toHaveCount(0);
+		await library.getByRole('tab', { name: 'Artifacts', exact: true }).click();
+		await library.getByRole('button', { name: /^Source,/ }).click();
+		await page.getByRole('button', { name: 'Present', exact: true }).click();
+		const preview = page.getByRole('region', { name: 'Presentation preview' });
+		await preview.press('ArrowRight');
+		await preview.press('ArrowRight');
+		await expect(preview).toContainText('Closing notes');
+	});
+
+	test('PowerPoint checks every part name but only reads the cover, XML and referenced media', async () => {
+		const { page } = browser;
+		await openSessionsPage(page, 'multiHost');
+		const library = await openLibrary(page);
+		const card = (title: string) => library.getByRole('button', { name: 'Open ' + title, exact: true });
+		const deck = presentation(true, { 'ppt/fonts/font.fntdata': 'unused-font', 'ppt/media/hidden.png': 'unused-picture', 'ppt/unused.xml': 'unused-xml' });
+		// Bad checksums on unused parts must not break a valid cover or slide.
+		for (const marker of ['unused-font', 'unused-picture', 'unused-xml']) deck[deck.indexOf(marker)] ^= 1;
+		const brokenCover = presentation(true);
+		brokenCover[brokenCover.indexOf('docProps/thumbnail.png') + 'docProps/thumbnail.png'.length] ^= 1;
+		await library.locator('input[type=file]').setInputFiles([
+			{ name: 'Unused.pptx', mimeType: 'application/octet-stream', buffer: deck },
+			{ name: 'Fallback.pptx', mimeType: 'application/octet-stream', buffer: brokenCover },
+			{ name: 'Active.pptx', mimeType: 'application/octet-stream', buffer: presentation(true, { 'ppt/activeX/control.bin': 'blocked' }) },
+		]);
+		await expect(card('Unused.pptx').locator('img')).toHaveJSProperty('naturalWidth', 1);
+		await expect(card('Fallback.pptx').locator('img')).toHaveJSProperty('naturalWidth', 640);
+		await expect(card('Active.pptx').locator('.ash-library-cover')).toBeEmpty();
+		await card('Unused.pptx').click();
+		await expect(page.getByRole('region', { name: 'Design canvas' })).toContainText('Coastal route');
+	});
+
+	test('uses embedded PowerPoint covers, renders legacy PPT and keeps damaged files accessible', async () => {
+		const { page } = browser;
+		const handler = new PptxHandler();
+		const { slides } = await handler.load(Uint8Array.from(presentation()).buffer);
+		const legacy = await handler.save(slides, { outputFormat: 'ppt' });
+		await openSessionsPage(page, 'multiHost');
+		const library = await openLibrary(page);
+		const card = (title: string) => library.locator('.ash-asset-open').filter({ hasText: title });
+		await library.locator('input[type=file]').setInputFiles([
+			{ name: 'Embedded.pptx', mimeType: 'application/octet-stream', buffer: presentation(true) },
+			{ name: 'Broken.pptx', mimeType: 'application/octet-stream', buffer: Buffer.from('broken') },
+			{ name: 'Legacy.PPT', mimeType: 'application/vnd.ms-powerpoint', buffer: Buffer.from(legacy) },
+		]);
+		await expect(card('Legacy.PPT').locator('img')).toBeVisible();
+		await expect(card('Embedded.pptx').locator('img')).toHaveJSProperty('naturalWidth', 1);
+		await expect(card('Broken.pptx').locator('.ash-library-cover')).toBeEmpty();
+		await expect(card('Broken.pptx').locator('.ash-library-illustration > .ash-icon')).toBeVisible();
+		await library.screenshot({ path: browser.info.outputPath('powerpoint-covers.png') });
+		await card('Legacy.PPT').click();
+		await expect(page.locator('.ash-asset-editor:visible').getByRole('button', { name: 'Save as…' })).toBeVisible();
 	});
 
 	test('opens a stored PDF in its reader tab and retains the original download and file fallback', async () => {

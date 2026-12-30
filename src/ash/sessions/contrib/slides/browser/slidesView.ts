@@ -1,7 +1,7 @@
 import { menuButtonTarget } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, h, stopEvent, svg } from '../../../../base/browser/dom.js';
 import { type IMouseWheelEvent, StandardWheelEvent } from '../../../../base/browser/mouseEvent.js';
-import { observeElementSize, observeResize } from '../../../../base/browser/observer.js';
+import { observeElementSize, observeIntersection, observeResize } from '../../../../base/browser/observer.js';
 import { ActionViewItem, type ActionViewItemOptions, ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { ActionBar } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
@@ -13,8 +13,9 @@ import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { MenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
 import { MouseWheelClassifier } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import type { IAction } from '../../../../base/common/actions.js';
+import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { ResolvedKeybinding } from '../../../../base/common/keybindings.js';
-import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, onDidChangeLanguage } from '../../../../nls.js';
 import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
@@ -328,6 +329,19 @@ class SlideThumbnailList extends Disposable {
 				const number = h(owner, 'span', { className: 'ash-slide-number' });
 				const preview = svg(owner, 'svg', { attributes: { 'aria-hidden': 'true' } });
 				button.append(number, preview);
+				const demand = row.store.add(new MutableDisposable());
+				const watch = () => {
+					const listeners = new DisposableStore();
+					const load = () => void document.loadPage(id, () => !listeners.isDisposed && button.isConnected && !pages.isPresenting);
+					if (this.layout === 'grid') {
+						listeners.add(observeIntersection(button, entry => { if (entry.isIntersecting) load(); }));
+					} else {
+						const hover = listeners.add(new RunOnceScheduler(load, 200));
+						listeners.add(addDisposableListener(button, 'pointerenter', () => hover.schedule()));
+						listeners.add(addDisposableListener(button, 'pointerleave', () => hover.cancel()));
+					}
+					return listeners;
+				};
 				let cover: HTMLElement | undefined;
 				const controls = this.layout !== 'compact' ? this.createThumbnailControls(row, actions) : undefined;
 				return {
@@ -353,6 +367,15 @@ class SlideThumbnailList extends Disposable {
 							cover = undefined;
 							button.removeAttribute('aria-description');
 						}
+						if (frame.kind === 'frame' && frame.sourcePage !== undefined) {
+							demand.value ??= watch();
+							preview.setAttribute('viewBox', `0 0 ${frame.width} ${frame.height}`);
+							const position = svg(owner, 'text', { attributes: { x: '50%', y: '50%', 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: 'currentColor', 'font-size': String(frame.height / 4) } });
+							position.textContent = String(index + 1);
+							preview.replaceChildren(position);
+							return;
+						}
+						demand.clear();
 						if (frame === previous) return;
 						images ??= media.getSources(document.model.value, version => document.readMedia(version));
 						preview.setAttribute('viewBox', `0 0 ${frame.width} ${frame.height}`);

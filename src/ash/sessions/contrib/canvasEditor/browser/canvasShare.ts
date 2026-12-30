@@ -10,10 +10,14 @@ import { canvasPreviewScene, type CanvasDocument, type CanvasShape } from '../co
 import { flattenCanvasShapes } from '../common/model/canvasShapes.js';
 import { getCanvasExportActions, getCanvasDocumentOptions, type CanvasShareLayout } from './canvasDocumentOptions.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
-import { decodeCanvasSvg, type CanvasImageSource } from './rendering/canvasMedia.js';
+import { renderCanvasThumbnail, type CanvasImageSource } from './rendering/canvasMedia.js';
 import { exportCanvasSvg } from './rendering/canvasSvgRenderer.js';
 
 export async function createCanvasPreview(document: CanvasWorkingCopy, owner: Document, signal: AbortSignal) {
+	if (document.isPageBased) {
+		const cover = canvasPreviewScene(document.model.value).shapes[0];
+		if (cover?.kind === 'frame' && cover.sourcePage !== undefined && !await document.loadPage(cover.id, () => !signal.aborted)) return undefined;
+	}
 	const snapshot = document.model.value;
 	const sequence = getCanvasDocumentOptions(document.kind)?.sequence;
 	const frames = sequence?.frames(snapshot);
@@ -21,25 +25,15 @@ export async function createCanvasPreview(document: CanvasWorkingCopy, owner: Do
 	if (!scene.shapes.length) return undefined;
 	const images = document.getEmbeddedImageSources(scene);
 	const svg = frames && sequence ? sequence.render(scene.shapes.map(visibleShape), images, false) : exportCanvasSvg(scene, images);
-	const image = owner.createElement('img');
-	image.alt = '';
-	await decodeCanvasSvg(image, svg);
-	signal.throwIfAborted();
-	// Keep only a thumbnail, never the full SVG and embedded media in the cache.
-	const thumbnail = owner.createElement('canvas');
-	const scale = Math.min(640 / image.naturalWidth, 360 / image.naturalHeight);
-	thumbnail.width = Math.max(1, Math.round(image.naturalWidth * scale));
-	thumbnail.height = Math.max(1, Math.round(image.naturalHeight * scale));
-	const context = thumbnail.getContext('2d');
-	if (!context) return undefined;
-	context.drawImage(image, 0, 0, thumbnail.width, thumbnail.height);
+	const src = await renderCanvasThumbnail(owner, svg, signal);
+	if (!src) return undefined;
 	const preview = owner.createElement('img');
 	preview.alt = '';
-	preview.src = thumbnail.toDataURL();
+	preview.src = src;
 	return preview;
 }
 
-export function createCanvasShareSource(document: CanvasWorkingCopy, active: () => boolean = () => true): IShareSource | undefined {
+export function createCanvasShareSource(document: CanvasWorkingCopy, active: () => boolean = () => true, currentPage?: () => string | undefined): IShareSource | undefined {
 	const options = getCanvasDocumentOptions(document.kind);
 	const layout = options?.share;
 	if (!layout) return undefined;
@@ -52,12 +46,13 @@ export function createCanvasShareSource(document: CanvasWorkingCopy, active: () 
 			if (layout === 'presentation') return localize('sessions.share.slides', 'Slides ({0}) · Speaker notes excluded', canvasLinkFrames(document.model.value.shapes).length);
 			return getArtifactTitle(document.kind);
 		},
-		get exportActions() { return getCanvasExportActions(document); },
+		get exportActions() { return getCanvasExportActions(document, currentPage); },
 		createPreview: (owner, signal) => createCanvasPreview(document, owner, signal),
 		isCurrent: () => active() && !document.isDisposed && !document.isBusy && document.model.value.documentId === resource.fragment,
 		canRender: () => layout === 'presentation' ? !!canvasLinkFrames(document.model.value.shapes).length
 			: (options.sequence?.frames(document.model.value) ?? document.model.value.shapes).some(layout === 'board' || layout === 'motion' ? isVisible : isVisibleFrame),
-		render: () => {
+		render: async () => {
+			if (layout === 'presentation') await document.loadAllPages();
 			const snapshot = document.model.value;
 			const sequence = options.sequence;
 			const frames = sequence?.frames(snapshot);
@@ -81,7 +76,7 @@ export function isVisibleFrame(shape: CanvasShape): boolean {
 }
 
 // The editing renderer keeps hidden descendants in the SVG. Exclude them before embedding any media.
-function visibleShape(shape: CanvasShape): CanvasShape {
+export function visibleShape<T extends CanvasShape>(shape: T): T {
 	if (shape.kind !== 'frame' && shape.kind !== 'group') return shape;
 	const children = shape.children.filter(isVisible).map(visibleShape);
 	return { ...shape, children };

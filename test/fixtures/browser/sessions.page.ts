@@ -191,7 +191,7 @@ let chooseImportFile: (content: string | number[] | undefined, extension: 'csv' 
 type DesignTool = DesignSystemOperation | Extract<ArtifactHostOperation, { type: 'createArtifact' | 'readBoundArtifact' | 'editBoundCanvas' }>;
 let designSystemTool: (operation: DesignTool, turnId?: string, useChoice?: boolean) => Promise<unknown>;
 let designSystemReview: AbortController | undefined;
-let chooseExportFile: (extension: 'mp4' | 'gif' | 'png' | 'zip') => Promise<void>;
+let chooseExportFile: (extension: 'pptx' | 'pdf' | 'mp4' | 'gif' | 'png' | 'zip') => Promise<void>;
 let bindChatSheet: (bound: boolean) => Promise<void>;
 let setArtifactSheetCell: (row: number, column: number, value: string) => void;
 registerWorkbenchServiceContribution({

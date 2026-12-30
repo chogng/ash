@@ -1,26 +1,148 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
+import { PptxHandler } from 'pptx-viewer-core';
 import { createZip } from '../../../../../base/common/zip.js';
 import { VSBuffer } from '../../../../../base/common/buffer.js';
-import { office, readOfficePackage } from '../../../../../base/browser/officePackage.js';
-import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } from '../../../canvasEditor/common/model/canvasDocument.js';
-import { PptxImportWorker } from '../../browser/pptxImportWorker.js';
-import { drawGeometry, drawText, slideBounds } from '../../browser/slideDrawing.js';
+import { office, openOfficePackage, readOfficePackage } from '../../../../../base/browser/officePackage.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../canvasEditor/common/model/canvasDocument.js';
+import { presetMotion, type SlideEffect } from '../../common/slideAnimation.js';
+import { PptxWorker } from '../../browser/pptxWorker.js';
+import { drawAnimations, drawGeometry, drawText, emuPerPixel, powerPointAnimations, slideBounds } from '../../browser/slideDrawing.js';
 import { equationPreview } from '../../browser/slideEquation.js';
 
 const bounds = { x: 10, y: 10, width: 320, height: 180, rotation: 0 };
 
-function drawing(xml: string) {
-	const files = {
+function drawingParts(xml: string): Record<string, string> {
+	return {
 		'_rels/.rels': `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="id1" Type="${office}/officeDocument" Target="ppt/presentation.xml"/></Relationships>`,
 		'ppt/presentation.xml': `<p:presentation xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:r="${office}"><p:sldIdLst><p:sldId id="256" r:id="s1"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>`,
 		'ppt/_rels/presentation.xml.rels': `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="s1" Type="${office}/slide" Target="slides/slide1.xml"/></Relationships>`,
 		'ppt/slides/slide1.xml': `<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree>${xml}</p:spTree></p:cSld></p:sld>`,
 	};
-	const archive = createZip(Object.entries(files).map(([path, value]) => ({ path, contents: VSBuffer.fromString(value) })));
-	return new PptxImportWorker().$parse(archive.buffer.buffer as ArrayBuffer);
 }
+
+function drawing(xml: string) {
+	const files = drawingParts(xml);
+	return new PptxWorker({ $readXml: async path => files[path] }).$parse(Object.keys(files));
+}
+
+test('PowerPoint writes native click groups, paths and later exits against the painted layer IDs', async () => {
+	const page = { width: 1280, height: 720 };
+	const animated = (id: string, effect: SlideEffect, step: number, index = 0) => ({
+		...bounds, id, kind: 'rectangle' as const, fill: '#abcdef',
+		motion: presetMotion(bounds, effect, false, { step, index, after: false, delay: 50 + index * 25 }),
+	});
+	const title = animated('title', 'rise', 1);
+	const shapes = [
+		animated('photo', 'grow', 1, 1), animated('mark', 'fade', 0),
+		{
+			...title, motion: {
+				...title.motion, duration: 450, out: {
+					step: 2, index: 0, after: true, delay: 125, duration: 750, effect: 'right' as const, exit: true as const,
+				}
+			}
+		},
+		animated('badge', 'move', 3),
+	];
+	const targets = new Map(shapes.map(({ id }, i) => [id, { start: i, end: i + 1, scale: id === 'badge' ? 0.8 : 1 }]));
+	const worker = new PptxWorker({ $readXml: async () => assert.fail('Export should not read a source deck') });
+	const data = await worker.$export('Sequence', page.width * emuPerPixel, page.height * emuPerPixel, [{
+		background: '#ffffff', layers: shapes.map(({ id }) => ({ kind: 'addText', args: [id, bounds] })),
+		animations: powerPointAnimations(shapes, targets, page),
+	}]);
+	const [slide] = (await new PptxHandler().load(data)).slides;
+	const names = new Map(slide.elements.map(element => [element.id, element.type === 'text' && element.text]));
+	assert.deepEqual(slide.nativeAnimations?.map(a => [names.get(a.targetId!), a.presetClass, a.startMode, a.durationMs, a.delayMs]), [
+		['mark', 'entr', 'withPrevious', 380, 50],
+		['title', 'entr', 'onClick', 450, 50],
+		['photo', 'entr', 'withPrevious', 380, 75],
+		['title', 'exit', 'afterPrevious', 750, 125],
+		['badge', 'path', 'onClick', 1000, 50],
+	]);
+	assert.equal(slide.nativeAnimations?.at(-1)?.motionPath, 'M 0 0 L 0.125 0 E');
+	const tracks = slide.nativeAnimations!;
+	assert.equal(tracks[1].attributeAnimations?.[1].keyframes?.[0].value, '#ppt_y+' + 48 / page.height);
+	assert.equal(tracks[2].attributeAnimations?.[0].keyframes?.[0].value, '0.8*#ppt_w');
+	assert.equal(tracks[3].attributeAnimations?.[0].keyframes?.[1].value, '#ppt_x+' + 72 / page.width);
+	assert.equal(tracks[1].effectFilter?.raw, 'fade');
+	const animate = drawAnimations(slide, page, () => assert.fail('Unexpected unsupported animation'));
+	const restored: CanvasShape[] = [];
+	for (const element of slide.elements) {
+		restored.push({ ...bounds, id: element.id, kind: 'rectangle', fill: '#abcdef' });
+		animate(element.id, restored, restored.length - 1);
+	}
+	assert.deepEqual(restored.map(shape => shape.motion?.cue?.effect), ['grow', 'fade', 'rise', 'move']);
+	assert.equal(restored[2].motion?.out?.effect, 'right');
+	assert.equal(restored[2].motion?.out?.after, true);
+	assert.equal(restored[3].motion?.keyframes.at(-1)?.x, bounds.x + 160);
+});
+
+test('expanded groups share a trigger, scroll only moves the content and a reversed cue suppresses its later exit', () => {
+	const group = presetMotion(bounds, 'pop', true, { step: 1, index: 0, delay: 0, after: false });
+	const shapes: CanvasShape[] = [
+		{
+			...bounds, id: 'group', kind: 'group', contentWidth: 320, contentHeight: 180, fill: '#ffffff', children: [], motion: {
+				...group, out: { effect: 'fade', exit: true, step: 2, index: 0, after: false, delay: 0, duration: 380 },
+			}
+		},
+		{ ...bounds, id: 'scroll', kind: 'frame', clip: true, fill: '#ffffff', children: [], motion: presetMotion(bounds, 'scroll', false, { step: 3, index: 0, after: true, delay: 0 }) },
+	];
+	const animations = powerPointAnimations(shapes, new Map([
+		['group', { start: 3, end: 5, scale: 1 }],
+		['scroll', { start: 0, end: 3, scale: 0.5, scroll: { layer: 1, distance: 360 } }],
+	]), { width: 1280, height: 720 });
+	assert.deepEqual(animations.map(a => [a.layer, a.trigger, a.exit ?? a.motionPath]), [
+		[3, 'onClick', 'bounceOut'], [4, 'withPrevious', 'bounceOut'], [1, 'afterPrevious', 'M 0 0 L 0 -0.25 E'],
+	]);
+});
+
+test('reading a slide reads only its requested XML parts, once each', async () => {
+	const files = drawingParts('');
+	files['ppt/presentation.xml'] = files['ppt/presentation.xml'].replace('</p:sldIdLst>', '<p:sldId id="257" r:id="s2"/></p:sldIdLst>');
+	files['ppt/_rels/presentation.xml.rels'] = files['ppt/_rels/presentation.xml.rels'].replace('</Relationships>',
+		`<Relationship Id="s2" Type="${office}/slide" Target="slides/slide2.xml"/></Relationships>`);
+	files['ppt/slides/slide2.xml'] = files['ppt/slides/slide1.xml'];
+	files['unused.xml'] = 'unreferenced';
+	const reads: string[] = [];
+	const worker = new PptxWorker({ $readXml: async path => { reads.push(path); return files[path]; } });
+	const preview = await worker.$parse(Object.keys(files), [0]);
+	assert.deepEqual(preview.slides.map(slide => slide.id), ['ppt/slides/slide1.xml']);
+	assert.ok(reads.includes('ppt/slides/slide1.xml'));
+	assert.ok(!reads.includes('ppt/slides/slide2.xml'));
+	assert.ok(!reads.includes('unused.xml'));
+	assert.equal(reads.length, new Set(reads).size);
+	reads.length = 0;
+	const second = await worker.$parse(Object.keys(files), [1]);
+	assert.deepEqual(second.slides.map(slide => slide.id), ['ppt/slides/slide2.xml']);
+	assert.ok(!reads.includes('ppt/slides/slide1.xml'));
+});
+
+test('the XML host strips external relationships and refuses markup declarations and binary parts', async () => {
+	const dom = new JSDOM();
+	const files = drawingParts('');
+	files['ppt/slides/_rels/slide1.xml.rels'] = `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+		<Relationship Id="internal" Type="${office}/image" Target="../media/photo.png"/>
+		<Relationship Id="remote" Type="${office}/image" TargetMode="External" Target="https://example.invalid/remote.png"/>
+	</Relationships>`;
+	files['ppt/media/photo.png'] = 'image';
+	files['ppt/embeddings/ignored.xml'] = 'object';
+	files['unused.xml'] = '<!DOCTYPE item><item/>';
+	const archive = createZip(Object.entries(files).map(([path, text]) => ({ path, contents: VSBuffer.fromString(text) })));
+	try {
+		const owner = dom.window.document;
+		const source = await openOfficePackage(archive.buffer, new AbortController().signal, () => { throw new Error('invalid package'); }, { discardEmbeddings: true });
+		assert.equal((await source.readMain(owner)).document.documentElement.localName, 'presentation');
+		const rels = await source.readXml('ppt/slides/_rels/slide1.xml.rels', owner);
+		assert.match(rels, /internal/);
+		assert.doesNotMatch(rels, /remote/);
+		for (const path of ['ppt/media/photo.png', 'ppt/embeddings/ignored.xml', 'unknown.xml']) {
+			assert.ok(!source.xmlPaths.includes(path));
+			await assert.rejects(source.readXml(path, owner), /invalid package/);
+		}
+		await assert.rejects(source.readXml('unused.xml', owner), /invalid package/);
+	} finally { dom.window.close(); }
+});
 
 test('DrawingML retains leading paragraphs, no-wrap labels, inherited colors and mixed run styles', async () => {
 	const deck = await drawing(`<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/></p:nvSpPr>

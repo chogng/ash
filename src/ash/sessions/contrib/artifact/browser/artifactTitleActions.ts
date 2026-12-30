@@ -33,7 +33,7 @@ export interface ArtifactTitleTarget {
 	readonly identity?: ArtifactIdentity;
 	readonly shareResource?: URI;
 	readonly exportActions?: readonly IAction[];
-	readonly getCodeAttachment?: () => { readonly name: string; readonly content: string; };
+	readonly getCodeAttachment?: () => { readonly name: string; readonly content: string; } | Promise<{ readonly name: string; readonly content: string; }>;
 	readonly showVersions?: () => Promise<void>;
 	readonly popOut?: () => Promise<void>;
 	readonly documentActions?: readonly IAction[];
@@ -81,7 +81,7 @@ export class ArtifactTitleActions {
 			openActions.push({
 				id: handoffArtifactToCodeCommand, label: localize('sessions.artifacts.handoffToCode', 'Handoff to Ash Code'), tooltip: '',
 				icon: Lxicon.code, enabled: true,
-				run: () => this.commands.executeCommand(handoffArtifactToCodeCommand, getCodeAttachment()),
+				run: async () => this.commands.executeCommand(handoffArtifactToCodeCommand, await getCodeAttachment()),
 			});
 		}
 		if (popOut) {

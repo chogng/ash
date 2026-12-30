@@ -1,4 +1,5 @@
 import { IndexedDB } from '../../../../base/browser/indexedDB.js';
+import { VSBuffer } from '../../../../base/common/buffer.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { basename } from '../../../../base/common/resources.js';
@@ -269,14 +270,15 @@ export class AssetLibraryService extends Disposable implements IAssetLibraryServ
 	}
 }
 
-export async function readAssetImage(blob: Blob): Promise<SavedImage | undefined> {
+export async function readAssetImage(source: Blob | Uint8Array): Promise<SavedImage | undefined> {
 	// Inspect the bytes rather than trusting a file extension or a pasted MIME label.
-	const bytes = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+	const bytes = ArrayBuffer.isView(source) ? source.subarray(0, 12) : new Uint8Array(await source.slice(0, 12).arrayBuffer());
 	const signature = String.fromCharCode(...bytes);
 	const mediaType = signature.startsWith('\x89PNG\r\n\x1a\n') ? 'image/png'
 		: signature.startsWith('\xff\xd8\xff') ? 'image/jpeg'
 			: signature.startsWith('RIFF') && signature.endsWith('WEBP') ? 'image/webp' : undefined;
 	if (!mediaType) return undefined;
+	const blob = ArrayBuffer.isView(source) ? new Blob([VSBuffer.wrap(source).buffer], { type: mediaType }) : source;
 	const bitmap = await createImageBitmap(blob).catch(() => undefined);
 	if (!bitmap) throw new Error(localize('sessions.assets.invalidImage', 'Choose a valid PNG, JPEG or WebP image.'));
 	const { width, height } = bitmap;

@@ -57,7 +57,8 @@ export class SlidesWorkspace extends CanvasWorkspace {
 		this.slidesView = this._register(new SlidesView(this.editor, pages, contextKeys, instantiation.get(IStorageService), {
 			menus, add: () => this.addSlide(), getActions: id => this.thumbnailActions(id),
 			canDrag: () => tools.enabled,
-			drop: (id, target, side, copy) => {
+			drop: async (id, target, side, copy) => {
+				if (copy && !await this.document.loadPage(id)) return;
 				if (!tools.enabled) return;
 				tools.context.finishEditing();
 				const placed = tools.context.commands.placeFrame(id, target, side, copy);
@@ -106,7 +107,8 @@ export class SlidesWorkspace extends CanvasWorkspace {
 		if (index < 0) return [];
 		const edit = (name: string, label: string, enabled: boolean, run: () => void): IAction => ({
 			id: 'sessions.artifacts.slides.' + name, label, tooltip: '', enabled: enabled && tools.enabled,
-			run: () => {
+			run: async () => {
+				if ((name === 'duplicate' || name === 'setCover') && !await this.document.loadPage(id)) return;
 				if (!tools.enabled || !pages.frames.some(frame => frame.id === id)) return;
 				tools.context.finishEditing();
 				run();

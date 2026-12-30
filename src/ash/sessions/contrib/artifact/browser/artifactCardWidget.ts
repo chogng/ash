@@ -1,10 +1,7 @@
 import { h } from '../../../../base/browser/dom.js';
-import { observeIntersection } from '../../../../base/browser/observer.js';
 import { structuralEquals } from '../../../../base/common/equals.js';
-import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
-import { autorunWithStore } from '../../../../base/common/observable.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { LibraryItem } from '../../library/browser/libraryWidgets.js';
+import { type LibraryCoverContent, type LibraryCoverObserver, LibraryCoverPreview, LibraryItem } from '../../library/browser/libraryWidgets.js';
 import { appendArtifactIcon } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { ArtifactCardActions } from './artifactCardActions.js';
@@ -13,19 +10,14 @@ import { artifactDate } from './artifactCatalogFilter.js';
 import { folderSearchViewItem } from './artifactFolders.js';
 import './artifactCardWidget.css';
 
-interface CardPreview {
-	readonly content: Element;
-	readonly version: string | number | undefined;
-}
-
 export interface ArtifactCardWidgetOptions {
 	readonly onOpen: () => void;
 	readonly actions?: ArtifactCardActions;
 	readonly showFolder?: boolean;
 	readonly catalog?: Pick<ArtifactCatalog, 'getPreview'>;
 	/** A grid can share one observer and keep the mounted preview across reordering. */
-	readonly observe?: (cover: Element, onVisibility: (visible: boolean) => void) => IDisposable;
-	readonly preview?: CardPreview;
+	readonly observe?: LibraryCoverObserver['observe'];
+	readonly preview?: LibraryCoverContent;
 }
 
 export class ArtifactCardWidget extends LibraryItem {
@@ -98,55 +90,16 @@ export class ArtifactCardWidget extends LibraryItem {
 		if (this.date.title !== formatted.title) this.date.title = formatted.title;
 	}
 
-	get preview(): CardPreview | undefined { return this.coverPreview?.preview; }
+	get preview(): LibraryCoverContent | undefined { return this.coverPreview?.preview; }
 }
 
-/** Cards and folder thumbnails share cancellation, caching and visibility tracking. */
-export class ArtifactCardPreview extends Disposable {
-	private displayedPreview?: CardPreview;
-
-	get preview(): CardPreview | undefined { return this.displayedPreview; }
-
+export class ArtifactCardPreview extends LibraryCoverPreview {
 	constructor(
 		cover: HTMLElement,
-		private readonly card: ArtifactCard,
+		card: ArtifactCard,
 		{ catalog, observe, preview }: Pick<ArtifactCardWidgetOptions, 'catalog' | 'observe' | 'preview'>,
 	) {
-		super();
-		if (preview) {
-			this.displayedPreview = preview;
-			cover.append(preview.content);
-		}
-		const subscription = this._register(new MutableDisposable());
-		const onVisibility = (visible: boolean) => {
-			if (this.isDisposed) return;
-			if (!visible) {
-				subscription.clear();
-				this.displayedPreview = undefined;
-				cover.replaceChildren();
-				return;
-			}
-			subscription.value = autorunWithStore((reader, store) => {
-				const version = this.card.previewVersion?.read(reader);
-				if (this.displayedPreview && this.displayedPreview.version === version) return;
-				const controller = new AbortController();
-				store.add(toDisposable(() => controller.abort()));
-				void this.loadPreview(catalog, cover, version, controller.signal);
-			});
-		};
-		this._register(observe ? observe(cover, onVisibility) : observeIntersection(cover, entry => onVisibility(entry.isIntersecting)));
-	}
-
-	private async loadPreview(catalog: ArtifactCardWidgetOptions['catalog'], cover: HTMLElement, version: CardPreview['version'], signal: AbortSignal): Promise<void> {
-		try {
-			const content = await (catalog ? catalog.getPreview(this.card, cover.ownerDocument, signal)
-				: this.card.createPreview?.(cover.ownerDocument, signal));
-			if (signal.aborted) return;
-			this.displayedPreview = content ? { content, version } : undefined;
-			if (content) cover.replaceChildren(content);
-			else cover.replaceChildren();
-		} catch {
-			// A missing or unsupported preview must not prevent opening the artifact.
-		}
+		super(cover, (owner, signal) => catalog ? catalog.getPreview(card, owner, signal) : card.createPreview?.(owner, signal),
+			{ observe, preview, previewVersion: card.previewVersion });
 	}
 }

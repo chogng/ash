@@ -1,14 +1,25 @@
 import type { IAction } from '../../../../base/common/actions.js';
+import type { IDisposable } from '../../../../base/common/lifecycle.js';
+import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { Constructor } from '../../../../platform/instantiation/common/descriptors.js';
 import type { CanvasWorkspace } from './canvasWorkspace.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { localize, type ILocalizedString } from '../../../../nls.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import type { CanvasKind, CanvasEditorMode } from '../common/canvasKinds.js';
-import type { CanvasDocument, CanvasShape } from '../common/model/canvasDocument.js';
+import type { CanvasAsset, CanvasDocument, CanvasShape } from '../common/model/canvasDocument.js';
+import { canvasLinkFrames } from '../common/model/canvasPageLinks.js';
 import type { CanvasImageSource } from './rendering/canvasMedia.js';
 
 export type CanvasShareLayout = 'pages' | 'presentation' | 'board' | 'motion';
+
+export interface CanvasPageReader extends IDisposable {
+	read(indices: readonly number[], signal: AbortSignal): Promise<{
+		frames: readonly CanvasShape[];
+		assets: readonly CanvasAsset[];
+		media: ReadonlyMap<string, Uint8Array>;
+	}>;
+}
 
 export interface CanvasWorkspaceDescriptor {
 	readonly ctor: Constructor<CanvasWorkspace>;
@@ -16,11 +27,20 @@ export interface CanvasWorkspaceDescriptor {
 	readonly detail?: (document: CanvasWorkingCopy) => string;
 }
 
+export interface CanvasPageExportFormat {
+	readonly id: string;
+	readonly extension: string;
+	readonly title: ILocalizedString;
+	run(document: CanvasWorkingCopy, pageId?: string): Promise<void>;
+}
+
 export interface CanvasDocumentOptions {
 	/** Omitted when this kind uses the workspace of another mode, as Motion does with Design. */
 	readonly workspace?: CanvasWorkspaceDescriptor;
 	/** A page workspace owns its tools and edits one frame at a time. */
 	readonly pageView?: {
+		readonly exportFormats: readonly CanvasPageExportFormat[];
+		createPageReader?(services: IInstantiationService, id: string): Promise<CanvasPageReader>;
 		readonly textPresets: readonly { readonly label: string; readonly fontSize: number; readonly fontWeight: number; }[];
 		backgroundLabels(): { color: string; value: string; opacity: string; };
 		propertiesHelp(): string;
@@ -37,11 +57,7 @@ export interface CanvasDocumentOptions {
 	readonly packageRequiredMessage?: ILocalizedString;
 	readonly untitled?: ILocalizedString;
 	readonly initialMode?: CanvasEditorMode;
-	readonly copy?: {
-		readonly title: ILocalizedString;
-		readonly filename: string;
-		message(name: string): string;
-	};
+	readonly copyFilename?: string;
 	readonly share?: CanvasShareLayout;
 	/** A sequence can project a film or cover without exposing the surrounding board. */
 	readonly sequence?: {
@@ -81,7 +97,13 @@ export function offersCanvasCopy(document: CanvasWorkingCopy): boolean {
 }
 
 /** Exports belong to the selected document, even when no editor is open. */
-export function getCanvasExportActions(document: CanvasWorkingCopy): readonly IAction[] {
+export function getCanvasExportActions(document: CanvasWorkingCopy, currentPage?: () => string | undefined): readonly IAction[] {
+	const formats = document.pageViewOptions?.exportFormats;
+	if (formats) return formats.map(format => ({
+		id: format.id, label: format.title.value, tooltip: '',
+		get enabled() { return !document.isBusy && !document.isDisposed && canvasLinkFrames(document.model.value.shapes).length > 0; },
+		run: () => format.run(document, currentPage?.()),
+	}));
 	const defaults: IAction[] = [];
 	if (offersCanvasCopy(document)) defaults.push({
 		id: 'sessions.artifacts.canvas.exportCopy', label: document.copyTitle.value, tooltip: '',

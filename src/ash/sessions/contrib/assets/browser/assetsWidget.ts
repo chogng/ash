@@ -5,9 +5,11 @@ import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { Checkbox } from '../../../../base/browser/ui/toggle/toggle.js';
 import type { IAction } from '../../../../base/common/actions.js';
+import { TaskQueue } from '../../../../base/common/async.js';
 import { Iterable } from '../../../../base/common/iterator.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
+import { LRUCache } from '../../../../base/common/map.js';
 import { localize } from '../../../../nls.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
@@ -19,11 +21,11 @@ import { resourceFileName, saveResourceAs } from '../../../../workbench/browser/
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
 import type { ILibrarySectionHost, ILibrarySectionWidget } from '../../library/browser/library.js';
-import { createLibraryMenuButton, createLibraryMessage, emptyFolderLabel, LibraryItem, type LibraryItemOptions, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
+import { createLibraryMenuButton, createLibraryMessage, emptyFolderLabel, LibraryCoverObserver, LibraryCoverPreview, LibraryItem, type LibraryItemOptions, LibraryToolbar } from '../../library/browser/libraryWidgets.js';
 import { AssetFolderToolbar } from './assetFolderToolbar.js';
-import { assetIcon, hasAssetViewer, openLibraryAsset } from './assetEditor.js';
+import { assetFilePreview, assetIcon, hasAssetViewer, openLibraryAsset, removeLibraryAsset } from './assetEditor.js';
 import { renderAssetForm } from './assetForm.js';
-import { IAssetLibraryService, matchesAssetQuery, type ArtifactAsset, type AssetFolder, type SavedAsset } from './assetLibraryService.js';
+import { IAssetLibraryService, matchesAssetQuery, type AssetFolder, type SavedAsset } from './assetLibraryService.js';
 import { bindAssetActions } from './assetsActions.js';
 import { assetFilterId, createAssetFilterActions, type AssetFilter } from './assetsViewActions.js';
 import './media/assetsWidget.css';
@@ -35,6 +37,9 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 
 	private readonly tiles = this._register(new DisposableStore());
 	private readonly cards = new Map<string, LibraryItem>();
+	private readonly covers: LibraryCoverObserver;
+	private readonly previewQueue = new TaskQueue();
+	private readonly filePreviews = new LRUCache<string, string>(32);
 	private readonly editing = this._register(new DisposableStore());
 	private returnToAsset: string | undefined;
 	private opening?: AbortController;
@@ -84,6 +89,11 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 
 		this.grid = createItems();
 		this.grid.classList.add('ash-asset-grid');
+		this.covers = this._register(new LibraryCoverObserver(this.grid));
+		this._register(toDisposable(() => {
+			this.previewQueue.clearPending();
+			this.filePreviews.clear();
+		}));
 		let updated = Promise.resolve();
 		this.folderTools = this._register(instantiation.createInstance(AssetFolderToolbar, content, () => updated, () => this.search.focus()));
 		this._register(this.folderTools.onDidChangeSelecting(selecting => {
@@ -245,11 +255,38 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 		if (!this.isDisposed) this.resetFilters();
 	}
 
-	private createPreview(asset: ArtifactAsset): HTMLElement {
-		if (asset.kind === 'text') return h(this.results.ownerDocument, 'span', { className: 'ash-asset-preview' }, asset.text);
+	private renderPreview(asset: SavedAsset, item: LibraryItem, slot?: HTMLElement): void {
+		const doc = this.results.ownerDocument;
+		if (asset.kind === 'file') {
+			const preview = assetFilePreview(asset);
+			if (!preview) return;
+			const cover = slot ?? item.createCover(preview.layout);
+			this.tiles.add(new LibraryCoverPreview(cover, async (owner, signal) => {
+				// The original file is immutable. Reuse its cover across filters, renames and folders.
+				const src = this.filePreviews.get(asset.id) ?? await this.previewQueue.scheduleSkipIfCleared(async () => {
+					if (signal.aborted) return undefined;
+					const cached = this.filePreviews.get(asset.id);
+					if (cached) return cached;
+					const url = await preview.render(this.instantiation, asset, owner, signal);
+					if (url && !signal.aborted) this.filePreviews.set(asset.id, url);
+					return url;
+				});
+				if (!src || signal.aborted) return undefined;
+				const image = h(owner, 'img', { properties: { alt: '', draggable: false, src } });
+				if (preview.layout === 'page') image.classList.add('ash-asset-page');
+				await image.decode();
+				return image;
+			}, { observe: this.covers.observe }));
+			return;
+		}
+		const cover = slot ?? item.createCover(asset.kind === 'image' ? 'frame' : 'page');
+		if (asset.kind === 'text') {
+			cover.append(h(doc, 'span', { className: 'ash-asset-preview' }, asset.text));
+			return;
+		}
 		const { url, registration } = createObjectUrl(getWindow(this.results), asset.blob);
 		this.tiles.add(registration);
-		return h(this.results.ownerDocument, 'img', { properties: { loading: 'lazy', alt: '', draggable: false, src: url.href } });
+		cover.append(h(doc, 'img', { properties: { loading: 'lazy', alt: '', draggable: false, src: url.href } }));
 	}
 
 	public focus(): void {
@@ -360,7 +397,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 		const members = Iterable.filter(assets, asset => folder.assetIds.has(asset.id));
 		item.createFolderCover(members, ({ fallback, preview }, member) => {
 			appendIcon(assetIcon(member), fallback);
-			if (member.kind !== 'file') preview.append(this.createPreview(member));
+			this.renderPreview(member, item, preview);
 		});
 	}
 
@@ -411,10 +448,7 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 		element.classList.add('ash-asset-card', asset.kind);
 		element.dataset.assetId = asset.id;
 		button.classList.add('ash-asset-open');
-		if (asset.kind !== 'file') {
-			const cover = card.createCover(asset.kind === 'image' ? 'frame' : 'page');
-			cover.append(this.createPreview(asset));
-		}
+		this.renderPreview(asset, card);
 		if (this.folderTools.folders.length) {
 			button.draggable = true;
 			this.tiles.add(addDisposableListener(button, 'dragstart', event => {
@@ -433,6 +467,9 @@ export class AssetsWidget extends Disposable implements ILibrarySectionWidget {
 			detail: asset.kind === 'file' ? undefined : localize('sessions.assets.removeDetail', 'Copies already inserted in artifacts will stay in place.'),
 			primaryButton: localize('sessions.assets.removeAction', 'Remove'), destructive: true,
 		});
-		if (result.confirmed) await this.library.remove(asset.id);
+		if (result.confirmed) {
+			try { await removeLibraryAsset(this.instantiation, asset); }
+			catch (error) { this.notifications.error(String(error)); }
+		}
 	}
 }

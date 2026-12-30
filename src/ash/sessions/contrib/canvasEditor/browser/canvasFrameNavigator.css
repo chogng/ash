@@ -1,3 +1,6 @@
+.ash-artifacts-page-progress {
+	z-index: 2;
+}
 .ash-artifacts-frame-preview {
 	position: absolute;
 	inset: 0;
