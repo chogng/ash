@@ -3,7 +3,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import type { CanvasShape, CanvasPathNode, CanvasMotion, CanvasMotionCue, CanvasTransitionEffect } from '../../canvasEditor/common/model/canvasDocument.js';
 import type { CanvasEffect } from '../../canvasEditor/common/model/canvasEffects.js';
 import type { CanvasPaint } from '../../canvasEditor/common/model/canvasPaint.js';
-import { pathNode, roundedRectangle } from '../../canvasEditor/common/model/canvasShapes.js';
+import { canvasGroupChildGeometry, mapCanvasShapes, pathNode, roundedRectangle } from '../../canvasEditor/common/model/canvasShapes.js';
 import type { CanvasTextRun, CanvasTextStyle } from '../../canvasEditor/common/model/canvasText.js';
 import { motionCue, presetMotion, slideSteps, type AnimatedShape } from '../common/slideAnimation.js';
 import type { PptxAnimation } from './pptxWorker.js';
@@ -12,6 +12,27 @@ import { slideCurves } from './slideTiming.js';
 export const emuPerPixel = 9525;
 export type SlideBounds = Pick<CanvasShape, 'x' | 'y' | 'width' | 'height' | 'rotation'>;
 type Drawing = Extract<PptxElement, { type: 'text' | 'shape' | 'connector'; }>;
+
+/** Bake group rotation into child geometry so a nested scroll can retain its own animation layers. */
+export function powerPointScrollGroups(shapes: readonly CanvasShape[]): readonly CanvasShape[] {
+	const groups = new Set<string>();
+	function mark(shape: CanvasShape): boolean {
+		if (shape.kind !== 'group') return shape.motion?.cue?.effect === 'scroll';
+		for (const child of shape.children) {
+			if (mark(child)) groups.add(shape.id);
+		}
+		return groups.has(shape.id);
+	}
+	shapes.forEach(mark);
+	if (!groups.size) return shapes;
+	return mapCanvasShapes(shapes, shape => {
+		if (shape.kind !== 'group' || !groups.has(shape.id)) return;
+		if (!shape.rotation) return shape;
+		// The layer writer already applies the group scale and translation.
+		const local = { ...shape, x: 0, y: 0, width: shape.contentWidth, height: shape.contentHeight };
+		return { ...shape, rotation: 0, children: shape.children.map(child => canvasGroupChildGeometry(local, child)) };
+	});
+}
 
 /** A group may expand into several editable objects, all sharing the same cue. */
 export interface SlideAnimationTarget {

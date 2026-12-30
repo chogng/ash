@@ -8,7 +8,7 @@ import { office, openOfficePackage, readOfficePackage } from '../../../../../bas
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../canvasEditor/common/model/canvasDocument.js';
 import { presetMotion, type SlideEffect } from '../../common/slideAnimation.js';
 import { PptxWorker } from '../../browser/pptxWorker.js';
-import { drawAnimations, drawGeometry, drawText, emuPerPixel, powerPointAnimations, slideBounds } from '../../browser/slideDrawing.js';
+import { drawAnimations, drawGeometry, drawText, emuPerPixel, powerPointAnimations, powerPointScrollGroups, slideBounds } from '../../browser/slideDrawing.js';
 import { equationPreview } from '../../browser/slideEquation.js';
 
 const bounds = { x: 10, y: 10, width: 320, height: 180, rotation: 0 };
@@ -146,6 +146,31 @@ test('PowerPoint preserves path offsets and scrolls along the rotated local axis
 		assert.ok(Math.abs(end.x - bounds.x - dx) < .001, 'Horizontal displacement at ' + rotation);
 		assert.ok(Math.abs(end.y - bounds.y - dy) < .001, 'Vertical displacement at ' + rotation);
 	}
+});
+
+test('nested scrolls rotate around each group center and apply the combined scale once', () => {
+	const viewport = { x: 10, y: 20, width: 80, height: 60, rotation: 0 };
+	const scroll: CanvasShape = {
+		...viewport, id: 'viewport', kind: 'frame', clip: true, fill: '#ffffff', children: [],
+		motion: presetMotion(viewport, 'scroll', false, { step: 1, index: 0, after: false, delay: 0 }),
+	};
+	const group = { kind: 'group' as const, rotation: 90, contentWidth: 200, contentHeight: 200, fill: '#ffffff' };
+	const inner: CanvasShape = { ...group, id: 'inner', x: 40, y: 60, width: 80, height: 80, children: [scroll] };
+	const outer: CanvasShape = { ...group, id: 'outer', x: 100, y: 50, width: 400, height: 400, children: [inner] };
+	const [parent] = powerPointScrollGroups([outer]);
+	assert.ok(parent.kind === 'group');
+	const child = parent.children[0];
+	assert.ok(child.kind === 'group');
+	assert.deepEqual([parent.rotation, child.rotation, child.x, child.y], [0, 0, 60, 40]);
+	const frame = child.children[0];
+	assert.deepEqual([frame.rotation, frame.x, frame.y], [180, 110, 120]);
+	const scale = parent.width / parent.contentWidth * child.width / child.contentWidth;
+	const [animation] = powerPointAnimations([parent], new Map([
+		[frame.id, { start: 0, end: 3, scale, scroll: { layer: 1, distance: 100 } }],
+	]), { width: 1280, height: 720 });
+	assert.equal(animation.layer, 1);
+	assert.equal(Number(animation.motionPath!.split(' ')[5]) * 720, 80);
+	assert.equal(outer.rotation, 90);
 });
 
 test('expanded groups share a trigger, scroll only moves the content and a reversed cue suppresses its later exit', () => {

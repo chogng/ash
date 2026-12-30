@@ -33,7 +33,7 @@ import { canvasEndpointContours } from '../../canvasEditor/common/model/canvasVe
 import { scrollDistance } from '../common/slideAnimation.js';
 import type { PptxHost, PptxPage, PptxWorker } from './pptxWorker.js';
 import { equationPreview } from './slideEquation.js';
-import { drawAnimations, drawGeometry, drawText, emuPerPixel, gradient, powerPointAnimations, slideBounds, slideColor, type SlideAnimationTarget, type SlideBounds } from './slideDrawing.js';
+import { drawAnimations, drawGeometry, drawText, emuPerPixel, gradient, powerPointAnimations, powerPointScrollGroups, slideBounds, slideColor, type SlideAnimationTarget, type SlideBounds } from './slideDrawing.js';
 
 // Bound the entries actually read from PPTX. The legacy converter still needs the entire PPT.
 const maxPresentationBytes = 128 * 1024 * 1024;
@@ -383,6 +383,7 @@ function powerPointText(style: CanvasTextStyle, scale: number) {
 
 /** PowerPoint has one page size per file. Fit each page inside the first without stretching its layers. */
 async function powerPointPage(copy: CanvasWorkingCopy, snapshot: CanvasDocument, slides: readonly SlideFrame[], frame: SlideFrame, signal: AbortSignal): Promise<PptxPage> {
+	frame = { ...frame, children: powerPointScrollGroups(frame.children) };
 	const images = copy.getEmbeddedImageSources({ ...snapshot, shapes: [frame] });
 	const ratio = Math.min(slides[0].width / frame.width, slides[0].height / frame.height);
 	const left = (slides[0].width - frame.width * ratio) / 2, top = (slides[0].height - frame.height * ratio) / 2;

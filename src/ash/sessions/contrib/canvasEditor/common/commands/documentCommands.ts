@@ -9,7 +9,7 @@ import { generateUuid } from '../../../../../base/common/uuid.js';
 import { canvasBounds, type CanvasFrame, toCanvasLocal, type CanvasPoint } from '../canvasGeometry.js';
 import { withManualCanvasSize } from '../model/layout.js';
 import { translateCanvasMotion, type CanvasAsset, type CanvasAutoLayout, type CanvasShape, type CanvasShapeGeometry } from '../model/canvasDocument.js';
-import { flattenCanvasShapes, mapCanvasShapes } from '../model/canvasShapes.js';
+import { canvasGroupChildGeometry, flattenCanvasShapes, mapCanvasShapes } from '../model/canvasShapes.js';
 import type { CanvasModel } from '../model/canvasModel.js';
 import { ResourceCommands } from './resourceCommands.js';
 import { ComponentCommands } from './componentCommands.js';
@@ -434,32 +434,8 @@ export class DocumentCommands {
 		if (group?.kind !== 'group' || group.locked || group.motion || this.components.isInstanceChild(id)) { return []; }
 		// Uniform group scaling keeps children representable without shear after ungrouping.
 		const scale = group.width / group.contentWidth;
-		const radians = group.rotation * Math.PI / 180;
 		const children = group.children.map((child): CanvasShape => {
-			const dx = (child.x + child.width / 2) * scale - group.width / 2;
-			const dy = (child.y + child.height / 2) * scale - group.height / 2;
-			const geometry = {
-				...child,
-				x: group.x + group.width / 2 + dx * Math.cos(radians) - dy * Math.sin(radians) - child.width * scale / 2,
-				y: group.y + group.height / 2 + dx * Math.sin(radians) + dy * Math.cos(radians) - child.height * scale / 2,
-				width: child.width * scale,
-				height: child.height * scale,
-				rotation: child.rotation + group.rotation,
-			};
-			if (child.motion) {
-				geometry.motion = {
-					...child.motion, keyframes: child.motion.keyframes.map(frame => {
-						const dx = (frame.x + child.width / 2) * scale - group.width / 2;
-						const dy = (frame.y + child.height / 2) * scale - group.height / 2;
-						return {
-							...frame,
-							x: group.x + group.width / 2 + dx * Math.cos(radians) - dy * Math.sin(radians) - child.width * scale / 2,
-							y: group.y + group.height / 2 + dx * Math.sin(radians) + dy * Math.cos(radians) - child.height * scale / 2,
-							rotation: frame.rotation + group.rotation,
-						};
-					})
-				};
-			}
+			const geometry = canvasGroupChildGeometry(group, child);
 			if (geometry.kind === 'text') { return scaleCanvasText(geometry, scale); }
 			if (geometry.kind === 'path') { return { ...geometry, strokeWidth: geometry.strokeWidth * scale }; }
 			if (geometry.kind === 'frame') { return { ...geometry, children: geometry.children.map(item => scaleObject(item, scale)) }; }

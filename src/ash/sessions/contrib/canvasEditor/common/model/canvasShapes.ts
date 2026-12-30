@@ -11,6 +11,26 @@ export function flattenCanvasShapes(shapes: readonly CanvasShape[]): readonly Ca
 	return shapes.flatMap(shape => [shape, ...(shape.kind === 'group' || shape.kind === 'frame' ? flattenCanvasShapes(shape.children) : [])]);
 }
 
+/** Place a child and its motion in the parent coordinate space of a uniformly scaled group. */
+export function canvasGroupChildGeometry(group: Extract<CanvasShape, { kind: 'group'; }>, child: CanvasShape): CanvasShape {
+	const scale = group.width / group.contentWidth;
+	const radians = group.rotation * Math.PI / 180;
+	const width = child.width * scale, height = child.height * scale;
+	const place = (point: Pick<CanvasShape, 'x' | 'y' | 'rotation'>) => {
+		const dx = (point.x + child.width / 2) * scale - group.width / 2;
+		const dy = (point.y + child.height / 2) * scale - group.height / 2;
+		return {
+			x: group.x + group.width / 2 + dx * Math.cos(radians) - dy * Math.sin(radians) - width / 2,
+			y: group.y + group.height / 2 + dx * Math.sin(radians) + dy * Math.cos(radians) - height / 2,
+			rotation: point.rotation + group.rotation,
+		};
+	};
+	return {
+		...child, ...place(child), width, height,
+		...(child.motion && { motion: { ...child.motion, keyframes: child.motion.keyframes.map(frame => ({ ...frame, ...place(frame) })) } }),
+	};
+}
+
 /** Apply an immutable edit in tree order. Returning undefined leaves the whole subtree untouched. */
 export function mapCanvasShapes(shapes: readonly CanvasShape[], edit: (shape: CanvasShape) => CanvasShape | undefined): readonly CanvasShape[] {
 	let result: CanvasShape[] | undefined;
