@@ -315,13 +315,13 @@ guardian-context = { package = "ash-guardian-context", path = "crates/guardian-c
 mermaid = { package = "ash-mermaid", path = "crates/mermaid" }
 mermaid-svg = "=0.7.0"
 async-trait = "0.1.92"
-livekit-net = { version = "=0.1.3", default-features = false }
-livekit-signaling = { version = "=0.1.2", default-features = false }
-livekit-protocol = { version = "=0.7.13", default-features = false }
-livekit-sdk-api = { package = "livekit-api", version = "=0.7.1", default-features = false }
-webrtc = "=0.21.1"
-rtc = "=0.21.1"
-opus-rs = "=0.1.34"
+livekit-net = { version = "=0.2.1", default-features = false }
+livekit-signaling = { version = "=0.4.3", default-features = false }
+livekit-protocol = { version = "=0.13.0", default-features = false }
+livekit-sdk-api = { package = "livekit-api", version = "=0.12.3", default-features = false }
+webrtc = "=0.21.5"
+rtc = "=0.21.5"
+opus-rs = "=0.1.42"
 oxideav-vp8 = { version = "=0.2.7", default-features = false }
 rand = "0.9"
 blake3 = "1.8.7"

@@ -175,16 +175,14 @@ impl RtcTransport {
                         )
                         .await
                     }
-                    SignalEvent::Close(_) => {
-                        let _ = events_tx.send(RtcEvent::Closed).await;
-                        break;
-                    }
+                    SignalEvent::Close(_) => break,
                 };
                 if result.is_err() {
-                    let _ = events_tx.send(RtcEvent::Closed).await;
                     break;
                 }
             }
+            // Peer callbacks retain senders even if the signaling stream ends.
+            let _ = events_tx.send(RtcEvent::Closed).await;
         });
         let (mute, mut requests) = mpsc::channel(64);
         let mute_signal = signal.clone();

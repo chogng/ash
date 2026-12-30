@@ -59,12 +59,20 @@ pub enum MediaEvent {
     Disconnected,
 }
 
+/// A lost transport needs a fresh join grant. Device, policy and protocol errors
+/// remain terminal and are returned through the operation's error channel.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MediaOutcome {
+    Complete,
+    Disconnected,
+}
+
 /// The media adapter owns SDK tracks and bounded playback queues, independently of devices.
 pub trait Media: Send {
     fn share_screen(&mut self, target: crate::ScreenTarget) -> Operation<'_, ()>;
     fn stop_screen_share(&mut self) -> Operation<'_, ()>;
     fn next_event(&mut self) -> Operation<'_, Option<MediaEvent>>;
-    fn send_audio<'a>(&'a mut self, samples: &'a [i16]) -> Operation<'a, ()>;
+    fn send_audio<'a>(&'a mut self, samples: &'a [i16]) -> Operation<'a, MediaOutcome>;
     fn render(&mut self, samples: usize, now: Instant) -> Result<Vec<i16>, Failure>;
     fn mute(&mut self) -> Operation<'_, ()>;
     fn unmute(&mut self) -> Operation<'_, ()>;
@@ -73,7 +81,7 @@ pub trait Media: Send {
     fn remove_participant(&mut self, participant: &str);
     fn clear(&mut self);
     fn set_volume(&mut self, track: &str, volume: f32) -> Result<(), Failure>;
-    fn rejoin<'a>(&'a mut self, grant: &'a MediaJoin) -> Operation<'a, ()>;
+    fn rejoin<'a>(&'a mut self, grant: &'a MediaJoin) -> Operation<'a, MediaOutcome>;
     fn close(&mut self) -> Operation<'_, ()>;
 }
 
@@ -178,6 +186,12 @@ impl SessionRuntime {
         let mut reconnect_started = None;
         let mut authority_lost = false;
         loop {
+            if matches!(
+                self.status.call.media_state,
+                MediaState::Closed | MediaState::Closing
+            ) {
+                return Ok(());
+            }
             tokio::select! {
                 command = commands.recv() => {
                     let Some((control, reply)) = command else { return Ok(()); };
@@ -185,7 +199,7 @@ impl SessionRuntime {
                     self.publish();
                     let _ = reply.send(outcome.map(|()| self.status.clone()));
                 }
-                event = self.media.next_event(), if !authority_lost => {
+                event = self.media.next_event(), if !authority_lost && self.status.call.media_state == MediaState::Ready => {
                     let event = event?;
                     match event {
                         Some(MediaEvent::Audio | MediaEvent::Video) => continue,
@@ -235,7 +249,11 @@ impl SessionRuntime {
                     self.publish();
                 }
                 captured = self.devices.next_capture(), if !self.status.muted && reconnect_started.is_none() => {
-                    self.media.send_audio(&captured?).await.map_err(|e| e.to_string())?;
+                    if self.media.send_audio(&captured?).await? == MediaOutcome::Disconnected {
+                        // A send can observe a lost transport before its event reaches us.
+                        self.rejoin().await?;
+                        self.publish();
+                    }
                 }
                 _ = playback.tick() => {
                     if reconnect_started.is_some_and(|start: Instant| start.elapsed() > Duration::from_secs(30)) { return Err("Media reconnection timed out".into()); }
@@ -260,12 +278,13 @@ impl SessionRuntime {
                         }
                         Err(error) => return Err(error.to_string()),
                     };
+                    // A watch started before reauthorization can finish after a newer join.
+                    if snapshot.revision < self.status.call.revision { continue; }
                     if matches!(snapshot.media_state, MediaState::Closed | MediaState::Closing) { self.status.call = snapshot; return Ok(()); }
                     if snapshot.media_state == MediaState::Ready && (authority_lost || snapshot.media_epoch != self.status.call.media_epoch || self.status.call.media_state != MediaState::Ready) {
                         self.rejoin().await?;
                         authority_lost = false;
                         reconnect_started = None;
-                        self.status.connection = CallConnection::Connected;
                         self.publish();
                     } else if snapshot.revision != self.status.call.revision {
                         if matches!(snapshot.media_state, MediaState::Rotating { .. }) {
@@ -360,39 +379,41 @@ impl SessionRuntime {
         self.devices.mute().await?;
         self.devices.interrupt().await?;
         self.media.close().await?;
-        let joined = tokio::time::timeout(Duration::from_secs(15), async {
+        let joined = tokio::time::timeout(Duration::from_secs(30), async {
+            let mut delay = Duration::from_millis(250);
             loop {
-                let client = self.client.clone();
-                let device = self.device.clone();
-                let outcome = client.join(&device).await;
-                match outcome {
-                    Err(crate::CallError::NotReady) => {
-                        let client = self.client.clone();
-                        let snapshot = client.read().await;
-                        match snapshot {
-                            Ok(snapshot)
-                                if matches!(
-                                    snapshot.media_state,
-                                    MediaState::Closing | MediaState::Closed
-                                ) =>
-                            {
-                                return Err("Call has ended".into());
-                            }
-                            Ok(_) | Err(crate::CallError::Transport) => {}
-                            Err(error) => return Err(error.to_string()),
+                match self.client.join(&self.device).await {
+                    Ok(grant) => {
+                        // The authority can already be back while LiveKit is still
+                        // restarting. Reauthorize on every retry, including role changes.
+                        if self.media.rejoin(&grant).await? == MediaOutcome::Complete {
+                            return Ok(Some(grant));
                         }
-                        tokio::time::sleep(Duration::from_millis(250)).await;
                     }
-                    Err(crate::CallError::Transport) => {
-                        tokio::time::sleep(Duration::from_millis(250)).await;
-                    }
-                    outcome => return outcome.map_err(|error| error.to_string()),
+                    Err(crate::CallError::NotReady) => match self.client.read().await {
+                        Ok(snapshot)
+                            if matches!(
+                                snapshot.media_state,
+                                MediaState::Closing | MediaState::Closed
+                            ) =>
+                        {
+                            self.status.call = snapshot;
+                            return Ok(None);
+                        }
+                        Ok(_) | Err(crate::CallError::Transport) => {}
+                        Err(error) => return Err(error.to_string()),
+                    },
+                    Err(crate::CallError::Transport) => {}
+                    Err(error) => return Err(error.to_string()),
                 }
+                tokio::time::sleep(delay).await;
+                delay = (delay * 2).min(Duration::from_secs(2));
             }
         })
         .await
-        .map_err(|_| "Call authorization timed out")??;
-        self.media.rejoin(&joined).await?;
+        .map_err(|_| "Call reconnection timed out")??;
+        // A server-side end can close the transport before the watch reports it.
+        let Some(joined) = joined else { return Ok(()) };
         if joined.microphone && self.status.muted {
             self.media.mute().await?;
         }
@@ -411,8 +432,11 @@ impl SessionRuntime {
     }
 
     async fn stop_screen_share(&mut self) -> Result<(), Failure> {
-        self.status.screen_sharing = false;
-        self.media.stop_screen_share().await
+        if self.status.screen_sharing {
+            self.media.stop_screen_share().await?;
+            self.status.screen_sharing = false;
+        }
+        Ok(())
     }
 }
 

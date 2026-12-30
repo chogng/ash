@@ -7,6 +7,7 @@ use ash_http_client::HttpClient;
 use ash_http_client::HttpResponse;
 use ash_http_client::NetworkAccess;
 use ash_http_client::OutboundNetworkPolicy;
+use call::MediaOutcome;
 use call::Operation;
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -114,8 +115,8 @@ impl call::Media for Room {
     fn next_event(&mut self) -> Operation<'_, Option<call::MediaEvent>> {
         Box::pin(std::future::pending())
     }
-    fn send_audio<'a>(&'a mut self, _: &'a [i16]) -> Operation<'a, ()> {
-        Box::pin(async { Ok(()) })
+    fn send_audio<'a>(&'a mut self, _: &'a [i16]) -> Operation<'a, MediaOutcome> {
+        Box::pin(async { Ok(MediaOutcome::Complete) })
     }
     fn render(&mut self, samples: usize, _: Instant) -> Result<Vec<i16>, String> {
         Ok(vec![0; samples])
@@ -133,7 +134,7 @@ impl call::Media for Room {
     fn set_volume(&mut self, _: &str, _: f32) -> Result<(), String> {
         Ok(())
     }
-    fn rejoin<'a>(&'a mut self, _: &'a call::MediaJoin) -> Operation<'a, ()> {
+    fn rejoin<'a>(&'a mut self, _: &'a call::MediaJoin) -> Operation<'a, MediaOutcome> {
         Box::pin(async { Err("unexpected rejoin".into()) })
     }
     fn close(&mut self) -> Operation<'_, ()> {

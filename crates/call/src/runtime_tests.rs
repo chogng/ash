@@ -44,8 +44,8 @@ impl Media for Room {
     fn next_event(&mut self) -> Operation<'_, Option<MediaEvent>> {
         Box::pin(async { Ok(self.events.recv().await) })
     }
-    fn send_audio<'a>(&'a mut self, _: &'a [i16]) -> Operation<'a, ()> {
-        Box::pin(async { Ok(()) })
+    fn send_audio<'a>(&'a mut self, _: &'a [i16]) -> Operation<'a, MediaOutcome> {
+        Box::pin(async { Ok(MediaOutcome::Complete) })
     }
     fn render(&mut self, samples: usize, _: Instant) -> Result<Vec<i16>, Failure> {
         Ok(vec![0; samples])
@@ -71,7 +71,7 @@ impl Media for Room {
     fn set_volume(&mut self, _: &str, _: f32) -> Result<(), Failure> {
         Ok(())
     }
-    fn rejoin<'a>(&'a mut self, _: &'a MediaJoin) -> Operation<'a, ()> {
+    fn rejoin<'a>(&'a mut self, _: &'a MediaJoin) -> Operation<'a, MediaOutcome> {
         Box::pin(async { Err("unexpected rejoin".into()) })
     }
     fn close(&mut self) -> Operation<'_, ()> {
@@ -81,10 +81,13 @@ impl Media for Room {
         })
     }
 }
-struct Audio(Log);
+struct Audio(Log, Arc<tokio::sync::Notify>);
 impl Devices for Audio {
     fn next_capture(&mut self) -> Operation<'_, Vec<i16>> {
-        Box::pin(std::future::pending())
+        Box::pin(async {
+            self.1.notified().await;
+            Ok(vec![800; 960])
+        })
     }
     fn play<'a>(&'a mut self, _: &'a [i16]) -> Operation<'a, ()> {
         Box::pin(async { Ok(()) })
@@ -141,7 +144,7 @@ async fn reconnect_stops_capture_and_leave_waits_for_media_and_device_cleanup() 
             events: receiver,
             log: log.clone(),
         }),
-        devices: Box::new(Audio(log.clone())),
+        devices: Box::new(Audio(log.clone(), Default::default())),
         client,
         device: "device".into(),
         status: CallStatus {
@@ -254,7 +257,7 @@ impl HttpClient for RecoveringAuthority {
 struct RejoiningRoom {
     inner: Room,
     // The test controls completion of the real runtime's room rejoin operation.
-    ready: mpsc::Receiver<()>,
+    ready: mpsc::Receiver<MediaOutcome>,
 }
 impl Media for RejoiningRoom {
     fn share_screen(&mut self, target: crate::ScreenTarget) -> Operation<'_, ()> {
@@ -266,8 +269,9 @@ impl Media for RejoiningRoom {
     fn next_event(&mut self) -> Operation<'_, Option<MediaEvent>> {
         self.inner.next_event()
     }
-    fn send_audio<'a>(&'a mut self, samples: &'a [i16]) -> Operation<'a, ()> {
-        self.inner.send_audio(samples)
+    fn send_audio<'a>(&'a mut self, _: &'a [i16]) -> Operation<'a, MediaOutcome> {
+        // Simulate the RTC sender closing before the disconnect event is delivered.
+        Box::pin(async { Ok(MediaOutcome::Disconnected) })
     }
     fn render(&mut self, samples: usize, now: Instant) -> Result<Vec<i16>, Failure> {
         self.inner.render(samples, now)
@@ -293,12 +297,15 @@ impl Media for RejoiningRoom {
     fn set_volume(&mut self, id: &str, volume: f32) -> Result<(), Failure> {
         self.inner.set_volume(id, volume)
     }
-    fn rejoin<'a>(&'a mut self, _: &'a MediaJoin) -> Operation<'a, ()> {
+    fn rejoin<'a>(&'a mut self, _: &'a MediaJoin) -> Operation<'a, MediaOutcome> {
         Box::pin(async {
             self.inner.log.lock().unwrap().push("rejoin-started");
-            self.ready.recv().await.ok_or("rejoin cancelled")?;
+            if self.ready.recv().await.ok_or("rejoin cancelled")? == MediaOutcome::Disconnected {
+                self.inner.log.lock().unwrap().push("transport-down");
+                return Ok(MediaOutcome::Disconnected);
+            }
             self.inner.log.lock().unwrap().push("rejoin-completed");
-            Ok(())
+            Ok(MediaOutcome::Complete)
         })
     }
     fn close(&mut self) -> Operation<'_, ()> {
@@ -310,7 +317,8 @@ struct RunningCall {
     authority: Arc<RecoveringAuthority>,
     log: Log,
     events: mpsc::Sender<MediaEvent>,
-    ready: mpsc::Sender<()>,
+    ready: mpsc::Sender<MediaOutcome>,
+    capture: Arc<tokio::sync::Notify>,
     commands: mpsc::Sender<SessionCommand>,
     changes: mpsc::UnboundedReceiver<CallStatus>,
     worker: tokio::task::JoinHandle<()>,
@@ -342,6 +350,7 @@ impl RunningCall {
         let log = Log::default();
         let (events, receiver) = mpsc::channel(8);
         let (ready, ready_rx) = mpsc::channel(1);
+        let capture = Arc::new(tokio::sync::Notify::new());
         let (changes, changed) = mpsc::unbounded_channel();
         let runtime = SessionRuntime {
             media: Box::new(RejoiningRoom {
@@ -351,7 +360,7 @@ impl RunningCall {
                 },
                 ready: ready_rx,
             }),
-            devices: Box::new(Audio(log.clone())),
+            devices: Box::new(Audio(log.clone(), capture.clone())),
             client: CallClient::new(
                 "http://localhost:1",
                 crate::MemberCredential::generate(),
@@ -382,6 +391,7 @@ impl RunningCall {
             log,
             events,
             ready,
+            capture,
             commands,
             changes: changed,
             worker: tokio::spawn(runtime.run(receiver)),
@@ -444,10 +454,54 @@ async fn transient_authority_failure_pauses_then_reauthorizes_before_resuming() 
     call.wait_log("rejoin-started").await;
     assert_eq!(call.authority.joins.load(Ordering::SeqCst), 1);
     assert!(!call.log.lock().unwrap().contains(&"capture-started"));
-    call.ready.send(()).await.unwrap();
+    call.ready.send(MediaOutcome::Complete).await.unwrap();
     call.changed(CallConnection::Connected).await;
     call.wait_log("capture-started").await;
     call.leave().await;
+}
+
+#[tokio::test]
+async fn media_restart_refreshes_the_grant_before_resuming_capture() {
+    use std::sync::atomic::Ordering;
+    let mut call = RunningCall::start();
+    call.events.send(MediaEvent::Disconnected).await.unwrap();
+    call.changed(CallConnection::Reconnecting).await;
+    call.ready.send(MediaOutcome::Disconnected).await.unwrap();
+    call.wait_log("transport-down").await;
+    assert!(!call.log.lock().unwrap().contains(&"capture-started"));
+    call.ready.send(MediaOutcome::Complete).await.unwrap();
+    call.changed(CallConnection::Connected).await;
+    assert_eq!(call.authority.joins.load(Ordering::SeqCst), 2);
+    assert!(call.log.lock().unwrap().contains(&"capture-started"));
+    call.leave().await;
+}
+
+#[tokio::test]
+async fn send_failure_before_disconnect_event_rejoins_without_ending_the_call() {
+    let mut call = RunningCall::start();
+    call.capture.notify_one();
+    call.changed(CallConnection::Reconnecting).await;
+    call.wait_log("rejoin-started").await;
+    assert!(call.log.lock().unwrap().contains(&"capture-muted"));
+    call.ready.send(MediaOutcome::Complete).await.unwrap();
+    let status = call.changed(CallConnection::Connected).await;
+    assert!(!status.muted && status.error.is_none());
+    call.leave().await;
+}
+
+#[tokio::test]
+async fn revoked_member_cannot_resume_during_a_media_restart() {
+    use std::sync::atomic::Ordering;
+    let mut call = RunningCall::start();
+    call.events.send(MediaEvent::Disconnected).await.unwrap();
+    call.ready.send(MediaOutcome::Disconnected).await.unwrap();
+    call.wait_log("transport-down").await;
+    call.authority.status.store(403, Ordering::SeqCst);
+    let status = call.changed(CallConnection::Failed).await;
+    assert_eq!(status.error.as_deref(), Some("call access denied"));
+    assert_eq!(call.authority.joins.load(Ordering::SeqCst), 1);
+    assert!(!call.log.lock().unwrap().contains(&"capture-started"));
+    call.worker.await.unwrap();
 }
 
 #[tokio::test]

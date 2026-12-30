@@ -19,6 +19,7 @@ use tokio::sync::mpsc;
 /// an async consumer cancelling `next_event` never steals a pending control event.
 pub struct MediaRoom {
     worker: Arc<ExtensionHostSupervisor>,
+    incarnation: u64,
     events: mpsc::Receiver<MediaEvent>,
     audio: mpsc::Receiver<AudioFrame>,
     video: mpsc::Receiver<ScreenFrame>,
@@ -35,6 +36,7 @@ impl MediaRoom {
     ) -> Result<Self, MediaError> {
         crate::validate_url(server_url)?;
         let worker = open(executable).await?;
+        let incarnation = worker.snapshot().incarnation;
         done(
             request(
                 &worker,
@@ -51,7 +53,7 @@ impl MediaRoom {
         let (video_tx, video) = mpsc::channel(2);
         let source = Arc::clone(&worker);
         let pump = tokio::spawn(async move {
-            loop {
+            while !event_tx.is_closed() {
                 match request(&source, Request::Poll).await {
                     Ok(Response::Event(Some(MediaEvent::Audio(frame)))) => {
                         let _ = audio_tx.try_send(frame);
@@ -76,6 +78,7 @@ impl MediaRoom {
         });
         Ok(Self {
             worker,
+            incarnation,
             events,
             audio,
             video,
@@ -140,15 +143,24 @@ impl MediaRoom {
         Ok(())
     }
     pub async fn close(mut self) -> Result<(), MediaError> {
-        self.pump.abort();
-        let result = request(&self.worker, Request::Close).await.and_then(done);
+        // Dropping a pending IPC invocation terminates the provider. Stop polling
+        // after the current reply and unblock a pending event send before Close.
+        self.events.close();
+        let pump = (&mut self.pump).await.map_err(|_| MediaError::Connection);
+        // The supervisor may have replaced a crashed provider while polling.
+        // A replacement has no room to close. Still shut down the supervisor.
+        let result = if self.worker.snapshot().incarnation == self.incarnation {
+            request(&self.worker, Request::Close).await.and_then(done)
+        } else {
+            Ok(())
+        };
         let shutdown = self
             .worker
             .shutdown()
             .await
             .map_err(|_| MediaError::Connection);
         self.cleanup = None;
-        result.and(shutdown)
+        pump.and(result).and(shutdown)
     }
 }
 impl Drop for MediaRoom {
@@ -193,6 +205,7 @@ async fn open(executable: &Path) -> Result<Arc<ExtensionHostSupervisor>, MediaEr
     .map_err(|_| MediaError::Unavailable)
 }
 async fn request(worker: &ExtensionHostSupervisor, value: Request) -> Result<Response, MediaError> {
+    let audio_command = matches!(value, Request::SendAudio { .. } | Request::Mute { .. });
     let handle = worker
         .begin_data_channel(
             protocol::CHANNEL_ID,
@@ -201,6 +214,15 @@ async fn request(worker: &ExtensionHostSupervisor, value: Request) -> Result<Res
         )
         .await
         .map_err(|_| MediaError::Connection)?;
-    let result = handle.wait().await.map_err(|_| MediaError::Connection)?;
+    // Leave can interrupt the caller mid-frame. Once dispatched, finish the
+    // invocation even if its caller is cancelled so Close still owns a live host.
+    let result = if audio_command {
+        tokio::spawn(async move { handle.wait().await })
+            .await
+            .map_err(|_| MediaError::Connection)?
+    } else {
+        handle.wait().await
+    }
+    .map_err(|_| MediaError::Connection)?;
     serde_json::from_value(result.payload).map_err(|_| MediaError::Protocol)?
 }

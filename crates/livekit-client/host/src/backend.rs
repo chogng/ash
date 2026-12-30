@@ -47,6 +47,13 @@ use livekit_client::ScreenFrame;
 
 type Publications = Arc<Mutex<HashMap<String, oneshot::Sender<proto::TrackInfo>>>>;
 
+struct RoomEvents {
+    events: mpsc::Sender<MediaEvent>,
+    audio: mpsc::Sender<AudioFrame>,
+    video: mpsc::Sender<ScreenFrame>,
+    ready: oneshot::Sender<()>,
+}
+
 struct Publication {
     track: Arc<TrackLocalStaticSample>,
     sender: Arc<dyn RtpSender>,
@@ -131,6 +138,11 @@ impl MediaRoom {
         let (audio_tx, audio) = mpsc::channel(128);
         let (video_tx, video) = mpsc::channel(2);
         let (stop, stopped) = oneshot::channel();
+        let (ready, connected) = oneshot::channel();
+        let mut required = HashSet::from([proto::SignalTarget::Subscriber]);
+        if publish != AudioPublication::SubscribeOnly {
+            required.insert(proto::SignalTarget::Publisher);
+        }
         let pending: Publications = Arc::new(Mutex::new(HashMap::new()));
         let participant_ids = join
             .other_participants
@@ -144,11 +156,15 @@ impl MediaRoom {
             rtc.clone(),
             join,
             receiver,
-            event_tx,
-            audio_tx,
-            video_tx,
+            RoomEvents {
+                events: event_tx,
+                audio: audio_tx,
+                video: video_tx,
+                ready,
+            },
             pending.clone(),
             stopped,
+            required,
         ));
         let mut room = Self {
             rtc,
@@ -188,6 +204,12 @@ impl MediaRoom {
             ));
             room.publication = Some(publication);
         }
+        // AddTrack acknowledges signaling only. Sending microphone samples
+        // before ICE and DTLS finish silently loses the beginning of a call.
+        timeout(DEADLINE, connected)
+            .await
+            .map_err(|_| MediaError::Timeout)?
+            .map_err(|_| MediaError::Connection)?;
         Ok(room)
     }
 
@@ -265,7 +287,7 @@ impl MediaRoom {
             .await;
         let info = match timeout(DEADLINE, published).await {
             Ok(Ok(info)) => info,
-            Ok(Err(_)) => return Err(MediaError::Publication),
+            Ok(Err(_)) => return Err(MediaError::Connection),
             Err(_) => {
                 self.pending.lock().unwrap().remove(&cid);
                 return Err(MediaError::Timeout);
@@ -298,9 +320,7 @@ impl MediaRoom {
         let encoder = self.encoder.as_ref().ok_or(MediaError::Publication)?;
         let mut encoded = [0u8; 4000];
         let mut encoder = encoder.lock().await;
-        // Call devices supply 20 ms while other sources supply 10 ms. The pinned
-        // Opus encoder corrupts a sustained tone when its frame duration changes.
-        // Keep the codec and RTP cadence at 10 ms across either input packet size.
+        // Keep Opus and RTP at 10 ms for both 10 ms sources and 20 ms devices.
         for frame in samples.chunks_exact(480) {
             let len = encoder
                 .encode_i16(frame, frame.len(), &mut encoded)
@@ -320,7 +340,8 @@ impl MediaRoom {
             )
             .await
             .map_err(|_| MediaError::Timeout)?
-            .map_err(|_| MediaError::Publication)?;
+            // The peer can close between capture and the transport state event.
+            .map_err(|_| MediaError::Connection)?;
         }
         Ok(())
     }
@@ -542,12 +563,19 @@ async fn receive(
     rtc: Arc<RtcTransport>,
     join: proto::JoinResponse,
     mut receiver: mpsc::Receiver<RtcEvent>,
-    events: mpsc::Sender<MediaEvent>,
-    audio: mpsc::Sender<AudioFrame>,
-    video: mpsc::Sender<ScreenFrame>,
+    outputs: RoomEvents,
     pending: Publications,
     mut stop: oneshot::Receiver<()>,
+    mut required: HashSet<proto::SignalTarget>,
 ) -> Result<(), MediaError> {
+    let RoomEvents {
+        events,
+        audio,
+        video,
+        ready,
+    } = outputs;
+    let mut ready = Some(ready);
+    let local_sid = join.participant.map(|p| p.sid);
     let mut participants: HashMap<String, proto::ParticipantInfo> = join
         .other_participants
         .into_iter()
@@ -608,33 +636,52 @@ async fn receive(
                 }
                 RtcEvent::Signal(proto::signal_response::Message::Update(update)) => {
                     for p in update.participants {
-                        let old = participants.insert(p.sid.clone(), p.clone());
-                        if p.state() == proto::participant_info::State::Disconnected {
-                            participants.remove(&p.sid);
-                            if let Some(old) = old {
-                                for track in old.tracks {
-                                    if let Some(task) = tracks.remove(&track.sid) {
-                                        task.abort();
-                                    }
-                                    if events
-                                        .try_send(MediaEvent::TrackRemoved {
-                                            track_id: track.sid,
-                                        })
-                                        .is_err()
-                                    {
-                                        break 'receive Err(MediaError::Consumer);
-                                    }
+                        // LiveKit echoes local publication updates as well as remote ones.
+                        if local_sid.as_ref() == Some(&p.sid) {
+                            continue;
+                        }
+                        // Rejoining with the same identity can replace a session before
+                        // the old SID's disconnect arrives. Retire its tracks only once.
+                        let left = p.state() == proto::participant_info::State::Disconnected;
+                        let retired = if left {
+                            participants.remove(&p.sid)
+                        } else if !participants.contains_key(&p.sid) {
+                            let replaced = participants
+                                .values()
+                                .find(|old| old.identity == p.identity)
+                                .map(|old| old.sid.clone());
+                            replaced.and_then(|sid| participants.remove(&sid))
+                        } else {
+                            None
+                        };
+                        if let Some(old) = retired {
+                            for track in old.tracks {
+                                if let Some(task) = tracks.remove(&track.sid) {
+                                    task.abort();
                                 }
                                 if events
-                                    .try_send(MediaEvent::ParticipantLeft {
-                                        participant_id: old.identity,
+                                    .try_send(MediaEvent::TrackRemoved {
+                                        track_id: track.sid,
                                     })
                                     .is_err()
                                 {
                                     break 'receive Err(MediaError::Consumer);
                                 }
                             }
-                        } else if old.is_none() {
+                            if events
+                                .try_send(MediaEvent::ParticipantLeft {
+                                    participant_id: old.identity,
+                                })
+                                .is_err()
+                            {
+                                break 'receive Err(MediaError::Consumer);
+                            }
+                        }
+                        if left {
+                            continue;
+                        }
+                        let old = participants.insert(p.sid.clone(), p.clone());
+                        if old.is_none() {
                             if events
                                 .try_send(MediaEvent::ParticipantJoined {
                                     participant_id: p.identity.clone(),
@@ -813,12 +860,18 @@ async fn receive(
                     }
                 }
                 RtcEvent::State(_, webrtc::peer_connection::RTCPeerConnectionState::Failed) => {
-                    break Err(MediaError::Connection);
+                    // A failed transport requires a fresh grant, not a failed teardown.
+                    let _ = events.try_send(MediaEvent::Disconnected);
+                    break Ok(());
                 }
                 RtcEvent::State(
                     target,
                     webrtc::peer_connection::RTCPeerConnectionState::Disconnected,
                 ) => {
+                    if ready.is_some() {
+                        required.insert(target);
+                        continue;
+                    }
                     let first = disconnected.is_empty();
                     disconnected.insert(target);
                     if first {
@@ -833,6 +886,12 @@ async fn receive(
                     target,
                     webrtc::peer_connection::RTCPeerConnectionState::Connected,
                 ) => {
+                    if required.remove(&target)
+                        && required.is_empty()
+                        && let Some(ready) = ready.take()
+                    {
+                        let _ = ready.send(());
+                    }
                     if disconnected.remove(&target) && disconnected.is_empty() {
                         disconnect_deadline = None;
                         Some(MediaEvent::Reconnected)

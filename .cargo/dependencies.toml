@@ -3,9 +3,24 @@
 # Exact sets also reject replacement versions and stale exceptions.
 
 [[multiple_versions]]
+name = "aead"
+versions = ["0.5.2", "0.6.1"]
+reason = "aes-gcm uses 0.5 in ash-secrets and ash-glm. WebRTC uses 0.6 through ccm."
+
+[[multiple_versions]]
+name = "ctr"
+versions = ["0.9.2", "0.10.1"]
+reason = "aes-gcm uses 0.9. rtc-crypto and ccm use 0.10."
+
+[[multiple_versions]]
+name = "sha1"
+versions = ["0.10.7", "0.11.0"]
+reason = "ash-utils-cache, tungstenite and zbus use 0.10. rtc-crypto uses 0.11."
+
+[[multiple_versions]]
 name = "base64"
 versions = ["0.21.7", "0.22.1", "0.23.1"]
-reason = "0.21 via LiveKit signaling and pbjson; 0.22 via application APIs and rtc-stun; 0.23 via rmcp and rtc-shared -> rcgen -> pem 4."
+reason = "0.21 via LiveKit signaling; 0.22 via application APIs and rtc-stun; 0.23 via rmcp and rtc-shared -> rcgen -> pem 4."
 
 [[multiple_versions]]
 name = "bit-set"
@@ -98,14 +113,9 @@ versions = ["0.14.5", "0.15.5", "0.16.1", "0.17.1"]
 reason = "0.14.5 is retained by rust-analyzer's dashmap 6.2.1, rowan 0.17 and ra_ap_intern. Existing consumers use 0.15.5 via cached/lru/petgraph, 0.16.1 via accesskit, and 0.17.1 via glifo/hashlink/indexmap."
 
 [[multiple_versions]]
-name = "heck"
-versions = ["0.4.1", "0.5.0"]
-reason = "Current upstream API families: 0.4.1 via glib-macros; 0.5.0 via clap_derive, enum-as-inner, prost-build and other importers. Review the introducing packages together before changing this set."
-
-[[multiple_versions]]
 name = "itertools"
-versions = ["0.11.0", "0.12.1", "0.13.0", "0.14.0", "0.15.0"]
-reason = "LiveKit's pbjson-build and prost 0.12 use itertools 0.11 and 0.12 respectively. Bindgen uses 0.13. Ratatui and prost 0.14 use 0.14. The Liquid upstream fix that removes anymap2 uses 0.15."
+versions = ["0.13.0", "0.14.0", "0.15.0"]
+reason = "Bindgen uses 0.13. Ratatui, pbjson and prost use 0.14. Liquid and rust-analyzer use 0.15."
 
 [[multiple_versions]]
 name = "jni-sys"
@@ -329,24 +339,9 @@ versions = ["0.21.1", "0.22.4"]
 reason = "0.21 via LiveKit device-info; 0.22 via android-activity and rustls-platform-verifier. Distinct Android JNI API families."
 
 [[multiple_versions]]
-name = "petgraph"
-versions = ["0.6.5", "0.8.3"]
-reason = "0.6 via LiveKit prost-build 0.12; 0.8 via tree_magic_mini."
-
-[[multiple_versions]]
-name = "prost"
-versions = ["0.12.6", "0.14.4"]
-reason = "0.12 is LiveKit protocol/pbjson wire-code generation; 0.14 is OpenTelemetry and tonic-prost telemetry messages. Do not interchange generated messages."
-
-[[multiple_versions]]
-name = "prost-derive"
-versions = ["0.12.6", "0.14.4"]
-reason = "Derive implementations matching the separate LiveKit prost 0.12 and OpenTelemetry prost 0.14 runtimes."
-
-[[multiple_versions]]
 name = "reqwest"
 versions = ["0.12.28", "0.13.5"]
-reason = "0.12 via LiveKit administration; 0.13 via Ash HTTP client, rmcp and tough. These are upstream-owned HTTP clients."
+reason = "0.12 via livekit-net. Ash HTTP, LiveKit administration, rmcp and tough use 0.13."
 
 [[multiple_versions]]
 name = "tokio-tungstenite"
@@ -359,44 +354,19 @@ versions = ["0.28.0", "0.29.0"]
 reason = "Paired with the reviewed tokio-tungstenite 0.28 Ash transport and 0.29 LiveKit transport."
 
 [[multiple_versions]]
-name = "asn1-rs"
-versions = ["0.6.2", "0.7.2"]
-reason = "0.6 through rtc-dtls and x509-parser 0.16; 0.7 through rcgen and x509-parser 0.18. Both certificate parser families are upstream-owned."
-
-[[multiple_versions]]
-name = "asn1-rs-derive"
-versions = ["0.5.1", "0.6.0"]
-reason = "Derive macros paired with asn1-rs 0.6 and 0.7 in the WebRTC certificate parser families."
-
-[[multiple_versions]]
-name = "der-parser"
-versions = ["10.0.0", "9.0.0"]
-reason = "9.0 through rtc-dtls and x509-parser 0.16; 10.0 through rcgen -> x509-parser 0.18."
-
-[[multiple_versions]]
 name = "hmac"
 versions = ["0.12.1", "0.13.0"]
 reason = "0.12 through LiveKit token signing and Secret Service HKDF; 0.13 through RFC 6979 deterministic ECDSA signing."
 
 [[multiple_versions]]
-name = "oid-registry"
-versions = ["0.7.1", "0.8.1"]
-reason = "0.7 through rtc-dtls -> x509-parser 0.16; 0.8 through rcgen -> x509-parser 0.18."
-
-[[multiple_versions]]
 name = "pem"
-versions = ["3.0.6", "4.0.0"]
+versions = ["3.0.6", "4.0.1"]
 reason = "3.0 through product-update -> tough; 4.0 through rtc-shared -> rcgen."
 
 [[multiple_versions]]
 name = "quinn-udp"
 versions = ["0.5.16", "0.6.3"]
 reason = "0.5 through quinn used by ash-tcp-tunnel; 0.6 through webrtc-rs 0.21 used by ash-livekit-client."
-
-[[multiple_versions]]
-name = "x509-parser"
-versions = ["0.16.0", "0.18.1"]
-reason = "0.16 through rtc-dtls; 0.18 through rcgen. Certificate parsing remains in the respective upstream WebRTC packages."
 
 [[multiple_versions]]
 name = "phf"
@@ -472,11 +442,6 @@ reason = "0.4 serves aes-gcm and dbus-secret-service; lopdf uses 0.5 through aes
 name = "inout"
 versions = ["0.1.4", "0.2.6"]
 reason = "0.1 follows cipher 0.4 for platform credentials; lopdf uses 0.2 through cipher 0.5."
-
-[[multiple_versions]]
-name = "md-5"
-versions = ["0.10.6", "0.11.0"]
-reason = "0.10 serves rtc-crypto for optional LiveKit media; lopdf uses 0.11 for legacy PDF encryption."
 
 [[multiple_versions]]
 name = "weezl"

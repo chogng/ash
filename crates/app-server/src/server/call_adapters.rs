@@ -1,5 +1,6 @@
 use ash_http_client::OutboundNetworkPolicy;
 use call::MediaJoin;
+use call::MediaOutcome;
 use call::Operation;
 use livekit_client::AudioMixer;
 use livekit_client::AudioPublication;
@@ -14,6 +15,15 @@ use voice_host::CaptureState;
 use voice_host::Direction;
 use voice_host::Processing;
 use voice_host::SampleRate;
+
+fn media_failure(error: livekit_client::MediaError) -> Result<MediaOutcome, String> {
+    match error {
+        livekit_client::MediaError::Connection | livekit_client::MediaError::Timeout => {
+            Ok(MediaOutcome::Disconnected)
+        }
+        other => Err(other.to_string()),
+    }
+}
 
 pub(super) struct Room {
     provider: std::path::PathBuf,
@@ -136,12 +146,12 @@ impl call::Media for Room {
             }))
         })
     }
-    fn send_audio<'a>(&'a mut self, samples: &'a [i16]) -> Operation<'a, ()> {
+    fn send_audio<'a>(&'a mut self, samples: &'a [i16]) -> Operation<'a, MediaOutcome> {
         Box::pin(async move {
-            self.room()?
-                .send_audio(samples)
-                .await
-                .map_err(|e| e.to_string())
+            match self.room()?.send_audio(samples).await {
+                Ok(()) => Ok(MediaOutcome::Complete),
+                Err(error) => media_failure(error),
+            }
         })
     }
     fn render(&mut self, samples: usize, now: Instant) -> Result<Vec<i16>, String> {
@@ -176,7 +186,7 @@ impl call::Media for Room {
             .set_volume(track, volume)
             .map_err(|e| e.to_string())
     }
-    fn rejoin<'a>(&'a mut self, grant: &'a MediaJoin) -> Operation<'a, ()> {
+    fn rejoin<'a>(&'a mut self, grant: &'a MediaJoin) -> Operation<'a, MediaOutcome> {
         Box::pin(async move {
             self.network_policy
                 .check_url(&grant.server_url)
@@ -185,21 +195,24 @@ impl call::Media for Room {
             // settings for those removed tracks must not accumulate across epochs.
             self.mixer = AudioMixer::default();
             call::Media::close(self).await?;
-            self.room = Some(
-                MediaRoom::connect(
-                    &self.provider,
-                    &grant.server_url,
-                    &grant.participant_token,
-                    if grant.microphone {
-                        AudioPublication::Microphone
-                    } else {
-                        AudioPublication::SubscribeOnly
-                    },
-                )
-                .await
-                .map_err(|e| e.to_string())?,
-            );
-            Ok(())
+            match MediaRoom::connect(
+                &self.provider,
+                &grant.server_url,
+                &grant.participant_token,
+                if grant.microphone {
+                    AudioPublication::Microphone
+                } else {
+                    AudioPublication::SubscribeOnly
+                },
+            )
+            .await
+            {
+                Ok(room) => {
+                    self.room = Some(room);
+                    Ok(MediaOutcome::Complete)
+                }
+                Err(error) => media_failure(error),
+            }
         })
     }
     fn close(&mut self) -> Operation<'_, ()> {

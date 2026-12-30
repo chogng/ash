@@ -33,13 +33,13 @@ fn token_has_only_requested_room_permissions() {
     assert_eq!(claims.sub, "member-1");
     assert_eq!(claims.video.room, "room-1");
     assert!(claims.video.room_join);
-    assert!(claims.video.can_publish);
-    assert!(claims.video.can_subscribe);
+    assert_eq!(claims.video.can_publish, Some(true));
+    assert_eq!(claims.video.can_subscribe, Some(true));
     assert_eq!(claims.video.can_publish_sources, ["microphone"]);
-    assert!(!claims.video.can_publish_data);
+    assert_eq!(claims.video.can_publish_data, Some(false));
     assert!(!claims.video.room_admin);
     assert!(!claims.video.room_create);
-    assert!(!claims.video.can_update_own_metadata);
+    assert_eq!(claims.video.can_update_own_metadata, Some(false));
     assert!(claims.exp - claims.nbf <= JOIN_TOKEN_TTL.as_secs() as usize);
 }
 
@@ -58,7 +58,7 @@ fn listener_cannot_publish_and_token_cannot_be_verified_with_other_key() {
     let claims = TokenVerifier::with_api_key(KEY, SECRET)
         .verify(credential.token())
         .unwrap();
-    assert!(!claims.video.can_publish);
+    assert_eq!(claims.video.can_publish, Some(false));
     assert!(claims.video.can_publish_sources.is_empty());
     assert!(
         TokenVerifier::with_api_key("other", SECRET)

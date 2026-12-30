@@ -138,9 +138,10 @@ impl MediaService {
             .with_grants(VideoGrants {
                 room_join: true,
                 room: room.into(),
-                can_publish: permissions.microphone || permissions.screen,
-                can_subscribe: permissions.subscribe,
-                can_publish_data: false,
+                can_publish: Some(permissions.microphone || permissions.screen),
+                can_subscribe: Some(permissions.subscribe),
+                can_publish_data: Some(false),
+                can_update_own_metadata: Some(false),
                 can_publish_sources: sources,
                 ..Default::default()
             })

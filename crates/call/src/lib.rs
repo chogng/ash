@@ -21,6 +21,8 @@ pub use runtime::Media;
 #[cfg(feature = "runtime")]
 pub use runtime::MediaEvent;
 #[cfg(feature = "runtime")]
+pub use runtime::MediaOutcome;
+#[cfg(feature = "runtime")]
 pub use runtime::Operation;
 #[cfg(feature = "runtime")]
 pub use runtime::SessionCommand;

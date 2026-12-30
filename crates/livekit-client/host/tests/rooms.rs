@@ -2,6 +2,7 @@ use ash_secrets::SecretValue;
 use livekit_api::MediaPermissions;
 use livekit_api::MediaService;
 use livekit_client::AudioPublication;
+use livekit_client::MediaEvent;
 use livekit_client::MediaRoom;
 use std::net::TcpListener;
 use std::net::TcpStream;
@@ -219,7 +220,32 @@ async fn real_room_transmits_audio_both_ways_and_enforces_listener_permissions()
     })
     .await
     .expect("Bob did not observe mute then unmute in order");
+    // A new session may replace a lost connection before the old one times out.
+    let replacement = MediaRoom::connect(
+        &provider_executable(),
+        &a_token.server_url,
+        a_token.token(),
+        AudioPublication::Microphone,
+    )
+    .await
+    .unwrap();
+    timeout(Duration::from_secs(5), async {
+        let mut retired = false;
+        loop {
+            match bob.next_event().await.unwrap() {
+                MediaEvent::TrackRemoved { .. } => retired = true,
+                MediaEvent::TrackAdded { participant_id, .. } if participant_id == "alice" => {
+                    assert!(retired, "the old microphone survived a participant rejoin");
+                    break;
+                }
+                _ => {}
+            }
+        }
+    })
+    .await
+    .expect("Bob must observe Alice's replacement microphone");
     alice.close().await.unwrap();
+    replacement.close().await.unwrap();
     bob.close().await.unwrap();
     observer.close().await.unwrap();
     server.service.delete_room("audio-test").await.unwrap();
@@ -260,6 +286,45 @@ async fn server_loss_closes_room_media_for_product_rejoin() {
     })
     .await
     .expect("room media must close when its signaling server exits");
+    room.close().await.unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "requires the pinned LiveKit Server executable and media provider"]
+async fn leave_during_audio_send_and_poll_preserves_ordered_shutdown() {
+    let server = Server::start();
+    server.create_room("leave").await;
+    let ticket = server
+        .service
+        .issue_join(
+            "leave",
+            "speaker",
+            MediaPermissions {
+                microphone: true,
+                subscribe: true,
+                screen: false,
+            },
+        )
+        .unwrap();
+    let room = MediaRoom::connect(
+        &provider_executable(),
+        &ticket.server_url,
+        ticket.token(),
+        AudioPublication::Microphone,
+    )
+    .await
+    .unwrap();
+    // Match the call runtime dropping its media pump when Leave wins select.
+    {
+        let mut send = Box::pin(room.send_audio(&[800; 960]));
+        if let std::task::Poll::Ready(result) = futures::poll!(&mut send) {
+            result.unwrap();
+        }
+    }
+    timeout(Duration::from_secs(5), room.close())
+        .await
+        .unwrap()
+        .unwrap();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -290,6 +355,30 @@ async fn three_speakers_keep_their_sources_and_muting_stops_only_one_source() {
             .await
             .unwrap(),
         );
+    }
+    // Local publication updates must never create a third remote participant.
+    for (index, room) in rooms.iter_mut().enumerate() {
+        timeout(Duration::from_secs(5), async {
+            let mut speakers = std::collections::HashSet::new();
+            while speakers.len() < 2 {
+                match room.next_event().await.unwrap() {
+                    MediaEvent::Connected { participant_ids } => {
+                        assert!(!participant_ids.iter().any(|id| id == names[index]));
+                    }
+                    MediaEvent::ParticipantJoined { participant_id } => {
+                        assert_ne!(participant_id, names[index]);
+                    }
+                    MediaEvent::TrackAdded { participant_id, .. } => {
+                        assert_ne!(participant_id, names[index]);
+                        assert!(names.contains(&participant_id.as_str()));
+                        speakers.insert(participant_id);
+                    }
+                    _ => {}
+                }
+            }
+        })
+        .await
+        .expect("both remote microphones must be announced");
     }
     let mut heard = [[0; 3]; 3];
     let mut after_mute = [[0; 3]; 3];
