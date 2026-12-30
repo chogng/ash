@@ -1307,6 +1307,7 @@
     "sessions.changes.prAgentPushWithLease": "如果需要推送已跟踪的源分支，请使用 {0}。",
     "sessions.changes.prAgentInstructions": "生成标题或描述时，请遵循以下用户指令：\n{0}",
     "sessions.settings.desktopApp": "桌面应用",
+    "sessions.settings.desktopAppVersion": "桌面应用版本",
     "sessions.settings.backTo": "返回{0}",
     "sessions.settings.testProvider": "测试与 {0} 的连接",
     "sessions.settings.testFailed": "无法测试连接，请重试。",

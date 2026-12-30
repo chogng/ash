@@ -1,4 +1,5 @@
 import { SessionsSearchBox } from '../../../../workbench/contrib/sessions/browser/ui/sessionsSearchBox.js';
+import packageMetadata from '../../../../../../package.json' with { type: 'json' };
 import { Separator } from '../../../../base/common/actions.js';
 import { TaskQueue } from '../../../../base/common/async.js';
 import { groupByMap } from '../../../../base/common/collections.js';
@@ -665,10 +666,12 @@ export class SessionsPreferences extends Disposable implements IPreferencesServi
 			const id = `sessions.category.${category.id}`;
 			const contents = categoryContents(index);
 			const controlled = new Set(contents.flatMap(page => page.settingIds ?? []));
-			const categoryNodes = contents.flatMap(content => content.getNodes(query));
+			// Negative-order sections precede the category's ordinary configuration rows.
+			const leading = contributions.get(category.id)?.filter(section => (section.order ?? 0) < 0).length ?? 0;
+			const sectionNodes = contents.map(content => content.getNodes(query));
+			sectionNodes.splice(leading, 0, category.settings.filter(setting => !controlled.has(setting.id)).map(settingsLayoutItem));
 			return groupSettingsRows<ISetting | SettingsSectionReference>({ id, title: category.title }, [
-				...category.settings.filter(setting => !controlled.has(setting.id)).map(settingsLayoutItem),
-				...categoryNodes.flatMap(node => {
+				...sectionNodes.flat().flatMap(node => {
 					const group = node.element;
 					// The category heading already labels these rows, including in search results.
 					return group.kind === 'group' && group.title === category.title && !group.header && !group.frame && !group.description
@@ -1180,6 +1183,29 @@ registerSettingsSection({
 	...sessionForm, id: 'profile.details', categoryId: 'profile', order: -1,
 	createModel: createProfileSettings,
 });
+if (isNative) {
+	const id = 'general.version';
+	registerSettingsSection({
+		...sessionForm, id, categoryId: 'general', order: -1,
+		createModel: (_instantiation, { container }) => {
+			const document = container.ownerDocument;
+			const { element, copy } = createSettingRow(document);
+			element.classList.add('ash-desktop-version-row');
+			const label = h(document, 'span');
+			setSettingRowTitle(element, label);
+			copy.append(label);
+			element.append(h(document, 'span', {}, packageMetadata.version));
+			return {
+				...Disposable.None,
+				onDidChange: Event.None,
+				getItems: () => {
+					label.textContent = localize('sessions.settings.desktopAppVersion', 'Desktop app version');
+					return [{ kind: 'control', id, title: label.textContent, description: '', keywords: [packageMetadata.version], element }];
+				},
+			};
+		},
+	});
+}
 registerSettingsSection({
 	...sessionForm, id: 'general.subpages', categoryId: 'general',
 	createModel: (instantiation, { container }) => {

@@ -486,6 +486,15 @@
 	margin-inline: calc(-1 * var(--ash-spacing-size160));
 }
 
+.ash-sessions-settings-page .ash-desktop-version-row {
+	grid-template-columns: minmax(0, 1fr) fit-content(50%);
+
+	> span {
+		overflow-wrap: anywhere;
+		user-select: all;
+	}
+}
+
 .ash-profile-photo-row > .ash-configuration-setting-copy {
 	flex-direction: row;
 	align-items: center;
@@ -782,6 +791,7 @@
 	.ash-sessions-settings-page
 		.ash-configuration-setting:not(
 			.ash-configuration-toggle-setting,
+			.ash-desktop-version-row,
 			.ash-profile-photo-row,
 			.ash-settings-shortcut-row
 		) {

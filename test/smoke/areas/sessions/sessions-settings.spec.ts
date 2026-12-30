@@ -806,6 +806,36 @@ test.describe('Sessions Memory in Simplified Chinese', () => {
 	});
 });
 
+test('Desktop app shows the running version first and makes it selectable and searchable', { tag: ['@electron-ui'] }, async ({ application, target, workbench }, testInfo) => {
+	if (!('browserWindow' in application)) throw new Error('Expected Electron');
+	const version = await application.evaluate(({ app }) => app.getVersion());
+	const page = await workbench.openAgentsWindow(target.kind);
+	await page.keyboard.press('ControlOrMeta+,');
+	const settings = page.getByRole('region', { name: 'Settings', exact: true });
+	const navigation = sessionsSettingsNavigation(settings);
+	const desktop = navigation.getByRole('button', { name: 'Desktop app', exact: true });
+	await desktop.click();
+	const row = settings.getByRole('group', { name: 'Desktop app version', exact: true });
+	const value = row.getByText(version, { exact: true });
+	const items = settings.locator('[data-settings-item-id]');
+	await expect(items.first()).toHaveAccessibleName('Desktop app version');
+	await expect(value).toBeVisible();
+	await settings.screenshot({ path: testInfo.outputPath('desktop-app-version.png'), scale: 'css' });
+	await value.click();
+	expect(await page.evaluate(() => window.getSelection()?.toString())).toBe(version);
+	const search = navigation.getByRole('searchbox');
+	await search.fill('@id:general.version');
+	await expect(items).toHaveCount(1);
+	await expect(value).toBeVisible();
+	await search.fill('@modified');
+	await expect(row).toHaveCount(0);
+	await search.fill(version);
+	await expect(value).toBeVisible();
+	await navigation.getByRole('button', { name: 'Appearance', exact: true }).click();
+	await desktop.click();
+	await expect(value).toBeVisible();
+});
+
 test('Sessions Desktop app settings switch the interface language in place and persist it', { tag: ['@electron-ui', '@electron-app-server'] }, async ({ target, workbench, reloadWorkbench }, testInfo) => {
 	let page = await workbench.openAgentsWindow(target.kind);
 	await page.getByRole('button', { name: 'Accounts', exact: true }).click();
