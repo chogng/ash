@@ -6573,6 +6573,7 @@ async fn scoped_tool_turn(
                         text: "use enabled tools".into(),
                     },
                     UserInput::ToolSelection {
+                        deep_search: false,
                         artifact: None,
                         allowed: allowed.map(|names| {
                             names
@@ -6805,6 +6806,7 @@ async fn steering_cannot_replace_a_running_turns_frozen_tool_selection() {
                 text: "continue".into(),
             },
             UserInput::ToolSelection {
+                deep_search: false,
                 artifact: None,
                 allowed: None,
                 disabled: Vec::new(),

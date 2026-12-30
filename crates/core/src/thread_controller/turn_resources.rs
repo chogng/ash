@@ -21,6 +21,7 @@ use std::sync::Weak;
 
 pub(crate) struct TurnModelServices {
     pub(crate) model: Arc<dyn ModelService>,
+    pub(crate) image_input: ash_protocol::CapabilitySupport,
     pub(crate) web_search: core_api::ModelWebSearch,
     pub(crate) policy: Arc<dyn ActionPolicyService>,
     pub(crate) advisor: Option<(ModelRef, Arc<dyn ModelService>)>,
@@ -46,6 +47,8 @@ pub(super) struct TurnObservers {
 }
 
 pub(crate) struct TurnRuntime {
+    /// Retained across tool calls and approval waits, released with the turn.
+    pub(crate) answer_retries: Arc<std::sync::atomic::AtomicUsize>,
     pub(crate) tool_gate: Arc<ash_direct_tool_timing::ToolGateTiming>,
     pub(crate) models: Option<TurnModelServices>,
     pub(crate) milestones: Option<Arc<TurnMilestones>>,
@@ -216,6 +219,7 @@ impl ThreadController {
                     kind,
                     report: observers.map(|host| Arc::clone(&host.report)),
                     runtime: Arc::new(TurnRuntime {
+                        answer_retries: Default::default(),
                         models,
                         milestones,
                         tool_gate: Arc::default(),
@@ -261,6 +265,22 @@ impl ThreadController {
             });
         let tools = owner.scoped_to_turn(thread_id, turn_id).unwrap_or(owner);
         Some((Arc::clone(&resources.runtime), tools))
+    }
+
+    /// Read the frozen model capability even for nested or resumed tool calls.
+    pub(crate) fn turn_image_input(
+        &self,
+        thread_id: &ThreadId,
+        turn_id: &TurnId,
+    ) -> ash_protocol::CapabilitySupport {
+        self.turn_resources
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&(thread_id.clone(), turn_id.clone()))
+            .and_then(|turn| turn.runtime.models.as_ref())
+            .map_or(ash_protocol::CapabilitySupport::Unknown, |models| {
+                models.image_input
+            })
     }
 
     /// The same immutable search backend is used at review, authorization and dispatch.

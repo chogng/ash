@@ -1,3 +1,6 @@
+#[path = "answer_review.rs"]
+mod answer_review;
+
 use super::code_mode::CodeModeBroker;
 use super::recover_dispatch;
 use super::tool_scheduler::EarlyReviews;
@@ -120,6 +123,7 @@ pub struct TurnExecutor {
     context_sources: std::collections::BTreeMap<&'static str, Arc<dyn crate::ContextSource>>,
     hooks: Arc<dyn HookService>,
     execution_observer: Arc<dyn TurnExecutionObserver>,
+    answer_retries: Arc<std::sync::atomic::AtomicUsize>,
     tool_gate: Arc<ash_direct_tool_timing::ToolGateTiming>,
     milestones: Option<Arc<TurnMilestones>>,
     activity: Option<Arc<dyn core_api::TurnExecutionActivity>>,
@@ -433,6 +437,7 @@ impl TurnExecutor {
             context_sources: std::collections::BTreeMap::new(),
             hooks: Arc::new(NoHooks),
             execution_observer: Arc::new(crate::NoTurnExecutionObserver),
+            answer_retries: Arc::default(),
             tool_gate: Arc::default(),
             milestones: None,
             activity: None,
@@ -624,6 +629,7 @@ impl TurnExecutor {
         };
         Ok(TurnModelServices {
             web_search,
+            image_input: model.tool_image_support(),
             model,
             policy,
             advisor,
@@ -667,6 +673,7 @@ impl TurnExecutor {
             else {
                 return;
             };
+            self.answer_retries = runtime.answer_retries.clone();
             self.tool_gate = runtime.tool_gate.clone();
             self.milestones = runtime.milestones.clone();
             if let Some(services) = &runtime.models {
@@ -1123,6 +1130,32 @@ impl TurnExecutor {
                 .map(resolve_extension_fragment)
                 .collect::<Result<Vec<_>, _>>()
                 .map_err(ExecutionFailure::model)?;
+            let deep_search = turn
+                .tool_profile
+                .as_ref()
+                .is_some_and(|profile| profile.deep_search());
+            if deep_search {
+                additional_instructions.push(InstructionFragment::new(
+                    InstructionSource::new("core", "deep-search", "v1"),
+                    InstructionPlacement::Product,
+                    InstructionRetention::Required,
+                    answer_review::DEEP_SEARCH,
+                ));
+            }
+            let review = if step.tool_results.is_empty() {
+                None
+            } else {
+                self.tools
+                    .answer_review(&step.tool_results, &step.review_query)
+            };
+            if let Some(guidance) = review.as_ref().and_then(|review| review.guidance()) {
+                additional_instructions.push(InstructionFragment::new(
+                    InstructionSource::new("core", "tool-answer-guidance", "v1"),
+                    InstructionPlacement::Product,
+                    InstructionRetention::Required,
+                    guidance,
+                ));
+            }
             if step.needs_continuation_instruction {
                 additional_instructions.push(InstructionFragment::new(
                     InstructionSource::new("core", "turn-loop-continuation", "v1"),
@@ -1304,27 +1337,14 @@ impl TurnExecutor {
                 self.updates
                     .context_exposure(thread_id, turn_id, context.exposure(), &tools);
             }
-            let mut transient_attempt = 0;
-            let mut invalid_response_attempt = false;
-            let mut empty_attempt = false;
-            let (response, mut stream) = loop {
+            // A verification is a real model invocation, but has no transcript stream,
+            // speculative tools, history, or input estimate from the agent's context.
+            let sample_model = async |attempt_request: &ash_protocol::ModelRequest,
+                                      downstream: Option<&mut InvocationStream>,
+                                      work: Work| {
+                check_cancellation(cancellation)?;
+                let private = downstream.is_none();
                 let started_at_unix_ms = current_unix_ms().map_err(ExecutionFailure::model)?;
-                let mut stream = InvocationStream::new(
-                    self,
-                    invocation.session_id().clone(),
-                    invocation.thread_id().clone(),
-                    invocation.turn_id().clone(),
-                    stream_sequence,
-                    cancellation.clone(),
-                );
-                if turn.approval_mode == ash_protocol::ApprovalMode::Auto
-                    && turn.tool_mode.exposes_direct_tools()
-                {
-                    stream.preview = Some((
-                        self.tool_scheduler(),
-                        request.tools.iter().map(|tool| tool.name.clone()).collect(),
-                    ));
-                }
                 let mut attempt = crate::diagnostic_model::start_attempt(
                     self.threads.diagnostics.as_deref(),
                     core_api::InferenceContext {
@@ -1333,52 +1353,96 @@ impl TurnExecutor {
                         turn_id: turn_id.clone(),
                         source_thread_sequence: invocation.context().source_thread_sequence(),
                         model: frozen_model.clone(),
-                        purpose: core_api::InferencePurpose::Agent,
+                        purpose: if private {
+                            core_api::InferencePurpose::Tool
+                        } else {
+                            core_api::InferencePurpose::Agent
+                        },
                     },
-                    &request,
+                    attempt_request,
                 );
-                let sample = path.map(|path| path.measure(sampling));
+                let sample = path.map(|path| path.measure(work));
                 let mut timing = crate::diagnostic_model::InvocationTimer::start();
                 let response = self
                     .model
                     .execute_async(
                         model,
-                        &request,
+                        attempt_request,
                         cancellation,
                         Some(&mut crate::diagnostic_model::DiagnosticStream {
                             timing: &mut timing,
                             attempt: &mut attempt,
-                            downstream: Some(&mut stream),
+                            downstream: downstream.map(|s| s as &mut dyn ModelStreamSink),
                         }),
                     )
                     .await;
                 let timing = timing.finish(response.as_ref().ok());
                 drop(sample);
-                sampling = Work::SamplingRetry;
                 crate::diagnostic_model::finish_attempt(&mut attempt, &response);
+                if let Ok(response) = &response {
+                    let receipt = self
+                        .threads
+                        .record_model_invocation(
+                            thread_id,
+                            turn_id,
+                            frozen_model.as_ref(),
+                            response.billing.as_ref(),
+                            billing_scope,
+                            response.usage.clone(),
+                            if private {
+                                None
+                            } else {
+                                input_estimate.clone()
+                            },
+                            if private {
+                                None
+                            } else {
+                                harness_context.time_context().cloned()
+                            },
+                            started_at_unix_ms,
+                            current_unix_ms().map_err(ExecutionFailure::model)?,
+                            Some(timing),
+                        )
+                        .await
+                        .map_err(ExecutionFailure::persistence)?;
+                    if let Some(attempt) = &mut attempt {
+                        attempt.accounted(&receipt);
+                    }
+                    check_cancellation(cancellation)?;
+                }
+                Ok::<_, ExecutionFailure>(response)
+            };
+            let mut correction_request = None;
+            let mut transient_attempt = 0;
+            let mut invalid_response_attempt = false;
+            let mut empty_attempt = false;
+            let (response, mut stream) = loop {
+                let attempt_request = correction_request.as_ref().unwrap_or(&request);
+                let mut stream = InvocationStream::new(
+                    self,
+                    invocation.session_id().clone(),
+                    invocation.thread_id().clone(),
+                    invocation.turn_id().clone(),
+                    stream_sequence,
+                    cancellation.clone(),
+                );
+                stream.hold_messages = review.is_some();
+                if turn.approval_mode == ash_protocol::ApprovalMode::Auto
+                    && turn.tool_mode.exposes_direct_tools()
+                {
+                    stream.preview = Some((
+                        self.tool_scheduler(),
+                        attempt_request
+                            .tools
+                            .iter()
+                            .map(|tool| tool.name.clone())
+                            .collect(),
+                    ));
+                }
+                let response = sample_model(attempt_request, Some(&mut stream), sampling).await?;
+                sampling = Work::SamplingRetry;
                 match response {
-                    Ok(response) => {
-                        let receipt = self
-                            .threads
-                            .record_model_invocation(
-                                thread_id,
-                                turn_id,
-                                frozen_model.as_ref(),
-                                response.billing.as_ref(),
-                                billing_scope,
-                                response.usage.clone(),
-                                input_estimate.clone(),
-                                harness_context.time_context().cloned(),
-                                started_at_unix_ms,
-                                current_unix_ms().map_err(ExecutionFailure::model)?,
-                                Some(timing),
-                            )
-                            .await
-                            .map_err(ExecutionFailure::persistence)?;
-                        if let Some(attempt) = &mut attempt {
-                            attempt.accounted(&receipt);
-                        }
-                        check_cancellation(cancellation)?;
+                    Ok(mut response) => {
                         stream.finish_text();
                         let tool_calls = response.tool_calls().count();
                         let text = final_text(&response, &stream);
@@ -1393,6 +1457,58 @@ impl TurnExecutor {
                             return Err(ExecutionFailure::model(CoreError::Execution(
                                 "model returned no final text or Tool Call".into(),
                             )));
+                        }
+                        if let Some(review) = &review
+                            && tool_calls == 0
+                            && response_refusal_message(&response).is_none()
+                            && decide_model_response(&response, turn.nonterminal_continuations)
+                                .action
+                                == ash_protocol::TurnLoopAction::Complete
+                        {
+                            let mut correction = review.correction(&text, &response);
+                            if deep_search && correction.is_none() {
+                                correction = review.prepare_audit(&text);
+                            }
+                            if deep_search
+                                && correction.is_none()
+                                && let Some(audit) = review.audit(&text)
+                            {
+                                let decision =
+                                    answer_review::verify(
+                                        &request,
+                                        &audit,
+                                        self.model.tool_image_support(),
+                                        cancellation,
+                                        |check| {
+                                            let sample = &sample_model;
+                                            async move {
+                                                sample(&check, None, Work::SamplingRetry).await
+                                            }
+                                        },
+                                    )
+                                    .await?;
+                                match decision {
+                                    crate::AuditVerdict::Supported => {}
+                                    crate::AuditVerdict::Correct(issue) => correction = Some(issue),
+                                    crate::AuditVerdict::Inconclusive => {
+                                        response.output =
+                                            vec![ResponseItem::Text(audit.fallback.to_owned())];
+                                    }
+                                }
+                            }
+                            if let Some(correction) = correction {
+                                // Rejected drafts must never enter the transcript.
+                                if let Some(retry) = answer_review::corrected_request(
+                                    &request,
+                                    &correction,
+                                    &self.answer_retries,
+                                ) {
+                                    correction_request = Some(retry);
+                                    continue;
+                                }
+                                response.output =
+                                    vec![ResponseItem::Text(correction.fallback.to_owned())];
+                            }
                         }
                         break (response, stream);
                     }
@@ -1420,7 +1536,8 @@ impl TurnExecutor {
                 stream.early = EarlyReviews::default();
             }
             let mut decision = decide_model_response(&response, turn.nonterminal_continuations);
-            let validation = validate_model_tool_calls(&tool_calls, &request.tools);
+            let sent_request = correction_request.as_ref().unwrap_or(&request);
+            let validation = validate_model_tool_calls(&tool_calls, &sent_request.tools);
             if validation.is_err() {
                 decision.action = ash_protocol::TurnLoopAction::Fail;
                 decision.reason = ash_protocol::TurnLoopReason::InvalidToolRequest;
@@ -2162,6 +2279,7 @@ fn validate_model_tool_calls(
 }
 
 struct InvocationStream {
+    hold_messages: bool,
     preview: Option<(ToolScheduler, BTreeSet<ash_protocol::ToolName>)>,
     early: EarlyReviews,
     completed_messages: Vec<ThreadItem>,
@@ -2200,6 +2318,7 @@ impl InvocationStream {
     ) -> Self {
         let stream_instance_id = executor.threads.next_stream_instance_id();
         Self {
+            hold_messages: false,
             preview: None,
             early: EarlyReviews::default(),
             completed_messages: Vec::new(),
@@ -2331,6 +2450,23 @@ impl InvocationStream {
     }
 
     fn publish(&mut self, update: ThreadUpdate) {
+        // Committed messages are published by the normal Turn update path. Hold both
+        // legacy text and structured message streams until their final snapshot passes.
+        if self.hold_messages
+            && matches!(
+                &update,
+                ThreadUpdate::ItemStarted {
+                    item: ThreadItem::AgentMessage { .. },
+                    ..
+                } | ThreadUpdate::ItemDelta {
+                    delta: ash_protocol::ItemDelta::AgentMessage { .. }
+                        | ash_protocol::ItemDelta::AgentMessagePhase { .. },
+                    ..
+                }
+            )
+        {
+            return;
+        }
         let matched = self.milestones.as_ref().and_then(|milestones| {
             let ThreadUpdate::ItemDelta {
                 item_id,

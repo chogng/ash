@@ -221,7 +221,7 @@ fn build_request_with_prelude(
                 "content": [{
                     "type": "tool_result",
                     "tool_use_id": result.call_id,
-                    "content": content_text(&result.content),
+                    "content": tool_result_content(&result.content)?,
                     "is_error": result.is_error,
                 }],
             })),
@@ -573,21 +573,31 @@ fn required_string<'a>(value: &'a Value, field: &str) -> Result<&'a str, ApiErro
         .ok_or_else(|| ApiError::InvalidResponse(format!("tool use is missing {field}")))
 }
 
-fn content_text(content: &[ContentPart]) -> String {
-    content
+fn tool_result_content(content: &[ContentPart]) -> Result<Value, ApiError> {
+    if content
         .iter()
-        .filter_map(|part| match part {
-            ContentPart::Text(text) => Some(std::borrow::Cow::Borrowed(text.as_str())),
-            ContentPart::Artifact { artifact } => {
-                Some(std::borrow::Cow::Owned(artifact.model_text()))
-            }
-            ContentPart::ImageAttachment { .. }
-            | ContentPart::AudioAttachment { .. }
-            | ContentPart::AudioUrl { .. } => None,
-            ContentPart::ImageUrl { .. } => None,
-        })
-        .collect::<Vec<_>>()
-        .join("\n")
+        .any(|part| matches!(part, ContentPart::ImageUrl { .. }))
+    {
+        return content
+            .iter()
+            .map(convert_content)
+            .collect::<Result<Vec<_>, _>>()
+            .map(Value::Array);
+    }
+    // Preserve the string representation and cache identity of text-only results.
+    Ok(Value::String(
+        content
+            .iter()
+            .map(|part| match part {
+                ContentPart::Text(text) => std::borrow::Cow::Borrowed(text.as_str()),
+                ContentPart::Artifact { artifact } => {
+                    std::borrow::Cow::Owned(artifact.model_text())
+                }
+                _ => unreachable!("media was validated before tool result encoding"),
+            })
+            .collect::<Vec<_>>()
+            .join("\n"),
+    ))
 }
 
 #[cfg(test)]

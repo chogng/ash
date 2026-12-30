@@ -17,7 +17,7 @@ pub const EXECUTABLE: &str = if cfg!(windows) {
     "ash-pdf-worker"
 };
 /// A worker checks this version before reading document requests from stdin.
-pub const PROTOCOL_ARGUMENT: &str = "--pdf-worker-protocol=2";
+pub const PROTOCOL_ARGUMENT: &str = "--pdf-worker-protocol=3";
 
 pub fn pdfium_resource() -> std::path::PathBuf {
     std::path::Path::new("pdfium").join(format!(
@@ -37,6 +37,7 @@ pub struct EngineRequest {
 #[derive(Deserialize, Serialize)]
 pub enum EngineOperation {
     Page(PageRequest),
+    Info,
     Outline,
 }
 
@@ -73,5 +74,12 @@ pub struct PageRequest {
 #[derive(Deserialize, Serialize)]
 pub enum EngineResult {
     Page(PdfPage),
+    Info(PdfDocumentInfo),
     Outline(Vec<PdfOutlineEntry>),
+}
+
+#[derive(Deserialize, Serialize)]
+pub struct PdfDocumentInfo {
+    pub title: Option<String>,
+    pub page_count: u32,
 }

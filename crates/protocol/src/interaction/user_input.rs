@@ -62,6 +62,9 @@ pub enum UserInput {
     },
     /// Narrows this Turn's tool surface without granting execution authority.
     ToolSelection {
+        /// Ask for web research and a private source check for this turn. Grants no tools.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        deep_search: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         artifact: Option<crate::ArtifactIntent>,

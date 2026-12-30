@@ -247,6 +247,69 @@ pub struct ToolReviewPreview {
     pub evidence: Vec<ReviewEvidence>,
 }
 
+/// A check over the successful results of this turn. No I/O or tool execution.
+pub trait AnswerReview: Send + Sync {
+    /// Optional static guidance selected by the tool for this step, before context budgeting.
+    fn guidance(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Returns bounded feedback for a private retry, or None to accept the answer.
+    fn correction(
+        &self,
+        draft: &str,
+        response: &ash_protocol::ModelResponse,
+    ) -> Option<AnswerCorrection>;
+
+    /// A requested source audit may first need the original behind an index entry.
+    fn prepare_audit(&self, _draft: &str) -> Option<AnswerCorrection> {
+        None
+    }
+
+    /// Only substantive drafts that pass the local checks need a separate inference.
+    fn audit(&self, _draft: &str) -> Option<AnswerAudit> {
+        None
+    }
+}
+
+/// A one-based reference to an image already in a successful result, never a URL to fetch.
+pub struct AuditImage {
+    pub result_id: ToolCallId,
+    pub index: usize,
+    pub passage: usize,
+}
+
+/// A private check with the current model. Core owns the model selection,
+/// request isolation, cancellation and accounting. The tool owns the evidence and rubric.
+pub struct AnswerAudit {
+    pub instructions: &'static str,
+    /// Tool-specific format guidance for a malformed review, never a transport retry.
+    pub format_retry: &'static str,
+    /// Serialized untrusted data. Never elevated to the instruction channel.
+    pub input: String,
+    pub images: Vec<AuditImage>,
+    pub evaluate: Box<dyn Fn(&str) -> AuditVerdict + Send + Sync>,
+    pub fallback: &'static str,
+}
+
+pub enum AuditVerdict {
+    Supported,
+    Correct(AnswerCorrection),
+    /// A malformed or incomplete review is not evidence in favor of the draft.
+    Inconclusive,
+}
+
+pub struct AnswerCorrection {
+    /// Trusted static guidance only. A focused retry can narrow, never expand, the tool list.
+    pub instruction: &'static str,
+    pub focus: Option<ash_protocol::ToolName>,
+    /// Keep untrusted evidence at tool-result priority, outside system instructions.
+    pub result_id: ToolCallId,
+    pub feedback: String,
+    /// Trusted plain text used if correction is exhausted or the evidence was compacted.
+    pub fallback: &'static str,
+}
+
 /// Executes tools selected and durably recorded by Core.
 ///
 /// Implementations expose immutable definitions and execute only the exact materialized call
@@ -254,6 +317,15 @@ pub struct ToolReviewPreview {
 /// never mutate Thread state directly.
 #[async_trait::async_trait]
 pub trait ToolService: Send + Sync {
+    /// Opt in only when the current turn has evidence owned by this service.
+    fn answer_review(
+        &self,
+        _: &[ToolActivationResult<'_>],
+        _: &str,
+    ) -> Option<Box<dyn AnswerReview>> {
+        None
+    }
+
     /// Opt in only when preparation can be discarded without pinning the call,
     /// registering an execution, or interacting with the user.
     fn preview_review<'a>(

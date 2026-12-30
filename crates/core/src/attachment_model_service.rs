@@ -32,10 +32,30 @@ impl AttachmentModelService {
     ) -> Result<ModelRequest, CoreError> {
         let policy = self.inner.image_input_policy(selection).await?;
         let mut materialized = request.clone();
+        let omit_tool_images =
+            self.tool_image_support() == ash_protocol::CapabilitySupport::Unsupported;
         for item in &mut materialized.input {
             let content = match item {
                 InputItem::Message(message) => &mut message.content,
-                InputItem::ToolResult(result) => &mut result.content,
+                InputItem::ToolResult(result) => {
+                    // An earlier turn may have used a vision model. Project only the outbound
+                    // clone, before touching the attachment store, for both measurement and use.
+                    if omit_tool_images {
+                        let count = result.content.len();
+                        result.content.retain(|part| {
+                            !matches!(
+                                part,
+                                ContentPart::ImageUrl { .. } | ContentPart::ImageAttachment { .. }
+                            )
+                        });
+                        if result.content.len() != count {
+                            result.content.push(ContentPart::Text(
+                                "[Tool images omitted. This connection cannot inspect tool images.]".into(),
+                            ));
+                        }
+                    }
+                    &mut result.content
+                }
                 InputItem::Reasoning(_) => continue,
             };
             for part in content {
@@ -121,6 +141,10 @@ fn is_data_url(url: &str) -> bool {
 
 #[async_trait::async_trait]
 impl ModelService for AttachmentModelService {
+    fn tool_image_support(&self) -> ash_protocol::CapabilitySupport {
+        self.inner.tool_image_support()
+    }
+
     fn web_search(&self) -> core_api::ModelWebSearch {
         self.inner.web_search()
     }

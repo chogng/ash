@@ -4455,6 +4455,10 @@ impl ProviderModelService {
 
 #[async_trait::async_trait]
 impl ModelService for ProviderModelService {
+    fn tool_image_support(&self) -> ash_protocol::CapabilitySupport {
+        self.invoker.tool_image_support()
+    }
+
     fn web_search(&self) -> core_api::ModelWebSearch {
         self.invoker.web_search()
     }
@@ -4838,6 +4842,10 @@ struct FrozenModelService {
 }
 #[async_trait::async_trait]
 impl ModelService for FrozenModelService {
+    fn tool_image_support(&self) -> ash_protocol::CapabilitySupport {
+        self.provider.tool_image_support()
+    }
+
     fn web_search(&self) -> core_api::ModelWebSearch {
         self.provider.web_search()
     }

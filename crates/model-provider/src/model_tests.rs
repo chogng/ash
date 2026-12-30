@@ -863,6 +863,49 @@ async fn registered_openai_compatible_model_propagates_wire_stream_events() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tool_image_support_uses_the_resolved_model_declaration() {
+    use ash_protocol::ModelInputModality::{Image, Text};
+    let runtime = ModelProviderRuntime::builtin_with_client(Arc::new(FailingTransport));
+    let selected = model_ref("openai", "gpt-6-sol");
+    let mut info = model_provider_info::find_static_model(&selected)
+        .unwrap()
+        .model();
+    for (kinds, expected) in [
+        (Some(vec![Text]), CapabilitySupport::Unsupported),
+        (Some(vec![Text, Image]), CapabilitySupport::Supported),
+        (None, CapabilitySupport::Unknown),
+    ] {
+        info.settings.input_modalities = kinds;
+        let invoker = runtime
+            .runtime(
+                ModelRuntimeRequest::new(selected.clone(), provider_config("openai"))
+                    .with_info(info.clone()),
+            )
+            .await
+            .unwrap();
+        assert_eq!(invoker.tool_image_support(), expected);
+    }
+    // The same image declaration has different effects for tool results on each wire format.
+    for (provider, id, expected) in [
+        ("google", "gemini-3.6-flash", CapabilitySupport::Unsupported),
+        (
+            "anthropic",
+            "claude-sonnet-4-20250514",
+            CapabilitySupport::Supported,
+        ),
+    ] {
+        let selected = model_ref(provider, id);
+        let mut info = ash_protocol::ModelInfo::new(selected.model.clone(), id);
+        info.settings.input_modalities = Some(vec![Text, Image]);
+        let invoker = runtime
+            .runtime(ModelRuntimeRequest::new(selected, provider_config(provider)).with_info(info))
+            .await
+            .unwrap();
+        assert_eq!(invoker.tool_image_support(), expected);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn image_input_policy_belongs_to_the_resolved_model_invoker() {
     use ash_protocol::ImageDetail;
     use ash_utils_image::PromptImageResizeLimits;

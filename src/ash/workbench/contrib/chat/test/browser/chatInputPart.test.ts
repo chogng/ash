@@ -2280,6 +2280,75 @@ test('a hidden cleared composer does not overwrite the active renderer draft dur
 });
 suite('chatInput browser component', () => {
 	const browserTests = useBrowserTests();
+	for (const locale of ['en', 'zh-CN']) test('Deep search can be selected, removed and sent once in Chat (' + locale + ')', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?compact&agentScreenshot&draftProject&inlineCode&locale=' + locale);
+		await page.evaluate(() => window.ashChatInputIntegration.showModels());
+		const add = page.locator('[data-action-id="ash.chat.input.attach"] button');
+		const option = page.getByRole('menuitemcheckbox', { name: locale === 'en' ? 'Deep search' : '\u6df1\u5ea6\u641c\u7d22', exact: true });
+		const remove = page.getByRole('button', { name: locale === 'en' ? 'Remove deep search' : '\u79fb\u9664\u6df1\u5ea6\u641c\u7d22', exact: true });
+		const editor = page.locator('.ash-chat-input-editor').getByRole('textbox');
+		await editor.pressSequentially('Read the paper');
+		await add.press('Enter');
+		await expect(option).toHaveAttribute('aria-checked', 'false');
+		await option.press('Enter');
+		await expect(remove).toBeVisible();
+		await expect(remove.locator('.ash-icon-telescope')).toBeVisible();
+		await expect(remove.locator('.ash-icon-label-container')).toBeVisible();
+		await expect(remove.locator('.ash-icon-close-large')).toBeVisible();
+		await expect(editor).toBeFocused();
+		await page.setViewportSize({ width: 380, height: 600 });
+		await expect(remove.locator('.ash-icon-label-container')).toBeHidden();
+		await expect(remove.locator('.ash-icon-telescope')).toBeVisible();
+		await expect(remove.locator('.ash-icon-close-large')).toBeVisible();
+		await expect(page.getByText('Test Model', { exact: true }).first()).toBeVisible();
+		await add.click();
+		await expect(option).toHaveAttribute('aria-checked', 'true');
+		await page.keyboard.press('Escape');
+		await remove.press('Space');
+		await expect(remove).toHaveCount(0);
+		await expect(editor).toBeFocused();
+		await add.click();
+		await option.click();
+		await expect(remove).toBeVisible();
+		await editor.press('Enter');
+		await expect(remove).toHaveCount(0);
+		await editor.pressSequentially('Continue');
+		await editor.press('Enter');
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.queueState())).toEqual([
+			{ kind: 'send', text: 'Read the paper', deepSearch: true },
+			{ kind: 'send', text: 'Continue' },
+		]);
+	});
+	test('Deep search is absent from Code and the standalone input', async () => {
+		const { page } = browserTests;
+		for (const query of ['codeMenu', '']) {
+			await page.goto('/chatInput.html?inlineCode&' + query);
+			await page.evaluate(() => window.ashChatInputIntegration.showModels());
+			await page.locator('[data-action-id="ash.chat.input.attach"] button').click();
+			await expect(page.getByRole('menu', { name: 'Add content or context' })).toBeVisible();
+			await expect(page.getByRole('menuitemcheckbox', { name: 'Deep search' })).toHaveCount(0);
+		}
+	});
+	test('Deep search is restored when the submitted draft fails', async () => {
+		const { page } = browserTests;
+		await page.goto('/chatInput.html?compact&agentScreenshot&draftProject&inlineCode&holdSubmission');
+		await page.evaluate(() => window.ashChatInputIntegration.showModels());
+		const editor = page.locator('.ash-chat-input-editor').getByRole('textbox');
+		await editor.pressSequentially('Check this source');
+		await page.locator('[data-action-id="ash.chat.input.attach"] button').click();
+		await page.getByRole('menuitemcheckbox', { name: 'Deep search' }).click();
+		const remove = page.getByRole('button', { name: 'Remove deep search' });
+		await editor.press('Enter');
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.recoveryState().pending)).toBe(true);
+		await expect(remove).toHaveCount(0);
+		await page.evaluate(() => window.ashChatInputIntegration.finishSubmission('Controlled rejection'));
+		await expect(remove).toBeVisible();
+		await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.dropState().text)).toBe('Check this source');
+		await page.locator('[data-action-id="ash.chat.input.attach"] button').click();
+		await page.getByRole('menuitemcheckbox', { name: 'Deep search' }).click();
+		await expect(remove).toHaveCount(0);
+	});
 	test('Task command completion queues the message and its attachment during active work', async () => {
 		const { page } = browserTests;
 		await page.goto('/chatInput.html?inlineCode');
@@ -6024,8 +6093,8 @@ for (const queue of [ChatRequestQueueKind.Queued, ChatRequestQueueKind.Steering]
 	test(`Explicit ${queue} carries composer context and restores a failed unedited draft`, async () => {
 		const calls: unknown[] = [];
 		using part = inputPart(sharedNotifications, undefined, {
-			send: async (text, skills, contexts, signal, intent) => {
-				calls.push({ text, skills, contexts, signal, intent });
+			send: async (text, skills, contexts, options) => {
+				calls.push({ text, skills, contexts, signal: options?.signal, intent: options?.queue });
 				throw new Error('Synthetic explicit submission failed');
 			},
 		});

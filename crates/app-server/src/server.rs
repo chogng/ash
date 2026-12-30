@@ -444,7 +444,7 @@ pub struct AppServer {
     pub(super) client_host: Arc<crate::client_host::ClientHost>,
     pub(super) text_document_host: Arc<crate::text_document_host::TextDocumentHost>,
     browser_tool_source: crate::tool_composition::ToolSource,
-    app_tool_source: crate::tool_composition::ToolSource,
+    product_tool_sources: Vec<crate::tool_composition::ToolSource>,
     app_tools_host: Arc<crate::app_tools_host::AppToolsHost>,
     environment_state: EnvironmentStateMode,
     debug_workspaces: Option<Arc<ash_debug_manager::DebugWorkspaceStore>>,
@@ -1526,8 +1526,12 @@ impl AppServer {
             Arc::new(app_tools::AppToolPolicy),
         )
         .expect("static application tool definitions are valid");
+        let product_tool_sources = vec![
+            app_tool_source,
+            crate::web_read::source(network_policy.clone()),
+        ];
         let application = crate::tool_composition::compose_tool_generation(
-            vec![app_tool_source.clone()],
+            product_tool_sources.clone(),
             ash_tools::ToolRegistryGeneration::new(1),
             Default::default(),
         )
@@ -1728,7 +1732,7 @@ impl AppServer {
             client_host,
             text_document_host,
             browser_tool_source,
-            app_tool_source,
+            product_tool_sources,
             app_tools_host,
             environment_state: EnvironmentStateMode::Unconfigured,
             debug_workspaces: None,

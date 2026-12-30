@@ -465,7 +465,7 @@ async fn unavailable_hybrid_tool_search_remains_gated_and_reports_status() {
         Arc::new(UpdateBroker::default()),
         ToolSource::host(Arc::new(NoTools), Arc::new(RejectPolicy)).unwrap(),
         None,
-        ToolSource::application(Arc::new(NoTools), Arc::new(RejectPolicy)).unwrap(),
+        vec![ToolSource::application(Arc::new(NoTools), Arc::new(RejectPolicy)).unwrap()],
         None,
         None,
         None,

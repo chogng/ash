@@ -9,13 +9,13 @@ reason = "0.21 via LiveKit signaling and pbjson; 0.22 via application APIs and r
 
 [[multiple_versions]]
 name = "bit-set"
-versions = ["0.5.3", "0.8.0"]
-reason = "0.5.3 is retained by Ratatui's optional Termwiz backend through fancy-regex 0.11. Syntect uses 0.8.0 through fancy-regex 0.16."
+versions = ["0.5.3", "0.8.0", "0.11.1"]
+reason = "0.5.3 is retained by Ratatui's optional Termwiz backend through fancy-regex 0.11. Syntect uses 0.8.0 through fancy-regex 0.16. dom_query uses 0.11.1 internally for HTML selection."
 
 [[multiple_versions]]
 name = "bit-vec"
-versions = ["0.6.3", "0.8.0", "0.9.1"]
-reason = "0.6.3 and 0.8.0 follow the reviewed bit-set families. Yasna uses 0.9.1."
+versions = ["0.6.3", "0.8.0", "0.9.1", "0.10.2"]
+reason = "0.6.3, 0.8.0 and 0.10.2 follow the reviewed bit-set families. Yasna uses 0.9.1."
 
 [[multiple_versions]]
 name = "bitflags"

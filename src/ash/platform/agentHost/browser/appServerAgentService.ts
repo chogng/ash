@@ -701,12 +701,14 @@ export function createAppServerAgentThreadService(connection: AppServerProtocolC
 
 /** Normalize the persisted queue snapshot once at the protocol boundary. */
 function queuedMessage(value: QueuedMessageDto): QueuedMessage {
+	const deepSearch = value.request.input.find(item => item.type === 'toolSelection' && item.deepSearch);
 	return {
+		...(deepSearch && { deepSearch: true }),
 		...(value.request.steerTurn ? { steerTurnId: value.request.steerTurn } : {}),
 		sessionId: value.request.sessionId, threadId: value.request.threadId, commandId: value.request.commandId,
 		revision: value.revision, status: value.status, execution: value.request.taskCommand ?? 'agent',
 		text: value.request.input.flatMap(item => item.type === 'text' ? [item.text] : []).join(''),
-		contextCount: value.request.input.filter(item => item.type !== 'text' && !(item.type === 'context' && isPreferredNameContext(item))).length,
+		contextCount: value.request.input.filter(item => item !== deepSearch && item.type !== 'text' && !(item.type === 'context' && isPreferredNameContext(item))).length,
 		turnId: value.turnId ?? undefined, error: value.error ?? undefined,
 	};
 }
@@ -904,6 +906,7 @@ function toThread(thread: ThreadDto, remoteHost?: string | { readonly authority:
 			status: turn.status,
 			execution: turn.instructions?.taskCommand ?? 'agent',
 			...(turn.instructions?.shared?.some(note => note.owner === 'core' && note.id === 'managed-restart') ? { resumedAfterRestart: true } : {}),
+			...(turn.toolProfile?.requested?.deepSearch && { deepSearch: true }),
 			approvalMode: turn.approvalMode,
 			startedToolCallIds: turn.startedToolCallIds ? [...turn.startedToolCallIds] : turn.startedToolCallIds,
 			pendingInteraction: turn.pendingInteraction ? {
@@ -1475,7 +1478,7 @@ export class AppServerAgentVoiceService extends Disposable implements IAgentVoic
 async function withHostResourceInput<T>(connection: AppServerProtocolClient, snapshots: IAgentHostResourceService | undefined, input: readonly AgentInput[], operation: (input: InputItem[]) => Promise<T>, signal?: AbortSignal): Promise<T> {
 	if (signal) { throwIfCancelled(signal); }
 	const converted: InputItem[] = input.map(item => item.type === 'toolSelection'
-		? { type: item.type, disabled: item.disabled, ...(item.artifact && { artifact: item.artifact }), ...(item.allowed && { scope: { tools: item.allowed, sets: [], categories: [] } }) }
+		? { type: item.type, disabled: item.disabled, ...(item.deepSearch && { deepSearch: true }), ...(item.artifact && { artifact: item.artifact }), ...(item.allowed && { scope: { tools: item.allowed, sets: [], categories: [] } }) }
 		: { ...item });
 	if (!snapshots || connection.capabilities?.contracts.hostResources?.version !== 1) { return operation(converted); }
 	const generation = connection.generation;

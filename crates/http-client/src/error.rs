@@ -17,6 +17,8 @@ pub enum HttpClientError {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum HttpConnectionFailure {
     Dns,
+    /// Every DNS answer is in the benchmark range used by synthetic DNS proxies.
+    SyntheticDns,
     Proxy,
     Tls,
     CertificateConfiguration,
@@ -28,6 +30,7 @@ impl fmt::Display for HttpConnectionFailure {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter.write_str(match self {
             Self::Dns => "DNS lookup failed",
+            Self::SyntheticDns => "DNS returned only reserved synthetic addresses",
             Self::Proxy => "proxy connection or tunnel failed",
             Self::Tls => "TLS certificate or handshake failed",
             Self::CertificateConfiguration => "system certificate verifier could not be created",

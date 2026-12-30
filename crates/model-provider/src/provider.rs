@@ -2216,6 +2216,11 @@ pub type ModelFuture<'a> =
 /// state or mutable product configuration; a newly resolved invoker is used when configuration
 /// changes should affect a later invocation.
 pub trait ModelInvoker: Send + Sync {
+    /// Effective support for images inside tool results, independent of user uploads.
+    fn tool_image_support(&self) -> ash_protocol::CapabilitySupport {
+        ash_protocol::CapabilitySupport::Unknown
+    }
+
     /// Resolves the native search route of this exact model and connection.
     fn web_search(&self) -> ash_web_search::ModelWebSearch {
         ash_web_search::ModelWebSearch::Unavailable
@@ -2312,6 +2317,23 @@ struct RegisteredModelInvoker {
 }
 
 impl ModelInvoker for RegisteredModelInvoker {
+    fn tool_image_support(&self) -> ash_protocol::CapabilitySupport {
+        use ash_protocol::CapabilitySupport;
+        use ash_protocol::ModelInputModality;
+
+        // Chat Completions only encodes text in role=tool, even on vision models.
+        if self.provider.protocol() == ApiProtocol::OpenAiCompletions {
+            return CapabilitySupport::Unsupported;
+        }
+        match &self.model.settings.input_modalities {
+            Some(kinds) if kinds.contains(&ModelInputModality::Image) => {
+                CapabilitySupport::Supported
+            }
+            Some(_) => CapabilitySupport::Unsupported,
+            None => CapabilitySupport::Unknown,
+        }
+    }
+
     fn web_search(&self) -> ash_web_search::ModelWebSearch {
         self.provider.web_search(&self.model)
     }

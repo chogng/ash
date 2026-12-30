@@ -2,6 +2,7 @@ use crate::MAX_FILE_BYTES;
 use crate::MAX_PDF_REGION_DIMENSION;
 use crate::MAX_PDF_REGION_EDGE;
 use crate::PdfAnnotationEdit;
+use crate::PdfDocumentInfo;
 use crate::PdfHistoryRaster;
 use crate::PdfOutlineEntry;
 use crate::PdfOutput;
@@ -191,6 +192,18 @@ impl DocumentState {
         let metadata = cached.metadata.clone();
         self.pages.push_back(cached);
         Some(metadata)
+    }
+
+    fn page_image(&self, metadata: &PdfPage) -> Result<Vec<u8>, PdfError> {
+        if metadata.image_size == 0 {
+            return Ok(Vec::new());
+        }
+        let page = self
+            .pages
+            .back()
+            .filter(|entry| entry.metadata.image_sha256 == metadata.image_sha256)
+            .ok_or(PdfError::NotFound)?;
+        std::fs::read(&page.image).map_err(failed)
     }
 
     fn next_image(&mut self, area: RasterArea) -> Result<PathBuf, PdfError> {
@@ -457,6 +470,43 @@ impl PdfService {
         result
     }
 
+    /// Reads one page from an existing snapshot. Text-only reads skip rasterization.
+    /// Copy the optional PNG under the same lock so other readers cannot evict it.
+    pub fn read_page(
+        &self,
+        owner: u64,
+        id: &str,
+        revision: u32,
+        page: u32,
+        output: PdfOutput,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<(PdfPage, Vec<u8>), PdfError> {
+        let document = self.document(owner, id)?;
+        let cancelled = || cancelled() || document.cancelled.load(Ordering::Acquire);
+        let mut state = document.state.lock().map_err(failed)?;
+        let dimension = 1600;
+        let area = RasterArea::Page;
+        state.check_render(document.expected, revision, page, dimension, area)?;
+        if cancelled() {
+            return Err(PdfError::Cancelled);
+        }
+        let metadata = if matches!(output, PdfOutput::Image)
+            && let Some(metadata) = state.cached_page(page, dimension, area)
+        {
+            metadata
+        } else {
+            self.perform(
+                &mut state,
+                (page, dimension, area),
+                output,
+                None,
+                &cancelled,
+            )?
+        };
+        let image = state.page_image(&metadata)?;
+        Ok((metadata, image))
+    }
+
     pub fn page(
         &self,
         owner: u64,
@@ -637,12 +687,40 @@ impl PdfService {
         result
     }
 
+    pub fn document_info(
+        &self,
+        owner: u64,
+        id: &str,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<PdfDocumentInfo, PdfError> {
+        let EngineResult::Info(info) = self.inspect(owner, id, EngineOperation::Info, cancelled)?
+        else {
+            return Err(PdfError::Failed("Invalid PDF worker metadata".into()));
+        };
+        Ok(info)
+    }
+
     pub fn outline(
         &self,
         owner: u64,
         id: &str,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<Vec<PdfOutlineEntry>, PdfError> {
+        let EngineResult::Outline(entries) =
+            self.inspect(owner, id, EngineOperation::Outline, cancelled)?
+        else {
+            return Err(PdfError::Failed("Invalid PDF worker outline".into()));
+        };
+        Ok(entries)
+    }
+
+    fn inspect(
+        &self,
+        owner: u64,
+        id: &str,
+        operation: EngineOperation,
+        cancelled: &dyn Fn() -> bool,
+    ) -> Result<EngineResult, PdfError> {
         let document = self.document(owner, id)?;
         let state = document.state.lock().map_err(failed)?;
         let cancelled = || cancelled() || document.cancelled.load(Ordering::Acquire);
@@ -652,7 +730,7 @@ impl PdfService {
         let request = EngineRequest {
             source: state.source.clone(),
             source_sha256: state.source_sha256.clone(),
-            operation: EngineOperation::Outline,
+            operation,
         };
         let result = worker::run(
             &state.worker,
@@ -664,10 +742,7 @@ impl PdfService {
         if cancelled() {
             return Err(PdfError::Cancelled);
         }
-        match result {
-            EngineResult::Outline(entries) => Ok(entries),
-            EngineResult::Page(_) => Err(PdfError::Failed("Invalid PDF worker outline".into())),
-        }
+        Ok(result)
     }
 
     fn page_with_cancellation(
@@ -963,12 +1038,7 @@ impl PdfService {
             edit,
             &cancelled,
         )?;
-        let image = state
-            .pages
-            .back()
-            .map(|page| std::fs::read(&page.image).map_err(failed))
-            .transpose()?
-            .unwrap_or_default();
+        let image = state.page_image(&metadata)?;
         let bytes = if modified {
             Some(std::fs::read(&state.source).map_err(failed)?)
         } else {

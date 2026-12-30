@@ -25,6 +25,7 @@ import { ChatRequestQueueKind, IChatService, type ChatSubmissionOptions } from '
 import { ILanguageModelsService } from '../../../../workbench/contrib/chat/common/languageModels.js';
 import { IPromptsService } from '../../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import { modelRefIdentity } from '../../../../workbench/services/chat/common/modelCatalog.js';
+import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ChatWidgetModel, type ChatWidgetSelection } from '../../../../workbench/contrib/sessions/browser/chat/chatWidgetModel.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import type { ISessionComposerState } from '../../../../workbench/services/sessions/common/session.js';
@@ -46,6 +47,12 @@ export class AshChatModel extends ChatWidgetModel {
 	private starter: ArtifactStarter | undefined;
 
 	protected override get supportsChatCreation(): boolean { return true; }
+	protected override get supportsDeepSearch(): boolean {
+		const selection = this.selectedSession;
+		if (selection.kind === 'untitled' && selection.session.mode === 'code') return false;
+		const provider = selection.kind === 'session' ? selection.active.session.providerId : selection.session.providerId;
+		return !provider || provider === LOCAL_AGENT_HOST_PROVIDER_ID;
+	}
 	override get commandInterpretation(): 'literal' { return 'literal'; }
 	protected override get isCodeConversation(): boolean { return false; }
 	protected override get useSkillSelectors(): boolean { return this.presentation === 'session'; }

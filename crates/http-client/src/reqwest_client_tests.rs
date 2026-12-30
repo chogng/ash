@@ -302,3 +302,80 @@ fn http_compatibility_ignores_an_older_config_observation() {
         HttpCompatibilityMode::Http2
     );
 }
+
+#[test]
+fn only_exclusively_synthetic_dns_answers_are_distinguishable() {
+    let check = |ips: &[&str]| {
+        validate_public_resolution(
+            &ips.iter()
+                .map(|s| SocketAddr::new(s.parse().unwrap(), 0))
+                .collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(
+        check(&["198.18.1.1", "198.19.255.255"]),
+        Err(HttpClientError::Connection(
+            HttpConnectionFailure::SyntheticDns
+        ))
+    );
+    assert!(check(&["1.1.1.1"]).is_ok());
+    for addresses in [
+        &[][..],
+        &["127.0.0.1"],
+        &["198.18.0.1", "10.0.0.1"],
+        &["1.1.1.1", "198.18.0.1"],
+    ] {
+        assert!(matches!(
+            check(addresses),
+            Err(HttpClientError::Transport(_))
+        ));
+    }
+}
+
+#[tokio::test]
+async fn public_resolution_rechecks_every_address_and_preserves_live_policy() {
+    let config = HttpClientConfig::new().with_proxy_policy(ProxyPolicy::Direct);
+    let public = "1.1.1.1".parse().unwrap();
+    let host = "example.org";
+    assert!(
+        ReqwestHttpClient::with_config(config.clone())
+            .unwrap()
+            .with_public_resolution(host, &[public])
+            .is_err()
+    );
+    let client = ReqwestHttpClient::with_config(
+        config.with_network_target_policy(NetworkTargetPolicy::PublicInternetOnly),
+    )
+    .unwrap();
+    assert!(client.with_public_resolution(host, &[]).is_err());
+    assert!(
+        client
+            .with_public_resolution("127.0.0.1", &[public])
+            .is_err()
+    );
+    for invalid in [
+        "198.18.1.2",
+        "127.0.0.1",
+        "169.254.169.254",
+        "::1",
+        "::ffff:127.0.0.1",
+    ] {
+        assert!(
+            client
+                .with_public_resolution(host, &[public, invalid.parse().unwrap()])
+                .is_err()
+        );
+    }
+    let pinned = client.with_public_resolution(host, &[public]).unwrap();
+    client
+        .inner
+        .network
+        .policy()
+        .update(crate::NetworkAccess::Hosts(Default::default()));
+    let request =
+        HttpRequest::new(HttpMethod::Get, "https://example.org/", vec![], vec![]).unwrap();
+    assert!(matches!(
+        pinned.execute(&request).await,
+        Err(HttpClientError::InvalidRequest(_))
+    ));
+}

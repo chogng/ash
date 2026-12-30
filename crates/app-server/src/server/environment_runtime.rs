@@ -1022,7 +1022,7 @@ pub(crate) struct EnvironmentToolRuntime {
     updates: Arc<UpdateBroker>,
     host: ToolSource,
     desktop_tools: Option<ToolSource>,
-    application: ToolSource,
+    product: Vec<ToolSource>,
     semantic_model_provider: Option<Arc<dyn SemanticModelProvider>>,
 }
 
@@ -1114,7 +1114,7 @@ impl EnvironmentToolRuntime {
         updates: Arc<UpdateBroker>,
         host: ToolSource,
         desktop_tools: Option<ToolSource>,
-        application: ToolSource,
+        product: Vec<ToolSource>,
         environment: Option<ToolSource>,
         mcp: Option<ToolSource>,
         dynamic: Option<ToolSource>,
@@ -1126,7 +1126,8 @@ impl EnvironmentToolRuntime {
         let search =
             resolve_tool_search(search_config, providers, semantic_model_provider.as_ref()).await;
         let registry_generation = ToolRegistryGeneration::new(1);
-        let sources = std::iter::once(&application)
+        let sources = product
+            .iter()
             .chain(extension.iter())
             .chain(environment.iter())
             .chain(dynamic.iter())
@@ -1154,7 +1155,7 @@ impl EnvironmentToolRuntime {
             updates,
             host,
             desktop_tools,
-            application,
+            product,
             semantic_model_provider,
         }))
     }
@@ -1300,7 +1301,9 @@ impl EnvironmentToolRuntime {
             ),
         };
         update(&mut next)?;
-        let sources = std::iter::once(&self.application)
+        let sources = self
+            .product
+            .iter()
             .chain(next.extension.iter())
             .chain(next.environment.iter())
             .chain(next.dynamic.iter())
@@ -1441,7 +1444,9 @@ impl AppServer {
                 })
                 .map_err(|error| error.to_string())?;
         } else {
-            let sources = std::iter::once(&self.app_tool_source)
+            let sources = self
+                .product_tool_sources
+                .iter()
                 .chain(self.extension_tool_source.iter())
                 .chain(self.dynamic_tool_source.iter())
                 .cloned()
@@ -1483,7 +1488,10 @@ impl AppServer {
         {
             tools.replace_extension(Some(extension.clone()), false)?;
         } else {
-            let sources = std::iter::once(self.app_tool_source.clone())
+            let sources = self
+                .product_tool_sources
+                .iter()
+                .cloned()
                 .chain(std::iter::once(extension.clone()))
                 .chain(self.dynamic_tool_source.iter().cloned())
                 .chain(self.execution_tool_source.iter().cloned())
@@ -1529,7 +1537,9 @@ impl AppServer {
                 .replace_dynamic(Some(source.clone()))
                 .map_err(|error| DynamicToolCompositionError::configuration(error.to_string()))?;
         } else {
-            let sources = std::iter::once(&self.app_tool_source)
+            let sources = self
+                .product_tool_sources
+                .iter()
                 .chain(self.extension_tool_source.iter())
                 .cloned()
                 .chain(self.execution_tool_source.iter().cloned())
@@ -1605,7 +1615,7 @@ impl AppServer {
                 &self.network_policy,
                 self.home.as_deref(),
             ),
-            self.app_tool_source.clone(),
+            self.product_tool_sources.clone(),
             self.execution_tool_source.clone(),
             mcp,
             self.dynamic_tool_source.clone(),

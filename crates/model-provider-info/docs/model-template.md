@@ -362,6 +362,8 @@ The tool disclosure lists the returned sources and keeps the original JSON avail
 
 Chat 输入从所选模型的 `settings.input_modalities` 判断图片入口和发送条件：明确的列表不含 image 时禁用；省略或 null 表示未知，保留现有入口，不从厂商或型号名称推断。自动选择模型时没有确定型号，也按未知处理。上传、剪贴板和截图共用浏览器解码、最长边 2048 像素的缩放及原始字节去重；20 MB 输入限额属于 Ash 的前端资源限制，不替代接入层的媒体规格校验。
 
+Tool results use the resolved model and connection for the entire turn. The existing `settings.input_modalities` list excludes tool images when it explicitly excludes `image`. An omitted list leaves support unknown. The transport can narrow support further. As checked on 2026-12-29, [Chat Completions tool messages](https://github.com/openai/openai-python/blob/main/src/openai/types/chat/chat_completion_tool_message_param.py) carry text only, including on connections that accept image uploads. Ash preserves image blocks in Responses and [Anthropic Messages tool results](https://platform.claude.com/docs/en/agents-and-tools/tool-use/handle-tool-calls). This rule applies by protocol across providers and leaves user-upload validation unchanged.
+
 动态目录按连接解释上下文容量。Codex 使用 `max_context_window` 或 `context_window`，xAI 和 Kimi Code 的列表使用 `context_length`。[Kimi Desktop](../../../docs/models/kimi.md) 对普通请求另有标准档上限。缺失或无效的 Kimi 容量不会覆盖已知的型号声明。
 
 完整性的检查单位是“实际能否按正确条件构造请求并解析结果”。Codex 的展示顺序、升级提示、搜索工具选择等还包含自身产品策略；这些字段要有 Ash 的明确负责方和调用用途，不能为了增加行数照抄。

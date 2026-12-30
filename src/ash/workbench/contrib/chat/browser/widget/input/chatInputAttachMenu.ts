@@ -27,6 +27,7 @@ export interface ChatInputAttachMenuOptions {
 	readonly onSearchAttachments?: () => void;
 	readonly onAttachSkill?: (skill: SkillReference) => void;
 	readonly getSkills?: () => readonly SkillSelectorDefinition[];
+	readonly getDeepSearchAction?: () => IAction | undefined;
 	/** Product-owned entries for this composer, alongside its attachment and Skill actions. */
 	readonly host?: {
 		readonly mode?: 'chat' | 'code';
@@ -121,8 +122,8 @@ export class ChatInputAttachMenu extends Disposable {
 		this.permissionItem?.open();
 	}
 
-	private createMenuAction(item: MenuItemDef): IAction {
-		if (item instanceof SubmenuAction) return item;
+	private createMenuAction(item: MenuItemDef | IAction): IAction {
+		if ('enabled' in item) return item;
 		if (item.id === 'divider') return new Separator();
 		const getSubmenuItems = item.getSubmenuItems;
 		if (getSubmenuItems) {
@@ -151,9 +152,9 @@ export class ChatInputAttachMenu extends Disposable {
 		};
 	}
 
-	private buildMenuItems(): readonly MenuItemDef[] {
+	private buildMenuItems(): readonly (MenuItemDef | IAction)[] {
 		const { host, onAddFolder, onSearchAttachments } = this.options;
-		const attachments: MenuItemDef[] = [{
+		const attachments: (MenuItemDef | IAction)[] = [{
 			id: 'upload',
 			label: host?.mode ? localize('chat.attach.upload', 'Upload') : localize('chat.attach.uploadOrAddFiles', 'Upload or add files'),
 			icon: host?.mode ? Lxicon.upload : Lxicon.paperclip,
@@ -195,11 +196,15 @@ export class ChatInputAttachMenu extends Disposable {
 		};
 		if (host) {
 			for (const action of host.additionalActions ?? []) {
-				if (action.enabled) attachments.push({ id: action.id, label: action.label, icon: action.icon, run: () => void action.run() });
+				if (action.enabled) attachments.push(action);
 			}
 			if (host.mode) {
 				attachments.push(divider);
-				if (host.mode === 'chat') attachments.push(host.artifactMenu ?? design);
+				if (host.mode === 'chat') {
+					const deepSearch = this.options.getDeepSearchAction?.();
+					if (deepSearch) attachments.push(deepSearch);
+					attachments.push(host.artifactMenu ?? design);
+				}
 				attachments.push(plugins, skills);
 			} else if (this.options.getSkills?.().length && this.options.onAttachSkill) {
 				attachments.push(skills);

@@ -181,6 +181,8 @@ export const enum ChatRequestQueueKind {
 
 /** Captured origin, cancellation and idempotency of one composer submission. */
 export interface ChatSubmissionOptions {
+	/** Ask for research and source verification for this message only. */
+	readonly deepSearch?: boolean;
 	/** An explicit choice; absence keeps the owning composer's automatic dispatch policy. */
 	readonly queue?: ChatRequestQueueKind;
 	readonly signal?: AbortSignal;

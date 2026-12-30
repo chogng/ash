@@ -23,7 +23,7 @@ import { LocalChatSessionUri } from '../../../common/model/chatUri.js';
 import { isCodeWorkflowSlashCommand } from '../../../common/slashCommands.js';
 import type { IChatWidget } from '../../chat.js';
 import { ChatPendingDragController } from '../chatPendingDragAndDrop.js';
-import type { ChatInputState } from './chatInput.js';
+import { deepSearchTitle, type ChatInputState } from './chatInput.js';
 
 interface QueueRow {
 	readonly element: HTMLElement;
@@ -81,7 +81,7 @@ export class ChatInputQueue extends Disposable {
 		}
 		const disabled = !!state.aiDisabled;
 		for (const [index, message] of messages.entries()) {
-			const steerTurnId = !disabled && message.status === 'pending' && !message.steerTurnId && message.execution === 'agent'
+			const steerTurnId = !disabled && message.status === 'pending' && !message.steerTurnId && !message.deepSearch && message.execution === 'agent'
 				&& !isTaskSlashCommand(message.text) && !isCodeWorkflowSlashCommand(message.text) ? state.steerTurnId : undefined;
 			let row = this.rows.get(message.commandId);
 			if (!row || row.message.sessionId !== message.sessionId || row.message.threadId !== message.threadId ||
@@ -116,7 +116,10 @@ export class ChatInputQueue extends Disposable {
 		const paused = message.status === 'paused';
 		const label = failed ? localize('chat.queue.rejected', 'Failed') : paused ? localize('chat.queue.paused', 'Paused') : localize('chat.queue.pending', 'Queued');
 		const text = message.text.trim() || localize('chat.queue.contextOnly', 'Message with attached context');
-		const detail = message.error || (message.contextCount ? localize('chat.queue.contextCount', '{0} attached inputs', message.contextCount) : '');
+		const detail = message.error || [
+			message.deepSearch && deepSearchTitle.value,
+			message.contextCount && localize('chat.queue.contextCount', '{0} attached inputs', message.contextCount),
+		].filter(Boolean).join(' · ');
 		element.setAttribute('aria-label', [label, text, detail].filter(Boolean).join(' · '));
 		appendIcon(failed ? Lxicon.error : paused ? Lxicon.pause : Lxicon.listOrdered, element);
 		this.drag.attachDragHandle(element, element, () => target, lifetime);

@@ -6,7 +6,12 @@ fn main() {
         &[Source {
             path: "tools/web/tools.yaml",
             tool_set: Some("core.web"),
-            bindings: &[("web_search", "web_search")],
+            bindings: &[
+                ("web_search", "web_search"),
+                ("web_read", "web_read"),
+                ("image_search", "image_search"),
+                ("literature_search", "literature_search"),
+            ],
         }],
     );
 }

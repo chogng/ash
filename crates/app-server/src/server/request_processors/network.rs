@@ -346,7 +346,9 @@ fn target(
 fn http_failure(error: HttpClientError) -> NetworkFailureDto {
     match error {
         HttpClientError::Connection(failure) => match failure {
-            HttpConnectionFailure::Dns => NetworkFailureDto::Dns,
+            HttpConnectionFailure::Dns | HttpConnectionFailure::SyntheticDns => {
+                NetworkFailureDto::Dns
+            }
             HttpConnectionFailure::Proxy => NetworkFailureDto::Proxy,
             HttpConnectionFailure::Tls => NetworkFailureDto::Tls,
             HttpConnectionFailure::CertificateConfiguration => {

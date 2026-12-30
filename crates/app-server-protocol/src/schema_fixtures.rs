@@ -371,6 +371,7 @@ fn turn_input_items_preserve_ordered_text_context_image_and_skill_shapes() {
             thread_id: ash_protocol::ThreadId::new("design-branch").unwrap(),
         },
         InputItem::ToolSelection {
+            deep_search: true,
             artifact: None,
             scope: None,
             disabled: vec![ash_protocol::ToolName::new("shell-command").unwrap()],
@@ -413,7 +414,7 @@ fn turn_input_items_preserve_ordered_text_context_image_and_skill_shapes() {
                 "sessionId": "design-session",
                 "threadId": "design-branch"
             },
-            {"type":"toolSelection", "disabled":["shell-command"]},
+            {"type":"toolSelection", "deepSearch":true, "disabled":["shell-command"]},
             {"type": "image", "url": "https://example.test/image.png"},
             {"type":"instruction", "path":"/workspace/.ash/instructions/review.md"},
             {
@@ -714,8 +715,13 @@ fn dto_driven_typescript_preserves_model_ref_and_patch_shape() {
     ));
     assert!(typescript.contains("sourceUrl?: string | null, localAttachment?: LocalAttachment, }"));
     assert!(typescript.contains(
-        r#"{ "type": "hostResource", name: string, resource: HostResourceRef, } | { "type": "toolSelection", artifact?: ArtifactIntent, disabled: Array<ToolName>,"#
+        r#"{ "type": "hostResource", name: string, resource: HostResourceRef, } | { "type": "toolSelection","#
     ));
+    assert!(
+        typescript.contains(
+            "deepSearch?: boolean, artifact?: ArtifactIntent, disabled: Array<ToolName>,"
+        )
+    );
     assert!(typescript.contains("threadRecapModel?: TaskModelSelectionDto | null"));
     assert!(typescript.contains("recap?: string | null"));
     assert!(typescript.contains(

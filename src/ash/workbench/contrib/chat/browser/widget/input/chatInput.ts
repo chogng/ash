@@ -1,7 +1,8 @@
+import { localize2 } from '../../../../../../nls.js';
 import type { Event } from '../../../../../../base/common/event.js';
 import type { IChatWidgetModel } from '../chatWidget.js';
 import type { IChatToolInvocation } from '../../../common/chatService/chatService.js';
-import type { ChatRequestQueueKind, QueuedMessage, ChatContextUsage, TaskSlashCommandName } from '../../../../../services/chat/common/chatService.js';
+import type { ChatSubmissionOptions, QueuedMessage, ChatContextUsage, TaskSlashCommandName } from '../../../../../services/chat/common/chatService.js';
 import type { AgentInteractionDecision, ApprovalMode, ChatAgent, ModelCatalogEntry, SkillSelectorDefinition, SlashCommandDefinition, TurnInteraction } from '../../../../../services/chat/common/chatService.js';
 import type { TurnChangeSetSummary } from '../../../../../../platform/agentHost/common/agentTurnChanges.js';
 import type { SkillReference } from '../../../../../../platform/agentHost/common/appServerApi.js';
@@ -11,6 +12,8 @@ import type { ChatContextAttachment } from '../../../../../services/chat/common/
 
 import type { ChatChangedFileTarget } from '../../../common/chat.js';
 import type { ThreadChangesSummary } from '../../../../../../platform/agentHost/common/agentTurnChanges.js';
+
+export const deepSearchTitle = localize2('chat.input.deepSearch', 'Deep search');
 
 /** Transcript-only text appends leave the composer, its actions and their layout unchanged. */
 export function chatInputStateChanges(model: Pick<IChatWidgetModel, 'onDidChange' | 'onDidChangePresentation'>): Event<void> {
@@ -52,6 +55,7 @@ export interface IChatInputDraft {
 
 /** State required to render the input area for the selected Thread. */
 export interface ChatInputState {
+	readonly supportsDeepSearch?: boolean;
 	readonly draft?: IChatInputDraft;
 	readonly status?: string;
 	readonly conversation?: { readonly sessionId: string; readonly threadId: string; };
@@ -130,7 +134,7 @@ export interface ChatInputDelegate {
 	/** Cancels preparation for this send without removing attachments from the draft. */
 	getPendingSendSignal?(): AbortSignal | undefined;
 	/** Carries the original composer lifetime through the host’s asynchronous context resolution. */
-	send(text: string, skills?: readonly SkillReference[], contexts?: readonly ChatContextAttachment[], submissionSignal?: AbortSignal, queue?: ChatRequestQueueKind): Promise<void>;
+	send(text: string, skills?: readonly SkillReference[], contexts?: readonly ChatContextAttachment[], options?: ChatSubmissionOptions): Promise<void>;
 	sendInBackground?(text: string, skills: readonly SkillReference[] | undefined, contexts: readonly ChatContextAttachment[], submissionSignal: AbortSignal): Promise<void>;
 	/** Local actions can be registered or retired by the Workbench during this composer's lifetime. */
 	isLocalSlashActionAvailable?(actionId: string): boolean;

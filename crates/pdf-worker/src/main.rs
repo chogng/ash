@@ -2,6 +2,7 @@
 
 mod annotations;
 mod engine;
+mod text_layer;
 
 use std::ffi::OsStr;
 use std::process::ExitCode;

@@ -29,6 +29,7 @@ mod session_runtime_provider;
 mod text_document_host;
 mod tool_composition;
 mod trace;
+mod web_read;
 
 pub use ash_external_ext::packages::ExtensionRoot;
 pub use ash_external_ext::packages::ExtensionRootKind;

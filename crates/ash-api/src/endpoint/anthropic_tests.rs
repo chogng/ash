@@ -3,6 +3,44 @@ use crate::ImageDetail;
 use crate::ReasoningConfig;
 
 #[test]
+fn tool_images_survive_messages_and_count_requests_in_order() {
+    let mut request = ModelRequest::text("Inspect the figure");
+    request.input.push(InputItem::ToolResult(crate::ToolResult {
+        call_id: ToolCallId::new("figure").unwrap(),
+        name: ToolName::new("web_read").unwrap(),
+        content: vec![
+            ContentPart::Text("Page 3".into()),
+            ContentPart::ImageUrl {
+                url: "data:image/png;base64,AQID".into(),
+                detail: ImageDetail::High,
+            },
+        ],
+        is_error: false,
+    }));
+    for body in [
+        build_request("test", &request),
+        build_count_request("test", &request),
+    ] {
+        let body = body.unwrap();
+        let result = &body["messages"][1]["content"][0];
+        assert_eq!(result["type"], "tool_result");
+        assert_eq!(result["tool_use_id"], "figure");
+        assert_eq!(
+            result["content"],
+            json!([
+                {"type": "text", "text": "Page 3"},
+                {"type": "image", "source": {"type":"base64", "media_type":"image/png", "data":"AQID"}}
+            ])
+        );
+    }
+    assert_eq!(
+        tool_result_content(&[ContentPart::Text("a".into()), ContentPart::Text("b".into())])
+            .unwrap(),
+        "a\nb"
+    );
+}
+
+#[test]
 fn hosted_web_search_uses_server_tool_and_streams_only_safe_citations() {
     let mut request = ModelRequest::text("Look it up");
     request.hosted_web_search = true;

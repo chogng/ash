@@ -1062,7 +1062,7 @@ impl ToolScheduler {
                 call.name
             )));
         }
-        Ok(facts)
+        Ok(facts.with_image_input(self.threads.turn_image_input(&snapshot.thread_id, turn_id)))
     }
 
     async fn complete_review_input(

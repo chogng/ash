@@ -1,3 +1,4 @@
+import { createServer } from 'node:http';
 import { expect, test } from '../../../automation/test.js';
 import { Editor } from '../../../automation/editor.js';
 import { Workbench } from '../../../automation/workbench.js';
@@ -7,7 +8,30 @@ import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index
 import { connectProfile } from './sessionProfileFixture.js';
 import { ashFixtureModel, configureAshModel, createAshModelServer } from './ashModelFixture.js';
 
-test('Code shows its model and effort inside the input', async ({ target, workbench }, testInfo) => {
+// The input layout checks need one visible model with reasoning effort in a fresh profile.
+const pickerTest = test.extend({
+	backendConfiguration: async ({ target }, use) => {
+		if (target.appServerMode !== 'required') return use(undefined);
+		await using catalog = createServer((_request, response) => {
+			response.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ data: [{ id: 'gpt-6-luna' }] }));
+		});
+		await new Promise<void>(resolve => catalog.listen(0, '127.0.0.1', resolve));
+		const address = catalog.address();
+		if (!address || typeof address === 'string') throw new Error('Missing model catalog port');
+		await use(`schemaVersion = 10\n[connections.openai]\nconnection = "openai"\nprovider = "openai"\nbaseUrl = "http://127.0.0.1:${address.port}/v1"\n`);
+	},
+	workbench: async ({ workbench, target, application, webAppServer, testWorkspace }, use) => {
+		if (target.appServerMode === 'required') {
+			const { client, close } = await connectProfile(application, webAppServer, testWorkspace.directory, workbench.page);
+			try {
+				await client.request(APP_SERVER_METHODS['provider/apiKey/set'], { connection: 'openai', apiKey: 'isolated-picker-fixture-key' });
+			} finally { await close(); }
+		}
+		await use(workbench);
+	},
+});
+
+pickerTest('Code shows its model and effort inside the input', async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'code');
 	const code = page.locator('.ash-sessions-chat-input:visible');
 	const codeCard = code.locator('.ash-chat-input-container');
@@ -17,20 +41,25 @@ test('Code shows its model and effort inside the input', async ({ target, workbe
 	await expect(code.locator('.ash-chat-input-model-action')).toHaveCount(1);
 	await expect(codeModel).toBeVisible();
 	await expect(codeDictation).toBeVisible();
-	await expect(code.getByRole('button', { name: 'Add context', exact: true })).toHaveAccessibleDescription('Permissions: Manual');
+	const add = code.getByRole('button', { name: 'Add context', exact: true });
+	await expect(add).toHaveAccessibleDescription('Permissions: Manual');
+	await add.click();
+	await expect(page.getByRole('menuitem', { name: 'Upload', exact: true })).toBeVisible();
+	await expect(page.getByRole('menuitemcheckbox', { name: 'Deep search', exact: true })).toHaveCount(0);
+	await page.keyboard.press('Escape');
 	const picker = page.getByRole('dialog', { name: 'Choose a chat model', exact: true });
 	await codeModel.press('ArrowDown');
 	await expect(picker).toBeVisible();
 	if (target.appServerMode === 'required') {
 		await expandChatModelList(picker);
-		await picker.getByRole('menuitemradio', { name: 'Luna 6', exact: true }).press('Enter');
+		await picker.getByRole('menuitemradio', { name: 'GPT-6-Luna', exact: true }).press('Enter');
 		await expect(picker.getByRole('slider', { name: 'Effort', exact: true })).toBeVisible();
 	}
 	await page.keyboard.press('Escape');
 	await expect(picker).toBeHidden();
 	await expect(codeModel).toBeFocused();
 	if (target.appServerMode === 'required') {
-		await expect(codeModel).toContainText('Luna 6');
+		await expect(codeModel).toContainText('GPT-6-Luna');
 		await expect(codeModel.locator('.ash-chat-input-model-effort')).toBeVisible();
 	}
 	await expect.poll(async () => {
@@ -49,7 +78,7 @@ test('Code shows its model and effort inside the input', async ({ target, workbe
 	await code.screenshot({ path: testInfo.outputPath('code-inline-model-picker.png') });
 });
 
-test('Chat shares input operations with model settings on the right and no mode picker', async ({ target, workbench }) => {
+pickerTest('Chat shares input operations with model settings on the right and no mode picker', async ({ target, workbench }) => {
 	const page = await workbench.openAgentsWindow(target.kind, 'chat');
 	const composer = page.locator('.ash-sessions-chat-slot.active[data-conversation-kind="chat"] .ash-chat-input-part');
 	const card = composer.locator('.ash-chat-input-container');
@@ -65,24 +94,27 @@ test('Chat shares input operations with model settings on the right and no mode 
 	await expect(card.locator('[data-action-id="ash.chat.input.model"]')).toHaveCount(1);
 	const add = card.getByRole('toolbar', { name: 'Add context', exact: true }).getByRole('button', { name: 'Add context', exact: true });
 	await expect(add.locator('[data-ash-icon-id="add-large"]')).toBeVisible();
-	await expect(actions.locator('[data-action-id="ash.chat.input.voice"] button')).toBeDisabled();
+	await expect(actions.locator('[data-action-id="ash.chat.input.voice"] button')).toBeEnabled({ enabled: target.kind === 'electron' && target.appServerMode === 'required' });
 	await expect(model).toBeVisible();
 	await model.focus();
 	await page.keyboard.press('ArrowDown');
 	const picker = page.getByRole('dialog', { name: 'Choose a chat model', exact: true });
 	await expect(picker).toBeVisible();
 	if (target.appServerMode === 'required') {
+		await expandChatModelList(picker);
 		const automatic = picker.getByRole('switch', { name: 'Auto', exact: true });
-		if (await automatic.isChecked()) { await automatic.press('Space'); }
-		const search = picker.getByRole('combobox');
-		await search.fill('Luna');
-		await expect(picker.getByRole('menuitemradio')).toHaveCount(1);
-		const selectedModelName = await picker.getByRole('menuitemradio').locator('.ash-icon-label-text').innerText();
-		await search.press('Enter');
-		await expect(model).toHaveText(selectedModelName);
+		if (await automatic.isVisible() && await automatic.isChecked()) await automatic.press('Space');
+		const search = picker.getByRole('searchbox').or(picker.getByRole('combobox'));
+		if (await search.isVisible()) await search.fill('Luna');
+		const option = picker.getByRole('menuitemradio', { name: 'GPT-6-Luna', exact: true });
+		await expect(option).toBeVisible();
+		await option.press('Enter');
+		if (target.kind === 'electron') await expect(picker.getByRole('slider', { name: 'Effort', exact: true })).toBeVisible();
+		else await expect(picker).toBeHidden();
 	}
-	await page.keyboard.press('Escape');
+	if (await picker.isVisible()) await page.keyboard.press('Escape');
 	await expect(picker).toBeHidden();
+	if (target.appServerMode === 'required') await expect(model).toContainText('GPT-6-Luna');
 	await expect(model).toBeFocused();
 	await editor.input.focus();
 	await page.keyboard.insertText('Prepare a presentation');
@@ -169,6 +201,71 @@ test('Chat retains its draft and attachments when visiting Code and reopening', 
 	await expect(restored.lines).toContainText('Prepare a presentation');
 	await expect(restored.lines).toContainText('with speaker notes');
 	await expect(restoredChat.locator('.ash-chat-code-reference')).toHaveText('brief.txt');
+});
+
+test('Deep search applies only to the selected Chat message', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }) => {
+	if (!('windows' in application)) throw new Error('Expected Electron');
+	await application.evaluate(({ app }, directory) => app.setPath('documents', directory), testWorkspace.directory);
+	const { promise: firstReply, resolve: release } = Promise.withResolvers<void>();
+	const models: string[] = [];
+	const requests: { user: string; instructions: string; tools: string[]; }[] = [];
+	await using catalog = createAshModelServer(models, body => {
+		const { messages, tools } = JSON.parse(body) as { messages: { role: string; content: unknown; }[]; tools?: { function: { name: string; }; }[]; };
+		if (tools?.length) {
+			const user = messages.filter(message => message.role === 'user');
+			const instructions = messages.filter(message => message.role === 'system' || message.role === 'developer');
+			requests.push({ user: JSON.stringify(user), instructions: JSON.stringify(instructions), tools: tools.map(tool => tool.function.name) });
+		}
+		return undefined;
+	}, undefined, firstReply);
+	await configureAshModel(catalog, application, workbench, testWorkspace.directory);
+	const page = await workbench.openAgentsWindow(target.kind, 'chat');
+	const widget = page.locator('.ash-native-chat-widget:visible');
+	await chooseFixtureModel(page, widget, ashFixtureModel.model);
+	const composer = widget.locator('.ash-chat-input-part');
+	const selected = composer.getByRole('button', { name: 'Remove deep search', exact: true });
+	const reply = widget.getByText('Answer from Ash', { exact: true });
+	const send = async (text: string) => {
+		const editor = new Editor(widget);
+		await editor.input.focus();
+		await editor.waitForTypeInEditor(text);
+		await editor.input.press('Enter');
+	};
+	await composer.getByRole('button', { name: 'Add context', exact: true }).click();
+	const deepSearch = page.getByRole('menuitemcheckbox', { name: 'Deep search', exact: true });
+	await expect(deepSearch).not.toBeChecked();
+	await deepSearch.click();
+	await expect(selected).toBeVisible();
+	try {
+		await send('Compare the original papers');
+		await expect.poll(() => models.length).toBe(1);
+		await expect(selected).toHaveCount(0);
+		await send('Rephrase the conclusion');
+		const queue = composer.locator('.ash-chat-input-queue-row');
+		await expect(queue.locator('.ash-chat-input-queue-preview')).toHaveText('Rephrase the conclusion');
+		await expect(queue.locator('.ash-chat-input-queue-detail')).toHaveCount(0);
+		await composer.getByRole('button', { name: 'Add context', exact: true }).click();
+		await expect(deepSearch).not.toBeChecked();
+		await deepSearch.click();
+		await send('Look up the replication');
+		const research = queue.filter({ hasText: 'Look up the replication' });
+		await expect(research.locator('.ash-chat-input-queue-detail')).toHaveText('Deep search');
+		await expect(research.getByRole('button', { name: 'Steer' })).toHaveCount(0);
+		await expect(selected).toHaveCount(0);
+	} finally {
+		release();
+	}
+	await expect(reply).toHaveCount(3);
+	const instruction = 'Deep search is selected for this message.';
+	expect(requests).toHaveLength(3);
+	expect(requests[0].user).toContain('Compare the original papers');
+	expect(requests[0].user).not.toContain(instruction);
+	expect(requests[0].instructions).toContain(instruction);
+	expect(requests[0].tools).toEqual(expect.arrayContaining(['web_read', 'literature_search', 'image_search']));
+	expect(requests[1].user).toContain('Rephrase the conclusion');
+	expect(requests[1].instructions).not.toContain(instruction);
+	expect(requests[2].user).toContain('Look up the replication');
+	expect(requests[2].instructions).toContain(instruction);
 });
 
 test('Chat stops a reply and opens in a new window without changing directories or creating a project', { tag: ['@electron-app-server'] }, async ({ application, target, workbench, testWorkspace }, testInfo) => {
@@ -362,7 +459,7 @@ test.describe('Native Ash Chat lifecycle', () => {
 			await expect(row.getByRole('button', { name: '立即发送排队消息', exact: true })).toHaveCount(0);
 			await expect(row.getByRole('button', { name: '移除排队消息', exact: true })).toBeVisible();
 			await row.getByRole('button', { name: '更多排队消息操作', exact: true }).press('Enter');
-			await page.getByText('编辑消息', { exact: true }).click();
+			await page.getByRole('menuitem', { name: '\u7f16\u8f91\u6d88\u606f', exact: true }).click();
 			const edit = page.getByRole('textbox', { name: '编辑队列消息', exact: true });
 			await expect(edit).toHaveAccessibleDescription(/按 Ctrl 或 Command\+Enter 保存，按 Escape 取消/);
 			await expect(sendOptions).toHaveCount(0);

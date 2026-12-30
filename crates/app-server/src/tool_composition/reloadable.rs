@@ -289,6 +289,17 @@ struct ReloadableToolService {
 
 #[async_trait::async_trait]
 impl ToolService for ReloadableToolService {
+    fn answer_review(
+        &self,
+        results: &[ToolActivationResult<'_>],
+        query: &str,
+    ) -> Option<Box<dyn ash_core::AnswerReview>> {
+        self.runtime
+            .current_generation()
+            .tools
+            .answer_review(results, query)
+    }
+
     fn scoped_to_turn(
         &self,
         thread_id: &ThreadId,

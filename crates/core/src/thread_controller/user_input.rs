@@ -287,6 +287,7 @@ fn validate_skill_activations(
 
 /// Borrowed, already resolved tool selection supplied at Turn admission.
 pub(super) struct ToolSelection<'a> {
+    pub deep_search: bool,
     pub disabled: &'a [ash_protocol::ToolName],
     pub allowed: Option<&'a [ash_protocol::ToolName]>,
     pub artifact: Option<&'a ash_protocol::ArtifactIntent>,
@@ -295,10 +296,12 @@ pub(super) struct ToolSelection<'a> {
 pub(super) fn tool_selection(input: &[UserInput]) -> Result<Option<ToolSelection<'_>>, CoreError> {
     let mut selections = input.iter().filter_map(|item| match item {
         UserInput::ToolSelection {
+            deep_search,
             disabled,
             allowed,
             artifact,
         } => Some(ToolSelection {
+            deep_search: *deep_search,
             artifact: artifact.as_ref(),
             disabled,
             allowed: allowed.as_deref(),

@@ -204,6 +204,7 @@ impl AppServer {
                         text: request.objective.clone(),
                     },
                     UserInput::ToolSelection {
+                        deep_search: false,
                         artifact: None,
                         disabled: profile.disabled_tools.clone(),
                         allowed: profile.allowed_tools.clone(),

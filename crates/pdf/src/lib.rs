@@ -30,6 +30,7 @@ pub use types::PdfPage;
 pub use types::PdfPoint;
 pub use types::PdfRasterRegion;
 pub use types::PdfRect;
+pub use worker_protocol::PdfDocumentInfo;
 
 pub const MAX_FILE_BYTES: usize = 64 * 1024 * 1024;
 

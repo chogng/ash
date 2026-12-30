@@ -628,6 +628,7 @@ impl ToolExecutionOrchestrator {
                 .await
         }?;
         let facts = facts
+            .with_image_input(self.threads.turn_image_input(&thread_id, &turn_id))
             .with_reviewed_action(reviewed)
             .with_delegation_tool_sets(catalog.sets);
         if !facts.allows_tool(&call.name) {

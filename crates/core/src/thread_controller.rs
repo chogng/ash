@@ -1465,6 +1465,7 @@ impl ThreadController {
                 CoreError::InvalidInput("Tool selection requires a frozen tool profile".into())
             })?;
             profile.requested = Some(ash_protocol::RequestedToolScope {
+                deep_search: selection.deep_search,
                 allowed: selection.allowed.map(<[_]>::to_vec),
                 artifact: selection.artifact.cloned(),
             });

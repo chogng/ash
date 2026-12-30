@@ -93,6 +93,7 @@ impl ToolExecutionFacts {
                 thread_id: ash_protocol::ThreadId::new("thread").unwrap(),
                 turn_id: ash_protocol::TurnId::new("turn").unwrap(),
                 model: None,
+                image_input: ash_protocol::CapabilitySupport::Unknown,
                 reasoning_effort: None,
                 policy_revision: "test".into(),
                 tool_profile: None,
@@ -179,6 +180,7 @@ impl ToolExecutionFacts {
                 thread_id: snapshot.thread_id.clone(),
                 turn_id: turn_id.clone(),
                 model: turn.model.clone(),
+                image_input: ash_protocol::CapabilitySupport::Unknown,
                 reasoning_effort: turn.reasoning_effort,
                 policy_revision: turn.policy_revision.clone(),
                 tool_profile: turn.tool_profile.clone(),
@@ -202,6 +204,13 @@ impl ToolExecutionFacts {
     /// Returns the exact durable Thread/Turn identity executing the current Tool Call.
     pub fn execution_identity(&self) -> Option<&ToolExecutionIdentity> {
         self.execution.as_ref()
+    }
+
+    pub(crate) fn with_image_input(mut self, support: ash_protocol::CapabilitySupport) -> Self {
+        if let Some(identity) = &mut self.execution {
+            identity.image_input = support;
+        }
+        self
     }
 
     pub(crate) fn with_reviewed_action(mut self, reviewed: &ActionReviewRequest) -> Self {
@@ -286,12 +295,18 @@ pub struct ToolExecutionIdentity {
     thread_id: ash_protocol::ThreadId,
     turn_id: ash_protocol::TurnId,
     model: Option<ash_protocol::ModelRef>,
+    image_input: ash_protocol::CapabilitySupport,
     reasoning_effort: Option<ash_protocol::ReasoningEffort>,
     policy_revision: String,
     tool_profile: Option<ash_protocol::ToolProfileSnapshot>,
 }
 
 impl ToolExecutionIdentity {
+    /// Tool image support comes from the bound model and protocol, never from tool arguments.
+    pub fn image_input(&self) -> ash_protocol::CapabilitySupport {
+        self.image_input
+    }
+
     pub fn session_id(&self) -> &ash_protocol::SessionId {
         &self.session_id
     }

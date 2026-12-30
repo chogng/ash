@@ -3617,6 +3617,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                     }
                 }
                 InputItem::ToolSelection {
+                    deep_search,
                     disabled,
                     scope,
                     artifact,
@@ -3638,6 +3639,7 @@ impl<'ctx, C: AgentRequestProcessorContext + ?Sized> AgentRequestProcessor<'ctx,
                         )));
                     }
                     UserInput::ToolSelection {
+                        deep_search,
                         artifact,
                         disabled,
                         allowed: scope

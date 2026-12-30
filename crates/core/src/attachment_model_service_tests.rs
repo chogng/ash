@@ -274,9 +274,91 @@ async fn legacy_inline_data_urls_use_the_same_ephemeral_provider_policy() {
     ));
 }
 
+#[tokio::test]
+async fn text_only_turns_skip_previous_tool_images_before_measurement_and_execution() {
+    let attachments = Arc::new(Attachments::in_memory());
+    let data = crate::test_image::one_pixel_png_data_url();
+    let attachment = attachments.import_data_url(&data).unwrap();
+    let provider = Arc::new(RecordingModel {
+        image_support: ash_protocol::CapabilitySupport::Unsupported,
+        ..RecordingModel::default()
+    });
+    let service = AttachmentModelService::new(provider.clone(), attachments.clone());
+    let mut request = ModelRequest::text("check a previous citation");
+    let InputItem::Message(user) = &mut request.input[0] else {
+        unreachable!()
+    };
+    user.content.push(ContentPart::ImageUrl {
+        url: data,
+        detail: ImageDetail::Auto,
+    });
+    let result = ash_protocol::ToolResult {
+        call_id: ash_protocol::ToolCallId::new("image").unwrap(),
+        name: ash_protocol::ToolName::new("web_read").unwrap(),
+        content: vec![
+            ContentPart::ImageAttachment {
+                attachment,
+                detail: ImageDetail::High,
+            },
+            ContentPart::ImageUrl {
+                url: "data:image/png;base64,invalid".into(),
+                detail: ImageDetail::Auto,
+            },
+        ],
+        is_error: false,
+    };
+    let mut mixed = result.clone();
+    mixed.call_id = ash_protocol::ToolCallId::new("mixed").unwrap();
+    mixed
+        .content
+        .insert(0, ContentPart::Text("citation".into()));
+    request.input.push(InputItem::ToolResult(result));
+    request.input.push(InputItem::ToolResult(mixed));
+    let original = request.input.clone();
+    let token = CancellationSource::new().token();
+    service
+        .measure_input_async(ModelSelection::ConfiguredDefault, &request, &token)
+        .await
+        .unwrap();
+    let measured = provider.request.lock().unwrap().take().unwrap();
+    service
+        .execute_async(ModelSelection::ConfiguredDefault, &request, &token, None)
+        .await
+        .unwrap();
+    let sent = provider.request.lock().unwrap().take().unwrap();
+    assert_eq!(sent.input, measured.input);
+    assert_eq!(request.input, original);
+    assert!(
+        matches!(&sent.input[0], InputItem::Message(m) if matches!(&m.content[1], ContentPart::ImageUrl { .. }))
+    );
+    assert!(
+        matches!(&sent.input[1], InputItem::ToolResult(r) if matches!(r.content.as_slice(), [ContentPart::Text(note)] if note.contains("omitted")))
+    );
+    assert!(
+        matches!(&sent.input[2], InputItem::ToolResult(r) if matches!(r.content.as_slice(), [ContentPart::Text(text), ContentPart::Text(_)] if text == "citation"))
+    );
+    // The original attachment is still available to subsequent vision turns.
+    let vision = Arc::new(RecordingModel::default());
+    let service = AttachmentModelService::new(vision.clone(), attachments);
+    request.input.truncate(2);
+    let InputItem::ToolResult(result) = &mut request.input[1] else {
+        unreachable!()
+    };
+    result.content.truncate(1);
+    service
+        .execute_async(ModelSelection::ConfiguredDefault, &request, &token, None)
+        .await
+        .unwrap();
+    let sent = vision.request.lock().unwrap().take().unwrap();
+    assert!(
+        matches!(&sent.input[1], InputItem::ToolResult(r) if matches!(r.content.as_slice(), [ContentPart::ImageUrl { .. }]))
+    );
+}
+
 struct RecordingModel {
     request: Mutex<Option<ModelRequest>>,
     image_policy: PromptImageDetailLimits,
+    image_support: ash_protocol::CapabilitySupport,
 }
 
 impl Default for RecordingModel {
@@ -284,6 +366,7 @@ impl Default for RecordingModel {
         Self {
             request: Mutex::new(None),
             image_policy: PromptImageDetailLimits::default(),
+            image_support: ash_protocol::CapabilitySupport::Supported,
         }
     }
 }
@@ -293,12 +376,17 @@ impl RecordingModel {
         Self {
             request: Mutex::new(None),
             image_policy,
+            image_support: ash_protocol::CapabilitySupport::Supported,
         }
     }
 }
 
 #[async_trait::async_trait]
 impl ModelService for RecordingModel {
+    fn tool_image_support(&self) -> ash_protocol::CapabilitySupport {
+        self.image_support
+    }
+
     fn measure_input_async<'a>(
         &'a self,
         _: ModelSelection<'a>,

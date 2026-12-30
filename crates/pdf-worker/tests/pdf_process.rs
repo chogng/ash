@@ -20,6 +20,7 @@ fn main() {
             assert!(service.page(1, "malformed", 0, 1, 800, None).is_err());
             service.close_owner(1);
             assert!(service.page(1, "malformed", 0, 1, 800, None).is_err());
+            title_and_scan_acceptance(&service);
             real_document_acceptance(&service);
             println!("aspdf helper rejects malformed input and releases connection resources");
         }
@@ -154,6 +155,53 @@ fn dispatch(service: &PdfService, request: &Value) -> Result<Value, String> {
     }
 }
 
+fn title_and_scan_acceptance(service: &PdfService) {
+    use ash_pdf::PdfOutput;
+    use lopdf::Object;
+    use lopdf::dictionary;
+
+    let mut document = lopdf::Document::load_mem(&support::fixture(0)).unwrap();
+    let page_id = *document.get_pages().get(&1).unwrap();
+    let content = b"BT /F1 8 Tf 20 380 Td (Proceedings of the meeting) Tj
+        /F1 18 Tf 0 -46 Td (A two-line) Tj 0 -24 Td (paper title) Tj
+        /F1 10 Tf 0 -200 Td (Page one) Tj ET";
+    document
+        .change_page_content(page_id, content.to_vec())
+        .unwrap();
+    let check = |document: &mut lopdf::Document, expected: &str| {
+        let mut bytes = Vec::new();
+        document.save_to(&mut bytes).unwrap();
+        service
+            .open_from_reader(3, "paper", bytes.len(), bytes.as_slice())
+            .unwrap();
+        let info = service.document_info(3, "paper", &|| false).unwrap();
+        assert_eq!(info.title.as_deref(), Some(expected));
+        service.close(3, "paper");
+    };
+    check(&mut document, "A two-line paper title");
+    let info =
+        document.add_object(dictionary! {"Title" => Object::string_literal("Publisher title")});
+    document.trailer.set("Info", info);
+    check(&mut document, "Publisher title");
+
+    let scan = b"q 160 0 0 160 10 10 cm BI /W 2 /H 2 /CS /RGB /BPC 8 /F /AHx ID FF000000FF000000FF00FFFF> EI Q";
+    document
+        .change_page_content(page_id, scan.to_vec())
+        .unwrap();
+    let mut bytes = Vec::new();
+    document.save_to(&mut bytes).unwrap();
+    service
+        .open_from_reader(3, "scan", bytes.len(), bytes.as_slice())
+        .unwrap();
+    let (page, png) = service
+        .read_page(3, "scan", 0, 1, PdfOutput::Image, &|| false)
+        .unwrap();
+    assert!(page.text.is_empty());
+    let image = image::load_from_memory(&png).unwrap().into_rgb8();
+    assert!(image.pixels().any(|p| p[0] > 200 && p[1] < 40 && p[2] < 40));
+    service.close_owner(3);
+}
+
 fn real_document_acceptance(service: &PdfService) {
     use ash_pdf::PdfAnnotationEdit;
     use ash_pdf::PdfOutput;
@@ -167,6 +215,22 @@ fn real_document_acceptance(service: &PdfService) {
         service.append(2, id, 0, &source).unwrap();
         original = Some(service.page(2, id, 0, 1, 800, None).unwrap());
     }
+    let info = service.document_info(2, "first", &|| false).unwrap();
+    assert_eq!(info.page_count, 1);
+    assert!(info.title.is_none());
+    let (text, bytes) = service
+        .read_page(2, "first", 0, 1, PdfOutput::Text, &|| false)
+        .unwrap();
+    assert!(text.text.contains("aspdf native review") && bytes.is_empty());
+    let (image, bytes) = service
+        .read_page(2, "first", 0, 1, PdfOutput::Image, &|| false)
+        .unwrap();
+    assert_eq!(text.sha256, image.sha256);
+    assert!(bytes.starts_with(b"\x89PNG") && bytes.len() == image.image_size);
+    let (_, cached) = service
+        .read_page(2, "first", 0, 1, PdfOutput::Image, &|| false)
+        .unwrap();
+    assert_eq!(bytes, cached);
     let checks = std::cell::Cell::new(0);
     let cancelled = service.render_page(2, "third", 0, 1, (1024, PdfRenderTarget::Page), &|| {
         checks.set(checks.get() + 1);

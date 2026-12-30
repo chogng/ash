@@ -574,10 +574,10 @@ function toContextInput(context: ResolvedChatContext): AgentInput {
 	return { type: 'context', name: context.name, content: context.content, ...(context.sourceUrl ? { sourceUrl: context.sourceUrl } : {}) };
 }
 
-function turnInput(options: Pick<StartTurnOptions, 'skills' | 'text' | 'contexts' | 'toolScope'>, configuration: IConfigurationService): AgentInput[] {
+function turnInput(options: Pick<StartTurnOptions, 'skills' | 'text' | 'contexts' | 'toolScope' | 'deepSearch'>, configuration: IConfigurationService): AgentInput[] {
 	const input = messageInput(options.text, options.contexts);
 	applyPreferredName(input, configuration);
-	applyToolScope(input, configuredChatToolScope(configuration, options.toolScope));
+	applyToolScope(input, configuredChatToolScope(configuration, options.toolScope), options.deepSearch);
 	return [...(options.skills ?? []).map(skill => ({ type: 'skill' as const, skill })), ...input];
 }
 
@@ -586,14 +586,16 @@ function applyPreferredName(input: AgentInput[], configuration: IConfigurationSe
 	if (name && input.length) input.unshift(preferredNameInput(name));
 }
 
-function applyToolScope(input: AgentInput[], scope: StartTurnOptions['toolScope']): void {
-	if (scope) {
+function applyToolScope(input: AgentInput[], scope: StartTurnOptions['toolScope'], deepSearch?: boolean): void {
+	if (scope || deepSearch) {
 		const index = input.findIndex(item => item.type === 'toolSelection');
 		const previous = input[index];
 		const disabled = previous?.type === 'toolSelection' ? previous.disabled : [];
 		const scoped: AgentInput = {
-			type: 'toolSelection', ...(scope.artifact && { artifact: scope.artifact }), disabled: [...new Set([...disabled, ...(scope.disabled ?? [])])],
-			...(scope.allowed && { allowed: [...scope.allowed] }),
+			type: 'toolSelection', disabled: [...new Set([...disabled, ...(scope?.disabled ?? [])])],
+			...(deepSearch && { deepSearch: true }),
+			...(scope?.artifact && { artifact: scope.artifact }),
+			...(scope?.allowed && { allowed: [...scope.allowed] }),
 		};
 		input.splice(index < 0 ? 0 : index, index < 0 ? 0 : 1, scoped);
 	}

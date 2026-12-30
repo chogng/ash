@@ -1550,12 +1550,16 @@ fn tool_selection_round_trips_and_legacy_profiles_default_to_all_enabled() {
     let selection = json!({"type":"toolSelection", "disabled":["weather", "server__lookup"]});
     let input: UserInput = serde_json::from_value(selection.clone()).unwrap();
     assert_eq!(serde_json::to_value(input).unwrap(), selection);
+    let deep = json!({"type":"toolSelection", "deepSearch":true, "disabled":["weather"]});
+    let input: UserInput = serde_json::from_value(deep.clone()).unwrap();
+    assert_eq!(serde_json::to_value(input).unwrap(), deep);
     assert!(
         serde_json::from_value::<UserInput>(json!({"type":"toolSelection", "disabled":[""]}))
             .is_err()
     );
     let legacy = json!({"id":"coding", "revision":"coding-v1", "definitionDigest":format!("sha256:{}", "a".repeat(64)), "toolNames":["weather"], "parallelToolCalls":true});
     let mut profile: ToolProfileSnapshot = serde_json::from_value(legacy.clone()).unwrap();
+    assert!(!profile.deep_search());
     assert!(profile.disabled_tools.is_empty());
     assert_eq!(serde_json::to_value(&profile).unwrap(), legacy);
     profile.disabled_tools = vec![ToolName::new("weather").unwrap()];

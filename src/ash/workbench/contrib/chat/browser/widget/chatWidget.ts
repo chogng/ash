@@ -9,7 +9,7 @@ import { ServiceCollection } from '../../../../../platform/instantiation/common/
 import type { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
-import { applyDefaultTaskCommand, type ChatSubmissionOptions, type ChatRequestQueueKind, type QueuedMessage, type TaskSlashCommandName } from '../../../../services/chat/common/chatService.js';
+import { applyDefaultTaskCommand, type ChatSubmissionOptions, type QueuedMessage, type TaskSlashCommandName } from '../../../../services/chat/common/chatService.js';
 import { isCodeWorkflowSlashCommand } from '../../common/slashCommands.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { applyAgentHostCompletionAction } from '../agentHostCompletionAction.js';
@@ -391,7 +391,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 					const id = this.appContextId(source);
 					// An App follow-up includes its own source context, never a user's unsent draft or files.
 					const contexts = [...this.input.attachmentModel.attachments.filter(attachment => attachment.id === id || attachment.id.startsWith(`${id}:image:`)), ...images];
-					await this.send(text, undefined, contexts, source, signal);
+					await this.send(text, undefined, contexts, source, { signal });
 				},
 			} satisfies IChatMcpAppDelegate,
 			onDidRequestLink: (target: string) => {
@@ -434,7 +434,7 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 				interrupt: () => this.runVoice(() => voiceClient.stopSpeaking()),
 			},
 			getPendingSendSignal: () => model.pendingSendSignal,
-			send: (text, skills, contexts, submissionSignal, queue) => this.send(text, skills, contexts, undefined, submissionSignal, queue),
+			send: (text, skills, contexts, options) => this.send(text, skills, contexts, undefined, options),
 			isLocalSlashActionAvailable: actionId => CommandsRegistry.hasCommand(actionId)
 				&& (actionId !== OPEN_CHAT_PERMISSIONS_COMMAND_ID || !!model.selectApprovalMode),
 			executeCommand: ({ commandId, argumentsText }, signal) => {
@@ -739,7 +739,8 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 	}
 
 
-	private async send(text: string, skills?: readonly SkillReference[], contexts: readonly ChatContextAttachment[] = [], appSource?: Parameters<IChatMcpAppDelegate['sendMessage']>[0], submissionSignal?: AbortSignal, queue?: ChatRequestQueueKind): Promise<void> {
+	private async send(text: string, skills?: readonly SkillReference[], contexts: readonly ChatContextAttachment[] = [], appSource?: Parameters<IChatMcpAppDelegate['sendMessage']>[0], options?: ChatSubmissionOptions): Promise<void> {
+		const submissionSignal = options?.signal;
 		const model = this.model;
 		const generation = model.composerGeneration;
 		const sendSignal = model.pendingSendSignal;
@@ -759,10 +760,10 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			const resolvedContexts = preparation && contexts.length ? await raceCancellationError(resolving, preparation) : await resolving;
 			if (this.isDisposed || preparation?.aborted || generation !== model.composerGeneration) throw canceled();
 			if (appSource) this.appContextId(appSource);
-			const options = appSource ? { source: { sessionId: appSource.sessionId, threadId: appSource.threadId }, signal: submissionSignal } : submissionSignal ? { signal: submissionSignal } : undefined;
 			const explicitWorkflow = model.commandInterpretation !== 'literal' && isCodeWorkflowSlashCommand(text);
 			const input = applyDefaultTaskCommand(text, explicitWorkflow ? undefined : taskCommand, resolvedContexts);
-			await model.send(input.text, skills, input.contexts, queue ? { ...options, queue } : options);
+			await model.send(input.text, skills, input.contexts, appSource
+				? { ...options, source: { sessionId: appSource.sessionId, threadId: appSource.threadId } } : options);
 		} catch (error) {
 			if (!this.isDisposed && !submissionSignal?.aborted && generation === model.composerGeneration && model.items.length === 0) {
 				this.submittedGeneration = undefined;

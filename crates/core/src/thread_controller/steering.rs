@@ -42,6 +42,7 @@ impl ThreadController {
                     selection.disabled,
                     selection.allowed,
                     selection.artifact,
+                    selection.deep_search,
                 )
             }) {
                 return Err(CoreError::InvalidInput(

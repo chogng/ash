@@ -6,4 +6,5 @@ ash_rust_crate(
     extra_deps = [":build_script"],
     name = "web-search",
     crate_name = "ash_web_search_extension",
+    data = glob(["src/verification/*.md"]),
 )

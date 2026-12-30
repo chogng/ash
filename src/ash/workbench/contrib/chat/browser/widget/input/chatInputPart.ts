@@ -122,7 +122,7 @@ import { ChatPlanReviewPart, type PlanReviewDraft } from '../chatContentParts/ch
 import { ChatFollowups } from './chatFollowups.js';
 import { renderChatMarkdownPlaintext } from '../chatMarkdownRichContent.js';
 import type { ChatQuestionAnswerDraft, ChatQuestionAnswerEditor } from '../chatContentParts/chatQuestionAnswerEditor.js';
-import { hasChatAgentPicker, type ChatInputDelegate, type ChatInputState, type IChatInputDraft } from './chatInput.js';
+import { canChangeChatContext, deepSearchTitle, hasChatAgentPicker, type ChatInputDelegate, type ChatInputState, type IChatInputDraft } from './chatInput.js';
 import { ChatInputEditors, createChatInputUri, type IChatInputEditor, type IChatInputEditorProvider } from './chatInputEditorRegistry.js';
 import { ChatInputPickerResponsiveLayout, type IChatInputPickerResponsiveLayoutItem } from './chatInputPickerResponsiveLayout.js';
 import {
@@ -191,6 +191,13 @@ function agentTaskModes(): readonly { command: NonNullable<ChatInputState['selec
 		{ command: 'ask', label: localize('chat.agentPicker.ask', 'Ask'), description: localize('chat.agentPicker.askDescription', 'Answer questions without editing') },
 	];
 }
+
+const deepSearchId = 'ash.chat.input.deepSearch';
+const deepSearchSelected = new RawContextKey<boolean>('chatInputDeepSearchSelected', false);
+MenusRegistry.appendMenuItem(MenuId.ChatInput, {
+	command: { id: deepSearchId, title: deepSearchTitle, icon: Lxicon.telescope },
+	when: deepSearchSelected.isEqualTo(true), group: 'navigation', order: 2,
+});
 
 const attachActionId = 'ash.chat.input.attach';
 const canAttach = new RawContextKey<boolean>('chatInputCanAttach', true);
@@ -333,6 +340,7 @@ export interface IChatInputPart extends IDisposable {
 }
 
 interface InputHistoryDraft {
+	readonly deepSearch?: boolean;
 	readonly text: string;
 	readonly selection: ChatInputEditorSelection;
 	readonly attachments: readonly ChatContextAttachment[];
@@ -378,6 +386,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private readonly attachContext = this._register(new MutableDisposable<AttachContextAction>());
 	private readonly attachMenu = this._register(new MutableDisposable<ChatInputAttachMenu>());
 	private readonly attachEnabled: IContextKey<boolean>;
+	private readonly deepSearch: IContextKey<boolean>;
 	private inputMenuActions: readonly IAction[] = [];
 	public readonly attachmentModel = this._register(new ChatAttachmentModel());
 	private readonly inlineContext: ChatDynamicVariableModel;
@@ -522,6 +531,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.element.append(this.voiceOnboardingContainer, this.dictationOnboardingContainer);
 		const context = this._register(contextKeys.createScoped(this.element));
 		this.attachEnabled = canAttach.bindTo(context);
+		this.deepSearch = deepSearchSelected.bindTo(context);
 		attachFilesOnly.bindTo(context).set(!!delegate.draft);
 		this.agentPickerHidden = ChatContextKeys.agentPickerHidden.bindTo(context);
 		ChatContextKeys.replyOnlyInput.bindTo(context).set(this.replyOnly);
@@ -937,7 +947,11 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	}
 
 	private captureHistoryDraft(): InputHistoryDraft {
-		return { text: this.input.value, selection: this.input.getSelection(), attachments: this.contexts, skills: this.draftSkills?.text === this.input.value ? this.draftSkills.references : this.skills.referencesIn(this.input.value) };
+		return {
+			deepSearch: this.deepSearch.get(), text: this.input.value,
+			selection: this.input.getSelection(), attachments: this.contexts,
+			skills: this.draftSkills?.text === this.input.value ? this.draftSkills.references : this.skills.referencesIn(this.input.value),
+		};
 	}
 
 	private applyHistoryDraft(draft: InputHistoryDraft): void {
@@ -945,6 +959,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.applyingHistory = true;
 		try {
 			this.setInputValue(draft.text);
+			this.deepSearch.set(!!draft.deepSearch && this.supportsDeepSearch);
 			this.setReferenceState(draft.attachments);
 			this.input.setSelection(draft.selection);
 			this.draftSkills = { text: draft.text, references: draft.skills };
@@ -1102,6 +1117,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				this.setInputValue('');
 				if (this.isDisposed || lifecycle.aborted || !this.visible) return;
 				this.setReferenceState([]);
+				this.deepSearch.reset();
 				this.pasteTarget.addAttachments(draft.attachments.filter(context => context.kind === 'toolSelection'));
 				// A consumer can start a new draft as soon as the completed clear is published.
 				// Its edits must fall outside the revision owned by this request's recovery.
@@ -1404,6 +1420,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			clear: () => {
 				if (this.isDisposed || lifecycle.aborted || this.draftRevision !== revision) return;
 				this.setInputValue('');
+				this.deepSearch.reset();
 				this.attachmentModel.cancelPendingContext();
 				this.setReferenceState([]);
 				this.draftRevision++;
@@ -1518,6 +1535,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 	private applyDraft(draft: IChatComposerDraft): void {
 		this.inputChanges.pause();
 		try {
+			this.deepSearch.reset();
 			const { text, contexts } = this.options.stageImages
 				? projectChatDraftReferences(draft.text, draft.contexts, true)
 				: draft;
@@ -1643,7 +1661,11 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				}
 				const skills = draft.skills.length > 0 ? draft.skills : undefined;
 				if (sendInBackground) await sendInBackground(draft.text, skills, requestContexts, lifecycle);
-				else await this.delegate.send(draft.text, skills, requestContexts, lifecycle, queue);
+				else await this.delegate.send(draft.text, skills, requestContexts, {
+					signal: lifecycle,
+					...(queue && { queue }),
+					...(draft.deepSearch && { deepSearch: true }),
+				});
 				if (!this.isDisposed && !lifecycle.aborted) this.inputNotifications.handleMessageSent({ inputUri: this.inputUri });
 			});
 		} finally {
@@ -1736,6 +1758,35 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.getAttachMenu(anchor).show(selectFirstItem);
 	}
 
+	private get supportsDeepSearch(): boolean {
+		return this.options.attachMenuHost?.mode === 'chat' && !!this.state.supportsDeepSearch && !this.delegate.draft;
+	}
+
+	private getDeepSearchAction(): IAction | undefined {
+		if (!this.supportsDeepSearch) return undefined;
+		const lifecycle = this.inputLifecycle.signal;
+		const checked = !!this.deepSearch.get();
+		return {
+			id: deepSearchId,
+			label: deepSearchTitle.value,
+			tooltip: localize('chat.input.deepSearchHint', 'Search original sources and verify citations for this message.'),
+			icon: Lxicon.telescope,
+			enabled: !this.submitting && canChangeChatContext(this.state),
+			checked,
+			run: () => { if (!lifecycle.aborted) this.setDeepSearch(!checked); },
+		};
+	}
+
+	private setDeepSearch(selected: boolean): void {
+		if (this.isDisposed || !this.visible || !this.supportsDeepSearch || this.submitting || !canChangeChatContext(this.state)) return;
+		this.deepSearch.set(selected);
+		this.draftRevision++;
+		this.focus();
+		announceStatus(selected
+			? localize('chat.input.deepSearchSelected', 'Deep search selected for this message.')
+			: localize('chat.input.deepSearchRemoved', 'Deep search removed.'));
+	}
+
 	private getAttachMenu(anchor?: HTMLElement): ChatInputAttachMenu {
 		const targetAnchor = anchor
 			?? this.element.querySelector<HTMLElement>('[data-action-id="ash.chat.input.attach"] button')
@@ -1752,6 +1803,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			onAttachSkill: (skill: SkillReference) => this.attachSkill(skill),
 			getSkills: () => this.skills.matching(''),
 			host: this.options.attachMenuHost,
+			getDeepSearchAction: () => this.getDeepSearchAction(),
 			focusInput: () => this.focus(),
 		} satisfies ChatInputAttachMenuOptions);
 		return this.attachMenu.value;
@@ -1942,9 +1994,11 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			|| state.conversation?.sessionId !== this.state.conversation?.sessionId
 			|| state.conversation?.threadId !== this.state.conversation?.threadId) {
 			this.clearInputNotifications();
+			this.deepSearch.reset();
 			this.renderedInteraction = undefined;
 			this.questionDraft = undefined;
 		}
+		if (!state.supportsDeepSearch && this.deepSearch.get()) this.deepSearch.reset();
 		this.selectDraft(state.draftIdentity);
 		if (this.serverSlashCommands !== state.slashCommands) {
 			this.slashCommands.setServerCommands(this.delegate.executeServerCommand ? state.slashCommands : []);
@@ -2708,6 +2762,11 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 				};
 				return factory(action, options, this.executeInstantiation, 0);
 			}
+		}
+		if (action.id === deepSearchId) {
+			const remove = localize('chat.input.removeDeepSearch', 'Remove deep search');
+			const selected = new ChatInputAction(deepSearchId, action.label, remove, Lxicon.telescope, true, 'deep-search', () => this.setDeepSearch(false));
+			return new ChatInputButtonViewItem(selected, { iconOnly: false, buttonPresentation: 'secondary' });
 		}
 		if (action.id === attachActionId && action instanceof MenuItemAction) {
 			const menuTrigger = (anchor: HTMLElement, fromKeyboard: boolean) => new AttachMenuContext(this, anchor, fromKeyboard || !this.options.attachMenuHost);

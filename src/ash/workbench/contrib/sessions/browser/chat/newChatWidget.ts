@@ -107,7 +107,7 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 					...delegate,
 					get sendInBackground() { return !replyOnly && model.untitledSessionId && !model.isNestedDraft ? sendInBackground : undefined; },
 					send: async (...args: Parameters<ChatInputDelegate['send']>) => {
-						const submissionSignal = args[3];
+						const submissionSignal = args[3]?.signal;
 						if (this.isDisposed || submissionSignal?.aborted) {
 							return;
 						}

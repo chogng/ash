@@ -40,6 +40,7 @@ pub(crate) struct ModelStepInputs {
     pub(crate) sequence: u64,
     pub(crate) read_paths: Vec<PathBuf>,
     pub(crate) first_query: Option<String>,
+    pub(crate) review_query: String,
     pub(crate) tool_results: Vec<ToolActivationResult<'static>>,
     pub(crate) primary: bool,
     pub(crate) allows_web_search: bool,
@@ -96,6 +97,7 @@ impl ThreadController {
                 && snapshot
                     .agent_configuration()
                     .is_none_or(|agent| agent.capability_scope.tools.contains(&search));
+            let (first_query, review_query) = model_queries(&items);
             Ok(ModelStepInputs {
                 primary: snapshot.is_primary_turn(turn),
                 allows_web_search,
@@ -103,7 +105,8 @@ impl ThreadController {
                 session_id: snapshot.session_id.clone(),
                 sequence: snapshot.sequence,
                 read_paths,
-                first_query: first_model_query(&items),
+                first_query,
+                review_query,
                 tool_results,
                 needs_continuation_instruction,
             })
@@ -420,17 +423,15 @@ impl ThreadController {
     }
 }
 
-fn first_model_query(items: &[&ThreadItem]) -> Option<String> {
-    if items.iter().any(|item| {
+fn model_queries(items: &[&ThreadItem]) -> (Option<String>, String) {
+    let followup = items.iter().any(|item| {
         matches!(
             item,
             ThreadItem::AgentMessage { .. }
                 | ThreadItem::ToolCall { .. }
                 | ThreadItem::ToolResult { .. }
         )
-    }) {
-        return None;
-    }
+    });
     let query = items
         .iter()
         .filter_map(|item| match item {
@@ -439,5 +440,9 @@ fn first_model_query(items: &[&ThreadItem]) -> Option<String> {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    (!query.trim().is_empty()).then_some(query)
+    if followup {
+        (None, query)
+    } else {
+        ((!query.trim().is_empty()).then_some(query), String::new())
+    }
 }

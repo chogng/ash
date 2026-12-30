@@ -1,5 +1,11 @@
 pub fn fixture(rotation: u16) -> Vec<u8> {
-    let stream = "BT /F1 18 Tf 30 220 Td (aspdf native review) Tj ET";
+    fixture_with_stream(
+        rotation,
+        "BT /F1 18 Tf 30 220 Td (aspdf native review) Tj ET",
+    )
+}
+
+pub fn fixture_with_stream(rotation: u16, stream: &str) -> Vec<u8> {
     let objects = [
         "<< /Type /Catalog /Pages 2 0 R >>".into(),
         "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".into(),

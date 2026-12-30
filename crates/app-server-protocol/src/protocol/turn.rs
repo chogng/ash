@@ -48,6 +48,9 @@ pub enum InputItem {
     },
     /// Frozen when a Turn is accepted; steering cannot change this selection.
     ToolSelection {
+        /// Ask for web research and a private source check for this turn. Grants no tools.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        deep_search: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         artifact: Option<ash_protocol::ArtifactIntent>,

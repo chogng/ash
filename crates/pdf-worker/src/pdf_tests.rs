@@ -31,6 +31,7 @@ fn execute_in_area(bytes: &[u8], edit: Option<PdfAnnotationEdit>, area: RasterAr
     let document = pdfium.load_pdf_from_byte_slice(bytes, None).unwrap();
     let result = engine::execute(
         &document,
+        &super::text_layer::TextLayer::new(&pdfium),
         &mut None,
         PageRequest {
             image: image.clone(),

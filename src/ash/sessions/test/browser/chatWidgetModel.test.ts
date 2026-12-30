@@ -1988,6 +1988,69 @@ for (const kind of ['Code', 'Cowork'] as const) {
 	});
 }
 
+test('Deep search is scoped to a native Chat message and preserves tool restrictions', async () => {
+	for (const kind of ['Cowork', 'Code'] as const) {
+		const f = fixture(kind);
+		using resources = f.resources;
+		await f.model.initialize();
+		const chat = kind === 'Cowork';
+		assert.equal(f.model.inputState.supportsDeepSearch, chat);
+		await f.configuration.updateValue('chat.tools.disabled', ['image_search']);
+		await f.model.send('Find papers', undefined, [{ kind: 'toolSelection', name: 'Tools', content: '["edit"]' }], { deepSearch: true });
+		assert.deepEqual(f.starts[0].input, [
+			{ type: 'toolSelection', disabled: ['edit', 'image_search'], ...(chat && { deepSearch: true }) },
+			{ type: 'text', text: 'Find papers' },
+		]);
+		await f.model.send('Next');
+		assert.deepEqual(f.starts[1].input[0], { type: 'toolSelection', disabled: ['image_search'] });
+	}
+});
+
+test('Deep search survives first-send materialization alongside an artifact selection', async () => {
+	const f = creationDraftFixture();
+	using resources = f.resources;
+	await f.model.initialize();
+	assert.equal(f.model.inputState.supportsDeepSearch, true);
+	await f.model.send('Write a sourced guide', undefined, undefined, { deepSearch: true });
+	assert.deepEqual(f.starts[0].input, [
+		{ type: 'toolSelection', artifact: { type: 'create', kind: 'docs' }, deepSearch: true, disabled: [] },
+		{ type: 'text', text: 'Write a sourced guide' },
+	]);
+	assert.equal(f.model.untitledSessionId, undefined);
+});
+
+test('An ordinary follow-up starts its own turn during Deep search unless explicitly steering', async () => {
+	const f = fixture('Cowork', async threadId => {
+		const value = snapshot(threadId, 1, true);
+		const turn = { ...value.thread.turns[0], deepSearch: true };
+		return { ...value, thread: { ...value.thread, turns: [turn] }, updates: [] };
+	}, true);
+	using resources = f.resources;
+	await f.model.initialize();
+	assert.ok(f.model instanceof AshChatModel);
+	f.model.queueRepliesByDefault = false;
+	assert.equal(f.model.thread?.turns[0].deepSearch, true);
+	await f.model.send('This is a new request');
+	assert.equal(f.steers.length, 0);
+	assert.deepEqual(f.queues[0].input, [{ type: 'text', text: 'This is a new request' }]);
+	await f.model.send('Focus on page two', undefined, undefined, { queue: ChatRequestQueueKind.Steering });
+	assert.equal(f.steers.length, 1);
+});
+
+test('Deep search queues a separate turn even when Chat normally steers a running reply', async () => {
+	const f = fixture('Cowork', undefined, true);
+	using resources = f.resources;
+	await f.model.initialize();
+	await f.model.send('Check the sources', undefined, undefined, { deepSearch: true, queue: ChatRequestQueueKind.Steering });
+	assert.equal(f.steers.length, 0);
+	assert.deepEqual(f.queues[0].input, [
+		{ type: 'toolSelection', disabled: [], deepSearch: true },
+		{ type: 'text', text: 'Check the sources' },
+	]);
+	await f.model.send('Continue', undefined, undefined, { queue: ChatRequestQueueKind.Steering });
+	assert.equal(f.steers.length, 1);
+});
+
 test('Tool preferences narrow the picker, new messages and queued turns without replacing chat choices', async () => {
 	const f = fixture('Code');
 	using resources = f.resources;

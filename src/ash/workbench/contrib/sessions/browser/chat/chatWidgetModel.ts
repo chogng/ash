@@ -219,6 +219,7 @@ export class ChatWidgetModel extends Disposable {
 	/** Chat can still use captured files as artifacts without presenting a changes review. */
 	protected get supportsConversationChangeReview(): boolean { return true; }
 	protected get supportsChatCreation(): boolean { return false; }
+	protected get supportsDeepSearch(): boolean { return false; }
 	get commandInterpretation(): 'literal' | undefined { return this.requestHandler ? 'literal' : undefined; }
 	protected get useSkillSelectors(): boolean { return this.commandInterpretation !== 'literal'; }
 	protected get catalogsFollowSelection(): boolean { return true; }
@@ -379,6 +380,7 @@ export class ChatWidgetModel extends Disposable {
 		const modelUnavailableMessage = this.requestHandler ? undefined : this.modelUnavailableMessage;
 		return {
 			draftIdentity: { id: this.composerIdentity, generation: this.composerGeneration },
+			supportsDeepSearch: this.supportsDeepSearch,
 			draftReferenceProviderId: this.selection.kind === 'untitled' ? this.selection.session.providerId : undefined,
 			pendingRequests: this._thread?.status === 'active' && this.queue.length ? this.queue : undefined,
 			persistent: persistentProgress(turn, this.transcriptEntries),
@@ -1218,7 +1220,13 @@ export class ChatWidgetModel extends Disposable {
 			if (question && (this.interaction || this.asyncQuestion?.interaction !== question)) throw canceled();
 			const interpretation = question ? 'literal' : this.commandInterpretation;
 			const taskCommand = !question && isTaskSlashCommand(text);
-			const startsSeparateTurn = !!assetGrant || taskCommand || interpretation !== 'literal' && isCodeWorkflowSlashCommand(text);
+			const deepSearch = options?.deepSearch && this.supportsDeepSearch;
+			// A normal send must not silently inherit an active research request.
+			// Explicit steering, answers to questions and wake-ups still target that turn.
+			const leaveDeepSearch = turn?.deepSearch && !question && options?.queue === undefined
+				&& persistentProgress(turn, this.transcriptEntries)?.kind !== 'sleeping';
+			const startsSeparateTurn = deepSearch || leaveDeepSearch || !!assetGrant || taskCommand
+				|| interpretation !== 'literal' && isCodeWorkflowSlashCommand(text);
 			const chat = active.session.getChat(active.threadId);
 			if (!chat) throw canceled();
 			const request = {
@@ -1232,6 +1240,7 @@ export class ChatWidgetModel extends Disposable {
 				...(automatic && { modelRouting: 'auto' as const }),
 				reasoningEffort,
 				contexts: artifactContext ? [...(contexts ?? []), artifactContext] : contexts,
+				...(deepSearch && { deepSearch: true }),
 				toolScope: assetGrant && intent && intent.type !== 'external' ? { ...toolScope, artifact: { ...intent, assetGrant } } : toolScope,
 				signal: operation.signal,
 				commandId: options?.commandId,

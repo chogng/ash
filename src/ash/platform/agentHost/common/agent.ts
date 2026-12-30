@@ -41,7 +41,7 @@ export type AgentInput =
 	| { readonly type: 'context'; readonly name: string; readonly content: string; readonly sourceUrl?: string; }
 	| { readonly type: 'localAttachment'; readonly uri: string; readonly kind: 'file' | 'directory'; }
 	| { readonly type: 'chatReference'; readonly name: string; readonly sessionId: SessionId; readonly threadId: ThreadId; }
-	| { readonly type: 'toolSelection'; readonly artifact?: ArtifactIntent; readonly disabled: string[]; readonly allowed?: string[]; }
+	| { readonly type: 'toolSelection'; readonly deepSearch?: boolean; readonly artifact?: ArtifactIntent; readonly disabled: string[]; readonly allowed?: string[]; }
 	| { readonly type: 'image'; readonly url: string; }
 	| { readonly type: 'audio'; readonly url: string; }
 	| { readonly type: 'imageAttachment'; readonly attachment: ChatImageAttachment; }
@@ -328,6 +328,7 @@ export interface QueueEnqueueParams extends SessionMutationParams {
 }
 
 export interface QueuedMessage {
+	readonly deepSearch?: boolean;
 	readonly steerTurnId?: string;
 	readonly sessionId: string;
 	readonly threadId: string;
@@ -617,6 +618,7 @@ export interface PlanUpdate {
 }
 
 export interface Turn {
+	readonly deepSearch?: boolean;
 	/** Execution directory at acceptance, when recorded by the Thread owner. */
 	readonly directory?: SessionCreateParams['executionTarget'];
 	readonly kind: 'coding' | 'review' | 'advisor' | 'shell' | 'tool' | 'contextCompaction';

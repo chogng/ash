@@ -50,7 +50,8 @@ impl AppServer {
             .chain(crate::tool_composition::discovery_tool_definitions())
             .chain(ash_core::code_mode_control_definitions())
             .chain(extension_definitions)
-            .chain([environment])
+            .chain([environment, ash_web_search_extension::read::definition()])
+            .chain(ash_web_search_extension::search::definitions())
         {
             definitions
                 .entry(definition.name.clone())

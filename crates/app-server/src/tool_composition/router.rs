@@ -140,6 +140,17 @@ impl ToolRouter {
 
 #[async_trait::async_trait]
 impl ToolService for ToolRouter {
+    fn answer_review(
+        &self,
+        results: &[ToolActivationResult<'_>],
+        query: &str,
+    ) -> Option<Box<dyn ash_core::AnswerReview>> {
+        self.routes.owners.iter().find_map(|owner| match owner {
+            ToolRoute::Service(service) => service.answer_review(results, query),
+            ToolRoute::Executor(_) => None,
+        })
+    }
+
     fn bind_session_parameters(&self, catalog: &mut ModelToolCatalogSnapshot) {
         for owner in &self.routes.owners {
             if let ToolRoute::Service(service) = owner {

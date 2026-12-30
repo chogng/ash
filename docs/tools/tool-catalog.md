@@ -1,6 +1,6 @@
 # 当前工具表
 
-Ash 有 **144 个内置工具定义**，按用途分列。点击工具名可查看完整参数、取值范围和模型说明。后续新增、修改和分组迁移见[预期工具表](tool-plan.md)。
+Ash 有 **147 个内置工具定义**，按用途分列。点击工具名可查看完整参数、取值范围和模型说明。后续新增、修改和分组迁移见[预期工具表](tool-plan.md)。
 
 总数按 [App Server 导出](../../crates/app-server/src/server/tool_catalog_export.rs)的精确工具名去重，包含条件启用的工具和 Core 注入的入口。各节标注当前 ToolSet，同一集合可以出现在多节。未独立分组的入口仍须满足各自的装配条件。实际可见性还取决于平台、窗口、配置、授权和本轮范围，排查单个实例见[运行时目录](tools.md#174-查看工具目录与范围诊断)。
 
@@ -94,9 +94,12 @@ Ash 有 **144 个内置工具定义**，按用途分列。点击工具名可查�
 
 当前 ToolSet 为 `core.web`。[网页搜索](../../crates/ext/web-search/src/tool.rs)。
 
-| 工具与参数                                        | 用途                    | 条件与结果                                                                                                                   |
-| ------------------------------------------------- | ----------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| [`web_search`](../agent-tools-spec.md#web_search) | Search public web pages | Ash uses hosted search, the selected provider’s search API or a configured fallback. The function accepts up to four queries |
+| 工具与参数                                                      | 用途                                | 条件与结果                                                                                                                                          |
+| --------------------------------------------------------------- | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| [`web_search`](../agent-tools-spec.md#web_search)               | Search public web pages             | Ash uses hosted search, the selected provider’s search API or a configured fallback. The function accepts up to four queries                        |
+| [`literature_search`](../agent-tools-spec.md#literature_search) | Find papers by title or keywords    | Choose arXiv or Crossref. Results include authors, year, available identifiers, an abstract snippet and links for verification                      |
+| [`image_search`](../agent-tools-spec.md#image_search)           | Find images and diagrams            | Choose Wikimedia Commons or English Wikipedia. Results include file pages, image URLs and optional reviewed previews                                |
+| [`web_read`](../agent-tools-spec.md#web_read)                   | Read and cite public pages and PDFs | A reviewed HTTP(S) request creates a turn-local snapshot. Read lines, find text, follow a numbered link or render a PDF page. Cite the returned URL |
 
 ## 图像
 

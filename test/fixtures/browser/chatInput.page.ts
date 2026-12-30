@@ -992,8 +992,8 @@ const delegate: ChatInputDelegate = {
 		},
 		interrupt: () => voice.interrupt(),
 	} : undefined,
-	send: async (_text, _skills, contexts, _signal, queue) => {
-		queueEvents.push({ kind: 'send', text: _text, queue });
+	send: async (_text, _skills, contexts, options) => {
+		queueEvents.push({ kind: 'send', text: _text, queue: options?.queue, ...(options?.deepSearch && { deepSearch: true }) });
 		historySubmissions.push({ text: _text, skills: _skills });
 		submission.textContent = JSON.stringify(await Promise.all((contexts ?? []).map(context => context.resolve())));
 		if (holdNextSubmission) {
@@ -1235,6 +1235,7 @@ function sampleContextCategories(tokens: number): ChatContextUsage['categories']
 }
 
 let state: ChatInputState = {
+	supportsDeepSearch: draftProject,
 	queuedMessages: 0, approvalMode: 'manual', phase: 'ready',
 	...(conversationDrop ? { conversation: { sessionId: composerWidget.sessionId!, threadId: composerWidget.threadId! } } : {}),
 	contextUsage: { estimatedTokens: 200, contextWindow: 1000, autoCompactAt: 800, categories: sampleContextCategories(200), latestRequestTokens: 180 }, canInterrupt: false, models: [], isAutomaticModel: true, slashCommands: [], skillSelectors: [], canSelectAgent: false,

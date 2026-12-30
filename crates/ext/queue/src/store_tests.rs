@@ -17,6 +17,7 @@ async fn text_edits_and_cancel_are_revision_checked_and_preserve_frozen_input() 
     };
     request.artifact_host = Some("window-1".into());
     let tools = UserInput::ToolSelection {
+        deep_search: true,
         artifact: Some(protocol::ArtifactIntent::Bound {
             asset_grant: None,
             kind: protocol::ArtifactKind::Sheet,

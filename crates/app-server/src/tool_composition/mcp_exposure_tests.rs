@@ -866,6 +866,7 @@ async fn frozen_selection_filters_mcp_search_and_blocks_nested_calls_in_the_turn
                             text: "search then try a disabled tool".into(),
                         },
                         ash_protocol::UserInput::ToolSelection {
+                            deep_search: false,
                             artifact: None,
                             allowed: positive.then(|| {
                                 [MCP_SEARCH_TOOLS_NAME, MCP_CALL_TOOL_NAME, "server__tool_0"]

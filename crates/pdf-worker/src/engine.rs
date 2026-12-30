@@ -4,6 +4,7 @@ use ash_pdf::MAX_PDF_REGION_EDGE;
 use ash_pdf::PdfAnnotation;
 use ash_pdf::PdfAnnotationEdit;
 use ash_pdf::PdfCharacter;
+use ash_pdf::PdfDocumentInfo;
 use ash_pdf::PdfOutlineEntry;
 use ash_pdf::PdfOutlineTarget;
 use ash_pdf::PdfOutput;
@@ -80,13 +81,24 @@ pub(super) fn serve() -> Result<(), String> {
     };
     let file_size = metadata.len() as usize;
     let mut tile_page = None;
+    let text_layer = crate::text_layer::TextLayer::new(&pdfium);
     let mut request = Some(first);
     while let Some(next) = request {
         let modified = next.operation.modifies_document();
         let result = match next.operation {
-            EngineOperation::Page(page) => {
-                execute(&document, &mut tile_page, page, &sha256, file_size).map(EngineResult::Page)
-            }
+            EngineOperation::Page(page) => execute(
+                &document,
+                &text_layer,
+                &mut tile_page,
+                page,
+                &sha256,
+                file_size,
+            )
+            .map(EngineResult::Page),
+            EngineOperation::Info => Ok(EngineResult::Info(PdfDocumentInfo {
+                title: document_title(&document),
+                page_count: document.pages().len() as u32,
+            })),
             EngineOperation::Outline => Ok(EngineResult::Outline(read_outline(&document))),
         };
         let success = result.is_ok();
@@ -101,6 +113,66 @@ pub(super) fn serve() -> Result<(), String> {
         request = read_request(&mut input)?;
     }
     Ok(())
+}
+
+fn document_title(document: &PdfDocument<'_>) -> Option<String> {
+    if let Some(tag) = document.metadata().get(PdfDocumentMetadataTagType::Title) {
+        let title = tag.value().trim();
+        if !title.is_empty() && !title.eq_ignore_ascii_case("untitled") {
+            return Some(title.chars().take(256).collect());
+        }
+    }
+    // Some publishers leave the metadata blank and put running headers before
+    // the title. Use a distinct, contiguous large heading, never the first line.
+    let page = document.pages().get(0).ok()?;
+    let text = page.text().ok()?;
+    let mut lines = Vec::new();
+    let mut line = String::new();
+    let mut sizes = Vec::new();
+    let chars = text.chars();
+    let heading = chars.iter().take(2048).filter_map(|character| {
+        let c = character.unicode_char()?;
+        let size = c
+            .is_alphanumeric()
+            .then(|| character.scaled_font_size().value);
+        Some((c, size))
+    });
+    // PDFium does not guarantee a closing newline for the last line of a page.
+    for (c, size) in heading.chain(std::iter::once(('\n', None))) {
+        if matches!(c, '\n' | '\r') {
+            if !sizes.is_empty() {
+                let middle = sizes.len() / 2;
+                let size = *sizes.select_nth_unstable_by(middle, f32::total_cmp).1;
+                lines.push((line.trim().to_owned(), size));
+                if lines.len() == 16 {
+                    break;
+                }
+            }
+            line.clear();
+            sizes.clear();
+        } else if !c.is_control() {
+            line.push(c);
+            if let Some(size) = size {
+                sizes.push(size);
+            }
+        }
+    }
+    let largest = lines.iter().map(|(_, s)| *s).reduce(f32::max)?;
+    if !lines.iter().any(|(_, s)| *s > 0.0 && *s < largest * 0.9) {
+        return None;
+    }
+    let title = lines
+        .iter()
+        .skip_while(|(_, s)| *s < largest * 0.96)
+        .take_while(|(_, s)| *s >= largest * 0.96)
+        .take(4)
+        .map(|(s, _)| s.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    title
+        .chars()
+        .any(char::is_alphabetic)
+        .then(|| title.chars().take(256).collect())
 }
 
 fn read_request(input: &mut impl BufRead) -> Result<Option<EngineRequest>, String> {
@@ -257,6 +329,7 @@ pub(super) struct TilePage<'a> {
 
 pub(super) fn execute<'a>(
     document: &PdfDocument<'a>,
+    text_layer: &crate::text_layer::TextLayer<'_>,
     tile_page: &mut Option<TilePage<'a>>,
     request: PageRequest,
     sha256: &str,
@@ -525,29 +598,42 @@ pub(super) fn execute<'a>(
     let mut characters = Vec::new();
     let mut text_truncated = false;
     if image_region.is_none() {
-        let text = page.text().map_err(pdf_error)?;
         let transform = include_geometry
             .then(|| TextPageTransform::new(&page, &config, width, height))
             .transpose()?;
-        text_truncated = text.len() > 60_000 || include_geometry && text.len() > 20_000;
-        for (index, character) in text.chars().iter().take(60_000).enumerate() {
-            let Some(value) = character.unicode_char() else {
-                continue;
+        'extract: loop {
+            let replacement = text_layer.page(page_index);
+            let text = match replacement.as_ref().and_then(|p| p.text().ok()) {
+                Some(text) => text,
+                None => page.text().map_err(pdf_error)?,
             };
-            all.push(value);
-            if let Some(transform) = &transform
-                && index < 20_000
-                && let Ok(bounds) = character.tight_bounds()
-            {
-                characters.push(PdfCharacter {
-                    text: value.to_string(),
-                    bounds: transform.rect(bounds),
-                    baseline: character
-                        .origin()
-                        .ok()
-                        .map(|(x, y)| transform.point(x, y).1),
-                });
+            for (index, character) in text.chars().iter().take(60_000).enumerate() {
+                let Some(value) = character.unicode_char() else {
+                    continue;
+                };
+                if text_layer.recover(document, &character, value) {
+                    // Never combine offsets or characters from different layers.
+                    all.clear();
+                    characters.clear();
+                    continue 'extract;
+                }
+                all.push(value);
+                if let Some(transform) = &transform
+                    && index < 20_000
+                    && let Ok(bounds) = character.tight_bounds()
+                {
+                    characters.push(PdfCharacter {
+                        text: value.to_string(),
+                        bounds: transform.rect(bounds),
+                        baseline: character
+                            .origin()
+                            .ok()
+                            .map(|(x, y)| transform.point(x, y).1),
+                    });
+                }
             }
+            text_truncated = text.len() > 60_000 || include_geometry && text.len() > 20_000;
+            break;
         }
     }
     let annotations = page

@@ -3,7 +3,10 @@
 mod backend;
 mod extension;
 mod grounding;
+pub mod read;
+pub mod search;
 mod tool;
+pub mod verification;
 
 pub use ash_web_search::WebSearchBackend;
 pub use ash_web_search::WebSearchError;

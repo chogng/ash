@@ -4993,6 +4993,7 @@ async fn artifact_target_and_narrowed_selection_survive_steering_and_replay() {
         binding_id: id.into(),
     };
     let selection = |id: &str| UserInput::ToolSelection {
+        deep_search: true,
         artifact: Some(target(id)),
         disabled: vec![],
         allowed: None,
@@ -5014,6 +5015,15 @@ async fn artifact_target_and_narrowed_selection_survive_steering_and_replay() {
         threads.steer_turn(&thread, steer("second")).await,
         Err(CoreError::InvalidInput(reason)) if reason.contains("steering cannot change")
     ));
+    let mut changed = steer("first");
+    let UserInput::ToolSelection { deep_search, .. } = &mut changed.input[1] else {
+        unreachable!()
+    };
+    *deep_search = false;
+    assert!(matches!(
+        threads.steer_turn(&thread, changed).await,
+        Err(CoreError::InvalidInput(reason)) if reason.contains("steering cannot change")
+    ));
     threads.steer_turn(&thread, steer("first")).await.unwrap();
 
     let recovered = ThreadController::with_store(store);
@@ -5027,6 +5037,7 @@ async fn artifact_target_and_narrowed_selection_survive_steering_and_replay() {
         .as_ref()
         .unwrap();
     assert_eq!(frozen.artifact(), Some(&target("first")));
+    assert!(frozen.deep_search());
     assert!(frozen.allows_tool(&read));
     assert!(!frozen.allows_tool(&ToolName::new("exec").unwrap()));
     let replay = recovered.steer_turn(&thread, steer("first")).await.unwrap();
@@ -5059,6 +5070,7 @@ async fn steering_preserves_frozen_context_and_tool_selection_through_replay() {
                 content: "Captured original bytes".into(),
             },
             UserInput::ToolSelection {
+                deep_search: false,
                 artifact: None,
                 disabled: vec![],
                 allowed: Some(vec![]),
@@ -5088,6 +5100,7 @@ async fn steering_preserves_frozen_context_and_tool_selection_through_replay() {
     let mut changed = request();
     changed.command_id = CommandId::new("different-frozen-tools").unwrap();
     changed.input[2] = UserInput::ToolSelection {
+        deep_search: false,
         artifact: None,
         disabled: vec![],
         allowed: None,

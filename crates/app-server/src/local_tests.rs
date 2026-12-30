@@ -3343,17 +3343,6 @@ async fn local_web_search_registers_one_route_with_or_without_a_fallback() {
     )
     .await
     .unwrap();
-    assert_eq!(
-        default_server
-            .local_tool_runtime()
-            .unwrap()
-            .definitions()
-            .iter()
-            .filter(|definition| definition.name.as_str() == "web_search")
-            .count(),
-        1
-    );
-
     let injected_profile = tempfile::tempdir().unwrap();
     let injected_server = open_app_server(
         AppServerOptions::new(injected_profile.path())
@@ -3364,16 +3353,24 @@ async fn local_web_search_registers_one_route_with_or_without_a_fallback() {
     )
     .await
     .unwrap();
-    assert_eq!(
-        injected_server
-            .local_tool_runtime()
-            .unwrap()
-            .definitions()
-            .iter()
-            .filter(|definition| definition.name.as_str() == "web_search")
-            .count(),
-        1
-    );
+    for server in [&default_server, &injected_server] {
+        let definitions = server.local_tool_runtime().unwrap().definitions();
+        for name in [
+            "web_search",
+            "web_read",
+            "image_search",
+            "literature_search",
+        ] {
+            assert_eq!(
+                definitions
+                    .iter()
+                    .filter(|tool| tool.name.as_str() == name)
+                    .count(),
+                1,
+                "{name}"
+            );
+        }
+    }
 }
 
 fn remove_config_files(path: &Path) {
@@ -5406,7 +5403,15 @@ async fn exported_tool_catalog_encodes_for_both_openai_endpoints() {
                 let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap();
                 let chat = request.url().ends_with("/chat/completions");
                 let tools = body["tools"].as_array().unwrap();
-                for name in ["call_mcp_tool", "web_search", "read_file", "grep"] {
+                for name in [
+                    "call_mcp_tool",
+                    "web_search",
+                    "web_read",
+                    "image_search",
+                    "literature_search",
+                    "read_file",
+                    "grep",
+                ] {
                     let tool = tools
                         .iter()
                         .map(|tool| if chat { &tool["function"] } else { tool })

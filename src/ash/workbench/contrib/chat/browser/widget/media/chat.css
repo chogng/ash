@@ -510,6 +510,26 @@
 	min-height: var(--ash-toolbar-actionSize);
 }
 
+.ash-chat-input-deep-search .ash-chat-input-deep-search-action {
+	border-radius: var(--ash-cornerRadius-circle);
+	padding-inline: var(--ash-spacing-size80);
+	gap: var(--ash-spacing-size40);
+	font-size: var(--ash-fontSize-label1);
+	background: color-mix(
+		in srgb,
+		var(--ash-button-foreground) 10%,
+		transparent
+	);
+}
+
+@container (max-width: 440px) {
+	.ash-chat-input-deep-search
+		.ash-button-content
+		> .ash-icon-label-container {
+		display: none;
+	}
+}
+
 .ash-chat-input-toolbars.ash-toolbar
 	.ash-chat-input-agent-selector
 	.ash-chat-input-action.ash-chat-input-agent-action {

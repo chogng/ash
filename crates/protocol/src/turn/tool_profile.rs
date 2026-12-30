@@ -104,6 +104,8 @@ impl ArtifactIntent {
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct RequestedToolScope {
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub deep_search: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub artifact: Option<ArtifactIntent>,
@@ -255,11 +257,18 @@ impl ToolProfileSnapshot {
         self.requested.as_ref()?.artifact.as_ref()
     }
 
+    pub fn deep_search(&self) -> bool {
+        self.requested
+            .as_ref()
+            .is_some_and(|scope| scope.deep_search)
+    }
+
     pub fn matches_selection(
         &self,
         disabled: &[ToolName],
         allowed: Option<&[ToolName]>,
         artifact: Option<&ArtifactIntent>,
+        deep_search: bool,
     ) -> bool {
         let submitted = self
             .requested
@@ -267,7 +276,10 @@ impl ToolProfileSnapshot {
             .map_or(self.allowed_tools.as_deref(), |scope| {
                 scope.allowed.as_deref()
             });
-        self.disabled_tools == disabled && submitted == allowed && self.artifact() == artifact
+        self.disabled_tools == disabled
+            && submitted == allowed
+            && self.artifact() == artifact
+            && self.deep_search() == deep_search
     }
 
     pub fn allows_tool(&self, name: &ToolName) -> bool {

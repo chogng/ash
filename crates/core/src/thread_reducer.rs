@@ -2820,16 +2820,22 @@ fn validate_steered_items(
     let profile = snapshot.find_turn(turn_id)?.tool_profile.as_ref();
     let mut selections = input.iter().filter_map(|input| match input {
         ash_protocol::UserInput::ToolSelection {
+            deep_search,
             disabled,
             allowed,
             artifact,
-        } => Some((disabled, allowed, artifact)),
+        } => Some((disabled, allowed, artifact, deep_search)),
         _ => None,
     });
-    if let Some((disabled, allowed, artifact)) = selections.next() {
+    if let Some((disabled, allowed, artifact, deep_search)) = selections.next() {
         if selections.next().is_some()
             || profile.is_none_or(|profile| {
-                !profile.matches_selection(disabled, allowed.as_deref(), artifact.as_ref())
+                !profile.matches_selection(
+                    disabled,
+                    allowed.as_deref(),
+                    artifact.as_ref(),
+                    *deep_search,
+                )
             })
         {
             return Err(CoreError::Journal(

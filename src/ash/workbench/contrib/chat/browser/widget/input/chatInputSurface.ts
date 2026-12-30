@@ -1,6 +1,8 @@
 import { addDisposableListener, h } from '../../../../../../base/browser/dom.js';
 import type { ActionViewItemProvider } from '../../../../../../base/browser/ui/actionbar/actionbar.js';
 import { ButtonActionViewItem, type ActionViewItemOptions } from '../../../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { appendIcon } from '../../../../../../base/browser/ui/lxicons/lxicon.js';
+import { Lxicon } from '../../../../../../base/common/lxicons.js';
 import { setAriaAttribute } from '../../../../../../base/browser/ui/aria/aria.js';
 import type { IAction } from '../../../../../../base/common/actions.js';
 import type { IObservable } from '../../../../../../base/common/observable.js';
@@ -113,7 +115,7 @@ export class ChatInputSurface<T extends IChatInputEditor> extends Disposable {
 	}
 }
 
-type ChatInputToolbarPresentation = 'attach' | 'mode' | 'model' | 'dictation-cancel' | 'dictation-finish' | 'voice' | 'voice-session' | 'send' | 'interrupt';
+type ChatInputToolbarPresentation = 'attach' | 'deep-search' | 'mode' | 'model' | 'dictation-cancel' | 'dictation-finish' | 'voice' | 'voice-session' | 'send' | 'interrupt';
 
 // The toolbar uses this identity to retain keyboard focus across Start, Cancel and Stop.
 export const CHAT_INPUT_VOICE_ACTION_ID = 'ash.chat.input.voice';
@@ -148,6 +150,10 @@ export class ChatInputButtonViewItem extends ButtonActionViewItem {
 		this.button.toggleClassName('ash-chat-input-action', true);
 		this.button.toggleClassName(`ash-chat-input-${presentation}-action`, true);
 		this.button.toggleClassName('disabled', !this.action.enabled);
+		if (presentation === 'deep-search') {
+			setAriaAttribute(this.button.element, 'label', this.action.tooltip);
+			appendIcon(Lxicon.closeLarge, this.button.element);
+		}
 		if (this.action.id === CHAT_INPUT_VOICE_ACTION_ID) {
 			// Keep the caret in the editor when clicking a control that can change during connection.
 			this._register(addDisposableListener(this.button.element, 'mousedown', event => {

@@ -1754,7 +1754,7 @@ test('Sessions uses the serving model window when Auto has no limit of its own',
 
 test('Sessions composer forwards its original submission lifetime to the owning widget', async () => {
 	let submittedSignal: AbortSignal | undefined;
-	using fixture = await sessionsInputFixture(async (_text, _skills, _contexts, signal) => { submittedSignal = signal; });
+	using fixture = await sessionsInputFixture(async (_text, _skills, _contexts, options) => { submittedSignal = options?.signal; });
 	await fixture.input.acceptInput('Use this composer');
 	assert.ok(submittedSignal);
 	assert.equal(submittedSignal.aborted, false);
@@ -1827,8 +1827,8 @@ test('an old Sessions submission failure cannot hide the new submission or repla
 
 test('Task slash commands preserve attachments and queue intent through the composer', async () => {
 	const sends: unknown[] = [];
-	using fixture = await sessionsInputFixture(async (text, _skills, contexts, _signal, queue) => {
-		sends.push({ text, contexts: contexts?.map(context => context.name), queue });
+	using fixture = await sessionsInputFixture(async (text, _skills, contexts, options) => {
+		sends.push({ text, contexts: contexts?.map(context => context.name), queue: options?.queue });
 	});
 	const { input, model } = fixture;
 	input.render({

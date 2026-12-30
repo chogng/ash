@@ -1146,7 +1146,7 @@ test('Moving a conversation checks both the destination and the original Thread 
 });
 
 test('Queue adapters preserve durable identity and revision and map guarded mutations without transport objects', async () => {
-	const request = { sessionId: 'session', threadId: 'thread', commandId: 'queued', directory: '/workspace', approvalMode: 'manual', toolMode: 'direct', model: null, reasoningEffort: null, steerTurn: null, input: [preferredNameInput('Sam'), { type: 'text', text: 'Before\n' }, { type: 'context', name: 'note', content: 'Frozen' }, { type: 'text', text: 'After' }, { type: 'toolSelection', disabled: [], allowed: ['read_file'] }] };
+	const request = { sessionId: 'session', threadId: 'thread', commandId: 'queued', directory: '/workspace', approvalMode: 'manual', toolMode: 'direct', model: null, reasoningEffort: null, steerTurn: null, input: [preferredNameInput('Sam'), { type: 'text', text: 'Before\n' }, { type: 'context', name: 'note', content: 'Frozen' }, { type: 'text', text: 'After' }, { type: 'toolSelection', disabled: [], allowed: ['read_file'], deepSearch: false }] };
 	const wire = { request, revision: 9, status: 'paused', turnId: null, error: null };
 	const calls: unknown[] = [];
 	let failure: unknown;
@@ -1169,6 +1169,10 @@ test('Queue adapters preserve durable identity and revision and map guarded muta
 		['queue/edit', { ...target, action: { type: 'replaceText', text: 'Edited' }, commandInterpretation: 'literal' }], ['queue/edit', { ...target, action: { type: 'send', turnId: null } }],
 		['queue/edit', { ...target, action: { type: 'send', turnId: 'running' } }], ['queue/cancel', target],
 	]);
+	request.input.at(-1)!.deepSearch = true;
+	assert.deepEqual(await api.listQueued({ sessionId: 'session', threadId: 'thread' }), {
+		messages: [{ ...expected, deepSearch: true, contextCount: 1 }],
+	});
 	for (const kind of ['QueueConflict', 'QueueBusy', 'QueueNotFound'] as const) {
 		failure = new AppServerRemoteError(-32122, 'wire diagnostic', { kind });
 		await assert.rejects(api.cancelQueued(target), error => error instanceof Error && error.constructor.name === 'AgentQueueConflictError');
@@ -1265,7 +1269,7 @@ test('Artifact picker and submission carry the same binding without a client too
 		},
 	} as unknown as AppServerProtocolClient;
 	const artifact = { type: 'bound', kind: 'design', bindingId: 'tab-a', origin: 'chat' } as const;
-	const input = [{ type: 'toolSelection' as const, disabled: ['glob'], artifact }, { type: 'text' as const, text: 'Update' }];
+	const input = [{ type: 'toolSelection' as const, disabled: ['glob'], deepSearch: true, artifact }, { type: 'text' as const, text: 'Update' }];
 	await createAppServerAgentToolCatalogApi(connection).read('session', { threadId: 'thread', artifact });
 	await createAppServerAgentTurnService(connection).start({ commandId: 'edit', sessionId: 'session', threadId: 'thread', expectedSequence: 0, input });
 	assert.deepEqual(JSON.parse(JSON.stringify(requests)), [

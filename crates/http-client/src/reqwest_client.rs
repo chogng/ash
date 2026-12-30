@@ -21,6 +21,8 @@ use reqwest::dns::Resolve;
 use reqwest::dns::Resolving;
 use rustls_platform_verifier::BuilderVerifierExt;
 use std::io;
+use std::net::IpAddr;
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::OnceLock;
 use url::Url;
@@ -35,6 +37,7 @@ pub struct ReqwestHttpClient {
 
 struct ClientState {
     network: OutboundNetworkSnapshot,
+    resolution: Option<(String, Vec<SocketAddr>)>,
     pools: [ClientPool; 2],
 }
 
@@ -75,6 +78,33 @@ impl ReqwestHttpClient {
         Ok(Self {
             inner: Arc::new(ClientState {
                 network,
+                resolution: None,
+                pools: std::array::from_fn(|_| ClientPool::default()),
+            }),
+        })
+    }
+
+    /// Pin a separately resolved public host in a fresh pool. Keep the URL, TLS
+    /// identity, port and live host policy of the original request.
+    pub fn with_public_resolution(
+        &self,
+        host: &str,
+        addresses: &[IpAddr],
+    ) -> Result<Self, HttpClientError> {
+        if self.inner.network.config().network_targets() != NetworkTargetPolicy::PublicInternetOnly
+            || !matches!(url::Host::parse(host), Ok(url::Host::Domain(_)))
+            || addresses.is_empty()
+            || !addresses.iter().copied().all(is_public_internet_ip)
+        {
+            return Err(HttpClientError::InvalidRequest(
+                "Expected a public DNS resolution".into(),
+            ));
+        }
+        let addresses = addresses.iter().map(|ip| SocketAddr::new(*ip, 0)).collect();
+        Ok(Self {
+            inner: Arc::new(ClientState {
+                network: self.inner.network.clone(),
+                resolution: Some((host.to_owned(), addresses)),
                 pools: std::array::from_fn(|_| ClientPool::default()),
             }),
         })
@@ -147,6 +177,9 @@ impl ReqwestHttpClient {
             })?);
         }
         builder = builder.dns_resolver(Arc::new(ProductResolver(config.network_targets())));
+        if let Some((host, addresses)) = &self.inner.resolution {
+            builder = builder.resolve_to_addrs(host, addresses);
+        }
         let timeouts = config.timeouts();
         if let Timeout::After(timeout) = timeouts.connect() {
             builder = builder.connect_timeout(timeout);
@@ -366,20 +399,30 @@ impl Resolve for ProductResolver {
             if addresses.is_empty() {
                 return Err(Box::new(DnsFailure) as Box<dyn std::error::Error + Send + Sync>);
             }
-            if policy == NetworkTargetPolicy::PublicInternetOnly
-                && addresses
-                    .iter()
-                    .any(|address| !is_public_internet_ip(address.ip()))
-            {
-                return Err(Box::new(io::Error::new(
-                    io::ErrorKind::PermissionDenied,
-                    "target resolved to a non-public address",
-                ))
-                    as Box<dyn std::error::Error + Send + Sync>);
+            if policy == NetworkTargetPolicy::PublicInternetOnly {
+                validate_public_resolution(&addresses)?;
             }
             Ok(Box::new(addresses.into_iter()) as Addrs)
         })
     }
+}
+
+fn validate_public_resolution(addresses: &[SocketAddr]) -> Result<(), HttpClientError> {
+    if !addresses.is_empty() && addresses.iter().all(|address| {
+        matches!(address.ip(), IpAddr::V4(ip) if matches!(ip.octets(), [198, 18..=19, _, _]))
+    }) {
+        return Err(HttpClientError::Connection(HttpConnectionFailure::SyntheticDns));
+    }
+    if addresses.is_empty()
+        || addresses
+            .iter()
+            .any(|addr| !is_public_internet_ip(addr.ip()))
+    {
+        return Err(HttpClientError::Transport(
+            "target resolved to a non-public address".into(),
+        ));
+    }
+    Ok(())
 }
 
 // Keep the DNS stage in the error chain; matching backend error text would depend
@@ -398,6 +441,9 @@ impl std::error::Error for DnsFailure {}
 fn connection_error(error: &reqwest::Error, route: &OutboundProxyRoute) -> HttpClientError {
     let mut cause: Option<&(dyn std::error::Error + 'static)> = Some(error);
     while let Some(source) = cause {
+        if let Some(failure) = source.downcast_ref::<HttpClientError>() {
+            return failure.clone();
+        }
         if source.is::<DnsFailure>() {
             return HttpClientError::Connection(HttpConnectionFailure::Dns);
         }

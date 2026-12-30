@@ -47,6 +47,11 @@ pub type ModelFuture<'a> =
 /// before beginning expensive work and at every safe checkpoint supported by their transport.
 #[async_trait::async_trait]
 pub trait ModelService: Send + Sync {
+    /// Whether the bound model and connection accept images inside tool results.
+    fn tool_image_support(&self) -> ash_protocol::CapabilitySupport {
+        ash_protocol::CapabilitySupport::Unknown
+    }
+
     /// Only a bound runtime can advertise search on the selected model connection.
     fn web_search(&self) -> crate::ModelWebSearch {
         crate::ModelWebSearch::Unavailable
