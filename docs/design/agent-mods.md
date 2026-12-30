@@ -17,7 +17,7 @@ Applying a draft saves the chosen scene. **Add all to themes** saves the pack
 without applying it. The picker can select themes named `off` or `inherit`.
 The slash command reserves those words for disabling or resetting a background.
 
-Ash Light, Ash Dark and scenes share [one palette function](../../src/ash/workbench/contrib/sessions/common/theme.ts).
+Ash Light, Ash Dark and scenes share the [Agent Window color tokens](../design-tokens.md#agent-window-color-tokens).
 Each built-in scene supplies a fixed foreground and background. The
 [scene renderer](../../src/ash/sessions/contrib/mods/browser/themes/sceneBackdrop.ts)
 applies derived colors to the covered pane or window layout and restores
