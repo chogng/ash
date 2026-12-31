@@ -371,7 +371,7 @@ fn coupon_schedules_and_yields_round_trip_for_each_day_count() {
 }
 
 #[test]
-fn decimal_rounding_and_fixed_display_have_distinct_tie_rules() {
+fn decimal_rounding_and_fixed_display_share_excel_tie_rules() {
     use crate::Value::Number;
     use crate::Value::Text;
     use crate::functions::evaluate;
@@ -389,7 +389,7 @@ fn decimal_rounding_and_fixed_display_have_distinct_tie_rules() {
         );
     }
     for (input, pattern, expected) in [
-        (1.005, "0.00", "1.00"),
+        (1.005, "0.00", "1.01"),
         (1.125, "0.00", "1.13"),
         (-1234.875, "$#,##0.00", "-$1,234.88"),
         (0.125, "0%", "13%"),
@@ -853,7 +853,14 @@ fn excel_formats_distinguish_masks_and_preserve_the_1900_leap_day() {
     for (code, value, expected) in [
         ("000", 7., "007"),
         ("0.00", 1.125, "1.13"),
-        ("0.00", 1.005, "1.00"),
+        ("0.00", 1.005, "1.01"),
+        ("0.00", -2.675, "-2.68"),
+        ("0.00%", 0.01005, "1.01%"),
+        ("0.00E+00", 1.005, "1.01E+00"),
+        ("0.00;(0.00)", -1.005, "(1.01)"),
+        ("0.0#", 1.005, "1.01"),
+        (r#"0.00 "kg""#, 1.005, "1.01 kg"),
+        ("h:mm AM/PM", 0.6125, "2:42 PM"),
         ("#,##0.00;[Red](#,##0.00)", -1234.5, "(1,234.50)"),
         ("yyyy-mm-dd", 60., "1900-02-29"),
         ("yyyy-mm-dd", 61., "1900-03-01"),

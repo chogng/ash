@@ -357,6 +357,8 @@ test('Date serials and decimal rounding have independent expectations in both en
 	const cases: [string, string][] = [
 		['DATE(108,1,2)', '39449'], ['DATE(1900,2,29)', '60'], ['DAY(59)', '28'], ['DAY(60)', '29'],
 		['DAY(61)', '1'], ['EOMONTH(32,0)', '60'], ['DATE(2100,2,29)=DATE(2100,3,1)', 'TRUE'],
+		['TEXT(1.005,"0.00")', '1.01'], ['FIXED(1.005,2)', '1.01'], ['TEXT(-2.675,"0.00")', '-2.68'],
+		['TEXT(0.6125,"h:mm AM/PM")', '2:42 PM'], ['TEXT(0.01005,"0.00%")', '1.01%'],
 		['ROUND(1.005,2)', '1.01'], ['ROUND(1.0049999999999997,2)', '1'], ['FLOOR(0.3,0.1)', '0.3'],
 		['MROUND(0.35,0.1)', '0.4'], ['DEC2HEX(-54)', 'FFFFFFFFCA'], ['COMBIN(1000,2)', '499500'],
 		['NETWORKDAYS(45358,45351)', '-6'], ['WORKDAY.INTL(45351,1,"0000011")', '45352'],

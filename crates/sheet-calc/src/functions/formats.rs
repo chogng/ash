@@ -42,11 +42,13 @@ fn with_mask<T>(code: &str, render: impl FnOnce(&NumberFormat) -> Option<T>) -> 
     })
 }
 
-// Formatting uses fixed digits of the binary value. ROUND operates on the
-// shortest round-tripping decimal instead. Keep those tie rules distinct.
+// Round in decimal before asking the binary formatter to pad the digits.
 pub(super) fn fixed(n: f64, places: usize, grouped: bool, separators: &str) -> String {
     let mut buffer = ryu_js::Buffer::new();
-    let digits = buffer.format_to_fixed(n.abs(), places as u8);
+    let digits = buffer.format_to_fixed(
+        super::round("ROUND", n.abs(), places as f64).unwrap_or(n.abs()),
+        places as u8,
+    );
     let mut symbols = separators.chars();
     let point_symbol = symbols.next().unwrap_or('.');
     let group_symbol = symbols.next().unwrap_or(',');
@@ -82,7 +84,11 @@ fn simple(code: &str, value: f64, separators: &str) -> Option<String> {
         return None;
     }
     let percent = code.ends_with('%');
-    let n = if percent { value * 100. } else { value };
+    let n = if percent {
+        super::round("ROUND", value, places as f64 + 2.)? * 100.
+    } else {
+        value
+    };
     if n.abs() >= 1e21 {
         return None;
     }
@@ -137,6 +143,46 @@ fn localized(mask: &NumberFormat, value: f64, names: &str) -> Option<NumberForma
     NumberFormat::from_sections(sections).ok()
 }
 
+// Determine precision in the input units before scaling or rendering.
+// Leave dates, fractions and General to their own formatting rules.
+fn rounded_input(section: &Section, value: f64) -> f64 {
+    if section.has_date_parts() || value == 0. {
+        return value;
+    }
+    let mut point = false;
+    let mut integers = 0;
+    let mut places = 0;
+    let mut scale = 0;
+    let mut scientific = false;
+    let mut commas = 0;
+    for part in section.parts() {
+        match part {
+            FormatPart::Digit(_) if !scientific => {
+                if point {
+                    places += 1;
+                } else {
+                    integers += 1;
+                    commas = 0;
+                }
+            }
+            FormatPart::DecimalPoint => point = true,
+            FormatPart::ThousandsSeparator => commas += 1,
+            FormatPart::Percent => scale += 2,
+            FormatPart::Scientific { .. } => scientific = true,
+            FormatPart::Fraction(_) | FormatPart::GeneralNumber => return value,
+            _ => {}
+        }
+    }
+    if integers + places == 0 {
+        return value;
+    }
+    if scientific {
+        let width = integers.max(1);
+        scale -= ((value.abs().log10().floor() as i32 + scale).div_euclid(width)) * width;
+    }
+    super::round("ROUND", value, f64::from(places + scale - 3 * commas)).unwrap_or(value)
+}
+
 #[cfg_attr(all(feature="wasm",target_arch="wasm32"), wasm_bindgen::prelude::wasm_bindgen(js_name = formatNumber))]
 pub fn number(code: &str, value: f64, separators: &str, names: &str) -> Option<String> {
     if !value.is_finite() {
@@ -172,7 +218,16 @@ pub fn number(code: &str, value: f64, separators: &str, names: &str) -> Option<S
         } else {
             mask
         };
-        let mut result = mask.try_format(value, &options).ok()?;
+        let rounded = rounded_input(section, value);
+        // A rounded zero or threshold must not switch the chosen section.
+        let input = if mask.sections().len() == 1
+            || mask.select_section_index(rounded) == mask.select_section_index(value)
+        {
+            rounded
+        } else {
+            value
+        };
+        let mut result = mask.try_format(input, &options).ok()?;
         // The crate emits scientific mantissas with an invariant point.
         // Localize that field only, preserving literal punctuation.
         let decimal = options.locale.decimal_separator;
