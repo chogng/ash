@@ -187,6 +187,14 @@ pub enum AppToolOperation {
     ReadModelComparison {
         comparison_id: String,
     },
+    CloudTest {
+        os: Option<String>,
+        device: Option<String>,
+        command: Vec<String>,
+    },
+    CloudTestResult {
+        job_id: Option<String>,
+    },
     TasksList {
         directory: String,
     },
@@ -363,6 +371,7 @@ impl AppToolService {
             )
         {
             let message = match call.name.as_str() {
+                "cloud_test" => "remote tests require reviewed execution authority",
                 "tasks_run" => "workspace tasks require reviewed execution authority",
                 "create_model_comparison" => {
                     "model comparisons require reviewed execution authority"
@@ -491,6 +500,39 @@ impl AppToolService {
             }
             AppToolOperation::ProposeWorkflowTask { objective, .. }
             | AppToolOperation::StartBackgroundTask { objective } => bounded(objective, 4000)?,
+            AppToolOperation::CloudTest {
+                os,
+                device,
+                command,
+            } => {
+                if !matches!(os.as_deref(), None | Some("windows" | "macos" | "linux"))
+                    || command.first().is_none_or(|arg| arg.trim().is_empty())
+                    || command.len() > 256
+                    || command.iter().any(|arg| arg.contains('\0'))
+                    || call.arguments.to_string().len() > 32768
+                {
+                    return Err(CoreError::Policy(
+                        "invalid remote test target or command".into(),
+                    ));
+                }
+                if let Some(device) = device {
+                    bounded(device, 256)?;
+                    if device.chars().any(char::is_control) {
+                        return Err(CoreError::Policy("invalid device name".into()));
+                    }
+                }
+            }
+            AppToolOperation::CloudTestResult { job_id } => {
+                if let Some(job) = job_id
+                    && !job.strip_prefix("cmd-").is_some_and(|s| {
+                        s.len() == 32
+                            && s.bytes()
+                                .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
+                    })
+                {
+                    return Err(CoreError::Policy("invalid remote test ID".into()));
+                }
+            }
             AppToolOperation::TasksList { directory }
             | AppToolOperation::TasksDescribe { directory, .. }
             | AppToolOperation::TasksRun { directory, .. }
@@ -683,6 +725,10 @@ impl AppToolService {
             serde_json::to_vec(&json!({ "tool": call.name, "arguments": call.arguments }))
                 .map_err(|error| CoreError::Policy(error.to_string()))?;
         let summary = match operation {
+            AppToolOperation::CloudTest { .. } => format!(
+                "Send tracked files with working changes and all new files that Git does not ignore through Ash Cloud and run a command as the authorized device user: {}",
+                call.arguments
+            ),
             AppToolOperation::AshExtensionCreate {
                 directory,
                 name,
@@ -890,7 +936,11 @@ fn validate_extension_directory(directory: &str) -> Result<(), CoreError> {
 fn requires_review(name: &str) -> bool {
     matches!(
         name,
-        "tasks_run" | "create_model_comparison" | "ash_extension_create" | "ash_extension_run"
+        "cloud_test"
+            | "tasks_run"
+            | "create_model_comparison"
+            | "ash_extension_create"
+            | "ash_extension_run"
     )
 }
 
@@ -905,7 +955,7 @@ fn capabilities(name: &str) -> CapabilitySet {
     }
     CapabilitySet::new([Capability::new(
         match name {
-            "tasks_run" | "ash_extension_run" => CapabilityKind::ProcessSpawn,
+            "cloud_test" | "tasks_run" | "ash_extension_run" => CapabilityKind::ProcessSpawn,
             "ash_extension_create" => CapabilityKind::FileWrite,
             "ash_extension_check" => CapabilityKind::FileRead,
             _ => CapabilityKind::SystemConfiguration,

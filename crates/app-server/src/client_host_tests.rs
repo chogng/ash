@@ -147,6 +147,7 @@ fn queued_artifact_never_migrates_to_another_window_or_a_reused_connection_id() 
             Some(
                 ash_app_server_protocol::protocol::app_tools::AppToolsCapability {
                     agents: true,
+                    cloud_tests: None,
                     desktop: true,
                     version: 1,
                 },

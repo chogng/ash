@@ -19,6 +19,7 @@ from build.lib.package_binaries import (
     build_binaries,
     internal_program_option,
 )
+from build.lib.cloud_device import cloud_device_binary
 from build.lib.package import build_package_directory, load_protocol_metadata
 from build.lib.node import resolve_node
 from build.lib.ripgrep import resolve_ripgrep
@@ -499,6 +500,7 @@ def build_package(args: argparse.Namespace) -> int:
         javascript_debug_extension_binary=binaries["ash-debug-javascript"],
         server_ready_extension_binary=binaries["ash-debug-server-ready"],
         remote_host_binary=binaries["ash-remote-host"],
+        cloud_device_binary=cloud_device_binary(REPOSITORY_ROOT, spec),
         voice_host_binary=binaries.get("ash-voice-host")
         if media_distribution == "bundled"
         else None,

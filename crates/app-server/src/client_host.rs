@@ -23,7 +23,9 @@ use std::time::Duration;
 use std::time::Instant;
 use tokio::sync::oneshot;
 
-const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+pub(crate) const REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
+// Allow a large snapshot to upload before the desktop returns a detached job ID.
+pub(crate) const CLOUD_TEST_TIMEOUT: Duration = Duration::from_secs(3900);
 
 const RETIRED_REQUEST_LIMIT: usize = 1_024;
 
@@ -795,6 +797,7 @@ impl ClientHost {
         };
 
         let max_timeout = match method {
+            HostMethod::AppHostRequest => CLOUD_TEST_TIMEOUT,
             HostMethod::BrowserPerform => Duration::from_secs(185),
             HostMethod::TextDocumentApplyRename => {
                 crate::text_document_host::RENAME_PREVIEW_TIMEOUT

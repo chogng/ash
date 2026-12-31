@@ -7,12 +7,14 @@ export class CloudChannel implements IServerChannel<string> {
 	constructor(
 		private readonly service: ICloudHostService,
 		private readonly authorized: (context: string) => boolean,
+		private readonly devices?: { request(input: unknown): Promise<unknown> },
 	) { }
 
 	listen(): never { throw new Error('Unsupported Ash Cloud event'); }
 
 	async call<T>(context: string, command: string, value?: unknown): Promise<T> {
 		if (!this.authorized(context)) throw new Error('Ash Cloud unavailable');
+		if (command === 'device' && this.devices) return this.devices.request(value) as Promise<T>;
 		if (command === 'discover') return this.service.discover() as Promise<T>;
 		if (command === 'forget') return this.service.forget() as Promise<T>;
 		if (!isRecord(value) || typeof value.origin !== 'string' || parseCloudServerOrigin(value.origin) !== value.origin) throw new TypeError('Invalid origin');

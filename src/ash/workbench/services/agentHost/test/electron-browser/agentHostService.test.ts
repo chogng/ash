@@ -533,6 +533,16 @@ suite('Desktop Workbench Agent Host selection', () => {
 		}
 	});
 
+	test('only local Agent Windows advertise Cloud testing', async () => {
+		using services = new InstantiationService();
+		using logger = new LogService({ sinks: [] });
+		register(services, logger);
+		using host = services.createInstance(Service, options({ kind: 'local', generation: 1 }, 'agentWindow'));
+		assert.equal(await host.connect(), true);
+		const handshake = handshakes[0].params as { capabilities: { appTools?: { cloudTests?: boolean } } };
+		assert.equal(handshake.capabilities.appTools?.cloudTests, true);
+	});
+
 	test('local windows select one shared lease and concurrent startup waits for the same handshake', async () => {
 		using services = new InstantiationService();
 		using logger = new LogService({ sinks: [] });
@@ -547,6 +557,7 @@ suite('Desktop Workbench Agent Host selection', () => {
 		assert.deepEqual(acquired, ['ash:app-server:acquire']);
 		const handshake = handshakes[0].params as { capabilities: Record<string, unknown>; };
 		assert.equal(handshake.capabilities.window, 'ide');
+		assert.deepEqual(handshake.capabilities.appTools, { version: 1, agents: false, desktop: true });
 	});
 
 	test('SSH windows keep local devices on the local lease and select a separate ready workspace lease', async () => {

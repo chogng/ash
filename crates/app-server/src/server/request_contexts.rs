@@ -1104,6 +1104,13 @@ impl super::operations::AgentRequestProcessorContext for AppServer {
 }
 
 impl super::app_tools_operations::AppToolsRequestProcessorContext for AppServer {
+    fn project_source(&self, thread: &ash_protocol::ThreadId) -> Option<std::path::PathBuf> {
+        self.dir_services
+            .as_ref()?
+            .binding(thread)
+            .map(|binding| binding.source_directory())
+    }
+
     async fn start_background_task(
         &self,
         context: &app_tools::AppToolContext,

@@ -42,6 +42,7 @@ enum TaskDirectoryAccess {
 /// Coordinates the existing owners needed by the app tools adapter.
 /// This contract deliberately exposes no server object or unrestricted service registry.
 pub(super) trait AppToolsRequestProcessorContext: Send + Sync {
+    fn project_source(&self, thread: &ash_protocol::ThreadId) -> Option<std::path::PathBuf>;
     async fn start_background_task(
         &self,
         context: &AppToolContext,
@@ -583,6 +584,46 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             AppToolOperation::ReadModelComparison { comparison_id } => {
                 AppHostOperation::ReadModelComparison { comparison_id }
             }
+            AppToolOperation::CloudTest {
+                os,
+                device,
+                command,
+            } => {
+                // Only the approved local request can nominate the checkout. Keep the
+                // request alive until the initiating window consumes it or disconnects.
+                let turn = caller
+                    .turns
+                    .iter()
+                    .find(|t| t.turn_id == context.turn_id)
+                    .ok_or_else(|| CoreError::Policy("Missing Cloud test turn".into()))?;
+                let repo = self.cloud_test_root(context, turn)?;
+                let mut file = tempfile::Builder::new()
+                    .prefix("ash-cloud-test-")
+                    .rand_bytes(32)
+                    .tempfile()
+                    .map_err(|e| CoreError::Execution(e.to_string()))?;
+                serde_json::to_writer(
+                    &mut file,
+                    &json!({
+                        "repo": repo, "os": os, "device": device, "command": command,
+                        "includeUntracked": true,
+                    }),
+                )
+                .map_err(json_error)?;
+                let path = file.into_temp_path();
+                let ticket = path.file_name().unwrap().to_string_lossy().into_owned();
+                return self
+                    .execute_app_host(
+                        AppHostOperation::CloudTest { ticket },
+                        context,
+                        None,
+                        cancellation,
+                    )
+                    .await;
+            }
+            AppToolOperation::CloudTestResult { job_id } => {
+                cloud_test_result(&caller.items, job_id.as_deref())?
+            }
             AppToolOperation::TasksList { directory } => {
                 let directory = self
                     .validate_task_directory(&directory, context, TaskDirectoryAccess::Read)
@@ -811,6 +852,57 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
         ))
     }
 
+    /// Use the calling turn's frozen checkout, including its uncommitted
+    /// worktree edits. Neither a focused editor nor a different grant can
+    /// substitute a directory if the binding has changed since submission.
+    fn cloud_test_root(
+        &self,
+        context: &AppToolContext,
+        turn: &core_api::TurnView,
+    ) -> Result<std::path::PathBuf, CoreError> {
+        use ash_file_access::Permission;
+        use ash_protocol::SessionExecutionTarget;
+        let Some(SessionExecutionTarget::Local { root }) = turn.directory.as_ref() else {
+            return Err(CoreError::Policy(
+                "Open a local Git project in this conversation before running a Cloud test".into(),
+            ));
+        };
+        let source = self.context.project_source(&context.thread_id);
+        let runtime = self
+            .environment_runtime
+            .read()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let grants = &runtime.dir_grants;
+        let session = grants.session_grants(&context.session_id);
+        let thread = grants.thread_grant(&context.thread_id);
+        let grant = thread
+            .iter()
+            .chain(&session)
+            .find(|grant| grant.dir().canonical_path() == root)
+            .ok_or_else(|| {
+                CoreError::Policy(
+                    "The current project is no longer granted to this conversation".into(),
+                )
+            })?;
+        // A managed working copy has host-issued permissions of its own.
+        // An explicit read-only grant on its source still bounds remote tests.
+        let project = session.iter().filter(|g| {
+            let path = g.dir().canonical_path();
+            path == root || source.as_deref() == Some(path)
+        });
+        for entry in std::iter::once(grant).chain(project) {
+            for permission in [Permission::ReadFiles, Permission::ExecuteCommands] {
+                entry.authorize(permission).map_err(|_| {
+                    CoreError::Policy(
+                        "Cloud tests require read and execution access to the current project"
+                            .into(),
+                    )
+                })?;
+            }
+        }
+        Ok(root.clone())
+    }
+
     async fn validate_task_directory(
         &self,
         directory: &str,
@@ -1030,6 +1122,9 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
             AppHostOperation::AshExtensionCreate { .. }
             | AppHostOperation::AshExtensionCheck { .. }
             | AppHostOperation::AshExtensionRun { .. } => capability.desktop && !capability.agents,
+            AppHostOperation::CloudTest { .. } | AppHostOperation::CloudTestResult { .. } => {
+                capability.agents && capability.desktop && capability.cloud_tests == Some(true)
+            }
             AppHostOperation::CheckUpdate {} => capability.agents && capability.desktop,
             _ => capability.agents,
         };
@@ -1038,9 +1133,15 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 "application capability is unavailable in the initiating window".into(),
             ));
         }
+        let timeout = match operation {
+            AppHostOperation::CloudTest { .. } | AppHostOperation::CloudTestResult { .. } => {
+                crate::client_host::CLOUD_TEST_TIMEOUT
+            }
+            _ => crate::client_host::REQUEST_TIMEOUT,
+        };
         let response: AppHostResult = self
             .client_host
-            .request_async(
+            .request_with_timeout_async(
                 binding.connection_id,
                 host_requests::AppHostRequest,
                 &AppHostRequestParams {
@@ -1051,6 +1152,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                     operation: operation.clone(),
                 },
                 cancellation,
+                timeout,
             )
             .await
             .map_err(host_error)?;
@@ -1125,6 +1227,47 @@ fn comparison_workspace(mode: ModelEvaluationWorkspace) -> ModelComparisonWorksp
         ModelEvaluationWorkspace::Worktree => ModelComparisonWorkspaceMode::Worktree,
         ModelEvaluationWorkspace::Folderless => ModelComparisonWorkspaceMode::Folderless,
     }
+}
+
+// Resolve receipts from the durable caller transcript, never from device IDs
+// embedded in model input, user messages, logs, or unrelated tool results.
+fn cloud_test_result(
+    items: &[ThreadItem],
+    requested: Option<&str>,
+) -> Result<AppHostOperation, CoreError> {
+    let calls: std::collections::BTreeSet<_> = items
+        .iter()
+        .filter_map(|item| match item {
+            ThreadItem::ToolCall {
+                turn_id,
+                tool_call_id,
+                name,
+                ..
+            } if name.as_str() == "cloud_test" => Some((turn_id, tool_call_id)),
+            _ => None,
+        })
+        .collect();
+    for item in items.iter().rev() {
+        if let ThreadItem::ToolResult {
+            turn_id,
+            tool_call_id,
+            text,
+            is_error: false,
+            ..
+        } = item
+            && calls.contains(&(turn_id, tool_call_id))
+            && let Ok(receipt) = serde_json::from_str::<Value>(text)
+            && let (Some(device), Some(job)) =
+                (receipt["device_id"].as_str(), receipt["job_id"].as_str())
+            && requested.is_none_or(|id| id == job)
+        {
+            return Ok(AppHostOperation::CloudTestResult {
+                device_id: device.into(),
+                job_id: job.into(),
+            });
+        }
+    }
+    Err(CoreError::Policy("No matching Cloud test was submitted in this conversation. Check Recent jobs on the device before retrying.".into()))
 }
 
 fn comparison_selection(selection: ModelEvaluationSelection) -> ModelComparisonSelection {

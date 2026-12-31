@@ -1202,6 +1202,26 @@ test('a retired host result is discarded before decoding and cannot crash its re
 	assert.equal(transport.frames.some(frame => frame.id === 'retired'), false);
 });
 
+test('Cloud test uploads and waits survive ordinary request timeouts', async () => {
+	const transport = new ProtocolTransport();
+	const client = new AppServerProtocolClient(transport, { requestTimeoutMs: 10 });
+	using cleanup = toDisposable(() => client.dispose());
+	using handler = client.registerRequestHandler(APP_SERVER_SERVER_REQUESTS['app/request'], async () => {
+		await new Promise(resolve => setTimeout(resolve, 40));
+		return { json: '{}' };
+	});
+	await client.connect();
+	const params = { sessionId: 'session', threadId: 'thread', turnId: 'turn' };
+	for (const operation of [{ type: 'cloudTest', ticket: 'test' }, { type: 'cloudTestResult', deviceId: 'device', jobId: 'job' }, { type: 'listSections' }]) {
+		transport.frame({ method: 'app/request', id: operation.type, params: { ...params, operation } });
+	}
+	await new Promise(resolve => setTimeout(resolve, 80));
+	for (const id of ['cloudTest', 'cloudTestResult']) {
+		assert.deepEqual(transport.frames.find(frame => frame.id === id)?.result, { json: '{}' });
+	}
+	assert.ok(transport.frames.find(frame => frame.id === 'listSections')?.error);
+});
+
 test('cancelling a queued host request prevents the handler from starting and replies once', async () => {
 	const transport = new ProtocolTransport();
 	const client = new AppServerProtocolClient(transport);

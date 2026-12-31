@@ -385,6 +385,8 @@
     "toolCatalog.tool.tool_search": "通过任务描述查找可用工具。",
     "toolCatalog.tool.shell-command": "在已授权的目录中运行命令。",
     "toolCatalog.tool.shell-session": "启动或管理长时间运行的命令。",
+    "toolCatalog.tool.cloud_test": "将当前 Git 项目发送到已授权设备并运行测试。",
+    "toolCatalog.tool.cloud_test_result": "读取远程测试的日志和结果。",
     "toolCatalog.tool.tasks_cancel": "取消正在运行的开发任务。",
     "toolCatalog.tool.tasks_list": "列出工作区中的开发任务。",
     "toolCatalog.tool.tasks_output": "读取任务的运行输出。",

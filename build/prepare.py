@@ -27,6 +27,7 @@ from build.lib.targets import TARGETS, TargetSpec, default_target
 from build.lib.bubblewrap import BubblewrapResolution, load_vendored_source
 from build.lib.executable import resolve_github_mcp
 from build.lib.package_binaries import INTERNAL_PROGRAMS, build_binaries
+from build.lib.cloud_device import cloud_device_binary
 from build.lib.package import (
     EXTENSION_HOST_RESOURCES,
     LAYOUT,
@@ -422,6 +423,9 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
         ),
     }
     snapshot = development_source_inputs(root, args, target, protocol)
+    cloud_device = cloud_device_binary(root, spec) if args.javascript_runtime == "host-provided-node" else None
+    if cloud_device:
+        snapshot.settings["cloudDevice"] = package_input_digest([cloud_device], {})
 
     def source_key() -> str:
         # Only Rust sources can be excluded. Extensions and assets may also
@@ -578,6 +582,8 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
         tgrep.executable,
         github_mcp.executable,
     ]
+    if cloud_device:
+        package_paths.append(cloud_device)
     if node:
         package_paths += [node.executable, node.license_file]
     else:
@@ -627,6 +633,7 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
             node,
             bubblewrap,
             protocol_metadata=protocol,
+            cloud_device_binary=cloud_device,
             bundle_agent_tools=args.javascript_runtime == "host-provided-node",
             pdf_worker_binary=binaries["ash-pdf-worker"],
             internal_programs={name: binaries[name] for name in INTERNAL_PROGRAMS},

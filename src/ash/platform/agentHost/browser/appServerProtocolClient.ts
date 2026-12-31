@@ -573,7 +573,11 @@ export class AppServerProtocolClient {
 					}
 				}
 			};
-			const timeout = setTimeout(() => reply(() => ({ error: { code: -32000, message: 'Host request timed out', data: null } }), { abort: true }), this.options.requestTimeoutMs);
+			// A Cloud upload can outlive an ordinary RPC. Keep the bound and
+			// cancellation behavior in sync with the Rust client host.
+			const operation = request.method === 'app/request' ? (request.params as ServerRequestParams<'app/request'>).operation.type : undefined;
+			const timeoutMs = operation === 'cloudTest' || operation === 'cloudTestResult' ? 3_900_000 : this.options.requestTimeoutMs;
+			const timeout = setTimeout(() => reply(() => ({ error: { code: -32000, message: 'Host request timed out', data: null } }), { abort: true }), timeoutMs);
 			controller.signal.addEventListener('abort', () => clearTimeout(timeout), { once: true });
 			void Promise.resolve().then(() => ownsRequest() && !this.receiving?.closed ? handler(request.params as never, { signal: controller.signal }) : undefined).then(
 				value => reply(() => ({ result: decodeAppServerServerRequestResult(request.method, value) })),

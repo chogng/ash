@@ -41,6 +41,9 @@ pub fn supports_window(name: &str, host: Option<&AppToolsCapability>) -> bool {
         AppTool::AshExtensionCreate | AppTool::AshExtensionCheck | AppTool::AshExtensionRun => {
             host.is_some_and(|host| host.desktop && !host.agents)
         }
+        AppTool::CloudTest | AppTool::CloudTestResult => {
+            agents && host.is_some_and(|host| host.desktop && host.cloud_tests == Some(true))
+        }
         AppTool::CheckAppUpdate => agents && host.is_some_and(|host| host.desktop),
         AppTool::ReadAttemptComparison
         | AppTool::CompleteAttemptComparison
@@ -220,6 +223,14 @@ fn tool_parameters(tool: AppTool) -> Value {
             "cursor":{"type":["string","null"],"minLength":1,"maxLength":128,"description":"Use null for the first page, then nextCursor with the same filters."}
         }),
         AppTool::ReadModelComparison => json!({"comparison_id":string}),
+        AppTool::CloudTest => json!({
+            "os":{"type":["string","null"],"enum":["windows","macos","linux",null],"description":"Requested operating system, or null for a named or previously selected device."},
+            "device":{"type":["string","null"],"description":"Exact device name or full ID when specified by the user, otherwise null."},
+            "command":{"type":"array","items":{"type":"string"},"minItems":1,"maxItems":256,"description":"Program and arguments as argv, without implicit shell expansion."}
+        }),
+        AppTool::CloudTestResult => json!({
+            "job_id":{"type":["string","null"],"description":"Copy job_id from cloud_test, or use null for the most recent test submitted in this conversation."}
+        }),
         AppTool::TasksList => json!({"directory":string}),
         AppTool::TasksRun => json!({"directory":string,"task_id":string,"revision":string}),
         AppTool::TasksStatus | AppTool::TasksCancel => json!({"directory":string,"run_id":string}),
