@@ -28,6 +28,14 @@ The [decimal kernels](src/functions/decimal.rs) align the shortest round-trippin
 
 Rust evaluates the normal distribution with [libm](https://docs.rs/libm/0.2.16/libm/fn.erfc.html). Its complementary error function preserves small lower-tail probabilities. [statrs](https://docs.rs/statrs/0.19.1/statrs/) supplies probability distributions and sample statistics. The adapter maps Excel parameter order, domains, tail conventions and error values. Financial functions share annuity factors, date serials, coupon schedules and cash-flow solvers.
 
+## Filter views and conditional formatting
+
+The [view engine](src/view.rs) works on the displayed values of a single worksheet revision. The editor projects only the columns used by a filter or sort. Each cell has a little-endian 32-bit UTF-8 byte length followed by the bytes. A zero length represents a blank. Formulas have already been evaluated, so the reader treats a leading equals sign as text. The header stays outside the data region and covered cells in a merge appear blank.
+
+Each filter narrows a temporary list of row indices. Duplicate counts and extrema always use the full data column. Percentages compare numerically and blank cells sort last in either direction. Rust orders numbers and locates the text segment. The editor sorts that segment once with the workbook's locale and applies free-text search with a short-circuiting row scan. No comparison crosses the Wasm boundary. View changes leave the workbook, formula coordinates and edit history intact.
+
+Conditional formats share the same predicates. Duplicate rules cache a byte mask per range. Color scales and data bars pass numeric samples in a typed buffer and cache the returned bounds until the grid data changes. The editor owns colors and geometry.
+
 ## Workbook compatibility
 
 The catalog supports 395 calculation names, including all 49 financial functions. The [catalog examples](../../src/ash/sessions/contrib/sheets/test/common/sheetFunctionCases.ts) cover one call per deterministic function. The four clock and random functions have separate local tests. These examples do not establish compatibility for every input, error case or Excel workbook.

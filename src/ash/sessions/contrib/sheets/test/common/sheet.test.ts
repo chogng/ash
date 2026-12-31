@@ -532,7 +532,7 @@ test('Sheet conditional formats compare calculated numbers, text, errors, duplic
 	const rule = (condition: Extract<ConditionalFormat, { kind: 'highlight'; }>['condition'], value?: string, upper?: string): ConditionalFormat =>
 		({ kind: 'highlight', range, color: '#112233', condition, value, upper });
 	const matches = (format: ConditionalFormat) => {
-		const rules = new SheetRules([format], new SheetCalculation(rows), 1, 8);
+		using rules = new SheetRules([format], new SheetCalculation(rows), 1, 8);
 		return rows[0].flatMap((_, index) => rules.style(0, index) ? [index] : []);
 	};
 	assert.deepEqual(matches(rule('equal', '50%')), [0, 1]);
@@ -543,7 +543,7 @@ test('Sheet conditional formats compare calculated numbers, text, errors, duplic
 	assert.deepEqual(matches(rule('error')), [4]);
 	assert.deepEqual(matches(rule('maximum')), [6]);
 	assert.deepEqual(matches(rule('minimum')), [0, 1]);
-	const rules = new SheetRules([rule('less', '1'), { ...rule('notBlank'), color: '#445566' }], new SheetCalculation(rows), 1, 8);
+	using rules = new SheetRules([rule('less', '1'), { ...rule('notBlank'), color: '#445566' }], new SheetCalculation(rows), 1, 8);
 	assert.equal(rules.style(0, 0)?.fill, '#112233');
 	assert.equal(rules.style(0, 2)?.fill, '#445566');
 	assert.equal(rules.style(1, 0), undefined);
@@ -553,19 +553,30 @@ test('Sheet conditional formats compare calculated numbers, text, errors, duplic
 	for (const text of ['', '1e999', '1 %', '0x12', '5%%']) assert.equal(parseDisplayNumber(text), undefined);
 });
 
+test('Conditional formats index clipped ranges from the first selected cell', () => {
+	const rows = [['', 'outside', ''], ['', '50%', 'one'], ['', 'ONE', '0.5'], ['', 'outside', '']];
+	const range = parseSheetRange('B2:D6')!;
+	using rules = new SheetRules([{ kind: 'highlight', range, color: '#112233', condition: 'duplicate' }], new SheetCalculation(rows), 4, 3);
+	for (const row of [1, 2]) for (const column of [1, 2]) assert.equal(rules.style(row, column)?.fill, '#112233');
+	assert.equal(rules.style(3, 1), undefined);
+	assert.equal(rules.style(1, 3), undefined);
+});
+
 test('Sheet scales interpolate and bars use a shared zero including negative values', () => {
 	const rows = [['-5'], ['0'], ['=5+0'], ['text']];
 	const range = parseSheetRange('A1:A4')!;
 	const calculate = (format: ConditionalFormat) => new SheetRules([format], new SheetCalculation(rows), 4, 1);
-	const scale = calculate({ kind: 'colorScale', range, low: '#aa0000', middle: '#ffaa00', color: '#008800' });
+	using scale = calculate({ kind: 'colorScale', range, low: '#aa0000', middle: '#ffaa00', color: '#008800' });
 	assert.deepEqual(rows.map((_, index) => scale.style(index, 0)?.fill), ['#aa0000', '#ffaa00', '#008800', undefined]);
-	const bar = calculate({ kind: 'dataBar', range, color: '#000000' });
+	using bar = calculate({ kind: 'dataBar', range, color: '#000000' });
 	assert.deepEqual(bar.style(0, 0)?.bar, { color: '#000000', from: 0, to: 50 });
 	assert.deepEqual(bar.style(2, 0)?.bar, { color: '#000000', from: 50, to: 100 });
 	assert.equal(bar.style(3, 0), undefined);
 	const single = { ...range, top: 2, bottom: 2 };
-	assert.equal(calculate({ kind: 'dataBar', range: single, maximum: 10, color: '#000000' }).style(2, 0)?.bar?.to, 50);
-	assert.equal(calculate({ kind: 'colorScale', range: single, low: '#000000', color: '#ffffff' }).style(2, 0)?.fill, '#808080');
+	using singleBar = calculate({ kind: 'dataBar', range: single, maximum: 10, color: '#000000' });
+	using singleScale = calculate({ kind: 'colorScale', range: single, low: '#000000', color: '#ffffff' });
+	assert.equal(singleBar.style(2, 0)?.bar?.to, 50);
+	assert.equal(singleScale.style(2, 0)?.fill, '#808080');
 });
 
 test('Sheet rule ranges survive persistence and shrink or disappear with their rows and columns', () => {

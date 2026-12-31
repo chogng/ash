@@ -3,6 +3,7 @@ use crate::Functions;
 use crate::Result;
 use crate::Sheet;
 use crate::Value;
+use crate::view;
 use crate::wire::Batch;
 use std::cell::Cell;
 
@@ -30,11 +31,95 @@ fn words(values: &[u32]) -> Vec<u8> {
 
 fn packet(rows: u32, cols: u32, values: &[&str]) -> Vec<u8> {
     let mut bytes = words(&[0x31574853, 1, rows, cols, 0, 0, cols, rows * cols]);
+    bytes.extend(displayed(values));
+    bytes
+}
+
+fn displayed(values: &[&str]) -> Vec<u8> {
+    let mut bytes = Vec::new();
     for value in values {
         bytes.extend((value.len() as u32).to_le_bytes());
         bytes.extend(value.as_bytes());
     }
     bytes
+}
+
+#[test]
+fn sheet_view_masks_use_displayed_numbers_and_ignore_empty_duplicates() {
+    let cells = displayed(&[
+        "", "", "0.25", "25%", "2.5e-1", "Green", "GREEN", "-0", "0", "#N/A",
+    ]);
+    let mask = |kind| view::condition_mask(&cells, kind, "", "").unwrap();
+    assert_eq!(
+        view::numeric_bounds([0., f64::NAN, 0.25].into_iter()),
+        [0., 0.25]
+    );
+    assert_eq!(mask("duplicate"), [0, 0, 1, 1, 1, 1, 1, 1, 1, 0]);
+    assert_eq!(mask("maximum"), [0, 0, 1, 1, 1, 0, 0, 0, 0, 0]);
+    assert_eq!(mask("minimum"), [0, 0, 0, 0, 0, 0, 0, 1, 1, 0]);
+    assert_eq!(mask("error"), [0, 0, 0, 0, 0, 0, 0, 0, 0, 1]);
+    let between = view::Predicate::new("between", "10%", "25%").unwrap();
+    assert!(between.matches("0.25"));
+    assert!(!between.matches("26%"));
+    assert!(
+        !view::Predicate::new("notContains", "red", "")
+            .unwrap()
+            .matches("")
+    );
+    assert!(
+        view::Predicate::new("equal", "2e2", "")
+            .unwrap()
+            .matches("200")
+    );
+    assert!(
+        !view::Predicate::new("greater", "0", "")
+            .unwrap()
+            .matches("Infinity")
+    );
+}
+
+#[test]
+fn sheet_view_intersects_filters_without_narrowing_aggregate_inputs() {
+    let mut order = view::RowOrder::new(5).unwrap();
+    let values = displayed(&["", "3", "12", "12", "30"]);
+    order
+        .filter(
+            &displayed(&["Go", "go", "go", "", "go"]),
+            "contains",
+            "GO",
+            "",
+        )
+        .unwrap();
+    assert_eq!(order.rows(), [0, 1, 2, 4]);
+    assert_eq!(order.sort(&values, true).unwrap(), 0..0);
+    assert_eq!(order.rows(), [4, 2, 1, 0]);
+    order.filter(&values, "duplicate", "", "").unwrap();
+    assert_eq!(order.rows(), [2]);
+}
+
+#[test]
+fn sheet_view_rejects_invalid_packets_without_changing_the_order() {
+    let mut order = view::RowOrder::new(2).unwrap();
+    let values = displayed(&["a", "b"]);
+    assert!(view::RowOrder::new(crate::LIMIT + 1).is_err());
+    assert!(order.sort(&values[..5], false).is_err());
+    assert!(order.filter(&values[..5], "blank", "", "").is_err());
+    assert!(order.filter(&values, "other", "", "").is_err());
+    assert!(order.filter(&values, "less", "", "").is_err());
+    assert!(order.filter(&values[..8], "blank", "", "").is_err());
+    assert!(order.filter(&[1, 0, 0, 0, 255], "blank", "", "").is_err());
+    assert!(order.filter(&[0, 0, 0, 128], "blank", "", "").is_err());
+    assert_eq!(order.rows(), [0, 1]);
+}
+
+#[test]
+fn sheet_view_groups_text_for_localized_sort_and_keeps_blanks_last() {
+    let values = displayed(&["", "item 2", "20%", "item 10", "-1", "0.2", ""]);
+    let mut order = view::RowOrder::new(7).unwrap();
+    assert_eq!(order.sort(&values, false).unwrap(), 3..5);
+    assert_eq!(order.rows(), [4, 2, 5, 1, 3, 0, 6]);
+    assert_eq!(order.sort(&values, true).unwrap(), 0..2);
+    assert_eq!(order.rows(), [1, 3, 2, 5, 4, 0, 6]);
 }
 
 fn edit(rows: u32, cols: u32, index: u32, text: &str) -> Vec<u8> {

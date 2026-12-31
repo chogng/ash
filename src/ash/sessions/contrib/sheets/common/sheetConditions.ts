@@ -1,3 +1,6 @@
+import { SheetPredicate, SheetView, conditionMask, numericBounds } from '../../../../../../.build/sheet-calc/web/ash_sheet_calc_runtime.js';
+import { AbstractDisposable } from '../../../../base/common/lifecycle.js';
+import { displayedCells } from './sheetPacket.js';
 import type { WorkbookModel } from './workbookModel.js';
 import { parseDisplayNumber, containsCell, validSheetRange, type SheetRange } from './sheetCells.js';
 import { isRecord } from '../../../../base/common/types.js';
@@ -52,12 +55,6 @@ export function validConditionalFormat(rule: unknown, limit: number): rule is Co
 	}
 }
 
-interface RuleStats {
-	min: number;
-	max: number;
-	duplicates?: Set<string>;
-}
-
 interface RuleStyle {
 	readonly fill?: string;
 	readonly bar?: { color: string; from: number; to: number; };
@@ -72,79 +69,94 @@ function mix(from: string, to: string, ratio: number): string {
 }
 
 /** Rule summaries live for one grid revision and read the worksheet's cached results. */
-export class SheetRules {
-	private readonly summaries = new Map<SheetRange, RuleStats>();
+export class SheetRules extends AbstractDisposable {
+	private readonly summaries = new Map<SheetRange, Float64Array>();
+	private readonly duplicates = new Map<SheetRange, Uint8Array>();
+	private readonly predicates = new Map<CellCondition, SheetPredicate>();
 
 	constructor(
 		private readonly rules: readonly ConditionalFormat[],
 		private readonly calculation: Pick<SheetCalculation, 'display'>,
 		private readonly height: number,
 		private readonly width: number,
-	) { }
+	) { super(); }
 
-	private stats(range: SheetRange, countDuplicates = false): RuleStats {
-		const known = this.summaries.get(range);
-		if (known && (!countDuplicates || known.duplicates)) return known;
-		const seen = countDuplicates ? new Set<string>() : undefined;
-		const result: RuleStats = { min: Infinity, max: -Infinity, duplicates: seen && new Set<string>() };
-		for (let row = range.top; row <= range.bottom && row < this.height; row++) {
-			for (let column = range.left; column <= range.right && column < this.width; column++) {
-				const text = this.calculation.display(row, column);
-				if (!text) continue;
-				const n = parseDisplayNumber(text);
-				if (n !== undefined) {
-					result.min = Math.min(result.min, n);
-					result.max = Math.max(result.max, n);
-				}
-				if (seen) {
-					const key = n === undefined ? text.toLowerCase() : String(n);
-					if (seen.has(key)) result.duplicates!.add(key);
-					seen.add(key);
-				}
-			}
-		}
-		this.summaries.set(range, result);
-		return result;
+	protected override disposeCore(): void {
+		for (const predicate of this.predicates.values()) predicate.free();
+		this.predicates.clear();
+		this.duplicates.clear();
+		this.summaries.clear();
 	}
 
-	matches(rule: CellCondition & { range: SheetRange; }, text: string, n = parseDisplayNumber(text)): boolean {
-		const value = rule.value ?? '';
-		const threshold = parseDisplayNumber(value);
-		const equal = n !== undefined && threshold !== undefined ? n === threshold : text.toLowerCase() === value.toLowerCase();
-		switch (rule.condition) {
-			case 'blank': return !text;
-			case 'notBlank': return !!text;
-			case 'error': return /^#(?:CYCLE!|ERROR!|REF!|NAME\?|DIV\/0!|NUM!|VALUE!|N\/A)$/u.test(text);
-			case 'duplicate': return !!text && !!this.stats(rule.range, true).duplicates?.has(n === undefined ? text.toLowerCase() : String(n));
-			case 'minimum': return n !== undefined && n === this.stats(rule.range).min;
-			case 'maximum': return n !== undefined && n === this.stats(rule.range).max;
-			case 'equal': return equal;
-			case 'notEqual': return !!text && !equal;
-			case 'contains': return text.toLowerCase().includes(value.toLowerCase());
-			case 'notContains': return !!text && !text.toLowerCase().includes(value.toLowerCase());
-			case 'startsWith': return text.toLowerCase().startsWith(value.toLowerCase());
-			case 'endsWith': return text.toLowerCase().endsWith(value.toLowerCase());
-			case 'greater': return n !== undefined && n > threshold!;
-			case 'atLeast': return n !== undefined && n >= threshold!;
-			case 'less': return n !== undefined && n < threshold!;
-			case 'atMost': return n !== undefined && n <= threshold!;
-			case 'between': return n !== undefined && n >= threshold! && n <= parseDisplayNumber(rule.upper!)!;
+	private values(range: SheetRange): Uint8Array {
+		const values: string[] = [];
+		for (let row = range.top; row <= range.bottom && row < this.height; row++) {
+			for (let column = range.left; column <= range.right && column < this.width; column++) {
+				values.push(this.calculation.display(row, column));
+			}
 		}
+		return displayedCells(values);
+	}
+
+	private bounds(range: SheetRange): Float64Array {
+		let bounds = this.summaries.get(range);
+		if (!bounds) {
+			// Color scales and bars only need numeric values. Project them
+			// directly into a typed buffer, without copying display strings.
+			const bottom = Math.min(this.height, range.bottom + 1);
+			const right = Math.min(this.width, range.right + 1);
+			const numbers = new Float64Array(Math.max(0, bottom - range.top) * Math.max(0, right - range.left));
+			let count = 0;
+			for (let row = range.top; row < bottom; row++) {
+				for (let column = range.left; column < right; column++) {
+					const value = parseDisplayNumber(this.calculation.display(row, column));
+					if (value !== undefined) numbers[count++] = value;
+				}
+			}
+			bounds = numericBounds(numbers.subarray(0, count));
+			this.summaries.set(range, bounds);
+		}
+		return bounds;
+	}
+
+	private matches(rule: CellCondition & { range: SheetRange; }, row: number, column: number, text: string): boolean {
+		const { condition, range } = rule;
+		if (condition === 'duplicate') {
+			if (!text || row >= this.height || column >= this.width) return false;
+			let mask = this.duplicates.get(range);
+			if (!mask) {
+				mask = conditionMask(this.values(range), condition, '', '');
+				this.duplicates.set(range, mask);
+			}
+			const width = Math.min(range.right + 1, this.width) - range.left;
+			return !!mask[(row - range.top) * width + column - range.left];
+		}
+		if (condition === 'minimum' || condition === 'maximum') {
+			const n = parseDisplayNumber(text);
+			return n !== undefined && n === this.bounds(range)[condition === 'minimum' ? 0 : 1];
+		}
+		let predicate = this.predicates.get(rule);
+		if (!predicate) {
+			predicate = new SheetPredicate(condition, rule.value ?? '', rule.upper ?? '');
+			this.predicates.set(rule, predicate);
+		}
+		return predicate.matches(text);
 	}
 
 	style(row: number, column: number): RuleStyle | undefined {
+		this.assertNotDisposed();
 		for (const rule of this.rules) {
 			const { range, color } = rule;
 			if (!containsCell(range, row, column)) continue;
 			// Compare calculation results before presentation (e.g. a percentage suffix).
 			const text = this.calculation.display(row, column);
-			const n = parseDisplayNumber(text);
 			if (rule.kind === 'highlight') {
-				if (this.matches(rule, text, n)) return { fill: color };
+				if (this.matches(rule, row, column, text)) return { fill: color };
 				continue;
 			}
+			const n = parseDisplayNumber(text);
 			if (n === undefined) continue;
-			const { min, max } = this.stats(range);
+			const [min, max] = this.bounds(range);
 			if (rule.kind === 'colorScale') {
 				const t = min === max ? 0.5 : (n - min) / (max - min);
 				const fill = !rule.middle ? mix(rule.low, color, t)
@@ -182,35 +194,58 @@ export function isFilterView(value: unknown): value is SheetFilterView {
 }
 
 /** Only the index is reordered. Formula references and formatting always use worksheet coordinates. */
-export function filterRows({ rows: cells, merges, locale, calculation, columnCount: width }: WorkbookModel, view: SheetFilterView): readonly number[] {
-	const height = cells.length;
-	const display = (row: number, column: number) => merges.covered(row, column) ? '' : calculation.display(row, column);
-	const rules = new SheetRules([], { display }, height, width);
+export function filterRows({ rows: cells, merges, locale, calculation }: WorkbookModel, view: SheetFilterView): readonly number[] {
 	const top = view.header ? 1 : 0;
-	const filters = view.filters.map(filter => ({
-		...filter, range: { top, bottom: height - 1, left: filter.column, right: filter.column },
-	}));
-	const rows: number[] = [];
+	const height = cells.length - top;
+	const display = (row: number, column: number) => merges.covered(row, column) ? '' : calculation.display(row, column);
 	const query = view.query?.trim().toLowerCase();
-	for (let row = top; row < height; row++) {
+	// Stop reading the row at the first hit. A search must not materialize
+	// the entire display grid or force unrelated formulas to evaluate.
+	const rows = view.header ? [0] : [];
+	const order = view.filters.length || view.sort ? orderedRows(view, height, locale, (row, column) => display(row + top, column)) : undefined;
+	const count = order?.length ?? height;
+	for (let i = 0; i < count; i++) {
+		const row = (order?.[i] ?? i) + top;
 		if (query && !cells[row].some((_, column) => display(row, column).toLowerCase().includes(query))) continue;
-		if (filters.every(filter => rules.matches(filter, display(row, filter.column)))) rows.push(row);
+		rows.push(row);
+	}
+	return rows;
+}
+
+function orderedRows(view: SheetFilterView, height: number, locale: string, display: (row: number, column: number) => string): Uint32Array {
+	using order = new SheetView(height);
+	// Multiple conditions on one column share a single display pass. Keep
+	// the sort column until last so only surviving rows need sorting.
+	const columns = new Map<number, SheetFilter[]>();
+	for (const filter of view.filters) {
+		const filters = columns.get(filter.column);
+		if (filters) filters.push(filter);
+		else columns.set(filter.column, [filter]);
 	}
 	if (view.sort) {
-		const { column, descending } = view.sort;
-		const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
-		const keys = rows.map(row => {
-			const text = display(row, column);
-			return { row, text, number: parseDisplayNumber(text) };
-		});
-		keys.sort((a, b) => {
-			if (!a.text || !b.text) return Number(!a.text) - Number(!b.text);
-			const order = a.number === undefined && b.number === undefined ? collator.compare(a.text, b.text)
-				: a.number === undefined ? 1 : b.number === undefined ? -1 : a.number - b.number;
-			return descending ? -order : order;
-		});
-		for (const [index, key] of keys.entries()) rows[index] = key.row;
+		const filters = columns.get(view.sort.column) ?? [];
+		columns.delete(view.sort.column);
+		columns.set(view.sort.column, filters);
 	}
-	if (view.header) rows.unshift(0);
-	return rows;
+	let sorted: Uint32Array | undefined;
+	for (const [column, filters] of columns) {
+		const values = new Array<string>(height);
+		for (let row = 0; row < height; row++) values[row] = display(row, column);
+		const bytes = displayedCells(values);
+		for (const filter of filters) order.filter(bytes, filter.condition, filter.value ?? '', filter.upper ?? '');
+		if (column === view.sort?.column) {
+			const { descending } = view.sort;
+			const [start, end] = order.sort(bytes, descending);
+			sorted = order.rows();
+			if (end - start > 1) {
+				const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
+				const direction = descending ? -1 : 1;
+				const text: number[] = [];
+				for (let i = start; i < end; i++) text.push(sorted[i]);
+				text.sort((a, b) => direction * collator.compare(values[a], values[b]));
+				sorted.set(text, start);
+			}
+		}
+	}
+	return sorted ?? order.rows();
 }

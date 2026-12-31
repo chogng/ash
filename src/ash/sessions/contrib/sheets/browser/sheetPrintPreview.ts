@@ -138,7 +138,7 @@ export class SheetPrintPreview extends ArtifactPreview<SheetPrintSource> {
 		const doc = host.ownerDocument;
 		const { sheet, calculation } = book;
 		const layout = sheetPrintLayout(sheet, calculation, measureRows(host, source), order);
-		const rules = sheet.conditionalFormats?.length ? new SheetRules(sheet.conditionalFormats, calculation, book.rows.length, book.columnCount) : undefined;
+		const rules = sheet.conditionalFormats?.length ? this.controls.add(new SheetRules(sheet.conditionalFormats, calculation, book.rows.length, book.columnCount)) : undefined;
 		const header = h(doc, 'div', { className: 'ash-sheet-print-controls' });
 		const name = h(doc, 'strong', { attributes: { title: sheet.name } }, sheet.name);
 		const status = h(doc, 'span', { attributes: { role: 'status' } });

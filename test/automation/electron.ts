@@ -72,6 +72,9 @@ export function resolveElectronConfiguration(options: ElectronLaunchOptions): El
 		options.externalCodexHome,
 	);
 	if (process.platform === 'win32') {
+		// The default chat folder is under the isolated profile's Documents.
+		// Electron asks Windows to verify it before starting an artifact turn.
+		mkdirSync(join(homeDirectory, 'Documents'), { recursive: true });
 		// Known-folder APIs verify this directory exists before returning LocalAppData
 		// to backend services such as the cross-process Git operation lock.
 		mkdirSync(join(homeDirectory, 'AppData', 'Local'), { recursive: true });

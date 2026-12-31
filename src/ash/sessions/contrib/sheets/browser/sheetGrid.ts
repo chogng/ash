@@ -9,7 +9,7 @@ import { Orientation, SplitView } from '../../../../base/browser/ui/splitview/sp
 import { findFirstIdxMonotonousOrArrLen } from '../../../../base/common/arraysFind.js';
 import { Event } from '../../../../base/common/event.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
-import { Disposable, DisposableMap } from '../../../../base/common/lifecycle.js';
+import { Disposable, DisposableMap, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { GridColumnLayout, type GridWindow, GridVirtualizer } from '../../../../base/common/virtualizer.js';
 import { localize } from '../../../../nls.js';
 import type { SheetEditorWidget } from './sheetEditorWidget.js';
@@ -144,7 +144,7 @@ export class SheetGrid extends Disposable {
 		}
 		return '';
 	}
-	private rules?: SheetRules;
+	private readonly rules = this._register(new MutableDisposable<SheetRules>());
 	private active: CellAddress = { row: 0, column: 0 };
 	private range: SheetRange = { top: 0, left: 0, bottom: 0, right: 0 };
 	private editing = false;
@@ -393,11 +393,11 @@ export class SheetGrid extends Disposable {
 		const { sheet, rows, columnCount } = this.source;
 		if (this.background?.busy) {
 			if ([...this.charts.keys()].some(chart => !sheet.charts?.includes(chart))) this.refreshCharts([]);
-			this.rules = undefined;
+			this.rules.clear();
 			return;
 		}
 		if (sheet.charts?.length || this.charts.size) this.refreshCharts(sheet.charts);
-		this.rules = sheet.conditionalFormats?.length ? new SheetRules(sheet.conditionalFormats, this.source.calculation, rows.length, columnCount) : undefined;
+		this.rules.value = sheet.conditionalFormats?.length ? new SheetRules(sheet.conditionalFormats, this.source.calculation, rows.length, columnCount) : undefined;
 	}
 
 	update(active: CellAddress, range: SheetRange, editing: boolean, reveal?: CellAddress, selectedLine?: keyof CellAddress): void {
@@ -681,7 +681,7 @@ export class SheetGrid extends Disposable {
 					if (this.handle.parentElement !== cell) cell.append(this.handle);
 				} else if (this.handle.parentElement === cell) this.handle.remove();
 				cell.classList.toggle('editing', editing);
-				const points = styleSheetCell(cell, this.source.sheet, key, flags, align, merge, this.rules?.style(sourceRow, c));
+				const points = styleSheetCell(cell, this.source.sheet, key, flags, align, merge, this.rules.value?.style(sourceRow, c));
 				const wrap = !!(flags & CellFormat.Wrap);
 				if (dropdown) {
 					const text = this.renderDropdown(input, dropdown, value);

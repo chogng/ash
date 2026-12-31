@@ -25,6 +25,7 @@ test('Sheet and Slides preserve creation intent and Data uses its own dashboard 
 	test.setTimeout(120_000);
 	const model = { provider: 'custom-creation-intent-fixture', model: 'creation-intent-model' };
 	const posts: string[] = [];
+	const sheetResults: string[] = [];
 	const releaseSlides = Promise.withResolvers<void>();
 	const modelServer = createServer(async (request, response) => {
 		if (request.method === 'GET') {
@@ -41,6 +42,7 @@ test('Sheet and Slides preserve creation intent and Data uses its own dashboard 
 		if (!result) posts.push(body);
 		const slides = body.includes('Create a plan for the launch');
 		const sheet = body.includes('Create a budget for the launch');
+		if (sheet) sheetResults.splice(0, sheetResults.length, ...results.map(item => item.content));
 		const data = body.includes('Analyze the launch spend');
 		if (slides) await releaseSlides.promise;
 		const create = !result && (slides || sheet || data);
@@ -59,11 +61,22 @@ test('Sheet and Slides preserve creation intent and Data uses its own dashboard 
 			},
 		} : { kind: 'sheet', title: 'Launch budget', content: { type: 'sheet', rows: [['Category', 'Cost'], ['Marketing', '500']] } };
 		const revision = data && results.length === 2 && /"revision"\s*:\s*"([^"]+)"/u.exec(results[1].content)?.[1];
+		const sheetRevision = sheet && results.length && /"revision"\s*:\s*"([^"]+)"/u.exec(results[0].content)?.[1];
+		// Reuse the creation revision after a rejected batch. Even the first
+		// valid cell in that batch must remain unchanged.
+		const sheetEdit = sheetRevision && results.length <= 2 ? {
+			name: 'edit_bound_sheet', args: {
+				revision: sheetRevision, edits: results.length === 1 ? [
+					{ type: 'cells', row: 2, column: 1, rows: [['Rejected']] },
+					{ type: 'cells', row: 513, column: 512, rows: [['Too large']] },
+				] : [{ type: 'cells', row: 2, column: 2, rows: [['625']] }]
+			},
+		} : undefined;
 		const call = create ? { name: 'create_artifact', args: seed }
-			: data && results.length === 1 ? { name: 'read_bound_data', args: { offset: 0 } }
+			: sheetEdit ?? (data && results.length === 1 ? { name: 'read_bound_data', args: { offset: 0 } }
 				: revision ? { name: 'edit_bound_data', args: { revision, edits: [{ type: 'setFilters', filters: [{ type: 'in', column: 1, values: ['Events'] }] }] } }
-					: undefined;
-		const delta = call ? { tool_calls: [{ index: 0, id: call.name, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } }] } : { content: 'Fixture response' };
+					: undefined);
+		const delta = call ? { tool_calls: [{ index: 0, id: call.name + results.length, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } }] } : { content: 'Fixture response' };
 		response.writeHead(200, { 'content-type': 'text/event-stream' });
 		const chunk = (delta: object, finish: string | null) => JSON.stringify({
 			id: 'creation-intent', object: 'chat.completion.chunk', choices: [{ index: 0, delta, finish_reason: finish }],
@@ -127,6 +140,11 @@ test('Sheet and Slides preserve creation intent and Data uses its own dashboard 
 		await expect.poll(() => posts[1]).toContain('ash.artifactRequest.sheet');
 		await expect(pill).toHaveCount(0);
 		await expect(page.locator('.ash-sheets-editor:visible')).toBeVisible();
+		await expect.poll(() => sheetResults[1]).toContain('262144');
+		await expect.poll(() => sheetResults[2]).toMatch(/"saved"\s*:\s*true/u);
+		const grid = page.locator('.ash-sheets-editor:visible');
+		await expect(grid.getByRole('textbox', { name: 'Cell A2', exact: true })).toHaveValue('Marketing');
+		await expect(grid.getByRole('textbox', { name: 'Cell B2', exact: true })).toHaveValue('625');
 		await expect(page.locator('.ash-chat-created-artifact:visible')).toContainText('Launch budget');
 		await expect(page.locator('.ash-sessions-design-stage:visible')).toHaveCount(0);
 		expect(posts[1]).toContain('create_artifact');

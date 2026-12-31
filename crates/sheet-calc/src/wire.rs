@@ -45,6 +45,20 @@ fn string<'a>(bytes: &mut &'a [u8], tag: u32) -> Result<&'a str> {
     std::str::from_utf8(data).map_err(|_| "Invalid UTF-8".into())
 }
 
+// Filter and formatting inputs are already displayed. Preserve literal
+// leading equals signs, percentages, leading zeros and embedded separators.
+pub(crate) fn displayed(mut bytes: &[u8]) -> Result<Vec<&str>> {
+    let mut cells = Vec::new();
+    while !bytes.is_empty() {
+        let size = word(&mut bytes)?;
+        if cells.len() == LIMIT || size & FLAG != 0 {
+            return Err("Invalid displayed cells".into());
+        }
+        cells.push(string(&mut bytes, size)?);
+    }
+    Ok(cells)
+}
+
 pub(crate) enum Column<'a> {
     Cells,
     Integers(&'a [u8]),

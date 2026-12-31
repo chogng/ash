@@ -3,6 +3,7 @@ use crate::Functions;
 use crate::Result;
 use crate::Sheet;
 use crate::Value;
+use crate::view;
 use js_sys::Array;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -88,6 +89,72 @@ pub struct Worksheet {
 
 fn error(message: Rc<str>) -> JsValue {
     JsValue::from_str(&message)
+}
+
+#[wasm_bindgen(js_name = numericBounds)]
+pub fn numeric_bounds(values: &[f64]) -> Vec<f64> {
+    view::numeric_bounds(values.iter().copied()).to_vec()
+}
+
+#[wasm_bindgen]
+pub struct SheetPredicate(view::Predicate);
+
+#[wasm_bindgen]
+impl SheetPredicate {
+    #[wasm_bindgen(constructor)]
+    pub fn new(kind: &str, value: &str, upper: &str) -> std::result::Result<Self, JsValue> {
+        view::Predicate::new(kind, value, upper)
+            .map(Self)
+            .map_err(error)
+    }
+
+    pub fn matches(&self, text: &str) -> bool {
+        self.0.matches(text)
+    }
+}
+
+#[wasm_bindgen(js_name = conditionMask)]
+pub fn condition_mask(
+    bytes: &[u8],
+    kind: &str,
+    value: &str,
+    upper: &str,
+) -> std::result::Result<Vec<u8>, JsValue> {
+    view::condition_mask(bytes, kind, value, upper).map_err(error)
+}
+
+#[wasm_bindgen]
+pub struct SheetView(view::RowOrder);
+
+#[wasm_bindgen]
+impl SheetView {
+    #[wasm_bindgen(constructor)]
+    pub fn new(height: usize) -> std::result::Result<Self, JsValue> {
+        view::RowOrder::new(height).map(Self).map_err(error)
+    }
+
+    pub fn filter(
+        &mut self,
+        bytes: &[u8],
+        kind: &str,
+        value: &str,
+        upper: &str,
+    ) -> std::result::Result<(), JsValue> {
+        self.0.filter(bytes, kind, value, upper).map_err(error)
+    }
+
+    pub fn sort(
+        &mut self,
+        bytes: &[u8],
+        descending: bool,
+    ) -> std::result::Result<Vec<u32>, JsValue> {
+        let text = self.0.sort(bytes, descending).map_err(error)?;
+        Ok(vec![text.start as u32, text.end as u32])
+    }
+
+    pub fn rows(&self) -> Vec<u32> {
+        self.0.rows().to_vec()
+    }
 }
 
 #[wasm_bindgen]

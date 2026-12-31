@@ -41,6 +41,34 @@ const flag = 0x80000000;
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 
+function writeAscii(bytes: Uint8Array, start: number, text: string): number {
+	let n = 0;
+	while (n < text.length) {
+		const code = text.charCodeAt(n);
+		if (code > 127) break;
+		bytes[start + n++] = code;
+	}
+	return n;
+}
+
+/** Raw UTF-8 cells with the same length prefix as SHW1, without interpreting
+ * formulas or number formats a second time. Empty cells still have a slot. */
+export function displayedCells(values: readonly string[]): Uint8Array {
+	let capacity = values.length * 4;
+	for (const text of values) capacity += text.length * 3;
+	const bytes = new Uint8Array(capacity);
+	const view = new DataView(bytes.buffer);
+	let offset = 0;
+	for (const text of values) {
+		const start = offset + 4;
+		let n = writeAscii(bytes, start, text);
+		if (n < text.length) n += encoder.encodeInto(text.slice(n), bytes.subarray(start + n)).written;
+		view.setUint32(offset, n, true);
+		offset = start + n;
+	}
+	return bytes.subarray(0, offset);
+}
+
 export type SheetMetadata = Pick<Extract<SheetUpdate, { kind: 'open'; }>, 'names' | 'merges' | 'locale'>;
 
 function header(buffer: ArrayBuffer, kind: number, rows: number, width: number, top: number, left: number, columns: number, count: number): void {
@@ -236,12 +264,7 @@ export class SheetPackets {
 				offset += 4;
 			} else text = this.text.size > 0 && this.text.has(cellKey(row, column));
 			const start = offset + 4;
-			let n = 0;
-			while (n < raw.length) {
-				const code = raw.charCodeAt(n);
-				if (code > 127) break;
-				bytes[start + n++] = code;
-			}
+			let n = writeAscii(bytes, start, raw);
 			if (n < raw.length) {
 				// Three bytes per remaining UTF-16 unit also covers lone surrogates.
 				const end = start + n + 3 * (raw.length - n);

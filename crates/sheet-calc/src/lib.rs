@@ -9,6 +9,7 @@ mod sheet;
 #[cfg(test)]
 mod tests;
 mod value;
+pub mod view;
 mod wire;
 
 pub use sheet::Sheet;

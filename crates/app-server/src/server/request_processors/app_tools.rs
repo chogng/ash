@@ -4,6 +4,8 @@ mod comparison_submission_tests;
 #[cfg(test)]
 #[path = "../ide_display_tests.rs"]
 mod ide_display_tests;
+#[path = "app_tools/sheets.rs"]
+mod sheets;
 
 use super::operations::SessionMutation;
 use super::project_projection;
@@ -15,6 +17,7 @@ use app_tools::OpenTarget;
 use ash_app_server_protocol::protocol::app_tools::AppHostOperation;
 use ash_app_server_protocol::protocol::app_tools::AppHostRequestParams;
 use ash_app_server_protocol::protocol::app_tools::AppHostResult;
+use ash_app_server_protocol::protocol::app_tools::ArtifactInitialContent;
 use ash_app_server_protocol::protocol::app_tools::ModelComparisonSelection;
 use ash_app_server_protocol::protocol::app_tools::ModelComparisonWorkspaceMode;
 use ash_app_server_protocol::protocol::automation::AutomationDeleteParams;
@@ -503,11 +506,16 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 kind,
                 title,
                 content,
-            } => AppHostOperation::CreateArtifact {
-                kind,
-                title,
-                content,
-            },
+            } => {
+                if let ArtifactInitialContent::Sheet { rows } = &content {
+                    sheets::validate_creation(rows)?;
+                }
+                AppHostOperation::CreateArtifact {
+                    kind,
+                    title,
+                    content,
+                }
+            }
             AppToolOperation::ReadBoundArtifact { object_id } => {
                 AppHostOperation::ReadBoundArtifact { object_id }
             }
@@ -538,6 +546,7 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                 AppHostOperation::EditBoundDocument { revision, edits }
             }
             AppToolOperation::EditBoundSheet { revision, edits } => {
+                sheets::validate_edits(&edits)?;
                 AppHostOperation::EditBoundSheet { revision, edits }
             }
             AppToolOperation::EditBoundCanvas { revision, edits } => {
