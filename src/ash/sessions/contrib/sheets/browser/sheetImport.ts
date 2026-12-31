@@ -1,7 +1,7 @@
 import { loadSheetRuntime } from './sheetRuntime.js';
 import { Lazy } from '../../../../base/common/lazy.js';
 import { subscribeCancellation } from '../../../../base/common/cancellation.js';
-import { office, readOfficePackage } from '../../../../base/browser/officePackage.js';
+import { office, openOfficePackage } from '../../../../base/browser/officePackage.js';
 import { localize, getNLSLanguage } from '../../../../nls.js';
 import { WebWorkerDescriptor } from '../../../../platform/webWorker/browser/webWorkerDescriptor.js';
 import { IWebWorkerService } from '../../../../platform/webWorker/browser/webWorkerService.js';
@@ -21,6 +21,7 @@ import { maxImportSize, parseTableText } from '../../../common/delimitedText.js'
 import { showSheetDialog } from './sheetForm.js';
 
 const extensions = { excel: ['xlsx', 'xlsm', 'xls'], csv: ['csv'] } as const;
+const maxExcelBytes = 64 * 1024 * 1024;
 export type SheetImportSource = keyof typeof extensions;
 
 async function chooseWorksheets(accessor: ServicesAccessor, owner: Document, signal: AbortSignal, names: readonly string[]) {
@@ -77,7 +78,7 @@ export async function pickWorksheets(accessor: ServicesAccessor, owner: Document
 		if (!excel) throw invalidCsv();
 		throw new Error(localize({ bundle: 'ash.artifacts', key: 'sheetFileType' }, 'Choose an .xlsx, .xlsm or .xls file.'));
 	}
-	const { bytes } = await files.readFileBytes(resource, { size: excel ? 64 * 1024 * 1024 : maxImportSize }).catch(error => {
+	const { bytes } = await files.readFileBytes(resource, { size: excel ? maxExcelBytes : maxImportSize }).catch(error => {
 		if (toFileSystemProviderErrorCode(error) !== FileSystemProviderErrorCode.FileTooLarge) throw error;
 		if (!excel) throw invalidCsv();
 		throw new Error(localize({ bundle: 'ash.artifacts', key: 'xlsxFileSize' }, 'Choose an Excel workbook up to 64 MB.'));
@@ -186,9 +187,9 @@ async function importXls(bytes: Uint8Array, workers: IWebWorkerService, signal: 
 }
 
 export async function importExcel(bytes: Uint8Array, owner: Document, signal: AbortSignal, choose: ExcelSheetPicker, extension: 'xlsx' | 'xlsm' = 'xlsx') {
-	const pkg = await readOfficePackage(bytes, owner, signal, invalid, { discardVba: extension === 'xlsm' }).catch(invalid);
-	await loadSheetRuntime();
-	const { document, rels, parse } = pkg;
+	if (bytes.length > maxExcelBytes) return invalid();
+	const { document, rels, readPart } = await openOfficePackage(bytes, signal, invalid, { discardVba: extension === 'xlsm', maxBytes: maxExcelBytes })
+		.then(pkg => pkg.readMain(owner)).catch(invalid);
 	if (document.documentElement.namespaceURI !== ns || document.documentElement.localName !== 'workbook') return invalid();
 	const sheets = new Map<string, string>();
 	for (const item of elements(document, 'sheet')) {
@@ -198,28 +199,27 @@ export async function importExcel(bytes: Uint8Array, owner: Document, signal: Ab
 		if (sheets.has(label)) return invalid();
 		if (rel.type === office + '/worksheet') sheets.set(label, rel.target);
 	}
-	const part = (type: string) => {
+	const part = async (type: string) => {
 		const rel = [...rels.values()].find(r => r.type === office + '/' + type);
 		if (rel?.external) return invalid();
-		return rel && parse(rel.target);
+		return rel && readPart(rel.target, false).catch(invalid);
 	};
 	// Don't inflate shared strings or styles if the picker is cancelled.
-	const shared = new Lazy(() => {
-		const strings = part('sharedStrings');
-		return strings ? Array.from(elements(strings, 'si'), richText) : [];
+	const resources = new Lazy(async () => {
+		const [strings, styles] = await Promise.all([part('sharedStrings'), part('styles'), loadSheetRuntime()]);
+		return { shared: strings ? Array.from(elements(strings, 'si'), richText) : [], styles: formats(styles) };
 	});
-	const styles = new Lazy(() => formats(part('styles')));
 	const date1904 = /^(1|true)$/u.test(elements(document, 'workbookPr')[0]?.getAttribute('date1904') ?? '');
-	return readWorksheets([...sheets.keys()], signal, choose, name => {
+	return readWorksheets([...sheets.keys()], signal, choose, async name => {
 		// Each sheet is read once. Do not retain its XML while reading the next one.
-		const xml = parse(sheets.get(name)!, false);
+		const [{ shared, styles }, xml] = await Promise.all([resources.value, readPart(sheets.get(name)!, false).catch(invalid)]);
 		const data = elements(xml, 'sheetData')[0];
 		if (!data || xml.documentElement.localName !== 'worksheet') return invalid();
 		const merges = Array.from(elements(xml, 'mergeCell'), cell => parseSheetRange(cell.getAttribute('ref') ?? '') ?? invalid());
 		const omitted = new Set<ExcelFormat>();
 		if (elements(xml, 'conditionalFormatting').length) omitted.add('conditional');
 		if (elements(xml, 'col').length) omitted.add('dimensions');
-		return excelWorksheet(name, date1904, cells(data, shared.value, styles.value, omitted), merges, omitted);
+		return excelWorksheet(name, date1904, cells(data, shared, styles, omitted), merges, omitted);
 	});
 }
 

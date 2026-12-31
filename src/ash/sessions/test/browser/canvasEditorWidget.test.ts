@@ -6816,6 +6816,22 @@ test('Restoring Artifacts skips old Data files without rewriting them or affecti
 	assert.equal((await fixture.files.readFile(resource)).content, content);
 });
 
+test('Creating a sheet skips unrelated drafts and survives later library enumeration', async () => {
+	using fixture = new AutoSaveFixture();
+	using initial = fixture.child.createInstance(ArtifactDraftService);
+	const saved = await initial.create('sheet', Array.from({ length: 4096 }, () => ['1', '=A1+1']));
+	const reads: URI[] = [];
+	fixture.beforeRead = async uri => { reads.push(uri); };
+	using next = fixture.child.createInstance(ArtifactDraftService);
+	const blank = await next.create('sheet');
+	assert.equal(reads.length, 0);
+	const catalog = next.forKind('sheet');
+	assert.equal(await catalog.resolve(blank.id), blank);
+	await catalog.ready;
+	assert.equal(catalog.drafts.get().get(blank.id), blank);
+	assert.deepEqual(catalog.drafts.get().get(saved.id)?.rows, saved.rows);
+});
+
 test('A direct Sheets open reads only its head and snapshot, preserving identity across concurrent library loads', async () => {
 	using fixture = new AutoSaveFixture();
 	using initial = fixture.child.createInstance(ArtifactDraftService);
@@ -7456,7 +7472,9 @@ test('Bound artifact tools update the same table and reject stale and unrelated 
 	using reopened = fixture.child.createInstance(ArtifactDraftService);
 	await reopened.forKind('sheet').ready;
 	assert.deepEqual(reopened.forKind('sheet').drafts.get().get(draft.id)?.content, draft.content);
-	const savedSheet = await (await history.list())[1].read();
+	const [savedWorkbook, priorWorkbook] = await history.list();
+	assert.deepEqual(JSON.parse(await savedWorkbook.read()), draft.content);
+	const savedSheet = await priorWorkbook.read();
 	const area = { top: 0, left: 0, bottom: 1, right: 0 };
 	draft.merge(area, 'all');
 	assert.ok(target.lines?.(target.capture().content).some(line => line.includes('A1:A2')));

@@ -5,7 +5,43 @@ import { lookupSheetAddress, resolveSheetLocation, sheetHref } from '../../commo
 import { WorkbookModel } from '../../common/workbookModel.js';
 import { CellFormat } from '../../common/sheetFormats.js';
 import { maxTableCells as maxSheetCells } from '../../../../common/delimitedText.js';
-import { parseSheetRange, type SheetLineChange } from '../../common/sheetCells.js';
+import { parseSheetRange } from '../../common/sheetCells.js';
+
+test('Bound cell batches share the incremental journal and publish once after validation', () => {
+	const rows = Array.from({ length: 4096 }, () => ['1', '2']);
+	const book = new WorkbookModel('edits', 'sheet', rows, undefined, () => { });
+	const before = book.prepareSave()!;
+	before.committed!();
+	const calculation = book.calculation;
+	assert.ok(calculation.workerSafe);
+	const plan = worksheetEdits(book.sheet, [
+		{ type: 'cells', row: 1, column: 1, rows: [['3', '4']] },
+		{ type: 'cells', row: 1, column: 2, rows: [['=A1+2']] },
+	]);
+	assert.deepEqual(rows[0], ['1', '2']);
+	book.applyEdits(plan);
+	assert.equal(book.version.get(), 1);
+	assert.equal(book.calculation, calculation);
+	assert.equal(book.calculation.display(0, 1), '5');
+	assert.equal(book.rows, rows);
+	assert.equal(book.prepareSave()!.snapshot, undefined);
+	assert.throws(() => worksheetEdits(book.sheet, [
+		{ type: 'cells', row: 1, column: 1, rows: [['6']] },
+		{ type: 'cells', row: 1, column: 64, rows: [['wide']] },
+		{ type: 'cells', row: 4097, column: 1, rows: [['tall']] },
+	]), /valid rectangular/);
+	assert.deepEqual(rows[0], ['3', '=A1+2']);
+});
+
+test('Bound structural edits move and remove comments like manual edits', () => {
+	const book = new WorkbookModel('comments', 'sheet', [['a', 'b'], ['c', 'd'], ['e', 'f']], undefined, () => { });
+	const note = { messages: [{ id: 'c1249df2-4be1-4a27-b301-ec0f671ea5ce', body: 'note', createdAt: 123 }] };
+	book.setComments({ B2: note });
+	book.applyEdits(worksheetEdits(book.sheet, [{ type: 'deleteRows', row: 1, count: 1 }]));
+	assert.deepEqual(book.sheet.comments, { B1: note });
+	book.applyEdits(worksheetEdits(book.sheet, [{ type: 'deleteColumns', column: 2, count: 1 }]));
+	assert.deepEqual(Object.keys(book.sheet.comments ?? {}), []);
+});
 
 test('Named ranges survive restore, follow line edits and stay local to their worksheet', () => {
 	const book = new WorkbookModel('ranges', 'sheet', [['']], undefined, () => { });
@@ -280,6 +316,56 @@ test('Links preserve formulas, follow cells and round-trip with frozen panes', (
 	assert.deepEqual(book.content, book.rows);
 });
 
+test('Local history restores dates, formatting and comments without retaining unrelated rows', () => {
+	const rows = Array.from({ length: 4096 }, () => ['=1+1', 'original']);
+	const book = new WorkbookModel('metadata', 'sheet', rows, undefined, () => { });
+	book.setFormats({ A1: CellFormat.Percent, B1: CellFormat.Bold }, undefined, undefined, { A1: { kind: 'text' } });
+	book.prepareSave()!.committed!();
+	const range = parseSheetRange('A1')!;
+	assert.equal(book.calculation.display(0, 0), '=1+1');
+	const date = book.captureCells(range, 0, 'date');
+	book.setDate({ row: 0, column: 0 }, '45000');
+	const redo = book.captureCells(range, 0, 'date');
+	assert.deepEqual(date.values, ['=1+1']);
+	book.restoreCells(date);
+	assert.equal(book.rows, rows);
+	assert.equal(book.sheet.formats.A1, CellFormat.Percent);
+	assert.equal(book.calculation.display(0, 0), '=1+1');
+	book.restoreCells(redo);
+	assert.equal(book.calculation.display(0, 0), '45000');
+	assert.deepEqual(book.sheet.numberFormats?.A1, { kind: 'date' });
+	const styles = book.captureCells(range, 0, 'formats');
+	assert.deepEqual(styles.values, []);
+	book.setFormats({ A1: CellFormat.Bold, B1: CellFormat.Italic }, { A1: { fill: '#abcdef' } });
+	book.restoreCells(styles);
+	assert.deepEqual(book.sheet.formats, { B1: CellFormat.Italic });
+	assert.equal(book.sheet.colors, undefined);
+	const comments = book.captureCells(range, 0, 'comments');
+	const thread = { messages: [{ id: 'c1249df2-4be1-4a27-b301-ec0f671ea5ce', body: 'note', createdAt: 123 }] };
+	const dataVersion = book.dataVersion;
+	book.setComments({ A1: thread, B1: thread });
+	book.restoreCells(comments);
+	assert.equal(book.dataVersion, dataVersion);
+	assert.deepEqual(book.sheet.comments, { B1: thread });
+	assert.equal(book.prepareSave()!.snapshot, undefined);
+});
+
+test('View changes preserve chart data and cell edits preserve the worksheet tabs', () => {
+	const book = new WorkbookModel('refresh', 'sheet', [['1']], undefined, () => { });
+	book.setCell(0, 0, '2');
+	assert.equal(book.structureVersion, 0);
+	const data = book.dataVersion;
+	assert.equal(data, book.version.get());
+	book.setColumnWidth(0, 120);
+	book.setRowHeight(0, 30);
+	book.toggleGridlines();
+	assert.equal(book.dataVersion, data);
+	assert.equal(book.structureVersion, 0);
+	book.addSheet();
+	assert.equal(book.structureVersion, book.version.get());
+	assert.equal(book.dataVersion, book.version.get());
+});
+
 test('Paste history stores only overwritten cells and restores the old extent and formulas', () => {
 	const book = new WorkbookModel('paste', 'sheet', [['2', '=A1*2'], ['4', '=A2*2']], undefined, () => { });
 	const range = { top: 1, left: 1, bottom: 1024, right: 2 };
@@ -401,10 +487,9 @@ test('Incoming addresses and copied self-links follow structural edits, includin
 	assert.equal(book.linkLabel(first.links!.A1), 'Quarter!A3:C5');
 	assert.equal(book.linkLabel(first.links!.B1), 'Quarter!A4');
 	assert.equal(book.linkLabel(copy.links!.A1), copy.name + '!A2:B4');
-	const changes: SheetLineChange[] = [];
-	const next = worksheetEdits(second, [{ type: 'deleteRows', row: 3, count: 2 }], changes);
+	const next = worksheetEdits(second, [{ type: 'deleteRows', row: 3, count: 2 }]);
 	assert.equal(book.linkLabel(first.links!.A1), 'Quarter!A3:C5');
-	book.replaceSheet(next, changes);
+	book.applyEdits(next);
 	assert.equal(book.linkLabel(first.links!.A1), 'Quarter!A3:C3');
 	assert.equal(first.links!.B1, undefined);
 	assert.equal(first.links!.A1, second.links!.A1);

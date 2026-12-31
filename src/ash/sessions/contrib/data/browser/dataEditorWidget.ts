@@ -367,7 +367,7 @@ export class DataEditorWidget extends Disposable {
 			}
 			return store;
 		});
-		const register = draftActionRegistrar(DataEditorWidget);
+		const register = draftActionRegistrar(value => value instanceof DataEditorWidget);
 		registerDataLinkActions(register, cardTarget, sourceOptions);
 		for (const view of ['dashboard', 'source'] as const) {
 			register({

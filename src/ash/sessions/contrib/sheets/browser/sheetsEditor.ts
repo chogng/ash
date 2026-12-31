@@ -7,23 +7,30 @@ import type { IEditorPane, IResourceEditorInput } from '../../../../workbench/co
 import { ArtifactPropertiesViewPane } from '../../artifact/browser/artifactProperties.js';
 import { sheetLinkProperties } from './sheetActions.js';
 import { ArtifactDraftEditor } from '../../artifact/browser/artifactDraftEditor.js';
-import { SheetEditorWidget } from './sheetEditorWidget.js';
+import type { SheetEditorWidget } from './sheetEditorWidget.js';
 import { ISheetWorkerStartup } from './sheetWorkerClient.js';
 import { workbookVersions } from './sheetDraft.js';
 
 export class SheetsEditor extends ArtifactDraftEditor<SheetEditorWidget> {
+	private static widgetType: typeof SheetEditorWidget | undefined;
+
+	static isWidget(value: unknown): value is SheetEditorWidget {
+		return !!SheetsEditor.widgetType && value instanceof SheetsEditor.widgetType;
+	}
+
 	protected override readonly versions = workbookVersions;
 	private readonly worker = this.instantiation.get(ISheetWorkerStartup);
 
 	override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
 		this.worker.prepare();
-		await loadSheetRuntime();
+		const [{ SheetEditorWidget }] = await Promise.all([import('./sheetEditorWidget.js'), loadSheetRuntime()]);
 		if (signal.aborted) return;
+		SheetsEditor.widgetType = SheetEditorWidget;
 		return super.setInput(input, signal);
 	}
 
 	protected override createWidget(document: Document, title: string, source: SheetEditorWidget['source']): SheetEditorWidget {
-		return this.instantiation.createInstance(SheetEditorWidget, document, title, source, this.artifactEditorToolbar, () => this.showVersions(source));
+		return this.instantiation.createInstance(SheetsEditor.widgetType!, document, title, source, this.artifactEditorToolbar, () => this.showVersions(source));
 	}
 }
 

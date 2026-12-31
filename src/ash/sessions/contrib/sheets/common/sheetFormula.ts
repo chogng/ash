@@ -98,7 +98,7 @@ export class SheetCalculation {
 	constructor(private rows: readonly (readonly string[])[], private formats?: Worksheet['numberFormats'],
 		private readonly readInput?: ReadInput, private readonly names?: Worksheet['namedRanges'], private readonly merges?: Worksheet['merges'], readonly locale?: string) { }
 
-	/** Dropdown, date and agent edits may supply a new row buffer for the same grid. */
+	/** A worksheet replacement may supply a new row buffer for the same grid. */
 	updateRows(rows: Worksheet['rows']): void {
 		if (rows === this.rows) return;
 		const changes: CellAddress[] = [];
@@ -202,9 +202,14 @@ export class SheetCalculation {
 			}
 			if (shared.offsets && shared.offsets.size > maxTemplateEdits) this.shared = undefined;
 		} else this.shared = undefined;
-		if (!this.indexed) return;
+		if (!this.indexed || !changes.length) return;
 		this.published = undefined;
-		if (!changes.length) return;
+		// A literal sheet has no dependents. Inspect only the changed inputs,
+		// including cells whose text format was just removed.
+		if (this.openingCount === 0 && !this.inputChanges && !this.hasFormula(changes)) {
+			if (this.local) this.applyLocal(changes, prepared);
+			return;
+		}
 		const ordered = this.updateWorkerInputs(changes, prepared);
 		if (this.local) {
 			// A worker will receive the same edits. Drop a transient foreground
@@ -213,6 +218,13 @@ export class SheetCalculation {
 			else this.applyLocal(changes, ordered);
 		}
 		this.inputChanges?.fire({ changes, ordered });
+	}
+
+	private hasFormula(changes: InputChanges): boolean {
+		for (const at of changes) {
+			if (this.rows[at.row]?.[at.column]?.startsWith('=') && this.formats?.[cellName(at)]?.kind !== 'text') return true;
+		}
+		return false;
 	}
 
 	private applyLocal(changes: InputChanges, ordered?: OrderedColumns): void {

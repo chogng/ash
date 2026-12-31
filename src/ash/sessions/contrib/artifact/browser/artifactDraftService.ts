@@ -62,24 +62,39 @@ export function versionRows(rows: readonly (readonly string[])[]): string[] {
 	return rows.map(row => row.map(cell => JSON.stringify(cell)).join('  |  '));
 }
 
-export async function resolveDraftForEdit<K extends DraftKind>(store: IArtifactDraftService, kind: K, context: ArtifactEditContext) {
+export async function resolveDraftForEdit<K extends DraftKind>(
+	store: IArtifactDraftService, kind: K, context: ArtifactEditContext,
+	read: (book: ArtifactDraftModels[K]) => { content: unknown; version: string; },
+) {
 	const catalog = store.forKind(kind);
 	const draft = await catalog.resolve(context.resource);
 	if (!draft || draft.kind !== kind) throw artifactUnavailable();
 	const book = draft as ArtifactDraftModels[K];
 	const check = draftRevisionCheck(catalog, book, revisionConflict, context.signal);
+	const capture = () => {
+		const { content, version } = read(book);
+		const snapshot = { content: JSON.stringify(content), version };
+		// Agent tools see only the active worksheet. History must keep the
+		// full workbook, but plain tables already have the same encoding.
+		const archive = () => {
+			const full = book.content;
+			return full === content ? snapshot.content : JSON.stringify(full);
+		};
+		return { snapshot, archive };
+	};
+	const before = capture();
 	return {
-		book, check,
-		async save<T>(apply: () => void, snapshot: () => T): Promise<T> {
+		book, check, snapshot: before.snapshot,
+		async save(apply: () => void) {
 			check();
-			await context.recordBefore(JSON.stringify(book.content));
+			await context.recordBefore(before.archive());
 			check();
 			apply();
-			const saved = snapshot();
-			const archived = JSON.stringify(book.content);
+			const saved = capture();
+			const archived = saved.archive();
 			await store.save(book);
 			await context.recordSaved(archived);
-			return saved;
+			return saved.snapshot;
 		},
 	};
 }
@@ -275,7 +290,8 @@ class DraftStore extends Disposable {
 	public resource(draft: ArtifactDraft): URI { return this.home.joinPathSegment(`${draft.id}.json`); }
 
 	public async create(content?: ArtifactDraft['content'], title?: string): Promise<ArtifactDraft> {
-		await this.ready;
+		// A new UUID needs no catalog scan. A concurrent restore merges its
+		// staged drafts with the live catalog, preserving newly created models.
 		const draft = draftCodec(this.kind).create(generateUuid(), content, undefined, this.queueSave, title, Date.now());
 		if (draft.isBlank) {
 			const canDiscard = () => draft.isBlank && !this.pending.has(draft) && !this.writing.has(draft);

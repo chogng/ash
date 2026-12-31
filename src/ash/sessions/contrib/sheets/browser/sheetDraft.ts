@@ -3,7 +3,7 @@ import { h } from '../../../../base/browser/dom.js';
 import { draftShareSource, registerStoredDraft } from '../../artifact/browser/artifactDraftCatalog.js';
 import { sharePage } from '../../share/browser/sharePage.js';
 import { chartData } from '../common/sheetCharts.js';
-import { SheetMerges, cellName, rangeLabel, type SheetLineChange } from '../common/sheetCells.js';
+import { SheetMerges, cellName, rangeLabel } from '../common/sheetCells.js';
 import { WorkbookModel } from '../common/workbookModel.js';
 import { resolveSheetLocation, sheetLocationLabel, validCellLink } from '../common/sheetLinks.js';
 import { CellFormat } from '../common/sheetFormats.js';
@@ -47,18 +47,17 @@ export const sheetDraft = registerStoredDraft('sheet', {
 		return rows.map(row => [...row]);
 	},
 	async withContent(accessor, context, run) {
-		const { book, check, save } = await resolveDraftForEdit(accessor.get(IArtifactDraftService), 'sheet', context);
-		const snapshot = () => ({ content: JSON.stringify(book.rows), version: JSON.stringify([book.activeSheet, book.sheet.name, book.version.get()]) });
+		const { book, check, save, snapshot } = await resolveDraftForEdit(accessor.get(IArtifactDraftService), 'sheet', context,
+			book => ({ content: book.rows, version: JSON.stringify([book.activeSheet, book.sheet.name, book.version.get()]) }));
 		return run({
-			...snapshot(), format: 'sheet-rows-json',
+			...snapshot, format: 'sheet-rows-json',
 			readOnly: book.sheet.protected,
 			commit: async edit => {
 				check();
 				if (edit.type !== 'editBoundSheet') throw mismatchedEdit();
 				if (book.sheet.protected) throw new Error(localize({ bundle: 'ash.artifacts', key: 'sheetReadOnly' }, 'This sheet is protected. Unprotect it to edit cells.'));
-				const changes: SheetLineChange[] = [];
-				const sheet = worksheetEdits(book.sheet, edit.edits, changes);
-				return save(() => book.replaceSheet(sheet, changes), snapshot);
+				const plan = worksheetEdits(book.sheet, edit.edits);
+				return save(() => book.applyEdits(plan));
 			},
 		});
 	},

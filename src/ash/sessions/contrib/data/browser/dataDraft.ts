@@ -34,10 +34,10 @@ export const dataDraft = registerStoredDraft('data', {
 	},
 	async withContent(accessor, context, run) {
 		const instantiation = accessor.get(IInstantiationService);
-		const { book, check, save } = await resolveDraftForEdit(accessor.get(IArtifactDraftService), 'data', context);
-		const snapshot = () => ({ content: JSON.stringify(book.content), version: String(book.version.get()) });
+		const { book, check, save, snapshot } = await resolveDraftForEdit(accessor.get(IArtifactDraftService), 'data', context,
+			book => ({ content: book.content, version: String(book.version.get()) }));
 		return run({
-			...snapshot(), format: 'data-dashboard-json',
+			...snapshot, format: 'data-dashboard-json',
 			page: offset => { check(); return dataPage(book, offset); },
 			commit: async edit => {
 				check();
@@ -46,7 +46,7 @@ export const dataDraft = registerStoredDraft('data', {
 					? await refreshData(book, instantiation.get(IFileService), instantiation.get(IDialogService), true, context.signal)
 					: dataEdits(book, edit.edits);
 				if (!next) throw new Error('Data refresh cancelled.');
-				return save(() => book.restore(next), snapshot);
+				return save(() => book.restore(next));
 			},
 		});
 	},

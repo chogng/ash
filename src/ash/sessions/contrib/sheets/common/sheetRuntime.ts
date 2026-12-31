@@ -3,7 +3,6 @@ import { calculationSignatures } from './sheetFunctionRuntime.js';
 import { currencyLayout } from './sheetCurrency.js';
 import type { SheetMetadata } from './sheetPacket.js';
 
-const signatures = calculationSignatures();
 let validator: Worksheet | undefined;
 
 function configureWorksheet(core: Worksheet, { names, merges, locale }: SheetMetadata): Worksheet {
@@ -14,17 +13,17 @@ function configureWorksheet(core: Worksheet, { names, merges, locale }: SheetMet
 }
 
 export function workerWorksheet(Core: typeof Worksheet, metadata: SheetMetadata): Worksheet {
-	return configureWorksheet(new Core(signatures), metadata);
+	return configureWorksheet(new Core(calculationSignatures()), metadata);
 }
 
 export function localWorksheet(metadata: SheetMetadata, input?: (row: number, column: number, n: number) => number): Worksheet {
-	return configureWorksheet(Worksheet.onDemand(signatures, input), metadata);
+	return configureWorksheet(Worksheet.onDemand(calculationSignatures(), input), metadata);
 }
 
 /** Validate imported expressions without executing any worksheet functions. */
 export function supportsFormula(expression: string, names?: SheetMetadata['names']): boolean {
 	if (!names?.length) {
-		validator ??= new Worksheet(signatures);
+		validator ??= new Worksheet(calculationSignatures());
 		return validator.supports(expression);
 	}
 	using core = localWorksheet({ names, merges: undefined });

@@ -33,6 +33,30 @@ function idleWindow() {
 	};
 }
 
+test('Literal edits skip worker snapshots until a real formula appears', () => {
+	const idle = idleWindow();
+	const sheet = createWorksheet(Array.from({ length: 10000 }, () => ['1', '2']));
+	const calculation = SheetCalculation.forSheet(sheet);
+	let attempts = 0;
+	using scheduler = new SheetCalculationScheduler(idle.window, { sheet, calculation }, {
+		onWillReleaseWorkers: Event.None, prepare() { }, take() { attempts++; throw new Error('worker unavailable'); },
+	});
+	scheduler.schedule();
+	sheet.rows[0][0] = '3';
+	calculation.invalidate([{ row: 0, column: 0 }]);
+	scheduler.schedule();
+	calculation.updateFormats({ B1: { kind: 'text' } });
+	sheet.rows[0][1] = '=A1';
+	calculation.invalidate([{ row: 0, column: 1 }]);
+	scheduler.schedule();
+	assert.equal(attempts, 0);
+	assert.equal(idle.count, 0);
+	calculation.updateFormats(undefined);
+	scheduler.schedule();
+	assert.equal(attempts, 1);
+	assert.equal(calculation.display(0, 1), '3');
+});
+
 test('Idle calculation coalesces edits, yields to input and skips formulas already read by the grid', () => {
 	const idle = idleWindow();
 	const rows = [['1', '=A1+1'], ['2', '=A2+1'], ['3', '=A3+1']];

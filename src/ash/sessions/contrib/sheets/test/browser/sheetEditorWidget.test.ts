@@ -62,6 +62,27 @@ suite('Sheet editor', () => {
 		await expect(toolbar.locator('[data-action-id^="data."], [data-action-id^="submenu.data."]')).toHaveCount(0);
 	});
 
+	test('Print preview mounts on first use and returns focus to the selected cell', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'artifacts&artifactExamples');
+		await page.locator('.ash-sessions-navigation').getByRole('button', { name: 'Your library', exact: true }).click();
+		await page.locator('.ash-artifacts-card.sheet').filter({ hasText: 'Sheets example' }).click();
+		const sheet = page.locator('.ash-sheets-editor:visible');
+		const cell = sheet.getByRole('textbox', { name: 'Cell C2', exact: true });
+		await cell.click();
+		await expect(sheet.locator('.ash-sheet-print-preview')).toHaveCount(0);
+		const menu = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Artifact menu' });
+		for (let i = 0; i < 2; i++) {
+			await menu.click();
+			await page.getByRole('menuitem', { name: 'Print preview', exact: true }).click();
+			const preview = sheet.getByRole('region', { name: 'Print preview' });
+			await expect(preview).toBeFocused();
+			await expect(sheet.locator('.ash-sheet-print-preview')).toHaveCount(1);
+			await preview.press('Escape');
+			await expect(cell).toBeFocused();
+		}
+	});
+
 	test('Sheet commands focus the current formula bar and preserve the cell while browsing functions', async () => {
 		const { page } = browserTests;
 		await openSessionsPage(page, 'artifacts&artifactExamples');

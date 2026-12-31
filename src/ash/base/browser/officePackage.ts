@@ -111,5 +111,9 @@ async function parseOfficePackage(files: Map<string, Uint8Array>, owner: Documen
 	if (parts) await Promise.all([load(main.target), load(relationshipsPath(main.target))]);
 	const rels = relationships(main.target);
 	const document = parse(main.target);
-	return { files, main: main.target, document, rels, parse, relationships };
+	async function readPart(path: string, cache = true): Promise<XMLDocument> {
+		if (!files.has(path)) await load(path);
+		return parse(path, cache);
+	}
+	return { files, main: main.target, document, rels, parse, readPart, relationships };
 }

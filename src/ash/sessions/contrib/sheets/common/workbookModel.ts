@@ -7,9 +7,9 @@ import { observableValue, type IObservable } from '../../../../base/common/obser
 import type { ConditionalFormat } from './sheetConditions.js';
 import type { SheetChart } from './sheetCharts.js';
 import { LRUCachedFunction } from '../../../../base/common/cache.js';
-import { type NumberSettings, isColor, SheetNumbers } from './sheetFormats.js';
+import { CellFormat, type NumberSettings, isColor, SheetNumbers } from './sheetFormats.js';
 import { SheetMerges, subtractRange, validSheetRange, type MergeMode, type SheetRange, fitsSheet, parseAddress, cellName, rangeLabel, type CellAddress, isNumeric, growTable, setTableCells, type InputChanges, type SheetLineChange } from './sheetCells.js';
-import { asWorkbook, deletionProblem, canInsertLine, cellProtected, isProtected, columnWidth, createWorksheet, deleteLines, insertLine, rowHeight, validNamedRanges, type NamedRange, type WorkbookContent, type Workbook, type Worksheet } from './worksheet.js';
+import { asWorkbook, deletionProblem, canInsertLine, cellProtected, isProtected, columnWidth, createWorksheet, deleteLines, insertLine, rowHeight, validNamedRanges, type NamedRange, type WorkbookContent, type Workbook, type WorksheetEdits, type Worksheet } from './worksheet.js';
 import { validCellLink, adjustSheetLinks, remapCopiedSheet, resolveSheetLocation, saveSheetLocation, sheetLocationLabel } from './sheetLinks.js';
 import { replaceFormulaNames, SheetCalculation, type OrderedColumns } from './sheetFormula.js';
 import { isResult, updateDynamic } from './dynamicSheet.js';
@@ -18,9 +18,11 @@ import { SheetBlock, SheetTsv } from './sheetFill.js';
 
 const defaults = Intl.DateTimeFormat().resolvedOptions();
 
-/** A paste only replaces cells in one rectangle and may extend its sheet.
- * Keep immutable strings, never live row arrays, for undo and redo. */
+/** Undo retains the edited rectangle, its original extent and only the
+ * relevant metadata. No snapshot holds live row arrays or style maps. */
 export interface SheetCellSnapshot {
+	readonly kind: 'values' | 'formats' | 'comments' | 'date';
+	readonly metadata?: string;
 	readonly sheet: number;
 	readonly active: number;
 	readonly range: SheetRange;
@@ -28,6 +30,20 @@ export interface SheetCellSnapshot {
 	readonly width: number;
 	readonly values: readonly string[];
 	readonly length: number;
+}
+
+function copyRange<T>(range: SheetRange, source?: Record<string, T>, target?: Record<string, T>): Record<string, T> | undefined {
+	if (!source && !target) return;
+	const result = { ...target };
+	for (let row = range.top; row <= range.bottom; row++) {
+		for (let column = range.left; column <= range.right; column++) {
+			const key = cellName({ row, column });
+			const value = source?.[key];
+			if (value !== undefined) result[key] = value;
+			else delete result[key];
+		}
+	}
+	return Object.keys(result).length ? result : undefined;
 }
 
 export class WorkbookModel {
@@ -50,6 +66,13 @@ export class WorkbookModel {
 		this.titleValue = observableValue(this, title);
 		this.title = this.titleValue;
 	}
+
+	// Consumers may skip intermediate versions. Keep the revision of the last
+	// change affecting each projection instead of inspecting just the last edit.
+	private structureRevision = 0;
+	private dataRevision = 0;
+	get structureVersion(): number { return this.structureRevision; }
+	get dataVersion(): number { return this.dataRevision; }
 
 	private book: Workbook;
 	private journal?: WorkbookJournal;
@@ -134,6 +157,19 @@ export class WorkbookModel {
 		this.changed('commit');
 	}
 
+	public applyEdits(plan: WorksheetEdits): void {
+		if ('sheet' in plan) return this.replaceSheet(plan.sheet, plan.changes);
+		if (this.sheet.protected) return;
+		if (plan.blocks.length === 1) {
+			const [block] = plan.blocks;
+			return this.setCells(block.row - 1, block.column - 1, block.rows);
+		}
+		const height = this.cells.length, width = this.columnCount;
+		const changes: CellAddress[] = [];
+		for (const block of plan.blocks) setTableCells(this.cells, block.row - 1, block.column - 1, block.rows, changes);
+		if (changes.length || height !== this.cells.length || width !== this.columnCount) this.cellsChanged(changes);
+	}
+
 	public replaceSheet(sheet: Worksheet, changes: readonly SheetLineChange[] = []): void {
 		if (this.sheet.protected) return;
 		const calculation = this.calculations.get(this.sheet);
@@ -144,6 +180,8 @@ export class WorkbookModel {
 		} else this.calculations.delete(this.sheet);
 		this.journal = undefined;
 		this.sheet.rows = sheet.rows;
+		if (sheet.comments && Object.keys(sheet.comments).length) this.sheet.comments = sheet.comments;
+		else delete this.sheet.comments;
 		if (sheet.protectedRanges?.length) this.sheet.protectedRanges = sheet.protectedRanges;
 		else delete this.sheet.protectedRanges;
 		if (sheet.links) {
@@ -193,9 +231,11 @@ export class WorkbookModel {
 
 	public setColumnWidth(index: number, width: number): void {
 		if (this.sheet.protected) return;
-		if (width === columnWidth.default) delete this.sheet.widths[index];
-		else this.sheet.widths[index] = width;
-		this.changed();
+		const widths = { ...this.sheet.widths };
+		if (width === columnWidth.default) delete widths[index];
+		else widths[index] = width;
+		this.sheet.widths = widths;
+		this.changed(undefined, 'view');
 	}
 
 	public setRowHeight(index: number, height: number | undefined): void {
@@ -207,7 +247,7 @@ export class WorkbookModel {
 		else heights[index] = height;
 		if (Object.keys(heights).length) this.sheet.heights = heights;
 		else delete this.sheet.heights;
-		this.changed();
+		this.changed(undefined, 'view');
 	}
 
 	/** Removing a name leaves its formulas pointing at the same cells. */
@@ -237,28 +277,28 @@ export class WorkbookModel {
 		if (this.sheet.protected) return;
 		if (charts.length) this.sheet.charts = charts;
 		else delete this.sheet.charts;
-		this.changed();
+		this.changed(undefined, 'cells');
 	}
 
 	public setConditionalFormats(rules: readonly ConditionalFormat[]): void {
 		if (this.sheet.protected) return;
 		if (rules.length) this.sheet.conditionalFormats = rules;
 		else delete this.sheet.conditionalFormats;
-		this.changed();
+		this.changed(undefined, 'cells');
 	}
 
 	public toggleGridlines(): void {
 		if (this.sheet.protected) return;
 		if (this.sheet.gridlines === false) delete this.sheet.gridlines;
 		else this.sheet.gridlines = false;
-		this.changed();
+		this.changed(undefined, 'view');
 	}
 
 	public setComments(comments: Worksheet['comments']): void {
 		if (this.sheet.protected) return;
 		if (comments && Object.keys(comments).length) this.sheet.comments = comments;
 		else delete this.sheet.comments;
-		this.changed();
+		this.changed(undefined, 'view');
 	}
 
 	public setFormats(formats: Worksheet['formats'], colors = this.sheet.colors, borders = this.sheet.borderStyles, numbers = this.sheet.numberFormats): void {
@@ -272,7 +312,7 @@ export class WorkbookModel {
 		else delete this.sheet.borderStyles;
 		const inputsChanged = this.calculations.get(this.sheet)?.updateFormats(this.sheet.numberFormats);
 		if (this.sheet.dynamic && inputsChanged !== false) updateDynamic(this.sheet);
-		this.changed();
+		this.changed(undefined, 'cells');
 	}
 
 	public selectSheet(index: number): void {
@@ -359,7 +399,7 @@ export class WorkbookModel {
 		if (this.sheet.protected || ![rows, columns].every(n => Number.isInteger(n) && n >= 0 && n < maxSheetCells)) return;
 		if (rows || columns) this.sheet.frozen = { rows, columns };
 		else delete this.sheet.frozen;
-		this.changed();
+		this.changed(undefined, 'view');
 	}
 
 	public linkLabel(href: string): string {
@@ -448,13 +488,32 @@ export class WorkbookModel {
 		this.cellsChanged([{ row, column }]);
 	}
 
-	captureCells(range: SheetRange, sheet = this.activeSheet): SheetCellSnapshot {
-		const { rows } = this.sheets[sheet];
+	public setDate(at: CellAddress, value: string): void {
+		const sheet = this.sheet;
+		if (cellProtected(sheet, at) || !fitsSheet(sheet, at.row, at.column)) return;
+		const key = cellName(at);
+		const changes: CellAddress[] = [];
+		setTableCells(sheet.rows, at.row, at.column, [[value]], changes);
+		sheet.formats = { ...sheet.formats };
+		sheet.formats[key] &= ~CellFormat.Percent;
+		if (!sheet.formats[key]) delete sheet.formats[key];
+		sheet.numberFormats = { ...sheet.numberFormats, [key]: { kind: 'date' } };
+		this.calculations.get(sheet)?.updateFormats(sheet.numberFormats);
+		this.cellsChanged(changes);
+	}
+
+	captureCells(range: SheetRange, sheet = this.activeSheet, kind: SheetCellSnapshot['kind'] = 'values'): SheetCellSnapshot {
+		const { rows, formats, colors, numberFormats, borderStyles, comments } = this.sheets[sheet];
+		const metadata = kind === 'values' ? undefined : JSON.stringify(kind === 'comments' ? { comments: copyRange(range, comments) } : {
+			formats: copyRange(range, formats), colors: copyRange(range, colors),
+			numberFormats: copyRange(range, numberFormats), borderStyles: copyRange(range, borderStyles),
+		});
 		const height = rows.length, width = rows[0].length;
-		const bottom = Math.min(height, range.bottom + 1), right = Math.min(width, range.right + 1);
+		const bottom = kind === 'values' || kind === 'date' ? Math.min(height, range.bottom + 1) : 0;
+		const right = Math.min(width, range.right + 1);
 		const values = new Array<string>(Math.max(0, bottom - range.top) * Math.max(0, right - range.left));
 		// Include the retained references in the editor's history budget.
-		let length = 8 * values.length;
+		let length = 8 * values.length + (metadata?.length ?? 0);
 		for (let r = range.top, i = 0; r < bottom; r++) {
 			const line = rows[r];
 			for (let c = range.left; c < right; c++) {
@@ -463,12 +522,34 @@ export class WorkbookModel {
 				values[i++] = value;
 			}
 		}
-		return { sheet, active: this.activeSheet, range: { ...range }, height, width, values, length };
+		return { kind, metadata, sheet, active: this.activeSheet, range: { ...range }, height, width, values, length };
 	}
 
 	restoreCells(snapshot: SheetCellSnapshot): void {
 		const { range, height, width, values } = snapshot;
 		const sheet = this.sheets[snapshot.sheet];
+		const scope = this.activeSheet !== snapshot.active ? 'workbook' : snapshot.kind === 'comments' ? 'view' : 'cells';
+		if (snapshot.metadata) {
+			const previous: Partial<Worksheet> = JSON.parse(snapshot.metadata);
+			if (snapshot.kind === 'comments') {
+				sheet.comments = copyRange(range, previous.comments, sheet.comments);
+				if (!sheet.comments) delete sheet.comments;
+			} else {
+				sheet.formats = copyRange(range, previous.formats, sheet.formats) ?? {};
+				sheet.colors = copyRange(range, previous.colors, sheet.colors);
+				sheet.borderStyles = copyRange(range, previous.borderStyles, sheet.borderStyles);
+				sheet.numberFormats = copyRange(range, previous.numberFormats, sheet.numberFormats);
+				if (!sheet.colors) delete sheet.colors;
+				if (!sheet.borderStyles) delete sheet.borderStyles;
+				if (!sheet.numberFormats) delete sheet.numberFormats;
+				this.calculations.get(sheet)?.updateFormats(sheet.numberFormats);
+			}
+			if (snapshot.kind !== 'date') {
+				this.book.activeSheet = snapshot.active;
+				this.changed('commit', scope);
+				return;
+			}
+		}
 		const rows = sheet.rows;
 		const area = (range.bottom - range.top + 1) * (range.right - range.left + 1);
 		const edits: CellAddress[] | undefined = area <= maxJournalEdits && height === rows.length && width === rows[0].length ? [] : undefined;
@@ -489,7 +570,7 @@ export class WorkbookModel {
 		if (edits) this.calculations.get(sheet)?.invalidate(edits);
 		else this.calculations.delete(sheet);
 		this.book.activeSheet = snapshot.active;
-		this.changed('commit');
+		this.changed('commit', scope);
 	}
 
 	/** Applies a rectangular clipboard block as one model change and save request. */
@@ -556,7 +637,7 @@ export class WorkbookModel {
 		this.recordEdits(changes);
 		this.calculations.get(this.sheet)?.invalidate(changes);
 		// A transient calculation error (e.g. a zero divisor) must not remove the other sliders.
-		this.changed();
+		this.changed(undefined, 'cells');
 	}
 
 	public resetDynamic(): void {
@@ -570,7 +651,7 @@ export class WorkbookModel {
 		}
 		this.recordEdits(changes);
 		this.calculations.get(this.sheet)?.invalidate(changes);
-		this.changed();
+		this.changed(undefined, 'cells');
 	}
 
 	private clearBlankLinks(changes: InputChanges): void {
@@ -592,11 +673,14 @@ export class WorkbookModel {
 		if (changes) (prepared ? this.calculation : this.calculations.get(this.sheet))?.invalidate(changes, prepared);
 		else this.calculations.delete(this.sheet);
 		if (this.sheet.dynamic) updateDynamic(this.sheet);
-		this.changed(reason);
+		this.changed(reason, changes ? 'cells' : 'workbook');
 	}
 
-	private changed(reason?: 'commit'): void {
-		this.versionValue.set(this.versionValue.get() + 1, undefined);
+	private changed(reason?: 'commit', scope: 'workbook' | 'cells' | 'view' = 'workbook'): void {
+		const version = this.versionValue.get() + 1;
+		if (scope === 'workbook') this.structureRevision = version;
+		if (scope !== 'view') this.dataRevision = version;
+		this.versionValue.set(version, undefined);
 		this.onChange(this, reason);
 	}
 }

@@ -12,12 +12,11 @@ import { registerArtifactDraftEditor } from '../../artifact/browser/artifactDraf
 import { registerArtifactProperties } from '../../artifact/browser/artifactProperties.js';
 import { openArtifactCommands } from '../../artifact/common/artifactWorkspace.js';
 import { formatItems, registerSheetActions } from './sheetActions.js';
-import { SheetEditorWidget } from './sheetEditorWidget.js';
 import { SheetPropertiesViewPane, SheetsEditor } from './sheetsEditor.js';
 import { ISheetWorkerStartup, SheetWorkerStartup } from './sheetWorkerClient.js';
 
 registerSingleton(ISheetWorkerStartup, SheetWorkerStartup, InstantiationType.Delayed);
-registerSheetActions(draftActionRegistrar(SheetEditorWidget));
+registerSheetActions(draftActionRegistrar(SheetsEditor.isWidget));
 registerWorkbenchContribution('sessions.sheets.toolbar', WorkbenchPhase.BlockRestore, accessor => {
 	const views = accessor.get(IActionViewItemService);
 	const store = new DisposableStore();
@@ -31,7 +30,7 @@ registerWorkbenchContribution('sessions.sheets.toolbar', WorkbenchPhase.BlockRes
 	for (const { name, submenu } of formatItems) {
 		store.add(views.register(Menus.ArtifactFloatingToolbar, submenu, (_action, options) => {
 			const editor = options.actionContext;
-			return editor instanceof SheetEditorWidget ? editor.toolbar.createMenuItem(name, options) : undefined;
+			return SheetsEditor.isWidget(editor) ? editor.toolbar.createMenuItem(name, options) : undefined;
 		}));
 	}
 	return store;

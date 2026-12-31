@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { SheetCalculation, supportsFormula, translateFormula } from '../../common/sheetFormula.js';
-import { canCalculate } from '../../common/sheetFunctionRuntime.js';
+import { canCalculate, functionParameters } from '../../common/sheetFunctionRuntime.js';
 import { functionGroups, suggestFunctions } from '../../common/sheetFunctions.js';
 import { createWorksheet } from '../../common/worksheet.js';
 import { parseSheetRange } from '../../common/sheetCells.js';
@@ -13,6 +13,7 @@ const entries = functionGroups.flatMap(group => group.items);
 test('The Functions menu has one described, searchable entry per function in browse order', () => {
 	assert.deepEqual(functionGroups.map(group => group.items.length), [85, 151, 30, 35, 38, 27, 49]);
 	assert.equal(new Set(entries.map(item => item.name)).size, 415);
+	assert.deepEqual(Object.keys(functionParameters), entries.map(item => item.name));
 	assert.equal(entries.filter(item => item.priority !== undefined).length, 170);
 	assert.deepEqual(entries.slice(0, 6).map(item => item.name), ['SUM', 'SUMIF', 'ROUND', 'SUMIFS', 'ABS', 'CEILING']);
 	assert.equal(entries[5].signature, 'CEILING(number, [step])');

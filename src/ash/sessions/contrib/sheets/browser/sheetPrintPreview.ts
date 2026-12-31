@@ -16,10 +16,7 @@ import type { WorkbookModel } from '../common/workbookModel.js';
 import { columnWidth, rowHeight } from '../common/worksheet.js';
 import { styleSheetCell } from './sheetCellStyle.js';
 import { plotChart } from './sheetChartPlot.js';
-import { chartErrors, chartLabels } from './sheetLabels.js';
-
-export const printPreviewLabel = localize({ bundle: 'ash.artifacts', key: 'sheetPrintPreview' }, 'Print preview');
-export const closePrintPreviewLabel = localize({ bundle: 'ash.artifacts', key: 'sheetClosePrintPreview' }, 'Close print preview');
+import { chartErrors, chartLabels, closePrintPreviewLabel, printPreviewLabel } from './sheetLabels.js';
 
 interface SheetPrintSource {
 	readonly book: WorkbookModel;

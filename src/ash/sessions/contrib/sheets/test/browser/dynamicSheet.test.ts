@@ -35,10 +35,10 @@ test('Dynamic sheets keep local named inputs and freeze outside names, including
 	assert.deepEqual(copy.rows[0], ['2', '3', '=SUM(价格)', '13']);
 	assert.deepEqual(copy.dynamic?.inputs, { A1: '2', B1: '3' });
 	const book = new WorkbookModel('book', 'sheet', { sheets: [copy], activeSheet: 0 }, undefined, () => { });
-	book.replaceSheet(worksheetEdits(copy, [{ type: 'deleteColumns', column: 1, count: 1 }]));
+	book.applyEdits(worksheetEdits(copy, [{ type: 'deleteColumns', column: 1, count: 1 }]));
 	assert.deepEqual(copy.namedRanges, [{ name: '价格', range: parseSheetRange('A1') }]);
 	assert.deepEqual(copy.dynamic?.inputs, { A1: '3' });
-	book.replaceSheet(worksheetEdits(copy, [{ type: 'deleteColumns', column: 1, count: 1 }]));
+	book.applyEdits(worksheetEdits(copy, [{ type: 'deleteColumns', column: 1, count: 1 }]));
 	assert.equal(copy.namedRanges, undefined);
 	assert.deepEqual(copy.dynamic?.inputs, {});
 });
@@ -47,7 +47,7 @@ test('Agent edits to an empty dynamic sheet discover direct, nested and range in
 	const book = new WorkbookModel('book', 'sheet', [['']], undefined, () => { });
 	book.appendWorksheet(dynamicSnapshot(book.sheet, parseSheetRange('A1')!, { row: 0, column: 0 }, 'Sheet1'));
 	assert.equal(book.sheet.name, 'Sheet1 (2)');
-	book.replaceSheet(worksheetEdits(book.sheet, [{
+	book.applyEdits(worksheetEdits(book.sheet, [{
 		type: 'cells', row: 1, column: 1, rows: [
 			['Net', '=B2*B3', '', ''], ['Total', '=SUM(C2:D2)', '10', '5'], ['Rate', '0.5', '', ''],
 		]
@@ -62,7 +62,7 @@ test('Agent edits to an empty dynamic sheet discover direct, nested and range in
 	book.toggleProtection(book.sheet);
 	book.resetDynamic();
 	assert.equal(book.rows[1][2], '10');
-	book.replaceSheet(worksheetEdits(book.sheet, [{ type: 'deleteRows', row: 1, count: 1 }]));
+	book.applyEdits(worksheetEdits(book.sheet, [{ type: 'deleteRows', row: 1, count: 1 }]));
 	assert.deepEqual(book.sheet.dynamic, { result: 'B1', inputs: { C1: '10', D1: '5' } });
 	const saved = JSON.parse(JSON.stringify(book.content));
 	saved.sheets[1].dynamic.inputs.Z999 = '1';

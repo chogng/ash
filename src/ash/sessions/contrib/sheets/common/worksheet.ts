@@ -2,7 +2,7 @@ import { LengthEdit } from '../../../../editor/common/core/edits/lengthEdit.js';
 import { OffsetRange } from '../../../../editor/common/core/ranges/offsetRange.js';
 import { isCellFormat, isCellColors, validBorders, isColor, type CellColors, type CellBorders, validNumberFormat, validNumberSettings, type CellNumberFormat } from './sheetFormats.js';
 import { isUUID } from '../../../../base/common/uuid.js';
-import { cellName, cellRange, fitsSheet, parseAddress, shiftSheetRange, isMultiCell, intersects, validMerges, validSheetRange, type SheetRange, formulaReference, isNumeric, type CellAddress, setTableCells, type SheetLineChange } from './sheetCells.js';
+import { cellName, cellRange, parseAddress, shiftSheetRange, isMultiCell, intersects, validMerges, validSheetRange, type SheetRange, formulaReference, isNumeric, type CellAddress, setTableCells, type SheetLineChange } from './sheetCells.js';
 import { readableCellLink } from './sheetLinks.js';
 import { isCommentThread, type ResourceCommentThread } from '../../../../platform/comments/common/comments.js';
 import { isRecord } from '../../../../base/common/types.js';
@@ -302,34 +302,40 @@ function shiftCellReferences(sheet: Worksheet, change: SheetLineChange): SheetLi
 	return change;
 }
 
-export function worksheetEdits(source: Worksheet, edits: readonly ArtifactSheetEdit[], changes?: SheetLineChange[]): Worksheet {
-	const sheet = structuredClone(source);
-	const rows = sheet.rows;
+type CellBlock = Extract<ArtifactSheetEdit, { type: 'cells'; }>;
+export type WorksheetEdits = { blocks: readonly CellBlock[]; } | { sheet: Worksheet; changes: SheetLineChange[]; };
+
+/** Validate before the asynchronous history checkpoint. Only structural edits
+ * need a private copy, since they move subsequent coordinates and protection. */
+export function worksheetEdits(source: Worksheet, edits: readonly ArtifactSheetEdit[]): WorksheetEdits {
+	const structural = edits.some(edit => edit.type !== 'cells');
+	const sheet = structural ? structuredClone(source) : source;
+	const changes: SheetLineChange[] = [];
+	const blocks: CellBlock[] = [];
+	let height = sheet.rows.length, width = sheet.rows[0].length;
 	for (const edit of edits) {
-		switch (edit.type) {
-			case 'cells': {
-				const row = edit.row - 1;
-				const column = edit.column - 1;
-				if (!Number.isSafeInteger(row) || row < 0 || !Number.isSafeInteger(column) || column < 0 || !isSheetRows(edit.rows)) throw invalidWorksheetEdit();
-				const bottom = row + edit.rows.length - 1, right = column + edit.rows[0].length - 1;
-				if (!fitsSheet(sheet, bottom, right)) throw invalidWorksheetEdit();
-				if (isProtected(sheet, { top: row, left: column, bottom, right })) throw protectedCells();
-				setTableCells(rows, row, column, edit.rows);
-				break;
-			}
-			case 'deleteRows':
-			case 'deleteColumns': {
-				const axis = edit.type === 'deleteRows' ? 'row' : 'column';
-				const index = (edit.type === 'deleteRows' ? edit.row : edit.column) - 1;
-				const problem = deletionProblem(sheet, axis, index, edit.count);
-				if (problem) throw problem === 'invalid' ? invalidWorksheetEdit() : protectedCells();
-				const change = deleteLines(sheet, axis, index, edit.count);
-				changes?.push(change);
-				break;
-			}
+		if (edit.type === 'cells') {
+			const row = edit.row - 1, column = edit.column - 1;
+			if (!Number.isSafeInteger(row) || row < 0 || !Number.isSafeInteger(column) || column < 0 || !isSheetRows(edit.rows)) throw invalidWorksheetEdit();
+			const bottom = row + edit.rows.length - 1, right = column + edit.rows[0].length - 1;
+			height = Math.max(height, bottom + 1);
+			width = Math.max(width, right + 1);
+			if (height * width > maxSheetCells) throw invalidWorksheetEdit();
+			if (isProtected(sheet, { top: row, left: column, bottom, right })) throw protectedCells();
+			if (structural) setTableCells(sheet.rows, row, column, edit.rows);
+			else blocks.push(edit);
+		} else {
+			if (edit.type !== 'deleteRows' && edit.type !== 'deleteColumns') throw invalidWorksheetEdit();
+			const axis = edit.type === 'deleteRows' ? 'row' : 'column';
+			const index = (edit.type === 'deleteRows' ? edit.row : edit.column) - 1;
+			const problem = deletionProblem(sheet, axis, index, edit.count);
+			if (problem) throw problem === 'invalid' ? invalidWorksheetEdit() : protectedCells();
+			changes.push(deleteLines(sheet, axis, index, edit.count));
+			height = sheet.rows.length;
+			width = sheet.rows[0].length;
 		}
 	}
-	return sheet;
+	return structural ? { sheet, changes } : { blocks };
 }
 
 function protectedCells(): Error {

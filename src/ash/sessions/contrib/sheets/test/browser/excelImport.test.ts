@@ -91,6 +91,20 @@ test('XLSM skips VBA only on the macro-enabled path, preserves workbook order an
 	} finally { dom.window.close(); }
 });
 
+test('Excel skips extraction and checksum work for worksheets outside the selection', async () => {
+	const file = excelFixture('<row><c><v>123456789</v></c></row>');
+	const offset = Buffer.from(file).indexOf('123456789');
+	assert.ok(offset >= 0);
+	file[offset] ^= 1;
+	const dom = new JSDOM();
+	try {
+		const owner = dom.window.document, signal = new AbortController().signal;
+		const first = await importExcel(file, owner, signal, async () => ['First']);
+		assert.deepEqual(first?.map(item => item.sheet.name), ['First']);
+		await assert.rejects(importExcel(file, owner, signal, async () => ['Budget']), /Could not read/);
+	} finally { dom.window.close(); }
+});
+
 test('Excel imports only selected sheets and rejects an entire batch if a later sheet is invalid', async () => {
 	const dom = new JSDOM();
 	try {

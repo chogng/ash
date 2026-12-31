@@ -22,7 +22,7 @@ import { SheetChartView } from './sheetChartView.js';
 import { type SheetDropdown, dropdownValues } from '../common/sheetDropdowns.js';
 import { styleSheetCell } from './sheetCellStyle.js';
 import { CellFormat, defaultFontSize, type SheetNumbers } from '../common/sheetFormats.js';
-import { cellProtected, isProtected, columnWidth, rowHeight } from '../common/worksheet.js';
+import { cellProtected, isProtected, columnWidth, rowHeight, type Worksheet } from '../common/worksheet.js';
 import { getColumnName } from '../../../common/delimitedText.js';
 import { SheetRowLayout } from './sheetRowLayout.js';
 import { SheetCalculationScheduler, SheetResults } from './sheetWorkerClient.js';
@@ -99,6 +99,8 @@ export class SheetGrid extends Disposable {
 	private readonly pills = new WeakMap<HTMLElement, { list: SheetDropdown; value: string; }>();
 	private selectedLine?: keyof CellAddress;
 	private previousMerges: readonly SheetRange[] | undefined;
+	private previousWidths?: Worksheet['widths'];
+	private dataVersion = -1;
 	private previousColumns = 0;
 	private previousRows = 0;
 	private renderedWidth = -1;
@@ -375,10 +377,16 @@ export class SheetGrid extends Disposable {
 		if (this.background?.busy) this.element.setAttribute('aria-busy', 'true');
 		else this.element.removeAttribute('aria-busy');
 		this.columnLayout.setColumns(this.columnCount, columnWidth.default);
-		this.columnLayout.clearWidths();
-		for (const [key, width] of Object.entries(this.source.sheet.widths)) this.columnLayout.setColumnWidth(Number(key), width);
+		if (reset || this.previousWidths !== sheet.widths) {
+			this.previousWidths = sheet.widths;
+			this.columnLayout.clearWidths();
+			for (const [key, width] of Object.entries(sheet.widths)) this.columnLayout.setColumnWidth(Number(key), width);
+		}
 		this.numbers = this.source.numbers;
-		this.refreshSummaries();
+		if (reset || this.dataVersion !== this.source.dataVersion) {
+			this.dataVersion = this.source.dataVersion;
+			this.refreshSummaries();
+		}
 	}
 
 	private refreshSummaries(): void {

@@ -204,7 +204,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 export type RegisterDraftAction<T> = (desc: IAction2Options, run: (editor: T, accessor: ServicesAccessor, target?: unknown) => unknown) => void;
 
 /** Menus pass their originating split. Keybindings resolve the focused pane at invocation time. */
-export function draftActionRegistrar<T extends ArtifactDraftWidget>(type: abstract new (...args: never[]) => T): RegisterDraftAction<T> {
+export function draftActionRegistrar<T extends ArtifactDraftWidget>(matches: (value: unknown) => value is T): RegisterDraftAction<T> {
 	return (desc, run) => registerAction2(class extends Action2 {
 		constructor() { super(desc); }
 		override run(accessor: ServicesAccessor, editor?: unknown, target?: unknown) {
@@ -213,7 +213,7 @@ export function draftActionRegistrar<T extends ArtifactDraftWidget>(type: abstra
 				const pane = (focused && ArtifactDraftEditor.getFocused(focused)) ?? accessor.get(IEditorService).activeEditorPane;
 				if (pane instanceof ArtifactDraftEditor) editor = pane.editorWidget;
 			}
-			if (!(editor instanceof type) || editor.isDisposed || !editor.scope.contextMatchesRules(desc.precondition)) return undefined;
+			if (!matches(editor) || editor.isDisposed || !editor.scope.contextMatchesRules(desc.precondition)) return undefined;
 			const pane = ArtifactDraftEditor.getFocused(editor.domNode);
 			if (!pane?.isVisible() || pane.editorWidget !== editor) return undefined;
 			return run(editor, accessor, target);

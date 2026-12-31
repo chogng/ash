@@ -8,6 +8,8 @@ import { horizontalTextAlignments, textMarkNames, textMarks } from '../../artifa
 export const invalidRange = localize({ bundle: 'ash.artifacts', key: 'ruleInvalidRange' }, 'Enter a cell or range such as C2:C10.');
 
 export const dropdownLabel = localize({ bundle: 'ash.artifacts', key: 'sheetDropdown' }, 'Dropdown');
+export const printPreviewLabel = localize({ bundle: 'ash.artifacts', key: 'sheetPrintPreview' }, 'Print preview');
+export const closePrintPreviewLabel = localize({ bundle: 'ash.artifacts', key: 'sheetClosePrintPreview' }, 'Close print preview');
 
 export const ruleKinds = {
 	highlight: localize({ bundle: 'ash.artifacts', key: 'ruleHighlight' }, 'Highlight'),
