@@ -4,7 +4,6 @@ import { IUpdateService } from '../../../../platform/update/common/updateService
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IWindowContributions, type IConversationHost, type RestoreToolTabs } from '../../../browser/windowContributions.js';
 import type { IWorkbenchOptions, IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { registerConversationCommands } from '../../artifact/browser/artifactConversationActions.js';
 import { registerPreferences } from '../../preferences/browser/registerPreferences.js';
 import { registerMods } from '../../mods/browser/mods.contribution.js';
 import { registerSessionsChatWindows } from '../../chatWindow/browser/chatWindow.contribution.js';
@@ -67,7 +66,6 @@ class WindowContributions implements IWindowContributions {
 
 	registerConversation(services: InstantiationService, lifetime: DisposableStore, primaryProviderId: string, host: IConversationHost): void {
 		registerMods(services, lifetime);
-		registerConversationCommands(services, lifetime, host);
 		lifetime.add(registerSessionsChatWindows(services, host.layoutService.mainContainer.ownerDocument));
 		registerConversationNavigation(services, lifetime, primaryProviderId, host);
 	}

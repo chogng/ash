@@ -1,4 +1,4 @@
-import { ArtifactChatInput, artifactSelection } from '../../artifact/browser/artifactChatInput.js';
+import { appendArtifactToChatDraft, ArtifactChatInput, artifactSelection } from '../../artifact/browser/artifactChatInput.js';
 import { cellRange, type MergeMode, type SheetRange, rangeLabel, cellName, fitsSheet, parseAddress, selectionText, setTableCells, type CellAddress } from '../common/sheetCells.js';
 import { sheetDraft } from './sheetDraft.js';
 import './sheetEditorWidget.css';
@@ -25,7 +25,6 @@ import { EditorFooterControl } from '../../../../workbench/browser/parts/editor/
 import type { CommentTarget } from '../../../../workbench/contrib/comments/common/resourceComments.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { ArtifactDraftWidget } from '../../artifact/browser/artifactDraftEditor.js';
-import { appendArtifactToChatDraft } from '../../artifact/browser/artifactConversationActions.js';
 import { ArtifactComments } from '../../artifact/browser/artifactComments.js';
 import type { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
 import { ArtifactContextMenu } from '../../artifact/browser/artifactContextMenu.js';

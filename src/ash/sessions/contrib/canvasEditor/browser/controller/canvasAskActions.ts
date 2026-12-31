@@ -8,7 +8,7 @@ import { ContextKeyExpr, type ContextKeyExpression } from '../../../../../platfo
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import type { ChatContextAttachment } from '../../../../../workbench/services/chat/common/chatContextService.js';
-import { appendArtifactToChatDraft } from '../../../artifact/browser/artifactConversationActions.js';
+import { appendArtifactToChatDraft } from '../../../artifact/browser/artifactChatInput.js';
 import { registerArtifactAskActions } from '../../../artifact/browser/artifactContextActions.js';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
 import { layerName, canvasShapeLabel, describeCanvasShape } from '../../common/model/canvasShapes.js';

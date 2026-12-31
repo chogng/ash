@@ -7,6 +7,7 @@ import { EditorContextKeys } from '../../editor/common/editorContextKeys.js';
 import { TerminalContextKeys } from '../../workbench/contrib/terminal/common/terminalContextKey.js';
 import { Lxicon } from '../../base/common/lxicons.js';
 import { MenusRegistry, Action2, registerAction2 } from '../../platform/actions/common/actions.js';
+import { ChatAIDisabledSettingId } from '../../platform/chat/common/chatSettings.js';
 import { ContextKeyExpr, IContextKeyService } from '../../platform/contextkey/common/contextkey.js';
 import {
 	EditorAreaVisibleContext,
@@ -21,11 +22,16 @@ import { IEditorPartsService } from '../../workbench/browser/parts/editor/editor
 import { TOGGLE_SESSION_PART_COMMAND_ID } from '../../workbench/contrib/sessions/common/sessionCommands.js';
 import type { EditorParts } from './parts/editorParts.js';
 import { Menus } from '../../workbench/contrib/sessions/browser/menus.js';
-import { ConversationCoveredContext, SessionsEditorPageHasConversationContext, SessionsPartHiddenContext, SessionsSidePaneAvailable } from '../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { AgentWindowModeContext, ConversationCoveredContext, SessionsEditorPageCanStartChatContext, SessionsEditorPageHasConversationContext, SessionsPartHiddenContext, SessionsSidePaneAvailable } from '../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { START_ARTIFACT_CHAT_COMMAND_ID } from '../common/sessionCommands.js';
 
 const codeTools = SessionsCodeEditorContext.isEqualTo(true);
 const outsideModalEditor = EditorPartModalVisibleContext.isEqualTo(false);
 const conversationToggle = ContextKeyExpr.and(SessionsSidePaneAvailable, EditorAreaVisibleContext.isEqualTo(true));
+const canStartChat = ContextKeyExpr.and(
+	AgentWindowModeContext.isEqualTo('chat'), SessionsEditorPageCanStartChatContext.isEqualTo(true),
+	SessionsPartHiddenContext.isEqualTo(true), ContextKeyExpr.not('config.' + ChatAIDisabledSettingId),
+);
 
 registerAction2(class ToggleSidebarVisibilityAction extends Action2 {
 	constructor() {
@@ -55,6 +61,21 @@ registerAction2(class ToggleSidebarVisibilityAction extends Action2 {
 	override run(accessor: ServicesAccessor): void {
 		if (!accessor.get(IContextKeyService).getValue(IsSessionsWindowContext.key)) return;
 		accessor.get(IAgentWorkbenchLayoutService).toggleSidebar();
+	}
+});
+registerAction2(class StartArtifactChatAction extends Action2 {
+	constructor() {
+		super({
+			id: START_ARTIFACT_CHAT_COMMAND_ID,
+			title: localize2('sessions.artifacts.startChat', 'Chat'),
+			icon: Lxicon.chat,
+			precondition: canStartChat,
+			menu: { id: Menus.TitleBarSidePane, when: canStartChat, group: 'navigation', order: 1 },
+		});
+	}
+
+	override run(accessor: ServicesAccessor): Promise<void> | undefined {
+		if (accessor.get(IContextKeyService).contextMatchesRules(canStartChat)) return accessor.get(IAgentWindowService).setConversationVisible(true);
 	}
 });
 registerAction2(class ToggleSessionPartAction extends Action2 {

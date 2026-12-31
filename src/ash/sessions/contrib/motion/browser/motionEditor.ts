@@ -12,7 +12,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import type { ArtifactCommentPin } from '../../artifact/browser/artifactCommentPin.js';
 import { defaultButtonStyles, defaultProgressBarStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { EditorFooterControl } from '../../../../workbench/browser/parts/editor/editorFooterControl.js';
-import { appendArtifactToChatDraft } from '../../artifact/browser/artifactConversationActions.js';
+import { appendArtifactToChatDraft } from '../../artifact/browser/artifactChatInput.js';
 import { ArtifactContextMenu } from '../../artifact/browser/artifactContextMenu.js';
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { getCanvasRenderBounds } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';

@@ -3,6 +3,7 @@ import { testSessionPanes } from './testSessionPanes.js';
 import { registerSessionSelectionActions } from '../../../workbench/contrib/sessions/browser/sessionsActions.js';
 import { registerSideChatAction } from '../../contrib/chat/browser/sideChatActions.js';
 import { BaseLayoutController } from '../../contrib/layout/browser/baseSessionLayoutController.js';
+import { START_ARTIFACT_CHAT_COMMAND_ID } from '../../common/sessionCommands.js';
 import { TOGGLE_SIDE_PANEL_COMMAND_ID } from '../../../workbench/contrib/sessions/common/sessionCommands.js';
 import { Direction } from '../../../base/browser/ui/grid/grid.js';
 import { constObservable, observableValue } from '../../../base/common/observable.js';
@@ -29,6 +30,7 @@ import { URI } from '../../../base/common/uri.js';
 import { installEditorTestDom } from '../../../editor/test/browser/editorTestGlobals.js';
 import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { MenuId } from '../../../platform/actions/common/actions.js';
+import { ChatAIDisabledSettingId } from '../../../platform/chat/common/chatSettings.js';
 import { CommandsRegistry, ICommandService } from '../../../platform/commands/common/commands.js';
 import type { INativeHostApi } from '../../../platform/native/common/nativeHost.js';
 import { INativeHostService } from '../../../workbench/common/services.js';
@@ -44,7 +46,7 @@ import { DesktopWorkbenchLayout } from '../../browser/desktopWorkbench.js';
 import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 import { IAgentWindowService } from '../../../workbench/services/sessions/common/agentWindowService.js';
 import { CanGoBackContext, CanGoForwardContext, IsNewChatSessionContext } from '../../../workbench/contrib/sessions/common/contextkeys.js';
-import { SessionsEditorPageHasConversationContext, AgentWindowModeContext, CodeConversationPageContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { SessionsEditorPageCanStartChatContext, SessionsEditorPageHasConversationContext, SessionsPartHiddenContext, AgentWindowModeContext, CodeConversationPageContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { AppServerAvailableContext, EditorAreaVisibleContext, EditorPartModalVisibleContext, IsSessionsWindowContext, PanelMaximizedContext, PanelPositionContext, SessionsCodeEditorContext } from '../../../workbench/common/contextkeys.js';
 import { Position } from '../../../workbench/services/layout/browser/layoutService.js';
 import type { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
@@ -53,6 +55,36 @@ import { EditorPane } from '../../../workbench/browser/parts/editor/editorPane.j
 import { ITerminalService, ITerminalEditorService, type ITerminalInstance, type ICreateTerminalOptions, type TerminalEditorLocation } from '../../../workbench/contrib/terminal/browser/terminal.js';
 import { TerminalEditorInput } from '../../../workbench/contrib/terminal/browser/terminalEditorInput.js';
 import { ILifecycleService } from '../../../workbench/services/lifecycle/common/lifecycle.js';
+
+test('The title bar and command start Chat only for an eligible standalone editor', async () => {
+	using services = new InstantiationService();
+	using commands = new CommandService(services);
+	using context = new ContextKeyService();
+	services.registerInstance(IContextKeyService, context);
+	const reveals: boolean[] = [];
+	services.registerInstance(IAgentWindowService, {
+		async setConversationVisible(visible: boolean) { reveals.push(visible); },
+	} as IAgentWindowService);
+	using menu = new MenuService(commands, context).createMenu(Menus.TitleBarSidePane);
+	const chat = () => menu.getActions().flatMap(([, actions]) => actions).find(action => action.id === START_ARTIFACT_CHAT_COMMAND_ID);
+	const mode = AgentWindowModeContext.bindTo(context);
+	mode.set('chat');
+	SessionsEditorPageCanStartChatContext.bindTo(context).set(true);
+	SessionsPartHiddenContext.bindTo(context).set(true);
+	assert.equal(chat()?.label, 'Chat');
+	await chat()!.run();
+	for (const [key, value] of [
+		[AgentWindowModeContext.key, 'code'], [SessionsEditorPageCanStartChatContext.key, false],
+		[SessionsPartHiddenContext.key, false], ['config.' + ChatAIDisabledSettingId, true],
+	] as const) {
+		const previous = context.getValue(key);
+		context.setContext(key, value);
+		assert.equal(chat(), undefined);
+		await commands.executeCommand(START_ARTIFACT_CHAT_COMMAND_ID);
+		context.setContext(key, previous);
+	}
+	assert.deepEqual(reveals, [true]);
+});
 
 test('Continue in Terminal launches the exact local conversation from Code', async () => {
 	using services = new InstantiationService();

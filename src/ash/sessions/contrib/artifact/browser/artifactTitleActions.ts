@@ -2,6 +2,7 @@ import { Separator, SubmenuAction, type IAction } from '../../../../base/common/
 import type { URI } from '../../../../base/common/uri.js';
 import { Event } from '../../../../base/common/event.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
+import { isRecord } from '../../../../base/common/types.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
@@ -9,8 +10,13 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { AppServerAvailableContext } from '../../../../workbench/common/contextkeys.js';
+import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
+import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
+import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import type { ArtifactIdentity } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
 import { handoffArtifactToCodeCommand } from '../common/artifactWorkspace.js';
 import { IShareService } from '../../share/browser/shareService.js';
@@ -22,6 +28,28 @@ export const artifactCommands = {
 	rename: { id: 'sessions.artifacts.rename', title: localize2('sessions.artifacts.rename', 'Rename'), icon: Lxicon.edit },
 	delete: { id: 'sessions.artifacts.delete', title: localize2('sessions.artifacts.deleteAction', 'Delete…'), icon: Lxicon.trash, destructive: true },
 } as const;
+
+export async function handoffArtifactToCode(accessor: ServicesAccessor, value: unknown): Promise<void> {
+	if (!isRecord(value) || typeof value.name !== 'string' || !value.name.trim() || typeof value.content !== 'string') {
+		throw new TypeError('Invalid artifact attachment');
+	}
+	const { name, content } = value;
+	const context = accessor.get(IContextKeyService);
+	const config = accessor.get(IConfigurationService);
+	const lifecycle = accessor.get(ILifecycleService);
+	const available = () => !lifecycle.willShutdown && context.getValue(AppServerAvailableContext.key) && !config.getValue<boolean>(ChatAIDisabledSettingId);
+	if (!available()) return;
+	const commands = accessor.get(ICommandService);
+	const view = accessor.get(ISessionsService);
+	const chats = accessor.get(IChatSessionNavigationService);
+	const revision = view.navigationRevision;
+	const target = await accessor.get(ISessionsManagementService).resolveNewSessionTarget();
+	if (!available() || revision !== view.navigationRevision) return;
+	await commands.executeCommand('sessions.open.code', 'conversation');
+	if (!available() || context.getValue(AgentWindowModeContext.key) !== 'code') return;
+	view.openNewSession(undefined, target);
+	chats.appendToActiveDraft('', undefined, { id: 'artifact-handoff', name, kind: 'file', resolve: async () => ({ name, content }) });
+}
 
 function titleAction(key: keyof typeof artifactCommands, run: IAction['run']): IAction {
 	const command = artifactCommands[key];

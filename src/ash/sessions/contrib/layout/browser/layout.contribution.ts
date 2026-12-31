@@ -32,6 +32,7 @@ import { SessionsEditorPageHasConversationContext } from '../../../../workbench/
 import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { IAgentWorkbenchLayoutService, type SidePanePosition } from '../../../browser/workbench.js';
+import { START_ARTIFACT_CHAT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { BaseLayoutController } from './baseSessionLayoutController.js';
 import { DesktopLayoutController } from './desktopLayoutController.js';
@@ -53,6 +54,8 @@ registerWorkbenchContribution('sessions.contrib.sidePaneLayout', WorkbenchPhase.
 	});
 	return combinedDisposable(
 		BaseLayoutController.registerSidePaneToggleAction(),
+		items.register(Menus.TitleBarSidePane, START_ARTIFACT_CHAT_COMMAND_ID, (action, options) =>
+			action instanceof MenuItemAction ? new MenuEntryActionViewItem(action, { ...options, iconOnly: false, buttonPresentation: 'quiet' }) : undefined),
 		items.register(Menus.SessionsEditorHeaderLayout, TOGGLE_SESSION_PART_COMMAND_ID, createItem),
 		items.register(Menus.TitleBarSidePane, TOGGLE_SIDE_PANEL_COMMAND_ID, (action, options, services, windowId) =>
 			action.checked && context.contextMatchesRules(useToggle) ? createItem(action, options, services, windowId) : undefined, onDidChange),

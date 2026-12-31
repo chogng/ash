@@ -67,7 +67,7 @@ The contribution registers a properties pane or a shared preset. Its metadata sp
 
 The bottom **Ask Ash** button in Docs, Sheets and Slides toggles a shared [artifact composer](browser/artifactChatInput.ts). Each editor keeps its own draft and supplies selection context. Escape hides the composer. Send uses the [document conversation](browser/artifactSessionEntry.ts) and preserves any unfinished message in the main chat. A successful send closes the composer unless another draft has started.
 
-The [context menu command](browser/artifactConversationActions.ts) rechecks the editor, selection and conversation owner before appending to the main draft. It leaves sending to the user.
+The [artifact composer](browser/artifactChatInput.ts) adds a context menu selection to the main draft only after the [document conversation](browser/artifactSessionEntry.ts) confirms the editor, selection and conversation owner are still current. The user decides when to send.
 
 A bound turn gets the read tool and one editing tool for its session and thread. Docs edits text fragments, Sheets edits cell ranges and lines, Data edits queries and dashboard controls, and canvas tools address objects by ID. Each model checks the revision and validates the batch before saving through its working copy.
 

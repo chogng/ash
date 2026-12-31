@@ -32,7 +32,8 @@ import { IFileService } from '../../../platform/files/common/files.js';
 import { writePendingCreationKind } from '../../../workbench/contrib/sessions/common/newChatDraftState.js';
 import { addArtifactToChat, createArtifactSession, createChatArtifact } from '../../contrib/artifact/browser/newArtifactAction.js';
 import { IArtifactDraftService } from '../../contrib/artifact/common/artifactDraftService.js';
-import { openArtifactCommands } from '../../contrib/artifact/common/artifactWorkspace.js';
+import { handoffArtifactToCodeCommand, openArtifactCommands } from '../../contrib/artifact/common/artifactWorkspace.js';
+import '../../contrib/artifact/browser/artifact.contribution.js';
 import { artifactSessionBindingKeyPrefix, getActiveArtifactBinding, readArtifactSessionBindings, saveArtifactSessionBinding, selectArtifactBinding } from '../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../common/sessionCommands.js';
 import { IStorageService } from '../../../platform/storage/common/storage.js';
@@ -42,6 +43,9 @@ import '../../contrib/chat/browser/chat.contribution.js';
 import { registerNewChatActions } from '../../../workbench/contrib/chat/browser/actions/chatNewActions.js';
 import { registerChatActions } from '../../../workbench/contrib/chat/browser/actions/chatActions.js';
 import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import type { ChatContextAttachment } from '../../../workbench/services/chat/common/chatContextService.js';
+import { ILifecycleService } from '../../../workbench/services/lifecycle/common/lifecycle.js';
+import { AppServerAvailableContext } from '../../../workbench/common/contextkeys.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { IChatWindowService } from '../../../workbench/contrib/chatWindow/browser/chatWindow.js';
 import { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
@@ -208,6 +212,56 @@ test('navigation New uses the active entry owner before the default Chat entry',
 	entryCommand = undefined;
 	await commands.executeCommand('sessions.newSession');
 	assert.deepEqual(calls, ['native', 'defaultChat']);
+});
+
+test('Artifact handoff attaches one file to a new Code draft and ignores superseded navigation', async () => {
+	using services = new InstantiationService();
+	using commands = new CommandService(services);
+	using context = new ContextKeyService();
+	services.registerInstance(IContextKeyService, context);
+	services.registerInstance(ICommandService, commands);
+	services.registerInstance(IConfigurationService, { getValue: () => false } as unknown as IConfigurationService);
+	services.registerInstance(ILifecycleService, { willShutdown: false } as ILifecycleService);
+	const mode = AgentWindowModeContext.bindTo(context);
+	mode.set('chat');
+	const server = AppServerAvailableContext.bindTo(context);
+	const file = { name: 'design.html', content: '<button>Next</button>' };
+	const target = { providerId: 'local', workspace: { type: 'current' } } as const;
+	let revision = 0;
+	const calls: string[] = [];
+	services.registerInstance(ISessionsManagementService, { resolveNewSessionTarget: async () => target } as unknown as ISessionsManagementService);
+	services.registerInstance(ISessionsService, {
+		get navigationRevision() { return revision; },
+		openNewSession: (_title: string | undefined, options: unknown) => {
+			assert.deepEqual(options, target);
+			calls.push('new');
+		},
+	} as unknown as ISessionsService);
+	let fileContext: ChatContextAttachment | undefined;
+	services.registerInstance(IChatSessionNavigationService, {
+		appendToActiveDraft: (text, _media, attachment) => {
+			assert.equal(text, '');
+			fileContext = attachment;
+			calls.push('attach');
+		},
+	} as IChatSessionNavigationService);
+	using code = CommandsRegistry.register('sessions.open.code', (_accessor, source) => {
+		assert.equal(source, 'conversation');
+		mode.set('code');
+		calls.push('code');
+	});
+	const handoff = () => commands.executeCommand(handoffArtifactToCodeCommand, file);
+	server.set(false);
+	await handoff();
+	server.set(true);
+	const stale = handoff();
+	revision++;
+	await stale;
+	assert.deepEqual(calls, []);
+	await handoff();
+	assert.deepEqual(calls, ['code', 'new', 'attach']);
+	assert.equal(fileContext?.kind, 'file');
+	assert.deepEqual(await fileContext?.resolve(), file);
 });
 
 test('same-kind artifacts are selected independently by session, thread and resource', async () => {

@@ -3,15 +3,19 @@ import { IInstantiationService, type ServicesAccessor } from '../../../../platfo
 import { extUri } from '../../../../base/common/resources.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import type { URI } from '../../../../base/common/uri.js';
+import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { LOCAL_AGENT_HOST_PROVIDER_ID } from '../../../../workbench/contrib/sessions/common/agentHostSessionsProvider.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { getThreadArtifactBindings, readArtifactSessionBindings, selectArtifactBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
+import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
+import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { ASH_CHAT_SOURCE, ASH_CHAT_SELECTED_CONTEXT, CHAT_SELECTED_CONTEXT, CHAT_WORKSPACE_ENTRY_REQUEST, SHOW_ASH_CHAT_COMMAND } from '../../../../workbench/services/sessions/common/chatWorkspace.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
-import type { IAgentWindowEntry } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { IAgentWindowService, type IAgentWindowEntry } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { resolveArtifactChat } from './artifactChatResolver.js';
 
 export function selectedArtifactChat(view: ISessionsService): { sessionId: string; threadId: string; } | undefined {
@@ -21,6 +25,30 @@ export function selectedArtifactChat(view: ISessionsService): { sessionId: strin
 	}
 	const selected = view.codeHost.selection.get();
 	return selected?.kind === 'session' ? { sessionId: selected.active.session.sessionId, threadId: selected.active.threadId } : undefined;
+}
+
+/** A standalone tab can acquire its first conversation while the window reveals Chat. */
+export async function revealArtifactChat(accessor: ServicesAccessor, isSourceCurrent: () => boolean, preserveFocus = false): Promise<boolean> {
+	const config = accessor.get(IConfigurationService);
+	const isCurrent = () => isSourceCurrent() && !config.getValue<boolean>(ChatAIDisabledSettingId);
+	if (!isCurrent()) return false;
+	const window = accessor.get(IAgentWindowService);
+	const editors = accessor.get(IEditorService);
+	const chats = accessor.get(IChatSessionNavigationService);
+	const editor = editors.activeEditor;
+	const owner = window.activeArtifactOwner;
+	const target = chats.getActiveConversation();
+	const revision = chats.revision;
+	await window.setConversationVisible(true, { preserveFocus });
+	if (!isCurrent() || editor !== editors.activeEditor) return false;
+	const current = window.activeArtifactOwner;
+	if (owner && owner !== current) return false;
+	if (owner === current && revision !== chats.revision) return false;
+	if (!current) {
+		const active = chats.getActiveConversation();
+		if (target?.sessionId !== active?.sessionId || target?.threadId !== active?.threadId) return false;
+	}
+	return true;
 }
 
 interface ArtifactChatTarget {

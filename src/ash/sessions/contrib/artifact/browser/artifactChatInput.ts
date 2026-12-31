@@ -9,21 +9,27 @@ import { localize, localize2 } from '../../../../nls.js';
 import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { MenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
-import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
-import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { IChatWidgetService } from '../../../../workbench/contrib/chat/browser/chat.js';
 import type { ChatInputPart } from '../../../../workbench/contrib/chat/browser/widget/input/chatInputPart.js';
 import { ReplyChatInputFactory } from '../../../../workbench/contrib/sessions/browser/chat/replyChatInput.js';
 import type { ChatContextAttachment } from '../../../../workbench/services/chat/common/chatContextService.js';
+import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
-import { revealArtifactChat } from './artifactConversationActions.js';
+import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
+import { revealArtifactChat } from './artifactSessionEntry.js';
 
 const visible = new RawContextKey<boolean>('sessions.artifacts.askVisible', false);
+const inputs = new WeakMap<object, ArtifactChatInput>();
 export const artifactChatInputCommand = {
 	id: 'sessions.artifacts.toggleAsk', title: localize2({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'),
 	icon: Lxicon.chat, toggled: visible.isEqualTo(true),
+	handler(_accessor: ServicesAccessor, target: unknown) {
+		if (target && typeof target === 'object') inputs.get(target)?.toggle();
+	},
 };
 
 export function artifactChatButton(action: MenuItemAction, options: ActionViewItemOptions): MenuEntryActionViewItem {
@@ -34,10 +40,10 @@ export function artifactSelection(name: string, content: string): ChatContextAtt
 	return { id: generateUuid(), kind: 'artifactSelection', name, resolve: async () => ({ name, content }) };
 }
 
-const inputs = new WeakMap<object, ArtifactChatInput>();
-CommandsRegistry.register(artifactChatInputCommand.id, (_accessor, target) => {
-	if (target && typeof target === 'object') inputs.get(target)?.toggle();
-});
+export async function appendArtifactToChatDraft(accessor: ServicesAccessor, text: string, isSourceCurrent: () => boolean, selection?: ChatContextAttachment): Promise<void> {
+	const chats = accessor.get(IChatSessionNavigationService);
+	if (await revealArtifactChat(accessor, isSourceCurrent)) chats.appendToActiveDraft(text, undefined, selection);
+}
 
 interface ArtifactChatTarget {
 	readonly toolbar: HTMLElement;
@@ -112,8 +118,13 @@ export class ArtifactChatInput extends Disposable {
 		const isCurrent = () => !this.isDisposed && !this.container.hidden && this.container.checkVisibility()
 			&& editors.activeEditor === editor;
 		const reveal = async () => {
-			const chat = await this.services.invokeFunction(revealArtifactChat, isCurrent);
-			if (!chat || !isCurrent()) throw canceled();
+			if (!await this.services.invokeFunction(revealArtifactChat, isCurrent, true) || !isCurrent()) throw canceled();
+			const owner = this.services.get(IAgentWindowService).activeArtifactOwner;
+			if (!owner) throw canceled();
+			const chat = this.services.get(IChatWidgetService).getAllWidgets().find(widget => widget.visible && ('untitledSessionId' in owner
+				? widget.untitledSessionId === owner.untitledSessionId
+				: widget.sessionId === owner.sessionId && widget.threadId === owner.threadId));
+			if (!chat) throw canceled();
 			return chat;
 		};
 		const factory = this.services.createInstance(ReplyChatInputFactory);
