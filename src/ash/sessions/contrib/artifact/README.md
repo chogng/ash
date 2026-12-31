@@ -97,6 +97,8 @@ The [calculation scheduler and worker client](../sheets/browser/sheetWorkerClien
 
 Each canvas working copy owns its document, save baseline and undo history. Selection, viewport and tools belong to the editor instance.
 
+[Slides](../slides/browser/slides.contribution.ts) registers the [cover selection rule](../slides/common/slideCover.ts) for previews and PNG export, and the [page order, labels and navigation](../slides/browser/slidesShare.ts) for public copies. The [canvas model](../canvasEditor/common/model/canvasModel.ts) tracks the cover reference through edits and undo. [Document validation](../canvasEditor/common/model/canvasDocument.ts) and [package storage](../canvasEditor/common/model/canvasPackage.ts) use the persisted workspace mode to recognize paged documents before an editor opens.
+
 | 模式       | 当前操作                                                                                                                                                    |
 | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Design     | Frame presets, size variants, images, vectors, interaction playback, code, HTML preview, website export and publishing, Agent drafts and automatic recovery |

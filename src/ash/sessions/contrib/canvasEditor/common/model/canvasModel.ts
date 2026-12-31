@@ -10,7 +10,7 @@ import { canvasEdits } from '../commands/canvasEdits.js';
 import { canvasInput, canvasRuntime, type CanvasScene, type CanvasSelectionState, type CanvasStore, type CanvasWrite } from '../engine/canvasRuntime.js';
 import { CanvasFrameSet, canvasSlotIndex, flattenCanvasShapes, CanvasShapeIndex, canvasSlots, mapCanvasShapes, mapCanvasSiblings, type ShapeEntry } from './canvasShapes.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
-import { CanvasWorkspaceId, type CanvasKind } from '../canvasKinds.js';
+import { isPagedCanvasMode, CanvasWorkspaceId, type CanvasKind } from '../canvasKinds.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
@@ -676,10 +676,10 @@ export class CanvasModel extends Disposable {
 		return this.store.prepare(base, canvasInput(next), next);
 	}
 
-	public setSlideCover(id: string): void {
-		if (this.document.mode !== CanvasWorkspaceId.Slides || this.document.coverFrameId === id) return;
-		if (!this.document.shapes.some(shape => shape.kind === 'frame' && shape.id === id)) return;
-		this.commit(snapshotCanvasValue({ ...this.document, coverFrameId: id }));
+	public setCoverFrame(id: string): boolean {
+		if (!isPagedCanvasMode(this.document.mode) || this.document.coverFrameId === id) return false;
+		if (!this.document.shapes.some(shape => shape.kind === 'frame' && shape.id === id)) return false;
+		return this.commit(snapshotCanvasValue({ ...this.document, coverFrameId: id }));
 	}
 
 	public setCommentPins(commentPins: CanvasDocument['commentPins']): void {
@@ -694,9 +694,9 @@ export class CanvasModel extends Disposable {
 		this.commit(snapshotCanvasValue({ ...this.document, title }));
 	}
 
-	private commit(next: CanvasDocument): void {
+	private commit(next: CanvasDocument): boolean {
 		using edit = this.store.prepareLayers(this.version, canvasInput({ header: { ...next, shapes: [] }, layers: [] }), next);
-		this.commitEdit(edit);
+		return this.commitEdit(edit);
 	}
 
 	public commitEdit(edit: CanvasWrite, undoGroup?: object, beforeNotify?: () => void): boolean {

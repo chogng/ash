@@ -12,7 +12,7 @@ import type { CanvasEffects } from './canvasEffects.js';
 import { parseCanvasVectorNetwork, canvasNetworkStrokeContours, type CanvasVectorNetwork } from './canvasVectorNetwork.js';
 import { isCanvasVector, type CanvasBooleanOperation, type CanvasPathContour } from './canvasVector.js';
 import { canvasTextKeys, parseCanvasTextProperties, type CanvasTextProperties } from './canvasText.js';
-import { CanvasWorkspaceId } from '../canvasKinds.js';
+import { isPagedCanvasMode, CanvasWorkspaceId } from '../canvasKinds.js';
 import { isArtifactName } from '../../../artifact/common/artifactWorkspace.js';
 import { localize } from '../../../../../nls.js';
 import { isRecord } from '../../../../../base/common/types.js';
@@ -291,7 +291,7 @@ export interface CanvasDocument {
 	readonly documentId: string;
 	readonly artifactId: string;
 	readonly title?: string;
-	/** Explicit slide used for previews. An unset cover follows the first visible frame. */
+	/** Optional preview frame in a paged document. */
 	readonly coverFrameId?: string;
 	/** Document creation time in milliseconds; legacy packages may not record it. */
 	readonly createdAt?: number;
@@ -337,12 +337,6 @@ function prepareShape(shape: CanvasShape): CanvasShape | undefined {
 		return { ...shape, nodes };
 	}
 	return shape;
-}
-
-export function canvasPreviewScene(document: CanvasDocument): CanvasDocument {
-	const cover = document.coverFrameId && document.shapes.find(shape => shape.id === document.coverFrameId && shape.kind === 'frame' && shape.visible !== false);
-	const frame = cover ?? document.shapes.find(shape => shape.kind === 'frame' && shape.visible !== false);
-	return frame ? { ...document, shapes: [frame] } : document;
 }
 
 type CanvasIdentity = Pick<CanvasDocument, 'documentId' | 'artifactId'> & Partial<Pick<CanvasDocument, 'mode' | 'resources' | 'background' | 'title' | 'createdAt' | 'commentPins' | 'coverFrameId'>>;
@@ -533,7 +527,7 @@ function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPa
 	}
 	const shapes = roots.map(readObject);
 	const { coverFrameId } = artifact;
-	if (coverFrameId !== undefined && (mode !== CanvasWorkspaceId.Slides || typeof coverFrameId !== 'string' || !shapes.some(shape => shape.kind === 'frame' && shape.id === coverFrameId))) {
+	if (coverFrameId !== undefined && (!isPagedCanvasMode(mode) || typeof coverFrameId !== 'string' || !shapes.some(shape => shape.kind === 'frame' && shape.id === coverFrameId))) {
 		throw new TypeError(localize('sessions.design.invalidObjectReference', 'Invalid design object reference'));
 	}
 	if (ids.size !== (rows?.length ?? Object.keys(objects).length)) { throw new TypeError(localize('sessions.design.invalidUnownedDesignObject', 'Unowned design object')); }
@@ -549,7 +543,7 @@ function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPa
 			|| shape.kind === 'text' && shape.textAutoResize && shape.textAutoResize !== 'none')) fixed = false;
 		if (shape.flowStart || shape.interactions) interactions = true;
 		if (shape.kind === 'frame' && shape.sourcePage !== undefined) {
-			if (mode !== CanvasWorkspaceId.Slides || !shapes.includes(shape) || sourcePages.has(shape.sourcePage)) {
+			if (!isPagedCanvasMode(mode) || !shapes.includes(shape) || sourcePages.has(shape.sourcePage)) {
 				throw new TypeError(localize('sessions.design.invalidFrame', 'Invalid design frame'));
 			}
 			sourcePages.add(shape.sourcePage);

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { canvasPreviewScene, documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAutoLayout, type CanvasShape } from '../../common/model/canvasDocument.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAutoLayout, type CanvasShape } from '../../common/model/canvasDocument.js';
+import { slideCover } from '../../../slides/common/slideCover.js';
 import { flattenCanvasShapes, mapCanvasShapes, getCanvasShapeEntries } from '../../common/model/canvasShapes.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { isCanvasConnector, connectorRoute } from '../../common/model/canvasConnectors.js';
@@ -37,6 +38,8 @@ test('Deferred slides retain their source order across save, reorder, delete and
 	assert.deepEqual(model.value.shapes[1], { ...first, id: second.id, x: 1320, speakerNotes: 'Imported' });
 	const invalid = documentFromShapes([{ ...second, sourcePage: -1 }], model.value);
 	assert.throws(() => parseCanvasDocument(serializeCanvasDocument(invalid)));
+	const board = documentFromShapes([first, second], { ...model.value, mode: CanvasWorkspaceId.Whiteboard });
+	assert.throws(() => parseCanvasDocument(serializeCanvasDocument(board)));
 });
 
 test('One geometry index follows the committed tree while views keep independent selections', () => {
@@ -213,7 +216,7 @@ test('Slides places frames at a gap atomically, preserving non-frame layers and 
 	const second = commands.addFrame({ x: 1000, y: 240 });
 	const third = commands.addFrame({ x: 1680, y: 240 });
 	const roots = () => model.value.shapes.map(shape => shape.id);
-	model.setSlideCover(first);
+	model.setCoverFrame(first);
 	const initial = model.version;
 	commands.placeFrame(first, first, 'after');
 	commands.placeFrame(first, second, 'before');
@@ -245,15 +248,15 @@ test('Slides persists a single cover by frame ID through editing, reordering and
 	const first = commands.addFrame({ x: 320, y: 240 });
 	const second = commands.addFrame({ x: 1000, y: 240 });
 	const child = commands.addShape('rectangle', { x: 1000, y: 240 });
-	const preview = () => canvasPreviewScene(model.value).shapes[0]?.id;
+	const preview = () => slideCover(model.value.shapes, model.value.coverFrameId)?.id;
 	assert.equal(preview(), first);
-	model.setSlideCover(child);
+	assert.equal(model.setCoverFrame(child), false);
 	assert.equal(model.value.coverFrameId, undefined);
-	model.setSlideCover(second);
+	assert.equal(model.setCoverFrame(second), true);
 	assert.equal(preview(), second);
 	assert.deepEqual(model.value.shapes.map(shape => shape.id), [first, second]);
 	const version = model.version;
-	model.setSlideCover(second);
+	assert.equal(model.setCoverFrame(second), false);
 	assert.equal(model.version, version);
 	model.undo();
 	assert.equal(model.value.coverFrameId, undefined);
@@ -278,6 +281,11 @@ test('Slides persists a single cover by frame ID through editing, reordering and
 	artifact.coverFrameId = first;
 	artifact.mode = CanvasWorkspaceId.Design;
 	assert.throws(() => parseCanvasDocument(JSON.stringify(file)));
+	using design = new CanvasModel(CanvasWorkspaceId.Design);
+	const frame = new DocumentCommands(design).addFrame({ x: 0, y: 0 });
+	const before = design.version;
+	assert.equal(design.setCoverFrame(frame), false);
+	assert.equal(design.version, before);
 });
 
 test('Slides protects locked objects across reloads and replaces a layer in one history step', () => {

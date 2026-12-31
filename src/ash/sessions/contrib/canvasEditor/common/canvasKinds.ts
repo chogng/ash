@@ -7,6 +7,11 @@ export enum CanvasWorkspaceId {
 	Slides = 'slides',
 }
 
+/** The persisted layout must be readable before any workspace is registered, including in workers. */
+export function isPagedCanvasMode(mode: unknown): boolean {
+	return mode === CanvasWorkspaceId.Slides;
+}
+
 export enum CanvasTool {
 	Select = 'select',
 	Hand = 'hand',

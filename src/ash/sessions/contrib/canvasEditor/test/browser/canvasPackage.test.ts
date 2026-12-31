@@ -320,6 +320,7 @@ test('Opening a native deck reads the first slide, then only the requested slide
 	}));
 	const { index, file, files, calls, source, blocks } = await fixture(pages, CanvasWorkspaceId.Slides);
 	assert.equal(index.pages?.length, 2);
+	assert.throws(() => canvasDirectory(JSON.stringify({ ...index, mode: CanvasWorkspaceId.Design })), /Invalid canvas package/);
 	using cache = new CanvasDocumentCache(false);
 	const { document, page } = await readCanvasPackage(files, cache, file, signal);
 	assert.deepEqual(calls, index.blocks.map(([hash]) => hash));

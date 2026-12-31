@@ -66,7 +66,7 @@ for (const kind of canvasKinds) {
 			if (content.type !== 'blank' && content.type !== 'canvas') throw new Error('Expected canvas edits.');
 			const assetContext = caller?.artifact.assetGrant ? accessor.get(IArtifactAssetContextService) : undefined;
 			if (caller && (caller.artifact.type !== 'create' || caller.artifact.kind !== kind)) throw mismatchedEdit();
-			const context = caller && (kind === 'design' || kind === 'slides') ? accessor.getOptional(IDesignSystemContextService) : undefined;
+			const context = caller && getCanvasDocumentOptions(kind)?.designSystems ? accessor.getOptional(IDesignSystemContextService) : undefined;
 			if (!context && caller?.artifact.type === 'create' && caller.artifact.designSystemGrant) throw artifactUnavailable();
 			const libraries = caller && context?.resolve(caller);
 			const resources = libraries?.length ? withDesignSystems(undefined, libraries) : undefined;
@@ -87,7 +87,8 @@ for (const kind of canvasKinds) {
 		},
 		async withContent(accessor, { resource, caller, signal, recordBefore, recordSaved }, run) {
 			const assetContext = caller?.artifact.assetGrant ? accessor.get(IArtifactAssetContextService) : undefined;
-			const designContext = caller && (kind === 'design' || kind === 'slides') ? accessor.getOptional(IDesignSystemContextService) : undefined;
+			const options = getCanvasDocumentOptions(kind);
+			const designContext = caller && options?.designSystems ? accessor.getOptional(IDesignSystemContextService) : undefined;
 			using reference = await accessor.get(ICanvasWorkingCopyService).acquire(resource, signal);
 			const document = reference?.object;
 			if (!document || document.artifactKind !== kind) throw artifactUnavailable();
@@ -104,8 +105,8 @@ for (const kind of canvasKinds) {
 				if (!canWrite(version)) throw revisionConflict();
 			};
 			return await run({
-				content, format: 'ash-canvas-json', inspect: kind === 'design' || kind === 'slides' ? designView(content, current.resources) : undefined,
-				...getCanvasDocumentOptions(kind)?.toolView?.(current),
+				content, format: 'ash-canvas-json', inspect: options?.designSystems ? designView(content, current.resources) : undefined,
+				...options?.toolView?.(current),
 				commit: async edit => {
 					if (edit.type !== 'editBoundCanvas') throw mismatchedEdit();
 					checkVersion();

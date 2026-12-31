@@ -214,19 +214,19 @@ export function registerCanvasEditorCommands(): void {
 		return openCanvasDocument(accessor, value);
 	});
 
-	CommandsRegistry.register(openArtifactCommands.canvas, async (accessor, id, source, slide) => {
+	CommandsRegistry.register(openArtifactCommands.canvas, async (accessor, id, source, pageId) => {
 		if (typeof id !== 'string' || !isUUID(id)) return false;
 		const canvases = accessor.get(ICanvasWorkingCopyService);
 		const editors = accessor.get(ICanvasEditorService);
 		const instantiation = accessor.get(IInstantiationService);
 		using reference = await canvases.acquire(id);
-		const document = reference?.object ?? (slide ? canvases.managedDocuments.find(copy => copy.model.value.documentId === id) : undefined);
+		const document = reference?.object ?? (pageId ? canvases.managedDocuments.find(copy => copy.model.value.documentId === id) : undefined);
 		if (!document) return false;
-		if (slide !== undefined && (document.kind !== 'slides' || typeof slide !== 'string' || !document.model.value.shapes.some(shape => shape.kind === 'frame' && shape.id === slide))) return false;
+		if (pageId !== undefined && (!document.isPageBased || typeof pageId !== 'string' || !document.model.value.shapes.some(shape => shape.kind === 'frame' && shape.id === pageId))) return false;
 		await instantiation.invokeFunction(openCanvasDocument, document, entryOpenOptions(source), source === 'chat');
-		if (typeof slide === 'string') {
+		if (typeof pageId === 'string') {
 			const editor = editors.activeEditor.get();
-			if (editor?.workingCopy === document) editor.revealPage(slide);
+			if (editor?.workingCopy === document) editor.revealPage(pageId);
 		}
 		return true;
 	});

@@ -1,4 +1,5 @@
 import { slideCurves } from './slideCurves.js';
+import { slideCover } from '../common/slideCover.js';
 import type { PptxElement, PptxImageProperties } from 'pptx-viewer-core';
 import { imageDataUrl } from '../../../../base/browser/image.js';
 import { office, openOfficePackage } from '../../../../base/browser/officePackage.js';
@@ -302,7 +303,7 @@ export async function exportPresentation(copy: CanvasWorkingCopy, extension: Sli
 	const { documentId, shapes, coverFrameId } = copy.model.value;
 	const frames = canvasLinkFrames(shapes);
 	if (!frames.length || copy.isDisposed) return;
-	const pageId = extension === 'png' ? currentPage ?? frames.find(frame => frame.id === coverFrameId)?.id ?? frames[0].id : undefined;
+	const pageId = extension === 'png' ? currentPage ?? slideCover(frames, coverFrameId)?.id : undefined;
 	if (pageId && !frames.some(frame => frame.id === pageId)) return;
 	const name = resourceFileName(copy.name, '').replace(/\.(?:ash|pptx|pdf|png)$/iu, '');
 	await copy.exportDocument({

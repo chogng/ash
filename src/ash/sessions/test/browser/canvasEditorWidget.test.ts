@@ -139,6 +139,9 @@ await import('../../contrib/docs/browser/docsArtifactCatalog.js');
 const { DesignPropertiesViewPane } = await import('../../contrib/design/browser/design.contribution.js');
 await import('../../contrib/whiteboard/browser/whiteboard.contribution.js');
 await import('../../contrib/slides/browser/slides.contribution.js');
+const { getCanvasDocumentOptions, canvasPreviewScene } = await import('../../contrib/canvasEditor/browser/canvasDocumentOptions.js');
+const slidesShare = getCanvasDocumentOptions('slides')!.share!;
+const websitePages = getCanvasDocumentOptions('design')!.share!;
 await import('../../contrib/motion/browser/motion.contribution.js');
 const { createSlides } = await import('./fixtures/artifactExampleShapes.js');
 const DESIGN_EDITOR_RESOURCE = URI.parse('ash-artifacts:/design');
@@ -1967,7 +1970,7 @@ test('Whiteboard offers object links only on images and publishes the same desti
 	assert.deepEqual(openedInteractionLinks.slice(count), [url]);
 	const images = copy.getEmbeddedImageSources();
 	const slides = documentFromShapes([{ ...frame, children: [linked] }], undefined, [asset]);
-	const pages = [...renderCanvasPages(copy.model.value, images, 'board'), ...renderCanvasPages(slides, images, 'presentation')];
+	const pages = [...renderCanvasPages(copy.model.value, images, 'board'), ...renderCanvasPages(slides, images, slidesShare)];
 	assert.equal(pages.length, 2);
 	for (const file of pages) {
 		const page = new browser.window.DOMParser().parseFromString(file.content, 'text/html');
@@ -2685,7 +2688,7 @@ test('Design publishes only visible content with unique routes and safe click de
 		{ ...home, id: generateUuid(), name: 'Hidden draft', visible: false },
 		label('Outside frames'),
 	]);
-	const files = renderCanvasPages(snapshot, new Map(), 'pages');
+	const files = renderCanvasPages(snapshot, new Map(), websitePages);
 	assert.deepEqual(files.map(file => file.path), ['index.html', 'more-info/index.html', 'more-info-2/index.html']);
 	const html = files.map(file => new browser.window.DOMParser().parseFromString(file.content, 'text/html'));
 	assert.deepEqual(Array.from(html[0].querySelectorAll('svg a'), a => a.getAttribute('href')), ['./more-info/', 'https://example.org/guide']);
@@ -2709,7 +2712,7 @@ test('Slides paginate visible frames without notes, and Whiteboard keeps loose o
 	]);
 	const { exportCanvasSvg } = await import('../../contrib/canvasEditor/browser/rendering/canvasSvgRenderer.js');
 	assert.doesNotMatch(exportCanvasSvg(snapshot), /Speaker only/u);
-	const slides = renderCanvasPages(snapshot, new Map(), 'presentation');
+	const slides = renderCanvasPages(snapshot, new Map(), slidesShare);
 	assert.deepEqual(slides.map(file => file.path), ['index.html', 'slide-2/index.html']);
 	const pages = slides.map(file => new browser.window.DOMParser().parseFromString(file.content, 'text/html'));
 	assert.equal(pages[0].querySelector('a[rel="next"]')?.getAttribute('href'), './slide-2/');
@@ -3299,10 +3302,15 @@ test('Slides resolves fixed and relative links independently after reorder in ed
 	model.undo();
 	commands.placeFrame(dialog.id, detail.id, 'before');
 	assert.equal(canvasObjectLink(current())?.href, frameHref(detail.id));
-	const files = renderCanvasPages(model.value, new Map(), 'presentation');
+	const files = renderCanvasPages(model.value, new Map(), slidesShare);
 	const front = new browser.window.DOMParser().parseFromString(files[0].content, 'text/html');
 	assert.deepEqual([...front.querySelectorAll('main a')].map(link => link.getAttribute('href')).sort(), ['./slide-2/', './slide-3/']);
 	assert.equal(front.querySelectorAll('nav a').length, 2);
+	assert.equal(front.querySelector('nav [aria-current]')?.textContent, '1 / 3');
+	assert.equal(front.querySelector('nav a[href="./slide-3/"]'), null);
+	const middle = new browser.window.DOMParser().parseFromString(files[1].content, 'text/html');
+	assert.deepEqual([...middle.querySelectorAll<HTMLAnchorElement>('nav a')].map(link => [link.rel, link.textContent]),
+		[['prev', 'Slide 1'], ['', '2 / 3'], ['next', 'Slide 3']]);
 	assert.ok(!files[0].content.includes(detail.id) && !files[0].content.includes('#slide-next'));
 	editor.selectShape(button);
 	await fixture.runCommand('sessions.canvas.object.openLink', editor);
@@ -3348,7 +3356,7 @@ test('Design text and object links share prototype navigation, Back and public a
 	assert.deepEqual(targets.groups.map(group => group.label), ['Artboards']);
 	targets.find(frameHref(detail.id))!.open();
 	assert.equal(editor.selectedShapes[0].id, detail.id);
-	const html = renderCanvasPages(model.value, new Map(), 'pages')[0].content;
+	const html = renderCanvasPages(model.value, new Map(), websitePages)[0].content;
 	for (const [source, href] of [[html, './detail/'], [generateStandaloneWebsite(model.value, new Map())!, '#page-2']]) {
 		const doc = new browser.window.DOMParser().parseFromString(source, 'text/html');
 		assert.deepEqual([...doc.querySelectorAll('main a')].map(link => link.getAttribute('href')), [href, href]);
@@ -5472,6 +5480,16 @@ test('Artifact export rechecks both a retained action and a pending card choice 
 	assert.equal(fixture.saveDialogs, 0);
 });
 
+test('Slides previews fall back to the first visible slide and restore the selected cover when shown again', () => {
+	const [first, second] = createSlides();
+	const deck = documentFromShapes([first, second], { mode: CanvasWorkspaceId.Slides, documentId: generateUuid(), artifactId: generateUuid(), coverFrameId: second.id });
+	assert.equal(canvasPreviewScene(deck).shapes[0].id, second.id);
+	const hidden = { ...deck, shapes: [first, { ...second, visible: false }] };
+	assert.equal(canvasPreviewScene(hidden).shapes[0].id, first.id);
+	assert.equal(hidden.coverFrameId, second.id);
+	assert.equal(canvasPreviewScene({ ...hidden, shapes: deck.shapes }).shapes[0].id, second.id);
+});
+
 test('Slides PNG loads only the selected page or the library cover and ignores a removed target', async () => {
 	const { artifactExportActions } = await import('../../contrib/artifact/browser/artifactExport.js');
 	const { canvasExportSource } = await import('../../contrib/canvasEditor/browser/controller/canvasFileActions.js');
@@ -5486,7 +5504,7 @@ test('Slides PNG loads only the selected page or the library cover and ignores a
 	assert.ok(second.kind === 'frame');
 	const pending = [1, 2, 3].map(sourcePage => ({ ...second, id: generateUuid(), sourcePage, children: [], x: 1320 * sourcePage }));
 	const deck = view.copies.createArtifactDocument('slides', [first, ...pending]);
-	deck.model.setSlideCover(pending[1].id);
+	deck.model.setCoverFrame(pending[1].id);
 	const reads: number[] = [];
 	deck.setPageReader({
 		...Disposable.None,

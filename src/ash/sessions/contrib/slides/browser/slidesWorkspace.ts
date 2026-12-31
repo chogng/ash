@@ -145,8 +145,9 @@ export class SlidesWorkspace extends CanvasWorkspace {
 				if (copy) pages.select(copy);
 			})],
 			[edit('setCover', localize('sessions.artifacts.slides.setCover', 'Set as cover'), this.document.model.value.coverFrameId !== id, () => {
-				this.document.model.setSlideCover(id);
-				status(localize('sessions.artifacts.slides.coverSet', 'Slide {0} is now the cover.', index + 1));
+				if (!this.document.model.setCoverFrame(id)) return;
+				const position = pages.frames.findIndex(frame => frame.id === id);
+				status(localize('sessions.artifacts.slides.coverSet', 'Slide {0} is now the cover.', position + 1));
 			})],
 			[
 				edit('earlier', localize('sessions.artifacts.slides.earlier', 'Move slide earlier'), index > 0, () => this.reorder(-1, id)),

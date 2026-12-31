@@ -2,12 +2,21 @@ import { mainWindow } from '../../../../../base/browser/window.js';
 import { localize } from '../../../../../nls.js';
 import { isArtifactWebLink } from '../../../artifact/common/artifactWebLink.js';
 import type { CanvasDocument, CanvasShape } from '../../common/model/canvasDocument.js';
-import { canvasLinkFrames, canvasLinkHref, frameHref, relativePageHref, relativePages, resolveCanvasPage, canvasObjectLink } from '../../common/model/canvasInteractions.js';
+import { canvasLinkFrames, canvasLinkHref, frameHref, relativePageHref, type RelativePage, resolveCanvasPage, canvasObjectLink } from '../../common/model/canvasInteractions.js';
 import { flattenCanvasShapes, isVisible, isVisibleFrame, visibleShape } from '../../common/model/canvasShapes.js';
 import type { CanvasImageSource } from './canvasMedia.js';
 import { exportCanvasSvg } from './canvasSvgRenderer.js';
 
-export type CanvasHtmlLayout = 'pages' | 'presentation' | 'board' | 'motion';
+export interface CanvasPageShare {
+	readonly links: 'prototype' | 'objects';
+	readonly relativeLinks?: readonly RelativePage[];
+	isPage(shape: CanvasShape): boolean;
+	description?(count: number): string;
+	page(frame: CanvasShape, index: number): { label: string; slug: string; };
+	navigation(current: number, target: number, count: number, label: string): { text: string; rel?: 'prev' | 'next'; } | undefined;
+}
+
+export type CanvasHtmlLayout = 'board' | 'motion' | CanvasPageShare;
 
 export function renderCanvasPage(document: CanvasDocument, path: string, sections: string, navigation = '') {
 	const title = mainWindow.document.createElement('title');
@@ -36,7 +45,7 @@ function objectLinks(shapes: readonly CanvasShape[], layout: CanvasHtmlLayout, d
 	for (const shape of flattenCanvasShapes(shapes)) {
 		if (!shape.interactions?.length || (layout === 'board' && shape.kind !== 'image')) continue;
 		const step = shape.interactions.find(item => item.trigger === 'click')?.actions[0];
-		const href = layout === 'pages' && step ? canvasLinkHref(step) : canvasObjectLink(shape)?.href;
+		const href = typeof layout === 'object' && layout.links === 'prototype' && step ? canvasLinkHref(step) : canvasObjectLink(shape)?.href;
 		if (!href) continue;
 		const destination = isArtifactWebLink(href) ? new URL(href).href : destinations?.get(href);
 		if (destination) links.set(shape.id, destination);
@@ -44,54 +53,58 @@ function objectLinks(shapes: readonly CanvasShape[], layout: CanvasHtmlLayout, d
 	return links;
 }
 
+export const websitePages: CanvasPageShare = {
+	links: 'prototype',
+	isPage: isVisibleFrame,
+	page: (frame, index) => ({
+		label: frame.name || localize('sessions.artifacts.pageNumber', 'Page {0}', index + 1),
+		slug: frame.name?.toLowerCase().replace(/[^a-z0-9]+/gu, '-').slice(0, 54).replace(/^-|-$/gu, '') || 'page-' + (index + 1),
+	}),
+	navigation: (_current, _target, _count, label) => ({ text: label }),
+};
+
 export function generateStandaloneWebsite(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource>): string | undefined {
-	return renderCanvasPages(document, images, 'pages', true)[0]?.content;
+	return renderCanvasPages(document, images, websitePages, true)[0]?.content;
 }
 
 export function renderCanvasPages(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource>, layout: CanvasHtmlLayout, standalone = false) {
-	const visible = (layout === 'presentation' ? canvasLinkFrames(document.shapes)
-		: document.shapes.filter(layout === 'board' || layout === 'motion' ? isVisible : isVisibleFrame)).map(visibleShape);
+	const visible = document.shapes.filter(typeof layout === 'object' ? layout.isPage : isVisible).map(visibleShape);
 	if (!visible.length) return [];
 	if (layout === 'board' || layout === 'motion') {
 		const board = exportCanvasSvg({ ...document, shapes: visible }, images, 24, layout === 'board' ? objectLinks(visible, layout) : undefined, layout === 'motion');
 		return [renderCanvasPage(document, '', `<section>${board}</section>`)];
 	}
 
-	const slides = layout === 'presentation';
 	const used = new Set<string>();
 	const pages = visible.map((frame, index) => {
-		const label = slides ? localize('sessions.artifacts.slides.number', 'Slide {0}', index + 1)
-			: frame.name || localize('sessions.artifacts.pageNumber', 'Page {0}', index + 1);
-		const base = slides ? 'slide-' + (index + 1)
-			: frame.name?.toLowerCase().replace(/[^a-z0-9]+/gu, '-').slice(0, 54).replace(/^-|-$/gu, '') || 'page-' + (index + 1);
+		const { label, slug: base } = layout.page(frame, index);
 		let slug = index === 0 ? '' : base;
 		for (let suffix = 2; used.has(slug); suffix++) slug = base + '-' + suffix;
 		used.add(slug);
 		return { frame, label, index, path: slug ? slug + '/' : '', id: 'page-' + (index + 1) };
 	});
-	const frames = canvasLinkFrames(visible);
+	const frames = layout.relativeLinks ? canvasLinkFrames(visible) : [];
 	const render = (page: typeof pages[number]) => {
 		const nav = mainWindow.document.createElement('nav');
 		const destinations = new Map<string, string>();
 		for (const target of pages) {
 			const href = standalone ? '#' + target.id : (page.path ? '../' : './') + target.path;
 			if (target.frame.kind === 'frame' && !target.frame.component) destinations.set(frameHref(target.frame.id), href);
-			if (slides && Math.abs(page.index - target.index) > 1) continue;
+			const item = layout.navigation(page.index, target.index, pages.length, target.label);
+			if (!item) continue;
 			const link = mainWindow.document.createElement('a');
 			link.setAttribute('href', href);
 			if (!standalone && target === page) link.setAttribute('aria-current', 'page');
-			if (slides && target !== page) link.rel = target.index < page.index ? 'prev' : 'next';
-			link.textContent = slides && target === page ? `${page.index + 1} / ${pages.length}` : target.label;
+			if (item.rel) link.rel = item.rel;
+			link.textContent = item.text;
 			nav.append(link);
 		}
 		const sections = (standalone ? pages : [page]).map(({ frame, id }) => {
-			if (slides) {
-				for (const relative of relativePages) {
-					const href = relativePageHref(relative);
-					const target = resolveCanvasPage(frames, frame.id, href);
-					if (target) destinations.set(href, destinations.get(frameHref(target.id))!);
-					else destinations.delete(href);
-				}
+			for (const relative of layout.relativeLinks ?? []) {
+				const href = relativePageHref(relative);
+				const target = resolveCanvasPage(frames, frame.id, href);
+				if (target) destinations.set(href, destinations.get(frameHref(target.id))!);
+				else destinations.delete(href);
 			}
 			const links = objectLinks([frame], layout, destinations);
 			return `<section id="${id}">${exportCanvasSvg({ ...document, shapes: [frame] }, images, 0, links)}</section>`;

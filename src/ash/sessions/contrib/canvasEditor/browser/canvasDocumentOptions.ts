@@ -31,6 +31,7 @@ export interface CanvasDocumentOptions {
 	readonly workspace?: CanvasWorkspaceDescriptor;
 	/** A page workspace owns its tools and edits one frame at a time. */
 	readonly pageView?: {
+		cover(shapes: readonly CanvasShape[], coverFrameId: string | undefined): CanvasShape | undefined;
 		createPageReader?(services: IInstantiationService, id: string): Promise<CanvasPageReader>;
 		readonly textPresets: readonly { readonly label: string; readonly fontSize: number; readonly fontWeight: number; }[];
 		backgroundLabels(): { color: string; value: string; opacity: string; };
@@ -38,6 +39,8 @@ export interface CanvasDocumentOptions {
 	};
 	/** Offer linked text styles from this document alongside font sizes. */
 	readonly textStyles?: boolean;
+	/** Use the caller's approved design libraries when creating and editing a draft. */
+	readonly designSystems?: boolean;
 	/** Object hyperlinks are optional even when the workspace supports rich text. */
 	readonly objectLinks?: 'objects' | 'images';
 	/** Return the paintable body when a compound object has a separate text label. */
@@ -65,6 +68,13 @@ export function registerCanvasDocumentOptions(kind: CanvasKind, options: CanvasD
 
 export function getCanvasDocumentOptions(kind: CanvasKind): CanvasDocumentOptions | undefined {
 	return documentOptions.get(kind);
+}
+
+export function canvasPreviewScene(document: CanvasDocument): CanvasDocument {
+	const pages = getCanvasDocumentOptions(document.mode)?.pageView;
+	const frame = pages ? pages.cover(document.shapes, document.coverFrameId)
+		: document.shapes.find(shape => shape.kind === 'frame' && shape.visible !== false);
+	return frame ? { ...document, shapes: [frame] } : document;
 }
 
 export function canvasDocumentName(document: CanvasDocument, kind?: CanvasKind): string {

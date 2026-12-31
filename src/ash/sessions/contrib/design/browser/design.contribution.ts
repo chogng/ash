@@ -14,6 +14,7 @@ import { IDesignSystemTools } from '../../../services/artifact/common/artifactHo
 import { DesignSystemTools } from './designSystemTools.js';
 import { DesignSystemSettings } from './designSystemSettings.js';
 import { IDesignSystemService } from '../../canvasEditor/browser/designSystemService.js';
+import { websitePages } from '../../canvasEditor/browser/rendering/canvasHtmlRenderer.js';
 import { designExports } from './designExport.js';
 import { registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { InteractionEditor } from './interactionEditor.js';
@@ -45,7 +46,7 @@ registerCanvasWorkspace(CanvasWorkspaceId.Design, {
 		detail: document => document.saveStatus,
 	},
 	objectLinks: 'objects',
-	share: 'pages', textStyles: true,
+	share: websitePages, textStyles: true, designSystems: true,
 	provideExports: designExports,
 	untitled: localize2('sessions.design.untitled', 'Untitled design'),
 });

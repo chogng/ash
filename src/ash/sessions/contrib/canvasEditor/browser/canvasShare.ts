@@ -1,10 +1,7 @@
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
-import { localize } from '../../../../nls.js';
 import type { IShareSource } from '../../share/browser/share.js';
-import { canvasLinkFrames } from '../common/model/canvasInteractions.js';
-import { canvasPreviewScene } from '../common/model/canvasDocument.js';
-import { isVisible, isVisibleFrame, visibleShape } from '../common/model/canvasShapes.js';
-import { getCanvasDocumentOptions } from './canvasDocumentOptions.js';
+import { isVisible, visibleShape } from '../common/model/canvasShapes.js';
+import { canvasPreviewScene, getCanvasDocumentOptions } from './canvasDocumentOptions.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { renderCanvasPage, renderCanvasPages } from './rendering/canvasHtmlRenderer.js';
 import { renderCanvasThumbnail } from './rendering/canvasMedia.js';
@@ -40,13 +37,13 @@ export function createCanvasShareSource(document: CanvasWorkingCopy, active: () 
 		resource,
 		get title() { return document.name; },
 		get description() {
-			if (layout === 'presentation') return localize('sessions.share.slides', 'Slides ({0}) · Speaker notes excluded', canvasLinkFrames(document.model.value.shapes).length);
+			if (typeof layout === 'object' && layout.description) return layout.description(document.model.value.shapes.filter(layout.isPage).length);
 			return getArtifactTitle(document.kind);
 		},
 		createPreview: (owner, signal) => createCanvasPreview(document, owner, signal),
 		isCurrent: () => active() && !document.isDisposed && !document.isBusy && document.model.value.documentId === resource.fragment,
-		canRender: () => layout === 'presentation' ? !!canvasLinkFrames(document.model.value.shapes).length
-			: (options.sequence?.frames(document.model.value) ?? document.model.value.shapes).some(layout === 'board' || layout === 'motion' ? isVisible : isVisibleFrame),
+		canRender: () => (options.sequence?.frames(document.model.value) ?? document.model.value.shapes)
+			.some(typeof layout === 'object' ? layout.isPage : isVisible),
 		render: async () => {
 			await document.loadAllPages();
 			const snapshot = document.model.value;

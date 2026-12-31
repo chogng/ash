@@ -2,7 +2,7 @@ import { NativeBoard, NativeLeaf, NativeRange } from './canvasNativeBoard.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { isUUID } from '../../../../../base/common/uuid.js';
 import { artifactDigest } from '../../../artifact/common/artifactDigest.js';
-import { CanvasWorkspaceId } from '../canvasKinds.js';
+import { isPagedCanvasMode, CanvasWorkspaceId } from '../canvasKinds.js';
 import { canvasRuntime } from '../engine/canvasRuntime.js';
 import type { CanvasBounds } from '../canvasGeometry.js';
 import { bufferedPath } from './canvasPathBuffer.js';
@@ -53,7 +53,7 @@ export function canvasDirectory(content: string): CanvasDirectory | undefined {
 		&& Array.isArray(index.blocks) && index.blocks.length > 0 && index.blocks.length <= maxSize / blockSize + 1
 		&& Object.keys(index).every(key => ['schemaVersion', 'documentId', 'mode', 'name', 'createdAt', 'hasContent', 'blocks', 'pages', 'tiles', 'ranges', 'delta', 'retired'].includes(key)));
 	if (index.tiles !== undefined) {
-		check(index.schemaVersion === 4 && !index.pages && index.mode !== CanvasWorkspaceId.Slides
+		check(index.schemaVersion === 4 && !index.pages && !isPagedCanvasMode(index.mode)
 			&& Array.isArray(index.tiles) && index.tiles.length === index.blocks.length - 1 && index.tiles.length > 0);
 		let end = 0;
 		for (const tile of index.tiles) {
@@ -64,7 +64,7 @@ export function canvasDirectory(content: string): CanvasDirectory | undefined {
 		}
 	}
 	if (index.ranges !== undefined) {
-		check(index.schemaVersion === 4 && !index.pages && !index.tiles && index.mode !== CanvasWorkspaceId.Slides
+		check(index.schemaVersion === 4 && !index.pages && !index.tiles && !isPagedCanvasMode(index.mode)
 			&& Array.isArray(index.ranges) && index.ranges.length === index.blocks.length);
 		let end = 0;
 		for (const range of index.ranges) {
@@ -77,7 +77,7 @@ export function canvasDirectory(content: string): CanvasDirectory | undefined {
 		&& index.retired.every((key: unknown) => typeof key === 'string' && /^[a-f0-9]{64}$/.test(key)));
 	const all = [...index.blocks];
 	if (index.pages !== undefined) {
-		check(index.mode === CanvasWorkspaceId.Slides && Array.isArray(index.pages) && index.pages.length > 0 && index.pages.length <= 128);
+		check(isPagedCanvasMode(index.mode) && Array.isArray(index.pages) && index.pages.length > 0 && index.pages.length <= 128);
 		const ids = new Set<string>();
 		for (const page of index.pages) {
 			check(Array.isArray(page) && page.length === 2 && typeof page[0] === 'string' && isUUID(page[0]) && !ids.has(page[0])
@@ -224,7 +224,7 @@ function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[
 	check(isRecord(header) && isRecord(header.artifacts) && Array.isArray(header.artifactOrder));
 	const artifact = header.artifacts[header.artifactOrder[0]];
 	check(isRecord(artifact));
-	if (compact && (header.resources !== undefined || artifact.mode === CanvasWorkspaceId.Slides ||
+	if (compact && (header.resources !== undefined || isPagedCanvasMode(artifact.mode) ||
 		first?.kind === 'frame' && (!Array.isArray(artifact.roots) || artifact.roots.length !== 1))) compact = false;
 	artifact.objects = {};
 	if (selection) {
@@ -274,7 +274,7 @@ function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[
 }
 
 function independentPages(document: CanvasDocument): boolean {
-	if (document.mode !== CanvasWorkspaceId.Slides || document.resources || document.assets.length || document.shapes.length < 2
+	if (!isPagedCanvasMode(document.mode) || document.resources || document.assets.length || document.shapes.length < 2
 		|| document.shapes.length > 129 || document.shapes.some(frame => frame.kind !== 'frame' || frame.sourcePage !== undefined || frame.autoLayout)) return false;
 	return flattenCanvasShapes(document.shapes).every(shape => !shape.interactions && !shape.sourceId && !(shape.kind === 'frame' && (shape.instance || shape.component))
 		&& !(shape.kind === 'path' && shape.connector) && !('link' in shape));
@@ -519,7 +519,7 @@ export function canvasBlockHashes(index?: CanvasDirectory): Set<string> {
 /** First independent paint slot. These boards have no derived sibling
  * geometry, so a position edit and a range save can both stay local. */
 export function canvasBoardStart(doc: CanvasDocument, flat: readonly CanvasShape[], minimum = 128): number | undefined {
-	if (doc.mode === CanvasWorkspaceId.Slides || doc.resources || flat.length < minimum || flat.length > 32768) return;
+	if (isPagedCanvasMode(doc.mode) || doc.resources || flat.length < minimum || flat.length > 32768) return;
 	const start = doc.shapes.length === 1 && flat[0]?.kind === 'frame' ? 1 : 0;
 	for (let i = 0; i < flat.length; i++) {
 		const shape = flat[i];
@@ -603,7 +603,7 @@ export async function encodeNativePackage(snapshot: NativeSnapshot, name: string
 		return [hash, bytes.length];
 	};
 	const start = flat ? canvasBoardStart(document, flat) : length >= 128 && length <= 32768 ? board!.start : undefined;
-	const runs = !previous?.slots && start === undefined && document.mode !== CanvasWorkspaceId.Slides && length >= 128 && length <= 32768 ? root.ranges() : undefined;
+	const runs = !previous?.slots && start === undefined && !isPagedCanvasMode(document.mode) && length >= 128 && length <= 32768 ? root.ranges() : undefined;
 	const empty = new Uint32Array();
 	const split = (bytes: Uint8Array) => {
 		const parts: Promise<Chunk>[] = [];
