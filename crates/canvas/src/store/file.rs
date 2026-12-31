@@ -238,7 +238,11 @@ impl super::Checkpoint {
                 kind,
                 frame,
                 parent: root.index.parents[slot],
-                content_width: fields["contentWidth"].as_f64(),
+                content_width: if kind == Kind::Group {
+                    fields["contentWidth"].as_f64()
+                } else {
+                    None
+                },
                 hidden: fields["visible"] == false,
                 locked: fields["locked"] == true,
                 clip: kind == Kind::Frame && fields["clip"] == true,
@@ -648,13 +652,13 @@ fn coordinates(shape: &Value) -> Option<[f64; 5]> {
 
 fn validate_shape(shape: &Value, assets: &Map<String, Value>) -> Result<(), Error> {
     let kind = shape["kind"].as_str().ok_or_else(invalid)?;
+    let [_, _, width, height, _] = coordinates(shape).ok_or_else(invalid)?;
     if !matches!(
         kind,
         "frame" | "group" | "path" | "image" | "text" | "rectangle" | "ellipse"
-    ) || coordinates(shape).is_none()
-        || !shape["fill"].as_str().is_some_and(valid_color)
-        || shape["width"].as_f64().is_none_or(|v| v <= 0.0)
-        || shape["height"].as_f64().is_none_or(|v| v <= 0.0)
+    ) || !shape["fill"].as_str().is_some_and(valid_color)
+        || width <= 0.0
+        || height <= 0.0
     {
         return Err(invalid());
     }
@@ -663,7 +667,7 @@ fn validate_shape(shape: &Value, assets: &Map<String, Value>) -> Result<(), Erro
             shape["contentWidth"].as_f64().ok_or_else(invalid)?,
             shape["contentHeight"].as_f64().ok_or_else(invalid)?,
         ];
-        if super::group_size(content, shape["width"].as_f64(), shape["height"].as_f64()).is_none()
+        if super::group_size(content, Some(width), Some(height)).is_none()
             || shape["children"].as_array().is_some_and(Vec::is_empty)
         {
             return Err(invalid());

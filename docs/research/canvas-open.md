@@ -82,8 +82,10 @@ uses the validated parent slots, local frames, kinds and flags directly.
 The [spatial index](../../crates/canvas/src/scene/mod.rs) shares placements,
 the R-tree and hit regions between the bounded file cache and panes with
 the same resolved roots. A camera query or drag start uses private state.
-Shared path regions stream normalized anchors to calculate bounds. Only
-an exact hit candidate needs sampled contours, shared by fill and stroke.
+The path reader computes a normalized control radius during validation.
+When the padded hull fits inside the rotated frame, scene construction skips
+the second control scan. Larger hulls retain the per-control bounds check.
+Only an exact hit candidate needs sampled contours, shared by fill and stroke.
 
 ### Visible draw data and editing
 
@@ -94,7 +96,14 @@ the parent of an overflowing child. The SVG frame still owns clipping. The
 [canvas painter](../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasPathLayers.ts)
 uses the slot to find the verified paint and control offsets. It builds
 Path2D objects only for visible paths and replays overlapping neighbors when
-a region changes.
+a region changes. Native geometry is weakly keyed by browser document and
+immutable leaf. Reopening the same cached revision reuses the compiled path.
+A pose change still invalidates its draw and changing the geometry creates
+a different leaf. Live panes own independent canvases. A weak reference
+allows a new pane to take a single detached path surface after the previous
+pane is disposed. It requires the identical native board, browser document,
+camera and pixel scale, with a healthy 2D context. Eviction, garbage
+collection or an incompatible view falls back to building a new surface.
 
 The [board](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasNativeBoard.ts)
 keeps compact descriptors and control buffers for resident ranges. The host
@@ -125,13 +134,31 @@ When layout or bindings change records without changing ownership, the
 writer can apply a layer delta to the checkpoint. Changes to resources and
 the layers they affect share an undo boundary.
 
-The painter groups visible row offsets by parent. SVG ancestors preserve
+The [layout solver](../../crates/canvas/src/layout/mod.rs) consumes a numeric
+frame header, measured child rows and optional grid tracks. Rust resolves
+wrap lines, bounded fill shares, hugging, spacing, free constraints and grid
+positions. The inspector and HTML exporter use the same grid placement.
+Only nested frames and text need a synchronous measurement callback at a
+new allocation. The host supplies browser font metrics and applies final
+local positions to the immutable shapes and their animation offsets.
+
+The [variable resolver](../../crates/canvas/src/bindings.rs) validates all
+mode edges with an explicit stack. Each mode scope resolves to a table of
+literal indices. Alias targets select their own collection's mode. Missing
+library entries preserve the last appearance. The host owns the literal
+strings and style objects and applies the returned values to bound fields.
+[Connector routing](../../crates/canvas/src/scene/connector.rs) selects
+facing sides in world space, intersects compact cubic outlines and transforms
+the vertices back to the owner's coordinate space. Detailed outlines above
+64 anchors continue to use the frame edge.
+
+The painter groups visible row offsets by parent. Each canvas layer uses the
+parent draw row directly for its inverse screen transform. SVG ancestors preserve
 clipping, order and opacity while the canvas batches use world transforms
 and ink bounds from Rust. An ancestor move invalidates a cached draw even
 when the child is unchanged. Boolean paths keep all their operands. Custom
 outlines can supply host hit regions alongside shared Rust controls.
 Effects, backdrop blending and animated opacity still use full SVG.
-The host still resolves text metrics and dependencies before drawing.
 A detached scope can bind cubic controls without creating anchor objects.
 
 ### Saving a checkpoint
@@ -467,6 +494,84 @@ remained 74,304 bytes. The WASM module grew from 650,489 to 654,069 bytes
 The untimed `--board --smoke` SVG comparison found no RGB channel
 difference above 128 across the mixed fixture and 20 board states.
 Small changes close to the timer resolution can vary between runs.
+
+### Stage 10 measurements
+
+The parent was `b9437ead11`. Both worktrees used identical
+[benchmark code](../../test/benchmarks/canvas/board.mjs) and separate
+WASM builds on Apple M5, macOS and Chromium 149.0.7827.55. Run
+`node test/benchmarks/canvas/run.mjs` once each with `--package`,
+`--complex` and `--bindings`. After a smoke warmup, the run order was
+AB, BA, AB, BA, AB. The tables show the median of the five run medians
+in milliseconds, stage 9 → stage 10. Each run kept nine samples after
+warmup. These local timings include normal background activity. Changes
+of a few hundredths of a millisecond can vary between runs.
+
+The original package and complex workloads retain their cameras and timing
+boundaries. Draw includes the first forced SVG layout. Open also includes
+digest checks, decoding, model replacement and scene setup. Selection
+includes looking up one nested ID and an exact hit. The additional bound
+grid uses the same 500 paths, five groups and arrow, with an implicit row
+per group. A chain of 64 variables controls the row gap. The edit timer
+includes switching the outer frame's mode, resolving the grid, updating
+the connector and committing the edit. Checks outside the timer require
+the new gap, a changed route and byte-identical content after undo.
+
+| Layout     | Decode        | Model         | Draw          | Draw change | Open          | Open change | Select        | Pan           |
+| ---------- | ------------- | ------------- | ------------- | ----------- | ------------- | ----------- | ------------- | ------------- |
+| Nested     | 1.775 → 1.885 | 0.680 → 0.675 | 0.485 → 0.475 | -2.1%       | 2.925 → 3.035 | +3.8%       | 0.140 → 0.170 | 1.920 → 1.950 |
+| Linked     | 1.800 → 1.835 | 0.805 → 0.790 | 0.505 → 0.485 | -4.0%       | 3.130 → 3.100 | -1.0%       | 0.120 → 0.140 | 1.880 → 1.930 |
+| Bound grid | 2.210 → 2.405 | 1.010 → 0.945 | 0.560 → 0.540 | -3.6%       | 3.825 → 3.875 | +1.3%       | 0.135 → 0.155 | 1.305 → 1.315 |
+
+The bound grid mode change took 0.340 → 0.355 ms (+4.4%).
+
+| Fixture | View   | First ready   | Memory ready  | Memory change | Restart ready |
+| ------- | ------ | ------------- | ------------- | ------------- | ------------- |
+| Paths   | Center | 1.905 → 1.925 | 0.880 → 0.505 | -42.6%        | 1.870 → 1.880 |
+| Paths   | Fit    | 3.770 → 3.860 | 1.210 → 0.480 | -60.3%        | 3.690 → 3.800 |
+| Media   | Center | 4.990 → 4.910 | 3.790 → 1.815 | -52.1%        | 4.980 → 4.960 |
+| Media   | Fit    | 7.730 → 7.885 | 5.335 → 1.800 | -66.3%        | 7.830 → 7.885 |
+
+| View   | Exact hit     | First drag    | Further samples | Commit        | Undo          |
+| ------ | ------------- | ------------- | --------------- | ------------- | ------------- |
+| Center | 0.100 → 0.100 | 0.050 → 0.050 | 0.022 → 0.024   | 0.045 → 0.055 | 0.025 → 0.025 |
+| Fit    | 0.095 → 0.100 | 0.070 → 0.065 | 0.040 → 0.040   | 0.065 → 0.065 | 0.040 → 0.040 |
+
+| Operation            | Time            | Change |
+| -------------------- | --------------- | ------ |
+| First save           | 3.240 → 3.255   | +0.5%  |
+| Incremental save     | 1.195 → 1.190   | -0.4%  |
+| Save with retirement | 1.520 → 1.535   | +1.0%  |
+| 23 moves             | 60.365 → 59.910 | -0.8%  |
+| Return to start      | 2.760 → 2.750   | -0.4%  |
+
+First draw decreased by 0.010 ms on the nested scene and by 0.020 ms on
+both linked scenes. Nested decode took 0.110 ms longer and the complete
+nested open increased 3.8%. The linked scene opened 1.0% faster. The bound
+grid spent 0.065 ms less in model setup but needed another 0.195 ms to
+decode. Selection includes the first on-demand ancestor lookup, which the
+painter previously triggered. It took an extra 0.020–0.030 ms.
+
+Memory reopen for paths fell 42.6% at center and 60.3% at fit. This
+measures an immediate reopen on a warm cache. The weak surface can be
+collected between opens. A new cache and a different camera do not get
+that reuse. Independent path first opens still took another 0.020 ms at
+center and 0.090 ms at fit. The extra browser check kept one pane live,
+closed a second and reopened it. The old and new canvases matched pixel
+for pixel, and a drag in the new pane left the live pane unchanged.
+
+The path workload still wrote 518,839 bytes on the first save and 64,718
+on a one-range edit. The pan sweep read 1,525,632 bytes, peaking at 256
+resident leaves and 196,608 control bytes. The untimed `--board --smoke`
+comparison checked the mixed scene and 20 board states against SVG. No
+RGB channel error exceeded 128. The drag rebuilt zero paths and repainted
+one fill.
+
+The canvas build retains the size-optimized release profile and limits
+inlining in the final link-time optimization pass. This keeps the codec
+on its original optimization level. The browser module shrank from
+654,069 to 635,776 bytes (−2.8%), or from 236,559 to 235,167 bytes with
+`gzip -9n` (−0.6%). Both counts include all three solvers.
 
 ## Earlier v3 package reads
 

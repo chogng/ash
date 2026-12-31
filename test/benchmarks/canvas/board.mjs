@@ -192,6 +192,31 @@ export async function difference([a, b]) {
 	return { ink, other, mean, large };
 }
 
+// Inspect actual pixels outside timing. Detaching a live pane must never
+// transfer its surface, even if the second editor uses the same camera.
+export async function verifyBoardReuse() {
+	const fixture = await packageFixture(false);
+	const cache = new Cache(false);
+	const live = await open(false, false, cache, fixture);
+	try {
+		const original = live.svg.querySelector('canvas');
+		live.svg.remove();
+		const second = await open(false, false, cache, fixture);
+		const previous = second.svg.querySelector('canvas');
+		const pixels = previous.toDataURL();
+		second.dispose();
+		if (previous === original || !live.svg.contains(original)) throw new Error('Shared a live canvas');
+		const reopened = await open(false, false, cache, fixture);
+		try {
+			const canvas = reopened.svg.querySelector('canvas');
+			if (canvas.toDataURL() !== pixels) throw new Error('Stale backing store');
+			reopened.preview();
+			if (canvas.toDataURL() === pixels || original.toDataURL() !== pixels) throw new Error('Preview isolation failed');
+			return { reusedSurface: previous === canvas };
+		} finally { reopened.dispose(); }
+	} finally { live.dispose(); cache.dispose(); }
+}
+
 export async function verifyIncremental() {
 	const constructor = window.Path2D, context = CanvasRenderingContext2D.prototype, original = context.fill;
 	let builds = 0, fills = 0, run;
@@ -649,8 +674,8 @@ export async function comparePackages(rounds) {
 
 // Use the same ASH4 package, camera and document operations on both builds.
 // A connector with an arrow exercises the mixed host/Rust hit-region path.
-export async function compareComplex(rounds) {
-	const doc = parseCanvasDocument(text);
+export async function compareComplex(rounds, bindings = false) {
+	const doc = { ...parseCanvasDocument(text) };
 	const [frame] = doc.shapes;
 	const id = n => '22334455-1234-4888-9555-' + String(n).padStart(12, '0');
 	const groups = Array.from({ length: 5 }, (_, i) => ({
@@ -671,7 +696,23 @@ export async function compareComplex(rounds) {
 		connector: { from: groups[1].id, to: groups[3].id },
 	};
 	const rows = [];
-	for (const linked of [false, true]) {
+	if (bindings) {
+		const collection = id(8), day = id(9), night = id(10);
+		doc.resources = {
+			collections: [{ id: collection, name: 'Density', defaultMode: day, modes: [{ id: day, name: 'Day' }, { id: night, name: 'Night' }] }],
+			variables: Array.from({ length: 64 }, (_, i) => ({
+				id: id(11 + i), collectionId: collection, name: 'Gap ' + i, type: 'number',
+				values: { [day]: i ? { alias: id(10 + i) } : 50, [night]: i ? { alias: id(10 + i) } : 100 }
+			})),
+			styles: [], libraries: [],
+		};
+		stack.bindings = { crossGap: id(74) };
+		stack.autoLayout.direction = 'grid';
+		stack.autoLayout.grid = {
+			positioning: 'auto', autoRows: true, columns: [{ sizing: 'fill', value: 1 }], rows: [{ sizing: 'fill', value: 1 }],
+		};
+	}
+	for (const linked of bindings ? [true] : [false, true]) {
 		const writer = new CanvasModel();
 		writer.replace(parseCanvasDocument(serializeCanvasDocument({ ...doc, shapes: [{ ...frame, children: linked ? [stack, link] : [stack] }] })));
 		const snapshot = writer.nativeSnapshot();
@@ -708,6 +749,18 @@ export async function compareComplex(rounds) {
 			const end = performance.now();
 			if (i >= 0) samples.push({ decode: decoded - start, model: ready - decoded, draw: shown - ready, open: shown - start, select: selected - shown, pan: end - selected });
 			if (model.serialized !== expected) throw new Error('Changed layout or connector');
+			if (bindings) {
+				const old = model.getShapeEntry(link.id).shape;
+				const commands = new DocumentCommands(model);
+				const startEdit = performance.now();
+				commands.resources.setMode(new Set([frame.id]), id(8), id(10));
+				const edited = performance.now();
+				if (i >= 0) samples.at(-1).edit = edited - startEdit;
+				const changed = model.getShapeEntry(link.id).shape;
+				if (model.getShapeEntry(stack.id).shape.autoLayout.crossGap !== 100 || changed.height === old.height) throw new Error('Binding did not reroute connector');
+				model.undo();
+				if (model.serialized !== expected) throw new Error('Undo lost bindings');
+			}
 			svg.remove();
 			scene.dispose();
 			model.dispose();

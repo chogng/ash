@@ -1,3 +1,5 @@
+import { mapCanvasSiblings } from './canvasShapes.js';
+import { canvasRuntime } from '../engine/canvasRuntime.js';
 import { isFiniteNumber } from '../../../../../base/common/numbers.js';
 import { isCanvasColor, parseCanvasPaints, canvasPaints, withCanvasPaintColor, type CanvasPaint } from './canvasPaint.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
@@ -113,59 +115,84 @@ export function getCanvasProperty(shape: CanvasShape, property: CanvasBindablePr
 	return Reflect.get(shape, property);
 }
 export function normalizeCanvasProperty(property: CanvasBindableProperty, value: string | number | boolean): string | number | boolean {
-	if (typeof value === 'number') {
-		if (property === 'opacity') { value = Math.max(0, Math.min(1, value)); }
-		else if (property === 'fontWeight') { value = Math.max(1, Math.min(1000, value)); }
-		else if (property !== 'letterSpacing') { value = Math.max(['width', 'height', 'fontSize', 'lineHeight', 'strokeWidth', 'maxWidth', 'maxHeight'].includes(property) ? 0.001 : 0, value); }
-	}
-	return value;
+	return typeof value === 'number' ? canvasRuntime().bindingNumber(property, value) : value;
 }
 
 function setCanvasProperty(shape: CanvasShape, property: CanvasBindableProperty, value: string | number | boolean): CanvasShape {
 	if (!supportsCanvasProperty(shape, property)) { return shape; }
 	value = normalizeCanvasProperty(property, value);
 	if (property === 'fill' && shape.fills && typeof value === 'string') { return withCanvasPaintColor(shape, undefined, undefined, value); }
-	if (['minWidth', 'maxWidth', 'minHeight', 'maxHeight'].includes(property)) { return { ...shape, sizeLimits: { ...shape.sizeLimits, [property]: value } }; }
+	if (['minWidth', 'maxWidth', 'minHeight', 'maxHeight'].includes(property)) { return getCanvasProperty(shape, property) === value ? shape : { ...shape, sizeLimits: { ...shape.sizeLimits, [property]: value } }; }
 	if (shape.kind === 'frame' && shape.autoLayout) {
-		if (property === 'gap' || property === 'crossGap') { return { ...shape, autoLayout: { ...shape.autoLayout, [property]: value } }; }
-		if (property.startsWith('padding')) { return { ...shape, autoLayout: { ...shape.autoLayout, padding: { ...shape.autoLayout.padding, [property.slice(7).toLowerCase()]: value } } }; }
+		if (property === 'gap' || property === 'crossGap') { return shape.autoLayout[property] === value ? shape : { ...shape, autoLayout: { ...shape.autoLayout, [property]: value } }; }
+		if (property.startsWith('padding')) { return getCanvasProperty(shape, property) === value ? shape : { ...shape, autoLayout: { ...shape.autoLayout, padding: { ...shape.autoLayout.padding, [property.slice(7).toLowerCase()]: value } } }; }
 	}
 	if (shape.kind === 'text' && property === 'text' && typeof value === 'string') { return updateCanvasText(shape, value); }
-	return { ...shape, [property]: value } as CanvasShape;
+	return Reflect.get(shape, property) === value ? shape : { ...shape, [property]: value } as CanvasShape;
 }
 
 type ModeSelection = Readonly<Record<string, string>>;
 type ResolvedValue = string | number | boolean;
 
-/** One resolver per render or inspection. A child that changes modes gets a separate set of resolved aliases. */
-export function createCanvasVariableResolver(catalog: Pick<CanvasResources, 'variables' | 'collections'>, overrides: Readonly<Record<string, ResolvedValue>> = {}, active = new Set<string>()) {
+type VariableCatalog = Pick<CanvasResources, 'variables' | 'collections'>;
+
+// Keep literal strings, colors and booleans in the editor. Each row identifies
+// the collection, default mode and one signed literal/alias reference per mode.
+function variableGraph(catalog: VariableCatalog) {
+	const ids = new Map(catalog.variables.map(({ id }, i) => [id, i]));
+	const collections = new Map(catalog.collections.map(({ id, modes, defaultMode }, index) =>
+		[id, { index, modes, fallback: modes.findIndex(mode => mode.id === defaultMode) }]));
+	const literals: ResolvedValue[] = [];
+	const rows: number[] = [];
+	for (const variable of catalog.variables) {
+		const owner = collections.get(variable.collectionId);
+		if (!owner) fail();
+		rows.push(owner.index, owner.fallback, owner.modes.length);
+		for (const { id } of owner.modes) {
+			const value = variable.values[id];
+			if (typeof value === 'object') {
+				const target = ids.get(value.alias);
+				rows.push(target === undefined ? 0 : -1 - target);
+			}
+			else rows.push(value === undefined ? 0 : literals.push(value));
+		}
+	}
+	return { ids, literals, rows: new Int32Array(rows) };
+}
+
+/** Resolve once per inherited mode selection. Referencing a deleted variable
+ * leaves the property's last published appearance intact. */
+export function createCanvasVariableResolver(catalog: VariableCatalog, overrides: Readonly<Record<string, ResolvedValue>> = {}, active = new Set<string>()) {
 	const defaults: ModeSelection = {};
-	const cache = new WeakMap<ModeSelection, Map<string, ResolvedValue | undefined>>();
-	let variables: Map<string, CanvasVariable> | undefined;
-	let collections: Map<string, CanvasVariableCollection> | undefined;
-	const resolve = (id: string, modes: ModeSelection = defaults): ResolvedValue | undefined => {
-		let values = cache.get(modes);
-		if (!values) cache.set(modes, values = new Map());
-		if (values.has(id)) return values.get(id);
-		variables ??= new Map(catalog.variables.map(variable => [variable.id, variable]));
-		const variable = variables.get(id);
-		if (!variable) return undefined; // Deleted published resources retain their last appearance.
-		if (active.has(id)) fail();
-		if (Object.hasOwn(overrides, id)) return overrides[id];
-		collections ??= new Map(catalog.collections.map(collection => [collection.id, collection]));
-		const collection = collections.get(variable.collectionId)!;
-		const mode = modes[collection.id];
-		const value = variable.values[collection.modes.some(candidate => candidate.id === mode) ? mode : collection.defaultMode];
-		let result: ResolvedValue | undefined;
-		if (typeof value === 'object') {
-			active.add(id);
-			try { result = resolve(value.alias, modes); }
-			finally { active.delete(id); }
-		} else result = value;
-		values.set(id, result);
-		return result;
+	const cache = new WeakMap<ModeSelection, Int32Array>();
+	const prepare = () => {
+		const graph = variableGraph(catalog);
+		const fixed = new Int32Array(catalog.variables.length);
+		for (const [id, value] of Object.entries(overrides)) {
+			const index = graph.ids.get(id);
+			if (index !== undefined) fixed[index] = graph.literals.push(value);
+		}
+		for (const id of active) {
+			const index = graph.ids.get(id);
+			if (index !== undefined) fixed[index] = -1;
+		}
+		return { ...graph, fixed };
 	};
-	return resolve;
+	let graph: ReturnType<typeof prepare> | undefined;
+	return (id: string, modes: ModeSelection = defaults): ResolvedValue | undefined => {
+		graph ??= prepare();
+		const index = graph.ids.get(id);
+		if (index === undefined) return undefined;
+		let values = cache.get(modes);
+		if (!values) {
+			const selection = Int32Array.from(catalog.collections, collection => collection.modes.findIndex(mode => mode.id === modes[collection.id]));
+			values = canvasRuntime().resolveVariables(graph.rows, selection, graph.fixed);
+			cache.set(modes, values);
+		}
+		const ref = values[index];
+		if (ref < 0) fail();
+		return ref ? graph.literals[ref - 1] : undefined;
+	};
 }
 
 export function resolveCanvasVariable(resources: CanvasResources, id: string, modes?: ModeSelection, active?: Set<string>, overrides?: Readonly<Record<string, ResolvedValue>>): ResolvedValue | undefined {
@@ -179,7 +206,8 @@ export function resolveCanvasResources(shapes: readonly CanvasShape[], resources
 	}
 	const resolve = createCanvasVariableResolver(catalog, overrides);
 	const defaults = resources.modes ?? {};
-	const visit = (shape: CanvasShape, inherited: Readonly<Record<string, string>>): CanvasShape => {
+	const visit = (shape: CanvasShape, inherited: ModeSelection): CanvasShape => {
+		if (!shape.bindings && !shape.styleBindings && !shape.sizeLimits && shape.kind !== 'frame' && shape.kind !== 'group' && shape.kind !== 'text') return shape;
 		const modes = shape.variableModes ? { ...inherited, ...shape.variableModes } : inherited;
 		let next = shape;
 		for (const [kind, id] of Object.entries(shape.styleBindings ?? {})) {
@@ -226,11 +254,13 @@ export function resolveCanvasResources(shapes: readonly CanvasShape[], resources
 			const limits = { ...next.sizeLimits };
 			if (limits.minWidth !== undefined && limits.maxWidth !== undefined) { limits.maxWidth = Math.max(limits.minWidth, limits.maxWidth); }
 			if (limits.minHeight !== undefined && limits.maxHeight !== undefined) { limits.maxHeight = Math.max(limits.minHeight, limits.maxHeight); }
-			next = { ...next, sizeLimits: limits };
+			if (limits.maxWidth !== next.sizeLimits.maxWidth || limits.maxHeight !== next.sizeLimits.maxHeight) next = { ...next, sizeLimits: limits };
 		}
-		return next.kind === 'frame' || next.kind === 'group' ? { ...next, children: next.children.map(child => visit(child, modes)) } : next;
+		if (next.kind !== 'frame' && next.kind !== 'group') return next;
+		const children = mapCanvasSiblings(next.children, child => visit(child, modes));
+		return children === next.children ? next : { ...next, children };
 	};
-	return shapes.map(shape => visit(shape, defaults));
+	return mapCanvasSiblings(shapes, shape => visit(shape, defaults));
 }
 
 // Explicitly changed bindings belong to the command. Detach inherited bindings only for literal edits.
@@ -337,20 +367,7 @@ export function validateCanvasResources(resources: CanvasResources): void {
 			}
 		}
 	}
-	// Checking all alias edges prevents cycles across collections and mode combinations.
-	const active = new Set<string>();
-	const visited = new Set<string>();
-	const visit = (id: string): void => {
-		if (active.has(id)) fail();
-		if (visited.has(id)) return;
-		active.add(id);
-		for (const value of Object.values(variables.get(id)?.values ?? {})) {
-			if (typeof value === 'object') visit(value.alias);
-		}
-		active.delete(id);
-		visited.add(id);
-	};
-	catalog.variables.forEach(variable => visit(variable.id));
+	if (catalog.variables.length && !canvasRuntime().validAliases(variableGraph(catalog).rows)) fail();
 	for (const style of catalog.styles) {
 		for (const [key, id] of Object.entries(style.bindings ?? {})) {
 			const variable = variables.get(id);

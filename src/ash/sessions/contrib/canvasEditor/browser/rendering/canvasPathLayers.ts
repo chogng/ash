@@ -1,4 +1,5 @@
-import { NativeLeaf } from '../../common/model/canvasNativeBoard.js';
+import { WeakCachedFunction } from '../../../../../base/common/cache.js';
+import { NativeLeaf, type NativeBoard } from '../../common/model/canvasNativeBoard.js';
 import { svg } from '../../../../../base/browser/dom.js';
 import type { CanvasBounds } from '../../common/canvasGeometry.js';
 import type { WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
@@ -69,9 +70,13 @@ function compileNative(leaf: NativeLeaf, width: number, height: number) {
 	return { path, shape: { width, height, closed, fill, fillRule, strokeWidth } };
 }
 
+// Immutable native geometry can outlive an individual editor surface. Neither
+// closing the window nor evicting the document cache should retain any paths.
+const pathsByDocument = new WeakCachedFunction((_document: Document) => new WeakMap<NativeLeaf, ReturnType<typeof compileNative>>());
+
 function paint(ctx: CanvasRenderingContext2D, { shape, path, a, b, x, y }: Draw): void {
-	ctx.setTransform(a, b, -b, a, x, y);
-	ctx.translate(-shape.width / 2, -shape.height / 2);
+	const w = shape.width / 2, h = shape.height / 2;
+	ctx.setTransform(a, b, -b, a, x - a * w + b * h, y - b * w - a * h);
 	if (shape.closed) {
 		ctx.fillStyle = shape.fill;
 		ctx.fill(path, shape.fillRule);
@@ -101,7 +106,7 @@ class PathLayer {
 		this.element.append(canvas);
 	}
 
-	render(draws: Draw[], area: PaintArea, parent: CanvasShape | undefined, scene: WasmCanvasScene): void {
+	render(draws: Draw[], area: PaintArea, parent: CanvasShape | undefined, rows: Float64Array, row: number): void {
 		const { ctx, element } = this;
 		const width = Math.ceil(area.width * area.pixels), height = Math.ceil(area.height * area.pixels);
 		if (this.area !== area) {
@@ -111,16 +116,33 @@ class PathLayer {
 			element.setAttribute('height', String(height));
 		}
 		// The backing store stays aligned to screen pixels even inside rotated groups.
-		const matrix = new DOMMatrix().scaleSelf(area.pixels).translateSelf(-area.x, -area.y);
+		const { pixels } = area;
+		let a = pixels, b = 0, x = -area.x * pixels, y = -area.y * pixels;
 		if (parent) {
-			const { world, parentScale } = scene.entry(parent.id);
-			const scale = parentScale * (parent.kind === 'group' ? parent.width / parent.contentWidth : 1);
-			matrix.translateSelf(world.x + world.width / 2, world.y + world.height / 2).rotateSelf(world.rotation)
-				.translateSelf(-world.width / 2, -world.height / 2).scaleSelf(scale);
+			// The visible row already includes every ancestor's rotation and scale.
+			const w = rows[row + 3] / 2, h = rows[row + 4] / 2;
+			a *= rows[row + 5];
+			b = pixels * rows[row + 6];
+			x = (rows[row + 1] - area.x) * pixels - a * w + b * h;
+			y = (rows[row + 2] - area.y) * pixels - b * w - a * h;
+			if (parent.kind === 'group') {
+				const scale = parent.width / parent.contentWidth;
+				a *= scale;
+				b *= scale;
+			}
 		}
-		const transform = matrix.inverse().toString();
+		const transform = new DOMMatrix([a, b, -b, a, x, y]).inverse().toString();
 		if (element.getAttribute('transform') !== transform) element.setAttribute('transform', transform);
 
+		// The first backing store is transparent and already clips to its bounds.
+		if (!this.area) {
+			this.area = area;
+			this.draws = draws;
+			ctx.save();
+			for (const draw of draws) paint(ctx, draw);
+			ctx.restore();
+			return;
+		}
 		let left = width, top = height, right = 0, bottom = 0;
 		const include = (draw: Draw) => {
 			left = Math.min(left, draw.left); top = Math.min(top, draw.top);
@@ -152,24 +174,47 @@ class PathLayer {
 		ctx.restore();
 	}
 
+	/** A new camera object can describe the very same backing pixels. */
+	reuse(area: PaintArea): boolean {
+		const old = this.area;
+		if (!old || this.element.isConnected || this.ctx.isContextLost() || old.pixels !== area.pixels || old.x !== area.x || old.y !== area.y ||
+			old.width !== area.width || old.height !== area.height) return false;
+		this.area = area;
+		return true;
+	}
+
 	previous(i: number, area: PaintArea): Draw | undefined { return area === this.area ? this.draws[i] : undefined; }
 }
 
 /** Keep only active surfaces and weakly cache geometry across viewport changes. */
 export class CanvasPathLayers {
+	// Reuse a detached canvas only after its previous pane has closed. A weak
+	// reference lets the browser reclaim every backing store under pressure.
+	private static readonly previous = new WeakMap<NativeBoard, WeakRef<CanvasPathLayers>>();
 	private readonly geometry = new WeakMap<object, Geometry>();
 	private readonly layers: PathLayer[] = [];
-	private readonly compiled = new WeakMap<NativeLeaf, ReturnType<typeof compileNative>>();
+	private readonly compiled: WeakMap<NativeLeaf, ReturnType<typeof compileNative>>;
 	private native?: ReturnType<WasmCanvasScene['draw']>;
 	private used = 0;
 	private area?: PaintArea;
 
-	constructor(private readonly document: Document, private readonly scene: WasmCanvasScene) { }
+	constructor(private readonly document: Document, private readonly scene: WasmCanvasScene) {
+		this.compiled = pathsByDocument.get(document);
+	}
 
 	begin(area: PaintArea | undefined): void {
 		this.area = area;
 		this.used = 0;
 		this.native = area && this.scene.draw(area);
+		const board = this.native?.board;
+		if (!board || !area || board.move || this.layers.length) return;
+		const prior = CanvasPathLayers.previous.get(board)?.deref();
+		if (prior && prior.scene.isDisposed && prior.document === this.document && prior.native?.board === board &&
+			prior.layers.length === 1 && prior.layers[0].reuse(area)) {
+			this.layers.push(prior.layers[0]);
+			prior.layers.length = 0;
+		}
+		CanvasPathLayers.previous.set(board, new WeakRef(this));
 	}
 
 	end(): void { this.layers.length = this.used; }
@@ -203,7 +248,7 @@ export class CanvasPathLayers {
 	}
 
 	batch(start: number, parent?: Extract<CanvasShape, { kind: 'frame' | 'group'; }>) {
-		const { area, scene, native } = this;
+		const { area, native } = this;
 		if (!native || !area || native.board?.frame && !parent) return;
 		const { rows, board, flat, siblings } = native;
 		const offsets = siblings?.get(parent);
@@ -252,12 +297,15 @@ export class CanvasPathLayers {
 		}
 		if (!draws.length) return undefined;
 		if (!layer) {
-			const context = this.document.createElement('canvas').getContext('2d');
+			const canvas = this.document.createElement('canvas');
+			canvas.width = w;
+			canvas.height = h;
+			const context = canvas.getContext('2d');
 			if (!context) return undefined;
 			layer = this.layers[this.used] = new PathLayer(context, parent?.id);
 		}
 		this.used++;
-		layer.render(draws, area, parent, scene);
+		layer.render(draws, area, parent, rows, parent && native.containers ? native.containers.get(parent)! : 0);
 		return { id: initial.id, element: layer.element, count: draws.length };
 	}
 }

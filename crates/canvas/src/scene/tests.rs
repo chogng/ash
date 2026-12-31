@@ -416,3 +416,26 @@ fn visible_rows_preserve_nested_scale_and_refresh_after_parent_edits() {
         scene(&nodes).draw([540., 105.], [590., 160.])
     );
 }
+
+#[test]
+fn connector_bends_in_world_space_before_entering_a_scaled_group() {
+    let from = [0., 0., 20., 10., 90.];
+    let to = [100., 20., 20., 10., 0.];
+    let points = super::connector_route(&from, &to, &[0., 0., 200., 100., 0., 2.]).unwrap();
+    assert_eq!(points, [7.5, 2.5, 28.75, 2.5, 28.75, 12.5, 50., 12.5]);
+}
+
+#[test]
+fn connector_hits_curved_sides_and_respects_the_label_below_a_symbol() {
+    let mut shape = vec![0., 0., 100., 100., 0., 100., 100., 0., 0., 100., 80., 2.];
+    shape.extend([0.5, 0., 0., 0., 1., 0., 0.5, 1., 1., 1., 0., 1.]);
+    let below = [0., 200., 100., 100., 0.];
+    let right = [200., 0., 100., 100., 0.];
+    assert_eq!(
+        super::connector_route(&shape, &below, &[]).unwrap(),
+        [50., 100., 50., 200.]
+    );
+    let points = super::connector_route(&shape, &right, &[]).unwrap();
+    assert!((85.0..87.5).contains(&points[0]));
+    assert!(super::connector_route(&shape[..15], &right, &[]).is_err());
+}

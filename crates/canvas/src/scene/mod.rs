@@ -1,6 +1,7 @@
 //! A pane's resolved, read-only geometry. Slots follow the scoped tree in preorder.
 //! Paint order, ancestor checks and geometry deltas all address this same sequence.
 
+mod connector;
 mod drag;
 mod path;
 #[cfg(test)]
@@ -15,6 +16,7 @@ use rstar::RTreeObject;
 use serde::Deserialize;
 use thiserror::Error;
 
+pub use connector::connector_route;
 use drag::Drag;
 pub use drag::parent_delta;
 use path::Curves;

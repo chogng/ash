@@ -5,7 +5,7 @@ import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../common/model/canvasShapes.js';
-import { getCanvasResourceCatalog, resolveCanvasVariable, type CanvasLibrary } from '../../common/model/canvasResources.js';
+import { createCanvasVariableResolver, getCanvasResourceCatalog, resolveCanvasVariable, type CanvasLibrary } from '../../common/model/canvasResources.js';
 import { hitTestCanvasShapes } from '../../common/engine/wasmCanvasScene.js';
 
 type Frame = Extract<CanvasShape, { kind: 'frame'; }>;
@@ -174,4 +174,22 @@ test('Design deleting a variable used inside a style preserves each layer mode a
 	resources.bind(new Set([a.id]), 'fill', alias); const style = resources.createStyle(find(model, a.id), 'fill', 'Surface'); resources.applyStyle(new Set([b.id]), 'fill', style); resources.setMode(new Set([b.id]), collection, dark);
 	resources.deleteVariable(color); assert.equal(find(model, a.id).fill, '#ffffff'); assert.equal(find(model, b.id).fill, '#000000'); assert.equal(find(model, b.id).styleBindings?.fill, undefined);
 	assert.equal(resolveCanvasVariable(resources.value, alias, { [collection]: dark }), '#000000'); roundTrip(model); model.undo(); assert.equal(find(model, b.id).styleBindings?.fill, style);
+});
+
+test('Bindings distinguish absent aliases, false overrides and cycles in the selected mode', () => {
+	const catalog = {
+		collections: [{ id: 'theme', name: 'Theme', modes: [{ id: 'a', name: 'A' }, { id: 'b', name: 'B' }], defaultMode: 'a' }],
+		variables: [
+			{ id: 'show', name: 'Show', type: 'boolean', collectionId: 'theme', values: { a: { alias: 'source' }, b: { alias: 'source' } } },
+			{ id: 'source', name: 'Source', type: 'boolean', collectionId: 'theme', values: { a: true, b: { alias: 'show' } } },
+			{ id: 'removed', name: 'Removed', type: 'boolean', collectionId: 'theme', values: { a: { alias: 'missing' }, b: false } },
+		],
+	} as const;
+	const read = createCanvasVariableResolver(catalog);
+	assert.equal(read('show', { theme: 'unknown' }), true);
+	assert.equal(read('removed'), undefined);
+	assert.throws(() => read('show', { theme: 'b' }));
+	assert.equal(read('removed', { theme: 'b' }), false);
+	assert.equal(createCanvasVariableResolver(catalog, { source: false })('show'), false);
+	assert.throws(() => createCanvasVariableResolver(catalog, {}, new Set(['source']))('show'));
 });

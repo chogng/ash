@@ -1,7 +1,8 @@
+import { mapCanvasSiblings } from './canvasShapes.js';
 import { WeakCachedFunction } from '../../../../../base/common/cache.js';
 import { canvasInput, canvasRuntime } from '../engine/canvasRuntime.js';
 import type { CanvasTextMeasurer, CanvasTextShape } from './canvasText.js';
-import { moveCanvasShape, type CanvasAutoLayout, type CanvasConstraint, type CanvasGrid, type CanvasGridTrack, type CanvasShape } from './canvasDocument.js';
+import { moveCanvasShape, type CanvasAutoLayout, type CanvasConstraint, type CanvasGrid, type CanvasShape } from './canvasDocument.js';
 
 type Axis = 'width' | 'height';
 type Frame = Extract<CanvasShape, { kind: 'frame'; }>;
@@ -56,8 +57,9 @@ interface LayoutContext {
 }
 
 function layoutRoots(shapes: readonly CanvasShape[], previous: readonly CanvasShape[], context: LayoutContext): readonly CanvasShape[] {
+	if (!previous.length) return mapCanvasSiblings(shapes, shape => layoutShape(shape, undefined, {}, context));
 	const before = previousSiblings(previous);
-	return layoutSiblings(shapes, (shape, index) => {
+	return mapCanvasSiblings(shapes, (shape, index) => {
 		const old = before(shape, index);
 		return context.reuse && shape === old ? shape : layoutShape(shape, old, {}, context);
 	});
@@ -73,16 +75,6 @@ function previousSiblings(previous: readonly CanvasShape[]) {
 	};
 }
 
-function layoutSiblings(shapes: readonly CanvasShape[], resolve: (shape: CanvasShape, index: number) => CanvasShape): readonly CanvasShape[] {
-	let changed: CanvasShape[] | undefined;
-	for (let i = 0; i < shapes.length; i++) {
-		const next = resolve(shapes[i], i);
-		if (next !== shapes[i]) changed ??= shapes.slice(0, i);
-		changed?.push(next);
-	}
-	return changed ?? shapes;
-}
-
 function lowerBound(shape: CanvasShape, axis: Axis): number {
 	const padding = shape.kind === 'frame' ? shape.autoLayout?.padding : undefined;
 	return Math.max(minimumSize, shape.sizeLimits?.[axis === 'width' ? 'minWidth' : 'minHeight'] ?? 0,
@@ -93,18 +85,27 @@ function limit(shape: CanvasShape, axis: Axis, value: number): number {
 	return Math.max(lowerBound(shape, axis), Math.min(value, shape.sizeLimits?.[axis === 'width' ? 'maxWidth' : 'maxHeight'] ?? Infinity));
 }
 
-function constrain(position: number, size: number, oldSize: number, newSize: number, mode: CanvasConstraint): [number, number] {
-	const delta = newSize - oldSize;
-	switch (mode) {
-		case 'center': return [position + delta / 2, size];
-		case 'end': return [position + delta, size];
-		case 'stretch': return [position, Math.max(minimumSize, size + delta)];
-		case 'scale': return [position * newSize / oldSize, Math.max(minimumSize, size * newSize / oldSize)];
-		default: return [position, size];
+const constraint = { start: 0, center: 1, end: 2, stretch: 3, scale: 4 } satisfies Record<CanvasConstraint, number>;
+
+function constrainChildren(previous: Frame, frame: Frame, children: readonly CanvasShape[]): Float64Array {
+	const rows = new Float64Array(4 + children.length * 6);
+	rows.set([previous.width, previous.height, frame.width, frame.height]);
+	for (const [i, child] of children.entries()) {
+		if (child.constraints) rows.set([child.x, child.y, child.width, child.height, constraint[child.constraints.horizontal], constraint[child.constraints.vertical]], 4 + i * 6);
 	}
+	canvasRuntime().constrainChildren(rows);
+	return rows;
+}
+
+function positioned(child: CanvasShape, rows: Float64Array, i: number): CanvasShape {
+	const moved = moveCanvasShape(child, rows[i], rows[i + 1]);
+	const width = rows[i + 2], height = rows[i + 3];
+	return width === moved.width && height === moved.height ? moved : { ...moved, width, height };
 }
 
 function layoutShape(input: CanvasShape, previous: CanvasShape | undefined, imposed: Dimensions, context: LayoutContext): CanvasShape {
+	if (input.kind !== 'frame' && input.kind !== 'group' && input.kind !== 'text' && !input.sizeLimits &&
+		imposed.width === undefined && imposed.height === undefined && input.width >= minimumSize && input.height >= minimumSize) return input;
 	const shape = layoutContents(input, previous, imposed, context);
 	if (shape.kind !== 'frame' && shape.kind !== 'group') { return shape; }
 	// Fixed layers must leave auto layout before they can be pinned. Paint order is canonical.
@@ -134,21 +135,20 @@ function layoutContents(input: CanvasShape, previous: CanvasShape | undefined, i
 	const oldFrame = previous?.kind === 'frame' ? previous : undefined;
 	const before = previousSiblings(oldFrame?.children ?? []);
 	const layout = shape.autoLayout;
+	let constraints: Float64Array | undefined;
 	const freeChild = (child: CanvasShape, index: number, frame: Frame): CanvasShape => {
 		const old = before(child, index);
 		let resized = child;
-		if (oldFrame && old && (oldFrame.width !== frame.width || oldFrame.height !== frame.height)) {
-			const [x, width] = constrain(child.x, child.width, oldFrame.width, frame.width, child.constraints?.horizontal ?? 'start');
-			const [y, height] = constrain(child.y, child.height, oldFrame.height, frame.height, child.constraints?.vertical ?? 'start');
-			const moved = moveCanvasShape(child, x, y);
-			resized = width === moved.width && height === moved.height ? moved : { ...moved, width, height };
+		if (oldFrame && old && child.constraints && (oldFrame.width !== frame.width || oldFrame.height !== frame.height)) {
+			constraints ??= constrainChildren(oldFrame, frame, shape.children);
+			resized = positioned(child, constraints, 4 + index * 6);
 		}
 		// A former flow child can have an imposed size and needs a fresh measurement.
 		if (context.reuse && resized === old && (!oldFrame?.autoLayout || old.layoutPositioning === 'absolute')) return resized;
 		return layoutShape(resized, old, {}, context);
 	};
 	if (!layout) {
-		const children = layoutSiblings(shape.children, (child, index) => freeChild(child, index, shape));
+		const children = mapCanvasSiblings(shape.children, (child, index) => freeChild(child, index, shape));
 		return children === shape.children ? shape : { ...shape, children };
 	}
 	const visible = shape.children.filter(inCanvasLayout);
@@ -163,104 +163,51 @@ function layoutContents(input: CanvasShape, previous: CanvasShape | undefined, i
 		if (child.kind !== 'text' && fixed('width') && fixed('height')) return measured[index];
 		return layoutShape(child, before(child, index), size, context);
 	};
-	const result = layout.direction === 'grid' && layout.grid
-		? layoutGrid({ ...shape, children: visible }, layout, layout.grid, measured, imposed, resize)
-		: layoutFlow({ ...shape, children: visible }, layout, measured, imposed, resize);
+	const result = layoutFrame(shape, layout, measured, imposed, resize);
 	const resolved = new Map(result.children.map(child => [child.id, child]));
-	const children = layoutSiblings(shape.children, (child, index) => resolved.get(child.id) ?? (child.layoutPositioning === 'absolute' ? freeChild(child, index, result) : child));
+	const children = mapCanvasSiblings(shape.children, (child, index) => resolved.get(child.id) ?? (child.layoutPositioning === 'absolute' ? freeChild(child, index, result) : child));
 	return children === shape.children && result.width === shape.width && result.height === shape.height ? shape : { ...result, children };
 }
 
-function offset(alignment: 'start' | 'center' | 'end' | 'space-between', available: number): number {
-	return alignment === 'center' ? available / 2 : alignment === 'end' ? available : 0;
+const alignment = { start: 0, center: 0.5, end: 1, 'space-between': -1 };
+
+function limits(shape: CanvasShape): number[] {
+	return [lowerBound(shape, 'width'), lowerBound(shape, 'height'), shape.sizeLimits?.maxWidth ?? Infinity, shape.sizeLimits?.maxHeight ?? Infinity];
 }
 
-/** Equal fill shares are reallocated when a sibling reaches a minimum or maximum. */
-function allocateFill(children: readonly CanvasShape[], axis: Axis, available: number): Map<CanvasShape, number> {
-	const result = new Map<CanvasShape, number>();
-	let pending = [...children];
-	while (pending.length) {
-		const share = available / pending.length;
-		const total = pending.reduce((sum, child) => sum + limit(child, axis, share), 0);
-		const frozen = pending.filter(child => total > available ? limit(child, axis, share) > share : limit(child, axis, share) < share);
-		if (!frozen.length) {
-			for (const child of pending) { result.set(child, limit(child, axis, share)); }
-			break;
-		}
-		for (const child of frozen) { const size = limit(child, axis, share); result.set(child, size); available -= size; }
-		pending = pending.filter(child => !result.has(child));
+function gridInput(grid: CanvasGrid, children: readonly CanvasShape[]): Float64Array {
+	const rows = [grid.columns.length, grid.rows.length, Number(grid.autoRows), Number(grid.positioning === 'manual')];
+	for (const tracks of [grid.columns, grid.rows]) {
+		for (const track of tracks) rows.push(track.sizing === 'hug' ? 0 : track.sizing === 'fixed' ? track.value : -track.value);
 	}
-	return result;
+	for (const { gridCell: cell } of children) rows.push(cell?.column ?? 0, cell?.row ?? 0, cell?.columnSpan ?? 1, cell?.rowSpan ?? 1);
+	return new Float64Array(rows);
 }
 
-function layoutFlow(shape: Frame, layout: CanvasAutoLayout, measured: readonly CanvasShape[], imposed: Dimensions, resize: (index: number, size: Dimensions) => CanvasShape): Frame {
-	const horizontal = layout.direction === 'horizontal';
-	const main: Axis = horizontal ? 'width' : 'height';
-	const cross: Axis = horizontal ? 'height' : 'width';
-	const pad = layout.padding;
-	const mainStart = horizontal ? pad.left : pad.top;
-	const crossStart = horizontal ? pad.top : pad.left;
-	const mainPadding = horizontal ? pad.left + pad.right : pad.top + pad.bottom;
-	const crossPadding = horizontal ? pad.top + pad.bottom : pad.left + pad.right;
-	const dimensions = { width: shape.width, height: shape.height };
-	const hug = (axis: Axis): boolean => layout[axis] === 'hug' && imposed[axis] === undefined;
-	const fills = (child: CanvasShape, axis: Axis): boolean => child.kind !== 'group' && child.sizing?.[axis] === 'fill' && !hug(axis);
-	const allocations: Dimensions[] = measured.map(() => ({}));
-	if (!layout.wrap && !hug(cross)) {
-		measured = measured.map((child, index) => {
-			if (!fills(child, cross)) { return child; }
-			allocations[index][cross] = dimensions[cross] - crossPadding;
-			return resize(index, allocations[index]);
-		});
+// The solver only needs local geometry. A host callback measures nested content
+// at a new allocation, with NaN denoting an axis that is still unconstrained.
+function layoutFrame(shape: Frame, layout: CanvasAutoLayout, children: CanvasShape[], imposed: Dimensions, resize: (index: number, size: Dimensions) => CanvasShape): Frame {
+	const { left, top, right, bottom } = layout.padding;
+	const header = new Float64Array([shape.width, shape.height, ...limits(shape),
+	Number(layout.width === 'hug' && imposed.width === undefined), Number(layout.height === 'hug' && imposed.height === undefined),
+		left, top, right, bottom, layout.gap, layout.crossGap ?? layout.gap, Number(layout.direction === 'vertical'),
+	Number(!!layout.wrap), alignment[layout.align], alignment[layout.justify]]);
+	const rows = new Float64Array(children.length * 11);
+	for (const [i, child] of children.entries()) {
+		const sizing = child.kind === 'group' ? undefined : child.sizing;
+		rows.set([child.width, child.height, ...limits(child), Number(sizing?.width === 'fill'), Number(sizing?.height === 'fill'),
+		Number(child.kind === 'frame' || child.kind === 'text'), alignment[child.gridCell?.horizontal ?? 'start'], alignment[child.gridCell?.vertical ?? 'start']], i * 11);
 	}
-	const naturalMain = measured.reduce((sum, child) => sum + child[main], 0) + Math.max(0, measured.length - 1) * layout.gap + mainPadding;
-	if (hug(main)) { dimensions[main] = limit(shape, main, naturalMain); }
-	const availableMain = Math.max(0, dimensions[main] - mainPadding);
-	// Fill items wrap using their minimum, not their previous allocated width. This keeps
-	// line breaking stable across repeated edits and allows them to share each new line.
-	const lines: number[][] = [];
-	let used = 0;
-	for (let index = 0; index < measured.length; index++) {
-		const basis = fills(measured[index], main) ? lowerBound(measured[index], main) : measured[index][main];
-		let line = lines.at(-1);
-		if (!line || (layout.wrap && line.length > 0 && used + layout.gap + basis > availableMain + 1e-9)) { line = []; lines.push(line); used = 0; }
-		used += (line.length ? layout.gap : 0) + basis;
-		line.push(index);
-	}
-	const children = [...measured];
-	for (const line of lines) {
-		const filling = line.map(index => measured[index]).filter(child => fills(child, main));
-		const fixed = line.reduce((sum, index) => sum + (fills(measured[index], main) ? 0 : measured[index][main]), 0);
-		const allocated = allocateFill(filling, main, availableMain - fixed - Math.max(0, line.length - 1) * layout.gap);
-		for (const index of line) {
-			const size = allocated.get(measured[index]);
-			if (size !== undefined) { allocations[index][main] = size; children[index] = resize(index, allocations[index]); }
+	const grid = layout.direction === 'grid' && layout.grid ? gridInput(layout.grid, children) : new Float64Array();
+	const output = canvasRuntime().layoutFrame(header, rows, grid, {
+		resize(index, width, height) {
+			const child = resize(index, { width: Number.isNaN(width) ? undefined : width, height: Number.isNaN(height) ? undefined : height });
+			children[index] = child;
+			return new Float64Array([child.width, child.height]);
 		}
-	}
-	const crossGap = layout.crossGap ?? layout.gap;
-	const lineSizes = lines.map(line => Math.max(0, ...line.map(index => children[index][cross])));
-	const naturalCross = lineSizes.reduce((sum, size) => sum + size, 0) + Math.max(0, lines.length - 1) * crossGap + crossPadding;
-	if (hug(cross)) { dimensions[cross] = limit(shape, cross, naturalCross); }
-	// No-wrap has one line spanning the content box. Wrapped lines retain their content
-	// size, with the complete line stack aligned inside the frame (CSS align-content).
-	if (!layout.wrap && lineSizes.length) { lineSizes[0] = dimensions[cross] - crossPadding; }
-	let crossCursor = crossStart + (layout.wrap ? offset(layout.align, dimensions[cross] - naturalCross) : 0);
-	for (const [lineIndex, line] of lines.entries()) {
-		for (const index of line) {
-			if (layout.wrap && fills(children[index], cross)) { allocations[index][cross] = lineSizes[lineIndex]; children[index] = resize(index, allocations[index]); }
-		}
-		const remaining = Math.max(0, availableMain - Math.max(0, line.length - 1) * layout.gap - line.reduce((sum, index) => sum + children[index][main], 0));
-		let cursor = mainStart + offset(layout.justify, remaining);
-		const gap = layout.gap + (layout.justify === 'space-between' && line.length > 1 ? remaining / (line.length - 1) : 0);
-		for (const index of line) {
-			const child = children[index];
-			const crossPosition = crossCursor + offset(layout.align, lineSizes[lineIndex] - child[cross]);
-			children[index] = moveCanvasShape(child, horizontal ? cursor : crossPosition, horizontal ? crossPosition : cursor);
-			cursor += child[main] + gap;
-		}
-		crossCursor += lineSizes[lineIndex] + crossGap;
-	}
-	return { ...shape, ...dimensions, children };
+	});
+	for (let i = 0; i < children.length; i++) children[i] = positioned(children[i], output, 2 + i * 4);
+	return { ...shape, width: output[0], height: output[1], children };
 }
 
 /** Shared with HTML export; positions are zero-based, spans include occupied gaps. */
@@ -273,106 +220,11 @@ export const canvasGridLayout = new WeakCachedFunction((frame: Frame) => {
 	const grid = frame.autoLayout?.grid;
 	if (!grid) return undefined;
 	const children = frame.children.filter(inCanvasLayout);
-	const { cells, rows } = placeGridCells(children, grid);
-	return { rows, cells: new Map(children.map((child, index) => [child.id, cells[index]])) };
+	const result = canvasRuntime().gridCells(gridInput(grid, children));
+	const rows = Array.from({ length: result[0] }, (_, index) => grid.rows[index] ?? { sizing: 'fill', value: 1 } as const);
+	const cells = new Map(children.map((child, index) => {
+		const i = index * 4 + 1;
+		return [child.id, { column: result[i], row: result[i + 1], columnSpan: result[i + 2], rowSpan: result[i + 3] }];
+	}));
+	return { rows, cells };
 });
-
-function placeGridCells(children: readonly CanvasShape[], grid: CanvasGrid) {
-	const columns = grid.columns.length;
-	const occupied = new Map<number, Set<number>>();
-	let rowCount = grid.autoRows ? 0 : grid.rows.length;
-	let cursor = 0;
-	const cells = children.map(child => {
-		const columnSpan = Math.min(columns, child.gridCell?.columnSpan ?? 1);
-		const rowSpan = child.gridCell?.rowSpan ?? 1;
-		const manual = grid.positioning === 'manual' && (child.gridCell?.column !== undefined || child.gridCell?.row !== undefined);
-		let cell = manual ? ((child.gridCell?.row ?? 1) - 1) * columns + Math.min(columns - columnSpan, (child.gridCell?.column ?? 1) - 1) : cursor;
-		const fits = (): boolean => {
-			if (cell % columns + columnSpan > columns) { return false; }
-			for (let row = Math.floor(cell / columns); row < Math.floor(cell / columns) + rowSpan; row++) {
-				for (let column = cell % columns; column < cell % columns + columnSpan; column++) { if (occupied.get(row)?.has(column)) { return false; } }
-			}
-			return true;
-		};
-		while (!fits()) { cell++; }
-		const row = Math.floor(cell / columns); const column = cell % columns;
-		for (let y = row; y < row + rowSpan; y++) {
-			let cells = occupied.get(y);
-			if (!cells) { cells = new Set(); occupied.set(y, cells); }
-			for (let x = column; x < column + columnSpan; x++) { cells.add(x); }
-		}
-		if (!manual) { cursor = cell + columnSpan; }
-		rowCount = Math.max(rowCount, row + rowSpan);
-		return { column, row, columnSpan, rowSpan };
-	});
-	const rows = Array.from({ length: rowCount }, (_, index) => grid.rows[index] ?? { sizing: 'fill', value: 1 } as const);
-	return { cells, rows };
-}
-
-function trackSizes(tracks: readonly CanvasGridTrack[], contributions: readonly { start: number; span: number; size: number; }[], gap: number, available?: number): number[] {
-	const sizes = tracks.map(track => track.sizing === 'fixed' ? track.value : 0);
-	// Single-cell contributions establish track minima before spanning items distribute
-	// their remaining content over flexible tracks. Fixed tracks never grow implicitly.
-	for (const item of [...contributions].sort((a, b) => a.span - b.span)) {
-		const indices = Array.from({ length: item.span }, (_, index) => item.start + index);
-		const extra = item.size - (item.span - 1) * gap - indices.reduce((sum, index) => sum + sizes[index], 0);
-		const flexible = indices.filter(index => tracks[index].sizing !== 'fixed');
-		if (extra > 0 && flexible.length) { for (const index of flexible) { sizes[index] += extra / flexible.length; } }
-	}
-	const fractions = tracks.reduce((sum, track) => sum + (track.sizing === 'fill' ? track.value : 0), 0);
-	if (fractions) {
-		const fraction = available === undefined
-			? tracks.reduce((max, track, index) => track.sizing === 'fill' ? Math.max(max, sizes[index] / track.value) : max, 0)
-			: Math.max(0, available - Math.max(0, tracks.length - 1) * gap - tracks.reduce((sum, track, index) => sum + (track.sizing === 'fill' ? 0 : sizes[index]), 0)) / fractions;
-		for (const [index, track] of tracks.entries()) { if (track.sizing === 'fill') { sizes[index] = fraction * track.value; } }
-	}
-	return sizes;
-}
-
-function layoutGrid(shape: Frame, layout: CanvasAutoLayout, grid: CanvasGrid, measured: readonly CanvasShape[], imposed: Dimensions, resize: (index: number, size: Dimensions) => CanvasShape): Frame {
-	const { cells, rows } = placeGridCells(measured, grid);
-	const pad = layout.padding;
-	const rowGap = layout.crossGap ?? layout.gap;
-	const dimensions = { width: shape.width, height: shape.height };
-	const children = [...measured];
-	const sizes = (axis: Axis, tracks: readonly CanvasGridTrack[], gap: number, padding: number): number[] => {
-		const contributions = cells.map((cell, index) => ({ start: axis === 'width' ? cell.column : cell.row, span: axis === 'width' ? cell.columnSpan : cell.rowSpan, size: children[index][axis] }));
-		if (layout[axis] === 'hug' && imposed[axis] === undefined) {
-			const natural = trackSizes(tracks, contributions, gap);
-			dimensions[axis] = limit(shape, axis, natural.reduce((sum, size) => sum + size, 0) + Math.max(0, tracks.length - 1) * gap + padding);
-		}
-		return trackSizes(tracks, contributions, gap, dimensions[axis] - padding);
-	};
-	const spanSize = (tracks: readonly number[], start: number, span: number, gap: number): number => tracks.slice(start, start + span).reduce((sum, size) => sum + size, 0) + (span - 1) * gap;
-	const tracks: Record<Axis, number[]> = { width: [], height: [] };
-	const allocated: Dimensions[] = children.map(() => ({}));
-	// Resolve the definite dimension first, so nested horizontal or vertical wrapping
-	// can report its new content size before the other dimension hugs it.
-	const axes: Axis[] = layout.width === 'hug' && imposed.width === undefined && (layout.height === 'fixed' || imposed.height !== undefined) ? ['height', 'width'] : ['width', 'height'];
-	for (const axis of axes) {
-		const horizontal = axis === 'width';
-		const gap = horizontal ? layout.gap : rowGap;
-		tracks[axis] = sizes(axis, horizontal ? grid.columns : rows, gap, horizontal ? pad.left + pad.right : pad.top + pad.bottom);
-		for (const [index, cell] of cells.entries()) {
-			if (children[index].kind !== 'group' && children[index].sizing?.[axis] === 'fill') {
-				allocated[index][axis] = spanSize(tracks[axis], horizontal ? cell.column : cell.row, horizontal ? cell.columnSpan : cell.rowSpan, gap);
-				children[index] = resize(index, allocated[index]);
-			}
-		}
-	}
-	const columns = tracks.width, heights = tracks.height;
-	const offsets = (sizes: readonly number[]) => {
-		let total = 0;
-		return sizes.map(size => { const start = total; total += size; return start; });
-	};
-	const lefts = offsets(columns), tops = offsets(heights);
-	for (const [index, cell] of cells.entries()) {
-		const width = spanSize(columns, cell.column, cell.columnSpan, layout.gap);
-		const height = spanSize(heights, cell.row, cell.rowSpan, rowGap);
-		const child = children[index];
-		const x = pad.left + lefts[cell.column] + cell.column * layout.gap + offset(child.gridCell?.horizontal ?? 'start', width - child.width);
-		const y = pad.top + tops[cell.row] + cell.row * rowGap + offset(child.gridCell?.vertical ?? 'start', height - child.height);
-		children[index] = moveCanvasShape(child, x, y);
-	}
-	return { ...shape, ...dimensions, children };
-}

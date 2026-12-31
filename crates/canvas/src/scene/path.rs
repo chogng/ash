@@ -330,6 +330,12 @@ impl Region {
                 ..
             } => {
                 let pad = stroke_padding(*stroke / 2.0 + 3.0);
+                // Placement already includes the rotated frame. If the complete
+                // padded hull fits inside it, no control can extend the bounds.
+                let [rx, ry] = geometry.radius;
+                if (0.5 - rx) * size[0] >= pad && (0.5 - ry) * size[1] >= pad {
+                    return;
+                }
                 for (_, controls) in geometry.contours(*closed, *size) {
                     for point in controls {
                         include(point, pad);

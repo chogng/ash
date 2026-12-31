@@ -158,14 +158,17 @@ export class WasmCanvasScene extends Disposable {
 		// visible slot. Group only those row offsets needed by the SVG host.
 		const { flat, parents } = this.local!.slots;
 		const siblings = new Map<CanvasShape | undefined, number[]>();
+		const containers = new Map<CanvasShape, number>();
 		for (let i = 0; i < rows.length; i += 11) {
+			const shape = flat[rows[i]];
+			if (shape.kind === 'frame' || shape.kind === 'group') containers.set(shape, i);
 			const parent = parents[rows[i]];
 			const key = parent === undefined ? undefined : flat[parent];
 			const offsets = siblings.get(key);
 			if (offsets) offsets.push(i);
 			else siblings.set(key, [i]);
 		}
-		return { flat, rows, siblings };
+		return { flat, rows, siblings, containers };
 	}
 
 	coveredBy({ x, y, width, height }: CanvasBounds): boolean {

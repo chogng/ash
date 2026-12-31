@@ -1,4 +1,5 @@
 mod geometry;
+mod layout;
 mod store;
 
 use wasm_bindgen::prelude::*;

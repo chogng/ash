@@ -28,7 +28,7 @@ struct Point {
     y: Coordinate,
 }
 
-fn read_anchors(fields: &Value, controls: &mut &[f64]) -> Result<Vec<Anchor>, Error> {
+fn read_anchors(fields: &Value, controls: &mut &[f64]) -> Result<(Vec<Anchor>, [f64; 2]), Error> {
     let count = fields["nodes"]
         .as_u64()
         .filter(|n| (2..=10000).contains(n))
@@ -36,14 +36,17 @@ fn read_anchors(fields: &Value, controls: &mut &[f64]) -> Result<Vec<Anchor>, Er
     let values = controls
         .split_off(..count as usize * 6)
         .ok_or_else(invalid)?;
-    if !values.iter().all(|v| v.is_finite()) {
-        return Err(invalid());
-    }
-    Ok(values
-        .as_chunks::<6>()
-        .0
-        .iter()
-        .map(|&[x, y, ix, iy, ox, oy]| Anchor {
+    let mut radius = [0.0_f64; 2];
+    let mut nodes = Vec::with_capacity(count as usize);
+    for &[x, y, ix, iy, ox, oy] in values.as_chunks::<6>().0 {
+        for [a, b] in [[x, y], [ix, iy], [ox, oy]] {
+            if !a.is_finite() || !b.is_finite() {
+                return Err(invalid());
+            }
+            radius[0] = radius[0].max((a - 0.5).abs());
+            radius[1] = radius[1].max((b - 0.5).abs());
+        }
+        nodes.push(Anchor {
             x: Coordinate(x),
             y: Coordinate(y),
             incoming: Point {
@@ -54,8 +57,9 @@ fn read_anchors(fields: &Value, controls: &mut &[f64]) -> Result<Vec<Anchor>, Er
                 x: Coordinate(ox),
                 y: Coordinate(oy),
             },
-        })
-        .collect())
+        });
+    }
+    Ok((nodes, radius))
 }
 
 #[derive(PartialEq)]
@@ -66,6 +70,7 @@ pub(super) struct PackedPath {
 
 #[derive(PartialEq)]
 pub(crate) struct Geometry {
+    pub(crate) radius: [f64; 2],
     nodes: Vec<Anchor>,
     subpaths: Vec<PackedPath>,
 }
@@ -78,7 +83,7 @@ impl PackedPath {
         {
             return Err(invalid());
         }
-        let nodes = read_anchors(&fields, controls)?;
+        let (nodes, mut radius) = read_anchors(&fields, controls)?;
         let mut count = nodes.len();
         let mut subpaths = Vec::new();
         if let Some(items) = fields.get_mut("subpaths") {
@@ -86,7 +91,9 @@ impl PackedPath {
                 if !item["closed"].is_boolean() || item.get("subpaths").is_some() {
                     return Err(invalid());
                 }
-                let nodes = read_anchors(&item, controls)?;
+                let (nodes, child_radius) = read_anchors(&item, controls)?;
+                radius[0] = radius[0].max(child_radius[0]);
+                radius[1] = radius[1].max(child_radius[1]);
                 count += nodes.len();
                 if count > 10000 {
                     return Err(invalid());
@@ -94,6 +101,7 @@ impl PackedPath {
                 subpaths.push(Self {
                     fields: item,
                     geometry: Arc::new(Geometry {
+                        radius: child_radius,
                         nodes,
                         subpaths: Vec::new(),
                     }),
@@ -102,7 +110,11 @@ impl PackedPath {
         }
         Ok(Self {
             fields,
-            geometry: Arc::new(Geometry { nodes, subpaths }),
+            geometry: Arc::new(Geometry {
+                nodes,
+                subpaths,
+                radius,
+            }),
         })
     }
 
@@ -130,20 +142,7 @@ impl PackedPath {
 
     /// File tiles include unused end handles as well as the rendered cubics.
     pub(super) fn control_radius(&self) -> [f64; 2] {
-        let mut radius = [0.5_f64; 2];
-        for contour in std::iter::once(self).chain(&self.geometry.subpaths) {
-            for a in &contour.geometry.nodes {
-                for [x, y] in [
-                    [a.x, a.y],
-                    [a.incoming.x, a.incoming.y],
-                    [a.outgoing.x, a.outgoing.y],
-                ] {
-                    radius[0] = radius[0].max((x.0 - 0.5).abs());
-                    radius[1] = radius[1].max((y.0 - 0.5).abs());
-                }
-            }
-        }
-        radius
+        self.geometry.radius.map(|r| r.max(0.5))
     }
 
     pub(super) fn with_fields(&self, fields: Value) -> Self {

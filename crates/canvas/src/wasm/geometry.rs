@@ -84,3 +84,8 @@ pub fn flatten_cubic(controls: &[f64], tolerance: f64) -> Result<Vec<f64>, JsErr
     let curve = points.try_into().map_err(|_| SceneError::InvalidScene)?;
     Ok(scene::flatten_cubic(curve, tolerance).into_flattened())
 }
+
+#[wasm_bindgen(js_name = connectorRoute)]
+pub fn connector_route(from: &[f64], to: &[f64], parent: &[f64]) -> Result<Vec<f64>, JsError> {
+    Ok(scene::connector_route(from, to, parent)?)
+}

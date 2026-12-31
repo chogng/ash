@@ -9,7 +9,8 @@ execFileSync(process.execPath, ['build/python.ts', '-B', '-c',
 	'from build.browser_wasm import CANVAS, prepare; prepare(CANVAS)'], { stdio: 'inherit' });
 const wasm = readFileSync('.build/canvas/web/ash_canvas_bg.wasm');
 const packages = process.argv.includes('--package');
-const complex = process.argv.includes('--complex');
+const bindings = process.argv.includes('--bindings');
+const complex = bindings || process.argv.includes('--complex');
 const board = complex || packages || process.argv.includes('--board');
 const hasBoard = existsSync('src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasBoard.ts');
 const pipeline = process.argv.includes('--pipeline');
@@ -47,7 +48,7 @@ try {
 	const saved = process.argv.includes('--saved');
 	console.log({ cpu: cpus()[0].model, chromium: browser.version(), wasmBytes: wasm.length, baseline: historical?.baseline });
 	if (complex) {
-		const rows = await page.evaluate(async rounds => (await import('/page.js')).compareComplex(rounds), smoke ? 1 : 9);
+		const rows = await page.evaluate(async ([rounds, bound]) => (await import('/page.js')).compareComplex(rounds, bound), [smoke ? 1 : 9, bindings]);
 		console.table(rows);
 		console.log('COMPLEX', JSON.stringify(rows));
 	} else if (packages) {
@@ -58,6 +59,9 @@ try {
 		if (hasBoard && !process.argv.includes('--timing-only')) {
 			console.log(await page.evaluate(async () => (await import('/page.js')).verifyDocumentCache()));
 			console.log(await page.evaluate(async () => (await import('/page.js')).verifyIncremental()));
+			if (existsSync('src/ash/sessions/contrib/canvasEditor/common/model/canvasNativeBoard.ts')) {
+				console.log(await page.evaluate(async () => (await import('/page.js')).verifyBoardReuse()));
+			}
 			const mixed = [];
 			for (const legacy of [true, false]) {
 				await page.evaluate(async legacy => (await import('/page.js')).showMixed(legacy), legacy);

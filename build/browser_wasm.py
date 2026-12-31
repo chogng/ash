@@ -136,12 +136,21 @@ def prepare(module: BrowserModule, root: Path = ROOT) -> Path:
         subprocess.run(
             ["rustup", "target", "add", "wasm32-unknown-unknown"], cwd=root, check=True
         )
+        # Keep size optimization for the canvas codec but limit inlining in
+        # the final LTO unit. Optimizing every dependency for minimum size
+        # slows the ordered field lookups on package open.
+        rustc_args = []
+        if module == CANVAS:
+            rustc_args = [
+                "--",
+                "-Cllvm-args=-inline-threshold=20 -inlinehint-threshold=20",
+            ]
         subprocess.run(
             [
                 sys.executable,
                 "-B",
                 "scripts/cargo.py",
-                "build",
+                "rustc" if rustc_args else "build",
                 "-p",
                 f"ash-{module.name}",
                 "--profile",
@@ -151,6 +160,7 @@ def prepare(module: BrowserModule, root: Path = ROOT) -> Path:
                 "--features",
                 "wasm",
                 "--lib",
+                *rustc_args,
             ],
             cwd=root,
             check=True,

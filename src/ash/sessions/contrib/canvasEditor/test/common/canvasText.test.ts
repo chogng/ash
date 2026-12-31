@@ -197,3 +197,26 @@ test('An edit reuses independent text metrics but font refresh remeasures every 
 	assert.equal(find(model, labels[0].id).x, 0);
 	assert.equal(find(model, labels[1].id).height, 28);
 });
+
+test('Grid allocation reenters flow measurement and propagates host failures without retaining a partial layout', () => {
+	const sizing = { width: 'fill', height: 'fixed' } as const;
+	const label = { ...text(), sizing, textAutoResize: 'height' as const };
+	const layout = { gap: 0, padding: { top: 0, right: 0, bottom: 0, left: 0 }, align: 'start', justify: 'start', width: 'fixed', height: 'hug' } as const;
+	const stack: CanvasShape = {
+		id: generateUuid(), kind: 'frame', x: 0, y: 0, width: 100, height: 24, rotation: 0, fill: '#ffffff', clip: false,
+		children: [label], sizing, autoLayout: { ...layout, direction: 'vertical' },
+	};
+	const grid: CanvasShape = {
+		...stack, id: generateUuid(), width: 40, children: [stack], autoLayout: {
+			...layout, direction: 'grid', grid: { columns: [{ sizing: 'fill', value: 1 }], rows: [{ sizing: 'hug' }], positioning: 'auto', autoRows: false }
+		}
+	};
+	const failure = new Error('Unavailable font');
+	assert.throws(() => resolveCanvasLayout([grid], [], (_shape, width) => {
+		if (width === 40) throw failure;
+		return { width: 100, height: 24 };
+	}), error => error === failure);
+	const [resolved] = resolveCanvasLayout([grid], [], (_shape, width = 100) => ({ width, height: Math.ceil(100 / width) * 24 }));
+	assert.deepEqual(flattenCanvasShapes([resolved]).map(shape => [shape.width, shape.height]), [[40, 72], [40, 72], [40, 72]]);
+	assert.equal(label.height, 24);
+});

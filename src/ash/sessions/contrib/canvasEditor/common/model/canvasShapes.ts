@@ -222,6 +222,17 @@ export function canvasGroupChildGeometry(group: Extract<CanvasShape, { kind: 'gr
 	return placeCanvasShape(group, child, group.width / group.contentWidth);
 }
 
+/** Preserve immutable sibling lists when a layout or resource pass leaves every child unchanged. */
+export function mapCanvasSiblings(shapes: readonly CanvasShape[], resolve: (shape: CanvasShape, index: number) => CanvasShape): readonly CanvasShape[] {
+	let changed: CanvasShape[] | undefined;
+	for (let i = 0; i < shapes.length; i++) {
+		const next = resolve(shapes[i], i);
+		if (next !== shapes[i]) changed ??= shapes.slice(0, i);
+		changed?.push(next);
+	}
+	return changed ?? shapes;
+}
+
 /** Apply an immutable edit in tree order. Undefined preserves a subtree and null removes it. */
 export function mapCanvasShapes(shapes: readonly CanvasShape[], edit: (shape: CanvasShape) => CanvasShape | null | undefined): readonly CanvasShape[] {
 	let result: CanvasShape[] | undefined;

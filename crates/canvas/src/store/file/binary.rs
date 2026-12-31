@@ -131,6 +131,7 @@ impl<'a> Reader<'a, '_> {
         (self.end - self.bytes.len()) as u32
     }
 
+    #[inline(always)]
     fn take<const N: usize>(&mut self) -> Result<[u8; N], Error> {
         self.bytes
             .split_off(..N)
@@ -139,6 +140,7 @@ impl<'a> Reader<'a, '_> {
             .map_err(|_| invalid())
     }
 
+    #[inline(always)]
     fn count(&mut self) -> Result<usize, Error> {
         Ok(u32::from_le_bytes(self.take()?) as usize)
     }
@@ -272,7 +274,7 @@ impl<'a> Reader<'a, '_> {
                 if len > self.bytes.len() {
                     return Err(invalid());
                 }
-                let mut a = Vec::new();
+                let mut a = Vec::with_capacity(len.min(1024));
                 for _ in 0..len {
                     a.push(self.value(depth + 1)?);
                 }
