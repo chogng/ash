@@ -2034,9 +2034,9 @@
       "rendering": "symbolic"
     },
     {
-      "id": "cursor-2",
+      "id": "cursor-filled",
       "files": {
-        "20": "agent-window/cursor-2.svg"
+        "20": "agent-window/cursor-filled.svg"
       },
       "rendering": "symbolic"
     },

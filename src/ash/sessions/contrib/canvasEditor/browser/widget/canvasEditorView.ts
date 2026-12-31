@@ -226,7 +226,7 @@ export class CanvasEditorView extends Disposable {
 		await Promise.resolve();
 		if (version !== this.cursorVersion) return;
 		const color = this.themeService.getColorTheme().getColorCss(foreground)!;
-		const probe = appendIcon(Lxicon.cursor2, this.domNode);
+		const probe = appendIcon(Lxicon.cursorFilled, this.domNode);
 		const style = document.defaultView!.getComputedStyle(probe);
 		const font = `${style.fontStyle || 'normal'} ${style.fontWeight || '400'} 24px ${style.fontFamily || '"Ash UI Icons"'}`;
 		const character = probe.dataset.ashIconCharacter!;
@@ -243,7 +243,7 @@ export class CanvasEditorView extends Disposable {
 		context.font = font;
 		context.fillStyle = color;
 		context.fillText(character, 0, 24);
-		// The hotspot follows the artwork's tip at (4.5, 3.258) in its 16-unit viewBox.
-		this.domNode.style.setProperty('--ash-canvas-pointer-cursor', `url("${canvas.toDataURL()}") 6 4, default`);
+		// The rounded tip at (4, 4) in the 20-unit glyph maps to (5, 5) on the 24px cursor.
+		this.domNode.style.setProperty('--ash-canvas-pointer-cursor', `url("${canvas.toDataURL()}") 5 5, default`);
 	}
 }

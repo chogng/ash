@@ -229,6 +229,27 @@ suite('Canvas object toolbar', () => {
 		await expect(bar).toHaveCount(0);
 	});
 
+	test('Whiteboard shares one selection button for the cursor and hand', async () => {
+		const { canvas } = await open(browserTests.page, 'whiteboard');
+		const tools = canvas.getByRole('toolbar', { name: 'Canvas tools' });
+		const select = tools.getByRole('button', { name: 'Select (V)', exact: true });
+		const hand = tools.getByRole('button', { name: 'Move canvas (H)', exact: true });
+		await expect(tools.getByRole('button', { name: 'Selection tools', exact: true })).toBeVisible();
+		await expect(select.locator('.ash-icon-cursor-filled')).toBeVisible();
+		await expect(hand).toHaveCount(0);
+		await canvas.press('h');
+		await expect(hand.locator('.ash-icon-hand')).toBeVisible();
+		await expect(hand).toHaveAttribute('aria-pressed', 'true');
+		await expect(select).toHaveCount(0);
+		await canvas.press('p');
+		await expect(hand.locator('.ash-icon-hand')).toBeVisible();
+		await expect(hand).toHaveAttribute('aria-pressed', 'false');
+		await hand.click();
+		await expect(hand).toHaveAttribute('aria-pressed', 'true');
+		await canvas.press('v');
+		await expect(select.locator('.ash-icon-cursor-filled')).toBeVisible();
+	});
+
 	test('Whiteboard changes the note body and restores the object toolbar after editing its label', async () => {
 		const { page } = browserTests;
 		const { canvas, bar, button } = await open(page, 'whiteboard');

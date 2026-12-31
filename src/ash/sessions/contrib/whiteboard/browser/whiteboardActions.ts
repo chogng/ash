@@ -67,8 +67,8 @@ for (const { run, ...desc } of [
 	registerCanvasWorkspaceAction(WhiteboardWorkspace, desc, run);
 }
 
-for (const [order, tool] of [CanvasTool.Select, CanvasTool.Hand, CanvasTool.Text, CanvasTool.Pen].entries()) {
-	MenusRegistry.appendMenuItem(toolbar, { command: canvasToolCommands.get(tool)!, group: 'navigation_1', order, when: whiteboard });
+for (const [order, tool] of [CanvasTool.Text, CanvasTool.Pen].entries()) {
+	MenusRegistry.appendMenuItem(toolbar, { command: canvasToolCommands.get(tool)!, group: 'navigation_1', order: order + 1, when: whiteboard });
 }
 
 registerCanvasWorkspaceAction(WhiteboardWorkspace, {

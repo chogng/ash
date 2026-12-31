@@ -114,25 +114,25 @@ export function canvasModeHelp(): string {
 	return Object.values(CanvasEditorMode).map(mode => modes.get(mode)?.help?.()).filter(Boolean).map(text => '\n\n' + text).join('');
 }
 
-registerCanvasModeAction(CanvasEditorMode.Draw, { title: localize2('sessions.design.drawMode', 'Draw'), icon: Lxicon.pen });
+registerCanvasModeAction(CanvasEditorMode.Draw, { title: localize2('sessions.design.drawMode', 'Draw'), icon: Lxicon.edit });
 registerCanvasModeAction(CanvasEditorMode.Design, { title: localize2('sessions.design.designMode', 'Design'), icon: Lxicon.designLarge });
 
 MenusRegistry.appendMenuItems([
-	{ id: toolbar, item: { submenu: pointers, title: localize2('sessions.design.pointerTools', 'Selection tools'), isSplitButton: true, when: standard, group: 'navigation_1', order: 0 } },
+	{ id: toolbar, item: { submenu: pointers, title: localize2('sessions.design.pointerTools', 'Selection tools'), isSplitButton: true, when: active, group: 'navigation_1', order: 0 } },
 	{ id: toolbar, item: { submenu: shapes, title: localize2('sessions.design.shapeTools', 'Shape tools'), isSplitButton: true, when: standard, group: 'navigation_1', order: 1 } },
 ]);
 
 const toolActions = [
-	[CanvasTool.Select, localize2('sessions.design.selectTool', 'Select (V)'), Lxicon.cursor2, canvasShortcut(logicalKey('v')), localize2('sessions.shortcuts.selectTool', 'Switch to the selection tool')],
+	[CanvasTool.Select, localize2('sessions.design.selectTool', 'Select (V)'), Lxicon.cursor, canvasShortcut(logicalKey('v')), localize2('sessions.shortcuts.selectTool', 'Switch to the selection tool'), Lxicon.cursorFilled],
 	[CanvasTool.Hand, localize2('sessions.design.handTool', 'Move canvas (H)'), Lxicon.hand, canvasBoardShortcut(logicalKey('h')), localize2('sessions.shortcuts.handTool', 'Switch to the hand tool')],
 	[CanvasTool.Rectangle, canvasShapeNames.rectangle, Lxicon.square],
 	[CanvasTool.Ellipse, canvasShapeNames.ellipse, Lxicon.circleLarge],
 	[CanvasTool.Pen, localize2('sessions.design.penTool', 'Pen (P)'), Lxicon.pen, canvasBoardShortcut(logicalKey('p')), localize2('sessions.shortcuts.penTool', 'Switch to the pen tool')],
 	[CanvasTool.Text, localize2('sessions.design.textTool', 'Text (T)'), Lxicon.text, canvasBoardShortcut(logicalKey('t')), localize2('sessions.shortcuts.textTool', 'Switch to the text tool')],
 ] as const;
-export const canvasToolCommands = new Map(toolActions.map(([tool, title, icon, keybinding, label]) => [tool, {
+export const canvasToolCommands = new Map(toolActions.map(([tool, title, icon, keybinding, label, selectedIcon]) => [tool, {
 	id: 'sessions.design.tool.' + tool, title, icon, keybinding, metadata: label && { description: title, title: label },
-	toggled: currentTool.isEqualTo(tool), precondition: canSelectTool.isEqualTo(true),
+	toggled: { condition: currentTool.isEqualTo(tool), icon: selectedIcon }, precondition: canSelectTool.isEqualTo(true),
 }] as const));
 
 for (const [tool, command] of canvasToolCommands) {
@@ -147,14 +147,14 @@ for (const [tool, command] of canvasToolCommands) {
 
 const addFrameTitle = localize2('sessions.design.addFrame', 'Add frame (F)');
 registerToolAction({
-	id: 'sessions.design.addFrame', title: addFrameTitle, metadata: { description: addFrameTitle, title: localize2('sessions.shortcuts.addFrame', 'Add a frame') }, icon: Lxicon.square,
+	id: 'sessions.design.addFrame', title: addFrameTitle, metadata: { description: addFrameTitle, title: localize2('sessions.shortcuts.addFrame', 'Add a frame') }, icon: Lxicon.frame,
 	precondition: canEditCanvas.isEqualTo(true), keybinding: canvasBoardShortcut(logicalKey('f')),
 	menu: [{ id: toolbar, group: 'navigation_1', order: 4, when: standard }, { id: canvasModeMenu, group: 'navigation', order: 0 }],
 }, editor => editor.addFrame());
 
 const importImageTitle = localize2('sessions.design.importImage', 'Import image');
 registerToolAction({
-	id: 'sessions.design.importImage', title: importImageTitle, metadata: { description: importImageTitle, title: localize2('sessions.shortcuts.importImage', 'Import an image') }, icon: Lxicon.addLarge,
+	id: 'sessions.design.importImage', title: importImageTitle, metadata: { description: importImageTitle, title: localize2('sessions.shortcuts.importImage', 'Import an image') }, icon: Lxicon.imageSimple,
 	precondition: canvasEditable.isEqualTo(true), keybinding: canvasShortcut(logicalKey('i')),
 	menu: [
 		{ id: toolbar, group: 'navigation_1', order: 5, when: standard },
