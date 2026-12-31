@@ -129,7 +129,7 @@ class ChatHighlightWorker implements WebWorkerRequestHandler {
 		if (typeof requestId !== 'number' || (base !== undefined && typeof base !== 'number')) throw new TypeError('Invalid chat highlight revision');
 		if (typeof language !== 'string' || typeof text !== 'string' || text.length > maximumChatHighlightLength) throw new TypeError('Invalid chat highlight request');
 		const load = Object.hasOwn(bundledLanguages, language) ? bundledLanguages[language as BundledLanguage] : fileGrammars.get(language);
-		if (!load) return [];
+		if (!load) return 'unsupported';
 		if (!this.requiresOniguruma.has(load)) {
 			try {
 				return await this.javascript.tokenize(load, language, text, signal, requestId, base);

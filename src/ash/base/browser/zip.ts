@@ -50,23 +50,25 @@ async function directoryRecord(source: ZipSource, signal: AbortSignal) {
 	throw new TypeError('Invalid ZIP directory');
 }
 
-async function inflate(data: Blob, size: number, signal: AbortSignal): Promise<Uint8Array> {
+/** Inflate exactly the validated byte count and stop on overflow or cancellation. */
+export async function inflate(data: Blob, size: number, signal: AbortSignal, format: 'deflate-raw' | 'deflate' = 'deflate-raw'): Promise<Uint8Array> {
+	signal.throwIfAborted();
 	const output = new Uint8Array(size);
-	const reader = data.stream().pipeThrough(new DecompressionStream('deflate-raw'), { signal }).getReader();
+	const reader = data.stream().pipeThrough(new DecompressionStream(format), { signal }).getReader();
 	let offset = 0;
 	try {
 		for (; ;) {
 			signal.throwIfAborted();
 			const chunk = await reader.read();
 			if (chunk.done) break;
-			if (offset + chunk.value.length > size) throw new RangeError('ZIP expansion exceeds declared size');
+			if (offset + chunk.value.length > size) throw new RangeError('Expansion exceeds declared size');
 			output.set(chunk.value, offset);
 			offset += chunk.value.length;
 		}
 	} finally {
 		await reader.cancel();
 	}
-	if (offset !== size) throw new TypeError('Truncated ZIP entry');
+	if (offset !== size) throw new TypeError('Truncated compressed data');
 	return output;
 }
 

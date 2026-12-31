@@ -624,7 +624,7 @@ test('Multi-diff evicts unused snapshots, reloads them for navigation and bounds
 		assert.ok(location);
 		assert.equal(pane.getControl()!.modifiedEditor.getModel()!.getValue(), `new ${index}`);
 		pane.collapseAll();
-		assert.ok(acquired.length - released.length <= 10, 'At most five unused pairs may stay cached');
+		assert.ok(acquired.length - released.length <= 2, 'At most one unused full model pair may stay cached');
 	}
 	assert.ok(initial.isDisposed(), 'The first historical text model should be evicted');
 	await pane.nextChange();
@@ -1020,7 +1020,7 @@ suite('Multi-diff extension source lifecycle', () => {
 			return { id: change.path, label: change.path, original: { resource: URI.parse(`test-before:/${snapshot.revision}/${change.path}`), initialText: contents.original.text, readOnly: true }, modified: { resource: URI.parse(`test-after:/${snapshot.revision}/${change.path}`), initialText: contents.modified.text, readOnly: true } };
 		}));
 		resolutions++;
-		return createMultiDiffEditorInput(URI.parse('ash-scm:/fixture'), items, 'Changes', { kind: 'external', providerId: 'test', repositoryId: 'repo', label: 'Changes' });
+		return createMultiDiffEditorInput(URI.parse('ash-scm://test/fixture'), items, 'Changes', { kind: 'external', providerId: 'test', repositoryId: 'repo', label: 'Changes' });
 	}
 	const resolvers = services.get(IMultiDiffSourceResolverService);
 	resources.add(resolvers.registerResolver({ canHandleUri: uri => uri.scheme === 'ash-scm', resolveDiffSource: async () => { const input = await resolveFixtureInput(); return { resource: input.resource, resources: input.items, label: input.label, source: input.source }; }, sourceActions: () => [], primaryRepositoryAction: () => undefined }));
@@ -1030,7 +1030,9 @@ suite('Multi-diff extension source lifecycle', () => {
 	pane.create(parent);
 	pane.layout({ width: 600, height: 400 });
 	suiteSetup(async () => {
-		await pane.setInput(await resolveFixtureInput(), new AbortController().signal);
+		const restored = (await resolveFixtureInput()).toUntyped!();
+		assert.equal(restored.items.length, 0);
+		await pane.setInput(restored, new AbortController().signal);
 	});
 	suiteTeardown(() => {
 		pane.dispose();

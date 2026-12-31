@@ -39,7 +39,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { type IEditorPaneWithViewState } from '../../../browser/parts/editor/editorWithViewState.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
-import { createMultiDiffEditorInput, isMultiDiffEditorInput, MULTI_DIFF_EDITOR_ID, multiDiffEditorItemKey, type MultiDiffEditorInput, type MultiDiffEditorInputItem } from './multiDiffEditorInput.js';
+import { resolveMultiDiffTexts, serializeMultiDiffInput, createMultiDiffEditorInput, isMultiDiffEditorInput, MULTI_DIFF_EDITOR_ID, multiDiffEditorItemKey, type MultiDiffEditorInput, type MultiDiffEditorInputItem } from './multiDiffEditorInput.js';
 import { MultiDiffEditorToolbar } from './multiDiffEditorToolbar.js';
 import { localize } from '../../../../nls.js';
 import { posix } from '../../../../base/common/path.js';
@@ -275,7 +275,7 @@ export class MultiDiffEditor extends EditorPane implements IEditorPaneWithViewSt
 	}
 
 	public saveViewState(): unknown {
-		return this.session.value?.editor?.saveViewState() ?? null;
+		return this.session.value?.saveViewState() ?? null;
 	}
 
 	public restoreViewState(state: unknown): void {
@@ -295,7 +295,7 @@ export class MultiDiffEditor extends EditorPane implements IEditorPaneWithViewSt
 			editor.reveal(options.resource, { range: options.range ? Range.lift(options.range) : undefined, highlight: false });
 			return;
 		}
-		editor.restoreViewState(state);
+		this.session.value!.restoreViewState(state);
 	}
 
 	public toggleWordWrap(): void {
@@ -365,6 +365,7 @@ class MultiDiffEditorSession extends Disposable {
 	readonly model: MultiDiffEditorModel;
 	private entries = new Map<string, ComparisonEntry>();
 	private refreshGeneration = 0;
+	private pendingViewState: unknown;
 	private readonly computationService: IDocumentDiffProvider;
 	private readonly emptyDomNode: HTMLDivElement;
 	private readonly abortController = new AbortController();
@@ -623,7 +624,7 @@ class MultiDiffEditorSession extends Disposable {
 		const { original, modified } = input;
 		const provider = this.computationService;
 		if (!entry || input.fileList?.statistics || input.binary || input.unavailableMessage || !original.readOnly || !modified.readOnly
-			|| original.initialText === undefined || modified.initialText === undefined || !provider.computeLineStatistics) {
+			|| (!input.compressedTexts && (original.initialText === undefined || modified.initialText === undefined)) || !provider.computeLineStatistics) {
 			render();
 			return lifetime;
 		}
@@ -642,7 +643,7 @@ class MultiDiffEditorSession extends Disposable {
 				const language = modified.languageId ?? this.instantiationService.getOptional(ILanguageService)?.guessLanguageIdByFilepathOrFirstLine(modified.resource) ?? 'plaintext';
 				const options = getDiffComputationOptions(this.configuration, language);
 				// Boundary rotation and character matching never change line counts.
-				if (input.alignment && (!options.ignoreTrimWhitespace || input.alignment.trimCompatible)) {
+				if (input.alignment && !input.compressedTexts && (!options.ignoreTrimWhitespace || input.alignment.trimCompatible)) {
 					let additions = 0, deletions = 0;
 					for (const [a, b, c, d] of input.alignment.spans) {
 						additions += d - c;
@@ -652,7 +653,10 @@ class MultiDiffEditorSession extends Disposable {
 					return render(entry.statistics);
 				}
 				const controller = new AbortController();
-				const result = provider.computeLineStatistics!(before, after, options, controller.signal);
+				// File list statistics must not retain expanded text or allocate editor models.
+				const result = input.compressedTexts
+					? resolveMultiDiffTexts(input, controller.signal).then(pair => provider.computeLineStatistics!(pair.original.initialText!, pair.modified.initialText!, options, controller.signal))
+					: provider.computeLineStatistics!(before!, after!, options, controller.signal);
 				entry.pending = { controller, result, users: 0 };
 			}
 			const request = entry.pending;
@@ -837,7 +841,7 @@ class MultiDiffEditorSession extends Disposable {
 			const id = multiDiffEditorItemKey(item);
 			const loaded = resources.add(new MutableDisposable<DisposableStore>());
 			let pending: Promise<MultiDiffEditorInputItem> | undefined;
-			const resolve = () => pending ??= this.options.resolveItem?.(item, abort.signal) ?? Promise.resolve(item);
+			const resolve = () => pending ??= this.options.resolveItem?.(item, abort.signal) ?? resolveMultiDiffTexts(item, abort.signal);
 			const comparison = resources.add(new DocumentDiffItem({
 				id, label: item.label, binary: item.binary, unavailableMessage: item.unavailableMessage,
 				originalUri: item.original.resource, modifiedUri: item.modified.resource,
@@ -877,6 +881,8 @@ class MultiDiffEditorSession extends Disposable {
 			// A worktree refresh replaces input objects even for unchanged files.
 			const statistics = old?.statistics && old.input.modified.languageId === item.modified.languageId
 				&& old.input.modified.resource.path === item.modified.resource.path
+				&& old.input.compressedTexts?.data === item.compressedTexts?.data
+				&& old.input.compressedTexts?.originalBytes === item.compressedTexts?.originalBytes
 				&& old.input.original.initialText === item.original.initialText && old.input.modified.initialText === item.modified.initialText
 				? old.statistics : undefined;
 			this.entries.set(id, { input: item, item: comparison, resolve, statistics });
@@ -890,6 +896,7 @@ class MultiDiffEditorSession extends Disposable {
 	}
 
 	private updateComparisonCache(item: DocumentDiffItem): void {
+		if (this.isDisposed) return;
 		this.idleComparisons.delete(item);
 		const comparison = item.model ?? item.snapshot;
 		if (!item.isInUse && comparison) {
@@ -897,12 +904,20 @@ class MultiDiffEditorSession extends Disposable {
 			// model, token and diff overhead for many small historical comparisons.
 			this.idleComparisons.set(item, 2 * (comparison.original.getValueLength() + comparison.modified.getValueLength()));
 		}
+		// Keep one recently hidden full editor for a scroll reversal. Lightweight
+		// previews can fill the remaining slots without keeping language services alive.
 		let bytes = 0;
-		for (const size of this.idleComparisons.values()) bytes += size;
+		let models = 0;
 		for (const [candidate, size] of this.idleComparisons) {
-			if (this.idleComparisons.size <= 5 && bytes <= 16 * 1024 * 1024) break;
+			bytes += size;
+			if (candidate.model) models++;
+		}
+		for (const [candidate, size] of this.idleComparisons) {
+			if (this.idleComparisons.size <= 5 && bytes <= 16 * 1024 * 1024 && (models <= 1 || !candidate.model)) continue;
+			const model = !!candidate.model;
 			if (!candidate.release()) continue;
 			this.idleComparisons.delete(candidate);
+			if (model) models--;
 			bytes -= size;
 		}
 	}
@@ -924,16 +939,30 @@ class MultiDiffEditorSession extends Disposable {
 
 	public get resource(): URI { return this.paneInput.resource; }
 
+	public saveViewState(): unknown {
+		return this.pendingViewState ?? this.editor?.saveViewState();
+	}
+
+	public restoreViewState(state: unknown): void {
+		this.editor?.restoreViewState(state);
+		// A resolver can register after workspace restoration. Keep the unfiltered
+		// file ids until the source has actually populated the view model.
+		if (!this.model.items.length && this.paneInput.source?.kind === 'external') this.pendingViewState = state;
+	}
+
 	public updateInput(next: MultiDiffEditorInput): void {
 		// An unchanged snapshot must retain the models used by an in-flight toolbar action.
-		if (structuralEquals(editorFactoryRegistry.serialize(this.paneInput), editorFactoryRegistry.serialize(next))) return;
-		const state = this.editor?.saveViewState();
+		if (structuralEquals(serializeMultiDiffInput(this.paneInput, editorFactoryRegistry), serializeMultiDiffInput(next, editorFactoryRegistry))) return;
+		const state = this.pendingViewState ?? (this.model.items.length ? this.editor?.saveViewState() : undefined);
 		const resources = new DisposableStore();
 		const items = this.createItems(next, resources);
 		this.paneInput = next;
 		this.model.setItems(items);
 		this.itemResources.value = resources;
-		if (state) this.editor?.restoreViewState(state);
+		if (state && items.length) {
+			this.editor?.restoreViewState(state);
+			this.pendingViewState = undefined;
+		}
 		this.updateEmptyState();
 		this.createToolbar();
 		this.comparison.setItems(next.items);

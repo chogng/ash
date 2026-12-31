@@ -1,6 +1,8 @@
 import type { DiffSnapshotAlignment } from '../../../../editor/common/diff/documentDiffProvider.js';
-import { type IResourceEditorInput, editorFactoryRegistry, requireRecord, requireSerializedEditorInput, requireString } from '../../../common/editor.js';
+import { type IEditorFactoryRegistry, type IResourceEditorInput, editorFactoryRegistry, requireRecord, requireSerializedEditorInput, requireString } from '../../../common/editor.js';
 import { URI } from '../../../../base/common/uri.js';
+import { decodeBase64 } from '../../../../base/common/buffer.js';
+import { inflate } from '../../../../base/browser/zip.js';
 import { EditorPaneMatch } from '../../../browser/parts/editor/editorPane.js';
 
 export const MULTI_DIFF_EDITOR_ID = 'stanza.editor.multiDiff';
@@ -11,24 +13,7 @@ editorFactoryRegistry.registerStaticEditorSerializer({
 	canSerialize: isMultiDiffEditorInput,
 	serialize: (input, registry) => {
 		if (!isMultiDiffEditorInput(input)) throw new TypeError('Multi-diff serializer requires a multi-diff input');
-		return Object.freeze({
-			resource: input.resource.toString(),
-			label: input.label,
-			items: Object.freeze(input.items.map(item => Object.freeze({
-				label: item.label,
-				...(item.patch === undefined ? {} : { patch: item.patch }),
-				...(item.id === undefined ? {} : { id: item.id }),
-				original: registry.serialize(item.original),
-				modified: registry.serialize(item.modified),
-				...(item.binary === undefined ? {} : { binary: item.binary }),
-				...(item.unavailableMessage === undefined ? {} : { unavailableMessage: item.unavailableMessage }),
-				...(item.goToFile === undefined ? {} : { goToFile: registry.serialize(item.goToFile) }),
-				...(item.actions === undefined ? {} : { actions: item.actions }),
-				...(item.contextKeys === undefined ? {} : { contextKeys: item.contextKeys }),
-				...(item.fileList === undefined ? {} : { fileList: item.fileList }),
-			}))),
-			...(input.source === undefined ? {} : { source: input.source }),
-		});
+		return serializeMultiDiffInput(input.toUntyped?.() ?? input, registry);
 	},
 	deserialize: (value, registry) => {
 		const record = requireRecord(value, 'serialized multi-diff editor input');
@@ -37,6 +22,7 @@ editorFactoryRegistry.registerStaticEditorSerializer({
 			const entry = requireRecord(item, 'serialized multi-diff item');
 			return {
 				label: requireString(entry.label, 'serialized multi-diff item label'),
+				...(entry.compressedTexts === undefined ? {} : { compressedTexts: entry.compressedTexts as CompressedTexts }),
 				...(entry.patch === undefined ? {} : { patch: requireString(entry.patch, 'multi-diff patch') }),
 				id: entry.id === undefined ? undefined : requireString(entry.id, 'multi-diff item identity'),
 				original: registry.deserialize(requireSerializedEditorInput(entry.original, 'serialized multi-diff original input')),
@@ -59,6 +45,29 @@ editorFactoryRegistry.registerStaticEditorSerializer({
 	},
 });
 
+/** Compare live inputs with their complete contents, even when only the source is persisted. */
+export function serializeMultiDiffInput(input: MultiDiffEditorInput, registry: IEditorFactoryRegistry): unknown {
+	return Object.freeze({
+		resource: input.resource.toString(),
+		label: input.label,
+		items: Object.freeze(input.items.map(item => Object.freeze({
+			label: item.label,
+			...(item.compressedTexts === undefined ? {} : { compressedTexts: item.compressedTexts }),
+			...(item.patch === undefined ? {} : { patch: item.patch }),
+			...(item.id === undefined ? {} : { id: item.id }),
+			original: registry.serialize(item.original),
+			modified: registry.serialize(item.modified),
+			...(item.binary === undefined ? {} : { binary: item.binary }),
+			...(item.unavailableMessage === undefined ? {} : { unavailableMessage: item.unavailableMessage }),
+			...(item.goToFile === undefined ? {} : { goToFile: registry.serialize(item.goToFile) }),
+			...(item.actions === undefined ? {} : { actions: item.actions }),
+			...(item.contextKeys === undefined ? {} : { contextKeys: item.contextKeys }),
+			...(item.fileList === undefined ? {} : { fileList: item.fileList }),
+		}))),
+		...(input.source === undefined ? {} : { source: input.source }),
+	});
+}
+
 export type MultiDiffEditorSource =
 	| { readonly kind: 'snapshot'; readonly label: string; readonly repositoryId?: string; readonly actions?: readonly MultiDiffCommandAction[]; }
 	| { readonly kind: 'external'; readonly providerId: string; readonly label: string; readonly repositoryId?: string; readonly branchName?: string; };
@@ -68,7 +77,15 @@ export interface MultiDiffCommandAction {
 	readonly command: string; readonly arguments: readonly unknown[]; readonly enabled?: boolean;
 }
 
+/** One base64-encoded zlib stream with two consecutive UTF-8 snapshots. */
+interface CompressedTexts {
+	readonly originalBytes: number;
+	readonly modifiedBytes: number;
+	readonly data: string;
+}
+
 export interface MultiDiffEditorInputItem {
+	readonly compressedTexts?: CompressedTexts;
 	/** Optional single-file unified patch for this exact read-only snapshot. */
 	readonly patch?: string;
 	/** Request-local hint. Restored editors recompute against their restored texts. */
@@ -97,9 +114,41 @@ export interface MultiDiffEditorInputItem {
 
 export interface MultiDiffEditorInput extends IResourceEditorInput {
 	readonly contentType: typeof MULTI_DIFF_EDITOR_CONTENT_TYPE;
+	toUntyped?(): MultiDiffEditorInput;
 	readonly label: string;
 	readonly items: readonly MultiDiffEditorInputItem[];
 	readonly source?: MultiDiffEditorSource;
+}
+
+function requireCompressedTexts(item: MultiDiffEditorInputItem): CompressedTexts {
+	const pair = item.compressedTexts!;
+	if (!pair || item.binary || [item.original, item.modified].some(side => !side.readOnly || side.initialText !== undefined || side.initialBytes !== undefined)
+		|| ![pair.originalBytes, pair.modifiedBytes].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 2 * 1024 * 1024)
+		|| typeof pair.data !== 'string' || !pair.data.length || pair.data.length > 4 * 1024 * 1024) {
+		throw new TypeError('Invalid compressed multi-diff texts');
+	}
+	return Object.freeze({ originalBytes: pair.originalBytes, modifiedBytes: pair.modifiedBytes, data: pair.data });
+}
+
+export async function resolveMultiDiffTexts(item: MultiDiffEditorInputItem, signal: AbortSignal): Promise<MultiDiffEditorInputItem> {
+	if (!item.compressedTexts) return item;
+	const { compressedTexts, ...metadata } = item;
+	signal.throwIfAborted();
+	const { data, originalBytes, modifiedBytes } = compressedTexts;
+	const bytes = await inflate(new Blob([decodeBase64(data).buffer]), originalBytes + modifiedBytes, signal, 'deflate');
+	signal.throwIfAborted();
+	// The Git provider already stripped the encoding BOM. Preserve any literal one.
+	const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+	const original = decoder.decode(bytes.subarray(0, originalBytes));
+	const modified = decoder.decode(bytes.subarray(originalBytes));
+	if (original.includes('\0') || modified.includes('\0')) throw new TypeError('Invalid compressed multi-diff text');
+	return { ...metadata, original: { ...item.original, initialText: original }, modified: { ...item.modified, initialText: modified } };
+}
+
+// Workbench history and workspace restore both reopen a live SCM source through
+// its registered resolver. A standalone function avoids capturing the old items.
+function restoreSource(this: MultiDiffEditorInput): MultiDiffEditorInput {
+	return createMultiDiffEditorInput(this.resource, [], this.label, this.source);
 }
 
 /** Creates one Workbench tab containing an ordered collection of text comparisons. */
@@ -120,6 +169,7 @@ export function createMultiDiffEditorInput(resource: URI, items: readonly MultiD
 		if (item.binary !== undefined) requireBinary(item.binary);
 		const normalized = Object.freeze({
 			label: item.label.trim(),
+			...(item.compressedTexts === undefined ? {} : { compressedTexts: requireCompressedTexts(item) }),
 			...(item.patch === undefined ? {} : { patch: requireString(item.patch, 'multi-diff patch') }),
 			...(item.alignment === undefined ? {} : { alignment: item.alignment }),
 			...(item.id === undefined ? {} : { id: requireString(item.id, 'multi-diff item identity') }),
@@ -137,12 +187,15 @@ export function createMultiDiffEditorInput(resource: URI, items: readonly MultiD
 		keys.add(key);
 		return normalized;
 	});
+	const readOnly = normalizedItems.every(item => item.binary || item.unavailableMessage || item.modified.readOnly === true);
+	const reloadable = readOnly && source?.kind === 'external' && resource.scheme === 'ash-scm' && resource.authority === source.providerId;
 	return Object.freeze({
 		resource,
 		contentType: MULTI_DIFF_EDITOR_CONTENT_TYPE,
 		items: Object.freeze(normalizedItems),
 		label: label.trim(),
-		readOnly: normalizedItems.every(item => item.binary || item.unavailableMessage || item.modified.readOnly === true),
+		readOnly,
+		...(reloadable && normalizedItems.length ? { toUntyped: restoreSource } : {}),
 		showBreadcrumbs: false,
 		...(source ? { source } : {}),
 	});

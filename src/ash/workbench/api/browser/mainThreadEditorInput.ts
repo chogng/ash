@@ -39,7 +39,18 @@ export function parseExtensionEditorInput(value: JsonValue): IResourceEditorInpu
 		if (!Array.isArray(input.items) || input.items.length > 100000) {
 			throw new TypeError('Invalid multi-diff resources');
 		}
-		const items: MultiDiffEditorInputItem[] = input.items.map(value => { const item = record(value); return { id: optionalText(item.id), label: text(item.label), original: parseExtensionEditorInput(item.original), modified: parseExtensionEditorInput(item.modified), ...(item.binary === undefined ? {} : { binary: binary(item.binary) }), actions: item.actions == null ? undefined : requireActions(item.actions), goToFile: item.goToFile == null ? undefined : parseExtensionEditorInput(item.goToFile) }; });
+		const items: MultiDiffEditorInputItem[] = input.items.map(value => {
+			const item = record(value);
+			return {
+				id: optionalText(item.id), label: text(item.label),
+				original: parseExtensionEditorInput(item.original), modified: parseExtensionEditorInput(item.modified),
+				// The input factory checks byte limits and excludes writable or mixed payloads.
+				compressedTexts: item.compressedTexts as unknown as MultiDiffEditorInputItem['compressedTexts'],
+				...(item.binary === undefined ? {} : { binary: binary(item.binary) }),
+				actions: item.actions == null ? undefined : requireActions(item.actions),
+				goToFile: item.goToFile == null ? undefined : parseExtensionEditorInput(item.goToFile),
+			};
+		});
 		return createMultiDiffEditorInput(URI.parse(text(input.resource)), items, text(input.label), input.source as unknown as Parameters<typeof createMultiDiffEditorInput>[3]);
 	}
 	const preferredResource = optionalText(input.preferredResource);

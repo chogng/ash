@@ -31,6 +31,35 @@ test('Stanza multi-diff inputs keep one caller-owned tab identity and ordered co
 	assert.equal(matchMultiDiffEditor(input), EditorPaneMatch.Default);
 });
 
+test('Live SCM restoration keeps the source identity while independent comparisons keep their text', () => {
+	const resource = URI.parse('ash-scm://ash.git/repo?scope=changes');
+	const source = { kind: 'external', providerId: 'ash.git', repositoryId: 'repo', label: 'Changes' } as const;
+	const item = {
+		label: 'file.txt',
+		original: { resource: URI.parse('git-change:/original'), initialText: 'base text', readOnly: true },
+		modified: { resource: URI.parse('git-change:/modified'), initialText: 'working text', readOnly: true },
+	};
+	const input = createMultiDiffEditorInput(resource, [item], 'Changes', source);
+	const serialized = JSON.stringify(editorFactoryRegistry.serialize(input));
+	assert.ok(!serialized.includes('base text') && !serialized.includes('working text'));
+	const restored = editorFactoryRegistry.deserialize(JSON.parse(serialized));
+	assert.ok(isMultiDiffEditorInput(restored));
+	assert.equal(restored.items.length, 0);
+	assert.equal(restored.resource.toString(), resource.toString());
+	assert.deepEqual(restored.source, source);
+	assert.deepEqual(input.toUntyped!().items, []);
+	assert.equal(input.items[0].modified.initialText, 'working text');
+	for (const other of [
+		createMultiDiffEditorInput(resource, [item], 'Snapshot', { kind: 'snapshot', label: 'Snapshot' }),
+		createMultiDiffEditorInput(resource, [item], 'Other', { ...source, providerId: 'other' }),
+		createMultiDiffEditorInput(resource, [{ ...item, modified: { resource: URI.file('/file.txt') } }], 'Editable', source),
+	]) {
+		const reopened = editorFactoryRegistry.deserialize(editorFactoryRegistry.serialize(other));
+		assert.ok(isMultiDiffEditorInput(reopened));
+		assert.equal(reopened.items[0].original.initialText, 'base text');
+	}
+});
+
 test('Stanza multi-diff inputs reject duplicate comparisons', () => {
 	const item = {
 		label: 'src/first.ts',

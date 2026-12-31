@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { parseExtensionEditorInput } from '../../browser/mainThreadEditorInput.js';
-import { isMultiDiffEditorInput } from '../../../contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
+import { isMultiDiffEditorInput, resolveMultiDiffTexts } from '../../../contrib/multiDiffEditor/browser/multiDiffEditorInput.js';
 import { isBinaryDiffEditorInput } from '../../../common/editor/diffEditorInput.js';
 
 test('extension binary comparisons select the byte editor for immutable versions', () => {
@@ -11,6 +11,38 @@ test('extension binary comparisons select the byte editor for immutable versions
 	assert.deepEqual(input.modified.initialBytes, Uint8Array.from([0, 254]));
 	assert.equal(input.original.readOnly, true);
 	input.dispose();
+});
+
+test('compressed multi-diff snapshots expand on demand with UTF-8 byte boundaries and cancellation', async () => {
+	// zlib stream containing a literal BOM, a surrogate pair, CRLF and a second UTF-8 document.
+	const pair = { data: 'eJx7v3t/4of5Mxp4uc7t5gIAOdYHHA==', originalBytes: 10, modifiedBytes: 3 };
+	const parse = (compressedTexts = pair, readOnly = true) => {
+		const input = parseExtensionEditorInput({
+			kind: 'multiDiff', resource: 'ash-scm://ash.git/repo', label: 'Changes', items: [{
+				label: 'note', compressedTexts,
+				original: { resource: 'snapshot:/before', readOnly, encoding: 'utf8bom' },
+				modified: { resource: 'snapshot:/after', readOnly },
+			}],
+		});
+		assert.ok(isMultiDiffEditorInput(input));
+		return input.items[0]!;
+	};
+	const item = parse();
+	const signal = new AbortController().signal;
+	const expanded = await resolveMultiDiffTexts(item, signal);
+	assert.equal(expanded.original.initialText, '\ufeffa😀\r\n');
+	assert.equal(expanded.original.encoding, 'utf8bom');
+	assert.equal(expanded.modified.initialText, 'λ\n');
+	assert.equal(item.original.initialText, undefined);
+	assert.equal(expanded.compressedTexts, undefined);
+	await assert.rejects(resolveMultiDiffTexts(item, AbortSignal.abort()), { name: 'AbortError' });
+	await assert.rejects(resolveMultiDiffTexts(parse({ ...pair, modifiedBytes: 2 }), signal), /exceeds/);
+	await assert.rejects(resolveMultiDiffTexts(parse({ ...pair, modifiedBytes: 4 }), signal), /Truncated/);
+	await assert.rejects(resolveMultiDiffTexts(parse({ ...pair, originalBytes: 11, modifiedBytes: 2 }), signal), TypeError);
+	assert.throws(() => parse(pair, false), /Invalid compressed/);
+	for (const originalBytes of [-1, 1.5, 2 * 1024 * 1024 + 1]) {
+		assert.throws(() => parse({ ...pair, originalBytes }), /Invalid compressed/);
+	}
 });
 
 test('extension comparisons retain binary versions without filesystem providers', () => {

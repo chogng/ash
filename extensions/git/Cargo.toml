@@ -15,6 +15,7 @@ path = "src/main.rs"
 [dependencies]
 tokio = {workspace=true,features=["rt-multi-thread","macros","time","sync"]}
 base64.workspace = true
+flate2.workspace = true
 ash-file-identity.workspace = true
 ash-utils-path-uri.workspace = true
 external-ext-sdk = { package = "ash-external-ext-sdk", path = "../../sdk/rust" }

@@ -19,6 +19,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import type { IResourceEditorInput } from '../../../common/editor.js';
+import type { ISerializedEditorInput } from '../../../common/editor/editorGroupModel.js';
 import { EditorInput } from '../../../common/editor/editorInput.js';
 
 interface HistoryEntry {
@@ -35,7 +36,7 @@ interface HistoryTimeline {
 interface ClosedEditor {
 	readonly resource: URI;
 	readonly editorId: string | undefined;
-	readonly restore: () => IResourceEditorInput;
+	readonly input: { readonly snapshot: ISerializedEditorInput; } | { readonly resourceInput: IResourceEditorInput; };
 	readonly preferredEditorId: string;
 	readonly index: number;
 }
@@ -149,7 +150,7 @@ export class HistoryService extends Disposable implements IHistoryService {
 			}
 			this.reopening = closed;
 			try {
-				const input = closed.restore();
+				const input = 'snapshot' in closed.input ? editorFactoryRegistry.deserialize(closed.input.snapshot) : closed.input.resourceInput;
 				const choices = this.editorPart.getEditorPaneChoices(input, { includeExplicit: true });
 				const preferredEditorId = choices.find(choice => choice.id === closed.preferredEditorId)?.id;
 				const pane = await this.editorPart.openEditor(input, { preferredEditorId, pinned: true, index: closed.index, ignoreError: true });
@@ -175,16 +176,13 @@ export class HistoryService extends Disposable implements IHistoryService {
 		if (input.resource.scheme === Schemas.untitled) {
 			return;
 		}
-		let restore: () => IResourceEditorInput;
+		let saved: ClosedEditor['input'];
 		try {
-			if (input instanceof EditorInput) {
-				// Live inputs can be disposed after the close event. Retain their restoration data instead.
-				const snapshot = editorFactoryRegistry.serialize(input);
-				restore = () => editorFactoryRegistry.deserialize(snapshot);
-			} else {
-				const resourceInput = input.toUntyped?.() ?? input;
-				restore = () => resourceInput;
-			}
+			// Store just the restoration data. A closure here can also retain the
+			// original editor and its full snapshot through the duplicate check below.
+			saved = input instanceof EditorInput
+				? { snapshot: editorFactoryRegistry.serialize(input) }
+				: { resourceInput: input.toUntyped?.() ?? input };
 		} catch {
 			// An editor without restorable data must not interrupt its close.
 			return;
@@ -193,7 +191,7 @@ export class HistoryService extends Disposable implements IHistoryService {
 		if (duplicate >= 0) {
 			this.recentlyClosed.splice(duplicate, 1);
 		}
-		this.recentlyClosed.unshift({ resource: input.resource, editorId: input.editorId, restore, preferredEditorId: paneId, index });
+		this.recentlyClosed.unshift({ resource: input.resource, editorId: input.editorId, input: saved, preferredEditorId: paneId, index });
 		if (this.recentlyClosed.length > 20) {
 			this.recentlyClosed.length = 20;
 		}

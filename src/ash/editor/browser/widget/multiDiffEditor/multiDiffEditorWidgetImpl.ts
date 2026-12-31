@@ -74,7 +74,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 	private readonly idleEditors: DiffEditorWidget[] = [];
 	private readonly announcements: AriaLiveRegion;
 	private items: readonly IDocumentDiffItem[];
-	private readonly itemListeners = this._register(new DisposableStore());
+	private readonly itemListeners: DisposableStore;
 	private readonly sections: VirtualizedItemManager<DiffEditorItemTemplate>;
 	private readonly viewModel: MultiDiffEditorViewModel;
 	public readonly onDidChangeCollapseState: Event<void>;
@@ -219,6 +219,9 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 				this.announcements.status(localize('multiDiff.preview.hint', 'Press Alt+F1 for review help or Alt+F2 to read differences.'));
 			}
 		}));
+		// Dispose listeners before the scroll view. Releasing its visible sections
+		// can evict several models and synchronously publish item changes.
+		this.itemListeners = this._register(new DisposableStore());
 		this.bindItems();
 		this._register(configuration.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration('diffEditor.hideUnchangedRegions.enabled')) {
@@ -231,7 +234,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		this._register(options.model.onDidChangeItems(items => {
 			// Source replacement disposes the old models. Their readiness events may
 			// never arrive, so release waits before binding the new item generation.
-			this.cancelPendingNavigation();
+			if (this.items.length || this.navigationGeneration) this.cancelPendingNavigation();
 			this.logger.itemsChanged(items);
 			// Unmounting can synchronously scroll or release a model. Complete the
 			// generation change before those callbacks may project another section.
@@ -253,6 +256,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 				this.projecting = wasProjecting;
 			}
 			this.refreshLayout();
+			this.initializeNavigation();
 		}));
 		this._register(observeResize(this.domNode, ([entry]) => {
 			if (entry) this.layout({ width: entry.contentRect.width, height: entry.contentRect.height });
@@ -493,8 +497,12 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		// Collapsed headers fill their container and have fixed heights. Changing the
 		// width alone cannot affect the visible range or the vertical scroll anchor.
 		if (heightChanged || !this.allCollapsed) this.refreshLayout();
-		if (this.viewportWidth > 0 && this.viewportHeight > 0 && this.navigationGeneration === 0) {
-			// A hidden pane has no useful scroll geometry; initialize only once its viewport exists.
+		this.initializeNavigation();
+	}
+
+	private initializeNavigation(): void {
+		// A restored source may publish its first files after the initial layout.
+		if (this.items.length && this.viewportWidth > 0 && this.viewportHeight > 0 && this.navigationGeneration === 0) {
 			this.initialNavigation = this.selectRelativeChange(1, false);
 		}
 	}
@@ -661,7 +669,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 				const model = item.model;
 				listener.value = model?.onDidChange(() => {
 					this.logger.itemStateChanged(item.id, model.state.kind);
-					if (this.usePreview && model.state.kind === 'loading') {
+					if (model.state.kind === 'loading') {
 						this.sections.get(index)?.updateStatus();
 						return;
 					}

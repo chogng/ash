@@ -40,6 +40,20 @@ suite('CodeHighlightingService', () => {
 		]);
 	});
 
+	test('remembers missing grammars by language and still tokenizes other files', async () => {
+		using themes = new TestThemeService(darkColorTheme);
+		const requests: object[] = [];
+		using service = new CodeHighlightingService(testWorkers(async (_id, data) => {
+			requests.push(data);
+			return requests.length === 1 ? 'unsupported' : [[1, 1, 7, 'keyword']];
+		}), themes);
+		const signal = new AbortController().signal;
+		assert.deepEqual((await service.highlight('unknown', 'before', signal)).tokens, []);
+		assert.deepEqual((await service.highlight('UNKNOWN', 'after', signal)).tokens, []);
+		assert.equal((await service.highlight('typescript', 'return x', signal)).tokens.length, 1);
+		assert.equal(requests.length, 2);
+	});
+
 	test('shares in-flight work but cancelling one consumer leaves the other active', async () => {
 		using themes = new TestThemeService(darkColorTheme);
 		const calls: AbortSignal[] = [];

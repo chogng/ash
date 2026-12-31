@@ -12,8 +12,11 @@ use crate::paths::RepoPath;
 use base64::Engine;
 use external_ext_sdk::CancellationToken;
 use external_ext_sdk::ExtensionError;
+use flate2::Compression;
+use flate2::write::ZlibEncoder;
 use serde_json::Value;
 use serde_json::json;
+use std::io::Write;
 
 impl GitRuntime {
     pub(crate) fn show_workspace_changes(
@@ -23,7 +26,8 @@ impl GitRuntime {
     ) -> Result<Value, ExtensionError> {
         let mut items = Vec::new();
         for repository in repositories {
-            let input = self.multi_diff_input(repository, "uncommitted", token)?;
+            let status = self.api.status(repository, Some(token))?;
+            let input = self.multi_diff_for_status(repository, "uncommitted", &status, token)?;
             for mut item in input["items"].as_array().cloned().unwrap_or_default() {
                 item["id"] = json!(format!(
                     "{}:{}",
@@ -214,7 +218,18 @@ impl GitRuntime {
             return Err(invalid("Invalid Git change scope"));
         }
         let status = self.api.status(repository, Some(token))?;
-        self.multi_diff_for_status(repository, scope, &status, token)
+        let mut input = self.multi_diff_for_status(repository, scope, &status, token)?;
+        // Live reviews can expand an individual pair on demand. Keep snapshots
+        // and the single-file path in the standard editor input format.
+        if let Some(items) = input["items"].as_array_mut()
+            && items.len() > 1
+        {
+            for item in items {
+                token.check_cancelled()?;
+                compress_comparison(item);
+            }
+        }
+        Ok(input)
     }
 
     fn multi_diff_for_status(
@@ -1019,6 +1034,44 @@ impl GitRuntime {
         Ok(result)
     }
 }
+// Preserve the exact reviewed bytes even if the index or worktree changes
+// without advancing the status revision. Skip small or incompressible pairs.
+fn compress_comparison(item: &mut Value) {
+    let (Some(before), Some(after)) = (
+        item["original"]["initialText"].as_str(),
+        item["modified"]["initialText"].as_str(),
+    ) else {
+        return;
+    };
+    let size = before.len() + after.len();
+    if size < 32 * 1024 || before.len().max(after.len()) > 2 * 1024 * 1024 {
+        return;
+    }
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::fast());
+    if encoder.write_all(before.as_bytes()).is_err() || encoder.write_all(after.as_bytes()).is_err()
+    {
+        return;
+    }
+    let Ok(compressed) = encoder.finish() else {
+        return;
+    };
+    if compressed.len().div_ceil(3) * 4 >= size {
+        return;
+    }
+    let pair = json!({
+        "originalBytes": before.len(),
+        "modifiedBytes": after.len(),
+        "data": base64::engine::general_purpose::STANDARD.encode(compressed),
+    });
+    for side in ["original", "modified"] {
+        item[side]
+            .as_object_mut()
+            .expect("text input")
+            .remove("initialText");
+    }
+    item["compressedTexts"] = pair;
+}
+
 fn change_content_inputs(
     repository: &Repository,
     status: &Status,

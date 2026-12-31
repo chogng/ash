@@ -53,6 +53,9 @@ export class CodeHighlightingService extends Disposable implements ICodeHighligh
 	private readonly worker = this._register(new IdleWebWorkerClient(() => this.createWorker(), highlightIdleTimeout));
 	// Diff previews recreate both models even when their contents are unchanged.
 	private readonly results = new LRUCache<string, LanguageTokenResult>(8);
+	// Unregistered filename extensions have no grammar in this worker build.
+	// Cache that fact without retaining every unhighlighted file as a key.
+	private readonly unsupported = new LRUCache<string, true>(64);
 	private readonly pending = new Map<string, { users: number; controller: AbortController; result: Promise<LanguageTokenResult>; }>();
 	private prefix: { id: string; key: string; text: string; checkpoint: HighlightCheckpoint; } | undefined;
 	private readonly forgetResults = this._register(new RunOnceScheduler(() => this.clearResults(), highlightIdleTimeout));
@@ -66,7 +69,7 @@ export class CodeHighlightingService extends Disposable implements ICodeHighligh
 		this.assertNotDisposed();
 		signal.throwIfAborted();
 		const id = language.trim().split(/\s+/u, 1)[0]!.toLowerCase();
-		if (!id || id === 'plaintext' || !text.length || text.length > maximumChatHighlightLength) return { tokens: [] };
+		if (!id || id === 'plaintext' || this.unsupported.has(id) || !text.length || text.length > maximumChatHighlightLength) return { tokens: [] };
 		const key = `${id.length}:${id}${text}`;
 		const cached = this.results.get(key);
 		if (cached) {
@@ -109,6 +112,10 @@ export class CodeHighlightingService extends Disposable implements ICodeHighligh
 		if (result === null) result = await this.worker.request({ language, text }, signal);
 		signal.throwIfAborted();
 		this.assertNotDisposed();
+		if (result === 'unsupported') {
+			if (id.length <= 128) this.unsupported.set(id, true);
+			return { tokens: [] };
+		}
 		const theme = this.themes.getColorTheme();
 		let checkpoint: HighlightCheckpoint | undefined;
 		if (result && typeof result === 'object' && 'checkpoint' in result && 'tokens' in result) {
