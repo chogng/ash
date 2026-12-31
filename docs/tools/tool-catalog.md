@@ -1,6 +1,6 @@
 # 当前工具表
 
-Ash 有 **147 个内置工具定义**，按用途分列。点击工具名可查看完整参数、取值范围和模型说明。后续新增、修改和分组迁移见[预期工具表](tool-plan.md)。
+Ash 有 **151 个内置工具定义**，按用途分列。点击工具名可查看完整参数、取值范围和模型说明。后续新增、修改和分组迁移见[预期工具表](tool-plan.md)。
 
 总数按 [App Server 导出](../../crates/app-server/src/server/tool_catalog_export.rs)的精确工具名去重，包含条件启用的工具和 Core 注入的入口。各节标注当前 ToolSet，同一集合可以出现在多节。未独立分组的入口仍须满足各自的装配条件。实际可见性还取决于平台、窗口、配置、授权和本轮范围，排查单个实例见[运行时目录](tools.md#174-查看工具目录与范围诊断)。
 
@@ -49,6 +49,15 @@ Ash 有 **147 个内置工具定义**，按用途分列。点击工具名可查�
 | [`tasks_status`](../agent-tools-spec.md#tasks_status) | 查询运行状态       | 区分后台就绪、进程退出和诊断错误                 |
 | [`tasks_output`](../agent-tools-spec.md#tasks_output) | 分页读取运行输出   | 使用 UTF-16 游标，返回下一页位置和截断标记       |
 | [`tasks_cancel`](../agent-tools-spec.md#tasks_cancel) | 取消运行并释放依赖 | 可重复取消，已完成的运行保持原状态               |
+
+## Ash Cloud tests
+
+These [test tools](../../crates/ext/app-tools/src/tools/tasks/tools.yaml) belong to `core.execution`. The [desktop Agents window](../../crates/ext/app-tools/src/tools/catalog.rs) must support Cloud tests. A run sends tracked changes and new files that Git does not ignore to an authorized device.
+
+| Tool and parameters                                             | Purpose                                  | Conditions and results                                            |
+| --------------------------------------------------------------- | ---------------------------------------- | ----------------------------------------------------------------- |
+| [`cloud_test`](../agent-tools-spec.md#cloud_test)               | Run project tests on an Ash Cloud device | Requires an explicit user request and returns a job ID            |
+| [`cloud_test_result`](../agent-tools-spec.md#cloud_test_result) | Read a test job's status and recent logs | Use a job ID from this conversation or `null` for its latest test |
 
 ## 浏览器
 
@@ -310,6 +319,8 @@ See the [GitHub extension](../../extensions/github/README.md#agent-tools) for to
 | ------------------------------------------------------------------------- | -------------------------------- | ----------------------------------------- |
 | [`create_artifact`](../agent-tools-spec.md#create_artifact)               | 创建并打开作品                   | 类型须匹配本次创建请求，直接提交首批内容  |
 | [`search_artifact_assets`](../agent-tools-spec.md#search_artifact_assets) | 搜索当前作品可用的素材           | 仅返回本轮已授权的文本、图片预览和素材 ID |
+| [`list_design_systems`](../agent-tools-spec.md#list_design_systems)       | List systems in Design or Slides | Pages cover selected or enabled systems   |
+| [`draft_design_system`](../agent-tools-spec.md#draft_design_system)       | Draft a design system in Design  | The user can save or decline the draft    |
 | [`read_bound_artifact`](../agent-tools-spec.md#read_bound_artifact)       | 读取当前绑定的作品               | 返回内容、版本和编辑说明                  |
 | [`edit_bound_document`](../agent-tools-spec.md#edit_bound_document)       | 追加正文或替换唯一匹配的片段     | 一批编辑基于同一快照                      |
 | [`edit_bound_sheet`](../agent-tools-spec.md#edit_bound_sheet)             | 更新单元格区域或删除行列         | 作用于当前工作表，行列从 1 开始           |
