@@ -670,7 +670,8 @@ test(
 		});
 		await expect(selectionTools).toBeFocused();
 		const shapeTools = tools.getByRole('button', { name: 'Shape tools', exact: true });
-		await captureElectronMenu(application, () => shapeTools.click(), { label: 'Ellipse' });
+		await shapeTools.click();
+		await page.getByRole('toolbar', { name: 'Shape tools' }).getByRole('button', { name: 'Ellipse', exact: true }).click();
 		await expect(tools.getByRole('button', { name: 'Ellipse', exact: true })).toBeVisible();
 		await tools.getByRole('button', { name: 'Pen (P)', exact: true }).click();
 		await tools.getByRole('button', { name: 'Ellipse', exact: true }).click();
@@ -678,7 +679,8 @@ test(
 			'aria-pressed',
 			'true',
 		);
-		await captureElectronMenu(application, () => shapeTools.click(), { label: 'Rectangle' });
+		await shapeTools.click();
+		await page.getByRole('toolbar', { name: 'Shape tools' }).getByRole('button', { name: 'Rectangle', exact: true }).click();
 		await canvas.focus();
 		await canvas.press('v');
 		expect(await inspectCanvasMenu(canvas, true)).toEqual([

@@ -10,3 +10,18 @@
 	min-height: 0;
 	padding: 0;
 }
+
+.ash-canvas-shapes .ash-button.checked {
+	color: var(--ash-menu-check-foreground, currentColor);
+	background: color-mix(in srgb, currentColor 12%, transparent);
+}
+
+.ash-canvas-shape-icon {
+	width: 20px;
+	height: 20px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.25;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}

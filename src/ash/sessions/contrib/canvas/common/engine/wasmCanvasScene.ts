@@ -367,6 +367,12 @@ export class WasmCanvasScene extends Disposable {
 		return slot === undefined ? undefined : this.board?.shape(slot) ?? this.local!.slots.flat[slot];
 	}
 
+	/** Connector endpoints use the same scene and world coordinates as the drawing preview. */
+	hitWorld(point: CanvasPoint): CanvasShape | undefined {
+		const slot = this.scene?.hit(point.x, point.y, false, false);
+		return slot === undefined ? undefined : this.index?.entry(slot).world;
+	}
+
 	beginDrag(version: string, shapes: readonly CanvasShape[]): boolean {
 		this.cancelDrag();
 		const slots = this.index?.byId;

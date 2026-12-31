@@ -3,7 +3,7 @@ import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize2 } from '../../../../nls.js';
 import { canvasPathGeometry, type CanvasPathContour } from '../../canvas/common/model/canvasVector.js';
 import type { CanvasShapeDrag } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import type { CanvasBounds } from '../../canvas/common/canvasGeometry.js';
+import { isCanvasShapeClick, type CanvasBounds } from '../../canvas/common/canvasGeometry.js';
 import type { CanvasPathNode, CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 
 export const shapeNames = {
@@ -79,7 +79,7 @@ const defaultSizes: Partial<Record<WhiteboardShape, [number, number]>> = {
 };
 
 export function createWhiteboardShape(kind: WhiteboardShape, bounds: CanvasBounds, drag?: CanvasShapeDrag): CanvasShape {
-	const click = bounds.width <= 4 && bounds.height <= 4;
+	const click = isCanvasShapeClick(bounds);
 	const [w, h] = defaultSizes[kind] ?? [180, 88];
 	const width = click ? w : Math.max(kind === 'table' ? 120 : 48, bounds.width);
 	const height = click ? h : Math.max(kind === 'table' ? 78 : 36, bounds.height);

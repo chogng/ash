@@ -45,10 +45,10 @@ Choose the control by what a click on the main icon or label should do.
 
 The [Slides toolbar](../../../../sessions/contrib/slides/browser/slidesTools.ts) shows both controls side by side. Hover reveals which parts act together.
 
-| Menu button · Insert media                                                            | Split button · Shape tools                                                                     |
-| ------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------- |
-| ![One highlight covers the image icon and its chevron.](assets/menu-button-hover.png) | ![Separate highlights outline the rectangle and its chevron.](assets/split-button-hover.png)   |
-| Clicking either part opens the same media menu.                                       | Clicking the shape inserts the last choice again. Clicking the chevron opens the shape picker. |
+| Menu button · Insert media                                                            | Split button · Shape tools                                                                   |
+| ------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| ![One highlight covers the image icon and its chevron.](assets/menu-button-hover.png) | ![Separate highlights outline the rectangle and its chevron.](assets/split-button-hover.png) |
+| Clicking either part opens the same media menu.                                       | The shape button activates the drawing tool. The chevron opens the shape picker.             |
 
 When the default changes, update the main button's icon or label and accessible name to reflect the next click. A split button can have [joined edges](../../../../../../.agents/skills/design-system/foundations/shape.design.md#round-by-surface-role) and still have two independent targets.
 

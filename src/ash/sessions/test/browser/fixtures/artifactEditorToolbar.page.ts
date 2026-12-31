@@ -89,7 +89,7 @@ const contextMenuProvider = artifactDropdownProvider(services.get(IContextMenuSe
 });
 const widget = resources.add(services.createInstance(FloatingToolbar, document.querySelector('main')!, {
 	menuId: Menus.ArtifactFloatingToolbar,
-	...editorActions.toolbarOptions(contextMenuProvider),
+	...editorActions.toolbarOptions(contextMenuProvider, services.get(IContextViewService), () => document.body.focus()),
 	position: 'bottom-center',
 	actionContext: origin,
 	ariaLabel: localize('sessions.artifacts.canvasTools', 'Canvas tools'),

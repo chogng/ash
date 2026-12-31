@@ -63,6 +63,7 @@ suite('Canvas object toolbar', () => {
 		await add.click();
 		await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
 		await canvas.getByRole('toolbar', { name: 'Canvas tools' }).getByRole('button', { name: 'Rectangle', exact: true }).click();
+		await canvas.locator('.ash-canvas-viewport').click();
 		await button('Insert link').click();
 		await expect(picker).toBeFocused();
 		await expect(page.getByRole('option', { name: 'Next slide' })).toBeVisible();
@@ -111,6 +112,7 @@ suite('Canvas object toolbar', () => {
 		const { canvas, button } = await open(page, 'slides');
 		await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
 		await canvas.getByRole('toolbar', { name: 'Canvas tools' }).getByRole('button', { name: 'Rectangle', exact: true }).click();
+		await canvas.locator('.ash-canvas-viewport').click();
 		await canvas.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Insert link', exact: true }).click();
 		const url = page.getByRole('combobox', { name: 'Insert link' });

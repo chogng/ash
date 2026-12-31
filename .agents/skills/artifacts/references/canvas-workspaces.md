@@ -17,7 +17,7 @@ Use `workingCopy.kind` to select document-specific contributions. `document.mode
 | --- | --- | --- | --- |
 | Editor toolbar | View, Add slide and Present | Shared title actions | Shared title actions |
 | View | Frame navigator, one-page editing, grid and presentation | Continuous board, fit content | Continuous design surface and HTML preview |
-| Shape picker | Four columns, direct insertion | Five columns, select a drawing tool | Standard canvas tools |
+| Shape picker | Shared four-column grid with ten shapes | Five columns, select a drawing tool | Shared four-column grid with ten shapes |
 | Properties | Slides pane with the canvas layer tree, page and selection controls, PPTX, PDF and PNG export and animation order, effects and timing | Page, selection and export controls | Custom pane |
 | Feature edits | Layouts, notes and ordering | Notes and connected shapes | Frame presets, size variants, interactions and code |
 | Public output | One page per visible slide in document order | One page including loose shapes and connectors | Pages with frame navigation and safe HTTP(S) links |

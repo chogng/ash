@@ -1,8 +1,9 @@
-import { canvasShapeNames } from '../../canvas/common/model/canvasShapes.js';
+import { canvasShapeKinds, canvasShapeTools } from './canvasShapeTools.js';
 import type { Constructor } from '../../../../platform/instantiation/common/descriptors.js';
 import { getFocusedCanvasEditor } from './canvasEditorService.js';
 import { Keybinding, logicalKey, type KeybindingChord } from '../../../../base/common/keybindings.js';
 import { canvasEditable } from './widget/canvasObjectContext.js';
+import { CanvasShapeActionViewItem } from './widget/canvasShapePicker.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { Icon } from '../../../../base/common/icon.js';
@@ -13,10 +14,11 @@ import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2, type ILocalizedString } from '../../../../nls.js';
-import { CanvasEditorMode, CanvasTool } from '../common/canvasEditorModes.js';
+import { CanvasEditorMode, CanvasTool, isCanvasShapeTool, type CanvasShapeTool } from '../common/canvasEditorModes.js';
 import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
 import type { IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
+import type { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 
@@ -73,7 +75,7 @@ export const CustomCanvasTools = new RawContextKey<boolean>('sessions.design.too
 const standard = ContextKeyExpr.and(active, ContextKeyExpr.notEquals(CustomCanvasTools.key, true));
 const toolbar = Menus.ArtifactFloatingToolbar;
 const pointers = new MenuId('sessions.design.tool.pointer');
-const shapes = new MenuId('sessions.design.tool.shape');
+const shapes = Menus.CanvasShapes;
 export const canvasModeMenu = new MenuId('sessions.design.mode');
 
 function registerToolAction(options: IAction2Options, run: (editor: CanvasEditorWidget) => unknown): void {
@@ -118,14 +120,13 @@ registerCanvasModeAction(CanvasEditorMode.Design, { title: localize2('sessions.d
 
 MenuRegistry.appendMenuItems([
 	{ id: toolbar, item: { submenu: pointers, title: localize2('sessions.design.pointerTools', 'Selection tools'), isSplitButton: true, when: active, group: 'navigation_1', order: 0 } },
-	{ id: toolbar, item: { submenu: shapes, title: localize2('sessions.design.shapeTools', 'Shape tools'), isSplitButton: true, when: standard, group: 'navigation_1', order: 1 } },
+	{ id: toolbar, item: { submenu: shapes, title: localize2('sessions.design.shapeTools', 'Shape tools'), icon: Lxicon.square, isSplitButton: true, when: standard, group: 'navigation_1', order: 1 } },
 ]);
 
 const toolActions = [
 	[CanvasTool.Select, localize2('sessions.design.selectTool', 'Select (V)'), Lxicon.cursor, canvasShortcut(logicalKey('v')), localize2('sessions.shortcuts.selectTool', 'Switch to the selection tool'), Lxicon.cursorFilled],
 	[CanvasTool.Hand, localize2('sessions.design.handTool', 'Move canvas (H)'), Lxicon.hand, canvasBoardShortcut(logicalKey('h')), localize2('sessions.shortcuts.handTool', 'Switch to the hand tool')],
-	[CanvasTool.Rectangle, canvasShapeNames.rectangle, Lxicon.square],
-	[CanvasTool.Ellipse, canvasShapeNames.ellipse, Lxicon.circleLarge],
+	...canvasShapeKinds.map(kind => [kind, canvasShapeTools[kind], kind === CanvasTool.Rectangle ? Lxicon.square : kind === CanvasTool.Ellipse ? Lxicon.circleLarge : undefined] as const),
 	[CanvasTool.Pen, localize2('sessions.design.penTool', 'Pen (P)'), Lxicon.pen, canvasBoardShortcut(logicalKey('p')), localize2('sessions.shortcuts.penTool', 'Switch to the pen tool')],
 	[CanvasTool.Text, localize2('sessions.design.textTool', 'Text (T)'), Lxicon.text, canvasBoardShortcut(logicalKey('t')), localize2('sessions.shortcuts.textTool', 'Switch to the text tool')],
 ] as const;
@@ -133,14 +134,20 @@ export const canvasToolCommands = new Map(toolActions.map(([tool, title, icon, k
 	id: 'sessions.design.tool.' + tool, title, icon, keybinding, metadata: label && { description: title, title: label },
 	toggled: { condition: currentTool.isEqualTo(tool), icon: selectedIcon }, precondition: canSelectTool.isEqualTo(true),
 }] as const));
+const preferredShape = new RawContextKey<CanvasShapeTool>('sessions.canvas.toolbar.shape', CanvasTool.Rectangle);
+
+export function canvasShapeAction(kind: CanvasShapeTool) {
+	return { title: canvasShapeTools[kind], icon: kind === CanvasTool.Rectangle ? Lxicon.square : undefined, toggled: preferredShape.isEqualTo(kind) };
+}
 
 for (const [tool, command] of canvasToolCommands) {
-	const group = tool === CanvasTool.Select || tool === CanvasTool.Hand ? pointers
-		: tool === CanvasTool.Rectangle || tool === CanvasTool.Ellipse ? shapes : undefined;
+	const pointer = tool === CanvasTool.Select || tool === CanvasTool.Hand;
 	registerToolAction({
 		...command,
-		menu: group ? { id: group, group: 'navigation', order: tool === CanvasTool.Select || tool === CanvasTool.Rectangle ? 0 : 1 }
-			: { id: toolbar, group: 'navigation_1', order: tool === CanvasTool.Pen ? 2 : 3, when: standard },
+		...isCanvasShapeTool(tool) && canvasShapeAction(tool),
+		menu: isCanvasShapeTool(tool) ? { id: shapes, group: 'navigation', order: canvasShapeKinds.indexOf(tool), when: standard }
+			: pointer ? { id: pointers, group: 'navigation', order: tool === CanvasTool.Select ? 0 : 1 }
+				: { id: toolbar, group: 'navigation_1', order: tool === CanvasTool.Pen ? 2 : 3, when: standard },
 	}, editor => editor.setTool(tool));
 }
 
@@ -161,10 +168,10 @@ registerToolAction({
 	],
 }, editor => editor.importImage());
 
-// Drawing a rectangle from the toolbar arms a drag. Its shortcut inserts one at the viewport center.
+// Toolbar tools wait for a click or drag. Shortcuts insert at the viewport center.
 for (const [id, title, key, kind] of [
-	['addRectangle', localize2('sessions.shortcuts.addRectangle', 'Add a rectangle'), 'r', 'rectangle'],
-	['addEllipse', localize2('sessions.shortcuts.addEllipse', 'Add an ellipse'), 'e', 'ellipse'],
+	['addRectangle', localize2('sessions.shortcuts.addRectangle', 'Add a rectangle'), 'r', CanvasTool.Rectangle],
+	['addEllipse', localize2('sessions.shortcuts.addEllipse', 'Add an ellipse'), 'e', CanvasTool.Ellipse],
 ] as const) {
 	registerToolAction({
 		id: 'sessions.design.' + id, title, precondition: canEditCanvas.isEqualTo(true), keybinding: canvasBoardShortcut(logicalKey(key)),
@@ -189,13 +196,14 @@ for (const [id, title, keybinding, step] of [
 /** The split buttons remember a preference independent of the active tool. */
 export class CanvasEditorActions {
 	private pointerTool = CanvasTool.Select;
-	private shapeTool = CanvasTool.Rectangle;
+	private readonly shapeTool;
 	private readonly tool;
 	private readonly mode;
 	private readonly selectable;
 	private readonly editable;
 
-	constructor(private readonly context: IContextKeyService) {
+	constructor(private readonly context: IContextKeyService, private readonly customTools?: ICanvasEditorContribution['toolMenu']) {
+		this.shapeTool = preferredShape.bindTo(context);
 		this.tool = currentTool.bindTo(context);
 		this.mode = currentMode.bindTo(context);
 		this.selectable = canSelectTool.bindTo(context);
@@ -204,9 +212,10 @@ export class CanvasEditorActions {
 
 	update(tool: CanvasTool, mode: CanvasEditorMode, busy: boolean): void {
 		if (tool === CanvasTool.Select || tool === CanvasTool.Hand) this.pointerTool = tool;
-		if (tool === CanvasTool.Rectangle || tool === CanvasTool.Ellipse) this.shapeTool = tool;
 		this.context.bufferChangeEvents(() => {
+			if (isCanvasShapeTool(tool)) this.shapeTool.set(tool);
 			this.tool.set(tool);
+			if (this.customTools) return;
 			this.mode.set(mode);
 			const interaction = getCanvasMode(mode)?.interaction ?? 'edit';
 			this.selectable.set(!busy && interaction !== 'none');
@@ -214,17 +223,22 @@ export class CanvasEditorActions {
 		});
 	}
 
-	toolbarOptions(menus: IContextMenuProvider): Partial<IFloatingToolbarOptions> {
+	toolbarOptions(menus: IContextMenuProvider, views: IContextViewService, focusCanvas: () => void): Partial<IFloatingToolbarOptions> {
 		return {
 			contextKeyService: this.context,
-			responsiveBehavior: {
+			responsiveBehavior: this.customTools ? undefined : {
 				overflowsLast: action => action.id.startsWith('sessions.design.') || this.isGroup(action),
 				getOverflowAction: action => this.isGroup(action) ? this.dropdown(action) : action,
 			},
 			actionViewItemProvider: (action, options) => {
-				if (!this.isGroup(action)) return undefined;
-				const choice = action.item.submenu === pointers ? this.pointerTool : this.shapeTool;
-				const primary = action.actions.find(item => item.id === 'sessions.design.tool.' + choice) ?? action.actions[0];
+				if (!this.isGroup(action)) return this.customTools?.actionViewItemProvider?.(action, options);
+				if (action.item.submenu === shapes) {
+					return new CanvasShapeActionViewItem(this.dropdown(action), views, options, isCanvasShapeTool(this.tool.get()), kind => {
+						this.shapeTool.set(kind);
+						focusCanvas();
+					});
+				}
+				const primary = action.actions.find(item => item.id === canvasToolCommands.get(this.pointerTool)!.id) ?? action.actions[0];
 				return new DropdownWithPrimaryActionViewItem(primary, this.dropdown(action), action.actions, menus, { ...options, iconOnly: true });
 			},
 		};
@@ -235,6 +249,6 @@ export class CanvasEditorActions {
 	}
 
 	private dropdown(action: SubmenuItemAction): ToolBarMenu {
-		return new ToolBarMenu(action.id, action.label, action.actions, undefined, { enabled: action.actions.some(tool => tool.enabled) });
+		return new ToolBarMenu(action.id, action.label, action.actions, action.icon, { enabled: action.actions.some(tool => tool.enabled) });
 	}
 }

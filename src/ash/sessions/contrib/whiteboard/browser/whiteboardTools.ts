@@ -45,10 +45,6 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 		}, true));
 		this._register(addDisposableListener(context.domNode, 'keydown', event => {
 			if (event.target !== context.domNode || context.workingCopy.isBusy || context.interaction !== 'edit') { return; }
-			if (event.key === 'Escape' && context.currentTool === CanvasTool.Rectangle) {
-				context.setTool(CanvasTool.Select);
-				event.preventDefault();
-			}
 			if (context.selection.ids.size !== 1 || !['Enter', 'F2'].includes(event.key)) { return; }
 			const shape = context.workingCopy.model.value.shapes.find(shape => context.selection.ids.has(shape.id));
 			const label = shape && whiteboardLabel(shape);
@@ -105,7 +101,6 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 				this.hidePicker();
 				this.shape = id;
 				this.context.setTool(CanvasTool.Rectangle);
-				this.context.focus();
 			},
 			onCancel: () => this.hidePicker(),
 		});

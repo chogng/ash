@@ -1,8 +1,41 @@
 import './canvasShapePicker.css';
-import { addDisposableListener, stopEvent } from '../../../../../base/browser/dom.js';
+import type { IContextMenuDelegate } from '../../../../../base/browser/contextmenu.js';
+import { addDisposableListener, h, stopEvent, svg } from '../../../../../base/browser/dom.js';
+import type { ActionViewItemOptions } from '../../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { AnchorAlignment, AnchorPosition } from '../../../../../base/browser/ui/contextview/contextview.js';
 import { Button } from '../../../../../base/browser/ui/button/button.js';
-import type { IAction } from '../../../../../base/common/actions.js';
+import type { IAction, SubmenuAction } from '../../../../../base/common/actions.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
+import { DropdownWithPrimaryActionViewItem } from '../../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
+import type { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
+import { CanvasTool, type CanvasShapeTool } from '../../common/canvasEditorModes.js';
+import { shapeIconPath } from '../canvasShapeTools.js';
+
+/** The menu remembers a shape. Only the primary button starts placement. */
+export class CanvasShapeActionViewItem extends DropdownWithPrimaryActionViewItem {
+	private readonly useShapePath: boolean;
+
+	constructor(menu: SubmenuAction, views: IContextViewService, options: ActionViewItemOptions, active: boolean, choose: (kind: CanvasShapeTool) => void) {
+		const current = menu.actions.find(action => action.checked) ?? menu.actions[0];
+		// During placement the same commands switch the active tool without inserting a shape.
+		const choices = active ? menu.actions : menu.actions.map(action => ({
+			id: action.id, label: action.label, tooltip: action.tooltip, icon: action.icon,
+			enabled: action.enabled, checked: action.checked, run: () => choose(shapeKind(action)),
+		}));
+		super({
+			id: current.id, icon: current.icon ?? menu.icon, label: current.label, tooltip: current.tooltip,
+			enabled: current.enabled, checked: active, run: context => current.run(context),
+		}, menu, choices, {
+			showContextMenu: request => showShapeGrid(views, request, menu.label),
+		}, { ...options, iconOnly: true, openMenuOnVerticalArrows: true });
+		this.useShapePath = !current.icon;
+	}
+
+	override render(container: HTMLElement): void {
+		super.render(container);
+		if (this.useShapePath) this.primaryButton!.replaceChildren(shapeIcon(container.ownerDocument, this.action));
+	}
+}
 
 type ShapeItem = Pick<IAction, 'id' | 'label' | 'tooltip' | 'enabled' | 'checked' | 'icon'>;
 
@@ -57,4 +90,44 @@ export function renderCanvasShapePicker<T extends ShapeItem>(container: HTMLElem
 		buttons[destination].focus();
 	}));
 	return { store, focus: () => buttons.find(button => button.tabIndex === 0)?.focus() };
+}
+
+function shapeKind(action: IAction): CanvasShapeTool {
+	return action.id.split('.').at(-1) as CanvasShapeTool;
+}
+
+function shapeIcon(owner: Document, action: IAction): SVGSVGElement {
+	const kind = shapeKind(action) as Exclude<CanvasShapeTool, CanvasTool.Rectangle>;
+	return svg(owner, 'svg', { className: 'ash-canvas-shape-icon', attributes: { viewBox: '0 0 20 20', 'aria-hidden': 'true' } },
+		svg(owner, 'path', { attributes: { d: shapeIconPath(kind) } }));
+}
+
+function showShapeGrid(views: IContextViewService, request: IContextMenuDelegate, label: string): void {
+	const trigger = request.dropdownTrigger!;
+	const owner = trigger.ownerDocument;
+	const grid = h(owner, 'div', { className: 'ash-canvas-shapes', attributes: { role: 'toolbar', 'aria-label': label } });
+	let selected = false;
+	const { store, focus } = renderCanvasShapePicker(grid, {
+		items: request.getActions(), columns: 4, navigation: 'clamp', createIcon: shapeIcon,
+		onPick: action => {
+			selected = true;
+			const context = request.getActionsContext?.();
+			views.hide();
+			if (request.actionRunner) void request.actionRunner.run(action, context);
+			else void action.run(context);
+		},
+		onCancel: () => views.hide(),
+	});
+	if (views.show({
+		anchor: trigger.closest('.ash-split-action') ?? trigger, dropdownTrigger: trigger,
+		content: grid, presentation: 'menu', closeOnTab: true,
+		anchorPosition: AnchorPosition.Above, anchorAlignment: AnchorAlignment.Center, gap: 6,
+		onHide: reason => { store.dispose(); request.onHide?.(!selected, reason); },
+	})) {
+		if (request.cancellationToken) store.add(request.cancellationToken.onCancellationRequested(() => views.hide()));
+		focus();
+	} else {
+		store.dispose();
+		request.onHide?.(true);
+	}
 }

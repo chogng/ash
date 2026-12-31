@@ -325,6 +325,73 @@ suite('Design workspace', () => {
 		await expect(surface).not.toHaveClass(/ash-comment-review/);
 	});
 
+	test('Design shape tools remember the choice and wait for activation before placing a single shape', async () => {
+		const { page } = browserTests;
+		await page.setViewportSize({ width: 1440, height: 900 });
+		await openSessionsPage(page, 'multiHost');
+		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const viewport = canvas.locator('.ash-canvas-viewport');
+		const tools = canvas.getByRole('toolbar', { name: 'Canvas tools' });
+		const picker = tools.getByRole('button', { name: 'Shape tools', exact: true });
+		const ellipse = tools.getByRole('button', { name: 'Ellipse', exact: true });
+		const rectangle = tools.getByRole('button', { name: 'Rectangle', exact: true });
+		const point = { x: 210, y: 170 };
+		const grid = page.getByRole('toolbar', { name: 'Shape tools', exact: true });
+		const option = (name: string) => grid.getByRole('button', { name, exact: true });
+		await picker.click();
+		await expect(grid.getByRole('button')).toHaveCount(10);
+		await expect(option('Rectangle')).toBeFocused();
+		await expect(option('Rounded rectangle').locator('.ash-canvas-shape-icon')).toBeVisible();
+		await option('Ellipse').click();
+		await expect(ellipse).toHaveAttribute('aria-pressed', 'false');
+		await viewport.click({ position: point });
+		await expect(viewport.locator('[data-shape-id]')).toHaveCount(0);
+
+		await ellipse.click();
+		await expect(ellipse).toHaveAttribute('aria-pressed', 'true');
+		await expect(canvas).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(ellipse).toHaveAttribute('aria-pressed', 'false');
+		await ellipse.click();
+		await expect(viewport.locator('[data-shape-id]')).toHaveCount(0);
+		await viewport.click({ position: point });
+		const placed = viewport.locator('ellipse[data-shape-id]');
+		await expect(placed).toHaveAttribute('cx', String(point.x));
+		await expect(placed).toHaveAttribute('cy', String(point.y));
+		await expect(placed).toHaveAttribute('rx', '60');
+		await expect(placed).toHaveAttribute('ry', '40');
+		await expect(ellipse).toHaveAttribute('aria-pressed', 'false');
+		await viewport.click({ position: { x: 40, y: 40 } });
+		await expect(viewport.locator('[data-shape-id]')).toHaveCount(1);
+		await page.keyboard.press('ControlOrMeta+z');
+		await expect(viewport.locator('[data-shape-id]')).toHaveCount(0);
+
+		await ellipse.click();
+		await picker.click();
+		await expect(option('Ellipse')).toHaveAttribute('aria-pressed', 'true');
+		await option('Rectangle').click();
+		await expect(rectangle).toHaveAttribute('aria-pressed', 'true');
+		await viewport.dragTo(viewport, { sourcePosition: point, targetPosition: { x: 310, y: 230 } });
+		const box = viewport.locator('rect[data-shape-id]');
+		await expect(box).toHaveAttribute('width', '100');
+		await expect(box).toHaveAttribute('height', '60');
+		await expect(rectangle).toHaveAttribute('aria-pressed', 'false');
+
+		await picker.click();
+		await page.keyboard.press('ArrowRight');
+		await expect(option('Rounded rectangle')).toBeFocused();
+		await page.keyboard.press('Enter');
+		const rounded = tools.getByRole('button', { name: 'Rounded rectangle' });
+		await expect(rounded).toHaveAttribute('aria-pressed', 'false');
+		await expect(rounded.locator('.ash-canvas-shape-icon')).toBeVisible();
+		await expect(viewport.locator('[data-shape-id]')).toHaveCount(1);
+		await rounded.click();
+		await viewport.click({ position: { x: 410, y: 150 } });
+		await expect(viewport.locator('path[data-shape-id]')).toHaveAttribute('d', /C/);
+		await expect(rounded).toHaveAttribute('aria-pressed', 'false');
+	});
+
 	test('Design frame choices stay centered above the toolbar and create a fitted frame from the keyboard', async () => {
 		const { page, info } = browserTests;
 		await page.setViewportSize({ width: 1440, height: 900 });

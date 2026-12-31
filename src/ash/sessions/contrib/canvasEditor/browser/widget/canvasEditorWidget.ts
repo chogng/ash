@@ -25,13 +25,14 @@ import { Disposable, MutableDisposable, toDisposable } from '../../../../../base
 import { Emitter } from '../../../../../base/common/event.js';
 import { localize, onDidChangeLanguage } from '../../../../../nls.js';
 import { FloatingToolbar } from '../../../../../platform/actions/browser/floatingToolbar.js';
-import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
+import { IContextMenuService, IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { CanvasEditorMode, CanvasTool } from '../../common/canvasEditorModes.js';
+import { CanvasEditorMode, CanvasTool, isCanvasShapeTool, type CanvasShapeTool } from '../../common/canvasEditorModes.js';
 import type { CanvasShape } from '../../../canvas/common/model/canvasDocument.js';
 import { hitTestCanvasShapes, WasmCanvasScene } from '../../../canvas/common/engine/wasmCanvasScene.js';
 import { canvasBounds, rotateCanvasDelta, type CanvasBounds, type CanvasPoint, CanvasViewport } from '../../../canvas/common/canvasGeometry.js';
 import { DocumentCommands } from '../../../canvas/common/commands/documentCommands.js';
+import { createCanvasShape, drawCanvasShape } from '../canvasShapeTools.js';
 import { CanvasSelection } from '../../common/canvasSelection.js';
 import type { CanvasImageCopy } from '../canvasMediaImports.js';
 import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
@@ -52,7 +53,7 @@ import { CanvasEditorView } from './canvasEditorView.js';
 import { getCanvasVectorContours, isCanvasVectorGeometryReady } from '../../../canvas/browser/rendering/canvasVectorGeometry.js';
 import { CanvasTextEditor } from './canvasTextEditor.js';
 import { CanvasPropertiesWidget } from '../properties/canvasPropertiesWidget.js';
-import { getCanvasEditorContributions, type CanvasSelectionArea, type ICanvasEditor, type ICanvasEditorContribution, type IFixedSceneEditor } from '../canvasEditorBrowser.js';
+import { getCanvasEditorContributions, type CanvasSelectionArea, type CanvasShapeDrag, type ICanvasEditor, type ICanvasEditorContribution, type IFixedSceneEditor } from '../canvasEditorBrowser.js';
 
 type CanvasInsert = { readonly kind: 'text'; readonly text: string; } | (CanvasImageCopy & { readonly kind: 'image'; });
 
@@ -97,7 +98,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	private vectorSelectionStatus: string | undefined;
 	public get toolbar(): FloatingToolbar { return this.editingView.value.toolbar; }
 	readonly comments: CanvasComments;
-	private readonly editorActions?: CanvasEditorActions;
+	private readonly editorActions: CanvasEditorActions;
 	readonly text: CanvasTextEditor;
 	private readonly contributions: ICanvasEditorContribution[] = [];
 	private readonly tools?: ICanvasEditorContribution;
@@ -153,9 +154,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			throw error;
 		}
 		const contextMenuProvider = artifactDropdownProvider(instantiationService.get(IContextMenuService), { getCheckedActionsRepresentation: () => 'radio' });
-		if (!this.tools?.toolMenu) {
-			this.editorActions = new CanvasEditorActions(scopedContext);
-		}
+		this.editorActions = new CanvasEditorActions(scopedContext, this.tools?.toolMenu);
 		if (this.fixedScene) {
 			this.domNode.setAttribute('aria-label', this.fixedScene.sceneLabel);
 			stage.classList.remove('ash-fade-vertical');
@@ -173,7 +172,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			const toolbar = this._register(instantiationService.createInstance(FloatingToolbar, stage, {
 				menuId: this.fixedScene?.sceneToolbarMenu ?? Menus.ArtifactFloatingToolbar, contextKeyService: scopedContext,
 				position: 'bottom-center',
-				...(this.tools?.toolMenu ?? this.editorActions?.toolbarOptions(contextMenuProvider)),
+				...this.editorActions.toolbarOptions(contextMenuProvider, instantiationService.get(IContextViewService), () => this.focus()),
 				actionContext: this,
 				ariaLabel: this.fixedScene?.sceneLabel ?? localize('sessions.artifacts.canvasTools', 'Canvas tools'),
 				contextMenuProvider,
@@ -462,6 +461,9 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	}
 	public get currentMode(): CanvasEditorMode { return this.mode; }
 	public get currentTool(): CanvasTool { return this.tool; }
+	public get isPlacementTool(): boolean {
+		return isCanvasShapeTool(this.tool) || (this.tool === CanvasTool.Text && !!this.tools?.createText);
+	}
 	public get modeProperties() { return this.activeContribution?.modeProperties; }
 	public get hasProperties(): boolean { return this.interaction === 'edit'; }
 
@@ -616,17 +618,23 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			page === this.currentPage?.id && selected();
 	}
 
-	public addShape(kind: 'rectangle' | 'ellipse'): void {
+	/** A click and a keyboard insertion use the same default shape at different centers. */
+	public createShape(center: CanvasPoint, kind: CanvasShapeTool): CanvasShape {
+		return createCanvasShape(kind, center, this.workingCopy.isPageBased);
+	}
+
+	public drawShape(kind: CanvasShapeTool, initial: CanvasShape, bounds: CanvasBounds, drag: CanvasShapeDrag): CanvasShape {
+		return drawCanvasShape(kind, initial, bounds, drag, this.scene);
+	}
+
+	public addShape(kind: CanvasTool.Rectangle | CanvasTool.Ellipse): void {
 		if (this.workingCopy.isBusy || this.workingCopy.isPageBased) { return; }
 		// A direct insertion selects its result, including when the text tool was active.
 		this.setTool(CanvasTool.Select);
-		if (this.tools?.createShape) {
-			const shape = this.tools.createShape({ ...this.viewportCenter(), width: 1, height: 1 }, kind);
-			this.commands.insertShape(shape);
-			this.select([shape.id]);
-		} else {
-			this.select([this.commands.addShape(kind, this.viewportCenter())]);
-		}
+		const center = this.viewportCenter();
+		const shape = this.tools?.createShape?.({ ...center, width: 1, height: 1 }, kind) ?? this.createShape(center, kind);
+		this.commands.insertShape(shape);
+		this.select([shape.id]);
 		this.render();
 		this.focus();
 	}
@@ -641,6 +649,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		this.tool = tool; this.selection.editingGradient = false; this.selection.editingBlur = false; this.selection.paintingVector = false; this.selection.editingWidth = false;
 		this.editingView.rawValue?.view.setTool(tool);
 		this.render();
+		if (this.isPlacementTool) this.focus();
 	}
 
 	public setMode(mode: CanvasEditorMode): void {
@@ -937,7 +946,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	public render(): void {
 		this.renderShapes();
 		const selected = this.selectedShape;
-		this.editorActions?.update(this.tool, this.mode, this.workingCopy.isBusy);
+		this.editorActions.update(this.tool, this.mode, this.workingCopy.isBusy);
 		for (const feature of this.contributions) feature.updateSelection?.(selected, this.workingCopy.isBusy);
 
 		this.domNode.classList.toggle('dirty', this.workingCopy.isDirty);

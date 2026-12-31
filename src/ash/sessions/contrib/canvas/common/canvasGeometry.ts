@@ -65,6 +65,10 @@ export function snapCanvasAngle(origin: CanvasPoint, target: CanvasPoint, frame?
 	return { x, y };
 }
 
+export function isCanvasShapeClick(bounds: CanvasBounds): boolean {
+	return bounds.width <= 4 && bounds.height <= 4;
+}
+
 export function canvasPointBounds(points: readonly CanvasPoint[], minimum = 0): CanvasBounds {
 	const rows = new Float64Array(points.length * 2);
 	for (let i = 0; i < points.length; i++) {

@@ -1,42 +1,26 @@
-import type { IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
 import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
-import type { ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
-import { AnchorAlignment, AnchorPosition } from '../../../../base/browser/ui/contextview/contextview.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
-import type { IAction } from '../../../../base/common/actions.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
 import { artifactChatButton, artifactChatInputCommand } from '../../artifact/browser/artifactChatInput.js';
 import { MenuItemAction, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
-import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
-import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
-import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
+import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { artifactDropdownProvider } from '../../artifact/browser/artifactContextMenu.js';
 import type { CanvasBounds } from '../../canvas/common/canvasGeometry.js';
-import type { CanvasRenderContext, ICanvasEditor, CanvasShapeDrag, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import type { CanvasRenderContext, ICanvasEditor, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { CanvasVideos } from '../../canvasEditor/browser/canvasVideos.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
-import { renderCanvasShapePicker } from '../../canvasEditor/browser/widget/canvasShapePicker.js';
 import { CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
 import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { defaultInteractionTransition } from '../../canvas/common/model/canvasInteractions.js';
 import { createCanvasTable, type ShapeEntry } from '../../canvas/common/model/canvasShapes.js';
 import type { CanvasTextShape } from '../../canvas/common/model/canvasText.js';
-import { createSlideShape, type SlideShape, shapeIconPath } from './slideShapes.js';
-import './media/slidesTools.css';
 
-export const SlidesToolContext = {
-	Tool: new RawContextKey<CanvasTool>('sessions.artifacts.slides.tool', CanvasTool.Select),
-	Shape: new RawContextKey<SlideShape>('sessions.artifacts.slides.shape', 'rectangle'),
-};
-
-const shapeFills = ['#cc7e60', '#5e5d59', '#3d3d3a', '#9ba1a6'];
 const insertionStep = 20;
 
 export class SlidesTools extends Disposable implements ICanvasEditorContribution {
@@ -47,32 +31,19 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 	private updateOverlay?: (entries: readonly ShapeEntry[]) => void;
 	private readonly placeholder: SVGForeignObjectElement;
 	private visible = false;
-	private currentShape: SlideShape = 'rectangle';
-	private readonly currentTool;
-	private readonly selectedShape;
 
 	constructor(
 		readonly context: ICanvasEditor,
-		@IContextKeyService contexts: IContextKeyService,
 		@IContextMenuService menus: IContextMenuService,
-		@IContextViewService views: IContextViewService,
 	) {
 		super();
-		this.currentTool = SlidesToolContext.Tool.bindTo(contexts);
-		this.selectedShape = SlidesToolContext.Shape.bindTo(contexts);
 		this.videos = this._register(new CanvasVideos(context));
 		const image = h(context.ownerDocument, 'button', { className: 'ash-slide-import-image', properties: { type: 'button' } });
 		appendIcon(Lxicon.image, image);
 		this.placeholder = svg(context.ownerDocument, 'foreignObject', image);
 		this._register(addDisposableListener(image, 'pointerdown', event => event.stopPropagation()));
 		this._register(addDisposableListener(image, 'click', () => { if (this.enabled) { void this.insertMedia('image'); } }));
-		this.toolMenu = createSlidesToolMenu(context, menus, views);
-		this._register(addDisposableListener(context.domNode, 'keydown', event => {
-			if (event.target === context.domNode && event.key === 'Escape' && context.currentTool !== CanvasTool.Select && this.enabled) {
-				event.preventDefault();
-				context.setTool(CanvasTool.Select);
-			}
-		}));
+		this.toolMenu = createSlidesToolMenu(menus);
 	}
 
 	bindPage(pages: Pick<CanvasFrameNavigator, 'selectedFrame' | 'isPresenting'>, updateOverlay: (entries: readonly ShapeEntry[]) => void): void {
@@ -125,31 +96,6 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		this.videos.update(scale, entries);
 	}
 
-	updateSelection(): void {
-		this.selectedShape.set(this.currentShape);
-		this.currentTool.set(this.context.currentTool);
-	}
-
-	activate(kind: SlideShape | 'text'): void {
-		if (kind !== 'text') this.currentShape = kind;
-		this.context.setTool(kind === 'text' ? CanvasTool.Text : CanvasTool.Rectangle);
-		this.context.focus();
-	}
-
-	insertShape(kind: SlideShape): void {
-		this.currentShape = kind;
-		this.insert(200, 200, (bounds, index) => {
-			// Only a drawn connector has explicit targets. A toolbar insertion is free to move.
-			const item = createSlideShape(kind, bounds, []);
-			return kind === 'line' || kind === 'connector' ? item : { ...item, fill: shapeFills[index % shapeFills.length] };
-		});
-	}
-
-	createShape(bounds: CanvasBounds, kind?: 'rectangle' | 'ellipse', drag?: CanvasShapeDrag): CanvasShape {
-		const frame = this.frame;
-		return createSlideShape(kind ?? this.currentShape, bounds, frame ? [frame] : [], drag);
-	}
-
 	createText(draft: CanvasTextShape): CanvasTextShape {
 		const frame = this.frame;
 		const width = Math.min(540, frame?.width ?? 540);
@@ -168,7 +114,7 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		return this.frame?.children.find(item => item.kind === 'rectangle' && item.imagePlaceholder && !item.locked && item.visible !== false);
 	}
 
-	private insert(width: number, height: number, create: (bounds: CanvasBounds, index: number) => CanvasShape): void {
+	private insert(width: number, height: number, create: (bounds: CanvasBounds) => CanvasShape): void {
 		this.context.setTool(CanvasTool.Select);
 		const frame = this.frame;
 		if (!frame) return;
@@ -188,7 +134,7 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 				break;
 			}
 		}
-		const item = create({ x: frame.x + x + offset, y: frame.y + y + offset, width, height }, Math.abs(offset) / insertionStep);
+		const item = create({ x: frame.x + x + offset, y: frame.y + y + offset, width, height });
 		this.context.commands.insertShape(item);
 		this.context.selectShape(item.id);
 		this.context.focus();
@@ -238,18 +184,13 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 	}
 }
 
-function createSlidesToolMenu(context: ICanvasEditor, menus: IContextMenuService, views: IContextViewService): ICanvasEditorContribution['toolMenu'] {
+function createSlidesToolMenu(menus: IContextMenuService): ICanvasEditorContribution['toolMenu'] {
 	return {
 		actionViewItemProvider: (action, options) => {
-			if (action instanceof SubmenuItemAction) {
-				if (action.item.submenu === Menus.SlidesShapes) {
-					return new SlideShapeActionViewItem(action, context.currentTool === CanvasTool.Rectangle, options, views);
-				}
-				if (action.item.submenu === Menus.SlidesMedia) {
-					return new DropdownMenuActionViewItem(action, action.actions, artifactDropdownProvider(menus), {
-						...options, iconOnly: true, indicator: 'visible', compactIndicator: true,
-					});
-				}
+			if (action instanceof SubmenuItemAction && action.item.submenu === Menus.SlidesMedia) {
+				return new DropdownMenuActionViewItem(action, action.actions, artifactDropdownProvider(menus), {
+					...options, iconOnly: true, indicator: 'visible', compactIndicator: true,
+				});
 			}
 			if (action instanceof MenuItemAction && action.id === artifactChatInputCommand.id) {
 				return artifactChatButton(action, options);
@@ -257,61 +198,4 @@ function createSlidesToolMenu(context: ICanvasEditor, menus: IContextMenuService
 			return undefined;
 		},
 	};
-}
-
-function shapeIcon(owner: Document, action: IAction): SVGSVGElement {
-	const kind = action.id.split('.').at(-1) as Exclude<SlideShape, 'rectangle'>;
-	return svg(owner, 'svg', { className: 'ash-slide-shape-icon', attributes: { viewBox: '0 0 20 20', 'aria-hidden': 'true' } },
-		svg(owner, 'path', { attributes: { d: shapeIconPath(kind) } }));
-}
-
-/** Keep the toolbar's split-button navigation and dismissal, replacing just the list with a grid. */
-class SlideShapeActionViewItem extends DropdownWithPrimaryActionViewItem {
-	private readonly useShapePath: boolean;
-
-	constructor(menu: SubmenuItemAction, active: boolean, options: ActionViewItemOptions, views: IContextViewService) {
-		const current = menu.actions.find(action => action.checked) ?? menu.actions[0];
-		super({
-			id: current.id, icon: current.icon ?? menu.icon, label: current.label, tooltip: current.tooltip,
-			enabled: current.enabled, checked: active, run: context => current.run(context),
-		}, menu, menu.actions, {
-			showContextMenu: request => showShapeGrid(views, request, menu.label),
-		}, { ...options, iconOnly: true, openMenuOnVerticalArrows: true });
-		this.useShapePath = !current.icon;
-	}
-
-	override render(container: HTMLElement): void {
-		super.render(container);
-		if (this.useShapePath) this.primaryButton!.replaceChildren(shapeIcon(container.ownerDocument, this.action));
-	}
-}
-
-function showShapeGrid(views: IContextViewService, request: IContextMenuDelegate, label: string): void {
-	const trigger = request.dropdownTrigger!;
-	const owner = trigger.ownerDocument;
-	const grid = h(owner, 'div', { className: 'ash-slide-shapes', attributes: { role: 'toolbar', 'aria-label': label } });
-	let selected = false;
-	const { store, focus } = renderCanvasShapePicker(grid, {
-		items: request.getActions(), columns: 4, navigation: 'clamp', createIcon: shapeIcon,
-		onPick: action => {
-			selected = true;
-			const source = request.getActionsContext?.();
-			views.hide();
-			if (request.actionRunner) { void request.actionRunner.run(action, source); }
-			else { void action.run(source); }
-		},
-		onCancel: () => views.hide(),
-	});
-	if (views.show({
-		anchor: trigger.closest('.ash-split-action') ?? trigger, dropdownTrigger: trigger,
-		content: grid, presentation: 'menu', closeOnTab: true,
-		anchorPosition: AnchorPosition.Above, anchorAlignment: AnchorAlignment.Center, gap: 6,
-		onHide: reason => { store.dispose(); request.onHide?.(!selected, reason); },
-	})) {
-		if (request.cancellationToken) store.add(request.cancellationToken.onCancellationRequested(() => views.hide()));
-		focus();
-	} else {
-		store.dispose();
-		request.onHide?.(true);
-	}
 }

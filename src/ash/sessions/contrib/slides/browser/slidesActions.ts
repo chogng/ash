@@ -16,12 +16,11 @@ import { registerCanvasObjectAction } from '../../canvasEditor/browser/controlle
 import { canvasAIEnabled, canvasEditable, canvasObjectType, canvasObjectWorkspace } from '../../canvasEditor/browser/widget/canvasObjectContext.js';
 import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
 import { CanvasWorkspace, registerCanvasWorkspaceAction } from '../../canvasEditor/browser/canvasWorkspace.js';
-import { CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
+import { CanvasTool, type CanvasShapeTool } from '../../canvasEditor/common/canvasEditorModes.js';
 import { isArtifactWebLink } from '../../artifact/common/artifactWebLink.js';
-import { canvasShortcut } from '../../canvasEditor/browser/canvasEditorActions.js';
-import { slideShapes, type SlideShape } from './slideShapes.js';
+import { canvasShapeAction, canvasShortcut, currentTool } from '../../canvasEditor/browser/canvasEditorActions.js';
+import { canvasShapeKinds } from '../../canvasEditor/browser/canvasShapeTools.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
-import { SlidesToolContext } from './slidesTools.js';
 import { SlidesActive, type SlidesView, SlidesViewContext } from './slidesView.js';
 import { SlidesWorkspace, slideAskContext, HasActiveSlide, SlidesEditable, SlidesPageContext } from './slidesWorkspace.js';
 import { OPEN_SESSIONS_KEYBOARD_SHORTCUTS_COMMAND_ID } from '../../../common/sessionCommands.js';
@@ -78,7 +77,7 @@ async function insertArtifact(workspace: SlidesWorkspace, accessor: ServicesAcce
 
 interface SlideAction extends Pick<IAction2Options, 'id' | 'title' | 'icon' | 'toggled' | 'precondition'> {
 	readonly key?: KeybindingChord;
-	run(workspace: SlidesWorkspace, accessor: ServicesAccessor, source: 'menu' | 'shortcut'): unknown;
+	run(workspace: SlidesWorkspace, accessor: ServicesAccessor): unknown;
 }
 
 function slideShortcut(key: KeybindingChord, ...secondary: KeybindingChord[]) {
@@ -91,8 +90,8 @@ function registerSlideAction(menu: MenuId, order: number, action: SlideAction): 
 		precondition: ContextKeyExpr.and(SlidesEditable, action.precondition),
 		menu: { id: menu, group: menu === Menus.CanvasContext ? '2_organize' : 'navigation', order, when: HasActiveSlide },
 		keybinding: action.key && slideShortcut(action.key),
-	}, (workspace, accessor, fromShortcut) => {
-		if (workspace.tools.enabled) return action.run(workspace, accessor, fromShortcut ? 'shortcut' : 'menu');
+	}, (workspace, accessor) => {
+		if (workspace.tools.enabled) return action.run(workspace, accessor);
 		return undefined;
 	});
 }
@@ -100,7 +99,7 @@ function registerSlideAction(menu: MenuId, order: number, action: SlideAction): 
 const toolbar = Menus.ArtifactFloatingToolbar;
 registerSlideAction(toolbar, 0, {
 	id: 'text', title: localize2('sessions.design.text', 'Text'), icon: Lxicon.text, key: logicalKey('t'),
-	toggled: SlidesToolContext.Tool.isEqualTo(CanvasTool.Text), run: workspace => workspace.tools.activate('text'),
+	toggled: currentTool.isEqualTo(CanvasTool.Text), run: workspace => workspace.canvasEditor.setTool(CanvasTool.Text),
 });
 MenuRegistry.appendMenuItem(toolbar, {
 	when: HasActiveSlide, group: 'navigation', order: 1, submenu: Menus.SlidesMedia,
@@ -111,7 +110,7 @@ registerSlideAction(toolbar, 2, {
 	run: workspace => workspace.tools.insertTable(),
 });
 MenuRegistry.appendMenuItem(toolbar, {
-	when: HasActiveSlide, group: 'navigation', order: 3, submenu: Menus.SlidesShapes,
+	when: HasActiveSlide, group: 'navigation', order: 3, submenu: Menus.CanvasShapes,
 	title: localize2('sessions.design.shapeTools', 'Shape tools'), icon: Lxicon.square, isSplitButton: true,
 });
 registerCanvasAskActions('slides', { when: HasActiveSlide, hasBottomInput: true, context: slideAskContext });
@@ -196,16 +195,15 @@ registerSlideAction(Menus.SlidesMedia, 4, {
 	run: workspace => workspace.openAssets(),
 });
 
-const shapeKeys: Partial<Record<SlideShape, KeybindingChord>> = {
+const shapeKeys: Partial<Record<CanvasShapeTool, KeybindingChord>> = {
 	rectangle: logicalKey('r'), roundedRectangle: logicalKey('r', { shiftKey: true }), ellipse: logicalKey('o'),
 	line: logicalKey('l'), connector: logicalKey('l', { shiftKey: true }),
 };
 
-(Object.keys(slideShapes) as SlideShape[]).forEach((kind, order) => {
-	registerSlideAction(Menus.SlidesShapes, order, {
-		id: kind, title: slideShapes[kind], key: shapeKeys[kind], toggled: SlidesToolContext.Shape.isEqualTo(kind),
-		icon: kind === 'rectangle' ? Lxicon.square : undefined,
-		run: (workspace, _accessor, source) => source === 'shortcut' ? workspace.tools.activate(kind) : workspace.tools.insertShape(kind),
+canvasShapeKinds.forEach((kind, order) => {
+	registerSlideAction(Menus.CanvasShapes, order, {
+		...canvasShapeAction(kind), id: kind, key: shapeKeys[kind],
+		run: workspace => workspace.canvasEditor.setTool(kind),
 	});
 });
 

@@ -58,7 +58,7 @@ export const Menus = {
 	SlidesView: new MenuId('SlidesView'),
 	SlidesZoom: new MenuId('SlidesZoom'),
 	SlidesMedia: new MenuId('SlidesMedia'),
-	SlidesShapes: new MenuId('SlidesShapes'),
+	CanvasShapes: new MenuId('CanvasShapes'),
 	CanvasContext: new MenuId('CanvasContext'),
 	DesignFramePresets: new MenuId('DesignFramePresets'),
 	CanvasObjectContext: new MenuId('CanvasObjectContext'),

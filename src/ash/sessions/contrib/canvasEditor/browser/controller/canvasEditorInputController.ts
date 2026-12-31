@@ -17,17 +17,18 @@ import { localize } from '../../../../../nls.js';
 import { canvasPathGeometry, canvasNodeOffset, canvasPathContours, canvasPathEditingContours, nearestCanvasPathSegment, moveCanvasPathNode, withCanvasPathContours } from '../../../canvas/common/model/canvasVector.js';
 import { addDisposableListener } from '../../../../../base/browser/dom.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
-import { cubicBezierPoint, type CanvasViewport, canvasPointBounds, snapCanvasAngle, toCanvasLocal, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
+import { cubicBezierPoint, type CanvasViewport, canvasPointBounds, isCanvasShapeClick, snapCanvasAngle, toCanvasLocal, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
 import type { CanvasPathNode, CanvasShape } from '../../../canvas/common/model/canvasDocument.js';
+import type { CanvasTextShape } from '../../../canvas/common/model/canvasText.js';
 import { withManualCanvasSize } from '../../../canvas/common/model/layout.js';
-import { CanvasEditorMode, CanvasTool } from '../../common/canvasEditorModes.js';
+import { CanvasEditorMode, CanvasTool, type CanvasShapeTool } from '../../common/canvasEditorModes.js';
 
 type PathHandle = { readonly edge?: number; readonly contourIndex: number; readonly nodeIndex: number; readonly point: 'anchor' | 'incoming' | 'outgoing'; };
-type Drawing = { shape: CanvasShape; } & (
-	| { kind: 'pen'; nodes: CanvasPathNode[]; }
-	| { kind: 'freehand'; stroke: FreehandStroke; }
-	| { kind: 'shape'; start: CanvasPoint; }
-);
+type Drawing =
+	| { kind: 'pen'; shape: CanvasShape; nodes: CanvasPathNode[]; }
+	| { kind: 'freehand'; shape: CanvasShape; stroke: FreehandStroke; }
+	| { kind: 'text'; shape: CanvasTextShape; start: CanvasPoint; }
+	| { kind: 'shape'; shape: CanvasShape; tool: CanvasShapeTool; start: CanvasPoint; initial: CanvasShape; };
 
 interface ShapeGesture {
 	readonly scene?: WasmCanvasScene;
@@ -104,8 +105,14 @@ export class CanvasEditorInputController extends Disposable {
 			else if (!workingCopy.isPageBased && shape?.kind === 'path' && !shape.connector && !commands.components.isInstanceChild(shape.id)) { this.select([shape.id]); selection.editingVector = true; editor.render(); event.preventDefault(); }
 		}));
 		this._register(addDisposableListener(editor.domNode, 'keydown', (event: KeyboardEvent) => {
-			if (event.target === editor.domNode && this.penVertex && ['Escape', 'Enter'].includes(event.key)) { this.penVertex = undefined; event.preventDefault(); event.stopImmediatePropagation(); return; }
-			if (event.target !== editor.domNode || !this.drawing) return;
+			if (event.target !== editor.domNode || event.defaultPrevented) return;
+			if (this.penVertex && ['Escape', 'Enter'].includes(event.key)) { this.penVertex = undefined; event.preventDefault(); event.stopImmediatePropagation(); return; }
+			if (event.key === 'Escape' && editor.isPlacementTool && !workingCopy.isBusy && editor.interaction === 'edit') {
+				editor.setTool(CanvasTool.Select);
+				event.preventDefault();
+				return;
+			}
+			if (!this.drawing) return;
 			if (this.drawing.kind === 'pen' && (event.key === 'Escape' || event.key === 'Enter')) this.finishDrawing();
 			else if (event.key === 'Escape') this.cancelGesture();
 			else return;
@@ -412,8 +419,7 @@ export class CanvasEditorInputController extends Disposable {
 	}
 
 	/** Only the pen draft survives a pointer release. Every drawing commits at most once. */
-	private beginDrawing(point: CanvasPoint, shift: boolean, tool: CanvasTool): CanvasPointerAction {
-		const bounds = { ...point, width: 1, height: 1 };
+	private beginDrawing(point: CanvasPoint, shift: boolean, tool: CanvasTool.Pen | CanvasTool.Text | CanvasShapeTool): CanvasPointerAction {
 		if (tool === CanvasTool.Pen) {
 			const pen = this.drawing?.kind === 'pen' ? this.drawing : undefined;
 			const nodes = pen?.nodes ?? [];
@@ -426,13 +432,15 @@ export class CanvasEditorInputController extends Disposable {
 			if (!stroke) nodes.push({ ...point, incoming: point, outgoing: point });
 			const shape = this.draftPath(stroke?.points ?? nodes, pen?.shape.id);
 			this.drawing = stroke ? { kind: 'freehand', stroke, shape } : { kind: 'pen', nodes, shape };
+		} else if (tool === CanvasTool.Text) {
+			const shape: CanvasShape = {
+				id: generateUuid(), ...point, width: 1, height: 1, rotation: 0, fill: '#808080',
+				kind: 'text', text: localize('sessions.design.text', 'Text'), fontSize: 24, textAutoResize: 'width',
+			};
+			this.drawing = { kind: 'text', start: point, shape };
 		} else {
-			const base = { id: generateUuid(), ...bounds, rotation: 0, fill: '#808080' };
-			const shape: CanvasShape = tool === CanvasTool.Text
-				? { ...base, kind: 'text', text: localize('sessions.design.text', 'Text'), fontSize: 24, textAutoResize: 'width' }
-				: this.tools?.createShape?.(bounds, tool === CanvasTool.Ellipse ? 'ellipse' : undefined)
-				?? { ...base, kind: tool === CanvasTool.Rectangle ? 'rectangle' : 'ellipse' };
-			this.drawing = { kind: 'shape', start: point, shape };
+			const shape = this.tools?.createShape?.({ ...point, width: 1, height: 1 }) ?? this.editor.createShape(point, tool);
+			this.drawing = { kind: 'shape', tool, start: point, initial: shape, shape };
 		}
 		this.editor.renderShapes();
 		return CanvasPointerAction.Edit;
@@ -455,14 +463,17 @@ export class CanvasEditorInputController extends Disposable {
 			draft.nodes[draft.nodes.length - 1] = { ...node, incoming, outgoing, mirroring: event.altKey ? 'none' : 'angle-length' };
 			draft.shape = this.draftPath(draft.nodes, draft.shape.id);
 		} else {
-			const { start, shape } = draft;
+			const { start } = draft;
 			const bounds = canvasPointBounds([start, world], 1);
-			if (shape.kind === 'text') {
+			if (draft.kind === 'text') {
+				const { shape } = draft;
 				const resize = Math.hypot(world.x - start.x, world.y - start.y) > 3;
 				draft.shape = { ...shape, ...bounds, textAutoResize: resize ? 'none' : shape.textAutoResize };
+			} else if (isCanvasShapeClick(bounds)) {
+				draft.shape = draft.initial;
 			} else {
-				draft.shape = this.tools?.createShape?.(bounds, this.editor.currentTool === CanvasTool.Ellipse ? 'ellipse' : undefined, { start, end: world })
-					?? { ...shape, ...bounds };
+				const drag = { start, end: world };
+				draft.shape = this.tools?.createShape?.(bounds, undefined, drag) ?? this.editor.drawShape(draft.tool, draft.initial, bounds, drag);
 			}
 		}
 		this.editor.renderShapes();
@@ -480,7 +491,7 @@ export class CanvasEditorInputController extends Disposable {
 		const shape = close && draft.shape.kind === 'path' ? { ...draft.shape, closed: true } : draft.shape;
 		const created = shape.kind === 'text' && this.tools?.createText ? this.tools.createText(shape) : shape;
 		this.commands.insertShape(created);
-		if (draft.kind === 'shape' && (shape.kind === 'text' ? this.tools?.createText : this.tools?.createShape)) this.editor.setTool(CanvasTool.Select);
+		if (this.editor.isPlacementTool) this.editor.setTool(CanvasTool.Select);
 		this.editor.selectShape(created.id);
 		if (created.kind === 'text') this.editor.text.edit(created.id);
 	}

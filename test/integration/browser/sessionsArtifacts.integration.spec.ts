@@ -9170,13 +9170,13 @@ design('Sessions Design floating tools draw, edit motion and expose reusable cod
 	await expect(selectionTools).toBeFocused();
 	const shapeTools = tools.getByRole('button', { name: 'Shape tools', exact: true });
 	await shapeTools.click();
-	await page.getByRole('menuitemradio', { name: 'Ellipse', exact: true }).click();
+	await page.getByRole('toolbar', { name: 'Shape tools' }).getByRole('button', { name: 'Ellipse', exact: true }).click();
 	await expect(tools.getByRole('button', { name: 'Ellipse', exact: true })).toBeVisible();
 	await tools.getByRole('button', { name: 'Pen (P)', exact: true }).click();
 	await tools.getByRole('button', { name: 'Ellipse', exact: true }).click();
 	await expect(tools.getByRole('button', { name: 'Ellipse', exact: true })).toHaveAttribute('aria-pressed', 'true');
 	await shapeTools.click();
-	await page.getByRole('menuitemradio', { name: 'Rectangle', exact: true }).click();
+	await page.getByRole('toolbar', { name: 'Shape tools' }).getByRole('button', { name: 'Rectangle', exact: true }).click();
 	await tools.getByRole('button', { name: 'Rectangle', exact: true }).click();
 	await expect(viewport).toHaveCSS('cursor', 'crosshair');
 	const x = viewportBounds.x + 120;

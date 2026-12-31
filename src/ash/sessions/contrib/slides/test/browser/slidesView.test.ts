@@ -30,6 +30,11 @@ suite('Slides view', () => {
 		return page.getByRole('region', { name: 'Design canvas' });
 	}
 
+	async function placeRectangle(canvas: Locator) {
+		await canvas.getByRole('toolbar', { name: 'Canvas tools' }).getByRole('button', { name: 'Rectangle', exact: true }).click();
+		await canvas.locator('.ash-canvas-viewport').click();
+	}
+
 	async function chooseSlidesView(page: Page, label: string) {
 		await page.locator('.ash-artifact-editor-header').getByRole('button', { name: 'View', exact: true }).click();
 		const menu = page.locator('.ash-slides-view-menu');
@@ -559,8 +564,7 @@ suite('Slides view', () => {
 		const fit = canvas.locator('.ash-canvas-page-fit');
 		const notes = canvas.getByRole('textbox', { name: 'Speaker notes' });
 		await notes.fill('Keep this draft while switching layouts.');
-		const tools = canvas.getByRole('toolbar', { name: 'Canvas tools' });
-		await tools.getByRole('button', { name: 'Rectangle', exact: true }).click();
+		await placeRectangle(canvas);
 		const selection = canvas.locator('.ash-canvas-resize-handles');
 		const formatting = canvas.locator('.ash-canvas-object-toolbar');
 		const horizontal = canvas.locator('[data-ruler="x"]');
@@ -1614,7 +1618,7 @@ suite('Slides view', () => {
 		await expect(items.nth(1)).toHaveAttribute('aria-current', 'page');
 	});
 
-	test('Slides insertion toolbar shows media and shape choices with canvas-only shortcuts', async () => {
+	test('Slides toolbar picks a shape separately from activating and placing it', async () => {
 		const { page, info } = browserTests;
 		const canvas = await openSlides(page, 1440, 900);
 		const tools = canvas.getByRole('toolbar', { name: 'Canvas tools' });
@@ -1659,7 +1663,7 @@ suite('Slides view', () => {
 		await button('Rectangle').hover();
 		await expect(page.getByRole('tooltip')).toHaveAccessibleName(/Rectangle.*R/);
 		await button('Shape tools').click();
-		const grid = page.locator('.ash-slide-shapes');
+		const grid = page.locator('.ash-canvas-shapes');
 		await expect(grid.getByRole('button')).toHaveCount(10);
 		const rectangle = grid.getByRole('button', { name: 'Rectangle', exact: true, pressed: true });
 		const rounded = grid.getByRole('button', { name: 'Rounded rectangle' });
@@ -1671,7 +1675,7 @@ suite('Slides view', () => {
 			await expect(rectangle).toHaveCSS('height', size || '28px');
 		}
 		await expect(rectangle.locator('.ash-icon-square')).toBeVisible();
-		await expect(rounded.locator('.ash-slide-shape-icon')).toBeVisible();
+		await expect(rounded.locator('.ash-canvas-shape-icon')).toBeVisible();
 		await expect(rounded).toHaveCSS('background-color', transparent);
 		await rounded.hover();
 		await expect(rounded).toHaveCSS('background-color', menuHover);
@@ -1686,21 +1690,53 @@ suite('Slides view', () => {
 		const viewport = canvas.locator('.ash-canvas-viewport');
 		const layer = viewport.locator('.ash-canvas-surface');
 		const thumbnail = canvas.locator('.ash-slide-thumbnail').first();
+		const objects = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id] > [data-shape-id]');
 		await expect(layer).toBeVisible();
-		await expect.poll(() => slideInk(thumbnail)).toBeGreaterThan(0);
-		const ink = await slideInk(thumbnail);
 		await expect(button('Rounded rectangle')).toHaveAttribute('aria-pressed', 'false');
+		await expect(viewport).not.toHaveClass(/drawing-tool/);
+		await viewport.click();
+		await expect(objects).toHaveCount(0);
 		await button('Rounded rectangle').click();
-		await expect.poll(() => slideInk(thumbnail)).toBeGreaterThan(ink);
+		await expect(button('Rounded rectangle')).toHaveAttribute('aria-pressed', 'true');
+		await expect(viewport).toHaveClass(/drawing-tool/);
+		await expect(objects).toHaveCount(0);
+		await page.keyboard.press('Escape');
 		await expect(button('Rounded rectangle')).toHaveAttribute('aria-pressed', 'false');
+		await expect(objects).toHaveCount(0);
+		await button('Rounded rectangle').click();
+		await viewport.click();
+		await expect(objects).toHaveCount(1);
+		await expect(objects).toHaveAttribute('d', /C/);
+		await expect(button('Rounded rectangle')).toHaveAttribute('aria-pressed', 'false');
+		await expect.poll(() => slideInk(thumbnail)).toBeGreaterThan(0);
+		await button('Shape tools').click();
+		await expect(rounded).toBeFocused();
+		await grid.getByRole('button', { name: 'Ellipse' }).click();
+		await expect(button('Ellipse')).toHaveAttribute('aria-pressed', 'false');
+		await expect(objects).toHaveCount(1);
+		await expect(objects).toHaveAttribute('d', /C/);
+		await button('Ellipse').click();
+		await viewport.dragTo(viewport, { sourcePosition: { x: 250, y: 240 }, targetPosition: { x: 400, y: 320 } });
+		await expect(objects).toHaveCount(2);
+		const ellipse = canvas.locator('ellipse[data-shape-id]');
+		await expect(ellipse).toHaveCount(1);
+		const box = (await ellipse.boundingBox())!;
+		expect(box.width).toBeCloseTo(150, 0);
+		expect(box.height).toBeCloseTo(80, 0);
 		await page.keyboard.press('ControlOrMeta+z');
-		await expect.poll(() => slideInk(thumbnail)).toBe(ink);
+		await expect(objects).toHaveCount(1);
 		await page.keyboard.press('ControlOrMeta+z');
+		await expect(objects).toHaveCount(0);
 		await expect.poll(() => slideInk(thumbnail)).toBe(0);
 		await expect(layer).toBeVisible();
 		await expect.poll(() => slideInk(viewport.locator('.ash-canvas-world'))).toBe(0);
 		await page.keyboard.press('Shift+l');
 		await expect(button('Connector')).toHaveAttribute('aria-pressed', 'true');
+		await button('Shape tools').click();
+		await rounded.click();
+		await expect(button('Rounded rectangle')).toHaveAttribute('aria-pressed', 'true');
+		await expect(canvas).toBeFocused();
+		await expect(objects).toHaveCount(0);
 		await page.keyboard.press('r');
 		await expect(button('Rectangle')).toHaveAttribute('aria-pressed', 'true');
 		await page.keyboard.press('t');
@@ -1715,7 +1751,7 @@ suite('Slides view', () => {
 		await expect(canvas.locator('.ash-sessions-design-shapes')).toContainText('rolT');
 	});
 
-	test('Slides inserts shapes on the active slide and lets them move across the page edge', async () => {
+	test('Slides places shapes at the click on the active slide and lets them move across the page edge', async () => {
 		const { page, info } = browserTests;
 		const canvas = await openSlides(page, 1440, 960);
 		const tools = canvas.getByRole('toolbar', { name: 'Canvas tools' });
@@ -1731,24 +1767,27 @@ suite('Slides view', () => {
 		await expect(viewport).toHaveClass(/drawing-tool/);
 		await expect(objects).toHaveCount(0);
 		const rectangle = tools.getByRole('button', { name: 'Rectangle', exact: true });
+		const frame = (await slide.boundingBox())!;
 		for (let i = 0; i < 3; i++) {
 			await rectangle.click();
-			await expect(objects).toHaveCount(i + 1);
 			await expect(canvas).toBeFocused();
+			await expect(viewport).toHaveClass(/drawing-tool/);
+			await expect(objects).toHaveCount(i);
+			const x = Math.round(frame.x + frame.width * (i + 1) / 4);
+			const y = Math.round(frame.y + frame.height * (i + 2) / 6);
+			await page.mouse.click(x, y);
+			await expect(objects).toHaveCount(i + 1);
 			await expect(viewport).not.toHaveClass(/drawing-tool/);
 			const box = (await objects.last().boundingBox())!;
-			const frame = (await slide.boundingBox())!;
-			const scale = frame.width / 1280;
-			expect(box.x + box.width / 2).toBeCloseTo(frame.x + frame.width / 2 + i * 20 * scale, 0);
-			expect(box.y + box.height / 2).toBeCloseTo(frame.y + frame.height / 2 + i * 20 * scale, 0);
+			expect(box.x + box.width / 2).toBeCloseTo(x, 0);
+			expect(box.y + box.height / 2).toBeCloseTo(y, 0);
 			const selected = (await selection.boundingBox())!;
 			expect(selected.x + selected.width / 2).toBeCloseTo(box.x + box.width / 2, 0);
 			expect(selected.y + selected.height / 2).toBeCloseTo(box.y + box.height / 2, 0);
 		}
-		await canvas.screenshot({ path: info.outputPath('slides-shape-stack.png') });
+		await canvas.screenshot({ path: info.outputPath('slides-shape-placement.png') });
 		const rect = objects.last();
 		const box = (await rect.boundingBox())!;
-		const frame = (await slide.boundingBox())!;
 		const x = box.x + box.width / 2;
 		const outside = frame.y + frame.height + 10;
 		const drag = async (from: number, to: number) => {
@@ -2174,7 +2213,7 @@ suite('Slides view', () => {
 		const objects = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id] > [data-shape-id]');
 		const selection = canvas.locator('.ash-canvas-selection.visible rect');
 		await blank.click();
-		await canvas.getByRole('toolbar', { name: 'Canvas tools' }).getByRole('button', { name: 'Rectangle', exact: true }).click();
+		await placeRectangle(canvas);
 		const id = await objects.first().getAttribute('data-shape-id');
 		const x = (await selection.boundingBox())!.x;
 		await canvas.press('ControlOrMeta+c');
@@ -2282,8 +2321,7 @@ suite('Slides view', () => {
 		await blank.click();
 		await page.getByRole('button', { name: 'Add slide', exact: true }).click();
 		await blank.click();
-		const rectangle = tools.getByRole('button', { name: 'Rectangle', exact: true });
-		await rectangle.click();
+		await placeRectangle(canvas);
 		await expect(canvas.locator('[data-canvas-resize]:visible')).toHaveCount(4);
 		await expect(bar.getByRole('toolbar', { name: 'Shape formatting' })).toBeVisible();
 		await expectFloatingToolbarLayout(bar);
@@ -2319,7 +2357,7 @@ suite('Slides view', () => {
 		await value.fill('336699');
 		await value.press('Enter');
 		await expect(objects).toHaveCSS('fill', 'rgb(51, 102, 153)');
-		await rectangle.click();
+		await placeRectangle(canvas);
 		await canvas.screenshot({ path: info.outputPath('slides-shape-controls.png') });
 		const front = await objects.last().getAttribute('data-shape-id');
 		await bar.getByRole('button', { name: 'Layers', exact: true }).click();
@@ -2330,7 +2368,7 @@ suite('Slides view', () => {
 		expect((await objects.first().boundingBox())!.x).toBeCloseTo((await slide.boundingBox())!.x, 0);
 		expect((await bar.boundingBox())!.x).toBeGreaterThanOrEqual((await canvas.locator('.ash-canvas-viewport').boundingBox())!.x);
 		await bar.getByRole('button', { name: 'Shape properties' }).click();
-		await expect(page.locator('.ash-sessions-design-properties.visible').getByLabel('Width', { exact: true })).toHaveValue('200');
+		await expect(page.locator('.ash-sessions-design-properties.visible').getByLabel('Width', { exact: true })).toHaveValue('160');
 		await bar.getByRole('button', { name: 'Shape properties' }).click();
 		await expect.poll(() => objects.last().boundingBox()).toEqual(box);
 		const aligned = await objects.first().boundingBox();
@@ -2350,7 +2388,8 @@ suite('Slides view', () => {
 	});
 
 	test('Slides context commands target the slide background, selected text box and shape', async () => {
-		const { page } = browserTests;
+		const { page, context } = browserTests;
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		const canvas = await openSlides(page, 1120, 940);
 		const item = (name: string) => page.getByRole('menuitem', { name, exact: true });
 		const input = page.getByRole('textbox', { name: 'Comment text' });
@@ -2384,7 +2423,8 @@ suite('Slides view', () => {
 		await item('Add comment').click();
 		await expect(input).toHaveValue('Review the heading');
 		await input.press('Escape');
-		await canvas.getByRole('toolbar', { name: 'Canvas tools' }).getByRole('button', { name: 'Rectangle', exact: true }).click();
+		await placeRectangle(canvas);
+		await expect(canvas.locator('.ash-sessions-design-shapes')).toContainText('Slide heading');
 		await expect(canvas.getByRole('toolbar', { name: 'Shape formatting' })).toBeVisible();
 		await canvas.press('Shift+F10');
 		await expect(item('Copy')).toBeEnabled();
@@ -2394,7 +2434,11 @@ suite('Slides view', () => {
 		await expect(draft).not.toContainText('Slide heading');
 		await viewport.click({ button: 'right', position: { x: 15, y: 15 } });
 		await item('Ask Ash').click();
-		await expect(draft).toContainText('Slide heading');
+		// The wrapped shape description can push the slide text past the editor's rendered lines.
+		await expect(draft).toHaveClass(/input-focused/);
+		await page.keyboard.press('ControlOrMeta+a');
+		await page.keyboard.press('ControlOrMeta+c');
+		await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toContain('Slide heading');
 	});
 
 	test('Slides posts comments on the selected shape without opening Ask Ash', async () => {
@@ -2408,7 +2452,7 @@ suite('Slides view', () => {
 		const post = panel.getByRole('button', { name: 'Post comment' });
 		const marker = canvas.getByRole('button', { name: /^Shape comments/ });
 		await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
-		await tools.getByRole('button', { name: 'Rectangle', exact: true }).click();
+		await placeRectangle(canvas);
 		await expect(tools.getByRole('button', { name: 'Ask Ash' }).locator('.ash-icon-chat')).toBeVisible();
 		await expect(bar.getByRole('button', { name: /Ask Ash/ })).toHaveCount(0);
 		await expect(add.locator('.ash-icon-shape-comment')).toBeVisible();
@@ -2435,7 +2479,7 @@ suite('Slides view', () => {
 		await page.mouse.move(box.x + box.width / 2 - 120, box.y + box.height / 2, { steps: 4 });
 		await page.mouse.up();
 		expect((await marker.boundingBox())!.x).toBeCloseTo(before.x - 120, 0);
-		await tools.getByRole('button', { name: 'Rectangle', exact: true }).click();
+		await placeRectangle(canvas);
 		await add.click();
 		await expect(panel.getByRole('article')).toHaveCount(0);
 		await input.fill('Try a lighter fill.');
@@ -2544,6 +2588,7 @@ suite('Slides view', () => {
 		await choices.getByRole('button', { name: '空白', exact: true }).click();
 		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
 		await tools.getByRole('button', { name: '矩形', exact: true }).click();
+		await canvas.locator('.ash-canvas-viewport').click();
 		await canvas.getByRole('button', { name: '添加评论', exact: true }).click();
 		const comment = page.getByRole('textbox', { name: '评论内容' });
 		await comment.fill('这里保留留白。');
@@ -2557,7 +2602,7 @@ suite('Slides view', () => {
 		await canvas.press('ControlOrMeta+z');
 		const trigger = tools.getByRole('button', { name: '形状工具' });
 		await trigger.click();
-		const grid = page.locator('.ash-slide-shapes');
+		const grid = page.locator('.ash-canvas-shapes');
 		await page.keyboard.press('End');
 		await expect(grid.getByRole('button', { name: '连接线' })).toBeFocused();
 		await page.keyboard.press('Escape');
