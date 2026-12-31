@@ -12,7 +12,13 @@ import { documentFromShapes, readCanvasFile, readCanvasHeader, serializeCanvasDo
 // The small commit record is also the catalog projection. Object geometry
 // and path controls are binary, never duplicated in the commit record.
 export type Chunk = readonly [digest: string, bytes: number];
+// Exclusive preorder end. Required blocks have no camera rectangle.
+type Range = readonly [end: number] | readonly [end: number, left: number, top: number, right: number, bottom: number];
+type Delta = readonly [base: string, offset: number, bytes: readonly number[], result: string];
+const maxDelta = 128;
 export interface CanvasDirectory {
+	readonly delta?: Delta;
+	readonly ranges?: readonly Range[];
 	readonly schemaVersion: 3 | 4;
 	readonly tiles?: readonly Tile[];
 	readonly retired?: readonly string[];
@@ -44,7 +50,7 @@ export function canvasDirectory(content: string): CanvasDirectory | undefined {
 		&& typeof index.name === 'string' && typeof index.hasContent === 'boolean'
 		&& (index.createdAt === undefined || Number.isFinite(index.createdAt) && index.createdAt >= 0)
 		&& Array.isArray(index.blocks) && index.blocks.length > 0 && index.blocks.length <= maxSize / blockSize + 1
-		&& Object.keys(index).every(key => ['schemaVersion', 'documentId', 'mode', 'name', 'createdAt', 'hasContent', 'blocks', 'pages', 'tiles', 'retired'].includes(key)));
+		&& Object.keys(index).every(key => ['schemaVersion', 'documentId', 'mode', 'name', 'createdAt', 'hasContent', 'blocks', 'pages', 'tiles', 'ranges', 'delta', 'retired'].includes(key)));
 	if (index.tiles !== undefined) {
 		check(index.schemaVersion === 4 && !index.pages && index.mode !== CanvasWorkspaceId.Slides
 			&& Array.isArray(index.tiles) && index.tiles.length === index.blocks.length - 1 && index.tiles.length > 0);
@@ -54,6 +60,16 @@ export function canvasDirectory(content: string): CanvasDirectory | undefined {
 				&& Number.isSafeInteger(tile[0]) && Number.isSafeInteger(tile[1]) && tile[0] === (end || Math.min(1, tile[0])) && tile[0] >= 0
 				&& tile[1] > tile[0] && tile[1] <= 0xffffffff && tile[4] >= tile[2] && tile[5] >= tile[3]);
 			end = tile[1];
+		}
+	}
+	if (index.ranges !== undefined) {
+		check(index.schemaVersion === 4 && !index.pages && !index.tiles && index.mode !== CanvasWorkspaceId.Slides
+			&& Array.isArray(index.ranges) && index.ranges.length === index.blocks.length);
+		let end = 0;
+		for (const range of index.ranges) {
+			check(Array.isArray(range) && range.every(Number.isFinite) && Number.isInteger(range[0]) && range[0] > end && range[0] <= 32768
+				&& (range.length === 1 || end > 0 && range.length === 5 && range[0] - end <= 64 && range[3] >= range[1] && range[4] >= range[2]));
+			end = range[0];
 		}
 	}
 	if (index.retired !== undefined) check(index.schemaVersion === 4 && Array.isArray(index.retired) && index.retired.length <= 1024
@@ -73,6 +89,15 @@ export function canvasDirectory(content: string): CanvasDirectory | undefined {
 	for (const pair of all) {
 		check(Array.isArray(pair) && pair.length === 2 && typeof pair[0] === 'string' && /^[a-f0-9]{64}$/.test(pair[0])
 			&& Number.isSafeInteger(pair[1]) && pair[1] > 0 && pair[1] % 8 === 0 && (total += pair[1]) <= maxSize);
+	}
+	if (index.delta !== undefined) {
+		check((index.tiles || index.ranges) && Array.isArray(index.delta) && index.delta.length === 4);
+		const [base, offset, bytes, result] = index.delta;
+		const slot = all.findIndex(([key]) => key === base);
+		check(slot > 0 && (!index.ranges || index.ranges[slot].length === 5) && Number.isSafeInteger(offset) && offset >= 0 && Array.isArray(bytes)
+			&& bytes.length > 0 && bytes.length <= maxDelta && offset + bytes.length <= all[slot][1]
+			&& bytes.every(n => Number.isInteger(n) && n >= 0 && n <= 255)
+			&& typeof result === 'string' && /^[a-f0-9]{64}$/.test(result));
 	}
 	return index;
 }
@@ -98,7 +123,12 @@ function swap(bytes: Uint8Array): void {
 // word describes a value in the original verified buffer. Nothing here
 // points into growable WASM memory or needs a JSON round trip.
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[], partial: boolean, saved?: CanvasDocument): ReturnType<typeof readCanvasHeader> {
+interface Selection {
+	readonly plan: Uint32Array;
+	readonly saved?: NativeSnapshot;
+}
+
+function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[], partial: boolean, saved?: CanvasDocument, selection?: Selection): ReturnType<typeof readCanvasHeader> {
 	const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	const controls: Float64Array[] = [];
 	let next = 1, cursor = 0;
@@ -137,7 +167,7 @@ function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[
 	let header: unknown, first: Record<string, unknown> | undefined;
 	const rows: (Record<string, unknown> | NativeLeaf)[] = [], leaves: (NativeLeaf | number)[] = [];
 	const ids: string[] = [];
-	let compact = true;
+	let compact = !selection;
 	let base = 0;
 	while (next < fields.length) {
 		const count = fields[next++], start = fields[next++], size = fields[next++];
@@ -195,6 +225,30 @@ function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[
 	if (compact && (header.resources !== undefined || artifact.mode === CanvasWorkspaceId.Slides ||
 		first?.kind === 'frame' && (!Array.isArray(artifact.roots) || artifact.roots.length !== 1))) compact = false;
 	artifact.objects = {};
+	if (selection) {
+		// Rust checks the original ownership edges against the selection.
+		// Reuse the very same immutable views for retained leaf runs.
+		const { plan, saved } = selection;
+		const prior = saved && flattenCanvasShapes(saved.document.shapes);
+		const ordered: unknown[] = [];
+		const present = new Set<string>();
+		let cursor = 0;
+		for (let i = 0; i < plan.length; i += 2) {
+			const source = plan[i + 1];
+			if (!source) continue;
+			for (let j = 0; j < plan[i]; j++) {
+				const item = source === 1 ? rows[cursor++] : prior?.[source - 2 + j];
+				check(item && typeof item.id === 'string');
+				ordered.push(source === 1 ? item : source - 2 + j);
+				present.add(item.id);
+			}
+		}
+		check(cursor === rows.length);
+		for (const row of rows) {
+			if (!(row instanceof NativeLeaf) && Array.isArray(row.children)) row.children = row.children.filter(id => present.has(id));
+		}
+		return readCanvasHeader(header, controls, ordered, prior);
+	}
 	if (!compact && partial) {
 		ids.length = 0;
 		for (const row of rows) if (row !== first || first.kind !== 'frame') ids.push(row.id as string);
@@ -228,10 +282,17 @@ export type CanvasBlockReader = (digest: string, size: number) => Promise<Uint8A
 
 /** Decode verified ranges in paint order. A sparse projection needs only
  * the header and candidate blocks. Catalog reads stop at the directory. */
-async function decodeBody(index: CanvasDirectory, read: CanvasBlockReader, blocks: readonly Chunk[], partial = false, saved?: NativeSnapshot) {
+async function decodeBody(index: CanvasDirectory, read: CanvasBlockReader, blocks: readonly Chunk[], partial = false, saved?: NativeSnapshot, selection?: Selection) {
 	const fetch = async ([hash, size]: Chunk) => {
 		const bytes = await read(hash, size);
 		check(bytes.length === size && await artifactDigest(bytes) === hash);
+		if (index.delta?.[0] === hash) {
+			const [, offset, patch, digest] = index.delta;
+			const next = new Uint8Array(bytes);
+			next.set(patch, offset);
+			check(await artifactDigest(next) === digest);
+			return next;
+		}
 		return bytes;
 	};
 	if (index.schemaVersion === 4) {
@@ -242,9 +303,10 @@ async function decodeBody(index: CanvasDirectory, read: CanvasBlockReader, block
 			for (const part of parts) { bytes.set(part, offset); offset += part.length; }
 		}
 		const { CanvasArchive } = canvasRuntime();
-		const archive = saved ? CanvasArchive.leaves(bytes, saved.root) : new CanvasArchive(bytes, partial);
+		const archive = selection ? selection.saved ? selection.saved.root.extend(bytes, selection.plan) : CanvasArchive.sparse(bytes, selection.plan)
+			: saved ? CanvasArchive.leaves(bytes, saved.root) : new CanvasArchive(bytes, partial);
 		try {
-			const parsed = readProjection(bytes, archive.projection(), archive.strings().split('\0'), partial, saved?.document);
+			const parsed = readProjection(bytes, archive.projection(), archive.strings().split('\0'), partial, saved?.document, selection);
 			const doc = parsed.document;
 			check(parsed.cacheable && doc.documentId === index.documentId && doc.mode === index.mode && doc.createdAt === index.createdAt
 				&& (partial || !!doc.shapes.length === index.hasContent));
@@ -309,7 +371,33 @@ export async function readCanvasLeaves(index: CanvasDirectory, read: CanvasBlock
 	return (await decodeBody(index, read, added.map(i => index.blocks[i]), true, saved)).document;
 }
 
+export async function readCanvasRanges(index: CanvasDirectory, read: CanvasBlockReader, blocks: readonly Chunk[], saved?: NativeSnapshot, oldSlots?: readonly number[]) {
+	const ranges = index.ranges;
+	check(ranges);
+	const plan = new Uint32Array(ranges.length * 2);
+	const resident = new Set(oldSlots);
+	const fresh: Chunk[] = [];
+	let start = 0, prior = 0, cursor = 0;
+	for (const [i, range] of ranges.entries()) {
+		const count = range[0] - start;
+		plan[i * 2] = count;
+		if (blocks[cursor]?.[0] === index.blocks[i][0]) {
+			if (range.length === 5 && resident.has(i)) plan[i * 2 + 1] = prior + 2;
+			else {
+				fresh.push(index.blocks[i]);
+				plan[i * 2 + 1] = 1;
+			}
+			cursor++;
+		} else check(range.length === 5);
+		if (resident.has(i)) prior += count;
+		start = range[0];
+	}
+	check(cursor === blocks.length);
+	return decodeBody(index, read, fresh, blocks.length !== index.blocks.length, undefined, { plan, saved });
+}
+
 export async function decodeCanvasPackage(index: CanvasDirectory, read: CanvasBlockReader, deferPages = false, blocks = index.blocks) {
+	if (index.ranges && blocks.length !== index.blocks.length) return readCanvasRanges(index, read, blocks);
 	const main = await decodeBody(index, read, blocks, blocks.length !== index.blocks.length);
 	if (!index.pages) return main;
 	const { document } = main;
@@ -382,7 +470,19 @@ function tileBounds(root: NativeRoot, start: number, end: number): Tile {
 	return [start, end, left, top, right, bottom];
 }
 
+const directories = new WeakMap<readonly Range[], Float64Array>();
+
 export function canvasTileIndices(index: CanvasDirectory, view?: CanvasBounds): number[] {
+	if (index.ranges) {
+		if (!view) return index.ranges.map((_, i) => i);
+		let data = directories.get(index.ranges);
+		if (!data) {
+			data = new Float64Array(index.ranges.length * 5).fill(NaN);
+			for (const [i, range] of index.ranges.entries()) data.set(range, i * 5);
+			directories.set(index.ranges, data);
+		}
+		return Array.from(canvasRuntime().CanvasArchive.visible(data, view.x, view.y, view.x + view.width, view.y + view.height));
+	}
 	const slots = [0];
 	for (const [i, [, , x, y, right, bottom]] of (index.tiles ?? []).entries()) {
 		if (!view || right >= view.x && bottom >= view.y && x <= view.x + view.width && y <= view.y + view.height) slots.push(i + 1);
@@ -426,10 +526,44 @@ export interface PreviousPackage {
 
 export function canPatchTiles(snapshot: NativeSnapshot, previous: PreviousPackage): boolean {
 	const { index, root } = previous;
-	if (!root || !index.tiles || !snapshot.root.sameOrder(root)) return false;
+	if (!root || !snapshot.root.sameOrder(root)) return false;
+	if (index.ranges && previous.slots) {
+		let cursor = 0, next = 0;
+		for (const [i, range] of index.ranges.entries()) {
+			if (previous.slots[next] !== i) {
+				if (range.length === 1) return false;
+				continue;
+			}
+			const end = cursor + range[0] - (index.ranges[i - 1]?.[0] ?? 0);
+			if (!snapshot.root.unchanged(root, cursor, end) && (range.length === 1 || !snapshot.root.independent(cursor, end))) return false;
+			cursor = end;
+			next++;
+		}
+		return next === previous.slots.length && cursor === flattenCanvasShapes(snapshot.document.shapes).length;
+	}
+	if (!index.tiles) return false;
 	const first = index.tiles[0][0];
 	return (!first || snapshot.root.unchanged(root, 0, first))
 		&& (NativeBoard.get(snapshot.document.shapes)?.start ?? canvasBoardStart(snapshot.document, flattenCanvasShapes(snapshot.document.shapes), 0)) === first;
+}
+
+// A small fixed-length edit can travel with the conditional manifest
+// write. Keep one bounded span against one immutable block, never a chain.
+// Re-encoding the prior root must reproduce its exact verified digest.
+async function tileDelta(before: Uint8Array, after: Uint8Array, base: Chunk, old?: Delta): Promise<Delta | undefined> {
+	if (before.length !== after.length || base[1] !== before.length || old && old[0] !== base[0]) return;
+	const a = new Uint32Array(before.buffer, before.byteOffset, before.length / 4);
+	const b = new Uint32Array(after.buffer, after.byteOffset, after.length / 4);
+	let first = 0, end = a.length;
+	while (first < end && a[first] === b[first]) first++;
+	if (first === end) return;
+	while (a[end - 1] === b[end - 1]) end--;
+	const offset = Math.min(first * 4, old?.[1] ?? Infinity);
+	const last = Math.max(end * 4, old ? old[1] + old[2].length : 0);
+	if (last - offset > maxDelta) return;
+	const [prior, result] = await Promise.all([artifactDigest(before), artifactDigest(after)]);
+	if (prior !== (old?.[3] ?? base[0])) return;
+	return [base[0], offset, Array.from(after.subarray(offset, last)), result];
 }
 
 /** Pin a Rust root before starting any asynchronous hash or file operation. */
@@ -440,6 +574,7 @@ export async function encodeNativePackage(snapshot: NativeSnapshot, name: string
 	const length = board?.length ?? flat!.length;
 	const blocks = new Map<string, Uint8Array>();
 	const tiles: Tile[] = [];
+	const ranges: Range[] = [];
 	const pages: (readonly [string, readonly Chunk[]])[] = [];
 	const prior = canvasBlockHashes(previous?.index);
 	const chunk = async (bytes: Uint8Array): Promise<Chunk> => {
@@ -448,6 +583,7 @@ export async function encodeNativePackage(snapshot: NativeSnapshot, name: string
 		return [hash, bytes.length];
 	};
 	const start = flat ? canvasBoardStart(document, flat) : length >= 128 && length <= 32768 ? board!.start : undefined;
+	const runs = !previous?.slots && start === undefined && document.mode !== CanvasWorkspaceId.Slides && length >= 128 && length <= 32768 ? root.ranges() : undefined;
 	const empty = new Uint32Array();
 	const split = (bytes: Uint8Array) => {
 		const parts: Promise<Chunk>[] = [];
@@ -455,7 +591,39 @@ export async function encodeNativePackage(snapshot: NativeSnapshot, name: string
 		return parts;
 	};
 	const tasks: Promise<Chunk>[] = [];
-	if (previous?.slots) {
+	const oldDelta = previous?.index.delta;
+	let delta: Delta | undefined, attempted = false;
+	const tileChunk = async (first: number, end: number, slot: number): Promise<Chunk> => {
+		const bytes = root.binary(first, end, undefined, empty);
+		const base = previous?.index.blocks[slot];
+		// Small tiles are cheaper to replace. Cap speculative comparison
+		// work for bulk edits and keep the directory within its size limit.
+		if (base && !attempted && bytes.length >= 32 * 1024 && bytes.length <= blockSize && previous?.root
+			&& (!oldDelta || oldDelta[0] === base[0]) && root.sameOrder(previous.root)) {
+			attempted = true;
+			const before = previous.root.binary(first, end, undefined, empty);
+			delta = await tileDelta(before, bytes, base, oldDelta);
+			if (delta) return base;
+		}
+		return chunk(bytes);
+	};
+	if (previous?.slots && previous.index.ranges) {
+		check(previous.root && canPatchTiles(snapshot, previous));
+		const selected = new Set(previous.slots);
+		let cursor = 0;
+		for (const [i, range] of previous.index.ranges.entries()) {
+			const end = cursor + range[0] - (previous.index.ranges[i - 1]?.[0] ?? 0);
+			if (selected.has(i) && !root.unchanged(previous.root, cursor, end)) {
+				const [, , left, top, right, bottom] = tileBounds(root, cursor, end);
+				ranges.push([range[0], left, top, right, bottom]);
+				tasks.push(tileChunk(cursor, end, i));
+			} else {
+				ranges.push(range);
+				tasks.push(Promise.resolve(previous.index.blocks[i]));
+			}
+			if (selected.has(i)) cursor = end;
+		}
+	} else if (previous?.slots) {
 		check(previous.index.tiles && previous.root && canPatchTiles(snapshot, previous));
 		const selected = new Set(previous.slots);
 		let cursor = previous.index.tiles[0][0];
@@ -466,7 +634,7 @@ export async function encodeNativePackage(snapshot: NativeSnapshot, name: string
 			if (selected.has(i + 1) && !root.unchanged(previous.root, cursor, end)) {
 				const [, , left, top, right, bottom] = tileBounds(root, cursor, end);
 				tiles.push([first, last, left, top, right, bottom]);
-				tasks.push(chunk(root.binary(cursor, end, undefined, empty)));
+				tasks.push(tileChunk(cursor, end, i + 1));
 			} else {
 				tiles.push(tile);
 				tasks.push(Promise.resolve(previous.index.blocks[i + 1]));
@@ -488,9 +656,24 @@ export async function encodeNativePackage(snapshot: NativeSnapshot, name: string
 				tiles.push(old);
 			} else {
 				tiles.push(tileBounds(root, first, end));
-				tasks.push(chunk(root.binary(first, end, undefined, empty)));
+				tasks.push(tileChunk(first, end, tiles.length));
 			}
 		}
+	} else if (runs?.length) {
+		let first = 0;
+		for (let i = 0; i < runs.length; i += 5) {
+			const end = runs[i], slot = ranges.length;
+			const old = previous?.index.ranges;
+			const reuse = old && old[slot]?.[0] === end && (slot === 0 || old[slot - 1][0] === first)
+				&& previous.root && root.unchanged(previous.root, first, end)
+				&& (slot !== 0 || previous.index.documentId === document.documentId && root.sameOrder(previous.root));
+			ranges.push(Number.isNaN(runs[i + 1]) ? [end] : [end, runs[i + 1], runs[i + 2], runs[i + 3], runs[i + 4]]);
+			tasks.push(reuse ? Promise.resolve(previous.index.blocks[slot])
+				: ranges[slot].length === 5 ? tileChunk(first, end, slot)
+					: chunk(root.binary(first, end, first ? undefined : document.documentId, empty)));
+			first = end;
+		}
+		check(first === length);
 	} else {
 		const deferred: number[] = [];
 		if (flat && independentPages(document) && (flat.length >= 128 || flat.some(s => s.kind === 'path' && (bufferedPath(s)?.length ?? s.nodes.length * 6) >= 600))) {
@@ -505,9 +688,11 @@ export async function encodeNativePackage(snapshot: NativeSnapshot, name: string
 		}
 		tasks.push(...split(root.binary(0, length, document.documentId, Uint32Array.from(deferred))));
 	}
+	const chunks = await Promise.all(tasks);
+	if (!delta && oldDelta && chunks.some(block => block[0] === oldDelta[0] && previous?.index.blocks.includes(block))) delta = oldDelta;
 	const index: CanvasDirectory = {
 		schemaVersion: 4, documentId: document.documentId, mode: document.mode, name, createdAt: document.createdAt,
-		hasContent: previous?.slots ? previous.index.hasContent : !!document.shapes.length, blocks: await Promise.all(tasks), ...(tiles.length ? { tiles } : {}), ...(pages.length ? { pages } : {}),
+		hasContent: previous?.slots ? previous.index.hasContent : !!document.shapes.length, blocks: chunks, ...(delta && { delta }), ...(tiles.length ? { tiles } : {}), ...(ranges.length ? { ranges } : {}), ...(pages.length ? { pages } : {}),
 	};
 	const hashes = canvasBlockHashes(index);
 	const retired = [...prior].filter(hash => !hashes.has(hash)).slice(0, 512);

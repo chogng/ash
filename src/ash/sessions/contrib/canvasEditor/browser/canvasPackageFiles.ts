@@ -1,3 +1,4 @@
+import { flattenCanvasShapes } from '../common/model/canvasShapes.js';
 import { NativeBoard } from '../common/model/canvasNativeBoard.js';
 import type { ArtifactWriteLease } from '../../../../platform/artifactCatalog/common/artifactWrites.js';
 import type { CanvasBounds } from '../common/canvasGeometry.js';
@@ -7,7 +8,7 @@ import { FileSystemProviderErrorCode, toFileSystemProviderErrorCode, type IFileC
 import { localize } from '../../../../nls.js';
 import { artifactDigest } from '../../artifact/common/artifactStorage.js';
 import type { CanvasDocument, CanvasVideoSource } from '../common/model/canvasDocument.js';
-import { canvasDirectory, canvasBlockHashes, canvasTileIndices, readCanvasLeaves, takeNativeRoot, windowCanvasTiles, encodeNativePackage, type PreviousPackage, type NativeSnapshot, type CanvasDirectory, readCanvasPage, type CanvasBlockReader } from '../common/model/canvasPackage.js';
+import { canvasDirectory, canvasBlockHashes, canvasTileIndices, readCanvasRanges, readCanvasLeaves, takeNativeRoot, windowCanvasTiles, encodeNativePackage, type PreviousPackage, type NativeSnapshot, type CanvasDirectory, readCanvasPage, type CanvasBlockReader } from '../common/model/canvasPackage.js';
 import type { CanvasDocumentCache } from './canvasDocumentCache.js';
 
 type Reader = Pick<IFileService, 'readFileBytes'>;
@@ -34,10 +35,17 @@ export class CanvasTiles {
 
 	get complete(): boolean { return this.loaded.size === this.index.blocks.length; }
 	get slots(): number[] { return [...this.loaded].sort((a, b) => a - b); }
+	// Container boundaries and pinned inputs split runs sooner on a nested
+	// board. Keep more short runs under the same geometry byte budget.
+	private get limit(): number { return this.index.ranges ? maxRanges * 2 : maxRanges; }
+
+	private optional(slot: number): boolean {
+		return this.index.ranges ? this.index.ranges[slot].length === 5 : slot !== 0;
+	}
+
 	get overBudget(): boolean {
-		if (this.loaded.size > maxRanges + 1) return true;
-		let size = 0;
-		for (const slot of this.loaded) if (slot && (size += this.index.blocks[slot][1]) > maxRangeBytes) return true;
+		let size = 0, count = 0;
+		for (const slot of this.loaded) if (this.optional(slot) && (++count > this.limit || (size += this.index.blocks[slot][1]) > maxRangeBytes)) return true;
 		return false;
 	}
 
@@ -65,27 +73,29 @@ export class CanvasTiles {
 	private retain(wanted: readonly number[], board?: ResidentBoard): Set<number> {
 		const next = new Set(this.loaded);
 		for (const i of wanted) { next.delete(i); next.add(i); }
-		let total = 0;
-		for (const i of next) if (i) total += this.index.blocks[i][1];
-		if (next.size <= maxRanges + 1 && total <= maxRangeBytes) return next;
+		let total = 0, count = 0;
+		for (const i of next) if (this.optional(i)) { total += this.index.blocks[i][1]; count++; }
+		if (count <= this.limit && total <= maxRangeBytes) return next;
 		const pins = board?.pins();
 		if (board && !pins) return next;
 		const required = new Set(wanted);
 		if (board?.camera) for (const i of canvasTileIndices(this.index, board.camera)) required.add(i);
 		if (pins?.size && board) {
 			const shapes = board.saved.document.shapes;
-			const leaves = NativeBoard.get(shapes)?.leaves ?? (shapes[0]?.kind === 'frame' ? shapes[0].children : shapes);
+			const ranges = this.index.ranges;
+			const leaves = ranges ? flattenCanvasShapes(shapes) : NativeBoard.get(shapes)?.leaves ?? (shapes[0]?.kind === 'frame' ? shapes[0].children : shapes);
 			let cursor = 0;
 			for (const i of this.slots) {
-				if (!i) continue;
-				const [start, end] = this.index.tiles![i - 1];
+				if (!i && !ranges) continue;
+				const [start, end] = ranges ? [ranges[i - 1]?.[0] ?? 0, ranges[i][0]] : this.index.tiles![i - 1];
 				for (let j = start; j < end; j++) if (pins.has(leaves[cursor++].id)) required.add(i);
 			}
 		}
 		for (const i of next) {
-			if (next.size <= maxRanges + 1 && total <= maxRangeBytes) break;
+			if (count <= this.limit && total <= maxRangeBytes) break;
 			if (required.has(i)) continue;
 			next.delete(i);
+			count--;
 			total -= this.index.blocks[i][1];
 		}
 		return next;
@@ -106,27 +116,34 @@ export class CanvasTiles {
 		const previous = this.loaded;
 		let incoming: CanvasDocument | undefined;
 		try {
-			const stream = view && board && wanted.length < this.index.blocks.length;
+			const nested = this.index.ranges && board;
+			const stream = this.index.tiles && view && board && wanted.length < this.index.blocks.length;
 			const added = wanted.filter(i => !previous.has(i));
 			if (stream && added.length) {
 				incoming = await readCanvasLeaves(this.index, read, added, board.saved);
 			}
 			const next = restore ? new Set(restore) : this.retain(wanted, board);
-			if (stream && !added.length && previous.size === next.size) {
+			if ((stream || nested) && !added.length && previous.size === next.size) {
 				this.loaded = next;
 				return board.saved.document;
 			}
 			const complete = next.size === this.index.blocks.length;
 			const slots = [...next].sort((a, b) => a - b);
-			const document = stream
-				? windowCanvasTiles(this.index, slots, board.saved, this.slots, added, incoming)
-				: await this.cache.read(this.file, { index: this.index, slots: complete ? undefined : slots, read });
-			if (stream) this.cache.releaseView(this.file);
+			const document = nested
+				? (await readCanvasRanges(this.index, read, slots.map(i => this.index.blocks[i]), nested.saved, this.slots)).document
+				: stream
+					? windowCanvasTiles(this.index, slots, board.saved, this.slots, added, incoming)
+					: await this.cache.read(this.file, { index: this.index, slots: complete ? undefined : slots, read });
+			if (stream || nested) this.cache.releaseView(this.file);
 			this.loaded = next;
 			try { publish?.(document, complete); }
 			catch (error) { takeNativeRoot(document)?.free(); throw error; }
 			// A streaming checkpoint now owns the geometry and header.
-			if (stream || complete || this.overBudget) this.bytes.clear();
+			if (nested) {
+				// Only the small dependency runs are replayed. Leaf bytes now
+				// belong to the resident checkpoint and its immutable views.
+				for (const [i, range] of this.index.ranges!.entries()) if (range.length === 5) this.bytes.delete(this.index.blocks[i][0]);
+			} else if (stream || complete || !this.index.ranges && this.overBudget) this.bytes.clear();
 			else {
 				const live = new Set(slots.map(i => this.index.blocks[i][0]));
 				for (const hash of this.bytes.keys()) if (!live.has(hash)) this.bytes.delete(hash);
@@ -149,17 +166,19 @@ export async function readCanvasPackage(files: Reader, cache: CanvasDocumentCach
 	};
 	const directory = canvasDirectory(read.content);
 	const page = directory?.pages ? (index: number) => readCanvasPage(directory, readBlock, index) : undefined;
-	const tiles = directory?.tiles ? new CanvasTiles(directory, cache, read, readBlock) : undefined;
+	const tiles = directory?.tiles || directory?.ranges ? new CanvasTiles(directory, cache, read, readBlock) : undefined;
 	const document = tiles ? await tiles.expand(view, undefined, restore) : await cache.read(read, directory && { index: directory, read: readBlock });
-	return { document, page, directory, tiles: tiles?.complete && !tiles.overBudget ? undefined : tiles };
+	return { document, page, directory, tiles: tiles?.complete && (directory?.ranges || !tiles.overBudget) ? undefined : tiles };
 }
 
 /** A checkpoint owns its layer identities until the conditional commit. */
 export async function writeCanvasPackage(files: IFileService, resource: URI, snapshot: NativeSnapshot, name: string, expectedRevision: string | undefined, check: () => { writeGeneration?: string; }, previous?: PreviousPackage, lease?: ArtifactWriteLease) {
-	const { manifest, index, blocks } = await encodeNativePackage(snapshot, name, previous);
 	const folder = resource.joinPathSegment('blocks');
 	check();
-	await files.createDirectory(folder);
+	const [{ manifest, index, blocks }] = await Promise.all([
+		encodeNativePackage(snapshot, name, previous),
+		previous ? undefined : files.createDirectory(folder),
+	]);
 	const pending = [...blocks];
 	for (let i = 0; i < pending.length; i += 16) {
 		const results = await Promise.allSettled(pending.slice(i, i + 16).map(async ([hash, bytes]) => {

@@ -74,22 +74,26 @@ function compileNative(leaf: NativeLeaf, width: number, height: number) {
 // closing the window nor evicting the document cache should retain any paths.
 const pathsByDocument = new WeakCachedFunction((_document: Document) => new WeakMap<NativeLeaf, ReturnType<typeof compileNative>>());
 
-function paint(ctx: CanvasRenderingContext2D, { shape, path, a, b, x, y }: Draw): void {
+// Keep paint order and the individual fill rules. Adjacent native paths
+// often share every paint attribute, including the empty dash list.
+function paint(ctx: CanvasRenderingContext2D, { shape, path, a, b, x, y }: Draw, previous?: Paint): Paint {
 	const w = shape.width / 2, h = shape.height / 2;
 	ctx.setTransform(a, b, -b, a, x - a * w + b * h, y - b * w - a * h);
 	if (shape.closed) {
-		ctx.fillStyle = shape.fill;
+		if (!previous?.closed || shape.fill !== previous.fill) ctx.fillStyle = shape.fill;
 		ctx.fill(path, shape.fillRule);
 	}
 	if (shape.strokeWidth) {
-		ctx.strokeStyle = shape.stroke ?? shape.fill;
-		ctx.lineWidth = shape.strokeWidth;
-		ctx.lineCap = shape.strokeCap ?? 'butt';
-		ctx.lineJoin = shape.strokeJoin ?? 'miter';
-		ctx.miterLimit = 4;
-		ctx.setLineDash(shape.dashArray ? [...shape.dashArray] : []);
+		const style = shape.stroke ?? shape.fill;
+		if (!previous?.strokeWidth || style !== (previous.stroke ?? previous.fill)) ctx.strokeStyle = style;
+		if (shape.strokeWidth !== previous?.strokeWidth) ctx.lineWidth = shape.strokeWidth;
+		if (!previous?.strokeWidth || shape.strokeCap !== previous.strokeCap) ctx.lineCap = shape.strokeCap ?? 'butt';
+		if (!previous?.strokeWidth || shape.strokeJoin !== previous.strokeJoin) ctx.lineJoin = shape.strokeJoin ?? 'miter';
+		if (!previous?.strokeWidth) ctx.miterLimit = 4;
+		if (!previous?.strokeWidth || shape.dashArray !== previous.dashArray) ctx.setLineDash(shape.dashArray ? [...shape.dashArray] : []);
 		ctx.stroke(path);
 	}
+	return shape;
 }
 
 /** One contiguous run of paths occupies its original position in the SVG
@@ -134,12 +138,13 @@ class PathLayer {
 		const transform = new DOMMatrix([a, b, -b, a, x, y]).inverse().toString();
 		if (element.getAttribute('transform') !== transform) element.setAttribute('transform', transform);
 
+		let previous: Paint | undefined;
 		// The first backing store is transparent and already clips to its bounds.
 		if (!this.area) {
 			this.area = area;
 			this.draws = draws;
 			ctx.save();
-			for (const draw of draws) paint(ctx, draw);
+			for (const draw of draws) previous = paint(ctx, draw, previous);
 			ctx.restore();
 			return;
 		}
@@ -169,9 +174,18 @@ class PathLayer {
 		ctx.clip();
 		ctx.clearRect(left, top, right - left, bottom - top);
 		for (const draw of draws) {
-			if (draw.left < right && draw.right > left && draw.top < bottom && draw.bottom > top) paint(ctx, draw);
+			if (draw.left < right && draw.right > left && draw.top < bottom && draw.bottom > top) previous = paint(ctx, draw, previous);
 		}
 		ctx.restore();
+	}
+
+	/** Recycle only the backing store. Different documents must not
+	 * inherit the old pixels, transforms or paths. */
+	recycle(width: number, height: number): CanvasRenderingContext2D | undefined {
+		const { ctx } = this;
+		if (this.element.isConnected || ctx.canvas.width !== width || ctx.canvas.height !== height || ctx.isContextLost()) return;
+		ctx.clearRect(0, 0, width, height);
+		return ctx;
 	}
 
 	/** A new camera object can describe the very same backing pixels. */
@@ -191,6 +205,7 @@ export class CanvasPathLayers {
 	// Reuse a detached canvas only after its previous pane has closed. A weak
 	// reference lets the browser reclaim every backing store under pressure.
 	private static readonly previous = new WeakMap<NativeBoard, WeakRef<CanvasPathLayers>>();
+	private static readonly detached = new WeakMap<Document, WeakRef<CanvasPathLayers>>();
 	private readonly geometry = new WeakMap<object, Geometry>();
 	private readonly layers: PathLayer[] = [];
 	private readonly compiled: WeakMap<NativeLeaf, ReturnType<typeof compileNative>>;
@@ -217,7 +232,25 @@ export class CanvasPathLayers {
 		CanvasPathLayers.previous.set(board, new WeakRef(this));
 	}
 
-	end(): void { this.layers.length = this.used; }
+	end(): void {
+		this.layers.length = this.used;
+		if (this.used && this.native && !this.native.board) CanvasPathLayers.detached.set(this.document, new WeakRef(this));
+	}
+
+	private context(width: number, height: number): CanvasRenderingContext2D | null {
+		const previous = !this.native?.board && CanvasPathLayers.detached.get(this.document)?.deref();
+		if (previous && previous.scene.isDisposed) {
+			const ctx = previous.layers.at(-1)?.recycle(width, height);
+			if (ctx) {
+				previous.layers.pop();
+				return ctx;
+			}
+		}
+		const canvas = this.document.createElement('canvas');
+		canvas.width = width;
+		canvas.height = height;
+		return canvas.getContext('2d');
+	}
 
 	count(parent?: CanvasShape): number | undefined {
 		const native = this.native;
@@ -256,16 +289,35 @@ export class CanvasPathLayers {
 		const offset = (i: number) => offsets ? offsets[i] : (i + first) * 11;
 		const at = (slot: number) => board ? board.leaves[slot - first] : flat![slot];
 		const initial = at(rows[offset(start)]);
-		if (initial.kind !== 'path') return;
+		// A plain group has no ink, clip or compositing of its own. Its
+		// native paths already include the group transform. Batch adjacent
+		// groups at their original sibling position, retaining SVG ancestors.
+		let grouped: number[] | undefined, groups = 0;
+		if (initial.kind === 'group' && offsets && flat && siblings) {
+			grouped = [];
+			for (let i = start; i < offsets.length; i++) {
+				const group = flat[rows[offsets[i]]];
+				if (group.kind !== 'group' || group.booleanOperation || group.visible === false || (group.opacity ?? 1) !== 1
+					|| group.blendMode || group.effects || group.fills || group.motion) break;
+				const children = siblings.get(group);
+				if (!children || children.some(offset => {
+					const child = flat[rows[offset]];
+					return child.kind !== 'path' || !NativeLeaf.get(child);
+				})) break;
+				for (const offset of children) grouped.push(offset);
+				groups++;
+			}
+			if (!groups) return;
+		} else if (initial.kind !== 'path') return;
 		// Bound backing store memory for interleaved documents and high DPI displays.
 		const { pixels } = area;
 		const w = Math.ceil(area.width * pixels), h = Math.ceil(area.height * pixels);
 		if (this.used >= 8 || w > 8192 || h > 8192 || (this.used + 1) * w * h > 16 * 1024 * 1024) return undefined;
 		let layer = this.layers[this.used]?.parentId === parent?.id ? this.layers[this.used] : undefined;
 		const draws: Draw[] = [];
-		const end = offsets?.length ?? rows.length / 11 - first;
-		for (let j = start; j < end; j++) {
-			const i = offset(j), slot = rows[i], item = at(slot);
+		const end = grouped?.length ?? offsets?.length ?? rows.length / 11 - first;
+		for (let j = grouped ? 0 : start; j < end; j++) {
+			const i = grouped ? grouped[j] : offset(j), slot = rows[i], item = at(slot);
 			if (item.kind !== 'path') break;
 			const source = board?.positions.get(slot) ?? item;
 			const x = (rows[i + 1] - area.x) * pixels, y = (rows[i + 2] - area.y) * pixels;
@@ -297,15 +349,12 @@ export class CanvasPathLayers {
 		}
 		if (!draws.length) return undefined;
 		if (!layer) {
-			const canvas = this.document.createElement('canvas');
-			canvas.width = w;
-			canvas.height = h;
-			const context = canvas.getContext('2d');
+			const context = this.context(w, h);
 			if (!context) return undefined;
 			layer = this.layers[this.used] = new PathLayer(context, parent?.id);
 		}
 		this.used++;
 		layer.render(draws, area, parent, rows, parent && native.containers ? native.containers.get(parent)! : 0);
-		return { id: initial.id, element: layer.element, count: draws.length };
+		return { id: initial.id, element: layer.element, count: groups || draws.length };
 	}
 }

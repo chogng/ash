@@ -384,9 +384,9 @@ export function readCanvasFile(content: string) {
 	return readCanvasHeader(JSON.parse(content));
 }
 
-export function readCanvasHeader(value: unknown, controls?: Float64Array | readonly Float64Array[], rows?: readonly unknown[]) {
+export function readCanvasHeader(value: unknown, controls?: Float64Array | readonly Float64Array[], rows?: readonly unknown[], retained?: readonly CanvasShape[]) {
 	const reader = new CanvasPathReader(controls);
-	const native = rows && { rows, routed: false };
+	const native = rows && { rows, retained, routed: false };
 	const document = readDocument(value, true, reader, native);
 	if (controls) {
 		let length = 0;
@@ -401,7 +401,7 @@ export function readCanvasHeader(value: unknown, controls?: Float64Array | reado
 	return { document, header: value, reader, routed: native?.routed, cacheable: isRecord(value) && value.schemaVersion === 2 };
 }
 
-function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPathReader, native?: { rows: readonly unknown[]; routed: boolean; }): CanvasDocument {
+function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPathReader, native?: { rows: readonly unknown[]; retained?: readonly CanvasShape[]; routed: boolean; }): CanvasDocument {
 	const rows = native?.rows;
 	if (!isRecord(value)) { throw new TypeError(localize('sessions.design.invalidDocument', 'Invalid design document')); }
 	const ids = new Set<string>();
@@ -444,6 +444,15 @@ function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPa
 	function readObject(id: unknown): CanvasShape {
 		if (typeof id !== 'string' || !isUUID(id) || ids.has(id)) { throw new TypeError(localize('sessions.design.invalidObjectOwnership', 'Invalid design object ownership')); }
 		const object = rows ? rows[cursor++] : objects[id];
+		// Retained slots already own their validated controls. Only fresh
+		// rows advance the reader for this batch.
+		if (typeof object === 'number') {
+			const shape = native?.retained?.[object];
+			if (shape?.id === id) {
+				ids.add(id);
+				return shape;
+			}
+		}
 		if (!isRecord(object) || object.id !== id) { throw new TypeError(localize('sessions.design.invalidObjectReference', 'Invalid design object reference')); }
 		if (rows && reader && object instanceof NativeLeaf) {
 			if (object.kind === 'path') reader.skip(object.length);

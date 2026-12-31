@@ -880,3 +880,44 @@ fn indexed_paths_reject_corrupt_controls_and_counts_before_first_use() {
         assert!(super::Archive::read(&bad, false).is_err());
     }
 }
+
+#[test]
+fn sparse_runs_validate_ownership_and_borrow_only_resident_leaves() {
+    let mut input = projection(30);
+    let mut duplicate = input["shapes"][0]["children"][0].clone();
+    duplicate["id"] = json!("11223344-1234-4888-9555-123456789011");
+    duplicate["x"] = json!(1000);
+    input["shapes"][0]["children"]
+        .as_array_mut()
+        .unwrap()
+        .push(duplicate);
+    let store = Store::open(&input.to_string(), ()).unwrap();
+    let original = store.checkpoint();
+    let ranges = original.ranges().unwrap();
+    assert_eq!(ranges.len(), 10);
+    assert_eq!(ranges[0], 2.);
+    assert!(ranges[1].is_nan());
+    assert_eq!(super::Archive::visible(&ranges, 0., 0., 250., 200.), [0]);
+    assert_eq!(
+        super::Archive::visible(&ranges, 0., 900., 250., 1000.),
+        [0, 1]
+    );
+    let header = original.binary(0, 2, Some(DOC), &[]).unwrap();
+    let partial = super::Archive::sparse(&header, &[2, 1, 1, 0], None).unwrap();
+    assert_eq!(partial.checkpoint.0.encode(None), FIXTURE);
+    let full = super::Archive::sparse(&header, &[2, 1, 1, 4], Some(&original)).unwrap();
+    assert!(store.matches(&full.checkpoint));
+    assert!(full.checkpoint.unchanged(&original, 2, 3));
+    for plan in [
+        &[2, 1, 1][..],
+        &[2, 1, 2, 0],
+        &[1, 1, 2, 0],
+        &[2, 1, 1, 1],
+        &[2, 1, 1, 2],
+        &[2, 1, 1, 3],
+        &[2, 1, 1, u32::MAX],
+        &[2, 1, u32::MAX, 0],
+    ] {
+        assert!(super::Archive::sparse(&header, plan, Some(&original)).is_err());
+    }
+}

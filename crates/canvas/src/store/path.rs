@@ -248,9 +248,15 @@ impl PackedPath {
 
     pub(super) fn pack_controls(&self, controls: &mut Vec<u8>) {
         for path in std::iter::once(self).chain(self.subpaths()) {
-            controls.reserve(path.geometry.nodes.0.len() * 48);
-            for n in path.geometry.nodes.0.as_flattened() {
-                controls.extend_from_slice(&n.to_le_bytes());
+            let offset = controls.len();
+            controls.resize(offset + path.geometry.nodes.0.len() * 48, 0);
+            for (bytes, n) in controls[offset..]
+                .as_chunks_mut::<8>()
+                .0
+                .iter_mut()
+                .zip(path.geometry.nodes.0.as_flattened())
+            {
+                *bytes = n.to_le_bytes();
             }
         }
     }

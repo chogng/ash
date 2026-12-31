@@ -52,11 +52,13 @@ use physical chunks up to 512 KiB.
   directory indexes runs of up to 64 consecutive leaves in paint order. Each
   entry holds the first slot, exclusive end and conservative world bounds.
   Rectangles, ellipses, images and independent paths qualify. The path hull
-  includes off-frame control points, rotation and stroke padding. Text,
-  effects, cross-object dependencies, other containers and automatic layout
-  require a complete graph. Paint order can limit selectivity on interleaved
-  boards. Zooming to fit, structural saves, export, sharing and whole-document
-  commands explicitly load remaining ranges.
+  includes off-frame control points, rotation and stroke padding.
+- A [nested directory](../../crates/canvas/src/store/file/binary/ranges.rs)
+  indexes preorder runs by exclusive end. Required runs have no rectangle.
+  Optional runs contain up to 64 independent leaves of a single parent.
+  Their rectangles include ancestor rotation and scaling. Interleaved paint
+  order can limit selectivity. Fit, structural saves, export, sharing and
+  whole-document commands explicitly load remaining ranges.
 - [Viewport and point queries](../../src/ash/sessions/contrib/canvasEditor/browser/canvasPackageFiles.ts)
   fetch the header and intersecting ranges, verify lengths and digests, then
   use the existing Rust scene for exact picking. The renderer overscans by
@@ -66,7 +68,9 @@ use physical chunks up to 512 KiB.
   Recovery uses the saved revision and original range selection even if
   the new camera starts elsewhere.
 - The working copy evicts least recently viewed ranges until at most four
-  remain with at most 2 MiB of encoded geometry. Both are soft limits. Visible
+  flat or eight nested leaf runs remain with at most 2 MiB of encoded
+  geometry. Container and dependency boundaries split runs more often on
+  nested boards. Both limits are soft. Visible
   and selected objects and leaves changed in any history state stay resident.
   A topology mismatch conservatively keeps the resident set. Rust checks each
   skipped leaf against the saved checkpoint before publishing any history
@@ -142,9 +146,23 @@ leaves alongside those records in a single pass. The layout pass uses local fram
 Paint properties and contours retain accessors into the verified fields. The [editing index](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasShapes.ts)
 resolves only a requested slot and its ancestors. A connector looks up its
 two ports and its parent. Unchanged routes preserve child identity.
-The file reader still fetches and verifies all required complex board
-blocks up front. Deferred decoding saves per-object work without changing
-the range contract or postponing validation until selection.
+Rust pins containers, the first child of each container, direct inputs
+to automatic layout, connector endpoints, rich records and the contents
+of components, instances and boolean groups. Free descendants of a group
+inside a stack can still be read independently. Motion and interaction
+records retain the complete read path. Existing unindexed packages gain
+the directory on their next full save.
+
+For each camera Rust selects the required and intersecting blocks.
+The host fetches and hashes missing bytes. It can replay the cached
+dependency blocks while borrowing unchanged leaf runs from the previous
+disk checkpoint. Rust walks the original child IDs against this plan
+before pruning absent edges. Only new rows consume controls. A bad digest,
+invalid row count or inconsistent parent leaves the published revision
+unchanged. A container selection or a change to a layout input requests
+the remaining data. Independent leaf edits preserve unloaded references.
+Hydration merges new siblings into each surviving parent in the live and
+history roots, including when a user edit arrives during the read.
 
 When layout or bindings change records without changing ownership, the
 writer can apply a layer delta to the checkpoint. Changes to resources and
@@ -186,6 +204,11 @@ when the child is unchanged. Boolean paths keep all their operands. Custom
 outlines can supply host hit regions alongside shared Rust controls.
 Effects, backdrop blending and animated opacity still use full SVG.
 A detached scope can bind cubic controls without creating anchor objects.
+Plain adjacent groups of native paths can share one surface at their original
+sibling position. A closed nested pane can lend a detached backing store of
+the same pixel dimensions to another board in the same browser document.
+The renderer clears it and paints the new paths. A live pane never lends
+its canvas.
 
 ### Saving a checkpoint
 
@@ -196,6 +219,20 @@ The directory can reuse the header block when the document ID, header,
 order and owning frame still match. New blocks use exclusive creation.
 A collision requires a length-limited read and a matching digest before
 publishing the manifest. An invalid existing block is never overwritten.
+
+The ASH4 writer remembers the last ordered row keys per block. A matching
+key at the same position can reuse its dictionary index. The writer also
+packs controls into contiguous eight-byte slots. Folder creation can run
+alongside initial encoding.
+
+For tiles of 32–512 KiB the writer can store a fixed-length change of up
+to 128 bytes in the manifest. It verifies that encoding the previous root
+reproduces the exact prior digest. One span names the immutable base, the
+byte offset, replacement bytes and resulting digest. A second local change
+can replace the span against the same base. The reader verifies both hashes
+and applies the span to a private copy before decoding. Distant or larger
+changes write a fresh immutable block. The directory never needs to replay
+a sequence of changes.
 
 ### Paired file-to-board and save results
 
@@ -664,6 +701,94 @@ sizes were 235,167 and 236,689 bytes (+0.65%). The untimed
 the mixed scene. No RGB channel difference exceeded 128. The drag built
 zero paths and repainted one fill. Reopening a detached surface preserved
 the pixels and kept the other pane independent.
+
+### Stage 12 measurements
+
+Stage 11 (`0c7a9f2378`) and stage 12 used identical benchmark files
+and separate release builds on Apple M5, macOS and Chromium 149.0.7827.55.
+Run `node test/benchmarks/canvas/run.mjs` once per flag with `--package`,
+`--complex`, `--bindings` and `--ranges`. Both worktrees ran a smoke warmup
+before five pairs in AB, BA, AB, BA, AB order. Each timing below is in
+milliseconds and reports the median of five run medians with nine measured
+samples per run unless noted. Each column has its own median.
+
+The original complex tests still decode the entire package, render the
+center camera, force SVG layout, hit a nested target and move the camera
+12 times. The linked and bound cases include an arrow between groups.
+The binding command changes a grid gap through 64 variables, checks the
+rerouted arrow and verifies byte-identical undo.
+
+| Layout     | Decode        | Model         | Draw          | Draw change | Open          | Select        | 12 pans       |
+| ---------- | ------------- | ------------- | ------------- | ----------- | ------------- | ------------- | ------------- |
+| Nested     | 1.275 → 1.370 | 0.570 → 0.580 | 0.525 → 0.180 | -65.7%      | 2.330 → 2.105 | 0.170 → 0.165 | 2.030 → 0.625 |
+| Linked     | 1.285 → 1.365 | 0.600 → 0.615 | 0.510 → 0.205 | -59.8%      | 2.445 → 2.170 | 0.145 → 0.145 | 1.945 → 0.565 |
+| Bound grid | 1.795 → 1.885 | 0.755 → 0.780 | 0.585 → 0.240 | -59.0%      | 3.140 → 2.930 | 0.155 → 0.165 | 1.325 → 0.575 |
+
+The bound mode edit took 0.220 → 0.200 ms.
+
+The additional `--ranges` run uses the same scenes and center camera
+through the package file reader. A memory-backed file service counts
+actual block bytes. The timing includes hashing and rendering, excludes
+manifest I/O and has no simulated disk latency. The camera moves 3,450
+world units along the rotated stack, then returns. The harness rejects
+repeat reads and checks the complete serialized file after hydration.
+
+| Layout     | Initial blocks | Initial bytes     | Open          | Change | Pan and load  | Extra bytes | Total bytes       |
+| ---------- | -------------- | ----------------- | ------------- | ------ | ------------- | ----------- | ----------------- |
+| Nested     | 1 → 7          | 518,272 → 126,856 | 2.330 → 0.840 | -63.9% | 0.445 → 0.855 | 0 → 98,392  | 518,272 → 520,424 |
+| Linked     | 1 → 8          | 519,088 → 127,800 | 2.435 → 1.010 | -58.5% | 0.435 → 0.905 | 0 → 98,392  | 519,088 → 521,368 |
+| Bound grid | 2 → 8          | 535,264 → 143,976 | 2.655 → 1.210 | -54.4% | 0.700 → 1.395 | 0 → 161,960 | 535,264 → 537,544 |
+
+The first nested draw on a fresh page, before any compatible surface
+existed, took 4.315 → 4.375 ms. The corresponding first open
+took 8.925 → 7.660 ms. These are medians of just the first
+sample in each of five processes. The warm draw timings above can reuse
+a detached backing store. A pan into unread geometry pays for fetching,
+validating and merging the new runs. A full read pays for additional
+block headers and dictionaries.
+
+| Operation             | Time          | Change | Bytes written     | Block writes |
+| --------------------- | ------------- | ------ | ----------------- | ------------ |
+| First save            | 3.290 → 3.105 | -5.6%  | 518,839 → 518,839 | 9 → 9        |
+| Incremental save      | 1.260 → 0.840 | -33.3% | 64,718 → 1,231    | 1 → 0        |
+| Next incremental save | 1.565 → 0.820 | -47.6% | 64,718 → 1,231    | 1 → 0        |
+
+The OPFS save timer includes the native snapshot and conditional manifest
+commit. The harness reopens and checks every saved file. The third save
+previously collected a retired block. In stage 12 it updates the same
+span again, so no block is eligible for collection.
+
+| Fixture | View   | First ready   | Memory ready  | Restart ready |
+| ------- | ------ | ------------- | ------------- | ------------- |
+| Paths   | Center | 1.840 → 1.940 | 0.560 → 0.550 | 1.835 → 1.895 |
+| Paths   | Fit    | 3.210 → 3.220 | 0.490 → 0.535 | 3.230 → 3.285 |
+| Media   | Center | 5.010 → 4.785 | 1.970 → 1.855 | 4.875 → 4.760 |
+| Media   | Fit    | 7.290 → 7.315 | 1.960 → 1.815 | 7.440 → 7.260 |
+
+| View   | Exact hit     | First drag    | Further samples | Commit        | Undo          |
+| ------ | ------------- | ------------- | --------------- | ------------- | ------------- |
+| Center | 0.105 → 0.110 | 0.050 → 0.065 | 0.025 → 0.025   | 0.055 → 0.060 | 0.030 → 0.030 |
+| Fit    | 0.105 → 0.105 | 0.070 → 0.075 | 0.040 → 0.042   | 0.070 → 0.075 | 0.040 → 0.040 |
+
+The 23-move sweep took 57.590 → 58.420 ms. Returning to the
+start took 2.500 → 2.515 ms. Both versions read
+1,525,632 bytes and peaked at 256
+resident leaves and 196,608 control bytes.
+
+The canvas release profile uses size optimization across dependencies
+and retains the explicit LTO inlining budget. The WASM module fell from
+637,902 to 629,031 bytes (-1.4%). With `gzip -9n` it fell from 236,689
+to 233,533 bytes (-1.3%). The full decode cost increased by 0.080–0.095 ms.
+The center path board took 0.100 ms longer on first ready and the fit
+view took 0.045 ms longer on an in-memory reopen. These timings include
+browser scheduling and can vary across runs.
+
+The untimed `--board --smoke` check retained all 21 comparisons against
+SVG and added two rotated nested comparisons against separate canvas
+layers. No channel difference above 128 occurred in any comparison.
+The two nested mean channel differences were 0.0086 and 0.0075. The drag
+built zero paths and repainted one fill. Reopening a detached board
+preserved its pixels without sharing a live surface.
 
 ## Earlier v3 package reads
 

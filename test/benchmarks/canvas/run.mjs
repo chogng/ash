@@ -10,7 +10,8 @@ execFileSync(process.execPath, ['build/python.ts', '-B', '-c',
 const wasm = readFileSync('.build/canvas/web/ash_canvas_bg.wasm');
 const packages = process.argv.includes('--package');
 const bindings = process.argv.includes('--bindings');
-const complex = bindings || process.argv.includes('--complex');
+const ranges = process.argv.includes('--ranges');
+const complex = ranges || bindings || process.argv.includes('--complex');
 const board = complex || packages || process.argv.includes('--board');
 const hasBoard = existsSync('src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasBoard.ts');
 const pipeline = process.argv.includes('--pipeline');
@@ -47,7 +48,14 @@ try {
 	const smoke = process.argv.includes('--smoke');
 	const saved = process.argv.includes('--saved');
 	console.log({ cpu: cpus()[0].model, chromium: browser.version(), wasmBytes: wasm.length, baseline: historical?.baseline });
-	if (complex) {
+	if (ranges) {
+		const rows = await page.evaluate(async rounds => {
+			const { compareComplex } = await import('/page.js');
+			return [...await compareComplex(rounds, false, true), ...await compareComplex(rounds, true, true)];
+		}, smoke ? 1 : 9);
+		console.table(rows);
+		console.log('RANGES', JSON.stringify(rows));
+	} else if (complex) {
 		const rows = await page.evaluate(async ([rounds, bound]) => (await import('/page.js')).compareComplex(rounds, bound), [smoke ? 1 : 9, bindings]);
 		console.table(rows);
 		console.log('COMPLEX', JSON.stringify(rows));
@@ -68,6 +76,16 @@ try {
 				mixed.push((await page.screenshot()).toString('base64'));
 			}
 			console.log('Mixed', await page.evaluate(async images => (await import('/page.js')).difference(images), mixed));
+			if (existsSync('src/ash/sessions/contrib/canvasEditor/common/model/canvasNativeBoard.ts')) {
+				for (const shift of [0, 115]) {
+					const nested = [];
+					for (const legacy of [true, false]) {
+						await page.evaluate(async args => (await import('/page.js')).showNested(...args), [legacy, shift]);
+						nested.push((await page.screenshot()).toString('base64'));
+					}
+					console.log('Nested', await page.evaluate(async images => (await import('/page.js')).difference(images), nested));
+				}
+			}
 			for (const fit of [false, true]) {
 				const reference = new Map();
 				for (const mode of ['svg', 'json', ...(existsSync('src/ash/sessions/contrib/canvasEditor/common/model/canvasNativeBoard.ts') ? ['native'] : [])]) {

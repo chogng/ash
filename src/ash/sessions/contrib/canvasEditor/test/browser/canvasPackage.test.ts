@@ -14,7 +14,7 @@ import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type 
 import { CanvasModel } from '../../common/model/canvasModel.js';
 import { NativeBoard, NativeLeaf } from '../../common/model/canvasNativeBoard.js';
 import { bufferedPath } from '../../common/model/canvasPathBuffer.js';
-import { canvasDirectory, decodeCanvasPackage, encodeNativePackage } from '../../common/model/canvasPackage.js';
+import { canPatchTiles, canvasDirectory, decodeCanvasPackage, encodeNativePackage } from '../../common/model/canvasPackage.js';
 
 const root = URI.file('/saved.ash-design');
 const signal = new AbortController().signal;
@@ -512,4 +512,130 @@ test('An exclusive save verifies existing immutable blocks and leaves a corrupt 
 	await assert.rejects(save(second.revision), /Invalid existing canvas block/);
 	assert.deepEqual((await service.readFileBytes(block)).bytes, corrupted);
 	assert.equal((await service.readFile(root.joinPathSegment('manifest.json'))).revision, second.revision);
+});
+
+test('Nested blocks pin connector inputs, reuse resident leaves and hydrate every history root', async () => {
+	const children = Array.from({ length: 200 }, (_, i) => ({ ...path(6), x: 300 * i, rotation: 0 }));
+	const group = {
+		id: generateUuid(), kind: 'group' as const, x: 0, y: 0, width: 120000, height: 400,
+		contentWidth: 60000, contentHeight: 200, fill: '#ffffff', rotation: 4, children,
+	};
+	const edge = path(2);
+	assert.ok(edge.kind === 'path');
+	const link = { ...edge, closed: false, connector: { from: children[1].id, to: children[199].id } };
+	const frame = {
+		id: generateUuid(), kind: 'frame' as const, x: 0, y: 0, width: group.width, height: group.height,
+		fill: '#ffffff', rotation: 90, clip: false, children: [group, link],
+	};
+	const { index, calls, file, files, blocks } = await fixture([frame]);
+	assert.ok(index.ranges);
+	using full = new CanvasModel();
+	full.replace((await decodeCanvasPackage(index, async hash => blocks.get(hash)!)).document);
+	const camera = (n: number) => full.getShapeEntry(children[n].id)!.world;
+	using cache = new CanvasDocumentCache(false);
+	const { tiles, document } = await readCanvasPackage(files, cache, file, signal, camera(10));
+	assert.ok(tiles && !tiles.complete);
+	using model = new CanvasModel();
+	model.replace(document);
+	const near = model.getShapeEntry(children[10].id)!.shape;
+	assert.equal(model.getShapeEntry(children[140].id), undefined);
+	assert.ok(model.getShapeEntry(children[199].id));
+	assert.deepEqual(model.getShapeEntry(link.id)?.shape, full.getShapeEntry(link.id)?.shape);
+	const original = model.nativeSnapshot();
+	using pin = original.root;
+	await tiles.expand(camera(140), next => model.replace(next), undefined, { saved: original, pins: () => new Set() });
+	assert.ok(model.getShapeEntry(children[140].id));
+	assert.equal(model.getShapeEntry(near.id)?.shape, near);
+	assert.equal(tiles.needs(camera(10)), false);
+	const saved = model.nativeSnapshot();
+	using previous = saved.root;
+	const moved = { ...near, x: near.x + 11 };
+	model.replaceShape(moved);
+	const edited = model.nativeSnapshot();
+	using current = edited.root;
+	const baseline = { index, root: previous, slots: tiles.slots };
+	assert.ok(canPatchTiles(edited, baseline));
+	const sparse = await encodeNativePackage(edited, 'Moved', baseline);
+	assert.equal(sparse.blocks.size, 1);
+	assert.equal(sparse.index.blocks.length, index.blocks.length);
+	using reloaded = new CanvasModel();
+	reloaded.replace((await decodeCanvasPackage(sparse.index, async hash => sparse.blocks.get(hash) ?? blocks.get(hash)!)).document);
+	assert.equal(reloaded.getShapeEntry(near.id)?.shape.x, moved.x);
+	assert.ok(reloaded.getShapeEntry(children[100].id));
+	await tiles.expand(undefined, next => {
+		model.expandBoard(saved, next, root => root.free(), true);
+	}, undefined, { saved, pins: () => undefined });
+	assert.equal(tiles.complete, true);
+	assert.equal(model.serialized, reloaded.serialized);
+	assert.equal(new Set(calls).size, calls.length);
+	assert.equal(calls.length, index.blocks.length);
+	assert.equal(model.getShapeEntry(near.id)?.shape.x, moved.x);
+	assert.ok(model.getShapeEntry(children[100].id));
+	model.undo();
+	assert.equal(model.serialized, full.serialized);
+	model.redo();
+	assert.equal(model.getShapeEntry(near.id)?.shape.x, moved.x);
+	assert.ok(model.getShapeEntry(children[100].id));
+});
+
+test('A sparse camera cannot omit dependencies or publish a damaged range', async () => {
+	const children = Array.from({ length: 192 }, (_, i) => ({ ...path(6), x: i * 200 }));
+	const group = {
+		id: generateUuid(), kind: 'group' as const, x: 0, y: 0, width: 40000, height: 200,
+		contentWidth: 40000, contentHeight: 200, fill: '#ffffff', rotation: 0, children,
+	};
+	const { index, file, files, blocks } = await fixture([group]);
+	assert.ok(index.ranges);
+	assert.throws(() => canvasDirectory(JSON.stringify({ ...index, ranges: [[0], ...index.ranges!.slice(1)] })));
+	assert.throws(() => canvasDirectory(JSON.stringify({ ...index, ranges: [[2, 0, 0, 0, 0], ...index.ranges!.slice(1)] })));
+	using cache = new CanvasDocumentCache(false);
+	const [key] = index.blocks.at(-1)!;
+	const bytes = blocks.get(key)!;
+	bytes[0] ^= 1;
+	const { document, tiles } = await readCanvasPackage(files, cache, file, signal, children[5]);
+	assert.ok(tiles);
+	using model = new CanvasModel();
+	model.replace(document);
+	const saved = model.nativeSnapshot();
+	using pin = saved.root;
+	const before = tiles.slots;
+	const hydrate = () => tiles.expand(undefined, next => model.replace(next), undefined, { saved, pins: () => new Set() });
+	await assert.rejects(hydrate());
+	assert.deepEqual(tiles.slots, before);
+	assert.equal(model.getShapeEntry(children[180].id), undefined);
+	bytes[0] ^= 1;
+	await hydrate();
+	assert.ok(model.getShapeEntry(children[180].id));
+});
+
+test('Small edits on large tiles collapse into one verified span and fall back on a distant edit', async () => {
+	const shapes = Array.from({ length: 128 }, (_, i) => ({ ...path(16), x: i * 200 }));
+	const { index, blocks } = await fixture(shapes);
+	using model = new CanvasModel();
+	model.replace((await decodeCanvasPackage(index, async hash => blocks.get(hash)!)).document);
+	let saved = model.nativeSnapshot();
+	let directory = index;
+	try {
+		for (const [step, i] of [5, 5, 50].entries()) {
+			const shape = model.getShapeEntry(shapes[i].id)!.shape;
+			model.replaceShape({ ...shape, x: shape.x + 1 });
+			const current = model.nativeSnapshot();
+			const encoded = await encodeNativePackage(current, 'Edited', { index: directory, root: saved.root });
+			saved.root.free();
+			saved = current;
+			directory = canvasDirectory(encoded.manifest)!;
+			assert.equal(encoded.blocks.size, step === 2 ? 1 : 0);
+			assert.equal(!!directory.delta, step !== 2);
+			const read = async (hash: string) => encoded.blocks.get(hash) ?? blocks.get(hash)!;
+			using restored = new CanvasModel();
+			restored.replace((await decodeCanvasPackage(directory, read)).document);
+			assert.equal(restored.serialized, model.serialized);
+			if (directory.delta) {
+				const [hash, offset, patch, digest] = directory.delta;
+				const bad = { ...directory, delta: [hash, offset, [patch[0] ^ 1, ...patch.slice(1)], digest] as const };
+				await assert.rejects(decodeCanvasPackage(bad, read));
+				assert.throws(() => canvasDirectory(JSON.stringify({ ...directory, delta: [hash, -1, patch, digest] })));
+			}
+		}
+	} finally { saved.root.free(); }
 });

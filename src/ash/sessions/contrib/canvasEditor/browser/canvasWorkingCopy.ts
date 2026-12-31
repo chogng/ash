@@ -222,7 +222,20 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			}
 		}));
 		this._register(toDisposable(() => { this.lifetime.abort(); this.pinnedSave?.root.free(); this.media.clear(); this.isFileOperationRunning = false; }));
-		this._register(this.model.onDidChange(() => this.scheduleAutoSave()));
+		this._register(this.model.onDidChange(kind => {
+			// A parent move or mode switch can invalidate every disk rectangle.
+			// Merge the remaining leaves into the edited graph and its history.
+			if (kind === 'edit' && this.tiles?.index.ranges && this.hasPendingTiles) {
+				const snapshot = this.model.nativeSnapshot();
+				using root = snapshot.root;
+				if (!canPatchTiles(snapshot, { index: this.tiles.index, root: this.saved.value?.root, slots: this.tiles.slots })) {
+					void this.loadBoard().catch(error => {
+						if (!this.isDisposed) this.changeEmitter.fire({ message: String(error) });
+					});
+				}
+			}
+			this.scheduleAutoSave();
+		}));
 		const active = this.artifact
 			? (this.artifact.shapes ? undefined : this.artifact.resource.toString())
 			: this.automaticallySaves ? readArtifactState(storage, this.activeDocumentKey) : undefined;
@@ -276,7 +289,13 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		this.selected = selected;
 		if (this.isFileOperationRunning || !this.tiles) return;
 		if (moved) this.tiles.touch(view);
-		if (this.tiles.needs(view) || moved && this.tiles.overBudget) void this.loadBoard(this.viewport, true).catch(error => {
+		// A container command (for example, ungroup or duplicate) consumes
+		// its full contents even when the selection is smaller than the board.
+		const container = this.tiles.index.ranges && selected && [...selected].some(id => {
+			const shape = this.model.getShapeEntry(id)?.shape;
+			return shape?.kind === 'group' || shape?.kind === 'frame';
+		});
+		if (container || this.tiles.needs(view) || moved && this.tiles.overBudget) void (container ? this.loadBoard() : this.loadBoard(this.viewport, true)).catch(error => {
 			if (!this.isDisposed) this.services.get(INotificationService).error(error);
 		});
 	}
@@ -307,18 +326,22 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 				check();
 				if (this.isDirty || this.model.canUndo || this.model.canRedo) {
 					this.model.expandBoard(saved, after, root => {
-						if (complete && !tiles.overBudget) this.tiles = undefined;
+						if (complete && (tiles.index.ranges || !tiles.overBudget)) this.tiles = undefined;
 						this.saved.value = this.model.checkpoint({ document: after, root });
-					});
+					}, !!tiles.index.ranges);
 				} else {
 					this.model.replace(after, () => {
-						if (complete && !tiles.overBudget) this.tiles = undefined;
+						if (complete && (tiles.index.ranges || !tiles.overBudget)) this.tiles = undefined;
 						this.saved.value = this.model.checkpoint();
 					}, 'hydrate');
 				}
 			}, undefined, {
 				saved, camera: camera ? undefined : this.viewport,
-				pins: () => { check(); return this.model.boardPins(saved.document, this.selected); },
+				pins: () => {
+					check();
+					if (tiles.index.ranges) return this.isDirty || this.model.canUndo || this.model.canRedo ? undefined : this.selected ?? new Set<string>();
+					return this.model.boardPins(saved.document, this.selected);
+				},
 			});
 		});
 	}
@@ -458,7 +481,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		if (value.slots !== undefined || this.tiles) {
 			const file = this.file, version = this.model.version;
 			const slots = value.slots;
-			if (!file || file.revision !== value.baseRevision || !this.directory?.tiles || slots !== undefined && !Array.isArray(slots)) throw versionConflict();
+			if (!file || file.revision !== value.baseRevision || !(this.directory?.tiles || this.directory?.ranges) || slots !== undefined && !Array.isArray(slots)) throw versionConflict();
 			return this.pageReads.schedule(async () => {
 				const read = await this.files.readFile(file.resource.joinPathSegment('manifest.json'));
 				if (read.revision !== file.revision) throw versionConflict();
@@ -886,7 +909,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			}
 			if (this.tiles && !isCopy && !pinned) {
 				const candidate = this.model.nativeSnapshot();
-				if (canPatchTiles(candidate, { index: this.tiles.index, root: this.saved.value?.root })) owned = candidate.root;
+				if (canPatchTiles(candidate, { index: this.tiles.index, root: this.saved.value?.root, slots: this.tiles.slots })) owned = candidate.root;
 				else candidate.root.free();
 			}
 			if (this.nativePage || this.tiles && !owned) {
@@ -930,7 +953,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			if (this.isDisposed) { return false; }
 			this.directory = result.index;
 			if (this.tiles) {
-				const sameFile = !isCopy && result.index.tiles && result.index.blocks.length === this.tiles.index.blocks.length;
+				const sameFile = !isCopy && (result.index.tiles || result.index.ranges) && result.index.blocks.length === this.tiles.index.blocks.length;
 				this.tiles = sameFile ? this.tiles.committed(result.index, result.revision) : undefined;
 			}
 			this.saved.value = isCopy ? this.model.checkpoint() : this.model.checkpoint({ document: snapshot, root });

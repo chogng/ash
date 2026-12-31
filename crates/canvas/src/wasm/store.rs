@@ -288,6 +288,22 @@ impl CanvasCheckpoint {
         Ok(self.0.tile_bounds(start, end)?.to_vec())
     }
 
+    pub fn independent(&self, start: usize, end: usize) -> bool {
+        self.0.independent(start, end)
+    }
+
+    pub fn ranges(&self) -> Result<Vec<f64>, JsError> {
+        Ok(self.0.ranges()?)
+    }
+
+    pub fn extend(&self, bytes: &[u8], plan: &[u32]) -> Result<CanvasArchive, JsError> {
+        Ok(CanvasArchive(store::Archive::sparse(
+            bytes,
+            plan,
+            Some(&self.0),
+        )?))
+    }
+
     pub fn unchanged(&self, previous: &CanvasCheckpoint, start: usize, end: usize) -> bool {
         self.0.unchanged(&previous.0, start, end)
     }
@@ -301,6 +317,14 @@ impl CanvasArchive {
     #[wasm_bindgen(constructor)]
     pub fn new(bytes: &[u8], partial: bool) -> Result<Self, JsError> {
         Ok(Self(store::Archive::read(bytes, partial)?))
+    }
+
+    pub fn visible(ranges: &[f64], x: f64, y: f64, right: f64, bottom: f64) -> Vec<u32> {
+        store::Archive::visible(ranges, x, y, right, bottom)
+    }
+
+    pub fn sparse(bytes: &[u8], plan: &[u32]) -> Result<Self, JsError> {
+        Ok(Self(store::Archive::sparse(bytes, plan, None)?))
     }
 
     pub fn leaves(bytes: &[u8], saved: &CanvasCheckpoint) -> Result<Self, JsError> {

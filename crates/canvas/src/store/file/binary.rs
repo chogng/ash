@@ -1,5 +1,7 @@
 //! ASH4 stores a typed, ordered table. Each independently addressed block
 //! restarts its key dictionary and owns its contiguous little-endian controls.
+mod ranges;
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -26,6 +28,9 @@ const LIMIT: usize = 256 * 1024 * 1024;
 struct Writer {
     bytes: Vec<u8>,
     keys: HashMap<String, u32>,
+    // Adjacent rows usually have the same ordered keys. Keep the last
+    // top-level layout separate from dictionaries in nested records.
+    layout: Vec<(String, u32)>,
 }
 
 impl Writer {
@@ -87,13 +92,31 @@ impl Writer {
     ) -> Result<(), Error> {
         self.bytes.push(8);
         self.count(o.len())?;
-        for (key, v) in o {
-            if let Some(index) = self.keys.get(key) {
+        for (slot, (key, v)) in o.iter().enumerate() {
+            if depth == 0
+                && let Some((name, index)) = self.layout.get(slot)
+                && name == key
+            {
                 self.bytes.extend(index.to_le_bytes());
             } else {
-                self.bytes.extend(0u32.to_le_bytes());
-                self.text(key)?;
-                self.keys.insert(key.clone(), self.keys.len() as u32 + 1);
+                let index = if let Some(index) = self.keys.get(key) {
+                    self.bytes.extend(index.to_le_bytes());
+                    *index
+                } else {
+                    self.bytes.extend(0u32.to_le_bytes());
+                    self.text(key)?;
+                    let index = self.keys.len() as u32 + 1;
+                    self.keys.insert(key.clone(), index);
+                    index
+                };
+                if depth == 0 {
+                    if let Some(field) = self.layout.get_mut(slot) {
+                        field.0.clone_from(key);
+                        field.1 = index;
+                    } else {
+                        self.layout.push((key.clone(), index));
+                    }
+                }
             }
             if key == "subpaths"
                 && let Some(path) = path
@@ -123,7 +146,7 @@ struct Strings {
 enum Row {
     Record(Value),
     Path(Box<PathHeader>),
-    Primitive(Arc<Layer>),
+    Ready(Arc<Layer>),
 }
 
 impl Row {
@@ -131,7 +154,7 @@ impl Row {
         match self {
             Self::Record(row) => row["id"].as_str().ok_or_else(invalid),
             Self::Path(header) => Ok(&header.id),
-            Self::Primitive(layer) => Ok(layer.id()),
+            Self::Ready(layer) => Ok(layer.id()),
         }
     }
 }
@@ -337,7 +360,7 @@ impl<'a> Reader<'a, '_> {
             }
             self.fields[start] = tag << 28;
             self.fields.truncate(start + 8);
-            return Some(Row::Primitive(Arc::new(Layer::Primitive {
+            return Some(Row::Ready(Arc::new(Layer::Primitive {
                 id: id.to_owned(),
                 kind,
                 fill: fill.to_owned(),
@@ -574,6 +597,7 @@ impl Checkpoint {
         let root = &self.0;
         let layers = root.layers.get(start..end).ok_or_else(invalid)?;
         let mut writer = Writer::default();
+        writer.bytes.reserve(layers.len().min(4096) * 192);
         writer.bytes.extend(MAGIC);
         writer.count(0)?;
         writer.count(0)?;
@@ -677,14 +701,34 @@ impl Checkpoint {
         let mut top = f64::INFINITY;
         let mut right = f64::NEG_INFINITY;
         let mut bottom = f64::NEG_INFINITY;
-        for (index, layer) in layers.iter().enumerate() {
-            let mut frame = layer.frame()?;
-            if let Some(parent) = root.index.parents[start + index] {
-                if parent != 0 || root.layers[parent].kind() != "frame" {
-                    return Err(invalid());
-                }
-                frame = frame.placed(root.layers[parent].frame()?, 1.);
+        let parent = root.index.parents[start];
+        let mut ancestors = Vec::new();
+        let mut next = parent;
+        while let Some(slot) = next {
+            ancestors.push(slot);
+            next = root.index.parents[slot];
+        }
+        let mut world = None;
+        let mut scale = 1.;
+        for slot in ancestors.into_iter().rev() {
+            let owner = &root.layers[slot];
+            let local = owner.frame()?;
+            let placed = world.map_or(local, |p| local.placed(p, scale));
+            if owner.kind() == "group" {
+                let width = owner
+                    .record()
+                    .and_then(|v| v["contentWidth"].as_f64())
+                    .ok_or_else(invalid)?;
+                scale = placed.values()[2] / width;
             }
+            world = Some(placed);
+        }
+        for (index, layer) in layers.iter().enumerate() {
+            if root.index.parents[start + index] != parent {
+                return Err(invalid());
+            }
+            let local = layer.frame()?;
+            let frame = world.map_or(local, |p| local.placed(p, scale));
             let [x, y, w, h, angle] = frame.values();
             let (radius, pad) = match layer.as_ref() {
                 Layer::Path(path) => (
@@ -712,6 +756,7 @@ impl Checkpoint {
                 }
                 _ => ([0.5; 2], 0.),
             };
+            let pad = pad * scale.max(1.);
             let (sin, cos) = (angle * std::f64::consts::PI / 180.).sin_cos();
             let dx = cos.abs() * w * radius[0] + sin.abs() * h * radius[1] + pad + 1.;
             let dy = sin.abs() * w * radius[0] + cos.abs() * h * radius[1] + pad + 1.;
@@ -760,16 +805,22 @@ pub struct Archive {
 
 impl Archive {
     pub fn read(input: &[u8], partial: bool) -> Result<Self, Error> {
-        Self::decode(input, partial, None)
+        Self::decode(input, partial, None, &[], None)
     }
 
     /// Additional ranges share the validated header of the exact saved
     /// revision. Never parse or transfer the full sibling ID array again.
     pub fn leaves(input: &[u8], saved: &Checkpoint) -> Result<Self, Error> {
-        Self::decode(input, true, Some(&saved.0))
+        Self::decode(input, true, Some(&saved.0), &[], None)
     }
 
-    fn decode(mut input: &[u8], partial: bool, saved: Option<&Root>) -> Result<Self, Error> {
+    fn decode(
+        mut input: &[u8],
+        partial: bool,
+        saved: Option<&Root>,
+        mut plan: &[u32],
+        prior: Option<&Checkpoint>,
+    ) -> Result<Self, Error> {
         if input.is_empty() || input.len() > LIMIT {
             return Err(invalid());
         }
@@ -785,7 +836,35 @@ impl Archive {
         let mut controls = Vec::new();
         let mut projection = vec![0];
         let length = input.len();
-        while !input.is_empty() {
+        let sparse = !plan.is_empty();
+        let mut mask = Vec::new();
+        while !input.is_empty() || !plan.is_empty() {
+            let mut expected = 0;
+            if sparse {
+                let [count, source] = *plan.first_chunk::<2>().ok_or_else(invalid)?;
+                plan = &plan[2..];
+                expected = count as usize;
+                if expected == 0 || expected > 32768 - mask.len() {
+                    return Err(invalid());
+                }
+                mask.resize(mask.len() + expected, source != 0);
+                if source == 0 {
+                    continue;
+                }
+                if source > 1 {
+                    let start = (source - 2) as usize;
+                    let retained = prior
+                        .and_then(|root| root.0.layers.get(start..)?.get(..expected))
+                        .ok_or_else(invalid)?;
+                    for layer in retained {
+                        if matches!(layer.kind(), "frame" | "group") {
+                            return Err(invalid());
+                        }
+                        rows.push(Row::Ready(Arc::clone(layer)));
+                    }
+                    continue;
+                }
+            }
             let start = length - input.len();
             let mut prefix = Reader {
                 bytes: input,
@@ -800,6 +879,9 @@ impl Archive {
             let size = prefix.count()?;
             let offset = prefix.count()?;
             let count = prefix.count()?;
+            if sparse && count != expected {
+                return Err(invalid());
+            }
             let chunk = input.split_off(..size).ok_or_else(invalid)?;
             let metadata = chunk.get(16..offset).ok_or_else(invalid)?;
             projection.extend([
@@ -856,12 +938,29 @@ impl Archive {
             .ok_or_else(invalid)?
             .to_owned();
         validate_id(&artifact)?;
-        validate_id(header["documentId"].as_str().ok_or_else(invalid)?)?;
+        let document = header["documentId"].as_str().ok_or_else(invalid)?;
+        validate_id(document)?;
+        if prior.is_some_and(|p| p.0.id() != document || p.0.artifact() != artifact) {
+            return Err(invalid());
+        }
         let composition = header
             .get_mut("artifacts")
             .and_then(|a| a.get_mut(&artifact))
             .filter(|c| c.is_object() && c.get("objects").is_none())
             .ok_or_else(invalid)?;
+        if sparse {
+            let mut present = mask.iter();
+            let mut items = rows.iter_mut();
+            ranges::prune(
+                composition["roots"].as_array_mut().ok_or_else(invalid)?,
+                &mut items,
+                &mut present,
+                0,
+            )?;
+            if present.len() != 0 || items.len() != 0 {
+                return Err(invalid());
+            }
+        }
         if partial {
             let frame = matches!(rows.first(), Some(Row::Record(row)) if row["kind"] == "frame");
             let ids = rows
@@ -887,7 +986,7 @@ impl Archive {
             index.register(row.id()?, None)?;
             let shape = match row {
                 Row::Path(header) => Arc::new(Layer::Path(PackedPath::indexed(header, &mut data)?)),
-                Row::Primitive(layer) => layer,
+                Row::Ready(layer) => layer,
                 Row::Record(row) => {
                     validate_shape(&row, assets)?;
                     if row["kind"] == "path" && row["nodes"].is_number() {
@@ -979,12 +1078,7 @@ impl Root {
         };
         let mut original = 0;
         let mut kept = 0;
-        let mut siblings = Vec::new();
-        let owner = disk
-            .layers
-            .first()
-            .filter(|l| l.kind() == "frame")
-            .map(|l| l.id());
+        let mut children: HashMap<Option<usize>, Vec<Value>> = HashMap::new();
         let mut branch = Vec::new();
         for &key in order {
             let (source, slot) = if key & (1 << 31) == 0 {
@@ -997,12 +1091,8 @@ impl Root {
             };
             let item = source.layers.get(slot).ok_or_else(invalid)?;
             let parent = source.index.parents[slot].map(|i| source.layers[i].id());
-            if key & (1 << 31) != 0 && (parent != owner || matches!(item.kind(), "group" | "frame"))
-            {
+            if key & (1 << 31) != 0 && matches!(item.kind(), "group" | "frame") {
                 return Err(invalid());
-            }
-            if parent == owner {
-                siblings.push(Value::from(item.id()));
             }
             let parent_slot = parent
                 .map(|p| index.slots.get(p).copied().ok_or_else(invalid))
@@ -1013,6 +1103,10 @@ impl Root {
             if matches!(item.kind(), "group" | "frame") {
                 branch.push(layers.len());
             }
+            children
+                .entry(parent_slot)
+                .or_default()
+                .push(Value::from(item.id()));
             index.register(item.id(), parent_slot)?;
             layers.push(Arc::clone(item));
         }
@@ -1021,17 +1115,22 @@ impl Root {
             return Ok(self.clone());
         }
         let mut header = Arc::clone(&self.header);
-        if let Some(owner) = owner {
-            let slot = *index.slots.get(owner).ok_or_else(invalid)?;
-            let mut frame = layers[slot].materialize();
-            if frame["kind"] != "frame" {
-                return Err(invalid());
+        // An incoming run belongs to its disk parent, even when an edit
+        // moved that parent. Rebuild only child lists that actually changed.
+        for (slot, item) in layers.iter_mut().enumerate() {
+            if !matches!(item.kind(), "frame" | "group") {
+                continue;
             }
-            frame["children"] = Value::Array(siblings);
-            layers[slot] = layer(None, frame);
-        } else {
-            Arc::make_mut(&mut header)["artifacts"][self.artifact()]["roots"] =
-                Value::Array(siblings);
+            let ids = Value::Array(children.remove(&Some(slot)).unwrap_or_default());
+            if item.record().ok_or_else(invalid)?["children"] != ids {
+                let mut value = item.materialize();
+                value["children"] = ids;
+                *item = layer(None, value);
+            }
+        }
+        let roots = Value::Array(children.remove(&None).unwrap_or_default());
+        if header["artifacts"][self.artifact()]["roots"] != roots {
+            Arc::make_mut(&mut header)["artifacts"][self.artifact()]["roots"] = roots;
         }
         // Keep the expanded baseline's identities for the next sparse save.
         // A structural edit must never qualify for range replacement.

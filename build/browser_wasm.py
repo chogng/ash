@@ -136,9 +136,8 @@ def prepare(module: BrowserModule, root: Path = ROOT) -> Path:
         subprocess.run(
             ["rustup", "target", "add", "wasm32-unknown-unknown"], cwd=root, check=True
         )
-        # Keep size optimization for the canvas codec but limit inlining in
-        # the final LTO unit. Optimizing every dependency for minimum size
-        # slows the ordered field lookups on package open.
+        # Keep the LTO inlining budget explicit for the size-optimized
+        # canvas profile. The ASH4 readers share many small scalar helpers.
         rustc_args = []
         if module == CANVAS:
             rustc_args = [

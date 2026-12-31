@@ -338,14 +338,13 @@ export class CanvasModel extends Disposable {
 
 	/** Newly visible leaves are inserted before their next loaded sibling in
 	 * each history root. Keep moves, deletions and user-created layers intact. */
-	public expandBoard(saved: NativeSnapshot, after: CanvasDocument, ready: (root: NativeSnapshot['root']) => void): void {
+	public expandBoard(saved: NativeSnapshot, after: CanvasDocument, ready: (root: NativeSnapshot['root']) => void, nested = false): void {
 		const base = this.version;
 		const before = saved.document;
 		const original = NativeBoard.get(before.shapes), target = NativeBoard.get(after.shapes);
 		const frame = original ? original.frame : before.shapes.length === 1 && before.shapes[0].kind === 'frame' ? before.shapes[0] : undefined;
-		const previous = new Set((original?.leaves ?? frame?.children ?? before.shapes).map(shape => shape.id));
-		const merge = (current: readonly CanvasShape[]) => {
-			const all = frame && after.shapes[0].kind === 'frame' ? after.shapes[0].children : after.shapes;
+		const previous = new Set((nested ? flattenCanvasShapes(before.shapes) : original?.leaves ?? frame?.children ?? before.shapes).map(shape => shape.id));
+		const merge = (current: readonly CanvasShape[], all: readonly CanvasShape[]) => {
 			const present = new Set(current.map(s => s.id));
 			const additions = new Map<string | undefined, CanvasShape[]>();
 			let pending: CanvasShape[] = [];
@@ -357,6 +356,14 @@ export class CanvasModel extends Disposable {
 			return [...kept.flatMap(shape => [...additions.get(shape.id) ?? [], shape]), ...pending];
 		};
 		const disk = target?.byId ?? canvasSlotIndex(flattenCanvasShapes(after.shapes));
+		const parents = new Map<string, readonly CanvasShape[]>();
+		if (nested) {
+			for (const item of flattenCanvasShapes(after.shapes)) {
+				if ((item.kind === 'frame' || item.kind === 'group') && item.children.some(child => !previous.has(child.id))) {
+					parents.set(item.id, item.children);
+				}
+			}
+		}
 		const plan: number[] = [], views: CanvasDocument[] = [];
 		for (let i = 0; ; i++) {
 			const doc: CanvasDocument | undefined = this.store.projection(i);
@@ -368,8 +375,13 @@ export class CanvasModel extends Disposable {
 				views.push(board.rebase(target, original).document(doc));
 				continue;
 			}
-			const shapes = frame ? doc.shapes.map(shape => shape.id === frame.id && shape.kind === 'frame'
-				? { ...shape, children: merge(shape.children) } : shape) : merge(doc.shapes);
+			const all = frame && after.shapes[0].kind === 'frame' ? after.shapes[0].children : after.shapes;
+			const shapes = nested ? mapCanvasShapes(doc.shapes, shape => {
+				const incoming = parents.get(shape.id);
+				return incoming && (shape.kind === 'group' || shape.kind === 'frame')
+					? { ...shape, children: merge(shape.children, incoming) } : shape;
+			}) : frame ? doc.shapes.map(shape => shape.id === frame.id && shape.kind === 'frame'
+				? { ...shape, children: merge(shape.children, all) } : shape) : merge(doc.shapes, all);
 			const next = documentFromShapes(shapes, doc, doc.assets);
 			const old = canvasSlotIndex(flattenCanvasShapes(doc.shapes));
 			const flat = flattenCanvasShapes(next.shapes);

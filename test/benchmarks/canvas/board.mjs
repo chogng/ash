@@ -269,6 +269,44 @@ export function showMixed(legacy) {
 	active = { dispose: () => svg.remove() };
 }
 
+// Compare two different rotated documents in succession. The second one
+// may recycle a detached backing store but must not inherit its pixels.
+export async function showNested(separate, shift) {
+	active?.dispose();
+	const original = parseCanvasDocument(text);
+	const [frame] = original.shapes;
+	const groups = [0, 1].map(i => ({
+		id: frame.children[490 + i].id, kind: 'group', x: i * 420 + shift, y: 50 + 20 * i,
+		width: 480, height: 360, contentWidth: 960, contentHeight: 720,
+		rotation: i ? 12 : -15, fill: '#ffffff',
+		children: frame.children.slice(i * 80, i * 80 + 80).map(child => ({ ...child, y: child.y - i * 1440 })),
+	}));
+	const doc = parseCanvasDocument(serializeCanvasDocument({
+		...original, shapes: [
+			{ ...frame, x: 100, y: 60, width: 1050, height: 540, rotation: 7, children: groups },
+		]
+	}));
+	const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+	svg.setAttribute('width', String(width));
+	svg.setAttribute('height', String(height));
+	// Use the unbatched canvas renderer as the pixel reference so both
+	// sides rasterize the same strokes with the same antialiasing.
+	using model = new CanvasModel();
+	model.replace(doc);
+	if (!separate) {
+		const snapshot = model.nativeSnapshot();
+		using root = snapshot.root;
+		const { index, blocks } = await codec.encodeNativePackage(snapshot, 'Nested');
+		model.replace((await codec.decodeCanvasPackage(index, async hash => blocks.get(hash))).document);
+	}
+	using scene = new WasmCanvasScene();
+	scene.update(model.value.shapes, model.version);
+	new Board(svg, scene).render(model.value.shapes, new Map(), { x: 0, y: 0, width, height }, 1);
+	if (!svg.querySelector('canvas')) throw new Error('Missing nested layer');
+	document.body.append(svg);
+	active = { dispose: () => svg.remove() };
+}
+
 // The page has its own origin and a single fixture. Verify the durable hit,
 // revision mismatch and corrupt-data fallback outside the measured samples.
 export async function verifyDocumentCache() {
@@ -674,7 +712,7 @@ export async function comparePackages(rounds) {
 
 // Use the same ASH4 package, camera and document operations on both builds.
 // A connector with an arrow exercises the mixed host/Rust hit-region path.
-export async function compareComplex(rounds, bindings = false) {
+export async function compareComplex(rounds, bindings = false, ranges = false) {
 	const doc = { ...parseCanvasDocument(text) };
 	const [frame] = doc.shapes;
 	const id = n => '22334455-1234-4888-9555-' + String(n).padStart(12, '0');
@@ -716,12 +754,76 @@ export async function compareComplex(rounds, bindings = false) {
 		const writer = new CanvasModel();
 		writer.replace(parseCanvasDocument(serializeCanvasDocument({ ...doc, shapes: [{ ...frame, children: linked ? [stack, link] : [stack] }] })));
 		const snapshot = writer.nativeSnapshot();
-		const { index, blocks } = await codec.encodeNativePackage(snapshot, 'Complex');
+		const { index, blocks, manifest } = await codec.encodeNativePackage(snapshot, 'Complex');
 		const expected = writer.serialized;
 		snapshot.root.free();
 		writer.dispose();
 		const samples = [];
-		for (let i = -2; i < rounds; i++) {
+		let cold;
+		if (ranges) {
+			const file = { resource: URI.file('/board/manifest.json'), content: manifest, revision: 'saved' };
+			const view = { x: (frame.width - width) / 2, y: (frame.height - height) / 2, width, height };
+			for (let i = -2; i < rounds; i++) {
+				const reads = new Set();
+				let bytes = 0;
+				const files = {
+					async readFileBytes(resource) {
+						const hash = resource.path.split('/').at(-1);
+						if (reads.has(hash)) throw new Error('Repeated block read');
+						reads.add(hash);
+						const data = blocks.get(hash);
+						bytes += data.length;
+						return { bytes: data };
+					},
+				};
+				const cache = new Cache(false);
+				const model = new CanvasModel();
+				const scene = new WasmCanvasScene();
+				const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+				document.body.append(svg);
+				try {
+					const start = performance.now();
+					const { document: parsed, tiles } = await storage.readCanvasPackage(files, cache, file, new AbortController().signal, view);
+					model.replace(parsed);
+					scene.update(model.value.shapes, model.version);
+					const board = new Board(svg, scene);
+					const ready = performance.now();
+					board.render(model.value.shapes, new Map(), view, 1);
+					if (!svg.getBBox().width || !svg.querySelector('canvas')) throw new Error('Missing visible ink');
+					const shown = performance.now();
+					if (i === -2 && !linked) cold = { coldDraw: +(shown - ready).toFixed(3), coldOpen: +(shown - start).toFixed(3) };
+					const first = bytes, count = reads.size;
+					const target = model.getShapeEntry(groups[2].children[55].id);
+					const point = { x: target.world.x + target.world.width / 2, y: target.world.y + target.world.height / 2 };
+					if (!scene.hit(point, true, false)) throw new Error('Missing nested target');
+					const expand = async camera => {
+						if (!tiles?.needs(camera)) return;
+						const saved = model.nativeSnapshot();
+						try {
+							await tiles.expand(camera, next => model.replace(next, undefined, 'hydrate'), undefined, { saved, pins: () => new Set() });
+							scene.update(model.value.shapes, model.version);
+						} finally { saved.root.free(); }
+					};
+					// The fixture frame turns its vertical stack through 90 degrees.
+					const far = { ...view, x: view.x + 3450 };
+					const before = performance.now();
+					await expand(far);
+					board.render(model.value.shapes, new Map(), far, 1);
+					if (!svg.getBBox().width || !svg.querySelector('canvas')) throw new Error('Missing panned ink');
+					const pan = performance.now() - before, extra = bytes - first;
+					await expand(view);
+					if (bytes !== first + extra) throw new Error('Lost resident viewport');
+					await expand(undefined);
+					if (model.serialized !== expected || reads.size !== blocks.size) throw new Error('Incorrect hydration');
+					if (i >= 0) samples.push({ draw: shown - ready, open: shown - start, first, count, pan, extra, total: bytes });
+				} finally {
+					svg.remove();
+					scene.dispose();
+					model.dispose();
+					cache.dispose();
+				}
+			}
+		} else for (let i = -2; i < rounds; i++) {
 			const start = performance.now();
 			const { document: parsed } = await codec.decodeCanvasPackage(index, async hash => blocks.get(hash));
 			const decoded = performance.now();
@@ -766,7 +868,7 @@ export async function compareComplex(rounds, bindings = false) {
 			model.dispose();
 		}
 		rows.push({
-			linked, ...Object.fromEntries(Object.keys(samples[0]).map(key =>
+			linked, ...(ranges && { bindings }), ...cold, ...Object.fromEntries(Object.keys(samples[0]).map(key =>
 				[key, +samples.map(s => s[key]).sort((a, b) => a - b)[Math.floor(rounds / 2)].toFixed(3)]))
 		});
 	}

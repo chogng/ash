@@ -754,7 +754,7 @@ strip = false
 [profile.canvas-wasm]
 # Optimize the complete browser module for size, including generated serializers.
 inherits = "release"
-opt-level = "s"
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
 
