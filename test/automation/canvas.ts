@@ -9,8 +9,8 @@ initSync({ module: readFileSync(new URL('../../.build/canvas/web/ash_canvas_bg.w
 
 /** Check the committed bytes independently of the editor and its caches. */
 export async function readSavedCanvas(manifest: string, web?: { page: Page; folder: string; }) {
-	const { canvasDirectory, decodeCanvasPackage } = await import('../../src/ash/sessions/contrib/canvasEditor/common/model/canvasPackage.js');
-	const { parseCanvasDocument } = await import('../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.js');
+	const { canvasDirectory, decodeCanvasPackage } = await import('../../src/ash/sessions/contrib/canvas/common/model/canvasPackage.js');
+	const { parseCanvasDocument } = await import('../../src/ash/sessions/contrib/canvas/common/model/canvasDocument.js');
 	const read = async (path: string) => {
 		if (!web) return readFile(path);
 		const data = await web.page.evaluate(async ({ path, folder }) => {
@@ -31,8 +31,8 @@ export async function readSavedCanvas(manifest: string, web?: { page: Page; fold
 
 export async function readCanvasSource(bytes: Uint8Array) {
 	const { openArtifactArchive } = await import('../../src/ash/sessions/contrib/artifact/browser/artifactArchive.js');
-	const { decodeCanvasSource } = await import('../../src/ash/sessions/contrib/canvasEditor/browser/canvasSource.js');
-	const { canvasKinds } = await import('../../src/ash/sessions/contrib/canvasEditor/common/canvasKinds.js');
+	const { decodeCanvasSource } = await import('../../src/ash/sessions/contrib/canvas/browser/canvasSource.js');
+	const { canvasKinds } = await import('../../src/ash/sessions/contrib/canvas/common/canvasKinds.js');
 	const archive = await openArtifactArchive(bytes, new AbortController().signal);
 	const kind = canvasKinds.find(item => item === archive.kind);
 	if (!kind) throw new TypeError('Unexpected canvas kind');

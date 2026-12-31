@@ -7,6 +7,18 @@ import { expectFloatingToolbarLayout } from '../../../../../../../test/automatio
 import { QuickAccess } from '../../../../../../../test/automation/quickaccess.js';
 import { Color } from '../../../../../base/common/color.js';
 
+// Count visible ink against a blank white slide, independent of display scaling.
+function slideInk(item: Locator) {
+	return item.locator('canvas').evaluate((canvas: HTMLCanvasElement) => {
+		const data = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height).data;
+		let count = 0;
+		for (let i = 0; i < data.length; i += 4) {
+			if (data[i + 3] && Math.min(data[i], data[i + 1], data[i + 2]) < 250) count++;
+		}
+		return count;
+	});
+}
+
 suite('Slides view', () => {
 	const browserTests = useBrowserTests();
 	checkSessionsErrors(browserTests);
@@ -1520,10 +1532,11 @@ suite('Slides view', () => {
 		await viewport.click();
 		await expect(items).toHaveCount(0);
 		const drawingSlideId = (await slide.getAttribute('data-shape-id'))!;
-		// The editor batches paths into a canvas. Thumbnails and presentation render individual SVG paths.
+		// The page, strip and presentation must follow the same slide after navigation.
 		const expectDrawingSlide = async () => {
 			await expect(slide).toHaveAttribute('data-shape-id', drawingSlideId);
-			await expect(slide.locator('canvas')).toBeVisible();
+			await expect(viewport.locator('.ash-canvas-surface')).toBeVisible();
+			await expect.poll(() => slideInk(viewport.locator('.ash-canvas-world'))).toBeGreaterThan(0);
 		};
 		await expectDrawingSlide();
 		await add.click();
@@ -1531,8 +1544,10 @@ suite('Slides view', () => {
 		await expect(items).toHaveCount(0);
 		await handle.press('Enter');
 		await expect(items).toHaveCount(2);
-		await expect(items.first().locator('path[data-shape-id]')).toHaveCount(1);
-		const drawingId = (await items.first().locator('path[data-shape-id]').getAttribute('data-shape-id'))!;
+		const drawingInk = await slideInk(items.first());
+		expect(drawingInk).toBeGreaterThan(0);
+		const tableInk = await slideInk(items.nth(1));
+		expect(tableInk).toBeGreaterThan(0);
 		await expect(items.nth(1)).toHaveAttribute('aria-current', 'page');
 		await page.keyboard.press('Escape');
 		await expect(rail).toBeHidden();
@@ -1541,14 +1556,14 @@ suite('Slides view', () => {
 		await canvas.press('Delete');
 		await expect(slide.locator('svg[data-shape-id]')).toHaveCount(0);
 		await handle.press('Enter');
-		await expect(items.first().locator('path[data-shape-id]')).toHaveCount(1);
-		await expect(items.nth(1).locator('svg[data-shape-id] svg[data-shape-id]')).toHaveCount(0);
+		expect(await slideInk(items.first())).toBe(drawingInk);
+		await expect.poll(() => slideInk(items.nth(1))).toBe(0);
 		await page.keyboard.press('Escape');
 		await expect(rail).toBeHidden();
 		await canvas.press('ControlOrMeta+z');
 		await handle.hover();
 		await expect(rail).toBeVisible();
-		await expect(items.nth(1).locator('svg[data-shape-id] svg[data-shape-id]')).toHaveCount(10);
+		await expect.poll(() => slideInk(items.nth(1))).toBe(tableInk);
 		await items.first().click();
 		await expect(rail).toBeHidden();
 		await expectDrawingSlide();
@@ -1565,7 +1580,7 @@ suite('Slides view', () => {
 		await page.getByRole('menuitem', { name: 'Move slide earlier' }).click();
 		await handle.press('Enter');
 		await expect(items.first()).toHaveAttribute('aria-current', 'page');
-		await expect(items.first().locator('svg[data-shape-id] svg[data-shape-id]')).toHaveCount(10);
+		await expect.poll(() => slideInk(items.first())).toBe(tableInk);
 		await page.keyboard.press('Escape');
 		await expect(rail).toBeHidden();
 		await expect(slide.locator('svg[data-shape-id]')).toHaveCount(10);
@@ -1573,7 +1588,8 @@ suite('Slides view', () => {
 		const preview = page.getByRole('region', { name: 'Presentation preview' });
 		await expect(header).toBeHidden();
 		await preview.press('ArrowRight');
-		await expect(preview.locator('path[data-shape-id]')).toHaveAttribute('data-shape-id', drawingId);
+		await expect(preview.locator('.ash-artifacts-preview-scene > foreignObject')).toHaveAttribute('data-shape-id', drawingSlideId);
+		expect(await slideInk(preview)).toBeGreaterThan(0);
 		await preview.press('Escape');
 		await expect(header).toBeVisible();
 		await expect(canvas.locator('.ash-index-rail-marks > span').nth(1)).toHaveClass('active');
@@ -1668,21 +1684,21 @@ suite('Slides view', () => {
 		await expect(grid).toBeHidden();
 		await expect(canvas).toBeFocused();
 		const viewport = canvas.locator('.ash-canvas-viewport');
-		// Adjacent paths share a Path2D layer on the stage. The thumbnail
-		// retains one SVG path per shape across insertions and undo.
-		const layer = viewport.locator('.ash-sessions-design-shapes foreignObject canvas');
-		const paths = canvas.locator('.ash-slide-thumbnail').first().locator('path[data-shape-id]');
+		const layer = viewport.locator('.ash-canvas-surface');
+		const thumbnail = canvas.locator('.ash-slide-thumbnail').first();
 		await expect(layer).toBeVisible();
-		await expect(paths).toHaveCount(1);
+		await expect.poll(() => slideInk(thumbnail)).toBeGreaterThan(0);
+		const ink = await slideInk(thumbnail);
 		await expect(button('Rounded rectangle')).toHaveAttribute('aria-pressed', 'false');
 		await button('Rounded rectangle').click();
-		await expect(paths).toHaveCount(2);
+		await expect.poll(() => slideInk(thumbnail)).toBeGreaterThan(ink);
 		await expect(button('Rounded rectangle')).toHaveAttribute('aria-pressed', 'false');
 		await page.keyboard.press('ControlOrMeta+z');
-		await expect(paths).toHaveCount(1);
+		await expect.poll(() => slideInk(thumbnail)).toBe(ink);
 		await page.keyboard.press('ControlOrMeta+z');
-		await expect(paths).toHaveCount(0);
-		await expect(layer).toHaveCount(0);
+		await expect.poll(() => slideInk(thumbnail)).toBe(0);
+		await expect(layer).toBeVisible();
+		await expect.poll(() => slideInk(viewport.locator('.ash-canvas-world'))).toBe(0);
 		await page.keyboard.press('Shift+l');
 		await expect(button('Connector')).toHaveAttribute('aria-pressed', 'true');
 		await page.keyboard.press('r');
@@ -1747,7 +1763,7 @@ suite('Slides view', () => {
 		await canvas.screenshot({ path: info.outputPath('slides-shape-outside.png') });
 		await page.getByRole('button', { name: 'Present', exact: true }).click();
 		const preview = page.getByRole('region', { name: 'Presentation preview' });
-		await expect(preview.locator('.ash-artifacts-preview-scene > svg[data-shape-id]')).toHaveCSS('overflow', 'hidden');
+		await expect(preview.locator('.ash-artifacts-preview-scene > foreignObject[data-shape-id]')).toHaveCSS('overflow', 'hidden');
 		await preview.press('Escape');
 		await viewport.dispatchEvent('wheel', { deltaMode: 1, deltaY: -1 });
 		await expect(objects).toHaveCount(0);

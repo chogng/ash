@@ -33,7 +33,7 @@ visible slide or a timed scene.
 | [Data](../../src/ash/sessions/contrib/data/common/dataModel.ts)                      | CSV                            | All original rows of the current source. A shared dashboard shows filtered results.                             |
 | [Slides](../../src/ash/sessions/contrib/slides/browser/slidesImportExport.ts)        | PPTX, PDF, PNG, Ash source     | PPTX and PDF use the deck. PNG uses the current slide in the editor or the cover from a card.                   |
 | [Whiteboard](../../src/ash/sessions/contrib/whiteboard/browser/whiteboardActions.ts) | PNG, SVG, Ash source           | Board artwork. PNG uses a still image for video.                                                                |
-| [Design](../../src/ash/sessions/contrib/design/browser/designExport.ts)              | SVG, HTML, Ash source          | SVG artwork, runnable HTML source with editable JSON, or a site with navigation between visible frames.         |
+| [Design](../../src/ash/sessions/contrib/design/browser/designExport.ts)              | SVG, PNG, HTML, Ash source     | Vector or raster artwork, runnable HTML source with editable JSON, or a site linking visible frames.            |
 | [Motion](../../src/ash/sessions/contrib/motion/browser/motionExport.ts)              | MP4, GIF, PNG, SVG, Ash source | Film or scene, cover or current frame, and the canvas SVG. Source audio is available for supported MP4 exports. |
 
 ## Artifact commands
@@ -119,6 +119,28 @@ the card only on success. A failed import removes the incomplete work.
 The file excludes undo stacks, saved revisions and unrelated profile data.
 Only the current archive format is accepted. Directories and loose JSON
 files cannot be imported as Ash source.
+
+### Static canvas exports
+
+Design and Whiteboard PNG files include the board artwork, the page background
+and a margin of 16 design units. Slides exports the current slide or cover
+without a margin. PDF uses one image per visible slide at its original page
+size. PowerPoint uses transparent images only for artwork it cannot represent
+with editable layers.
+
+Each workspace chooses the format and the pages to include. The
+[image exporters](../../src/ash/sessions/contrib/canvas/browser/export/canvasImageFormats.ts)
+accept a document snapshot and its media. On desktop and web, the
+[bitmap exporter](../../src/ash/sessions/contrib/canvas/browser/export/canvasBitmapExport.ts)
+calls the [Rust renderer](../../crates/canvas-render/README.md#rendering-a-still)
+through WebAssembly. The browser encodes PNG or JPEG. Video layers use
+their saved posters. [SVG](../../src/ash/sessions/contrib/canvas/browser/export/canvasSvgExport.ts)
+and website exports keep vector geometry, selectable text and supported links.
+
+The [file exporter](../../src/ash/sessions/contrib/canvas/browser/export/canvasExport.ts)
+handles destination selection, progress and writes. A host supplies the snapshot,
+a lifetime signal and a check for stale results. Rendering a snapshot in memory
+requires neither a file dialog nor an open editor.
 
 ### Motion exports
 
@@ -227,7 +249,7 @@ flowchart TD
   implement only ordinary byte writes retain a bounded fallback.
 - Each canvas feature opts into the common codec with
   [registerCanvasSource](../../src/ash/sessions/contrib/canvasEditor/browser/canvasEditorCommands.ts).
-  [Canvas source](../../src/ash/sessions/contrib/canvasEditor/browser/canvasSource.ts)
+  [Canvas source](../../src/ash/sessions/contrib/canvas/browser/canvasSource.ts)
   encodes a complete snapshot and decodes validated parts.
   [CanvasWorkingCopyService](../../src/ash/sessions/contrib/canvasEditor/browser/canvasWorkingCopyService.ts)
   gives an import a new identity, saves it, then publishes its card.

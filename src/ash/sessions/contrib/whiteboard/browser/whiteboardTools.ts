@@ -7,10 +7,10 @@ import { IContextViewService } from '../../../../platform/contextview/browser/co
 import { CustomCanvasTools } from '../../canvasEditor/browser/canvasEditorActions.js';
 import { renderCanvasShapePicker } from '../../canvasEditor/browser/widget/canvasShapePicker.js';
 import type { CanvasRenderContext, ICanvasEditor, CanvasShapeDrag, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import { CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
-import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { canvasPathData } from '../../canvasEditor/common/model/canvasVector.js';
+import { CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
+import type { CanvasBounds } from '../../canvas/common/canvasGeometry.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { canvasPathData } from '../../canvas/common/model/canvasVector.js';
 import { connectionSelection, createConnector, WhiteboardConnections } from './whiteboardConnections.js';
 import { createWhiteboardShape, shapeContours, shapeNames, whiteboardLabel, type WhiteboardShape } from './whiteboardShapes.js';
 import { CanvasVideos } from '../../canvasEditor/browser/canvasVideos.js';

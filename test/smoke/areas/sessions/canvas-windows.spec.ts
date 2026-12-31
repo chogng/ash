@@ -6,8 +6,8 @@ import type { Page } from '@playwright/test';
 import { expect, test } from '../../../automation/test.js';
 import { URI } from '../../../../src/ash/base/common/uri.js';
 import { artifactFilesRoot } from '../../../../src/ash/platform/artifactCatalog/common/artifactFiles.js';
-import { canvasModes, type CanvasKind } from '../../../../src/ash/sessions/contrib/canvasEditor/common/canvasKinds.js';
-import { documentFromShapes, serializeCanvasDocument, type CanvasShape } from '../../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.js';
+import { canvasModes, type CanvasKind } from '../../../../src/ash/sessions/contrib/canvas/common/canvasKinds.js';
+import { documentFromShapes, serializeCanvasDocument, type CanvasShape } from '../../../../src/ash/sessions/contrib/canvas/common/model/canvasDocument.js';
 import { createSlides } from '../../../../src/ash/sessions/test/browser/fixtures/artifactExampleShapes.js';
 
 test.use({ electronWindowMode: process.env.ASH_TEST_VISIBLE_WINDOWS === '1' ? 'inactive' : 'hidden' });

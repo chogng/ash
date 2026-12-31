@@ -1,5 +1,5 @@
-import { scaleObject } from '../../canvasEditor/common/commands/documentCommands.js';
-import { moveCanvasShape, type CanvasSceneAnchor } from '../../canvasEditor/common/model/canvasDocument.js';
+import { scaleObject } from '../../canvas/common/commands/documentCommands.js';
+import { moveCanvasShape, type CanvasSceneAnchor } from '../../canvas/common/model/canvasDocument.js';
 import { motionSizes, type MotionFrame, type MotionRatio } from './motion.js';
 
 function placement(anchor: CanvasSceneAnchor | undefined, ratio: MotionRatio) {

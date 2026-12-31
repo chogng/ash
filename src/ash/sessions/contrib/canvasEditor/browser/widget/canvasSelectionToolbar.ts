@@ -5,7 +5,7 @@ import { addDisposableListener } from '../../../../../base/browser/dom.js';
 import { observeResize } from '../../../../../base/browser/observer.js';
 import { FloatingToolbar, type IFloatingToolbarOptions } from '../../../../../platform/actions/browser/floatingToolbar.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
-import { canvasBounds, type CanvasFrame } from '../../common/canvasGeometry.js';
+import { canvasBounds, type CanvasFrame } from '../../../canvas/common/canvasGeometry.js';
 import type { ICanvasEditor } from '../canvasEditorBrowser.js';
 
 export interface ICanvasSelectionToolbarOptions extends IFloatingToolbarOptions {

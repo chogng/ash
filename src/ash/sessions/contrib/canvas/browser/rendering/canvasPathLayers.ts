@@ -207,6 +207,8 @@ export class CanvasPathLayers {
 	private readonly layers: PathLayer[] = [];
 	private readonly compiled: WeakMap<NativeLeaf, ReturnType<typeof compileNative>>;
 	private native?: ReturnType<WasmCanvasScene['draw']>;
+	/** A live Rust bitmap needs only interaction geometry, never a second path bitmap. */
+	rasterized = false;
 	private used = 0;
 	private area?: PaintArea;
 
@@ -277,9 +279,19 @@ export class CanvasPathLayers {
 		return { shape, path: geometry.path };
 	}
 
+	omit(shape: CanvasShape, siblingCount: number): boolean {
+		if (!this.rasterized) return false;
+		if (shape.visible === false || shape.opacity === 0) return true;
+		// Dense vector boards hit-test in the scene. Keep containers, text,
+		// media and interactive targets. Previews always rebuild their full SVG.
+		if (shape.kind !== 'rectangle' && shape.kind !== 'ellipse' && shape.kind !== 'path') return false;
+		return shape.kind === 'path' && !!NativeLeaf.get(shape)
+			|| siblingCount > 256 && !shape.interactions?.length && !shape.motion;
+	}
+
 	batch(start: number, parent?: Extract<CanvasShape, { kind: 'frame' | 'group'; }>) {
 		const { area, native } = this;
-		if (!native || !area || native.board?.frame && !parent) return;
+		if (this.rasterized || !native || !area || native.board?.frame && !parent) return;
 		const { rows, board, flat, siblings } = native;
 		const offsets = siblings?.get(parent);
 		const first = board?.start ?? 0;

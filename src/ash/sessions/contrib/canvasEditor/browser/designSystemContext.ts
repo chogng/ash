@@ -6,7 +6,7 @@ import { localize } from '../../../../nls.js';
 import type { ArtifactCaller } from '../../../../platform/agentHost/common/appServerApi.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
-import type { CanvasLibrary } from '../common/model/canvasResources.js';
+import type { CanvasLibrary } from '../../canvas/common/model/canvasResources.js';
 import { IDesignSystemService, type DesignSystemCatalog } from './designSystemService.js';
 
 export type DesignSystemTarget = { readonly kind: 'design' | 'slides'; } & (

@@ -1,24 +1,25 @@
 // Run this same harness on both revisions. Before CanvasBoard existed the
 // editor reconciled its single root directly with renderCanvasShape.
 import fixture from '../../../crates/canvas/tests/fixtures/rotated-frame.json';
-import { CanvasModel } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasModel.ts';
-import { WasmCanvasScene } from '../../../src/ash/sessions/contrib/canvasEditor/common/engine/wasmCanvasScene.ts';
-import { parseCanvasDocument } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts';
-import { DocumentCommands } from '../../../src/ash/sessions/contrib/canvasEditor/common/commands/documentCommands.ts';
-import { renderCanvasShape, exportCanvasSvg } from '../../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasSvgRenderer.ts';
+import { CanvasModel } from '../../../src/ash/sessions/contrib/canvas/common/model/canvasModel.ts';
+import { WasmCanvasScene } from '../../../src/ash/sessions/contrib/canvas/common/engine/wasmCanvasScene.ts';
+import { parseCanvasDocument } from '../../../src/ash/sessions/contrib/canvas/common/model/canvasDocument.ts';
+import { DocumentCommands } from '../../../src/ash/sessions/contrib/canvas/common/commands/documentCommands.ts';
+import { renderCanvasShape } from '../../../src/ash/sessions/contrib/canvas/browser/rendering/canvasSvgRenderer.ts';
+import { exportCanvasSvg } from '../../../src/ash/sessions/contrib/canvas/browser/export/canvasSvgExport.ts';
 import { FileNotFoundError } from '../../../src/ash/platform/files/common/files.ts';
 import { URI } from '../../../src/ash/base/common/uri.ts';
 import { artifactDigest } from '../../../src/ash/sessions/contrib/artifact/common/artifactStorage.ts';
-import { CanvasMediaPreview, createCanvasAssetVersion } from '../../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasMedia.ts';
-import { serializeCanvasDocument } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts';
+import { CanvasMediaPreview, createCanvasAssetVersion } from '../../../src/ash/sessions/contrib/canvas/browser/rendering/canvasMedia.ts';
+import { serializeCanvasDocument } from '../../../src/ash/sessions/contrib/canvas/common/model/canvasDocument.ts';
 import { featureInput } from './workloads.mjs';
 
-const codec = HAS_PACKAGE ? await import('../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasPackage.ts') : undefined;
-const storage = HAS_PACKAGE ? await import('../../../src/ash/sessions/contrib/canvasEditor/browser/canvasPackageFiles.ts') : undefined;
-const Cache = HAS_CACHE ? (await import('../../../src/ash/sessions/contrib/canvasEditor/browser/canvasDocumentCache.ts')).CanvasDocumentCache : undefined;
-const buffers = HAS_CACHE ? await import('../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasPathBuffer.ts') : undefined;
-const Board = HAS_BOARD ? (await import('../../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasBoard.ts')).CanvasBoard : undefined;
-const Layers = HAS_BOARD ? (await import('../../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasPathLayers.ts')).CanvasPathLayers : undefined;
+const codec = HAS_PACKAGE ? await import('../../../src/ash/sessions/contrib/canvas/common/model/canvasPackage.ts') : undefined;
+const storage = HAS_PACKAGE ? await import('../../../src/ash/sessions/contrib/canvas/browser/canvasPackageFiles.ts') : undefined;
+const Cache = HAS_CACHE ? (await import('../../../src/ash/sessions/contrib/canvas/browser/canvasDocumentCache.ts')).CanvasDocumentCache : undefined;
+const buffers = HAS_CACHE ? await import('../../../src/ash/sessions/contrib/canvas/common/model/canvasPathBuffer.ts') : undefined;
+const Board = HAS_BOARD ? (await import('../../../src/ash/sessions/contrib/canvas/browser/rendering/canvasBoard.ts')).CanvasBoard : undefined;
+const Layers = HAS_BOARD ? (await import('../../../src/ash/sessions/contrib/canvas/browser/rendering/canvasPathLayers.ts')).CanvasPathLayers : undefined;
 const width = 1280, height = 720;
 
 // The board fixtures contain one root frame. Read the same culled children
@@ -478,7 +479,7 @@ async function packageFixture(withMedia, count = 500) {
 	return {
 		manifest, content,
 		async projectionBytes() {
-			const { canvasRuntime } = await import('../../../src/ash/sessions/contrib/canvasEditor/common/engine/canvasRuntime.ts');
+			const { canvasRuntime } = await import('../../../src/ash/sessions/contrib/canvas/common/engine/canvasRuntime.ts');
 			const bytes = new Uint8Array(encoded.index.blocks.reduce((n, [, size]) => n + size, 0));
 			let offset = 0;
 			for (const [hash, size] of encoded.index.blocks) {

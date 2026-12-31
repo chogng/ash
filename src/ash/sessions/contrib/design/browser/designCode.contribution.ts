@@ -1,4 +1,4 @@
-import { CanvasEditorMode } from '../../canvasEditor/common/canvasKinds.js';
+import { CanvasEditorMode } from '../../canvasEditor/common/canvasEditorModes.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { registerCanvasEditorContribution, type ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -9,7 +9,7 @@ import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { ArtifactPreview } from '../../artifact/browser/artifactPreview.js';
-import type { CanvasDocument } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasDocument } from '../../canvas/common/model/canvasDocument.js';
 import { generateDesignCode } from './designCodeGenerator.js';
 
 /** Shows source from the same document snapshot used by file export. */

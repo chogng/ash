@@ -1,6 +1,6 @@
 import { localize } from '../../../../nls.js';
-import type { CanvasPageLayout } from '../../canvasEditor/browser/rendering/canvasHtmlRenderer.js';
-import { canvasObjectLink, isCanvasLinkFrame, relativePages } from '../../canvasEditor/common/model/canvasInteractions.js';
+import type { CanvasPageLayout } from '../../canvas/browser/export/canvasHtmlRenderer.js';
+import { canvasObjectLink, isCanvasLinkFrame, relativePages } from '../../canvas/common/model/canvasInteractions.js';
 
 export const slidesPages: CanvasPageLayout = {
 	objectLink: shape => canvasObjectLink(shape)?.href,

@@ -1,14 +1,14 @@
 import { addDisposableListener, svg } from '../../../../base/browser/dom.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import type { CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
+import type { CanvasPoint } from '../../canvas/common/canvasGeometry.js';
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import { CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
-import { connectorRoute, isCanvasConnector } from '../../canvasEditor/common/model/canvasConnectors.js';
-import { canvasPathGeometry, canvasPathData } from '../../canvasEditor/common/model/canvasVector.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import type { CanvasModel } from '../../canvasEditor/common/model/canvasModel.js';
-import { WasmCanvasScene } from '../../canvasEditor/common/engine/wasmCanvasScene.js';
+import { CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
+import { connectorRoute, isCanvasConnector } from '../../canvas/common/model/canvasConnectors.js';
+import { canvasPathGeometry, canvasPathData } from '../../canvas/common/model/canvasVector.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import type { CanvasModel } from '../../canvas/common/model/canvasModel.js';
+import { WasmCanvasScene } from '../../canvas/common/engine/wasmCanvasScene.js';
 import { adjacentShape, whiteboardLabel } from './whiteboardShapes.js';
 
 const directions = {

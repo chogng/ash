@@ -15,8 +15,8 @@ import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
 import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
-import { getCanvasResourceCatalog } from '../../common/model/canvasResources.js';
-import { parseCanvasTextStyle, type CanvasTextProperties, type CanvasTextShape, type CanvasTextStyle } from '../../common/model/canvasText.js';
+import { getCanvasResourceCatalog } from '../../../canvas/common/model/canvasResources.js';
+import { parseCanvasTextStyle, type CanvasTextProperties, type CanvasTextShape, type CanvasTextStyle } from '../../../canvas/common/model/canvasText.js';
 import './textPropertiesWidget.css';
 
 type Control = HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;

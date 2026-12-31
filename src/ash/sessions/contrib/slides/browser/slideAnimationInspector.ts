@@ -14,7 +14,7 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import { artifactMenuPresentation } from '../../artifact/browser/artifactContextMenu.js';
 import { propertyInput, propertyRow, propertySelect, setPropertySelection } from '../../canvasEditor/browser/properties/canvasPropertyFields.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
-import { canvasMotionEffects, isCanvasTransitionEffect, type CanvasMotion, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import { canvasMotionEffects, isCanvasTransitionEffect, type CanvasMotion, type CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { adjacentStep, animationPreview, animationRows, changeDirection, changeEffect, changeStart, motionCue, moveAnimations, scrollDistance, slideSteps, type AnimatedShape, type SlideAnimationRow, type SlideDrop, type SlideEffect, type SlideStart, type SlideStep } from '../common/slideAnimation.js';
 import { maxTime, minDuration, SlideAnimationOrder, stepLabel } from './slideAnimationOrder.js';
 import { previewSlideAnimations } from './slideAnimationPlayback.js';
@@ -228,6 +228,7 @@ export class SlideAnimationInspector extends Disposable {
 			button.label = localize('sessions.artifacts.slides.stopPreview', 'Stop preview');
 			button.setTitle(button.label);
 			store.add(toDisposable(() => { button.icon = Lxicon.play; button.label = label; button.setTitle(label); }));
+			store.add(this.tools.context.previewLayers());
 			previewSlideAnimations(this.tools.context.canvasDomNode, steps, store, () => this.preview.clear());
 		});
 		return button;

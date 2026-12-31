@@ -1,14 +1,15 @@
 import { svg as createSvg } from '../../../../base/browser/dom.js';
-import { canvasEffectPadding } from '../../canvasEditor/common/model/canvasEffects.js';
-import { canvasPaintBackground } from '../../canvasEditor/browser/rendering/canvasPaintRendering.js';
-import { renderCanvasTextFrame } from '../../canvasEditor/browser/rendering/canvasTextRendering.js';
+import { canvasEffectPadding } from '../../canvas/common/model/canvasEffects.js';
+import { canvasPaintBackground } from '../../canvas/browser/rendering/canvasPaintRendering.js';
+import { renderCanvasTextFrame } from '../../canvas/browser/rendering/canvasTextRendering.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { localize } from '../../../../nls.js';
-import { serializeCanvasDocument, type CanvasDocument, type CanvasGridTrack, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
-import { canvasGridLayout, inCanvasLayout } from '../../canvasEditor/common/model/layout.js';
-import type { CanvasImageSource } from '../../canvasEditor/browser/rendering/canvasMedia.js';
-import { canvasAnimation, getCanvasRenderBounds, renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
+import { serializeCanvasDocument, type CanvasDocument, type CanvasGridTrack, type CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
+import { canvasGridLayout, inCanvasLayout } from '../../canvas/common/model/layout.js';
+import type { CanvasImageSource } from '../../canvas/browser/rendering/canvasMedia.js';
+import { getCanvasRenderBounds } from '../../canvas/browser/rendering/canvasRenderBounds.js';
+import { canvasAnimation, renderCanvasShape } from '../../canvas/browser/rendering/canvasSvgRenderer.js';
 
 /** Generates runnable source from committed data, retaining IDs and JSON for agent edits. */
 export function generateDesignCode(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource> = new Map()): string {

@@ -6,11 +6,12 @@ import { RawContextKey } from '../../../../platform/contextkey/common/contextkey
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { ArtifactMenuSection } from '../../artifact/browser/artifactActionViewItems.js';
 import { ArtifactWorkspaceCanEdit, CanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
-import { CanvasWorkspaceId, CanvasEditorMode } from '../../canvasEditor/common/canvasKinds.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { canvasLinkFrames, isCanvasLinkFrame } from '../../canvasEditor/common/model/canvasInteractions.js';
-import { NativeBoard } from '../../canvasEditor/common/model/canvasNativeBoard.js';
-import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
+import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
+import { CanvasEditorMode } from '../../canvasEditor/common/canvasEditorModes.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { canvasLinkFrames, isCanvasLinkFrame } from '../../canvas/common/model/canvasInteractions.js';
+import { NativeBoard } from '../../canvas/common/model/canvasNativeBoard.js';
+import { flattenCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
 import { isInteractive, playbackStart } from './artboardPlayButton.js';
 import { DesignStartPicker, type DesignPreset } from './designStartPicker.js';
 import { InteractionEditor } from './interactionEditor.js';

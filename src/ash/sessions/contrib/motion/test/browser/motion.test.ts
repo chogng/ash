@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { CanvasWorkspaceId } from '../../../canvasEditor/common/canvasKinds.js';
+import { CanvasWorkspaceId } from '../../../canvas/common/canvasKinds.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
-import { canvasEdits } from '../../../canvasEditor/common/commands/canvasEdits.js';
-import { DocumentCommands } from '../../../canvasEditor/common/commands/documentCommands.js';
-import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../canvasEditor/common/model/canvasDocument.js';
-import { flattenCanvasShapes } from '../../../canvasEditor/common/model/canvasShapes.js';
-import { CanvasModel } from '../../../canvasEditor/common/model/canvasModel.js';
+import { canvasEdits } from '../../../canvas/common/commands/canvasEdits.js';
+import { DocumentCommands } from '../../../canvas/common/commands/documentCommands.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../canvas/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../../canvas/common/model/canvasShapes.js';
+import { CanvasModel } from '../../../canvas/common/model/canvasModel.js';
 import { resolveSceneCharts } from '../../common/motionChart.js';
 import { fillMotionScene, isMotionFrame, motionSizes, MotionTimeline, MotionTracks, sampleDesignMotion, type MotionFrame } from '../../common/motion.js';
 import { mediaStream, parseMotionPlan } from '../../browser/motionRender.js';

@@ -1,4 +1,4 @@
-import { isCanvasColor } from '../../common/model/canvasPaint.js';
+import { isCanvasColor } from '../../../canvas/common/model/canvasPaint.js';
 import { addDisposableListener } from '../../../../../base/browser/dom.js';
 import type { ColorPicker } from '../../../../../base/browser/ui/colorPicker/colorPicker.js';
 import { DropdownMenuActionViewItem } from '../../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
@@ -17,10 +17,10 @@ import { textAlignment, textLinked, textList, updateTextMarks } from '../../../a
 import { textToolbarOptions } from '../../../artifact/browser/artifactToolbarActions.js';
 import { artifactDropdownProvider } from '../../../artifact/browser/artifactContextMenu.js';
 import type { CanvasRenderContext, ICanvasEditor, ICanvasEditorContribution } from '../canvasEditorBrowser.js';
-import { canvasTextSegments, hasCanvasTextFormat, type CanvasTextShape, type CanvasTextStyle, type CanvasTextToggle } from '../../common/model/canvasText.js';
-import { CanvasTool } from '../../common/canvasKinds.js';
-import type { ShapeEntry } from '../../common/model/canvasShapes.js';
-import { getCanvasResourceCatalog, type CanvasResources } from '../../common/model/canvasResources.js';
+import { canvasTextSegments, hasCanvasTextFormat, type CanvasTextShape, type CanvasTextStyle, type CanvasTextToggle } from '../../../canvas/common/model/canvasText.js';
+import { CanvasTool } from '../../common/canvasEditorModes.js';
+import type { ShapeEntry } from '../../../canvas/common/model/canvasShapes.js';
+import { getCanvasResourceCatalog, type CanvasResources } from '../../../canvas/common/model/canvasResources.js';
 import { getCanvasDocumentOptions } from '../canvasDocumentOptions.js';
 import { CanvasColorItem, CanvasSelectionToolbar } from './canvasSelectionToolbar.js';
 import { createCanvasColorPicker } from '../properties/canvasPropertyFields.js';

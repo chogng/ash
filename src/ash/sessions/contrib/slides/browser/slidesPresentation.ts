@@ -8,7 +8,7 @@ import { IndexRailList } from '../../../../workbench/contrib/indexRail/browser/i
 import { ArtifactPresentationToolbar } from '../../artifact/browser/artifactPresentationToolbar.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { createSlideThumbnail, slideGridLayout } from './slideThumbnail.js';
 
 /** The presentation grid only navigates visible slides. It leaves the editing grid and its selection tools alone. */
@@ -47,7 +47,7 @@ export class SlidesPresentation extends Disposable {
 		const grid = this.grid.value = new IndexRailList<CanvasShape>(pages.presentation.domNode.ownerDocument, {
 			label: this.thumbnails.label, listClassName: 'ash-slide-thumbnails', ariaCurrent: 'page',
 			getId: frame => frame.id,
-			createItem: row => createSlideThumbnail(row.button, this.editor),
+			createItem: row => createSlideThumbnail(row.button, this.editor, row.store),
 			onSelect: id => pages.select(id),
 		}, () => this.toggleGrid());
 		grid.element.setAttribute('aria-label', this.thumbnails.label);

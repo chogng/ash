@@ -1,24 +1,24 @@
 import { WeakCachedFunction } from '../../../../base/common/cache.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
-import { assetFiles } from './canvasSource.js';
-import { decodeCanvasMedia } from './canvasPackageFiles.js';
+import { assetFiles } from '../../canvas/browser/canvasSource.js';
+import { decodeCanvasMedia } from '../../canvas/browser/canvasPackageFiles.js';
 import { artifactDigest } from '../../artifact/common/artifactStorage.js';
 import { localize } from '../../../../nls.js';
 import { basename } from '../../../../base/common/resources.js';
 import { IDialogService, IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
-import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../common/model/canvasDocument.js';
-import { ResourceCommands } from '../common/commands/resourceCommands.js';
-import type { CanvasImageSource } from './rendering/canvasMedia.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { ResourceCommands } from '../../canvas/common/commands/resourceCommands.js';
+import type { CanvasImageSource } from '../../canvas/browser/rendering/canvasMedia.js';
 import { encodeBase64, VSBuffer } from '../../../../base/common/buffer.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
-import { flattenCanvasShapes } from '../common/model/canvasShapes.js';
-import { parseCanvasDesignTokens } from '../common/model/canvasDesignTokens.js';
+import { flattenCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
+import { parseCanvasDesignTokens } from '../../canvas/common/model/canvasDesignTokens.js';
 import { designSystemScheme, IDesignSystemService, systemSourceName, tokenFileLimit } from './designSystemService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { emptyCanvasResources, getCanvasResourceCatalog, getCanvasLibraryShapes, type CanvasLibrary } from '../common/model/canvasResources.js';
+import { emptyCanvasResources, getCanvasResourceCatalog, getCanvasLibraryShapes, type CanvasLibrary } from '../../canvas/common/model/canvasResources.js';
 
 const libraryFailed = localize('sessions.design.libraryFailed', 'Could not update the design library.');
 

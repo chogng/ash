@@ -7,15 +7,17 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
-import { renderCanvasShape } from './rendering/canvasSvgRenderer.js';
+import { CanvasStillView, hasCanvasLinks } from '../../canvas/browser/rendering/canvasStillView.js';
+import { canvasTreeSome, getCanvasImage } from '../../canvas/common/model/canvasShapes.js';
+import { renderCanvasShape } from '../../canvas/browser/rendering/canvasSvgRenderer.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
-import type { CanvasShape } from '../common/model/canvasDocument.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { ArtifactPresentation } from '../../artifact/browser/artifactPresentation.js';
 import { ArtifactLinkTargetRegistry } from '../../artifact/common/artifactLinkTargets.js';
-import type { CanvasKind } from '../common/canvasKinds.js';
-import { type InteractionFrame, canvasLinkFrames, frameHref, resolveCanvasPage } from '../common/model/canvasInteractions.js';
+import type { CanvasKind } from '../../canvas/common/canvasKinds.js';
+import { type InteractionFrame, canvasLinkFrames, frameHref, resolveCanvasPage } from '../../canvas/common/model/canvasInteractions.js';
 import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 
 /** Frame selection and read-only presentation belong to one editor instance. */
@@ -23,6 +25,7 @@ export class CanvasFrameNavigator extends Disposable {
 	public readonly presentation: ArtifactPresentation;
 	public readonly presentationControls: HTMLElement;
 	private readonly sceneDomNode: SVGSVGElement;
+	private readonly still: CanvasStillView;
 	private readonly previous: Button;
 	private readonly next: Button;
 	private readonly counterDomNode: HTMLElement;
@@ -56,6 +59,7 @@ export class CanvasFrameNavigator extends Disposable {
 		this.presentationControls.append(this.pageNumber, this.counterDomNode);
 		this.next = step(1, localize('sessions.artifacts.nextPage', 'Next page'));
 		this.sceneDomNode = svg(ownerDocument, 'svg', { className: 'ash-artifacts-preview-scene' });
+		this.still = this._register(new CanvasStillView(this.sceneDomNode));
 		this.presentation.domNode.append(this.sceneDomNode);
 		content.append(this.presentation.domNode);
 		this.progress = this._register(new ProgressBar(content, defaultProgressBarStyles));
@@ -72,7 +76,7 @@ export class CanvasFrameNavigator extends Disposable {
 		}));
 		this._register(this.onDidChangePresentation(open => {
 			this.steps = undefined;
-			if (!open) this.sceneDomNode.replaceChildren();
+			if (!open) this.still.clear();
 		}));
 		this._register(document.model.onDidChange(() => this.update()));
 		this.update();
@@ -178,8 +182,15 @@ export class CanvasFrameNavigator extends Disposable {
 			return;
 		}
 		if (!this.isPresenting) { return; }
-		this.sceneDomNode.setAttribute('viewBox', `0 0 ${frame.width} ${frame.height}`);
-		this.sceneDomNode.replaceChildren(renderCanvasShape({ ...frame, x: 0, y: 0, rotation: 0 }, undefined, this.document.getEmbeddedImageSources()));
+		// Links, playable media and slide cues need individual, focusable DOM targets.
+		const interactive = canvasTreeSome(shape => !!shape.motion || !!getCanvasImage(this.document.model.value, shape)?.version.video);
+		if (hasCanvasLinks([frame]) || interactive([frame])) {
+			this.still.clear();
+			this.sceneDomNode.setAttribute('viewBox', `0 0 ${frame.width} ${frame.height}`);
+			this.sceneDomNode.append(renderCanvasShape({ ...frame, x: 0, y: 0, rotation: 0 }, undefined, this.editor.imageSources));
+		} else {
+			this.still.showFrame(frame, this.editor.imageSources);
+		}
 		this.frameRender.fire({ frame, scene: this.sceneDomNode, backwards });
 	}
 }

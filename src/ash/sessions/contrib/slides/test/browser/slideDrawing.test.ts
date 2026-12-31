@@ -2,7 +2,7 @@ import { slideCurves } from '../../browser/slideCurves.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { drawing, encodePresentation, inspectPowerPoint } from '../../../../../../../extensions/office/test/browser/powerPointFixture.js';
-import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../canvasEditor/common/model/canvasDocument.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../canvas/common/model/canvasDocument.js';
 import { presetMotion, type SlideEffect } from '../../common/slideAnimation.js';
 import { drawAnimations, drawGeometry, drawText, powerPointAnimations, powerPointScrollGroups } from '../../browser/slideDrawing.js';
 import { equationPreview } from '../../browser/slideEquation.js';

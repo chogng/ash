@@ -6,10 +6,10 @@ import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { localize } from '../../../../nls.js';
 import { createWorkbenchDialogOptions } from '../../../../workbench/browser/parts/dialogs/dialog.js';
 import type { ICanvasEditor } from './canvasEditorBrowser.js';
-import { attachCanvasVideo } from './rendering/canvasMedia.js';
-import { CanvasTool } from '../common/canvasKinds.js';
-import type { CanvasVideoSource } from '../common/model/canvasDocument.js';
-import type { ShapeEntry } from '../common/model/canvasShapes.js';
+import { attachCanvasVideo } from '../../canvas/browser/rendering/canvasMedia.js';
+import { CanvasTool } from '../common/canvasEditorModes.js';
+import type { CanvasVideoSource } from '../../canvas/common/model/canvasDocument.js';
+import type { ShapeEntry } from '../../canvas/common/model/canvasShapes.js';
 
 /** Keep controls out of the document, and allocate a video decoder only during playback. */
 export class CanvasVideos extends Disposable {

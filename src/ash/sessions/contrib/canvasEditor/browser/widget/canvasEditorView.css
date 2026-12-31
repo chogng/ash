@@ -99,6 +99,20 @@
 	vector-effect: non-scaling-stroke;
 }
 
+.ash-canvas-surface {
+	position: absolute;
+	pointer-events: none;
+}
+
+/* Keep the geometry and text targets mounted. Guides, drawing previews and
+   handles remain visible above the bitmap, including inside nested frames. */
+.ash-canvas-surface:not([hidden]) + .ash-sessions-design-shapes {
+	[data-shape-id]:not(svg),
+	svg[data-shape-id] > :not([data-shape-id], [data-layout-guide]) {
+		opacity: 0;
+	}
+}
+
 .ash-sessions-design-shapes {
 	position: absolute;
 	width: 1px;

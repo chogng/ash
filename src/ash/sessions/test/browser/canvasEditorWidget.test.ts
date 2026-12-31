@@ -12,13 +12,13 @@ import type { IShareSource } from '../../contrib/share/browser/share.js';
 import { chatCreationKinds } from '../../../workbench/services/sessions/common/session.js';
 import { DOCX_CONTENT_TYPE, IDocsService } from '../../contrib/docs/common/docs.js';
 import { constObservable } from '../../../base/common/observable.js';
-import { canvasObjectLink } from '../../contrib/canvasEditor/common/model/canvasInteractions.js';
-import { DocumentCommands } from '../../contrib/canvasEditor/common/commands/documentCommands.js';
+import { canvasObjectLink } from '../../contrib/canvas/common/model/canvasInteractions.js';
+import { DocumentCommands } from '../../contrib/canvas/common/commands/documentCommands.js';
 import { IHostService } from '../../../workbench/services/host/browser/host.js';
 import { TestHostService } from '../../../workbench/services/host/test/browser/testHostService.js';
-import type { CanvasShape } from '../../contrib/canvasEditor/common/model/canvasDocument.js';
-import { canvasParentDelta, flattenCanvasShapes } from '../../contrib/canvasEditor/common/model/canvasShapes.js';
-import { toCanvasVectorNetwork, withCanvasVectorNetwork } from '../../contrib/canvasEditor/common/model/canvasVectorNetwork.js';
+import type { CanvasShape } from '../../contrib/canvas/common/model/canvasDocument.js';
+import { canvasParentDelta, flattenCanvasShapes } from '../../contrib/canvas/common/model/canvasShapes.js';
+import { toCanvasVectorNetwork, withCanvasVectorNetwork } from '../../contrib/canvas/common/model/canvasVectorNetwork.js';
 import { InMemoryFileSystemProvider } from '../../../platform/files/common/inMemoryFilesystemProvider.js';
 import { createTestFileService } from '../../../workbench/test/common/testEditorServices.js';
 import { IAssetService } from '../../../platform/assets/common/assetService.js';
@@ -45,7 +45,8 @@ import { darkColorTheme, lightColorTheme } from '../../../platform/theme/common/
 import { TestThemeService } from '../../../platform/theme/test/common/testThemeService.js';
 import { TestConfigurationService as WorkbenchConfigurationService, TestWorkspaceService } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { CanvasConfiguration } from '../../contrib/canvasEditor/common/canvasEditorConfiguration.js';
-import { CanvasEditorMode, CanvasTool, CanvasWorkspaceId } from '../../contrib/canvasEditor/common/canvasKinds.js';
+import { CanvasWorkspaceId } from '../../contrib/canvas/common/canvasKinds.js';
+import { CanvasEditorMode, CanvasTool } from '../../contrib/canvasEditor/common/canvasEditorModes.js';
 import { Emitter, Event as AshEvent, Event } from '../../../base/common/event.js';
 import { URI } from '../../../base/common/uri.js';
 import { transformContextMenuDelegate } from '../../../platform/contextview/browser/contextMenuService.js';
@@ -106,8 +107,8 @@ for (const [name, value] of Object.entries({
 	Object.defineProperty(globalThis, name, { configurable: true, value });
 }
 
-const { canvasDirectory, decodeCanvasPackage } = await import('../../contrib/canvasEditor/common/model/canvasPackage.js');
-const { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } = await import('../../contrib/canvasEditor/common/model/canvasDocument.js');
+const { canvasDirectory, decodeCanvasPackage } = await import('../../contrib/canvas/common/model/canvasPackage.js');
+const { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } = await import('../../contrib/canvas/common/model/canvasDocument.js');
 const { InteractionEditor } = await import('../../contrib/design/browser/interactionEditor.js');
 const { CanvasTextToolbar } = await import('../../contrib/canvasEditor/browser/widget/canvasTextToolbar.js');
 const { CanvasEditorWidget } = await import('../../contrib/canvasEditor/browser/widget/canvasEditorWidget.js');
@@ -177,7 +178,7 @@ setup(() => designStorage.remove('artifacts.design.activeDocument', StorageScope
 const resource = URI.file('/design.ash');
 const { collectBytes } = await import('../../../base/common/byteStream.js');
 const { createArtifactArchive, openArtifactArchive } = await import('../../contrib/artifact/browser/artifactArchive.js');
-const { decodeCanvasSource } = await import('../../contrib/canvasEditor/browser/canvasSource.js');
+const { decodeCanvasSource } = await import('../../contrib/canvas/browser/canvasSource.js');
 async function readSource(files: IFileService, resource: URI, kind: 'design' | 'slides' | 'whiteboard' | 'motion' = 'design') {
 	const { bytes } = await files.readFileBytes(resource);
 	assert.deepEqual([...bytes.slice(0, 4)], [80, 75, 3, 4]);
@@ -1684,7 +1685,7 @@ test('Frame image properties, package media, backup recovery and SVG export keep
 });
 
 test('Canvas numbered paragraphs start at one in each text box and restart after ordinary text', async () => {
-	const { renderCanvasText } = await import('../../contrib/canvasEditor/browser/rendering/canvasTextRendering.js');
+	const { renderCanvasText } = await import('../../contrib/canvas/browser/rendering/canvasTextRendering.js');
 	const shape = {
 		id: generateUuid(), kind: 'text' as const, text: 'A\nB\nC\nD', fontSize: 30, x: 0, y: 0, width: 200, height: 160, rotation: 0, fill: '#161616',
 		textRuns: [{ start: 0, end: 3, style: { listType: 'number' as const } }, { start: 6, end: 7, style: { listType: 'number' as const } }],
@@ -1697,8 +1698,8 @@ test('Canvas numbered paragraphs start at one in each text box and restart after
 });
 
 test('Canvas inline links survive rich formatting, validate on load and export as safe SVG anchors', async () => {
-	const { exportCanvasSvg } = await import('../../contrib/canvasEditor/browser/rendering/canvasSvgRenderer.js');
-	const { formatCanvasText, parseCanvasTextProperties, replaceCanvasText } = await import('../../contrib/canvasEditor/common/model/canvasText.js');
+	const { exportCanvasSvg } = await import('../../contrib/canvas/browser/export/canvasSvgExport.js');
+	const { formatCanvasText, parseCanvasTextProperties, replaceCanvasText } = await import('../../contrib/canvas/common/model/canvasText.js');
 	const shape = { id: generateUuid(), kind: 'text' as const, text: 'See here', fontSize: 30, x: 0, y: 0, width: 200, height: 40, rotation: 0, fill: '#161616' };
 	const linked = formatCanvasText(shape, 4, 8, { textLink: 'https://example.org/slide' });
 	const edited = formatCanvasText(linked, 5, 6, { fontWeight: 700 });
@@ -1727,7 +1728,7 @@ test('Frame rotation keeps keyboard movement in canvas directions and unclipped 
 	if (updated.kind !== 'frame') { throw new Error('Expected frame'); }
 	assert.equal(updated.children[0].x, 20);
 	assert.equal(updated.children[0].y, 29);
-	const { exportCanvasSvg } = await import('../../contrib/canvasEditor/browser/rendering/canvasSvgRenderer.js');
+	const { exportCanvasSvg } = await import('../../contrib/canvas/browser/export/canvasSvgExport.js');
 	const overflowing = { ...frame, rotation: 0, children: [{ ...child, x: -50, y: -20 }] };
 	assert.match(exportCanvasSvg(documentFromShapes([overflowing])), /viewBox="50 180 150 120"/u);
 	assert.match(exportCanvasSvg(documentFromShapes([{ ...overflowing, clip: true }])), /viewBox="100 200 100 100"/u);
@@ -1993,7 +1994,7 @@ test('Whiteboard help keeps canvas shortcuts without Design file and code instru
 
 test('Whiteboard offers object links only on images and publishes the same destination as Slides', async () => {
 	const { canvasCanLink } = await import('../../contrib/canvasEditor/browser/widget/canvasObjectContext.js');
-	const { renderCanvasPages } = await import('../../contrib/canvasEditor/browser/rendering/canvasHtmlRenderer.js');
+	const { renderCanvasPages } = await import('../../contrib/canvas/browser/export/canvasHtmlRenderer.js');
 	using fixture = new ArtifactFixture();
 	fixture.openMode(CanvasWorkspaceId.Whiteboard);
 	const editor = fixture.editors.activeEditor.get()!;
@@ -2035,7 +2036,7 @@ test('Whiteboard offers object links only on images and publishes the same desti
 });
 
 test('Canvas object links preserve other triggers and never rewrite prototype actions', async () => {
-	const { defaultInteractionTransition: transition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	const { defaultInteractionTransition: transition } = await import('../../contrib/canvas/common/model/canvasInteractions.js');
 	using view = createView();
 	const model = view.editor.workingCopy.model;
 	const commands = new DocumentCommands(model);
@@ -2368,7 +2369,7 @@ test('switching Artifacts content leaves focus with the invoking control until t
 test('Whiteboard shapes round trip as editable labels and export arrows without editing overlays', async () => {
 	const { createWhiteboardShape, shapeNames, whiteboardLabel } = await import('../../contrib/whiteboard/browser/whiteboardShapes.js');
 	const { connectShapes } = await import('../../contrib/whiteboard/browser/whiteboardConnections.js');
-	const { exportCanvasSvg } = await import('../../contrib/canvasEditor/browser/rendering/canvasSvgRenderer.js');
+	const { exportCanvasSvg } = await import('../../contrib/canvas/browser/export/canvasSvgExport.js');
 	using fixture = new ArtifactFixture();
 	fixture.openMode(CanvasWorkspaceId.Whiteboard);
 	const model = fixture.editors.activeEditor.get()!.workingCopy.model;
@@ -2389,7 +2390,7 @@ test('Whiteboard shapes round trip as editable labels and export arrows without 
 });
 
 test('Whiteboard stores video and poster separately, rejects invalid sources and exports the poster alone', async () => {
-	const { createCanvasAssetVersion } = await import('../../contrib/canvasEditor/browser/rendering/canvasMedia.js');
+	const { createCanvasAssetVersion } = await import('../../contrib/canvas/browser/rendering/canvasMedia.js');
 	using fixture = new ArtifactFixture();
 	fixture.openMode(CanvasWorkspaceId.Whiteboard);
 	const editor = fixture.editors.activeEditor.get()!;
@@ -2441,7 +2442,7 @@ test('Whiteboard stores video and poster separately, rejects invalid sources and
 	const exported = await readSource(receiver.files, receiver.copyResource, copy.kind);
 	assert.equal(Buffer.compare(await collectBytes(exported.media.get(video.sha256)!), movie), 0);
 	// Repacking changes the ZIP checksum too. The independent media digest must still reject it.
-	const { encodeCanvasSource } = await import('../../contrib/canvasEditor/browser/canvasSource.js');
+	const { encodeCanvasSource } = await import('../../contrib/canvas/browser/canvasSource.js');
 	const parts = new Map(await encodeCanvasSource(imported));
 	parts.set(video.path, Uint8Array.of(1));
 	const damaged = await openArtifactArchive(await collectBytes(createArtifactArchive(copy.kind, parts)), new AbortController().signal);
@@ -2517,8 +2518,8 @@ test('Whiteboard preview keeps the selection, tools and presentation local to th
 
 test('Whiteboard table cells, section children and reverse elbow drags keep independent geometry', async () => {
 	const { createWhiteboardShape } = await import('../../contrib/whiteboard/browser/whiteboardShapes.js');
-	const { connectorRoute } = await import('../../contrib/canvasEditor/common/model/canvasConnectors.js');
-	const { hitTestCanvasShapes } = await import('../../contrib/canvasEditor/common/engine/wasmCanvasScene.js');
+	const { connectorRoute } = await import('../../contrib/canvas/common/model/canvasConnectors.js');
+	const { hitTestCanvasShapes } = await import('../../contrib/canvas/common/engine/wasmCanvasScene.js');
 	using fixture = new ArtifactFixture();
 	fixture.openMode(CanvasWorkspaceId.Whiteboard);
 	const model = fixture.editors.activeEditor.get()!.workingCopy.model;
@@ -2717,8 +2718,8 @@ test('Design exports visible frames as navigable pages without embedding editabl
 });
 
 test('Design publishes only visible content with unique routes and safe click destinations', async () => {
-	const { renderCanvasPages } = await import('../../contrib/canvasEditor/browser/rendering/canvasHtmlRenderer.js');
-	const { defaultInteractionTransition: transition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	const { renderCanvasPages } = await import('../../contrib/canvas/browser/export/canvasHtmlRenderer.js');
+	const { defaultInteractionTransition: transition } = await import('../../contrib/canvas/common/model/canvasInteractions.js');
 	const { text } = await import('./fixtures/artifactExampleShapes.js');
 	const { home, detail, dialog } = interactionScreens();
 	const label = (value: string) => text(12, 12, 120, value, 16, '#000000');
@@ -2749,7 +2750,7 @@ test('Design publishes only visible content with unique routes and safe click de
 });
 
 test('Slides paginate visible frames without notes, and Whiteboard keeps loose objects on a single page', async () => {
-	const { renderCanvasPages } = await import('../../contrib/canvasEditor/browser/rendering/canvasHtmlRenderer.js');
+	const { renderCanvasPages } = await import('../../contrib/canvas/browser/export/canvasHtmlRenderer.js');
 	const { text, frame } = await import('./fixtures/artifactExampleShapes.js');
 	const label = (value: string, x = 0) => text(x, 12, 120, value, 16, '#000000');
 	const first = frame(0, 200, 180, '#ffffff', 'First', [label('Intro'), { ...label('Hidden child'), visible: false }]);
@@ -2761,7 +2762,7 @@ test('Slides paginate visible frames without notes, and Whiteboard keeps loose o
 		frame(440, 200, 180, '#ffffff', 'Last', [label('Closing')]),
 		{ ...label('Invisible note'), opacity: 0 },
 	]);
-	const { exportCanvasSvg } = await import('../../contrib/canvasEditor/browser/rendering/canvasSvgRenderer.js');
+	const { exportCanvasSvg } = await import('../../contrib/canvas/browser/export/canvasSvgExport.js');
 	assert.doesNotMatch(exportCanvasSvg(snapshot), /Speaker only/u);
 	const slides = renderCanvasPages(snapshot, new Map(), slidesPages);
 	assert.deepEqual(slides.map(file => file.path), ['index.html', 'slide-2/index.html']);
@@ -3322,8 +3323,8 @@ test('Design creates editable size variants in one undo step and rejects a stale
 });
 
 test('Slides resolves fixed and relative links independently after reorder in editing, presentation and published pages', async () => {
-	const { renderCanvasPages } = await import('../../contrib/canvasEditor/browser/rendering/canvasHtmlRenderer.js');
-	const { frameHref, relativePageHref } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	const { renderCanvasPages } = await import('../../contrib/canvas/browser/export/canvasHtmlRenderer.js');
+	const { frameHref, relativePageHref } = await import('../../contrib/canvas/common/model/canvasInteractions.js');
 	const { canvasLinkTargets } = await import('../../contrib/canvasEditor/browser/canvasFrameNavigator.js');
 	using fixture = new ArtifactFixture();
 	fixture.openMode(CanvasWorkspaceId.Slides);
@@ -3389,9 +3390,9 @@ test('Slides resolves fixed and relative links independently after reorder in ed
 });
 
 test('Design text and object links share prototype navigation, Back and public artboard targets', async () => {
-	const { renderCanvasPages } = await import('../../contrib/canvasEditor/browser/rendering/canvasHtmlRenderer.js');
+	const { renderCanvasPages } = await import('../../contrib/canvas/browser/export/canvasHtmlRenderer.js');
 	const { generateStandaloneWebsite } = await import('../../contrib/design/browser/designExport.js');
-	const { frameHref } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	const { frameHref } = await import('../../contrib/canvas/common/model/canvasInteractions.js');
 	const { canvasLinkTargets } = await import('../../contrib/canvasEditor/browser/canvasFrameNavigator.js');
 	using view = createView();
 	const { editor } = view;
@@ -3561,7 +3562,7 @@ test('Artifacts shutdown automatically saves dirty documents in hidden modes', a
 	using copies = child.createInstance(CanvasWorkingCopyService);
 	copies.getDocument(CanvasWorkspaceId.Design);
 	const slides = copies.getDocument(CanvasWorkspaceId.Slides);
-	const { DocumentCommands } = await import('../../contrib/canvasEditor/common/commands/documentCommands.js');
+	const { DocumentCommands } = await import('../../contrib/canvas/common/commands/documentCommands.js');
 	new DocumentCommands(slides.model).addFrame({ x: 0, y: 0 });
 	try {
 		saveDecision = ConfirmResult.CANCEL;
@@ -3945,7 +3946,7 @@ test('Design system catalog copies folder data, retains bindings through profile
 	assert.equal(catalog.systems[0].library.guidance, input.guidance);
 	using copy = fixture.createDocument();
 	await copy.ready;
-	const { DocumentCommands } = await import('../../contrib/canvasEditor/common/commands/documentCommands.js');
+	const { DocumentCommands } = await import('../../contrib/canvas/common/commands/documentCommands.js');
 	const { createDesignSystemFrame } = await import('../../contrib/design/common/designSystemFrame.js');
 	const commands = new DocumentCommands(copy.model);
 	const frame = createDesignSystemFrame(studio.library, studio.library.document.resources!)!;
@@ -4013,7 +4014,7 @@ test('Design system review shows guidance, usage and changes confined to the sec
 		},
 	});
 	const first = await systems.save(source('Use for covers.', 'Title only', 'none'));
-	const { DocumentCommands } = await import('../../contrib/canvasEditor/common/commands/documentCommands.js');
+	const { DocumentCommands } = await import('../../contrib/canvas/common/commands/documentCommands.js');
 	new DocumentCommands(copy.model).resources.installDesignSystems([first.library]);
 	const second = await systems.save(source('Use for articles.', 'All headings', '0 4px 12px #0008'), first.library);
 	await copy.libraries.checkUpdate(first.library.id);
@@ -4245,7 +4246,7 @@ test('Design library files publish media and review updates before changing cons
 	using fixture = new AutoSaveFixture();
 	const publisher = fixture.createDocument();
 	const readPublication = async () => (await fixture.files.readFile(fixture.copyResource)).content;
-	const { DocumentCommands } = await import('../../contrib/canvasEditor/common/commands/documentCommands.js');
+	const { DocumentCommands } = await import('../../contrib/canvas/common/commands/documentCommands.js');
 	const author = new DocumentCommands(publisher.model);
 	const label: CanvasShape = { id: generateUuid(), kind: 'text', text: 'Initial', fontSize: 16, x: 0, y: 0, width: 100, height: 24, fill: '#123456', rotation: 0 };
 	const bytes = new Uint8Array([137, 80, 78, 71]); const sha256 = createHash('sha256').update(bytes).digest('hex');
@@ -4308,7 +4309,7 @@ test('Design text, effect and layout guide styles render safely and artwork expo
 	const label: CanvasShape = { id: generateUuid(), kind: 'text', x: 0, y: 0, width: 100, height: 80, rotation: 0, fill: '#abcdef', text: 'First\nSecond', fontSize: 20, fontFamily: 'serif', fontWeight: 700, lineHeight: 30, letterSpacing: 2, effects: { x: 0, y: 4, blur: 8, color: '#00000080' } };
 	controller.model.applyEdit([{ id: generateUuid(), kind: 'frame', x: 0, y: 0, width: 200, height: 100, rotation: 0, fill: '#ffffff', clip: false, children: [label], layoutGuide: { size: 8, color: '#ff000040' } }]);
 	const text = view.domNode.querySelector<HTMLElement>('[data-artifact-canvas-text]')!; assert.equal(text.style.fontFamily, 'serif'); assert.equal(text.style.fontWeight, '700'); assert.equal((text.children[1] as HTMLElement).style.lineHeight, '30px'); assert.ok(view.domNode.querySelector('[data-layout-guide]'));
-	const { exportCanvasSvg } = await import('../../contrib/canvasEditor/browser/rendering/canvasSvgRenderer.js'); const svg = exportCanvasSvg(controller.model.value); assert.ok(!svg.includes('data-layout-guide')); assert.match(svg, /drop-shadow/u); assert.match(svg, /letter-spacing: 2px/u);
+	const { exportCanvasSvg } = await import('../../contrib/canvas/browser/export/canvasSvgExport.js'); const svg = exportCanvasSvg(controller.model.value); assert.ok(!svg.includes('data-layout-guide')); assert.match(svg, /drop-shadow/u); assert.match(svg, /letter-spacing: 2px/u);
 	const { generateDesignCode } = await import('../../contrib/design/browser/designCodeGenerator.js'); const code = generateDesignCode(controller.model.value); assert.match(code, /filter: drop-shadow\(0px 4px 4px #00000080\)/u);
 });
 
@@ -4372,7 +4373,7 @@ test('Header preview actions stay with their originating pane when two panes sha
 });
 
 test('Design plays an interactive frame in place without changing the selection or document', async () => {
-	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	const { defaultInteractionTransition } = await import('../../contrib/canvas/common/model/canvasInteractions.js');
 	using view = createView();
 	const { editor } = view;
 	const { model } = editor.workingCopy;
@@ -4436,7 +4437,7 @@ test('Editing interactions and transitions supports saving, undo and keyboard fo
 });
 
 test('Interaction preview follows hotspot branches, overlay dismissal and Back, leaving the saved document unchanged', async () => {
-	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	const { defaultInteractionTransition } = await import('../../contrib/canvas/common/model/canvasInteractions.js');
 	using view = createView(); const editor = view.editor; const model = view.editor.workingCopy.model; const { home, detail, dialog } = interactionScreens();
 	const wire = (action: 'navigate' | 'overlay' | 'close', destination?: string) => ({ id: generateUuid(), trigger: 'click' as const, actions: [{ action, destination, transition: defaultInteractionTransition }] });
 	model.replace(documentFromShapes([{ ...home, interactions: [wire('navigate', detail.id)] }, { ...detail, interactions: [wire('overlay', dialog.id)] }, { ...dialog, interactions: [wire('close')] }]));
@@ -4457,7 +4458,7 @@ test('Interaction preview follows hotspot branches, overlay dismissal and Back, 
 });
 
 test('Interaction hover and press restore temporary navigation while mouse enter is permanent', async () => {
-	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	const { defaultInteractionTransition } = await import('../../contrib/canvas/common/model/canvasInteractions.js');
 	for (const trigger of ['hover', 'press', 'enter'] as const) {
 		using view = createView(); const editor = view.editor; const { home, detail } = interactionScreens();
 		editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger, actions: [{ action: 'navigate', destination: detail.id, transition: defaultInteractionTransition }] }] }, detail]));
@@ -4471,7 +4472,7 @@ test('Interaction hover and press restore temporary navigation while mouse enter
 });
 
 test('Interaction preview cancels delayed transitions when hidden and renders animation frames without edits', async () => {
-	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	const { defaultInteractionTransition } = await import('../../contrib/canvas/common/model/canvasInteractions.js');
 	using view = createView(); const editor = view.editor; const { home, detail } = interactionScreens();
 	const callbacks = new Map<number, FrameRequestCallback>(); let next = 0;
 	const previousRequest = browser.window.requestAnimationFrame, previousCancel = browser.window.cancelAnimationFrame;
@@ -4522,7 +4523,7 @@ test('Chinese interaction properties, triggers and accessible descriptions use t
 });
 
 test('Interaction key, pointer and link triggers use the preview and repeated preview opens restore canvas input', async () => {
-	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	const { defaultInteractionTransition } = await import('../../contrib/canvas/common/model/canvasInteractions.js');
 	for (const trigger of ['key', 'drag', 'down', 'up', 'leave'] as const) {
 		using view = createView(); const editor = view.editor; const { home, detail } = interactionScreens();
 		editor.workingCopy.model.replace(documentFromShapes([{ ...home, interactions: [{ id: generateUuid(), trigger, key: 'k', actions: [{ action: 'navigate', destination: detail.id, transition: defaultInteractionTransition }] }] }, detail]));
@@ -4544,7 +4545,7 @@ test('Interaction key, pointer and link triggers use the preview and repeated pr
 });
 
 test('Change to authoring and preview preserve editable component instances', async () => {
-	const { DocumentCommands } = await import('../../contrib/canvasEditor/common/commands/documentCommands.js');
+	const { DocumentCommands } = await import('../../contrib/canvas/common/commands/documentCommands.js');
 	using view = createView(); const editor = view.editor; const model = view.editor.workingCopy.model; const commands = new DocumentCommands(model); const { home } = interactionScreens();
 	const main: Extract<CanvasShape, { kind: 'frame'; }> = { ...home, name: 'Button', component: { kind: 'main' }, width: 120, height: 40 };
 	model.replace(documentFromShapes([main])); const variant = commands.components.addVariant(main.id)!;
@@ -4563,7 +4564,7 @@ test('Change to authoring and preview preserve editable component instances', as
 });
 
 test('The interaction editor supports expressions, branches and custom springs, reorders with undo, and saves stable references', async () => {
-	const { DocumentCommands } = await import('../../contrib/canvasEditor/common/commands/documentCommands.js');
+	const { DocumentCommands } = await import('../../contrib/canvas/common/commands/documentCommands.js');
 	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail, dialog } = interactionScreens();
 	model.replace(documentFromShapes([home, detail, dialog])); const commands = new DocumentCommands(model);
 	const collection = commands.resources.addCollection('State'), variable = commands.resources.addVariable(collection, 'count', 'number');
@@ -4588,7 +4589,7 @@ test('The interaction editor supports expressions, branches and custom springs, 
 });
 
 test('Interaction animated chains defer later effects and cancel the entire continuation when closed or restarted', async () => {
-	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	const { defaultInteractionTransition } = await import('../../contrib/canvas/common/model/canvasInteractions.js');
 	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail, dialog } = interactionScreens();
 	model.replace(documentFromShapes([{
 		...home, interactions: [{
@@ -4662,7 +4663,7 @@ test('Interaction scroll controls save undoable settings and preview handles whe
 });
 
 test('Interaction scroll animation recomputes fixed and sticky positions per frame, sequences actions and cancels on close', async () => {
-	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	const { defaultInteractionTransition } = await import('../../contrib/canvas/common/model/canvasInteractions.js');
 	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home } = interactionScreens();
 	const target: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 0, y: 800, width: 100, height: 60, rotation: 0, fill: '#ff0000' }, sticky: CanvasShape = { ...target, id: generateUuid(), y: 100, scrollPosition: 'sticky' }, fixed: CanvasShape = { ...target, id: generateUuid(), y: 10, scrollPosition: 'fixed' };
 	model.replace(documentFromShapes([{ ...home, height: 200, overflowDirection: 'vertical', children: [target, sticky, fixed], interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'scrollTo', destination: target.id, transition: { ...defaultInteractionTransition, type: 'scroll', duration: 1000, easing: 'linear' } }, { action: 'url', url: 'https://example.com/scrolled', transition: defaultInteractionTransition }] }] }]));
@@ -4697,7 +4698,7 @@ test('Chinese interaction overflow, fixed positioning, Scroll to and keyboard he
 });
 
 test('Scrolling preview keeps pending delay deadlines and respects reduced motion for Scroll to', async () => {
-	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	const { defaultInteractionTransition } = await import('../../contrib/canvas/common/model/canvasInteractions.js');
 	using view = createView(); const editor = view.editor, { home } = interactionScreens();
 	const target: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 0, y: 800, width: 100, height: 60, rotation: 0, fill: '#ff0000' };
 	view.editor.workingCopy.model.replace(documentFromShapes([{ ...home, height: 200, overflowDirection: 'vertical', children: [target], interactions: [{ id: generateUuid(), trigger: 'delay', delay: 5000, actions: [{ action: 'scrollTo', destination: target.id, transition: { ...defaultInteractionTransition, type: 'scroll' } }] }] }]));
@@ -4867,7 +4868,7 @@ test('IME emoji replacement preserves Unicode boundaries and the surrounding ric
 });
 
 test('Vector compound paths save, open and recover with editable handles and localized controls', async () => {
-	const { canvasShapeContours } = await import('../../contrib/canvasEditor/common/model/canvasVector.js');
+	const { canvasShapeContours } = await import('../../contrib/canvas/common/model/canvasVector.js');
 	const { productLanguagePackCatalogs } = await import('../../../workbench/services/localization/common/localizationCatalogs.js');
 	const { formatNlsMessage, setNlsResolver, resetNlsResolver } = await import('../../../nls.js');
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
@@ -4948,6 +4949,20 @@ test('Delete and Backspace defer to the active path node or gradient stop, then 
 	assert.equal(model.value.shapes.length, 0);
 });
 
+test('SVG gradients preserve the color on each side of a transparent stop', async () => {
+	const { renderCanvasShape } = await import('../../contrib/canvas/browser/rendering/canvasSvgRenderer.js');
+	for (const type of ['linear', 'radial'] as const) {
+		const stops = ['#ff0000', '#ffffff00', '#0000ff'].map((color, index) => ({ color, position: index / 2, id: generateUuid() }));
+		const fills = [{ type, id: generateUuid(), stops, handles: [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 0, y: 1 }] as const }];
+		const element = renderCanvasShape({ kind: 'rectangle', id: generateUuid(), x: 0, y: 0, rotation: 0, width: 40, height: 40, fill: '#ffffff', fills });
+		const edge = [...element.querySelectorAll('stop[offset="0.5"]')];
+		assert.equal(edge[0].getAttribute('stop-color'), '#ff0000');
+		assert.equal(edge.at(-1)!.getAttribute('stop-color'), '#0000ff');
+		assert.ok(edge.every(stop => stop.getAttribute('stop-opacity') === '0'));
+		assert.equal(stops.length, 3);
+	}
+});
+
 test('Gradient properties commit stacks and keyboard edits atomically and persist their SVG appearance', async () => {
 	using view = createView(); view.layout({ width: 800, height: 600 });
 	const controller = view.editor.workingCopy, commands = new DocumentCommands(controller.model), id = commands.addShape('rectangle', { x: 100, y: 100 }); view.editor.selectShape(id);
@@ -4970,7 +4985,7 @@ test('Gradient properties commit stacks and keyboard edits atomically and persis
 
 
 test('Plus darker containers retain clipped child interaction hotspots and keyboard navigation', async () => {
-	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
+	const { defaultInteractionTransition } = await import('../../contrib/canvas/common/model/canvasInteractions.js');
 	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail } = interactionScreens();
 	const button: CanvasShape = { id: generateUuid(), kind: 'rectangle', name: 'Continue', x: 10, y: 20, width: 80, height: 30, rotation: 15, fill: '#c0c0c0', interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'navigate', destination: detail.id, transition: defaultInteractionTransition }] }] };
 	model.replace(documentFromShapes([{ ...home, blendMode: 'plus-darker', clip: true, children: [button] }, detail]));
@@ -4996,7 +5011,7 @@ test('Effect properties save complete stacks, reject invalid input and retain on
 	await clickAction({ domNode: view.propertiesDomNode }, 'Add effect'); select('Effect type', 'layer-blur');
 	assert.equal(view.propertiesDomNode.querySelector<HTMLButtonElement>('[aria-label="Duplicate effect"]')!.disabled, true);
 	await clickAction({ domNode: view.propertiesDomNode }, 'Add effect'); select('Effect type', 'background-blur');
-	const { canvasEffects } = await import('../../contrib/canvasEditor/common/model/canvasEffects.js');
+	const { canvasEffects } = await import('../../contrib/canvas/common/model/canvasEffects.js');
 	const effects = canvasEffects(controller.model.value.shapes[0]);
 	assert.deepEqual(effects.map(effect => effect.type), ['background-blur', 'layer-blur', 'inner-shadow', 'drop-shadow']);
 	assert.equal(view.domNode.querySelectorAll(`.ash-sessions-design-shapes [data-shape-id="${id}"]`).length, 1);
@@ -5011,8 +5026,8 @@ test('Effect properties save complete stacks, reject invalid input and retain on
 });
 
 test('Shadow and blur containers preserve nested interactive keyboard hotspots without duplicating them in masks', async () => {
-	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
-	const { createCanvasEffect } = await import('../../contrib/canvasEditor/common/model/canvasEffects.js');
+	const { defaultInteractionTransition } = await import('../../contrib/canvas/common/model/canvasInteractions.js');
+	const { createCanvasEffect } = await import('../../contrib/canvas/common/model/canvasEffects.js');
 	using view = createView(); const editor = view.editor, model = view.editor.workingCopy.model, { home, detail } = interactionScreens();
 	const button: CanvasShape = { id: generateUuid(), kind: 'rectangle', name: 'Continue', x: 10, y: 20, width: 80, height: 30, rotation: 15, fill: '#ffffff80', effects: [{ id: generateUuid(), type: 'background-blur', blur: 24, progressive: { startBlur: 0, start: { x: 0, y: .5 }, end: { x: 1, y: .5 } } }, createCanvasEffect('inner-shadow')], interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ action: 'navigate', destination: detail.id, transition: defaultInteractionTransition }] }] };
 	model.replace(documentFromShapes([{ ...home, clip: true, children: [button], effects: [createCanvasEffect('drop-shadow'), { id: generateUuid(), type: 'layer-blur', blur: 8, progressive: { startBlur: 0, start: { x: .5, y: 0 }, end: { x: .5, y: 1 } } }] }, detail]));
@@ -5026,9 +5041,9 @@ test('Shadow and blur containers preserve nested interactive keyboard hotspots w
 });
 
 test('Effect SVG export includes shadows cast by outside strokes and excludes duplicate layer IDs from backdrop images', async () => {
-	const { canvasShapeContours } = await import('../../contrib/canvasEditor/common/model/canvasVector.js');
-	const { exportCanvasSvg } = await import('../../contrib/canvasEditor/browser/rendering/canvasSvgRenderer.js');
-	const { createCanvasEffect } = await import('../../contrib/canvasEditor/common/model/canvasEffects.js');
+	const { canvasShapeContours } = await import('../../contrib/canvas/common/model/canvasVector.js');
+	const { exportCanvasSvg } = await import('../../contrib/canvas/browser/export/canvasSvgExport.js');
+	const { createCanvasEffect } = await import('../../contrib/canvas/common/model/canvasEffects.js');
 	const base: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 0, y: 0, width: 100, height: 100, rotation: 0, fill: '#ffffff' };
 	const path: CanvasShape = { ...base, kind: 'path', ...canvasShapeContours(base)[0], strokeWidth: 20, strokeAlignment: 'outside', effects: [{ id: generateUuid(), type: 'drop-shadow', x: -100, y: 0, blur: 0, color: '#ff0000' }] };
 	const glass: CanvasShape = { ...base, id: generateUuid(), fill: '#ffffff20', effects: [createCanvasEffect('background-blur')] };
@@ -5040,7 +5055,7 @@ test('Effect SVG export includes shadows cast by outside strokes and excludes du
 });
 
 test('Progressive blur edits normalized positions with keyboard and cancels a drag inside a rotated scaled group', async () => {
-	const { canvasEffects } = await import('../../contrib/canvasEditor/common/model/canvasEffects.js');
+	const { canvasEffects } = await import('../../contrib/canvas/common/model/canvasEffects.js');
 	using view = createView(); view.layout({ width: 800, height: 600 });
 	const model = view.editor.workingCopy.model;
 	const effect = { id: generateUuid(), type: 'layer-blur' as const, blur: 24, progressive: { startBlur: 0, start: { x: .5, y: 0 }, end: { x: .5, y: 1 } } };
@@ -5093,7 +5108,7 @@ test('Progressive blur edits normalized positions with keyboard and cancels a dr
 test('Chinese progressive blur fields, descriptions and keyboard help are localized', async () => {
 	const { productLanguagePackCatalogs } = await import('../../../workbench/services/localization/common/localizationCatalogs.js');
 	const { formatNlsMessage, setNlsResolver, resetNlsResolver } = await import('../../../nls.js');
-	const { describeCanvasEffect } = await import('../../contrib/canvasEditor/common/model/canvasEffects.js');
+	const { describeCanvasEffect } = await import('../../contrib/canvas/common/model/canvasEffects.js');
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	try {
@@ -5390,7 +5405,7 @@ test('Reconnecting a writer checks the saved revision and keeps a dirty backup o
 
 test('Invalid Ash archives fail before creating any artifact or directory', async () => {
 	const { importArtifactSource } = await import('../../contrib/artifact/browser/artifactSource.js');
-	const { encodeCanvasSource } = await import('../../contrib/canvasEditor/browser/canvasSource.js');
+	const { encodeCanvasSource } = await import('../../contrib/canvas/browser/canvasSource.js');
 	using fixture = new AutoSaveFixture();
 	using view = new ArtifactFixture(fixture.child);
 	const copy = fixture.createDocument();
@@ -5491,7 +5506,7 @@ test('Artifact export follows the document kind for Design, Slides, Whiteboard a
 	using fixture = new AutoSaveFixture();
 	using copies = registerCanvasWorkingCopies(fixture.child);
 	const examples = [
-		['design', ['Export SVG', 'Export website', 'Export code'], ['svg', 'sessions.artifacts.design.exportWebsite', 'html']],
+		['design', ['Export SVG', 'Export PNG', 'Export website', 'Export code'], ['svg', 'png', 'sessions.artifacts.design.exportWebsite', 'html']],
 		['whiteboard', ['Export PNG', 'Export SVG'], ['png', 'svg']],
 		['slides', ['Export PPTX', 'Export PDF', 'Export PNG'], ['pptx', 'pdf', 'png']],
 		['motion', ['Export MP4', 'Export animated GIF', 'Export cover as PNG', 'Export SVG'], ['sessions.motion.export.mp4', 'sessions.motion.export.gif', 'sessions.motion.export.png', 'svg']],
@@ -6185,7 +6200,7 @@ test('Opening a slide link follows the same page after reordering the deck', asy
 });
 
 test('Slides tool edits retain the editable direction and later exit until motion is explicitly cleared', async () => {
-	const { canvasEdits } = await import('../../contrib/canvasEditor/common/commands/canvasEdits.js');
+	const { canvasEdits } = await import('../../contrib/canvas/common/commands/canvasEdits.js');
 	const { animationRows, changeDirection, slideSteps } = await import('../../contrib/slides/common/slideAnimation.js');
 	const [row] = animationRows(slideSteps(createSlides()));
 	const { shape } = row;
@@ -6200,7 +6215,7 @@ test('Slides tool edits retain the editable direction and later exit until motio
 });
 
 test('Slides appends an exit only on request and keeps identical layers independent', async () => {
-	const { canvasEdits } = await import('../../contrib/canvasEditor/common/commands/canvasEdits.js');
+	const { canvasEdits } = await import('../../contrib/canvas/common/commands/canvasEdits.js');
 	const { animationRows, changeDirection, presetMotion, slideSteps } = await import('../../contrib/slides/common/slideAnimation.js');
 	const [{ shape }] = animationRows(slideSteps(createSlides()));
 	const primary = { ...presetMotion(shape, 'left', false), duration: 925 };
@@ -6229,7 +6244,7 @@ test('Slides appends an exit only on request and keeps identical layers independ
 });
 
 test('Slides can edit the original exit while Type temporarily hides it', async () => {
-	const { canvasEdits } = await import('../../contrib/canvasEditor/common/commands/canvasEdits.js');
+	const { canvasEdits } = await import('../../contrib/canvas/common/commands/canvasEdits.js');
 	const { animationRows, changeDirection, scheduleSlide, slideSteps } = await import('../../contrib/slides/common/slideAnimation.js');
 	const [{ shape }] = animationRows(slideSteps(createSlides()));
 	const motion = changeDirection(shape, true, 3);
@@ -6256,7 +6271,7 @@ test('Slides can edit the original exit while Type temporarily hides it', async 
 });
 
 test('Removing a separate Slides exit preserves the primary motion and every other layer', async () => {
-	const { canvasEdits } = await import('../../contrib/canvasEditor/common/commands/canvasEdits.js');
+	const { canvasEdits } = await import('../../contrib/canvas/common/commands/canvasEdits.js');
 	const { animationRows, changeDirection, scheduleSlide, slideSteps } = await import('../../contrib/slides/common/slideAnimation.js');
 	const [{ shape }] = animationRows(slideSteps(createSlides()));
 	const other = { ...shape, id: generateUuid() };

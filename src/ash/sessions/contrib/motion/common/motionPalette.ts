@@ -1,5 +1,5 @@
 import { localize } from '../../../../nls.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { editableMotionLayers, type MotionFrame } from './motion.js';
 import { cityPalette } from './motionExplainer.js';
 import { motionTemplates } from './motionTemplates.js';

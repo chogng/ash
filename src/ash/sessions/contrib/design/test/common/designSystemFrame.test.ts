@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { DocumentCommands } from '../../../canvasEditor/common/commands/documentCommands.js';
-import { parseCanvasDesignTokens, withDesignSystems, designVariableReader } from '../../../canvasEditor/common/model/canvasDesignTokens.js';
-import { parseCanvasDocument, serializeCanvasDocument } from '../../../canvasEditor/common/model/canvasDocument.js';
-import { CanvasModel } from '../../../canvasEditor/common/model/canvasModel.js';
-import { createCanvasVariableResolver, getCanvasResourceCatalog, resolveCanvasResources, type CanvasLibrary } from '../../../canvasEditor/common/model/canvasResources.js';
+import { DocumentCommands } from '../../../canvas/common/commands/documentCommands.js';
+import { parseCanvasDesignTokens, withDesignSystems, designVariableReader } from '../../../canvas/common/model/canvasDesignTokens.js';
+import { parseCanvasDocument, serializeCanvasDocument } from '../../../canvas/common/model/canvasDocument.js';
+import { CanvasModel } from '../../../canvas/common/model/canvasModel.js';
+import { createCanvasVariableResolver, getCanvasResourceCatalog, resolveCanvasResources, type CanvasLibrary } from '../../../canvas/common/model/canvasResources.js';
 import { createDesignSystemFrame } from '../../common/designSystemFrame.js';
 
 function system(source = 'file:///Studio/tokens.json', accent = '#30a'): CanvasLibrary {

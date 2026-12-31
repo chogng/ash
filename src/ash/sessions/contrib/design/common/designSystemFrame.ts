@@ -1,7 +1,7 @@
 import { Color } from '../../../../base/common/color.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { createCanvasVariableResolver, getCanvasResourceCatalog, resolveCanvasResources, type CanvasLibrary, type CanvasResources, type CanvasStyle } from '../../canvasEditor/common/model/canvasResources.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { createCanvasVariableResolver, getCanvasResourceCatalog, resolveCanvasResources, type CanvasLibrary, type CanvasResources, type CanvasStyle } from '../../canvas/common/model/canvasResources.js';
 
 type Frame = Extract<CanvasShape, { kind: 'frame'; }>;
 interface Swatch { readonly fill: string; readonly bindings?: { readonly fill: string; }; }

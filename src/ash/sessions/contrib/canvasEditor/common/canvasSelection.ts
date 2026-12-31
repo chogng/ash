@@ -1,10 +1,10 @@
-import { canvasRuntime } from './engine/canvasRuntime.js';
-import type { CanvasFrame, CanvasPoint } from './canvasGeometry.js';
+import { canvasRuntime } from '../../canvas/common/engine/canvasRuntime.js';
+import type { CanvasFrame, CanvasPoint } from '../../canvas/common/canvasGeometry.js';
 import { WeakCachedFunction } from '../../../../base/common/cache.js';
 import { equalSets } from '../../../../base/common/collections.js';
-import type { CanvasModel, SelectionCapabilities } from './model/canvasModel.js';
-import type { CanvasShape } from './model/canvasDocument.js';
-import type { ShapeEntry } from './model/canvasShapes.js';
+import type { CanvasModel, SelectionCapabilities } from '../../canvas/common/model/canvasModel.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import type { ShapeEntry } from '../../canvas/common/model/canvasShapes.js';
 
 const anchors = new WeakCachedFunction((nodes: readonly CanvasPoint[]) => {
 	const rows = new Float64Array(nodes.length * 2);

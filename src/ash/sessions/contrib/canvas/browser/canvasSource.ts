@@ -4,15 +4,21 @@ import { encodeHex, VSBuffer } from '../../../../base/common/buffer.js';
 import type { ArtifactEntries, ArtifactPart, ArtifactParts } from '../../artifact/browser/artifactArchive.js';
 import { canvasModes, type CanvasKind } from '../common/canvasKinds.js';
 import type { CanvasAsset, CanvasAssetVersion, CanvasVideoSource, CanvasDocument } from '../common/model/canvasDocument.js';
-import { canvasDirectory, canvasManifestLimit, decodeCanvasPackage, encodeNativePackage, takeNativeRoot } from '../common/model/canvasPackage.js';
-import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
+import { canvasDirectory, canvasManifestLimit, decodeCanvasPackage, encodeNativePackage, takeNativeRoot, type NativeSnapshot } from '../common/model/canvasPackage.js';
 
 export function assetFiles(asset: CanvasAsset): readonly (CanvasAssetVersion | CanvasVideoSource)[] {
 	return asset.versions.flatMap<CanvasAssetVersion | CanvasVideoSource>(version => version.video ? [version, version.video] : [version]);
 }
 
+interface CanvasSourceProvider {
+	readonly name: string;
+	readonly model: { nativeSnapshot(): NativeSnapshot; };
+	loadAllPages(): Promise<void>;
+	mediaSource(version: CanvasAssetVersion | CanvasVideoSource): Promise<IByteSource>;
+}
+
 /** Re-encode a full snapshot. Incremental blocks, undo history and retired media stay local. */
-export async function encodeCanvasSource(copy: CanvasWorkingCopy): Promise<ArtifactParts> {
+export async function encodeCanvasSource(copy: CanvasSourceProvider): Promise<ArtifactParts> {
 	await copy.loadAllPages();
 	const snapshot = copy.model.nativeSnapshot();
 	using root = snapshot.root;

@@ -1,6 +1,6 @@
 import type { IByteSource } from '../../../../base/common/byteStream.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
-import type { CanvasAssetVersion, CanvasVideoSource } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasAssetVersion, CanvasVideoSource } from '../../canvas/common/model/canvasDocument.js';
 import type { MotionFrame } from './motion.js';
 
 export type MotionFormat = 'mp4' | 'gif' | 'png';

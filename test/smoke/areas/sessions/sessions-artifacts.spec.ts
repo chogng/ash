@@ -15,8 +15,8 @@ import { readUserSettings, writeUserSettings } from '../../../automation/setting
 import { URI } from '../../../../src/ash/base/common/uri.js';
 import { artifactFilesRoot } from '../../../../src/ash/platform/artifactCatalog/common/artifactFiles.js';
 import { getSingleFolderWorkspaceIdentifier } from '../../../../src/ash/platform/workspaces/node/workspaces.js';
-import { CanvasWorkspaceId } from '../../../../src/ash/sessions/contrib/canvasEditor/common/canvasKinds.js';
-import { documentFromShapes, serializeCanvasDocument } from '../../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.js';
+import { CanvasWorkspaceId } from '../../../../src/ash/sessions/contrib/canvas/common/canvasKinds.js';
+import { documentFromShapes, serializeCanvasDocument } from '../../../../src/ash/sessions/contrib/canvas/common/model/canvasDocument.js';
 import { createSlides } from '../../../../src/ash/sessions/test/browser/fixtures/artifactExampleShapes.js';
 import { APP_SERVER_METHODS } from '../../../../.build/protocol/typescript/index.js';
 import { connectProfile } from './sessionProfileFixture.js';
@@ -399,6 +399,7 @@ test('Sessions Artifacts retains Design and Slides canvases independently', asyn
 	await canvas.press('r');
 	await canvas.press('+');
 	const world = canvas.locator('.ash-canvas-world');
+	await expect(world.locator('.ash-canvas-surface')).toBeVisible();
 	const transform = await world.evaluate(element => (element as HTMLElement).style.transform);
 	const artifacts = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
 	await artifacts.click();
@@ -642,13 +643,12 @@ test('Sessions Design vector booleans keep editable operands, holes, history and
 	await properties.getByRole('button', { name: 'Intersect selection', exact: true }).click(); expect(await inside(10, 10)).toBe(false); expect(await inside(100, 80)).toBe(true);
 	await properties.getByRole('button', { name: 'Exclude selection', exact: true }).click(); expect(await inside(100, 80)).toBe(false);
 	await canvas.press('ControlOrMeta+e');
-	// Flattening moves the compound path into the numeric layer. Check the
-	// painted ring and the transparent hole before editing the second contour.
-	const layer = canvas.locator('.ash-sessions-design-shapes > foreignObject > canvas');
-	await expect(layer).toHaveCount(1);
+	// Flattening must preserve both the painted ring and the transparent hole.
+	const layer = canvas.locator('.ash-canvas-surface');
+	await expect(layer).toBeVisible();
 	expect(await layer.evaluate((element: HTMLCanvasElement) => {
 		const box = element.getBoundingClientRect();
-		const transform = element.closest<SVGGraphicsElement>('.ash-sessions-design-shapes')!.getScreenCTM()!;
+		const transform = element.parentElement!.querySelector<SVGSVGElement>('.ash-sessions-design-shapes')!.getScreenCTM()!;
 		return [[10, 10], [100, 80]].map(([x, y]) => {
 			const point = new DOMPoint(x, y).matrixTransform(transform);
 			return element.getContext('2d')!.getImageData((point.x - box.x) * element.width / box.width, (point.y - box.y) * element.height / box.height, 1, 1).data[3] > 0;
@@ -687,20 +687,39 @@ test('Sessions Design edits four gradient types, canvas stops and paint stacks t
 	await paintColor(page, '#ff0000');
 	const type = properties.getByRole('combobox', { name: 'Fill type', exact: true });
 	await type.selectOption('linear');
-	await expect(canvas.locator('linearGradient')).toHaveCount(1); await expect(canvas.locator('[data-gradient-stop]')).toHaveCount(2);
+	const surface = canvas.locator('.ash-canvas-surface');
+	await expect(surface).toBeVisible();
+	const colors = () => surface.evaluate((node: HTMLCanvasElement) => {
+		const scale = node.width / parseFloat(node.style.width);
+		const ctx = node.getContext('2d')!;
+		return [[112, 112], [160, 150], [220, 180], [270, 210], [325, 245]].map(([x, y]) =>
+			Array.from(ctx.getImageData((x - parseFloat(node.style.left)) * scale, (y - parseFloat(node.style.top)) * scale, 1, 1).data));
+	});
+	await expect(canvas.locator('[data-gradient-stop]')).toHaveCount(2);
+	await expect.poll(async () => new Set((await colors()).map(color => color.join())).size).toBeGreaterThan(1);
 	await properties.getByRole('button', { name: 'Add gradient stop', exact: true }).click(); await field('Gradient stop position (%)', '50'); await paintColor(page, '#0000ff');
 	const stops = properties.getByRole('combobox', { name: 'Gradient stop', exact: true }); await expect(stops.locator('option')).toHaveCount(3);
 	await canvas.press('ArrowRight'); await expect(properties.getByRole('spinbutton', { name: 'Gradient stop position (%)', exact: true })).toHaveValue('51');
 	const handle = canvas.locator('[data-gradient-stop]').nth(1), box = await handle.boundingBox(); expect(box).toBeTruthy();
 	await page.mouse.move(box!.x + box!.width / 2, box!.y + box!.height / 2); await page.mouse.down(); await page.mouse.move(box!.x + box!.width / 2 + 24, box!.y + box!.height / 2, { steps: 4 }); await page.mouse.up();
 	await expect(properties.getByRole('spinbutton', { name: 'Gradient stop position (%)', exact: true })).toHaveValue('61'); await canvas.press('ControlOrMeta+z'); await expect(properties.getByRole('spinbutton', { name: 'Gradient stop position (%)', exact: true })).toHaveValue('51');
-	for (const next of ['radial', 'angular', 'diamond']) { await type.selectOption(next); if (next === 'radial') { await expect(canvas.locator('radialGradient')).toHaveCount(1); } else { await expect(canvas.locator('pattern image')).toHaveAttribute('href', /^data:image\/png;base64,/u); } }
+	for (const next of ['radial', 'angular', 'diamond']) {
+		const previous = await colors();
+		await type.selectOption(next);
+		await expect.poll(colors).not.toEqual(previous);
+	}
 	await field('Gradient start X (%)', '50'); await field('Gradient start Y (%)', '50'); await field('Gradient end X (%)', '100'); await field('Gradient end Y (%)', '50'); await field('Gradient axis X (%)', '50'); await field('Gradient axis Y (%)', '100');
 	await properties.getByRole('button', { name: 'Duplicate fill', exact: true }).click(); await field('Paint opacity (%)', '35'); await properties.getByRole('combobox', { name: 'Fill blend mode', exact: true }).selectOption('screen');
 	await properties.getByRole('button', { name: 'Move fill down', exact: true }).click(); await expect(properties.getByRole('combobox', { name: 'Fill layer', exact: true }).locator('option')).toHaveCount(2);
-	await properties.getByRole('checkbox', { name: 'Fill visible', exact: true }).uncheck(); await expect(canvas.locator('[data-paint-id]')).toHaveCount(1); await properties.getByRole('checkbox', { name: 'Fill visible', exact: true }).check();
+	const stack = await colors();
+	const visible = properties.getByRole('checkbox', { name: 'Fill visible', exact: true });
+	await visible.uncheck();
+	await expect(visible).not.toBeChecked();
+	await visible.check();
 	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'gradients.ash'); await canvas.press('Tab'); }
-	await expect(type).toHaveValue('diamond'); await expect(stops.locator('option')).toHaveCount(3); await expect(canvas.locator('[data-paint-id]')).toHaveCount(2);
+	await expect(type).toHaveValue('diamond'); await expect(stops.locator('option')).toHaveCount(3);
+	await expect(properties.getByRole('combobox', { name: 'Fill layer', exact: true }).locator('option')).toHaveCount(2);
+	await expect.poll(colors).toEqual(stack);
 	const paintedBox = await canvas.locator('.ash-sessions-design-shapes > [data-shape-id]').boundingBox(); expect(paintedBox).toBeTruthy();
 	const corner = await paintPixel(page, paintedBox!.x + 12, paintedBox!.y + 12); expect(corner.slice(0, 3)).toEqual([255, 255, 255]);
 	const center = await paintPixel(page, paintedBox!.x + paintedBox!.width / 2, paintedBox!.y + paintedBox!.height / 2); expect(center[0]).toBeGreaterThan(240); expect(center[1]).toBeLessThan(20); expect(center[2]).toBeLessThan(20);
@@ -1077,6 +1096,10 @@ async function reopenOutlinedDesign(page: Page, name: string, application?: Play
 	await clickCanvasBackgroundMenu(canvas, 'Open design');
 	if (!application || !('windows' in application)) await page.locator('.ash-quick-pick-row-label').filter({ hasText: name }).click();
 	await previousCanvas!.waitForElementState('hidden');
+	// A newly imported document owns its own editor and properties pane.
+	await expect(canvas.locator('.ash-canvas-surface')).toBeVisible();
+	const toggle = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show Canvas Properties', exact: true });
+	if (await toggle.isVisible()) await toggle.click();
 }
 
 test('Sessions Design keeps rich outline colors, truncation and font failures atomic across save and reopen', async ({ target, workbench }, testInfo) => {
@@ -1131,7 +1154,8 @@ test('Sessions Design stacks shadow and blur effects with cutouts, spread, undo 
 	await canvas.press('r'); await field('X', '160'); await field('Y', '160'); await field('Width', '200'); await field('Height', '140'); await paintColor(page, '#ffffff00');
 	await action('Add effect'); await field('Effect blur', '0'); await field('Shadow X', '0'); await field('Shadow Y', '0'); await field('Shadow spread', '20'); await color('#ff0000ff');
 	const layer = canvas.locator('.ash-sessions-design-shapes > [data-shape-id]').last();
-	const box = await layer.locator(':scope > rect').boundingBox(); expect(box).toBeTruthy();
+	await expect(canvas.locator('.ash-canvas-surface')).toBeVisible();
+	const box = await layer.boundingBox(); expect(box).toBeTruthy();
 	const pixel = (x: number, y: number) => paintPixel(page, box!.x + x, box!.y + y);
 	await expect.poll(async () => (await pixel(100, 70)).slice(0, 3).every(value => value >= 245)).toBe(true);
 	await expect.poll(async () => (await pixel(-10, 70)).slice(0, 3)).toEqual([255, 0, 0]);
@@ -1189,7 +1213,8 @@ for (const type of ['layer-blur', 'background-blur'] as const) {
 		await properties.getByRole('combobox', { name: 'Blur mode', exact: true }).selectOption('progressive');
 		await field('End blur', '24'); await field('Blur start Y (%)', '25'); await field('Blur end Y (%)', '75');
 		const layer = canvas.locator('.ash-sessions-design-shapes > [data-shape-id]').last();
-		const box = await layer.locator('rect').last().boundingBox(); expect(box).toBeTruthy();
+		await expect(canvas.locator('.ash-canvas-surface')).toBeVisible();
+		let box = await layer.boundingBox(); expect(box).toBeTruthy();
 		const pixel = (x: number, y: number) => paintPixel(page, box!.x + x, box!.y + y);
 		await expect.poll(async () => (await pixel(112, 40))[0]).toBeLessThan(3);
 		await expect.poll(async () => (await pixel(112, 200))[0]).toBeGreaterThan(50);
@@ -1237,6 +1262,8 @@ for (const type of ['layer-blur', 'background-blur'] as const) {
 		await page.getByRole('tree', { name: 'Layers', exact: true }).getByText('Progressive blur', { exact: true }).click();
 		await expect(properties.getByRole('combobox', { name: 'Blur mode', exact: true })).toHaveValue('progressive');
 		await expect(properties.getByRole('spinbutton', { name: 'Blur start X (%)', exact: true })).toHaveValue('-50');
+		// Reopening the Layers sidebar shifts the viewport origin.
+		box = await layer.boundingBox(); expect(box).toBeTruthy();
 		await expect.poll(async () => Math.abs((await pixel(112, 200))[0] - blurred)).toBeLessThanOrEqual(2);
 		await page.screenshot({ path: testInfo.outputPath(`progressive-${type}.png`) });
 		if (type === 'background-blur') {

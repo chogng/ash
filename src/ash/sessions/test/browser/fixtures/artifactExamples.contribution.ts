@@ -7,8 +7,8 @@ import { FileNotFoundError, IFileService } from '../../../../platform/files/comm
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { registerWorkbenchServiceContribution } from '../../../../workbench/test/browser/workbenchServiceContributions.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
-import { canvasModes } from '../../../contrib/canvasEditor/common/canvasKinds.js';
-import { documentFromShapes, serializeCanvasDocument, type CanvasShape } from '../../../contrib/canvasEditor/common/model/canvasDocument.js';
+import { canvasModes } from '../../../contrib/canvas/common/canvasKinds.js';
+import { documentFromShapes, serializeCanvasDocument, type CanvasShape } from '../../../contrib/canvas/common/model/canvasDocument.js';
 import { createSlides, frame, geometry, text } from './artifactExampleShapes.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { exampleText } from './artifactExampleText.js';

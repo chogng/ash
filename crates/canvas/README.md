@@ -37,7 +37,7 @@ and a versioned drag. Each pane has a [camera and selection](src/scene/view.rs).
 and [transitions](src/motion/transition.rs) are available to native and WASM
 callers. A topology change rebuilds the index. Patches return
 the affected frames, including descendants of transformed ancestors.
-[The adapter](../../src/ash/sessions/contrib/canvasEditor/common/engine/wasmCanvasScene.ts)
+[The adapter](../../src/ash/sessions/contrib/canvas/common/engine/wasmCanvasScene.ts)
 maps these results back to editor IDs. Standalone geometry queries and
 filtered picking use the same Rust implementation.
 
@@ -64,7 +64,7 @@ just verify ash-canvas
 just verify ash-canvas-geometry
 just rust-warnings ash-canvas --target wasm32-unknown-unknown --features wasm --profile canvas-wasm
 just rust-warnings ash-canvas-geometry --target wasm32-unknown-unknown --features wasm --profile canvas-wasm
-pnpm test:unit src/ash/sessions/contrib/canvasEditor/test/browser/{canvasTransactions,canvasScene,canvasVectorGeometry}.test.ts src/ash/sessions/test/browser/canvasEditorWidget.test.ts
+pnpm test:unit src/ash/sessions/contrib/canvas/test/browser/{canvasTransactions,canvasScene,canvasVectorGeometry}.test.ts src/ash/sessions/test/browser/canvasEditorWidget.test.ts
 pnpm build
 pnpm smoketest-no-compile test/smoke/areas/sessions/canvas-windows.spec.ts --workers=1
 node test/benchmarks/canvas/run.mjs
@@ -73,9 +73,9 @@ node test/benchmarks/canvas/run.mjs --package
 node test/benchmarks/canvas/cold.mjs
 ```
 
-[Transaction tests](../../src/ash/sessions/contrib/canvasEditor/test/browser/canvasTransactions.test.ts)
+[Transaction tests](../../src/ash/sessions/contrib/canvas/test/browser/canvasTransactions.test.ts)
 replay a rotated-frame gesture and a tool edit from identical bytes.
-[Scene tests](../../src/ash/sessions/contrib/canvasEditor/test/browser/canvasScene.test.ts)
+[Scene tests](../../src/ash/sessions/contrib/canvas/test/browser/canvasScene.test.ts)
 compare a patched index with a fresh one. The [desktop tests](../../test/smoke/areas/sessions/canvas-windows.spec.ts)
 verify contention, handoff and persistence with distinct renderer processes.
 

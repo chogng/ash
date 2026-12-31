@@ -1,5 +1,5 @@
 import { localize } from '../../../../nls.js';
-import type { InteractionAction, InteractionTransition, InteractionTrigger } from '../../canvasEditor/common/model/canvasInteractions.js';
+import type { InteractionAction, InteractionTransition, InteractionTrigger } from '../../canvas/common/model/canvasInteractions.js';
 export function triggerLabels(): Record<InteractionTrigger, string> {
 	return { click: localize('sessions.design.interactions.click', 'On click / tap'), hover: localize('sessions.design.interactions.hover', 'While hovering'), press: localize('sessions.design.interactions.press', 'While pressing'), drag: localize('sessions.design.interactions.drag', 'On drag'), enter: localize('sessions.design.interactions.enter', 'Mouse enter'), leave: localize('sessions.design.interactions.leave', 'Mouse leave'), down: localize('sessions.design.interactions.down', 'Mouse down'), up: localize('sessions.design.interactions.up', 'Mouse up'), key: localize('sessions.design.interactions.key', 'Key press'), delay: localize('sessions.design.interactions.delay', 'After delay') };
 }

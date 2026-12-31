@@ -1,27 +1,30 @@
-import { canvasSvgRotation } from '../rendering/canvasPaintRendering.js';
+import { canvasSvgRotation } from '../../../canvas/browser/rendering/canvasPaintRendering.js';
 import { svg as createSvg, addDisposableListener, h, type IDimension } from '../../../../../base/browser/dom.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { appendIcon } from '../../../../../base/browser/ui/lxicons/lxicon.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { foreground } from '../../../../../platform/theme/common/colors/baseColors.js';
 import { IThemeService } from '../../../../../platform/theme/common/themeService.js';
-import type { CanvasViewport, CanvasFrame, CanvasPoint, CanvasBounds } from '../../common/canvasGeometry.js';
-import { getCanvasPaint } from '../../common/model/canvasPaint.js';
-import { canvasEffects } from '../../common/model/canvasEffects.js';
-import { canvasWidthLocation } from '../../common/model/canvasVectorStroke.js';
-import { canvasPathEditingContours } from '../../common/model/canvasVector.js';
+import type { CanvasViewport, CanvasFrame, CanvasPoint, CanvasBounds } from '../../../canvas/common/canvasGeometry.js';
+import { getCanvasPaint } from '../../../canvas/common/model/canvasPaint.js';
+import { canvasEffects } from '../../../canvas/common/model/canvasEffects.js';
+import { canvasWidthLocation } from '../../../canvas/common/model/canvasVectorStroke.js';
+import { canvasPathEditingContours } from '../../../canvas/common/model/canvasVector.js';
 import './canvasEditorView.css';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { CanvasConfiguration } from '../../common/canvasEditorConfiguration.js';
-import { CanvasTool } from '../../common/canvasKinds.js';
-import type { CanvasShape } from '../../common/model/canvasDocument.js';
-import type { CanvasImageSource } from '../rendering/canvasMedia.js';
-import type { WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
-import { CanvasBoard } from '../rendering/canvasBoard.js';
-import { renderCanvasShape } from '../rendering/canvasSvgRenderer.js';
+import { CanvasTool } from '../../common/canvasEditorModes.js';
+import type { CanvasShape } from '../../../canvas/common/model/canvasDocument.js';
+import type { CanvasImageSource } from '../../../canvas/browser/rendering/canvasMedia.js';
+import type { WasmCanvasScene } from '../../../canvas/common/engine/wasmCanvasScene.js';
+import { CanvasLiveView } from '../../../canvas/browser/rendering/canvasLiveView.js';
+import { CanvasBoard } from '../../../canvas/browser/rendering/canvasBoard.js';
+import { renderCanvasShape } from '../../../canvas/browser/rendering/canvasSvgRenderer.js';
 
 interface CanvasRenderState {
 	readonly shapes: readonly CanvasShape[];
+	readonly editingId?: string;
+	readonly background?: string;
 	readonly images: ReadonlyMap<string, CanvasImageSource>;
 	readonly selectedShapes: readonly CanvasShape[];
 	readonly draft: CanvasShape | undefined;
@@ -54,6 +57,7 @@ export class CanvasEditorView extends Disposable {
 		private readonly domNode: HTMLElement,
 		overlayDomNode: SVGGElement,
 		scene: WasmCanvasScene,
+		private readonly invalidate: () => void,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 		@IThemeService private readonly themeService: IThemeService,
 	) {
@@ -63,8 +67,9 @@ export class CanvasEditorView extends Disposable {
 		this.boundsDomNode = createSvg(ownerDocument, 'svg', { className: 'ash-canvas-selection', attributes: { 'aria-hidden': 'true' } });
 		this.selectionDomNode = createSvg(ownerDocument, 'g', { className: 'ash-sessions-design-selection', attributes: { 'aria-hidden': 'true' } });
 		this.shapesDomNode = createSvg(ownerDocument, 'svg', { className: 'ash-sessions-design-shapes' }, this.selectionDomNode, overlayDomNode);
-		this.board = new CanvasBoard(this.shapesDomNode, scene);
-		this.worldDomNode.append(this.shapesDomNode, this.boundsDomNode);
+		const live = this._register(new CanvasLiveView(ownerDocument, invalidate));
+		this.board = new CanvasBoard(this.shapesDomNode, scene, live);
+		this.worldDomNode.append(live.canvas, this.shapesDomNode, this.boundsDomNode);
 		this.domNode.prepend(this.worldDomNode);
 		this._register(toDisposable(() => this.worldDomNode.remove()));
 		this._register(addDisposableListener(this.domNode, 'pointerdown', () => this.setFocused(false)));
@@ -76,6 +81,16 @@ export class CanvasEditorView extends Disposable {
 		this._register(configurationService.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(CanvasConfiguration.usePointerCursor)) { this.updateCursorConfiguration(); }
 		}));
+	}
+
+	/** Web Animations needs individually painted targets for the preview lifetime. */
+	public previewLayers() {
+		this.board.domPreview = true;
+		this.invalidate();
+		return toDisposable(() => {
+			this.board.domPreview = false;
+			if (!this.isDisposed) this.invalidate();
+		});
 	}
 
 	public setFocused(isFocused: boolean): void { this.domNode.classList.toggle('focused', isFocused); }
@@ -98,8 +113,9 @@ export class CanvasEditorView extends Disposable {
 		if (width && height || !this.domNode.ownerDocument.defaultView?.Path2D) {
 			this.board.render(state.shapes, state.images, {
 				...state.camera.toWorld({ x: 0, y: 0 }), width: width / state.scale, height: height / state.scale,
-			}, state.scale, state.opacity);
+			}, state.scale, state.opacity, state.editingId, state.background);
 		}
+		this.domNode.style.backgroundColor = this.board.paintsBackground ? 'transparent' : state.background ?? '';
 		const draft = state.draft;
 		if (draft) {
 			const preview = renderCanvasShape(draft, this.drawingDomNode);

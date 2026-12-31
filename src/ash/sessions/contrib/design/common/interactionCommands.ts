@@ -1,11 +1,11 @@
 import { interactionScrollTargets } from './interactionScroll.js';
-import { interactionVariants, defaultInteractionTransition, interactionFrames, interactionOwner, type CanvasInteraction } from '../../canvasEditor/common/model/canvasInteractions.js';
-import { mapCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
+import { interactionVariants, defaultInteractionTransition, interactionFrames, interactionOwner, type CanvasInteraction } from '../../canvas/common/model/canvasInteractions.js';
+import { mapCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { getCanvasLibraryShapes } from '../../canvasEditor/common/model/canvasResources.js';
-import type { CanvasModel } from '../../canvasEditor/common/model/canvasModel.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { getCanvasLibraryShapes } from '../../canvas/common/model/canvasResources.js';
+import type { CanvasModel } from '../../canvas/common/model/canvasModel.js';
 
 /** Wires, hotspot settings and flow names are ordinary immutable document edits. */
 export class InteractionCommands {

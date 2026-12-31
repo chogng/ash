@@ -17,6 +17,7 @@ wasm-bindgen = { workspace = true, optional = true }
 [dependencies]
 anyhow.workspace = true
 ash-canvas = { path = "../canvas" }
+image.workspace = true
 resvg = { workspace = true, features = ["text"] }
 serde.workspace = true
 serde_json.workspace = true

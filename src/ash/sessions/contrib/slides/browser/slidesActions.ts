@@ -10,13 +10,13 @@ import { IQuickInputService } from '../../../../platform/quickinput/common/quick
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { registerCanvasAskActions } from '../../canvasEditor/browser/controller/canvasAskActions.js';
 import type { ArtifactExportFormat } from '../../artifact/browser/artifactExport.js';
-import { canvasLinkFrames } from '../../canvasEditor/common/model/canvasInteractions.js';
-import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
+import { canvasLinkFrames } from '../../canvas/common/model/canvasInteractions.js';
+import type { CanvasExportTarget } from '../../canvas/browser/export/canvasExport.js';
 import { registerCanvasObjectAction } from '../../canvasEditor/browser/controller/canvasObjectActions.js';
 import { canvasAIEnabled, canvasEditable, canvasObjectType, canvasObjectWorkspace } from '../../canvasEditor/browser/widget/canvasObjectContext.js';
 import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
 import { CanvasWorkspace, registerCanvasWorkspaceAction } from '../../canvasEditor/browser/canvasWorkspace.js';
-import { CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
+import { CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
 import { isArtifactWebLink } from '../../artifact/common/artifactWebLink.js';
 import { canvasShortcut } from '../../canvasEditor/browser/canvasEditorActions.js';
 import { slideShapes, type SlideShape } from './slideShapes.js';
@@ -156,13 +156,13 @@ const slidesExportFormats = ([
 	{ extension: 'png', title: localize2('sessions.design.exportPng', 'Export PNG') },
 ] as const).map(({ extension, title }) => ({
 	id: 'sessions.artifacts.slides.export.' + extension, extension, title,
-	async run(document: CanvasWorkingCopy, pageId?: string) {
+	async run(document: CanvasExportTarget, pageId?: string) {
 		const { exportPresentation } = await import('./slidesImportExport.js');
 		await exportPresentation(document, extension, title.value, pageId);
 	},
 }));
 
-export function slidesExports(document: CanvasWorkingCopy, currentPage?: () => string | undefined): readonly ArtifactExportFormat[] {
+export function slidesExports(document: CanvasExportTarget, currentPage?: () => string | undefined): readonly ArtifactExportFormat[] {
 	return slidesExportFormats.map(format => ({
 		id: format.id, label: format.title.value, property: { value: format.extension, label: format.extension.toUpperCase() },
 		get enabled() { return !document.isDisposed && !document.isBusy && canvasLinkFrames(document.model.value.shapes).length > 0; },

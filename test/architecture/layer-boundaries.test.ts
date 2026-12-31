@@ -345,7 +345,7 @@ function sourceName(file: string): string {
 
 
 test('The Artifacts and canvas layers have no static runtime import cycles', () => {
-	const roots = ['artifact', 'canvasEditor', 'design', 'motion', 'slides', 'whiteboard', 'docs', 'sheets', 'data'].map(name => join(sourceRoot, 'sessions/contrib', name));
+	const roots = ['artifact', 'canvas', 'canvasEditor', 'design', 'motion', 'slides', 'whiteboard', 'docs', 'sheets', 'data'].map(name => join(sourceRoot, 'sessions/contrib', name));
 	const files = new Set(roots.flatMap(root => {
 		const sources = productionTypeScriptFiles(root);
 		assert.ok(sources.length, sourceName(root));
@@ -367,13 +367,30 @@ test('The Artifacts and canvas layers have no static runtime import cycles', () 
 	for (const file of files) visit(file);
 });
 
+test('Canvas documents and renderers do not depend on their consumers', () => {
+	const root = join(sourceRoot, 'sessions/contrib/canvas');
+	const artifact = join(sourceRoot, 'sessions/contrib/artifact');
+	const rendering = join(root, 'browser/rendering');
+	const violations: string[] = [];
+	for (const file of productionTypeScriptFiles(root)) {
+		for (const target of localImports(file)) {
+			if (target.startsWith(join(sourceRoot, 'sessions') + sep) && !target.startsWith(root + sep) && !target.startsWith(artifact + sep)
+				|| file.startsWith(rendering + sep) && target.startsWith(join(root, 'browser') + sep) && !target.startsWith(rendering + sep)) {
+				violations.push(sourceName(file) + ' -> ' + sourceName(target));
+			}
+		}
+	}
+	assert.deepEqual(violations, []);
+});
+
 test('The canvas editor keeps document code independent from the page', () => {
+	const canvasRoot = join(sourceRoot, 'sessions/contrib/canvas');
 	const editorRoot = join(sourceRoot, 'sessions/contrib/canvasEditor');
 	const menu = join(sourceRoot, 'sessions/contrib/artifact/browser/artifactContextMenu.ts');
 	const surface = join(sourceRoot, 'sessions/contrib/artifact/browser/artifactSurface.css');
-	const commonRoot = join(editorRoot, 'common');
+	const common = [canvasRoot, editorRoot].flatMap(root => productionTypeScriptFiles(join(root, 'common')));
 	const violations: string[] = [];
-	for (const file of productionTypeScriptFiles(commonRoot)) {
+	for (const file of common) {
 		for (const target of localImports(file)) {
 			if (target.includes(`${sep}browser${sep}`) || target.startsWith(join(sourceRoot, 'workbench')) || target.startsWith(join(sourceRoot, 'editor'))) {
 				violations.push(`${sourceName(file)} -> ${sourceName(target)}`);
@@ -382,7 +399,7 @@ test('The canvas editor keeps document code independent from the page', () => {
 	}
 	const widget = join(editorRoot, 'browser/widget/canvasEditorWidget.ts');
 	for (const target of localImports(widget)) {
-		if (target.startsWith(join(sourceRoot, 'sessions')) && !target.startsWith(`${editorRoot}${sep}`) && target !== menu && target !== surface) {
+		if (target.startsWith(join(sourceRoot, 'sessions')) && !target.startsWith(`${editorRoot}${sep}`) && !target.startsWith(canvasRoot + sep) && target !== menu && target !== surface) {
 			violations.push(`${sourceName(widget)} -> ${sourceName(target)}`);
 		}
 	}
@@ -408,12 +425,12 @@ test('The canvas editor keeps document code independent from the page', () => {
 });
 
 test('Canvas geometry and pointer capture do not depend on editor features or Sessions composition', () => {
-	const root = join(sourceRoot, 'sessions/contrib/canvasEditor');
+	const root = join(sourceRoot, 'sessions/contrib/canvas');
 	const geometry = join(root, 'common/canvasGeometry.ts');
 	const runtime = join(root, 'common/engine/canvasRuntime.ts');
 	const violations: string[] = [];
 	const monitor = join(sourceRoot, 'base/browser/globalPointerMoveMonitor.ts');
-	assert.ok(localImports(join(root, 'browser/controller/canvasEditorInputController.ts')).includes(monitor));
+	assert.ok(localImports(join(sourceRoot, 'sessions/contrib/canvasEditor/browser/controller/canvasEditorInputController.ts')).includes(monitor));
 	for (const file of [geometry, runtime, monitor]) {
 		for (const target of localImports(file)) {
 			if (target.startsWith(join(sourceRoot, 'sessions') + sep) && !(file === geometry && target === runtime)) {
@@ -459,12 +476,12 @@ test('Library hosts independently registered sections and Assets owns the editor
 
 test('The Artifacts catalog, documents, spreadsheets and dashboards are independent of the canvas', () => {
 	const contributions = join(sourceRoot, 'sessions/contrib');
-	const canvas = join(contributions, 'canvasEditor') + sep;
+	const canvas = ['canvas', 'canvasEditor'].map(name => join(contributions, name) + sep);
 	const violations: string[] = [];
 	for (const name of ['artifact', 'docs', 'sheets', 'data']) {
 		for (const file of productionTypeScriptFiles(join(contributions, name))) {
 			for (const target of localImports(file)) {
-				if (target.startsWith(canvas)) violations.push(sourceName(file) + ' -> ' + sourceName(target));
+				if (canvas.some(root => target.startsWith(root))) violations.push(sourceName(file) + ' -> ' + sourceName(target));
 			}
 		}
 	}
@@ -472,8 +489,8 @@ test('The Artifacts catalog, documents, spreadsheets and dashboards are independ
 });
 
 test('Canvas editing does not import Share', () => {
-	const root = join(sourceRoot, 'sessions/contrib/canvasEditor');
-	const violations = productionTypeScriptFiles(root).flatMap(file => localImports(file)
+	const files = ['canvas', 'canvasEditor'].flatMap(name => productionTypeScriptFiles(join(sourceRoot, 'sessions/contrib', name)));
+	const violations = files.flatMap(file => localImports(file)
 		.map(sourceName)
 		.filter(target => /^(sessions\/contrib\/share|platform\/share|workbench\/contrib\/share)\//u.test(target))
 		.map(target => sourceName(file) + ' -> ' + target));
@@ -524,7 +541,7 @@ test('Share Worker uses the platform protocol without loading the window', () =>
 
 test("Artifacts host consumes mode contracts and modes do not import each other's implementations", () => {
 	const contributions = join(sourceRoot, 'sessions/contrib');
-	const shared = ['share', 'artifact', 'canvasEditor'].map(name => join(contributions, name));
+	const shared = ['share', 'artifact', 'canvas', 'canvasEditor'].map(name => join(contributions, name));
 	const modes = ['docs', 'design', 'whiteboard', 'slides', 'sheets', 'data', 'motion'];
 	const roots = modes.map(mode => join(contributions, mode));
 	const violations: string[] = [];

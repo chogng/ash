@@ -2,7 +2,7 @@ import { DesignResourceProperties } from './designResourceProperties.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { canvasLayoutHelp, canvasSelectionHelp, CanvasPropertiesViewPane, registerCanvasProperties } from '../../canvasEditor/browser/canvasPropertiesView.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
-import { CanvasWorkspaceId } from '../../canvasEditor/common/canvasKinds.js';
+import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
 import './designCode.contribution.js';
 import './designActions.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -14,7 +14,7 @@ import { IDesignSystemTools } from '../../../services/artifact/common/artifactHo
 import { DesignSystemTools } from './designSystemTools.js';
 import { DesignSystemSettings } from './designSystemSettings.js';
 import { IDesignSystemService } from '../../canvasEditor/browser/designSystemService.js';
-import { canvasObjectLink } from '../../canvasEditor/common/model/canvasInteractions.js';
+import { canvasObjectLink } from '../../canvas/common/model/canvasInteractions.js';
 import { designExports, websitePages } from './designExport.js';
 import { canvasContextMenuHelp, canvasModeHelp } from '../../canvasEditor/browser/canvasEditorActions.js';
 import { registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';

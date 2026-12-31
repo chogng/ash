@@ -1,8 +1,8 @@
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import type { DocumentCommands } from '../../canvasEditor/common/commands/documentCommands.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import type { CanvasModel } from '../../canvasEditor/common/model/canvasModel.js';
+import type { DocumentCommands } from '../../canvas/common/commands/documentCommands.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import type { CanvasModel } from '../../canvas/common/model/canvasModel.js';
 import { isMotionFrame, maxSceneDuration, minSceneDuration, motionSizes, splitScene, type MotionFrame, type MotionRatio } from './motion.js';
 import { paletteChanges } from './motionPalette.js';
 import { canReframeMotion, reframeMotion } from './motionLayout.js';

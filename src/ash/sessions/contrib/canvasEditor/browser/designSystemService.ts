@@ -16,9 +16,9 @@ import { createServiceIdentifier } from '../../../../platform/instantiation/comm
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { isArtifactName } from '../../artifact/common/artifactWorkspace.js';
-import { parseCanvasDesignTokens } from '../common/model/canvasDesignTokens.js';
-import { snapshotCanvasValue } from '../common/model/canvasDocument.js';
-import { maxDesignGuidanceLength, type CanvasLibrary } from '../common/model/canvasResources.js';
+import { parseCanvasDesignTokens } from '../../canvas/common/model/canvasDesignTokens.js';
+import { snapshotCanvasValue } from '../../canvas/common/model/canvasDocument.js';
+import { maxDesignGuidanceLength, type CanvasLibrary } from '../../canvas/common/model/canvasResources.js';
 
 const catalogKey = 'sessions.designSystems.catalogRevision';
 const catalogByteLimit = 32 * 1024 * 1024;

@@ -1,27 +1,34 @@
-import { addDisposableListener, h, stopEvent, svg } from '../../../../base/browser/dom.js';
+import { addDisposableListener, getWindow, h, stopEvent, svg } from '../../../../base/browser/dom.js';
 import { isAncestorOfActiveElement } from '../../../../base/browser/focus.js';
 import { GlobalPointerMoveMonitor } from '../../../../base/browser/globalPointerMoveMonitor.js';
 import { StandardWheelEvent } from '../../../../base/browser/mouseEvent.js';
 import { observeResize } from '../../../../base/browser/observer.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
+import { RunOnceScheduler } from '../../../../base/common/async.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { ArtifactPresentation } from '../../artifact/browser/artifactPresentation.js';
 import { ArtifactPresentationToolbar } from '../../artifact/browser/artifactPresentationToolbar.js';
-import { canvasExportBounds, renderCanvasScene } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
+import { canvasExportBounds } from '../../canvas/browser/rendering/canvasRenderBounds.js';
+import { CanvasStillView } from '../../canvas/browser/rendering/canvasStillView.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
-import { type CanvasBounds, CanvasViewport } from '../../canvasEditor/common/canvasGeometry.js';
+import { type CanvasBounds, CanvasViewport } from '../../canvas/common/canvasGeometry.js';
 
 /** The read-only scene has its own camera so exploring the board leaves the editor untouched. */
 export class WhiteboardPresentation extends ArtifactPresentation {
 	private readonly camera = this._register(new CanvasViewport());
 	private readonly pan = this._register(new GlobalPointerMoveMonitor());
 	private readonly scene: SVGSVGElement;
+	private readonly still: CanvasStillView;
 	private readonly scale: Button;
 	private readonly percent = new Intl.NumberFormat(getNLSLanguage(), { style: 'percent', maximumFractionDigits: 1 });
 	private bounds?: CanvasBounds;
+	private shapes: readonly CanvasShape[] = [];
+	private overview = false;
+	private readonly repaint = this._register(new RunOnceScheduler(() => this.paint(), 100));
 	private fitting = true;
 	private width = 0;
 	private height = 0;
@@ -35,6 +42,7 @@ export class WhiteboardPresentation extends ArtifactPresentation {
 		});
 		this.domNode.setAttribute('aria-description', localize('sessions.artifacts.whiteboard.previewHelp', 'Drag or use the arrow keys to pan. Press + or - to zoom, 0 to fit the board and Escape to exit.'));
 		const scene = this.scene = svg(owner, 'svg', { className: 'ash-whiteboard-preview-scene' });
+		this.still = this._register(new CanvasStillView(scene));
 		this.domNode.append(scene);
 		const controls = h(owner, 'div');
 		const zoom = (step: -1 | 1, label: string) => this._register(new Button(controls, {
@@ -55,8 +63,10 @@ export class WhiteboardPresentation extends ArtifactPresentation {
 				this.renderBoard();
 			} else {
 				this.pan.stopMonitoring(true);
+				this.repaint.cancel();
 				this.bounds = undefined;
-				scene.replaceChildren();
+				this.shapes = [];
+				this.still.clear();
 			}
 		}));
 		this._register(editor.workingCopy.model.onDidChange(() => { if (this.isOpen) this.renderBoard(); }));
@@ -90,9 +100,32 @@ export class WhiteboardPresentation extends ArtifactPresentation {
 		if (!visible.length) return this.close(isAncestorOfActiveElement(this.domNode));
 		this.bounds = canvasExportBounds(visible);
 		this.domNode.style.backgroundColor = background ?? '#ffffff';
-		this.scene.replaceChildren();
-		renderCanvasScene(this.scene, visible, this.editor.imageSources);
+		this.shapes = visible;
+		this.overview = false;
 		this.layout();
+		this.paint();
+	}
+
+	// Pan the existing bitmap immediately. When magnification exceeds the
+	// overview resolution, refine just the visible window after the gesture.
+	private paint(): void {
+		this.repaint.cancel();
+		if (!this.bounds) return;
+		const { scale, panX, panY } = this.camera;
+		const density = getWindow(this.scene).devicePixelRatio;
+		const fit = Math.min(this.camera.zoomLimits.max * density, 3840 / Math.max(this.bounds.width, this.bounds.height));
+		if (!this.width || !this.height || scale * density <= fit) {
+			if (!this.overview) this.still.show(this.shapes, this.editor.imageSources, this.bounds, fit);
+			this.overview = true;
+			return;
+		}
+		this.overview = false;
+		const margin = 96;
+		const window = {
+			x: (-panX - margin) / scale, y: (-panY - margin) / scale,
+			width: (this.width + 2 * margin) / scale, height: (this.height + 2 * margin) / scale,
+		};
+		this.still.show(this.shapes, this.editor.imageSources, window, Math.min(scale * density, 3840 / Math.max(window.width, window.height)));
 	}
 
 	private layout(): void {
@@ -120,6 +153,7 @@ export class WhiteboardPresentation extends ArtifactPresentation {
 
 	private applyCamera(fitting: boolean): void {
 		this.fitting = fitting;
+		this.repaint.schedule();
 		const { panX, panY, scale } = this.camera;
 		this.scene.setAttribute('viewBox', `${-panX / scale} ${-panY / scale} ${this.width / scale} ${this.height / scale}`);
 		const label = this.percent.format(scale);

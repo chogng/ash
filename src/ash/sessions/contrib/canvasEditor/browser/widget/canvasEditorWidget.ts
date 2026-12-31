@@ -1,19 +1,19 @@
-import { bufferedPath } from '../../common/model/canvasPathBuffer.js';
+import { bufferedPath } from '../../../canvas/common/model/canvasPathBuffer.js';
 import { Lazy } from '../../../../../base/common/lazy.js';
 import { WeakCachedFunction } from '../../../../../base/common/cache.js';
 import { RunOnceScheduler } from '../../../../../base/common/async.js';
 import type { Constructor } from '../../../../../platform/instantiation/common/descriptors.js';
-import { canvasParentDelta, getCanvasImage, mapCanvasShapes, describeCanvasShape, getCanvasShapeEntries } from '../../common/model/canvasShapes.js';
+import { canvasParentDelta, getCanvasImage, mapCanvasShapes, describeCanvasShape, getCanvasShapeEntries } from '../../../canvas/common/model/canvasShapes.js';
 import type { ContextKeyExpression } from '../../../../../platform/contextkey/common/contextkey.js';
-import { describeCanvasEffect, canvasEffects } from '../../common/model/canvasEffects.js';
+import { describeCanvasEffect, canvasEffects } from '../../../canvas/common/model/canvasEffects.js';
 import { ChatAIDisabledSettingId } from '../../../../../platform/chat/common/chatSettings.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { CanvasComments } from '../canvasComments.js';
 import '../../../../../base/browser/ui/edgeFade.css';
 import { registerCanvasEditorTarget } from '../canvasEditorService.js';
-import { getCanvasGradientStop, getCanvasPaint, moveCanvasGradientStop, withCanvasPaint } from '../../common/model/canvasPaint.js';
-import { canvasNetworkRegions } from '../../common/model/canvasVectorNetwork.js';
-import { canvasPathEditingContours, moveCanvasPathNode } from '../../common/model/canvasVector.js';
+import { getCanvasGradientStop, getCanvasPaint, moveCanvasGradientStop, withCanvasPaint } from '../../../canvas/common/model/canvasPaint.js';
+import { canvasNetworkRegions } from '../../../canvas/common/model/canvasVectorNetwork.js';
+import { canvasPathEditingContours, moveCanvasPathNode } from '../../../canvas/common/model/canvasVector.js';
 import type { AssetVersion } from '../../../../../platform/assets/common/assetService.js';
 import './canvasEditorWidget.css';
 import '../../../artifact/browser/artifactSurface.css';
@@ -27,29 +27,29 @@ import { localize, onDidChangeLanguage } from '../../../../../nls.js';
 import { FloatingToolbar } from '../../../../../platform/actions/browser/floatingToolbar.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { CanvasEditorMode, CanvasTool } from '../../common/canvasKinds.js';
-import type { CanvasShape } from '../../common/model/canvasDocument.js';
-import { hitTestCanvasShapes, WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
-import { canvasBounds, rotateCanvasDelta, type CanvasBounds, type CanvasPoint, CanvasViewport } from '../../common/canvasGeometry.js';
-import { DocumentCommands } from '../../common/commands/documentCommands.js';
+import { CanvasEditorMode, CanvasTool } from '../../common/canvasEditorModes.js';
+import type { CanvasShape } from '../../../canvas/common/model/canvasDocument.js';
+import { hitTestCanvasShapes, WasmCanvasScene } from '../../../canvas/common/engine/wasmCanvasScene.js';
+import { canvasBounds, rotateCanvasDelta, type CanvasBounds, type CanvasPoint, CanvasViewport } from '../../../canvas/common/canvasGeometry.js';
+import { DocumentCommands } from '../../../canvas/common/commands/documentCommands.js';
 import { CanvasSelection } from '../../common/canvasSelection.js';
 import type { CanvasImageCopy } from '../canvasMediaImports.js';
 import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
 import type { CanvasFrameNavigator } from '../canvasFrameNavigator.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { CanvasMediaPreview, type CanvasImageSource } from '../rendering/canvasMedia.js';
+import { CanvasMediaPreview, type CanvasImageSource } from '../../../canvas/browser/rendering/canvasMedia.js';
 import { CanvasEditorInputController } from '../controller/canvasEditorInputController.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
-import type { CanvasTextShape } from '../../common/model/canvasText.js';
+import type { CanvasTextShape } from '../../../canvas/common/model/canvasText.js';
 import { CanvasClipboard } from './canvasClipboard.js';
 import { canvasAIEnabled, CanvasObjectContext } from './canvasObjectContext.js';
 import { artifactDropdownProvider } from '../../../artifact/browser/artifactContextMenu.js';
-import { resolveCanvasConnectors } from '../../common/model/canvasConnectors.js';
+import { resolveCanvasConnectors } from '../../../canvas/common/model/canvasConnectors.js';
 import { CanvasEditorActions, getCanvasMode } from '../canvasEditorActions.js';
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import { CanvasEditorView } from './canvasEditorView.js';
-import { getCanvasVectorContours, isCanvasVectorGeometryReady } from '../rendering/canvasVectorGeometry.js';
+import { getCanvasVectorContours, isCanvasVectorGeometryReady } from '../../../canvas/browser/rendering/canvasVectorGeometry.js';
 import { CanvasTextEditor } from './canvasTextEditor.js';
 import { CanvasPropertiesWidget } from '../properties/canvasPropertiesWidget.js';
 import { getCanvasEditorContributions, type CanvasSelectionArea, type ICanvasEditor, type ICanvasEditorContribution, type IFixedSceneEditor } from '../canvasEditorBrowser.js';
@@ -167,7 +167,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			if (feature.onDidChangeScene) this._register(feature.onDidChangeScene(() => this.renderShapes()));
 		}
 		this.editingView = new Lazy(() => {
-			const view = this._register(instantiationService.createInstance(CanvasEditorView, this.canvasDomNode, this.overlayDomNode, this.scene));
+			const view = this._register(instantiationService.createInstance(CanvasEditorView, this.canvasDomNode, this.overlayDomNode, this.scene, () => this.renderShapes()));
 			view.setTool(this.tool);
 			view.applyTransform(this.camera);
 			const toolbar = this._register(instantiationService.createInstance(FloatingToolbar, stage, {
@@ -267,6 +267,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	}
 
 	public get ownerDocument(): Document { return this.domNode.ownerDocument; }
+	public previewLayers() { return this.editingView.value.view.previewLayers(); }
 	public get viewport(): Readonly<Pick<CanvasViewport, 'panX' | 'panY' | 'scale'>> { return this.camera; }
 
 	public getSelectionArea(): CanvasSelectionArea | undefined {
@@ -874,7 +875,6 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			return;
 		}
 		const editing = this.editingView.value;
-		this.canvasDomNode.style.backgroundColor = this.isInfiniteCanvas ? this.properties.background ?? '#ffffff' : '';
 		this.fitPage();
 		if (this.isInfiniteCanvas && this.canvasSize?.width && this.canvasSize.height) {
 			const { scale } = this.camera;
@@ -899,7 +899,8 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		const { entries: selected, worlds, blockedByAncestor, locked } = this.scene.selection(this.selection.ids);
 		const editPath = this.selection.editingVector && !selected.some(entry => this.commands.components.isInstanceChild(entry.shape.id));
 		editing.view.render({
-			shapes, camera: this.camera, size: this.canvasSize,
+			shapes, camera: this.camera, size: this.canvasSize, editingId: this.text.editingId,
+			background: this.isInfiniteCanvas ? this.properties.background ?? '#ffffff' : undefined,
 			selectedShapes: worlds,
 			images: this.imageSources,
 			draft: this.input.draft,

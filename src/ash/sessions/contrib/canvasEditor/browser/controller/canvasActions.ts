@@ -15,7 +15,7 @@ import { canvasCanComment, canvasObjectSelection, canvasCanLink, canvasObjectLin
 import { canvasShortcut } from '../canvasEditorActions.js';
 import { registerArtifactLinkCommands, runArtifactLinkCommand, textLinkPlacement } from '../../../artifact/browser/artifactLinkCommands.js';
 import { canvasLinkTargets } from '../canvasFrameNavigator.js';
-import { canvasObjectLink } from '../../common/model/canvasInteractions.js';
+import { canvasObjectLink } from '../../../canvas/common/model/canvasInteractions.js';
 import { getWindow, getWindowId } from '../../../../../base/browser/dom.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';

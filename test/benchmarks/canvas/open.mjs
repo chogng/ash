@@ -1,9 +1,9 @@
 import fixture from '../../../crates/canvas/tests/fixtures/rotated-frame.json';
-import { CanvasModel } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasModel.ts';
-import { WasmCanvasScene } from '../../../src/ash/sessions/contrib/canvasEditor/common/engine/wasmCanvasScene.ts';
-import { parseCanvasDocument, readCanvasPlan } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts';
-import { renderCanvasShape } from '../../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasSvgRenderer.ts';
-import { canvasPathData, canvasPathStrokeContours } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasVector.ts';
+import { CanvasModel } from '../../../src/ash/sessions/contrib/canvas/common/model/canvasModel.ts';
+import { WasmCanvasScene } from '../../../src/ash/sessions/contrib/canvas/common/engine/wasmCanvasScene.ts';
+import { parseCanvasDocument, readCanvasPlan } from '../../../src/ash/sessions/contrib/canvas/common/model/canvasDocument.ts';
+import { renderCanvasShape } from '../../../src/ash/sessions/contrib/canvas/browser/rendering/canvasSvgRenderer.ts';
+import { canvasPathData, canvasPathStrokeContours } from '../../../src/ash/sessions/contrib/canvas/common/model/canvasVector.ts';
 import { featureInput } from './workloads.mjs';
 
 const width = 1280, height = 720;

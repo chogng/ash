@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { generateUuid } from '../../../../../base/common/uuid.js';
-import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, translateCanvasMotion, type CanvasShape } from '../../../canvasEditor/common/model/canvasDocument.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, translateCanvasMotion, type CanvasShape } from '../../../canvas/common/model/canvasDocument.js';
 import { adjacentStep, animationPreview, animationRows, changeDirection, changeEffect, changeStart, motionCue, moveAnimations, presetMotion, scheduleSlide, slideSteps, type AnimatedShape } from '../../common/slideAnimation.js';
 
 function object(step: number, duration = 334, delay = 0, after = false, index = 0): AnimatedShape {

@@ -1,6 +1,6 @@
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import type { CanvasSceneAnchor, CanvasSceneChart, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasSceneAnchor, CanvasSceneChart, CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import type { MotionFrame, MotionRatio } from './motion.js';
 import { animate, compose, group, oval, rect, text } from './motionArtwork.js';
 import { cityColors, cityOpening, cityScenes } from './motionExplainer.js';

@@ -57,10 +57,10 @@ The [drag preview](slides-indicator.md#drag-preview) floats above the backdrop a
 - `src/ash/sessions/contrib/slides/browser/slidesView.ts` owns the layout threshold, overlay updates and thumbnail renderer.
 - `src/ash/base/browser/ui/list/listView.ts` handles drag feedback, scrolling and cancellation.
 - `src/ash/base/browser/ui/list/list.css` draws the shared insertion indicator with color, thickness and radius provided by the host.
-- `src/ash/sessions/contrib/canvasEditor/common/commands/documentCommands.ts` moves or duplicates a root frame at the requested gap.
+- `src/ash/sessions/contrib/canvas/common/commands/documentCommands.ts` moves or duplicates a root frame at the requested gap.
 - `src/ash/sessions/contrib/slides/browser/slidesWorkspace.ts` handles page duplication, movement, link copying and deletion.
-- `src/ash/sessions/contrib/canvasEditor/common/model/canvasModel.ts` commits cover changes and reconciles the cover with document edits.
-- `src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts` validates and serializes the cover ID and selects the preview scene.
+- `src/ash/sessions/contrib/canvas/common/model/canvasModel.ts` commits cover changes and reconciles the cover with document edits.
+- `src/ash/sessions/contrib/canvas/common/model/canvasDocument.ts` validates and serializes the cover ID and selects the preview scene.
 - `src/ash/sessions/contrib/slides/browser/media/slidesWorkspace.css` sets the sidebar width.
 - `src/ash/sessions/contrib/slides/browser/media/slidesView.css` defines the backdrop, masks, contrast rules and pointer targets.
 - `src/ash/sessions/contrib/canvasEditor/browser/widget/canvasEditorWidget.ts` exposes the page transform and view changes.

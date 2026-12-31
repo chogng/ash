@@ -1,14 +1,14 @@
 import { WeakCachedFunction } from '../../../../base/common/cache.js';
-import { canvasRuntime } from '../../canvasEditor/common/engine/canvasRuntime.js';
-import { interactionVariantSet, isCanvasLinkFrame, interactionComponent, interactionFrames, type InteractionFrame, type CanvasInteraction, type InteractionTransition, type InteractionStep, type InteractionSpring, type InteractionValue } from '../../canvasEditor/common/model/canvasInteractions.js';
-import { canvasSlots, flattenCanvasShapes, mapCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
-import type { CanvasTextMeasurer } from '../../canvasEditor/common/model/canvasText.js';
+import { canvasRuntime } from '../../canvas/common/engine/canvasRuntime.js';
+import { interactionVariantSet, isCanvasLinkFrame, interactionComponent, interactionFrames, type InteractionFrame, type CanvasInteraction, type InteractionTransition, type InteractionStep, type InteractionSpring, type InteractionValue } from '../../canvas/common/model/canvasInteractions.js';
+import { canvasSlots, flattenCanvasShapes, mapCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
+import type { CanvasTextMeasurer } from '../../canvas/common/model/canvasText.js';
 import { applyInteractionScroll, interactionScrollBy, interactionScrollFrames, interactionScrollOffset, rememberInteractionScroll, interactionScrollTo, interactionVisibleShapes, type InteractionScrollPositions } from './interactionScroll.js';
-import type { CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
-import { resolveCanvasLayout } from '../../canvasEditor/common/model/layout.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { remapCanvasInstance, resolveCanvasComponents } from '../../canvasEditor/common/model/components.js';
-import { emptyCanvasResources, getCanvasResourceCatalog, createCanvasVariableResolver, getCanvasLibraryShapes, resolveCanvasResources, type CanvasResources } from '../../canvasEditor/common/model/canvasResources.js';
+import type { CanvasPoint } from '../../canvas/common/canvasGeometry.js';
+import { resolveCanvasLayout } from '../../canvas/common/model/layout.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { remapCanvasInstance, resolveCanvasComponents } from '../../canvas/common/model/components.js';
+import { emptyCanvasResources, getCanvasResourceCatalog, createCanvasVariableResolver, getCanvasLibraryShapes, resolveCanvasResources, type CanvasResources } from '../../canvas/common/model/canvasResources.js';
 
 interface OverlayState { readonly frame: InteractionFrame; readonly settings: NonNullable<InteractionStep['overlay']>; }
 interface InteractionState { readonly frame: InteractionFrame; readonly overlays: readonly OverlayState[]; }

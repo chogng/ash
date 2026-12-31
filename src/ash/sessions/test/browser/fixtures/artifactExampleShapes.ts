@@ -1,5 +1,5 @@
 import { generateUuid } from '../../../../base/common/uuid.js';
-import type { CanvasShape, CanvasShapeGeometry } from '../../../contrib/canvasEditor/common/model/canvasDocument.js';
+import type { CanvasShape, CanvasShapeGeometry } from '../../../contrib/canvas/common/model/canvasDocument.js';
 import { presetMotion } from '../../../contrib/slides/common/slideAnimation.js';
 import { exampleText } from './artifactExampleText.js';
 

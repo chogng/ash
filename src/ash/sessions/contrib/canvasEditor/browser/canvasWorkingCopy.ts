@@ -1,24 +1,24 @@
-import { renderCanvasPng } from './rendering/canvasMedia.js';
-import { exportCanvasSvg } from './rendering/canvasSvgRenderer.js';
 import { byteSource, type IByteSource } from '../../../../base/common/byteStream.js';
 import { fileByteSource } from '../../../../platform/files/common/io.js';
 import { pickArtifactSource, saveArtifactSource } from '../../artifact/browser/artifactSource.js';
-import { assetFiles, encodeCanvasSource, type CanvasSource } from './canvasSource.js';
+import { assetFiles, encodeCanvasSource, type CanvasSource } from '../../canvas/browser/canvasSource.js';
 import { CanvasMediaImports } from './canvasMediaImports.js';
 import { CanvasLibraries } from './canvasLibraries.js';
-import { canPatchTiles, type CanvasDirectory, type NativeSnapshot } from '../common/model/canvasPackage.js';
-import { decodeCanvasMedia, type CanvasTiles, CanvasPackageMedia, readCanvasPackage, writeCanvasMedia, writeCanvasPackage } from './canvasPackageFiles.js';
-import { CanvasDocumentCache } from './canvasDocumentCache.js';
+import { canPatchTiles, type CanvasDirectory, type NativeSnapshot } from '../../canvas/common/model/canvasPackage.js';
+import { decodeCanvasMedia, type CanvasTiles, CanvasPackageMedia, readCanvasPackage, writeCanvasMedia, writeCanvasPackage } from '../../canvas/browser/canvasPackageFiles.js';
+import { CanvasDocumentCache } from '../../canvas/browser/canvasDocumentCache.js';
 import { artifactDigest, managedArtifactResource, readArtifactState } from '../../artifact/common/artifactStorage.js';
 import { artifactFilesRoot, isArtifactDirectory } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
 import { canvasDocumentName, getCanvasDocumentOptions, type CanvasPageReader } from './canvasDocumentOptions.js';
 import { ArtifactVersionHistory, versionConflict } from '../../artifact/browser/artifactVersionHistory.js';
-import { ensureCanvasVectorGeometry } from './rendering/canvasVectorGeometry.js';
+import { ensureCanvasVectorGeometry } from '../../canvas/browser/rendering/canvasVectorGeometry.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
-import { measureCanvasText, clearCanvasTextMeasurements } from './rendering/canvasTextRendering.js';
+import { currentCanvasRenderer, loadCanvasRenderer } from '../../canvas/browser/rendering/canvasRenderer.js';
+import type { CanvasTextMeasurer } from '../../canvas/common/model/canvasText.js';
+import { measureCanvasText, clearCanvasTextMeasurements } from '../../canvas/browser/rendering/canvasTextRendering.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
-import { CanvasWorkspaceId, canvasModes, legacySitesResource, type CanvasKind } from '../common/canvasKinds.js';
+import { CanvasWorkspaceId, canvasModes, legacySitesResource, type CanvasKind } from '../../canvas/common/canvasKinds.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { encodeBase64, VSBuffer } from '../../../../base/common/buffer.js';
 import { isRecord } from '../../../../base/common/types.js';
@@ -35,22 +35,18 @@ import { IArtifactWriteService } from '../../../../platform/artifactCatalog/comm
 import { CanvasWriteAccess, canvasWriteConflict } from './canvasWriteAccess.js';
 import { FileNotFoundError, FileRevisionConflictError, IFileService } from '../../../../platform/files/common/files.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
-import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAssetVersion, type CanvasVideoSource, type CanvasDocument, type CanvasShape } from '../common/model/canvasDocument.js';
-import type { CanvasBounds, CanvasPoint } from '../common/canvasGeometry.js';
-import { CanvasMediaPreview, type CanvasImageSource } from './rendering/canvasMedia.js';
-import type { CanvasWrite } from '../common/engine/canvasRuntime.js';
-import { CanvasModel } from '../common/model/canvasModel.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAssetVersion, type CanvasVideoSource, type CanvasDocument, type CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import type { CanvasBounds, CanvasPoint } from '../../canvas/common/canvasGeometry.js';
+import { CanvasMediaPreview, type CanvasImageSource } from '../../canvas/browser/rendering/canvasMedia.js';
+import type { CanvasWrite } from '../../canvas/common/engine/canvasRuntime.js';
+import { CanvasModel } from '../../canvas/common/model/canvasModel.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import type { CanvasResources } from '../common/model/canvasResources.js';
-import { CanvasExporter, type CanvasExport } from './canvasExport.js';
+import type { CanvasResources } from '../../canvas/common/model/canvasResources.js';
+import { CanvasExporter, type CanvasExport } from '../../canvas/browser/export/canvasExport.js';
 import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
 import { updateCreatedArtifactTitle } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
-
-export interface CanvasExportStream extends IByteSource {
-	dispose(): Promise<void>;
-}
 
 export interface CanvasInput {
 	readonly cache?: CanvasDocumentCache;
@@ -121,7 +117,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public readonly onDidChange = this.changeEmitter.event;
 	private exporter?: CanvasExporter;
 	private get exports(): CanvasExporter {
-		return this.exporter ??= this._register(this.services.createInstance(CanvasExporter, this, this.lifetime.signal));
+		return this.exporter ??= this._register(this.services.createInstance(CanvasExporter, this.lifetime.signal));
 	}
 	get onDidChangeExportProgress() { return this.exports.onDidChangeProgress; }
 	cancelExport(): void { this.exporter?.cancel(); }
@@ -211,7 +207,19 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			this.labelChange.fire();
 		}));
 		if (writes) this._register(writes.onDidReconnect(() => { if (this.access.generation) void this.retryWriteAccess(); }));
-		this.model = this._register(new CanvasModel(this.mode, measureCanvasText, {
+		// Initial shapes can be installed synchronously, before the shared fonts
+		// are available. Reflow only documents that actually used DOM metrics.
+		const renderer = mainWindow.CanvasRenderingContext2D && !currentCanvasRenderer() ? loadCanvasRenderer().catch(() => undefined) : undefined;
+		let usedFallback = false;
+		const measure: CanvasTextMeasurer = (shape, width) => {
+			usedFallback ||= !currentCanvasRenderer();
+			return measureCanvasText(shape, width);
+		};
+		measure.batch = shapes => {
+			usedFallback ||= !currentCanvasRenderer();
+			return measureCanvasText.batch!(shapes);
+		};
+		this.model = this._register(new CanvasModel(this.mode, renderer ? measure : measureCanvasText, {
 			checkWrite: () => { if (this.isReadOnly) throw canvasWriteConflict(); },
 			resolveTextChanges: getCanvasDocumentOptions(this.kind)?.resolveTextChanges,
 		}));
@@ -225,7 +233,13 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			this.model.replace(documentFromShapes(initial.shapes, { ...this.model.value, documentId: initial.id, ...(initial.title !== undefined && { title: initial.title }), ...(initial.resources && { resources: initial.resources }) }, initial.assets));
 		}
 		this.resource = typeof input === 'string' ? URI.from({ scheme: 'ash-artifacts', path: `/${input}` }) : managedArtifactResource(input.kind, input.id);
-		if (mainWindow.document.fonts) { this._register(addDisposableListener(mainWindow.document.fonts, 'loadingdone', () => { clearCanvasTextMeasurements(); if (!this.isReadOnly) this.model.refreshTextLayout(); })); }
+		if (mainWindow.document.fonts && !currentCanvasRenderer()) {
+			this._register(addDisposableListener(mainWindow.document.fonts, 'loadingdone', () => {
+				if (currentCanvasRenderer()) return;
+				clearCanvasTextMeasurements();
+				if (!this.isReadOnly) this.model.refreshTextLayout();
+			}));
+		}
 		const created = initial?.source || initial?.shapes?.length || initial?.resources;
 		if (!created) this.saved.value = this.model.checkpoint();
 		this.draftHome = artifactFilesRoot(profiles.currentProfile.location);
@@ -267,7 +281,10 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		const active = this.artifact
 			? (initial?.shapes || initial?.source ? undefined : this.artifact.resource.toString())
 			: this.automaticallySaves ? readActiveCanvasDocument(storage, this.activeDocumentKey, this.draftHome) : undefined;
-		this.ready = active ? this.restoreAutoSavedDocument(active) : Promise.resolve();
+		const restored = active ? this.restoreAutoSavedDocument(active) : Promise.resolve();
+		this.ready = renderer ? Promise.all([restored, renderer]).then(([, engine]) => {
+			if (engine && usedFallback && !this.isDisposed && !this.isReadOnly) this.model.refreshTextLayout();
+		}) : restored;
 		if (created) { this.scheduleAutoSave(); }
 	}
 
@@ -615,26 +632,23 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 
 	public async revert(signal: AbortSignal): Promise<void> { signal.throwIfAborted(); this.restoreSavedDocument(); }
 
-	public exportImage(format: 'svg' | 'png'): Promise<void> {
-		return this.exportDocument({
-			title: format === 'png' ? localize('sessions.design.exportPng', 'Export PNG') : localize('sessions.design.export', 'Export SVG'),
-			filename: `${this.mode}.${format}`, extension: format,
-			render: async document => {
-				await ensureCanvasVectorGeometry(document.shapes);
-				if (format === 'png') await mainWindow.document.fonts?.ready;
-				const svg = exportCanvasSvg(document, this.getEmbeddedImageSources(document), format === 'png' ? 16 : 0);
-				return format === 'png' ? renderCanvasPng(mainWindow.document, svg, document.background) : svg;
-			},
-		});
-	}
-
 	public async exportDocument(output: CanvasExport): Promise<void> {
 		const id = this.model.value.documentId;
 		const currentDocument = () => !this.isDisposed && this.model.value.documentId === id;
 		const request = 'generate' in output ? output : undefined;
 		await this.runFileOperation(localize('sessions.design.exportFailed', 'Could not export the design.'),
 			() => !this.isFileOperationRunning && currentDocument() && request?.isCurrent?.() !== false,
-			() => this.exports.save(output, currentDocument));
+			async () => {
+				if (request?.pageId) {
+					if (!await this.loadPage(request.pageId)) return;
+				} else {
+					await this.loadAllPages();
+				}
+				if (!currentDocument()) return;
+				const snapshot = this.model.value;
+				const resource = await this.exports.save(output, snapshot, () => currentDocument() && this.model.value === snapshot);
+				if (resource && currentDocument()) this.report(localize('sessions.design.exported', 'Exported {0}', basename(resource)));
+			});
 	}
 
 	// Both the editor and the working copy service can veto the same shutdown.

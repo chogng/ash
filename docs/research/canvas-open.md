@@ -4,7 +4,7 @@
 
 ### File contract
 
-The [v4 package](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasPackage.ts)
+The [v4 package](../../src/ash/sessions/contrib/canvas/common/model/canvasPackage.ts)
 keeps the catalog projection and atomic commit point in `manifest.json`.
 The directory lists lengths and digests for immutable `blocks/<sha256>`.
 Original media stays in `assets/<sha256>`. This layout supports incremental
@@ -60,7 +60,7 @@ use physical chunks up to 512 KiB.
   Their rectangles include ancestor rotation and scaling. Interleaved paint
   order can limit selectivity. Fit, structural saves, export, sharing and
   whole-document commands explicitly load remaining ranges.
-- [Viewport and point queries](../../src/ash/sessions/contrib/canvasEditor/browser/canvasPackageFiles.ts)
+- [Viewport and point queries](../../src/ash/sessions/contrib/canvas/browser/canvasPackageFiles.ts)
   fetch the header and intersecting ranges, verify lengths and digests, then
   use the existing Rust scene for exact picking. The renderer overscans by
   48 CSS pixels. Panning decodes only missing groups against the pinned
@@ -117,7 +117,7 @@ Rust returns eleven f64 values per visible slot for both independent ASH4
 boards and nested scenes in paint order. Each row contains the slot, world center, local width and
 height, scaled cosine and sine, and four world ink bounds. The query includes
 the parent of an overflowing child. The SVG frame still owns clipping. The
-[canvas painter](../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasPathLayers.ts)
+[canvas painter](../../src/ash/sessions/contrib/canvas/browser/rendering/canvasPathLayers.ts)
 uses the slot to find the verified paint and control offsets. It builds
 Path2D objects only for visible paths and replays overlapping neighbors when
 a region changes. Native geometry is weakly keyed by browser document and
@@ -129,7 +129,7 @@ pane is disposed. It requires the identical native board, browser document,
 camera and pixel scale, with a healthy 2D context. Eviction, garbage
 collection or an incompatible view falls back to building a new surface.
 
-The [board](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasNativeBoard.ts)
+The [board](../../src/ash/sessions/contrib/canvas/common/model/canvasNativeBoard.ts)
 keeps compact descriptors and control buffers for resident ranges. The host
 validates the document header, optional frame and media records on load.
 Picking or selecting a leaf materializes its immutable shape. The entry
@@ -152,7 +152,7 @@ range-loading path. Nested boards load the ownership graph and validate
 layout, resource, component and interaction records. They retain compact
 leaves alongside those records in a single pass. The layout pass uses local frames.
 The immutable view stores scalar paint fields directly and keeps the nodes
-and subpaths behind shared accessors. The [editing index](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasShapes.ts)
+and subpaths behind shared accessors. The [editing index](../../src/ash/sessions/contrib/canvas/common/model/canvasShapes.ts)
 resolves only a requested slot and its ancestors. A connector looks up its
 two ports and its parent. Unchanged routes preserve child identity.
 When a connector needs editor stroke or arrow outlines, the host sends
@@ -229,7 +229,7 @@ facing sides in world space, intersects compact cubic outlines and transforms
 the vertices back to the owner's coordinate space. Detailed outlines above
 64 anchors continue to use the frame edge.
 
-A [mode edit](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasModes.ts)
+A [mode edit](../../src/ash/sessions/contrib/canvas/common/model/canvasModes.ts)
 uses the subscriber slots collected in preorder. The immutable resource
 snapshot owns a reusable variable resolver. Comparing values in the old
 and new scopes accounts for cross-collection aliases, local choices and
@@ -1025,7 +1025,7 @@ from 235,774 to 233,171 bytes with `gzip -9n` (-1.1%). The separate
 The previous cache sped up repeat parsing but the file service still read and
 hashed the full JSON source and every movie on every open. That cost dominated
 the first screen even with all 500 paths visible. The new
-[package codec](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasPackage.ts)
+[package codec](../../src/ash/sessions/contrib/canvas/common/model/canvasPackage.ts)
 stores the geometry the reader needs. The catalog reads only a small v3
 directory. A model open verifies its blocks, reconstructs the object table,
 and passes the aligned numeric controls to the existing Rust writer. Contiguous
@@ -1035,7 +1035,7 @@ and construction of the picking index still take place.
 ### Earlier v3 file contract
 
 - `manifest.json` names immutable `blocks/<sha256>` by digest and length.
-  The [file adapter](../../src/ash/sessions/contrib/canvasEditor/browser/canvasPackageFiles.ts)
+  The [file adapter](../../src/ash/sessions/contrib/canvas/browser/canvasPackageFiles.ts)
   writes the blocks and media before conditionally replacing the directory
   against its exact disk revision. A failed save leaves the previous revision
   readable. Superseded blocks remain on disk. The writer still encodes from
@@ -1119,7 +1119,7 @@ in resolving resources and layout. These diagnostic timings preceded the
 final placement change. The paired measurements below use uninstrumented
 production code.
 
-The [file reader](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasPathBuffer.ts)
+The [file reader](../../src/ash/sessions/contrib/canvas/common/model/canvasPathBuffer.ts)
 validates ordinary anchors into six doubles each. Rust and Path2D consume
 the numeric controls directly. Accessing a contour creates its immutable
 editing objects once. Drawing a nested path can use its world frame without
@@ -1127,7 +1127,7 @@ expanding that contour. Paths with special vertices or individual contour
 fills still go through the general parser. A first open still parses the
 entire JSON string, validates the document and builds the full picking index.
 
-The [cache](../../src/ash/sessions/contrib/canvasEditor/browser/canvasDocumentCache.ts)
+The [cache](../../src/ash/sessions/contrib/canvas/browser/canvasDocumentCache.ts)
 uses the manifest URI and the exact content revision returned by the file
 service. Each open still reads the source. The service keeps up to four v2
 documents in memory. When layout resolves to the same shape tree, a new
@@ -1222,10 +1222,10 @@ The root envelope lets a fully visible document skip the traversal and the
 slot transfer. Same-order edits replace changed bounds in the existing tree.
 Moving a path shares its local Rust hit regions across the patch.
 
-[CanvasBoard](../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasBoard.ts)
+[CanvasBoard](../../src/ash/sessions/contrib/canvas/browser/rendering/canvasBoard.ts)
 keeps a 48 CSS pixel border around the viewport. A small pan or a pan across
 a fully cached document uses the CSS camera. Other pans refresh the visible
-projection. The [path layers](../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasPathLayers.ts)
+projection. The [path layers](../../src/ash/sessions/contrib/canvas/browser/rendering/canvasPathLayers.ts)
 group adjacent ordinary paths in their original SVG stacking positions.
 They compile numeric cubic controls into local Path2D objects. A pose change
 updates the drawing transform. Each layer clears the union of old and new
@@ -1310,7 +1310,7 @@ ended at model and scene readiness. It missed how much work both engines
 hand back to the host. The [widget](../../src/ash/sessions/contrib/canvasEditor/browser/widget/canvasEditorWidget.ts)
 chooses the document or page. Its scene builds a spatial index for picking.
 The original [view](../../src/ash/sessions/contrib/canvasEditor/browser/widget/canvasEditorView.ts)
-passed every root to the [SVG renderer](../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasSvgRenderer.ts).
+passed every root to the [SVG renderer](../../src/ash/sessions/contrib/canvas/browser/rendering/canvasSvgRenderer.ts).
 On first mount it descended through each frame and converted numeric Bézier
 controls into SVG path text. The browser consumes that text again. Making
 only the writer faster leaves this work untouched.

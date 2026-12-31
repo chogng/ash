@@ -1,13 +1,13 @@
 import fixture from '../../../crates/canvas/tests/fixtures/rotated-frame.json';
-import { mapCanvasShapes } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasShapes.ts';
-import { resolveCanvasConnectors } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasConnectors.ts';
-import { CanvasModel } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasModel.ts';
-import { WasmCanvasScene, hitTestCanvasShapes } from '../../../src/ash/sessions/contrib/canvasEditor/common/engine/wasmCanvasScene.ts';
-import { renderCanvasShape } from '../../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasSvgRenderer.ts';
-import { canvasKinds, canvasModes } from '../../../src/ash/sessions/contrib/canvasEditor/common/canvasKinds.ts';
-import { parseCanvasDocument, serializeCanvasDocument } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts';
-import { DocumentCommands } from '../../../src/ash/sessions/contrib/canvasEditor/common/commands/documentCommands.ts';
-import { clearCanvasTextMeasurements, measureCanvasText } from '../../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasTextRendering.ts';
+import { mapCanvasShapes } from '../../../src/ash/sessions/contrib/canvas/common/model/canvasShapes.ts';
+import { resolveCanvasConnectors } from '../../../src/ash/sessions/contrib/canvas/common/model/canvasConnectors.ts';
+import { CanvasModel } from '../../../src/ash/sessions/contrib/canvas/common/model/canvasModel.ts';
+import { WasmCanvasScene, hitTestCanvasShapes } from '../../../src/ash/sessions/contrib/canvas/common/engine/wasmCanvasScene.ts';
+import { renderCanvasShape } from '../../../src/ash/sessions/contrib/canvas/browser/rendering/canvasSvgRenderer.ts';
+import { canvasKinds, canvasModes } from '../../../src/ash/sessions/contrib/canvas/common/canvasKinds.ts';
+import { parseCanvasDocument, serializeCanvasDocument } from '../../../src/ash/sessions/contrib/canvas/common/model/canvasDocument.ts';
+import { DocumentCommands } from '../../../src/ash/sessions/contrib/canvas/common/commands/documentCommands.ts';
+import { clearCanvasTextMeasurements, measureCanvasText } from '../../../src/ash/sessions/contrib/canvas/browser/rendering/canvasTextRendering.ts';
 import { featureInput, workloads } from './workloads.mjs';
 
 const template = parseCanvasDocument(JSON.stringify(fixture));

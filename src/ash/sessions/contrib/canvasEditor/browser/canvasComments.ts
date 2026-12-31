@@ -1,7 +1,7 @@
-import { NativeBoard } from '../common/model/canvasNativeBoard.js';
-import { CanvasTool } from '../common/canvasKinds.js';
+import { NativeBoard } from '../../canvas/common/model/canvasNativeBoard.js';
+import { CanvasTool } from '../common/canvasEditorModes.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import { shapeCommentThread, type CanvasCommentPin } from '../common/model/canvasDocument.js';
+import { shapeCommentThread, type CanvasCommentPin } from '../../canvas/common/model/canvasDocument.js';
 import { h } from '../../../../base/browser/dom.js';
 import type { IRectangle } from '../../../../base/common/layout.js';
 import { Disposable, DisposableMap, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -10,8 +10,8 @@ import type { IInstantiationService } from '../../../../platform/instantiation/c
 import type { ArtifactCommentPin } from '../../artifact/browser/artifactCommentPin.js';
 import { ArtifactComments } from '../../artifact/browser/artifactComments.js';
 import type { CommentTarget } from '../../../../workbench/contrib/comments/common/resourceComments.js';
-import { canvasBounds, type CanvasPoint } from '../common/canvasGeometry.js';
-import { type ShapeEntry, canvasShapeLabel, describeCanvasShape } from '../common/model/canvasShapes.js';
+import { canvasBounds, type CanvasPoint } from '../../canvas/common/canvasGeometry.js';
+import { type ShapeEntry, canvasShapeLabel, describeCanvasShape } from '../../canvas/common/model/canvasShapes.js';
 import type { CanvasFrameNavigator } from './canvasFrameNavigator.js';
 import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 

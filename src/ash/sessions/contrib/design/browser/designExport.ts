@@ -1,13 +1,13 @@
 import { localize } from '../../../../nls.js';
 import type { ArtifactExportFormat } from '../../artifact/browser/artifactExport.js';
-import { canvasSvgExport } from '../../canvasEditor/browser/controller/canvasFileActions.js';
-import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
-import { type CanvasPageLayout, renderCanvasPages } from '../../canvasEditor/browser/rendering/canvasHtmlRenderer.js';
-import type { CanvasDocument } from '../../canvasEditor/common/model/canvasDocument.js';
-import type { CanvasImageSource } from '../../canvasEditor/browser/rendering/canvasMedia.js';
-import { canvasLinkHref, canvasObjectLink } from '../../canvasEditor/common/model/canvasInteractions.js';
+import { canvasPngExport, canvasSvgExport } from '../../canvas/browser/export/canvasImageFormats.js';
+import type { CanvasExportTarget } from '../../canvas/browser/export/canvasExport.js';
+import { type CanvasPageLayout, renderCanvasPages } from '../../canvas/browser/export/canvasHtmlRenderer.js';
+import type { CanvasDocument } from '../../canvas/common/model/canvasDocument.js';
+import type { CanvasImageSource } from '../../canvas/browser/rendering/canvasMedia.js';
+import { canvasLinkHref, canvasObjectLink } from '../../canvas/common/model/canvasInteractions.js';
 import { generateDesignCode } from './designCodeGenerator.js';
-import { isVisibleFrame } from '../../canvasEditor/common/model/canvasShapes.js';
+import { isVisibleFrame } from '../../canvas/common/model/canvasShapes.js';
 
 export const websitePages: CanvasPageLayout = {
 	objectLink: shape => {
@@ -26,9 +26,9 @@ export function generateStandaloneWebsite(document: CanvasDocument, images: Read
 	return renderCanvasPages(document, images, websitePages, true)[0]?.content;
 }
 
-export function designExports(document: CanvasWorkingCopy): readonly ArtifactExportFormat[] {
+export function designExports(document: CanvasExportTarget): readonly ArtifactExportFormat[] {
 	const label = localize('sessions.design.exportCode', 'Export code');
-	return [canvasSvgExport(document), {
+	return [canvasSvgExport(document), canvasPngExport(document), {
 		id: 'sessions.artifacts.design.exportWebsite', label: localize('sessions.design.exportWebsite', 'Export website'),
 		get enabled() { return !document.isBusy && document.model.value.shapes.some(isVisibleFrame); },
 		async run() {

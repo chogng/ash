@@ -1,7 +1,7 @@
 import { WeakCachedFunction } from '../../../../base/common/cache.js';
-import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
-import { canvasRuntime } from '../../canvasEditor/common/engine/canvasRuntime.js';
-import type { CanvasAsset, CanvasKeyframe, CanvasSceneTiming, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
+import { canvasRuntime } from '../../canvas/common/engine/canvasRuntime.js';
+import type { CanvasAsset, CanvasKeyframe, CanvasSceneTiming, CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 
 const motionKeys = new WeakCachedFunction((keys: readonly CanvasKeyframe[]) => {
 	const rows = new Float64Array(keys.length * 5);

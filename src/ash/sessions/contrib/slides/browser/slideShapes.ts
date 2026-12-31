@@ -1,12 +1,12 @@
-import { canvasShapeNames, pathNode, roundedRectangle } from '../../canvasEditor/common/model/canvasShapes.js';
+import { canvasShapeNames, pathNode, roundedRectangle } from '../../canvas/common/model/canvasShapes.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize2 } from '../../../../nls.js';
-import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
+import type { CanvasBounds } from '../../canvas/common/canvasGeometry.js';
 import type { CanvasShapeDrag } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import { connectorRoute, isCanvasConnector } from '../../canvasEditor/common/model/canvasConnectors.js';
-import { canvasPathGeometry, canvasPathData } from '../../canvasEditor/common/model/canvasVector.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { WasmCanvasScene } from '../../canvasEditor/common/engine/wasmCanvasScene.js';
+import { connectorRoute, isCanvasConnector } from '../../canvas/common/model/canvasConnectors.js';
+import { canvasPathGeometry, canvasPathData } from '../../canvas/common/model/canvasVector.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { WasmCanvasScene } from '../../canvas/common/engine/wasmCanvasScene.js';
 
 export const slideShapes = {
 	rectangle: canvasShapeNames.rectangle,

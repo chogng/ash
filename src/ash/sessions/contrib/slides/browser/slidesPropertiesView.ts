@@ -14,7 +14,7 @@ import { localize } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { toggleArtifactDetails } from '../../artifact/browser/artifactProperties.js';
-import { CanvasWorkspaceId } from '../../canvasEditor/common/canvasKinds.js';
+import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
 import { CanvasLayersWidget } from '../../canvasEditor/browser/canvasLayersView.js';
 import { CanvasPropertiesViewPane } from '../../canvasEditor/browser/canvasPropertiesView.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';

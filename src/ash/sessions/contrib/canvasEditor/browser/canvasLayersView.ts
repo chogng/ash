@@ -1,5 +1,5 @@
-import { NativeBoard, NativeLeaf } from '../common/model/canvasNativeBoard.js';
-import { canvasShapeNames, layerName } from '../common/model/canvasShapes.js';
+import { NativeBoard, NativeLeaf } from '../../canvas/common/model/canvasNativeBoard.js';
+import { canvasShapeNames, layerName } from '../../canvas/common/model/canvasShapes.js';
 import './canvasViews.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
@@ -12,7 +12,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { WorkbenchObjectTree } from '../../../../platform/list/browser/listService.js';
 import { ViewPane, type IViewPaneOptions } from '../../../../workbench/browser/parts/views/viewPane.js';
-import type { CanvasShape } from '../common/model/canvasDocument.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { ICanvasEditorService, registerCanvasEditorTarget } from './canvasEditorService.js';
 import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 

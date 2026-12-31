@@ -1,10 +1,9 @@
 import { getArtifactTitle } from '../../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
-import { isVisible, visibleShape } from '../../common/model/canvasShapes.js';
+import { isVisible, visibleShape } from '../../../canvas/common/model/canvasShapes.js';
 import { canvasPreviewScene, getCanvasDocumentOptions } from '../canvasDocumentOptions.js';
 import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
-import { type CanvasHtmlLayout, renderCanvasPage, renderCanvasPages } from './canvasHtmlRenderer.js';
-import { renderCanvasThumbnail } from './canvasMedia.js';
-import { exportCanvasSvg } from './canvasSvgRenderer.js';
+import { type CanvasHtmlLayout, renderCanvasPage, renderCanvasPages } from '../../../canvas/browser/export/canvasHtmlRenderer.js';
+import { renderCanvasThumbnail } from '../../../canvas/browser/rendering/canvasRaster.js';
 
 export async function createCanvasPreview(document: CanvasWorkingCopy, owner: Document, signal: AbortSignal) {
 	if (document.isPageBased) {
@@ -19,7 +18,7 @@ export async function createCanvasPreview(document: CanvasWorkingCopy, owner: Do
 	const images = document.getEmbeddedImageSources(scene);
 	const src = frames && sequence
 		? await sequence.preview(owner, scene.shapes, images, signal)
-		: await renderCanvasThumbnail(owner, exportCanvasSvg(scene, images), signal);
+		: await renderCanvasThumbnail(owner, scene.shapes, images, signal);
 	if (!src) return undefined;
 	const preview = owner.createElement('img');
 	preview.alt = '';

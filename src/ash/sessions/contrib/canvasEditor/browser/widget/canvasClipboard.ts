@@ -1,9 +1,9 @@
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
-import { canvasBounds } from '../../common/canvasGeometry.js';
-import type { CanvasShape } from '../../common/model/canvasDocument.js';
-import { type CanvasTextShape, canvasTextStyleAt, canvasTextStyleKeys, styleCanvasTextLayer, parseCanvasTextStyle, type CanvasTextRun, type CanvasTextStyle } from '../../common/model/canvasText.js';
+import { canvasBounds } from '../../../canvas/common/canvasGeometry.js';
+import type { CanvasShape } from '../../../canvas/common/model/canvasDocument.js';
+import { type CanvasTextShape, canvasTextStyleAt, canvasTextStyleKeys, styleCanvasTextLayer, parseCanvasTextStyle, type CanvasTextRun, type CanvasTextStyle } from '../../../canvas/common/model/canvasText.js';
 import { canvasCopied, canvasPropertiesCopied } from './canvasObjectContext.js';
 import type { CanvasEditorWidget } from './canvasEditorWidget.js';
 import { Color } from '../../../../../base/common/color.js';

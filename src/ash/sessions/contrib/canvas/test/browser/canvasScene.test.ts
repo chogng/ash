@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
+import { projectCanvasEdits, resolveCanvasScene, resolveCanvasStill } from '../../browser/rendering/canvasScene.js';
 import { scaleObject } from '../../common/commands/documentCommands.js';
 import { WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
 import { canvasBounds, canvasPointFromCenter } from '../../common/canvasGeometry.js';
@@ -16,6 +17,22 @@ const frame = { ...box, kind: 'frame', id: 'frame', width: 71, height: 48, rotat
 function close(a: number, b: number) {
 	assert.ok(Math.abs(a - b) < 1e-9, `Expected ${a} to equal ${b}`);
 }
+
+test('Editing updates retain artwork and omit only the active text editor', () => {
+	const label = { ...box, kind: 'text', id: 'label', text: 'Draft', fontSize: 18 } as const;
+	const page = { ...frame, children: [box, label] };
+	const first = projectCanvasEdits([page]);
+	const moved = { ...page, children: [{ ...box, x: 70 }, label] };
+	const next = projectCanvasEdits([moved], first.nodes);
+	assert.deepEqual(JSON.parse(JSON.stringify(next.edits)), [{ from: 0, children: [{ from: 0, placement: [70, 6, 13] }, { from: 1 }] }]);
+	assert.equal(projectCanvasEdits([moved], next.nodes).changed, false);
+	const editing = projectCanvasEdits([moved], next.nodes, undefined, label.id);
+	assert.deepEqual(JSON.parse(JSON.stringify(editing.edits)), [{ from: 0, children: [{ from: 0 }] }]);
+	const done = projectCanvasEdits([moved], editing.nodes);
+	assert.ok(done.edits[0].children?.[1].shape);
+	const painted = projectCanvasEdits([{ ...moved, children: [{ ...box, fill: '#00ff00' }] }], done.nodes);
+	assert.ok(painted.edits[0].children?.[0].shape);
+});
 
 test('Leaf drag projections retain untouched siblings and revert without a stale scene translation', () => {
 	using scene = new WasmCanvasScene();
@@ -240,4 +257,51 @@ test('Moved paths keep their local hit contours and refresh stroke and scale cha
 	const scaled = { ...wide, width: 200 };
 	scene.update([scaled], '3');
 	assert.equal(scene.hit({ x: 470, y: 62 }, false, false), scaled);
+});
+
+test('Still windows preserve authored poses, translate only roots and collect only visible posters', async () => {
+	const asset = { ...box, kind: 'image', assetId: 'asset', assetVersionId: 'pinned', crop: { x: 0, y: 0, width: 1, height: 1 } } as const;
+	const motion = {
+		duration: 100, loop: false, keyframes: [
+			{ offset: 0, x: 90, y: 0, opacity: 0, rotation: 0 }, { offset: 1, x: 3, y: 6, opacity: 1, rotation: 13 },
+		]
+	};
+	const page = {
+		...frame, x: -74, y: 205, children: [
+			{ ...asset, motion }, { ...asset, id: 'copy' },
+			{ ...asset, assetVersionId: 'hidden', visible: false },
+			{ ...asset, assetVersionId: 'zero', opacity: 0, motion },
+			{ ...box, id: 'title', kind: 'text', text: 'Caption', fontSize: 12, textLink: 'https://example.org' },
+		]
+	} as const;
+	const { root, versions, text } = await resolveCanvasStill([page, box], { x: -80, y: 200, width: 160, height: 90 });
+	assert.deepEqual([...versions], ['pinned']);
+	assert.deepEqual(text, ['Caption']);
+	const snapshot = JSON.stringify(root);
+	assert.doesNotMatch(snapshot, /motion|example.org/);
+	const [first, second] = JSON.parse(snapshot).children;
+	assert.deepEqual([first.x, first.y, second.x, second.y], [6, 5, 83, -194]);
+	assert.deepEqual([first.children[0].x, first.children[0].y], [3, 6]);
+	assert.equal(first.children.length, 3);
+	assert.match(JSON.stringify(await resolveCanvasScene(page)), /"motion"/);
+});
+
+test('Retained sibling ranges stop on both sides of a change or reorder', () => {
+	const shapes: CanvasShape[] = Array.from({ length: 1000 }, (_, index) => ({ ...box, id: String(index) }));
+	const first = projectCanvasEdits(shapes);
+	shapes[500] = { ...shapes[500], x: 70 };
+	const move = projectCanvasEdits(shapes, first.nodes);
+	assert.deepEqual(JSON.parse(JSON.stringify(move.edits)), [{ from: 0, count: 500 }, { from: 500, placement: [70, 6, 13] }, { from: 501, count: 499 }]);
+	[shapes[0], shapes[1]] = [shapes[1], shapes[0]];
+	const reorder = projectCanvasEdits(shapes, move.nodes);
+	assert.deepEqual(JSON.parse(JSON.stringify(reorder.edits)), [{ from: 1 }, { from: 0 }, { from: 2, count: 998 }]);
+	assert.equal(projectCanvasEdits(shapes, reorder.nodes).changed, false);
+});
+
+test('Only visible backdrop readers require the page color inside a live bitmap', () => {
+	const blend = { ...box, blendMode: 'multiply' } as const;
+	assert.equal(projectCanvasEdits([box]).needsBackground, false);
+	assert.equal(projectCanvasEdits([{ ...frame, children: [blend] }]).needsBackground, true);
+	assert.equal(projectCanvasEdits([{ ...blend, opacity: 0 }]).needsBackground, false);
+	assert.equal(projectCanvasEdits([{ ...box, effects: [{ type: 'background-blur', id: 'glass', blur: 5 }] }]).needsBackground, true);
 });

@@ -1,4 +1,4 @@
-import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
@@ -10,9 +10,9 @@ import { createWorkbenchDialogOptions } from '../../../../workbench/browser/part
 import { IHostService } from '../../../../workbench/services/host/browser/host.js';
 import { artifactNameMaxLength, isArtifactName } from '../../artifact/common/artifactWorkspace.js';
 import { compileDesignSystem, designSystemManifest, IDesignSystemService, type DesignSystem, type DesignSystemSource } from '../../canvasEditor/browser/designSystemService.js';
-import { renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
-import { maxDesignGuidanceLength, type CanvasLibrary } from '../../canvasEditor/common/model/canvasResources.js';
-import { designShadowValues, designVariableReader } from '../../canvasEditor/common/model/canvasDesignTokens.js';
+import { CanvasStillView } from '../../canvas/browser/rendering/canvasStillView.js';
+import { maxDesignGuidanceLength, type CanvasLibrary } from '../../canvas/common/model/canvasResources.js';
+import { designShadowValues, designVariableReader } from '../../canvas/common/model/canvasDesignTokens.js';
 import { createDesignSystemFrame } from '../common/designSystemFrame.js';
 import './designSystemReview.css';
 
@@ -29,7 +29,7 @@ export function systemDescription(library: CanvasLibrary): string {
 	].filter(Boolean).join(' · ');
 }
 
-function systemPreview(doc: Document, { library, source }: DesignSystem, notes?: HTMLElement): HTMLElement {
+function systemPreview(doc: Document, store: DisposableStore, { library, source }: DesignSystem, notes?: HTMLElement): HTMLElement {
 	const resources = library.document.resources!;
 	const collection = resources.collections[0];
 	const previews = h(doc, 'div', { className: 'ash-design-system-samples' });
@@ -37,10 +37,9 @@ function systemPreview(doc: Document, { library, source }: DesignSystem, notes?:
 		const scoped = mode ? { ...resources, modes: { [collection.id]: mode.id } } : resources;
 		const frame = createDesignSystemFrame(library, scoped);
 		if (frame) {
-			const svg = renderCanvasShape(frame);
-			svg.setAttribute('preserveAspectRatio', 'xMidYMid meet');
-			svg.setAttribute('aria-hidden', 'true');
-			const sample = h(doc, 'figure', {}, svg);
+			const viewport = svg(doc, 'svg', { attributes: { 'aria-hidden': 'true' } });
+			store.add(new CanvasStillView(viewport)).showFrame(frame, new Map(), 640);
+			const sample = h(doc, 'figure', {}, viewport);
 			if (mode) sample.append(h(doc, 'figcaption', {}, mode.name));
 			previews.append(sample);
 		}
@@ -101,7 +100,7 @@ export async function reviewDesignSystem(services: IInstantiationService, reques
 	const doc = container.ownerDocument;
 	using store = new DisposableStore();
 	if (mode === 'inspect') {
-		const body = systemPreview(doc, preview);
+		const body = systemPreview(doc, store, preview);
 		const dialog = store.add(new Dialog(container, source.name, [], createWorkbenchDialogOptions({
 			layout: 'form', closeOnBackdropClick: true, disableDefaultAction: true, renderBody: node => node.append(body),
 		}, services.getOptional(IHostService))));
@@ -121,7 +120,7 @@ export async function reviewDesignSystem(services: IInstantiationService, reques
 	}));
 	guidance.inputElement.maxLength = maxDesignGuidanceLength;
 	guidance.value = source.guidance ?? '';
-	const body = systemPreview(doc, preview, notes);
+	const body = systemPreview(doc, store, preview, notes);
 	const error = h(doc, 'div', { className: 'ash-design-system-error', attributes: { role: 'alert' } });
 	const form = h(doc, 'form', { className: 'ash-design-system-form' }, label, body, error);
 	if (request.provenance) form.prepend(h(doc, 'div', { className: 'ash-design-system-notes' }, request.provenance));

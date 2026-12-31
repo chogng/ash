@@ -7,10 +7,10 @@ import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultS
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { CanvasStartPicker } from '../../canvasEditor/browser/canvasStartPicker.js';
-import { renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
-import { CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import type { CanvasTextProperties } from '../../canvasEditor/common/model/canvasText.js';
+import { renderCanvasShape } from '../../canvas/browser/rendering/canvasSvgRenderer.js';
+import { CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import type { CanvasTextProperties } from '../../canvas/common/model/canvasText.js';
 import './media/slideLayouts.css';
 
 const layouts = [

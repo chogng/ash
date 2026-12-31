@@ -1,10 +1,10 @@
 import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
-import { localize } from '../../../../../nls.js';
+import { canvasSvgExport } from '../../../canvas/browser/export/canvasImageFormats.js';
 import { withArtifactSource } from '../../../artifact/browser/artifactSource.js';
-import { type ArtifactExportFormat, type ArtifactExportSource, exportArtifact } from '../../../artifact/browser/artifactExport.js';
+import { type ArtifactExportSource, exportArtifact } from '../../../artifact/browser/artifactExport.js';
 import type { CanvasEditorWidget } from '../widget/canvasEditorWidget.js';
 import type { ArtifactCardOutput } from '../../../artifact/browser/artifactCatalog.js';
-import { canvasDocumentResource } from '../../common/canvasKinds.js';
+import { canvasDocumentResource } from '../../../canvas/common/canvasKinds.js';
 import { canvasHtmlPreview } from '../rendering/canvasPreview.js';
 import { getCanvasDocumentOptions } from '../canvasDocumentOptions.js';
 import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
@@ -40,14 +40,5 @@ export function canvasExportSource(document: CanvasWorkingCopy, options?: { edit
 		isCurrent: () => !document.isDisposed && document.model.value.documentId === id
 			&& (!editor || editor.canRun(undefined) && document.model.value.shapes.length > 0)
 			&& options?.isCurrent?.() !== false,
-	};
-}
-
-export function canvasSvgExport(document: CanvasWorkingCopy): ArtifactExportFormat {
-	return {
-		id: 'sessions.artifacts.canvas.exportSvg', label: localize('sessions.design.export', 'Export SVG'),
-		property: { value: 'svg', label: 'SVG' },
-		get enabled() { return !document.isDisposed && !document.isBusy; },
-		run: () => document.exportImage('svg'),
 	};
 }

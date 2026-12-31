@@ -8,7 +8,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { ViewPane, type IViewPaneOptions } from '../../../../workbench/browser/parts/views/viewPane.js';
 import { ICanvasEditorService } from './canvasEditorService.js';
 import { registerArtifactProperties, type ArtifactPropertiesOptions, type PropertiesViewPaneConstructor } from '../../artifact/browser/artifactProperties.js';
-import type { CanvasKind } from '../common/canvasKinds.js';
+import type { CanvasKind } from '../../canvas/common/canvasKinds.js';
 import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 import type { ICanvasModeProperties } from './canvasEditorBrowser.js';
 

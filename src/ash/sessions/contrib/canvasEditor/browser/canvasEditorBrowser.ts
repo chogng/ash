@@ -5,16 +5,17 @@ import type { CanvasTextEditor } from './widget/canvasTextEditor.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { FloatingToolbar, IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
 import type { MenuId } from '../../../../platform/actions/common/actions.js';
-import type { CanvasTextShape } from '../common/model/canvasText.js';
+import type { CanvasTextShape } from '../../canvas/common/model/canvasText.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
-import type { DocumentCommands } from '../common/commands/documentCommands.js';
-import type { CanvasEditorMode, CanvasTool, CanvasKind } from '../common/canvasKinds.js';
-import type { CanvasBounds, CanvasPoint, CanvasViewport } from '../common/canvasGeometry.js';
-import type { CanvasShape } from '../common/model/canvasDocument.js';
-import type { ShapeEntry } from '../common/model/canvasShapes.js';
+import type { DocumentCommands } from '../../canvas/common/commands/documentCommands.js';
+import type { CanvasKind } from '../../canvas/common/canvasKinds.js';
+import type { CanvasEditorMode, CanvasTool } from '../common/canvasEditorModes.js';
+import type { CanvasBounds, CanvasPoint, CanvasViewport } from '../../canvas/common/canvasGeometry.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import type { ShapeEntry } from '../../canvas/common/model/canvasShapes.js';
 import type { CanvasSelection } from '../common/canvasSelection.js';
-import type { CanvasImageSource } from './rendering/canvasMedia.js';
+import type { CanvasImageSource } from '../../canvas/browser/rendering/canvasMedia.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 
 /** A sampled scene carries presentation geometry without changing the editable document. */
@@ -103,6 +104,7 @@ export interface ICanvasEditor {
 	readonly ownerDocument: Document;
 	readonly domNode: HTMLElement;
 	readonly canvasDomNode: HTMLElement;
+	previewLayers(): IDisposable;
 	readonly viewport: Readonly<Pick<CanvasViewport, 'panX' | 'panY' | 'scale'>>;
 	readonly overlayDomNode: SVGGElement;
 	hitTest(point: CanvasPoint, deep?: boolean): CanvasShape | undefined;

@@ -47,7 +47,7 @@ test('Native Motion sends only visible media and drawable text, excluding links 
 		...frame, speakerNotes: 'private notes',
 		children: [
 			{ ...frame, visible: false, id: 'hidden', children: [{ ...image, id: 'other', assetVersionId: 'unrelated' }] },
-			{ ...bounds, kind: 'text', id: 'title', text: 'Ash', fontSize: 18, textRuns: [{ start: 0, end: 3, style: { fontWeight: 700, textLink: 'https://example.org' } }] },
+			{ ...bounds, kind: 'text', id: 'title', text: 'Ash', fontSize: 18, paragraphIndent: 6, listType: 'number', textRuns: [{ start: 0, end: 3, style: { fontWeight: 700, lineHeight: 24, textLink: 'https://example.org' } }] },
 			image,
 		],
 	};
@@ -58,7 +58,10 @@ test('Native Motion sends only visible media and drawable text, excluding links 
 	assert.deepEqual([...assets], ['clip']);
 	assert.doesNotMatch(manifest, /private notes|example.org|poster-bytes|unrelated/);
 	const scene = JSON.parse(manifest).scenes[0];
-	assert.equal(scene.frame.children[0].textRuns[0].style.fontWeight, 700);
+	const title = scene.frame.children[0];
+	assert.equal(title.paragraphIndent, 6);
+	assert.equal(title.listType, 'number');
+	assert.deepEqual(title.textRuns[0].style, { fontWeight: 700, lineHeight: 24, textDecoration: 'underline' });
 	assert.deepEqual(scene.videos, [{ shapeId: 'v', sha256: 'clip', mediaType: 'video/mp4', width: 200, height: 100 }]);
 });
 

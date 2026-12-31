@@ -1,5 +1,5 @@
 import { svg } from '../../../../base/browser/dom.js';
-import { canvasBounds, type CanvasBounds, type CanvasFrame, type CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
+import { canvasBounds, type CanvasBounds, type CanvasFrame, type CanvasPoint } from '../../canvas/common/canvasGeometry.js';
 
 export const rulerInset = 24;
 

@@ -1,9 +1,9 @@
 import { localize } from '../../../../nls.js';
 import type { ArtifactExportFormat } from '../../artifact/browser/artifactExport.js';
-import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
-import { canvasSvgExport } from '../../canvasEditor/browser/controller/canvasFileActions.js';
-import type { CanvasAssetVersion, CanvasVideoSource } from '../../canvasEditor/common/model/canvasDocument.js';
-import { flattenCanvasShapes, getCanvasImage } from '../../canvasEditor/common/model/canvasShapes.js';
+import type { CanvasExportTarget } from '../../canvas/browser/export/canvasExport.js';
+import { canvasSvgExport } from '../../canvas/browser/export/canvasImageFormats.js';
+import type { CanvasAssetVersion, CanvasVideoSource } from '../../canvas/common/model/canvasDocument.js';
+import { flattenCanvasShapes, getCanvasImage } from '../../canvas/common/model/canvasShapes.js';
 import { MotionTimeline, motionVideos } from '../common/motion.js';
 import { IMotionExportService, type MotionFormat, type MotionRenderRequest } from '../common/motionRender.js';
 import type { MotionEditor } from './motionEditor.js';
@@ -14,7 +14,7 @@ interface MotionExportScope {
 	readonly isCurrent?: () => boolean;
 }
 
-export function motionExports(copy: CanvasWorkingCopy, player?: MotionEditor): readonly ArtifactExportFormat[] {
+export function motionExports(copy: CanvasExportTarget, player?: MotionEditor): readonly ArtifactExportFormat[] {
 	const timeline = new MotionTimeline(copy.model.value.shapes);
 	const common = [canvasSvgExport(copy)];
 	if (!timeline.duration) return common;
@@ -63,7 +63,7 @@ export function motionExports(copy: CanvasWorkingCopy, player?: MotionEditor): r
 }
 
 /** Bind media reads to the versions present in this snapshot. Never resolve caller-supplied paths. */
-function captureMotion(copy: CanvasWorkingCopy, scope: MotionExportScope, format: MotionFormat, sound: boolean) {
+function captureMotion(copy: CanvasExportTarget, scope: MotionExportScope, format: MotionFormat, sound: boolean) {
 	const snapshot = copy.model.value;
 	const film = new MotionTimeline(snapshot.shapes);
 	const still = format === 'png' ? film.at(scope.time ?? 0) : undefined;

@@ -35,7 +35,7 @@ Object controls require an editable selection with the Select tool. They close o
 | [Slides](../slides/browser/slidesActions.ts)             | Fill the selected image placeholder.                                                                                                                                                                                 |
 | [Design](../design/browser/designWorkspace.ts)           | Create size variants, create a component, detach an instance or add auto layout when the corresponding document command supports the selection.                                                                      |
 | [Whiteboard](../whiteboard/browser/whiteboardActions.ts) | Edit a label and return to the parent object. Connect eligible pairs. The workspace identifies labeled shapes through [document options](../canvasEditor/browser/canvasDocumentOptions.ts) so fill targets the body. |
-| [Motion](../motion/browser/motion.contribution.ts)       | Enter the keyframe timeline for the selected artwork while editing on the canvas.                                                                                                                                    |
+| [Motion](../motion/browser/motion.contribution.ts)       | Enter the keyframe timeline for the selected artwork while editing a scene.                                                                                                                                          |
 
 ## Add an action
 

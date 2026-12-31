@@ -19,7 +19,7 @@ Open **Your library → Ash Motion**, choose **Explainer**, then choose **Video 
 
 ## Document and tool contract
 
-A film uses the `motion` workspace mode in the version 2 [document format](../canvasEditor/common/model/canvasDocument.ts). Each visible top-level frame with `scene` metadata is one shot in root order. Loose artwork, hidden shots and zero-opacity frames stay off the film strip. [MotionTimeline](common/motion.ts) derives a finite sequence. The cursor, hover preview, loop, presentation and monitor volume belong to each editor view.
+A film uses the `motion` workspace mode in the version 2 [document format](../canvas/common/model/canvasDocument.ts). Each visible top-level frame with `scene` metadata is one shot in root order. Loose artwork, hidden shots and zero-opacity frames stay off the film strip. [MotionTimeline](common/motion.ts) derives a finite sequence. The cursor, hover preview, loop, presentation and monitor volume belong to each editor view.
 
 A `scene` tool edit targets a root frame in a Motion document. The first edit supplies `duration` in whole milliseconds from 100 through 600000. Later edits can change the name, duration, caption or one-based position. Add child artwork in the frame’s local coordinates. Apply `motion` keyframes to layers with offsets from 0 to 1. The canvas model and its undo history own local edits and tool edits.
 
@@ -31,7 +31,7 @@ For a timed film, `read_bound_artifact` with `object_id` set to null returns a c
 
 The [player](browser/motionRenderer.ts) owns the playhead sample, video elements, monitor volume and drop coordinates. The editor keeps controls and review overlays in the DOM. Changing shots disposes the previous surface and its decoders. A seek during loading updates the time used for the first paint.
 
-The [canvas adapter](../canvasEditor/browser/rendering/canvasScene.ts) resolves each shot once for preview and export. The [browser surface](../canvasEditor/browser/rendering/canvasRenderer.ts) passes decoded pixels to [ash-canvas-render](../../../../../crates/canvas-render/README.md) and presents only the changed rectangle. The stage caps its long edge at 1920 pixels. The strip, template previews and library covers use caps of 160, 480 and 640 pixels respectively. Thumbnails use persisted video posters.
+The [canvas adapter](../canvas/browser/rendering/canvasScene.ts) resolves each shot once for preview and export. The [browser surface](../canvas/browser/rendering/canvasRenderer.ts) passes decoded pixels to [ash-canvas-render](../../../../../crates/canvas-render/README.md) and presents only the changed rectangle. The stage caps its long edge at 1920 pixels. The strip, template previews and library covers use caps of 160, 480 and 640 pixels respectively. Thumbnails use persisted video posters.
 
 ## Output
 

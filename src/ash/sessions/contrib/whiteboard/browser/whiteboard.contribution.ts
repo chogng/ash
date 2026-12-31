@@ -1,12 +1,12 @@
 import { localize } from '../../../../nls.js';
-import { CanvasWorkspaceId } from '../../canvasEditor/common/canvasKinds.js';
+import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
 import { registerCanvasAskActions } from '../../canvasEditor/browser/controller/canvasAskActions.js';
 import { canvasContextMenuHelp } from '../../canvasEditor/browser/canvasEditorActions.js';
 import { registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { CanvasPropertiesViewPane, registerCanvasProperties } from '../../canvasEditor/browser/canvasPropertiesView.js';
 import { registerCanvasSource, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasEditorCommands.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { canvasObjectLink } from '../../canvasEditor/common/model/canvasInteractions.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { canvasObjectLink } from '../../canvas/common/model/canvasInteractions.js';
 import { whiteboardLabel } from './whiteboardShapes.js';
 import { WhiteboardTools } from './whiteboardTools.js';
 import { WhiteboardWorkspace } from './whiteboardWorkspace.js';

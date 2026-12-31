@@ -1,17 +1,17 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAutoLayout, type CanvasShape } from '../../common/model/canvasDocument.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAutoLayout, type CanvasShape } from '../../../canvas/common/model/canvasDocument.js';
 import { slideCover } from '../../../slides/common/slideCover.js';
-import { flattenCanvasShapes, mapCanvasShapes, getCanvasShapeEntries } from '../../common/model/canvasShapes.js';
+import { flattenCanvasShapes, mapCanvasShapes, getCanvasShapeEntries } from '../../../canvas/common/model/canvasShapes.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
-import { isCanvasConnector, connectorRoute } from '../../common/model/canvasConnectors.js';
-import { canvasPathGeometry } from '../../common/model/canvasVector.js';
+import { isCanvasConnector, connectorRoute } from '../../../canvas/common/model/canvasConnectors.js';
+import { canvasPathGeometry } from '../../../canvas/common/model/canvasVector.js';
 import { CanvasSelection } from '../../common/canvasSelection.js';
-import { CanvasModel } from '../../common/model/canvasModel.js';
-import { DocumentCommands } from '../../common/commands/documentCommands.js';
-import { hitTestCanvasShapes, WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
+import { CanvasModel } from '../../../canvas/common/model/canvasModel.js';
+import { DocumentCommands } from '../../../canvas/common/commands/documentCommands.js';
+import { hitTestCanvasShapes, WasmCanvasScene } from '../../../canvas/common/engine/wasmCanvasScene.js';
 import { sampleDesignMotion } from '../../../motion/common/motion.js';
-import { CanvasWorkspaceId } from '../../common/canvasKinds.js';
+import { CanvasWorkspaceId } from '../../../canvas/common/canvasKinds.js';
 
 test('Deferred slides retain their source order across save, reorder, delete and undo', () => {
 	using model = new CanvasModel(CanvasWorkspaceId.Slides);
@@ -705,8 +705,8 @@ function layoutFrame(children: readonly CanvasShape[], autoLayout?: CanvasAutoLa
 }
 
 test('Canvas page links remap duplicated destinations and disappear with deleted frames in the same undo entry', async () => {
-	const { frameHref, relativePageHref, resolveCanvasPage } = await import('../../common/model/canvasInteractions.js');
-	const { canvasObjectLink } = await import('../../common/model/canvasInteractions.js');
+	const { frameHref, relativePageHref, resolveCanvasPage } = await import('../../../canvas/common/model/canvasInteractions.js');
+	const { canvasObjectLink } = await import('../../../canvas/common/model/canvasInteractions.js');
 	using model = new CanvasModel(CanvasWorkspaceId.Slides);
 	const target = layoutFrame([]);
 	const button = layoutRectangle();
@@ -742,8 +742,8 @@ test('Canvas page links remap duplicated destinations and disappear with deleted
 });
 
 test('Canvas page references reject unknown, ambiguous and executable link targets', async () => {
-	const { parseInteractionProperties, defaultInteractionTransition: transition } = await import('../../common/model/canvasInteractions.js');
-	const { parseCanvasTextStyle } = await import('../../common/model/canvasText.js');
+	const { parseInteractionProperties, defaultInteractionTransition: transition } = await import('../../../canvas/common/model/canvasInteractions.js');
+	const { parseCanvasTextStyle } = await import('../../../canvas/common/model/canvasText.js');
 	const parse = (step: object) => parseInteractionProperties({ interactions: [{ id: generateUuid(), trigger: 'click', actions: [{ ...step, transition }] }] });
 	for (const action of [
 		{ action: 'navigate', relative: 'sideways' },

@@ -102,7 +102,7 @@ export function canvasEffectPadding(
 	const blur = layerBlur ? canvasEffectMaxBlur(layerBlur) : 0;
 	let children = 0;
 	if (shape.kind === 'group' || shape.kind === 'frame' && !shape.clip) {
-		children = Math.max(0, ...shape.children.map(canvasEffectPadding));
+		children = shape.children.reduce((max, child) => Math.max(max, canvasEffectPadding(child)), 0);
 		if (shape.kind === 'group') {
 			children *= Math.max(shape.width / shape.contentWidth, shape.height / shape.contentHeight);
 		}

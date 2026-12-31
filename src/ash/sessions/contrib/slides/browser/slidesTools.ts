@@ -17,17 +17,17 @@ import { RawContextKey } from '../../../../platform/contextkey/common/contextkey
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { artifactDropdownProvider } from '../../artifact/browser/artifactContextMenu.js';
-import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
+import type { CanvasBounds } from '../../canvas/common/canvasGeometry.js';
 import type { CanvasRenderContext, ICanvasEditor, CanvasShapeDrag, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { CanvasVideos } from '../../canvasEditor/browser/canvasVideos.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
 import { renderCanvasShapePicker } from '../../canvasEditor/browser/widget/canvasShapePicker.js';
-import { CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { defaultInteractionTransition } from '../../canvasEditor/common/model/canvasInteractions.js';
-import { createCanvasTable, type ShapeEntry } from '../../canvasEditor/common/model/canvasShapes.js';
-import type { CanvasTextShape } from '../../canvasEditor/common/model/canvasText.js';
+import { CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { defaultInteractionTransition } from '../../canvas/common/model/canvasInteractions.js';
+import { createCanvasTable, type ShapeEntry } from '../../canvas/common/model/canvasShapes.js';
+import type { CanvasTextShape } from '../../canvas/common/model/canvasText.js';
 import { createSlideShape, type SlideShape, shapeIconPath } from './slideShapes.js';
 import './media/slidesTools.css';
 

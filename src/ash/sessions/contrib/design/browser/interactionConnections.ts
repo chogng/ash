@@ -1,7 +1,7 @@
 import { interactionScrollTargets } from '../common/interactionScroll.js';
-import { flattenInteractionActions, interactionFrames, interactionScrollScope } from '../../canvasEditor/common/model/canvasInteractions.js';
+import { flattenInteractionActions, interactionFrames, interactionScrollScope } from '../../canvas/common/model/canvasInteractions.js';
 import { findLast } from '../../../../base/common/arraysFind.js';
-import { canvasPointFromCenter, type CanvasFrame, toCanvasLocal, type CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
+import { canvasPointFromCenter, type CanvasFrame, toCanvasLocal, type CanvasPoint } from '../../canvas/common/canvasGeometry.js';
 import type { InteractionCommands } from '../common/interactionCommands.js';
 import { addDisposableListener, svg } from '../../../../base/browser/dom.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';

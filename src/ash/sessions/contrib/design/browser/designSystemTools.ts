@@ -7,8 +7,8 @@ import type { IDesignSystemTools } from '../../../services/artifact/common/artif
 import { artifactUnavailable, mismatchedEdit } from '../../artifact/common/artifactDraftService.js';
 import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
 import { IDesignSystemContextService } from '../../canvasEditor/browser/designSystemContext.js';
-import type { CanvasLibrary, CanvasResources } from '../../canvasEditor/common/model/canvasResources.js';
-import { designShadowValues, designVariableReader } from '../../canvasEditor/common/model/canvasDesignTokens.js';
+import type { CanvasLibrary, CanvasResources } from '../../canvas/common/model/canvasResources.js';
+import { designShadowValues, designVariableReader } from '../../canvas/common/model/canvasDesignTokens.js';
 import { reviewDesignSystem } from './designSystemReview.js';
 
 /** Page by definition, never by serialized bytes. A page stays within one system so equal names cannot be confused. */

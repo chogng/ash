@@ -1,9 +1,9 @@
 import { WeakCachedFunction } from '../../../../base/common/cache.js';
-import { canvasRuntime } from '../../canvasEditor/common/engine/canvasRuntime.js';
-import { canvasSlotIndex, canvasSlots } from '../../canvasEditor/common/model/canvasShapes.js';
-import type { CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { interactionScrollScope, type InteractionFrame } from '../../canvasEditor/common/model/canvasInteractions.js';
+import { canvasRuntime } from '../../canvas/common/engine/canvasRuntime.js';
+import { canvasSlotIndex, canvasSlots } from '../../canvas/common/model/canvasShapes.js';
+import type { CanvasPoint } from '../../canvas/common/canvasGeometry.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { interactionScrollScope, type InteractionFrame } from '../../canvas/common/model/canvasInteractions.js';
 
 export type InteractionScrollPositions = Readonly<Record<string, CanvasPoint>>;
 

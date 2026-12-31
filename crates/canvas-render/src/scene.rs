@@ -1,7 +1,6 @@
 //! Project a resolved snapshot into local artwork and validated motion tracks.
 use anyhow::Result;
 use anyhow::ensure;
-use resvg::tiny_skia::BlendMode;
 use resvg::tiny_skia::Rect;
 use resvg::tiny_skia::Transform;
 use resvg::usvg;
@@ -9,6 +8,8 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::artwork;
+use crate::effects::Effects;
+use crate::paint::Blend;
 use crate::text;
 
 #[derive(Deserialize)]
@@ -106,10 +107,13 @@ pub(super) struct Layer {
     pub(super) width: f32,
     pub(super) height: f32,
     pub(super) track: Option<Track>,
-    pub(super) blend: BlendMode,
+    pub(super) blend: Blend,
+    pub(super) isolated: bool,
+    pub(super) reads_backdrop: bool,
+    pub(super) effects: Option<Box<Effects>>,
     pub(super) clip: bool,
     pub(super) scale: (f32, f32),
-    pub(super) art: Option<usvg::Tree>,
+    pub(super) art: Option<Box<artwork::Artwork>>,
     pub(super) image: Option<(String, String, Crop)>,
     pub(super) children: Vec<Layer>,
     pub(super) sampled: Sample,
@@ -120,11 +124,12 @@ fn positive(x: f32) -> bool {
 }
 
 impl Layer {
-    fn compile(mut shape: Shape, options: &usvg::Options<'_>) -> Result<Self> {
+    pub(super) fn compile(mut shape: Shape, options: &usvg::Options<'_>) -> Result<Self> {
         let w = shape.width;
         let h = shape.height;
         ensure!(positive(w) && positive(h), "Invalid canvas bounds");
-        let art = artwork::compile(&mut shape, options)?;
+        let effects = Effects::compile(&shape)?;
+        let art = artwork::compile(&mut shape, options, effects.as_deref())?.map(Box::new);
         let mut node = Self {
             pose: [
                 shape.x,
@@ -137,6 +142,12 @@ impl Layer {
             track: None,
             clip: false,
             scale: (1., 1.),
+            reads_backdrop: false,
+            isolated: shape
+                .blend_mode
+                .as_ref()
+                .is_some_and(|mode| mode != "pass-through"),
+            effects,
             blend: crate::paint::blend(shape.blend_mode.as_deref()),
             art,
             image: None,
@@ -200,7 +211,16 @@ impl Layer {
             .filter(|s| s.visible != Some(false))
             .map(|s| Self::compile(s, options))
             .collect::<Result<_>>()?;
+        node.update_backdrop();
         Ok(node)
+    }
+
+    pub(super) fn update_backdrop(&mut self) {
+        self.reads_backdrop = self
+            .effects
+            .as_ref()
+            .is_some_and(|e| e.background.is_some())
+            || self.children.iter().any(|child| child.reads_backdrop);
     }
 }
 

@@ -1,4 +1,4 @@
-import { resolveCanvasScene } from '../../canvasEditor/browser/rendering/canvasScene.js';
+import { resolveCanvasScene } from '../../canvas/browser/rendering/canvasScene.js';
 import { visibleMotionLayers } from '../common/motion.js';
 import type { MotionRenderRequest } from '../common/motionRender.js';
 

@@ -73,7 +73,7 @@ SlideThumbnailList ⇄ CanvasFrameNavigator (frames, selectedId, select)
 - `src/ash/workbench/contrib/indexRail/browser/media/indexRail.css` styles the marks, arrows and preview card.
 - `src/ash/base/browser/ui/list/list.ts` defines the preview and drop callbacks for pointer reordering.
 - `src/ash/base/browser/ui/list/listView.ts`, `src/ash/base/browser/ui/list/gridList.ts` and `src/ash/base/browser/ui/list/list.css` resolve and paint the insertion edge.
-- `src/ash/sessions/contrib/slides/browser/slidesWorkspace.ts` passes a completed drop to `src/ash/sessions/contrib/canvasEditor/common/commands/documentCommands.ts` as one undoable move or copy.
+- `src/ash/sessions/contrib/slides/browser/slidesWorkspace.ts` passes a completed drop to `src/ash/sessions/contrib/canvas/common/commands/documentCommands.ts` as one undoable move or copy.
 
 ## Development Guidelines
 

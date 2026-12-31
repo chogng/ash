@@ -1,4 +1,4 @@
-import { canvasShapeNames } from '../common/model/canvasShapes.js';
+import { canvasShapeNames } from '../../canvas/common/model/canvasShapes.js';
 import type { Constructor } from '../../../../platform/instantiation/common/descriptors.js';
 import { getFocusedCanvasEditor } from './canvasEditorService.js';
 import { Keybinding, logicalKey, type KeybindingChord } from '../../../../base/common/keybindings.js';
@@ -13,7 +13,7 @@ import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2, type ILocalizedString } from '../../../../nls.js';
-import { CanvasEditorMode, CanvasTool } from '../common/canvasKinds.js';
+import { CanvasEditorMode, CanvasTool } from '../common/canvasEditorModes.js';
 import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
 import type { IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';

@@ -32,7 +32,7 @@ The [web provider](common/artifactWebLink.ts) accepts HTTP and HTTPS without cre
 
 [Canvas page links](../canvasEditor/browser/canvasFrameNavigator.ts) enumerate visible top-level frames, excluding component definitions. A page editor reveals the target page. A free canvas selects and fits the target artboard. [Design](../design/browser/design.contribution.ts) supplies artboard labels. [Slides](../slides/browser/slides.contribution.ts) supplies numbered slide labels and a separate navigation group. Whiteboard pictures keep their existing web links.
 
-[Page references](../canvasEditor/common/model/canvasInteractions.ts) convert between text fragments and native click actions.
+[Page references](../canvas/common/model/canvasInteractions.ts) convert between text fragments and native click actions.
 
 | Destination    | Text run                                                        | Object action                 |
 | -------------- | --------------------------------------------------------------- | ----------------------------- |
@@ -40,11 +40,11 @@ The [web provider](common/artifactWebLink.ts) accepts HTTP and HTTPS without cre
 | Fixed frame    | `#frame-<uuid>`                                                 | `navigate` with `destination` |
 | Relative slide | `#slide-next`, `#slide-previous`, `#slide-first`, `#slide-last` | `navigate` with `relative`    |
 
-Fixed links follow frame identity through renames and reordering. Duplicating a set remaps links between its members. Deleting a destination removes affected wires and text references in the same undo entry. The [simple object editor](../canvasEditor/common/commands/documentCommands.ts) preserves other triggers and leaves animated transitions, scroll settings, branches and action chains to the prototype editor.
+Fixed links follow frame identity through renames and reordering. Duplicating a set remaps links between its members. Deleting a destination removes affected wires and text references in the same undo entry. The [simple object editor](../canvas/common/commands/documentCommands.ts) preserves other triggers and leaves animated transitions, scroll settings, branches and action chains to the prototype editor.
 
 [Presentation](../slides/browser/slidesWorkspace.ts) resolves a jump against visible frames and selects the target directly. An explicit jump bypasses the remaining animation steps on the source slide. A missing target or an out-of-range step cannot advance the presentation. [Design preview](../design/browser/interactionPreview.ts) routes text and object navigation through the same playback history.
 
-[Canvas HTML rendering](../canvasEditor/browser/rendering/canvasHtmlRenderer.ts) maps all published targets before limiting the slide navigation bar to neighboring pages. Public pages use relative paths. Standalone websites use section fragments. [SVG serialization](../canvasEditor/browser/rendering/canvasSvgRenderer.ts) omits unmapped destinations and prevents nested anchors.
+[Canvas HTML rendering](../canvas/browser/export/canvasHtmlRenderer.ts) maps all published targets before limiting the slide navigation bar to neighboring pages. Public pages use relative paths. Standalone websites use section fragments. [SVG serialization](../canvas/browser/export/canvasSvgExport.ts) omits unmapped destinations and prevents nested anchors.
 
 ## Docs destinations
 

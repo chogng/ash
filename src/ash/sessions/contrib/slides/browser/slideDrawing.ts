@@ -1,10 +1,10 @@
 import type { PptxAnimation, PptxCue, PptxDrawing, PptxGradient, PptxLayer, PptxTextRun } from '../../../../../../extensions/office/common/api.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import { moveCanvasShape, type CanvasShape, type CanvasPathNode, type CanvasMotion, type CanvasMotionCue, type CanvasTransitionEffect } from '../../canvasEditor/common/model/canvasDocument.js';
-import type { CanvasEffect } from '../../canvasEditor/common/model/canvasEffects.js';
-import type { CanvasPaint } from '../../canvasEditor/common/model/canvasPaint.js';
-import { canvasGroupChildGeometry, flattenCanvasShapes, mapCanvasShapes, pathNode, roundedRectangle } from '../../canvasEditor/common/model/canvasShapes.js';
-import type { CanvasTextRun, CanvasTextStyle } from '../../canvasEditor/common/model/canvasText.js';
+import { moveCanvasShape, type CanvasShape, type CanvasPathNode, type CanvasMotion, type CanvasMotionCue, type CanvasTransitionEffect } from '../../canvas/common/model/canvasDocument.js';
+import type { CanvasEffect } from '../../canvas/common/model/canvasEffects.js';
+import type { CanvasPaint } from '../../canvas/common/model/canvasPaint.js';
+import { canvasGroupChildGeometry, flattenCanvasShapes, mapCanvasShapes, pathNode, roundedRectangle } from '../../canvas/common/model/canvasShapes.js';
+import type { CanvasTextRun, CanvasTextStyle } from '../../canvas/common/model/canvasText.js';
 import { motionCue, presetMotion, scheduleSlide, slideSteps, type AnimatedShape } from '../common/slideAnimation.js';
 import { slideCurves } from './slideCurves.js';
 import { composeGroupMotion, type LayerMotion } from './slideTiming.js';

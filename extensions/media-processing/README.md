@@ -14,7 +14,7 @@ incarnation. A disabled or restarted provider stops the job. The editor never
 starts a browser renderer as a fallback.
 
 1. [Snapshot preparation](../../src/ash/sessions/contrib/motion/electron-browser/motionScene.ts)
-   adds cut timing and media identities to the same [drawing snapshot](../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasScene.ts)
+   adds cut timing and media identities to the same [drawing snapshot](../../src/ash/sessions/contrib/canvas/browser/rendering/canvasScene.ts)
    used by the player. The document stays open for editing and preview.
 2. [Job management](src/native.rs) allocates an opaque ID and private temporary
    directory. The client appends the scene and each distinct media payload in
@@ -51,7 +51,7 @@ the serving package's codec even during development reloads. See the
 The [web adapter](../../src/ash/sessions/contrib/motion/browser/webMotionExportService.ts)
 loads the [browser renderer](browser/renderer.ts) on demand. It decodes active
 stills and seeks the selected video clips, then supplies pixels to the same
-[WASM surface](../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasRenderer.ts)
+[WASM surface](../../src/ash/sessions/contrib/canvas/browser/rendering/canvasRenderer.ts)
 as the player. A cut releases the previous surface and decoders. Web Audio and
 WebCodecs handle audio and MP4 encoding. The Rust [planner](src/motion.rs) and
 [MP4 layout](src/mp4.rs) compile to WebAssembly. The [browser assembler](../../src/ash/platform/media/browser/mp4.ts)

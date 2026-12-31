@@ -1,5 +1,5 @@
-import { translateCanvasMotion, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { canvasShapeContours } from '../../canvasEditor/common/model/canvasVector.js';
+import { translateCanvasMotion, type CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { canvasShapeContours } from '../../canvas/common/model/canvasVector.js';
 import { group, oval, path, rect, track, type Point } from './motionArtwork.js';
 
 const tire = '#102c2b';

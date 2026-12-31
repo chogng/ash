@@ -1,4 +1,4 @@
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 
 /** A hidden or deleted cover follows the first visible slide without changing the saved choice. */
 export function slideCover(shapes: readonly CanvasShape[], coverFrameId: string | undefined): CanvasShape | undefined {

@@ -1,10 +1,10 @@
-import { canvasShapeNames, createCanvasTable, pathNode as node, roundedRectangle, tableLines } from '../../canvasEditor/common/model/canvasShapes.js';
+import { canvasShapeNames, createCanvasTable, pathNode as node, roundedRectangle, tableLines } from '../../canvas/common/model/canvasShapes.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize2 } from '../../../../nls.js';
-import { canvasPathGeometry, type CanvasPathContour } from '../../canvasEditor/common/model/canvasVector.js';
+import { canvasPathGeometry, type CanvasPathContour } from '../../canvas/common/model/canvasVector.js';
 import type { CanvasShapeDrag } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
-import type { CanvasPathNode, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasBounds } from '../../canvas/common/canvasGeometry.js';
+import type { CanvasPathNode, CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 
 export const shapeNames = {
 	rectangle: canvasShapeNames.rectangle,

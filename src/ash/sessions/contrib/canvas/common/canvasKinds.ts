@@ -13,23 +13,6 @@ export function isPagedCanvasMode(mode: unknown): boolean {
 	return mode === CanvasWorkspaceId.Slides;
 }
 
-export enum CanvasTool {
-	Select = 'select',
-	Hand = 'hand',
-	Rectangle = 'rectangle',
-	Ellipse = 'ellipse',
-	Pen = 'pen',
-	Text = 'text',
-}
-
-export enum CanvasEditorMode {
-	Draw = 'draw',
-	Design = 'design',
-	Motion = 'motion',
-	Scene = 'scene',
-	Code = 'code',
-}
-
 /** Document kinds retain their persisted workspace mode even when optional tools are absent. */
 export const canvasModes = {
 	slides: CanvasWorkspaceId.Slides,

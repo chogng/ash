@@ -8,12 +8,12 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IDesignSystemService, type DesignSystemCatalog } from '../../canvasEditor/browser/designSystemService.js';
 import { CanvasStartPicker } from '../../canvasEditor/browser/canvasStartPicker.js';
-import { renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
+import { renderCanvasShape } from '../../canvas/browser/rendering/canvasSvgRenderer.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
-import { CanvasEditorMode, CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { emptyCanvasResources, type CanvasLibrary, type CanvasResources } from '../../canvasEditor/common/model/canvasResources.js';
-import { withDesignSystems } from '../../canvasEditor/common/model/canvasDesignTokens.js';
+import { CanvasEditorMode, CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { emptyCanvasResources, type CanvasLibrary, type CanvasResources } from '../../canvas/common/model/canvasResources.js';
+import { withDesignSystems } from '../../canvas/common/model/canvasDesignTokens.js';
 import { createDesignSystemFrame } from '../common/designSystemFrame.js';
 
 export type DesignPreset = SizePreset | SystemPreset;

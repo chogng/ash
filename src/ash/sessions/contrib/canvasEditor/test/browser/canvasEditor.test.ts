@@ -15,7 +15,8 @@ import { IUserDataProfileService } from '../../../../../workbench/services/userD
 import { UserDataProfileService } from '../../../../../workbench/services/userDataProfile/browser/userDataProfileService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { TestNotificationService } from '../../../../../workbench/services/notification/test/common/testNotificationService.js';
-import { CanvasWorkspaceId, CanvasEditorMode } from '../../common/canvasKinds.js';
+import { CanvasWorkspaceId } from '../../../canvas/common/canvasKinds.js';
+import { CanvasEditorMode } from '../../common/canvasEditorModes.js';
 import { CanvasWorkingCopy } from '../../browser/canvasWorkingCopy.js';
 import { registerCanvasSource } from '../../browser/canvasEditorCommands.js';
 import { canvasCardOutput, canvasExportSource } from '../../browser/controller/canvasFileActions.js';

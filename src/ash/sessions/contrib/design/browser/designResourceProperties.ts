@@ -5,9 +5,9 @@ import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
-import type { CanvasOverride, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
-import { getCanvasResourceCatalog, type CanvasResources, type CanvasBindableProperty, canvasPropertyTypes, supportsCanvasProperty, getCanvasProperty, type CanvasLibrary, type CanvasStyleKind, type CanvasVariableType } from '../../canvasEditor/common/model/canvasResources.js';
+import type { CanvasOverride, CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
+import { getCanvasResourceCatalog, type CanvasResources, type CanvasBindableProperty, canvasPropertyTypes, supportsCanvasProperty, getCanvasProperty, type CanvasLibrary, type CanvasStyleKind, type CanvasVariableType } from '../../canvas/common/model/canvasResources.js';
 import { restoreFocus } from '../../../../base/browser/focus.js';
 import { WeakCachedFunction } from '../../../../base/common/cache.js';
 import { structuralEquals } from '../../../../base/common/equals.js';
@@ -17,9 +17,10 @@ import { ICommandService } from '../../../../platform/commands/common/commands.j
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { checkDesignSystemVersion, IDesignSystemService } from '../../canvasEditor/browser/designSystemService.js';
 import { createCanvasColorPicker } from '../../canvasEditor/browser/properties/canvasPropertyFields.js';
-import { describeCanvasEffect } from '../../canvasEditor/common/model/canvasEffects.js';
-import { getCanvasRenderBounds, renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
-import { designShadowValues } from '../../canvasEditor/common/model/canvasDesignTokens.js';
+import { describeCanvasEffect } from '../../canvas/common/model/canvasEffects.js';
+import { canvasExportBounds } from '../../canvas/browser/rendering/canvasRenderBounds.js';
+import { CanvasStillView } from '../../canvas/browser/rendering/canvasStillView.js';
+import { designShadowValues } from '../../canvas/common/model/canvasDesignTokens.js';
 
 /** Only editor choices live here; all definitions, links and accepted versions belong to the document. */
 export class DesignResourceProperties extends Disposable implements ICanvasEditorContribution {
@@ -301,11 +302,11 @@ export class DesignResourceProperties extends Disposable implements ICanvasEdito
 	private preview(shape: CanvasShape, library: CanvasLibrary, caption: string): HTMLElement {
 		const doc = this.editor.ownerDocument;
 		const svg = createSvg(doc, 'svg');
-		const bounds = getCanvasRenderBounds([shape]);
-		svg.setAttribute('viewBox', `${bounds.x - 8} ${bounds.y - 8} ${bounds.width + 16} ${bounds.height + 16}`);
+		const bounds = canvasExportBounds([shape], 8);
+		svg.setAttribute('viewBox', `${bounds.x} ${bounds.y} ${bounds.width} ${bounds.height}`);
 		svg.setAttribute('aria-hidden', 'true');
-		svg.append(renderCanvasShape(shape, undefined, this.editor.workingCopy.libraries.getImageSources(library)));
-		for (const guide of svg.querySelectorAll('[data-layout-guide]')) { guide.remove(); }
+		const view = this.controls.add(new CanvasStillView(svg));
+		view.show([shape], this.editor.workingCopy.libraries.getImageSources(library), bounds, 480 / Math.max(bounds.width, bounds.height));
 		return h(doc, 'figure', {}, h(doc, 'figcaption', {}, caption), svg);
 	}
 

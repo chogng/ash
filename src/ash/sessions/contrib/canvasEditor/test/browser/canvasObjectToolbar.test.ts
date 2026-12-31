@@ -293,15 +293,15 @@ suite('Canvas object toolbar', () => {
 		await expect(objects).toHaveCount(2);
 	});
 
-	test('Pen drawings use a numeric layer and redo restores the original ink', async () => {
+	test('The live surface clears pen ink on undo and restores it on redo', async () => {
 		const { canvas } = await open(browserTests.page, 'design');
 		const viewport = canvas.locator('.ash-canvas-viewport');
-		const surface = viewport.locator('.ash-sessions-design-shapes canvas');
+		const surface = viewport.locator('.ash-canvas-surface');
 		await canvas.press('p');
 		for (const [x, y] of [[150, 150], [250, 150], [250, 250], [150, 150]]) {
 			await viewport.click({ position: { x, y } });
 		}
-		await expect(surface).toHaveCount(1);
+		await expect(surface).toBeVisible();
 		const sample = () => surface.evaluate((node: HTMLCanvasElement) => {
 			const rect = node.getBoundingClientRect();
 			const origin = node.closest('.ash-canvas-viewport')!.getBoundingClientRect();
@@ -311,9 +311,9 @@ suite('Canvas object toolbar', () => {
 		});
 		expect(await sample()).toBe(255);
 		await canvas.press('ControlOrMeta+z');
-		await expect(surface).toHaveCount(0);
+		await expect.poll(sample).toBe(0);
 		await canvas.press('ControlOrMeta+Shift+z');
-		await expect(surface).toHaveCount(1);
+		await expect(surface).toBeVisible();
 		expect(await sample()).toBe(255);
 	});
 

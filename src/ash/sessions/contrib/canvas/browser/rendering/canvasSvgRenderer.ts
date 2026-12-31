@@ -7,25 +7,17 @@ import { canvasEndpointContours, canvasStrokeLayers, canvasVariableStrokeContour
 import type { CanvasPathLayers } from './canvasPathLayers.js';
 import { needsCanvasPathGroup, canvasControlPoints, canvasPathStrokeContours, canvasPathFillContours, canvasPathData } from '../../common/model/canvasVector.js';
 import { getCanvasVectorContours } from './canvasVectorGeometry.js';
-import { measureCanvasText, renderCanvasTextFrame } from './canvasTextRendering.js';
-import { isArtifactWebLink } from '../../../artifact/common/artifactWebLink.js';
+import { getCanvasRenderBounds, renderStrokePadding } from './canvasRenderBounds.js';
+import { renderCanvasTextFrame } from './canvasTextRendering.js';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import { localize } from '../../../../../nls.js';
-import type { CanvasDocument, CanvasShape } from '../../common/model/canvasDocument.js';
-import { canvasTreeSome, flattenCanvasShapes } from '../../common/model/canvasShapes.js';
-import { canvasBounds, canvasPointBounds, canvasPointFromCenter, placeCanvasFrame } from '../../common/canvasGeometry.js';
+import type { CanvasShape } from '../../common/model/canvasDocument.js';
+import { canvasTreeSome } from '../../common/model/canvasShapes.js';
+import { canvasPointBounds } from '../../common/canvasGeometry.js';
 
 import type { CanvasImageSource } from './canvasMedia.js';
 
 const hasBackdrop = canvasTreeSome(shape => !!shape.effects && canvasEffects(shape).some(effect => effect.visible !== false && effect.type === 'background-blur'));
-
-function renderStrokePadding(shape: CanvasShape): number {
-	// Outside miters can extend up to four stroke widths beyond the editable bounds.
-	if (shape.kind === 'path') { return shape.strokeWidth * ((shape.strokeJoin ?? 'miter') === 'miter' ? 4 : 1); }
-	if (shape.kind === 'frame') { return shape.clip ? 0 : Math.max(0, ...shape.children.map(renderStrokePadding)); }
-	if (shape.kind === 'group') { return Math.max(0, ...shape.children.map(renderStrokePadding)) * shape.width / shape.contentWidth; }
-	return 0;
-}
 
 function paintShape(element: SVGGraphicsElement, shape: CanvasShape, images: ReadonlyMap<string, CanvasImageSource>, backdrop: readonly SVGGraphicsElement[]): SVGGraphicsElement {
 	const effects = canvasEffects(shape).some(effect => effect.visible !== false);
@@ -50,12 +42,17 @@ function paintShape(element: SVGGraphicsElement, shape: CanvasShape, images: Rea
 
 /** Canvas and export share SVG construction; user text never becomes markup. */
 export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElement, images: ReadonlyMap<string, CanvasImageSource> = new Map(), backdrop: readonly SVGGraphicsElement[] = [], retained?: WeakMap<Element, CanvasShape>, layers?: CanvasPathLayers): SVGGraphicsElement {
-	if (previous && retained?.get(previous) === shape) return previous;
+	if (previous && retained?.get(previous) === shape) {
+		if (shape.kind === 'text') previous.removeAttribute('visibility');
+		return previous;
+	}
 	if (previous) retained?.delete(previous);
 	const element = renderShape(shape, previous, images, backdrop, retained, layers);
 	// External media, text editing, filter inputs and boolean geometry can change without a model edit.
 	// Retain a container only when every child is also independent of these inputs.
-	if (retained && !shape.effects && !shape.fills && !shape.blendMode && shape.kind !== 'image' && shape.kind !== 'text'
+	if (retained && layers?.rasterized && shape.kind !== 'group' && shape.kind !== 'frame' && shape.kind !== 'image') {
+		retained.set(element, shape);
+	} else if (retained && !shape.effects && !shape.fills && !shape.blendMode && shape.kind !== 'image' && shape.kind !== 'text'
 		&& !(shape.kind === 'group' && shape.booleanOperation)
 		&& (shape.kind !== 'frame' && shape.kind !== 'group' || !layers && shape.children.every((child, i) => retained.get(element.children[i + (shape.kind === 'frame' ? 1 : 0)]) === child))) {
 		retained.set(element, shape);
@@ -66,7 +63,7 @@ export function renderCanvasShape(shape: CanvasShape, previous?: SVGGraphicsElem
 function renderShape(shape: CanvasShape, previous: SVGGraphicsElement | undefined, images: ReadonlyMap<string, CanvasImageSource>, backdrop: readonly SVGGraphicsElement[], retained?: WeakMap<Element, CanvasShape>, layers?: CanvasPathLayers): SVGGraphicsElement {
 	const tag = shape.kind === 'path' && needsCanvasPathGroup(shape) ? 'g' : ({ rectangle: 'rect', ellipse: 'ellipse', path: 'path', text: 'svg', group: 'svg', frame: 'svg', image: 'svg' } as const)[shape.kind];
 	// The plus-darker filter reparents its source into a temporary SVG during serialization.
-	const element = shape.fills === undefined && !shape.effects && shape.blendMode !== 'plus-darker' && previous?.tagName === tag ? previous : createSvg(mainWindow.document, tag);
+	const element = (layers?.rasterized || shape.fills === undefined && !shape.effects && shape.blendMode !== 'plus-darker') && previous?.tagName === tag ? previous : createSvg(mainWindow.document, tag);
 	element.dataset.shapeId = shape.id;
 	element.removeAttribute('visibility');
 	element.setAttribute('transform', canvasSvgRotation(shape));
@@ -112,7 +109,7 @@ function renderShape(shape: CanvasShape, previous: SVGGraphicsElement | undefine
 					const ends = canvasEndpointContours(shape); if (ends.length) { filledStroke(ends); }
 				}
 			}
-			element.replaceChildren(...children); return paintShape(element, shape, images, backdrop);
+			element.replaceChildren(...children); return layers?.rasterized ? element : paintShape(element, shape, images, backdrop);
 		}
 		element.setAttribute('d', canvasPathData(canvasPathStrokeContours(shape), shape));
 		element.setAttribute('fill', canvasPathStrokeContours(shape).some(contour => contour.closed) ? shape.fill : 'none');
@@ -159,6 +156,7 @@ function renderShape(shape: CanvasShape, previous: SVGGraphicsElement | undefine
 						continue;
 					}
 					const child = layers?.shape(index, shape) ?? shape.children[index];
+					if (layers?.omit(child, count)) continue;
 					const prior = byId ? byId.get(child.id) : element.children[index + (shape.kind === 'frame' ? 1 : 0)] as SVGGraphicsElement | undefined;
 					const rendered = renderCanvasShape(child, prior, images, behind, retained, layers);
 					children.push(rendered); behind.push(rendered);
@@ -183,7 +181,12 @@ function renderShape(shape: CanvasShape, previous: SVGGraphicsElement | undefine
 			while (element.children.length > children.length) { element.lastElementChild!.remove(); }
 		} else if (shape.kind === 'image') {
 			const source = images.get(shape.assetVersionId);
-			if (!source) { throw new Error(localize('sessions.design.imageSourceMissing', 'Image preview is missing: {0}', shape.assetVersionId)); }
+			if (!source) {
+				// A retained board can outlive an asset URL while the new document
+				// hydrates. Never display the previous document's bytes in its place.
+				if (retained) { element.replaceChildren(); return element; }
+				throw new Error(localize('sessions.design.imageSourceMissing', 'Image preview is missing: {0}', shape.assetVersionId));
+			}
 			const crop = shape.crop;
 			element.setAttribute('viewBox', `${crop.x * source.width} ${crop.y * source.height} ${crop.width * source.width} ${crop.height * source.height}`);
 			element.setAttribute('overflow', 'hidden');
@@ -199,12 +202,12 @@ function renderShape(shape: CanvasShape, previous: SVGGraphicsElement | undefine
 			const foreignObject = createSvg(mainWindow.document, 'foreignObject'); foreignObject.setAttribute('data-design-fill', '');
 			foreignObject.setAttribute('width', String(shape.width)); foreignObject.setAttribute('height', String(shape.height));
 			foreignObject.style.overflow = 'visible';
-			const content = renderCanvasTextFrame(mainWindow.document, shape);
+			const content = renderCanvasTextFrame(mainWindow.document, shape, false, true);
 			foreignObject.append(content);
 			element.replaceChildren(foreignObject);
 		}
 	}
-	return paintShape(element, shape, images, backdrop);
+	return layers?.rasterized ? element : paintShape(element, shape, images, backdrop);
 }
 
 export function canvasAnimationKeyframes(shape: CanvasShape) {
@@ -222,30 +225,6 @@ export function canvasAnimation(shape: CanvasShape, className: string, rules: st
 	return `${className}-motion ${motion.duration}ms linear ${motion.loop ? 'infinite' : '1'} both`;
 }
 
-function animateCanvasSvg(svg: SVGSVGElement, shapes: readonly CanvasShape[]): void {
-	const moving = new Map(flattenCanvasShapes(shapes).filter(shape => shape.motion).map(shape => [shape.id, shape]));
-	if (!moving.size) return;
-	const rules: string[] = [];
-	for (const element of svg.querySelectorAll<SVGGraphicsElement>('[data-shape-id]')) {
-		const shape = moving.get(element.dataset.shapeId!);
-		if (!shape) continue;
-		const name = 'layer-' + rules.length;
-		element.classList.add(name);
-		const animation = canvasAnimation(shape, name, rules);
-		rules.push(`.${name}{transform-origin:${shape.x + shape.width / 2}px ${shape.y + shape.height / 2}px;animation:${animation}}`);
-	}
-	const style = createSvg(mainWindow.document, 'style');
-	style.textContent = `@media (prefers-reduced-motion: no-preference){${rules.join('\n')}}`;
-	svg.prepend(style);
-}
-
-export function canvasExportBounds(shapes: readonly CanvasShape[], margin = 0, animate = false) {
-	const bounds = getCanvasRenderBounds(animate ? shapes.flatMap(shape =>
-		[shape, ...(shape.motion?.keyframes.map(frame => ({ ...shape, ...frame })) ?? [])]) : shapes);
-	const padding = margin + Math.max(0, ...shapes.map(shape => renderStrokePadding(shape) + canvasEffectPadding(shape)));
-	return { x: bounds.x - padding, y: bounds.y - padding, width: bounds.width + padding * 2, height: bounds.height + padding * 2 };
-}
-
 export function renderCanvasScene(svg: SVGSVGElement, shapes: readonly CanvasShape[], images: ReadonlyMap<string, CanvasImageSource>): void {
 	const backdrop: SVGGraphicsElement[] = [];
 	for (const shape of shapes) {
@@ -253,68 +232,4 @@ export function renderCanvasScene(svg: SVGSVGElement, shapes: readonly CanvasSha
 		svg.append(rendered);
 		backdrop.push(rendered);
 	}
-}
-
-export function exportCanvasSvg(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource> = new Map(), margin = 0, links?: ReadonlyMap<string, string>, animate = false): string {
-	const svg = createSvg(mainWindow.document, 'svg');
-	const { x, y, width, height } = canvasExportBounds(document.shapes, margin, animate);
-	svg.setAttribute('viewBox', `${x} ${y} ${width} ${height}`);
-	svg.setAttribute('width', String(width));
-	svg.setAttribute('height', String(height));
-	renderCanvasScene(svg, document.shapes, images);
-	if (animate) animateCanvasSvg(svg, document.shapes);
-	return serializeCanvasSvg(svg, links);
-}
-
-/** Export only the painted geometry, approved links and any presentation styles. */
-export function serializeCanvasSvg(svg: SVGSVGElement, links?: ReadonlyMap<string, string>): string {
-	for (const guide of svg.querySelectorAll('[data-layout-guide], [data-design-hit-area]')) { guide.remove(); }
-	for (const element of svg.querySelectorAll('[data-shape-id], [data-paint-id], [data-design-fills]')) {
-		const href = links?.get(element.getAttribute('data-shape-id') ?? '');
-		if (href && !element.closest('a, defs, mask, clipPath, filter')) {
-			const anchor = createSvg(mainWindow.document, 'a');
-			anchor.setAttribute('href', href);
-			anchor.setAttribute('rel', 'noreferrer noopener');
-			element.replaceWith(anchor);
-			anchor.append(element);
-		}
-		for (const attribute of ['data-shape-id', 'data-paint-id', 'data-design-fills']) element.removeAttribute(attribute);
-	}
-	for (const span of svg.querySelectorAll<HTMLElement>('[data-canvas-text-link]')) {
-		const url = span.dataset.canvasTextLink;
-		delete span.dataset.canvasTextLink;
-		const href = url?.startsWith('#') ? links?.get(url) : isArtifactWebLink(url) ? url : undefined;
-		if (!href || span.closest('a, defs, mask, clipPath, filter')) continue;
-		const link = span.ownerDocument.createElement('a');
-		link.setAttribute('href', href);
-		link.rel = 'noreferrer noopener';
-		link.style.color = 'inherit';
-		link.style.textDecoration = 'none';
-		span.replaceWith(link);
-		link.append(span);
-	}
-	return new mainWindow.XMLSerializer().serializeToString(svg) + '\n';
-}
-
-/** Unclipped containers include overflowing content in exports without changing their editable geometry. */
-export function getCanvasRenderBounds(shapes: readonly CanvasShape[]): { x: number; y: number; width: number; height: number; } {
-	return canvasBounds(shapes.filter(shape => shape.visible !== false).flatMap(shape => {
-		if (shape.kind === 'path') {
-			const points = [...canvasPathStrokeContours(shape), ...canvasEndpointContours(shape), ...canvasVariableStrokeContours(shape)]
-				.flatMap(contour => canvasControlPoints(contour.nodes))
-				.map(point => canvasPointFromCenter(shape, (point.x - .5) * shape.width, (point.y - .5) * shape.height));
-			return points.length ? [shape, { ...canvasPointBounds(points, 1), rotation: 0 }] : [shape];
-		}
-		if (shape.kind === 'text' && !shape.textTruncate) {
-			const size = measureCanvasText(shape, shape.textAutoResize === 'width' && shape.sizing?.width !== 'fill' && !shape.sizeLimits?.maxWidth ? undefined : shape.width);
-			const offset = shape.textVerticalAlign === 'center' ? (shape.height - size.height) / 2 : shape.textVerticalAlign === 'bottom' ? shape.height - size.height : 0;
-			const dy = offset + size.height / 2 - shape.height / 2;
-			const center = canvasPointFromCenter(shape, 0, dy);
-			return [shape, { ...shape, x: center.x - shape.width / 2, y: center.y - size.height / 2, width: Math.max(shape.width, size.width), height: size.height }];
-		}
-		if ((shape.kind !== 'frame' && shape.kind !== 'group') || (shape.kind === 'frame' && shape.clip) || shape.children.length === 0) { return [shape]; }
-		const child = getCanvasRenderBounds(shape.children);
-		const scale = shape.kind === 'group' ? shape.width / shape.contentWidth : 1;
-		return [shape, placeCanvasFrame(shape, { ...child, rotation: 0 }, scale)];
-	}));
 }

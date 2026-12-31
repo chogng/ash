@@ -7,7 +7,7 @@ registerHooks(hooks);
 const build = new URL('../../../.build/', import.meta.url);
 const contributions = new URL('desktop/test/src/ash/sessions/contrib/', build);
 const { createMotionTemplate, motionTemplates } = await import(new URL('motion/common/motionTemplates.js', contributions));
-const { resolveCanvasScene } = await import(new URL('canvasEditor/browser/rendering/canvasScene.js', contributions));
+const { resolveCanvasScene } = await import(new URL('canvas/browser/rendering/canvasScene.js', contributions));
 const { CanvasRenderer, initSync } = await import(new URL('canvas-render/web/ash_canvas_render.js', build));
 initSync({ module: readFileSync(new URL('canvas-render/web/ash_canvas_render_bg.wasm', build)) });
 

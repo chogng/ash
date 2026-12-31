@@ -1,6 +1,6 @@
-import { isCanvasColor, withCanvasPaintColor } from '../../common/model/canvasPaint.js';
+import { isCanvasColor, withCanvasPaintColor } from '../../../canvas/common/model/canvasPaint.js';
 import { saveToLibrary } from '../../../assets/browser/assetsActions.js';
-import { getCanvasImage } from '../../common/model/canvasShapes.js';
+import { getCanvasImage } from '../../../canvas/common/model/canvasShapes.js';
 import { canvasCanSaveToLibrary, canvasObjectType, canvasFillCommand, canvasObjectFill, canvasObjectStroke, canvasCanLock, canvasCanModify, canvasCanPaintRegions, canvasEditingHandles, canvasCanScale, canvasLocked, canvasCanArrange, canvasCanDistribute, canvasCanGroup, canvasCanReorder, canvasCanUngroup, canvasObjectSelection } from '../widget/canvasObjectContext.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize } from '../../../../../nls.js';
@@ -15,7 +15,7 @@ import { type IAction2Options, type MenuId, MenusRegistry } from '../../../../..
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import { toggleArtifactDetails } from '../../../artifact/browser/artifactProperties.js';
-import type { CanvasShape } from '../../common/model/canvasDocument.js';
+import type { CanvasShape } from '../../../canvas/common/model/canvasDocument.js';
 import { canvasBoardShortcut, canvasShortcut, canvasAlignmentOptions, canvasBooleanOperations, canvasLayerOrderOptions, canvasVectorFlatten, canvasVectorOutline } from '../canvasEditorActions.js';
 import type { CanvasEditorWidget } from '../widget/canvasEditorWidget.js';
 

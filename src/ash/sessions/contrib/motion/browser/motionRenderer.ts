@@ -3,10 +3,10 @@ import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
-import { type CanvasImageSource, attachCanvasVideo } from '../../canvasEditor/browser/rendering/canvasMedia.js';
-import { CanvasRenderer } from '../../canvasEditor/browser/rendering/canvasRenderer.js';
-import { toCanvasLocal, type CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import { type CanvasImageSource, attachCanvasVideo } from '../../canvas/browser/rendering/canvasMedia.js';
+import { CanvasRenderer } from '../../canvas/browser/rendering/canvasRenderer.js';
+import { toCanvasLocal, type CanvasPoint } from '../../canvas/common/canvasGeometry.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { MotionTimeline, motionVideos, sampleDesignMotion, scenePreviewProgress, visibleMotionLayers, type MotionFrame } from '../common/motion.js';
 
 /** A preview owns its surface and clock position, even while WASM or media is loading. */
@@ -47,15 +47,8 @@ export class MotionRenderer extends Disposable {
 		if (this.isDisposed) { renderer.dispose(); return; }
 		this._register(renderer);
 		const versions = new Set(layers.flatMap(layer => layer.kind === 'image' ? [layer.assetVersionId] : []));
-		for (const version of versions) {
-			const source = images.get(version);
-			if (!source) throw new Error('Missing canvas media');
-			const image = this.element.ownerDocument.createElement('img');
-			image.src = source.url;
-			await image.decode();
-			if (this.isDisposed) return;
-			renderer.setImage(version, image);
-		}
+		await renderer.loadImages(versions, images);
+		if (this.isDisposed) return;
 		this.renderer = renderer;
 		this.sample(this.time);
 	}

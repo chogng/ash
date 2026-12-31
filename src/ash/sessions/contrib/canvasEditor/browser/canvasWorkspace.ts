@@ -17,8 +17,9 @@ import type { Constructor } from '../../../../platform/instantiation/common/desc
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import type { MenuId } from '../../../../platform/actions/common/actions.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import type { CanvasShape } from '../common/model/canvasDocument.js';
-import { CanvasEditorMode, CanvasWorkspaceId } from '../common/canvasKinds.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
+import { CanvasEditorMode } from '../common/canvasEditorModes.js';
 import { CanvasFrameNavigator } from './canvasFrameNavigator.js';
 import { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 import { CanvasWorkingCopy } from './canvasWorkingCopy.js';

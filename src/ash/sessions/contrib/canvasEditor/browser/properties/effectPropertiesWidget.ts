@@ -1,7 +1,7 @@
 import type { ICanvasEditor } from '../canvasEditorBrowser.js';
 import { bindPropertyFields } from './canvasPropertyFields.js';
-import { canvasEffectNames, canvasEffectTypes } from '../../common/model/canvasEffects.js';
-import { canvasBlendLabel, canvasBlendModes } from '../../common/model/canvasPaint.js';
+import { canvasEffectNames, canvasEffectTypes } from '../../../canvas/common/model/canvasEffects.js';
+import { canvasBlendLabel, canvasBlendModes } from '../../../canvas/common/model/canvasPaint.js';
 import { h } from '../../../../../base/browser/dom.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
@@ -13,7 +13,7 @@ import {
 	canvasEffects,
 	supportsCanvasShadowSpread,
 	type CanvasEffect
-} from '../../common/model/canvasEffects.js';
+} from '../../../canvas/common/model/canvasEffects.js';
 
 export class EffectPropertiesWidget extends Disposable {
 	public readonly domNode: HTMLElement;

@@ -5,8 +5,9 @@ import { cpus } from 'node:os';
 import { chromium } from '@playwright/test';
 import { build } from 'esbuild';
 
+const live = process.argv.includes('--live');
 execFileSync(process.execPath, ['build/python.ts', '-B', '-c',
-	'from build.browser_wasm import CANVAS, CANVAS_GEOMETRY, prepare; prepare(CANVAS); prepare(CANVAS_GEOMETRY)'], { stdio: 'inherit' });
+	'from build.browser_wasm import CANVAS, CANVAS_GEOMETRY, CANVAS_RENDER, prepare; prepare(CANVAS); prepare(CANVAS_GEOMETRY)' + (live ? '; prepare(CANVAS_RENDER)' : '')], { stdio: 'inherit' });
 const wasm = readFileSync('.build/canvas/web/ash_canvas_bg.wasm');
 const coreAsset = readFileSync('.build/canvas/web/ash_canvas_bg.wasm.gz.bin');
 const geometryAsset = readFileSync('.build/canvas-geometry/web/ash_canvas_geometry_bg.wasm.gz.bin');
@@ -16,15 +17,15 @@ const prefetch = process.argv.includes('--prefetch');
 const ranges = prefetch || process.argv.includes('--ranges');
 const complex = ranges || bindings || process.argv.includes('--complex');
 const board = complex || packages || process.argv.includes('--board');
-const hasBoard = existsSync('src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasBoard.ts');
+const hasBoard = existsSync('src/ash/sessions/contrib/canvas/browser/rendering/canvasBoard.ts');
 const pipeline = process.argv.includes('--pipeline');
 const bundle = await build({
 	define: {
 		HAS_BOARD: String(hasBoard),
-		HAS_PACKAGE: String(existsSync('src/ash/sessions/contrib/canvasEditor/common/model/canvasPackage.ts')),
-		HAS_CACHE: String(existsSync('src/ash/sessions/contrib/canvasEditor/browser/canvasDocumentCache.ts')),
+		HAS_PACKAGE: String(existsSync('src/ash/sessions/contrib/canvas/common/model/canvasPackage.ts')),
+		HAS_CACHE: String(existsSync('src/ash/sessions/contrib/canvas/browser/canvasDocumentCache.ts')),
 	},
-	entryPoints: [board ? 'test/benchmarks/canvas/board.mjs' : pipeline ? 'test/benchmarks/canvas/open.mjs' : 'test/benchmarks/canvas/page.mjs'],
+	entryPoints: [live ? 'test/benchmarks/canvas/live.mjs' : board ? 'test/benchmarks/canvas/board.mjs' : pipeline ? 'test/benchmarks/canvas/open.mjs' : 'test/benchmarks/canvas/page.mjs'],
 	bundle: true, format: 'esm', platform: 'browser', write: false,
 });
 const historical = process.argv.includes('--baseline') ? await import('./baseline.mjs') : undefined;
@@ -39,6 +40,7 @@ try {
 		['/ash_canvas_bg.wasm.gz.bin', ['application/octet-stream', coreAsset]],
 		['/ash_canvas_geometry_bg.wasm.gz.bin', ['application/octet-stream', geometryAsset]],
 	]);
+	if (live) assets.set('/ash_canvas_render_bg.wasm', ['application/wasm', readFileSync('.build/canvas-render/web/ash_canvas_render_bg.wasm')]);
 	if (packages) {
 		const video = execFileSync('ffmpeg', ['-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=1280x720:rate=24:duration=3',
 			'-an', '-c:v', 'libvpx', '-threads', '1', '-deadline', 'realtime', '-b:v', '3M', '-fflags', '+bitexact', '-flags:v', '+bitexact', '-f', 'webm', 'pipe:1'], { maxBuffer: 8 * 1024 * 1024 });
@@ -53,7 +55,10 @@ try {
 	const smoke = process.argv.includes('--smoke');
 	const saved = process.argv.includes('--saved');
 	console.log({ cpu: cpus()[0].model, chromium: browser.version(), wasmBytes: wasm.length, packagedCore: coreAsset.length, onDemand: geometryAsset.length, baseline: historical?.baseline });
-	if (process.argv.includes('--gesture')) {
+	if (live) {
+		console.log(await page.evaluate(async () => (await import('/page.js')).verifyLive()));
+		console.table(await page.evaluate(async rounds => (await import('/page.js')).measureLive(rounds), smoke ? 3 : 30));
+	} else if (process.argv.includes('--gesture')) {
 		console.table(await page.evaluate(async rounds => (await import('/page.js')).compareGesture(rounds), smoke ? 1 : 9));
 	} else if (ranges) {
 		const rows = await page.evaluate(async ([rounds, forecast]) => {
@@ -74,7 +79,7 @@ try {
 		if (hasBoard && !process.argv.includes('--timing-only')) {
 			console.log(await page.evaluate(async () => (await import('/page.js')).verifyDocumentCache()));
 			console.log(await page.evaluate(async () => (await import('/page.js')).verifyIncremental()));
-			if (existsSync('src/ash/sessions/contrib/canvasEditor/common/model/canvasNativeBoard.ts')) {
+			if (existsSync('src/ash/sessions/contrib/canvas/common/model/canvasNativeBoard.ts')) {
 				console.log(await page.evaluate(async () => (await import('/page.js')).verifyBoardReuse()));
 			}
 			const mixed = [];
@@ -83,7 +88,7 @@ try {
 				mixed.push((await page.screenshot()).toString('base64'));
 			}
 			console.log('Mixed', await page.evaluate(async images => (await import('/page.js')).difference(images), mixed));
-			if (existsSync('src/ash/sessions/contrib/canvasEditor/common/model/canvasNativeBoard.ts')) {
+			if (existsSync('src/ash/sessions/contrib/canvas/common/model/canvasNativeBoard.ts')) {
 				for (const shift of [0, 115]) {
 					const nested = [];
 					for (const legacy of [true, false]) {
@@ -95,7 +100,7 @@ try {
 			}
 			for (const fit of [false, true]) {
 				const reference = new Map();
-				for (const mode of ['svg', 'json', ...(existsSync('src/ash/sessions/contrib/canvasEditor/common/model/canvasNativeBoard.ts') ? ['native'] : [])]) {
+				for (const mode of ['svg', 'json', ...(existsSync('src/ash/sessions/contrib/canvas/common/model/canvasNativeBoard.ts') ? ['native'] : [])]) {
 					const legacy = mode === 'svg';
 					for (const action of ['open', 'pan', 'preview', 'commit', 'undo', 'close']) {
 						const count = await page.evaluate(async args => (await import('/page.js')).showBoard(...args), [fit, legacy, action, mode === 'native']);

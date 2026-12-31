@@ -11,9 +11,9 @@ import type { IInstantiationService } from '../../../../platform/instantiation/c
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { createCanvasColorPicker } from '../../canvasEditor/browser/properties/canvasPropertyFields.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
-import { withCanvasPaintColor } from '../../canvasEditor/common/model/canvasPaint.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
+import { withCanvasPaintColor } from '../../canvas/common/model/canvasPaint.js';
 import { editableMotionLayers as editableLayers, maxSceneDuration, minSceneDuration, motionSizes, type MotionFrame, type MotionRatio, type MotionShot, type MotionTimeline } from '../common/motion.js';
 import { sceneLabel, type MotionCommands } from '../common/motionCommands.js';
 import { filmPalettes } from '../common/motionPalette.js';

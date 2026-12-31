@@ -1,3 +1,4 @@
+import type { CanvasExportTarget } from '../../canvas/browser/export/canvasExport.js';
 import type { ArtifactExportFormat } from '../../artifact/browser/artifactExport.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -7,12 +8,12 @@ import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { localize, type ILocalizedString } from '../../../../nls.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
-import type { CanvasKind } from '../common/canvasKinds.js';
-import type { CanvasTextResolver } from '../common/commands/canvasEdits.js';
-import type { CanvasAsset, CanvasDocument, CanvasShape } from '../common/model/canvasDocument.js';
-import type { canvasObjectLink } from '../common/model/canvasInteractions.js';
-import type { CanvasHtmlLayout } from './rendering/canvasHtmlRenderer.js';
-import type { CanvasImageSource } from './rendering/canvasMedia.js';
+import type { CanvasKind } from '../../canvas/common/canvasKinds.js';
+import type { CanvasTextResolver } from '../../canvas/common/commands/canvasEdits.js';
+import type { CanvasAsset, CanvasDocument, CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import type { canvasObjectLink } from '../../canvas/common/model/canvasInteractions.js';
+import type { CanvasHtmlLayout } from '../../canvas/browser/export/canvasHtmlRenderer.js';
+import type { CanvasImageSource } from '../../canvas/browser/rendering/canvasMedia.js';
 
 export interface CanvasPageReader extends IDisposable {
 	read(indices: readonly number[], signal: AbortSignal): Promise<{
@@ -59,7 +60,7 @@ export interface CanvasDocumentOptions {
 		render(frames: readonly CanvasShape[], images: ReadonlyMap<string, CanvasImageSource>): string;
 	};
 	toolView?(document: CanvasDocument): { format: string; inspect(objectId?: string): string; } | undefined;
-	provideExports(document: CanvasWorkingCopy, editor?: CanvasEditorWidget): readonly ArtifactExportFormat[];
+	provideExports(document: CanvasExportTarget, editor?: CanvasEditorWidget): readonly ArtifactExportFormat[];
 	toolsHelp?(): string;
 	suggestTitle?(document: CanvasDocument): string | undefined;
 }

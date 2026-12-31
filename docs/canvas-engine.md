@@ -3,7 +3,7 @@
 **Implementation status.** Stage 5 uses one Rust scene implementation and edit store
 across Whiteboard, Design, Slides and Motion. Each working copy owns one
 [Rust store](../crates/canvas/src/store/mod.rs) shared by panes and bound tools.
-[CanvasModel](../src/ash/sessions/contrib/canvasEditor/common/model/canvasModel.ts)
+[CanvasModel](../src/ash/sessions/contrib/canvas/common/model/canvasModel.ts)
 exposes an immutable projection. Each pane has its own [scene](#pane-scene).
 [Writer ownership](#multiple-windows) follows the saved package across
 windows. The [two-window suite](../test/smoke/areas/sessions/canvas-windows.spec.ts)
@@ -17,8 +17,10 @@ binding. Rust defines Ash documents, valid edits, history, geometry and view
 behavior. The editor and agent tools submit intents to the same transaction
 implementation. An open working copy owns one writable Rust instance in its
 renderer. The App Server continues to authorize and dispatch agent operations.
-The first renderer consumes incremental drawing data through the existing SVG
-view. This design preserves the file format and editor entry points.
+The [canvas renderer](../crates/canvas-render/README.md) paints live views and
+stills. The [export modules](design/export.md#static-canvas-exports) consume
+document snapshots independently of an editor pane. The editor owns input,
+selection and working copy coordination.
 
 Three parts of Canvist inform the design.
 
@@ -103,8 +105,9 @@ It has no dependency on Sessions, App Server, a DOM or a GPU.
 | [scene/path](../crates/canvas/src/scene/path.rs) and [scene/drag](../crates/canvas/src/scene/drag.rs)                                                     | Pick contours and strokes and calculate versioned move and resize previews.                          |
 | [wasm](../crates/canvas/src/wasm.rs)                                                                                                                      | Expose owned handles, checked arrays and the same geometry functions for detached queries.           |
 
-The browser supplies [text measurements](../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasTextRendering.ts)
-and draws the scene. A renderer can resolve world frames without building
+The [browser host](../src/ash/sessions/contrib/canvas/browser/rendering/canvasTextRendering.ts)
+uses the [shared renderer](../crates/canvas-render/README.md) for text
+measurement and drawing. A renderer can resolve world frames without building
 a second index for every model query.
 
 ### Feature policies
@@ -145,7 +148,7 @@ length and style records. The browser retains protocol checks for external
 links and the shared application validators for comment threads and titles.
 
 The [layout scheduler](../crates/canvas/src/layout/tree.rs) resolves the
-constraint and flow tree in one call. The host supplies browser font metrics
+constraint and flow tree in one call. The host supplies shaped text metrics
 when an allocation changes text wrapping. [Binding projection](../crates/canvas/src/bindings/project.rs)
 orders style and property writes and protects local text overrides. Each
 pass batches its subscribers into one call. Variable deletion follows reverse
@@ -204,7 +207,7 @@ adapter caches those pairs by scene identity and projects sampled poses into
 the destination tree. Changed content and unmatched layers dissolve.
 Playback clocks and frame scheduling live in the browser.
 
-The host supplies the artifact kind and the persisted [workspace mode](../src/ash/sessions/contrib/canvasEditor/common/canvasKinds.ts)
+The host supplies the artifact kind and the persisted [workspace mode](../src/ash/sessions/contrib/canvas/common/canvasKinds.ts)
 separately. The kind controls available operations. Motion uses the `motion`
 mode and limits editing to the active scene. Shared edits preserve feature
 data even when the corresponding UI is absent.
@@ -248,7 +251,7 @@ per intent so retries, previews and redo refer to the same objects.
 
 ### Browser adapter
 
-[The runtime](../src/ash/sessions/contrib/canvasEditor/common/engine/canvasRuntime.ts)
+[The runtime](../src/ash/sessions/contrib/canvas/common/engine/canvasRuntime.ts)
 initializes WASM once per renderer. The model retains the immutable projection
 attached to each accepted root. Consumers submit changes through the store.
 The scene adapter maps IDs to slots for picking and incremental updates.
@@ -267,7 +270,7 @@ rejects the canvas open. Other editors remain available.
    An instance accepts property overrides. Its source owns its children.
    Fail the entire batch on an invalid edit. Return its index, target and
    stable error code for host localization.
-2. Preserve the ordering of [`CanvasModel.applyEdit`](../src/ash/sessions/contrib/canvasEditor/common/model/canvasModel.ts).
+2. Preserve the ordering of [`CanvasModel.applyEdit`](../src/ash/sessions/contrib/canvas/common/model/canvasModel.ts).
    Resolve charts, capture explicit instance and binding overrides, resolve
    resources and layout, expand components using the library, resolve resources
    and layout again, reconcile interaction links and validate cover metadata.
@@ -288,8 +291,10 @@ The layout pass reuses unchanged roots and free children when editing a
 resolved tree. Flow children still take part in allocation. An unchanged
 fixed allocation can reuse the measurement pass, while hug axes and text
 auto-sizing can require another pass. Open and font refresh traverse the
-tree and batch intrinsic text measurements in groups of up to 64. Changed
-widths use a separate browser measurement.
+tree and batch intrinsic text measurements. Changed widths trigger a
+separate measurement. The renderer shares line wrapping and bundled font
+fallback with bitmap export. The browser measures text while WASM loads
+and reflows affected documents when the renderer becomes available.
 
 Shared immutable roots retain history. Undo and redo advance the
 live revision even when they restore earlier bytes. Replacing the document
@@ -320,7 +325,7 @@ paths from identical starting bytes and IDs.
 | Alternative from `v7`              | Cancel on lost capture, blur, hide or disposal.                                                    | Still `v7`. No compensating undo.                                                                                                             |
 | Alternative from `v7`              | Keep dragging while an agent commits. Discard preview on notification and reject any late release. | `ArtifactCanvasEdit::Update` with local `y = 18` produces the same persisted result as release. A second edit based on the old content fails. |
 
-Compare against [parent-space conversion](../src/ash/sessions/contrib/canvasEditor/common/model/canvasShapes.ts)
+Compare against [parent-space conversion](../src/ash/sessions/contrib/canvas/common/model/canvasShapes.ts)
 with a documented floating-point tolerance for geometry. Compare saved output
 exactly after canonical formatting. Repeat with scale, snapping and a bound
 connector as separate cases.
@@ -328,8 +333,8 @@ connector as separate cases.
 ### Baseline finding on field order
 
 An in-memory probe at `484189ea18` ran the example through
-[`DocumentCommands.updateShapes`](../src/ash/sessions/contrib/canvasEditor/common/commands/documentCommands.ts)
-and [`canvasEdits`](../src/ash/sessions/contrib/canvasEditor/common/commands/canvasEdits.ts)
+[`DocumentCommands.updateShapes`](../src/ash/sessions/contrib/canvas/common/commands/documentCommands.ts)
+and [`canvasEdits`](../src/ash/sessions/contrib/canvas/common/commands/canvasEdits.ts)
 followed by `CanvasModel.applyEdit`. Both reached `(20, 18)`. Undo restored
 the original UI bytes, redo restored the edit and a codec round trip preserved
 the values. The probe exercised the TypeScript model and commands in Node.
@@ -341,7 +346,7 @@ It did not exercise DOM input, App Server, disk I/O or Rust.
 | Same document after one encode and parse                                               | Equal values and bytes        | No undo entry                         |
 
 The original writer preserved object insertion order. The tool reparsed the
-manifest and the [reader](../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts)
+manifest and the [reader](../src/ash/sessions/contrib/canvas/common/model/canvasDocument.ts)
 rebuilt geometry before adding `kind`. Comparing serialized strings turned a
 field reorder into an edit and changed the tool digest.
 Stage 0 captured both cases. The Rust store orders primitive fields in the
@@ -361,7 +366,7 @@ Scoped tools use a temporary Rust scene when the candidate set differs
 from the pane. Frame placement, inverse transforms, bounds, resizing,
 winding and segment projection share the [Rust geometry functions](../crates/canvas/src/wasm/geometry.rs).
 
-[The pane adapter](../src/ash/sessions/contrib/canvasEditor/common/engine/wasmCanvasScene.ts)
+[The pane adapter](../src/ash/sessions/contrib/canvas/common/engine/wasmCanvasScene.ts)
 feeds the active slide, board or sampled motion scene into Rust. It retains
 the editor's immutable shape objects. Rust resolves world frames, indexes
 bounds and picks in paint order. At press, Rust checks ancestor visibility
@@ -495,7 +500,7 @@ continues to handle both creation and edits.
 
 ### File compatibility
 
-[The reader](../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts)
+[The reader](../src/ash/sessions/contrib/canvas/common/model/canvasDocument.ts)
 registers each v2 owner as it follows the corresponding reference, rejecting
 duplicate edges and cycles before descending. Documents without instances
 resolve layout once after resource binding. Siblings in stable order reuse
@@ -660,7 +665,7 @@ acquired by tools and secondary panes share the same working copy and store.
    and restoration use the same v2 encoder. The host owns file revisions,
    media verification, grants and version archives. A captured restore checks
    the live revision even when undo has returned to identical content.
-   The [exporter](../src/ash/sessions/contrib/canvasEditor/browser/canvasExport.ts)
+   The [exporter](../src/ash/sessions/contrib/canvas/browser/export/canvasExport.ts)
    owns progress and cancellation within the same file operation guard.
    It checks the selected output and document snapshot before writing.
 

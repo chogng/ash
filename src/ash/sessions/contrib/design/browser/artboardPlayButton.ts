@@ -4,11 +4,11 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Disposable, DisposableMap } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
-import { canvasBounds, type CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
+import { canvasBounds, type CanvasBounds } from '../../canvas/common/canvasGeometry.js';
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import { CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { canvasLinkFrames, interactionOwner, type InteractionFrame } from '../../canvasEditor/common/model/canvasInteractions.js';
+import { CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { canvasLinkFrames, interactionOwner, type InteractionFrame } from '../../canvas/common/model/canvasInteractions.js';
 
 export function isInteractive(shape: CanvasShape): boolean {
 	if (shape.visible === false || shape.opacity === 0) return false;

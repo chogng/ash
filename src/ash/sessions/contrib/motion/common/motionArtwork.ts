@@ -1,7 +1,7 @@
 import { generateUuid } from '../../../../base/common/uuid.js';
-import type { CanvasKeyframe, CanvasPathNode, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import type { CanvasTextShape } from '../../canvasEditor/common/model/canvasText.js';
-import { fitCanvasPathBounds } from '../../canvasEditor/common/model/canvasVector.js';
+import type { CanvasKeyframe, CanvasPathNode, CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import type { CanvasTextShape } from '../../canvas/common/model/canvasText.js';
+import { fitCanvasPathBounds } from '../../canvas/common/model/canvasVector.js';
 
 export function rect(x: number, y: number, width: number, height: number, fill: string, rotation = 0): CanvasShape {
 	return { kind: 'rectangle', id: generateUuid(), x, y, width, height, fill, rotation };

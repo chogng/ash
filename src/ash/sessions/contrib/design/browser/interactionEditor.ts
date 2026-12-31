@@ -1,9 +1,9 @@
-import { isCanvasColor } from '../../canvasEditor/common/model/canvasPaint.js';
+import { isCanvasColor } from '../../canvas/common/model/canvasPaint.js';
 import { interactionScrollTargets, interactionScrollRange } from '../common/interactionScroll.js';
-import { interactionVariants, defaultInteractionTransition, flattenInteractionActions, isInteractionUrl, interactionFrames, interactionOwner, isCanvasLinkFrame, type CanvasInteraction, type InteractionStep, type InteractionSpring, interactionExpressionType, type InteractionExpression } from '../../canvasEditor/common/model/canvasInteractions.js';
-import { NativeBoard } from '../../canvasEditor/common/model/canvasNativeBoard.js';
-import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
-import { CanvasEditorMode } from '../../canvasEditor/common/canvasKinds.js';
+import { interactionVariants, defaultInteractionTransition, flattenInteractionActions, isInteractionUrl, interactionFrames, interactionOwner, isCanvasLinkFrame, type CanvasInteraction, type InteractionStep, type InteractionSpring, interactionExpressionType, type InteractionExpression } from '../../canvas/common/model/canvasInteractions.js';
+import { NativeBoard } from '../../canvas/common/model/canvasNativeBoard.js';
+import { flattenCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
+import { CanvasEditorMode } from '../../canvasEditor/common/canvasEditorModes.js';
 import { InteractionCommands } from '../common/interactionCommands.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import './interactions.css';
@@ -17,8 +17,8 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { localize } from '../../../../nls.js';
 import type { CanvasRenderContext, ICanvasEditor, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { getCanvasLibraryShapes, getCanvasResourceCatalog } from '../../canvasEditor/common/model/canvasResources.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { getCanvasLibraryShapes, getCanvasResourceCatalog } from '../../canvas/common/model/canvasResources.js';
 import { parseInteractionExpression, formatInteractionExpression } from '../common/interactionExpression.js';
 import { springProgress, interactionTransitionDuration } from '../common/interactionPlayback.js';
 import { InteractionConnections } from './interactionConnections.js';

@@ -3,8 +3,8 @@ import { isArtifactWebLink } from '../../../artifact/common/artifactWebLink.js';
 import type { CanvasDocument, CanvasShape } from '../../common/model/canvasDocument.js';
 import { canvasLinkFrames, frameHref, relativePageHref, type RelativePage, resolveCanvasPage } from '../../common/model/canvasInteractions.js';
 import { flattenCanvasShapes, isVisible, visibleShape } from '../../common/model/canvasShapes.js';
-import type { CanvasImageSource } from './canvasMedia.js';
-import { exportCanvasSvg } from './canvasSvgRenderer.js';
+import type { CanvasImageSource } from '../rendering/canvasMedia.js';
+import { exportCanvasSvg } from './canvasSvgExport.js';
 
 export interface CanvasPageLayout {
 	objectLink(shape: CanvasShape): string | undefined;

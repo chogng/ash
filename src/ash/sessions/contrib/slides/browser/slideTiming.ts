@@ -1,7 +1,7 @@
 import { Lazy } from '../../../../base/common/lazy.js';
 import type { PptxAnimation, PptxLayer } from '../../../../../../extensions/office/common/api.js';
 import { motionCue, type AnimatedShape } from '../common/slideAnimation.js';
-import type { CanvasMotionCue } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasMotionCue } from '../../canvas/common/model/canvasDocument.js';
 import { sampleCurve, slideCurves } from './slideCurves.js';
 
 const defaults = { exit: [.45, 0, .85, .6], pop: [.34, 1.56, .64, 1], entrance: [.2, .7, .2, 1] };

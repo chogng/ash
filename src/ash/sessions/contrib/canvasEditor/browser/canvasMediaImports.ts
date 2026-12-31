@@ -1,19 +1,18 @@
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
-import { ensureCanvasVectorGeometry } from './rendering/canvasVectorGeometry.js';
 import { localize } from '../../../../nls.js';
 import { basename } from '../../../../base/common/resources.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
-import type { CanvasAssetVersion, CanvasShape } from '../common/model/canvasDocument.js';
+import type { CanvasAssetVersion, CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { canvasPreviewScene } from './canvasDocumentOptions.js';
-import type { CanvasPoint } from '../common/canvasGeometry.js';
-import { createCanvasAssetVersion, renderCanvasSnapshot, videoPoster } from './rendering/canvasMedia.js';
+import type { CanvasPoint } from '../../canvas/common/canvasGeometry.js';
+import { createCanvasAssetVersion, videoPoster } from '../../canvas/browser/rendering/canvasMedia.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { IAssetService, type AssetVersion } from '../../../../platform/assets/common/assetService.js';
-import { mergeCanvasAssets } from '../common/commands/resourceCommands.js';
-import { DocumentCommands } from '../common/commands/documentCommands.js';
-import { exportCanvasSvg } from './rendering/canvasSvgRenderer.js';
+import { mergeCanvasAssets } from '../../canvas/common/commands/resourceCommands.js';
+import { DocumentCommands } from '../../canvas/common/commands/documentCommands.js';
+import { renderCanvasSnapshot } from '../../canvas/browser/export/canvasBitmapExport.js';
 
 export type CanvasImageCopy = { id: string; title: string; blob: Blob; width: number; height: number; mediaType: CanvasAssetVersion['mediaType']; };
 
@@ -81,9 +80,7 @@ export class CanvasMediaImports {
 			if (source.isDisposed) { return undefined; }
 			const model = source.model.value;
 			const scene = canvasPreviewScene(model);
-			await ensureCanvasVectorGeometry(scene.shapes);
-			const svg = exportCanvasSvg(scene, source.getEmbeddedImageSources(scene));
-			const { bytes, width, height } = await renderCanvasSnapshot(mainWindow.document, svg, model.background);
+			const { bytes, width, height } = await renderCanvasSnapshot(mainWindow.document, scene, source.getEmbeddedImageSources(scene));
 			const version = await createCanvasAssetVersion({ id: generateUuid(), width, height, mediaType: 'image/png' }, bytes);
 			return this.insertMedia(generateUuid(), source.name, version, bytes, center, token);
 		});

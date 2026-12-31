@@ -28,7 +28,7 @@ import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/comm
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { CanvasEditorWidget } from '../../../contrib/canvasEditor/browser/widget/canvasEditorWidget.js';
 import { CanvasEditorActions } from '../../../contrib/canvasEditor/browser/canvasEditorActions.js';
-import { CanvasEditorMode, CanvasTool } from '../../../contrib/canvasEditor/common/canvasKinds.js';
+import { CanvasEditorMode, CanvasTool } from '../../../contrib/canvasEditor/common/canvasEditorModes.js';
 
 declare global {
 	interface Window {

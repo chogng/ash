@@ -1,6 +1,6 @@
 import type { ICanvasEditor } from '../canvasEditorBrowser.js';
 import { bindPropertyFields } from './canvasPropertyFields.js';
-import { canvasBlendLabel as blendLabel, addCanvasGradientStop, canvasBlendModes, canvasPaints, createCanvasPaint, getCanvasGradientStop, getCanvasPaint, maxGradientStops, moveCanvasGradientHandle, moveCanvasGradientStop, withCanvasPaint, type CanvasPaint } from '../../common/model/canvasPaint.js';
+import { canvasBlendLabel as blendLabel, addCanvasGradientStop, canvasBlendModes, canvasPaints, createCanvasPaint, getCanvasGradientStop, getCanvasPaint, maxGradientStops, moveCanvasGradientHandle, moveCanvasGradientStop, withCanvasPaint, type CanvasPaint } from '../../../canvas/common/model/canvasPaint.js';
 import { h } from '../../../../../base/browser/dom.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';

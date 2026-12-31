@@ -5,12 +5,12 @@ import { readCanvasTextHtml } from './canvasClipboard.js';
 import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { localize } from '../../../../../nls.js';
-import { getCanvasResourceCatalog } from '../../common/model/canvasResources.js';
+import { getCanvasResourceCatalog } from '../../../canvas/common/model/canvasResources.js';
 import {
 	canvasSelectionStyles, canvasTextFormatPatch, canvasTextReplacement, canvasTextSegments, canvasTextStyleAt, hasCanvasTextFormat,
 	parseCanvasTextProperties, styleCanvasTextLayer, type CanvasTextShape, type CanvasTextStyle, type CanvasTextToggle,
-} from '../../common/model/canvasText.js';
-import { renderCanvasTextFrame } from '../rendering/canvasTextRendering.js';
+} from '../../../canvas/common/model/canvasText.js';
+import { renderCanvasTextFrame } from '../../../canvas/browser/rendering/canvasTextRendering.js';
 import type { ICanvasEditor } from '../canvasEditorBrowser.js';
 import './canvasTextEditor.css';
 

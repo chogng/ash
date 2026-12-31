@@ -71,57 +71,10 @@ export class CanvasMediaPreview extends Disposable {
 	}
 }
 
-function drawCanvasMedia(owner: Document, source: HTMLImageElement | HTMLVideoElement, width: number, height: number, background?: string): HTMLCanvasElement | undefined {
-	const canvas = owner.createElement('canvas');
-	canvas.width = Math.max(1, Math.round(width));
-	canvas.height = Math.max(1, Math.round(height));
-	const context = canvas.getContext('2d');
-	if (!context) return undefined;
-	if (background) {
-		context.fillStyle = background;
-		context.fillRect(0, 0, canvas.width, canvas.height);
-	}
-	context.drawImage(source, 0, 0, canvas.width, canvas.height);
-	return canvas;
-}
-
-async function rasterize(owner: Document, source: HTMLImageElement | HTMLVideoElement, width: number, height: number, background?: string, type: 'image/png' | 'image/jpeg' = 'image/png'): Promise<Uint8Array> {
-	const canvas = drawCanvasMedia(owner, source, width, height, background);
-	if (!canvas) { throw new Error(localize('sessions.design.exportFailed', 'Could not export the design.')); }
+export async function encodeCanvasBitmap(canvas: HTMLCanvasElement, type: 'image/png' | 'image/jpeg' = 'image/png'): Promise<Uint8Array> {
 	const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, type, 0.95));
 	if (!blob) { throw new Error(localize('sessions.design.exportFailed', 'Could not export the design.')); }
 	return new Uint8Array(await blob.arrayBuffer());
-}
-
-export async function renderCanvasPng(owner: Document, svg: string, background = '#ffffff'): Promise<Uint8Array> {
-	return (await renderCanvasSnapshot(owner, svg, background)).bytes;
-}
-
-// A self-contained data URL keeps foreignObject text readable during rasterization.
-export function decodeCanvasSvg(image: HTMLImageElement, svg: string): Promise<void> {
-	image.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-	return image.decode();
-}
-
-/** Keep only a thumbnail, never the full SVG and embedded media in the cache. */
-export async function renderCanvasThumbnail(owner: Document, svg: string, signal: AbortSignal): Promise<string | undefined> {
-	signal.throwIfAborted();
-	const image = owner.createElement('img');
-	await decodeCanvasSvg(image, svg);
-	signal.throwIfAborted();
-	const { naturalWidth: width, naturalHeight: height } = image;
-	const scale = Math.min(640 / width, 360 / height);
-	return drawCanvasMedia(owner, image, width * scale, height * scale)?.toDataURL();
-}
-
-export async function renderCanvasSnapshot(owner: Document, svg: string, background = '#ffffff', type: 'image/png' | 'image/jpeg' = 'image/png') {
-	const image = owner.createElement('img');
-	await decodeCanvasSvg(image, svg);
-	const { naturalWidth: width, naturalHeight: height } = image;
-	// Use two pixels per design unit unless a large board would exceed the bitmap budget.
-	const scale = Math.min(2, 8192 / width, 8192 / height, Math.sqrt(32 * 1024 * 1024 / (width * height)));
-	const bytes = await rasterize(owner, image, width * scale, height * scale, background, type);
-	return { bytes, width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
 export function attachCanvasVideo(video: HTMLVideoElement, bytes: Uint8Array | Blob, type: CanvasVideoSource['mediaType']) {
@@ -159,5 +112,11 @@ export async function videoPoster(owner: Document, bytes: Uint8Array, type: Canv
 	const { videoWidth: width, videoHeight: height } = video;
 	if (!width || !height) { throw new Error(localize('sessions.design.videoDecodeFailed', 'This video could not be decoded. Choose a playable MP4 or WebM file.')); }
 	const scale = Math.min(1, 1920 / Math.max(width, height));
-	return { width, height, duration: video.duration, poster: await rasterize(owner, video, width * scale, height * scale) };
+	const canvas = owner.createElement('canvas');
+	canvas.width = Math.max(1, Math.round(width * scale));
+	canvas.height = Math.max(1, Math.round(height * scale));
+	const context = canvas.getContext('2d');
+	if (!context) throw new Error(localize('sessions.design.videoDecodeFailed', 'This video could not be decoded. Choose a playable MP4 or WebM file.'));
+	context.drawImage(video, 0, 0, canvas.width, canvas.height);
+	return { width, height, duration: video.duration, poster: await encodeCanvasBitmap(canvas) };
 }

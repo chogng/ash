@@ -1,11 +1,11 @@
-import type { CanvasSource } from './canvasSource.js';
+import type { CanvasSource } from '../../canvas/browser/canvasSource.js';
 import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { FileWorkingCopyManager } from '../../../../workbench/services/workingCopy/common/fileWorkingCopyManager.js';
 import { canvasDocumentName } from './canvasDocumentOptions.js';
-import { canvasDirectory } from '../common/model/canvasPackage.js';
-import { CanvasDocumentCache } from './canvasDocumentCache.js';
-import type { CanvasShape } from '../common/model/canvasDocument.js';
+import { canvasDirectory } from '../../canvas/common/model/canvasPackage.js';
+import { CanvasDocumentCache } from '../../canvas/browser/canvasDocumentCache.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { managedArtifactResource } from '../../artifact/common/artifactStorage.js';
@@ -24,7 +24,7 @@ import { IUserDataProfileService } from '../../../../workbench/services/userData
 import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
 import { canvasActiveDocumentKey, CanvasWorkingCopy, readActiveCanvasDocument, type CanvasInput } from './canvasWorkingCopy.js';
-import { CanvasWorkspaceId, canvasKinds, canvasModes, legacySitesResource, parseCanvasResource, type CanvasKind } from '../common/canvasKinds.js';
+import { CanvasWorkspaceId, canvasKinds, canvasModes, legacySitesResource, parseCanvasResource, type CanvasKind } from '../../canvas/common/canvasKinds.js';
 
 /** The Library and tab labels only need this projection. It must never retain a model or its media. */
 type CanvasCreationOptions = Pick<CanvasInput, 'assets' | 'media' | 'resources'> & { readonly id?: string; };

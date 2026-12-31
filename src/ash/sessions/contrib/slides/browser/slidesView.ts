@@ -29,13 +29,13 @@ import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { artifactAssetsAction } from '../../artifact/browser/artifactAssets.js';
 import type { ArtifactEditorToolbarOptions } from '../../artifact/browser/artifactEditorToolbar.js';
 import { artifactMenuPresentation } from '../../artifact/browser/artifactContextMenu.js';
-import { CanvasWorkspaceId } from '../../canvasEditor/common/canvasKinds.js';
+import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { ActiveArtifactWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { createSlideThumbnail, slideGridLayout } from './slideThumbnail.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import type { ShapeEntry } from '../../canvasEditor/common/model/canvasShapes.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import type { ShapeEntry } from '../../canvas/common/model/canvasShapes.js';
 import { rulerInset, SlideRulers } from './slideRulers.js';
 import './media/slidesView.css';
 
@@ -321,7 +321,7 @@ class SlideThumbnailList extends Disposable {
 			},
 			createItem: row => {
 				const { id, button } = row;
-				const thumbnail = createSlideThumbnail(button, editor);
+				const thumbnail = createSlideThumbnail(button, editor, row.store);
 				const demand = row.store.add(new MutableDisposable());
 				const watch = () => {
 					const listeners = new DisposableStore();
@@ -348,7 +348,7 @@ class SlideThumbnailList extends Disposable {
 							// The virtual list only mounts the last row when it is near the viewport.
 							if (id === lastId && footer.parentElement !== controls.entry) controls.entry.append(footer);
 						}
-						// A cover change leaves the frame and its cached SVG untouched.
+						// A cover change leaves the frame and its cached preview untouched.
 						if (document.model.value.coverFrameId === id) {
 							cover ??= appendIcon(Lxicon.image, button);
 							cover.classList.add('ash-slide-cover');
@@ -413,6 +413,9 @@ class SlideThumbnailList extends Disposable {
 		const origin = this.editor.domNode.getBoundingClientRect();
 		// The source can scroll out of the virtual list while the preview stays on the canvas.
 		const preview = entry.cloneNode(true) as HTMLElement;
+		// cloneNode copies the canvas element without its backing bitmap.
+		const source = entry.querySelector('canvas');
+		if (source) preview.querySelector('canvas')?.getContext('2d')?.drawImage(source, 0, 0);
 		preview.inert = true;
 		preview.classList.add('ash-slide-drag-preview');
 		preview.querySelector('.ash-slide-append')?.remove();

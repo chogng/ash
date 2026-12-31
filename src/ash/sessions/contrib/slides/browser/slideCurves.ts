@@ -1,6 +1,6 @@
 import { Lazy } from '../../../../base/common/lazy.js';
-import { canvasRuntime } from '../../canvasEditor/common/engine/canvasRuntime.js';
-import type { CanvasMotionCue } from '../../canvasEditor/common/model/canvasDocument.js';
+import { canvasRuntime } from '../../canvas/common/engine/canvasRuntime.js';
+import type { CanvasMotionCue } from '../../canvas/common/model/canvasDocument.js';
 
 type Curve = Exclude<CanvasMotionCue['easing'], 'linear' | undefined>;
 const controls: Record<Curve, number[]> = {

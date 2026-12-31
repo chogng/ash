@@ -2,10 +2,18 @@
 use std::fmt::Write;
 
 use anyhow::Result;
+use resvg::tiny_skia::Mask;
+use resvg::tiny_skia::MaskType;
+use resvg::tiny_skia::Transform;
 use resvg::usvg;
 use serde::Deserialize;
 
+use crate::IntRect;
+use crate::Pixmap;
 use crate::Shape;
+use crate::cache::Scratch;
+use crate::effects::Effects;
+use crate::paint::Fill;
 use crate::scene::Kind;
 
 #[derive(Deserialize)]
@@ -19,6 +27,9 @@ pub(super) struct Path {
     cap: Option<String>,
     join: Option<String>,
     dash: Option<String>,
+    alignment: Option<String>,
+    #[serde(default)]
+    stroke_outline: bool,
 }
 
 pub(super) fn options() -> usvg::Options<'static> {
@@ -74,10 +85,65 @@ pub(super) fn caption(
     )
 }
 
+pub(super) struct Artwork {
+    pub(super) base: usvg::Tree,
+    pub(super) strokes: Option<usvg::Tree>,
+    geometry: Option<usvg::Tree>,
+    pub(super) fills: Option<Vec<Fill>>,
+}
+
+impl Artwork {
+    pub(super) fn silhouette(&self) -> Option<&usvg::Tree> {
+        match &self.fills {
+            Some(fills) => (!fills.is_empty()).then_some(&self.base),
+            None => self.geometry.as_ref(),
+        }
+    }
+
+    pub(super) fn paint(
+        &self,
+        target: &mut Pixmap,
+        transform: Transform,
+        area: IntRect,
+        scratch: &mut Scratch,
+    ) -> Result<()> {
+        if let Some(fills) = &self.fills {
+            if !fills.is_empty() {
+                let mut source = scratch.take(area.size())?;
+                let transform = transform.post_translate(-area.x() as f32, -area.y() as f32);
+                resvg::render(&self.base, transform, &mut source.as_mut());
+                let mask = Mask::from_pixmap(source.as_ref(), MaskType::Alpha);
+                scratch.recycle(source);
+                let unit = transform.pre_scale(self.base.size().width(), self.base.size().height());
+                for fill in fills {
+                    fill.draw(target, &mask, unit, area, scratch)?;
+                }
+                scratch.recycle_mask(mask);
+            }
+        } else {
+            resvg::render(&self.base, transform, &mut target.as_mut());
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn compile(
     shape: &mut Shape,
     options: &usvg::Options<'_>,
-) -> Result<Option<usvg::Tree>> {
+    effects: Option<&Effects>,
+) -> Result<Option<Artwork>> {
+    let stack = shape.style.get("fills").and_then(|v| v.as_array());
+    let fills = stack
+        .map(|items| {
+            items
+                .iter()
+                .rev()
+                .filter(|item| item["visible"] != false)
+                .map(Fill::compile)
+                .collect::<Result<Vec<_>>>()
+        })
+        .transpose()?;
+    let mut strokes = String::new();
     let (w, h) = (shape.width, shape.height);
     let layer = match &shape.kind {
         Kind::Group { .. } | Kind::Image { .. } => return Ok(None),
@@ -100,20 +166,47 @@ pub(super) fn compile(
                 && path.stroke.is_some()
                 && shape.motion.is_none()
                 && !shape.style.contains_key("fills")
-                && shape
-                    .style
-                    .get("effects")
-                    .is_none_or(|v| v.as_array().is_none_or(Vec::is_empty))
+                && effects.is_none()
             {
                 shape.opacity.take().unwrap_or(1.)
             } else {
                 1.
             };
             let mut s = String::new();
-            for path in paths {
+            for (index, path) in paths.iter().enumerate() {
+                let stroke = path.stroke.is_some() || path.stroke_outline;
+                let s = if stroke && (stack.is_some() || effects.is_some()) {
+                    &mut strokes
+                } else {
+                    &mut s
+                };
+                let mut clip = String::new();
+                if let Some(alignment @ ("inside" | "outside")) = path.alignment.as_deref() {
+                    let d = xml(&path.d);
+                    let rule = xml(path.fill_rule.as_deref().unwrap_or("nonzero"));
+                    if alignment == "inside" {
+                        write!(
+                            s,
+                            r#"<clipPath id="c{index}"><path d="{d}" clip-rule="{rule}"/></clipPath>"#
+                        )?;
+                        clip = format!(r#" clip-path="url(#c{index})""#);
+                    } else {
+                        let p = path.stroke_width.unwrap_or_default() * 4. + 1.;
+                        let bounds = format!(
+                            r#"x="-{p}" y="-{p}" width="{}" height="{}""#,
+                            w + 2. * p,
+                            h + 2. * p
+                        );
+                        write!(
+                            s,
+                            r#"<mask id="c{index}" maskUnits="userSpaceOnUse" {bounds}><rect {bounds} fill="white"/><path d="{d}" fill-rule="{rule}" fill="black"/></mask>"#
+                        )?;
+                        clip = format!(r#" mask="url(#c{index})""#);
+                    }
+                }
                 write!(
                     s,
-                    r#"<path d="{}" stroke-width="{}" stroke-opacity="{stroke_opacity}""#,
+                    r#"<path{clip} d="{}" stroke-width="{}" stroke-opacity="{stroke_opacity}""#,
                     xml(&path.d),
                     path.stroke_width.unwrap_or(0.)
                 )?;
@@ -125,6 +218,9 @@ pub(super) fn compile(
                     ("stroke-linejoin", &path.join),
                     ("stroke-dasharray", &path.dash),
                 ] {
+                    if key == "fill" && !stroke && stack.is_some() {
+                        continue;
+                    }
                     if let Some(value) = attr {
                         write!(s, r#" {key}="{}""#, xml(value))?;
                     }
@@ -134,12 +230,33 @@ pub(super) fn compile(
             s
         }
     };
-    let mut body = String::new();
-    crate::paint::fills(&mut body, shape, &layer)?;
-    Ok(Some(tree(
+    // A paint stack uses the same opaque shape for every fill. Strokes stay
+    // above the stack and inner shadows, even when all fills are hidden.
+    let fill = if stack.is_some() {
+        "white"
+    } else {
+        shape
+            .style
+            .get("fill")
+            .and_then(|v| v.as_str())
+            .unwrap_or("none")
+    };
+    let base = tree(
         w,
         h,
-        &crate::effects::apply(shape, body)?,
+        &format!(r#"<g fill="{}">{layer}</g>"#, xml(fill)),
         options,
-    )?))
+    )?;
+    let strokes = (!strokes.is_empty())
+        .then(|| tree(w, h, &strokes, options))
+        .transpose()?;
+    let geometry = (effects.is_some_and(Effects::uses_mask) && stack.is_none() && fill != "none")
+        .then(|| tree(w, h, &format!(r#"<g fill="white">{layer}</g>"#), options))
+        .transpose()?;
+    Ok(Some(Artwork {
+        base,
+        strokes,
+        geometry,
+        fills,
+    }))
 }

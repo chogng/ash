@@ -1,6 +1,6 @@
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import type { CanvasSceneChart, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasSceneChart, CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { animate, compose, group, oval, path, rect, text, track, type Point } from './motionArtwork.js';
 import { cyclist } from './motionCyclist.js';
 

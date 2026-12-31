@@ -1,5 +1,5 @@
-import { mapCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
-import { NativeBoard } from '../../canvasEditor/common/model/canvasNativeBoard.js';
+import { mapCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
+import { NativeBoard } from '../../canvas/common/model/canvasNativeBoard.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import './designMotionWidget.css';
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
@@ -7,7 +7,7 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
-import type { CanvasMotion, CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasMotion, CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { MotionTracks, sampleDesignMotion } from '../common/motion.js';
 import type { ICanvasEditor, CanvasScene } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 

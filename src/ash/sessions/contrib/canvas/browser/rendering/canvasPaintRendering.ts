@@ -52,6 +52,38 @@ function texture(document: Document, paint: CanvasPaint, width: number, height: 
 	cache.set(key, result);
 	return result;
 }
+// SVG interpolates straight RGB and alpha separately. The canvas model and
+// Rust interpolate premultiplied stops. Preserve vector gradients and add
+// samples only where the two interpolation rules would produce different ink.
+function appendGradientStops(gradient: SVGGradientElement, paint: Exclude<CanvasPaint, { type: 'solid'; }>): void {
+	const add = (offset: number, color: string, alpha: number) => gradient.append(createSvg(gradient.ownerDocument, 'stop', {
+		attributes: { offset, 'stop-color': color, 'stop-opacity': alpha / 255 }
+	}));
+	const alpha = (color: string) => parseInt(color.slice(7) || 'ff', 16);
+	for (const [index, stop] of paint.stops.entries()) {
+		const previous = paint.stops[index - 1];
+		const rgb = stop.color.slice(0, 7);
+		const opacity = alpha(stop.color);
+		if (previous && previous.position < stop.position && previous.color.slice(0, 7) !== rgb && alpha(previous.color) !== opacity) {
+			// The transparent endpoint takes the adjacent color on this side
+			// only. Two coincident stops preserve hard edges and the other side.
+			if (!opacity) {
+				add(stop.position, previous.color.slice(0, 7), 0);
+			} else if (!alpha(previous.color)) {
+				add(previous.position, rgb, 0);
+			} else {
+				const steps = Math.ceil(Math.sqrt(Math.abs(opacity - alpha(previous.color))));
+				for (let i = 1; i < steps; i++) {
+					const offset = previous.position + (stop.position - previous.position) * i / steps;
+					const [r, g, b, a] = sampleCanvasPaint(paint, offset);
+					add(offset, `rgb(${r},${g},${b})`, a);
+				}
+			}
+		}
+		add(stop.position, rgb, opacity);
+	}
+}
+
 function paintServer(document: Document, paint: CanvasPaint, bounds: CanvasBounds): {
 	fill: string;
 	definition?: SVGElement;
@@ -72,9 +104,7 @@ function paintServer(document: Document, paint: CanvasPaint, bounds: CanvasBound
 	gradient.setAttribute('gradientUnits', 'userSpaceOnUse');
 	gradient.setAttribute('color-interpolation', 'sRGB');
 	gradient.setAttribute('gradientTransform', `matrix(${(b.x - a.x) * bounds.width} ${(b.y - a.y) * bounds.height} ${(c.x - a.x) * bounds.width} ${(c.y - a.y) * bounds.height} ${bounds.x + a.x * bounds.width} ${bounds.y + a.y * bounds.height})`);
-	for (const stop of paint.stops) {
-		gradient.append(createSvg(document, 'stop', { attributes: { offset: stop.position, 'stop-color': stop.color.slice(0, 7), 'stop-opacity': stop.color.length === 9 ? parseInt(stop.color.slice(7, 9), 16) / 255 : 1 } }));
-	}
+	appendGradientStops(gradient, paint);
 	return { fill: `url(#${id})`, definition: gradient };
 }
 

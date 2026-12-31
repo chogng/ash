@@ -11,7 +11,7 @@ import { ActiveArtifactWorkspace, ArtifactWorkspaceCanEdit, CanvasWorkspace, reg
 import { registerCanvasAction, registerCanvasLayoutAction } from '../../canvasEditor/browser/controller/canvasActions.js';
 import { registerCanvasObjectAction } from '../../canvasEditor/browser/controller/canvasObjectActions.js';
 import { canvasCanModify, canvasHasContent, canvasObjectSelection, canvasObjectWorkspace } from '../../canvasEditor/browser/widget/canvasObjectContext.js';
-import { CanvasWorkspaceId } from '../../canvasEditor/common/canvasKinds.js';
+import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
 import { DesignContext, designPlayId, DesignWorkspace, framePresets, variantPresets } from './designWorkspace.js';
 
 registerCanvasWorkspaceAction(DesignWorkspace, artifactPresentationAction({

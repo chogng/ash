@@ -19,9 +19,9 @@ import { ArtifactPresentation } from '../../artifact/browser/artifactPresentatio
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { MenuId } from '../../../../platform/actions/common/actions.js';
 import { WeakCachedFunction } from '../../../../base/common/cache.js';
-import { CanvasEditorMode } from '../../canvasEditor/common/canvasKinds.js';
-import { type CanvasShape, shapeCommentThread } from '../../canvasEditor/common/model/canvasDocument.js';
-import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
+import { CanvasEditorMode } from '../../canvasEditor/common/canvasEditorModes.js';
+import { type CanvasShape, shapeCommentThread } from '../../canvas/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
 import { fillMotionScene, minSceneDuration, motionFps, MotionTimeline, motionVideos, scenePreviewProgress, visibleMotionLayers, type MotionFrame, type MotionShot } from '../common/motion.js';
 import { MotionCommands, sceneLabel } from '../common/motionCommands.js';
 import { DesignMotionWidget } from './designMotionWidget.js';

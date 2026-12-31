@@ -1,6 +1,6 @@
 import { readEquationPreview } from '../../../../../../extensions/office/browser/powerPoint/api.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import type { SlideBounds } from './slideDrawing.js';
 
 export function equationPreview(bytes: Uint8Array, bounds: SlideBounds): CanvasShape | undefined {

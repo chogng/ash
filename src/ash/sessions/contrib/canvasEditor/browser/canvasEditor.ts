@@ -1,6 +1,6 @@
 import { CanvasWorkspace, canvasVersions } from './canvasWorkspace.js';
 import { showArtifactVersions } from '../../artifact/browser/artifactVersionDialog.js';
-import { canvasDocumentResource } from '../common/canvasKinds.js';
+import { canvasDocumentResource } from '../../canvas/common/canvasKinds.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';

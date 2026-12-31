@@ -2,7 +2,7 @@ import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { CanvasEditor } from './canvasEditor.js';
 import { CanvasWorkspace } from './canvasWorkspace.js';
-import { parseCanvasResource } from '../common/canvasKinds.js';
+import { parseCanvasResource } from '../../canvas/common/canvasKinds.js';
 import { canvasAskCommandId } from './controller/canvasAskActions.js';
 import './controller/canvasActions.js';
 import './controller/canvasObjectActions.js';

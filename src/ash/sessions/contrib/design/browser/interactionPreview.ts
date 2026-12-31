@@ -3,7 +3,7 @@ import { ArtifactPresentationToolbar } from '../../artifact/browser/artifactPres
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { interactionScrollRange, type InteractionScrollPositions } from '../common/interactionScroll.js';
-import { canvasBounds, type CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
+import { canvasBounds, type CanvasPoint } from '../../canvas/common/canvasGeometry.js';
 import { addDisposableListener, h, svg } from '../../../../base/browser/dom.js';
 import { isReducedMotion } from '../../../../base/browser/ui/animations/animations.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
@@ -12,11 +12,12 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { frameOnCanvas, playbackStart, positionFrameControls } from './artboardPlayButton.js';
 import { localize } from '../../../../nls.js';
-import type { CanvasImageSource } from '../../canvasEditor/browser/rendering/canvasMedia.js';
-import { renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
+import type { CanvasImageSource } from '../../canvas/browser/rendering/canvasMedia.js';
+import { CanvasStillView, hasCanvasLinks } from '../../canvas/browser/rendering/canvasStillView.js';
+import { renderCanvasShape } from '../../canvas/browser/rendering/canvasSvgRenderer.js';
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { canvasLinkAction, canvasLinkFrames, defaultInteractionTransition, type InteractionFrame, type CanvasInteraction, type InteractionTransition, type InteractionTrigger } from '../../canvasEditor/common/model/canvasInteractions.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { canvasLinkAction, canvasLinkFrames, defaultInteractionTransition, type InteractionFrame, type CanvasInteraction, type InteractionTransition, type InteractionTrigger } from '../../canvas/common/model/canvasInteractions.js';
 import { InteractionPlayback, sampleInteractionTransition, interactionTransitionDuration, transitionProgress, type InteractionEffect, type InteractionSnapshot } from '../common/interactionPlayback.js';
 import { actionLabels, triggerLabels } from './interactionLabels.js';
 
@@ -39,6 +40,7 @@ function hotspotDescription(shape: CanvasShape): string {
 export class InteractionPreview extends Disposable {
 	public readonly domNode: HTMLElement;
 	private readonly scene: SVGSVGElement;
+	private readonly still: CanvasStillView;
 	private images?: ReadonlyMap<string, CanvasImageSource>;
 	private readonly status: HTMLElement;
 	private readonly controls: HTMLElement;
@@ -76,6 +78,7 @@ export class InteractionPreview extends Disposable {
 		this.flow = h(doc, 'select', { attributes: { 'aria-label': localize('sessions.design.interactions.flow', 'Flow starting point') } });
 		this.status = h(doc, 'span', { attributes: { role: 'status', 'aria-live': 'polite' } });
 		this.scene = svg(doc, 'svg', { className: 'ash-interaction-preview-scene' });
+		this.still = this._register(new CanvasStillView(this.scene));
 		this.domNode.append(this.scene);
 		this._register(addDisposableListener(this.domNode, 'click', event => {
 			if (event.target === this.domNode && this.domNode.classList.contains('on-canvas')) this.close();
@@ -203,6 +206,7 @@ export class InteractionPreview extends Disposable {
 	public focus(): void { this.presentation.focus(); }
 	public close(restoreFocus = true): void { this.presentation.close(restoreFocus); }
 	private stopPlayback(): void {
+		this.still.clear();
 		this.buttons.clear();
 		this.cancelPan();
 		this.chain = undefined;
@@ -272,8 +276,9 @@ export class InteractionPreview extends Disposable {
 		const window = this.context.ownerDocument.defaultView!;
 		if (transition.type === 'instant' || isReducedMotion(this.domNode)) { complete(); return; }
 		this.animating = true;
-		// The first animation frame replaces the hotspot that received the click.
+		// Move focus before the transition removes the hotspot that received the click.
 		if (this.scene.contains(this.context.ownerDocument.activeElement)) this.focus();
+		this.still.clear();
 		const to = this.playback!.scene;
 		const start = window.performance.now();
 		const duration = interactionTransitionDuration(transition);
@@ -313,8 +318,13 @@ export class InteractionPreview extends Disposable {
 		const focused = this.context.ownerDocument.activeElement;
 		const hadFocus = this.scene.contains(focused), focusId = hadFocus ? focused?.getAttribute('data-shape-id') : undefined;
 		const scene = playback.scene;
-		this.scene.setAttribute('viewBox', `0 0 ${scene.width} ${scene.height}`);
-		this.scene.replaceChildren(this.renderShape(scene));
+		if (playback.scrollRegions.length || hasCanvasLinks([scene])) {
+			this.still.clear();
+			this.scene.setAttribute('viewBox', `0 0 ${scene.width} ${scene.height}`);
+			this.scene.append(this.renderShape(scene));
+		} else {
+			this.still.showFrame(scene, this.context.imageSources);
+		}
 		const active = playback.activeFrame;
 		this.scene.dataset.screenId = active.id;
 		if (focused === this.back.element && !playback.canBack) this.focus();

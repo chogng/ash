@@ -12,10 +12,10 @@ import type { IInstantiationService } from '../../../../../platform/instantiatio
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import { floatingToolbarOptions } from '../../../../../platform/actions/browser/floatingToolbar.js';
 import { ArtifactContextMenu, artifactDropdownProvider } from '../../../artifact/browser/artifactContextMenu.js';
-import { canvasBounds, type CanvasFrame, type CanvasPoint } from '../../common/canvasGeometry.js';
-import { CanvasTool } from '../../common/canvasKinds.js';
-import type { CanvasShape } from '../../common/model/canvasDocument.js';
-import { type ShapeEntry, getCanvasImage } from '../../common/model/canvasShapes.js';
+import { canvasBounds, type CanvasFrame, type CanvasPoint } from '../../../canvas/common/canvasGeometry.js';
+import { CanvasTool } from '../../common/canvasEditorModes.js';
+import type { CanvasShape } from '../../../canvas/common/model/canvasDocument.js';
+import { type ShapeEntry, getCanvasImage } from '../../../canvas/common/model/canvasShapes.js';
 import { CanvasColorItem, CanvasSelectionToolbar, type ICanvasSelectionToolbarOptions } from './canvasSelectionToolbar.js';
 import type { CanvasEditorWidget } from './canvasEditorWidget.js';
 import { IAssetLibraryService } from '../../../assets/browser/assetLibraryService.js';

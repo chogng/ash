@@ -6,7 +6,7 @@ import { expectLibraryFolderCover, expectLibraryItem } from '../../automation/li
 import { expectInlineInput } from '../../automation/inlineEdit.js';
 import { excelFixture, xlsFixture, xlsmFixture } from '../../../extensions/office/test/browser/excelFixture.js';
 import { QuickAccess } from '../../automation/quickaccess.js';
-import { parseCanvasDocument } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.js';
+import { parseCanvasDocument } from '../../../src/ash/sessions/contrib/canvas/common/model/canvasDocument.js';
 import { expect, test as base, type Page, type Locator } from '@playwright/test';
 import { paintColor, paintPixel, clickCanvasMenu, inspectCanvasMenu, drawBezierPath, rightClickCanvasShape } from '../../automation/design.js';
 
@@ -1104,17 +1104,30 @@ test('Library assets persist, filter and drag independent image and text copies 
 	await panel.getByRole('button', { name: 'Insert Seaside.png' }).click();
 	await expect(pictures).toHaveCount(1);
 	const bounds = await pictures.boundingBox();
+	const surface = viewport.locator('.ash-canvas-surface');
+	const pictureColor = () => surface.evaluate((node: HTMLCanvasElement, picture) => {
+		const rect = node.getBoundingClientRect();
+		const x = (picture.x + picture.width * .1 - rect.x) * node.width / rect.width;
+		const y = (picture.y + picture.height * .1 - rect.y) * node.height / rect.height;
+		return Array.from(node.getContext('2d')!.getImageData(x, y, 1, 1).data);
+	}, bounds!);
 	const pictureData = () => pictures.evaluate(async node => {
 		const response = await fetch((node as SVGImageElement).href.baseVal);
 		return btoa(String.fromCharCode(...new Uint8Array(await response.arrayBuffer())));
 	});
 	await expect.poll(pictureData).toBe(image.seaside);
+	await expect(surface).toBeVisible();
+	await expect.poll(pictureColor).toEqual([217, 233, 229, 255]);
 	await drag('Insert Night.png', 0.5, 0.5);
 	await expect.poll(pictureData).toBe(image.night);
+	await expect(surface).toBeVisible();
+	await expect.poll(pictureColor).toEqual([38, 52, 84, 255]);
 	await expect(pictures).toHaveCount(1);
 	expect(await pictures.boundingBox()).toEqual(bounds);
 	await canvas.press('ControlOrMeta+z');
 	await expect.poll(pictureData).toBe(image.seaside);
+	await expect(surface).toBeVisible();
+	await expect.poll(pictureColor).toEqual([217, 233, 229, 255]);
 	await drag('Insert Coastal walk', 0.3, 0.18);
 	await expect(slide).toContainText('Walk along the coast.');
 	await page.locator('.ash-artifacts-workspace:visible').screenshot({ path: testInfo.outputPath('slide-assets.png') });
@@ -2072,13 +2085,17 @@ test('Slide animations keep a document exit when switching the editable type and
 		await expect(button('Add animation')).toBeHidden();
 	};
 	const preview = async (timings: [number, number, string, string[]][]) => {
+		const surface = canvas.locator('.ash-canvas-surface');
+		await expect(surface).toBeVisible();
 		await button('Preview animation').click();
+		await expect(surface).toBeHidden();
 		await expect.poll(() => canvas.evaluate(node => node.getAnimations({ subtree: true }).flatMap(animation => {
 			if (!(animation.effect instanceof KeyframeEffect) || !animation.effect.target?.matches('[data-shape-id]')) return [];
 			const { duration, delay, easing } = animation.effect.getTiming();
 			return [[duration, delay, easing, animation.effect.getKeyframes().map(frame => frame.opacity)]];
 		}))).toEqual(timings);
 		await button('Stop preview').click();
+		await expect(surface).toBeVisible();
 	};
 	const presentation = page.getByRole('region', { name: 'Presentation preview' });
 	const title = presentation.getByText('Launch schedule', { exact: true });
@@ -6757,7 +6774,7 @@ test('Artifact details share the conversation and dock their views in the editor
 		const formats = pane.getByRole('combobox', { name: 'Export format' });
 		const labels = kind === 'docs' ? ['Word document (.docx)', 'PDF document (.pdf)', 'Markdown file (.md)']
 			: kind === 'sheet' || kind === 'data' ? ['Export CSV']
-				: kind === 'design' ? ['SVG', 'Export website', 'Export code', 'Ash source file (.ash)']
+				: kind === 'design' ? ['SVG', 'PNG', 'Export website', 'Export code', 'Ash source file (.ash)']
 					: kind === 'whiteboard' ? ['PNG', 'SVG', 'Ash source file (.ash)'] : kind === 'slides' ? ['PPTX', 'PDF', 'PNG', 'Ash source file (.ash)']
 						: ['Export MP4', 'Export animated GIF', 'Export current frame as PNG', 'Current scene · Export MP4', 'Current scene · Export animated GIF', 'Export cover as PNG', 'SVG', 'Ash source file (.ash)'];
 		await expect(formats.locator('option')).toHaveText(labels);
@@ -7294,13 +7311,17 @@ test('Standalone Design keeps export in Properties and offers sharing on its lib
 	await expect(page.getByRole('menuitem', { name: 'Export', exact: true })).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	const section = await openArtifactExport(page);
-	await expect(section.locator('option')).toHaveText(['SVG', 'Export website', 'Export code', 'Ash source file (.ash)']);
+	await expect(section.locator('option')).toHaveText(['SVG', 'PNG', 'Export website', 'Export code', 'Ash source file (.ash)']);
 	await expect(section.getByRole('button', { name: 'Export' })).toBeDisabled();
 	await expect(dialog).toHaveCount(0);
 	await page.locator('.ash-design-start').getByRole('button', { name: 'Square', exact: true }).click();
 	await expect(share).toHaveCount(0);
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	await shareLibraryCard(page, page.locator('.ash-artifacts-work-grid .ash-artifacts-card.design'));
+	// The first autosave replaces the temporary card with the saved resource.
+	const card = page.locator('.ash-artifacts-work-grid .ash-artifacts-card.design');
+	await expect(card).toHaveAccessibleName(/All changes saved/);
+	await expect(card.locator('img')).toHaveJSProperty('naturalWidth', 360);
+	await shareLibraryCard(page, card);
 	await expect(create).toBeEnabled();
 	await expect(dialog.locator('.ash-share-preview img')).toBeVisible();
 	expect(requests).toEqual([]);
@@ -7611,7 +7632,7 @@ test('Sessions Design interaction previews component variants with Change to wit
 	const preview = canvas.getByRole('region', { name: 'Play preview', exact: true });
 	await expect(preview.locator('[data-artifact-canvas-text]')).toHaveText('Off');
 	await preview.getByRole('button', { name: /Toggle: On click/u }).focus(); await page.keyboard.press('Enter');
-	await expect(preview.locator('[data-artifact-canvas-text]')).toHaveText('On');
+	await expect(preview.locator('canvas')).toHaveAccessibleName('On');
 	await page.screenshot({ path: testInfo.outputPath('interaction-component.png') });
 	await preview.getByRole('button', { name: 'Close preview', exact: true }).click();
 	await expect(properties.getByRole('combobox', { name: 'Variant: State', exact: true })).toHaveValue('Variant 1');
@@ -7689,6 +7710,11 @@ test('Sessions Design components inherit overrides and switch variants with keyb
 	expect(code).toContain('"componentId"'); expect(code).toContain('"overrides"'); expect(code).toContain('My instance');
 });
 
+async function hasCanvasInk(surface: Locator) {
+	return surface.evaluate((node: HTMLCanvasElement) =>
+		node.getContext('2d')!.getImageData(0, 0, node.width, node.height).data.some((value, index) => index % 4 === 3 && value > 0));
+}
+
 test('Whiteboard free preview pans and zooms without moving or editing the original board', async ({ page }, testInfo) => {
 	await new QuickAccess(page).runCommand('sessions.artifacts.open.whiteboard');
 	const header = page.locator('.ash-artifact-title-actions[data-toolbar-kind="whiteboard"]');
@@ -7699,6 +7725,9 @@ test('Whiteboard free preview pans and zooms without moving or editing the origi
 	await header.getByRole('button', { name: 'Choose preview mode' }).click();
 	await expect(page.getByRole('menuitem', { name: 'Present frames' })).toBeDisabled();
 	await page.keyboard.press('Escape');
+	const surface = canvas.locator('.ash-canvas-surface');
+	await expect(surface).toBeVisible();
+	await expect.poll(() => hasCanvasInk(surface)).toBe(true);
 	const world = canvas.locator('.ash-canvas-world');
 	const transform = await world.evaluate(node => node.style.transform);
 	await preview.click();
@@ -7707,7 +7736,7 @@ test('Whiteboard free preview pans and zooms without moving or editing the origi
 	await expect(free).toBeFocused();
 	await expect(header).toBeHidden();
 	await expect(canvas).toHaveJSProperty('inert', true);
-	await expect(scene).toContainText('Your idea');
+	await expect(scene.locator('canvas')).toHaveAccessibleName(/Your idea/);
 	const fitted = await scene.getAttribute('viewBox');
 	await free.press('ArrowDown');
 	await expect(scene).not.toHaveAttribute('viewBox', fitted!);
@@ -7776,7 +7805,7 @@ test('Whiteboard presents sections in order with the shared frame controls', asy
 	await page.getByRole('button', { name: 'Choose preview mode' }).click();
 	await page.getByRole('menuitem', { name: 'Present frames' }).click();
 	const preview = page.getByRole('region', { name: 'Presentation preview' });
-	const frame = preview.locator('.ash-artifacts-preview-scene > svg');
+	const frame = preview.locator('.ash-artifacts-preview-scene > foreignObject');
 	await expect(preview).toBeFocused();
 	await expect(frame).toHaveAttribute('data-shape-id', ids[0]);
 	await expect(preview.getByRole('button', { name: 'Previous page' })).toBeDisabled();
@@ -7791,7 +7820,7 @@ test('Whiteboard presents sections in order with the shared frame controls', asy
 	await page.keyboard.press('Escape');
 	await expect(canvas).toBeFocused();
 	await page.getByRole('button', { name: 'Preview', exact: true }).click();
-	await expect(page.locator('.ash-whiteboard-preview-scene > svg')).toHaveCount(2);
+	await expect(page.locator('.ash-whiteboard-preview-scene canvas')).toBeVisible();
 });
 
 test('Whiteboard opens the shape picker from More Actions and returns focus on Escape', async ({ page }) => {
@@ -7812,6 +7841,40 @@ test('Whiteboard opens the shape picker from More Actions and returns focus on E
 	await page.keyboard.press('Escape');
 	await expect(picker).toBeHidden();
 	await expect(more).toBeFocused();
+});
+
+test('Slides exports the selected page to PNG and the complete deck to PDF', async ({ page }) => {
+	await new QuickAccess(page).runCommand('sessions.artifacts.open.slides');
+	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
+	await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
+	await page.getByRole('button', { name: 'Add slide', exact: true }).click();
+	const properties = await openArtifactDetails(page);
+	const color = properties.getByRole('textbox', { name: 'Slide background color', exact: true });
+	await color.fill('aadaff');
+	await color.press('Enter');
+	await color.press('Tab');
+	const surface = canvas.locator('.ash-canvas-surface');
+	await expect(surface).toBeVisible();
+	await expect.poll(() => surface.evaluate((node: HTMLCanvasElement) =>
+		Array.from(node.getContext('2d')!.getImageData(node.width / 2, node.height / 2, 1, 1).data))).toEqual([170, 218, 255, 255]);
+	for (const extension of ['png', 'pdf'] as const) {
+		await page.evaluate(ext => window.ashSessionsIntegration.chooseExportFile(ext), extension);
+		await expect(await exportArtifactFormat(page, extension.toUpperCase())).toBeEnabled();
+	}
+	const output = await page.evaluate(async () => {
+		const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('inputs');
+		const pdf = await (await (await dir.getFileHandle('export.pdf')).getFile()).text();
+		const png = await createImageBitmap(await (await dir.getFileHandle('export.png')).getFile());
+		try {
+			const ctx = document.createElement('canvas').getContext('2d')!;
+			ctx.drawImage(png, 0, 0);
+			const image = `/Subtype /Image /Width ${png.width} /Height ${png.height}`;
+			return { width: png.width, height: png.height, color: Array.from(ctx.getImageData(0, 0, 1, 1).data), pages: pdf.split(image).length - 1 };
+		} finally {
+			png.close();
+		}
+	});
+	expect(output).toEqual({ width: 2560, height: 1440, color: [170, 218, 255, 255], pages: 2 });
 });
 
 test('Sessions Artifacts Slides presents reordered pages', async ({ page }) => {
@@ -7875,11 +7938,13 @@ test('Design inserts a preset on an existing canvas and undoes an entire variant
 	await expect(frames).toHaveCount(2);
 	await expect(frames.last()).toHaveAttribute('viewBox', '0 0 1200 628');
 	await canvas.getByRole('toolbar', { name: 'Shape formatting' }).getByRole('button', { name: 'Create size variants', exact: true }).click();
-	await expect(frames).toHaveCount(5);
+	// The canvas only renders nearby frames. Layers includes the offscreen variants.
+	const layers = (await openDesignLayers(page)).getByRole('treeitem');
+	await expect(layers).toHaveCount(5);
 	await canvas.press('ControlOrMeta+z');
-	await expect(frames).toHaveCount(2);
+	await expect(layers).toHaveCount(2);
 	await canvas.press('ControlOrMeta+z');
-	await expect(frames).toHaveCount(1);
+	await expect(layers).toHaveCount(1);
 });
 
 test('Sessions Design interaction preview scrolls with wheel, drag and keyboard, pins layers and animates Scroll to', async ({ page }, testInfo) => {
@@ -7920,6 +7985,53 @@ test('Sessions Design interaction preview scrolls with wheel, drag and keyboard,
 	await layers.getByRole('treeitem', { name: 'Footer', exact: true }).click(); await expect(properties.getByRole('spinbutton', { name: 'Y', exact: true })).toHaveValue('900');
 	await layers.getByRole('treeitem', { name: 'Jump to footer (Fixed)', exact: true }).click();
 	await interactions.getByRole('combobox', { name: 'Scroll position', exact: true }).focus(); await page.keyboard.press('Alt+F1'); await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Sticky layers stop at the top.*Reset scroll position/u); await page.keyboard.press('Escape');
+});
+
+test('Design PNG uses board coordinates, includes the margin and preserves the authored paint', async ({ page }) => {
+	await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
+	const properties = await openArtifactDetails(page);
+	await canvas.press('r');
+	for (const [name, value] of [['X', '-70'], ['Y', '140'], ['Width', '120'], ['Height', '80']]) {
+		const input = properties.getByRole('spinbutton', { name, exact: true });
+		await input.fill(value);
+		await input.press('Tab');
+	}
+	await paintColor(page, '#2156ab');
+	const surface = canvas.locator('.ash-canvas-surface');
+	await expect(surface).toBeVisible();
+	const sample = (x: number) => surface.evaluate((node: HTMLCanvasElement, x) => {
+		const scale = node.width / parseFloat(node.style.width);
+		return Array.from(node.getContext('2d')!.getImageData((x - parseFloat(node.style.left)) * scale, (180 - parseFloat(node.style.top)) * scale, 1, 1).data);
+	}, x);
+	await expect.poll(() => sample(15)).toEqual([33, 86, 171, 255]);
+	const left = properties.getByRole('spinbutton', { name: 'X', exact: true });
+	await left.fill('120');
+	await left.press('Tab');
+	await expect.poll(() => sample(15)).toEqual([0, 0, 0, 0]);
+	expect(await sample(180)).toEqual([33, 86, 171, 255]);
+	await canvas.press('ControlOrMeta+z');
+	await expect.poll(() => sample(15)).toEqual([33, 86, 171, 255]);
+	expect(await sample(180)).toEqual([0, 0, 0, 0]);
+	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('png'));
+	await expect(await exportArtifactFormat(page, 'PNG')).toBeEnabled();
+	const pixels = await page.evaluate(async () => {
+		const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('inputs');
+		const bitmap = await createImageBitmap(await (await dir.getFileHandle('export.png')).getFile());
+		try {
+			const { width, height } = bitmap;
+			const canvas = document.createElement('canvas');
+			canvas.width = width;
+			canvas.height = height;
+			const ctx = canvas.getContext('2d')!;
+			ctx.drawImage(bitmap, 0, 0);
+			const sample = (x: number, y: number) => Array.from(ctx.getImageData(x, y, 1, 1).data);
+			return { width, height, margin: sample(31, 50), left: sample(32, 50), right: sample(width - 33, 50) };
+		} finally {
+			bitmap.close();
+		}
+	});
+	expect(pixels).toEqual({ width: 304, height: 224, margin: [255, 255, 255, 255], left: [33, 86, 171, 255], right: [33, 86, 171, 255] });
 });
 
 test('Sessions Design composites fill order, opacity and plus darker against the backdrop', async ({ page }, testInfo) => {
@@ -8033,7 +8145,8 @@ test('Sessions Design background blur clips to ellipses, ignores previous blurs 
 	await canvas.press('e'); await field('X', '120'); await field('Y', '120'); await field('Width', '200'); await field('Height', '120'); await paintColor(page, '#ffffff00');
 	await properties.getByRole('button', { name: 'Add effect', exact: true }).click();
 	await properties.getByRole('combobox', { name: 'Effect type', exact: true }).selectOption('background-blur'); await field('Effect blur', '24');
-	const ellipse = canvas.locator('.ash-sessions-design-shapes > [data-shape-id]').last().locator('ellipse').last();
+	await expect(canvas.locator('.ash-canvas-surface')).toBeVisible();
+	const ellipse = canvas.locator('.ash-sessions-design-shapes > ellipse[data-shape-id]').last();
 	const box = await ellipse.boundingBox(); expect(box).toBeTruthy();
 	const sample = () => paintPixel(page, box!.x + 92, box!.y + 60);
 	await expect.poll(async () => { const color = await sample(); return color[0] > 30 && color[0] < 110 && color[1] === color[0]; }).toBe(true);
@@ -8078,7 +8191,21 @@ test('Sessions Design shares color widgets and picker behavior for strokes and s
 	await shadow.fill('123456'); await shadow.press('Enter');
 	const shadowAlpha = properties.getByRole('spinbutton', { name: 'Shadow opacity (%)', exact: true });
 	await shadowAlpha.fill('40'); await shadowAlpha.press('Enter');
-	await expect(canvas.locator('feFlood[flood-color="#123456"]')).toHaveAttribute('flood-opacity', '0.4');
+	// Isolate the shadow from its stroke and sample the unblurred center.
+	for (const [name, value] of [['Stroke width', '12'], ['Stroke opacity (%)', '100'], ['Effect blur', '0'], ['Shadow X', '0'], ['Shadow Y', '40']]) {
+		const field = properties.getByRole('spinbutton', { name, exact: true });
+		await field.fill(value);
+		await field.press('Tab');
+	}
+	const surface = canvas.locator('.ash-canvas-surface');
+	await expect(surface).toBeVisible();
+	const rgba = await surface.evaluate((node: HTMLCanvasElement) => {
+		const scale = node.width / parseFloat(node.style.width);
+		return Array.from(node.getContext('2d')!.getImageData((190 - parseFloat(node.style.left)) * scale, (220 - parseFloat(node.style.top)) * scale, 1, 1).data);
+	});
+	expect(rgba[3]).toBe(102);
+	// Premultiplied RGBA round-trips can move a color channel by one.
+	for (const [index, channel] of [0x12, 0x34, 0x56].entries()) expect(Math.abs(channel - rgba[index])).toBeLessThanOrEqual(1);
 	await properties.getByRole('button', { name: 'Choose shadow color', exact: true }).click();
 	await expect(page.getByRole('dialog', { name: /^Color picker/u })).toBeVisible();
 	await page.keyboard.press('Escape');
@@ -8253,6 +8380,9 @@ test('Sessions Design edits rich text on canvas with one typing undo', async ({ 
 	await expect(editor).toBeFocused();
 	await page.keyboard.type('Hello world');
 	await expect(editor).toHaveText('Hello world');
+	const surface = canvas.locator('.ash-canvas-surface');
+	await expect(surface).toBeVisible();
+	expect(await hasCanvasInk(surface)).toBe(false);
 	await page.keyboard.press('ControlOrMeta+z'); await expect(editor).toHaveText('Text');
 	await page.keyboard.press('ControlOrMeta+Shift+z'); await expect(editor).toHaveText('Hello world');
 	await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.press('ControlOrMeta+b');
@@ -8270,6 +8400,7 @@ test('Sessions Design edits rich text on canvas with one typing undo', async ({ 
 	}
 	await page.screenshot({ path: testInfo.outputPath('design-rich-text-editing.png') });
 	await page.keyboard.press('Escape'); await expect(editor).toHaveCount(0);
+	await expect.poll(() => hasCanvasInk(surface)).toBe(true);
 	await expect(canvas.locator('[data-artifact-canvas-text]')).toHaveText('Hello world');
 	await canvas.press('r'); await canvas.press('ControlOrMeta+a'); await canvas.press('g');
 
@@ -8734,7 +8865,7 @@ design('Sessions Design property pane groups fields, collapses with the keyboard
 	await canvas.press('Escape');
 	await expect(pane.getByRole('heading', { name: 'Page', exact: true })).toBeVisible();
 	await expect(pane.getByRole('textbox', { name: 'Page background color', exact: true })).toBeVisible();
-	await expect(pane.getByRole('combobox', { name: 'Export format', exact: true }).locator('option')).toHaveText(['SVG', 'Export website', 'Export code', 'Ash source file (.ash)']);
+	await expect(pane.getByRole('combobox', { name: 'Export format', exact: true }).locator('option')).toHaveText(['SVG', 'PNG', 'Export website', 'Export code', 'Ash source file (.ash)']);
 });
 
 design('Sessions Design frames keep child geometry, nested selection and whole-gesture undo', async ({ page }) => {

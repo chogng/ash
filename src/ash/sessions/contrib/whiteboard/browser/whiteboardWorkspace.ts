@@ -4,8 +4,8 @@ import type { IContextKeyService } from '../../../../platform/contextkey/browser
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { ArtifactPresentationToolbar } from '../../artifact/browser/artifactPresentationToolbar.js';
 import { CanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
-import { CanvasEditorMode, CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
-import { isCanvasLinkFrame } from '../../canvasEditor/common/model/canvasInteractions.js';
+import { CanvasEditorMode, CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
+import { isCanvasLinkFrame } from '../../canvas/common/model/canvasInteractions.js';
 import { WhiteboardPresentation } from './whiteboardPresentation.js';
 import { WhiteboardTools } from './whiteboardTools.js';
 import { connectionSelection, connectShapes } from './whiteboardConnections.js';

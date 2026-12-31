@@ -2,11 +2,11 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { CanvasSelection } from '../../common/canvasSelection.js';
-import { DocumentCommands } from '../../common/commands/documentCommands.js';
-import { CanvasModel } from '../../common/model/canvasModel.js';
-import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
-import { flattenCanvasShapes } from '../../common/model/canvasShapes.js';
-import { hitTestCanvasShapes } from '../../common/engine/wasmCanvasScene.js';
+import { DocumentCommands } from '../../../canvas/common/commands/documentCommands.js';
+import { CanvasModel } from '../../../canvas/common/model/canvasModel.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../canvas/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../../canvas/common/model/canvasShapes.js';
+import { hitTestCanvasShapes } from '../../../canvas/common/engine/wasmCanvasScene.js';
 
 type Frame = Extract<CanvasShape, { kind: 'frame'; }>;
 type Text = Extract<CanvasShape, { kind: 'text'; }>;

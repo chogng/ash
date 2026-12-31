@@ -15,18 +15,20 @@ import { resourceFileName } from '../../../../workbench/browser/download.js';
 import { isArtifactWebLink } from '../../artifact/common/artifactWebLink.js';
 import { IAssetLibraryService, readAssetImage, type SavedFile } from '../../assets/browser/assetLibraryService.js';
 import { openCanvasDocument } from '../../canvasEditor/browser/canvasEditorCommands.js';
-import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
+import type { CanvasExportTarget } from '../../canvas/browser/export/canvasExport.js';
 import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
-import { createCanvasAssetVersion, CanvasMediaPreview, renderCanvasPng, renderCanvasSnapshot, renderCanvasThumbnail, videoPoster } from '../../canvasEditor/browser/rendering/canvasMedia.js';
-import { canvasExportBounds, exportCanvasSvg } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
-import { ensureCanvasVectorGeometry } from '../../canvasEditor/browser/rendering/canvasVectorGeometry.js';
-import { documentFromShapes, type CanvasAsset, type CanvasDocument, type CanvasShape, type CanvasVideoSource } from '../../canvasEditor/common/model/canvasDocument.js';
-import { canvasObjectLink, canvasLinkFrames, resolveCanvasPage } from '../../canvasEditor/common/model/canvasInteractions.js';
-import { toCanvasLocal } from '../../canvasEditor/common/canvasGeometry.js';
-import { getCanvasShapePath, visibleShape } from '../../canvasEditor/common/model/canvasShapes.js';
-import { canvasTextSegments, type CanvasTextShape, type CanvasTextStyle } from '../../canvasEditor/common/model/canvasText.js';
-import { canvasPathData, canvasPathStrokeContours } from '../../canvasEditor/common/model/canvasVector.js';
-import { canvasEndpointContours } from '../../canvasEditor/common/model/canvasVectorStroke.js';
+import { createCanvasAssetVersion, CanvasMediaPreview, videoPoster } from '../../canvas/browser/rendering/canvasMedia.js';
+import { canvasExportBounds } from '../../canvas/browser/rendering/canvasRenderBounds.js';
+import { renderCanvasThumbnail } from '../../canvas/browser/rendering/canvasRaster.js';
+import { renderCanvasSnapshot } from '../../canvas/browser/export/canvasBitmapExport.js';
+import { ensureCanvasVectorGeometry } from '../../canvas/browser/rendering/canvasVectorGeometry.js';
+import { documentFromShapes, type CanvasAsset, type CanvasDocument, type CanvasShape, type CanvasVideoSource } from '../../canvas/common/model/canvasDocument.js';
+import { canvasObjectLink, canvasLinkFrames, resolveCanvasPage } from '../../canvas/common/model/canvasInteractions.js';
+import { toCanvasLocal } from '../../canvas/common/canvasGeometry.js';
+import { getCanvasShapePath, visibleShape } from '../../canvas/common/model/canvasShapes.js';
+import { canvasTextSegments, type CanvasTextShape, type CanvasTextStyle } from '../../canvas/common/model/canvasText.js';
+import { canvasPathData, canvasPathStrokeContours } from '../../canvas/common/model/canvasVector.js';
+import { canvasEndpointContours } from '../../canvas/common/model/canvasVectorStroke.js';
 import { scrollDistance } from '../common/slideAnimation.js';
 import { equationPreview } from './slideEquation.js';
 import { drawAnimations, drawGeometry, drawText, gradient, powerPointAnimations, powerPointScrollGroups, slideColor, type SlideAnimationTarget, type SlideBounds } from './slideDrawing.js';
@@ -150,7 +152,7 @@ export async function presentationThumbnail(services: IInstantiationService, fil
 	signal.throwIfAborted();
 	const scene = documentFromShapes(frames, undefined, assets);
 	const images = CanvasMediaPreview.getSources(scene, version => media.get(version.sha256)!);
-	return renderCanvasThumbnail(owner, exportCanvasSvg(scene, images), signal);
+	return renderCanvasThumbnail(owner, scene.shapes, images, signal);
 }
 
 class PresentationPageReader extends Disposable {
@@ -226,7 +228,7 @@ type SlideFrame = Extract<CanvasShape, { kind: 'frame'; }>;
 type SlideFormat = 'pptx' | 'pdf' | 'png';
 
 /** The library has no active slide. Its PNG uses the cover, following the same order as the preview. */
-export async function exportPresentation(copy: CanvasWorkingCopy, extension: SlideFormat, title: string, currentPage?: string): Promise<void> {
+export async function exportPresentation(copy: CanvasExportTarget, extension: SlideFormat, title: string, currentPage?: string): Promise<void> {
 	const { documentId, shapes, coverFrameId } = copy.model.value;
 	const frames = canvasLinkFrames(shapes);
 	if (!frames.length || copy.isDisposed) return;
@@ -236,15 +238,14 @@ export async function exportPresentation(copy: CanvasWorkingCopy, extension: Sli
 	await copy.exportDocument({
 		title, extension, filename: `${name}.${extension}`, pageId,
 		isCurrent: () => copy.model.value.documentId === documentId,
-		async generate(signal, report, services) {
-			const snapshot = copy.model.value;
+		async generate(signal, report, services, snapshot) {
 			const slides = canvasLinkFrames(snapshot.shapes).filter(frame => !pageId || frame.id === pageId)
 				.map(frame => visibleShape({ ...frame, x: 0, y: 0, rotation: 0, clip: true }));
 			if (!slides.length) throw new Error(localize('sessions.artifacts.slides.noSlides', 'No visible slides to export.'));
-			await ensureCanvasVectorGeometry(slides);
-			await mainWindow.document.fonts?.ready;
-			signal.throwIfAborted();
 			if (extension === 'pptx') {
+				await ensureCanvasVectorGeometry(slides);
+				await mainWindow.document.fonts?.ready;
+				signal.throwIfAborted();
 				const pages: PptxPage[] = [];
 				for (const slide of slides) {
 					pages.push(await powerPointPage(copy, snapshot, slides, slide, signal));
@@ -259,9 +260,10 @@ export async function exportPresentation(copy: CanvasWorkingCopy, extension: Sli
 			const pages = [];
 			for (const slide of slides) {
 				const scene = { ...snapshot, shapes: [slide] };
-				const svg = exportCanvasSvg(scene, copy.getEmbeddedImageSources(scene));
-				if (extension === 'png') return renderCanvasPng(mainWindow.document, svg, snapshot.background);
-				const image = await renderCanvasSnapshot(mainWindow.document, svg, snapshot.background, 'image/jpeg');
+				const image = await renderCanvasSnapshot(mainWindow.document, scene, copy.getEmbeddedImageSources(scene), {
+					type: extension === 'png' ? 'image/png' : 'image/jpeg', signal,
+				});
+				if (extension === 'png') return image.bytes;
 				// PDF page dimensions are points. The raster resolution is independent of page size.
 				pages.push({ width: slide.width * 72 / 96, height: slide.height * 72 / 96, bytes: image.bytes, pixelWidth: image.width, pixelHeight: image.height });
 				report(pages.length / slides.length);
@@ -307,7 +309,7 @@ function powerPointText(style: CanvasTextStyle, scale: number) {
 }
 
 /** PowerPoint has one page size per file. Fit each page inside the first without stretching its layers. */
-async function powerPointPage(copy: CanvasWorkingCopy, snapshot: CanvasDocument, slides: readonly SlideFrame[], frame: SlideFrame, signal: AbortSignal): Promise<PptxPage> {
+async function powerPointPage(copy: CanvasExportTarget, snapshot: CanvasDocument, slides: readonly SlideFrame[], frame: SlideFrame, signal: AbortSignal): Promise<PptxPage> {
 	frame = { ...frame, children: powerPointScrollGroups(frame.children) };
 	const images = copy.getEmbeddedImageSources({ ...snapshot, shapes: [frame] });
 	const ratio = Math.min(slides[0].width / frame.width, slides[0].height / frame.height);
@@ -437,8 +439,8 @@ async function powerPointPage(copy: CanvasWorkingCopy, snapshot: CanvasDocument,
 		}
 		// Flatten only this layer, including its stroke and effect extents, at its original stacking position.
 		const scene = { ...snapshot, shapes: [shape] };
-		const bytes = await renderCanvasPng(mainWindow.document, exportCanvasSvg(scene, images), '');
-		layers.push({ kind: 'image', source: imageDataUrl(bytes, 'image/png'), box: { ...position(canvasExportBounds(scene.shapes)), altText: shape.name } });
+		const { bytes, bounds } = await renderCanvasSnapshot(mainWindow.document, scene, images, { transparent: true, signal });
+		layers.push({ kind: 'image', source: imageDataUrl(bytes, 'image/png'), box: { ...position(bounds), altText: shape.name } });
 	}
 
 	const background = !frame.fills?.length && frame.fill.length === 7 && !left && !top;

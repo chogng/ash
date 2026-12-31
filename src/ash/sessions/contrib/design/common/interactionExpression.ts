@@ -1,6 +1,6 @@
-import { canvasRuntime } from '../../canvasEditor/common/engine/canvasRuntime.js';
-import type { CanvasVariable } from '../../canvasEditor/common/model/canvasResources.js';
-import { invalidInteractionExpression, interactionExpressionType, type InteractionExpression } from '../../canvasEditor/common/model/canvasInteractions.js';
+import { canvasRuntime } from '../../canvas/common/engine/canvasRuntime.js';
+import type { CanvasVariable } from '../../canvas/common/model/canvasResources.js';
+import { invalidInteractionExpression, interactionExpressionType, type InteractionExpression } from '../../canvas/common/model/canvasInteractions.js';
 
 /** Names with spaces or punctuation use backticks; duplicate names require a variable ID token. */
 export function formatInteractionExpression(expression: InteractionExpression, variables: readonly CanvasVariable[]): string {

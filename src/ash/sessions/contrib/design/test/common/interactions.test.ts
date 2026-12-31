@@ -2,11 +2,11 @@ import { InteractionCommands } from '../../common/interactionCommands.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { generateUuid } from '../../../../../base/common/uuid.js';
-import { CanvasModel } from '../../../canvasEditor/common/model/canvasModel.js';
-import { DocumentCommands } from '../../../canvasEditor/common/commands/documentCommands.js';
-import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../canvasEditor/common/model/canvasDocument.js';
-import { flattenCanvasShapes } from '../../../canvasEditor/common/model/canvasShapes.js';
-import { defaultInteractionTransition, type InteractionFrame, type CanvasInteraction, type InteractionStep } from '../../../canvasEditor/common/model/canvasInteractions.js';
+import { CanvasModel } from '../../../canvas/common/model/canvasModel.js';
+import { DocumentCommands } from '../../../canvas/common/commands/documentCommands.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../canvas/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../../canvas/common/model/canvasShapes.js';
+import { defaultInteractionTransition, type InteractionFrame, type CanvasInteraction, type InteractionStep } from '../../../canvas/common/model/canvasInteractions.js';
 import { InteractionPlayback, sampleInteractionTransition, transitionProgress } from '../../common/interactionPlayback.js';
 
 function screen(name: string, children: readonly CanvasShape[] = []): InteractionFrame { return { id: generateUuid(), kind: 'frame', name, x: 0, y: 0, width: 390, height: 844, rotation: 0, fill: '#ffffff', clip: true, children }; }

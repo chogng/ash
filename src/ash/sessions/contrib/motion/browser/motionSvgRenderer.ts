@@ -1,10 +1,11 @@
 import { svg } from '../../../../base/browser/dom.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import type { CanvasImageSource } from '../../canvasEditor/browser/rendering/canvasMedia.js';
-import { canvasAnimation, renderCanvasShape, serializeCanvasSvg } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
-import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
+import type { CanvasImageSource } from '../../canvas/browser/rendering/canvasMedia.js';
+import { canvasAnimation, renderCanvasShape } from '../../canvas/browser/rendering/canvasSvgRenderer.js';
+import { serializeCanvasSvg } from '../../canvas/browser/export/canvasSvgExport.js';
+import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
+import { flattenCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
 import { MotionTimeline, MotionTracks, scenePreviewProgress, type MotionFrame, type MotionShot } from '../common/motion.js';
 
 /** Public sharing keeps vector paths and CSS animation without a player runtime. */
