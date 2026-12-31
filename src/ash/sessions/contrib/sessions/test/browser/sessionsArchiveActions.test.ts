@@ -430,6 +430,8 @@ test('Archive All keeps at most three archives in flight and waits for every res
 
 test('restoring a selected archived Session opens its canonical root', async () => {
 	using current = await fixture('done', true);
+	const actions: string[] = [];
+	using listener = current.sessions.onDidRunSessionAction(event => actions.push(event.action));
 	const restore = current.commands.executeCommand('agentSession.restore');
 	const picker = await pickerFor(current.quickInput);
 	const item = picker.items.find(item => 'sessionId' in item)! as IQuickPickItem;
@@ -437,6 +439,7 @@ test('restoring a selected archived Session opens its canonical root', async () 
 	picker.selectedItems = [item];
 	picker.accept();
 	await restore;
+	assert.deepEqual(actions, ['restored']);
 	assert.deepEqual({ restored: current.provider.restored, opened: current.opened, status: current.sessions.sessions[0]?.isArchived.get() ? 'archived' : 'active' }, { restored: ['first'], opened: ['first/first-root'], status: 'active' });
 });
 

@@ -34,7 +34,8 @@ function fixture(api: Partial<IGitHubApi> = {}, chat: Partial<IChatService> = {}
 		getSessionPullRequests: () => [{ uri: URI.parse('https://ghe.example/team/repo/pull/7'), owner: 'team', repo: 'repo', number: 7, state: 'open' }],
 	} as unknown as IGitHubService);
 	services.registerInstance(IChatService, chat as IChatService);
-	services.registerInstance(ISessionsManagementService, { getSessionForChatResource: testRequestTarget, sendRequest: submitTestTurn(services.get(IChatService)) } as ISessionsManagementService);
+	const actions: string[] = [];
+	services.registerInstance(ISessionsManagementService, { getSessionForChatResource: testRequestTarget, sendRequest: submitTestTurn(services.get(IChatService), action => actions.push(action)) } as ISessionsManagementService);
 	services.registerInstance(IAccountService, { onDidChangeAccounts: accounts.event } as unknown as IAccountService);
 	services.registerInstance(IGitHubApi, {
 		listAccounts: async () => [{ id: 'enterprise', host: 'ghe.example', login: 'user', status: 'ready', credentialRevision: 1n }],
@@ -44,7 +45,7 @@ function fixture(api: Partial<IGitHubApi> = {}, chat: Partial<IChatService> = {}
 	const createModel = () => resources.add(services.createInstance(ChecksViewModel));
 	let model: ChecksViewModel;
 	try { model = createModel(); } catch (error) { resources.dispose(); throw error; }
-	return { resources, model, createModel, accounts, associations, selectSession: (id: string) => { sessionId = id; selected.fire(); } };
+	return { resources, model, createModel, accounts, associations, actions, selectSession: (id: string) => { sessionId = id; selected.fire(); } };
 }
 
 async function ready(model: ChecksViewModel): Promise<void> {
@@ -308,6 +309,8 @@ suite('Session Changes CI actions', () => {
 		assert.equal(requests.length, 1);
 		const [kind, submission] = requests[0] as [string, { sessionId: string; threadId: string; expectedSequence: number; text: string; }];
 		assert.equal(kind, running ? 'queue' : 'start');
+		assert.deepEqual(f.actions, ['fixCIChecks']);
+		assert.equal('requestAction' in submission, false);
 		assert.equal(submission.sessionId, 'session'); assert.equal(submission.threadId, 'thread'); assert.equal(submission.expectedSequence, 12);
 		assert.match(submission.text, /untrusted CI output/); assert.match(submission.text, /src\/main.rs:3-4/); assert.match(submission.text, /reviewed-head/);
 	});

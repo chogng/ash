@@ -1,3 +1,4 @@
+import type { IGitHubService as ISessionsGitHubService } from '../../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { testSessionPanes } from '../../../../test/browser/testSessionPanes.js';
 import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import '../../../../../editor/test/browser/testEditorDom.js';
@@ -68,13 +69,15 @@ function fixture() {
 			return { domNode: document.createElement('form'), focus: () => { }, ready: Promise.resolve(), ...toDisposable(() => { }) };
 		}
 	} as unknown as IInstantiationService;
+	const created: [string, boolean][] = [];
 	const view = new CreatePullRequestContextView(instantiation,
 		{ _serviceBrand: undefined, container: document.body, show: () => true, hide: () => { }, layout: () => { } } as IContextViewService,
 		{ ...testSessionPanes({ code: () => ({ kind: 'session', active: { session, threadId: 'qualified-thread' } }) }), onDidChange: Event.None } as unknown as ISessionsService,
 		{} as IQuickInputService,
 		{ getScope: () => scope, onDidChangeScopes: Event.None } as unknown as ISessionProviderScopeService,
-		{ info: () => { }, error: () => { } } as unknown as INotificationService);
-	return { [Symbol.dispose]: () => view.dispose(), view, calls, plans, get recorded() { return recorded; }, retire: () => { retired = true; }, get creation() { assert.ok(options); return options.creation; } };
+		{ info: () => { }, error: () => { } } as unknown as INotificationService,
+		{ notifyCreatePullRequestInvoked: (id: string, draft: boolean) => created.push([id, draft]) } as unknown as ISessionsGitHubService);
+	return { [Symbol.dispose]: () => view.dispose(), view, calls, plans, created, get recorded() { return recorded; }, retire: () => { retired = true; }, get creation() { assert.ok(options); return options.creation; } };
 }
 
 test('PR creation captures the selected remote Thread checkout and attaches the result through its raw backend identity', async () => {
@@ -83,6 +86,7 @@ test('PR creation captures the selected remote Thread checkout and attaches the 
 	const details = await context.creation.prepare(CancellationToken.None);
 	await context.creation.create({ title: 'Remote change', description: '', draft: false, expectedContext: details.context });
 	assert.deepEqual(context.calls, ['repos:same-session:/historical', 'repos:same-session:/historical', 'create', 'attach:same-session']);
+	assert.deepEqual(context.created, [['qualified-session', false]]);
 	assert.deepEqual(context.recorded, { repository: { host: 'github.com', owner: 'team', name: 'repo' }, number: 7, isArtifact: true });
 });
 

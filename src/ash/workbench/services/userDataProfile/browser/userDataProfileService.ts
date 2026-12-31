@@ -11,6 +11,7 @@ export class UserDataProfileService implements IUserDataProfileService {
 		name: 'Default',
 		location: URI.from({ scheme: Schemas.vscodeUserData, path: '/user' }),
 		settingsResource: URI.from({ scheme: Schemas.vscodeUserData, path: '/user/settings.json' }),
+		tasksResource: URI.from({ scheme: Schemas.vscodeUserData, path: '/user/tasks.json' }),
 		keybindingsResource: URI.from({ scheme: Schemas.vscodeUserData, path: '/user/keybindings.json' }),
 	});
 }

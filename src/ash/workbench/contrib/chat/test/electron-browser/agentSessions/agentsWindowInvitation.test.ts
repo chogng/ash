@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
+import { JSDOM } from 'jsdom';
 import { mock } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { suite, test } from 'mocha';
 import { Emitter, Event } from '../../../../../../base/common/event.js';
 import type { UriComponents } from '../../../../../../base/common/uri.js';
 import { DeferredPromise } from '../../../../../../base/common/async.js';
-import { Disposable } from '../../../../../../base/common/lifecycle.js';
+import { Disposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { AgentsWindowInvitationState, type AgentHostEditorUpdate, type IAgentHostEditorState } from '../../../../../../platform/chat/common/agentsWindowInvitation.js';
 import { buildOpenSessionLinkUri } from '../../../../../../platform/agentHost/common/openSessionLink.js';
@@ -18,16 +19,19 @@ import { InstantiationService } from '../../../../../../platform/instantiation/c
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
 import type { INativeHostApi, IOpenAgentsWindowOptions } from '../../../../../../platform/native/common/nativeHost.js';
 import { INativeHostService } from '../../../../../common/services.js';
-import { IChatService, type Thread, type ThreadUpdateEnvelope } from '../../../../../services/chat/common/chatService.js';
+import { IChatService, type IChatRequestSubmittedEvent, type Thread, type ThreadUpdateEnvelope } from '../../../../../services/chat/common/chatService.js';
 import { IChatSessionNavigationService } from '../../../../../services/chat/common/chatSessionNavigationService.js';
 import { IHostService } from '../../../../../services/host/browser/host.js';
 import { TestNotificationService } from '../../../../../services/notification/test/common/testNotificationService.js';
+import { BrowserStorageService } from '../../../../../services/storage/browser/storageService.js';
+import { EditorChatUsage } from '../../../common/editorChatUsage.js';
 import { AgentsWindowInvitationContribution } from '../../../electron-browser/agentSessions/agentsWindowInvitation.js';
 
 class Fixture extends Disposable {
 	readonly services = this._register(new InstantiationService());
+	readonly invitation: AgentsWindowInvitationContribution;
 	readonly state = this._register(new AgentsWindowInvitationState(() => 86_400_000, { editorSessionCount: 0, lastShown: undefined, agentsWindowSessionCount: 0, lastAgentsWindowSessionCreated: undefined }));
-	readonly submitted = this._register(new Emitter<{ sessionId: string; threadId: string; isNewSession: boolean; requestSequence: number; }>());
+	readonly submitted = this._register(new Emitter<IChatRequestSubmittedEvent>());
 	readonly updates = this._register(new Emitter<ThreadUpdateEnvelope>());
 	readonly focus = this._register(new Emitter<boolean>());
 	readonly connection = this._register(new Emitter<'ready' | 'stopped'>());
@@ -75,14 +79,38 @@ class Fixture extends Disposable {
 			releaseAgentsWindowInvitation: async (id: string) => this.state.release(1, id),
 			openAgentsWindow: async (options?: IOpenAgentsWindowOptions) => { this.opened.push(options!); await this.handoff; },
 		} as unknown as INativeHostApi);
-		this._register(this.services.createInstance(AgentsWindowInvitationContribution));
+		this.invitation = this._register(this.services.createInstance(AgentsWindowInvitationContribution));
 	}
-	async submit(): Promise<void> { this.submitted.fire({ ...this.active, isNewSession: true, requestSequence: 1 }); await setImmediate(); }
+	async submit(): Promise<void> { this.submitted.fire({ ...this.active, isNewSession: true, isNewChat: true, requestSequence: 1 }); await setImmediate(); }
 	async show(): Promise<void> { await this.submit(); mock.timers.tick(30_000); await setImmediate(); }
 }
 
 suite('Desktop Agents invitation', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
+	test('editor counts exclude the submitting conversation and count concurrent activity once', async () => {
+		const dom = new JSDOM('', { url: 'https://ash.test' });
+		using cleanup = toDisposable(() => dom.window.close());
+		using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'editor', flushInterval: 0 });
+		const usage = new EditorChatUsage(storage);
+		using fixture = new Fixture();
+		fixture.invitation.trackEditorUsage(usage);
+		assert.equal(usage.getTelemetry().editorLastMessageSecondsAgo, undefined);
+		await fixture.submit();
+		const followUp = { ...fixture.active, isNewSession: false, isNewChat: false, requestSequence: 2 };
+		fixture.submitted.fire(followUp);
+		await setImmediate();
+		assert.equal(usage.getTelemetry().editorMessagesWithOtherSessionInProgressAcrossWindows, 0);
+		const resource = buildOpenSessionLinkUri('other', 'other-thread', 'local').toJSON();
+		fixture.state.update(2, { kind: 'request', resource, isNewSession: true, requestSequence: 1 });
+		fixture.state.update(2, { kind: 'sessions', sessions: [{ resource, inProgress: true, needsInput: false }] });
+		fixture.submitted.fire({ ...followUp, requestSequence: 3 });
+		await setImmediate();
+		fixture.active = { sessionId: 'second', threadId: 'second-thread' };
+		await fixture.submit();
+		const result = usage.getTelemetry();
+		assert.deepEqual([result.editorMessages, result.editorMessagesWithOtherSessionInProgress, result.editorMessagesWithOtherSessionInProgressAcrossWindows], [4, 1, 2]);
+		assert.equal(result.editorSessionsByProvider, '{"local":2}');
+	});
 	test('waits for the first accepted request before reading invitation state', async () => {
 		const fixture = new Fixture();
 		try {

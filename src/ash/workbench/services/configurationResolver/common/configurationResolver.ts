@@ -29,7 +29,7 @@ export interface IConfigurationResolverService {
 	contributeVariable(variable: string, resolution: () => Promise<string | undefined>): void;
 }
 
-/** Input definitions belong to the selected workspace's tasks.json or launch.json. */
+/** Input definitions belong to the task's profile or workspace file, or the workspace launch configuration. */
 export type ConfiguredInput =
 	| { readonly id: string; readonly type: 'promptString'; readonly description: string; readonly default?: string; readonly password?: boolean; }
 	| { readonly id: string; readonly type: 'pickString'; readonly description: string; readonly options: readonly (string | { readonly value: string; readonly label?: string; })[]; readonly default?: string; }

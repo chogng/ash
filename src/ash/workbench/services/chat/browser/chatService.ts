@@ -1,7 +1,7 @@
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { configuredChatToolScope } from '../common/chatToolScope.js';
 import { ChatAIDisabledSettingId, ChatPreferredNameSettingId, preferredNameInput } from '../../../../platform/chat/common/chatSettings.js';
-import type { AskInlineOptions, ChatContextUsage, IChatRequestSubmittedEvent, RewriteChatRequestOptions, StartReviewOptions } from '../common/chatService.js';
+import type { AskInlineOptions, ChatAttachmentKind, ChatContextUsage, IChatRequestSubmittedEvent, IChatThreadActionEvent, RewriteChatRequestOptions, StartReviewOptions } from '../common/chatService.js';
 import { getAcceptedChatRequest, isTaskSlashCommand } from '../common/chatService.js';
 import type { AgentInteractionOffer, AgentInput, CommandInterpretation, ThreadRead, ThreadSnapshotHistory } from '../../../../platform/agentHost/common/agent.js';
 import { localize } from '../../../../nls.js';
@@ -36,6 +36,8 @@ export class ChatService extends Disposable implements IChatService {
 	declare readonly _serviceBrand: undefined;
 	private readonly submitted = this._register(new Emitter<IChatRequestSubmittedEvent>());
 	readonly onDidSubmitRequest = this.submitted.event;
+	private readonly threadAction = this._register(new Emitter<IChatThreadActionEvent>());
+	readonly onDidRunThreadAction = this.threadAction.event;
 	private readonly _onDidChangeInteractionOffer = this._register(new Emitter<ChatInteractionOfferChange>());
 	readonly onDidChangeInteractionOffer = this._onDidChangeInteractionOffer.event;
 	private readonly _onDidChangeSession = this._register(new Emitter<{ readonly sessionId: SessionId; readonly agentTreeChanged: boolean; }>());
@@ -186,7 +188,9 @@ export class ChatService extends Disposable implements IChatService {
 	}
 
 	async renameThread(sessionId: SessionId, threadId: ThreadId, title: string): Promise<void> {
+		const epoch = this.connectionEpoch;
 		await this.threadApi.rename({ sessionId, threadId, title, source: 'manual', commandId: generateUuid() });
+		if (!this.isDisposed && epoch === this.connectionEpoch) this.threadAction.fire({ sessionId, threadId, action: 'renamed' });
 	}
 
 	async readHistoryState(sessionId: SessionId, threadId: ThreadId) {
@@ -319,13 +323,29 @@ export class ChatService extends Disposable implements IChatService {
 		if (options.signal?.aborted || options.source && (options.source.sessionId !== options.sessionId || options.source.threadId !== options.threadId)) throw canceled();
 	}
 
+	private notifySubmitted(
+		{ sessionId, threadId, expectedSequence, text, contexts }: Pick<StartTurnOptions, 'sessionId' | 'threadId' | 'expectedSequence'> & Partial<Pick<StartTurnOptions, 'text' | 'contexts'>>,
+		isNewSession = false, isNewChat = false,
+	): void {
+		const attachmentCounts: Partial<Record<ChatAttachmentKind, number>> = {};
+		for (const context of contexts ?? []) {
+			if (context.kind === 'toolSelection') continue;
+			const kind = context.kind ?? context.localAttachment?.kind ?? (context.chatReference ? 'chat' : 'context');
+			attachmentCounts[kind] = (attachmentCounts[kind] ?? 0) + 1;
+		}
+		this.submitted.fire({
+			sessionId, threadId, requestSequence: expectedSequence, isNewSession, isNewChat: isNewSession || isNewChat,
+			...(text !== undefined && { queryLength: text.length }), ...(contexts?.length && { attachmentCounts }),
+		});
+	}
+
 	async startTurn(options: StartTurnOptions): Promise<void> {
 		this.assertAIEnabled();
 		this.requireSubmissionOwner(options);
 		const epoch = this.connectionEpoch;
 		const input = turnInput(options, this.configuration);
 		await this.turnApi.start({ commandId: options.commandId ?? commandId('turn'), sessionId: options.sessionId, threadId: options.threadId, expectedSequence: options.expectedSequence, commandInterpretation: options.commandInterpretation, toolMode: options.toolMode, approvalMode: options.approvalMode, model: options.model, ...(options.modelRouting && { modelRouting: options.modelRouting }), reasoningEffort: options.reasoningEffort, input }, options.signal);
-		if (!this.isDisposed && epoch === this.connectionEpoch) this.submitted.fire({ sessionId: options.sessionId, threadId: options.threadId, isNewSession: options.isNewSession === true, requestSequence: options.expectedSequence });
+		if (!this.isDisposed && epoch === this.connectionEpoch) this.notifySubmitted(options, options.isNewSession, options.isNewChat);
 	}
 
 	async askInline(options: AskInlineOptions): ReturnType<IChatService['askInline']> {
@@ -338,12 +358,12 @@ export class ChatService extends Disposable implements IChatService {
 		}, options.signal);
 	}
 
-	async startReview({ isNewSession = true, ...options }: StartReviewOptions): Promise<void> {
+	async startReview({ isNewSession = true, isNewChat, ...options }: StartReviewOptions): Promise<void> {
 		this.assertAIEnabled();
 		const epoch = this.connectionEpoch;
 		await this.turnApi.startReview({ ...options, commandId: options.commandId ?? commandId('review') });
 		if (!this.isDisposed && epoch === this.connectionEpoch) {
-			this.submitted.fire({ sessionId: options.sessionId, threadId: options.threadId, isNewSession, requestSequence: options.expectedSequence });
+			this.notifySubmitted(options, isNewSession, isNewChat);
 		}
 	}
 
@@ -354,7 +374,7 @@ export class ChatService extends Disposable implements IChatService {
 		const generation = this.appServerApi.connectionGeneration;
 		await this.turnApi.enqueue({ commandId: options.commandId ?? commandId('queued-turn'), sessionId: options.sessionId, threadId: options.threadId, commandInterpretation: options.commandInterpretation, toolMode: options.toolMode, model: options.model, ...(options.modelRouting && { modelRouting: options.modelRouting }), reasoningEffort: options.reasoningEffort, input: turnInput(options, this.configuration), approvalMode: options.approvalMode }, options.signal);
 		if (this.isDisposed || epoch !== this.connectionEpoch || generation !== this.appServerApi.connectionGeneration) throw canceled();
-		this.submitted.fire({ sessionId: options.sessionId, threadId: options.threadId, isNewSession: false, requestSequence: options.expectedSequence });
+		this.notifySubmitted(options);
 	}
 
 	async readQueue(sessionId: SessionId, threadId: ThreadId): Promise<readonly QueuedMessage[]> {
@@ -432,9 +452,9 @@ export class ChatService extends Disposable implements IChatService {
 	async consultAdvisor(options: ConsultAdvisorOptions): Promise<void> {
 		this.assertAIEnabled();
 		const epoch = this.connectionEpoch;
-		const { isNewSession, ...request } = options;
+		const { isNewSession, isNewChat, ...request } = options;
 		await this.turnApi.consultAdvisor({ commandId: commandId('advisor-ask'), ...request });
-		if (!this.isDisposed && epoch === this.connectionEpoch) this.submitted.fire({ sessionId: options.sessionId, threadId: options.threadId, isNewSession: isNewSession === true, requestSequence: options.expectedSequence });
+		if (!this.isDisposed && epoch === this.connectionEpoch) this.notifySubmitted({ ...options, text: options.question }, isNewSession, isNewChat);
 	}
 
 	readAdvisorDefault(): Promise<AdvisorConfig | null> {
@@ -485,7 +505,7 @@ export class ChatService extends Disposable implements IChatService {
 			expectedSequence: options.expectedSequence,
 			input,
 		}, options.signal);
-		if (!this.isDisposed && epoch === this.connectionEpoch) this.submitted.fire({ sessionId: options.sessionId, threadId: options.threadId, isNewSession: false, requestSequence: options.expectedSequence });
+		if (!this.isDisposed && epoch === this.connectionEpoch) this.notifySubmitted(options);
 	}
 
 	async interruptTurn(options: InterruptTurnOptions): Promise<void> {
@@ -547,7 +567,9 @@ export class ChatService extends Disposable implements IChatService {
 	}
 
 	async commitTurnChange(sessionId: SessionId, threadId: ThreadId, commitId: string): Promise<readonly TurnChangeSetSummary[]> {
-		const result = await this.turnChangesApi.commit({ commandId: commandId('turn-changes-commit'), sessionId, threadId, commitId });
+		const api = this.turnChangesApi;
+		this.threadAction.fire({ sessionId, threadId, action: 'commitInvoked' });
+		const result = await api.commit({ commandId: commandId('turn-changes-commit'), sessionId, threadId, commitId });
 		return result.changeSets;
 	}
 

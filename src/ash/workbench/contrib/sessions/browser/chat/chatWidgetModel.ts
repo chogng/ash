@@ -16,7 +16,7 @@ import { ChatHistoryAnchorError, ChatRequestQueueKind, ChatThreadNotFoundError, 
 import { isCodeWorkflowSlashCommand } from '../../../chat/common/slashCommands.js';
 import { updateAdvisorConfig } from '../../../../services/chat/common/advisor.js';
 import { raceCancellationError, RunOnceScheduler } from '../../../../../base/common/async.js';
-import { commitSessionRequest, prepareSessionRequest, sendNewSessionRequest } from './sessionRequests.js';
+import { commitSessionRequest, getChatRequestOrigin, prepareSessionRequest, sendNewSessionRequest } from './sessionRequests.js';
 import { SessionResourceProtection } from './sessionResourceProtection.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IAgentSessionService } from '../../../../../platform/agentHost/common/agentService.js';
@@ -1270,7 +1270,7 @@ export class ChatWidgetModel extends Disposable {
 			const chat = active.session.getChat(active.threadId);
 			if (!chat) throw canceled();
 			const request = {
-				isNewSession: thread.turns.length === 0 && active.session.mainChat.get()?.threadId === active.threadId,
+				...getChatRequestOrigin(active, thread),
 				expectedSequence: thread.sequence,
 				// Reference offsets belong to the exact composer text, including leading whitespace.
 				text,
@@ -1469,7 +1469,7 @@ export class ChatWidgetModel extends Disposable {
 				throw new Error('Chat Thread is not available');
 			}
 			if (name === 'advisor') {
-				const options = { sessionId: active.session.sessionId, threadId: active.threadId, expectedSequence: thread.sequence, isNewSession: thread.turns.length === 0 && active.session.mainChat.get()?.threadId === active.threadId };
+				const options = { sessionId: active.session.sessionId, threadId: active.threadId, expectedSequence: thread.sequence, ...getChatRequestOrigin(active, thread) };
 				if (activeTurn(thread)) throw new Error(localize('chat.advisor.turnActive', 'Wait for the active Turn to finish before starting a consultation'));
 				if (!advisorDefault || !advisorDefault.enabled) throw new Error(localize('chat.advisor.configure', 'Configure an advisor model in Chat Settings before asking for a second opinion'));
 				await this.chatService.consultAdvisor({ ...options, question: argument });
@@ -1946,7 +1946,7 @@ export class ChatWidgetModel extends Disposable {
 			this.summaryRequest++;
 			this.threadChanges = undefined;
 			this.threadChangesError = undefined;
-			void this.turnChanges?.refresh(this.chatService, true);
+			void this.turnChanges?.refresh(this.chatService, update.durableSequence);
 			this._onDidChange.fire();
 		}
 		if (update.update.event.type === 'turnAccepted') this.historyRedo.reset();
@@ -2028,6 +2028,7 @@ export class ChatWidgetModel extends Disposable {
 			if (this.isDisposed || generation !== this.generation || request !== this.summaryRequest || summary.sequence < this.durableSequence) return;
 			this.threadChanges = summary;
 			this.threadChangesError = undefined;
+			this.turnChanges?.acceptThreadSummary(summary);
 		} catch {
 			if (this.isDisposed || generation !== this.generation || request !== this.summaryRequest) return;
 			this.threadChanges = undefined;

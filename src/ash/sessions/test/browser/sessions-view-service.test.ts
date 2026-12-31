@@ -62,7 +62,7 @@ function createView(sessions: ISessionsManagementService, storage: IStorageServi
 function observePaneMounts(view: SessionsService, mounted: string[]) {
 	return view.attachPart({
 		_serviceBrand: undefined,
-		onDidFocusPane: Event.None,
+		onDidFocusPane: Event.None, onDidToggleMaximizeSession: Event.None,
 		prepareChatSource() { },
 		updatePanes(panes, active) { if (panes.length) mounted.push(active?.chatSource ?? 'code'); },
 		getViewOfPane: () => undefined, getActiveSessionView: () => undefined, getFocusedSessionView: () => undefined,
@@ -1508,6 +1508,9 @@ class FakeSessionService implements ISessionsManagementService {
 	createNewChatInSession(): never { throw new Error('Unexpected chat'); }
 	sendRequest(): never { throw new Error('Unexpected request'); }
 	readonly onDidReplaceSession = Event.None;
+	readonly onWillSendRequest = Event.None;
+	readonly onDidStartSession = Event.None;
+	readonly onDidRunSessionAction = Event.None;
 	readonly onDidDeleteSession = this.deleted.event;
 	private _sessions: readonly ISession[];
 	private _active: IActiveSessionThread | undefined;
@@ -1695,7 +1698,10 @@ test('a pinned pane retains its chat and pane-local closed tabs across ordinary 
 	pane.tabs.close(main);
 	assert.equal(pane.tabs.lastClosedChat, main);
 	assert.equal(pane.tabs.shouldShowChatTabs.get(), false);
-	pane.toggleSticky();
+	const toggles: [string, boolean][] = [];
+	using listener = view.onDidToggleSessionStickiness(({ session, sticky }) => toggles.push([session.sessionId, sticky]));
+	view.toggleSessionStickiness();
+	assert.deepEqual(toggles, [['first', true]]);
 	await view.openThread('second', 'root');
 	assert.equal(view.codePanes.get().length, 2);
 	assert.equal(pane.chat.get()?.threadId, 'other');

@@ -1,3 +1,4 @@
+import { testSessionsGitHubService } from '../../../../../test/browser/testSessionsGitHubService.js';
 import { testSessionLookup } from '../../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { createSession } from '../../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { testSessionPanes } from '../../../../../test/browser/testSessionPanes.js';
@@ -190,7 +191,7 @@ services.registerInstance(IQuickInputService, fixtureOptions.has('leadingIcons')
 services.registerInstance(IDialogService, resources.add(new DialogService()));
 services.registerInstance(ILogService, new NullLoggerService());
 const listProjects = { onDidChange: Event.None, list: async () => [] } as unknown as IProjectService;
-resources.add(new TestSessionsList(container, 'Tasks', windowMode, management, view, { _serviceBrand: undefined, onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { }, initialize: () => { }, attachPullRequest: async () => { }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { } }, groups, storage, listProjects, { _serviceBrand: undefined } as ICommandService, { _serviceBrand: undefined } as IContextMenuService, listCustomViews, listMenus, listNotifications, listModel, new SessionSectionOrderService(storage), { _serviceBrand: undefined, blockedSessions: constObservable([]), ignore: () => undefined }, services.get(IDialogService), services.get(ILogService), resources.add(new ProjectsViewService(listProjects, storage, services)), undefined, undefined, undefined, fixtureOptions.has('leadingIcons') ? services : undefined));
+resources.add(new TestSessionsList(container, 'Tasks', windowMode, management, view, testSessionsGitHubService, groups, storage, listProjects, { _serviceBrand: undefined } as ICommandService, { _serviceBrand: undefined } as IContextMenuService, listCustomViews, listMenus, listNotifications, listModel, new SessionSectionOrderService(storage), { _serviceBrand: undefined, blockedSessions: constObservable([]), ignore: () => undefined }, services.get(IDialogService), services.get(ILogService), resources.add(new ProjectsViewService(listProjects, storage, services)), undefined, undefined, undefined, fixtureOptions.has('leadingIcons') ? services : undefined));
 services.registerInstance(ISessionsListModelService, listModel);
 services.registerInstance(ISecretStorageService, resources.add(new BaseSecretStorageService()));
 const platform = new URL(location.href).searchParams.get('os') ?? 'linux';

@@ -82,6 +82,7 @@ test('New Session from Pull Request prepares the selected commit and opens the s
 			[ISessionsManagementService, {
 				startNewSession: async (...[title, options]: Parameters<ISessionsManagementService['startNewSession']>) => {
 					assert.equal(title, '#7 Review checkout');
+					assert.equal(options?.source, 'pullRequest');
 					assert.equal(options?.providerId, 'local');
 					assert.deepEqual(options?.workspace, { type: 'local', root: repository.fsPath });
 					assert.deepEqual(options?.creation.worktreeStart, {

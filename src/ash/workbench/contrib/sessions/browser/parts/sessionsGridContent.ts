@@ -16,6 +16,7 @@ import { addDisposableListener, Dimension, getWindow, h, type IDimension } from 
 import { observeElementSize } from '../../../../../base/browser/observer.js';
 import { ILifecycleService } from '../../../../services/lifecycle/common/lifecycle.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
+import type { ISession } from '../../../../services/sessions/common/session.js';
 import type { ISessionGridPane } from '../../../../services/sessions/browser/sessionGridPane.js';
 import type { ISessionView } from '../../../../services/sessions/browser/sessionsPartService.js';
 import { ChatVersionPane, ISessionsService } from '../sessionsService.js';
@@ -93,6 +94,8 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 	private readonly infoVisible: IContextKey<boolean>;
 	private readonly focusPaneEmitter = this._register(new Emitter<string>());
 	readonly onDidFocusPane = this.focusPaneEmitter.event;
+	private readonly maximizeSession = this._register(new Emitter<{ session: ISession; maximized: boolean; }>());
+	readonly onDidToggleMaximizeSession = this.maximizeSession.event;
 	private readonly mountedPanes = new Map<string, ISessionGridPane>();
 	private kind: SessionsConversationKind = 'code';
 	private visible = true;
@@ -469,7 +472,10 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 
 	toggleMaximizePane(pane: ISessionGridPane): void {
 		const key = this.keyOfPane(pane);
-		if (key && !this.detachedViews.has(this.entries.get(key)!)) this.grid.toggleMaximized(key);
+		if (!key || this.detachedViews.has(this.entries.get(key)!)) return;
+		const session = pane.session.get();
+		const maximized = this.grid.toggleMaximized(key);
+		if (session && maximized !== undefined) this.maximizeSession.fire({ session, maximized });
 	}
 
 	private focusNeighbor(direction: Direction): void {

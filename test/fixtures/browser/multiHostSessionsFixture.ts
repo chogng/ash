@@ -153,7 +153,7 @@ export function installMultiHostSessionsFixture(): {
 				};
 				const submitted = lifetime.add(new Emitter<IChatRequestSubmittedEvent>());
 				const chat = {
-					onDidSubmitRequest: submitted.event, onDidChangeSession: Event.None, onDidUpdateThread: Event.None, onDidUpdateThreadTranscript: Event.None, onDidUpdateGoal: Event.None, onDidBecomeReady: Event.None, onDidUpdateTurnChanges: Event.None, onDidChangeQueue: Event.None, onDidChangeInteractionOffer: Event.None,
+					onDidSubmitRequest: submitted.event, onDidRunThreadAction: Event.None, onDidChangeSession: Event.None, onDidUpdateThread: Event.None, onDidUpdateThreadTranscript: Event.None, onDidUpdateGoal: Event.None, onDidBecomeReady: Event.None, onDidUpdateTurnChanges: Event.None, onDidChangeQueue: Event.None, onDidChangeInteractionOffer: Event.None,
 					getInteractionOffer: () => approval,
 					resolveInteraction: async (options: Parameters<IChatService['resolveInteraction']>[0]) => {
 						if (!approval || options.turnId !== approval.turnId || options.requestId !== approval.interaction.requestId || options.expectedSequence !== 1 || options.response.type !== 'approval') throw new Error('Invalid approval target');
@@ -193,7 +193,7 @@ export function installMultiHostSessionsFixture(): {
 							discussionReplies.set(options.sessionId, [{ kind: 'coding', execution: 'agent', approvalMode: 'manual', status: 'completed', turnId: 'reply', usage,
 								items: [{ type: 'agentMessage', itemId: 'reply', turnId: 'reply', text: reply }] }]);
 						}
-						submitted.fire({ sessionId: options.sessionId, threadId: options.threadId, isNewSession: false, requestSequence: options.expectedSequence });
+						submitted.fire({ sessionId: options.sessionId, threadId: options.threadId, isNewSession: options.isNewSession === true, isNewChat: !!(options.isNewSession || options.isNewChat), requestSequence: options.expectedSequence });
 						if (addressableAgents && options.sessionId === createdChat?.sessionId) addressedReply = true;
 					},
 					queueTurn: async (options: StartTurnOptions) => { record('queue', options.sessionId, options.threadId); },

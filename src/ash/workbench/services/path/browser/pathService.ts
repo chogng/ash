@@ -103,7 +103,7 @@ export class BrowserPathService implements IPathService {
 		return resource.scheme === Schemas.file && !resource.path.startsWith('/@browser/') ? this.hostOperatingSystem : undefined;
 	}
 
-	private get hostOperatingSystem(): OperatingSystem | undefined {
+	protected get hostOperatingSystem(): OperatingSystem | undefined {
 		return this.appServer.isAvailable ? this.appServer.operatingSystem : operatingSystem;
 	}
 

@@ -1,3 +1,4 @@
+import { IUserDataProfileService } from '../../userDataProfile/common/userDataProfile.js';
 import { ILabelService } from '../../../../platform/label/common/label.js';
 import '../../label/common/labelService.js';
 import { IExtensionService } from '../../extensions/common/extensionService.js';
@@ -26,6 +27,7 @@ import { ConfigurationResolverExpression } from '../common/configurationResolver
 /** Workspace stays the sole owner of folder identity; each resolution reads its current folders. */
 export class ConfigurationResolverService extends Disposable implements IConfigurationResolverService {
 	declare readonly _serviceBrand: undefined;
+	protected readonly allowedVariables?: ReadonlySet<string>;
 	private readonly contributedVariables = new Map<string, () => Promise<string | undefined>>();
 	public get resolvableVariables(): ReadonlySet<string> { return new Set([...executionVariableNames, ...this.contributedVariables.keys()]); }
 	private workspaceGeneration = 0;
@@ -96,9 +98,13 @@ export class ConfigurationResolverService extends Disposable implements IConfigu
 
 	private async resolveNonInteractive(folder: Pick<IWorkspaceFolder, 'uri' | 'name'> | undefined, expression: ConfigurationResolverExpression<unknown>, environment?: Readonly<Record<string, string | undefined>>, skipContributed = false): Promise<true> {
 		const generation = this.workspaceGeneration;
+		const allowed = this.allowedVariables;
 		const attempted = new Set<string>();
 		while (true) {
-			const references = [...expression.unresolved()].filter(reference => !['command', 'input'].includes(reference.name) && !(skipContributed && this.contributedVariables.has(reference.inner)) && !attempted.has(reference.id));
+			const unresolved = [...expression.unresolved()];
+			// A host-only scope may also encounter window variables in a replacement value.
+			if (allowed && unresolved.some(reference => !allowed.has(reference.name))) throw new CancellationError();
+			const references = unresolved.filter(reference => !['command', 'input'].includes(reference.name) && !(skipContributed && this.contributedVariables.has(reference.inner)) && !attempted.has(reference.id));
 			if (references.length === 0) return true;
 			const resolve = await this.createResolver(folder, new Set(references.map(reference => reference.inner)), environment);
 			if (generation !== this.workspaceGeneration) throw new CancellationError();
@@ -328,6 +334,7 @@ class ActiveEditorVariableResolver {
 /** Acquires canonical input definitions and owns each picker until acceptance or cancellation. */
 class ConfiguredInputResolver {
 	constructor(
+		@IInstantiationService private readonly instantiation: IInstantiationService,
 		@IFileService private readonly files: IFileService,
 		@IQuickInputService private readonly quickInput: IQuickInputService,
 		@IConfigurationService private readonly configuration: IConfigurationService,
@@ -335,8 +342,9 @@ class ConfiguredInputResolver {
 
 	public async load(folder: Pick<IWorkspaceFolder, 'uri' | 'name'> | undefined, section: string | undefined, references: ReadonlySet<string>, target?: ConfigurationTarget): Promise<Map<string, ConfiguredInput>> {
 		let definitions: unknown[] | undefined;
+		const fromProfile = section === 'tasks' && target === ConfigurationTarget.USER;
 		const keys = this.configuration.keys().default;
-		if (section && keys.some(key => key === section || key.startsWith(`${section}.`))) {
+		if (!fromProfile && section && keys.some(key => key === section || key.startsWith(`${section}.`))) {
 			const overrides = folder ? { resource: folder.uri } : {};
 			// Ash inspects registered keys, while section reads may assemble child keys.
 			const inputsKey = keys.includes(`${section}.inputs`) ? `${section}.inputs` : keys.includes(section) ? section : undefined;
@@ -345,8 +353,11 @@ class ConfiguredInputResolver {
 			const inputs = inputsKey === `${section}.inputs` && scoped !== undefined ? scoped : selected && typeof selected === 'object' && 'inputs' in selected ? selected.inputs : undefined;
 			if (Array.isArray(inputs)) definitions = inputs;
 		}
-		if (definitions === undefined && folder && (target === undefined || target === ConfigurationTarget.WORKSPACE_FOLDER) && (section === 'tasks' || section === 'launch')) {
-			const resource = URI.joinPath(folder.uri, '.vscode', `${section}.json`);
+		const resource = fromProfile
+			? this.instantiation.get(IUserDataProfileService).currentProfile.tasksResource
+			: folder && (target === undefined || target === ConfigurationTarget.WORKSPACE_FOLDER) && (section === 'tasks' || section === 'launch')
+				? URI.joinPath(folder.uri, '.vscode', `${section}.json`) : undefined;
+		if (definitions === undefined && resource) {
 			try {
 				const document: unknown = parseJsonc((await this.files.readFile(resource)).content, resource.toString());
 				if (document && typeof document === 'object' && 'inputs' in document && Array.isArray(document.inputs)) {

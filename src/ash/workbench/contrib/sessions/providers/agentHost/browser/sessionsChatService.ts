@@ -17,6 +17,8 @@ export class SessionsChatService extends Disposable implements IChatService {
 	private readonly listeners = this._register(new DisposableStore());
 	private readonly onDidSubmitRequestEmitter = this._register(new Emitter<EventValue<IChatService['onDidSubmitRequest']>>());
 	readonly onDidSubmitRequest = this.onDidSubmitRequestEmitter.event;
+	private readonly threadAction = this._register(new Emitter<EventValue<IChatService['onDidRunThreadAction']>>());
+	readonly onDidRunThreadAction = this.threadAction.event;
 	private readonly onDidChangeInteractionOfferEmitter = this._register(new Emitter<EventValue<IChatService['onDidChangeInteractionOffer']>>());
 	readonly onDidChangeInteractionOffer = this.onDidChangeInteractionOfferEmitter.event;
 	private readonly onDidChangeSessionEmitter = this._register(new Emitter<EventValue<IChatService['onDidChangeSession']>>());
@@ -43,6 +45,7 @@ export class SessionsChatService extends Disposable implements IChatService {
 		for (const scope of this.scopes.getScopes()) {
 			const chat = scope.services.chat;
 			this.listeners.add(chat.onDidSubmitRequest(event => this.onDidSubmitRequestEmitter.fire(pair(event, scope))));
+			this.listeners.add(chat.onDidRunThreadAction(event => this.threadAction.fire(pair(event, scope))));
 			this.listeners.add(chat.onDidChangeInteractionOffer(event => this.onDidChangeInteractionOfferEmitter.fire({ ...pair(event, scope), offer: event.offer && this.qualifyOffer(event.offer, scope) })));
 			this.listeners.add(chat.onDidChangeSession(event => this.onDidChangeSessionEmitter.fire({ ...event, sessionId: scope.identity(event.sessionId) })));
 			this.listeners.add(chat.onDidUpdateThread(event => this.onDidUpdateThreadEmitter.fire(pair(event, scope))));

@@ -149,7 +149,7 @@ export class SessionGridLayout extends Disposable {
 		return item && this.grid.value!.getNeighborViews(item, direction)[0]?.entry.id;
 	}
 
-	toggleMaximized(id: string): void {
+	toggleMaximized(id: string): boolean | undefined {
 		const item = this.items.find(candidate => candidate.entry.id === id);
 		const grid = this.grid.value;
 		if (!item || !grid || this.items.length < 2) return;
@@ -162,6 +162,7 @@ export class SessionGridLayout extends Disposable {
 			}
 		});
 		this.scheduleRestore();
+		return grid.isViewMaximized(item);
 	}
 
 	private fitChatPanes(items: readonly SessionGridItem[]): void {

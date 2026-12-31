@@ -7,5 +7,6 @@ export interface IUserDataProfile {
 	readonly name: string;
 	readonly location: URI;
 	readonly settingsResource: URI;
+	readonly tasksResource: URI;
 	readonly keybindingsResource: URI;
 }

@@ -108,6 +108,7 @@ import { getSettingsSections, registerSettingsSection, SettingsTreeModel, type S
 import type { SettingWidgetOptions } from '../../../../workbench/contrib/preferences/browser/settingsWidgets.js';
 import { getSettingsEditorOptions, IPreferencesService, validateSettingsEditorOptions, type IOpenSettingsOptions, type IOpenKeybindingsEditorOptions, type ISetting, type ISelectSetting, type ISettingsGroup } from '../../../../workbench/services/preferences/common/preferences.js';
 import { chatContentWidthHelp, chatContentWidthTitle } from '../../../../workbench/contrib/sessions/browser/chat/chatPresentation.js';
+import { ALLOW_AUTOMATIC_TASKS_SETTING } from '../../../../workbench/contrib/tasks/common/tasks.js';
 import { SESSIONS_GENERAL_SETTINGS_TAG, SessionsConfiguration, parseGitInstructions, sessionsPullRequestInstructions } from '../../../../workbench/services/sessions/common/configuration.js';
 import { WorkbenchConfiguration } from '../../../../workbench/common/configuration.js';
 import { AgentWindowModeContext, getAgentWindowMode } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
@@ -1123,7 +1124,11 @@ export class SessionsPreferences extends Disposable implements IPreferencesServi
 				},
 				...isNative ? [{
 					id: 'worktrees', title: localize('sessions.settings.worktrees', 'Worktrees'), icon: Lxicon.worktree,
-					settings: [defaults.get(SessionsConfiguration.storageCleanupSuggestion)],
+					settings: [
+						...registeredSettings.filter(setting => setting.id === ALLOW_AUTOMATIC_TASKS_SETTING),
+						defaults.get(SessionsConfiguration.runWorktreeCreatedTasks),
+						defaults.get(SessionsConfiguration.storageCleanupSuggestion),
+					],
 				}] : [],
 				{ id: 'hooks', title: localize('sessions.settings.hooks', 'Hooks'), icon: Lxicon.hook, settings: [] },
 				{ id: connectionCategory, title: localize('sessions.settings.connections', 'Connections'), icon: Lxicon.remote, settings: [] },

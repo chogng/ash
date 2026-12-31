@@ -14,7 +14,7 @@ import { chatVersionGroups, chatVersionStorageKey } from './chat/chatVersions.js
 import { SessionsNavigation, type SessionNavigationIntent } from './sessionNavigation.js';
 import { hasNewChatDraftState, hasPendingChatDraft, readNewChatDraftState, writeNewChatDraftState } from '../common/newChatDraftState.js';
 import { isWeb } from '../../../../base/common/platform.js';
-import { getSessionWindowMode, type ISessionComposerState, type ModelRef, type SessionId, type ThreadId } from '../../../services/sessions/common/session.js';
+import { getSessionWindowMode, type ISession, type ISessionComposerState, type ModelRef, type SessionId, type ThreadId } from '../../../services/sessions/common/session.js';
 import type { SessionWorkspaceSelection } from '../../../services/sessions/common/workspaceSelection.js';
 import { ISessionsManagementService } from '../common/sessionsManagement.js';
 import { WELCOME_COMPLETE_KEY } from '../../../services/sessions/common/welcome.js';
@@ -37,6 +37,8 @@ export interface IOpenSessionOptions {
 export interface ISessionsService {
 	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
+	readonly onDidToggleSessionStickiness: Event<{ readonly session: ISession; readonly sticky: boolean; }>;
+	toggleSessionStickiness(): void;
 	readonly codeHost: ISessionHost;
 	readonly codePanes: IObservable<readonly ISessionGridPane[]>;
 	readonly compactPane: ChatVersionPane;
@@ -266,6 +268,19 @@ export class SessionsService extends Disposable implements ISessionsService {
 		}
 		return presentation?.source ?? this.slots.activePane.read(reader);
 	});
+	private readonly stickiness = this._register(new Emitter<{ session: ISession; sticky: boolean; }>());
+	readonly onDidToggleSessionStickiness = this.stickiness.event;
+
+	toggleSessionStickiness(): void {
+		const pane = this.activePane.get();
+		if (!pane) return;
+		const session = pane.session.get();
+		const previous = pane.sticky.get();
+		pane.toggleSticky();
+		const sticky = pane.sticky.get();
+		if (session && previous !== sticky) this.stickiness.fire({ session, sticky });
+	}
+
 	readonly gridHost = new MainWindowSessionHost(this.activePane);
 	readonly panes = derived(reader => {
 		const active = this.activePane.read(reader);

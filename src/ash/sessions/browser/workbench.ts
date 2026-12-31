@@ -75,7 +75,8 @@ import { ILearningService } from '../../platform/learning/common/learningService
 import { IMemoriesService } from '../../platform/memories/common/memoriesService.js';
 import { IConnectorService } from '../../platform/connectors/common/connectorService.js';
 import { AppServerConnectorService } from '../../workbench/services/connectors/browser/appServerConnectorService.js';
-import { SessionsWindowUsageService } from '../services/sessions/browser/sessionsWindowUsageService.js';
+import { ISessionsExtensionBackend, SessionsExtensionBackend } from '../services/sessions/browser/sessionsExtensionBackend.js';
+import { ISessionsWindowUsageService, SessionsWindowUsageService } from '../services/sessions/browser/sessionsWindowUsageService.js';
 import { IFileSearchService } from '../../platform/search/common/fileSearch.js';
 import { BrowserFileSearchService } from '../../platform/search/browser/browserFileSearchService.js';
 import { Schemas } from '../../base/common/network.js';
@@ -257,7 +258,7 @@ import { MenuService } from '../../platform/actions/common/menuService.js';
 import { CommandsRegistry, ICommandService } from '../../platform/commands/common/commands.js';
 import { IContextKeyService, ContextKeyService } from '../../platform/contextkey/browser/contextKeyService.js';
 import { IExtensionHostApi } from '../../platform/extensions/common/extensionHostApi.js';
-import { ITelemetryService } from '../../platform/telemetry/common/telemetry.js';
+import { ITelemetryService, TelemetryLevel } from '../../platform/telemetry/common/telemetry.js';
 import { NullTelemetryService } from '../../platform/telemetry/common/telemetryUtils.js';
 import { IContextMenuService, IContextViewService } from '../../platform/contextview/browser/contextView.js';
 import { BrowserContextViewService } from '../../platform/contextview/browser/contextViewService.js';
@@ -672,7 +673,13 @@ export abstract class Workbench extends Disposable {
 		services.registerInstance(IMessageHistoryService, options.api.messageHistory ?? NullMessageHistoryService);
 		services.registerInstance(IExtensionResourceLoaderService, enabledExtensions.resources);
 		services.registerInstance(IExtensionApi, enabledExtensions);
-		services.registerInstance(IExtensionBackendApi, options.api.extensionBackend);
+		if (services.get(ITelemetryService).telemetryLevel === TelemetryLevel.USAGE) {
+			const backend = this._register(new SessionsExtensionBackend(options.api.extensionBackend));
+			services.registerInstance(ISessionsExtensionBackend, backend);
+			services.registerInstance(IExtensionBackendApi, backend);
+		} else {
+			services.registerInstance(IExtensionBackendApi, options.api.extensionBackend);
+		}
 		services.registerInstance(IDebugAdapterProcessService, options.api.debugAdapter ?? NullDebugAdapterProcessService);
 		services.registerInstance(ITestExecutionService, options.api.testing);
 		services.registerInstance(IRemoteConnectionApi, options.api.remoteConnections ?? UnavailableRemoteConnectionApi);
@@ -698,6 +705,7 @@ export abstract class Workbench extends Disposable {
 		services.get(IWindowContributions).registerSessionActions(services);
 		const view = this._register(services.createInstance(SessionsService, options.nativeHostApi ? 'code' : undefined));
 		const windowUsage = services.createInstance(SessionsWindowUsageService);
+		services.registerInstance(ISessionsWindowUsageService, windowUsage);
 		this.logService.trace('sessions.navigation', 'Sessions window started', { count: windowUsage.windowOpenCount, hadPriorWindowOpen: windowUsage.hadPriorWindowOpen });
 		this._register(view.onDidFinishThreadOpen(result => this.logService.trace('sessions.navigation', 'Thread open finished', result)));
 		const chat = this._register(primaryHostServices.createInstance(ChatService));

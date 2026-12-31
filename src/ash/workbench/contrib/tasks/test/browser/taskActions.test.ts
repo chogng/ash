@@ -1,3 +1,5 @@
+import { UserDataProfileService } from '../../../../services/userDataProfile/browser/userDataProfileService.js';
+import { IUserDataProfileService } from '../../../../services/userDataProfile/common/userDataProfile.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../../services/storage/browser/storageService.js';
 import { browserEnvironment } from '../../../../../editor/test/browser/testEditorDom.js';
@@ -17,6 +19,7 @@ import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
+import { MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
@@ -29,6 +32,30 @@ import { IViewsService } from '../../../../services/views/common/viewsService.js
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { TestWorkspaceService } from '../../../../services/configuration/test/common/testServices.js';
 import { RUN_BUILD_TASK_COMMAND_ID, RUN_TASK_COMMAND_ID, RUN_TEST_TASK_COMMAND_ID } from '../../common/tasks.js';
+
+test('Open User Tasks opens the profile file without a workspace and preserves edits', async () => {
+	using services = new InstantiationService();
+	using files = new FileService();
+	using provider = new InMemoryFileSystemProvider();
+	const profile = new UserDataProfileService();
+	const { tasksResource } = profile.currentProfile;
+	using registration = files.registerProvider(tasksResource.scheme, provider);
+	services.registerInstance(IUserDataProfileService, profile);
+	services.registerInstance(IFileService, files);
+	const opened: URI[] = [];
+	services.registerInstance(IEditorService, { openEditor: async input => { opened.push(input.resource); } } as IEditorService);
+	services.registerSingleton(ICommandService, () => new CommandService(services));
+	const id = 'workbench.action.tasks.openUserTasks';
+	assert.ok(MenusRegistry.getMenuItems(MenuId.GlobalActivity).some(item => 'command' in item && item.command.id === id));
+	const open = () => services.get(ICommandService).executeCommand(id);
+	await open();
+	assert.deepEqual(JSON.parse((await files.readFile(tasksResource)).content), { version: '2.0.0', tasks: [] });
+	const content = '// keep comments\n{"version":"2.0.0","tasks":[]}';
+	await files.writeFile({ resource: tasksResource, content }, { create: false, overwrite: true });
+	await open();
+	assert.deepEqual(opened, [tasksResource, tasksResource]);
+	assert.equal((await files.readFile(tasksResource)).content, content);
+});
 
 interface TaskItem extends IQuickPickItem { readonly task: IWorkspaceTask; }
 
@@ -94,7 +121,7 @@ suite('Tasks command catalog and async service lifetime', () => {
 				const executed: string[] = [];
 				const completed = new DeferredPromise<void>();
 				services.registerInstance(ITaskService, {
-					tasks: catalog, getWorkspaceTasks: async () => catalog, refresh: async () => catalog, onDidChangeTasks: Event.None,
+					tasks: catalog, getConfiguredTasks: async () => catalog.filter(task => task.source === 'vscode'), getWorkspaceTasks: async () => catalog, refresh: async () => catalog, onDidChangeTasks: Event.None,
 					run: async (task: IWorkspaceTask) => { executed.push(task.id); void completed.complete(undefined); },
 				} as unknown as ITaskService);
 				services.registerInstance(IQuickInputService, { createQuickPick: () => { void completed.error(new Error('A unique default must run directly')); return picker; } } as unknown as IQuickInputService);
@@ -131,7 +158,7 @@ suite('Tasks command catalog and async service lifetime', () => {
 				onDidChangeTasks: changes.event, onDidStartTask: Event.None, onDidChangeTaskRun: Event.None,
 				registerTaskProvider: () => Disposable.None,
 				registerTaskProviders: () => ({ dispose() { }, [Symbol.dispose]() { }, replace() { } }),
-				getWorkspaceTasks: async () => catalog, refresh: async () => catalog,
+				getConfiguredTasks: async () => catalog.filter(task => task.source === 'vscode'), getWorkspaceTasks: async () => catalog, refresh: async () => catalog,
 				run: async task => {
 					executed.push(task);
 					if (failure) throw new Error('Unsupported execution setting');

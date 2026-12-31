@@ -1,3 +1,4 @@
+import { IGitHubService } from '../../../../workbench/contrib/sessions/browser/github/githubService.js';
 import { CancellationError } from '../../../../base/common/errors.js';
 import { ContextView, ContextViewFocusRestore } from '../../../../base/browser/ui/contextview/contextview.js';
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
@@ -35,6 +36,7 @@ export class CreatePullRequestContextView extends Disposable {
 		@IQuickInputService private readonly input: IQuickInputService,
 		@ISessionProviderScopeService private readonly scopes: ISessionProviderScopeService,
 		@INotificationService private readonly notifications: INotificationService,
+		@IGitHubService private readonly sessionGitHub: IGitHubService,
 	) {
 		super();
 		// The form outlives its child menus.
@@ -242,6 +244,7 @@ export class CreatePullRequestContextView extends Disposable {
 			create: async options => {
 				await validateContext(options);
 				// Once submitted, completion belongs to the initiating Session even if the form closes.
+				this.sessionGitHub.notifyCreatePullRequestInvoked(sessionId, options.draft);
 				const result = await github.createPullRequest(target, {
 					title: options.title,
 					body: options.description,

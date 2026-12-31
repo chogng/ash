@@ -1,4 +1,7 @@
 import { toDisposable } from '../../../../base/common/lifecycle.js';
+import { IStorageService } from '../../../../platform/storage/common/storage.js';
+import { ITelemetryService, TelemetryLevel } from '../../../../platform/telemetry/common/telemetry.js';
+import { EditorChatUsage } from '../common/editorChatUsage.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
 import { OpenChatInWorkspaceAction, restoreTransferredChatConversation } from '../browser/actions/chatTransfer.js';
 import { registerAction2 } from '../../../../platform/actions/common/actions.js';
@@ -13,7 +16,13 @@ import { registerChatDeveloperActions } from './actions/chatDeveloperActions.js'
 registerChatDeveloperActions();
 registerAction2(OpenAgentsWindowAction);
 registerAction2(OpenAgentsWindowTitleBarAction);
-registerWorkbenchContribution(AgentsWindowInvitationContribution.ID, WorkbenchPhase.BlockStartup, accessor => accessor.get(IInstantiationService).createInstance(AgentsWindowInvitationContribution));
+registerWorkbenchContribution(AgentsWindowInvitationContribution.ID, WorkbenchPhase.BlockStartup, accessor => {
+	const invitation = accessor.get(IInstantiationService).createInstance(AgentsWindowInvitationContribution);
+	if (accessor.get(ITelemetryService).telemetryLevel === TelemetryLevel.USAGE) {
+		invitation.trackEditorUsage(new EditorChatUsage(accessor.get(IStorageService)));
+	}
+	return invitation;
+});
 
 registerAction2(OpenChatInWorkspaceAction);
 registerWorkbenchContribution('workbench.contrib.chatTransfer', WorkbenchPhase.AfterRestored, accessor => {

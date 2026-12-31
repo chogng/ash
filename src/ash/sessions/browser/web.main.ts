@@ -132,6 +132,7 @@ export class SessionsBrowserMain extends Disposable {
 					'sessions.contrib.discussions',
 					'sessions.contrib.codeReview.replies',
 					'workbench.contrib.sessionsMouseNavigation',
+					'workbench.contrib.sessionsTelemetry',
 					'sessions.automationSessionsListing',
 					'chat.edits.editorOverlay',
 					'sessions.contrib.comments',

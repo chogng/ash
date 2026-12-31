@@ -9,7 +9,8 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import { formatMessageForTerminal } from '../../../../platform/terminal/common/terminalStrings.js';
 import { escapeNonWindowsPath } from '../../../../platform/terminal/common/terminalEnvironment.js';
 import { TerminalLocation, GeneralShellType, PosixShellType } from '../../../../platform/terminal/common/terminal.js';
-import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
+import type { TerminalInstanceService } from '../../terminal/browser/terminalInstanceService.js';
+import { ConfigurationTarget, IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IMarkerService } from '../../../../platform/markers/common/markers.js';
 import { IFileSearchService } from '../../../../platform/search/common/fileSearch.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
@@ -64,6 +65,7 @@ export class TerminalTaskSystem extends Disposable {
 
 	constructor(
 		private readonly output: IOutputChannel,
+		private readonly background: TerminalInstanceService | undefined,
 		@ITerminalService private readonly terminals: ITerminalService,
 		@ITerminalEditorService private readonly terminalEditors: ITerminalEditorService,
 		@ITerminalGroupService private readonly groups: ITerminalGroupService,
@@ -79,6 +81,12 @@ export class TerminalTaskSystem extends Disposable {
 		@IConfigurationService private readonly configuration: IConfigurationService,
 	) {
 		super();
+		if (background) {
+			this._register(background.backend.onDidChangeConnectionState(state => {
+				if (state !== 'ready') this.cancelAll();
+			}));
+			return;
+		}
 		this._register(terminals.onDidDisposeInstance(terminal => {
 			this.taskTerminals.delete(terminal.id);
 			const run = this.runs.get(terminal.id);
@@ -177,7 +185,8 @@ export class TerminalTaskSystem extends Disposable {
 		}
 		// Standard Task commands receive variable strings, not internal execution
 		// records. Custom callbacks and absent optional fields never cross Host JSON.
-		const resolution = this.resolver.resolveWithInteraction(folder, [...expression.unresolved()].map(reference => reference.id), 'tasks');
+		const resolution = this.resolver.resolveWithInteraction(folder, [...expression.unresolved()].map(reference => reference.id), 'tasks',
+			undefined, task.source === 'user' ? ConfigurationTarget.USER : undefined);
 		const values = await (signal ? raceCancellationError(resolution, signal) : resolution);
 		assertCurrent();
 		this.assertNotDisposed();
@@ -273,7 +282,7 @@ export class TerminalTaskSystem extends Disposable {
 			: execution?.commandLine;
 		const initialText = task.presentation?.echo !== false && commandText !== undefined
 			? { text: formatMessageForTerminal(localize('tasks.executingCommand', 'Executing task: {0}', commandText)), trailingNewLine: false } : undefined;
-		let waitOnExit: IShellLaunchConfig['waitOnExit'] = !task.presentation?.close;
+		let waitOnExit: IShellLaunchConfig['waitOnExit'] = !this.background && !task.presentation?.close;
 		if (waitOnExit && (task.presentation?.reveal !== 'never' || !task.isBackground || task.presentation?.close === false)) {
 			if (task.presentation?.panel === 'new') waitOnExit = localize('tasks.terminalCloseMessage', 'Press any key to close the terminal.');
 			else if (task.presentation?.showReuseMessage !== false) waitOnExit = localize('tasks.terminalReuseMessage', 'Terminal will be reused by tasks, press any key to close it.');
@@ -295,7 +304,7 @@ export class TerminalTaskSystem extends Disposable {
 		}
 		let terminal: ITerminalInstance;
 		// Reserving an idle instance synchronously keeps overlapping preparations from sharing a process.
-		const panel = task.presentation?.panel ?? 'shared';
+		const panel = this.background ? 'new' : task.presentation?.panel ?? 'shared';
 		const reusable = panel === 'new' ? undefined : [...this.taskTerminals.values()].find(slot =>
 			slot.idle && slot.folderId === folder.id && slot.panel === panel && slot.group === task.presentation?.group
 			&& (slot.terminal.target !== TerminalLocation.Editor || slot.createdInEditor)
@@ -330,6 +339,15 @@ export class TerminalTaskSystem extends Disposable {
 					name: options.title, type: 'Task', env: options.env, cwd: options.cwd, execution: options.execution, initialText: options.initialText, waitOnExit: options.waitOnExit, deferStart: true,
 				});
 				this.terminals.setActiveInstance(terminal);
+			} else if (this.background) {
+				// Keep the native PTY in this folder's scope. It has no window tab,
+				// split group, editor, or checkpoint in another workspace.
+				const factory = this.background;
+				if (factory.backend.connectionState !== 'ready') throw new CancellationError();
+				terminal = await factory.createInstance(options, {
+					getConnectionState: () => factory.backend.connectionState,
+					onClosed: () => { }, onTitleChanged: () => { },
+				});
 			} else {
 				terminal = await this.terminals.createTerminal({ ...options, deferEditorOpen: true });
 			}
@@ -348,7 +366,7 @@ export class TerminalTaskSystem extends Disposable {
 			assertCurrent();
 			this.assertNotDisposed();
 			const group = task.presentation?.group;
-			if (group && terminal.target !== TerminalLocation.Editor) {
+			if (!this.background && group && terminal.target !== TerminalLocation.Editor) {
 				const sibling = [...this.taskTerminals.values()].find(slot => slot.terminal !== terminal && slot.folderId === folder.id && slot.group === group && this.terminals.instances.includes(slot.terminal) && this.groups.getGroupForInstance(slot.terminal));
 				if (sibling) this.groups.joinInstances([sibling.terminal, terminal]);
 			}
@@ -389,23 +407,29 @@ export class TerminalTaskSystem extends Disposable {
 			await this.closeTerminal(terminal);
 		}, executionId);
 		this.runs.set(terminal.id, run);
-		const slot: TaskTerminal = { terminal, createdInEditor: reusable?.createdInEditor ?? terminal.target === TerminalLocation.Editor, folderId: folder.id, taskId: task.id, panel, group: task.presentation?.group, idle: false };
-		this.taskTerminals.set(terminal.id, slot);
-		void run.completion.then(async () => {
-			if (this.isDisposed) return;
-			if (task.presentation?.revealProblems === 'onProblem' && !run.hasBackgroundMatcher && run.hasProblems) {
-				revealing = this.revealProblems(false);
-			} else if (!revealing && task.presentation?.reveal === 'silent' && (run.status === 'failed' || run.hasErrors)) {
-				revealing = this.revealTerminal(terminal, task.presentation?.focus === true);
-			}
-			if (revealing) await revealing;
-			if (task.presentation?.close) await this.closeTerminal(terminal);
-			// Release and the run's final reveal must finish before another task can reserve this screen.
-			if (this.taskTerminals.get(terminal.id) === slot) {
-				if (run.status === 'canceled') this.taskTerminals.delete(terminal.id);
-				else slot.idle = true;
-			}
-		}, () => { if (this.taskTerminals.get(terminal.id) === slot) this.taskTerminals.delete(terminal.id); });
+		if (this.background) {
+			// Fast commands may settle after the session scope has already retired.
+			const release = () => this.closeTerminal(terminal);
+			void run.completion.then(release, release);
+		} else {
+			const slot: TaskTerminal = { terminal, createdInEditor: reusable?.createdInEditor ?? terminal.target === TerminalLocation.Editor, folderId: folder.id, taskId: task.id, panel, group: task.presentation?.group, idle: false };
+			this.taskTerminals.set(terminal.id, slot);
+			void run.completion.then(async () => {
+				if (this.isDisposed) return;
+				if (task.presentation?.revealProblems === 'onProblem' && !run.hasBackgroundMatcher && run.hasProblems) {
+					revealing = this.revealProblems(false);
+				} else if (!revealing && task.presentation?.reveal === 'silent' && (run.status === 'failed' || run.hasErrors)) {
+					revealing = this.revealTerminal(terminal, task.presentation?.focus === true);
+				}
+				if (revealing) await revealing;
+				if (task.presentation?.close) await this.closeTerminal(terminal);
+				// Release and the run's final reveal must finish before another task can reserve this screen.
+				if (this.taskTerminals.get(terminal.id) === slot) {
+					if (run.status === 'canceled') this.taskTerminals.delete(terminal.id);
+					else slot.idle = true;
+				}
+			}, () => { if (this.taskTerminals.get(terminal.id) === slot) this.taskTerminals.delete(terminal.id); });
+		}
 		this.variableSnapshots.set(run, [...expression.resolved()]);
 		onStarted?.(run);
 		this.startEmitter.fire(run);
@@ -430,7 +454,7 @@ export class TerminalTaskSystem extends Disposable {
 		} catch (error) {
 			run.fail(isCancellationError(error));
 			this.log('error', localize('tasks.terminalSendFailed', "Could not send task '{0}': {1}", task.label, errorMessage(error)));
-			try { await this.terminals.closeTerminal(terminal); run.completeExecution(undefined); await run.completion; }
+			try { await this.releaseTerminal(terminal); run.completeExecution(undefined); await run.completion; }
 			catch (closeError) { run.rejectCompletion(closeError); this.log('error', localize('tasks.terminalCloseFailed', 'Could not close the task terminal: {0}', errorMessage(closeError))); }
 			throw error;
 		}
@@ -439,7 +463,7 @@ export class TerminalTaskSystem extends Disposable {
 	}
 
 	private async revealTerminal(terminal: ITerminalInstance, focus: boolean): Promise<void> {
-		if (this.isDisposed || !this.terminals.instances.includes(terminal)) return;
+		if (this.background || this.isDisposed || !this.terminals.instances.includes(terminal)) return;
 		this.terminals.setActiveInstance(terminal);
 		try {
 			if (terminal.target === TerminalLocation.Editor) {
@@ -452,7 +476,7 @@ export class TerminalTaskSystem extends Disposable {
 	}
 
 	private async revealProblems(focus: boolean): Promise<void> {
-		if (this.isDisposed) return;
+		if (this.background || this.isDisposed) return;
 		try { await this.views.openViewContainer(WorkbenchViewContainerId.Problems, focus); }
 		catch (error) { this.log('error', errorMessage(error)); }
 	}
@@ -464,13 +488,17 @@ export class TerminalTaskSystem extends Disposable {
 		}
 		this.log('warning', `Terminating task '${run.task.label}'.`);
 		owned.cancel();
-		try { await this.terminals.closeTerminal(owned.terminal); owned.completeExecution(undefined); await owned.completion; }
+		try { await this.releaseTerminal(owned.terminal); owned.completeExecution(undefined); await owned.completion; }
 		catch (error) { owned.rejectCompletion(error); throw error; }
+	}
+
+	private releaseTerminal(terminal: ITerminalInstance): Promise<void> {
+		return this.background ? terminal.close() : this.terminals.closeTerminal(terminal);
 	}
 
 	private async closeTerminal(terminal: ITerminalInstance): Promise<void> {
 		try {
-			await this.terminals.closeTerminal(terminal);
+			await this.releaseTerminal(terminal);
 		} catch (error) {
 			this.log('error', localize('tasks.terminalCloseFailed', 'Could not close the task terminal: {0}', errorMessage(error)));
 		}

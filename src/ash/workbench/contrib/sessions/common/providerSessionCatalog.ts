@@ -37,6 +37,10 @@ export class ProviderSessionCatalog extends Disposable {
 	private readonly errors = this._register(new Emitter<unknown>());
 	readonly onDidError = this.errors.event;
 	private loading = true;
+	private readonly reloaded = this._register(new Emitter<void>());
+	readonly onDidReload = this.reloaded.event;
+	private loaded = false;
+	get hasLoaded(): boolean { return this.loaded; }
 
 	private readonly windowModes = new Map<SessionId, 'chat' | 'code'>();
 
@@ -62,11 +66,21 @@ export class ProviderSessionCatalog extends Disposable {
 		}
 	}
 
+	projectCreated(session: ISession, isWorktree: boolean): ISession {
+		if (!isWorktree) return this.project(session);
+		const projected = this.project(copySession(session, { isWorktree: true }));
+		// A catalog notification may already have published a newer, hydrated model.
+		const published = this.getSession(projected.sessionId);
+		if (published && !published.isWorktree) this.commit(copySession(published, { isWorktree: true }));
+		return projected;
+	}
+
 	project(session: ISession): ISession {
 		const { provider, storage, defaultProviderId } = this.context;
 		const projected = projectSession(copySession(session, {
-			windowMode: this.windowMode(sessionIdentity(provider.id, session.sessionId, defaultProviderId)) ?? session.windowMode,
+			windowMode: this.windowMode(this.toSessionId(session.sessionId)) ?? session.windowMode,
 			capabilities: {
+				runsWorktreeCreatedTasks: session.capabilities.get().runsWorktreeCreatedTasks,
 				supportsMultipleChats: !!provider.createNewChat, supportsIndependentChatReadState: true,
 				supportsRename: true, supportsDelete: true, supportsFork: !!provider.forkChat,
 				supportsMoveChat: !!provider.moveChat, supportsChangeDirectory: !!provider.changeDirectory,
@@ -82,6 +96,11 @@ export class ProviderSessionCatalog extends Disposable {
 				return own?.authorityId === 'local' && !own.runtime ? copyChat(chat, { privateWorkspace: own, workspace: null }) : chat;
 			}),
 		});
+	}
+
+	/** Qualify a provider's durable ID using this window's default host. */
+	toSessionId(backendSessionId: SessionId): SessionId {
+		return sessionIdentity(this.context.provider.id, backendSessionId, this.context.defaultProviderId);
 	}
 
 	async readCatalog(sessionId: SessionId, previous?: ISession): Promise<ISession | undefined> {
@@ -169,7 +188,7 @@ export class ProviderSessionCatalog extends Disposable {
 			}
 		});
 		const listener = context.provider.onDidChangeSession(({ sessionId, detailChanged }) => {
-			void this.invalidate(sessionIdentity(context.provider.id, sessionId, context.defaultProviderId), detailChanged, this.loading);
+			void this.invalidate(this.toSessionId(sessionId), detailChanged, this.loading);
 		});
 		return toDisposable(() => {
 			listener.dispose();
@@ -188,6 +207,7 @@ export class ProviderSessionCatalog extends Disposable {
 
 	private reset(): void {
 		this.catalogGeneration++;
+		this.loaded = false;
 		this.removedFromGeneration.clear();
 		this.idleHydrations.clearAndDisposeAll();
 		this.hydrating.clear();
@@ -369,7 +389,9 @@ export class ProviderSessionCatalog extends Disposable {
 			}
 			this.sessionEntries = next;
 		});
+		this.loaded = true;
 		this.changes.fire({ added, changed, removed });
+		this.reloaded.fire();
 	}
 
 	hasMore(archived: boolean): boolean { return this.pages[archived ? 'archived' : 'active'] !== undefined; }
@@ -387,6 +409,14 @@ export class ProviderSessionCatalog extends Disposable {
 		}
 		this.pages[key] = page.nextCursor;
 		this.append(page.sessions.map(session => this.project(session)));
+	}
+
+	/** Read a batch without changing paging, navigation or the set of listed sessions. */
+	async readCatalogByIds(ids: readonly SessionId[]): Promise<readonly ISession[]> {
+		const generation = this.catalogGeneration;
+		const sessions = await this.lookup(ids);
+		if (this.isDisposed || generation !== this.catalogGeneration) throw canceled();
+		return sessions;
 	}
 
 	private async lookup(ids: readonly SessionId[]): Promise<ISession[]> {
@@ -544,6 +574,8 @@ function sameManagement(left: SessionManagementInfo | undefined, right: SessionM
 
 function sameSession(left: ISession | undefined, right: ISession | undefined): boolean {
 	if (!left || !right) return left === right;
+	if (right.isWorktree !== undefined && left.isWorktree !== right.isWorktree) return false;
+	if (left.capabilities.get().runsWorktreeCreatedTasks !== right.capabilities.get().runsWorktreeCreatedTasks) return false;
 	if (left.windowMode !== right.windowMode || artifactSource(left) !== artifactSource(right) || !structuralEquals(left.fileFolders.get(), right.fileFolders.get()) || !structuralEquals(left.privateWorkspace.get(), right.privateWorkspace.get()) || left.title.get() !== right.title.get() || left.isArchived.get() !== right.isArchived.get() || left.agentTree.get() !== right.agentTree.get() || left.chats.get().length !== right.chats.get().length) return false;
 	if (left.nextApprovalMode.get() !== right.nextApprovalMode.get() || !sameManagement(left.management.get(), right.management.get()) || !sameModel(left.model.get(), right.model.get()) || !structuralEquals(left.workspace.get(), right.workspace.get())) return false;
 	return left.chats.get().every((chat, index) => {

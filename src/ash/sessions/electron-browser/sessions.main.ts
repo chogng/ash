@@ -434,6 +434,7 @@ export async function main(
 					'sessions.contrib.titleBarShare',
 					'sessions.contrib.discussions',
 					'workbench.contrib.sessionsMouseNavigation',
+					'workbench.contrib.sessionsTelemetry',
 					'sessions.automationSessionsListing',
 					...windowContributionIds,
 					'workbench.contrib.screenshotTool',

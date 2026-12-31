@@ -213,9 +213,9 @@ test('Terminal profile menu launches the selected shell profile', async () => {
 	assert.ok(splitNewTerminal);
 	assert.ok(profile);
 	assert.equal(profile.disabled, false);
-	assert.equal(profile.querySelector('.ash-button-label')?.textContent, 'Select Terminal Profile');
+	assert.equal(profile.querySelector('.ash-button-label'), null, 'The split button uses an indicator-only dropdown');
 	assert.equal(profile.getAttribute('aria-label'), 'Select Terminal Profile');
-	assert.ok(profile.querySelector('.ash-icon'));
+	assert.ok(profile.querySelector('.ash-dropdown-menu-indicator > .ash-icon'));
 	assert.equal(toolbar.querySelectorAll("[data-action-id='workbench.action.terminal.new']").length, 1);
 	assert.equal(toolbar.querySelector("[data-action-id='workbench.action.terminal.newWithProfile']"), null);
 	const newTerminal = [...toolbar.querySelectorAll('button')].find((button) => button.textContent === 'New Terminal');

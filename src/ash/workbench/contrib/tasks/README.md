@@ -86,8 +86,13 @@ task definition or an npm, .NET, TypeScript or shell template and open in a pinn
 Task and template pickers support keyboard selection and Escape; cancellation creates
 no file and starts no process. The template picker remains alive until user input settles.
 
-Discovery currently reads `.vscode/tasks.json` version `2.0.0`, including tasks
-whose execution settings are not supported, `package.json` scripts with lockfile-based npm/pnpm/yarn selection, and
+Discovery reads `.vscode/tasks.json` and the UI profile's `tasks.json` beside
+`settings.json`. Open User Tasks in the Command Palette or Manage menu opens or
+creates the profile file. Profile tasks appear once per workspace and run in its
+first folder. Folder and profile tasks can share a label. Dependencies prefer
+the declaring file when both files define the same label. Both files use version
+`2.0.0`. Discovery includes tasks with unsupported execution settings,
+`package.json` scripts with lockfile-based npm/pnpm/yarn selection, and
 the conventional Cargo check/build/test/run commands when `Cargo.toml` exists.
 Each configured task retains its frozen original definition and global defaults,
 including unknown extension metadata. Supported shell tasks run through the
@@ -144,7 +149,7 @@ Removing a terminal or replacing the workspace retires its group eligibility.
 Known unsupported execution settings are listed on the task and rejected before
 creating a terminal: unavailable execution-host platform facts, unsupported run policies,
 and unsupported host variables. `${env:NAME}`, `${workspaceFolder}` and `${workspaceFolderBasename}`
-and `${command:...}` / `${input:...}` in the command and environment keys and values are resolved by the shared configuration resolver before creating a terminal. `${config:...}` reads current scalar values from ConfigurationService; `${userHome}` requires execution-host home facts. `${cwd}` uses the selected folder, and `${pathSeparator}` / `${/}` use its filesystem rules. File paths and drive letters follow PathService’s execution-host facts, independently of the renderer’s operating system. Each command or input variable is evaluated once per invocation; a new run evaluates it again. Configured inputs are read through FileService from the selected folder’s `.vscode/tasks.json` at dispatch. `promptString` and `pickString` reuse Quick Input with defaults, labels, password masking and keyboard cancellation; command inputs pass their declared `args` to CommandService. Nested references in input results resolve from the same invocation cache. Invalid or duplicate referenced definitions fail before interaction; a workspace switch or resolver disposal closes its own prompt and cancels dispatch. Cancellation creates no terminal or run. Task command handlers receive the ordered array of requested variable strings after noninteractive substitution, matching standard Tasks resolution. Callback authority and absent internal execution fields do not cross the Host JSON boundary. The returned Map populates the existing execution expression and rerun snapshot; retained task metadata never invokes command variables.
+and `${command:...}` / `${input:...}` in the command and environment keys and values are resolved by the shared configuration resolver before creating a terminal. `${config:...}` reads current scalar values from ConfigurationService; `${userHome}` requires execution-host home facts. `${cwd}` uses the selected folder, and `${pathSeparator}` / `${/}` use its filesystem rules. File paths and drive letters follow PathService’s execution-host facts, independently of the renderer’s operating system. Each command or input variable is evaluated once per invocation; a new run evaluates it again. Configured inputs are read through FileService from the task's own configuration file at dispatch. `promptString` and `pickString` reuse Quick Input with defaults, labels, password masking and keyboard cancellation; command inputs pass their declared `args` to CommandService. Nested references in input results resolve from the same invocation cache. Invalid or duplicate referenced definitions fail before interaction; a workspace switch or resolver disposal closes its own prompt and cancels dispatch. Cancellation creates no terminal or run. Task command handlers receive the ordered array of requested variable strings after noninteractive substitution, matching standard Tasks resolution. Callback authority and absent internal execution fields do not cross the Host JSON boundary. The returned Map populates the existing execution expression and rerun snapshot; retained task metadata never invokes command variables.
 The shared resolver also implements `resolveWithEnvironment`, `resolveWithInteraction` and
 `contributeVariable`. An explicit environment belongs to one resolution and does not acquire
 ambient host values; Windows names use the execution host's case rules. Interaction maps
@@ -304,7 +309,7 @@ These remaining areas must be implemented and validated through the same owner b
 ## Automatic tasks
 
 `browser/runAutomaticTasks.ts` is a window contribution created after restoration.
-`runOptions.runOn: "folderOpen"` selects automatic tasks. The application-scoped
+`runOptions.runOn: "folderOpen"` selects tasks on folder entry. The application-scoped
 `task.allowAutomaticTasks` preference defaults to `"off"`; Manage Automatic Tasks
 changes it through the canonical user settings owner. Workspace files cannot enable it.
 No separate policy file or stored trust list is created. Existing Rust directory grants
@@ -314,6 +319,21 @@ tasks once. Catalog refreshes and trust events do not repeat completed launches;
 workspace entry or window reload may run them again. Disabling the policy or retiring
 the window cancels pending preparation, while already published runs retain normal
 Task cancellation and process lifetimes. Missing trust fails closed. Local workspace trust reads the effective grant by active directory ID through `env/dir/read`; Browser never uses directory-grant management or receives `directoryGrantsHost` authority. Remote trust retains its existing canonical resolver path.
+
+The desktop Agents window dispatches folder and user tasks with `inAgents: true`
+and `runOptions.runOn: "worktreeCreated"` once for a newly published session.
+The same trust and automatic-task policy applies. Agent hosts additionally honor
+`chat.agentHost.runWorktreeCreatedTasks` (enabled by default) and verify the Git
+checkout of the root thread. A background session binds trust, variable resolution
+and native terminals to that checkout on its own connection. Its setup tasks run
+without changing the visible workspace or opening a terminal editor. Background
+setup skips tasks that require window commands, inputs, extensions or editor data.
+Folder and host variables resolve against the session's own directory and environment.
+The session scope reads configured tasks without activating the visible workspace's
+extension providers and releases its resources when all setup runs and dependencies finish.
+Restored sessions and runtimes that perform setup themselves are skipped. Archiving or
+removing the session cancels preparation and stops its setup runs. Manual runs
+remain independent of these settings.
 
 Structured shell quoting is accepted only for recognized POSIX, Fish, PowerShell and
 Command Prompt shells. An unknown shell (including Nushell or the WSL launcher)

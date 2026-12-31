@@ -13,6 +13,7 @@ import type { INativeHostApi } from '../../../../../platform/native/common/nativ
 import { IChatService } from '../../../../services/chat/common/chatService.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
 import { IHostService } from '../../../../services/host/browser/host.js';
+import type { EditorChatUsage } from '../../common/editorChatUsage.js';
 import { continueChatInAgentsWindow } from '../../browser/actions/chatContinueInAction.js';
 
 /** Desktop-only invitation; the native host arbitrates claims across both product windows. */
@@ -98,6 +99,23 @@ export class AgentsWindowInvitationContribution extends Disposable {
 		}));
 		// The first accepted request supplies a candidate. Its refresh reads the native
 		// state after publishing activity, so startup needs only the event listeners.
+	}
+
+	/** Only the desktop editor registers this listener. Its ChatService uses the local host. */
+	trackEditorUsage(usage: EditorChatUsage): void {
+		this._register(this.chat.onDidSubmitRequest(event => {
+			const timestamp = Date.now();
+			const resource = buildOpenSessionLinkUri(event.sessionId, event.threadId, 'local').toString();
+			const isOther = (session: Omit<IAgentHostEditorSession, 'windowId'>) =>
+				session.inProgress && !session.needsInput && URI.revive(session.resource).toString() !== resource;
+			const sameWindow = [...this.activity.values()].some(isOther);
+			const record = (state: IAgentHostEditorState | undefined) => {
+				if (!this.isDisposed) usage.recordSubmission('local', event.isNewSession, sameWindow, !!state?.sessions.some(isOther), timestamp);
+			};
+			// On first use, a different editor may already be running a session.
+			if (this.state || sameWindow) record(this.state);
+			else void this.host.getAgentHostEditorState().then(record, () => record(undefined));
+		}));
 	}
 
 	private get enabled(): boolean { return !this.configuration.getValue<boolean>(ChatAIDisabledSettingId) && this.windowHost.hasFocus; }

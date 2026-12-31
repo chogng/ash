@@ -16,6 +16,7 @@ import { ISessionsService } from './sessionsService.js';
 export interface ISessionGitActionsService {
 	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
+	readonly onDidInvokeSyncChanges: Event<string>;
 	readonly repositoryRoot: URI | undefined;
 	readonly canSync: boolean;
 	readonly canPublish: boolean;
@@ -31,6 +32,8 @@ export const ISessionGitActionsService = createServiceIdentifier<ISessionGitActi
 /** Owns repository selection and Git operations shared by the rail and Changes. */
 export class SessionGitActionsService extends Disposable implements ISessionGitActionsService {
 	declare readonly _serviceBrand: undefined;
+	private readonly syncInvoked = this._register(new Emitter<string>());
+	readonly onDidInvokeSyncChanges = this.syncInvoked.event;
 	private readonly changed = this._register(new Emitter<void>());
 	readonly onDidChange = Event.any(this.changed.event, CommandsRegistry.onDidChangeCommands);
 	private readonly picker = this._register(new DisposableStore());
@@ -106,7 +109,8 @@ export class SessionGitActionsService extends Disposable implements ISessionGitA
 
 	public async run(command: 'sync' | 'git.publish' | 'git.openChangesSource', signal?: AbortSignal): Promise<void> {
 		const root = this.repositoryRoot;
-		if (!root || this.running || signal?.aborted || (command === 'sync' ? !this.canSync : command === 'git.publish' ? !this.canPublish : !this.canReviewWorkingTree)) { return; }
+		const target = this.target;
+		if (!target || !root || this.running || signal?.aborted || (command === 'sync' ? !this.canSync : command === 'git.publish' ? !this.canPublish : !this.canReviewWorkingTree)) { return; }
 		const generation = this.generation;
 		const current = (): boolean => !this.isDisposed && generation === this.generation && !signal?.aborted;
 		const cancellation = signal && addDisposableListener(signal, 'abort', () => this.picker.clear(), { once: true });
@@ -131,6 +135,7 @@ export class SessionGitActionsService extends Disposable implements ISessionGitA
 			};
 			if (!await verify()) { return; }
 			if (command === 'sync') {
+				this.syncInvoked.fire(target.sessionId);
 				await this.commands.executeCommand('git.pull', repository.id);
 				if (!await verify()) { return; }
 				await this.commands.executeCommand('git.push', repository.id);

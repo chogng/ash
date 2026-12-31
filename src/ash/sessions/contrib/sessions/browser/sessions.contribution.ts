@@ -1,3 +1,5 @@
+import { Disposable } from '../../../../base/common/lifecycle.js';
+import { ITelemetryService, TelemetryLevel } from '../../../../platform/telemetry/common/telemetry.js';
 import { SESSIONS_DRAFTS_ENABLED_SETTING } from '../../../../workbench/contrib/sessions/common/sessionConfig.js';
 import { BlockedSessionsIndicatorModel } from './blockedSessionsIndicatorModel.js';
 import { ISessionGitActionsService, SessionGitActionsService } from '../../../../workbench/contrib/sessions/browser/sessionGitActionsService.js';
@@ -5,6 +7,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
 import { AutomationsCustomViewContribution } from './views/automationsView.js';
+import { SessionsTelemetryContribution } from './sessionsTelemetry.contribution.js';
 import { SessionsTitleBarContribution } from './sessionsTitleBarWidget.js';
 import { IBlockedSessionsIndicatorService } from '../../../../workbench/contrib/sessions/browser/blockedSessions.js';
 import '../../../../workbench/contrib/sessions/browser/sessionsActions.contribution.js';
@@ -81,6 +84,11 @@ registerWorkbenchContribution(AutomationsCustomViewContribution.ID, WorkbenchPha
 
 registerWorkbenchContribution(SessionsTitleBarContribution.ID, WorkbenchPhase.BlockRestore,
 	accessor => accessor.get(IInstantiationService).createInstance(SessionsTitleBarContribution));
+
+registerWorkbenchContribution(SessionsTelemetryContribution.ID, WorkbenchPhase.AfterRestored,
+	accessor => accessor.get(ITelemetryService).telemetryLevel === TelemetryLevel.USAGE
+		? accessor.get(IInstantiationService).createInstance(SessionsTelemetryContribution)
+		: Disposable.None);
 
 registerWorkbenchContribution(SessionsMouseNavigationContribution.ID, WorkbenchPhase.AfterRestored,
 	accessor => accessor.get(IInstantiationService).createInstance(SessionsMouseNavigationContribution));

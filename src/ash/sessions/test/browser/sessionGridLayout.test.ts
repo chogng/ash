@@ -518,9 +518,10 @@ test('Session grid panes meet edge to edge before and after maximizing', () => {
 		assert.equal(first.bounds!.left, 0);
 		assert.equal(second.bounds!.left, first.bounds!.width);
 		assert.equal(second.bounds!.left + second.bounds!.width, 1000);
-		layout.toggleMaximized('first');
+		assert.equal(layout.toggleMaximized('missing'), undefined);
+		assert.equal(layout.toggleMaximized('first'), true);
 		assert.equal(first.bounds!.width, 1000);
-		layout.toggleMaximized('first');
+		assert.equal(layout.toggleMaximized('first'), false);
 		assert.equal(second.bounds!.left, first.bounds!.width);
 		assert.equal(layout.element.querySelector('.ash-sash-inset'), null);
 	} finally {

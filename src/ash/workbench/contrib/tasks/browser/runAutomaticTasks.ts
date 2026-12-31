@@ -10,13 +10,12 @@ import { INotificationService } from '../../../../platform/notification/common/n
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { Action2 } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { ALLOW_AUTOMATIC_TASKS_SETTING } from '../common/tasks.js';
 import { ITaskService } from '../common/taskService.js';
 import type { IWorkbenchContribution } from '../../../common/contributions.js';
 
-const allowAutomaticTasks = 'task.allowAutomaticTasks';
-
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration({
-	key: allowAutomaticTasks, defaultValue: 'off', scope: ConfigurationScope.APPLICATION,
+	key: ALLOW_AUTOMATIC_TASKS_SETTING, defaultValue: 'off', scope: ConfigurationScope.APPLICATION,
 	schema: { type: 'string', enum: ['on', 'off'] },
 	parse(value: unknown): 'on' | 'off' {
 		if (value !== 'on' && value !== 'off') throw new TypeError(localize('tasks.invalidAutomaticPolicy', 'Automatic tasks must be on or off.'));
@@ -25,7 +24,7 @@ Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfigurat
 	setting: {
 		valueType: 'select',
 		get title() { return localize('tasks.automaticTitle', 'Automatic tasks'); },
-		get description() { return localize('tasks.automaticDescription', 'Run folder-open tasks in trusted workspaces. Disabled by default.'); },
+		get description() { return localize('tasks.automaticDescription', 'Allow tasks to run automatically in trusted workspaces. Disabled by default.'); },
 		get options() { return [{ value: 'on', label: localize('tasks.automaticOn', 'Always') }, { value: 'off', label: localize('tasks.automaticOff', 'Never') }]; },
 	},
 });
@@ -52,7 +51,7 @@ export class RunAutomaticTasks extends Disposable implements IWorkbenchContribut
 			// that point a policy refresh must not abort or repeat this execution.
 			if (this.preparing?.taskId === run.task.id) this.preparing = undefined;
 		}));
-		this._register(configuration.onDidChangeConfiguration(event => { if (event.affectsConfiguration(allowAutomaticTasks)) this.schedule(true); }));
+		this._register(configuration.onDidChangeConfiguration(event => { if (event.affectsConfiguration(ALLOW_AUTOMATIC_TASKS_SETTING)) this.schedule(true); }));
 		this._register(trust.onDidChangeTrust(() => this.schedule(true)));
 		this._register(trust.onDidChangeTrustedFolders(() => this.schedule(true)));
 		this._register(workspace.onDidChangeWorkspace(() => {
@@ -75,7 +74,7 @@ export class RunAutomaticTasks extends Disposable implements IWorkbenchContribut
 	}
 
 	private async run(generation: number, refresh: boolean): Promise<void> {
-		const current = (): boolean => !this.isDisposed && generation === this.generation && this.configuration.getValue(allowAutomaticTasks) === 'on';
+		const current = (): boolean => !this.isDisposed && generation === this.generation && this.configuration.getValue(ALLOW_AUTOMATIC_TASKS_SETTING) === 'on';
 		if (!current()) return;
 		await this.trust.workspaceTrustInitialized;
 		await this.trust.resolveWorkspaceTrust();
@@ -120,7 +119,7 @@ export class ManageAutomaticTaskRunning extends Action2 {
 		const selected = await new Promise<'on' | 'off' | undefined>(resolve => {
 			const resources = new DisposableStore();
 			const picker = resources.add(quickInput.createQuickPick<{ label: string; value: 'on' | 'off'; }>());
-			picker.placeholder = localize('tasks.automaticPlaceholder', 'Choose whether trusted workspaces may run folder-open tasks');
+			picker.placeholder = localize('tasks.automaticPlaceholder', 'Choose whether tasks can run automatically in trusted workspaces');
 			picker.items = [
 				{ label: localize('tasks.allowAutomatic', 'Allow Automatic Tasks'), value: 'on' },
 				{ label: localize('tasks.disallowAutomatic', 'Disallow Automatic Tasks'), value: 'off' },
@@ -133,7 +132,7 @@ export class ManageAutomaticTaskRunning extends Action2 {
 			picker.show();
 		});
 		if (selected) {
-			await configuration.updateValue(allowAutomaticTasks, selected, ConfigurationTarget.USER);
+			await configuration.updateValue(ALLOW_AUTOMATIC_TASKS_SETTING, selected, ConfigurationTarget.USER);
 			notifications.info(selected === 'on' ? localize('tasks.automaticEnabled', 'Automatic tasks enabled.') : localize('tasks.automaticDisabled', 'Automatic tasks disabled.'));
 		}
 	}

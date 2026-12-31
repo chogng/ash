@@ -120,6 +120,8 @@ export interface ISessionsProvider extends IDisposable {
 }
 
 export type SessionRequestOptions = Omit<import('../../../services/chat/common/chatService.js').StartTurnOptions, 'sessionId' | 'threadId'> & {
+	/** Session-scoped intent, consumed before dispatch to the provider. */
+	readonly requestAction?: 'createPullRequest' | 'createDraftPullRequest' | 'fixCIChecks';
 	readonly delivery?: 'queue' | { readonly turnId: string; };
 };
 

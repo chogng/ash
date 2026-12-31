@@ -185,6 +185,9 @@ suite('ConfigurationResolverService', () => {
 
 	for (const os of [OperatingSystem.Linux, OperatingSystem.Windows]) {
 		test(`resolves installed extension locations on the execution host and retires catalog entries (${os})`, async () => {
+			// A locale change refreshes the extension catalog independently of variable resolution.
+			using localization = toDisposable(resetNlsResolver);
+			initializeTestLocalization('zh-CN');
 			using owner = new DisposableStore();
 			using workspace = new TestWorkspaceService({ id: 'test' });
 			const base = createDisconnectedRendererApi();
@@ -205,8 +208,6 @@ suite('ConfigurationResolverService', () => {
 			assert.equal((await extensions.getExtension('Acme.Fixture'))?.extensionLocation?.toString(), location.toString());
 			enabled = false;
 			await extensions.reload();
-			using localization = toDisposable(resetNlsResolver);
-			initializeTestLocalization('zh-CN');
 			await assert.rejects(resolver.resolveAsync(undefined, '${extensionInstallFolder:acme.fixture}'), { message: '无法解析扩展“acme.fixture”：其安装目录不可用。' });
 			assert.equal(scans, 2);
 		});

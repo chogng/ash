@@ -135,6 +135,10 @@ export class CodeReviewService extends Disposable {
 	private readonly conversationCache = new Map<string, readonly CodeReviewConversation[]>();
 	private stateCache: { readonly key: string; readonly state: ReviewState; } | undefined;
 
+	private readonly feedbackAdded = this._register(new Emitter<{ readonly sessionId: string; readonly hasExistingFeedbackForFile: boolean; }>());
+	private readonly feedbackSubmitted = this._register(new Emitter<{ readonly sessionId: string; readonly userCount: number; }>());
+	readonly onDidAddFeedback = this.feedbackAdded.event;
+	readonly onDidSubmitFeedback = this.feedbackSubmitted.event;
 	public readonly onDidChange = this.changed.event;
 	private readonly reviewChanges = observableSignalFromEvent(this, this.onDidChange);
 	private readonly conversations = derived(reader => {
@@ -268,7 +272,7 @@ export class CodeReviewService extends Disposable {
 					await this.saveReviewerRun(target, run);
 				}
 				if (!isCurrent()) return undefined;
-				await this.chat.startReview({ ...destination, commandId: run.id, expectedSequence: run.expectedSequence!, target: reviewTarget });
+				await this.chat.startReview({ ...destination, commandId: run.id, expectedSequence: run.expectedSequence!, target: reviewTarget, isNewSession: false, isNewChat: true });
 			}
 			// Once accepted, the Thread transcript owns the message.
 			await this.saveReviewerRun(target, { ...run, submitted: true });
@@ -314,6 +318,7 @@ export class CodeReviewService extends Disposable {
 			files = files.map(entry => entry === existingFile ? { ...entry, repositoryId: file.repositoryId } : entry);
 		}
 		this.write(target, { ...state, draft: { files, comments } });
+		if (!previous) this.feedbackAdded.fire({ sessionId: target.sessionId, hasExistingFeedbackForFile: !!existingFile });
 	}
 
 	public remove(target: CodeReviewTarget, id: string): void {
@@ -376,7 +381,7 @@ export class CodeReviewService extends Disposable {
 			if (!isCurrent()) return;
 			const id = batch.id;
 			if (thread.turns.some(turn => turn.items.some(item => item.type === 'userMessage' && item.clientId === id))) {
-				this.replaceBatch(target, { ...batch, pending: undefined });
+				this.confirmSubmission(target, batch);
 				return destination;
 			}
 			if (thread.status === 'archived') throw new Error(localize('sessions.codeReview.archived', 'This session is archived.'));
@@ -397,12 +402,12 @@ export class CodeReviewService extends Disposable {
 				? [prompt, ...batch.comments.map((comment, index) => `${index + 1}. ${comment.text}`)].join('\n\n')
 				: prompt;
 			await sendThreadRequest(this.sessions, destination.sessionId, destination.threadId, {
-				commandId: batch.id, expectedSequence: thread.sequence,
+				commandId: batch.id, expectedSequence: thread.sequence, isNewSession: false, isNewChat: !!batch.threadId,
 				commandInterpretation: 'literal',
 				text,
 				contexts: [{ name: localize('sessions.codeReview.title', 'Code Review'), content: reviewContext(batch) }],
 			});
-			this.replaceBatch(target, { ...batch, pending: undefined });
+			this.confirmSubmission(target, batch);
 			return isCurrent() ? destination : undefined;
 		} finally {
 			this.sending.delete(key);
@@ -425,6 +430,13 @@ export class CodeReviewService extends Disposable {
 			const repositoryId = resource && codeReviewRepositoryId(resource, turnRepositories);
 			return repositoryId ? { ...file, repositoryId } : file;
 		});
+	}
+
+	/** Both an accepted send and recovery of its lost reply confirm the same pending batch. */
+	private confirmSubmission(target: CodeReviewTarget, batch: CodeReviewBatch): void {
+		if (!this.batch(target, batch.id)?.pending) return;
+		this.replaceBatch(target, { ...batch, pending: undefined });
+		this.feedbackSubmitted.fire({ sessionId: target.sessionId, userCount: batch.comments.length });
 	}
 
 	private replaceBatch(target: CodeReviewTarget, batch: CodeReviewBatch): void {

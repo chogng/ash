@@ -1,3 +1,4 @@
+import { testSessionsGitHubService } from './testSessionsGitHubService.js';
 import { IAgentsChatPartService } from '../../../workbench/contrib/sessions/browser/agentsView/agentsChatPart.js';
 import { IEditorWindowSessionsPresenterService } from '../../../workbench/contrib/sessions/browser/editorWindow/editorWindowSessionsPresenter.js';
 import { IEditorPartsService } from '../../../workbench/browser/parts/editor/editorParts.js';
@@ -162,7 +163,7 @@ import { IWorkbenchLayoutService, Position, type WorkbenchPartId, type Workbench
 import { ChatService } from '../../../workbench/services/chat/browser/chatService.js';
 import { IHostService } from '../../../workbench/services/host/browser/host.js';
 import { TestHostService } from '../../../workbench/services/host/test/browser/testHostService.js';
-import { ChatHistoryAnchorError, ChatRequestQueueKind, IChatService, type AdvisorConfig, type ModelProviderCredentialStatus, type ThreadGoal, type ThreadTranscriptUpdateEnvelope, type ThreadUpdateEnvelope, type TurnError } from '../../../workbench/services/chat/common/chatService.js';
+import { ChatHistoryAnchorError, ChatRequestQueueKind, IChatService, type IChatRequestSubmittedEvent, type AdvisorConfig, type ModelProviderCredentialStatus, type ThreadGoal, type ThreadTranscriptUpdateEnvelope, type ThreadUpdateEnvelope, type TurnError } from '../../../workbench/services/chat/common/chatService.js';
 import { Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../platform/registry/common/platform.js';
 import { TestConfigurationService as WorkbenchConfigurationService, TestConfigurationFiles } from '../../../workbench/services/configuration/test/common/testServices.js';
@@ -1299,11 +1300,7 @@ async function sessionsInputFixture(send: ChatInputDelegate['send'] = async () =
 		services.registerInstance(ILifecycleService, { onWillShutdown: Event.None } as unknown as ILifecycleService);
 		services.registerSingleton(IChatTipService, () => services.createInstance(ChatTipService));
 		services.registerInstance(IApprovalEnvironmentService, NullApprovalEnvironmentService);
-		services.registerInstance(ISessionsGitHubService, {
-			_serviceBrand: undefined,
-			onDidChange: Event.None, getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], initialize() { },
-			attachIssue: async () => { }, detachIssue: async () => { }, attachPullRequest: async () => { throw new Error('Unexpected PR attachment'); }, detachPullRequest: async () => { }, invokePullRequestArtifact: async () => { },
-		});
+		services.registerInstance(ISessionsGitHubService, testSessionsGitHubService);
 		const identity = `untitled:${draft.untitledSessionId}`;
 		if (stored !== undefined) storage.store(`sessions.inputDraft:${identity}`, stored, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		const delegate: ChatInputDelegate = {
@@ -2070,15 +2067,7 @@ for (const background of [false, true]) test(background
 		editorServices.registerInstance(IEditorGroupsService, emptyEditorGroupsService);
 		editorServices.registerInstance(IAgentHostInputCompletionService, createDisconnectedAgentHostInputCompletionService());
 		editorServices.registerInstance(IAgentThreadService, createDisconnectedAgentThreadService(async operation => { throw new Error(operation); }));
-		editorServices.registerInstance(ISessionsGitHubService, {
-			_serviceBrand: undefined,
-			onDidChange: Event.None,
-			getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { },
-			initialize() { },
-			attachPullRequest: async () => { throw new Error('Unexpected PR attachment'); },
-			detachPullRequest: async () => { throw new Error('Unexpected PR removal'); },
-			invokePullRequestArtifact: async () => { throw new Error('Unexpected PR artifact action'); },
-		});
+		editorServices.registerInstance(ISessionsGitHubService, testSessionsGitHubService);
 		editorServices.registerInstance(IVoiceCodeTranscriptionBackendService, NullVoiceCodeTranscriptionBackendService);
 		editorServices.registerSingleton(IVoiceCodeTranscriptionClient, () => editorServices.createInstance(VoiceCodeTranscriptionClient));
 		editorServices.registerInstance(IAgentVoiceService, NullAgentVoiceService);
@@ -8681,7 +8670,7 @@ for (const kind of ['Chat', 'Cowork']) {
 		const fake = fakeApi({ createSession: session('created', 'created-thread'), thread: () => ({ ...thread(), threadId: 'created-thread' }) });
 		using configuration = new WorkbenchConfigurationService();
 		using chat = createChatService(fake.api, configuration);
-		const submissions: { sessionId: string; threadId: string; isNewSession: boolean; requestSequence: number; }[] = [];
+		const submissions: IChatRequestSubmittedEvent[] = [];
 		using submitted = chat.onDidSubmitRequest(event => submissions.push(event));
 		using sessions = new SessionsManagementService(fake.api);
 		using services = new InstantiationService();
@@ -8719,7 +8708,7 @@ for (const kind of ['Chat', 'Cowork']) {
 		await model.send('Synthetic draft');
 		assert.equal(fake.createSessionRequests.length, 1);
 		assert.equal(fake.turnStartRequests.length, 1);
-		assert.deepEqual(submissions, [{ sessionId: 'created', threadId: 'created-thread', isNewSession: true, requestSequence: 1 }]);
+		assert.deepEqual(submissions, [{ sessionId: 'created', threadId: 'created-thread', isNewSession: true, isNewChat: true, queryLength: 'Synthetic draft'.length, requestSequence: 1 }]);
 	});
 }
 
@@ -8741,10 +8730,29 @@ test('Chat review reports only accepted reviewer submissions', async () => {
 	const options = { sessionId: 'session-1', threadId: 'thread-1', expectedSequence: 1, target: { type: 'stagedChanges' as const } };
 	await chat.startReview(options);
 	assert.deepEqual(requests.map(({ commandId, ...request }) => { assert.ok(commandId); return request; }), [options]);
-	assert.deepEqual(submissions, [{ sessionId: 'session-1', threadId: 'thread-1', isNewSession: true, requestSequence: 1 }]);
+	assert.deepEqual(submissions, [{ sessionId: 'session-1', threadId: 'thread-1', isNewSession: true, isNewChat: true, requestSequence: 1 }]);
 	reject = true;
 	await assert.rejects(chat.startReview(options), /Controlled rejected review/);
 	assert.equal(submissions.length, 1);
+});
+
+test('accepted requests expose only query length and attachment counts to listeners', async () => {
+	const fake = fakeApi();
+	using chat = createChatService(fake.api);
+	const submissions: IChatRequestSubmittedEvent[] = [];
+	using listener = chat.onDidSubmitRequest(event => submissions.push(event));
+	await chat.startTurn({
+		sessionId: 'session-1', threadId: 'thread-1', expectedSequence: 1, text: 'private',
+		contexts: [
+			{ name: 'photo', content: 'https://private.example/photo', kind: 'image' },
+			{ name: 'file', content: '', localAttachment: { kind: 'file', uri: 'file:///private/file' } },
+			{ name: 'tools', content: '[]', kind: 'toolSelection' },
+		],
+	});
+	assert.deepEqual(submissions, [{
+		sessionId: 'session-1', threadId: 'thread-1', requestSequence: 1, isNewSession: false, isNewChat: false,
+		queryLength: 7, attachmentCounts: { image: 1, file: 1 },
+	}]);
 });
 
 test('Chat accepted-request notifications follow backend success and exclude rejected or retired dispatches', async () => {
@@ -8752,7 +8760,7 @@ test('Chat accepted-request notifications follow backend success and exclude rej
 	const accepted = new DeferredPromise<Awaited<ReturnType<typeof fake.api.turn.start>>>();
 	let reject = false;
 	using chat = createChatService({ ...fake.api, turn: { ...fake.api.turn, start: async () => { if (reject) throw new Error('Controlled rejected submission'); return accepted.p; } } });
-	const submissions: { sessionId: string; threadId: string; isNewSession: boolean; requestSequence: number; }[] = [];
+	const submissions: IChatRequestSubmittedEvent[] = [];
 	using listener = chat.onDidSubmitRequest(event => submissions.push(event));
 	const options = { sessionId: 'session-1', threadId: 'thread-1', expectedSequence: 1, text: 'Synthetic request', isNewSession: true };
 	const starting = chat.startTurn(options);
@@ -8762,14 +8770,14 @@ test('Chat accepted-request notifications follow backend success and exclude rej
 	await chat.queueTurn(options);
 	await chat.steerTurn({ ...options, turnId: 'turn-1' });
 	assert.deepEqual([...submissions], [
-		{ sessionId: 'session-1', threadId: 'thread-1', isNewSession: true, requestSequence: 1 },
-		{ sessionId: 'session-1', threadId: 'thread-1', isNewSession: false, requestSequence: 1 },
-		{ sessionId: 'session-1', threadId: 'thread-1', isNewSession: false, requestSequence: 1 },
+		{ sessionId: 'session-1', threadId: 'thread-1', isNewSession: true, isNewChat: true, queryLength: options.text.length, requestSequence: 1 },
+		{ sessionId: 'session-1', threadId: 'thread-1', isNewSession: false, isNewChat: false, queryLength: options.text.length, requestSequence: 1 },
+		{ sessionId: 'session-1', threadId: 'thread-1', isNewSession: false, isNewChat: false, queryLength: options.text.length, requestSequence: 1 },
 	]);
 	reject = true;
 	await assert.rejects(chat.startTurn(options), /Controlled rejected submission/);
 	await chat.consultAdvisor({ ...options, question: 'Synthetic consultation' });
-	assert.deepEqual(submissions.at(-1), { sessionId: 'session-1', threadId: 'thread-1', isNewSession: true, requestSequence: 1 });
+	assert.deepEqual(submissions.at(-1), { sessionId: 'session-1', threadId: 'thread-1', isNewSession: true, isNewChat: true, queryLength: 'Synthetic consultation'.length, requestSequence: 1 });
 	assert.equal(submissions.length, 4);
 	const retiring = new DeferredPromise<Awaited<ReturnType<typeof fake.api.turn.start>>>();
 	using retired = createChatService({ ...fake.api, turn: { ...fake.api.turn, start: () => retiring.p } });

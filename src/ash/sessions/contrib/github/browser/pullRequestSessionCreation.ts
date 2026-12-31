@@ -32,6 +32,7 @@ export async function createAndOpenPullRequestSession(
 		location: ProgressLocation.Notification,
 		title: localize({ bundle: 'ash.sessions', key: 'sessions.github.preparingPullRequestWorktree' }, 'Preparing a worktree for pull request #{0}…', number),
 	}, () => management.startNewSession(label, {
+		source: 'pullRequest',
 		workspace: { type: 'local', root },
 		providerId,
 		creation: {

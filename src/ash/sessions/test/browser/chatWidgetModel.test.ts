@@ -2990,6 +2990,7 @@ test('Cowork keeps history without reading the conversation changes checkpoint',
 	for (const failed of [false, true]) test(`${kind} checkpoint summary retires immediately on undo and rejects a delayed ${failed ? 'error' : 'result'}`, async () => {
 		const f = fixture(kind); using resources = f.resources; await f.model.initialize();
 		await waitFor(() => f.model.inputState.changesRevision === 'initial');
+		assert.deepEqual(f.session.changesSummary?.get(), f.model.inputState.changes);
 		const reads: DeferredPromise<Awaited<ReturnType<ChatService['readThreadChanges']>>>[] = [];
 		f.chat.readThreadChanges = () => { const read = new DeferredPromise<Awaited<ReturnType<ChatService['readThreadChanges']>>>(); reads.push(read); return read.p; };
 		let sequence = 2;
@@ -3000,6 +3001,7 @@ test('Cowork keeps history without reading the conversation changes checkpoint',
 		f.updates.fire({ sessionId: 'session', threadId: 'A', durableSequence: 3, update: { type: 'committed', event: { type: 'threadHistoryMoved' } } });
 		assert.equal(f.model.inputState.changes, undefined);
 		assert.equal(f.model.inputState.changesRevision, undefined);
+		assert.equal(f.session.changesSummary?.get(), undefined);
 		let staleResultShown = false;
 		let staleErrorShown = false;
 		resources.add(f.model.onDidChange(() => {
@@ -3020,6 +3022,7 @@ test('Cowork keeps history without reading the conversation changes checkpoint',
 		assert.deepEqual(f.model.inputState.changes, { files: 0, additions: 0, deletions: 0 });
 		assert.equal(f.model.inputState.changesScope, 'conversation');
 		assert.equal(f.model.inputState.changesRevision, 'undone');
+		assert.deepEqual(f.session.changesSummary?.get(), { files: 0, additions: 0, deletions: 0 });
 		assert.equal(staleResultShown, false);
 		assert.equal(staleErrorShown, false);
 	});

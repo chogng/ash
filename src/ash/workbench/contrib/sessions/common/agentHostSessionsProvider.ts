@@ -11,6 +11,10 @@ import { isSSHAgentHost } from '../../../../platform/agentHost/common/remoteAgen
 export const LOCAL_AGENT_HOST_PROVIDER_ID = 'local-agent-host';
 export const SSH_AGENT_HOST_PROVIDER_PREFIX = 'ssh-agent-host:';
 
+export function isAgentHostProviderId(id: string): boolean {
+	return id === LOCAL_AGENT_HOST_PROVIDER_ID || id === 'remote-agent-host' || /^[a-z]+-agent-host:/u.test(id);
+}
+
 export function sshAgentHostProviderId(connection: RemoteConnectionDefinition): string {
 	return `${SSH_AGENT_HOST_PROVIDER_PREFIX}${JSON.stringify([connection.host, connection.workspace])}`;
 }

@@ -215,6 +215,22 @@ export const SessionsConfiguration = Object.freeze({
 			},
 		},
 	}),
+	runWorktreeCreatedTasks: configurationRegistry.registerConfiguration<boolean>({
+		key: 'chat.agentHost.runWorktreeCreatedTasks',
+		scope: ConfigurationScope.APPLICATION,
+		defaultValue: true,
+		schema: { type: 'boolean' },
+		parse(value: unknown): boolean {
+			if (typeof value !== 'boolean') throw new TypeError(localize('sessions.worktreeTasks.invalid', 'Choose whether to run tasks in new worktrees.'));
+			return value;
+		},
+		setting: {
+			included: false,
+			valueType: 'boolean',
+			get title() { return localize('sessions.worktreeTasks.title', 'Run tasks in new worktrees'); },
+			get description() { return localize('sessions.worktreeTasks.description', 'When automatic tasks are allowed, run tasks marked with inAgents and worktreeCreated once in each new agent host worktree.'); },
+		},
+	}),
 	storageCleanupSuggestion: configurationRegistry.registerConfiguration<boolean>({
 		key: 'chat.agentSessions.sessionStorageCleanupSuggestion.enabled',
 		defaultValue: true,

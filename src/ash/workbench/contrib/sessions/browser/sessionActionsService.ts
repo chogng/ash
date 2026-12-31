@@ -102,7 +102,7 @@ export class SessionActionsService implements IAgentSessionActionsService {
 			}
 		};
 	}
-	restoreSession(id: string): Promise<void> { return this.sessionsOwner.unarchiveSession(id); }
+	restoreSession(id: string): Promise<void> { return this.sessionsOwner.unarchiveSession(id, 'restore'); }
 	renameSession(id: string, title: string): Promise<void> { return this.sessionsOwner.renameSession(id, title); }
 	deleteSession(id: string): Promise<void> { return this.sessionsOwner.deleteSession(id); }
 

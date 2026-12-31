@@ -1,3 +1,4 @@
+import { testSessionsGitHubService } from './testSessionsGitHubService.js';
 import { createDraftSession, copySession, copyChat, createSession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { IDocsService } from '../../contrib/docs/common/docs.js';
 import { ASH_CHAT_SOURCE } from '../../../workbench/services/sessions/common/chatWorkspace.js';
@@ -220,6 +221,9 @@ test('SessionsParts connects and disposes retained Chat and Code content through
 		createNewChatInSession(): never { throw new Error('Unexpected chat'); },
 		sendRequest(): never { throw new Error('Unexpected request'); },
 		onDidReplaceSession: Event.None,
+		onWillSendRequest: Event.None,
+		onDidStartSession: Event.None,
+		onDidRunSessionAction: Event.None,
 		onDidDeleteSession: Event.None,
 		getSessionReplacement: () => undefined, getReplacedDraft: () => undefined,
 		get sessions() { return catalog; },
@@ -312,6 +316,7 @@ test('SessionsParts connects and disposes retained Chat and Code content through
 		readAdvisorDefault: async () => null,
 		saveAdvisorDefault: async () => { },
 		onDidSubmitRequest: () => toDisposable(() => { }),
+		onDidRunThreadAction: Event.None,
 		onDidChangeSession: Event.None,
 		getInteractionOffer: () => undefined, onDidChangeInteractionOffer: Event.None, onDidUpdateThread: threadUpdates.event,
 		onDidUpdateThreadTranscript: transcriptUpdates.event,
@@ -428,15 +433,7 @@ test('SessionsParts connects and disposes retained Chat and Code content through
 	services.registerSingleton(IPathService, () => services.createInstance(BrowserPathService));
 	services.registerSingleton(IPromptsService, () => services.createInstance(PromptsService));
 	services.registerInstance(IAppServerHookApi, { _serviceBrand: undefined, onDidChangeHooks: Event.None, list: async () => { throw new Error('Unexpected Hook read in Skill fixture'); } });
-	services.registerInstance(ISessionsGitHubService, {
-		_serviceBrand: undefined,
-		onDidChange: Event.None,
-		getSessionPullRequests: () => [], watchSessionPullRequests: () => toDisposable(() => { }), getSessionIssues: () => [], attachIssue: async () => { }, detachIssue: async () => { },
-		initialize() { },
-		attachPullRequest: async () => { throw new Error('Unexpected PR attachment'); },
-		detachPullRequest: async () => { throw new Error('Unexpected PR removal'); },
-		invokePullRequestArtifact: async () => { throw new Error('Unexpected PR artifact action'); },
-	});
+	services.registerInstance(ISessionsGitHubService, testSessionsGitHubService);
 	services.registerInstance(ILanguageModelsService, chatService);
 	services.registerInstance(IAgentExecutionSettingsService, { _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } });
 	services.registerInstance(IChatService, chatService);

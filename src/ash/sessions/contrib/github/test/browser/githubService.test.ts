@@ -524,6 +524,8 @@ suite('Session GitHub associations', () => {
 			},
 		});
 		const [request] = await context.load();
+		const actions: unknown[] = [];
+		using listener = context.service.onDidInvokePullRequestAction(action => actions.push(action));
 		await assert.rejects(context.service.invokePullRequestArtifact('session', request, async binding => {
 			headCommit = 'b'.repeat(40);
 			return binding.actions[0];
@@ -531,6 +533,7 @@ suite('Session GitHub associations', () => {
 		assert.deepEqual(merged, []);
 		await context.service.invokePullRequestArtifact('session', request, async binding => binding.actions[0]);
 		assert.deepEqual(merged, ['b'.repeat(40)]);
+		assert.deepEqual(actions, [{ sessionId: 'session', action: 'mergePullRequest' }]);
 	});
 
 	test('removing a recorded artifact retires a pending binding even if the branch still has the PR', async () => {

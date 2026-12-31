@@ -219,6 +219,9 @@ class PendingSessionService implements ISessionsManagementService {
 	createNewChatInSession(): never { throw new Error('Unexpected chat'); }
 	sendRequest(): never { throw new Error('Unexpected request'); }
 	readonly onDidReplaceSession = Event.None;
+	readonly onWillSendRequest = Event.None;
+	readonly onDidStartSession = Event.None;
+	readonly onDidRunSessionAction = Event.None;
 	readonly onDidDeleteSession = Event.None;
 	private readonly targets = observableValue<ReadonlyMap<string, { readonly sessionId: SessionId; readonly threadId: ThreadId; }>>(this, new Map());
 	getSessionReplacement(id: string) { return this.targets.get().get(id); }
@@ -327,6 +330,7 @@ function unavailableChatService(): IChatService & ILanguageModelsService {
 		readAdvisorDefault: async () => null,
 		saveAdvisorDefault: async () => { },
 		onDidSubmitRequest: () => toDisposable(() => { }),
+		onDidRunThreadAction: Event.None,
 		onDidChangeSession: neverEvent<{ sessionId: string; agentTreeChanged: boolean; }>(),
 		getInteractionOffer: () => undefined, onDidChangeInteractionOffer: Event.None, onDidUpdateThread: neverEvent<ThreadUpdateEnvelope>(),
 		onDidUpdateThreadTranscript: neverEvent<ThreadTranscriptUpdateEnvelope>(),

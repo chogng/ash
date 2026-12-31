@@ -1,9 +1,19 @@
+import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 
 const windowOpenCountKey = 'sessions.diagnostics.windowOpenCount';
 
-/** Counts starts on this installation for the local Sessions log. */
-export class SessionsWindowUsageService {
+export const ISessionsWindowUsageService = createServiceIdentifier<ISessionsWindowUsageService>('sessionsWindowUsageService');
+
+export interface ISessionsWindowUsageService {
+	readonly _serviceBrand: undefined;
+	readonly windowOpenCount: number;
+	readonly hadPriorWindowOpen: boolean;
+}
+
+/** Shares one machine-local start count across the window's diagnostics and usage consumers. */
+export class SessionsWindowUsageService implements ISessionsWindowUsageService {
+	declare readonly _serviceBrand: undefined;
 	readonly windowOpenCount: number;
 
 	constructor(@IStorageService storage: IStorageService) {

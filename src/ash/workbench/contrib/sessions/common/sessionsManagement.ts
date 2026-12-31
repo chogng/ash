@@ -25,6 +25,11 @@ export interface IThreadRequestHandler {
 	}): Promise<void>;
 }
 
+export interface ISessionActionEvent {
+	readonly session: ISession;
+	readonly action: 'archived' | 'unarchived' | 'restored' | 'deleted' | 'renamed' | 'chatArchived' | 'checkoutPullRequest' | NonNullable<SessionRequestOptions['requestAction']>;
+}
+
 export type SessionsManagementState = 'loading' | 'ready' | 'creating' | 'stopping' | 'archiving' | 'error';
 
 export type UntitledSessionWorkspace = Pick<ISessionComposerState, 'workspace' | 'projectId' | 'devContainer' | 'branchName'>;
@@ -41,8 +46,14 @@ export interface ISessionsManagementService {
 	createNewChatInSession(session: ISession, title?: string): Promise<IChat>;
 	sendRequest(session: ISession, chat: IChat, options: SessionRequestOptions): Promise<void>;
 	readonly onDidChangeSessions: Event<import('./sessionsProvider.js').ISessionChangeEvent>;
+	/** A newly created root has been published by this window, including background starts. */
+	readonly onDidStartSession: Event<ISession>;
 	/** A provider confirmed deletion. Missing rows in a partial catalog do not fire this event. */
 	readonly onDidDeleteSession: Event<SessionId>;
+	/** A validated request is about to be sent. Only the session is exposed. */
+	readonly onWillSendRequest: Event<ISession>;
+	/** Confirmed actions initiated by this window, including deletions confirmed by a broadcast. */
+	readonly onDidRunSessionAction: Event<ISessionActionEvent>;
 	readonly sessions: readonly ISession[];
 	getSessions(): ISession[];
 	getSession(resource: URI | SessionId): ISession | undefined;
@@ -106,7 +117,7 @@ export interface ISessionsManagementService {
 	/** Publishes the sent Session and re-arms the same composer for a different Session. */
 	completeBackgroundSend(untitledSessionId: string, active: IActiveSessionThread): void;
 	ensureActiveThread(): Promise<IActiveSessionThread>;
-	startNewSession(title?: string, background?: { readonly workspace: SessionWorkspaceSelection; readonly providerId: string; readonly creation: ISessionCreateOptions; readonly creationId?: string; readonly agent?: ChatAgent; }): Promise<IActiveSessionThread>;
+	startNewSession(title?: string, background?: { readonly source?: 'pullRequest'; readonly workspace: SessionWorkspaceSelection; readonly providerId: string; readonly creation: ISessionCreateOptions; readonly creationId?: string; readonly agent?: ChatAgent; }): Promise<IActiveSessionThread>;
 	stopSession(sessionId: SessionId): Promise<void>;
 	/** A pending archive can hide the list row while the durable Session stays active. */
 	readonly pendingArchives: IObservable<ReadonlySet<SessionId>>;
@@ -114,7 +125,7 @@ export interface ISessionsManagementService {
 	/** Archiving a main chat ends its Session. Other chats are archived individually. */
 	archiveChat(sessionId: SessionId, threadId: ThreadId): Promise<void>;
 	/** Restores the canonical catalog entry without changing foreground selection or drafts. */
-	unarchiveSession(sessionId: SessionId): Promise<void>;
+	unarchiveSession(sessionId: SessionId, source?: 'restore'): Promise<void>;
 	deleteSession(sessionId: SessionId): Promise<void>;
 	renameSession(sessionId: SessionId, title: string): Promise<void>;
 	getChatMoveDestinations?(sessionId: SessionId, threadId: ThreadId): readonly ISession[];
@@ -163,5 +174,5 @@ export async function sendSideChatRequest(
 ): Promise<void> {
 	await sessions.prepareThread(sessionId, threadId);
 	checkCurrent();
-	await sendThreadRequest(sessions, sessionId, threadId, { ...request, isNewSession: false });
+	await sendThreadRequest(sessions, sessionId, threadId, { ...request, isNewSession: false, isNewChat: true });
 }

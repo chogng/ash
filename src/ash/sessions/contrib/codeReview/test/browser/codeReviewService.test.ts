@@ -43,6 +43,8 @@ suite('CodeReviewService', () => {
 		assert.deepEqual(await reviews.runReview(source, () => true, 'separate', 'Check input validation'), fork);
 		assert.deepEqual(submitted[1]?.target, { type: 'custom', instructions: 'Check input validation' });
 		assert.equal(submitted[1]?.threadId, fork.threadId);
+		assert.equal(submitted[1]?.isNewSession, false);
+		assert.equal(submitted[1]?.isNewChat, true);
 		assert.equal(forks, 1);
 	});
 

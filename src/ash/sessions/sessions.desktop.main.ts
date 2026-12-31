@@ -1,5 +1,6 @@
 import { OpenAgentsWindowSystemWideKeybindingTip } from './contrib/openAgentsWindow/electron-browser/openAgentsWindowKeybindingTip.js';
 import { SessionsApplicationBadge } from './contrib/sessions/electron-browser/sessionsApplicationBadge.js';
+import { WorktreeCreatedTaskDispatcher } from './contrib/chat/browser/worktreeCreatedTaskDispatcher.js';
 import { SessionsWindowNotifier } from './contrib/sessions/browser/sessionsWindowNotifier.js';
 
 import './contrib/sessions/electron-browser/sessions.contribution.js';
@@ -70,7 +71,11 @@ registerSingleton(IRemoteAuthorityResolverService, RemoteAuthorityResolverServic
 registerWorkbenchContribution(WindowMaterialContribution.ID, WorkbenchPhase.BlockRestore,
 	accessor => accessor.get(IInstantiationService).createInstance(WindowMaterialContribution, SessionsConfiguration.sidebarMica));
 
+registerWorkbenchContribution(WorktreeCreatedTaskDispatcher.ID, WorkbenchPhase.AfterRestored,
+	accessor => accessor.get(IInstantiationService).createInstance(WorktreeCreatedTaskDispatcher));
+
 export const windowContributionIds = [
+	WorktreeCreatedTaskDispatcher.ID,
 	WindowMaterialContribution.ID,
 	SessionsApplicationBadge.ID,
 	SessionsWindowNotifier.ID,

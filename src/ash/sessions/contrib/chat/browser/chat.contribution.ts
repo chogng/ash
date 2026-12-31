@@ -1,4 +1,5 @@
 import { librarySectionRegistry } from '../../library/browser/library.js';
+import { ISessionsTasksService, SessionsTasksService } from './sessionsTasksService.js';
 import { ChatsWidget } from './chatsWidget.js';
 import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
@@ -37,6 +38,8 @@ import { IChatTipService } from '../../../../workbench/contrib/chat/browser/chat
 import { SessionsChatCopyActionRendering } from './chatCopyActionRendering.js';
 import { INativeChatModelPreferencesService, NativeChatModelPreferencesService } from './nativeChatModelPreferencesService.js';
 import { ChatWorkspaceListModel, IChatWorkspaceListModel } from '../../../../workbench/contrib/sessions/browser/chat/chatListModel.js';
+
+registerSingleton(ISessionsTasksService, SessionsTasksService, InstantiationType.Delayed);
 
 librarySectionRegistry.register({
 	id: 'chats', order: 30, get title() { return ChatsWidget.title; },

@@ -1,3 +1,4 @@
+import { IUserDataProfileService } from '../../../services/userDataProfile/common/userDataProfile.js';
 import { TaskQuickPick } from './taskQuickPick.js';
 import { getTemplates, type ITaskEntry } from '../common/taskTemplates.js';
 import { IExtensionService } from '../../../services/extensions/common/extensionService.js';
@@ -36,6 +37,15 @@ interface OwnedTaskProvider {
 	readonly provider: TaskProvider;
 }
 
+interface TaskDispatchOptions {
+	readonly provided?: boolean;
+	readonly previous?: ITaskRun;
+	readonly expectedRevision?: string;
+	readonly runId?: string;
+	readonly onStarted?: (run: ITaskRun) => void;
+	readonly canAutoRun?: (current: IWorkspaceTask) => boolean;
+}
+
 interface TaskReservation {
 	readonly operation: Promise<ITaskRun>;
 	readonly completion: Promise<void>;
@@ -70,6 +80,8 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 	private latestRefresh: Promise<readonly IWorkspaceTask[]> | undefined;
 	private loaded = false;
 	private readonly output: IOutputChannel;
+	private readonly userTasksResource: URI | undefined;
+	protected get background(): boolean { return false; }
 	private readonly dispatches = new Set<AbortController>();
 	private readonly pendingRuns = new Map<string, Set<TaskReservation>>();
 	// Admission is serialized per task, including asynchronous user choices and release.
@@ -98,20 +110,28 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
-		this.output = this._register(outputService.createChannel({ id: 'tasks', label: 'Tasks', kind: 'log', source: 'core' }));
-		resolver.contributeVariable('defaultBuildTask', () => this.resolveDefaultBuildTask());
-		this._register(fileService.onDidChangeFiles(event => {
-			if ((this.loaded || this.activeRefresh !== undefined) && affectsTaskConfiguration(event.resources)) void this.refresh().catch(error => this.reportError(error));
-		}));
-		this._register(extensions.onDidChange(() => {
-			// A newly installed task extension may not have registered its provider
-			// yet. The next query must activate it before reusing a provider-free catalog.
-			this.workspaceTasks = undefined;
-			if (this.activeRefresh && this.activeRefresh !== this.activatingProviders) {
-				this.activeRefresh.abort();
-				void this.refreshTasks().catch(error => this.reportError(error));
-			}
-		}));
+		const sharedOutput = this.background ? outputService.getChannel('tasks') : undefined;
+		this.output = sharedOutput ?? this._register(outputService.createChannel({ id: 'tasks', label: 'Tasks', kind: 'log', source: 'core' }));
+		const resource = instantiationService.getOptional(IUserDataProfileService)?.currentProfile.tasksResource;
+		if (resource && fileService.hasProvider(resource)) {
+			this.userTasksResource = resource;
+			if (!this.background) this._register(fileService.watch(resource));
+		}
+		if (!this.background) {
+			resolver.contributeVariable('defaultBuildTask', () => this.resolveDefaultBuildTask());
+			this._register(fileService.onDidChangeFiles(event => {
+				if ((this.loaded || this.activeRefresh !== undefined) && affectsTaskConfiguration(event.resources)) void this.refresh().catch(error => this.reportError(error));
+			}));
+			this._register(extensions.onDidChange(() => {
+				// A newly installed task extension may not have registered its provider
+				// yet. The next query must activate it before reusing a provider-free catalog.
+				this.workspaceTasks = undefined;
+				if (this.activeRefresh && this.activeRefresh !== this.activatingProviders) {
+					this.activeRefresh.abort();
+					void this.refreshTasks().catch(error => this.reportError(error));
+				}
+			}));
+		}
 		this._register(workspace.onDidChangeWorkspace(() => {
 			this.workspaceGeneration++;
 			for (const picker of this.buildVariablePickers) picker.dispose();
@@ -206,7 +226,7 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 		};
 		const abort = (): void => controller.abort();
 		signal.addEventListener('abort', abort, { once: true });
-		const operation = this.dispatch(task, controller.signal, false, undefined, expectedRevision, run.runId, bindRun);
+		const operation = this.dispatch(task, controller.signal, { expectedRevision, runId: run.runId, onStarted: bindRun });
 		this.retainedRuns.set(run.runId, { run, dispatch: { controller, operation } });
 		this.latestRun = run;
 		this.stateEmitter.fire(run);
@@ -413,15 +433,17 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 		const folders = this.workspace.getWorkspace().folders;
 		const multiRoot = folders.length > 1;
 		try {
-			this.activatingProviders = controller;
-			try { await this.extensions.activateByEvent('onTaskType', controller.signal); }
-			finally { if (this.activatingProviders === controller) this.activatingProviders = undefined; }
+			if (!this.background) {
+				this.activatingProviders = controller;
+				try { await this.extensions.activateByEvent('onTaskType', controller.signal); }
+				finally { if (this.activatingProviders === controller) this.activatingProviders = undefined; }
+			}
 			if (controller.signal.aborted || generation !== this.refreshGeneration || this.isDisposed) return this.currentTasks;
 			const providerSnapshot = [...this.providers.values()].map(entry => entry.provider);
 			this.log('trace', 'discovery', `Refreshing workspace tasks from configuration and ${providerSnapshot.length} provider(s).`);
 			const [discovered, providerGroups] = await Promise.all([
-				this.workspaceTasks ?? Promise.all(folders.map(async folder => {
-					const tasks = await this.discoverWorkspaceTasks(folder.uri);
+				this.workspaceTasks ?? Promise.all(folders.map(async (folder, index) => {
+					const tasks = await this.discoverWorkspaceTasks(folder.uri, index === 0);
 					return tasks.map(task => Object.freeze({
 						...task,
 						id: multiRoot ? `${folder.id}:${task.id}` : task.id,
@@ -434,7 +456,8 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 			if (controller.signal.aborted || generation !== this.refreshGeneration || this.isDisposed) return this.currentTasks;
 			this.workspaceTasks = discovered;
 			this.loaded = true;
-			this.setTasks(mergeTasks(discovered, providerTasks));
+			// Setup runs follow declaration order, with workspace tasks before profile tasks.
+			this.setTasks(this.background ? Object.freeze(discovered) : mergeTasks(discovered, providerTasks));
 			this.log('trace', 'discovery', `Discovered ${this.currentTasks.length} workspace task(s).`);
 			return this.currentTasks;
 		} catch (error) {
@@ -446,8 +469,8 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 		}
 	}
 
-	run(task: IWorkspaceTask, signal?: AbortSignal): Promise<ITaskRun> {
-		return this.dispatch(task, signal);
+	run(task: IWorkspaceTask, signal?: AbortSignal, canAutoRun?: (current: IWorkspaceTask) => boolean): Promise<ITaskRun> {
+		return this.dispatch(task, signal, { canAutoRun });
 	}
 
 	async rerun(terminalInstanceId: string): Promise<ITaskRun | undefined> {
@@ -455,7 +478,7 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 			: this.activeRuns.find(run => run.terminalId === terminalInstanceId);
 		if (!previous) return undefined;
 		const authority = this.providedRuns.get(previous);
-		const run = await this.dispatch(previous.task, authority, authority !== undefined, previous);
+		const run = await this.dispatch(previous.task, authority, { provided: authority !== undefined, previous });
 		if (authority) this.providedRuns.set(run, authority);
 		return run;
 	}
@@ -465,18 +488,21 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 		const provided = projectProviderTask(ownerId, task);
 		const folder = URI.isUri(provided.scope) ? this.workspace.getWorkspace().folders.find(folder => folder.uri.toString() === provided.scope!.toString()) : undefined;
 		if (URI.isUri(provided.scope) && !folder) throw new Error('Extension task scope is outside the current workspace');
-		const run = await this.dispatch(Object.freeze({ ...provided, extensionTaskId: task.id, ...(folder ? { dirId: folder.id } : {}) }), signal, true);
+		const run = await this.dispatch(Object.freeze({ ...provided, extensionTaskId: task.id, ...(folder ? { dirId: folder.id } : {}) }), signal, { provided: true });
 		this.providedRuns.set(run, signal);
 		return run;
 	}
 
-	private async dispatch(task: IWorkspaceTask, signal?: AbortSignal, provided = false, previous?: ITaskRun, expectedRevision?: string, runId?: string, onStarted?: (run: ITaskRun) => void): Promise<ITaskRun> {
+	private async dispatch(task: IWorkspaceTask, signal: AbortSignal | undefined, options: TaskDispatchOptions): Promise<ITaskRun> {
+		const { provided, previous, expectedRevision, runId, onStarted, canAutoRun } = options;
 		// Read the current configuration at dispatch, including changes a file watcher has not delivered yet.
 		const workspaceGeneration = this.workspaceGeneration;
 		// Plugin notifications may arrive after the mutation response. Refresh the
 		// contribution owner before validating matchers or invoking providers.
-		const contributions = this.extensions.reload();
-		await (signal ? raceCancellationError(contributions, signal) : contributions);
+		if (!this.background) {
+			const contributions = this.extensions.reload();
+			await (signal ? raceCancellationError(contributions, signal) : contributions);
+		}
 		if (workspaceGeneration !== this.workspaceGeneration || this.isDisposed) throw new Error(localize('tasks.configurationChanged', 'Task configuration changed while preparing the task. The task was not started. Run the task again.'));
 		const refresh = this.refresh();
 		const tasks = await (signal ? raceCancellationError(refresh, signal) : refresh);
@@ -500,7 +526,7 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 			: []);
 		const visiting = new Set<string>();
 		const assertCurrent = (): void => {
-			if (signal?.aborted) throw new CancellationError();
+			if (signal?.aborted || canAutoRun && !canAutoRun(currentTask)) throw new CancellationError();
 			if (expectedRevision !== undefined && JSON.stringify(this.configuration.getValue('terminal')) !== terminalConfiguration) throw new Error(localize('tasks.agentRevisionChanged', 'The task configuration changed after review. Discover the task again before running it.'));
 			if (controller.signal.aborted && controller.signal.reason instanceof CancellationError) throw controller.signal.reason;
 			if (controller.signal.aborted || generation !== this.catalogGeneration || workspaceGeneration !== this.workspaceGeneration || this.isDisposed) throw new Error(localize('tasks.configurationChanged', 'Task configuration changed while preparing the task. The task was not started. Run the task again.'));
@@ -537,7 +563,7 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 				}
 			}
 			if (candidate.unsupportedFeatures?.length) {
-				throw new Error(localize('tasks.unsupportedExecution', "Task '{0}' was not started because Ash does not yet support: {1}. Update .vscode/tasks.json and run the task again.", candidate.label, candidate.unsupportedFeatures.join(', ')));
+				throw new Error(localize('tasks.unsupportedExecution', "Task '{0}' was not started because Ash does not yet support: {1}. Update tasks.json and run the task again.", candidate.label, candidate.unsupportedFeatures.join(', ')));
 			}
 			this.getTaskSystem().validate(candidate);
 			visiting.add(candidate.id);
@@ -565,6 +591,8 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 					while (true) {
 						const instances = this.taskInstances(candidate.id);
 						if (instances.length < (candidate.runOptions?.instanceLimit ?? 1)) break;
+						// A session must never acquire or replace an existing manual run at capacity.
+						if (canAutoRun && candidate.id === currentTask.id) throw new CancellationError();
 						const policy = candidate.id === currentTask.id ? candidate.runOptions?.instancePolicy ?? 'prompt' : 'silent';
 						if (policy === 'silent' || policy === 'warn') {
 							if (expectedRevision !== undefined && candidate.id === currentTask.id) throw new Error(localize('tasks.agentAlreadyRunning', "Task '{0}' is already running. Use tasks_list to find and inspect its Run ID.", candidate.label));
@@ -811,10 +839,29 @@ export abstract class AbstractTaskService extends Disposable implements ITaskSer
 		return 'npm';
 	}
 
-	private async discoverWorkspaceTasks(root: URI): Promise<readonly IWorkspaceTask[]> {
-		const discovered: IWorkspaceTask[] = [];
-		const tasksJson = await this.readOptional(childResource(root, '.vscode/tasks.json'));
-		if (tasksJson !== undefined) discovered.push(...parseWorkspaceTasks(tasksJson, await this.paths.getOperatingSystem(root), this.resolver.resolvableVariables));
+	async getConfiguredTasks(root: URI, includeUser = true): Promise<readonly IWorkspaceTask[]> {
+		this.assertNotDisposed();
+		const read = async (resource: URI, target: 'vscode' | 'user') => {
+			const source = await this.readOptional(resource);
+			return source === undefined ? [] : parseWorkspaceTasks(source, await this.paths.getOperatingSystem(root), this.resolver.resolvableVariables, target);
+		};
+		const workspace = read(childResource(root, '.vscode/tasks.json'), 'vscode');
+		if (!includeUser || !this.userTasksResource) return workspace;
+		// Isolate malformed documents. Never substitute a previously cached command.
+		const [local, user] = await Promise.allSettled([workspace, read(this.userTasksResource, 'user')]);
+		if (user.status === 'rejected') this.reportError(user.reason);
+		const profile = user.status === 'fulfilled' ? user.value : [];
+		if (local.status === 'rejected') {
+			if (!profile.length) throw local.reason;
+			this.reportError(local.reason);
+			return profile;
+		}
+		return [...local.value, ...profile];
+	}
+
+	private async discoverWorkspaceTasks(root: URI, includeUser: boolean): Promise<readonly IWorkspaceTask[]> {
+		const discovered = [...await this.getConfiguredTasks(root, includeUser)];
+		if (this.background) return discovered;
 		const packageJson = await this.readOptional(childResource(root, 'package.json'));
 		if (packageJson !== undefined) discovered.push(...parsePackageTasks(packageJson, await this.packageManager(root)));
 		if (await this.exists(childResource(root, 'Cargo.toml'))) discovered.push(...cargoWorkspaceTasks());
@@ -947,6 +994,8 @@ function errorMessage(error: unknown): string {
 function taskDependencies(task: IWorkspaceTask, tasks: readonly IWorkspaceTask[]): readonly IWorkspaceTask[] {
 	return (task.dependsOn ?? []).map(reference => {
 		const matches = tasks.filter(value => (value.id === reference || value.label === reference) && (value.dirId === task.dirId || value.dirId === undefined));
+		const sameTarget = matches.filter(candidate => candidate.source === task.source);
+		if (sameTarget.length === 1 && matches.some(candidate => candidate.source === 'user')) return sameTarget[0]!;
 		if (matches.length !== 1) throw new Error(localize('tasks.dependencyUnavailable', "Dependency '{0}' of task '{1}' is missing or ambiguous.", reference, task.label));
 		return matches[0]!;
 	});
@@ -1079,6 +1128,33 @@ function reportTaskError(notifications: INotificationService, error: unknown): v
 	notifications.error(getErrorMessage(error));
 }
 
+async function openUserTasks(accessor: ServicesAccessor): Promise<void> {
+	const { location, tasksResource: resource } = accessor.get(IUserDataProfileService).currentProfile;
+	const files = accessor.get(IFileService);
+	const editors = accessor.get(IEditorService);
+	try {
+		await files.stat(resource);
+	} catch (error) {
+		if (!(error instanceof FileNotFoundError) && toFileSystemProviderErrorCode(error as Error) !== FileSystemProviderErrorCode.FileNotFound) throw error;
+		await files.createDirectory(location);
+		const content = JSON.stringify({ version: '2.0.0', tasks: [] }, null, '\t') + '\n';
+		try { await files.writeFile({ resource, content }, { create: true, overwrite: false }); }
+		catch (error) { if (toFileSystemProviderErrorCode(error as Error) !== FileSystemProviderErrorCode.FileExists) throw error; }
+	}
+	await editors.openEditor({ resource }, { pinned: true, ignoreError: true });
+}
+
+registerAction2(class OpenUserTasksAction extends Action2 {
+	constructor() {
+		super({
+			id: 'workbench.action.tasks.openUserTasks', title: localize2('tasks.openUserTasks', 'Open User Tasks'), f1: true,
+			menu: { id: MenuId.GlobalActivity, group: '2_configuration', order: 5 },
+		});
+	}
+
+	override run(accessor: ServicesAccessor): Promise<void> { return openUserTasks(accessor); }
+});
+
 registerAction2(class ConfigureTasksAction extends Action2 {
 	constructor() {
 		super({ id: 'workbench.action.tasks.configureTaskRunner', title: localize2('tasks.configure', 'Configure Tasks...'), f1: true, precondition: AppServerAvailableContext.isEqualTo(true) });
@@ -1104,6 +1180,7 @@ registerAction2(class ConfigureTasksAction extends Action2 {
 			using picker = instantiation.createInstance(TaskQuickPick, (catalog: readonly IWorkspaceTask[]) => catalog);
 			selectedTask = await picker.show(localize('tasks.configure.selectTask', 'Select a task to configure'), { label: localize('tasks.configure.createFile', 'Create tasks.json file from template'), task: null });
 			if (selectedTask === undefined) return;
+			if (selectedTask?.source === 'user') return openUserTasks(accessor);
 		}
 		const taskFolder = selectedTask?.dirId && folders.find(folder => folder.id === selectedTask!.dirId);
 		const folder = taskFolder || (folders.length === 1 ? folders[0] : await commands.executeCommand<IWorkspaceFolder | undefined>(PICK_WORKSPACE_FOLDER_COMMAND_ID, [{ placeHolder: localize('tasks.configure.selectFolder', 'Select a workspace folder to configure tasks.') }]));

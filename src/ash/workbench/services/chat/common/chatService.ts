@@ -190,15 +190,19 @@ export interface ChatSubmissionOptions {
 	readonly commandId?: string;
 }
 
-export interface StartTurnOptions extends ChatSubmissionOptions {
+/** The submitting surface knows the thread history before dispatch. These flags stay in the renderer. */
+interface ChatRequestOrigin {
+	readonly isNewSession?: boolean;
+	readonly isNewChat?: boolean;
+}
+
+export interface StartTurnOptions extends ChatSubmissionOptions, ChatRequestOrigin {
 	/** The owning surface may narrow the frozen Turn catalog without replacing the user's disabled tools. */
 	readonly toolScope?: { readonly artifact?: ArtifactIntent; readonly threadId?: ThreadId; readonly allowed?: readonly string[]; readonly disabled?: readonly string[]; };
 	/** The owning surface may require ordinary model tool calls for this Turn. */
 	readonly toolMode?: 'direct';
 	/** Literal messages bypass product slash-command interpretation, including queued delivery. */
 	readonly commandInterpretation?: CommandInterpretation;
-	/** Supplied by the owning composer from its loaded Thread. */
-	readonly isNewSession?: boolean;
 	readonly sessionId: SessionId;
 	readonly threadId: ThreadId;
 	readonly expectedSequence: number;
@@ -212,22 +216,21 @@ export interface StartTurnOptions extends ChatSubmissionOptions {
 	readonly skills?: readonly SkillReference[];
 }
 
-export interface AskInlineOptions extends Omit<StartTurnOptions, 'expectedSequence' | 'commandInterpretation' | 'isNewSession' | 'queue'> {
+export interface AskInlineOptions extends Omit<StartTurnOptions, 'expectedSequence' | 'commandInterpretation' | keyof ChatRequestOrigin | 'queue'> {
 	readonly sourceTurnId: string;
 	readonly followUpThreadId?: string;
 	readonly selection?: string;
 }
 
-export interface StartReviewOptions {
+export interface StartReviewOptions extends ChatRequestOrigin {
 	readonly sessionId: SessionId;
 	readonly threadId: ThreadId;
 	readonly expectedSequence: number;
 	readonly commandId?: string;
 	readonly target: AgentReviewTarget;
-	readonly isNewSession?: boolean;
 }
 export interface ConfigureAdvisorOptions { readonly sessionId: SessionId; readonly threadId: ThreadId; readonly expectedSequence: number; readonly selection: AdvisorSelection; }
-export interface ConsultAdvisorOptions { readonly isNewSession?: boolean; readonly sessionId: SessionId; readonly threadId: ThreadId; readonly expectedSequence: number; readonly question: string; }
+export interface ConsultAdvisorOptions extends ChatRequestOrigin { readonly sessionId: SessionId; readonly threadId: ThreadId; readonly expectedSequence: number; readonly question: string; }
 export interface CompactContextOptions { readonly sessionId: SessionId; readonly threadId: ThreadId; readonly expectedSequence: number; readonly retentionPrompt?: string; }
 export interface SteerTurnOptions extends ChatSubmissionOptions { readonly sessionId: SessionId; readonly threadId: ThreadId; readonly turnId: string; readonly expectedSequence: number; readonly text: string; readonly contexts?: readonly ResolvedChatContext[]; }
 export interface InterruptTurnOptions { readonly sessionId: SessionId; readonly threadId: ThreadId; readonly turnId: string; readonly expectedSequence: number; }
@@ -263,10 +266,22 @@ export function createThreadChangeFileResource(sessionId: string, threadId: stri
 	});
 }
 
+export interface IChatThreadActionEvent {
+	readonly sessionId: SessionId;
+	readonly threadId: ThreadId;
+	readonly action: 'renamed' | 'commitInvoked';
+}
+
+export type ChatAttachmentKind = 'file' | 'directory' | 'image' | 'audio' | 'instruction' | 'chat' | 'context';
+
 export interface IChatRequestSubmittedEvent {
+	/** Aggregates only. Never retain the query, attachment names, or their contents. */
+	readonly queryLength?: number;
+	readonly attachmentCounts?: Readonly<Partial<Record<ChatAttachmentKind, number>>>;
 	readonly sessionId: SessionId;
 	readonly threadId: ThreadId;
 	readonly isNewSession: boolean;
+	readonly isNewChat: boolean;
 	/** The submitting composer's journal revision fences replies arriving after a newer cross-window request. */
 	readonly requestSequence: number;
 }
@@ -326,6 +341,7 @@ export interface IChatService {
 	renameThread(sessionId: SessionId, threadId: ThreadId, title: string): Promise<void>;
 	/** Only accepted local submissions establish window activity; broadcasts never establish ownership. */
 	readonly onDidSubmitRequest: Event<IChatRequestSubmittedEvent>;
+	readonly onDidRunThreadAction: Event<IChatThreadActionEvent>;
 	/** Current connection delivery authority; committed history does not grant this lease. */
 	getInteractionOffer(sessionId: SessionId, threadId: ThreadId): AgentInteractionOffer | undefined;
 	readonly onDidChangeInteractionOffer: Event<ChatInteractionOfferChange>;

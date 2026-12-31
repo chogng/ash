@@ -67,6 +67,7 @@ export class SessionsParts extends Disposable implements ISessionsPartService {
 	}
 
 	get onDidFocusPane() { return this.mainContent.onDidFocusPane; }
+	get onDidToggleMaximizeSession() { return this.mainContent.onDidToggleMaximizeSession; }
 
 	prepareChatSource(pane: ISessionGridPane): void { this.mainContent.prepareChatSource(pane); }
 

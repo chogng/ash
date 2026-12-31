@@ -67,12 +67,13 @@ function fixture(primaryWorkspace: () => IWorkspace = () => ({ id: 'primary', fo
 	const changed = lifetime.add(new Emitter<void>());
 	const goals = lifetime.add(new Emitter<{ threadId: string; }>());
 	const emptyChat = (): IChatService => ({
-		onDidSubmitRequest: Event.None, onDidChangeInteractionOffer: Event.None, onDidChangeSession: Event.None,
+		onDidSubmitRequest: Event.None, onDidRunThreadAction: Event.None, onDidChangeInteractionOffer: Event.None, onDidChangeSession: Event.None,
 		onDidUpdateThread: Event.None, onDidUpdateThreadTranscript: Event.None, onDidUpdateGoal: Event.None,
 		onDidBecomeReady: Event.None, onDidUpdateTurnChanges: Event.None, onDidChangeQueue: Event.None,
 	} as unknown as IChatService);
 	const primaryChat = emptyChat();
-	const remoteChat = { ...emptyChat(), onDidUpdateGoal: goals.event };
+	const actions = lifetime.add(new Emitter<import('../../../../../workbench/services/chat/common/chatService.js').IChatThreadActionEvent>());
+	const remoteChat = { ...emptyChat(), onDidUpdateGoal: goals.event, onDidRunThreadAction: actions.event };
 	const models = { onDidChangeModels: Event.None } as ILanguageModelsService;
 	const prompts = { onDidChangeSkills: Event.None, onDidChangeHooks: Event.None } as IPromptsService;
 	const execution = { onDidChange: Event.None } as IAgentExecutionSettingsService;
@@ -96,7 +97,7 @@ function fixture(primaryWorkspace: () => IWorkspace = () => ({ id: 'primary', fo
 		lifetime.add(new SessionProviderServices(primaryChat, models, prompts, execution, primaryHost, tools)), registry, management, root));
 	const search = new SessionsSearchService('primary', primaryWorkspace, scopes, registry);
 	return {
-		lifetime, root, registry, remote, remoteHost, primaryHost, remoteChat, primaryChat, registration, scopes, search, goals, threadGoals, models, execution, tools, management, changed,
+		lifetime, root, registry, remote, remoteHost, primaryHost, remoteChat, primaryChat, registration, scopes, search, goals, actions, threadGoals, models, execution, tools, management, changed,
 		sessionId: sessionIdentity('remote', 'same', 'primary'), threadId: sessionIdentity('remote', 'thread', 'primary'),
 		[Symbol.dispose]: () => lifetime.dispose(),
 	};
@@ -150,6 +151,10 @@ test('Chat and goal events qualify the exact remote Session and Thread while bac
 		return { thread: { sessionId, threadId, origin: { type: 'root' }, turns: [] }, transcript: { sessionId, threadId, entries: [] } } as unknown as ThreadRead;
 	};
 	using chat = new SessionsChatService(context.scopes);
+	const actions: unknown[] = [];
+	using action = chat.onDidRunThreadAction(event => actions.push(event));
+	context.actions.fire({ sessionId: 'same', threadId: 'thread', action: 'commitInvoked' });
+	assert.deepEqual(actions, [{ sessionId: context.sessionId, threadId: context.threadId, action: 'commitInvoked' }]);
 	const goalIds: string[] = [];
 	using listener = chat.onDidUpdateGoal(event => goalIds.push(event.threadId));
 	const result = await chat.readThread(context.sessionId, context.threadId);

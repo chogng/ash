@@ -31,9 +31,18 @@ import { agentHostSessionWorkspaceKey } from '../../common/agentHostSessionWorks
 import type { IResolvedSessionPullRequest } from './pullRequestIconStatus.js';
 import type { IResolvedSessionIssue } from '../../common/github/types.js';
 
+interface ISessionPullRequestAction {
+	readonly sessionId: SessionId;
+	readonly action: 'createPullRequest' | 'createDraftPullRequest' | 'mergePullRequest';
+}
+
 export interface IGitHubService {
 	readonly _serviceBrand: undefined;
 	readonly onDidChange: Event<void>;
+	readonly onDidInvokePullRequestAction: Event<ISessionPullRequestAction>;
+	notifyCreatePullRequestInvoked(sessionId: SessionId, draft: boolean): void;
+	/** Undefined until a lookup has resolved for the current directory. */
+	getCachedSessionPullRequests(sessionId: SessionId): readonly IResolvedSessionPullRequest[] | undefined;
 	getSessionPullRequests(sessionId: SessionId): readonly IResolvedSessionPullRequest[];
 	watchSessionPullRequests(sessionIds: readonly SessionId[]): IDisposable;
 	getSessionIssues(sessionId: SessionId, reader?: IReader): readonly IResolvedSessionIssue[];
@@ -53,6 +62,8 @@ const pullRequestBatchSize = 2;
 /** Resolves live Issue and PR state from durable references and execution-directory branches. */
 export class GitHubService extends Disposable implements IGitHubService {
 	declare readonly _serviceBrand: undefined;
+	private readonly pullRequestAction = this._register(new Emitter<ISessionPullRequestAction>());
+	readonly onDidInvokePullRequestAction = this.pullRequestAction.event;
 	private readonly changed = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changed.event;
 	private readonly requests = new Map<SessionId, { readonly directory: string; readonly values: readonly IResolvedSessionPullRequest[]; }>();
@@ -387,6 +398,7 @@ export class GitHubService extends Disposable implements IGitHubService {
 						if (auto) {
 							await scope.github.enableAutoMerge(current.repository, reference.number, merge);
 						} else {
+							this.pullRequestAction.fire({ sessionId, action: 'mergePullRequest' });
 							const result = await scope.github.mergePullRequest(current.repository, reference.number, merge);
 							if (!result.merged) {
 								throw new Error(localize('sessions.github.artifactMergeFailed', 'GitHub did not merge the pull request.'));
@@ -422,8 +434,17 @@ export class GitHubService extends Disposable implements IGitHubService {
 		return { id, artifact, actions, unavailableReason, details: { title: artifact.label, description: target.pr.title } };
 	}
 
+	public notifyCreatePullRequestInvoked(sessionId: SessionId, draft: boolean): void {
+		if (this.isDisposed) return;
+		this.pullRequestAction.fire({ sessionId, action: draft ? 'createDraftPullRequest' : 'createPullRequest' });
+	}
+
+	public getCachedSessionPullRequests(sessionId: SessionId): readonly IResolvedSessionPullRequest[] | undefined {
+		return this.requests.get(sessionId)?.values;
+	}
+
 	public getSessionPullRequests(sessionId: SessionId): readonly IResolvedSessionPullRequest[] {
-		return this.requests.get(sessionId)?.values ?? [];
+		return this.getCachedSessionPullRequests(sessionId) ?? [];
 	}
 
 	public watchSessionPullRequests(sessionIds: readonly SessionId[]): IDisposable {

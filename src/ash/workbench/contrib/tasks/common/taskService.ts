@@ -1,3 +1,4 @@
+import type { URI } from '../../../../base/common/uri.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
@@ -16,6 +17,8 @@ export interface ITaskService extends IDisposable {
 
 	registerTaskProvider(provider: TaskProvider): IDisposable;
 	registerTaskProviders(providers: readonly TaskProvider[]): TaskProviderRegistration;
+	/** Reads declarations without activating providers. Include the profile once per workspace. */
+	getConfiguredTasks(root: URI, includeUser?: boolean): Promise<readonly IWorkspaceTask[]>;
 	/** Reuses workspace configuration while querying dynamic task providers. */
 	getWorkspaceTasks(): Promise<readonly IWorkspaceTask[]>;
 	/** Invalidates cached configuration and starts a new discovery. */
@@ -24,7 +27,8 @@ export interface ITaskService extends IDisposable {
 	start(task: IWorkspaceTask, signal: AbortSignal, expectedRevision: string): ITaskRun;
 	describe(task: IWorkspaceTask): Promise<ITaskDescription>;
 	getRun(runId: string): ITaskRun | undefined;
-	run(task: IWorkspaceTask, signal?: AbortSignal): Promise<ITaskRun>;
+	/** Automatic launches recheck the refreshed task and may only own a new run. */
+	run(task: IWorkspaceTask, signal?: AbortSignal, canAutoRun?: (current: IWorkspaceTask) => boolean): Promise<ITaskRun>;
 	/** Reruns an owned execution through current catalog validation and its retained variable policy. */
 	rerun(terminalInstanceId: string): Promise<ITaskRun | undefined>;
 	/** Validates an explicit extension task and uses the same dispatch and rollback owner. */

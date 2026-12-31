@@ -31,9 +31,11 @@ for (const active of [false, true]) test(`PR agent request ${active ? 'queues be
 		startTurn: async (request: StartTurnOptions) => { calls.push({ action: 'start', request }); },
 		queueTurn: async (request: StartTurnOptions) => { calls.push({ action: 'queue', request }); },
 	} as unknown as IChatService);
-	services.registerInstance(ISessionsManagementService, { sendRequest: submitTestTurn(services.get(IChatService)) } as ISessionsManagementService);
+	const actions: string[] = [];
+	services.registerInstance(ISessionsManagementService, { sendRequest: submitTestTurn(services.get(IChatService), action => actions.push(action)) } as ISessionsManagementService);
 	const creation = { prepareChatRequest: async (message: string) => message } as unknown as ISessionPullRequestCreation;
 	await services.createInstance(CreatePullRequestChatRequest).send(session, options, creation, chat);
+	assert.deepEqual(actions, ['createPullRequest']);
 	assert.equal(calls.length, 1);
 	assert.equal(calls[0]!.action, active ? 'queue' : 'start');
 	const { contexts, ...request } = calls[0]!.request;

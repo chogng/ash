@@ -5,13 +5,14 @@ import { CancellationError } from '../../../../base/common/errors.js';
 import { localize } from '../../../../nls.js';
 import { isHighSurrogate, isLowSurrogate } from '../../../../base/common/strings.js';
 
+export const ALLOW_AUTOMATIC_TASKS_SETTING = 'task.allowAutomaticTasks';
 export const RUN_TASK_COMMAND_ID = 'workbench.action.tasks.runTask';
 export const RUN_BUILD_TASK_COMMAND_ID = 'workbench.action.tasks.build';
 export const RUN_TEST_TASK_COMMAND_ID = 'workbench.action.tasks.test';
 export const RERUN_LAST_TASK_COMMAND_ID = 'workbench.action.tasks.reRunTask';
 export const TERMINATE_TASK_COMMAND_ID = 'workbench.action.tasks.terminate';
 
-export type WorkspaceTaskSource = 'vscode' | 'npm' | 'pnpm' | 'yarn' | 'cargo' | 'extension';
+export type WorkspaceTaskSource = 'vscode' | 'user' | 'npm' | 'pnpm' | 'yarn' | 'cargo' | 'extension';
 export type WorkspaceTaskGroup = 'build' | 'test' | 'clean' | 'rebuild' | 'run' | 'other';
 
 export interface TaskDefinition {
@@ -20,7 +21,7 @@ export interface TaskDefinition {
 }
 
 export interface RunOptions {
-	readonly runOn?: 'default' | 'folderOpen';
+	readonly runOn?: 'default' | 'folderOpen' | 'worktreeCreated';
 	readonly reevaluateOnRerun?: boolean;
 	readonly instanceLimit?: number;
 	/** The configured capacity policy; omitted policies prompt for an instance to terminate. */

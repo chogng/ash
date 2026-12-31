@@ -1,3 +1,5 @@
+import { UserDataProfileService } from '../../../../services/userDataProfile/browser/userDataProfileService.js';
+import { IUserDataProfileService } from '../../../../services/userDataProfile/common/userDataProfile.js';
 import { createTestPathService } from '../../../../test/common/workbenchHostTestServices.js';
 import { testWorkbenchHostServices, registerTestWorkbenchHostServices } from '../../../../test/common/workbenchHostTestServices.js';
 import { TestWorkspaceTrustManagementService } from '../../../../test/common/workbenchTestServices.js';
@@ -71,7 +73,7 @@ import { TaskService } from '../../browser/taskService.js';
 import '../../../accessibilitySignals/browser/accessibilitySignal.contribution.js';
 import { IAccessibilitySignalService } from '../../../../../platform/accessibilitySignal/browser/accessibilitySignalService.js';
 import { ITaskService } from '../../common/taskService.js';
-import { type ITaskRun, type TaskProviderTask } from '../../common/tasks.js';
+import { type ITaskRun, type IWorkspaceTask, type TaskProviderTask } from '../../common/tasks.js';
 import { WorkbenchContributionsRegistry, WorkbenchPhase } from '../../../../common/contributions.js';
 import { mock } from 'node:test';
 
@@ -511,11 +513,11 @@ async function resolveTaskProfile(selection: import('../../../../../platform/ter
 	};
 }
 
-function taskServices(owner: DisposableStore, files: IFileSystemProvider, workspace: IWorkspaceContextService, terminals: ITerminalService, os = OperatingSystem.Linux): InstantiationService {
+function taskServices(owner: DisposableStore, files: IFileSystemProvider, workspace: IWorkspaceContextService, terminals: ITerminalService, os = OperatingSystem.Linux, schemes?: readonly string[]): InstantiationService {
 	const parent = workbenchInstantiationService(owner);
 	registerTestWorkbenchInteractionServices(owner, parent);
 	const services = parent.createChild(new ServiceCollection(
-		[IFileService, owner.add(createTestFileService(files))], [IWorkspaceContextService, workspace],
+		[IFileService, owner.add(createTestFileService(files, schemes))], [IWorkspaceContextService, workspace],
 		[IPathService, testPathService(workspace, os)], ...testWorkbenchHostServices(testRendererHost(os)).entries(), [ILabelService, new SyncDescriptor(LabelService)], [IConfigurationResolverService, new SyncDescriptor(ConfigurationResolverService)],
 		[ITerminalProcessService, {
 			operatingSystem: os, onConnectionState: Event.None,
@@ -3327,12 +3329,104 @@ suite('Configured task automatic launch and split groups', () => {
 		const root = URI.file('/workspace');
 		const workspace = owner.add(new TestWorkspaceService({ id: 'workspace', uri: root }));
 		const terminals = owner.add(new FakeTerminalService());
-		const files = new FakeFileService(root, { '.vscode/tasks.json': JSON.stringify({ version: '2.0.0', tasks: definitions }) });
+		const contents = { '.vscode/tasks.json': JSON.stringify({ version: '2.0.0', tasks: definitions }) };
+		const files = new FakeFileService(root, contents);
 		const services = taskServices(owner, files, workspace, terminals);
 		const tasks = owner.add(services.createInstance(TaskService));
 		services.registerInstance(ITaskService, tasks);
-		return { services, tasks, terminals, workspace };
+		return { services, tasks, terminals, workspace, contents };
 	}
+
+	test('profile discovery, input resolution and refresh keep same-label tasks distinct', async () => {
+		using owner = new DisposableStore();
+		const root = URI.file('/workspace');
+		const workspace = owner.add(new TestWorkspaceService({ id: 'workspace', uri: root }));
+		const terminals = owner.add(new FakeTerminalService());
+		const task = { label: 'Setup', type: 'process', command: 'workspace', args: ['${input:source}'] };
+		const document = (scope: string) => JSON.stringify({
+			version: '2.0.0', tasks: [{ ...task, command: scope, inAgents: true, runOptions: { runOn: 'worktreeCreated' } }],
+			inputs: [{ id: 'source', type: 'command', command: 'tasks.test.source', args: scope }],
+		});
+		const services = taskServices(owner, new FakeFileService(root, { '.vscode/tasks.json': document('workspace') }), workspace, terminals, OperatingSystem.Linux, [root.scheme]);
+		const profile = new UserDataProfileService();
+		services.registerInstance(IUserDataProfileService, profile);
+		const { tasksResource, location } = profile.currentProfile;
+		using changes = new Emitter<IFileChangeEvent>();
+		const userFiles = { 'tasks.json': document('profile') };
+		using registration = services.get(IFileService).registerProvider(tasksResource.scheme, new FakeFileService(location, userFiles, changes.event));
+		using command = CommandsRegistry.register('tasks.test.source', (_accessor, args) => args);
+		using tasks = services.createInstance(TaskService);
+		const configured = await tasks.getConfiguredTasks(root);
+		assert.deepEqual(configured.map(task => task.source), ['vscode', 'user']);
+		assert.equal((await tasks.getConfiguredTasks(root, false)).length, 1);
+		const catalog = await tasks.refresh();
+		assert.equal(new Set(catalog.map(entry => entry.id)).size, 2);
+		const user = catalog.find(entry => entry.source === 'user')!;
+		const run = await tasks.run(user);
+		assert.deepEqual(terminals.instances[0]?.execution, { type: 'process', program: 'profile', args: ['profile'] });
+		await tasks.terminate(run);
+		userFiles['tasks.json'] = document('changed');
+		const refreshed = new Promise<readonly IWorkspaceTask[]>(resolve => owner.add(Event.once(tasks.onDidChangeTasks)(resolve)));
+		changes.fire({ resources: [tasksResource] });
+		assert.equal((await refreshed).find(entry => entry.source === 'user')?.command, 'changed ${input:source}');
+		await assert.rejects(tasks.run(user));
+		userFiles['tasks.json'] = '{';
+		assert.deepEqual((await tasks.refresh()).map(task => task.source), ['vscode']);
+	});
+
+	test('a multi-root catalog reads the profile once and resolves dependencies in the declaring file first', async () => {
+		using owner = new DisposableStore();
+		const root = URI.file('/projects');
+		const folders = ['one', 'two'].map((name, index) => ({ id: name, name, uri: URI.joinPath(root, name), index }));
+		using workspace = new TestWorkspaceService({ id: 'team', folders });
+		using terminals = new FakeTerminalService();
+		const document = (name: string) => JSON.stringify({
+			version: '2.0.0', tasks: [
+				{ label: 'Prepare', command: name },
+				{ label: 'Setup', dependsOn: ['Prepare', 'Shared'] },
+				...(name === 'workspace' ? [{ label: 'Shared', command: 'shared' }] : []),
+			]
+		});
+		const files = new FakeFileService(root, { 'one/.vscode/tasks.json': document('workspace') });
+		const services = taskServices(owner, files, workspace, terminals, OperatingSystem.Linux, [root.scheme]);
+		const profile = new UserDataProfileService();
+		services.registerInstance(IUserDataProfileService, profile);
+		const { tasksResource, location } = profile.currentProfile;
+		using registration = services.get(IFileService).registerProvider(tasksResource.scheme, new FakeFileService(location, { 'tasks.json': document('profile') }));
+		using tasks = services.createInstance(TaskService);
+		const catalog = await tasks.getWorkspaceTasks();
+		assert.deepEqual(catalog.filter(entry => entry.source === 'user').map(entry => entry.dirId), ['one', 'one']);
+		for (const task of catalog.filter(entry => entry.label === 'Setup')) {
+			const description = await tasks.describe(task);
+			assert.deepEqual(description.commands.map(entry => entry.command), [task.source === 'user' ? 'profile' : 'workspace', 'shared']);
+		}
+	});
+
+	test('worktree tasks remain manually runnable and an automatic launch cannot take over the manual run', async () => {
+		using owner = new DisposableStore();
+		const { tasks, terminals } = assemble(owner, [
+			{ label: 'Setup', command: 'setup', inAgents: true, runOptions: { runOn: 'worktreeCreated', instancePolicy: 'terminateOldest' } },
+		]);
+		const [entry] = await tasks.refresh();
+		const manual = await tasks.run(entry!);
+		await assert.rejects(tasks.run(entry!, undefined, () => true), isCancellationError);
+		assert.equal(manual.status, 'running');
+		assert.equal(terminals.instances.length, 1);
+		await tasks.terminate(manual);
+		const automatic = await tasks.run(entry!, undefined, task => task.runOptions?.runOn === 'worktreeCreated');
+		assert.notEqual(automatic.runId, manual.runId);
+		await tasks.terminate(automatic);
+	});
+
+	test('a task that lost its automatic marker during discovery cannot start on the stale entry', async () => {
+		using owner = new DisposableStore();
+		const setup = { label: 'Setup', command: 'setup', inAgents: true, runOptions: { runOn: 'worktreeCreated' } };
+		const { tasks, terminals, contents } = assemble(owner, [setup]);
+		const [entry] = await tasks.refresh();
+		contents['.vscode/tasks.json'] = JSON.stringify({ version: '2.0.0', tasks: [{ ...setup, inAgents: false }] });
+		await assert.rejects(tasks.run(entry!, undefined, task => task.configuration?.task.inAgents === true), isCancellationError);
+		assert.equal(terminals.instances.length, 0);
+	});
 
 	test('named groups join running and new task screens while reuse stays inside the configured group', async () => {
 		using owner = new DisposableStore();
@@ -3375,8 +3469,12 @@ suite('Configured task automatic launch and split groups', () => {
 		using owner = new DisposableStore();
 		const { services, tasks, terminals } = assemble(owner, [
 			{ label: 'Automatic', command: 'auto', runOptions: { runOn: 'folderOpen' } },
+			{ label: 'Worktree', command: 'setup', runOptions: { runOn: 'worktreeCreated' } },
 			{ label: 'Manual', command: 'manual' },
 		]);
+		const declarations = await tasks.getConfiguredTasks(URI.file('/workspace'));
+		assert.deepEqual(declarations.map(task => task.runOptions?.runOn), ['folderOpen', 'worktreeCreated', undefined]);
+		assert.equal(tasks.tasks.length, 0);
 		const changes = owner.add(new Emitter<void>());
 		let trusted = false;
 		services.registerInstance(IWorkspaceTrustManagementService, owner.add(Object.assign(new TestWorkspaceTrustManagementService(), { onDidChangeTrustedFolders: changes.event, isWorkspaceTrusted: () => trusted, getUriTrustInfo: async uri => ({ uri, trusted, permissions: undefined }), getWorkspaceTrustInfo: async () => ({ isTrusted: trusted, isReadOnly: false }) } satisfies Partial<IWorkspaceTrustManagementService>)));

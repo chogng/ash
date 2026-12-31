@@ -42,7 +42,7 @@ export class CreatePullRequestChatRequest {
 		const submission = { expectedSequence: thread.sequence, text, contexts, ...(commandId && { commandId }) };
 		const active = thread.turns.some(turn => !['completed', 'failed', 'interrupted'].includes(turn.status));
 		try {
-			await this.management.sendRequest(session, chat, { ...submission, delivery: active ? 'queue' : undefined });
+			await this.management.sendRequest(session, chat, { ...submission, requestAction: options.draft ? 'createDraftPullRequest' : 'createPullRequest', delivery: active ? 'queue' : undefined });
 		} catch (error) {
 			// The Turn contract does not distinguish a rejected command from a lost reply.
 			// Never invite a retry that could enqueue the same request twice.

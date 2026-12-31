@@ -2,7 +2,7 @@ import { toDisposable, type IDisposable } from '../../../../base/common/lifecycl
 import type { IChatService } from '../../../services/chat/common/chatService.js';
 import { buildAgentHostSessionWorkspace } from './agentHostSessionWorkspace.js';
 import { localize } from '../../../../nls.js';
-import type { TurnChangeDetails, TurnChangeSetSummary } from '../../../../platform/agentHost/common/agentTurnChanges.js';
+import type { ThreadChangesSummary, TurnChangeDetails, TurnChangeSetSummary } from '../../../../platform/agentHost/common/agentTurnChanges.js';
 import { constObservable, derived, observableValue, transaction, type IObservable } from '../../../../base/common/observable.js';
 import type { ISessionArtifact } from '../../../../platform/agentHost/common/sessionArtifacts.js';
 import { LocalChatSessionUri } from '../../chat/common/model/chatUri.js';
@@ -44,6 +44,7 @@ interface SessionInit {
 	readonly providerLabel?: string;
 	readonly backendSessionId?: string;
 	readonly application?: ISessionApplication;
+	readonly isWorktree?: boolean;
 	readonly sessionId: SessionId;
 	readonly source?: 'automation';
 	readonly title: string;
@@ -191,8 +192,17 @@ class ChatTurnChanges {
 	private readonly changeDetails = new Map<string, TurnChangeDetails>();
 	private readonly pendingChangeDetails = new Map<string, { revision: number; result: Promise<void>; }>();
 	summaries: readonly TurnChangeSetSummary[] = [];
+	private summarySequence = -1;
+	readonly changesSummary = observableValue<ThreadChangesSummary['statistics'] | undefined>(this, undefined);
 
 	constructor(private readonly chat: ChatModel) { }
+
+	/** Share only aggregate counts with the session. File details stay with the visible chat. */
+	acceptThreadSummary({ sequence, statistics }: Pick<ThreadChangesSummary, 'sequence' | 'statistics'>): void {
+		if (sequence < this.summarySequence) return;
+		this.summarySequence = sequence;
+		this.changesSummary.set(statistics);
+	}
 
 	observe(service: IChatService, notify: () => void): IDisposable {
 		this.observers.add(notify);
@@ -216,9 +226,13 @@ class ChatTurnChanges {
 		this.pendingChangeDetails.clear();
 	}
 
-	async refresh(service: IChatService, reset = false): Promise<void> {
-		if (reset) {
+	async refresh(service: IChatService, resetAtSequence?: number): Promise<void> {
+		if (resetAtSequence !== undefined) {
 			this.invalidate();
+			if (resetAtSequence > this.summarySequence) {
+				this.summarySequence = resetAtSequence;
+				this.changesSummary.set(undefined);
+			}
 			this.summaries = [];
 			this.publish();
 		}
@@ -344,7 +358,7 @@ function sessionValues(session: ISession): SessionInit {
 	return {
 		composer: session.composer, sessionId: session.sessionId, providerId: session.providerId, providerLabel: session.providerLabel.get(),
 		backendSessionId: session.backendSessionId, windowMode: session.windowMode, memoryNamespace: session.memoryNamespace,
-		application: session.application, source: session.source, title: session.title.get(), status: session.isArchived.get() ? 'archived' : 'active',
+		application: session.application, isWorktree: session.isWorktree, source: session.source, title: session.title.get(), status: session.isArchived.get() ? 'archived' : 'active',
 		workspace: session.workspace.get(), privateWorkspace: session.privateWorkspace.get(), fileFolders: session.fileFolders.get(),
 		model: session.model.get(), management: session.management.get(), nextApprovalMode: session.nextApprovalMode.get(),
 		agentTree: session.agentTree.get(), artifacts: artifactSource(session), capabilities: session.capabilities.get(), untitled: session.status.get() === SessionStatus.Untitled, chats: session.chats.get(),
@@ -394,12 +408,14 @@ export class SessionModel implements ISession {
 	readonly model;
 	readonly chats = observableValue<readonly IChat[]>(this, []);
 	readonly mode = derived(reader => this.mainChat.read(reader)?.mode.read(reader));
+	readonly changesSummary = derived(reader => chatTurnChanges(this.mainChat.read(reader))?.changesSummary.read(reader));
 	readonly mainChat: IObservable<IChat | undefined> = derived(reader => getMainChat(this, this.chats.read(reader), reader));
 
 	get composer() { return this.data.get().composer; }
 	get windowMode() { return this.data.get().windowMode; }
 	get memoryNamespace() { return this.data.get().memoryNamespace; }
 	get application() { return this.data.get().application; }
+	get isWorktree() { return this.data.get().isWorktree; }
 	get source() { return this.data.get().source; }
 	get backendSessionId() { return this.data.get().backendSessionId; }
 	readonly privateWorkspace;
@@ -461,7 +477,9 @@ export class SessionModel implements ISession {
 
 	update(session: ISession): void {
 		if (session === this) return;
-		const input = sessionValues(session);
+		const input = { ...sessionValues(session) };
+		if (this.isWorktree && input.isWorktree === undefined && this.workspace.get()?.root === input.workspace?.root
+			&& this.workspace.get()?.authorityId === input.workspace?.authorityId) input.isWorktree = true;
 		transaction(() => {
 			this.revision++;
 			this.data.set(input);

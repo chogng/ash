@@ -1,3 +1,4 @@
+import { Event } from '../../../base/common/event.js';
 import { derived, type IReader } from '../../../base/common/observable.js';
 import type { ISessionsService } from '../../../workbench/contrib/sessions/browser/sessionsService.js';
 import type { SessionsViewSelection } from '../../../workbench/services/sessions/browser/visibleSessions.js';
@@ -15,6 +16,7 @@ export function testSessionPanes(input: { code?: Read; compact?: Read; reference
 	});
 	return {
 		_serviceBrand: undefined, codeHost: { selection }, compactPane: { selection: compact, reference: input.reference }, codePanes,
+		onDidToggleSessionStickiness: Event.None, toggleSessionStickiness() { },
 		async openChatVersion() { }, closeChatPane() { },
-	} as unknown as Pick<ISessionsService, '_serviceBrand' | 'codeHost' | 'compactPane' | 'codePanes' | 'openChatVersion' | 'closeChatPane'>;
+	} as unknown as Pick<ISessionsService, '_serviceBrand' | 'codeHost' | 'compactPane' | 'codePanes' | 'openChatVersion' | 'closeChatPane' | 'onDidToggleSessionStickiness' | 'toggleSessionStickiness'>;
 }

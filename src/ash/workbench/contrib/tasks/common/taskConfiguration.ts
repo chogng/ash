@@ -8,14 +8,15 @@ const MAX_TASKS = 256;
 const MAX_COMMAND_LENGTH = 32_768;
 
 /** Preserves VS Code task configuration and identifies execution settings Ash cannot honor. */
-export function parseWorkspaceTasks(source: string, operatingSystem?: OperatingSystem, resolvableVariables?: ReadonlySet<string>): readonly IWorkspaceTask[] {
-	const document = record(parseJsonc(source, '.vscode/tasks.json'), '.vscode/tasks.json');
-	if (document.version !== '2.0.0') throw new TypeError(".vscode/tasks.json version must be '2.0.0'");
-	if (!Array.isArray(document.tasks)) throw new TypeError('.vscode/tasks.json tasks must be an array');
-	if (document.tasks.length > MAX_TASKS) throw new RangeError(`.vscode/tasks.json cannot contain more than ${MAX_TASKS} tasks`);
+export function parseWorkspaceTasks(source: string, operatingSystem?: OperatingSystem, resolvableVariables?: ReadonlySet<string>, target: 'vscode' | 'user' = 'vscode'): readonly IWorkspaceTask[] {
+	const name = target === 'user' ? 'tasks.json' : '.vscode/tasks.json';
+	const document = record(parseJsonc(source, name), name);
+	if (document.version !== '2.0.0') throw new TypeError(`${name} version must be '2.0.0'`);
+	if (!Array.isArray(document.tasks)) throw new TypeError(`${name} tasks must be an array`);
+	if (document.tasks.length > MAX_TASKS) throw new RangeError(`${name} cannot contain more than ${MAX_TASKS} tasks`);
 	const { tasks, version, ...defaults } = document;
 	freezeConfiguration(defaults);
-	return Object.freeze(tasks.map((value, index) => parseWorkspaceTask(value, index, String(version), defaults, operatingSystem, resolvableVariables)));
+	return Object.freeze(tasks.map((value, index) => parseWorkspaceTask(value, index, target, String(version), defaults, operatingSystem, resolvableVariables)));
 }
 
 /** Projects conventional package scripts into explicit user-selectable tasks. */
@@ -68,8 +69,8 @@ function platformConfiguration(source: Readonly<Record<string, unknown>>, os: Op
 	return effective;
 }
 
-function parseWorkspaceTask(value: unknown, index: number, version: string, defaults: Readonly<Record<string, unknown>>, os: OperatingSystem | undefined, resolvableVariables?: ReadonlySet<string>): IWorkspaceTask {
-	const input = record(value, `.vscode/tasks.json tasks[${index}]`);
+function parseWorkspaceTask(value: unknown, index: number, target: 'vscode' | 'user', version: string, defaults: Readonly<Record<string, unknown>>, os: OperatingSystem | undefined, resolvableVariables?: ReadonlySet<string>): IWorkspaceTask {
+	const input = record(value, `tasks.json tasks[${index}]`);
 	// Apply each scope's platform block before the more specific task scope.
 	// The caller supplies the execution host OS; renderer platform facts are insufficient.
 	const taskConfiguration = platformConfiguration(input, os);
@@ -120,7 +121,8 @@ function parseWorkspaceTask(value: unknown, index: number, version: string, defa
 	const groupOptions = typeof effective.group === 'object' && effective.group !== null && !Array.isArray(effective.group) ? effective.group as Record<string, unknown> : undefined;
 	if (groupOptions?.isDefault !== undefined && typeof groupOptions.isDefault !== 'boolean' && typeof groupOptions.isDefault !== 'string') throw new TypeError('group.isDefault must be a boolean or glob string');
 	return Object.freeze({
-		...task(`vscode:${index}:${stableId(label)}`, label, command, 'vscode', taskGroup(effective.group), typeof effective.detail === 'string' ? effective.detail : type === 'shell' ? 'Shell task' : type === 'process' ? 'Process task' : type),
+		...task(`${target}:${index}:${stableId(label)}`, label, command, target, taskGroup(effective.group), typeof effective.detail === 'string' ? effective.detail : type === 'shell' ? 'Shell task' : type === 'process' ? 'Process task' : type),
+		...(target === 'user' ? { scope: 1 as const } : {}),
 		configuration: Object.freeze({ version, defaults, task: freezeConfiguration(input), groupIsConfigured: effective.group !== undefined }),
 		...(groupOptions?.isDefault === undefined ? {} : { groupIsDefault: groupOptions.isDefault as boolean | string }),
 		...(effective.runOptions === undefined ? {} : { runOptions: parseTaskRunOptions(effective.runOptions) }),
@@ -155,7 +157,7 @@ function unsupportedExecution(input: Readonly<Record<string, unknown>>, type: st
 	if (type !== 'shell' && input.options !== undefined && record(input.options, 'options').shell !== undefined) unsupported.push('options.shell');
 	if (input.runOptions !== undefined) {
 		const options = record(input.runOptions, 'runOptions');
-		if (options.runOn !== undefined && options.runOn !== 'default' && options.runOn !== 'folderOpen') unsupported.push('runOptions.runOn');
+		if (options.runOn !== undefined && options.runOn !== 'default' && options.runOn !== 'folderOpen' && options.runOn !== 'worktreeCreated') unsupported.push('runOptions.runOn');
 	}
 	for (const key of ['windows', 'osx', 'linux']) {
 		if (input[key] !== undefined && Object.keys(record(input[key], key)).length > 0) unsupported.push(key);
@@ -199,7 +201,7 @@ export function parseTaskRunOptions(value: unknown): RunOptions {
 		throw new TypeError('runOptions.instancePolicy must be terminateNewest, terminateOldest, prompt, warn or silent');
 	}
 	return Object.freeze({
-		...(options.runOn === 'default' || options.runOn === 'folderOpen' ? { runOn: options.runOn } : {}),
+		...(options.runOn === 'default' || options.runOn === 'folderOpen' || options.runOn === 'worktreeCreated' ? { runOn: options.runOn } : {}),
 		...(options.reevaluateOnRerun === undefined ? {} : { reevaluateOnRerun: options.reevaluateOnRerun }),
 		...(options.instanceLimit === undefined ? {} : { instanceLimit: options.instanceLimit as number }),
 		...(options.instancePolicy === undefined ? {} : { instancePolicy: options.instancePolicy as RunOptions['instancePolicy'] }),

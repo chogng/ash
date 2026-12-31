@@ -107,6 +107,8 @@ export const enum ChatInteractivity {
 }
 
 export interface ISessionCapabilities {
+	/** The provider already handles setup tasks when it creates a worktree. */
+	readonly runsWorktreeCreatedTasks?: boolean;
 	readonly supportsMultipleChats: boolean;
 	readonly supportsIndependentChatReadState: boolean;
 	readonly supportsFork: boolean;
@@ -228,7 +230,11 @@ export function getSessionWindowMode(session: ISession): 'chat' | 'code' {
 	return session.windowMode ?? session.composer?.mode ?? session.memoryNamespace ?? 'code';
 }
 
+export type ISessionChangesSummary = TurnChangeSetSummary['statistics'];
+
 export interface ISession {
+	/** Net file changes at the latest known checkpoint of the main chat. */
+	readonly changesSummary?: IObservable<ISessionChangesSummary | undefined>;
 	/** Presentation ownership is independent of workspace access and memory permissions. */
 	readonly windowMode?: 'chat' | 'code';
 	readonly composer?: ISessionComposerState;
@@ -237,6 +243,8 @@ export interface ISession {
 	readonly memoryNamespace?: 'chat' | 'code';
 	readonly backendSessionId?: string;
 	readonly application?: ISessionApplication;
+	/** Set when the provider created this session in a managed worktree. */
+	readonly isWorktree?: boolean;
 	readonly source?: 'automation';
 	readonly privateWorkspace: IObservable<ISessionWorkspace | undefined>;
 	readonly fileFolders: IObservable<readonly ISessionWorkspace[] | undefined>;

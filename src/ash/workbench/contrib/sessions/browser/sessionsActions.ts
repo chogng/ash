@@ -250,7 +250,7 @@ export function registerSessionsActions(): void {
 		}
 
 		override run(accessor: ServicesAccessor): void {
-			accessor.get(ISessionsService).activePane.get()?.toggleSticky();
+			accessor.get(ISessionsService).toggleSessionStickiness();
 		}
 	});
 

@@ -450,6 +450,37 @@ test('Code New recovers a remote Dev Container source and defers preparation unt
 	assert.equal((await management.resolveNewSessionTarget()).devContainer, undefined);
 });
 
+test('only published roots start a session, including background sends and explicit worktree creation', async () => {
+	const fake = sessionHost([session('restored', 'existing')]);
+	fake.host.session.create = async () => {
+		const created = session('session-' + fake.sessions.length, 'root-' + fake.sessions.length);
+		fake.sessions.push(created);
+		return { session: created, agentTree: { roots: [] } };
+	};
+	using management = createManagement(fake);
+	const starts: string[] = [];
+	using listener = management.onDidStartSession(owner => {
+		assert.equal(owner, management.getSession(owner.sessionId));
+		assert.equal(owner.isWorktree, true);
+		starts.push(owner.sessionId);
+	});
+	await management.initialize();
+	const workspace = { type: 'local', root: '/source' } as const;
+	for (const background of [false, true]) {
+		const draft = management.createNewSession('New', workspace).composer!;
+		management.setUntitledSessionWorkspace(draft.untitledSessionId, workspace, { branchName: 'topic' });
+		const active = await management.materializeUntitledSession(draft.untitledSessionId, undefined, { deferCatalog: true });
+		assert.equal(starts.includes(active.session.sessionId), false);
+		if (background) management.completeBackgroundSend(draft.untitledSessionId, active);
+		else management.promoteUntitledSession(draft.untitledSessionId, active);
+	}
+	await management.startNewSession('Direct', {
+		workspace, providerId: LOCAL_AGENT_HOST_PROVIDER_ID,
+		creation: { token: CancellationToken.None, branchName: 'direct' },
+	});
+	assert.deepEqual(starts, ['session-1', 'session-2', 'session-3']);
+});
+
 test('independent conversation drafts create their own root worktree only on materialization', async () => {
 	const fake = sessionHost([]);
 	const requests: import('../../../../../platform/agentHost/common/agent.js').SessionCreateParams[] = [];
@@ -471,6 +502,7 @@ test('independent conversation drafts create their own root worktree only on mat
 		management.materializeUntitledSession(first.untitledSessionId),
 	]);
 	assert.equal(created, shared);
+	assert.equal(created.session.isWorktree, true);
 	assert.equal(requests.length, 1);
 	assert.equal(requests[0]?.branchName, 'review/topic');
 	assert.deepEqual(requests[0]?.executionTarget, first.workspace);
@@ -1674,6 +1706,8 @@ test('the delete response and provider broadcast retire an identity once, even i
 	using service = createManagement(fake);
 	await service.initialize();
 	const deleted: string[] = [];
+	const actions: string[] = [];
+	using action = service.onDidRunSessionAction(e => actions.push(e.action + '/' + e.session.sessionId));
 	using listener = service.onDidDeleteSession(id => deleted.push(id));
 	fake.host.session.delete = async ({ sessionId }) => {
 		fake.emit({ method: 'session/deleted', params: { sessionId } });
@@ -1689,6 +1723,7 @@ test('the delete response and provider broadcast retire an identity once, even i
 	assert.deepEqual(deleted, ['second']);
 	fake.emit({ method: 'session/deleted', params: { sessionId: 'first' } });
 	assert.deepEqual(deleted, ['second', 'first']);
+	assert.deepEqual(actions, ['deleted/second']);
 });
 
 test('session/deleted removes an unselected Session from the catalog', async () => {

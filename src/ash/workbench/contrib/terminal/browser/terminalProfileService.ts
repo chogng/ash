@@ -56,15 +56,17 @@ export class TerminalProfileService extends Disposable implements ITerminalProfi
 			if (this.activated) this.refreshInBackground();
 		}));
 		const os = this.processes.operatingSystem;
-		if (os) registerTerminalDefaultProfileConfiguration({ os, profiles: this.availableProfiles }, this.contributedProfiles);
+		if (os && this.updateProfileSchema) registerTerminalDefaultProfileConfiguration({ os, profiles: this.availableProfiles }, this.contributedProfiles);
 	}
+
+	protected get updateProfileSchema(): boolean { return true; }
 
 	get profilesReady(): Promise<void> { return this.refreshAvailableProfiles(); }
 
 	private fireProfilesChanged(updateSchema = true): void {
 		const profiles = this.availableProfiles;
 		const os = this.processes.operatingSystem;
-		if (updateSchema && os) registerTerminalDefaultProfileConfiguration({ os, profiles }, this.contributedProfiles);
+		if (updateSchema && os && this.updateProfileSchema) registerTerminalDefaultProfileConfiguration({ os, profiles }, this.contributedProfiles);
 		this.changed.fire(profiles);
 	}
 
