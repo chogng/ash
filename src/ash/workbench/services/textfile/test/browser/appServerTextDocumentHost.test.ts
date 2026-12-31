@@ -10,6 +10,9 @@ import { IBulkEditService } from '../../../../../editor/browser/services/bulkEdi
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import { LanguageFeaturesService } from '../../../../../editor/common/services/languageFeaturesService.js';
 import { IAccessibilitySignalService } from '../../../../../platform/accessibilitySignal/browser/accessibilitySignalService.js';
+import { WorkerDiffComputationService } from '../../../../../editor/browser/services/workerDiffComputationService.js';
+import { DiffTestPort } from '../../../../../editor/test/browser/services/diffTestPort.js';
+import { IDiffService } from '../../../diff/common/diffService.js';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { test, suiteTeardown } from 'mocha';
@@ -215,6 +218,7 @@ async function fixture(options: { contents?: ReadonlyMap<string, string>; backen
 	services.registerSingleton(ITextModelService, () => services.createInstance(TextModelResolverService));
 	const cues: string[] = [];
 	services.registerInstance(IAccessibilitySignalService, { _serviceBrand: undefined, playSignal: async signal => { cues.push(signal.settingsKey); }, playSignalLoop: () => Disposable.None });
+	services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => new WorkerDiffComputationService(() => new DiffTestPort()) });
 	const editing = lifetime.add(services.createInstance(ChatEditingService));
 	const transport = new Transport();
 	transport.readFile = async params => {
@@ -489,6 +493,8 @@ test('replacing an unchanged line between Agent hunks keeps both hunks reviewabl
 	const id = await snapshot(host.transport, resource);
 	await host.transport.call('textDocument/apply', { threadId: 'review-thread', turnId: 'turn', changes: [{ kind: 'update', snapshot: id, text: 'agent first\nseparator\nagent last' }] });
 	reference.model.applyOperations([{ range: new Range(2, 1, 3, 1), text: 'user separator\n' }]);
+	const entry = host.editing.entries[0]!;
+	if (entry.isBusy) { await new Promise<void>(resolve => Event.once(entry.onDidChange)(resolve)); }
 	assert.equal(host.editing.entries[0]!.hunks.length, 2);
 	await reviewSession(host).reject();
 	assert.equal(reference.model.getText(), 'first\nuser separator\nlast');

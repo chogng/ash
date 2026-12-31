@@ -1,3 +1,6 @@
+import { WorkerDiffComputationService } from '../../../../../../../editor/browser/services/workerDiffComputationService.js';
+import { DiffTestPort } from '../../../../../../../editor/test/browser/services/diffTestPort.js';
+import { IDiffService } from '../../../../../../services/diff/common/diffService.js';
 import { IWorkingCopyFileService, WorkingCopyFileService } from '../../../../../../services/workingCopy/common/workingCopyFileService.js';
 import { addDisposableListener } from '../../../../../../../base/browser/dom.js';
 import { setARIAContainer } from '../../../../../../../base/browser/ui/aria/aria.js';
@@ -140,6 +143,7 @@ services.registerSingleton(ICodeEditorService, () => services.createInstance(Cod
 const contexts = resources.add(new ContextKeyService());
 services.registerInstance(IQuickInputService, resources.add(new TestQuickInputService({ instantiationService: services, container: document.body, contextKeyService: contexts })));
 const commands = resources.add(new CommandService(services));
+services.registerInstance(IDiffService, { _serviceBrand: undefined, createComputationService: () => new WorkerDiffComputationService(() => new DiffTestPort()) });
 const editing = resources.add(services.createInstance(ChatEditingService));
 services.registerInstance(IChatEditingService, editing);
 let activeChat = { sessionId: 'session', threadId: 'source' };

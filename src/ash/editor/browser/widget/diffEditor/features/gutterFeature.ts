@@ -3,6 +3,7 @@ import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
 import { observeElementSize } from '../../../../../base/browser/observer.js';
 import { StandardWheelEvent } from '../../../../../base/browser/mouseEvent.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { findFirstIdxMonotonousOrArrLen } from '../../../../../base/common/arraysFind.js';
 import { observableValue } from '../../../../../base/common/observable.js';
 import { appendRemoveOnDispose } from '../utils.js';
 import { EditorGutter, type IGutterItemInfo, type IGutterItemView } from '../utils/editorGutter.js';
@@ -32,6 +33,7 @@ export interface DiffEditorSelectionHunkToolbarContext {
 interface DiffGutterItem extends IGutterItemInfo {
 	readonly mapping: DetailedLineRangeMapping;
 	readonly isSelection: boolean;
+	readonly index: number;
 	height: number;
 }
 
@@ -40,7 +42,8 @@ export class DiffEditorGutter extends Disposable {
 	private readonly domNode: HTMLDivElement;
 	private readonly scope: IContextKeyService;
 	private readonly items: DiffGutterItem[] = [];
-	private readonly renderedItems = observableValue<readonly DiffGutterItem[]>(this, []);
+	private readonly itemsVersion = observableValue(this, 0);
+	private focusedItem: DiffGutterItem | undefined;
 	private nextItemId = 0;
 	private enabled = false;
 	private inlineView = false;
@@ -78,18 +81,38 @@ export class DiffEditorGutter extends Disposable {
 			}));
 		}
 		this._register(editor.onDidChangeCursorSelection(() => {
-			if (this.items.some(item => item.isSelection) || editor.getSelections()?.some(selection => !selection.isEmpty())) {
+			if (this.items[0]?.isSelection || editor.getSelections()?.some(selection => !selection.isEmpty())) {
 				this.update(this.enabled, this.inlineView);
 			}
 		}));
 		this._register(new EditorGutter(editor, this.domNode, {
-			// Keep keyed views across scroll so keyboard focus and menu state survive.
-			getIntersectingGutterItems: (_range, reader) => this.renderedItems.read(reader),
+			getIntersectingGutterItems: (range, reader) => {
+				this.itemsVersion.read(reader);
+				return this.visibleItems(range);
+			},
 			createView: (item, target) => this.createToolbar(item.get(), target),
 		}));
 		this._register(addDisposableListener(this.domNode, 'wheel', event => {
 			if (editor.getOption(EditorOption.scrollbar).handleMouseWheel) editor.delegateScrollFromMouseWheelEvent(new StandardWheelEvent(event));
 		}, { passive: false }));
+	}
+
+	private visibleItems(range: LineRange): readonly DiffGutterItem[] {
+		const items = this.items;
+		if (!items.length || range.isEmpty) return items;
+		// Only the optional selection toolbar can span multiple sorted hunks.
+		// Include partial lines and deletion anchors at both viewport boundaries.
+		const offset = items[0].isSelection ? 1 : 0;
+		const start = findFirstIdxMonotonousOrArrLen(items, item => item.range.endLineNumberExclusive >= range.startLineNumber - 1, offset);
+		const end = findFirstIdxMonotonousOrArrLen(items, item => item.range.startLineNumber > range.endLineNumberExclusive, start);
+		const visible = items.slice(start, end);
+		const focused = this.focusedItem;
+		if (focused && !focused.isSelection) {
+			if (focused.index < start) visible.unshift(focused);
+			else if (focused.index >= end) visible.push(focused);
+		}
+		if (offset) visible.unshift(items[0]);
+		return visible;
 	}
 
 	public get width(): number {
@@ -103,26 +126,28 @@ export class DiffEditorGutter extends Disposable {
 		this.available = this.hasActions();
 		this.domNode.hidden = this.width === 0;
 		const hadFocus = this.domNode.contains(this.domNode.ownerDocument.activeElement);
-		this.renderedItems.set([]);
+		this.focusedItem = undefined;
 		this.items.length = 0;
 		const diff = this.model.diff;
 		if (this.width === 0 || !diff) {
+			this.itemsVersion.set(this.itemsVersion.get() + 1);
 			if (previousHeight !== 0) this.contentHeightEmitter.fire();
 			if (hadFocus) this.editor.focus();
 			return;
 		}
-		const selections = this.editor.getSelections() ?? [];
-		const ranges = diff.changes.flatMap(change => (change.innerChanges ?? []).filter(range =>
-			selections.some(selection => !selection.isEmpty() && Range.areIntersecting(selection, range.modifiedRange))));
+		const selections = this.editor.getSelections()?.filter(selection => !selection.isEmpty());
+		const ranges = selections?.length ? diff.changes.flatMap(change => (change.innerChanges ?? []).filter(range =>
+			selections.some(selection => Range.areIntersecting(selection, range.modifiedRange)))) : [];
 		if (ranges.length > 0) {
 			const original = LineRange.join(ranges.map(range => LineRange.fromRangeInclusive(range.originalRange)));
 			const modified = LineRange.join(ranges.map(range => LineRange.fromRangeInclusive(range.modifiedRange)));
 			this.addToolbar(new DetailedLineRangeMapping(original, modified, ranges), MenuId.DiffEditorSelectionToolbar);
 		}
+		const selected = new Set(ranges);
 		for (const change of diff.changes) {
-			if (!ranges.some(range => change.innerChanges?.includes(range))) this.addToolbar(change, MenuId.DiffEditorHunkToolbar);
+			if (!selected.size || !change.innerChanges?.some(range => selected.has(range))) this.addToolbar(change, MenuId.DiffEditorHunkToolbar);
 		}
-		this.renderedItems.set([...this.items]);
+		this.itemsVersion.set(this.itemsVersion.get() + 1);
 		if (previousHeight !== this.getContentHeight()) this.contentHeightEmitter.fire();
 		if (hadFocus) this.editor.focus();
 	}
@@ -166,7 +191,7 @@ export class DiffEditorGutter extends Disposable {
 	}
 
 	private addToolbar(mapping: DetailedLineRangeMapping, menuId: MenuId): void {
-		this.items.push({ id: String(++this.nextItemId), range: mapping.modified, mapping, isSelection: menuId === MenuId.DiffEditorSelectionToolbar, height: 0 });
+		this.items.push({ index: this.items.length, id: String(++this.nextItemId), range: mapping.modified, mapping, isSelection: menuId === MenuId.DiffEditorSelectionToolbar, height: 0 });
 	}
 
 	private createToolbar(item: DiffGutterItem, node: HTMLElement): IGutterItemView {
@@ -174,6 +199,8 @@ export class DiffEditorGutter extends Disposable {
 		const menuId = isSelection ? MenuId.DiffEditorSelectionToolbar : MenuId.DiffEditorHunkToolbar;
 		const store = new DisposableStore();
 		node.className = 'ash-diff-gutter-item';
+		store.add(addDisposableListener(node, 'focusin', () => { this.focusedItem = item; }));
+		store.add(addDisposableListener(node, 'focusout', () => { this.focusedItem = undefined; }));
 		node.classList.toggle('ash-diff-revert', this.canRevert);
 		const gutter = this;
 		const context: DiffEditorSelectionHunkToolbarContext = {
@@ -205,7 +232,7 @@ export class DiffEditorGutter extends Disposable {
 			if (node.hidden) return;
 			if (height === item.height) return;
 			item.height = height;
-			this.renderedItems.set([...this.items]);
+			this.itemsVersion.set(this.itemsVersion.get() + 1);
 			this.contentHeightEmitter.fire();
 		}));
 		return {

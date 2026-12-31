@@ -820,7 +820,8 @@ suite('diff browser component', () => {
 		await page.evaluate(() => window.ashDiffIntegration.switchSessionChanges());
 		await expect(firstHeader).toHaveAttribute('aria-expanded', 'true');
 		// An immediate zero can hide first-change navigation that is still awaiting the Worker.
-		await expect(editor.locator('.stanza-diff-overview-marker').first()).toBeAttached();
+		// Embedded comparisons disable the overview. Wait for the visible change itself.
+		await expect(editor.locator('.modified .stanza-diff-line-added').first()).toBeVisible();
 		await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
 		await expect.poll(() => editor.evaluate(element => element.scrollTop)).toBe(0);
 	});

@@ -12,6 +12,7 @@ import { IBulkEditService, ResourceFileEdit, ResourceTextEdit, type IBulkEditRes
 import type { WorkspaceEdit, WorkspaceEditEntry } from '../../../../../editor/common/languages.js';
 import { EditSources } from '../../../../../editor/common/textModelEditSource.js';
 import { ITextModelResourceService } from '../../../../services/textmodelResolver/common/textModelResourceService.js';
+import { IDiffService } from '../../../../services/diff/common/diffService.js';
 import { localize } from '../../../../../nls.js';
 import { IChatEditingService, type IChatEditReviewSession, type IModifiedFileEntry, type IModifiedFileEntryChangeHunk } from '../../common/editing/chatEditingService.js';
 import { ChatEditingModifiedDocumentEntry } from './chatEditingModifiedDocumentEntry.js';
@@ -53,6 +54,7 @@ export class ChatEditingService extends Disposable implements IChatEditingServic
 	private readonly entryReviews = new Map<IModifiedFileEntry, EntryReview>();
 	private readonly countdown = this._register(new RunOnceScheduler(() => this.tick(), 1000));
 	private readonly persistence: ChatEditingSessionStorage;
+	private readonly diffProvider: ReturnType<IDiffService['createComputationService']>;
 	private initialized = false;
 	private restorationFailed = false;
 	private reviewRevision = 0;
@@ -70,8 +72,10 @@ export class ChatEditingService extends Disposable implements IChatEditingServic
 		@IInstantiationService instantiation: IInstantiationService,
 		@ILifecycleService lifecycle: ILifecycleService,
 		@INotificationService private readonly notifications: INotificationService,
+		@IDiffService diffs: IDiffService,
 	) {
 		super();
+		this.diffProvider = this._register(diffs.createComputationService({ prewarm: false }));
 		this.persistence = instantiation.createInstance(ChatEditingSessionStorage);
 		this._register(this.onDidChange(() => {
 			this.reviewRevision++;
@@ -117,6 +121,12 @@ export class ChatEditingService extends Disposable implements IChatEditingServic
 					if (resource) { resources.set(extUriBiasedIgnorePathCase.getComparisonKey(resource), resource); }
 				}
 			}
+			await Promise.all([...resources.keys()].map(key => {
+				const entry = this.reviews.get(key);
+				return entry instanceof ChatEditingModifiedDocumentEntry ? entry.waitForDiff() : undefined;
+			}));
+			this.assertNotDisposed();
+			signal.throwIfAborted();
 			const previous = new Map<string, IModifiedFileEntry>();
 			for (const [key, entry] of this.reviews) {
 				if (entry.resources.some(resource => resources.has(extUriBiasedIgnorePathCase.getComparisonKey(resource)))) { previous.set(key, entry); }
@@ -146,7 +156,7 @@ export class ChatEditingService extends Disposable implements IChatEditingServic
 						const reference = await this.models.acquire({ resource }, signal);
 						try { signal.throwIfAborted(); this.assertNotDisposed(); }
 						catch (error) { reference.dispose(); throw error; }
-						entry = new ChatEditingModifiedDocumentEntry(resource, reference, () => this.remove(key), () => this.changed.fire());
+						entry = new ChatEditingModifiedDocumentEntry(resource, reference, () => this.remove(key), () => this.changed.fire(), undefined, this.diffProvider);
 						this.reviews.set(key, entry);
 					}
 					entry.beginAgentEdit(edits.filter((edit): edit is ResourceTextEdit => edit instanceof ResourceTextEdit && extUriBiasedIgnorePathCase.isEqual(edit.resource, resource)).map(edit => edit.textEdit));
@@ -173,7 +183,7 @@ export class ChatEditingService extends Disposable implements IChatEditingServic
 			using editSource = CancellationTokenSource.fromAbortSignal(signal);
 			const result = await this.bulkEdits.apply(edits, { token: editSource.token, showPreview: false, reason });
 			if (result.isApplied && atomic) {
-				for (const entry of documents) { entry.endAgentEdit(); }
+				await Promise.all([...documents].map(entry => entry.endAgentEdit()));
 				documents.clear();
 				const retained: IModifiedFileEntry[] = [];
 				for (const key of previous.keys()) {
@@ -201,7 +211,7 @@ export class ChatEditingService extends Disposable implements IChatEditingServic
 			}
 			return result;
 		} finally {
-			for (const entry of documents) { entry.endAgentEdit(); }
+			await Promise.all([...documents].map(entry => entry.endAgentEdit()));
 			this.applyingEdits = false;
 			this.synchronizeSessions();
 			this.changed.fire();
@@ -392,6 +402,8 @@ export class ChatEditingService extends Disposable implements IChatEditingServic
 
 	private async storeState(): Promise<void> {
 		if (!this.initialized || this.restorationFailed || this.isDisposed) { return; }
+		await Promise.all(this.entries.map(entry => entry instanceof ChatEditingModifiedDocumentEntry ? entry.waitForDiff() : undefined));
+		if (this.isDisposed) { return; }
 		const revision = this.reviewRevision;
 		const entries: StoredReviewEntry[] = this.entries.map(entry => {
 			const sources = [...this.entryReviews.get(entry)!.turns.values()].map(turn => ({ ...turn.source, outcome: turn.outcome }));
@@ -422,7 +434,9 @@ export class ChatEditingService extends Disposable implements IChatEditingServic
 					catch (error) { if (error instanceof FileNotFoundError) { continue; } throw error; }
 					if (this.isDisposed) { reference.dispose(); return; }
 					key = extUriBiasedIgnorePathCase.getComparisonKey(resource);
-					const document = new ChatEditingModifiedDocumentEntry(resource, reference, () => this.remove(key), () => this.changed.fire(), { resource, original: snapshot.original, current: snapshot.current, ...(snapshot.pendingSaveSource === undefined ? {} : { pendingSaveSource: snapshot.pendingSaveSource }) });
+					const document = new ChatEditingModifiedDocumentEntry(resource, reference, () => this.remove(key), () => this.changed.fire(), { resource, original: snapshot.original, current: snapshot.current, ...(snapshot.pendingSaveSource === undefined ? {} : { pendingSaveSource: snapshot.pendingSaveSource }) }, this.diffProvider);
+					await document.waitForDiff();
+					if (this.isDisposed) { document.dispose(); return; }
 					if (document.hunks.length === 0 && !document.hasPendingSave && !document.isReviewSuspended) { document.dispose(); continue; }
 					entry = document;
 				} else {
@@ -538,7 +552,7 @@ class ChatEditingFileOperationEntry extends Disposable implements IModifiedFileE
 				const documents = this.remaining.filter((entry): entry is ChatEditingModifiedDocumentEntry => entry instanceof ChatEditingModifiedDocumentEntry);
 				for (const entry of documents) { entry.beginRestore(); }
 				try { await this.undo(); this.reverted = true; }
-				finally { for (const entry of documents) { entry.endAgentEdit(); } }
+				finally { await Promise.all(documents.map(entry => entry.endAgentEdit())); }
 			}
 			while (this.remaining.length > 0) { await this.remaining[0]!.reject(); this.remaining.shift(); }
 		}

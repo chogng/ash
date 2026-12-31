@@ -413,6 +413,30 @@ test('DiffEditorWidget retains unwrapped alignment zones and accessible inline d
 	assert.equal(editor.modifiedEditor.getModel()!.getLineContent(2), 'replacement');
 });
 
+test('inline diff retains the original row and decorations across edits with unchanged alignment', async () => {
+	using services = createServices();
+	using original = new TextModel('first\nremoved\nlast');
+	using modified = new TextModel('first\nreplacement\nlast');
+	using computation = new WidgetTestDiffComputationService();
+	using model = new DiffModel({ original, modified, diffProvider: computation, diffOptions });
+	await waitForReady(model);
+	const container = browserEnvironment.window.document.createElement('main');
+	using editor = services.createInstance(DiffEditorWidget, { container, model, wordWrap: 'off', renderSideBySide: false });
+	editor.layout({ width: 800, height: 200 });
+	const deletion = editor.element.querySelector('.stanza-diff-inline-original-line');
+	assert.ok(deletion);
+	modified.applyEdits([{ range: new Range(2, 1, 2, 1), text: 'new ' }]);
+	assert.equal(model.diff, undefined);
+	assert.strictEqual(editor.element.querySelector('.stanza-diff-inline-original-line'), deletion);
+	assert.ok(modified.getAllDecorations().some(decoration => decoration.options.className === 'stanza-diff-inline-added'));
+	editor.layout({ width: 780, height: 200 });
+	await waitForReady(model);
+	assert.strictEqual(editor.element.querySelector('.stanza-diff-inline-original-line'), deletion);
+	original.applyEdits([{ range: new Range(2, 1, 2, 1), text: 'old ' }]);
+	await waitForReady(model);
+	assert.equal(editor.element.querySelector('.stanza-diff-inline-original-line')?.textContent, 'old removed');
+});
+
 test('inline diff aligns both number columns through deletions, additions and layout changes', async () => {
 	using services = createServices();
 	using original = new TextModel('first\nremoved\nlast');
@@ -493,6 +517,12 @@ test('DiffEditorWidget hides paired unchanged lines and reveals them from either
 	assert.equal(editor.element.querySelector('.ash-diff-hidden-region-count')?.textContent, '34 hidden lines');
 	(editor.element.querySelector('.ash-diff-hidden-region-above') as HTMLButtonElement).click();
 	assert.equal(editor.element.querySelector('.ash-diff-hidden-region-count')?.textContent, '32 hidden lines');
+	const region = editor.element.querySelector('.ash-diff-hidden-region');
+	modified.applyEdits([{ range: new Range(36, 1, 36, 1), text: 'another ' }]);
+	assert.strictEqual(editor.element.querySelector('.ash-diff-hidden-region'), region);
+	await waitForReady(model);
+	assert.strictEqual(editor.element.querySelector('.ash-diff-hidden-region'), region);
+	assert.equal(editor.element.querySelector('.ash-diff-hidden-region-count')?.textContent, '32 hidden lines');
 	(editor.element.querySelector('.ash-diff-hidden-region-disclosure button') as HTMLButtonElement).click();
 	assert.equal(editor.element.querySelectorAll('.ash-diff-hidden-region').length, 0);
 	assert.equal(editor.originalEditor.getVisibleRanges().some(range => range.startLineNumber <= 5 && 5 <= range.endLineNumber), true);
@@ -553,6 +583,37 @@ test('DiffEditorWidget rejects stale hunk and character edits while recomputing 
 	editor.updateOptions({ readOnly: true });
 	editor.revert(model.diff!.changes[0]!);
 	assert.equal(modified.getValue(), 'after');
+});
+
+test('Dense diff markers share pixels and scrolling measures only nearby hunks', async () => {
+	using services = createServices();
+	const lines = Array.from({ length: 2000 }, (_, index) => `line ${index}`);
+	using original = new TextModel(lines.join('\n'));
+	using modified = new TextModel(lines.map((line, i) => i % 5 === 0 ? line + ' changed' : line).join('\n'));
+	using computation = new WidgetTestDiffComputationService();
+	using model = new DiffModel({ original, modified, diffProvider: computation, diffOptions });
+	await waitForReady(model);
+	assert.equal(model.diff!.changes.length, 400);
+	const container = browserEnvironment.window.document.createElement('main');
+	using editor = services.createInstance(DiffEditorWidget, { container, model, wordWrap: 'off', lineHeight: 20 });
+	editor.layout({ width: 1000, height: 200 });
+	const markers = () => editor.element.querySelectorAll('.stanza-diff-overview-marker');
+	assert.equal(markers().length, 2);
+	const marker = markers()[0];
+	const target = editor.modifiedEditor;
+	const getTop = target.getTopForLineNumber.bind(target);
+	let reads = 0;
+	target.getTopForLineNumber = (...args) => { reads++; return getTop(...args); };
+	target.setScrollTop(10010);
+	assert.ok(reads < 40, `Expected bounded gutter measurement, got ${reads}`);
+	assert.equal(markers()[0], marker);
+	assert.ok(editor.element.querySelectorAll('.ash-diff-gutter-item').length >= 2);
+	await services.get(IConfigurationService).updateValue('diffEditor.renderOverviewRuler', false);
+	assert.equal(markers().length, 0);
+	await services.get(IConfigurationService).updateValue('diffEditor.renderOverviewRuler', true);
+	assert.equal(markers().length, 2);
+	editor.layout({ width: 1000, height: 1200 });
+	assert.equal(markers().length, 800);
 });
 
 test('DiffEditorWidget uses registered presentation defaults and preserves explicit option overrides', async () => {

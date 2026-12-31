@@ -272,7 +272,21 @@ export class DiffEditorWidget extends DelegatingEditor implements IDiffEditor {
 		));
 		this.modelBinding = { model, diffDecorations, viewModel, diffViewZones, overviewRuler, revertButtons, gutter, movedBlocks, sash, hiddenRegions, accessibleDiffViewer };
 		resources.add(gutter.onDidChangeContentHeight(() => this.updateContentSize()));
-		resources.add(model.onDidChange(() => this.refresh()));
+		let pending = false;
+		resources.add(model.onDidChange(state => {
+			if (state.kind === 'loading') {
+				if (pending) return;
+				pending = true;
+				// Leave tracked decorations and alignment in place. Commands must
+				// never apply a hunk from the previous revision to the new text.
+				gutter.update(this.diffOptions.renderGutterMenu && !this.movedTextToCompare, this.inlineView);
+				revertButtons.update(false);
+				this.updateIncompleteStatus();
+				return;
+			}
+			pending = false;
+			this.refresh();
+		}));
 	}
 
 	public getId(): string {
@@ -557,7 +571,9 @@ export class DiffEditorWidget extends DelegatingEditor implements IDiffEditor {
 			const originalLayout = this.originalEditor.getLayoutInfo();
 			this.element.style.setProperty('--ash-diff-original-line-numbers-width', `${inlineView ? originalLayout.lineNumbersWidth : 0}px`);
 			this.element.style.setProperty('--ash-diff-original-line-numbers-left', `${modifiedLayout.lineNumbersLeft}px`);
-			binding.diffViewZones.update(this.inlineView, this.wordWrap, this.displayedDiff?.rows ?? LineDiffRows.empty, this.diffOptions.renderIndicators, binding.viewModel.getComparedRange());
+			if (binding.model.state.kind !== 'loading') {
+				binding.diffViewZones.update(this.inlineView, this.wordWrap, this.displayedDiff?.rows ?? LineDiffRows.empty, this.diffOptions.renderIndicators, binding.viewModel.getComparedRange());
+			}
 			this.modifiedEditor.setScrollTop(scrollTop, ScrollType.Immediate);
 		} finally {
 			this.syncingScroll = wasSyncingScroll;
@@ -675,9 +691,7 @@ export class DiffEditorWidget extends DelegatingEditor implements IDiffEditor {
 	private refresh(): void {
 		const binding = this.modelBinding;
 		if (!binding || this.changingModel || this.isDisposed) return;
-		// Pending comparisons can remove alignment zones before the next result
-		// adds them back. Preserve a model row, including the last row at EOF,
-		// rather than a pixel offset that can be clamped by that temporary layout.
+		// Preserve the visible model row across fold and alignment changes.
 		const scrollState = this.modifiedEditor.getScrollTop() + this.modifiedEditor.getLayoutInfo().height >= this.modifiedEditor.getContentHeight()
 			? StableEditorBottomScrollState.capture(this.modifiedEditor)
 			: StableEditorScrollState.capture(this.modifiedEditor);
@@ -688,6 +702,7 @@ export class DiffEditorWidget extends DelegatingEditor implements IDiffEditor {
 				? localize('diffEditor.error', 'Could not compute differences: {0}', binding.model.state.error.message)
 				: '';
 		this.updateIncompleteStatus();
+		binding.hiddenRegions.update();
 		this.updateFeatures();
 		binding.diffDecorations.update(this.displayedDiff?.rows ?? LineDiffRows.empty, this.showInlineChanges, this.diffOptions.renderIndicators);
 		binding.overviewRuler.setRows(this.displayedDiff?.rows ?? LineDiffRows.empty);

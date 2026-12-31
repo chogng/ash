@@ -1,3 +1,4 @@
+import { RunOnceScheduler } from '../../../base/common/async.js';
 import { CancellationTokenSource } from '../../../base/common/cancellation.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
 import { toError } from '../../../base/common/errors.js';
@@ -54,6 +55,9 @@ export type DiffModelState = DiffModelLoadingState | DiffModelReadyState | DiffM
 export class DiffModel extends Disposable {
 	private readonly changeEmitter = this._register(new Emitter<DiffModelState>());
 	private activeRequest: CancellationTokenSource | undefined;
+	private readonly scheduled = this._register(new RunOnceScheduler(() => this.startComparison(), 16));
+	private lastEdit = -Infinity;
+	private lastComparison = -Infinity;
 	private requestGeneration = 0;
 	private _state: DiffModelState;
 	private diffOptions: IDocumentDiffProviderOptions;
@@ -77,8 +81,8 @@ export class DiffModel extends Disposable {
 			originalVersion: options.original.getVersionId(),
 			modifiedVersion: options.modified.getVersionId(),
 		});
-		this._register(options.original.onDidChangeContent(() => this.refresh()));
-		this._register(options.modified.onDidChangeContent(() => this.refresh()));
+		this._register(options.original.onDidChangeContent(() => this.onEdit()));
+		this._register(options.modified.onDidChangeContent(() => this.onEdit()));
 		// Language-specific policy is resolved by the host through updateOptions;
 		// a language change alone does not change this text comparison.
 		this._register(options.original.onWillDispose(() => this.dispose()));
@@ -103,6 +107,7 @@ export class DiffModel extends Disposable {
 		if (this.diffOptions.ignoreTrimWhitespace === options.ignoreTrimWhitespace
 			&& this.diffOptions.maxComputationTimeMs === options.maxComputationTimeMs
 			&& this.diffOptions.computeMoves === options.computeMoves
+			&& this.diffOptions.computeRawChanges === options.computeRawChanges
 			&& this.diffOptions.extendToSubwords === options.extendToSubwords) return;
 		this.diffOptions = options;
 		this.refresh();
@@ -111,18 +116,41 @@ export class DiffModel extends Disposable {
 	/** Starts a fresh computation for the current source-model versions. */
 	refresh(): void {
 		if (this.isDisposed) return;
-		const originalVersion = this.original.getVersionId();
-		const modifiedVersion = this.modified.getVersionId();
+		this.scheduled.cancel();
+		this.invalidate();
+		this.startComparison();
+	}
+
+	private onEdit(): void {
+		const now = performance.now();
+		// Keep isolated edits immediate. During a burst the Worker journal collects
+		// both sides until a frame of quiet, with a bound for sustained typing.
+		const defer = now - this.lastEdit < 32 && now - this.lastComparison < 100;
+		this.lastEdit = now;
+		this.invalidate();
+		if (this.isDisposed) return;
+		if (defer) this.scheduled.schedule();
+		else {
+			this.scheduled.cancel();
+			this.startComparison();
+		}
+	}
+
+	private invalidate(): void {
 		this.activeRequest?.dispose(true);
-		const source = new CancellationTokenSource();
-		this.activeRequest = source;
-		const generation = ++this.requestGeneration;
+		this.activeRequest = undefined;
 		this.setState(Object.freeze({
 			kind: 'loading',
-			originalVersion,
-			modifiedVersion,
+			originalVersion: this.original.getVersionId(),
+			modifiedVersion: this.modified.getVersionId(),
 		}));
-		void this.compute(generation, source, originalVersion, modifiedVersion);
+	}
+
+	private startComparison(): void {
+		if (this.isDisposed || this.activeRequest || this._state.kind !== 'loading') return;
+		this.lastComparison = performance.now();
+		const source = this.activeRequest = new CancellationTokenSource();
+		void this.compute(++this.requestGeneration, source, this._state.originalVersion, this._state.modifiedVersion);
 	}
 
 	private async compute(generation: number, source: CancellationTokenSource, originalVersion: number, modifiedVersion: number): Promise<void> {

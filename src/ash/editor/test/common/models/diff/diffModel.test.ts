@@ -61,6 +61,30 @@ test('DiffModel publishes only version-pinned computation results', async () => 
 	assert.equal(model.diff?.rows.get(0)?.kind, 'modified');
 });
 
+test('DiffModel batches rapid edits on both sides and publishes only the latest revision', async () => {
+	using original = new TextModel('before');
+	using modified = new TextModel('after');
+	using provider = new ControlledDiffComputationService();
+	using model = new DiffModel({ original, modified, diffProvider: provider, diffOptions });
+	provider.takeRequest().resolve(createModifiedDiff());
+	await waitForReady(model);
+	const insert = (target: TextModel) => target.applyEdits([{ range: new Range(1, 1, 1, 1), text: 'x' }]);
+	insert(modified);
+	const first = provider.takeRequest();
+	const next = new Promise<ControlledRequest>(resolve => { provider.onRequest = resolve; });
+	insert(original);
+	insert(modified);
+	assert.equal(first.token.isCancellationRequested, true);
+	assert.equal(model.diff, undefined);
+	first.resolve(createModifiedDiff());
+	const last = await next;
+	assert.equal(last.token.isCancellationRequested, false);
+	last.resolve(createModifiedDiff());
+	await waitForReady(model);
+	assert.equal(getReadyState(model).originalVersion, original.version);
+	assert.equal(getReadyState(model).modifiedVersion, modified.version);
+});
+
 test('DiffModel preserves an early-stop result for the current source versions', async () => {
 	using original = new TextModel('before');
 	using modified = new TextModel('after');
@@ -162,12 +186,17 @@ interface ControlledRequest {
 }
 
 class ControlledDiffComputationService implements IDocumentDiffProvider {
+	onRequest?: (request: ControlledRequest) => void;
 	private readonly requests: ControlledRequest[] = [];
 	private readonly changed = new Emitter<void>();
 	readonly onDidChange = this.changed.event;
 
 	computeDiff(original: ITextModel, modified: ITextModel, options: IDocumentDiffProviderOptions, token: CancellationToken): Promise<IDocumentDiff> {
-		return new Promise(resolve => this.requests.push({ original, modified, options, token, resolve }));
+		return new Promise(resolve => {
+			const request = { original, modified, options, token, resolve };
+			this.requests.push(request);
+			this.onRequest?.(request);
+		});
 	}
 
 	changeSettings(): void { this.changed.fire(undefined); }

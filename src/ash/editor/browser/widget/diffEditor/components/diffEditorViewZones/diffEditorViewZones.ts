@@ -40,7 +40,6 @@ interface UnwrappedZoneLayout {
 	readonly inlineView: boolean;
 	readonly renderIndicators: boolean;
 	readonly originalVersion: number;
-	readonly modifiedVersion: number;
 	readonly originalLineHeight: number;
 	readonly modifiedLineHeight: number;
 	readonly decorationsWidth: number;
@@ -117,7 +116,6 @@ export class DiffEditorViewZones extends Disposable {
 			const layout: UnwrappedZoneLayout = {
 				rows, inlineView, renderIndicators,
 				originalVersion: this.model.original.version,
-				modifiedVersion: this.model.modified.version,
 				originalLineHeight: this.originalEditor.getOption(EditorOption.lineHeight),
 				modifiedLineHeight: this.modifiedEditor.getOption(EditorOption.lineHeight),
 				decorationsWidth: this.modifiedEditor.getLayoutInfo().decorationsWidth,
@@ -127,11 +125,12 @@ export class DiffEditorViewZones extends Disposable {
 			this.unwrappedZoneLayout = layout;
 			// Without wrapping or a moved-block comparison, viewport size does not
 			// change alignment. Retain zone DOM, selection and copy mappings on resize.
-			if (previous && previous.rows === layout.rows && previous.inlineView === layout.inlineView
+			if (previous && previous.inlineView === layout.inlineView
 				&& previous.renderIndicators === layout.renderIndicators
-				&& previous.originalVersion === layout.originalVersion && previous.modifiedVersion === layout.modifiedVersion
+				&& previous.originalVersion === layout.originalVersion
 				&& previous.originalLineHeight === layout.originalLineHeight && previous.modifiedLineHeight === layout.modifiedLineHeight
-				&& previous.decorationsWidth === layout.decorationsWidth && previous.fontInfo === layout.fontInfo && previous.tabSize === layout.tabSize) {
+				&& previous.decorationsWidth === layout.decorationsWidth && previous.fontInfo === layout.fontInfo && previous.tabSize === layout.tabSize
+				&& previous.rows.hasSameAlignment(layout.rows)) {
 				return;
 			}
 		}

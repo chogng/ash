@@ -32,6 +32,7 @@ export interface IDocumentDiffProviderOptions {
 	ignoreTrimWhitespace: boolean;
 	maxComputationTimeMs: number;
 	computeMoves: boolean;
+	computeRawChanges?: boolean;
 	extendToSubwords?: boolean;
 }
 

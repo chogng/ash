@@ -59,6 +59,16 @@ export class LineDiffRows implements Iterable<LineDiffRow> {
 		this.length = segments.at(-1)?.end ?? 0;
 	}
 
+	/** Unwrapped view zones depend on row positions, not changed character ranges. */
+	hasSameAlignment(other: LineDiffRows): boolean {
+		return this === other || this.segments.length === other.segments.length && this.segments.every((segment, i) => {
+			const next = other.segments[i]!;
+			if (segment.end !== next.end || segment.originalStart !== next.originalStart || segment.modifiedStart !== next.modifiedStart) return false;
+			if (!segment.changed || !next.changed) return segment.changed === next.changed;
+			return segment.changed.every((row, j) => row.kind === next.changed![j]!.kind);
+		});
+	}
+
 	get(index: number): LineDiffRow | undefined {
 		if (index < 0 || index >= this.length) return undefined;
 		let low = 0;

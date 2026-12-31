@@ -48,7 +48,7 @@ export class ChatEditingCodeEditorIntegration extends Disposable implements IOve
 		this._register(toDisposable(() => { this.clearZones(); this.decorations.clear(); }));
 		this._register(editing.onDidChange(() => this.render()));
 		this._register(editing.onDidChangeAutoAccept(entry => { if (entry === this.entry) { this.updateCountdown(); } }));
-		this._register(editor.onDidChangeModel(() => { this.index = 0; this.render(); }));
+		this._register(editor.onDidChangeModel(() => { this.index = 0; this.render(true); }));
 		this.render();
 	}
 
@@ -109,10 +109,15 @@ export class ChatEditingCodeEditorIntegration extends Disposable implements IOve
 		return [review, this.countdownDomNode.textContent].filter(Boolean).join('\n');
 	}
 
-	private render(): void {
+	private render(modelChanged = false): void {
 		const resource = this.editor.getModel()?.uri;
 		const entry = resource ? this.editing.entries.find(candidate => candidate.resources.some(uri => extUriBiasedIgnorePathCase.isEqual(resource, uri))) : undefined;
 		if (!entry && !this.entry) return;
+		if (!modelChanged && entry && entry === this.entry && entry.isBusy && !entry.isReviewSuspended) {
+			// Keep tracked decorations and deleted lines stable until the new ranges are usable.
+			this.updateCountdown(true);
+			return;
+		}
 		if (entry !== this.entry) { this.index = 0; this.toolbar?.actions.hideDropdown(); }
 		this.entry = entry;
 		const suspended = entry?.isReviewSuspended ? entry : undefined;

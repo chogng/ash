@@ -5,6 +5,7 @@ import type { SearchBounds, Span } from './algorithms/diffAlgorithm.js';
 import type { LinesDiffWithFallback } from '../linesDiffWithFallback.js';
 import type { LineChangeLookup } from './defaultLinesDiffComputer.js';
 import type { MatchingEdges } from './utils.js';
+import { createIsolationCheck, maxLocalLines } from './lineSequence.js';
 
 export interface LiveDiffResult extends MatchingEdges {
 	readonly options: ILinesDiffComputerOptions;
@@ -22,8 +23,6 @@ interface Candidate {
 	modified: LineRange;
 	readonly previous?: DetailedLineRangeMapping;
 }
-
-const maxLocalLines = 128;
 
 function rememberResult(length: number, changes: readonly DetailedLineRangeMapping[], options: ILinesDiffComputerOptions, isolated: boolean): LiveDiffResult {
 	const prefix = changes.length ? changes[0]!.original.startLineNumber - 1 : length;
@@ -179,25 +178,8 @@ function localChanges(original: string[], modified: string[], local: Candidate[]
 		if (a < b || c < d) spans.push([a, b, c, d]);
 	}
 
-	// Matching all context lines leaves at most 'removed' and 'added' skips.
-	// No optimal match can cross those bounds. If no changed row can match
-	// within that band, all context pairs are forced, even with shifted hunks.
-	// Otherwise use the full matcher for ambiguity and boundary rotation.
 	if (spans.length + kept.length === 1 && removed === 1 && added === 1) return { spans, kept, isolated: false };
-	let budget = 2 * 1024 * 1024;
-	function isolated(rows: string[], other: string[], from: number, to: number, before: number, after: number) {
-		for (let i = from; i < to; i++) {
-			const line = key(rows[i]!);
-			const end = Math.min(other.length, i + after + 1);
-			for (let j = Math.max(0, i - before); j < end; j++) {
-				budget -= other[j]!.length + 1;
-				if (budget < 0 || line === key(other[j]!)) return false;
-			}
-		}
-		return true;
-	}
-	const independent = (a: number, b: number, c: number, d: number) =>
-		isolated(original, modified, a, b, removed, added) && isolated(modified, original, c, d, added, removed);
+	const independent = createIsolationCheck(original, modified, removed, added, trim);
 	for (const span of spans) if (!independent(...span)) return undefined;
 	if (!reuseIsolation) for (const { original: a, modified: b } of kept) {
 		if (!independent(a.startLineNumber - 1, a.endLineNumberExclusive - 1, b.startLineNumber - 1, b.endLineNumberExclusive - 1)) return undefined;

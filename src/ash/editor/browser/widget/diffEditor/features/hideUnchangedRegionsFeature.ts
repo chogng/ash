@@ -63,7 +63,6 @@ export class HideUnchangedRegionsFeature extends Disposable {
 		super();
 		this.options = validateOptions(options);
 		if (options.enabled) this.connectSource();
-		this._register(model.onDidChange(() => this.recompute()));
 		for (const [editor, side] of [[original, 'original'], [modified, 'modified']] as const) {
 			this._register(editor.onDidChangeCursorSelection(() => {
 				if (this.isUpdatingHiddenAreas) {
@@ -77,7 +76,6 @@ export class HideUnchangedRegionsFeature extends Disposable {
 			this.original.setHiddenAreas([]);
 			this.modified.setHiddenAreas([]);
 		}));
-		this.recompute();
 	}
 
 	public get isEnabled(): boolean {
@@ -102,7 +100,7 @@ export class HideUnchangedRegionsFeature extends Disposable {
 		this.options = updated;
 		if (updated.enabled && !this.source.value) this.connectSource();
 		if (!updated.enabled) this.source.clear();
-		this.recompute();
+		this.update(true);
 	}
 
 	private connectSource(): void {
@@ -111,12 +109,29 @@ export class HideUnchangedRegionsFeature extends Disposable {
 		this.source.value = factory(this.model.modified, this.instantiationService);
 	}
 
-	private recompute(): void {
+	public update(reset = false): void {
+		if (!reset && this.model.state.kind === 'loading') return;
+		const next = this.options.enabled && this.model.diff ? unchangedRegions(this.model.diff, this.options) : [];
+		if (!reset && next.length === this.regions.length && next.every((region, i) =>
+			region.original.equals(this.regions[i]!.original) && region.modified.equals(this.regions[i]!.modified))) return;
+		if (!reset && this.regions.length && next.length) {
+			// An insertion on one side shifts later regions on that side only.
+			// The other document still identifies the exact unchanged interval.
+			const original = new Map(this.regions.map(region => [region.original.startLineNumber, region]));
+			const modified = new Map(this.regions.map(region => [region.modified.startLineNumber, region]));
+			for (const region of next) {
+				const left = original.get(region.original.startLineNumber);
+				const right = modified.get(region.modified.startLineNumber);
+				const previous = left?.original.equals(region.original) ? left : right?.modified.equals(region.modified) ? right : undefined;
+				if (previous) {
+					region.revealedAbove = previous.revealedAbove;
+					region.revealedBelow = previous.revealedBelow;
+				}
+			}
+		}
 		this.drag.clear();
 		this.regionZones.clearAndDisposeAll();
-		this.regions = this.options.enabled && this.model.diff
-			? unchangedRegions(this.model.diff, this.options)
-			: [];
+		this.regions = next;
 		this.render();
 	}
 

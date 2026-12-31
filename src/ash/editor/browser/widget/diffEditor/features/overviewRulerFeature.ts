@@ -1,8 +1,8 @@
-import { addDisposableListener, fragment as createFragment, h, reset } from '../../../../../base/browser/dom.js';
+import { addDisposableListener, fragment as createFragment, getWindow, h, reset, scheduleAtNextAnimationFrame } from '../../../../../base/browser/dom.js';
 import { FastDomNode } from '../../../../../base/browser/fastDomNode.js';
 import { StandardWheelEvent } from '../../../../../base/browser/mouseEvent.js';
 import { createScrollbarAxisMetrics } from '../../../../../base/browser/ui/scrollbar/scrollbarState.js';
-import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
+import { Disposable, type IDisposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { type IDimension } from '../../../../common/core/2d/dimension.js';
 import { LineDiffRows } from '../../../../common/diff/lineDiff.js';
 import { EditorOption } from '../../../../common/config/editorOptions.js';
@@ -24,6 +24,8 @@ export class OverviewRulerFeature extends Disposable {
 	private readonly originalLane: HTMLDivElement;
 	private readonly modifiedLane: HTMLDivElement;
 	private readonly viewportNode: FastDomNode<HTMLDivElement>;
+	private readonly pendingRender = this._register(new MutableDisposable<IDisposable>());
+	private dirty = true;
 	private viewportWidth = 0;
 	private viewportHeight = 0;
 
@@ -45,11 +47,21 @@ export class OverviewRulerFeature extends Disposable {
 		this.domNode.append(this.originalLane, this.modifiedLane, viewport);
 		this.rootElement.classList.add('has-diff-overview');
 		this.rootElement.append(this.domNode);
-		for (const editor of [original, modified]) {
-			this._register(editor.onDidLayoutChange(() => {
+		// Each side can emit multiple geometry events while diff zones are aligned.
+		// The widget flushes once at the end of layout. Independent editor changes
+		// still update the ruler on the next frame.
+		const invalidate = () => {
+			this.dirty = true;
+			if (!this.enabled || this.pendingRender.value) return;
+			this.pendingRender.value = scheduleAtNextAnimationFrame(getWindow(this.domNode), () => {
 				this.renderRows();
 				this.updateViewport(this.modified.getContentHeight(), this.modified.getScrollTop());
-			}));
+			});
+		};
+		for (const editor of [original, modified]) {
+			this._register(editor.onDidLayoutChange(invalidate));
+			this._register(editor.onDidChangeViewZones(invalidate));
+			this._register(editor.onDidContentSizeChange(invalidate));
 		}
 		this._register(addDisposableListener(this.domNode, 'pointerdown', event => this.modified.delegateVerticalScrollbarPointerDown(event)));
 		this._register(addDisposableListener(this.domNode, 'wheel', event => {
@@ -66,24 +78,35 @@ export class OverviewRulerFeature extends Disposable {
 		this.rows = rows;
 		this.originalVersion = this.original.getModel()!.getVersionId();
 		this.modifiedVersion = this.modified.getModel()!.getVersionId();
-		this.renderRows();
+		this.dirty = true;
 	}
 
 	private renderRows(): void {
+		this.pendingRender.clear();
+		if (!this.dirty || !this.enabled || !this.viewportHeight) return;
+		this.dirty = false;
 		// Text layout changes before the new diff arrives; old rows belong to the old versions.
 		const rows = this.originalVersion === this.original.getModel()!.getVersionId()
 			&& this.modifiedVersion === this.modified.getModel()!.getVersionId() ? this.rows : LineDiffRows.empty;
-		reset(this.originalLane, createMarkers(this.domNode.ownerDocument, rows, 'original', this.original));
-		reset(this.modifiedLane, createMarkers(this.domNode.ownerDocument, rows, 'modified', this.modified));
+		reset(this.originalLane, createMarkers(this.domNode.ownerDocument, rows, 'original', this.original, this.viewportHeight));
+		reset(this.modifiedLane, createMarkers(this.domNode.ownerDocument, rows, 'modified', this.modified, this.viewportHeight));
 	}
 
 	public setEnabled(enabled: boolean): void {
+		if (this.enabled === enabled) return;
 		this.enabled = enabled;
+		this.dirty = true;
+		if (!enabled) {
+			this.pendingRender.clear();
+			reset(this.originalLane);
+			reset(this.modifiedLane);
+		}
 		this.domNode.hidden = !enabled;
 		this.rootElement.classList.toggle('has-diff-overview', enabled);
 	}
 
 	public layout(size: IDimension): void {
+		if (this.viewportHeight !== size.height) this.dirty = true;
 		this.viewportWidth = size.width;
 		this.viewportHeight = size.height;
 		this.renderRows();
@@ -98,39 +121,48 @@ export class OverviewRulerFeature extends Disposable {
 	}
 }
 
-function createMarkers(ownerDocument: Document, rows: LineDiffRows, side: 'original' | 'modified', editor: CodeEditorWidget): DocumentFragment {
+function createMarkers(ownerDocument: Document, rows: LineDiffRows, side: 'original' | 'modified', editor: CodeEditorWidget, viewportHeight: number): DocumentFragment {
 	const fragment = createFragment(ownerDocument);
-	if (rows.length === 0) return fragment;
-	for (const range of changedRanges(rows, side)) {
+	const height = editor.getContentHeight();
+	if (!rows.length || height <= 0) return fragment;
+	// Match the marker's CSS minimum. Overlapping spans in a lane cover the
+	// same pixels, even when thousands of hunks map to a few screen rows.
+	const minimum = 2 * height / viewportHeight;
+	let top = -1;
+	let bottom = -1;
+	const flush = () => {
+		if (top < 0) return;
 		const marker = h(ownerDocument, 'span');
 		marker.className = `stanza-diff-overview-marker ${side === 'original' ? 'removed' : 'inserted'}`;
-		const first = rows.get(range.startRow)![side === 'original' ? 'originalLineIndex' : 'modifiedLineIndex']! + 1;
-		const last = rows.get(range.endRowExclusive - 1)![side === 'original' ? 'originalLineIndex' : 'modifiedLineIndex']! + 1;
-		const top = editor.getTopForLineNumber(first);
-		const bottom = editor.getBottomForLineNumber(last);
-		const height = editor.getContentHeight();
-		marker.style.top = `${height > 0 ? top / height * 100 : 0}%`;
-		marker.style.height = `${height > 0 ? (bottom - top) / height * 100 : 0}%`;
+		marker.style.top = `${top / height * 100}%`;
+		marker.style.height = `${(bottom - top) / height * 100}%`;
 		fragment.append(marker);
-	}
-	return fragment;
-}
-
-function changedRanges(rows: LineDiffRows, side: 'original' | 'modified'): readonly ChangedRowRange[] {
-	const ranges: ChangedRowRange[] = [];
-	for (const [index, row] of rows.changedEntries()) {
-		if (side === 'original' ? row.originalLineIndex === undefined : row.modifiedLineIndex === undefined) continue;
-		const previous = ranges.at(-1);
-		if (previous?.endRowExclusive === index) {
-			ranges[ranges.length - 1] = { startRow: previous.startRow, endRowExclusive: index + 1 };
+	};
+	const addRange = (first: number, last: number) => {
+		const start = editor.getTopForLineNumber(first);
+		const end = editor.getBottomForLineNumber(last);
+		if (top >= 0 && start <= Math.max(bottom, top + minimum)) {
+			bottom = Math.max(bottom, end, start + minimum);
 		} else {
-			ranges.push({ startRow: index, endRowExclusive: index + 1 });
+			flush();
+			top = start;
+			bottom = end;
 		}
+	};
+	let previousRow = -2;
+	let first = 0;
+	let last = 0;
+	for (const [index, row] of rows.changedEntries()) {
+		const line = side === 'original' ? row.originalLineIndex : row.modifiedLineIndex;
+		if (line === undefined) continue;
+		if (previousRow + 1 !== index) {
+			if (first) addRange(first, last);
+			first = line + 1;
+		}
+		last = line + 1;
+		previousRow = index;
 	}
-	return Object.freeze(ranges);
-}
-
-interface ChangedRowRange {
-	readonly startRow: number;
-	readonly endRowExclusive: number;
+	if (first) addRange(first, last);
+	flush();
+	return fragment;
 }

@@ -48,6 +48,7 @@ import { Range } from '../../../src/ash/editor/common/core/range.js';
 import { TextModel } from '../../../src/ash/editor/common/model/textModel.js';
 import { DiffService } from '../../../src/ash/workbench/services/diff/browser/diffService.js';
 import { IDiffService } from '../../../src/ash/workbench/services/diff/common/diffService.js';
+import { InstantiationType } from '../../../src/ash/platform/instantiation/common/extensions.js';
 import { QuickDiffModelService } from '../../../src/ash/workbench/contrib/scm/browser/quickDiffModel.js';
 import { QuickDiffService } from '../../../src/ash/workbench/contrib/scm/common/quickDiffService.js';
 import { CodeEditorConfiguration } from '../../../src/ash/workbench/contrib/codeEditor/common/editorConfiguration.js';
@@ -125,6 +126,7 @@ import { ISessionsService } from '../../../src/ash/workbench/contrib/sessions/br
 import { IChangesViewService } from '../../../src/ash/workbench/contrib/sessions/common/changesViewService.js';
 import { ChangesViewService } from '../../../src/ash/workbench/contrib/sessionChanges/browser/changesViewService.js';
 import { emptyEditorServiceState } from '../../../src/ash/workbench/test/common/testEditorService.js';
+import { emptyEditorGroupsService } from '../../../src/ash/workbench/test/common/testWorkbenchContextKeys.js';
 import { IResourceLabelService } from '../../../src/ash/workbench/browser/labels.js';
 import { IQuickInputService } from '../../../src/ash/platform/quickinput/common/quickInput.js';
 import { QuickInputService } from '../../../src/ash/platform/quickinput/browser/quickInputService.js';
@@ -464,7 +466,12 @@ const harness = {
 		services.registerSingleton(ICommandService, () => resources.add(new CommandService(services)));
 		services.registerSingleton(IMenuService, () => services.createInstance(MenuService));
 		services.registerSingleton(IEditorPart, () => titleEditor!);
-		services.registerSingleton(IEditorService, () => resources.add(new EditorService(titleEditor!)));
+		services.registerInstance(IEditorGroupsService, {
+			...emptyEditorGroupsService,
+			activateGroup: group => titleEditor!.activateGroup(group),
+		});
+		// CodeEditorService is requested while the owning EditorPart is still being constructed.
+		services.registerSingleton(IEditorService, () => resources.add(new EditorService(titleEditor!)), { instantiation: InstantiationType.Delayed });
 		services.registerSingleton(IDiffEditorCommandsService, () => services.createInstance(DiffEditorCommandsService));
 		const dialogs = resources.add(new DialogService());
 		services.registerInstance(IDialogService, dialogs);

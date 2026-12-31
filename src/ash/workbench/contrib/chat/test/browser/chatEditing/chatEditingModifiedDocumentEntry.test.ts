@@ -1,3 +1,5 @@
+import { WorkerDiffComputationService } from '../../../../../../editor/browser/services/workerDiffComputationService.js';
+import { DiffTestPort } from '../../../../../../editor/test/browser/services/diffTestPort.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { DeferredPromise } from '../../../../../../base/common/async.js';
@@ -37,9 +39,10 @@ function fixture(text = 'original', snapshot?: ISnapshotEntry, unsaved?: string)
 		dispose() { }, [Symbol.dispose]() { },
 	};
 	if (unsaved !== undefined) { model.applyOperations([{ range: model.getFullModelRange(), text: unsaved }]); }
-	const entry = lifetime.add(new ChatEditingModifiedDocumentEntry(resource, reference, () => complete++, () => { }, snapshot));
+	const provider = lifetime.add(new WorkerDiffComputationService(() => new DiffTestPort()));
+	const entry = lifetime.add(new ChatEditingModifiedDocumentEntry(resource, reference, () => complete++, () => { }, snapshot, provider));
 	return {
-		entry, model, reference,
+		entry, model, reference, provider,
 		get disk() { return disk; },
 		get complete() { return complete; },
 		set failSave(value: boolean) { failSave = value; },
@@ -47,12 +50,81 @@ function fixture(text = 'original', snapshot?: ISnapshotEntry, unsaved?: string)
 			const edit = { range: model.getFullModelRange(), text };
 			entry.beginAgentEdit([edit]);
 			model.applyOperations([edit]);
-			entry.endAgentEdit();
+			await entry.endAgentEdit();
 			await reference.save(new AbortController().signal);
 		},
 		dispose: () => lifetime.dispose(), [Symbol.dispose]: () => lifetime.dispose(),
 	};
 }
+
+test('typing during a Worker comparison adopts the touched hunk without publishing stale ranges', async () => {
+	using current = fixture('first\nseparator\nlast');
+	const { entry, model, provider } = current;
+	const compare = provider.computeSnapshotDiff.bind(provider);
+	let requests = 0;
+	provider.computeSnapshotDiff = (...args) => { requests++; return compare(...args); };
+	const published: string[] = [];
+	using listener = entry.onDidChange(() => published.push(...entry.hunks.map(hunk => hunk.modifiedText)));
+	const pending = current.agent('agent first\nseparator\nagent last');
+	assert.equal(entry.isBusy, true);
+	model.applyOperations([{ range: new Range(1, 1, 1, 12), text: 'user' }]);
+	model.applyOperations([{ range: new Range(1, 5, 1, 5), text: ' first' }]);
+	model.applyOperations([{ range: new Range(2, 1, 2, 1), text: 'extra\n' }]);
+	assert.equal(entry.hunks.length, 0);
+	await pending;
+	assert.equal(requests, 2);
+	assert.deepEqual([...new Set(published)], ['agent last']);
+	assert.equal(entry.hunks[0]!.range.startLineNumber, 4);
+	await entry.reject();
+	assert.equal(current.disk, 'user first\nextra\nseparator\nlast');
+});
+
+test('a superseded Worker result cannot restore hunks after undo or disposal', async () => {
+	using current = fixture();
+	const { entry, model, provider } = current;
+	const compare = provider.computeSnapshotDiff.bind(provider);
+	const signals: AbortSignal[] = [];
+	provider.computeSnapshotDiff = (before, after, options, signal) => {
+		signals.push(signal);
+		return compare(before, after, options, new AbortController().signal);
+	};
+	const pending = current.agent('agent');
+	model.undo();
+	await pending;
+	assert.equal(signals[0]!.aborted, true);
+	assert.equal(entry.hunks.length, 0);
+	assert.equal(entry.isReviewSuspended, false);
+	const next = current.agent('another');
+	entry.dispose();
+	await next;
+	assert.equal(signals.at(-1)!.aborted, true);
+});
+
+test('a stale hunk cannot save or replace user text while the next diff is pending', async () => {
+	using current = fixture('first\nlast');
+	await current.agent('agent\nlast');
+	const hunk = current.entry.hunks[0]!;
+	current.model.applyOperations([{ range: new Range(2, 1, 2, 1), text: 'user ' }]);
+	await assert.rejects(current.entry.accept(hunk), /Review it again/);
+	await assert.rejects(current.entry.reject(hunk), /Review it again/);
+	assert.equal(current.disk, 'agent\nlast');
+	assert.equal(current.model.getText(), 'agent\nuser last');
+	await current.entry.reject();
+	assert.equal(current.disk, 'first\nuser last');
+});
+
+test('a timed out comparison suspends decisions and preserves the attributable snapshot', async () => {
+	using current = fixture();
+	const { entry, provider } = current;
+	const compare = provider.computeSnapshotDiff.bind(provider);
+	provider.computeSnapshotDiff = async (...args) => ({ ...await compare(...args), quitEarly: true });
+	await current.agent('agent');
+	assert.equal(entry.isReviewSuspended, true);
+	assert.equal(entry.hunks.length, 0);
+	assert.equal(current.complete, 0);
+	await assert.rejects(entry.reject(), /review is paused/);
+	assert.deepEqual(entry.createSnapshot(), { resource, original: 'original', current: 'agent' });
+});
 
 test('failed rejection preserves its review source through a restart and retries against the current file', async () => {
 	using first = fixture();
@@ -61,6 +133,7 @@ test('failed rejection preserves its review source through a restart and retries
 	await assert.rejects(first.entry.reject(), /injected rejection save failure/);
 	assert.deepEqual({ disk: first.disk, text: first.model.getText(), completed: first.complete }, { disk: 'agent', text: 'original', completed: 0 });
 	using reopened = fixture(first.disk, first.entry.createSnapshot());
+	await reopened.entry.waitForDiff();
 	assert.equal(reopened.model.getText(), 'original');
 	assert.deepEqual({ hunks: reopened.entry.hunks.length, pendingSave: reopened.entry.hasPendingSave }, { hunks: 0, pendingSave: true });
 	assert.deepEqual(first.entry.createSnapshot(), { resource, original: 'original', current: 'original', pendingSaveSource: 'agent' });
@@ -133,6 +206,7 @@ test('accepting dirty Agent changes saves user edits and keeps the review retrya
 	await current.agent('agent');
 	const end = current.model.getPositionAt(current.model.getText().length);
 	current.model.applyOperations([{ range: new Range(end.lineNumber, end.column, end.lineNumber, end.column), text: '\nuser note' }]);
+	await current.entry.waitForDiff();
 	assert.equal(current.entry.hunks.length, 1);
 	current.failSave = true;
 	await assert.rejects(current.entry.accept(), /injected rejection save failure/);
@@ -151,6 +225,7 @@ test('restarting a failed hunk rejection restores only that unsaved decision', a
 	first.failSave = true;
 	await assert.rejects(first.entry.reject(first.entry.hunks[0]));
 	using reopened = fixture(first.disk, first.entry.createSnapshot());
+	await reopened.entry.waitForDiff();
 	assert.deepEqual({ text: reopened.model.getText(), hunks: reopened.entry.hunks.length, pendingSave: reopened.entry.hasPendingSave, disk: reopened.disk }, { text: 'first\nseparator\nagent last', hunks: 1, pendingSave: true, disk: 'agent first\nseparator\nagent last' });
 	await reopened.entry.retrySave();
 	assert.equal(reopened.disk, 'first\nseparator\nagent last');
@@ -207,7 +282,7 @@ async function deferredSaveFixture(initial = 'original') {
 	const entry = lifetime.add(new ChatEditingModifiedDocumentEntry(resource, reference, () => {
 		complete++;
 		entry.dispose();
-	}, () => { }));
+	}, () => { }, undefined, lifetime.add(new WorkerDiffComputationService(() => new DiffTestPort()))));
 	return {
 		entry, model: editor.model, reference,
 		closeEditor: () => editor.dispose(),
@@ -222,13 +297,14 @@ async function deferredSaveFixture(initial = 'original') {
 			const edit = { range: editor.model.getFullModelRange(), text };
 			entry.beginAgentEdit([edit]);
 			editor.model.applyOperations([edit]);
-			entry.endAgentEdit();
+			await entry.endAgentEdit();
 			if (save) { await reference.save(new AbortController().signal); }
 		},
 		async reload(text: string) {
 			disk = text;
 			revision++;
 			await models.refresh(resource);
+			await entry.waitForDiff();
 		},
 		append(text: string) {
 			const end = editor.model.getPositionAt(editor.model.getText().length);
@@ -259,8 +335,10 @@ for (const eol of ['\n', '\r\n']) {
 		assert.equal(review.entry.hunks[0]?.range.startLineNumber, 2);
 		assert.equal(review.complete, 0);
 		review.model.undo();
+		await review.entry.waitForDiff();
 		assert.equal(review.entry.hunks.length, 1);
 		review.model.redo();
+		await review.entry.waitForDiff();
 		assert.equal(review.entry.hunks.length, 1);
 		await review.entry.reject();
 		assert.equal(review.disk, ['external top', 'original', 'external bottom'].join(eol));
@@ -295,9 +373,11 @@ test('an overlapping reload suspends review, survives reopening, and resumes aft
 	await assert.rejects(review.entry.reject(), /review is paused/);
 	await assert.rejects(review.entry.accept(), /review is paused/);
 	using restored = fixture(review.disk, review.entry.createSnapshot());
+	await restored.entry.waitForDiff();
 	assert.equal(restored.entry.isReviewSuspended, true);
 	assert.equal(restored.model.getText(), 'value=external');
 	review.model.undo();
+	await review.entry.waitForDiff();
 	assert.equal(review.entry.isReviewSuspended, false);
 	assert.equal(review.entry.hunks.length, 1);
 	await review.entry.reject();
@@ -314,6 +394,7 @@ test('Accept retains a new Agent hunk delivered while its captured text is savin
 	await current.agent('agent B\nuser note', false);
 	await write.release.complete();
 	await accepting;
+	await current.entry.waitForDiff();
 	assert.deepEqual({ completed: current.complete, disk: current.disk, text: current.model.getText(), dirty: current.reference.isDirty, hunks: current.entry.hunks.length }, {
 		completed: 0, disk: 'agent A\nuser note', text: 'agent B\nuser note', dirty: true, hunks: 1,
 	});
@@ -332,6 +413,7 @@ test('Accept retains newer unsaved user text when an older write completes', asy
 	current.append('\nsecond note');
 	await write.release.complete();
 	await accepting;
+	await current.entry.waitForDiff();
 	assert.deepEqual({ completed: current.complete, disk: current.disk, text: current.model.getText(), dirty: current.reference.isDirty, hunks: current.entry.hunks.length }, {
 		completed: 0, disk: 'agent\nfirst note', text: 'agent\nfirst note\nsecond note', dirty: true, hunks: 1,
 	});
@@ -353,7 +435,7 @@ test('Accept cannot retire a new Agent operation that has not changed the model 
 	await accepting;
 	assert.deepEqual({ completed: current.complete, busy: current.entry.isBusy, dirty: current.reference.isDirty }, { completed: 0, busy: true, dirty: false });
 	current.model.applyOperations([edit]);
-	current.entry.endAgentEdit();
+	await current.entry.endAgentEdit();
 	assert.equal(current.entry.hunks.length, 1);
 	await current.entry.accept();
 	assert.equal(current.disk, 'agent B\nuser note');
@@ -392,7 +474,7 @@ test('Accept retains the review when a newer Agent operation preserves the same 
 	const accepting = current.entry.accept();
 	await write.entered.p;
 	current.entry.beginAgentEdit([]);
-	current.entry.endAgentEdit();
+	await current.entry.endAgentEdit();
 	await write.release.complete();
 	await accepting;
 	assert.deepEqual({ completed: current.complete, dirty: current.reference.isDirty, hunks: current.entry.hunks.length }, { completed: 0, dirty: false, hunks: 1 });
@@ -404,6 +486,7 @@ test('Accept of one hunk leaves the updated review intact when another Agent edi
 	using current = await deferredSaveFixture();
 	await current.agent('agent first\nseparator\nagent last');
 	current.append('\nuser note');
+	await current.entry.waitForDiff();
 	const hunk = current.entry.hunks[0];
 	const write = current.deferSave();
 	const accepting = current.entry.accept(hunk);

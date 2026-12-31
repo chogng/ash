@@ -1,4 +1,5 @@
 import type { Span } from './algorithms/diffAlgorithm.js';
+import { linesEqual } from './utils.js';
 
 export interface LineWords {
 	readonly counts: ReadonlyMap<string, number>;
@@ -28,6 +29,58 @@ export function lineSimilarity(original: LineWords, modified: LineWords): number
 	// Shared punctuation cannot anchor a pair, and weak word overlap should not
 	// consume a line that has a more convincing counterpart later in the hunk.
 	return similarityScore(overlap, original.weight + modified.weight);
+}
+
+export const maxLocalLines = 128;
+
+/** An equally good alignment skips at most 'removed' and 'added' rows.
+ * If no changed line can match within that band, all context pairs are forced.
+ * Share one inspection budget across all spans, including reused live hunks. */
+export function createIsolationCheck(original: string[], modified: string[], removed: number, added: number, trim: boolean) {
+	let budget = 2 * 1024 * 1024;
+	function isolated(rows: string[], other: string[], from: number, to: number, before: number, after: number) {
+		for (let i = from; i < to; i++) {
+			const line = trim ? rows[i]!.trim() : rows[i]!;
+			const end = Math.min(other.length, i + after + 1);
+			for (let j = Math.max(0, i - before); j < end; j++) {
+				budget -= other[j]!.length + 1;
+				if (budget < 0 || line === (trim ? other[j]!.trim() : other[j]!)) return false;
+			}
+		}
+		return true;
+	}
+	return (a: number, b: number, c: number, d: number) =>
+		isolated(original, modified, a, b, removed, added) && isolated(modified, original, c, d, added, removed);
+}
+
+/** As in ash-diff's sparse_editor_line_spans, one row of lookahead only
+ * proposes a script. Verify it before skipping the general matcher. */
+export function mixedChanges(original: string[], modified: string[], start: number, end: number, otherEnd: number, trim: boolean): Span[] | undefined {
+	const spans: Span[] = [];
+	let removed = 0, added = 0;
+	let i = start, j = start;
+	let shifted = false;
+	while (i < end || j < otherEnd) {
+		if (i < end && j < otherEnd && linesEqual(original[i]!, modified[j]!, trim)) {
+			i++;
+			j++;
+			continue;
+		}
+		const a = i, c = j;
+		do {
+			const deletion = j === otherEnd || i + 1 < end && linesEqual(original[i + 1]!, modified[j]!, trim);
+			const insertion = i === end || j + 1 < otherEnd && linesEqual(original[i]!, modified[j + 1]!, trim);
+			if (deletion && insertion) return undefined;
+			if (!insertion) { i++; removed++; }
+			if (!deletion) { j++; added++; }
+			if (removed > maxLocalLines || added > maxLocalLines) return undefined;
+		} while ((i < end || j < otherEnd) && (i === end || j === otherEnd || !linesEqual(original[i]!, modified[j]!, trim)));
+		shifted ||= i !== j;
+		spans.push([a, i, c, j]);
+	}
+	if (!shifted) return undefined;
+	const independent = createIsolationCheck(original, modified, removed, added, trim);
+	return spans.every(span => independent(...span)) ? spans : undefined;
 }
 
 /** Greedily match the shorter side at its earliest possible positions.

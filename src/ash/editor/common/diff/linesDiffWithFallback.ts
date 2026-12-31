@@ -1,6 +1,6 @@
 import type { Span } from './defaultLinesDiffComputer/algorithms/diffAlgorithm.js';
 import { DefaultLinesDiffComputer, type LineAlignment, type LineChangeLookup } from './defaultLinesDiffComputer/defaultLinesDiffComputer.js';
-import { independentReplacements, oneSidedChanges } from './defaultLinesDiffComputer/lineSequence.js';
+import { independentReplacements, mixedChanges, oneSidedChanges } from './defaultLinesDiffComputer/lineSequence.js';
 import { joinLines, linesEqual, type MatchingEdges } from './defaultLinesDiffComputer/utils.js';
 import { ExternalLinesDiffComputer, type LineMatcher } from './externalLinesDiffComputer.js';
 import type { ILinesDiffComputerOptions, LinesDiff } from './linesDiffComputer.js';
@@ -84,6 +84,8 @@ export class LinesDiffWithFallback {
 				? independentReplacements(original, modified, start, end, trim)
 				: oneSidedChanges(original, modified, start, end, otherEnd, trim);
 			if (spans) return spans;
+			const mixed = mixedChanges(original, modified, start, end, otherEnd, trim);
+			if (mixed) return mixed;
 		}
 		// A delta already has indexed lines. Materialize only the unmatched window.
 		const a = text ? text[0].slice(left, leftEnd) : joinLines(original, start, end);

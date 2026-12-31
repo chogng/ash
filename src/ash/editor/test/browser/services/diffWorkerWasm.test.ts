@@ -144,7 +144,7 @@ suite('Editor diff Wasm', () => {
 		}
 	});
 
-	test('ambiguous insertions and mixed edits retain the general matching order', async () => {
+	test('sparse mixed changes match the full algorithm, falling back for ambiguous insertions', async () => {
 		const rows = Array.from({ length: 400 }, (_, i) => 'line ' + i);
 		for (const middle of ['line 100', 'replacement']) {
 			const changed = ['start', ...rows, 'end'];
@@ -154,7 +154,24 @@ suite('Editor diff Wasm', () => {
 			let loaded = false;
 			const handler = createDiffWorkerHandler(async () => { loaded = true; return () => undefined; });
 			assert.deepEqual(await handler.handleRequest({ request: input }, signal), await diffWorkerHandler.handleRequest({ request: input }, signal));
-			assert.equal(loaded, true);
+			assert.equal(loaded, middle === 'line 100');
+		}
+	});
+
+	test('balanced insertions and deletions reuse the live isolation check in both directions', async () => {
+		const rows = Array.from({ length: 2000 }, (_, i) => i % 9 ? 'line ' + i : '}');
+		const changed = rows.slice();
+		changed.splice(1900, 1);
+		changed.splice(1100, 1, 'different');
+		changed.splice(100, 0, 'inserted');
+		for (const [a, b] of [[rows, changed], [changed, rows]] as const) {
+			const input = request(a.join('\n'), b.map(line => ' ' + line).join('\n'), { ignoreTrimWhitespace: true });
+			const signal = new AbortController().signal;
+			let loaded = false;
+			const handler = createDiffWorkerHandler(async () => { loaded = true; return () => undefined; });
+			assert.deepEqual(await handler.handleRequest({ request: input }, signal), await diffWorkerHandler.handleRequest({ request: input }, signal));
+			assert.deepEqual(await handler.handleRequest({ request: input, statisticsOnly: true }, signal), { additions: 2, deletions: 2 });
+			assert.equal(loaded, false);
 		}
 	});
 
