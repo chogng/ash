@@ -166,11 +166,11 @@ export class CanvasComments extends Disposable {
 
 	open(id: string, anchor?: HTMLElement, horizontalAnchor?: HTMLElement, getAnchor?: () => IRectangle): void {
 		const { model } = this.editor.workingCopy;
-		const entries = model.shapeEntries;
-		const board = NativeBoard.get(model.value.shapes);
-		const index = board ? board.byId.get(id) ?? -1 : entries.findIndex(item => item.shape.id === id);
-		if (index < 0 || this.editor.workingCopy.isBusy || this.editor.commands.components.isInstanceChild(id) && !entries[index].shape.comments?.length) return;
-		this.view.open(this.target(entries[index], index), anchor, horizontalAnchor, getAnchor);
+		const index = model.getShapeSlot(id);
+		if (index === undefined || this.editor.workingCopy.isBusy) return;
+		const entry = model.shapeEntries[index];
+		if (this.editor.commands.components.isInstanceChild(id) && !entry.shape.comments?.length) return;
+		this.view.open(this.target(entry, index), anchor, horizontalAnchor, getAnchor);
 	}
 
 	update(entries: readonly ShapeEntry[], enabled: boolean): void {

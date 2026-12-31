@@ -111,8 +111,10 @@ a second index for every model query.
 
 The [selection planner](../crates/canvas/src/store/file/selection.rs)
 checks ancestry, locks, instance boundaries, layout and vector eligibility
-against a committed version. The toolbar and command handlers reuse that
-plan until the version or selection changes. [Layer commands](../crates/canvas/src/store/command.rs)
+against a committed version. Each pane shares the plan and selected roots
+across its toolbars and property panels until the version or selection
+changes. Commands use the same planner to check the current version before
+applying edits. [Layer commands](../crates/canvas/src/store/command.rs)
 build new layers and containers. Scaling and reparenting pass frames,
 keyframes and stroke weights together in one numeric buffer.
 

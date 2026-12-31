@@ -44,20 +44,7 @@ export function placeCanvasFrame(parent: CanvasFrame, child: CanvasFrame, scale:
 	return readFrame(canvasRuntime().placeFrame(frameValues(parent), frameValues(child), scale));
 }
 
-export function relativeCanvasFrame(parent: CanvasFrame, child: CanvasFrame, scale: number): CanvasFrame {
-	return readFrame(canvasRuntime().relativeFrame(frameValues(parent), frameValues(child), scale));
-}
-
-export function scaleCanvasFrame(shape: CanvasFrame, center: CanvasPoint, scale: number): CanvasFrame {
-	return readFrame(canvasRuntime().scaleFrame(frameValues(shape), center.x, center.y, scale));
-}
-
-export function resizeCanvasFrame(frame: CanvasFrame, corner: CanvasPoint, delta: CanvasPoint, proportional: boolean): CanvasBounds {
-	const [x, y, width, height] = canvasRuntime().resizeFrame(frameValues(frame), delta.x, delta.y, corner.x, corner.y, proportional);
-	return { x, y, width, height };
-}
-
-export type CubicBezier = readonly [CanvasPoint, CanvasPoint, CanvasPoint, CanvasPoint];
+type CubicBezier = readonly [CanvasPoint, CanvasPoint, CanvasPoint, CanvasPoint];
 
 export function cubicBezierPoint(start: CanvasPoint, outgoing: CanvasPoint, incoming: CanvasPoint, end: CanvasPoint, t: number): CanvasPoint {
 	const [x, y] = canvasRuntime().cubicSamples(Float64Array.of(start.x, start.y, outgoing.x, outgoing.y, incoming.x, incoming.y, end.x, end.y), Float64Array.of(t));
@@ -70,30 +57,6 @@ export function splitCubicBezier(start: CanvasPoint, outgoing: CanvasPoint, inco
 	const at = (i: number) => ({ x: points[i], y: points[i + 1] });
 	const anchor = at(6);
 	return [[start, at(2), at(4), anchor], [anchor, at(8), at(10), end]];
-}
-
-export function projectToSegment(point: CanvasPoint, a: CanvasPoint, b: CanvasPoint): { t: number; distance: number; } {
-	const [t, distance] = canvasRuntime().projectSegment(point.x, point.y, a.x, a.y, b.x, b.y);
-	return { t, distance };
-}
-
-/** Adapt to the curve in design pixels. The length check also catches a curve doubling back along its chord. */
-export function flattenCubicBezier(curve: CubicBezier, tolerance: number): CanvasPoint[] {
-	const [a, b, c, d] = curve;
-	const points = canvasRuntime().flattenCubic(new Float64Array([a.x, a.y, b.x, b.y, c.x, c.y, d.x, d.y]), tolerance);
-	const result: CanvasPoint[] = [];
-	for (let i = 0; i < points.length; i += 2) result.push({ x: points[i], y: points[i + 1] });
-	return result;
-}
-
-/** Signed crossings add across contours. Their parity also gives the even-odd fill. */
-export function polygonWinding(polygon: readonly CanvasPoint[], point: CanvasPoint): number {
-	const points = new Float64Array(2 * polygon.length);
-	for (const [i, p] of polygon.entries()) {
-		points[i * 2] = p.x;
-		points[i * 2 + 1] = p.y;
-	}
-	return canvasRuntime().polygonWinding(points, point.x, point.y);
 }
 
 /** Snap in document pixels, even when the handle is stored relative to a non-square frame. */
@@ -143,10 +106,6 @@ export class CanvasViewport {
 
 	public zoomByWheel(point: CanvasPoint, deltaY: number): void {
 		this.camera.wheel(point.x, point.y, deltaY, this.zoomLimits.min, this.zoomLimits.max);
-	}
-
-	public zoomAt(point: CanvasPoint, factor: number): void {
-		this.camera.zoom(point.x, point.y, factor, this.zoomLimits.min, this.zoomLimits.max);
 	}
 
 	public reset(): void { this.camera.reset(); }

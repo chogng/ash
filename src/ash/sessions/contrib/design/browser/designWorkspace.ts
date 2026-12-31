@@ -53,7 +53,6 @@ export class DesignWorkspace extends CanvasWorkspace {
 		const component = DesignContext.canCreateComponent.bindTo(scope);
 		const layout = DesignContext.canAddLayout.bindTo(scope);
 		const detach = DesignContext.canDetachInstance.bindTo(scope);
-		const commands = this.editor.commands;
 		let previous: readonly CanvasShape[] | undefined;
 		return () => {
 			playable.set(this.artifactKind === CanvasWorkspaceId.Design && !this.document.isBusy
@@ -61,10 +60,10 @@ export class DesignWorkspace extends CanvasWorkspace {
 			const current = this.editor.objectContext.current;
 			if (previous === current) return;
 			previous = current;
-			const ids = this.editor.selection.ids;
-			variants.set(!!current && !!commands.sizeVariantFrame(ids));
-			component.set(!!current && commands.components.canCreate(ids));
-			layout.set(!!current && commands.canAddAutoLayout(ids));
+			const plan = current && this.editor.selection.plan;
+			variants.set(!!plan?.sizes);
+			component.set(!!plan?.component);
+			layout.set(!!plan?.layout);
 			detach.set(current?.length === 1 && current[0].kind === 'frame' && !!current[0].instance);
 		};
 	}

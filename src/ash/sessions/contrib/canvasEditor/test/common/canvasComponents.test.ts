@@ -82,7 +82,11 @@ test('Design component commands create from siblings, duplicate as instances and
 	const version = model.version;
 	commands.removeShapes(new Set(inherited)); commands.reorder(new Set([inherited[0]]), 'front');
 	assert.deepEqual(commands.duplicate(new Set(inherited)), []);
-	assert.equal(commands.canGroup(new Set(inherited)), false); assert.equal(commands.components.canCreate(new Set(inherited)), false);
+	const plan = model.selectionPlan(new Set(inherited));
+	assert.equal(plan.group, false);
+	assert.equal(plan.component, false);
+	assert.equal(plan.hasInstanceChild, true);
+	assert.equal(plan.hasIndependent, false);
 	assert.equal(model.version, version);
 	commands.removeShapes(new Set([a])); assert.equal(find(model, instance).children.length, 1);
 	commands.updateShape({ ...find<Frame>(model, id), children: [...find(model, id).children, text('New')] });

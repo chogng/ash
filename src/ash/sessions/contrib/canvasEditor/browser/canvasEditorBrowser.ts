@@ -35,6 +35,15 @@ export interface CanvasShapeDrag {
 	readonly end: CanvasPoint;
 }
 
+/** Local and world geometry for this paint, including transient drag previews. */
+export interface CanvasRenderContext {
+	readonly scale: number;
+	readonly shapes: readonly CanvasShape[];
+	readonly entries: readonly ShapeEntry[];
+	readonly selected: readonly ShapeEntry[];
+	readonly blockedByAncestor: boolean;
+}
+
 /** Optional capabilities are owned by a single editor instance and released with it. */
 export interface ICanvasEditorContribution extends IDisposable {
 	/** A dedicated menu presentation replaces the shared canvas controls. */
@@ -61,8 +70,7 @@ export interface ICanvasEditorContribution extends IDisposable {
 	setActive?(active: boolean): void;
 	setVisible?(visible: boolean): void;
 	focus?(): boolean;
-	/** Entries pair local shapes with their world coordinates, including drag previews. */
-	afterRender?(scale: number, shapes: readonly CanvasShape[], entries: readonly ShapeEntry[]): void;
+	afterRender?(state: CanvasRenderContext): void;
 	updateSelection?(shape: CanvasShape | undefined, busy: boolean): void;
 	getAccessibleContent?(): string | undefined;
 	describeShape?(shape: CanvasShape): string | undefined;

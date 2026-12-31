@@ -201,11 +201,6 @@ export class WasmCanvasScene extends Disposable {
 
 	get requiresFullSvg(): boolean { return this.composited.size !== 0; }
 
-	entry(id: string): ShapeEntry {
-		const index = this.index!;
-		return index.entry(index.byId.get(id)!);
-	}
-
 	selection(ids: ReadonlySet<string>): ShapeEntry[] {
 		return ids.size ? this.index!.selection(ids) : [];
 	}
@@ -237,28 +232,6 @@ export class WasmCanvasScene extends Disposable {
 
 	coveredBy({ x, y, width, height }: CanvasBounds): boolean {
 		return !!this.scene?.coveredBy(x, y, x + width, y + height);
-	}
-
-	/** Project only the paint tree. Editing and picking always see the original slots. */
-	paintShapes({ x, y, width, height }: CanvasBounds): readonly CanvasShape[] {
-		const slots = this.requiresFullSvg ? undefined : this.scene?.viewport(x, y, x + width, y + height);
-		if (!slots) return this.roots ?? [];
-		const roots: CanvasShape[] = [];
-		const groups = new Map<number, CanvasShape[]>();
-		for (const slot of slots) {
-			const parent = this.board ? slot && this.board.frame ? 0 : undefined : this.local!.slots.parents[slot];
-			const siblings = parent === undefined ? roots : groups.get(parent)!;
-			const shape = this.board?.shape(slot) ?? this.local!.slots.flat[slot];
-			if (shape.kind === 'frame' || shape.kind === 'group') {
-				const children: CanvasShape[] = [];
-				groups.set(slot, children);
-				// A boolean path consumes all operands, even those outside the view.
-				siblings.push(shape.kind === 'group' && shape.booleanOperation ? shape : { ...shape, children });
-			} else {
-				siblings.push(shape);
-			}
-		}
-		return roots;
 	}
 
 	override dispose(): void {

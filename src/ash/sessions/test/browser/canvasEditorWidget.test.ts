@@ -2219,6 +2219,28 @@ test('Canvas text actions stay with the selected Design document and reject stal
 	assert.equal(commands.getTextShape(id)?.textRuns?.[0].style.fontWeight, 700);
 });
 
+test('Text formatting follows ancestor visibility and locks without changing the selected text ID', () => {
+	using view = createView();
+	const { editor } = view;
+	const { model } = editor.workingCopy;
+	const id = editor.commands.addShape('text', { x: 20, y: 20 }, 'Nested label');
+	const text = editor.commands.getTextShape(id)!;
+	const frame: CanvasShape = { kind: 'frame', id: generateUuid(), x: 0, y: 0, width: 400, height: 300, rotation: 0, fill: '#ffffff', clip: true, children: [text] };
+	model.replace(documentFromShapes([frame], model.value));
+	editor.selectShape(id);
+	const activeText = () => editor.getContribution(CanvasTextToolbar)?.shape?.id;
+	assert.equal(activeText(), id);
+	for (const fields of [{ locked: true }, { visible: false }]) {
+		model.applyEdit([{ ...frame, ...fields }]);
+		assert.equal(editor.selection.singleShape?.id, id);
+		assert.equal(activeText(), undefined);
+		model.undo();
+		assert.equal(activeText(), id);
+	}
+	editor.selectShapes([frame.id, id]);
+	assert.equal(activeText(), undefined);
+});
+
 test('Whiteboard text formatting returns from a note label to the selected note', async () => {
 	using fixture = new ArtifactFixture();
 	fixture.openMode(CanvasWorkspaceId.Whiteboard);
@@ -6256,7 +6278,8 @@ test('Viewport reads preserve offscreen paint order, sparse edits, exact picking
 	using editor = fixture.child.createInstance(CanvasEditorWidget, browser.window.document, copy);
 	const target = { x: shapes[143].x + 5, y: 15 };
 	assert.ok(copy.needsPoint(target));
-	assert.equal((await editor.hitTestAt(target, true))?.id, shapes[143].id);
+	await copy.loadBoard({ ...target, width: 0, height: 0 });
+	assert.equal(editor.hitTest(target, true)?.id, shapes[143].id);
 	assert.ok(!copy.needsPoint(target));
 	assert.ok(copy.hasPendingTiles);
 	assert.equal(copy.isDirty, false);

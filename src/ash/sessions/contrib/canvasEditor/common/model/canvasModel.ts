@@ -124,7 +124,13 @@ export function retainCanvasFile(document: CanvasDocument) {
 	});
 }
 
-interface SelectionPlan {
+export interface SelectionPlan {
+	readonly hasInstanceChild: boolean;
+	readonly hasIndependent: boolean;
+	readonly hasText: boolean;
+	readonly textOnly: boolean;
+	readonly vector: boolean;
+	readonly flatten: boolean;
 	readonly editable: readonly number[];
 	readonly copies: readonly number[];
 	readonly variant: number | null;
@@ -169,6 +175,10 @@ export class CanvasModel extends Disposable {
 		NativeBoard.get(shapes) ?? CanvasFrameSet.get(shapes)?.index ?? new CanvasShapeIndex(canvasSlots(shapes)));
 
 	public get shapeEntries(): readonly ShapeEntry[] { return this.shapeIndex.get(this.document.shapes).entries; }
+	public getShapeSlot(id: string): number | undefined {
+		return this.shapeIndex.get(this.document.shapes).byId.get(id);
+	}
+
 	public getShapeEntry(id: string): ShapeEntry | undefined {
 		const index = this.shapeIndex.get(this.document.shapes);
 		const slot = index.byId.get(id);
@@ -186,13 +196,8 @@ export class CanvasModel extends Disposable {
 		return this.shapeIndex.get(this.document.shapes).selection(ids).filter(entry => !options?.rootsOnly || !entry.ancestors.some(id => ids.has(id)));
 	}
 
-	private planned?: { base: string; ids: string; value: SelectionPlan; };
 	public selectionPlan(ids: ReadonlySet<string>): SelectionPlan {
-		const base = this.version, key = JSON.stringify([...ids]);
-		if (this.planned?.base !== base || this.planned.ids !== key) {
-			this.planned = { base, ids: key, value: JSON.parse(this.store.selectionPlan(base, key)) };
-		}
-		return this.planned.value;
+		return JSON.parse(this.store.selectionPlan(this.version, JSON.stringify([...ids])));
 	}
 
 	public retainSelection(selection: CanvasSelectionState): boolean {

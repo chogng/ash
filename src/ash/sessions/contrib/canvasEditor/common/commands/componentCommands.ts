@@ -41,10 +41,10 @@ export class ComponentCommands {
 		const source = instance?.instance ? this.find(instance.instance.componentId) : this.find(id);
 		return source?.kind === 'frame' && source.component?.kind === 'main' ? source : undefined;
 	}
-	public canCreate(ids: ReadonlySet<string>): boolean { return this.model.selectionPlan(ids).component; }
 	public create(ids: ReadonlySet<string>): string | undefined {
-		if (!this.canCreate(ids)) return;
-		const selected = this.model.getShapeEntries(ids).map(entry => entry.shape);
+		const { component, editable } = this.model.selectionPlan(ids);
+		if (!component) return;
+		const selected = editable.map(slot => this.model.shapeEntries[slot].shape);
 		const { existing, layer } = wrapLayers(selected, 'component', undefined, localize('sessions.design.component', 'Component'));
 		if (existing) this.model.replaceShape(layer);
 		else this.model.editOrder(selected.map(shape => shape.id), { type: 'wrap' }, () => [layer]);

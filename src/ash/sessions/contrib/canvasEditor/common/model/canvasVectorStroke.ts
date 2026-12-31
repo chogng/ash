@@ -150,8 +150,6 @@ function widthStops(path: CanvasPath, contour: number): Float64Array {
 	return stops;
 }
 
-export function canvasWidthAt(path: CanvasPath, contour: number, position: number): number { return canvasWidthPointAt(path, contour, position).width * path.strokeWidth; }
-
 export function canvasWidthPointAt(path: CanvasPath, contour: number, position: number): { width: number; slope: number; } {
 	const [width, slope] = canvasRuntime().widthAt(widthStops(path, contour), position);
 	return { width, slope };

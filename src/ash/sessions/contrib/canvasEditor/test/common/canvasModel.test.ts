@@ -68,6 +68,68 @@ test('One geometry index follows the committed tree while views keep independent
 	assert.equal(second.ids.size, 2);
 });
 
+test('Each pane reuses its selection plan and root shapes until the selection or document changes', () => {
+	using model = new CanvasModel();
+	using first = new CanvasSelection(model), second = new CanvasSelection(model);
+	const commands = new DocumentCommands(model);
+	const ids = [0, 50, 100].map(x => commands.addShape('rectangle', { x, y: 20 }));
+	first.set(ids);
+	second.set(ids.slice(0, 2));
+	const plan = first.plan, shapes = first.shapes;
+	assert.equal(plan.distribute, true);
+	assert.equal(second.plan.distribute, false);
+	assert.equal(first.plan, plan);
+	assert.equal(first.shapes, shapes);
+	first.toggle(ids[2]);
+	assert.equal(first.plan.distribute, false);
+	assert.deepEqual(first.shapes, shapes.slice(0, 2));
+	first.add(ids[2]);
+	assert.equal(first.plan.distribute, true);
+	commands.updateShape({ ...shapes[0], locked: true });
+	assert.equal(first.plan.distribute, false);
+	assert.equal(first.shapes[0].locked, true);
+	assert.equal(second.plan.align, false);
+	model.undo();
+	assert.equal(first.plan.distribute, true);
+	assert.equal(second.plan.align, true);
+	assert.deepEqual(first.shapes, shapes);
+	model.redo();
+	assert.equal(first.plan.distribute, false);
+	commands.removeShapes(new Set([ids[1]]));
+	assert.equal(first.retain(), true);
+	assert.deepEqual(first.shapes.map(shape => shape.id), [ids[0], ids[2]]);
+	assert.deepEqual(first.plan.editable, [1]);
+});
+
+test('Vector actions distinguish text outlines, mixed flattening and boolean operations', () => {
+	using model = new CanvasModel();
+	using selection = new CanvasSelection(model);
+	const commands = new DocumentCommands(model);
+	const text = commands.addShape('text', { x: 0, y: 0 }, 'Title');
+	const rectangle = commands.addShape('rectangle', { x: 50, y: 0 });
+	const ellipse = commands.addShape('ellipse', { x: 100, y: 0 });
+	selection.set([text]);
+	assert.equal(selection.plan.textOnly, true);
+	assert.equal(selection.plan.flatten, true);
+	assert.equal(selection.plan.vector, false);
+	selection.add(rectangle);
+	assert.equal(selection.plan.hasText, true);
+	assert.equal(selection.plan.textOnly, false);
+	assert.equal(selection.plan.flatten, true);
+	assert.equal(selection.plan.combine, false);
+	selection.set([rectangle, ellipse]);
+	assert.equal(selection.plan.hasText, false);
+	assert.equal(selection.plan.combine, true);
+	const group = commands.group(selection.ids)!;
+	selection.set([group]);
+	assert.equal(selection.plan.vector, true);
+	assert.equal(selection.plan.flatten, true);
+	selection.set([rectangle]);
+	assert.equal(selection.singleEntry?.parent?.id, group);
+	model.undo();
+	assert.equal(selection.singleEntry?.parent, undefined);
+});
+
 test('Batch edits skip locked subtrees and retain unchanged branches', () => {
 	using model = new CanvasModel();
 	const child: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: 5, y: 10, width: 10, height: 20, rotation: 0, fill: '#000000' };
@@ -235,7 +297,7 @@ test('Slides protects locked objects across reloads and replaces a layer in one 
 	commands.updateGeometry(source(), 'x', 0);
 	commands.removeShapes(new Set([id]));
 	commands.reorder(new Set([id]), 'front');
-	assert.equal(commands.canGroup(new Set([id, top])), false);
+	assert.equal(model.selectionPlan(new Set([id, top])).group, false);
 	assert.equal(model.value, reloaded);
 	const invalid = JSON.parse(saved);
 	invalid.artifacts[model.value.artifactId].objects[id].locked = 'true';
@@ -973,7 +1035,7 @@ test('Design grid combines fixed, hug and fill tracks and aligns bounded childre
 	commands.align(new Set([children[0].id, children[1].id]), 'horizontal', 'center');
 	const aligned = model.value.shapes[0] as typeof frame;
 	assert.deepEqual(aligned.children.slice(0, 2).map(child => child.x), [30, 80]);
-	assert.equal(commands.canArrange(new Set(children.map(child => child.id)), 3), false);
+	assert.equal(model.selectionPlan(new Set(children.map(child => child.id))).distribute, false);
 });
 
 test('Design manual grid preserves empty cells and resolves collisions while growing rows', () => {

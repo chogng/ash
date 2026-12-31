@@ -57,10 +57,6 @@ impl CanvasScene {
         self.0.draw([left, top], [right, bottom])
     }
 
-    pub fn viewport(&mut self, left: f64, top: f64, right: f64, bottom: f64) -> Option<Vec<u32>> {
-        self.0.viewport([left, top], [right, bottom])
-    }
-
     pub fn hit(&self, x: f64, y: f64, deep: bool, contours: bool) -> Option<usize> {
         self.0.hit([x, y], deep, contours)
     }

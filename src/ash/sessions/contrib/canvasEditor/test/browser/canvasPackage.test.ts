@@ -475,7 +475,7 @@ test('Resolved variable gaps move connector ports without expanding unrelated na
 	const width = () => {
 		pane.update(model.value.shapes, model.version);
 		const draw = pane.draw({ x: 0, y: 0, width: 400, height: 400 })!;
-		const link = pane.entry(line.id);
+		const [link] = pane.selection(new Set([line.id]));
 		assert.equal(link.world.width, draw.rows[3 * 11 + 3]);
 		assert.equal(pane.hit({ x: 50 + link.world.width / 2, y: 25 }, true, true)?.id, line.id);
 		return link.world.width;

@@ -53,7 +53,7 @@ export function canvasParentDelta(entry: ShapeEntry, delta: CanvasPoint): Canvas
 }
 
 /** Keyframes use the shape's dimensions but have independent positions and angles. */
-export function transformCanvasShape(shape: CanvasShape, transform: (frame: CanvasFrame) => CanvasFrame, geometry = transform(shape)): CanvasShape {
+function transformCanvasShape(shape: CanvasShape, transform: (frame: CanvasFrame) => CanvasFrame, geometry = transform(shape)): CanvasShape {
 	const placed = { ...shape, ...geometry };
 	if (!shape.motion) return placed;
 	const { width, height } = shape;
@@ -64,7 +64,7 @@ export function transformCanvasShape(shape: CanvasShape, transform: (frame: Canv
 	return { ...placed, motion: { ...shape.motion, keyframes } };
 }
 
-export function placeCanvasShape(parent: CanvasFrame, shape: CanvasShape, scale: number, world?: CanvasFrame): CanvasShape {
+function placeCanvasShape(parent: CanvasFrame, shape: CanvasShape, scale: number, world?: CanvasFrame): CanvasShape {
 	if (world && !shape.motion) return { ...shape, ...world };
 	return transformCanvasShape(shape, child => placeCanvasFrame(parent, child, scale), world);
 }

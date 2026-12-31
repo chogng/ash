@@ -1,5 +1,5 @@
 import { cubicBezierPoint } from '../../common/canvasGeometry.js';
-import { canvasEndpointContours, canvasPathEndpoints, canvasStrokeLayers, canvasVariableStrokeContours, canvasWidthAt, canvasWidthPointAt, canvasWidthLocation, nearestCanvasWidthLocation, snapCanvasWidthPosition, supportsCanvasVariableWidth } from '../../common/model/canvasVectorStroke.js';
+import { canvasEndpointContours, canvasPathEndpoints, canvasStrokeLayers, canvasVariableStrokeContours, canvasWidthPointAt, canvasWidthLocation, nearestCanvasWidthLocation, snapCanvasWidthPosition, supportsCanvasVariableWidth } from '../../common/model/canvasVectorStroke.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { generateUuid } from '../../../../../base/common/uuid.js';
@@ -11,6 +11,7 @@ import { connectCanvasNetwork, toCanvasVectorNetwork, withCanvasVectorNetwork } 
 import { pathNode } from '../../common/model/canvasShapes.js';
 import { hitTestCanvasShapes } from '../../common/engine/wasmCanvasScene.js';
 
+const widthAt = (path: CanvasPath, position: number) => canvasWidthPointAt(path, 0, position).width * path.strokeWidth;
 const rectangle = () => ({ id: generateUuid(), kind: 'rectangle' as const, x: 0, y: 0, width: 200, height: 100, rotation: 0, fill: '#3366ff' });
 const box = (radius = 20): CanvasPath => ({ ...rectangle(), kind: 'path', nodes: canvasShapeContours(rectangle())[0].nodes.map(node => ({ ...node, cornerRadius: radius })), closed: true, strokeWidth: 0 });
 const line = (): CanvasPath => ({ ...box(0), closed: false, strokeWidth: 10, nodes: box(0).nodes.slice(0, 2), widthPoints: [{ id: generateUuid(), contour: 0, position: 0, width: 0 }, { id: generateUuid(), contour: 0, position: .5, width: 4 }, { id: generateUuid(), contour: 0, position: 1, width: 0 }] });
@@ -70,8 +71,8 @@ test('Variable width follows physical arc length, smooth interpolation, hit test
 	const path = line(), location = canvasWidthLocation(path, 0, .25)!;
 	assert.deepEqual(location.point, { x: 50, y: 0 }); assert.equal(location.length, 200);
 	assert.deepEqual(nearestCanvasWidthLocation(path, { x: 75, y: 20 }), { contour: 0, position: .375 });
-	assert.equal(canvasWidthAt(path, 0, 0), 0); assert.equal(canvasWidthAt(path, 0, .5), 40); assert.equal(canvasWidthAt(path, 0, .25), 20);
-	assert.equal(canvasWidthAt({ ...path, strokeWidth: 20 }, 0, .5), 80);
+	assert.equal(widthAt(path, 0), 0); assert.equal(widthAt(path, .5), 40); assert.equal(widthAt(path, .25), 20);
+	assert.equal(widthAt({ ...path, strokeWidth: 20 }, .5), 80);
 	assert.equal(canvasVariableStrokeContours(path).length, 1);
 	assert.equal(hitTestCanvasShapes([path], { x: 100, y: 18 })?.id, path.id); assert.equal(hitTestCanvasShapes([path], { x: 100, y: 25 }), undefined);
 	assert.equal(hitTestCanvasShapes([path], { x: 10, y: 15 }), undefined);
@@ -93,7 +94,7 @@ test('Width points measure curved arc length and closed profiles have a continuo
 	assert.ok(Math.abs(location.point.x - 100) < .01); assert.ok(Math.abs(location.point.y - 75) < .01);
 	assert.ok(location.length > 260 && location.length < 290);
 	const closed = { ...box(), strokeWidth: 10, widthPoints: [{ id: generateUuid(), contour: 0, position: .25, width: 1 }, { id: generateUuid(), contour: 0, position: .75, width: 3 }] };
-	assert.equal(canvasWidthAt(closed, 0, 0), canvasWidthAt(closed, 0, 1)); assert.equal(canvasWidthAt(closed, 0, 0), 20);
+	assert.equal(widthAt(closed, 0), widthAt(closed, 1)); assert.equal(widthAt(closed, 0), 20);
 });
 
 test('Baked path bounds use curve extrema and preserve the world position of rotated artwork', () => {
@@ -123,11 +124,11 @@ test('Variable stroke cap geometry and closed ribbons preserve empty centers', (
 test('Width points survive contour splitting and reversal, and branching restores uniform strokes atomically', () => {
 	using model = new CanvasModel(); const commands = new DocumentCommands(model), source = line(), path = { ...source, widthPoints: source.widthPoints!.map(point => point.position === .5 ? { ...point, position: .25 } : point) }; model.replace(documentFromShapes([path]));
 	commands.vector.insertNode(path, 0, 0, .3); let next = model.value.shapes[0] as CanvasPath;
-	assert.equal(canvasWidthAt(next, 0, .25), 40);
+	assert.equal(widthAt(next, .25), 40);
 	commands.vector.reverse(next, 0); next = model.value.shapes[0] as CanvasPath;
-	assert.equal(canvasWidthAt(next, 0, .75), 40);
+	assert.equal(widthAt(next, .75), 40);
 	const network = toCanvasVectorNetwork(next); commands.vector.update(withCanvasVectorNetwork(next, network)); next = model.value.shapes[0] as CanvasPath;
-	assert.ok(supportsCanvasVariableWidth(next)); assert.equal(canvasWidthAt(next, 0, .75), 40);
+	assert.ok(supportsCanvasVariableWidth(next)); assert.equal(widthAt(next, .75), 40);
 	const branch = withCanvasVectorNetwork(next, connectCanvasNetwork(next.network!, 1, { x: .5, y: 1 }));
 	assert.equal(supportsCanvasVariableWidth(branch), false); commands.vector.update(branch); assert.equal((model.value.shapes[0] as CanvasPath).widthPoints, undefined);
 	model.undo(); assert.deepEqual(model.value.shapes[0], next);
@@ -144,7 +145,7 @@ test('Moving anchors carries width points along the path without changing their 
 test('Inserting a width point subdivides its interpolation without changing the visible stroke', () => {
 	const path = line(), position = .27, point = { id: generateUuid(), contour: 0, position, ...canvasWidthPointAt(path, 0, position) };
 	const next = { ...path, widthPoints: [...path.widthPoints!, point] };
-	for (let t = 0; t <= 1; t += .01) { assert.ok(Math.abs(canvasWidthAt(path, 0, t) - canvasWidthAt(next, 0, t)) < 1e-9); }
+	for (let t = 0; t <= 1; t += .01) { assert.ok(Math.abs(widthAt(path, t) - widthAt(next, t)) < 1e-9); }
 	assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(documentFromShapes([next]))).shapes[0], next);
 });
 

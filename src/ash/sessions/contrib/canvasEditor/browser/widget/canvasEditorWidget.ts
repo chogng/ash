@@ -858,7 +858,8 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			if (preview.length) shapes = resolveCanvasConnectors(shapes);
 		}
 		const entries = this.scene.update(shapes, this.sceneVersion, isCanvasVectorGeometryReady() ? getCanvasVectorContours : undefined);
-		const selected = this.scene.selection(this.selection.ids);
+		const ids = this.selection.ids;
+		const selected = this.scene.selection(ids);
 		const editPath = this.selection.editingVector && !selected.some(entry => this.commands.components.isInstanceChild(entry.shape.id));
 		this.canvas.render({
 			shapes, camera: this.camera, size: this.canvasSize,
@@ -878,22 +879,21 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		this.vectorSelectionStatus = vectorStatus;
 		this.text.update();
 		if (this.text.editingId) { this.canvas.domNode.querySelector<SVGElement>(`[data-shape-id="${this.text.editingId}"]`)?.setAttribute('visibility', 'hidden'); }
-		this.objectContext.update(this.scene.selection(new Set(selected.flatMap(entry => entry.ancestors))), selected);
+		const ancestorIds = new Set<string>();
+		for (const entry of selected) for (const id of entry.ancestors) ancestorIds.add(id);
+		const ancestors = this.scene.selection(ancestorIds);
+		const blockedByAncestor = ancestors.some(({ shape }) => ids.has(shape.id) || shape.locked || shape.visible === false || shape.kind === 'frame' && !!shape.instance);
+		this.objectContext.update(selected, blockedByAncestor);
 		const showProperties = this.hasProperties;
 		this.properties.domNode.inert = this.presentationActive || selected.some(entry => entry.shape.locked);
 		// A properties preview changes the canvas, not the committed anchors addressed by the other editing controls.
 		this.properties.update(showProperties && selected.length === 1 ? this.properties.preview ? this.selectedShape : selected[0].shape : undefined, showProperties, this.pageView?.pages.selectedFrame);
 		const canComment = this.visible && this.interaction !== 'none' && !this.presentationActive && !this.workingCopy.isBusy;
-		const commentEntries = this.scene.commentEntries(this.comments.view.activeId);
-		this.comments.update(canComment && (this.tool === CanvasTool.Select || this.tool === CanvasTool.Text || this.comments.view.isReviewing) ? commentEntries : [], canComment);
-		for (const feature of this.contributions) feature.afterRender?.(this.camera.scale, shapes, entries);
+		const showComments = canComment && (this.tool === CanvasTool.Select || this.tool === CanvasTool.Text || this.comments.view.isReviewing);
+		this.comments.update(showComments ? this.scene.commentEntries(this.comments.view.activeId) : [], canComment);
+		const state = { scale: this.camera.scale, shapes, entries, selected, blockedByAncestor };
+		for (const feature of this.contributions) feature.afterRender?.(state);
 		this.viewChange.fire();
-	}
-
-	public async hitTestAt(point: CanvasPoint, deep = false, contours = false): Promise<CanvasShape | undefined> {
-		if (this.workingCopy.needsPoint(point)) await this.workingCopy.loadBoard({ ...point, width: 0, height: 0 });
-		if (!this.isDisposed) return this.hitTest(point, deep, contours);
-		return undefined;
 	}
 
 	public hitTest(point: CanvasPoint, deep = false, contours = false): CanvasShape | undefined {

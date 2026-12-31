@@ -1,7 +1,7 @@
 import { canvasPathGeometry } from '../../common/model/canvasVector.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { cubicBezierPoint, canvasBounds, snapCanvasAngle, splitCubicBezier, polygonWinding, projectToSegment, resizeCanvasFrame, toCanvasLocal, CanvasViewport } from '../../common/canvasGeometry.js';
+import { cubicBezierPoint, canvasBounds, snapCanvasAngle, splitCubicBezier, toCanvasLocal, CanvasViewport } from '../../common/canvasGeometry.js';
 
 const close = (actual: number, expected: number): void => assert.ok(Math.abs(actual - expected) < 1e-10, `${actual} != ${expected}`);
 
@@ -44,21 +44,6 @@ test('Canvas handle snapping preserves length in document space and supports fin
 	assert.ok(Math.abs(Math.atan2(gradient.y, gradient.x) - Math.PI / 12) < 1e-9);
 });
 
-test('Canvas corner resizing preserves the opposite rotated corner and can lock the aspect ratio', () => {
-	const frame = { x: 10, y: 20, width: 40, height: 20, rotation: 90 };
-	const resized = resizeCanvasFrame(frame, { x: 1, y: 1 }, { x: -4, y: 20 }, true);
-	close(resized.width, 60);
-	close(resized.height, 30);
-	const anchor = toCanvasLocal({ ...frame, ...resized }, { x: 40, y: 10 });
-	close(anchor.x, 0);
-	close(anchor.y, 0);
-});
-
-test('Canvas corner resizing keeps dimensions positive when dragged past the anchor', () => {
-	const frame = { x: 10, y: 20, width: 40, height: 20, rotation: 0 };
-	assert.deepEqual(resizeCanvasFrame(frame, { x: -1, y: -1 }, { x: 55, y: 30 }, false), { x: 49, y: 39, width: 1, height: 1 });
-});
-
 test('Canvas cubic sampling preserves endpoints and the curve midpoint', () => {
 	const start = { x: 0, y: 0 }, outgoing = { x: 0, y: 10 }, incoming = { x: 10, y: 10 }, end = { x: 10, y: 0 };
 	assert.deepEqual(cubicBezierPoint(start, outgoing, incoming, end, 0), start);
@@ -73,35 +58,17 @@ test('Canvas cubic sampling preserves endpoints and the curve midpoint', () => {
 	}
 });
 
-test('Segment projection clamps to endpoints and treats a zero-length segment as a point', () => {
-	const a = { x: 0, y: 0 }, b = { x: 4, y: 0 };
-	assert.deepEqual(projectToSegment({ x: 2, y: 3 }, a, b), { t: .5, distance: 3 });
-	assert.deepEqual(projectToSegment({ x: -2, y: 0 }, a, b), { t: 0, distance: 2 });
-	assert.deepEqual(projectToSegment({ x: 7, y: 4 }, a, b), { t: 1, distance: 5 });
-	assert.deepEqual(projectToSegment({ x: 3, y: 4 }, a, a), { t: 0, distance: 5 });
-});
-
-test('Polygon winding accounts for reversed paths, repeated vertices and implicit closing edges', () => {
-	const square = [{ x: 0, y: 0 }, { x: 2, y: 0 }, { x: 2, y: 2 }, { x: 0, y: 2 }];
-	const center = { x: 1, y: 1 };
-	assert.equal(polygonWinding(square, center), 1);
-	assert.equal(polygonWinding([...square, square[0]], center), 1);
-	assert.equal(polygonWinding([...square, ...square], center), 2);
-	assert.equal(polygonWinding(square, { x: -1, y: 1 }), 0);
-	assert.equal(polygonWinding([...square].reverse(), center), -1);
-	assert.equal(polygonWinding([], center), 0);
-});
-
 test('Canvas viewport keeps a fractional world point fixed across pan and zoom', () => {
 	using camera = new CanvasViewport();
 	camera.panBy(123.5, -77.25);
 	const point = { x: 211.25, y: 33.5 };
 	const world = camera.toWorld(point);
-	camera.zoomAt(point, 2);
-	assert.deepEqual(camera.toWorld(point), world);
-	camera.zoomAt(point, 100);
+	camera.zoomByStep(point, 1);
+	close(camera.toWorld(point).x, world.x);
+	close(camera.toWorld(point).y, world.y);
+	camera.zoomByWheel(point, -1000);
 	assert.equal(camera.scale, 4);
-	camera.zoomAt(point, 0.0001);
+	camera.zoomByWheel(point, 1000);
 	assert.equal(camera.scale, 0.2);
 	camera.reset();
 	assert.deepEqual(camera.toWorld(point), point);

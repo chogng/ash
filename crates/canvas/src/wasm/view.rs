@@ -33,9 +33,6 @@ impl CanvasCamera {
     pub fn pan(&mut self, x: f64, y: f64, step: bool) {
         self.0.pan_by([x, y], step);
     }
-    pub fn zoom(&mut self, x: f64, y: f64, factor: f64, min: f64, max: f64) {
-        self.0.zoom([x, y], factor, [min, max]);
-    }
     #[wasm_bindgen(js_name = zoomStep)]
     pub fn zoom_step(&mut self, x: f64, y: f64, step: f64, min: f64, max: f64) {
         self.0.zoom([x, y], 1.2_f64.powf(step), [min, max]);

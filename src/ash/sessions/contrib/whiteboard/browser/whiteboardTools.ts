@@ -6,12 +6,11 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { CustomCanvasTools } from '../../canvasEditor/browser/canvasEditorActions.js';
 import { renderCanvasShapePicker } from '../../canvasEditor/browser/widget/canvasShapePicker.js';
-import type { ICanvasEditor, CanvasShapeDrag, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import type { CanvasRenderContext, ICanvasEditor, CanvasShapeDrag, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
 import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { canvasPathData } from '../../canvasEditor/common/model/canvasVector.js';
-import type { ShapeEntry } from '../../canvasEditor/common/model/canvasShapes.js';
 import { connectionSelection, createConnector, WhiteboardConnections } from './whiteboardConnections.js';
 import { createWhiteboardShape, shapeContours, shapeNames, whiteboardLabel, type WhiteboardShape } from './whiteboardShapes.js';
 import { CanvasVideos } from '../../canvasEditor/browser/canvasVideos.js';
@@ -75,7 +74,7 @@ export class WhiteboardTools extends Disposable implements ICanvasEditorContribu
 		return createWhiteboardShape(kind ?? this.shape, bounds, drag);
 	}
 
-	public afterRender(scale: number, _shapes: readonly CanvasShape[], entries: readonly ShapeEntry[]): void {
+	public afterRender({ scale, entries }: CanvasRenderContext): void {
 		this.videos.update(scale, entries);
 		if (this.context.workingCopy.isBusy) { this.hidePicker(); }
 		this.connections.update(scale);

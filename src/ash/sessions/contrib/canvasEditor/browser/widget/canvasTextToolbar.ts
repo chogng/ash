@@ -16,7 +16,7 @@ import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.j
 import { textAlignment, textLinked, textList, updateTextMarks } from '../../../artifact/browser/artifactTextActions.js';
 import { textToolbarOptions } from '../../../artifact/browser/artifactToolbarActions.js';
 import { artifactDropdownProvider } from '../../../artifact/browser/artifactContextMenu.js';
-import type { ICanvasEditor, ICanvasEditorContribution } from '../canvasEditorBrowser.js';
+import type { CanvasRenderContext, ICanvasEditor, ICanvasEditorContribution } from '../canvasEditorBrowser.js';
 import { canvasTextSegments, hasCanvasTextFormat, type CanvasTextShape, type CanvasTextStyle, type CanvasTextToggle } from '../../common/model/canvasText.js';
 import { CanvasTool } from '../../common/canvasKinds.js';
 import type { ShapeEntry } from '../../common/model/canvasShapes.js';
@@ -92,16 +92,14 @@ export class CanvasTextToolbar extends Disposable implements ICanvasEditorContri
 		return toolbar;
 	}
 
-	afterRender(_scale: number, _shapes: readonly ShapeEntry['shape'][], entries: readonly ShapeEntry[]): void {
-		const { selection, commands, workingCopy } = this.context;
+	afterRender({ selected, blockedByAncestor }: CanvasRenderContext): void {
+		const { selection, workingCopy } = this.context;
 		const tool = this.context.currentTool;
-		const entry = selection.ids.size === 1 && selection.singleShape?.kind === 'text' && !workingCopy.isBusy && this.context.interaction === 'edit'
-			? entries.find(item => selection.ids.has(item.shape.id)) : undefined;
-		if (!entry || entry.shape.kind !== 'text' || entry.shape.locked || entry.shape.visible === false ||
+		const entry = selected.length === 1 ? selected[0] : undefined;
+		if (!entry || entry.shape.kind !== 'text' || entry.shape.locked || entry.shape.visible === false || blockedByAncestor ||
+			selection.singleShape?.kind !== 'text' || workingCopy.isBusy || this.context.interaction !== 'edit' ||
 			(tool !== CanvasTool.Select && tool !== CanvasTool.Text && this.context.text.editingId !== entry.shape.id) ||
-			selection.editingVector || selection.editingGradient || selection.editingBlur ||
-			commands.components.isInstanceChild(entry.shape.id) || !this.context.getSelectionArea() ||
-			entry.ancestors.length && entries.some(item => entry.ancestors.includes(item.shape.id) && (item.shape.locked || item.shape.visible === false))) {
+			selection.editingVector || selection.editingGradient || selection.editingBlur || !this.context.getSelectionArea()) {
 			this.hide();
 			return;
 		}

@@ -11,7 +11,7 @@ import { documentFromShapes, readCanvasFile, readCanvasHeader, readCanvasWindow,
 
 // The small commit record is also the catalog projection. Object geometry
 // and path controls are binary, never duplicated in the commit record.
-export type Chunk = readonly [digest: string, bytes: number];
+type Chunk = readonly [digest: string, bytes: number];
 // Exclusive preorder end. Required blocks have no camera rectangle.
 type Range = readonly [end: number] | readonly [end: number, left: number, top: number, right: number, bottom: number];
 type Delta = readonly [base: string, offset: number, bytes: readonly number[], result: string];

@@ -16,7 +16,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { localize } from '../../../../nls.js';
-import type { ICanvasEditor, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import type { CanvasRenderContext, ICanvasEditor, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { getCanvasLibraryShapes, getCanvasResourceCatalog } from '../../canvasEditor/common/model/canvasResources.js';
 import { parseInteractionExpression, formatInteractionExpression } from '../common/interactionExpression.js';
@@ -34,7 +34,7 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 	public get layer(): HTMLElement { return this.playButtons.domNode; }
 	public get overlay(): HTMLElement { return this.previewDomNode; }
 	public get propertySection(): HTMLElement { return this.domNode; }
-	public afterRender(scale: number, shapes: readonly CanvasShape[]): void {
+	public afterRender({ scale, shapes }: CanvasRenderContext): void {
 		const active = this.context.currentMode === CanvasEditorMode.Design;
 		this.update(scale, active);
 		this.playButtons.update(active && !this.context.workingCopy.isBusy && !NativeBoard.get(shapes) ? shapes : []);
@@ -48,6 +48,7 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 	private readonly playButtons: ArtboardPlayButtons;
 	private readonly preview: InteractionPreview;
 	private revision = '';
+	private selectedIds?: ReadonlySet<string>;
 	private interactionId = '';
 	private showConnections = false;
 	private scale = 1;
@@ -67,9 +68,11 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 		this.scale = scale; this.active = active;
 		if (!active && this.preview.isOpen) { this.preview.close(); }
 		this.connections.update(scale, active && this.showConnections && !this.context.workingCopy.isBusy);
-		const revision = `${this.context.workingCopy.model.version}:${[...this.context.selection.ids].join(',')}:${this.context.workingCopy.isBusy}`;
-		if (!force && this.revision === revision) { return; }
+		const { selection, workingCopy } = this.context;
+		const revision = `${workingCopy.model.version}:${workingCopy.isBusy}`;
+		if (!force && this.revision === revision && this.selectedIds === selection.ids) return;
 		this.revision = revision;
+		this.selectedIds = selection.ids;
 		const focused = this.context.ownerDocument.activeElement as HTMLElement | null;
 		const focusKey = this.domNode.contains(focused) ? focused?.dataset.interactionControl : undefined;
 		this.controls.clear(); this.parent = undefined; this.fields.replaceChildren();

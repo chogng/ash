@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { scaleObject } from '../../common/commands/documentCommands.js';
 import { WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
-import { canvasBounds, resizeCanvasFrame } from '../../common/canvasGeometry.js';
+import { canvasBounds, canvasPointFromCenter } from '../../common/canvasGeometry.js';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
 import { canvasParentDelta, getCanvasShapeEntries } from '../../common/model/canvasShapes.js';
 
@@ -130,7 +130,7 @@ test('Canvas Rust drag uses the original parent transforms and expires on versio
 	assert.equal(b.update(roots, '1')[0].shape, box);
 });
 
-test('Canvas Rust resize matches the editor for nested, proportional and multi-selection drags', async () => {
+test('Nested and multi-selection drags resize about the opposite corner in the parent space', () => {
 	using scene = new WasmCanvasScene();
 	const roots = [box, frame];
 	scene.update(roots, '1');
@@ -139,12 +139,21 @@ test('Canvas Rust resize matches the editor for nested, proportional and multi-s
 		assert.ok(scene.beginDrag('1', selected.map(entry => entry.shape)));
 		const multi = selected.length > 1;
 		const start = multi ? { ...canvasBounds(selected.map(entry => entry.world)), rotation: 0 } : selected[0].shape;
+		using reference = new WasmCanvasScene();
+		const local = { ...box, x: start.x, y: start.y, width: start.width, height: start.height, rotation: start.rotation };
+		reference.update([local], '1');
+		assert.ok(reference.beginDrag('1', [local]));
 		for (const delta of [{ x: 9, y: 17 }, { x: 1000, y: -700 }]) {
 			for (const proportional of [false, true]) {
 				for (const corner of [{ x: 1, y: -1 }, { x: -1, y: 1 }, { x: 1, y: 1 }, { x: -1, y: -1 }]) {
-					const expected = resizeCanvasFrame(start, corner, multi ? delta : canvasParentDelta(selected[0], delta), multi || proportional);
+					const expected = reference.resize('1', multi ? delta : canvasParentDelta(selected[0], delta), corner, multi || proportional)!.bounds;
 					const actual = scene.resize('1', delta, corner, proportional)!.bounds;
 					for (const key of ['x', 'y', 'width', 'height'] as const) close(actual[key], expected[key]);
+					const anchor = canvasPointFromCenter(start, -corner.x * start.width / 2, -corner.y * start.height / 2);
+					const pinned = canvasPointFromCenter({ ...actual, rotation: start.rotation }, -corner.x * actual.width / 2, -corner.y * actual.height / 2);
+					close(pinned.x, anchor.x);
+					close(pinned.y, anchor.y);
+					if (multi || proportional) close(actual.width / actual.height, start.width / start.height);
 				}
 			}
 		}
@@ -179,7 +188,7 @@ test('Sibling resize keeps the opposite world corner pinned through nested rotat
 		close(actual.y, start.y);
 		close(actual.width, bounds.width);
 		close(actual.height, bounds.height);
-		close(actual.width, resizeCanvasFrame({ ...start, rotation: 0 }, corner, delta, true).width);
+		close(actual.width / start.width, 1 + dx / Math.min(start.width, start.height));
 		scene.update(preview, '1');
 	}
 });
@@ -193,19 +202,25 @@ test('Paint projection preserves ancestors and order without narrowing picking o
 	const roots = [parent, front];
 	const area = { x: 0, y: 0, width: 60, height: 60 };
 	scene.update(roots, '1');
-	assert.deepEqual(scene.paintShapes(area), [{ ...parent, children: [child] }, front]);
-	assert.equal(scene.paintShapes({ ...area, x: -50, y: -50, width: 900, height: 900 }), roots);
+	const visible = (bounds = area) => {
+		const draw = scene.draw(bounds)!;
+		assert.ok(draw.flat);
+		return Array.from({ length: draw.rows.length / 11 }, (_, i) => draw.flat![draw.rows[i * 11]]);
+	};
+	assert.deepEqual(visible(), [parent, child, front]);
+	assert.deepEqual(visible({ x: -50, y: -50, width: 900, height: 900 }), [parent, child, sibling, front]);
 	assert.equal(scene.hit({ x: 620, y: 22 }, true, false), sibling);
 	assert.equal(roots[0], parent);
 	assert.equal(parent.children.length, 2);
 	const moved = { ...parent, x: 1100 };
 	scene.update([moved, front], '2');
-	assert.deepEqual(scene.paintShapes(area), [front]);
+	assert.deepEqual(visible(), [front]);
 	const composite = [moved, { ...front, blendMode: 'plus-darker' as const }];
 	scene.update(composite, '3');
-	assert.equal(scene.paintShapes(area), composite);
+	assert.equal(scene.requiresFullSvg, true);
+	assert.equal(scene.draw(area), undefined);
 	scene.update(roots, '4');
-	assert.deepEqual(scene.paintShapes(area), [{ ...parent, children: [child] }, front]);
+	assert.deepEqual(visible(), [parent, child, front]);
 });
 
 test('Moved paths keep their local hit contours and refresh stroke and scale changes', () => {
@@ -218,7 +233,7 @@ test('Moved paths keep their local hit contours and refresh stroke and scale cha
 	assert.equal(scene.hit({ x: 310, y: 50 }, false, false), moved);
 	assert.equal(scene.hit({ x: 10, y: 50 }, false, false), undefined);
 	assert.equal(scene.hit({ x: 310, y: 62 }, false, false), undefined);
-	assert.deepEqual(scene.paintShapes({ x: 10, y: 40, width: 10, height: 20 }), []);
+	assert.equal(scene.draw({ x: 10, y: 40, width: 10, height: 20 })!.rows.length, 0);
 	const wide = { ...moved, strokeWidth: 30 };
 	scene.update([wide], '2');
 	assert.equal(scene.hit({ x: 310, y: 62 }, false, false), wide);

@@ -11,7 +11,7 @@ import { loadCanvasVectorGeometry, offsetCanvasVector, intersectCanvasPath, getC
 import { flattenCanvasVector } from '../../common/commands/vectorCommands.js';
 import type { CanvasWidthPoint, CanvasShape } from '../../common/model/canvasDocument.js';
 import type { CanvasEndpoint } from '../../common/model/canvasShapes.js';
-import { moveCanvasPathNode, canvasNodeOffset, canvasPathEditingContours, canvasPathStrokeContours, fitCanvasPathBounds, isCanvasVector, withCanvasPathContours, type CanvasPath, canvasPathContours, canvasPathFillContours } from '../../common/model/canvasVector.js';
+import { moveCanvasPathNode, canvasNodeOffset, canvasPathEditingContours, canvasPathStrokeContours, fitCanvasPathBounds, withCanvasPathContours, type CanvasPath, canvasPathContours, canvasPathFillContours } from '../../common/model/canvasVector.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { importCanvasOutlineFont, outlineCanvasText } from '../rendering/canvasTextOutlines.js';
@@ -85,7 +85,7 @@ export class VectorPropertiesWidget extends Disposable {
 			catch (error) { if (!this.isDisposed) { this.message.textContent = String(error); } }
 			finally { fontFile.value = ''; }
 		}));
-		this.updates.push(() => { fontButton.element.hidden = !this.selected.some(shape => shape.kind === 'text'); fontButton.enabled = this.editable; });
+		this.updates.push(() => { fontButton.element.hidden = !selection.plan.hasText; fontButton.enabled = this.editable; });
 		this.fields = h(document, 'div', { className: 'ash-design-property-fields ash-design-property-wide' }); content.append(this.fields);
 		const { select, index, action, color } = bindPropertyFields(this._store, this.fields, this.updates, () => this.editable, () => editor.renderShapes());
 		index(localize('sessions.design.vectorContour', 'Contour'), () => this.contours.length,
@@ -299,11 +299,10 @@ export class VectorPropertiesWidget extends Disposable {
 		this.editor.commands.vector.update({ ...path, widthPoints: path.widthPoints!.map(value => value.id === point.id || this.editor.selection.widthPointIds.has(value.id) ? { ...value, ...edit, slope: 0 } : value) });
 	}
 
-	private get selected(): readonly CanvasShape[] { return this.editor.selection.shapes; }
 	private get shape(): CanvasShape | undefined { return this.editor.selection.singleShape; }
 	private get path(): CanvasPath | undefined { const shape = this.shape; return shape?.kind === 'path' ? shape : undefined; }
-	private canEdit(selected = this.selected): boolean {
-		return !this.running && !this.editor.workingCopy.isBusy && selected.every(shape => !this.editor.commands.components.isInstanceChild(shape.id));
+	private canEdit(): boolean {
+		return !this.running && !this.editor.workingCopy.isBusy && !this.editor.selection.plan.hasInstanceChild;
 	}
 	private get editable(): boolean { return !this.pending && this.canEdit(); }
 
@@ -360,11 +359,9 @@ export class VectorPropertiesWidget extends Disposable {
 	public getActions(contextMenu = false): readonly IAction[] {
 		const { selection, commands } = this.editor;
 		const current = contextMenu ? this.editor.captureSelection() : undefined;
-		const selected = this.selected, shape = this.shape, path = this.path;
-		const editable = this.canEdit(selected);
-		const canCombine = commands.canCombine(selection.ids);
-		const hasText = selected.some(shape => shape.kind === 'text');
-		const canFlattenText = hasText && selected.every(shape => shape.kind === 'text' || isCanvasVector(shape)) && (selected.length === 1 || commands.canGroup(selection.ids));
+		const { plan } = selection;
+		const shape = this.shape, path = this.path;
+		const editable = this.canEdit();
 		const action = (id: string, label: string, enabled: boolean, run: () => unknown, mode?: VectorPreview['kind']): IAction => ({
 			id: `sessions.design.${id}`, label, tooltip: label, enabled: editable && enabled && this.pending?.kind === mode,
 			run: () => {
@@ -405,7 +402,7 @@ export class VectorPropertiesWidget extends Disposable {
 				selection.clearWidths();
 				this.editor.renderShapes();
 			}),
-			action('vectorOffset', localize('sessions.design.vectorOffset', 'Offset vector'), !!shape && isCanvasVector(shape), () => this.geometry(() => {
+			action('vectorOffset', localize('sessions.design.vectorOffset', 'Offset vector'), plan.vector, () => this.geometry(() => {
 				if (!shape) return;
 				const source = shape.kind === 'path' ? shape : flattenCanvasVector(shape, offsetCanvasVector(shape, 0, 'miter'));
 				selection.editingWidth = false;
@@ -437,12 +434,12 @@ export class VectorPropertiesWidget extends Disposable {
 			})),
 			action('vectorSimplifyApply', localize('sessions.design.vectorSimplifyApply', 'Apply simplification'), true, () => this.applyPreview(), 'simplify'),
 			action('vectorSimplifyCancel', localize('sessions.design.vectorSimplifyCancel', 'Cancel simplification'), true, cancel, 'simplify'),
-			...canvasBooleanOperations.map(([operation, label]) => action(`vector${operation}`, label(), canCombine || (shape?.kind === 'group' && !!shape.booleanOperation), () => this.geometry(() => {
+			...canvasBooleanOperations.map(([operation, label]) => action(`vector${operation}`, label(), plan.combine || (shape?.kind === 'group' && !!shape.booleanOperation), () => this.geometry(() => {
 				if (shape?.kind === 'group' && shape.booleanOperation) { commands.updateShape({ ...shape, booleanOperation: operation }); }
 				else { const id = commands.group(selection.ids, operation); if (id) { selection.set([id]); } }
 			}))),
-			action('vectorFlatten', canvasVectorFlatten(), canFlattenText || (!!shape && isCanvasVector(shape)) || canCombine, () => canFlattenText ? this.outlineText(false) : this.geometry(() => { if (!shape) { const id = commands.flatten(selection.ids, getCanvasVectorContours); if (id) { selection.set([id]); selection.editingVector = true; } } else if (shape) { const contours = shape.kind === 'path' && !shape.strokeWidth ? canvasPathFillContours(shape) : getCanvasVectorContours(shape); if (contours.length) { commands.vector.replace(shape, contours); selection.editingVector = true; } else { this.message.textContent = localize('sessions.design.vectorEmpty', 'The result is empty. Move the original layers to change the overlap.'); } } })),
-			action('vectorOutline', canvasVectorOutline(), (hasText && selected.every(shape => shape.kind === 'text')) || !!path?.strokeWidth, () => hasText ? this.outlineText(true) : this.geometry(() => { if (path) { commands.vector.replace(path, getCanvasVectorContours(path, true), true); selection.editingVector = true; } })),
+			action('vectorFlatten', canvasVectorFlatten(), plan.flatten, () => plan.hasText ? this.outlineText(false) : this.geometry(() => { if (!shape) { const id = commands.flatten(selection.ids, getCanvasVectorContours); if (id) { selection.set([id]); selection.editingVector = true; } } else if (shape) { const contours = shape.kind === 'path' && !shape.strokeWidth ? canvasPathFillContours(shape) : getCanvasVectorContours(shape); if (contours.length) { commands.vector.replace(shape, contours); selection.editingVector = true; } else { this.message.textContent = localize('sessions.design.vectorEmpty', 'The result is empty. Move the original layers to change the overlap.'); } } })),
+			action('vectorOutline', canvasVectorOutline(), plan.textOnly || !!path?.strokeWidth, () => plan.textOnly ? this.outlineText(true) : this.geometry(() => { if (path) { commands.vector.replace(path, getCanvasVectorContours(path, true), true); selection.editingVector = true; } })),
 			action('vectorConvert', localize('sessions.design.vectorConvert', 'Convert to path'), shape?.kind === 'rectangle' || shape?.kind === 'ellipse', () => { if (shape) { commands.vector.convert(shape); selection.editingVector = true; this.editor.renderShapes(); } }),
 			action('vectorEdit', localize('sessions.design.vectorEdit', 'Edit vector'), !!path, () => { selection.editingVector = true; this.editor.renderShapes(); }),
 			action('vectorNetwork', localize('sessions.design.vectorNetwork', 'Convert to vector network'), !!path && !path.network, () => { if (path) { selection.selectNode(0, 0); commands.vector.update(withCanvasVectorNetwork(path, toCanvasVectorNetwork(path))); } }),
@@ -489,7 +486,7 @@ export class VectorPropertiesWidget extends Disposable {
 	private outlineText(splitGlyphs: boolean): Promise<void> {
 		return this.runEdit(async () => {
 			const converted: CanvasShape[] = [];
-			for (const shape of this.selected) converted.push(shape.kind === 'text' ? await outlineCanvasText(shape, splitGlyphs) : shape);
+			for (const shape of this.editor.selection.shapes) converted.push(shape.kind === 'text' ? await outlineCanvasText(shape, splitGlyphs) : shape);
 			if (!splitGlyphs && converted.length > 1) await loadCanvasVectorGeometry();
 			return converted;
 		}, converted => {

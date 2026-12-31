@@ -27,6 +27,7 @@ import { canvasGridLayout } from '../../common/model/layout.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { ColorPicker } from '../../../../../base/browser/ui/colorPicker/colorPicker.js';
 
+type Arrangement = 'hasIndependent' | 'align' | 'distribute' | 'layout';
 type GeometryField = 'x' | 'y' | 'width' | 'height' | 'rotation';
 
 /** Owns geometry, text and path-property controls; edits use the shared document history. */
@@ -36,7 +37,7 @@ export class CanvasPropertiesWidget extends Disposable {
 	private readonly vectorProperties?: VectorPropertiesWidget;
 	private readonly nameInput: HTMLInputElement;
 	private readonly arrangementProperties: HTMLElement;
-	private readonly arrangementButtons: { button: Button; enabled: () => boolean; }[] = [];
+	private readonly arrangementButtons: { button: Button; enabled: Arrangement; }[] = [];
 	private readonly updates: (() => void)[] = [];
 	public readonly page: HTMLElement;
 	public readonly shapeSections: HTMLElement[] = [];
@@ -100,7 +101,7 @@ export class CanvasPropertiesWidget extends Disposable {
 		}));
 		this.arrangementProperties = this.createSection(localize('sessions.design.arrange', 'Arrange'));
 		(this.arrangementProperties.parentElement as HTMLDetailsElement).open = false;
-		const arrangeButton = (label: string, run: () => void, enabled: () => boolean): void => {
+		const arrangeButton = (label: string, run: () => void, enabled: Arrangement): void => {
 			const button = this._register(new Button(this.arrangementProperties, {
 				...defaultButtonStyles,
 				presentation: 'secondary',
@@ -109,17 +110,16 @@ export class CanvasPropertiesWidget extends Disposable {
 			}));
 			this.arrangementButtons.push({ button, enabled });
 		};
-		const canReorder = (): boolean => [...selection.ids].some(id => !commands.components.isInstanceChild(id));
-		arrangeButton(localize('sessions.design.duplicate', 'Duplicate'), () => { const ids = commands.duplicate(selection.ids); if (ids.length) { selection.set(ids); } editor.renderShapes(); }, canReorder);
-		for (const [order, label] of canvasLayerOrderOptions) { arrangeButton(label, () => commands.reorder(selection.ids, order), canReorder); }
-		for (const [axis, alignment, label] of canvasAlignmentOptions) { arrangeButton(label, () => commands.align(selection.ids, axis, alignment), () => commands.canArrange(selection.ids)); }
+		arrangeButton(localize('sessions.design.duplicate', 'Duplicate'), () => { const ids = commands.duplicate(selection.ids); if (ids.length) { selection.set(ids); } editor.renderShapes(); }, 'hasIndependent');
+		for (const [order, label] of canvasLayerOrderOptions) { arrangeButton(label, () => commands.reorder(selection.ids, order), 'hasIndependent'); }
+		for (const [axis, alignment, label] of canvasAlignmentOptions) { arrangeButton(label, () => commands.align(selection.ids, axis, alignment), 'align'); }
 		for (const [axis, label] of [['horizontal', localize('sessions.design.distributeHorizontal', 'Distribute horizontal spacing')], ['vertical', localize('sessions.design.distributeVertical', 'Distribute vertical spacing')]] as const) {
-			arrangeButton(label, () => commands.distribute(selection.ids, axis), () => commands.canArrange(selection.ids, 3));
+			arrangeButton(label, () => commands.distribute(selection.ids, axis), 'distribute');
 		}
 		if (!workingCopy.isPageBased) arrangeButton(localize('sessions.design.addAutoLayout', 'Add auto layout'), () => {
 			const id = commands.addAutoLayout(selection.ids);
 			if (id) { selection.set([id]); editor.renderShapes(); }
-		}, () => commands.canAddAutoLayout(selection.ids));
+		}, 'layout');
 		const position = this.createSection(pageView ? localize('sessions.design.layout', 'Layout') : localize('sessions.design.position', 'Position'));
 		this.positionSection = position.parentElement as HTMLDetailsElement;
 		const layout = this.createSection(pageView ? localize('sessions.design.propertySize', 'Size') : localize('sessions.design.layout', 'Layout'));
@@ -215,7 +215,7 @@ export class CanvasPropertiesWidget extends Disposable {
 			if (shape) commands.updateShape({ ...shape, clip: value });
 		}, undefined, () => {
 			const shape = frame();
-			return !!shape && !shape.instance && !commands.components.isInstanceChild(shape.id);
+			return !!shape && !shape.instance && !this.editor.selection.plan.hasInstanceChild;
 		});
 		clip.parentElement!.classList.add('ash-design-property-toggle');
 		const autoLayoutProperties = this.createSection(localize('sessions.design.autoLayout', 'Auto layout'));
@@ -310,7 +310,7 @@ export class CanvasPropertiesWidget extends Disposable {
 		}
 		this.updates.push(() => {
 			const shape = this.selectedShape, parent = this.selectedParent;
-			const inherited = !!shape && commands.components.isInstanceChild(shape.id);
+			const inherited = !!shape && this.editor.selection.plan.hasInstanceChild;
 			frameProperties.hidden = autoLayoutProperties.parentElement!.hidden = !frame();
 			autoLayoutFields.hidden = !this.selectedLayout;
 			constraintsProperties.parentElement!.hidden = !shape || !parent || !!parent.autoLayout && shape.layoutPositioning !== 'absolute' || inherited;
@@ -462,9 +462,8 @@ export class CanvasPropertiesWidget extends Disposable {
 	}
 
 	private get selectedParent(): Extract<CanvasShape, { kind: 'frame'; }> | undefined {
-		const shape = this.selectedShape;
-		const entry = shape && this.editor.workingCopy.model.getShapeEntry(shape.id);
-		return entry?.parent?.kind === 'frame' ? entry.parent : undefined;
+		const parent = this.editor.selection.singleEntry?.parent;
+		return parent?.kind === 'frame' ? parent : undefined;
 	}
 
 	private updateAutoLayout(autoLayout: CanvasAutoLayout, sizingAxis?: 'width' | 'height'): void {
@@ -654,11 +653,13 @@ export class CanvasPropertiesWidget extends Disposable {
 		this.nameInput.closest('details')!.hidden = !shape;
 		this.nameInput.value = shape?.name ?? '';
 		this.nameInput.disabled = this.editor.workingCopy.isBusy;
-		this.arrangementProperties.parentElement!.hidden = this.editor.selection.ids.size === 0;
-		for (const { button, enabled } of this.arrangementButtons) { button.enabled = !this.editor.workingCopy.isBusy && enabled(); }
+		const { selection, workingCopy } = this.editor;
+		this.arrangementProperties.parentElement!.hidden = selection.ids.size === 0;
+		const plan = !workingCopy.isBusy && selection.ids.size > 0 && selection.plan;
+		for (const { button, enabled } of this.arrangementButtons) button.enabled = !!plan && plan[enabled];
 		const parent = this.selectedParent;
-		const inherited = !!shape && this.editor.commands.components.isInstanceChild(shape.id);
-		const paintParent = shape && this.editor.workingCopy.model.getShapeEntry(shape.id)?.parent;
+		const inherited = !!shape && selection.plan.hasInstanceChild;
+		const paintParent = shape && selection.singleEntry?.parent;
 		const booleanChild = paintParent?.kind === 'group' && !!paintParent.booleanOperation;
 		for (const refresh of this.updates) { refresh(); }
 		this.positionSection.hidden = this.layoutSection.hidden = !shape;

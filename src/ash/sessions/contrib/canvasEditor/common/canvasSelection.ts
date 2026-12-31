@@ -2,8 +2,9 @@ import { canvasRuntime } from './engine/canvasRuntime.js';
 import type { CanvasFrame, CanvasPoint } from './canvasGeometry.js';
 import { WeakCachedFunction } from '../../../../base/common/cache.js';
 import { equalSets } from '../../../../base/common/collections.js';
-import type { CanvasModel } from './model/canvasModel.js';
+import type { CanvasModel, SelectionPlan } from './model/canvasModel.js';
 import type { CanvasShape } from './model/canvasDocument.js';
+import type { ShapeEntry } from './model/canvasShapes.js';
 
 const anchors = new WeakCachedFunction((nodes: readonly CanvasPoint[]) => {
 	const rows = new Float64Array(nodes.length * 2);
@@ -19,7 +20,7 @@ export class CanvasSelection {
 	constructor(private readonly model: CanvasModel) { }
 
 	private readonly state = new (canvasRuntime().CanvasSelection)();
-	private selected?: ReadonlySet<string>;
+	private selected?: { ids: ReadonlySet<string>; version: string; plan?: SelectionPlan; shapes?: readonly CanvasShape[]; single?: ShapeEntry; };
 	private nodes?: ReadonlySet<number>;
 	private widths?: ReadonlySet<string>;
 	public dispose(): void { this.state.free(); }
@@ -65,7 +66,19 @@ export class CanvasSelection {
 		return this.editingVector || this.editingWidth || this.editingGradient || this.editingBlur;
 	}
 
-	public get ids(): ReadonlySet<string> { return this.selected ??= new Set(this.state.ids()); }
+	// A pane replaces its ID snapshot on every selection change. A new document
+	// version invalidates the derived controls even if all IDs survived.
+	private get current() {
+		const version = this.model.version;
+		if (this.selected?.version !== version) this.selected = { version, ids: this.selected?.ids ?? new Set(this.state.ids()) };
+		return this.selected;
+	}
+
+	public get ids(): ReadonlySet<string> { return this.current.ids; }
+	public get plan(): SelectionPlan {
+		const current = this.current;
+		return current.plan ??= this.model.selectionPlan(current.ids);
+	}
 
 	/** A path can keep its object ID while a menu or asynchronous edit targets different nodes. */
 	public capture(): () => boolean {
@@ -80,18 +93,30 @@ export class CanvasSelection {
 	}
 
 	public matches(shapes: readonly CanvasShape[]): boolean {
-		return this.ids.size === shapes.length && shapes.every(shape => this.ids.has(shape.id));
+		const { ids, shapes: selected } = this.current;
+		return ids.size === shapes.length && (shapes === selected || shapes.every(shape => ids.has(shape.id)));
 	}
 
-	public get singleShape(): CanvasShape | undefined {
-		if (this.ids.size !== 1) return undefined;
-		const [id] = this.ids;
-		return this.model.getShapeEntry(id)?.shape;
+	public get singleEntry(): ShapeEntry | undefined {
+		const current = this.current;
+		if (current.ids.size !== 1) return;
+		if (!current.single) {
+			const [id] = current.ids;
+			current.single = this.model.getShapeEntry(id);
+		}
+		return current.single;
 	}
+
+	public get singleShape(): CanvasShape | undefined { return this.singleEntry?.shape; }
 
 	/** Keep document order and exclude children already covered by a selected parent. */
 	public get shapes(): readonly CanvasShape[] {
-		return this.model.getShapeEntries(this.ids, { rootsOnly: true }).map(entry => entry.shape);
+		const current = this.current;
+		if (!current.shapes && current.ids.size === 1) {
+			const shape = this.singleShape;
+			return current.shapes = shape ? [shape] : [];
+		}
+		return current.shapes ??= this.model.getShapeEntries(current.ids, { rootsOnly: true }).map(entry => entry.shape);
 	}
 
 	public set(ids: readonly string[]): void {

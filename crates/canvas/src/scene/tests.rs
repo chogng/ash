@@ -217,6 +217,17 @@ fn proportional_resize_pins_the_opposite_corner_and_bounds_cover_the_selection()
         frame.resize([-20., 0.], [-1., -1.], true).unwrap(),
         [-10., 10., 60., 30.]
     );
+    assert_eq!(
+        frame.resize([55., 30.], [-1., -1.], false).unwrap(),
+        [49., 39., 1., 1.]
+    );
+    let rotated = super::Frame::from([10., 20., 40., 20., 90.]);
+    let [x, y, width, height] = rotated.resize([-4., 20.], [1., 1.], true).unwrap();
+    assert_eq!([width, height], [60., 30.]);
+    let resized = super::Frame::from([x, y, width, height, 90.]);
+    for offset in resized.local([40., 10.]) {
+        assert!(offset.abs() < 1e-10);
+    }
     let second = super::Frame::from([-10., 34., 12., 18., 0.]);
     assert_eq!(
         super::Frame::union([frame, second]).values(),
@@ -235,7 +246,21 @@ fn segment_projection_and_polygon_winding_handle_collapsed_and_reversed_edges() 
         super::project_segment([4., 3.], points[0], points[1]),
         [0.5, 3.]
     );
+    assert_eq!(
+        super::project_segment([-2., 0.], points[0], points[1]),
+        [0., 2.]
+    );
+    assert_eq!(
+        super::project_segment([11., 4.], points[0], points[1]),
+        [1., 5.]
+    );
     assert_eq!(super::winding(&points, [2., 2.]), 1);
+    assert_eq!(super::winding(&points.repeat(2), [2., 2.]), 2);
+    assert_eq!(super::winding(&points, [-1., 1.]), 0);
+    assert_eq!(super::winding(&[], [2., 2.]), 0);
+    let mut closed = points.to_vec();
+    closed.push(points[0]);
+    assert_eq!(super::winding(&closed, [2., 2.]), 1);
     points.reverse();
     assert_eq!(super::winding(&points, [2., 2.]), -1);
 }

@@ -18,7 +18,18 @@ const storage = HAS_PACKAGE ? await import('../../../src/ash/sessions/contrib/ca
 const Cache = HAS_CACHE ? (await import('../../../src/ash/sessions/contrib/canvasEditor/browser/canvasDocumentCache.ts')).CanvasDocumentCache : undefined;
 const buffers = HAS_CACHE ? await import('../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasPathBuffer.ts') : undefined;
 const Board = HAS_BOARD ? (await import('../../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasBoard.ts')).CanvasBoard : undefined;
+const Layers = HAS_BOARD ? (await import('../../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasPathLayers.ts')).CanvasPathLayers : undefined;
 const width = 1280, height = 720;
+
+// The board fixtures contain one root frame. Read the same culled children
+// as the renderer, outside the timed portion of each sample.
+function visibleChildren(scene, bounds) {
+	const layers = new Layers(document, scene);
+	layers.begin({ ...bounds, pixels: 1 });
+	const frame = layers.shape(0);
+	if (!frame || frame.kind !== 'frame') throw new Error('Missing visible frame');
+	return Array.from({ length: layers.count(frame) }, (_, i) => layers.shape(i, frame));
+}
 const text = featureInput('paths', 500, parseCanvasDocument(JSON.stringify(fixture)));
 document.body.style.cssText = 'margin:0;overflow:hidden;background:#ddd';
 
@@ -154,7 +165,7 @@ export async function showBoard(fit, legacy, action, native = false) {
 		const fixture = native ? await packageFixture(false) : undefined;
 		active = await open(fit, legacy, undefined, fixture && { load: cache => fixture.load(cache, true) });
 		const { scene, roots, view, model } = active;
-		const count = scene.paintShapes?.(view)[0].children.length ?? 500;
+		const count = Layers ? visibleChildren(scene, view).length : 500;
 		if (fit && count !== 500 || Board && !fit && count >= 500) throw new Error('Wrong culling result ' + count);
 		const first = model.shapeEntries[1].world;
 		if (scene.hit({ x: first.x + first.width / 2, y: first.y + first.height / 2 + first.width / 4 }, false, false) !== roots[0].children[0]) throw new Error('Offscreen hit lost');
@@ -488,7 +499,7 @@ async function packageFixture(withMedia, count = 500) {
 				const cache = new Cache(false);
 				const run = await open(fit, false, cache, this);
 				try {
-					if (!run.target || !run.scene.paintShapes(run.view)[0].children.includes(run.target.shape)) throw new Error('Edit target outside viewport');
+					if (!run.target || !visibleChildren(run.scene, run.view).includes(run.target.shape)) throw new Error('Edit target outside viewport');
 					const world = run.target.worldFrame ?? run.target.world;
 					const point = { x: world.x + world.width / 2, y: world.y + world.height / 2 + world.width * .2 };
 					const pick = performance.now();
@@ -523,7 +534,7 @@ async function packageFixture(withMedia, count = 500) {
 			const views = Array.from({ length: count / 64 }, (_, slot) => ({
 				...view, x: view.x + frame.height / 2 - (Math.floor((slot * 64 + 32) / 10) * 180 + 90),
 			}));
-			const visible = bounds => reference.paintShapes(bounds)[0].children.map(shape => shape.id).join(',');
+			const visible = bounds => visibleChildren(reference, bounds).map(shape => shape.id).join(',');
 			const expected = views.map(visible);
 			reference.dispose();
 			if (expected.some(ids => !ids)) throw new Error('Empty pan fixture');
@@ -560,7 +571,7 @@ async function packageFixture(withMedia, count = 500) {
 						const elapsed = performance.now() - start;
 						if (slot) sweep += elapsed;
 						else revisit = elapsed;
-						const ids = scene.paintShapes(bounds)[0].children.map(shape => shape.id).join(',');
+						const ids = visibleChildren(scene, bounds).map(shape => shape.id).join(',');
 						if (ids !== expected[slot] || model.canUndo) throw new Error('Incorrect resident range');
 						const paths = model.value.shapes[0].children;
 						layers = Math.max(layers, paths.length);
@@ -641,7 +652,7 @@ async function packageFixture(withMedia, count = 500) {
 						if (!children.length || children.length >= frame.children.length) throw new Error('Expected a sparse viewport');
 						const scene = new WasmCanvasScene();
 						scene.update(original.shapes, 'full');
-						const visible = scene.paintShapes(view)[0].children;
+						const visible = visibleChildren(scene, view);
 						scene.dispose();
 						if (visible.some(s => !ids.has(s.id))) throw new Error('Visible shape missing');
 					}

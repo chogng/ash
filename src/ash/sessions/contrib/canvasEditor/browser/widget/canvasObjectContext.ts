@@ -110,13 +110,13 @@ export class CanvasObjectContext extends Disposable {
 		if (shape && this.editor.contextKeys.getValue(canvasCanLink.key)) this.editor.commands.setObjectLink(shape, href);
 	}
 
-	update(entries: readonly ShapeEntry[], selected: readonly ShapeEntry[]): void {
-		const changed = this.updateContext(entries, selected);
+	update(selected: readonly ShapeEntry[], blockedByAncestor: boolean): void {
+		const changed = this.updateContext(selected, blockedByAncestor);
 		if (changed) this.menu.hide();
 		this.updateToolbar(selected, changed);
 	}
 
-	private updateContext(entries: readonly ShapeEntry[], selected: readonly ShapeEntry[]): boolean {
+	private updateContext(selected: readonly ShapeEntry[], blockedByAncestor: boolean): boolean {
 		const { selection, workingCopy, commands, contextKeys: scope } = this.editor;
 		// Entering a path or gradient can change the keyboard target without changing the model or selected IDs.
 		scope.setContext(canvasEditingHandles.key, selection.editingHandles);
@@ -135,10 +135,7 @@ export class CanvasObjectContext extends Disposable {
 		this.targets = selected.length ? this.editor.selectedShapes : [];
 		const single = selected.length === 1 ? selected[0] : undefined;
 		const shape = single && this.targets[0];
-		const ancestors = new Set(selected.flatMap(item => item.ancestors));
-		const blocked = selected.some(({ shape, parent }) => shape.visible === false || (workingCopy.isPageBased && !parent) || ancestors.has(shape.id)) ||
-			ancestors.size > 0 && entries.some(({ shape }) => ancestors.has(shape.id) &&
-				(shape.locked || shape.visible === false || shape.kind === 'frame' && shape.instance));
+		const blocked = blockedByAncestor || selected.some(({ shape, parent }) => shape.visible === false || (workingCopy.isPageBased && !parent));
 		const valid = editable && !blocked && selected.length > 0 && this.targets.length === selection.ids.size && selected.length === selection.ids.size;
 		const locked = selected.some(item => item.shape.locked);
 		const modify = valid && !locked;
@@ -169,9 +166,9 @@ export class CanvasObjectContext extends Disposable {
 			scope.setContext(canvasObjectType.key, type);
 			scope.setContext(canvasObjectFill.key, modify && !!body && !body.locked && !placeholder && body.kind !== 'image' && (body.kind !== 'group' || !!body.booleanOperation));
 			scope.setContext(canvasObjectStroke.key, modify && body?.kind === 'path' && !body.locked);
-			scope.setContext(canvasCanArrange.key, modify && commands.canArrange(selection.ids));
-			scope.setContext(canvasCanDistribute.key, modify && selected.length >= 3 && commands.canArrange(selection.ids, 3));
-			scope.setContext(canvasCanGroup.key, modify && !single && commands.canGroup(selection.ids));
+			scope.setContext(canvasCanArrange.key, modify && selection.plan.align);
+			scope.setContext(canvasCanDistribute.key, modify && selection.plan.distribute);
+			scope.setContext(canvasCanGroup.key, modify && selection.plan.group);
 			scope.setContext(canvasCanUngroup.key, modify && shape?.kind === 'group' && !shape.motion && !labeled);
 			scope.setContext(canvasCanReorder.key, modify && selected.every(item => item.parent?.kind !== 'group'));
 			scope.setContext(canvasCanScale.key, modify && siblings && selected.every(({ shape, parent }) => !(shape.kind === 'path' && shape.connector) &&

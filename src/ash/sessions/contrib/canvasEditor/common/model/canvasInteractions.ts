@@ -79,7 +79,7 @@ function isRelativePage(value: unknown): value is RelativePage {
 export function frameHref(id: string): string { return '#frame-' + id; }
 export function relativePageHref(page: RelativePage): string { return '#slide-' + page; }
 
-export function frameIdFromHref(href: string): string | undefined {
+function frameIdFromHref(href: string): string | undefined {
 	return href.startsWith('#frame-') && isUUID(href.slice(7)) ? href.slice(7) : undefined;
 }
 
@@ -203,19 +203,13 @@ export function reconcileInteractionLinks(shapes: readonly CanvasShape[], store:
 }
 
 export type InteractionValue = string | number | boolean;
-export type InteractionOperator = '+' | '-' | '*' | '/' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or';
+type InteractionOperator = '+' | '-' | '*' | '/' | '==' | '!=' | '<' | '<=' | '>' | '>=' | 'and' | 'or';
 export type InteractionExpression =
 	| { readonly kind: 'literal'; readonly value: InteractionValue; }
 	| { readonly kind: 'variable'; readonly id: string; }
 	| { readonly kind: 'unary'; readonly operator: '-' | 'not'; readonly operand: InteractionExpression; }
 	| { readonly kind: 'binary'; readonly operator: InteractionOperator; readonly left: InteractionExpression; readonly right: InteractionExpression; };
 export function invalidInteractionExpression(): never { throw new TypeError(localize('sessions.design.interactions.invalidExpression', 'Enter a valid expression with compatible values and operators.')); }
-
-export function readInteractionExpression(value: unknown): InteractionExpression {
-	const input = JSON.stringify(value);
-	if (!input || !canvasRuntime().validExpression(input)) return invalidInteractionExpression();
-	return JSON.parse(input);
-}
 
 export function interactionExpressionType(expression: InteractionExpression, variables: readonly CanvasVariable[]): CanvasVariableType | undefined {
 	const types = Object.fromEntries(variables.map(variable => [variable.id, variable.type]));

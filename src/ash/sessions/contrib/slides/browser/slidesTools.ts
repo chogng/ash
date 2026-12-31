@@ -18,7 +18,7 @@ import { IContextMenuService, IContextViewService } from '../../../../platform/c
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { artifactDropdownProvider } from '../../artifact/browser/artifactContextMenu.js';
 import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
-import type { ICanvasEditor, CanvasShapeDrag, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
+import type { CanvasRenderContext, ICanvasEditor, CanvasShapeDrag, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { CanvasVideos } from '../../canvasEditor/browser/canvasVideos.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
@@ -97,7 +97,7 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		if (!visible) this.videos.close();
 	}
 
-	afterRender(scale: number, shapes: readonly CanvasShape[], entries: readonly ShapeEntry[]): void {
+	afterRender({ scale, shapes, entries }: CanvasRenderContext): void {
 		this.updateOverlay?.(this.enabled && this.context.currentTool === CanvasTool.Select ? entries : []);
 		const page = shapes[0];
 		if (page?.kind === 'frame') {

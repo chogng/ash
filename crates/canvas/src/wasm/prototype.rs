@@ -27,11 +27,6 @@ pub fn read_interactions(input: &str) -> Option<String> {
     crate::store::read_interactions(serde_json::from_str(input).ok()?).map(|v| v.to_string())
 }
 
-#[wasm_bindgen(js_name = validExpression)]
-pub fn valid(input: &str) -> bool {
-    serde_json::from_str(input).is_ok_and(|v| prototype::valid(&v))
-}
-
 #[wasm_bindgen(js_name = expressionType)]
 pub fn infer(input: &str, variables: &str) -> Option<String> {
     let vars = serde_json::from_str(variables).ok()?;

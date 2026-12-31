@@ -110,8 +110,9 @@ export class DocumentCommands {
 		this.updateShape(updated);
 	}
 
-	private selectedEntries(ids: ReadonlySet<string>) {
-		return this.model.selectionPlan(ids).editable.map(slot => this.model.shapeEntries[slot]);
+	private shapesAt(slots: readonly number[]): CanvasShape[] {
+		const entries = this.model.shapeEntries;
+		return slots.map(slot => entries[slot].shape);
 	}
 
 	/** Allocate IDs before copying so a whole subtree can be inserted with other changes in one edit. */
@@ -141,7 +142,7 @@ export class DocumentCommands {
 	}
 
 	/** Size variants are independent root frames, separate from component variants. */
-	public sizeVariantFrame(ids: ReadonlySet<string>): Extract<CanvasShape, { kind: 'frame'; }> | undefined {
+	private sizeVariantFrame(ids: ReadonlySet<string>): Extract<CanvasShape, { kind: 'frame'; }> | undefined {
 		const plan = this.model.selectionPlan(ids);
 		const frame = plan.sizes && this.model.shapeEntries[plan.editable[0]].shape;
 		return frame && frame.kind === 'frame' ? frame : undefined;
@@ -196,7 +197,7 @@ export class DocumentCommands {
 			const id = this.components.addVariant(this.model.shapeEntries[variant].shape.id);
 			return id ? [id] : [];
 		}
-		const sources = slots.map(slot => this.model.shapeEntries[slot].shape);
+		const sources = this.shapesAt(slots);
 		const copies: string[] = [];
 		const clone = this.createObjectCloner(sources, { x: 20, y: 20 });
 		this.model.editOrder(sources.map(shape => shape.id), { type: 'duplicate' }, original => {
@@ -208,20 +209,15 @@ export class DocumentCommands {
 	}
 
 	public reorder(ids: ReadonlySet<string>, order: 'front' | 'back' | 'forward' | 'backward'): void {
-		const selected = this.selectedEntries(ids);
-		this.model.editOrder(selected.map(entry => entry.shape.id), { type: order });
-	}
-
-	public canArrange(ids: ReadonlySet<string>, minimum = 1): boolean {
-		const plan = this.model.selectionPlan(ids);
-		return plan.editable.length >= minimum && (minimum === 1 ? plan.align : plan.distribute);
+		const { editable } = this.model.selectionPlan(ids);
+		this.model.editOrder(editable.map(slot => this.model.shapeEntries[slot].shape.id), { type: order });
 	}
 
 	public align(ids: ReadonlySet<string>, axis: 'horizontal' | 'vertical', alignment: 'start' | 'center' | 'end'): void {
-		if (!this.canArrange(ids)) { return; }
-		const entries = this.selectedEntries(ids);
-		const shapes = entries.map(entry => entry.shape);
-		if (this.model.selectionPlan(ids).grid) {
+		const { align, editable, grid } = this.model.selectionPlan(ids);
+		if (!align) return;
+		const shapes = this.shapesAt(editable);
+		if (grid) {
 			this.updateShapes(shapes.map(shape => ({ ...shape, gridCell: { ...shape.gridCell, [axis]: alignment } })));
 			return;
 		}
@@ -229,7 +225,8 @@ export class DocumentCommands {
 	}
 
 	public distribute(ids: ReadonlySet<string>, axis: 'horizontal' | 'vertical'): void {
-		if (this.canArrange(ids, 3)) this.arrange(this.selectedEntries(ids).map(entry => entry.shape), axis);
+		const { distribute, editable } = this.model.selectionPlan(ids);
+		if (distribute) this.arrange(this.shapesAt(editable), axis);
 	}
 
 	private arrange(shapes: readonly CanvasShape[], axis: 'horizontal' | 'vertical', alignment?: 'start' | 'center' | 'end'): void {
@@ -238,31 +235,35 @@ export class DocumentCommands {
 		this.updateShapes(shapes.map((shape, i) => ({ ...shape, [position]: positions[i] })));
 	}
 
-	public canAddAutoLayout(ids: ReadonlySet<string>): boolean { return this.model.selectionPlan(ids).layout; }
-
 	public addAutoLayout(ids: ReadonlySet<string>): string | undefined {
-		if (!this.canAddAutoLayout(ids)) return;
-		const children = this.selectedEntries(ids).map(entry => entry.shape);
+		const { layout, editable } = this.model.selectionPlan(ids);
+		if (!layout) return;
+		const children = this.shapesAt(editable);
 		const { existing, layer } = wrapLayers(children, 'layout');
 		if (existing) this.updateShape(layer);
 		else this.model.editOrder(children.map(shape => shape.id), { type: 'wrap' }, () => [layer]);
 		return layer.id;
 	}
 
-	public canGroup(ids: ReadonlySet<string>): boolean { return this.model.selectionPlan(ids).group; }
-	public canCombine(ids: ReadonlySet<string>): boolean { return this.model.selectionPlan(ids).combine; }
-
 	public group(ids: ReadonlySet<string>, booleanOperation?: CanvasBooleanOperation): string | undefined { return this.combine(ids, booleanOperation); }
 
 	public flatten(ids: ReadonlySet<string>, contours: (shape: CanvasShape) => readonly CanvasPathContour[], converted?: ReadonlyMap<string, CanvasShape>): string | undefined {
-		if (!this.canGroup(ids) || (converted ? [...ids].some(id => !converted.get(id) || !isCanvasVector(converted.get(id)!)) : !this.canCombine(ids))) { return undefined; }
+		if (converted) {
+			for (const id of ids) {
+				const shape = converted.get(id);
+				if (!shape || !isCanvasVector(shape)) return;
+			}
+		}
 		return this.combine(ids, 'union', contours, converted);
 	}
 
 	private combine(ids: ReadonlySet<string>, booleanOperation?: CanvasBooleanOperation, contours?: (shape: CanvasShape) => readonly CanvasPathContour[], converted?: ReadonlyMap<string, CanvasShape>): string | undefined {
-		if (!this.canGroup(ids) || (booleanOperation && !converted && !this.canCombine(ids))) { return undefined; }
-		const entries = this.model.getShapeEntries(ids);
-		const children = entries.map(entry => converted?.get(entry.shape.id) ?? entry.shape);
+		const plan = this.model.selectionPlan(ids);
+		if (!plan.group || (booleanOperation && !converted && !plan.combine)) return;
+		const children = plan.editable.map(slot => {
+			const shape = this.model.shapeEntries[slot].shape;
+			return converted?.get(shape.id) ?? shape;
+		});
 		const { layer: group } = wrapLayers(children, 'group', booleanOperation);
 		const paths = contours?.(group);
 		if (paths && !paths.length) { return undefined; }
@@ -286,8 +287,8 @@ export class DocumentCommands {
 	}
 
 	public removeShapes(ids: ReadonlySet<string>): void {
-		const edits = this.selectedEntries(ids)
-			.map(entry => ({ type: 'remove' as const, id: entry.shape.id }));
+		const entries = this.model.shapeEntries;
+		const edits = this.model.selectionPlan(ids).editable.map(slot => ({ type: 'remove' as const, id: entries[slot].shape.id }));
 		if (!edits.length) return;
 		using write = this.model.prepareToolEdit(this.model.version, this.model.value.mode, edits, new Map());
 		this.model.commitEdit(write);

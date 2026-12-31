@@ -34,6 +34,7 @@ export class DesignResourceProperties extends Disposable implements ICanvasEdito
 	private styleKind: CanvasStyleKind = 'fill';
 	private styleId = '';
 	private revision = '';
+	private selectedIds?: ReadonlySet<string>;
 	constructor(
 		private readonly editor: ICanvasEditor,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
@@ -57,8 +58,10 @@ export class DesignResourceProperties extends Disposable implements ICanvasEdito
 		const { workingCopy, selection, commands } = this.editor;
 		const document = workingCopy.model.value;
 		const resources = commands.resources.value;
-		const revision = `${workingCopy.model.version}:${[...selection.ids]}:${workingCopy.isBusy}:${resources.libraries.map(library => workingCopy.getLibraryUpdate(library.id)?.version ?? '').join(',')}`;
-		if (!force && revision === this.revision) { return; } this.revision = revision;
+		const revision = `${workingCopy.model.version}:${workingCopy.isBusy}:${resources.libraries.map(library => workingCopy.getLibraryUpdate(library.id)?.version ?? '').join(',')}`;
+		if (!force && revision === this.revision && this.selectedIds === selection.ids) return;
+		this.revision = revision;
+		this.selectedIds = selection.ids;
 		const active = this.editor.ownerDocument.activeElement;
 		const focused = this.componentFields.contains(active) ? this.componentFields : this.fields;
 		const key = active && focused.contains(active) ? active.getAttribute('data-resource-control') : undefined;
@@ -206,7 +209,7 @@ export class DesignResourceProperties extends Disposable implements ICanvasEdito
 		const set = main ? commands.getSet(main.id) : frame?.component?.kind === 'set' ? frame : undefined;
 		this.components.hidden = !selected && !selection.ids.size && !commands.mains.length;
 		const select = (id: string | undefined): void => { if (id) { selection.set([id]); this.editor.renderShapes(); } };
-		if (commands.canCreate(selection.ids)) {
+		if (selection.plan.component) {
 			this.button(fields, 'create', localize('sessions.design.createComponent', 'Create component'), () => select(commands.create(selection.ids)));
 		}
 		if (commands.canCombine(selection.ids)) {
