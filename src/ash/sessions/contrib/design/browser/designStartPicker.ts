@@ -16,6 +16,7 @@ import { emptyCanvasResources, type CanvasLibrary, type CanvasResources } from '
 import { withDesignSystems } from '../../canvasEditor/common/model/canvasDesignTokens.js';
 import { createDesignSystemFrame } from '../common/designSystemFrame.js';
 
+export type DesignPreset = SizePreset | SystemPreset;
 interface SizePreset { readonly id: string; readonly label: ILocalizedString; readonly width: number; readonly height: number; }
 interface SystemPreset { readonly label: ILocalizedString; readonly frame: CanvasShape; readonly install?: CanvasLibrary; }
 
@@ -35,7 +36,7 @@ export class DesignStartPicker extends Disposable {
 		private readonly editor: CanvasEditorWidget,
 		services: IInstantiationService,
 		presets: readonly SizePreset[],
-		private readonly choose: (preset: SizePreset | SystemPreset) => void,
+		private readonly choose: (preset: DesignPreset) => void,
 	) {
 		super();
 		const doc = editor.domNode.ownerDocument;

@@ -244,14 +244,22 @@ export function canvasExportBounds(shapes: readonly CanvasShape[], margin = 0, a
 	return { x: bounds.x - padding, y: bounds.y - padding, width: bounds.width + padding * 2, height: bounds.height + padding * 2 };
 }
 
+export function renderCanvasScene(svg: SVGSVGElement, shapes: readonly CanvasShape[], images: ReadonlyMap<string, CanvasImageSource>): void {
+	const backdrop: SVGGraphicsElement[] = [];
+	for (const shape of shapes) {
+		const rendered = renderCanvasShape(shape, undefined, images, backdrop);
+		svg.append(rendered);
+		backdrop.push(rendered);
+	}
+}
+
 export function exportCanvasSvg(document: CanvasDocument, images: ReadonlyMap<string, CanvasImageSource> = new Map(), margin = 0, links?: ReadonlyMap<string, string>, animate = false): string {
 	const svg = createSvg(mainWindow.document, 'svg');
 	const { x, y, width, height } = canvasExportBounds(document.shapes, margin, animate);
 	svg.setAttribute('viewBox', `${x} ${y} ${width} ${height}`);
 	svg.setAttribute('width', String(width));
 	svg.setAttribute('height', String(height));
-	const backdrop: SVGGraphicsElement[] = [];
-	for (const shape of document.shapes) { const rendered = renderCanvasShape(shape, undefined, images, backdrop); svg.append(rendered); backdrop.push(rendered); }
+	renderCanvasScene(svg, document.shapes, images);
 	if (animate) animateCanvasSvg(svg, document.shapes);
 	return serializeCanvasSvg(svg, links);
 }

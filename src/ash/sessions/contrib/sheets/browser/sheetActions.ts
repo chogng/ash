@@ -22,7 +22,8 @@ import { registerDraftLinkActions } from '../../artifact/browser/artifactLinkCom
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { getColumnName } from '../../../common/delimitedText.js';
 
-const sheet = ArtifactKindContext.isEqualTo('sheet');
+export const printPreviewActive = new RawContextKey<boolean>('sessions.sheet.printPreviewActive', false);
+const sheet = ContextKeyExpr.and(ArtifactKindContext.isEqualTo('sheet'), ContextKeyExpr.not(printPreviewActive.key))!;
 export const editable = new RawContextKey<boolean>('sessions.sheet.editable', false);
 export const askAvailable = new RawContextKey<boolean>('sessions.sheet.canAsk', false);
 export const historyFocus = new RawContextKey<boolean>('sessions.sheet.historyFocus', false);

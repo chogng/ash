@@ -88,5 +88,5 @@ export function presentSlideAnimations(pages: CanvasFrameNavigator, scene: SVGSV
 		if (steps.length > 1 || steps[0].shapes.length) play(scene, steps, playing, step, animate && !accessibility.isMotionReduced());
 	};
 	store.add(accessibility.onDidChangeReducedMotion(() => render(current, false)));
-	pages.setPreviewSteps(steps.filter(step => step.start === 'click').length, render, backwards);
+	pages.setPresentationSteps(steps.filter(step => step.start === 'click').length, render, backwards);
 }

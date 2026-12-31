@@ -1,4 +1,5 @@
 import { artifactChatInputCommand } from '../../artifact/browser/artifactChatInput.js';
+import { artifactPresentationAction } from '../../artifact/browser/artifactPresentationActions.js';
 import { logicalKey, physicalKey, type KeybindingChord } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -32,11 +33,11 @@ registerCanvasWorkspaceAction(SlidesWorkspace, {
 	],
 }, workspace => workspace.addSlide());
 
-registerCanvasWorkspaceAction(SlidesWorkspace, {
-	id: 'sessions.artifacts.slides.present', title: localize2('sessions.artifacts.slides.present', 'Present'), icon: Lxicon.play,
+registerCanvasWorkspaceAction(SlidesWorkspace, artifactPresentationAction({
+	id: 'sessions.artifacts.slides.present', title: localize2('sessions.artifacts.slides.present', 'Present'),
+	when: SlidesActive,
 	precondition: ContextKeyExpr.and(SlidesEditable, SlidesPageContext.HasSlides.isEqualTo(true)),
-	menu: { id: Menus.ArtifactEditorToolbar, group: 'navigation', when: SlidesActive, order: 2 },
-}, workspace => workspace.present());
+}), workspace => workspace.present());
 
 async function insertVideoLink(workspace: SlidesWorkspace, accessor: ServicesAccessor): Promise<void> {
 	const target = workspace.pages.selectedFrame;

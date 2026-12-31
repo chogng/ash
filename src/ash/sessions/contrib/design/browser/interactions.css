@@ -87,27 +87,18 @@
 	background: var(--ash-button-hoverBackground);
 }
 .ash-interaction-preview {
-	position: absolute;
-	inset: 0;
 	z-index: 3;
-	display: flex;
-	flex-direction: column;
-	background: var(--ash-editor-background);
-	color: var(--ash-foreground);
-}
-.ash-interaction-preview[hidden] {
-	display: none;
-}
-.ash-interaction-preview-controls {
-	display: flex;
-	align-items: center;
-	flex-wrap: wrap;
-	gap: var(--ash-spacing-size80);
-	padding: var(--ash-spacing-size120);
 }
 .ash-interaction-preview-controls > select {
 	width: auto;
 	max-width: 200px;
+}
+.ash-interaction-preview-controls > [role="status"] {
+	min-width: 0;
+	max-width: 200px;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 .ash-interaction-preview-scene {
 	touch-action: none;
@@ -123,9 +114,7 @@
 }
 .ash-interaction-preview.on-canvas > .ash-interaction-preview-controls {
 	z-index: 1;
-	flex-wrap: nowrap;
-	gap: 0;
-	padding: 0;
+	display: flex;
 }
 .ash-interaction-preview.on-canvas
 	> [role="status"]:not(.ash-interaction-error) {
@@ -164,7 +153,6 @@
 .ash-interaction-field > select:focus-visible,
 .ash-interaction-checkbox > input:focus-visible,
 .ash-interaction-preview-controls > select:focus-visible,
-.ash-interaction-preview:focus-visible,
 .ash-interaction-hotspot:focus-visible,
 .ash-interaction-preview-scene [role="region"]:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);

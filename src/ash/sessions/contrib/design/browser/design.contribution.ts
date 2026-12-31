@@ -4,6 +4,7 @@ import { canvasLayoutHelp, canvasSelectionHelp, CanvasPropertiesViewPane, regist
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
 import { CanvasWorkspaceId } from '../../canvasEditor/common/canvasKinds.js';
 import './designCode.contribution.js';
+import './designActions.js';
 import { AccessibleViewProviderId, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { extractDesignSystem } from './designSystemExtraction.js';
@@ -62,8 +63,6 @@ registerCanvasWorkspace(CanvasWorkspaceId.Design, {
 registerCanvasEditorContribution(DesignResourceProperties, { kind: 'design' });
 
 registerCanvasEditorContribution(InteractionEditor, { kind: 'design' });
-
-DesignWorkspace.registerToolbarActions();
 
 export class DesignPropertiesViewPane extends CanvasPropertiesViewPane {
 	public static readonly properties = {

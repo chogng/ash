@@ -2351,6 +2351,69 @@ test('Whiteboard stores video and poster separately, rejects invalid sources and
 	assert.equal(editor.domNode.querySelectorAll('.ash-canvas-play').length, 1);
 });
 
+test('Whiteboard preview keeps the selection, tools and presentation local to the originating pane', async () => {
+	using first = new ArtifactFixture();
+	using second = new ArtifactFixture();
+	const copy = first.copies.getDocument(CanvasWorkspaceId.Whiteboard);
+	const { home, detail, dialog } = interactionScreens();
+	const note: CanvasShape = { id: generateUuid(), kind: 'rectangle', x: -250, y: 20, width: 200, height: 150, fill: '#ffcc33', rotation: 0 };
+	copy.model.replace(documentFromShapes([
+		{ ...dialog, visible: false }, home, note, { ...dialog, id: generateUuid(), opacity: 0 }, { ...detail, x: 480 },
+	]));
+	first.showDocument(copy);
+	second.showDocument(copy);
+	const left = first.editors.activeEditor.get()!;
+	const right = second.editors.activeEditor.get()!;
+	left.selectShape(note.id);
+	right.selectShape(detail.id);
+	const original = copy.model.serialized;
+	const chooseFrames = () => {
+		first.click('Choose preview mode');
+		const action = contextMenu!.getActions().find(item => item.label === 'Present frames')!;
+		services.get(IContextMenuService).hideContextMenu();
+		return action;
+	};
+	const present = chooseFrames();
+	first.showHome();
+	await present.run();
+	assert.equal(right.domNode.inert, false);
+	first.showDocument(copy);
+	assert.equal(left.domNode.inert, false);
+	first.click('Preview');
+	const free = left.domNode.parentElement!.querySelector<HTMLElement>('.ash-whiteboard-free-preview')!;
+	assert.equal(free.querySelectorAll('.ash-whiteboard-preview-scene > [data-shape-id]').length, 3);
+	assert.ok(left.domNode.inert && left.properties.domNode.inert);
+	assert.equal(left.canRun(undefined), false);
+	assert.equal(right.canRun(undefined), true);
+	first.showHome();
+	assert.ok(free.hidden);
+	first.showDocument(copy);
+	assert.ok(!free.hidden && left.domNode.inert && left.properties.domNode.inert);
+	free.dispatchEvent(keyDown('Escape', { bubbles: true }));
+	assert.ok(!left.domNode.inert && !left.properties.domNode.inert);
+	assert.equal(free.querySelector('.ash-whiteboard-preview-scene')!.childElementCount, 0);
+	await chooseFrames().run();
+	const preview = left.domNode.parentElement!.querySelector<HTMLElement>('.ash-artifacts-frame-preview')!;
+	const frame = () => preview.querySelector<SVGElement>('.ash-artifacts-preview-scene > svg')!.dataset.shapeId;
+	assert.equal(frame(), home.id);
+	preview.dispatchEvent(keyDown('ArrowRight', { bubbles: true }));
+	assert.equal(frame(), detail.id);
+	preview.dispatchEvent(keyDown('Escape', { bubbles: true }));
+	assert.deepEqual([...left.selection.ids], [note.id]);
+	assert.deepEqual([...right.selection.ids], [detail.id]);
+	assert.equal(copy.model.serialized, original);
+	await chooseFrames().run();
+	right.focus();
+	copy.model.applyEdit([note]);
+	assert.ok(preview.hidden && !left.domNode.inert);
+	assert.equal(document.activeElement, right.domNode);
+	first.click('Preview');
+	right.focus();
+	copy.model.applyEdit([]);
+	assert.ok(free.hidden && !left.domNode.inert);
+	assert.equal(document.activeElement, right.domNode);
+});
+
 test('Whiteboard table cells, section children and reverse elbow drags keep independent geometry', async () => {
 	const { createWhiteboardShape } = await import('../../contrib/whiteboard/browser/whiteboardShapes.js');
 	const { connectorRoute } = await import('../../contrib/canvasEditor/common/model/canvasConnectors.js');
@@ -4136,6 +4199,45 @@ function interactionScreens(): { home: Extract<CanvasShape, { kind: 'frame'; }>;
 	const frame = (name: string): Extract<CanvasShape, { kind: 'frame'; }> => ({ id: generateUuid(), kind: 'frame', name, x: 0, y: 0, width: 390, height: 844, rotation: 0, fill: '#ffffff', clip: true, children: [] });
 	return { home: frame('Home'), detail: frame('Detail'), dialog: { ...frame('Dialog'), width: 160, height: 100 } };
 }
+
+test('Header preview actions stay with their originating pane when two panes share a design', async () => {
+	using first = new ArtifactFixture();
+	using second = new ArtifactFixture();
+	const copy = first.copies.getDocument(CanvasWorkspaceId.Design);
+	const { home, detail } = interactionScreens();
+	copy.model.replace(documentFromShapes([home, detail]));
+	first.showDocument(copy);
+	second.showDocument(copy);
+	const left = first.editors.activeEditor.get()!;
+	const right = second.editors.activeEditor.get()!;
+	left.selectShape(home.id);
+	right.selectShape(detail.id);
+	const preview = (editor: typeof left) => editor.domNode.querySelector<HTMLElement>('.ash-interaction-preview')!;
+	const play = (fixture: ArtifactFixture) => {
+		assert.ok(fixture.page instanceof CanvasWorkspaceHost);
+		const button = fixture.page.editorToolbarElement.querySelector<HTMLButtonElement>('button[aria-label="Play"]');
+		assert.ok(button && !button.disabled);
+		button.click();
+	};
+	right.focus();
+	play(first);
+	assert.equal(preview(left).hidden, false, 'first pane');
+	assert.equal(preview(left).querySelector<SVGSVGElement>('.ash-interaction-preview-scene')!.dataset.screenId, home.id);
+	assert.equal(preview(right).hidden, true);
+	preview(left).dispatchEvent(keyDown('Escape', { bubbles: true }));
+
+	first.click('Choose artboard to play');
+	const choice = contextMenu!.getActions().find(action => action.label === 'Detail')!;
+	first.showHome();
+	right.focus();
+	await choice.run();
+	await second.runCommand('sessions.artifacts.design.play', left);
+	assert.equal(preview(left).hidden, true);
+	assert.equal(preview(right).hidden, true);
+	play(second);
+	assert.equal(preview(right).hidden, false, 'second pane');
+	assert.equal(preview(right).querySelector<SVGSVGElement>('.ash-interaction-preview-scene')!.dataset.screenId, detail.id);
+});
 
 test('Design plays an interactive frame in place without changing the selection or document', async () => {
 	const { defaultInteractionTransition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');

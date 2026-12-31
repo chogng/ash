@@ -13,6 +13,7 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { URI } from '../../../../base/common/uri.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { localize } from '../../../../nls.js';
 import type { ICanvasEditor, ICanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
@@ -51,13 +52,13 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 	private showConnections = false;
 	private scale = 1;
 	private active = true;
-	constructor(private readonly context: ICanvasEditor, @IOpenerService opener: IOpenerService) {
+	constructor(private readonly context: ICanvasEditor, @IOpenerService opener: IOpenerService, @IInstantiationService instantiation: IInstantiationService) {
 		super();
 		this.commands = new InteractionCommands(context.workingCopy.model);
 		this.fields = h(context.ownerDocument, 'div', { className: 'ash-interaction-fields' });
 		this.domNode = h(context.ownerDocument, 'details', { className: 'ash-design-property-section ash-interaction-properties' }, h(context.ownerDocument, 'summary', {}, localize('sessions.design.interactions.title', 'Interactions'), h(context.ownerDocument, 'span', { className: 'ash-design-property-disclosure', attributes: { 'aria-hidden': 'true' } })), this.fields);
 		this.connections = this._register(new InteractionConnections(context, this.commands, interactionId => { if (interactionId) { this.interactionId = interactionId; } this.domNode.open = true; this.update(this.scale, this.active, true); this.fields.querySelector<HTMLElement>('select')?.focus(); }));
-		this.preview = this._register(new InteractionPreview(context, url => { void opener.open(URI.parse(url), { openExternal: true, allowCommands: false }).catch(error => status(String(error))); }));
+		this.preview = this._register(instantiation.createInstance(InteractionPreview, context, url => { void opener.open(URI.parse(url), { openExternal: true, allowCommands: false }).catch(error => status(String(error))); }));
 		this.previewDomNode = this.preview.domNode;
 		this.playButtons = this._register(new ArtboardPlayButtons(context, frameId => this.showPreview({ frameId, onCanvas: true })));
 		this._register(addDisposableListener(this.domNode, 'toggle', () => { if (this.domNode.open) { this.showConnections = true; this.update(this.scale, this.active, true); } }));

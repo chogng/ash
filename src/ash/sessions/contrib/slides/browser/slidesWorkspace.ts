@@ -4,7 +4,7 @@ import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canva
 import { addDisposableListener, stopEvent } from '../../../../base/browser/dom.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { type IAction, Separator } from '../../../../base/common/actions.js';
-import { DisposableStore } from '../../../../base/common/lifecycle.js';
+import { DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { localize } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -21,6 +21,7 @@ import { presentSlideAnimations } from './slideAnimationPlayback.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
 import { canvasLinkHref, resolveCanvasPage } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { isArtifactWebLink } from '../../artifact/common/artifactWebLink.js';
+import { SlidesPresentation } from './slidesPresentation.js';
 import { SlideLayoutPicker } from './slideLayouts.js';
 import { copyArtifactLocationLink } from '../../artifact/browser/artifactLinkCommands.js';
 import { SlidesTools } from './slidesTools.js';
@@ -81,6 +82,11 @@ export class SlidesWorkspace extends CanvasWorkspace {
 				status(localize('sessions.artifacts.slides.placed', 'Slide placed at position {0}.', position));
 			},
 		}, (notes, group) => this.updateNotes(notes, group)));
+		const presentation = this._register(new MutableDisposable<SlidesPresentation>());
+		this._register(pages.onDidChangePresentation(open => {
+			if (open) presentation.value = instantiation.createInstance(SlidesPresentation, pages, this.editor);
+			else presentation.clear();
+		}));
 		this._register(instantiation.createInstance(ArtifactChatInput, {
 			toolbar: this.editor.toolbar.element, owner: this.editor, scope: this.editor.contextKeys, focus: () => this.editor.focus(),
 			selection: () => {
@@ -97,7 +103,6 @@ export class SlidesWorkspace extends CanvasWorkspace {
 		});
 
 		tools.bindPage(pages, entries => this.view.updateRulers(entries));
-		this._register(pages.onDidChangePresentation(() => tools.context.renderShapes()));
 		this.layoutPicker = this._register(new SlideLayoutPicker(tools.context, pages, (children, group) => {
 			this.view.setGrid(false);
 			pages.select(this.addFrame(1280, 720, children, group));
@@ -171,13 +176,13 @@ export class SlidesWorkspace extends CanvasWorkspace {
 	}
 
 	public present(): void {
-		this.pages.showPreview(true);
+		this.pages.present();
 	}
 
 	private bindPresentationMedia(videos: CanvasVideos, opener: IOpenerService, accessibility: IAccessibilityService): void {
 		const links = this._register(new DisposableStore());
 		this._register(this.pages.onDidChangePresentation(visible => { if (!visible) links.clear(); }));
-		this._register(this.pages.onDidRenderPreview(({ frame, scene, backwards }) => {
+		this._register(this.pages.onDidRenderFrame(({ frame, scene, backwards }) => {
 			links.clear();
 			if (frame.kind === 'frame') presentSlideAnimations(this.pages, scene, frame.children, backwards, links, accessibility);
 			const frames = this.pages.presentationFrames;
@@ -207,7 +212,7 @@ export class SlidesWorkspace extends CanvasWorkspace {
 					if (!asset?.versions.some(version => version.id === item.assetVersionId && version.video)) continue;
 					element.setAttribute('role', 'button');
 					element.setAttribute('aria-label', localize('sessions.artifacts.whiteboard.play', 'Play {0}', asset.name));
-					run = () => videos.play(item.assetVersionId, this.pages.previewDomNode);
+					run = () => videos.play(item.assetVersionId, this.pages.presentation.domNode);
 				} else { continue; }
 				element.setAttribute('tabindex', '0');
 				links.add(addDisposableListener(element, 'click', event => { stopEvent(event); run(); }));

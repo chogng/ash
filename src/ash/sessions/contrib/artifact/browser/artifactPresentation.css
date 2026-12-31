@@ -1,0 +1,35 @@
+.ash-artifact-presentation[hidden] {
+	display: none;
+}
+.ash-artifact-presentation:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: -1px;
+}
+.ash-artifact-presentation {
+	position: absolute;
+	inset: 0;
+	display: flex;
+	flex-direction: column;
+	background: var(--ash-editor-background);
+	color: var(--ash-foreground);
+}
+.ash-artifact-presentation > .ash-artifact-presentation-toolbar {
+	/* Reserve the toolbar's actual height so it cannot cover interactive content. */
+	margin: var(--ash-spacing-size120) auto;
+}
+.ash-artifact-presentation-toolbar > .ash-artifact-presentation-controls {
+	--ash-button-icon-size: var(--ash-toolbar-actionSize);
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size40);
+	min-width: 0;
+	padding-inline-end: var(--ash-spacing-size40);
+	border-inline-end: var(--ash-strokeThickness) solid
+		var(--ash-menu-separatorBackground, var(--ash-border));
+
+	> .ash-button.icon-only {
+		inline-size: var(--ash-button-icon-size);
+		block-size: var(--ash-button-icon-size);
+		padding: 0;
+	}
+}

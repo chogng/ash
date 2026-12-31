@@ -398,7 +398,11 @@ suite('Design workspace', () => {
 		const preview = page.getByRole('region', { name: 'Play preview' });
 		await expect(preview).toBeFocused();
 		await expect(preview).not.toHaveClass(/on-canvas/);
-		await page.keyboard.press('Escape');
+		const bar = preview.locator('.ash-artifact-presentation-toolbar');
+		await expect(bar.getByRole('button', { name: 'Restart flow' })).toBeVisible();
+		await expect(bar.getByRole('button', { name: 'Next page' })).toHaveCount(0);
+		await preview.screenshot({ path: info.outputPath('design-preview.png') });
+		await bar.getByRole('button', { name: 'Close preview' }).click();
 		await expect(preview).toBeHidden();
 		await play.click();
 		await expect(preview).toBeFocused();
@@ -408,9 +412,44 @@ suite('Design workspace', () => {
 		await page.keyboard.press('Escape');
 		await canvas.getByRole('button', { name: 'Code', exact: true }).click();
 		await canvas.getByRole('button', { name: 'Preview HTML', exact: true }).click();
-		await expect(canvas.locator('.ash-design-html-preview')).toBeVisible();
+		const source = canvas.getByRole('textbox', { name: 'Generated code' });
+		const html = canvas.locator('iframe.ash-design-html-preview.ash-artifact-preview');
+		await expect(source).toBeVisible();
+		await expect(html).toBeVisible();
+		await expect(html).toHaveAttribute('sandbox', 'allow-scripts');
+		await expect(html).toHaveJSProperty('srcdoc', await source.inputValue());
+		await expect(html.contentFrame().locator('[data-design-kind="frame"]')).toBeVisible();
+		await expect(preview).toBeHidden();
+		await expect(page.locator('.ash-artifact-presentation-toolbar:visible')).toHaveCount(0);
+		await page.screenshot({ path: info.outputPath('design-html-preview.png') });
 		await canvas.getByRole('button', { name: 'Design', exact: true }).click();
-		await expect(canvas.locator('.ash-design-html-preview')).toBeHidden();
+		await expect(html).toBeHidden();
+		await expect(html).toHaveJSProperty('srcdoc', '');
+	});
+
+	test('Design keeps the artboard chooser in the header overflow and restores the split button', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'multiHost');
+		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+		const header = page.locator('.ash-artifact-title-actions[data-toolbar-kind="design"]');
+		const play = header.getByRole('button', { name: 'Play', exact: true });
+		const more = header.getByRole('button', { name: 'More Actions', exact: true });
+		await expect(play).toBeDisabled();
+		await header.evaluate(node => node.style.maxWidth = '64px');
+		await more.click();
+		const choose = page.getByRole('menuitem', { name: 'Choose artboard to play' });
+		await expect(choose).toBeDisabled();
+		await page.keyboard.press('Escape');
+		await page.getByRole('region', { name: 'Design canvas' }).getByRole('button', { name: 'Phone', exact: true }).click();
+		await more.click();
+		await choose.press('ArrowRight');
+		await page.getByRole('menuitem', { name: 'Phone', exact: true }).click();
+		const preview = page.getByRole('region', { name: 'Play preview' });
+		await expect(preview).toBeFocused();
+		await preview.press('Escape');
+		await header.evaluate(node => node.style.removeProperty('max-width'));
+		await expect(play).toBeEnabled();
+		await expect(header.getByRole('button', { name: 'Choose artboard to play' })).toBeEnabled();
 	});
 
 	test('Agent-created Design layers and rules play immediately and accept a revision in the open editor', async () => {
@@ -508,6 +547,9 @@ suite('Design workspace', () => {
 		await page.keyboard.press('Escape');
 		await play.click();
 		await expect(preview.getByRole('status')).toHaveText('Sweet basil');
+		const guide = (await preview.getByRole('button', { name: /^Care guide/ }).boundingBox())!;
+		const controls = (await preview.locator('.ash-artifact-presentation-toolbar').boundingBox())!;
+		expect(guide.y + guide.height).toBeLessThanOrEqual(controls.y);
 		await page.screenshot({ path: info.outputPath('design-prototype-start.png') });
 		const add = preview.getByRole('button', { name: /^Add to cart/ });
 		await add.click();

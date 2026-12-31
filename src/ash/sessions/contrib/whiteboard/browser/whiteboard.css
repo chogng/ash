@@ -59,3 +59,24 @@
 	fill: color-mix(in srgb, var(--ash-focusBorder) 8%, transparent);
 	stroke-dasharray: 5 4;
 }
+
+.ash-whiteboard-free-preview {
+	font-variant-numeric: tabular-nums;
+}
+
+.ash-whiteboard-preview-scene {
+	flex: 1;
+	width: 100%;
+	min-height: 0;
+	touch-action: none;
+	user-select: none;
+	cursor: grab;
+
+	&:active {
+		cursor: grabbing;
+	}
+
+	> * {
+		pointer-events: none;
+	}
+}

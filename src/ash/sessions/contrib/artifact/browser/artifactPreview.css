@@ -1,0 +1,7 @@
+.ash-artifact-preview[hidden] {
+	display: none;
+}
+.ash-artifact-preview:focus-visible {
+	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	outline-offset: -1px;
+}

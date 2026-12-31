@@ -1,0 +1,89 @@
+.ash-sheets-editor.printing {
+	position: relative;
+
+	> :not(.ash-sheet-print-preview) {
+		visibility: hidden;
+	}
+}
+
+.ash-sheet-print-preview {
+	position: absolute;
+	inset: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+	background: var(--ash-sheet-chrome);
+}
+
+.ash-sheet-print-controls {
+	position: sticky;
+	top: 0;
+	left: 0;
+	z-index: 2;
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+	padding: var(--ash-spacing-size80) var(--ash-spacing-size120);
+	border-bottom: var(--ash-strokeThickness) solid var(--ash-border);
+	background: var(--ash-sheet-surface);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+
+	> strong {
+		flex: 1;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+}
+
+.ash-sheet-print-paper {
+	--ash-sheet-surface: white;
+	--ash-sheet-auto-ink: black;
+	--ash-sheet-line: #dadce0;
+	--ash-charts-foreground: #202124;
+	--ash-charts-lines: #dadce0;
+	box-sizing: border-box;
+	margin: var(--ash-spacing-size160) auto;
+	background: var(--ash-sheet-surface);
+	color: var(--ash-sheet-auto-ink);
+	box-shadow: 0 1px 5px rgb(0 0 0 / 16%);
+	overflow: clip;
+}
+
+.ash-sheet-print-body {
+	position: relative;
+	transform-origin: top left;
+
+	&:not(.hide-gridlines) > [role="table"] {
+		box-shadow: -1px -1px var(--ash-sheet-line);
+	}
+
+	&.hide-gridlines .ash-sheet-cell {
+		border-color: transparent;
+	}
+
+	.ash-sheet-text {
+		width: 100%;
+		min-height: 0;
+		max-height: 100%;
+		user-select: text;
+		pointer-events: auto;
+	}
+}
+
+.ash-sheet-print-chart {
+	box-sizing: border-box;
+	position: absolute;
+	z-index: 1;
+	display: grid;
+	grid-template-rows: 32px 1fr;
+	padding: 10px 16px;
+	background: var(--ash-sheet-surface);
+	border: 1px solid var(--ash-sheet-line);
+	overflow: hidden;
+
+	> strong {
+		overflow: hidden;
+		white-space: nowrap;
+		text-overflow: ellipsis;
+	}
+}

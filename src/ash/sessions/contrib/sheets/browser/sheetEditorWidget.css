@@ -33,7 +33,7 @@
 	container-type: inline-size;
 }
 
-.ash-artifact-editor-header:has(> .ash-sheet-bar) {
+.ash-artifact-editor-header:has(> .ash-sheet-bar:not([hidden])) {
 	width: 100%;
 	gap: var(--ash-actionBar-gap);
 
@@ -46,6 +46,10 @@
 	> .ash-artifact-title-actions {
 		flex: none;
 	}
+}
+
+.ash-sheet-bar[hidden] {
+	display: none;
 }
 
 .ash-sheet-bar {

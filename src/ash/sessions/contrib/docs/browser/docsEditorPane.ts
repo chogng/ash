@@ -42,6 +42,7 @@ import { checkDocsImageSize, readArkdownImage } from '../../../../workbench/cont
 import { assetDocumentId } from '../../assets/browser/assetLibraryService.js';
 import type { IAssetPickerTarget } from '../../assets/browser/assetPickerWidget.js';
 import { ArtifactAssetMount } from '../../artifact/browser/artifactAssets.js';
+import { ArtifactPreview } from '../../artifact/browser/artifactPreview.js';
 import { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactContextMenu, artifactDropdownProvider } from '../../artifact/browser/artifactContextMenu.js';
@@ -60,7 +61,7 @@ export class DocsEditorPane extends EditorPane {
 	private root!: HTMLElement;
 	private body!: HTMLElement;
 	private main!: HTMLElement;
-	private preview!: HTMLElement;
+	private preview!: ArtifactPreview<DocsDocument>;
 	private status!: HTMLElement;
 	private readonly assets = this._register(new MutableDisposable<ArtifactAssetMount>());
 	private readonly copyListeners = this._register(new MutableDisposable<DisposableStore>());
@@ -124,7 +125,7 @@ export class DocsEditorPane extends EditorPane {
 		};
 		const getTitle = () => this.documentInput?.label ?? (this.documentInput ? basename(this.documentInput.resource) : '');
 		this.docsToolbar = this._register(scopedInstantiation.createInstance(DocsToolbar, this.editor, getTitle, () => {
-			this.hidePreview();
+			this.preview.close(false);
 			this.comments.showAll();
 		}));
 		this.toolbar = this._register(scopedInstantiation.createInstance(FloatingToolbar, this.root, {
@@ -136,28 +137,39 @@ export class DocsEditorPane extends EditorPane {
 			moreActionsPlacement: { beforeActionId: artifactChatInputCommand.id },
 		}));
 		const main = h(document, 'div', { className: 'ash-docs-workspace-main' }, this.body);
-		this.comments = this._register(scopedInstantiation.createInstance(DocsComments, this.root, this.body, getTitle, () => this.hidePreview()));
+		this.comments = this._register(scopedInstantiation.createInstance(DocsComments, this.root, this.body, getTitle, () => this.preview.close(false)));
 		this.comments.bindToolbar(this.artifactEditorToolbar);
 		this.contextMenu = this._register(scopedInstantiation.createInstance(ArtifactContextMenu, {
 			...menuOptions,
 			getActionsContext: () => this,
 		}));
 		this.main = main;
-		this.preview = h(document, 'div', { className: 'ash-docx-scroll' });
-		this.preview.hidden = true;
-		this.preview.tabIndex = 0;
+		const scroll = h(document, 'section', {
+			className: 'ash-docx-scroll',
+			attributes: { role: 'region', 'aria-label': localize({ bundle: 'ash.docs', key: 'previewLayout' }, 'Preview Word layout'), tabindex: '0' },
+		});
+		this.preview = this._register(new ArtifactPreview<DocsDocument>(scroll, {
+			render: doc => {
+				const pages = h(document, 'div', { className: 'ash-docx-pages' });
+				scroll.replaceChildren(pages);
+				new DocsLayout(pages, doc).render();
+			},
+			clear: () => scroll.replaceChildren(),
+			focusEditor: () => this.editor.focus(),
+		}));
+		this._register(this.preview.onDidChangeOpen(open => {
+			this.main.hidden = this.toolbar.element.hidden = open;
+			this.refreshActions();
+		}));
 		this.status = h(document, 'div', { className: 'ash-docx-status' });
 		this.status.hidden = true;
-		this.root.append(main, this.preview, this.status, this.toolbar.element);
+		this.root.append(main, this.preview.domNode, this.status, this.toolbar.element);
 		this.chatInput = this._register(scopedInstantiation.createInstance(ArtifactChatInput, {
 			toolbar: this.toolbar.element, scope: context, owner: this, focus: () => this.focus(),
 			selection: () => {
 				const text = this.editor.getControl()?.getSelectedText();
 				return text ? artifactSelection(getTitle(), text) : undefined;
 			},
-		}));
-		this._register(addDisposableListener(this.preview, 'keydown', event => {
-			if (event.key === 'Escape') { event.preventDefault(); this.hidePreview(); this.editor.focus(); }
 		}));
 		parent.append(this.root);
 		this.editor.create(this.body);
@@ -198,7 +210,7 @@ export class DocsEditorPane extends EditorPane {
 		this.hideMenus();
 		if (this.workingCopy && extUri.isEqual(this.workingCopy.resource, input.resource)) return;
 		this.chatInput.reset();
-		this.hidePreview();
+		this.preview.close(false);
 		this.assets.clear();
 		this.copyListeners.clear();
 		const word = isDocsResource(input.resource);
@@ -213,7 +225,7 @@ export class DocsEditorPane extends EditorPane {
 			} catch (error) { copy.dispose(); throw error; }
 			await this.editor.setInput(input, signal, copy);
 			const listeners = this.copyListeners.value = new DisposableStore();
-			listeners.add(copy.onDidChangeContent(() => this.hidePreview()));
+			listeners.add(copy.onDidChangeContent(() => this.preview.close(false)));
 			listeners.add(copy.onDidChangeDirty(() => this.updateStatus()));
 			listeners.add(copy.onDidChangeExternalChange(() => this.updateStatus()));
 		} else {
@@ -230,7 +242,7 @@ export class DocsEditorPane extends EditorPane {
 		this.assets.value = this.instantiation.createInstance(ArtifactAssetMount, this, this.main, {
 			documentId: assetDocumentId(input.resource),
 			supportsImages: true,
-			canInsert: () => this.preview.hidden && !this.editor.isReadonly && this.editor.getControl()?.getMode() === 'rich',
+			canInsert: () => !this.preview.isOpen && !this.editor.isReadonly && this.editor.getControl()?.getMode() === 'rich',
 			insert: async asset => {
 				const widget = this.editor.getControl();
 				if (!widget) return;
@@ -244,8 +256,8 @@ export class DocsEditorPane extends EditorPane {
 			focus: () => this.focus(),
 			layout: () => this.layoutBody(),
 			reveal: () => {
-				if (this.preview.hidden) return false;
-				this.hidePreview();
+				if (!this.preview.isOpen) return false;
+				this.preview.close(false);
 				return true;
 			},
 		} satisfies IAssetPickerTarget);
@@ -268,7 +280,7 @@ export class DocsEditorPane extends EditorPane {
 		this.shareSource = undefined;
 		this.comments?.setEditor(undefined);
 		this.artifactEditorToolbar?.setShareSource(undefined);
-		this.assets.clear(); this.copyListeners.clear(); this.hidePreview(); this.artifactEditorToolbar?.closeTitleMenu(); this.hideMenus(); this.autoSaveScope.clear(); this.documentInput = undefined; this.editor.clearInput();
+		this.assets.clear(); this.copyListeners.clear(); this.preview?.close(false); this.artifactEditorToolbar?.closeTitleMenu(); this.hideMenus(); this.autoSaveScope.clear(); this.documentInput = undefined; this.editor.clearInput();
 	}
 	override layout(dimension: IDimension): void {
 		this.root.style.width = `${dimension.width}px`;
@@ -280,7 +292,7 @@ export class DocsEditorPane extends EditorPane {
 		this.comments?.layout();
 		this.selectionToolbar?.update();
 	}
-	override focus(): void { if (this.preview.hidden) this.editor.focus(); else this.preview.focus(); }
+	override focus(): void { if (this.preview.isOpen) this.preview.focus(); else this.editor.focus(); }
 	override setVisible(visible: boolean): void { super.setVisible(visible); this.editor.setVisible(visible); this.assets.value?.setActive(visible); if (!visible) { this.artifactEditorToolbar?.closeTitleMenu(); this.hideMenus(); } }
 	override getControl(): ArkdownEditor | undefined { return this.editor.getControl(); }
 	get isDirty(): boolean { return this.editor.isDirty; }
@@ -331,7 +343,7 @@ export class DocsEditorPane extends EditorPane {
 		if (copy instanceof DocsWorkingCopy) {
 			const action = (id: string, label: string, icon: typeof Lxicon.copyLarge, run: () => Promise<void>): IAction =>
 				({ id: 'sessions.docs.' + id, label, tooltip: label, icon, enabled: true, run });
-			actions.push(action('preview', this.preview.hidden ? localize({ bundle: 'ash.docs', key: 'previewLayout' }, 'Preview Word layout') : localize({ bundle: 'ash.docs', key: 'closeLayout' }, 'Close Word preview'), Lxicon.preview, () => this.togglePreview(copy)));
+			actions.push(action('preview', this.preview.isOpen ? localize({ bundle: 'ash.docs', key: 'closeLayout' }, 'Close Word preview') : localize({ bundle: 'ash.docs', key: 'previewLayout' }, 'Preview Word layout'), Lxicon.preview, () => this.togglePreview(copy)));
 			if (copy.hasExternalChange) {
 				actions.push(action('reload', localize({ bundle: 'ash.docs', key: 'docxReload' }, 'Reload from disk'), Lxicon.refresh, async () => {
 					if (copy.isDirty && !(await this.dialogs.confirm({ message: localize({ bundle: 'ash.docs', key: 'docxConfirmReload' }, 'Discard unsaved changes and reload this document?') })).confirmed) return;
@@ -351,30 +363,15 @@ export class DocsEditorPane extends EditorPane {
 				: copy.isDirty ? localize({ bundle: 'ash.docs', key: 'docxDirty' }, 'Unsaved changes') : localize({ bundle: 'ash.docs', key: 'docxSaved' }, 'Saved locally');
 	}
 
-	private hidePreview(): void {
-		if (!this.preview || this.preview.hidden) return;
-		this.preview.hidden = true;
-		this.preview.replaceChildren();
-		this.main.hidden = this.toolbar.element.hidden = false;
-		this.refreshActions();
-	}
-
 	private async togglePreview(copy: DocsWorkingCopy): Promise<void> {
-		if (!this.preview.hidden) { this.hidePreview(); this.editor.focus(); return; }
+		if (this.preview.isOpen) { this.preview.close(); return; }
 		const version = copy.editVersion;
 		const signal = new AbortController().signal;
 		const document = await DocsDocument.open(await copy.serialize(signal), this.root.ownerDocument, signal);
-		if (this.isDisposed || this.workingCopy !== copy || copy.editVersion !== version) return;
+		if (this.isDisposed || !this.isVisible() || this.workingCopy !== copy || copy.editVersion !== version || this.preview.isOpen) return;
 		this.hideMenus();
-		const pages = h(this.root.ownerDocument, 'div', { className: 'ash-docx-pages' });
-		this.preview.replaceChildren(pages);
 		this.chatInput.hide();
-		this.main.hidden = this.toolbar.element.hidden = true;
-		this.preview.hidden = false;
-		try { new DocsLayout(pages, document).render(); }
-		catch (error) { this.hidePreview(); throw error; }
-		this.refreshActions();
-		this.preview.focus();
+		this.preview.open(document);
 	}
 
 	private hideMenus(): void {

@@ -5,6 +5,7 @@ import type { IShareSource } from '../../share/browser/share.js';
 import type { ArtifactVersionTarget } from './artifactVersionHistory.js';
 import { showArtifactVersions } from './artifactVersionDialog.js';
 import { h, type IDimension, getActiveElement } from '../../../../base/browser/dom.js';
+import type { IAction } from '../../../../base/common/actions.js';
 import { MutableDisposable, toDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { extUri } from '../../../../base/common/resources.js';
@@ -37,6 +38,7 @@ export interface ArtifactDraftWidget extends IDisposable {
 	readonly source: ArtifactDraft;
 	readonly scope: IContextKeyService;
 	readonly shareSource: IShareSource;
+	readonly documentActions?: readonly IAction[];
 	layout?(width: number): void;
 	revealLocation(href: string): boolean;
 	canInsertAssetText(): boolean;
@@ -101,6 +103,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 			return {
 				title: this.getDocumentTitle(source), identity: { type: source.kind, id: source.id }, shareResource: this.store.resource(source),
 				exportActions: this.widget.value?.shareSource.exportActions,
+				documentActions: this.widget.value?.documentActions,
 				showVersions: () => this.showVersions(source),
 				getCodeAttachment: () => ({ name: `${this.getDocumentTitle(source)}.${draftCodec(source.kind).exportFormat.extension}`, content: source.exportText() }),
 				popOut: async () => {

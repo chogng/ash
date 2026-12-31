@@ -7,7 +7,6 @@ import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
 import { appendDropdownIndicator } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { Orientation, SplitView } from '../../../../base/browser/ui/splitview/splitview.js';
 import { findFirstIdxMonotonousOrArrLen } from '../../../../base/common/arraysFind.js';
-import { Color } from '../../../../base/common/color.js';
 import { Event } from '../../../../base/common/event.js';
 import { IdGenerator } from '../../../../base/common/idGenerator.js';
 import { Disposable, DisposableMap } from '../../../../base/common/lifecycle.js';
@@ -21,36 +20,12 @@ import { SheetRules } from '../common/sheetConditions.js';
 import { chartSize, type ChartType, type SheetChart, chartData } from '../common/sheetCharts.js';
 import { SheetChartView } from './sheetChartView.js';
 import { type SheetDropdown, dropdownValues } from '../common/sheetDropdowns.js';
-import { borderFlags, borderSides, CellFormat, cellFontSize, defaultFontSize, type CellBorders, type SheetNumbers } from '../common/sheetFormats.js';
+import { styleSheetCell } from './sheetCellStyle.js';
+import { CellFormat, defaultFontSize, type SheetNumbers } from '../common/sheetFormats.js';
 import { cellProtected, isProtected, columnWidth, rowHeight } from '../common/worksheet.js';
 import { getColumnName } from '../../../common/delimitedText.js';
 import { SheetRowLayout } from './sheetRowLayout.js';
 import { SheetCalculationScheduler, SheetResults } from './sheetWorkerClient.js';
-
-function renderBorders(cell: HTMLElement, flags: number, near?: CellBorders, far?: CellBorders): void {
-	for (const side of borderSides) cell.classList.toggle('border-' + side, !!(flags & borderFlags[side]));
-	if (!near && !far) {
-		if (cell.style.getPropertyValue('--ash-sheet-border-inset')) {
-			cell.style.removeProperty('--ash-sheet-border-inset');
-			for (const side of borderSides) cell.style.removeProperty('--ash-sheet-border-' + side);
-		}
-		return;
-	}
-	const insets: string[] = [];
-	for (const side of borderSides) {
-		const visible = !!(flags & borderFlags[side]);
-		const leading = side === 'top' || side === 'left';
-		const stroke = visible ? (leading ? near : far)?.[side] : undefined;
-		const line = stroke?.line;
-		const width = line === 'medium' ? 2 : line === 'thick' || line === 'double' ? 3 : 1;
-		const style = line === 'dashed' || line === 'dotted' || line === 'double' ? line : 'solid';
-		const color = stroke?.color ?? 'var(--ash-sheet-auto-ink, var(--ash-foreground))';
-		cell.style.setProperty('--ash-sheet-border-' + side, stroke ? width + 'px ' + style + ' ' + color : '');
-		// Opposing edges must cover exactly the same pixels, including even widths.
-		insets.push(width === 3 || width === 2 && !leading ? '-2px' : '-1px');
-	}
-	cell.style.setProperty('--ash-sheet-border-inset', insets.join(' '));
-}
 
 const gutter = 48;
 const minRows = 1000;
@@ -66,13 +41,6 @@ export function headerAxis(target: HTMLElement): keyof CellAddress | undefined {
 	if (target.dataset.sheetRow !== undefined) return 'row';
 	if (target.dataset.sheetColumn !== undefined) return 'column';
 	return undefined;
-}
-
-/** Automatic ink follows the painted background, including a translucent fill over the theme. */
-function automaticInk(fill: string): string {
-	if (fill.length === 7) return `contrast-color(${fill})`;
-	const { r, g, b, a } = Color.Format.CSS.parseHex(fill)!.rgba;
-	return `contrast-color(color-mix(in srgb, rgb(${r} ${g} ${b}) ${a * 100}%, var(--ash-sheet-surface)))`;
 }
 
 interface GridRow {
@@ -185,7 +153,7 @@ export class SheetGrid extends Disposable {
 	private scrollX = 0;
 	private scrollY = 0;
 
-	constructor(private readonly editor: SheetEditorWidget, private readonly order?: readonly number[]) {
+	constructor(private readonly editor: SheetEditorWidget, readonly order?: readonly number[]) {
 		super();
 		const document = this.document = editor.domNode.ownerDocument;
 		const source = this.source = editor.source;
@@ -677,15 +645,6 @@ export class SheetGrid extends Disposable {
 				const literal = this.order && this.source.merges.covered(sourceRow, c) ? ''
 					: editing || dropdown ? this.source.rows[sourceRow]?.[c] ?? '' : undefined;
 				const { flags, value, align } = this.numbers.cell(this.source.sheet, this.rendered, sourceRow, c, key, literal);
-				const colors = this.source.sheet.colors?.[key];
-				const conditional = this.rules?.style(sourceRow, c);
-				const fill = conditional?.fill ?? colors?.fill;
-				cell.style.setProperty('--ash-sheet-auto-ink', fill ? automaticInk(fill) : '');
-				cell.style.color = colors?.text ?? '';
-				cell.style.backgroundColor = fill ?? '';
-				const bar = conditional?.bar;
-				cell.style.backgroundImage = bar && bar.to > bar.from
-					? `linear-gradient(to right, transparent ${bar.from}%, ${bar.color}55 ${bar.from}% ${bar.to}%, transparent ${bar.to}%)` : '';
 				if (input.value !== value) input.value = value;
 				const locked = active ? selectionLocked : readOnly || cellProtected(this.source.sheet, { row: sourceRow, column: c });
 				if (input.readOnly !== locked) input.readOnly = locked;
@@ -693,13 +652,7 @@ export class SheetGrid extends Disposable {
 				const merge = merges.at(r, c);
 				cell.classList.toggle('merged', !!merge);
 				cell.classList.toggle('fixed-height', this.layout.manualHeight(merge?.bottom ?? r) !== undefined);
-				let borders = flags & CellFormat.Borders;
-				let farKey = key;
 				if (merge) {
-					// The far sides of a merged cell belong to the opposite corner, not the anchor.
-					farKey = cellName({ row: merge.bottom, column: merge.right });
-					const last = this.source.sheet.formats[farKey] ?? 0;
-					borders = (flags & (CellFormat.BorderTop | CellFormat.BorderLeft)) | (last & (CellFormat.BorderRight | CellFormat.BorderBottom));
 					cell.style.left = (gutter + this.columnLayout.columnOffset(c)) + 'px';
 					cell.style.width = (this.columnLayout.columnOffset(merge.right + 1) - this.columnLayout.columnOffset(c)) + 'px';
 					cell.setAttribute('aria-rowspan', String(merge.bottom - r + 1));
@@ -711,8 +664,6 @@ export class SheetGrid extends Disposable {
 					cell.removeAttribute('aria-rowspan');
 					cell.removeAttribute('aria-colspan');
 				}
-				const styles = this.source.sheet.borderStyles;
-				renderBorders(cell, borders, styles?.[key], styles?.[farKey]);
 				const selected = (selectedRow || this.selectedLine === 'column') && (this.selectedLine === 'row' || c >= left && c <= right);
 				if (cell.getAttribute('aria-selected') !== String(selected)) cell.setAttribute('aria-selected', String(selected));
 				cell.classList.toggle('in-range', selected && !active);
@@ -722,17 +673,8 @@ export class SheetGrid extends Disposable {
 					if (this.handle.parentElement !== cell) cell.append(this.handle);
 				} else if (this.handle.parentElement === cell) this.handle.remove();
 				cell.classList.toggle('editing', editing);
-				cell.classList.toggle('bold', !!(flags & CellFormat.Bold));
-				cell.classList.toggle('italic', !!(flags & CellFormat.Italic));
-				cell.classList.toggle('underline', !!(flags & CellFormat.Underline));
-				cell.classList.toggle('strikethrough', !!(flags & CellFormat.Strikethrough));
-				cell.classList.toggle('align-top', !(flags & (CellFormat.Middle | CellFormat.Bottom)));
-				cell.classList.toggle('align-bottom', !!(flags & CellFormat.Bottom));
-				const points = cellFontSize(flags);
-				cell.style.fontSize = points + 'pt';
-				cell.style.textAlign = align;
+				const points = styleSheetCell(cell, this.source.sheet, key, flags, align, merge, this.rules?.style(sourceRow, c));
 				const wrap = !!(flags & CellFormat.Wrap);
-				cell.classList.toggle('wrap', wrap);
 				if (dropdown) {
 					const text = this.renderDropdown(input, dropdown, value);
 					if (dropdown.multiple && text.childElementCount > 1) measured.push({ row: r, bottom: merge?.bottom ?? r, column: c, text });

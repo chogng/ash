@@ -8,6 +8,7 @@ import { h } from '../../../../base/browser/dom.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
+import { ArtifactPreview } from '../../artifact/browser/artifactPreview.js';
 import type { CanvasDocument } from '../../canvasEditor/common/model/canvasDocument.js';
 import { generateDesignCode } from './designCodeGenerator.js';
 
@@ -16,7 +17,7 @@ class DesignCodeWidget extends Disposable {
 	public readonly layer: HTMLElement;
 	public readonly exportFormats = new Map([['html', () => this.exportCode()]]);
 	private readonly source: InputBox<true>;
-	private readonly preview: HTMLIFrameElement;
+	private readonly preview: ArtifactPreview<string>;
 	private readonly previewButton: Button;
 	private readonly exportButton: Button;
 	private document: CanvasDocument | undefined;
@@ -53,19 +54,21 @@ class DesignCodeWidget extends Disposable {
 		}));
 		this.source.element.classList.add('ash-design-code-source');
 		this.source.inputElement.wrap = 'off';
-		this.preview = h(ownerDocument, 'iframe', {
+		const frame = h(ownerDocument, 'iframe', {
 			className: 'ash-design-html-preview',
 			attributes: { title: localize('sessions.design.runningPreview', 'Running preview'), sandbox: 'allow-scripts' },
 		});
-		this.preview.hidden = true;
-		content.append(this.preview);
+		this.preview = this._register(new ArtifactPreview<string>(frame, {
+			render: html => { frame.srcdoc = html; },
+			clear: () => { frame.srcdoc = ''; },
+		}));
+		content.append(this.preview.domNode);
 	}
 
 	public setActive(active: boolean): void {
 		this.active = active;
 		this.layer.classList.toggle('visible', active);
 		this.updateSelection();
-		if (!active) this.refreshPreview();
 	}
 
 	public updateSelection(): void {
@@ -76,13 +79,12 @@ class DesignCodeWidget extends Disposable {
 			this.source.value = generateDesignCode(document, this.context.workingCopy.getEmbeddedImageSources(document));
 			this.document = document;
 		}
-		if (this.active && this.previewButton.checked) this.refreshPreview();
+		this.refreshPreview();
 	}
 
 	private refreshPreview(): void {
-		this.preview.hidden = !this.active || !this.previewButton.checked;
-		const html = this.preview.hidden ? '' : this.source.value;
-		if (this.preview.srcdoc !== html) this.preview.srcdoc = html;
+		if (this.active && this.previewButton.checked) this.preview.open(this.source.value);
+		else this.preview.close();
 	}
 
 	public getAccessibleContent(): string | undefined { return this.active ? this.source.value : undefined; }

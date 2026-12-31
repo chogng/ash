@@ -14,6 +14,7 @@ import { defaultButtonStyles, defaultProgressBarStyles } from '../../../../platf
 import { EditorFooterControl } from '../../../../workbench/browser/parts/editor/editorFooterControl.js';
 import { appendArtifactToChatDraft } from '../../artifact/browser/artifactChatInput.js';
 import { ArtifactContextMenu } from '../../artifact/browser/artifactContextMenu.js';
+import { ArtifactPresentation } from '../../artifact/browser/artifactPresentation.js';
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { getCanvasRenderBounds } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
 import { CanvasEditorMode } from '../../canvasEditor/common/canvasKinds.js';
@@ -44,8 +45,9 @@ export class MotionEditor extends DesignMotionWidget {
 	private readonly contextMenu: ArtifactContextMenu;
 	private readonly edits: MotionCommands;
 	private readonly playback: MotionPlaybackToolbar;
+	private readonly presentation: ArtifactPresentation;
 	private readonly back: Button;
-	private readonly preview: HTMLElement;
+	private readonly hoverTime: HTMLElement;
 	private film = new MotionTimeline([]);
 	private cursor = 0;
 	private active = false;
@@ -75,9 +77,13 @@ export class MotionEditor extends DesignMotionWidget {
 				'aria-description': localize('sessions.motion.help', 'Space plays or pauses. Left and Right step one frame. Shift with Left or Right changes scene. Home restarts. Escape closes settings or presentation.'),
 			}
 		}, this.stageContent);
-		this.preview = h(owner, 'span', { className: 'ash-motion-hover-time' });
-		this.preview.hidden = true;
-		this.stage.append(this.preview);
+		this.hoverTime = h(owner, 'span', { className: 'ash-motion-hover-time' });
+		this.hoverTime.hidden = true;
+		this.stage.append(this.hoverTime);
+		this.presentation = this._register(new ArtifactPresentation(owner, {
+			host: this.overlay, focusTarget: this.stage, fullscreenOnOpen: true,
+			focusEditor: () => this.focus(),
+		}));
 		this._register(addDisposableListener(this.stage, 'click', event => {
 			if ((event.target as Element).closest('.ash-motion-starter, .ash-motion-comment-pin')) return;
 			this.stage.focus();
@@ -91,7 +97,10 @@ export class MotionEditor extends DesignMotionWidget {
 				if (resume) this.togglePlay();
 			},
 			updateVolume: () => this.paint(),
-			present: () => this.setPresenting(!this.presenting),
+			present: () => {
+				if (this.presentation.isOpen) this.presentation.close();
+				else if (this.active && !this.editing && this.playback.canPlay) this.presentation.open();
+			},
 			tweaks: () => this.togglePanel(),
 			comment: (anchor: HTMLElement) => {
 				this.pause();
@@ -136,9 +145,7 @@ export class MotionEditor extends DesignMotionWidget {
 		}));
 		this.domNode.prepend(this.back.element);
 		this._register(addDisposableListener(this.overlay, 'keydown', event => this.keyDown(event)));
-		this._register(addDisposableListener(owner, 'fullscreenchange', () => {
-			if (this.presenting && !owner.fullscreenElement) this.setPresenting(false);
-		}));
+		this._register(this.presentation.onDidChangeOpen(open => this.setPresenting(open)));
 		this._register(addDisposableListener(owner, 'visibilitychange', () => { if (owner.hidden) this.pause(); }));
 		this._register(workingCopy.model.onDidChange(kind => this.readDocument(kind === 'replace')));
 		this._register(workingCopy.onDidChange(event => { if (!event.autoSave) this.updateControls(); }));
@@ -194,7 +201,6 @@ export class MotionEditor extends DesignMotionWidget {
 			this.renderer.clear();
 			this.lastShot = undefined;
 			this.stageContent.replaceChildren();
-			this.setPresenting(false);
 			this.starter.clear();
 		}
 		this.syncMode();
@@ -202,6 +208,7 @@ export class MotionEditor extends DesignMotionWidget {
 
 	private syncMode(): void {
 		const showing = this.active && !this.editing;
+		if (!showing || !this.film.duration) this.presentation.close(false);
 		this.context.domNode.classList.toggle('ash-motion-showing', showing);
 		this.overlay.hidden = !showing;
 		this.back.label = this.legacy ? localize('sessions.motion.convert', 'Make a film from this canvas') : localize('sessions.motion.return', 'Back to film');
@@ -282,9 +289,9 @@ export class MotionEditor extends DesignMotionWidget {
 		}
 		this.renderer.value.sample(sourceTime);
 		this.renderer.value.syncVideos(sourceTime, this.playing !== undefined, this.playback.volume);
-		this.preview.hidden = this.previewTime === undefined;
+		this.hoverTime.hidden = this.previewTime === undefined;
 		if (this.previewTime !== undefined) {
-			this.preview.textContent = motionClock(this.previewTime);
+			this.hoverTime.textContent = motionClock(this.previewTime);
 			return;
 		}
 		if (this.lastShot !== shot) {
@@ -364,19 +371,14 @@ export class MotionEditor extends DesignMotionWidget {
 		if (target) this.seek(target.start);
 	}
 
-	private get presenting(): boolean { return this.overlay.classList.contains('presenting'); }
 	private setPresenting(value: boolean): void {
-		if (value === this.presenting) return;
 		this.overlay.classList.toggle('presenting', value);
 		this.playback.setPresenting(value);
 		if (value) {
 			this.panel.hide();
 			this.playback.tweaksVisible = false;
-			this.stage.focus();
 			if (this.playing === undefined) this.togglePlay();
-			if (this.overlay.requestFullscreen) void this.overlay.requestFullscreen().catch(() => { /* The in-pane presentation is still usable. */ });
 		} else {
-			if (this.context.ownerDocument.fullscreenElement === this.overlay) void this.context.ownerDocument.exitFullscreen();
 			this.pause();
 		}
 	}
@@ -439,8 +441,7 @@ export class MotionEditor extends DesignMotionWidget {
 	private keyDown(event: KeyboardEvent): void {
 		if (event.defaultPrevented || !this.active) return;
 		if (event.key === 'Escape') {
-			if (this.presenting) this.setPresenting(false);
-			else if (!this.panel.element.hidden) { this.panel.hide(); this.playback.tweaksVisible = false; this.playback.focusTweaks(); }
+			if (!this.panel.element.hidden) { this.panel.hide(); this.playback.tweaksVisible = false; this.playback.focusTweaks(); }
 			else if (this.playing !== undefined) this.pause();
 			else return;
 		} else {

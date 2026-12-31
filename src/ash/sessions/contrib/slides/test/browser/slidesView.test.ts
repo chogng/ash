@@ -1382,6 +1382,13 @@ suite('Slides view', () => {
 		const detached = popup.locator('.ash-artifact-popout-header');
 		await expect(add).toHaveCount(0);
 		await expect(detached.locator('.ash-toolbar')).toHaveCount(1);
+		const present = detached.getByRole('button', { name: 'Present', exact: true });
+		await expect(present).not.toHaveAttribute('aria-haspopup');
+		await present.click();
+		const preview = popup.getByRole('region', { name: 'Presentation preview' });
+		await expect(preview).toBeFocused();
+		await preview.press('Escape');
+		await expect(preview).toBeHidden();
 		const detachedTools = popup.getByRole('region', { name: 'Design canvas' }).locator('.ash-floating-toolbar');
 		await expect(detachedTools).toHaveCount(1);
 		const comments = detached.getByRole('button', { name: 'Comment', exact: true });
@@ -1411,6 +1418,61 @@ suite('Slides view', () => {
 		await expect(page.locator('.ash-sessions-design-shapes > svg[data-shape-id] svg[data-shape-id]')).toHaveCount(10);
 	});
 
+	test('Slides preview controls navigate, select a thumbnail and leave full screen without closing the preview', async () => {
+		const { page, info } = browserTests;
+		const canvas = await openSlides(page, 1240, 720);
+		await canvas.getByRole('button', { name: 'Title', exact: true }).click();
+		await page.keyboard.type('Roadmap');
+		const header = page.locator('.ash-artifact-editor-header');
+		await header.getByRole('button', { name: 'Add slide', exact: true }).click();
+		await canvas.getByRole('button', { name: 'Two columns', exact: true }).click();
+		await header.getByRole('button', { name: 'Present', exact: true }).click();
+		const preview = page.getByRole('region', { name: 'Presentation preview' });
+		const bar = preview.locator('.ash-artifact-presentation-toolbar');
+		await expect(preview).toBeFocused();
+		await expect(bar.getByText('2 / 2')).toBeVisible();
+		await expect(bar.getByRole('button', { name: 'Next page' })).toBeDisabled();
+		await bar.getByRole('button', { name: 'Previous page' }).click();
+		await expect(bar.getByText('1 / 2')).toBeVisible();
+		await expect(bar.getByRole('button', { name: 'Previous page' })).toBeDisabled();
+		await expect(preview).toBeFocused();
+		await bar.getByRole('button', { name: 'Next page' }).click();
+		await expect(preview).toBeFocused();
+		await page.keyboard.press('ArrowLeft');
+		await expect(bar.getByText('1 / 2')).toBeVisible();
+		await preview.screenshot({ path: info.outputPath('slides-preview.png') });
+		const grid = bar.getByRole('button', { name: 'Slide thumbnails' });
+		await grid.click();
+		const thumbnails = preview.getByRole('navigation', { name: 'Slide thumbnails' });
+		await expect(thumbnails.getByRole('button', { name: /^Slide 1/ })).toBeFocused();
+		await preview.screenshot({ path: info.outputPath('slides-preview-grid.png') });
+		await page.keyboard.press('Escape');
+		await expect(thumbnails).toBeHidden();
+		await expect(preview).toBeFocused();
+		await grid.click();
+		await thumbnails.getByRole('button', { name: /^Slide 2/ }).click();
+		await expect(thumbnails).toBeHidden();
+		await expect(bar.getByText('2 / 2')).toBeVisible();
+		await page.evaluate(() => window.ashSessionsIntegration.setTheme('ash-dark'));
+		await bar.getByRole('button', { name: 'Enter full screen' }).click();
+		await expect.poll(() => preview.evaluate(element => element.ownerDocument.fullscreenElement === element)).toBe(true);
+		const slide = (await preview.locator('.ash-artifacts-preview-scene').boundingBox())!;
+		const toolbar = (await bar.boundingBox())!;
+		expect(slide.height).toBe(page.viewportSize()!.height);
+		expect(toolbar.x + toolbar.width / 2).toBeCloseTo(slide.x + slide.width / 2, 0);
+		await preview.screenshot({ path: info.outputPath('slides-fullscreen.png') });
+		await bar.getByRole('button', { name: 'Exit full screen' }).click();
+		await expect(bar.getByRole('button', { name: 'Enter full screen' })).toBeVisible();
+		await expect(bar.getByText('2 / 2')).toBeVisible();
+		await bar.getByRole('button', { name: 'Enter full screen' }).click();
+		await expect(bar.getByRole('button', { name: 'Exit full screen' })).toBeVisible();
+		await bar.getByRole('button', { name: 'Close preview' }).click();
+		await expect.poll(() => page.evaluate(() => document.fullscreenElement)).toBeNull();
+		await expect(preview).toBeHidden();
+		await expect(header).toBeVisible();
+		await expect(canvas).toBeFocused();
+	});
+
 	test('Slides keeps one page centered and synchronizes editable content, thumbnails and presentation', async () => {
 		const { page, info } = browserTests;
 		const canvas = await openSlides(page, 1120, 940);
@@ -1421,11 +1483,13 @@ suite('Slides view', () => {
 		const items = rail.locator('.ash-slide-thumbnail');
 		const add = page.getByRole('button', { name: 'Add slide', exact: true });
 		const header = page.locator('.ash-editor-group-header .ash-artifact-editor-header');
+		// The path layer extends beyond the page so the editor can pan without repainting.
+		const background = slide.locator(':scope > rect:first-child');
 		const checkFit = async () => {
 			await expect(slide).toHaveCount(1);
 			await expect.poll(async () => {
 				const bounds = (await viewport.boundingBox())!;
-				const rect = (await slide.boundingBox())!;
+				const rect = (await background.boundingBox())!;
 				const top = (await header.boundingBox())!;
 				const left = await canvas.evaluate(editor =>
 					editor.querySelector(':scope > .ash-slide-thumbnails')?.getBoundingClientRect().right) ?? bounds.x;
@@ -1441,7 +1505,7 @@ suite('Slides view', () => {
 		await canvas.getByRole('button', { name: 'Blank', exact: true }).click();
 		await checkFit();
 		await expect(viewport).toHaveCSS('background-image', 'none');
-		const before = await slide.boundingBox();
+		const before = await background.boundingBox();
 		await viewport.hover();
 		await page.mouse.wheel(160, 120);
 		const belowThumbnails = (await viewport.boundingBox())!.height - 8;
@@ -1450,16 +1514,24 @@ suite('Slides view', () => {
 		await canvas.press('ArrowRight');
 		await canvas.press('+');
 		await canvas.press('0');
-		expect(await slide.boundingBox()).toEqual(before);
+		expect(await background.boundingBox()).toEqual(before);
 		await canvas.press('Shift+r');
 		await viewport.click();
 		await expect(items).toHaveCount(0);
+		const drawingSlideId = (await slide.getAttribute('data-shape-id'))!;
+		// The editor batches paths into a canvas. Thumbnails and presentation render individual SVG paths.
+		const expectDrawingSlide = async () => {
+			await expect(slide).toHaveAttribute('data-shape-id', drawingSlideId);
+			await expect(slide.locator('canvas')).toBeVisible();
+		};
+		await expectDrawingSlide();
 		await add.click();
 		await canvas.getByRole('button', { name: 'Table', exact: true }).click();
 		await expect(items).toHaveCount(0);
 		await handle.press('Enter');
 		await expect(items).toHaveCount(2);
 		await expect(items.first().locator('path[data-shape-id]')).toHaveCount(1);
+		const drawingId = (await items.first().locator('path[data-shape-id]').getAttribute('data-shape-id'))!;
 		await expect(items.nth(1)).toHaveAttribute('aria-current', 'page');
 		await page.keyboard.press('Escape');
 		await expect(rail).toBeHidden();
@@ -1478,7 +1550,7 @@ suite('Slides view', () => {
 		await expect(items.nth(1).locator('svg[data-shape-id] svg[data-shape-id]')).toHaveCount(10);
 		await items.first().click();
 		await expect(rail).toBeHidden();
-		await expect(slide.locator('path[data-shape-id]')).toHaveCount(1);
+		await expectDrawingSlide();
 		await handle.press('Enter');
 		await expect(items.first()).toBeFocused();
 		await items.first().press('ArrowDown');
@@ -1500,10 +1572,11 @@ suite('Slides view', () => {
 		const preview = page.getByRole('region', { name: 'Presentation preview' });
 		await expect(header).toBeHidden();
 		await preview.press('ArrowRight');
+		await expect(preview.locator('path[data-shape-id]')).toHaveAttribute('data-shape-id', drawingId);
 		await preview.press('Escape');
 		await expect(header).toBeVisible();
 		await expect(canvas.locator('.ash-index-rail-marks > span').nth(1)).toHaveClass('active');
-		await expect(slide.locator('path[data-shape-id]')).toHaveCount(1);
+		await expectDrawingSlide();
 		await add.click();
 		await canvas.press('t');
 		await viewport.click();
@@ -1514,7 +1587,7 @@ suite('Slides view', () => {
 		await canvas.screenshot({ path: info.outputPath('slides-pages.png') });
 		await page.setViewportSize({ width: 1200, height: 480 });
 		await checkFit();
-		expect((await slide.boundingBox())!.width).toBeLessThan(before!.width);
+		expect((await background.boundingBox())!.width).toBeLessThan(before!.width);
 		await page.setViewportSize({ width: 760, height: 540 });
 		await checkFit();
 		await expect(canvas.locator('.ash-index-rail-marks > span').nth(1)).toHaveClass('active');

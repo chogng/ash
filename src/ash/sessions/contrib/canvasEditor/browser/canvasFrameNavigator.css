@@ -1,30 +1,28 @@
 .ash-artifacts-page-progress {
 	z-index: 2;
 }
-.ash-artifacts-frame-preview {
-	position: absolute;
-	inset: 0;
-	z-index: 1;
-	display: flex;
-	flex-direction: column;
-	background: var(--ash-editor-background);
-}
-.ash-artifacts-frame-preview[hidden] {
-	display: none;
-}
 .ash-artifacts-preview-controls {
-	display: flex;
-	flex-wrap: wrap;
-	align-items: center;
-	gap: var(--ash-spacing-size120);
-	padding: var(--ash-spacing-size120);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.ash-artifacts-preview-controls > [role="status"] {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip-path: inset(50%);
 }
 .ash-artifacts-preview-scene {
 	flex: 1;
 	width: 100%;
 	min-height: 0;
 }
-.ash-artifacts-frame-preview:focus-visible {
-	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
-	outline-offset: -1px;
+
+/* In full screen a frame uses the whole display behind the controls. */
+.ash-artifacts-frame-preview:fullscreen
+	> .ash-artifacts-preview-scene:first-child
+	~ .ash-artifact-presentation-toolbar {
+	position: absolute;
+	inset-inline: var(--ash-spacing-size80);
+	inset-block-end: 0;
 }

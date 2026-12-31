@@ -1,3 +1,6 @@
+import { ArtifactPresentation } from '../../artifact/browser/artifactPresentation.js';
+import { ArtifactPresentationToolbar } from '../../artifact/browser/artifactPresentationToolbar.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
 import { interactionScrollRange, type InteractionScrollPositions } from '../common/interactionScroll.js';
 import { canvasBounds, type CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
@@ -38,9 +41,8 @@ export class InteractionPreview extends Disposable {
 	private readonly flow: HTMLSelectElement;
 	private readonly pending = this._register(new DisposableStore());
 	private playback: InteractionPlayback | undefined;
-	private returnFocus: HTMLElement | undefined;
+	private readonly presentation: ArtifactPresentation;
 	private start = '';
-	private readonly inertSiblings = new Map<HTMLElement, boolean>();
 	private animating = false;
 	private chain: Generator<InteractionEffect> | undefined;
 	private failure = '';
@@ -50,22 +52,31 @@ export class InteractionPreview extends Disposable {
 	private pointer: { id: string; sourceId: string; x: number; y: number; pointerId: number; } | undefined;
 	private suppressClick = false;
 	private pan: { id: string; pointerId: number; x: number; y: number; moved: boolean; } | undefined;
-	constructor(private readonly context: ICanvasEditor, private readonly openExternal: (url: string) => void) {
+	constructor(private readonly context: ICanvasEditor, private readonly openExternal: (url: string) => void, @IInstantiationService private readonly instantiation: IInstantiationService) {
 		super();
 		const doc = context.ownerDocument;
-		this.domNode = h(doc, 'section', { className: 'ash-interaction-preview', attributes: { role: 'region', 'aria-label': localize('sessions.design.interactions.preview', 'Play preview'), tabindex: '0' } });
-		this.domNode.hidden = true;
+		this.presentation = this._register(new ArtifactPresentation(doc, {
+			className: 'ash-interaction-preview',
+			label: localize('sessions.design.interactions.preview', 'Play preview'),
+			handleEscape: () => {
+				if (!this.playback?.state.overlays.length) return false;
+				this.perform({ id: '', trigger: 'click', actions: [{ action: 'close', transition: defaultInteractionTransition }] });
+				return true;
+			},
+		}));
+		this.domNode = this.presentation.domNode;
+		this._register(this.presentation.onDidChangeOpen(open => { if (!open) this.stopPlayback(); }));
 		this.controls = h(doc, 'div', { className: 'ash-interaction-preview-controls' });
 		this.flow = h(doc, 'select', { attributes: { 'aria-label': localize('sessions.design.interactions.flow', 'Flow starting point') } });
 		this.status = h(doc, 'span', { attributes: { role: 'status', 'aria-live': 'polite' } });
 		this.scene = svg(doc, 'svg', { className: 'ash-interaction-preview-scene' });
-		this.domNode.append(this.controls, this.scene);
+		this.domNode.append(this.scene);
 		this._register(addDisposableListener(this.domNode, 'click', event => {
 			if (event.target === this.domNode && this.domNode.classList.contains('on-canvas')) this.close();
 		}));
 		this._register(addDisposableListener(this.flow, 'change', () => this.restart(this.flow.value)));
 		this._register(addDisposableListener(this.domNode, 'keydown', event => {
-			if (event.key === 'Escape') { event.preventDefault(); if (this.playback?.state.overlays.length) { this.perform({ id: '', trigger: 'click', actions: [{ action: 'close', transition: defaultInteractionTransition }] }); } else { this.close(); } return; }
+			if (event.defaultPrevented || event.key === 'Escape') return;
 			if (event.target !== this.domNode && !this.scene.contains(event.target as Node)) { return; }
 			const hot = this.playback?.hotspots.find(shape => shape.interactions?.some(item => item.trigger === 'key' && item.key?.toLowerCase() === event.key.toLowerCase()));
 			const keyInteraction = hot?.interactions?.find(item => item.trigger === 'key' && item.key?.toLowerCase() === event.key.toLowerCase());
@@ -136,7 +147,7 @@ export class InteractionPreview extends Disposable {
 		this._register(addDisposableListener(doc.defaultView!, 'blur', () => { this.pointer = undefined; this.cancelPan(); this.revert(); }));
 		this._register(context.workingCopy.model.onDidChange(() => { if (this.isOpen) { this.close(this.domNode.contains(this.context.ownerDocument.activeElement)); } }));
 	}
-	public get isOpen(): boolean { return !this.domNode.hidden; }
+	public get isOpen(): boolean { return this.presentation.isOpen; }
 	private prepareControls(frame: InteractionFrame | undefined): void {
 		this.buttons.clear();
 		this.controls.replaceChildren();
@@ -150,6 +161,7 @@ export class InteractionPreview extends Disposable {
 			this.scene.style.height = `${box.height}px`;
 			this.scene.style.transform = `rotate(${box.rotation}deg)`;
 			positionFrameControls(this.controls, canvasBounds([box]));
+			this.domNode.prepend(this.controls);
 		} else {
 			this.scene.removeAttribute('style');
 			this.controls.removeAttribute('style');
@@ -157,13 +169,18 @@ export class InteractionPreview extends Disposable {
 		}
 		const button = (label: string, icon: Icon, onClick: () => void) => this.buttons.add(new Button(this.controls, {
 			...defaultButtonStyles,
-			...(frame ? { iconOnly: true, size: 'small', title: label, icon } : { presentation: 'secondary' }),
+			iconOnly: true, size: 'small', title: label, icon,
 			label, onClick,
 		}));
 		this.back = button(actionLabels().back, Lxicon.arrowLeft, () => this.perform({ id: '', trigger: 'click', actions: [{ action: 'back', transition: defaultInteractionTransition }] }));
 		button(localize('sessions.design.interactions.restart', 'Restart flow'), Lxicon.refresh, () => this.restart(this.start));
-		button(frame ? localize('sessions.design.interactions.stop', 'Stop playback') : localize('sessions.artifacts.closePreview', 'Close preview'), Lxicon.stop, () => this.close());
-		(frame ? this.domNode : this.controls).append(this.status);
+		if (frame) {
+			button(localize('sessions.design.interactions.stop', 'Stop playback'), Lxicon.stop, () => this.close());
+			this.domNode.append(this.status);
+		} else {
+			this.controls.append(this.status);
+			this.buttons.add(this.instantiation.createInstance(ArtifactPresentationToolbar, this.presentation, this.controls, []));
+		}
 	}
 
 	public show(options?: InteractionPreviewOptions): void {
@@ -172,16 +189,15 @@ export class InteractionPreview extends Disposable {
 		const selected = options ? frames.find(item => item.id === options.frameId) : playbackStart(this.context, frames);
 		if (!selected) return;
 		if (this.isOpen) this.close(false);
-		this.returnFocus = this.context.ownerDocument.activeElement as HTMLElement;
 		this.prepareControls(options?.onCanvas ? selected : undefined);
-		this.domNode.hidden = false;
-		for (const sibling of this.domNode.parentElement?.children ?? []) { if (sibling !== this.domNode && sibling instanceof this.context.ownerDocument.defaultView!.HTMLElement) { this.inertSiblings.set(sibling, sibling.inert); sibling.inert = true; } }
+		this.presentation.open(this.domNode.parentElement?.children);
 		this.flow.replaceChildren(...frames.filter(frame => frame.flowStart).map(frame => h(this.context.ownerDocument, 'option', { properties: { value: frame.id } }, frame.flowStart!)));
 		this.restart(selected.id);
-		this.focus();
 	}
-	public focus(): void { this.domNode.focus(); }
-	public close(restoreFocus = true): void {
+	public focus(): void { this.presentation.focus(); }
+	public close(restoreFocus = true): void { this.presentation.close(restoreFocus); }
+	private stopPlayback(): void {
+		this.buttons.clear();
 		this.cancelPan();
 		this.chain = undefined;
 		this.pending.clear();
@@ -189,17 +205,13 @@ export class InteractionPreview extends Disposable {
 		this.temporary = undefined;
 		this.pointer = undefined;
 		this.playback = undefined;
-		this.domNode.hidden = true;
-		for (const [sibling, inert] of this.inertSiblings) sibling.inert = inert;
-		this.inertSiblings.clear();
-		if (restoreFocus && this.returnFocus?.isConnected) this.returnFocus.focus();
-		this.returnFocus = undefined;
 	}
 	private restart(id: string): void {
 		this.cancelPan(); this.pointer = undefined;
 		this.chain = undefined; this.failure = ''; this.firedDelays.clear(); this.pending.clear(); this.temporary = undefined; this.animating = false; this.start = id;
 		this.playback = new InteractionPlayback(this.context.workingCopy.model.value.shapes, id, this.context.workingCopy.model.value.resources, this.context.workingCopy.model.measureText);
 		if (![...this.flow.options].some(option => option.value === id)) { const frame = this.playback.state.frame; this.flow.append(h(this.context.ownerDocument, 'option', { properties: { value: id } }, frame.name || localize('sessions.design.interactions.selectedScreen', 'Selected screen'))); }
+		this.flow.hidden = this.flow.options.length < 2;
 		this.flow.value = id;
 		this.finish();
 	}
@@ -337,5 +349,5 @@ export class InteractionPreview extends Disposable {
 	public getAccessibleContent(): string {
 		return this.playback ? [localize('sessions.design.interactions.currentScreen', 'Current screen: {0}', this.status.textContent ?? ''), ...this.playback.scrollRegions.map(frame => localize('sessions.design.interactions.scrollSummary', '{0}: scroll position {1}, {2}.', frame.name || localize('sessions.design.interactions.scrollableFrame', 'Scrollable frame'), Math.round(this.playback!.scrollOffset(frame.id).x), Math.round(this.playback!.scrollOffset(frame.id).y))), ...this.playback.hotspots.map(shape => `${hotspotLabel(shape)}: ${shape.interactions!.map(item => `${triggerLabels()[item.trigger]} · ${item.actions.map(action => actionLabels()[action.action]).join(' → ')}`).join(', ')}`)].join('\n') : '';
 	}
-	public override dispose(): void { this.close(false); this.domNode.remove(); super.dispose(); }
+	protected override disposeCore(): void { this.close(false); super.disposeCore(); }
 }

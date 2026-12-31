@@ -122,6 +122,10 @@ export function canvasBounds(shapes: readonly CanvasFrame[]): CanvasBounds {
 	return { x, y, width, height };
 }
 
+const KEYBOARD_PAN_DISTANCE = 60;
+const KEYBOARD_ZOOM_FACTOR = 1.2;
+const WHEEL_ZOOM_SENSITIVITY = 0.005;
+
 /** Viewport and world coordinates use CSS pixels; display density does not change the document. */
 export class CanvasViewport {
 	public scale = 1;
@@ -140,6 +144,18 @@ export class CanvasViewport {
 
 	public clampZoom(scale: number): number {
 		return Math.min(this.zoomLimits.max, Math.max(this.zoomLimits.min, scale));
+	}
+
+	public panByStep(direction: CanvasPoint): void {
+		this.panBy(-direction.x * KEYBOARD_PAN_DISTANCE, -direction.y * KEYBOARD_PAN_DISTANCE);
+	}
+
+	public zoomByStep(point: CanvasPoint, step: -1 | 1): void {
+		this.zoomAt(point, KEYBOARD_ZOOM_FACTOR ** step);
+	}
+
+	public zoomByWheel(point: CanvasPoint, deltaY: number): void {
+		this.zoomAt(point, Math.exp(-deltaY * WHEEL_ZOOM_SENSITIVITY));
 	}
 
 	public zoomAt(point: CanvasPoint, factor: number): void {

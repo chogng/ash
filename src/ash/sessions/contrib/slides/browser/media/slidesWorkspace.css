@@ -1,17 +1,4 @@
-.ash-slides-grid ~ .ash-asset-picker:not([hidden]),
-.ash-artifacts-frame-preview:not([hidden]) ~ .ash-asset-picker:not([hidden]) {
-	display: none;
-}
-
-/* The preview fills the editor up to the tab strip. */
-.ash-editor-title-control:has(
-	+ .ash-editor-group-content
-		.ash-artifacts-workspace[data-artifact-mode="slides"]
-		.ash-artifacts-frame-preview:not([hidden])
-),
-.ash-artifact-editor-header:has(
-	+ .ash-artifacts .ash-artifacts-frame-preview:not([hidden])
-) {
+.ash-slides-grid ~ .ash-asset-picker:not([hidden]) {
 	display: none;
 }
 
@@ -40,5 +27,19 @@
 
 	&:focus-visible {
 		outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
+	}
+}
+
+.ash-artifacts-frame-preview:has(> .ash-slide-thumbnails) {
+	.ash-artifacts-preview-scene,
+	.ash-artifacts-preview-controls {
+		display: none;
+	}
+
+	> .ash-slide-thumbnails {
+		flex: 1;
+		display: block;
+		overflow: hidden;
+		padding: var(--ash-spacing-size160);
 	}
 }

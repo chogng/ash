@@ -93,6 +93,7 @@ export class SheetFilterViews extends Disposable {
 
 	showMenu(): void { this.menu?.show(true); }
 	get active(): boolean { return !!this.current; }
+	get rowOrder(): readonly number[] | undefined { return this.active ? this.grid?.order ?? [] : undefined; }
 	hide(): void { this.menu?.hide(); this.popup.hide(); }
 	focus(): void { if (this.grid) this.grid.focus(); else this.editButton.focus(); }
 	text(): string { return this.grid?.displayText() ?? ''; }

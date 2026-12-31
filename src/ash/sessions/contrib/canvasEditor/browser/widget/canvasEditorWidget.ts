@@ -51,9 +51,6 @@ import { CanvasTextEditor } from './canvasTextEditor.js';
 import { CanvasPropertiesWidget } from '../properties/canvasPropertiesWidget.js';
 import { getCanvasEditorContributions, type CanvasSelectionArea, type ICanvasEditor, type ICanvasEditorContribution } from '../canvasEditorBrowser.js';
 
-const KEYBOARD_ZOOM_FACTOR = 1.2;
-const KEYBOARD_PAN_DISTANCE = 60;
-
 type CanvasInsert = { readonly kind: 'text'; readonly text: string; } | (CanvasImageCopy & { readonly kind: 'image'; });
 
 interface PageView {
@@ -97,6 +94,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	private readonly contributions: ICanvasEditorContribution[] = [];
 	private readonly tools?: ICanvasEditorContribution;
 	private visible = true;
+	private presentationActive = false;
 	private readonly retryWriter: RunOnceScheduler;
 	public readonly contextKeys: IContextKeyService;
 	private tool = CanvasTool.Select;
@@ -218,7 +216,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 				this.retryWriter.cancel();
 				retryDelay = 250;
 			}
-			this.domNode.inert = workingCopy.isRestoring || workingCopy.isReadOnly;
+			this.updateInteraction();
 			this.domNode.setAttribute('aria-busy', String(workingCopy.isRestoring));
 		};
 		updateRestoring();
@@ -493,6 +491,17 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		this.camera.fitBounds(entry.world, this.dimension.width, height, { x: 24, y: 50 });
 		this.applyTransform();
 	}
+	/** The properties pane can live outside the presenting editor group. */
+	public setPresentationActive(active: boolean): void {
+		this.presentationActive = active;
+		this.updateInteraction();
+		this.renderShapes();
+	}
+
+	private updateInteraction(): void {
+		this.domNode.inert = this.presentationActive || this.workingCopy.isRestoring || this.workingCopy.isReadOnly;
+	}
+
 	public setVisible(visible: boolean): void {
 		if (!visible) { this.text.finish(); }
 		const changed = this.visible !== visible;
@@ -516,7 +525,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	}
 
 	public canRun(precondition: ContextKeyExpression | undefined): boolean {
-		return this.visible && !this.isDisposed && this.contextKeys.contextMatchesRules(precondition);
+		return this.visible && !this.presentationActive && !this.isDisposed && this.contextKeys.contextMatchesRules(precondition);
 	}
 
 	public getAccessibleContent(): string {
@@ -656,7 +665,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	}
 
 	public canInsertAsset(event?: DragEvent): boolean {
-		if (this.isDisposed || !this.visible || this.workingCopy.isBusy || (this.interaction !== 'edit' && this.mode !== CanvasEditorMode.Motion) || this.pageView?.pages.isPresenting) return false;
+		if (this.isDisposed || !this.visible || this.workingCopy.isBusy || (this.interaction !== 'edit' && this.mode !== CanvasEditorMode.Motion) || this.presentationActive) return false;
 		if (this.presentedFrame) return !!this.presentedFrame.insertionPoint(event);
 		const frame = this.pageView?.pages.selectedFrame;
 		if (!event || !frame) return true;
@@ -868,10 +877,10 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		if (this.text.editingId) { this.canvas.domNode.querySelector<SVGElement>(`[data-shape-id="${this.text.editingId}"]`)?.setAttribute('visibility', 'hidden'); }
 		this.objectContext.update(this.scene.selection(new Set(selected.flatMap(entry => entry.ancestors))), selected);
 		const showProperties = this.hasProperties;
-		this.properties.domNode.inert = selected.some(entry => entry.shape.locked);
+		this.properties.domNode.inert = this.presentationActive || selected.some(entry => entry.shape.locked);
 		// A properties preview changes the canvas, not the committed anchors addressed by the other editing controls.
 		this.properties.update(showProperties && selected.length === 1 ? this.properties.preview ? this.selectedShape : selected[0].shape : undefined, showProperties, this.pageView?.pages.selectedFrame);
-		const canComment = this.visible && this.interaction !== 'none' && !this.pageView?.pages.isPresenting && !this.workingCopy.isBusy;
+		const canComment = this.visible && this.interaction !== 'none' && !this.presentationActive && !this.workingCopy.isBusy;
 		const commentEntries = this.scene.commentEntries(this.comments.view.activeId);
 		this.comments.update(canComment && (this.tool === CanvasTool.Select || this.tool === CanvasTool.Text || this.comments.view.isReviewing) ? commentEntries : [], canComment);
 		for (const feature of this.contributions) feature.afterRender?.(this.camera.scale, shapes, entries);
@@ -1073,7 +1082,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 					return { ...shape, x: shape.x + delta.x, y: shape.y + delta.y };
 				}));
 			}
-			else if (!this.pageView) { this.camera.panBy(-direction.x * KEYBOARD_PAN_DISTANCE, -direction.y * KEYBOARD_PAN_DISTANCE); this.applyTransform(); }
+			else if (!this.pageView) { this.camera.panByStep(direction); this.applyTransform(); }
 		} else if (event.key === 'Tab') {
 			const entries = this.editableEntries;
 			const last = this.selectedShapes.at(-1)?.id;
@@ -1108,7 +1117,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	public zoomAtCenter(step: -1 | 0 | 1): void {
 		if (this.pageView) return;
 		if (!step) this.camera.reset();
-		else this.camera.zoomAt({ x: this.dimension.width / 2, y: this.canvas.domNode.clientHeight / 2 }, KEYBOARD_ZOOM_FACTOR ** step);
+		else this.camera.zoomByStep({ x: this.dimension.width / 2, y: this.canvas.domNode.clientHeight / 2 }, step);
 		this.applyTransform();
 	}
 

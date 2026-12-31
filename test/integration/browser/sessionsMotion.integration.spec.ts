@@ -228,6 +228,70 @@ test('Motion footer keeps playback available and moves editing actions into a ke
 	await expect(more).toBeHidden();
 });
 
+test('Motion presents the mounted player and keeps its transport and playhead on exit', async ({ page }, testInfo) => {
+	const player = await openCityFilm(page);
+	const stage = player.locator('.ash-motion-stage');
+	const strip = player.locator('.ash-motion-strip');
+	const transport = player.locator('.ash-motion-transport');
+	const play = transport.getByRole('button', { name: 'Play', exact: true });
+	const pause = transport.getByRole('button', { name: 'Pause', exact: true });
+	const present = transport.getByRole('button', { name: 'Present', exact: true });
+	const exit = transport.getByRole('button', { name: 'Exit presentation', exact: true });
+	const loop = transport.getByRole('button', { name: 'Loop film' });
+	const time = transport.locator('.ash-motion-time');
+	const fullscreen = () => player.evaluate(node => node.ownerDocument.fullscreenElement === node);
+	const original = await player.evaluateHandle(node => Array.from(node.querySelectorAll('.ash-motion-stage, .ash-motion-transport, .ash-motion-volume')));
+	await loop.click();
+	await stage.press('Shift+ArrowRight');
+	await expect(time).not.toHaveText('0:00 / 0:15');
+	await play.click();
+	await expect(pause).toBeVisible();
+	await expect(strip).toBeVisible();
+	await expect.poll(fullscreen).toBe(false);
+	await present.click();
+	await expect.poll(fullscreen).toBe(true);
+	await expect(stage).toBeFocused();
+	await expect(strip).toBeHidden();
+	await expect(pause).toBeVisible();
+	await expect(player.locator('.ash-artifact-presentation-toolbar')).toHaveCount(0);
+	await page.keyboard.press('Space');
+	await expect(play).toBeVisible();
+	const position = await time.innerText();
+	expect(position).not.toBe('0:00 / 0:15');
+	await page.screenshot({ path: testInfo.outputPath('motion-present.png') });
+	await exit.click();
+	await expect.poll(fullscreen).toBe(false);
+	await expect(stage).toBeFocused();
+	await expect(strip).toBeVisible();
+	await expect(time).toHaveText(position);
+	await expect(loop).toHaveAttribute('aria-pressed', 'true');
+	await present.click();
+	await expect.poll(fullscreen).toBe(true);
+	await expect(pause).toBeVisible();
+	await page.evaluate(() => document.exitFullscreen());
+	await expect(present).toBeVisible();
+	await expect(stage).toBeFocused();
+	await expect(play).toBeVisible();
+	await expect(strip).toBeVisible();
+	expect(await original.evaluate(nodes => nodes.length === 3 && nodes.every(node => node.isConnected))).toBe(true);
+	await original.dispose();
+});
+
+test('Motion stays usable in the pane when full screen is denied', async ({ page }) => {
+	const player = await openCityFilm(page);
+	await player.evaluate(element => {
+		element.requestFullscreen = async () => { throw new DOMException('Denied', 'NotAllowedError'); };
+	});
+	await player.getByRole('button', { name: 'Present', exact: true }).click();
+	await expect(player.getByRole('button', { name: 'Exit presentation' })).toBeVisible();
+	await expect(player.getByRole('button', { name: 'Pause', exact: true })).toBeVisible();
+	await expect(player.locator('.ash-motion-strip')).toBeHidden();
+	await page.keyboard.press('Escape');
+	await expect(player.getByRole('button', { name: 'Play', exact: true })).toBeVisible();
+	await expect(player.locator('.ash-motion-strip')).toBeVisible();
+	await expect(player.locator('.ash-motion-stage')).toBeFocused();
+});
+
 test('Motion fits the film above the bottom controls on the Slides workspace background', async ({ page }, testInfo) => {
 	const player = await openCityFilm(page);
 	const checkFit = async (ratio: number, stacked = false) => {
@@ -639,6 +703,9 @@ test('Motion preserves video audio through a split, a speed change and a silent 
 	expect(marker).toBeGreaterThan(0.6);
 	await player.getByRole('button', { name: 'Add to film' }).click();
 	await page.getByRole('menuitem', { name: 'Insert video', exact: true }).click();
+	// Motion displays the poster until the first seek or playback.
+	await expect(player.getByRole('button', { name: 'Unmute video' })).toBeEnabled();
+	await player.locator('.ash-motion-stage').press('ArrowRight');
 	const video = player.locator('.ash-motion-picture video');
 	await expect(video).toBeVisible();
 	await expect.poll(() => video.evaluate(node => (node as HTMLVideoElement).duration)).toBeGreaterThan(0.7);
@@ -741,11 +808,27 @@ test('Motion exports a decodable frame and finite animated files from the workin
 	await page.evaluate(() => window.ashSessionsIntegration.chooseExportedVideo());
 	await player.getByRole('button', { name: 'Add to film' }).click();
 	await page.getByRole('menuitem', { name: 'Insert video', exact: true }).click();
+	await expect(player.getByRole('button', { name: 'Unmute video' })).toBeEnabled();
+	await player.locator('.ash-motion-stage').press('ArrowRight');
 	const video = player.locator('.ash-motion-picture video');
 	await expect(video).toBeVisible();
 	await expect.poll(() => video.evaluate(node => (node as HTMLVideoElement).duration)).toBeCloseTo(15, 2);
 	await player.getByRole('button', { name: 'Unmute video' }).click();
 	await expect(video).toHaveJSProperty('muted', false);
+	const volume = player.getByRole('slider', { name: 'Video volume' });
+	await volume.press('ArrowLeft');
+	const level = await volume.inputValue();
+	await expect(video).toHaveJSProperty('volume', Number(level));
+	const originalVideo = await video.evaluateHandle(node => node);
+	await player.getByRole('button', { name: 'Present', exact: true }).click();
+	await expect(video).toHaveJSProperty('paused', false);
+	await expect(video).toHaveJSProperty('volume', Number(level));
+	await player.getByRole('button', { name: 'Exit presentation' }).click();
+	await expect(video).toHaveJSProperty('paused', true);
+	expect(await video.evaluate((node, original) => node === original, originalVideo)).toBe(true);
+	await originalVideo.dispose();
+	await expect(volume).toHaveValue(level);
+	await expect(video).toHaveJSProperty('volume', Number(level));
 	await player.locator('.ash-motion-stage').press('End');
 	await expect(player.locator('.ash-motion-time')).toHaveText('0:30 / 0:30');
 	await expect.poll(() => video.evaluate(node => (node as HTMLVideoElement).currentTime)).toBeCloseTo(15 - 1 / 30, 2);

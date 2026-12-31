@@ -1,5 +1,5 @@
 import { menuButtonTarget } from '../../../../base/browser/contextmenu.js';
-import { addDisposableListener, h, stopEvent, svg } from '../../../../base/browser/dom.js';
+import { addDisposableListener, h, stopEvent } from '../../../../base/browser/dom.js';
 import { type IMouseWheelEvent, StandardWheelEvent } from '../../../../base/browser/mouseEvent.js';
 import { observeElementSize, observeIntersection, observeResize } from '../../../../base/browser/observer.js';
 import { ActionViewItem, type ActionViewItemOptions, ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
@@ -32,7 +32,7 @@ import { artifactMenuPresentation } from '../../artifact/browser/artifactContext
 import { CanvasWorkspaceId } from '../../canvasEditor/common/canvasKinds.js';
 import type { CanvasFrameNavigator } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { ActiveArtifactWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
-import { renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
+import { createSlideThumbnail, slideGridLayout } from './slideThumbnail.js';
 import type { CanvasEditorWidget } from '../../canvasEditor/browser/widget/canvasEditorWidget.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import type { ShapeEntry } from '../../canvasEditor/common/model/canvasShapes.js';
@@ -99,7 +99,7 @@ export class SlidesView extends Disposable {
 		this.guides = new SlideRulers(owner);
 		editor.addOverlay(this.guides.element);
 		this._register(editor.onDidChangeView(() => this.updateOverlays()));
-		this._register(addDisposableListener(pages.previewDomNode, 'wheel', event => {
+		this._register(addDisposableListener(pages.presentation.domNode, 'wheel', event => {
 			if (!pages.isPresenting || event.ctrlKey || event.metaKey) return;
 			const wheel = new StandardWheelEvent(event);
 			this.scroll(wheel);
@@ -321,10 +321,7 @@ class SlideThumbnailList extends Disposable {
 			},
 			createItem: row => {
 				const { id, button } = row;
-				button.classList.add('ash-slide-thumbnail');
-				const number = h(owner, 'span', { className: 'ash-slide-number' });
-				const preview = svg(owner, 'svg', { attributes: { 'aria-hidden': 'true' } });
-				button.append(number, preview);
+				const thumbnail = createSlideThumbnail(button, editor);
 				const demand = row.store.add(new MutableDisposable());
 				const watch = () => {
 					const listeners = new DisposableStore();
@@ -342,16 +339,15 @@ class SlideThumbnailList extends Disposable {
 				const controls = this.layout !== 'compact' ? this.createThumbnailControls(row, actions) : undefined;
 				return {
 					element: controls?.entry,
-					markAnchor: preview,
+					markAnchor: thumbnail.markAnchor,
 					update(frame, index, previous) {
 						const label = localize('sessions.artifacts.slides.number', 'Slide {0}', index + 1);
-						button.setAttribute('aria-label', frame.name ? label + ' · ' + frame.name : label);
+						thumbnail.update(frame, index, previous);
 						if (controls) {
 							controls.more.label = localize('sessions.artifacts.more', 'More actions for {0}', label);
 							// The virtual list only mounts the last row when it is near the viewport.
 							if (id === lastId && footer.parentElement !== controls.entry) controls.entry.append(footer);
 						}
-						number.textContent = String(index + 1);
 						// A cover change leaves the frame and its cached SVG untouched.
 						if (document.model.value.coverFrameId === id) {
 							cover ??= appendIcon(Lxicon.image, button);
@@ -365,16 +361,7 @@ class SlideThumbnailList extends Disposable {
 						}
 						if (frame.kind === 'frame' && frame.sourcePage !== undefined) {
 							demand.value ??= watch();
-							preview.setAttribute('viewBox', `0 0 ${frame.width} ${frame.height}`);
-							const position = svg(owner, 'text', { attributes: { x: '50%', y: '50%', 'text-anchor': 'middle', 'dominant-baseline': 'central', fill: 'currentColor', 'font-size': String(frame.height / 4) } });
-							position.textContent = String(index + 1);
-							preview.replaceChildren(position);
-							return;
-						}
-						demand.clear();
-						if (frame === previous) return;
-						preview.setAttribute('viewBox', `0 0 ${frame.width} ${frame.height}`);
-						preview.replaceChildren(renderCanvasShape({ ...frame, x: 0, y: 0, rotation: 0 }, undefined, editor.imageSources));
+						} else demand.clear();
 					},
 				};
 			},
@@ -440,11 +427,7 @@ class SlideThumbnailList extends Disposable {
 	setLayout(layout: SlideThumbnailList['layout']): void {
 		if (layout === this.layout) return;
 		this.layout = layout;
-		this.rail.setInlineHost(layout === 'compact' ? undefined : this.editor.domNode, layout === 'grid' ? {
-			minimumColumnWidth: 200,
-			// The page number and its gap precede the proportional preview.
-			getHeight: (frame, width) => Math.max(20, (width - 28) * frame.height / frame.width),
-		} : undefined);
+		this.rail.setInlineHost(layout === 'compact' ? undefined : this.editor.domNode, layout === 'grid' ? slideGridLayout : undefined);
 	}
 }
 

@@ -1,4 +1,5 @@
 import type { ArtifactEditorToolbarOptions } from '../../artifact/browser/artifactEditorToolbar.js';
+import type { ArtifactPresentation } from '../../artifact/browser/artifactPresentation.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { createCanvasShareSource } from './canvasShare.js';
 import { getCanvasDocumentOptions, offersCanvasCopy } from './canvasDocumentOptions.js';
@@ -65,11 +66,12 @@ export class CanvasWorkspace extends Disposable {
 	protected readonly openDocumentMenu = Menus.ArtifactFloatingToolbar;
 	public get canvasEditor(): CanvasEditorWidget { return this.editor; }
 	public get shareSource() {
-		return createCanvasShareSource(this.document, () => !this.isDisposed && this.workspaceVisible && !this.navigator?.isPresenting, () => this.editor.currentPage?.id);
+		return createCanvasShareSource(this.document, () => !this.isDisposed && this.workspaceVisible && !this.activePresentation, () => this.editor.currentPage?.id);
 	}
 	public get comments() { return this.editor.comments.view; }
 	protected contentDomNode!: HTMLElement;
 	private navigator?: CanvasFrameNavigator;
+	private activePresentation?: ArtifactPresentation;
 	private workspaceVisible = false;
 	private activeWorkspace: IContextKey<CanvasWorkspaceId | undefined> | undefined;
 	private initialFrame: string | undefined;
@@ -183,20 +185,29 @@ export class CanvasWorkspace extends Disposable {
 	}
 	protected getOrCreateFrameNavigator(): CanvasFrameNavigator {
 		if (this.navigator) return this.navigator;
-		const pages = this.navigator = this._register(new CanvasFrameNavigator(this.contentDomNode, this.document));
-		this._register(pages.onDidChangePresentation(() => this.updateToolbarActive()));
+		const pages = this.navigator = this._register(new CanvasFrameNavigator(this.contentDomNode, this.editor, this.document));
+		this.bindPresentation(pages.presentation);
 		return pages;
 	}
 
+	protected bindPresentation(presentation: ArtifactPresentation): void {
+		this._register(presentation.onDidChangeOpen(open => {
+			this.activePresentation = open ? presentation : undefined;
+			if (open) presentation.setVisible(this.workspaceVisible);
+			this.updateToolbarActive();
+			this.editor.setPresentationActive(open);
+		}));
+	}
+
 	private updateToolbarActive(): void {
-		const active = this.workspaceVisible && !this.navigator?.isPresenting;
+		const active = this.workspaceVisible && !this.activePresentation;
 		this.assetPicker.setActive(active);
 		this.activeWorkspace?.set(active ? this.document.mode : undefined);
 	}
 	public setVisible(visible: boolean): void {
 		this.workspaceVisible = visible;
 		this.updateToolbarActive();
-		this.navigator?.setVisible(visible);
+		this.activePresentation?.setVisible(visible);
 		this.editor.setVisible(visible);
 		if (visible) { this.canvasEditors.setActiveEditor(this.editor); }
 		else { this.canvasEditors.removeEditor(this.editor); }
@@ -215,7 +226,7 @@ export class CanvasWorkspace extends Disposable {
 		}
 	}
 	public focus(): void {
-		if (this.navigator?.isPresenting) this.navigator.focus();
+		if (this.activePresentation) this.activePresentation.focus();
 		else this.editor.focus();
 	}
 	public getAccessibleContent(): string {

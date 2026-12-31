@@ -1,10 +1,12 @@
+import { physicalKey } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize2 } from '../../../../nls.js';
 import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { artifactPresentationAction } from '../../artifact/browser/artifactPresentationActions.js';
 import { CanvasWorkspaceId, CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
-import { canEditCanvas, canSelectTool, canvasModeMenu, canvasToolCommands, currentTool } from '../../canvasEditor/browser/canvasEditorActions.js';
+import { canEditCanvas, canSelectTool, canvasBoardShortcut, canvasModeMenu, canvasToolCommands, currentTool } from '../../canvasEditor/browser/canvasEditorActions.js';
 import { ActiveArtifactWorkspace, ArtifactWorkspaceCanEdit, registerCanvasWorkspaceAction } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { registerCanvasObjectAction } from '../../canvasEditor/browser/controller/canvasObjectActions.js';
 import { canvasHasContent, canvasObjectSelection, canvasObjectType, canvasObjectWorkspace } from '../../canvasEditor/browser/widget/canvasObjectContext.js';
@@ -12,7 +14,7 @@ import { whiteboardLabel } from './whiteboardShapes.js';
 import { registerCanvasTextTool } from '../../canvasEditor/browser/controller/canvasActions.js';
 import { canvasLabelEditing } from '../../canvasEditor/browser/widget/canvasTextToolbar.js';
 import { pickerId } from './whiteboardTools.js';
-import { CanConnectSelection, WhiteboardWorkspace } from './whiteboardWorkspace.js';
+import { CanConnectSelection, CanPreviewBoard, whiteboardPresentationId, WhiteboardWorkspace } from './whiteboardWorkspace.js';
 
 registerCanvasObjectAction({
 	id: 'sessions.artifacts.whiteboard.editLabel', title: localize2('sessions.artifacts.whiteboard.editLabel', 'Edit label'), icon: Lxicon.text,
@@ -29,6 +31,12 @@ registerCanvasTextTool(CanvasWorkspaceId.Whiteboard, {
 const toolbar = Menus.ArtifactFloatingToolbar;
 const whiteboard = ActiveArtifactWorkspace.isEqualTo(CanvasWorkspaceId.Whiteboard);
 const media = Menus.WhiteboardMedia;
+
+registerCanvasWorkspaceAction(WhiteboardWorkspace, artifactPresentationAction({
+	id: whiteboardPresentationId, title: localize2('sessions.artifacts.whiteboard.preview', 'Preview'),
+	when: whiteboard, precondition: CanPreviewBoard.isEqualTo(true),
+	keybinding: canvasBoardShortcut(physicalKey('Enter', { primaryKey: true })),
+}), workspace => workspace.preview('board'));
 
 const menu = { id: Menus.ArtifactFloatingToolbar, group: 'navigation', when: whiteboard };
 const editable = ArtifactWorkspaceCanEdit.isEqualTo(true);

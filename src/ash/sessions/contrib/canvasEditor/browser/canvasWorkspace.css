@@ -25,3 +25,27 @@
 .ash-artifacts-workspace[hidden] {
 	display: none;
 }
+
+/* A presentation fills the pane up to the tab strip. */
+.ash-artifacts-workspace-content:has(> .ash-artifact-presentation:not([hidden]))
+	> .ash-asset-picker:not([hidden]),
+.ash-editor-title-control:has(
+	+ .ash-editor-group-content
+		.ash-artifacts-workspace-content
+		> .ash-artifact-presentation:not([hidden])
+),
+.ash-artifact-editor-header:has(
+	+ .ash-artifacts
+		.ash-artifacts-workspace-content
+		> .ash-artifact-presentation:not([hidden])
+) {
+	display: none;
+}
+
+.ash-artifacts-workspace-content > .ash-artifact-presentation {
+	z-index: 1;
+
+	[data-layout-guide] {
+		display: none;
+	}
+}

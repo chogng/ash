@@ -13,7 +13,7 @@ registerCanvasAskActions('whiteboard', { label: shape => whiteboardLabel(shape)?
 registerCanvasWorkspace(CanvasWorkspaceId.Whiteboard, {
 	workspace: {
 		ctor: WhiteboardWorkspace,
-		help: localize('sessions.artifacts.whiteboard.help', 'Choose a shape, then click or drag on the board. Double-click a shape or note, or press Enter, to edit its text. Click a side handle or press Alt and an arrow key to add a connected shape. Drag a handle to another object, or Shift-click two objects and choose Connect selection. Arrows follow objects as they move. Double-click a table cell to edit it. Insert media adds an image or video. Export PNG includes the first frame of each video.'),
+		help: localize('sessions.artifacts.whiteboard.help', 'Choose a shape, then click or drag on the board. Double-click a shape or note, or press Enter, to edit its text. Click a side handle or press Alt and an arrow key to add a connected shape. Drag a handle to another object, or Shift-click two objects and choose Connect selection. Arrows follow objects as they move. Double-click a table cell to edit it. Insert media adds an image or video. Export PNG includes the first frame of each video. Preview shows the whole board. Choose Present frames from the preview menu to step through visible sections with Left and Right. Escape closes the preview.'),
 	},
 	objectLinks: 'images',
 	share: 'board',

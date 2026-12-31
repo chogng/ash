@@ -44,8 +44,6 @@ interface ShapeGesture {
 	preview: readonly CanvasShape[];
 }
 
-const WHEEL_ZOOM_SENSITIVITY = 0.005;
-
 const enum CanvasPointerAction {
 	None = 'none',
 	Handled = 'handled',
@@ -124,7 +122,7 @@ export class CanvasEditorInputController extends Disposable {
 		const wheel = new StandardWheelEvent(event);
 		const zoom = wheel.ctrlKey || wheel.metaKey;
 		if (this.isGesturing || this.drawing || this.editor.handlePageWheel(wheel, zoom)) { wheel.stop(); return; }
-		if (zoom) this.camera.zoomAt(this.editor.toViewportPoint(event), Math.exp(-wheel.deltaY * WHEEL_ZOOM_SENSITIVITY));
+		if (zoom) this.camera.zoomByWheel(this.editor.toViewportPoint(event), wheel.deltaY);
 		else if (wheel.shiftKey && !wheel.deltaX && this.editor.currentPage) this.camera.panBy(-wheel.deltaY, 0);
 		else this.camera.panBy(-wheel.deltaX, -wheel.deltaY);
 		this.editor.applyInputTransform();

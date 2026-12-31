@@ -5,6 +5,7 @@ import { IShareLinkService, type IShareSource, shareCommand } from '../../share/
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import './artifactEditorToolbar.css';
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
+import type { DropdownMenuActions } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -23,11 +24,14 @@ import type { ChatCreationKind } from '../../../../workbench/services/sessions/c
 import { appendArtifactIcon } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import type { ArtifactComments } from './artifactComments.js';
 import { artifactMenuPresentation } from './artifactContextMenu.js';
+import { artifactPresentationDropdown, type ArtifactPresentationMenu } from './artifactPresentationActions.js';
 import { isArtifactName } from '../common/artifactWorkspace.js';
 import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
 import './artifactComments.js';
 
-export type ArtifactEditorToolbarOptions = Pick<IMenuWorkbenchToolBarOptions, 'contextKeyService' | 'actionViewItemProvider' | 'responsiveBehavior'>;
+export interface ArtifactEditorToolbarOptions extends Pick<IMenuWorkbenchToolBarOptions, 'contextKeyService' | 'actionViewItemProvider' | 'responsiveBehavior'> {
+	readonly presentationMenu?: ArtifactPresentationMenu;
+}
 
 interface ArtifactToolbarContext {
 	readonly shareSource?: IShareSource;
@@ -91,6 +95,7 @@ export class ArtifactEditorToolbar extends Disposable {
 		this.titleText = h(document, 'h1', { className: 'ash-artifact-title-text' });
 		heading.append(titleIcon, this.titleText);
 		const responsiveBehavior = toolbarOptions?.responsiveBehavior;
+		const presentationMenu = toolbarOptions?.presentationMenu;
 		const getTitleActions = () => this.getTitleActions?.() ?? [];
 		this._register(addDisposableListener(this.titleText, 'dblclick', () => this.beginRename()));
 		this._register(hoverService.setupDelayedHover(this.titleText, () => ({ content: this.title }), { appearance: { compact: true } }));
@@ -117,9 +122,11 @@ export class ArtifactEditorToolbar extends Disposable {
 			responsiveBehavior: responsiveBehavior && {
 				...responsiveBehavior,
 				overflowsLast: isTitle,
-				getOverflowAction: (action, getAnchor) => isTitle(action)
-					? new SubmenuAction(titleMenu.id, action.label, [], Lxicon.artifacts, async () => getTitleActions())
-					: responsiveBehavior.getOverflowAction?.(action, getAnchor) ?? action,
+				getOverflowAction: (action, getAnchor) => {
+					if (isTitle(action)) return new SubmenuAction(titleMenu.id, action.label, [], Lxicon.artifacts, async () => getTitleActions());
+					if (action.id === presentationMenu?.commandId) return artifactPresentationDropdown(action, presentationMenu);
+					return responsiveBehavior.getOverflowAction?.(action, getAnchor) ?? action;
+				},
 			},
 			actionContext: workspace, iconOnly: true,
 			getActionClassName: action => isTitle(action) ? 'ash-artifact-title-menu'
@@ -130,11 +137,16 @@ export class ArtifactEditorToolbar extends Disposable {
 				if (action instanceof MenuItemAction && action.id === shareCommand.id) {
 					return new MenuEntryActionViewItem(action, { ...options, iconOnly: false, buttonPresentation: 'primary' });
 				}
-				if (action instanceof SubmenuItemAction && action.item.submenu === Menus.ArtifactCommentOptions) {
-					const [primary, ...menu] = action.actions;
-					return new DropdownWithPrimaryActionViewItem(primary, action, menu, {
+				const split = (primary: IAction, dropdown: IAction, menu: DropdownMenuActions) =>
+					new DropdownWithPrimaryActionViewItem(primary, dropdown, menu, {
 						showContextMenu: delegate => contextMenuProvider.showContextMenu({ ...delegate, gap: 4 }),
 					}, { ...options, openMenuOnVerticalArrows: true });
+				if (action.id === presentationMenu?.commandId) {
+					return split(action, artifactPresentationDropdown(action, presentationMenu), () => presentationMenu.getActions());
+				}
+				if (action instanceof SubmenuItemAction && action.item.submenu === Menus.ArtifactCommentOptions) {
+					const [primary, ...menu] = action.actions;
+					return split(primary, action, menu);
 				}
 				if (isTitle(action)) {
 					const trigger = responsiveBehavior?.enabled ? new SubmenuItemAction({ ...action.item, icon: Lxicon.artifacts }, action.actions) : action;
