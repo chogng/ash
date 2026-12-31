@@ -1035,6 +1035,32 @@ fn slides_can_target_the_later_exit_without_replacing_primary_motion() {
 }
 
 #[test]
+fn worksheet_reads_accept_ranges_and_validate_continuations() {
+    let read = |args| AppToolService::operation(&call("read_bound_artifact", args));
+    assert!(read(json!({"sheet":null,"object_id":null})).is_ok());
+    let page = json!({"range":"B2:C10","offset":1,"limit":3,"revision":"a".repeat(64),
+        "columnOffset":0,"textOffset":0});
+    let AppToolOperation::ReadBoundArtifact {
+        sheet: Some(sheet), ..
+    } = read(json!({"sheet":page})).unwrap()
+    else {
+        panic!("expected sheet read")
+    };
+    assert_eq!(serde_json::to_value(sheet).unwrap(), page);
+    assert!(read(json!({"object_id":"layer","sheet":page})).is_err());
+    for invalid in [
+        json!({"range":""}),
+        json!({"offset":-1}),
+        json!({"limit":0}),
+        json!({"limit":1001}),
+        json!({"revision":"invalid"}),
+        json!({"binding":"other"}),
+    ] {
+        assert!(read(json!({"sheet":invalid})).is_err());
+    }
+}
+
+#[test]
 fn motion_scenes_use_the_existing_revision_checked_canvas_operation() {
     let read = |args| AppToolService::operation(&call("read_bound_artifact", args));
     assert!(read(json!({})).is_ok());

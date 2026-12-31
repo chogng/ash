@@ -296,7 +296,7 @@ pub(super) fn edit_parameters<T: JsonSchema>() -> Value {
     }))
 }
 
-pub(super) fn validate<T: Serialize>(revision: &str, edits: &[T]) -> Result<(), CoreError> {
+pub(super) fn validate_revision(revision: &str) -> Result<(), CoreError> {
     if revision.len() != 64
         || !revision
             .bytes()
@@ -304,6 +304,11 @@ pub(super) fn validate<T: Serialize>(revision: &str, edits: &[T]) -> Result<(), 
     {
         return Err(CoreError::InvalidInput("invalid artifact revision".into()));
     }
+    Ok(())
+}
+
+pub(super) fn validate<T: Serialize>(revision: &str, edits: &[T]) -> Result<(), CoreError> {
+    validate_revision(revision)?;
     if !(1..=MAX_EDITS).contains(&edits.len()) {
         return Err(CoreError::InvalidInput(
             "expected 1 to 128 artifact edits".into(),

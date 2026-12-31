@@ -64,7 +64,7 @@ export function versionRows(rows: readonly (readonly string[])[]): string[] {
 
 export async function resolveDraftForEdit<K extends DraftKind>(
 	store: IArtifactDraftService, kind: K, context: ArtifactEditContext,
-	read: (book: ArtifactDraftModels[K]) => { content: unknown; version: string; },
+	read: (book: ArtifactDraftModels[K]) => { content?: unknown; version: string; },
 ) {
 	const catalog = store.forKind(kind);
 	const draft = await catalog.resolve(context.resource);
@@ -73,12 +73,11 @@ export async function resolveDraftForEdit<K extends DraftKind>(
 	const check = draftRevisionCheck(catalog, book, revisionConflict, context.signal);
 	const capture = () => {
 		const { content, version } = read(book);
-		const snapshot = { content: JSON.stringify(content), version };
-		// Agent tools see only the active worksheet. History must keep the
-		// full workbook, but plain tables already have the same encoding.
+		const snapshot = content === undefined ? { version } : { content: JSON.stringify(content), version };
+		// Materialize the complete workbook only when recording an edit.
 		const archive = () => {
 			const full = book.content;
-			return full === content ? snapshot.content : JSON.stringify(full);
+			return full === content && snapshot.content !== undefined ? snapshot.content : JSON.stringify(full);
 		};
 		return { snapshot, archive };
 	};

@@ -7637,6 +7637,56 @@ test('Data refresh asks before reading the linked file and preserves history, bi
 	assert.deepEqual(await read(), restored);
 });
 
+test('Bound sheet pages and small edits share one live revision above the artifact size limit', async () => {
+	using fixture = new AutoSaveFixture();
+	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');
+	const { saveArtifactSessionBinding } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
+	const { ArtifactHost } = await import('../../contrib/artifact/browser/artifactHost.js');
+	using drafts = fixture.child.createInstance(ArtifactDraftService);
+	fixture.child.registerInstance(IArtifactDraftService, drafts);
+	const rows = Array.from({ length: 200 }, (_, index) => ['x'.repeat(3000), String(index), '=B1+1']);
+	const draft = await drafts.create('sheet', rows);
+	const resource = drafts.resource(draft);
+	const address = { sessionId: 'session', threadId: 'thread' };
+	await saveArtifactSessionBinding(fixture.storage, { ...address, resource, kind: 'sheet', bindingId: 'large' });
+	const caller = { ...address, turnId: 'read', artifact: { type: 'bound', kind: 'sheet', origin: 'chat', bindingId: 'large' } as const };
+	const tools = fixture.child.createInstance(ArtifactHost);
+	const signal = new AbortController().signal;
+	const read = async (sheet?: import('../../../platform/agentHost/common/appServerApi.js').ArtifactSheetRead) => {
+		const result = await tools.execute(caller, { type: 'readBoundArtifact', sheet }, signal);
+		assert.ok('format' in result && result.content && result.sheet);
+		return { revision: result.revision, page: result.sheet, rows: JSON.parse(result.content) };
+	};
+	const first = await read();
+	assert.ok(first.page.next);
+	assert.deepEqual(first.rows, rows.slice(0, first.page.next.offset));
+	const selected = await read({ range: 'B2:C4', limit: 2 });
+	assert.equal(selected.revision, first.revision);
+	assert.deepEqual(selected.rows, [['1', '=B1+1'], ['2', '=B1+1']]);
+	assert.ok(selected.page.next);
+	assert.deepEqual((await read(selected.page.next)).rows, [['3', '=B1+1']]);
+	assert.deepEqual(await fixture.history(resource).list(), []);
+	draft.setCell(199, 1, 'outside');
+	await assert.rejects(read(selected.page.next), /changed/u);
+	const dirty = await read({ range: 'B200' });
+	assert.deepEqual(dirty.rows, [['outside']]);
+	const result = await tools.execute(caller, {
+		type: 'editBoundSheet', revision: dirty.revision,
+		edits: [{ type: 'cells', row: 200, column: 2, rows: [['saved']] }]
+	}, signal);
+	assert.ok('saved' in result && result.saved);
+	assert.equal((await read()).revision, result.revision);
+	assert.equal(draft.rows[199][1], 'saved');
+	const [after, before] = await fixture.history(resource).list();
+	assert.equal(JSON.parse(await before.read())[199][1], 'outside');
+	assert.deepEqual(JSON.parse(await after.read()), draft.rows);
+	await assert.rejects(read(first.page.next), /changed/u);
+	const pending = (await read()).page.next;
+	draft.addSheet([['different']]);
+	await assert.rejects(read(pending), /changed/u);
+	await assert.rejects(tools.execute(caller, { type: 'readBoundArtifact', objectId: 'invalid' }, signal), /does not match/u);
+});
+
 test('Bound artifact tools update the same table and reject stale and unrelated calls', async () => {
 	using fixture = new AutoSaveFixture();
 	const { IArtifactDraftService } = await import('../../contrib/artifact/common/artifactDraftService.js');
@@ -7931,6 +7981,7 @@ test('Bound Motion tools read a large film by scene and still detect edits outsi
 	const tools = fixture.child.createInstance(ArtifactHost);
 	const signal = new AbortController().signal;
 	const read = async (objectId?: string) => await tools.execute(caller, { type: 'readBoundArtifact', objectId }, signal) as { content: string; format: string; revision: string; };
+	await assert.rejects(tools.execute(caller, { type: 'readBoundArtifact', sheet: { range: 'A1' } }, signal), /does not match/u);
 	const outline = await read();
 	assert.equal(outline.format, 'ash-motion-json');
 	assert.ok(outline.content.length < 8192);

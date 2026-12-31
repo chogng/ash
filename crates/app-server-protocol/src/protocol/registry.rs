@@ -7636,6 +7636,8 @@ typescript_bindings! {
     ash_protocol::ArtifactOrigin,
     ash_protocol::RequestedToolScope,
     crate::protocol::app_tools::ArtifactSheetEdit,
+    crate::protocol::app_tools::ArtifactSheetPage,
+    crate::protocol::app_tools::ArtifactSheetRead,
     crate::protocol::app_tools::ArtifactSlideEasing,
     crate::protocol::app_tools::ArtifactSlideExitAction,
     crate::protocol::app_tools::ArtifactSlideExitEffect,

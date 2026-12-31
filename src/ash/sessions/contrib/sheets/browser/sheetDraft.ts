@@ -1,4 +1,7 @@
 import { loadSheetRuntime } from './sheetRuntime.js';
+import { WeakCachedFunction } from '../../../../base/common/cache.js';
+import { generateUuid } from '../../../../base/common/uuid.js';
+import { readSheetPage } from '../common/sheetPage.js';
 import { h } from '../../../../base/browser/dom.js';
 import { draftShareSource, registerStoredDraft } from '../../artifact/browser/artifactDraftCatalog.js';
 import { sharePage } from '../../share/browser/sharePage.js';
@@ -25,6 +28,10 @@ function isWorkbookContent(value: unknown): value is WorkbookContent {
 	return isSheetRows(value) || isWorkbook(value);
 }
 
+// A reloaded model can reuse a version number. Bind continuations and
+// edits to this live workbook, including changes that have not been saved.
+const workbookIdentity = new WeakCachedFunction<WorkbookModel, string>(() => generateUuid());
+
 export const sheetDraft = registerStoredDraft('sheet', {
 	exportFormat: csvExport,
 	restoreCommand: 'sessions.restore.artifactsSheets',
@@ -48,10 +55,14 @@ export const sheetDraft = registerStoredDraft('sheet', {
 	},
 	async withContent(accessor, context, run) {
 		const { book, check, save, snapshot } = await resolveDraftForEdit(accessor.get(IArtifactDraftService), 'sheet', context,
-			book => ({ content: book.rows, version: JSON.stringify([book.activeSheet, book.sheet.name, book.version.get()]) }));
+			book => ({ version: JSON.stringify([workbookIdentity.get(book), book.activeSheet, book.version.get()]) }));
 		return run({
 			...snapshot, format: 'sheet-rows-json',
 			readOnly: book.sheet.protected,
+			sheetPage: (request, revision) => {
+				check();
+				return readSheetPage(book.sheet, request, revision);
+			},
 			commit: async edit => {
 				check();
 				if (edit.type !== 'editBoundSheet') throw mismatchedEdit();

@@ -59,6 +59,56 @@ pub enum ArtifactInitialContent {
     Blank {},
 }
 
+/// Read raw cells from the active worksheet. Use the returned next object to continue.
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArtifactSheetRead {
+    /// Inclusive A1 cell or rectangle, for example B2:D20. Null selects the whole worksheet.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub range: Option<String>,
+    /// Rows to skip within the selected range, starting at zero.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub offset: Option<u32>,
+    /// Maximum rows per page (1 to 1000). Null uses 100.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub limit: Option<u32>,
+    /// Null on the first read. Reuse the returned revision for a consistent snapshot.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub revision: Option<String>,
+    /// Null initially. Copy from next when a wide row spans pages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub column_offset: Option<u32>,
+    /// Null initially. Copy from next when one cell spans pages.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text_offset: Option<u32>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtifactSheetPage {
+    pub name: String,
+    pub row_count: u32,
+    pub column_count: u32,
+    /// Actual A1 coordinates of the returned rectangle.
+    pub range: String,
+    /// A single cell fragment, measured in UTF-16 code units.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text_offset: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub text_length: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub next: Option<ArtifactSheetRead>,
+}
+
 /// Window-owned artifact state. Data reads also carry the dashboard page at the top level.
 /// The app tool adds model instructions after receiving this result.
 #[derive(Clone, Debug, Deserialize, JsonSchema, PartialEq, Serialize, TS)]
@@ -89,6 +139,9 @@ pub enum ArtifactHostResult {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         content: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        sheet: Option<ArtifactSheetPage>,
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         read_only: Option<bool>,
@@ -195,6 +248,9 @@ pub enum AppHostOperation {
         #[serde(skip_serializing_if = "Option::is_none")]
         #[ts(optional)]
         object_id: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        #[ts(optional)]
+        sheet: Option<ArtifactSheetRead>,
     },
     SearchArtifactAssets {
         query: String,

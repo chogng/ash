@@ -8,6 +8,7 @@ use ash_app_server_protocol::protocol::app_tools::ArtifactDocumentEdit;
 use ash_app_server_protocol::protocol::app_tools::ArtifactInitialContent;
 use ash_app_server_protocol::protocol::app_tools::ArtifactKind;
 use ash_app_server_protocol::protocol::app_tools::ArtifactSheetEdit;
+use ash_app_server_protocol::protocol::app_tools::ArtifactSheetRead;
 use ash_app_server_protocol::protocol::app_tools::AshExtensionTarget;
 use ash_app_server_protocol::protocol::app_tools::AshExtensionTemplate;
 use ash_protocol::ToolCategory;
@@ -298,6 +299,8 @@ fn tool_parameters(tool: AppTool) -> Value {
             "content": inline_schema::<ArtifactInitialContent>()
         }),
         AppTool::ReadBoundArtifact => json!({
+            "sheet": {"anyOf":[inline_schema::<ArtifactSheetRead>(),{"type":"null"}],
+                "description":"For Sheets only. Use null for the first page or specify an A1 range and row offset/limit. Pass sheet.next unchanged here for the next page."},
             "object_id": {"type":["string","null"], "minLength":1, "maxLength":128,
                 "description":"Use null for the document or film outline. For a Motion film, pass a scene or layer ID from a previous read to inspect that object and its direct children."}
         }),

@@ -69,13 +69,21 @@ test('Sheet and Slides preserve creation intent and Data uses its own dashboard 
 				revision: sheetRevision, edits: results.length === 1 ? [
 					{ type: 'cells', row: 2, column: 1, rows: [['Rejected']] },
 					{ type: 'cells', row: 513, column: 512, rows: [['Too large']] },
-				] : [{ type: 'cells', row: 2, column: 2, rows: [['625']] }]
+				] : [
+					{ type: 'cells', row: 2, column: 2, rows: [['625']] },
+					// Over 512 KiB of rows JSON, even with the intervening cells blank.
+					{ type: 'cells', row: 500, column: 400, rows: [['edge']] },
+				]
 			},
 		} : undefined;
+		const sheetPage = sheet && results.length === 3
+			? { range: 'B1:B2', limit: 1, offset: 0, columnOffset: null, textOffset: null, revision: null }
+			: sheet && results.length === 4 && sheetResult(3)?.sheet?.next;
 		const call = create ? { name: 'create_artifact', args: seed }
-			: sheetEdit ?? (data && results.length === 1 ? { name: 'read_bound_data', args: { offset: 0 } }
-				: revision ? { name: 'edit_bound_data', args: { revision, edits: [{ type: 'setFilters', filters: [{ type: 'in', column: 1, values: ['Events'] }] }] } }
-					: undefined);
+			: sheetPage ? { name: 'read_bound_artifact', args: { object_id: null, sheet: sheetPage } }
+				: sheetEdit ?? (data && results.length === 1 ? { name: 'read_bound_data', args: { offset: 0 } }
+					: revision ? { name: 'edit_bound_data', args: { revision, edits: [{ type: 'setFilters', filters: [{ type: 'in', column: 1, values: ['Events'] }] }] } }
+						: undefined);
 		const delta = call ? { tool_calls: [{ index: 0, id: call.name + results.length, type: 'function', function: { name: call.name, arguments: JSON.stringify(call.args) } }] } : { content: 'Fixture response' };
 		response.writeHead(200, { 'content-type': 'text/event-stream' });
 		const chunk = (delta: object, finish: string | null) => JSON.stringify({
@@ -83,6 +91,11 @@ test('Sheet and Slides preserve creation intent and Data uses its own dashboard 
 		});
 		response.end(`data: ${chunk(delta, null)}\n\ndata: ${chunk({}, call ? 'tool_calls' : 'stop')}\n\ndata: [DONE]\n\n`);
 	});
+	function sheetResult(index: number) {
+		const value = sheetResults[index] ?? '';
+		try { return JSON.parse(value.slice(value.indexOf('{'), value.lastIndexOf('}') + 1)); }
+		catch { return undefined; }
+	}
 	await new Promise<void>(resolve => modelServer.listen(0, '127.0.0.1', resolve));
 	let connection: Awaited<ReturnType<typeof connectProfile>> | undefined;
 	let page = workbench.page;
@@ -142,6 +155,13 @@ test('Sheet and Slides preserve creation intent and Data uses its own dashboard 
 		await expect(page.locator('.ash-sheets-editor:visible')).toBeVisible();
 		await expect.poll(() => sheetResults[1]).toContain('262144');
 		await expect.poll(() => sheetResults[2]).toMatch(/"saved"\s*:\s*true/u);
+		await expect.poll(() => sheetResult(3)).toMatchObject({
+			content: '[["Cost"]]', sheet: { range: 'B1', rowCount: 500, columnCount: 400, next: { offset: 1 } },
+		});
+		await expect.poll(() => sheetResult(4)).toMatchObject({
+			content: '[["625"]]', revision: sheetResult(3).revision, sheet: { range: 'B2' },
+		});
+		expect(sheetResult(4).sheet.next).toBeUndefined();
 		const grid = page.locator('.ash-sheets-editor:visible');
 		await expect(grid.getByRole('textbox', { name: 'Cell A2', exact: true })).toHaveValue('Marketing');
 		await expect(grid.getByRole('textbox', { name: 'Cell B2', exact: true })).toHaveValue('625');

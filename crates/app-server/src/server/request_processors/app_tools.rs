@@ -516,8 +516,8 @@ impl<'ctx, C: AppToolsRequestProcessorContext + ?Sized> AppToolsRequestProcessor
                     content,
                 }
             }
-            AppToolOperation::ReadBoundArtifact { object_id } => {
-                AppHostOperation::ReadBoundArtifact { object_id }
+            AppToolOperation::ReadBoundArtifact { object_id, sheet } => {
+                AppHostOperation::ReadBoundArtifact { object_id, sheet }
             }
             AppToolOperation::SearchArtifactAssets { query, offset } => {
                 AppHostOperation::SearchArtifactAssets { query, offset }

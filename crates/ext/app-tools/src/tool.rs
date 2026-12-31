@@ -13,6 +13,7 @@ use ash_app_server_protocol::protocol::app_tools::ArtifactDocumentEdit;
 use ash_app_server_protocol::protocol::app_tools::ArtifactInitialContent;
 use ash_app_server_protocol::protocol::app_tools::ArtifactKind;
 use ash_app_server_protocol::protocol::app_tools::ArtifactSheetEdit;
+use ash_app_server_protocol::protocol::app_tools::ArtifactSheetRead;
 use ash_app_server_protocol::protocol::app_tools::AshExtensionTarget;
 use ash_app_server_protocol::protocol::app_tools::AshExtensionTemplate;
 use ash_async_utils::CancellationToken;
@@ -127,6 +128,7 @@ pub enum AppToolOperation {
     },
     ReadBoundArtifact {
         object_id: Option<String>,
+        sheet: Option<ArtifactSheetRead>,
     },
     SearchArtifactAssets {
         query: String,
@@ -452,9 +454,27 @@ impl AppToolService {
                 bounded(title, 200)?;
                 artifacts::validate_creation(*kind, content)?;
             }
-            AppToolOperation::ReadBoundArtifact { object_id } => {
+            AppToolOperation::ReadBoundArtifact { object_id, sheet } => {
                 if let Some(id) = object_id {
                     bounded(id, 128)?;
+                }
+                if let Some(page) = sheet {
+                    if object_id.is_some() {
+                        return Err(CoreError::InvalidInput(
+                            "Use either object_id or sheet".into(),
+                        ));
+                    }
+                    if let Some(range) = &page.range {
+                        bounded(range, 32)?;
+                    }
+                    if let Some(revision) = &page.revision {
+                        artifacts::validate_revision(revision)?;
+                    }
+                    if !matches!(page.limit, None | Some(1..=1000)) {
+                        return Err(CoreError::InvalidInput(
+                            "Expected a sheet limit from 1 to 1000".into(),
+                        ));
+                    }
                 }
             }
             AppToolOperation::ReadBoundData { .. } | AppToolOperation::ListDesignSystems { .. } => {

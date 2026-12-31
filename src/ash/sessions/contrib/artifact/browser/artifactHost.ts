@@ -5,7 +5,7 @@ import { searchArtifactAssets } from '../../assets/browser/artifactAssetSearch.j
 import type { ArtifactCaller, ArtifactHostOperation, ArtifactHostResult, DesignSystemOperation } from '../../../../platform/agentHost/common/appServerApi.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { createChatArtifact } from './newArtifactAction.js';
-import { artifactDraftProvider, artifactUnavailable, mismatchedEdit, revisionConflict, type ArtifactContent } from '../common/artifactDraftService.js';
+import { artifactDraftProvider, artifactUnavailable, mismatchedEdit, revisionConflict, type ArtifactContent, type ArtifactSnapshot } from '../common/artifactDraftService.js';
 import { LRUCache } from '../../../../base/common/map.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -91,8 +91,9 @@ async function applyArtifactOperation(binding: ArtifactSessionBinding, operation
 	const title = binding.creation?.title;
 	const objectId = operation.type === 'readBoundArtifact' ? operation.objectId : undefined;
 	if (objectId !== undefined && !target.inspect) throw mismatchedEdit();
+	if (operation.type === 'readBoundArtifact' && operation.sheet && !target.sheetPage) throw mismatchedEdit();
 	const view = target.inspect?.(objectId) ?? target.content;
-	if (!target.page && new TextEncoder().encode(view).length > maxContentBytes) {
+	if (view !== undefined && !target.page && new TextEncoder().encode(view).length > maxContentBytes) {
 		if (operation.type === 'createArtifact') return creationResult(binding, true, { tooLarge: true });
 		throw contentTooLarge();
 	}
@@ -101,19 +102,28 @@ async function applyArtifactOperation(binding: ArtifactSessionBinding, operation
 	if (operation.type === 'createArtifact') return creationResult(binding, operation.content.type !== 'blank', { revision, readOnly: target.readOnly });
 	if (operation.type === 'readBoundData') {
 		if (!target.page) throw mismatchedEdit();
-		const page = target.page(operation.offset);
-		if (new TextEncoder().encode(JSON.stringify(page)).length > maxContentBytes) throw contentTooLarge();
+		const page = checkedPage(target.page(operation.offset));
 		return { kind, title, revision, format: target.format, ...page };
 	}
-	if (operation.type === 'readBoundArtifact') return {
-		kind, title, revision, format: target.format, readOnly: target.readOnly, content: view,
-	};
+	if (operation.type === 'readBoundArtifact') {
+		const result = { kind, title, revision, format: target.format, readOnly: target.readOnly };
+		if (target.sheetPage) {
+			if (operation.sheet?.revision !== undefined && operation.sheet.revision !== revision) throw revisionConflict();
+			return { ...result, ...checkedPage(target.sheetPage(operation.sheet ?? {}, revision)) };
+		}
+		return { ...result, content: view };
+	}
 	if (revision !== operation.revision) throw revisionConflict();
 	const saved = await target.commit(operation);
 	return { saved: true, kind, title, revision: await artifactRevision(resource, saved) };
 }
 
-function artifactRevision(resource: string, target: { content: string; version?: string; }): Promise<string> {
+function checkedPage<T extends object>(page: T): T {
+	if (new TextEncoder().encode(JSON.stringify(page)).length > maxContentBytes) throw contentTooLarge();
+	return page;
+}
+
+function artifactRevision(resource: string, target: ArtifactSnapshot): Promise<string> {
 	return artifactDigest(JSON.stringify([resource, target.version, target.content]));
 }
 

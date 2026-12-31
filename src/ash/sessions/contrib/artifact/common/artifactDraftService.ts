@@ -1,4 +1,4 @@
-import type { ArtifactCaller, ArtifactHostOperation, ArtifactHostResult, CreateArtifactOperation } from '../../../../platform/agentHost/common/appServerApi.js';
+import type { ArtifactCaller, ArtifactHostOperation, ArtifactHostResult, ArtifactSheetPage, ArtifactSheetRead, CreateArtifactOperation } from '../../../../platform/agentHost/common/appServerApi.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import type { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { localize } from '../../../../nls.js';
@@ -6,16 +6,19 @@ import { createServiceIdentifier, type ServicesAccessor } from '../../../../plat
 import type { URI } from '../../../../base/common/uri.js';
 import type { IObservable } from '../../../../base/common/observable.js';
 
-export interface ArtifactContent {
-	readonly content: string;
+/** A paged model can identify its complete revision without serializing every cell. */
+export type ArtifactSnapshot = { readonly content: string; readonly version?: string; }
+	| { readonly content?: never; readonly version: string; };
+
+export type ArtifactContent = ArtifactSnapshot & {
 	readonly format: string;
 	readonly readOnly?: boolean;
-	readonly version?: string;
-	/** Tool reads can expose a compact view. Revisions and history always use the complete content. */
+	/** Tool reads can expose a compact view. History always uses the complete content. */
 	inspect?(objectId?: string): string;
 	page?(offset: number): Record<string, unknown>;
-	commit(operation: Exclude<ArtifactHostOperation, { type: 'readBoundArtifact' | 'readBoundData' | 'createArtifact'; }>): Promise<{ content: string; version?: string; }>;
-}
+	sheetPage?(request: ArtifactSheetRead, revision: string): { content: string; sheet: ArtifactSheetPage; };
+	commit(operation: Exclude<ArtifactHostOperation, { type: 'readBoundArtifact' | 'readBoundData' | 'createArtifact'; }>): Promise<ArtifactSnapshot>;
+};
 
 export function mismatchedEdit(): Error {
 	return new Error(localize('sessions.artifacts.mismatchedToolEdit', 'This edit does not match the bound artifact type.'));

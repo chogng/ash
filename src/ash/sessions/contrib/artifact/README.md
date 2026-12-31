@@ -24,6 +24,30 @@ The Library hides the editor tab strip and supports filtering by artifact type. 
 
 Chat 中的七类作品共用工作区的文件读取、PDF 读取、文件查找、文本搜索和命令执行工具，沿用现有目录授权、沙箱和审批。Code 绑定作品时只提供对应的读取和编辑工具。Chat 在显示时合并同一轮的连续工具调用，保留原始记录供审批和历史回放使用。等待用户操作的调用单独显示。
 
+### Reading the active worksheet
+
+`read_bound_artifact` reads the raw cells of the active worksheet in the bound workbook. Set `object_id` to null. Omitting `sheet` or passing null reads the first page. For example, this request starts at B2 and reads up to 20 rows of columns B through D.
+
+```json
+{
+  "object_id": null,
+  "sheet": {
+    "range": "B2:D200",
+    "offset": 0,
+    "limit": 20,
+    "revision": null,
+    "columnOffset": null,
+    "textOffset": null
+  }
+}
+```
+
+The A1 range is inclusive and clipped to the worksheet. A null range selects all cells. The zero-based row offset is relative to that selection. The default row limit is 100, with allowed values from 1 to 1000. The response keeps the `sheet-rows-json` format, including blanks and formula source. Its `sheet` object reports the name, full row and column counts, and actual A1 range of the returned cells.
+
+Pass the entire `sheet.next` object back as `sheet` until it is absent. Each page holds at most 32 KiB of UTF-8 rows JSON. A wide row can span multiple rectangles. When a single cell spans pages, append its fragments in order. The returned `textOffset` and `textLength` count UTF-16 code units. Page boundaries preserve surrogate pairs.
+
+The revision covers the live workbook, including unsaved changes outside the selection. If it changes or the workbook reopens, discard the partial read and start again. The same revision works with `edit_bound_sheet` using absolute, one-based positions. Only edits archive the full workbook. The existing byte caps still apply to individual tool messages and write batches.
+
 ## 会话产物
 
 Agent Window 的 Chat 和 Code 在输入框上方使用共享的 [`SessionArtifacts`](../../../workbench/contrib/sessions/browser/chat/sessionArtifacts.ts)。列表按当前 Session 和 Thread 读取提供方登记的产物。同一资源在列表中只出现一次，每条发布过它的回复保留文件入口。Code 的工作区改动由变更视图管理，只有明确发布的文件才进入产物列表。Agent Window Chat 的活动栏可以打开资源库。作品目录可以收录同一个生成文件，卡片链接到来源对话。

@@ -5,7 +5,7 @@ import type { Event } from '../../../base/common/event.js';
 import type { DisposableHandle } from '../../ipc/common/ipc.js';
 import type { OperatingSystem } from '../../../base/common/platform.js';
 
-export type { ArtifactCanvasEdit, ArtifactDataEdit, ArtifactDataFilter, ArtifactDataQuery, ArtifactDataWidget, ArtifactDocumentEdit, ArtifactHostResult, ArtifactInitialContent, ArtifactSheetEdit } from '../../../../../.build/protocol/typescript/index.js';
+export type { ArtifactCanvasEdit, ArtifactDataEdit, ArtifactDataFilter, ArtifactDataQuery, ArtifactDataWidget, ArtifactDocumentEdit, ArtifactHostResult, ArtifactInitialContent, ArtifactSheetEdit, ArtifactSheetPage, ArtifactSheetRead } from '../../../../../.build/protocol/typescript/index.js';
 
 export type DesignSystemOperation = Extract<AppHostOperation, { type: 'listDesignSystems' | 'draftDesignSystem'; }>;
 export type ArtifactHostOperation = Extract<AppHostOperation, { type: 'createArtifact' | 'readBoundArtifact' | 'readBoundData' | 'editBoundData' | 'editBoundDocument' | 'editBoundSheet' | 'editBoundCanvas'; }>;

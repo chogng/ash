@@ -18,6 +18,27 @@ fn application_host_roundtrip_preserves_explicit_identity_and_operation() {
 }
 
 #[test]
+fn worksheet_reads_preserve_page_coordinates_and_legacy_calls() {
+    for wire in [
+        json!({"type":"readBoundArtifact"}),
+        json!({"type":"readBoundArtifact","objectId":"scene"}),
+        json!({"type":"readBoundArtifact","sheet":{"range":"B2:D20","offset":3,"limit":5,
+            "columnOffset":1,"textOffset":2,"revision":"a".repeat(64)}}),
+    ] {
+        let operation: AppHostOperation = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(operation).unwrap(), wire);
+    }
+    for sheet in [json!({"offset":-1}), json!({"binding":"another"})] {
+        assert!(
+            serde_json::from_value::<AppHostOperation>(
+                json!({"type":"readBoundArtifact","sheet":sheet})
+            )
+            .is_err()
+        );
+    }
+}
+
+#[test]
 fn task_host_operations_preserve_run_and_recipe_identities() {
     for wire in [
         json!({"type":"tasksList","directory":"/repo"}),

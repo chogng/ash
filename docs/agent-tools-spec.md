@@ -3565,6 +3565,14 @@ query: Filter by item title, collection or text. Use an empty string to browse.
 ```text
 {
   object_id: string | null  (maxLength=128, minLength=1)
+  sheet: {
+    columnOffset: integer | null  (format="uint32", minimum=0)
+    limit: integer | null  (format="uint32", minimum=0)
+    offset: integer | null  (format="uint32", minimum=0)
+    range: string | null
+    revision: string | null
+    textOffset: integer | null  (format="uint32", minimum=0)
+  } | null
 }
 ```
 
@@ -3572,9 +3580,17 @@ query: Filter by item title, collection or text. Use an empty string to browse.
 <summary>模型说明（strict=true）</summary>
 
 ```text
-Read the revision, content and editing instructions of the editable artifact open in this Session. Read an existing artifact when its contents or current revision are needed. Never read before creation. Use null for object_id to read the document. In Motion, inspect a scene or layer by its object_id from a previous read.
+Read the revision, content and editing instructions of the editable artifact open in this Session. Read an existing artifact when its contents or current revision are needed. Never read before creation. Use null for object_id to read the document. In Motion, inspect a scene or layer by its object_id from a previous read. For Sheets, content is raw rows at sheet.range. Pass sheet.next as sheet until absent. Append fragments of the same cell in order when sheet.textOffset is present. Restart if the revision changes. Set sheet to null for other artifacts.
 
 object_id: Use null for the document or film outline. For a Motion film, pass a scene or layer ID from a previous read to inspect that object and its direct children.
+sheet: For Sheets only. Use null for the first page or specify an A1 range and row offset/limit. Pass sheet.next unchanged here for the next page.
+sheet: Read raw cells from the active worksheet. Use the returned next object to continue.
+sheet.columnOffset: Null initially. Copy from next when a wide row spans pages.
+sheet.limit: Maximum rows per page (1 to 1000). Null uses 100.
+sheet.offset: Rows to skip within the selected range, starting at zero.
+sheet.range: Inclusive A1 cell or rectangle, for example B2:D20. Null selects the whole worksheet.
+sheet.revision: Null on the first read. Reuse the returned revision for a consistent snapshot.
+sheet.textOffset: Null initially. Copy from next when one cell spans pages.
 ```
 
 </details>

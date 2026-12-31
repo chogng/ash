@@ -37,6 +37,8 @@ tools:
       Read the revision, content and editing instructions of the editable artifact open in this Session.
       Read an existing artifact when its contents or current revision are needed. Never read before creation.
       Use null for object_id to read the document. In Motion, inspect a scene or layer by its object_id from a previous read.
+      For Sheets, content is raw rows at sheet.range. Pass sheet.next as sheet until absent. Append fragments of the same cell in order when sheet.textOffset is present. Restart if the revision changes.
+      Set sheet to null for other artifacts.
   edit_bound_document:
     input_schema: document_edit
     description: >-
