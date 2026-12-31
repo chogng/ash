@@ -1,4 +1,4 @@
-export const patternFamilies = ['match', 'extract', 'replace', 'url', 'linear', 'mixed'];
+export const patternFamilies = ['match', 'extract', 'replace', 'url', 'fixed', 'mask', 'currency', 'monthName', 'linear', 'mixed'];
 export const migrationFamilies = ['ceiling', 'quotient', 'atan', 'convert', 'sumproduct', 'workingDays', 'textJoin', 'payment'];
 export const scalarFamilies = ['mixed', 'payment', 'variablePayment', 'normal', 'normalCdf', 'student', 'exponential', 'effective', 'cumulative', 'depreciation'];
 
@@ -9,6 +9,10 @@ export function formula(family, i, factor) {
 	if (family === 'extract') return '=VALUE(REGEXEXTRACT("item-"&' + ref + ',"item-([0-9]+)"))*' + factor;
 	if (family === 'replace') return '=VALUE(REGEXREPLACE("item-"&' + ref + ',"^item-",""))*' + factor;
 	if (family === 'url') return '=IF(ISURL("https://example.test/"&' + ref + '),' + ref + '*' + factor + ',0)';
+	if (family === 'fixed') return '=VALUE(TEXT(' + ref + ',"0.00"))*' + factor;
+	if (family === 'mask') return '=VALUE(TEXT(' + ref + ',"0.00;[Red](0.00)"))*' + factor;
+	if (family === 'currency') return '=VALUE("$"&' + ref + ')*' + factor;
+	if (family === 'monthName') return '=IF(DATEVALUE("March 15, 2026")=46096,' + ref + '*' + factor + ',0)';
 	if (family === 'ceiling') return '=CEILING(' + ref + '*' + factor + '-0.1,1)';
 	if (family === 'quotient') return '=QUOTIENT(' + ref + '*' + factor + ',1)';
 	if (family === 'atan') return '=ATAN(' + ref + '/10000000)*' + factor;

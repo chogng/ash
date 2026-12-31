@@ -1,5 +1,5 @@
 import initialize, { compiledModule, Worksheet } from '../../../../../../.build/sheet-calc/web/ash_sheet_calc.js';
-import { catalog, calculationSignatures } from './sheetFunctionRuntime.js';
+import { calculationSignatures } from './sheetFunctionRuntime.js';
 import type { SheetMetadata } from './sheetPacket.js';
 
 const signatures = calculationSignatures();
@@ -22,17 +22,17 @@ function configureWorksheet(core: Worksheet, { names, merges }: SheetMetadata): 
 }
 
 export function workerWorksheet(Core: typeof Worksheet, metadata: SheetMetadata): Worksheet {
-	return configureWorksheet(new Core(catalog, signatures), metadata);
+	return configureWorksheet(new Core(signatures), metadata);
 }
 
 export function localWorksheet(metadata: SheetMetadata, input?: (row: number, column: number, n: number) => number): Worksheet {
-	return configureWorksheet(Worksheet.onDemand(catalog, signatures, input), metadata);
+	return configureWorksheet(Worksheet.onDemand(signatures, input), metadata);
 }
 
 /** Validate imported expressions without executing any worksheet functions. */
 export function supportsFormula(expression: string, names?: SheetMetadata['names']): boolean {
 	if (!names?.length) {
-		validator ??= new Worksheet(catalog, signatures);
+		validator ??= new Worksheet(signatures);
 		return validator.supports(expression);
 	}
 	using core = localWorksheet({ names, merges: undefined });

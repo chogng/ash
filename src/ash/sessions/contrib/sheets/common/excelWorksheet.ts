@@ -1,6 +1,5 @@
-import { tokenize } from 'numfmt';
 import { maxImportSize, maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
-import type { CellNumberFormat } from './sheetFormats.js';
+import { calendarDate, type CellNumberFormat } from './sheetFormats.js';
 import { isNumeric, type CellAddress, validMerges, type SheetRange, cellName } from './sheetCells.js';
 import { supportsFormula } from './sheetFormula.js';
 import { createWorksheet, type Worksheet } from './worksheet.js';
@@ -24,11 +23,6 @@ export interface ImportedWorksheet {
 
 export type ExcelResult = ImportedWorksheet
 	| { error: 'invalid' | 'size'; } | { error: 'missing'; address: string; };
-
-function calendarDate(format: CellNumberFormat): boolean {
-	return format.kind === 'date' || format.kind === 'dateTime'
-		|| format.kind === 'custom' && tokenize(format.pattern).some(token => token.type === 'DATETIME' && /^[yd]/iu.test(token.raw));
-}
 
 /** Excel readers share grid limits, formula grammar and fallback to saved results. */
 export function excelWorksheet(name: string, date1904: boolean, source: Iterable<ExcelCell>, merges: SheetRange[], omitted = new Set<ExcelFormat>()): ExcelResult {

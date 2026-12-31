@@ -18,10 +18,12 @@ pub use value::Value;
 const LIMIT: usize = 262_144;
 pub type Result<T> = std::result::Result<T, Rc<str>>;
 
-/// The embedding application owns function signatures and localized cell formatting.
+/// The embedding application supplies signatures and can register extra functions.
 pub trait Functions {
     fn validate(&self, name: &str, count: usize) -> Result<()>;
-    fn call(&self, name: &str, args: &[Value]) -> Result<Value>;
+    fn call(&self, _name: &str, _args: &[Value]) -> Result<Value> {
+        Err("#VALUE!".into())
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

@@ -1,4 +1,3 @@
-use crate::Functions;
 use crate::Result;
 use crate::Value;
 #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
@@ -23,32 +22,13 @@ pub(super) fn serial(year: i32, month: usize, day: i32) -> i32 {
     days - days_before(1900)
 }
 
-// Dates normally arrive as worksheet serials. Also accept year-first dates
-// and US month/day/year text in cash-flow ranges and security functions.
 pub(super) fn financial_date(value: &Value) -> crate::Result<f64> {
-    let Value::Text(text) = value else {
-        return value.number();
-    };
-    if let Ok(n) = value.number() {
-        return Ok(n);
+    match value {
+        Value::Text(text) => value
+            .number()
+            .or_else(|_| parse_serial(text, false, "").ok_or_else(|| VALUE.into())),
+        _ => value.number(),
     }
-    let mut parts = text.trim().split(['-', '/']);
-    let mut read = || {
-        parts
-            .next()
-            .and_then(|s| s.parse::<i32>().ok())
-            .ok_or("#VALUE!")
-    };
-    let (a, b, c) = (read()?, read()?, read()?);
-    let (year, month, day) = if a >= 1900 { (a, b, c) } else { (c, a, b) };
-    if parts.next().is_some()
-        || !(1900..=9999).contains(&year)
-        || !(1..=12).contains(&month)
-        || !(1..=month_length(year, month as usize - 1)).contains(&day)
-    {
-        return Err("#VALUE!".into());
-    }
-    Ok(f64::from(serial(year, month as usize - 1, day)))
 }
 
 pub(super) fn parts(value: i32) -> (i32, usize, i32) {
@@ -73,7 +53,7 @@ pub(super) fn parts(value: i32) -> (i32, usize, i32) {
 
 const NUM: &str = "#NUM!";
 const VALUE: &str = "#VALUE!";
-const END: i32 = 2_958_466;
+pub(super) const END: i32 = 2_958_466;
 
 fn checked(day: i32) -> Result<i32> {
     if (0..END).contains(&day) {
@@ -83,33 +63,180 @@ fn checked(day: i32) -> Result<i32> {
     }
 }
 
-fn time(text: &str) -> Option<f64> {
-    let mut fields = text.trim().split(':');
-    let hour = fields.next()?.parse::<u32>().ok()?;
-    let minute = fields.next()?.parse::<u32>().ok()?;
+fn clock(text: &str, meridiem: Option<bool>) -> Option<f64> {
+    let mut fields = text.split(':');
+    let mut hour = fields.next()?.parse::<u32>().ok()?;
+    let minute = match fields.next() {
+        Some(m) => m.parse::<u32>().ok()?,
+        None if meridiem.is_some() => 0,
+        None => return None,
+    };
     let second = fields.next().unwrap_or("0").parse::<f64>().ok()?;
-    if fields.next().is_some() || hour >= 24 || minute >= 60 || !(0.0..60.).contains(&second) {
+    if fields.next().is_some() || minute >= 60 || !(0.0..60.).contains(&second) {
         return None;
     }
-    Some((f64::from(hour * 3600 + minute * 60) + second) / 86400.)
+    if let Some(pm) = meridiem {
+        if !(1..=12).contains(&hour) {
+            return None;
+        }
+        hour = hour % 12 + if pm { 12 } else { 0 };
+    }
+    Some((f64::from(hour) * 3600. + f64::from(minute * 60) + second) / 86400.)
 }
 
-fn read(host: &dyn Functions, v: &Value) -> Result<f64> {
-    let n = match financial_date(v) {
-        Ok(n) => n,
-        Err(_) if let Value::Text(text) = v => {
-            if let Some(t) = time(text) {
-                t
+fn current_year() -> i32 {
+    #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
+    {
+        js_sys::Date::new_0().get_full_year() as i32
+    }
+    #[cfg(not(all(feature = "wasm", target_arch = "wasm32")))]
+    {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default();
+        parts(25569 + (now.as_secs() / 86400) as i32).0
+    }
+}
+
+fn calendar(text: &str, day_first: bool, local_months: &str) -> Option<i32> {
+    // Numeric dates use a single separator. Treating every punctuation
+    // mark as interchangeable would turn malformed amounts and fractions
+    // such as 1,2,3 and 2 1/0 into valid dates.
+    let named = text.chars().any(char::is_alphabetic);
+    let separator = text.chars().find(|c| !c.is_ascii_digit())?;
+    if !named && !matches!(separator, '-' | '/' | '.') {
+        return None;
+    }
+    let mut fields = text
+        .split(|c| {
+            if named {
+                matches!(c, '-' | '/' | '.' | ',' | ' ')
             } else {
-                host.call("parseDate", std::slice::from_ref(v))?.number()?
+                c == separator
             }
+        })
+        .filter(|s| !named || !s.is_empty());
+    let (a, b, c) = (fields.next()?, fields.next()?, fields.next());
+    if fields.next().is_some() || text.starts_with(['-', '.', '/', ',']) {
+        return None;
+    }
+    let month_name = |field: &str| {
+        if !named || field.is_empty() {
+            return None;
         }
-        Err(e) => return Err(e),
+        let locale = ooxml_numfmt::Locale::en_us();
+        locale
+            .month_names_short
+            .iter()
+            .chain(&locale.month_names_full)
+            .position(|s| field.eq_ignore_ascii_case(s))
+            .or_else(|| {
+                local_months
+                    .split('|')
+                    .position(|s| s.trim_end_matches('.') == field)
+            })
+            .map(|i| (i % 12 + 1) as i32)
     };
+    let numeric = |s: &str| {
+        s.bytes()
+            .all(|b| b.is_ascii_digit())
+            .then(|| s.parse::<i32>().ok())
+            .flatten()
+    };
+    let (year, month, day) = if a.len() == 4
+        && let Some(y) = numeric(a)
+    {
+        (
+            y,
+            numeric(b).or_else(|| month_name(b))?,
+            numeric(c.unwrap_or("1"))?,
+        )
+    } else {
+        let (month, day) = match (numeric(a), numeric(b)) {
+            (Some(day), None) => (month_name(b)?, day),
+            (None, Some(day)) => (month_name(a)?, day),
+            (Some(day), Some(month)) if day_first => (month, day),
+            (Some(month), Some(day)) => (month, day),
+            _ => return None,
+        };
+        match c {
+            Some(y) => {
+                let year = numeric(y)?;
+                let year = if y.len() <= 2 {
+                    year + if year < 30 { 2000 } else { 1900 }
+                } else {
+                    year
+                };
+                (year, month, day)
+            }
+            None if day >= 1900 => (day, month, 1),
+            None => (current_year(), month, day),
+        }
+    };
+    if !(1900..=9999).contains(&year)
+        || !(1..=12).contains(&month)
+        || !(1..=month_length(year, month as usize - 1)).contains(&day)
+    {
+        return None;
+    }
+    Some(serial(year, month as usize - 1, day))
+}
+
+// Localized grid inputs and formula text use the same Excel calendar. Only
+// time-only inputs may exceed 24 hours, for elapsed-time formats such as [h].
+#[cfg_attr(all(feature="wasm",target_arch="wasm32"), wasm_bindgen::prelude::wasm_bindgen(js_name = parseSerial))]
+pub fn parse_serial(input: &str, day_first: bool, local_months: &str) -> Option<f64> {
+    let text = input.trim();
+    if text.is_empty() || text.len() > 256 {
+        return None;
+    }
+    let mut meridiem = None;
+    let mut date = text;
+    let mut fraction = 0.;
+    if let Some(suffix) = text.get(text.len().saturating_sub(2)..)
+        && (suffix.eq_ignore_ascii_case("am") || suffix.eq_ignore_ascii_case("pm"))
+    {
+        meridiem = Some(suffix.eq_ignore_ascii_case("pm"));
+        date = text[..text.len() - 2].trim_end();
+    }
+    if meridiem.is_some() || date.contains(':') {
+        let (prefix, time) = date.rsplit_once(['T', 't', ' ']).unwrap_or(("", date));
+        fraction = clock(time, meridiem)?;
+        if prefix.is_empty() {
+            return (fraction < f64::from(END)).then_some(fraction);
+        }
+        if fraction >= 1. {
+            return None;
+        }
+        date = prefix;
+    }
+    Some(f64::from(calendar(date, day_first, local_months)?) + fraction)
+}
+
+fn read(v: &Value) -> Result<f64> {
+    let n = financial_date(v)?;
     if !(0.0..f64::from(END)).contains(&n) {
         return Err(NUM.into());
     }
     Ok(n)
+}
+
+#[cfg(all(feature = "wasm", target_arch = "wasm32"))]
+#[wasm_bindgen::prelude::wasm_bindgen(js_name = serialParts)]
+pub fn serial_parts(value: f64) -> Option<Vec<i32>> {
+    if !(0.0..f64::from(END)).contains(&value) {
+        return None;
+    }
+    let (year, month, day) = parts(value as i32);
+    let seconds = (value.fract() * 86400.).round() as i32;
+    Some(vec![
+        year,
+        month as i32 + 1,
+        day,
+        seconds / 3600,
+        seconds / 60 % 60,
+        seconds % 60,
+    ])
 }
 
 fn day_of_week(n: i32) -> usize {
@@ -157,7 +284,7 @@ fn weekend(input: Option<&Value>) -> Result<[bool; 7]> {
     }))
 }
 
-fn business(host: &dyn Functions, name: &str, args: &[Value], start: i32) -> Result<i32> {
+fn business(name: &str, args: &[Value], start: i32) -> Result<i32> {
     let intl = name.ends_with(".INTL");
     let advance = name.starts_with("WORKDAY");
     let weekend = weekend(if intl { args.get(2) } else { None })?;
@@ -169,7 +296,7 @@ fn business(host: &dyn Functions, name: &str, args: &[Value], start: i32) -> Res
     if let Some(days) = args.get(2 + usize::from(intl)) {
         for v in days.cells() {
             if !v.blank() {
-                let day = read(host, v)? as i32;
+                let day = read(v)? as i32;
                 if !weekend[day_of_week(day)] {
                     holidays.insert(day);
                 }
@@ -197,7 +324,7 @@ fn business(host: &dyn Functions, name: &str, args: &[Value], start: i32) -> Res
         }
         return Ok(current);
     }
-    let end = read(host, &args[1])? as i32;
+    let end = read(&args[1])? as i32;
     let (first, last) = (start.min(end), start.max(end));
     let count = last - first + 1;
     let mut total = count / 7 * per_week;
@@ -233,7 +360,7 @@ fn difference(a: i32, b: i32, unit: &Value) -> Result<i32> {
     })
 }
 
-pub(super) fn calculate(host: &dyn Functions, name: &str, args: &[Value]) -> Result<f64> {
+pub(super) fn calculate(name: &str, args: &[Value]) -> Result<f64> {
     let a = || args[0].number();
     let b = || args[1].number();
     let optional = |i, default| {
@@ -266,9 +393,9 @@ pub(super) fn calculate(host: &dyn Functions, name: &str, args: &[Value]) -> Res
         "EPOCHTODATE" => return Ok(a()? / (86400. * 1000f64.powf(optional(1, 1.)? - 1.)) + 25569.),
         _ => {}
     }
-    let value = read(host, &args[0])?;
+    let value = read(&args[0])?;
     let n = value as i32;
-    let other = || read(host, &args[1]).map(|num| num as i32);
+    let other = || read(&args[1]).map(|num| num as i32);
     let result = match name {
         "DATEVALUE" => n,
         "TIMEVALUE" => return Ok(value.fract()),
@@ -323,7 +450,7 @@ pub(super) fn calculate(host: &dyn Functions, name: &str, args: &[Value]) -> Res
         }
         "WEEKDAY" | "WEEKNUM" => week(n, optional(1, 1.)? as i32, name == "WEEKDAY")?,
         "ISOWEEKNUM" => week(n, 21, false)?,
-        _ => business(host, name, args, n)?,
+        _ => business(name, args, n)?,
     };
     Ok(f64::from(result))
 }

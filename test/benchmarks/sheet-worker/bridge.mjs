@@ -40,14 +40,16 @@ const oldRuntime = baseline && await runtime(baseline);
 async function load(folder) {
 	const url = pathToFileURL(resolve(folder, 'ash_sheet_calc.js'));
 	const bindings = await import(url.href);
-	bindings.initSync({ module: await readFile(new URL('ash_sheet_calc_bg.wasm', url)) });
+	const module = await WebAssembly.compile(await readFile(new URL('ash_sheet_calc_bg.wasm', url)));
+	if (folder !== baseline) assert.ok(!WebAssembly.Module.imports(module).some(entry => entry.name.startsWith('__wbg_invoke_')));
+	bindings.initSync({ module });
 	return bindings.Worksheet;
 }
 
 function replay(Core, rows, { calculateFunction, canCalculate, calculationSignatures, readSheetDelta, SheetPackets }) {
 	const packets = new SheetPackets();
 	let accepts = 0, invoke = 0;
-	const sheet = new Core({
+	const sheet = !calculateFunction ? new Core(calculationSignatures()) : new Core({
 		accepts(name, arity) {
 			accepts++;
 			return canCalculate(name, arity) ? 1 : canCalculate(name) ? 0 : -1;

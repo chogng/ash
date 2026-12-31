@@ -133,6 +133,11 @@ versions = ["0.12.1", "0.4.15"]
 reason = "Current upstream API families: 0.12.1 via rustix; 0.4.15 via rustix. Review the introducing packages together before changing this set."
 
 [[multiple_versions]]
+name = "lru"
+versions = ["0.16.4", "0.18.3"]
+reason = "ooxml-numfmt 0.2 uses lru 0.16. ash-utils-cache and ratatui-core use lru 0.18."
+
+[[multiple_versions]]
 name = "nix"
 versions = ["0.28.0", "0.29.0", "0.31.3"]
 reason = "Current upstream API families: 0.28.0 via portable-pty; 0.29.0 via mxc-sdk and other importers; 0.31.3 via process-wrap. Review the introducing packages together before changing this set."

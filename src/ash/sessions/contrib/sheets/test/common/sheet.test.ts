@@ -646,3 +646,20 @@ test('Charts round-trip in a worksheet, follow deleted lines, and keep invalid f
 	copy.deleteLine('column', 1);
 	assert.deepEqual(copy.content, [['B'], ['C']]);
 });
+
+test('Custom masks localize numeric fields and calendar names without changing quoted labels', () => {
+	const numbers = new SheetNumbers({ locale: 'de-DE', timeZone: 'UTC' });
+	const show = (value: string, pattern: string) => numbers.display(value, { kind: 'custom', pattern });
+	assert.equal(show('1234.5', '#,##0.00'), '1.234,50');
+	assert.equal(show('1234', '0.00E+00'), '1,23E+03');
+	assert.equal(show('15.03.2026', 'dddd, d. mmmm yyyy'), 'Sonntag, 15. März 2026');
+	assert.equal(show('15 März 2026', 'yyyy-mm-dd'), '2026-03-15');
+	assert.equal(show('60', 'yyyy-mm-dd'), '1900-02-29');
+	assert.equal(show('1.5', '[h]:mm:ss'), '36:00:00');
+	assert.equal(show('03/04/2026', 'yyyy-mm-dd'), '2026-04-03');
+	assert.equal(show('7', '000 "days"'), '007 days');
+	assert.equal(show('ABC', '"sku-"@'), 'sku-ABC');
+	assert.equal(show('#N/A', '"sku-"@'), undefined);
+	assert.equal(validPattern('General'), true);
+	assert.equal(validPattern('ss.0000000000'), false);
+});

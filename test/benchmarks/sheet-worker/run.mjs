@@ -5,6 +5,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { cpus } from 'node:os';
 import { basename, join, resolve } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { chromium } from '@playwright/test';
 import { migrationFamilies, patternFamilies, previousSheetImports, scalarFamilies } from './fixtures.mjs';
@@ -63,7 +64,7 @@ async function bundle(entry, footer = '', previous = false) {
 			setup(build) {
 				if (previous) build.onResolve({ filter: /\/sheetTemplates\.js$/ }, () => ({ path: resolve(baseline, 'sheetTemplates.ts') }));
 				if (previous && existsSync(join(baseline, 'sheetFunctionRuntime.ts'))) previousFunctions(build, baseline);
-				build.onLoad({ filter: /[/\\](sheet(WasmWorker|WorkerClient|CalculationWorkerMain|Packet|Formula|Runtime|Templates|Cells|Fill)|workbookModel|delimitedText)\.ts$/ }, ({ path, suffix }) => {
+				build.onLoad({ filter: /[/\\](sheet(WasmWorker|WorkerClient|CalculationWorkerMain|Packet|Formula|Formats|Runtime|Templates|Cells|Fill)|workbookModel|delimitedText)\.ts$/ }, ({ path, suffix }) => {
 					if (suffix) return;
 					const old = previous && join(baseline, basename(path));
 					const file = old && existsSync(old) ? old : path;
@@ -211,7 +212,8 @@ try {
 			cpu: cpus()[0].model, platform: process.platform, arch: process.arch, node: process.version,
 			rustc: execFileSync('rustc', ['--version'], { encoding: 'utf8' }).trim(), chromium: browser.version(),
 			wasmRequests: Object.fromEntries(wasmRequests),
-			bytes: Object.fromEntries([...assets].map(([path, [, bytes]]) => [path, bytes.length]))
+			bytes: Object.fromEntries([...assets].map(([path, [, bytes]]) => [path, bytes.length])),
+			gzipBytes: Object.fromEntries([...assets].map(([path, [, bytes]]) => [path, gzipSync(bytes, { level: 9 }).length]))
 		},
 		summary, trials,
 	};

@@ -84,6 +84,55 @@ The `--patterns --paired` suite runs 10,000 rows over five alternating rounds. T
 
 The page fetched the current module once across 30 worker trials with the HTTP cache disabled. A separate 100,000-row replay measured 100,000 registry callbacks per new fixture on open and again on update before migration. Both phases now have zero. The combined uncompressed benchmark assets grew from 1,314,940 to 1,490,019 bytes (171.0 KiB). The new URL and regex libraries increased the shared module size while removing the JS implementations reduced both JS bundles. The sheet-wasm profile uses release optimization for the worksheet and size optimization for its dependencies.
 
+### Rust number formats and dependency size
+
+On an Apple M2 Max with Chromium 149, the expanded `--patterns --paired` suite compared the shared Rust parser plus JS numfmt 4.1.5 with the same worksheet using Rust formatting. The table shows end-to-end input replacement medians in milliseconds over five alternating rounds of 10,000 rows. The fixed and sectioned masks both pass the result through VALUE. The sectioned mask uses `0.00;[Red](0.00)`.
+
+| Formula group        | Before |  After | Speedup |
+| -------------------- | -----: | -----: | ------: |
+| TEXT fixed           |  3.675 |  3.220 |   1.14× |
+| TEXT with sections   | 11.987 |  7.170 |   1.67× |
+| VALUE with currency  | 11.120 |  3.193 |   3.48× |
+| DATEVALUE month name | 10.805 |  2.835 |   3.81× |
+| REGEXMATCH           |  8.887 |  8.980 |   0.99× |
+| REGEXEXTRACT         | 14.225 | 14.030 |   1.01× |
+| REGEXREPLACE         |  8.665 |  8.595 |   1.01× |
+| ISURL                |  6.750 |  6.705 |   1.01× |
+
+A separate 100,000-row replay counted 100,000 JS calls per phase for the sectioned mask, currency and named month fixtures on the previous build. The new module has no JS formula callback. Each version fetched its Wasm once per page with caching disabled. These are benchmark bundles. The page includes the fixture definitions, so compare within one run.
+
+| Benchmark asset (bytes) |    Before |     After |
+| ----------------------- | --------: | --------: |
+| Page JS                 |   231,324 |   135,165 |
+| Worker JS               |   188,405 |    90,368 |
+| Shared Wasm             | 1,068,153 | 1,176,809 |
+| Total                   | 1,487,882 | 1,402,342 |
+| Total, gzip level 9     |   552,008 |   534,710 |
+
+The size experiment used an isolated copy of the crate, locked dependencies, the sheet-wasm profile, and the web bindings with names stripped. Each row below changes just the listed input. The byte counts differ slightly from the workspace build. Link-time optimization and shared code mean the differences are not additive.
+
+| Change from the full feature set       | Wasm bytes |    Delta |
+| -------------------------------------- | ---------: | -------: |
+| Full module                            |  1,176,361 |        0 |
+| Disable regex-automata std             |  1,176,771 |     +410 |
+| Disable url std                        |  1,176,880 |     +519 |
+| Disable both std features              |  1,177,221 |     +860 |
+| Replace url with uriel 1.0.0           |  1,308,608 | +132,247 |
+| Drop case folding, categories, scripts |  1,025,844 | −150,517 |
+| Remove pattern functions               |    832,229 | −344,132 |
+| Remove URL validation                  |    982,061 | −194,300 |
+
+The last three experiments remove supported behavior. The URL crate requires IDNA data for internationalized hosts. The regex engine already disables default features, retaining PikeVM, syntax and the Unicode tables used by the worksheet. Applying opt-level z to all dependencies raised the ISURL input median from 7.010 to 9.585 ms in a separate trial. Applying it only to regex-syntax reduced the original isolated module by 10,346 bytes and kept the hot matching and URL paths at their previous optimization level.
+
+A separate formatter comparison exported one function taking a format code and an f64, returning an optional string. These isolated Wasm sizes include the bindings. They do not predict incremental size in the linked worksheet. The 16 checks use project expectations for fixed-point digits, grouping, quoted units, fractions, scientific notation, sections, percentages, elapsed time and dates including serial 60. They were not run against a live copy of Excel.
+
+| Standalone module                           | Wasm bytes | Matching results |
+| ------------------------------------------- | ---------: | ---------------: |
+| Pass-through control                        |     15,245 |                — |
+| ooxml-numfmt 0.2.3 without default features |    155,084 |            16/16 |
+| xlcalc-numfmt 0.7.0 with xlcalc-core 0.7.0  |  1,028,153 |            14/16 |
+| ssf-rs 0.1.1                                |  1,031,917 |            15/16 |
+
 ## Comparing two Wasm revisions
 
 Run the following from the current revision with a separate checkout containing the earlier implementation and prepared bindings. The previous worker must support the same reply format. The temporary directory holds its generated bindings, worker entry point, adapter, main-thread client and packet codec. Each revision gets its own browser bundle so changes at both ends are measured together. The runner serves those assets at a separate URL, rotates the structured-clone worker, previous Wasm and new Wasm through the same cases and verifies equal Wasm reply lengths on each paired sample. Each worker receives requests from its own packet encoder and preloads its own Wasm module.
@@ -108,7 +157,7 @@ Run the following from the current revision with a separate checkout containing 
     # Make former formula dependencies available to the snapshot resolver.
     ln -s "$prior/node_modules" "$snapshot/node_modules"
     cp "$prior/src/ash/sessions/common/delimitedText.ts" "$snapshot/"
-    for module in sheetFill sheetTemplates sheetRuntime sheetDependencies; do
+    for module in sheetFill sheetTemplates sheetRuntime sheetFormats sheetDependencies; do
         if test -f "$sheets/common/$module.ts"; then cp "$sheets/common/$module.ts" "$snapshot/"; fi
     done
     mkdir -p output/sheet-worker
@@ -399,6 +448,6 @@ The driver then quits the application and its test daemon, selects Agent window 
 
 ## Scope
 
-The production worker keeps the parsed programs, dependency graph, cached results, spill ownership and pending work in Rust. The JS catalog supplies the remaining functions. Both workers yield between calculation batches. Synchronous reads, volatile functions, fallback behavior and editor rendering are outside this comparison.
+The production worker keeps the parsed programs, dependency graph, cached results, spill ownership and pending work in Rust. The JS catalog supplies function names and argument counts at construction. Rust evaluates the supported formulas. Both workers yield between calculation batches. Synchronous reads, volatile functions, fallback behavior and editor rendering are outside this comparison.
 
 `jsBytes` and `wasmBytes` count the entire transferable result buffer. `wasmRequestBytes` is the median input packet size. Each trial checks that the browser transfers that buffer. RPC control fields and initial named ranges and merges travel separately. The JS baseline sends structured input objects, so their serialized size is unavailable. The benchmark reports the combined effects of the engine and protocol changes.

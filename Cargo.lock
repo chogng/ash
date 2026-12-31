@@ -3708,6 +3708,7 @@ version = "0.1.0"
 dependencies = [
  "js-sys",
  "libm",
+ "ooxml-numfmt",
  "regex-automata",
  "ryu-js",
  "statrs",
@@ -4326,7 +4327,7 @@ dependencies = [
 name = "ash-utils-cache"
 version = "0.1.0"
 dependencies = [
- "lru",
+ "lru 0.18.3",
  "sha1 0.10.7",
  "tokio",
 ]
@@ -9290,6 +9291,15 @@ dependencies = [
 
 [[package]]
 name = "lru"
+version = "0.16.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f66e8d5d03f609abc3a39e6f08e4164ebf1447a732906d39eb9b99b7919ef39"
+dependencies = [
+ "hashbrown 0.16.1",
+]
+
+[[package]]
+name = "lru"
 version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0d317b4b9eb398e6acce275758ec6125535505e7a146fb1a9b8bda2451b0ff4c"
@@ -10133,6 +10143,16 @@ name = "oorandom"
 version = "11.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
+
+[[package]]
+name = "ooxml-numfmt"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a614c2f2f80dffdad7ec0f7c46da79d12b20a94daf151042c28e314ad9da059a"
+dependencies = [
+ "lru 0.16.4",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "opaque-debug"
@@ -12145,7 +12165,7 @@ dependencies = [
  "hashbrown 0.17.1",
  "itertools 0.14.0",
  "kasuari",
- "lru",
+ "lru 0.18.3",
  "palette",
  "serde",
  "strum 0.28.0",

@@ -11,7 +11,7 @@ import { WorkbookJournal } from '../../common/workbookJournal.js';
 import { SheetResults, SheetWorkerClient } from '../../browser/sheetWorkerClient.js';
 import { cellKey, parseSheetRange } from '../../common/sheetCells.js';
 import { SheetCalculation } from '../../common/sheetFormula.js';
-import { calculateFunction, calculationSignatures, canCalculate, type Argument, type Scalar } from '../../common/sheetFunctionRuntime.js';
+import { calculationSignatures, canCalculate, type Scalar } from '../../common/sheetFunctionRuntime.js';
 import { loadSheetRuntime } from '../../common/sheetRuntime.js';
 import { functionGroups } from '../../common/sheetFunctions.js';
 import { readSheetDelta, SheetPackets, type SheetUpdate } from '../../common/sheetPacket.js';
@@ -120,6 +120,7 @@ test('Foreground and worker reuse one compiled module with independent instances
 	const [first, second] = await Promise.all([loadSheetRuntime(), loadSheetRuntime()]);
 	assert.ok(first instanceof WebAssembly.Module);
 	assert.equal(first, second);
+	assert.ok(!WebAssembly.Module.imports(first).some(entry => entry.name.startsWith('__wbg_invoke_')));
 	const url = pathToFileURL('.build/sheet-calc/web/ash_sheet_calc.js');
 	url.search = 'isolated-worker';
 	const worker = await import(url.href) as typeof import('../../../../../../../.build/sheet-calc/web/ash_sheet_calc.js');
@@ -127,7 +128,7 @@ test('Foreground and worker reuse one compiled module with independent instances
 	const foreground = await import('../../../../../../../.build/sheet-calc/web/ash_sheet_calc.js');
 	assert.equal(foreground.compiledModule(), first);
 	assert.notEqual(state.memory, foreground.initSync({ module: first }).memory);
-	using sheet = worker.Worksheet.onDemand({}, calculationSignatures());
+	using sheet = worker.Worksheet.onDemand(calculationSignatures());
 	sheet.begin(new Uint8Array(new SheetPackets().encode(open(createWorksheet([['=FACT(5)', '=PMT(0,10,1000)']])))));
 	assert.equal(sheet.value(0, 0), 120);
 	assert.equal(sheet.value(0, 1), -100);
@@ -137,13 +138,7 @@ test('All deterministic catalog examples run without any JS formula callback', a
 	const formulas = examples.flatMap(([expr, value]) => Array.isArray(value) ? value.map((_, i) => i ? '' : expr) : [expr]);
 	const sheet = createWorksheet(formulas.map((expr, i) => [...(inputs[i] ?? Array(8).fill('')), expr ? '=' + expr : '', '']));
 	const Core = await loadCore();
-	const calls = new Set<string>();
-	using core = new Core({
-		invoke(name: string, args: Argument[]) {
-			calls.add(name);
-			return calculateFunction(name, args);
-		},
-	}, calculationSignatures());
+	using core = new Core(calculationSignatures());
 	const packets = new SheetPackets();
 	const results = new SheetResults(sheet);
 	const run = (update: SheetUpdate) => {
@@ -154,12 +149,9 @@ test('All deterministic catalog examples run without any JS formula callback', a
 		for (const [i, expr] of formulas.entries()) assert.equal(results.display(i, 8), local.display(i, 8), expr);
 	};
 	run(open(sheet));
-	assert.deepEqual([...calls], []);
-	calls.clear();
 	sheet.rows[0][0] = '11';
 	sheet.rows[1][6] = '120';
 	run({ kind: 'edit', height: sheet.rows.length, width: 10, keys: [cellKey(0, 0), cellKey(1, 6)], values: ['11', '120'] });
-	assert.equal(calls.size, 0);
 });
 
 test('Excel examples preserve tail conventions, coupon dates, and cash-flow timing', async () => {
@@ -318,10 +310,7 @@ test('Dense and sparse Wasm transfers preserve coordinates above 32 bits', async
 
 test('Ordinary, text and invalid range arguments stay in Wasm', async () => {
 	const Core = await loadCore();
-	const calls: string[] = [];
-	using core = new Core({
-		invoke(name: string) { calls.push(name); throw '#VALUE!'; },
-	}, calculationSignatures());
+	using core = new Core(calculationSignatures());
 	const sheet = createWorksheet([
 		['5', '=FACT(A1)', '=SLN(A2,100,10)', '=BETA.DIST(6,2,2,TRUE,2,10)'],
 		['', '=FACT("5")', '=FACT(A1:A2)', '=CHAR(65)'],
@@ -330,7 +319,6 @@ test('Ordinary, text and invalid range arguments stay in Wasm', async () => {
 	core.begin(new Uint8Array(new SheetPackets().encode(open(sheet))));
 	while (!core.step(1)) { /* Resume across batches. */ }
 	const result = values(core.finish().buffer as ArrayBuffer);
-	assert.deepEqual(calls, []);
 	assert.equal(result.get(cellKey(0, 1)), 120);
 	assert.equal(result.get(cellKey(0, 2)), -10);
 	assert.equal(result.get(cellKey(0, 3)), 0.5);
@@ -437,13 +425,7 @@ test('Large statistical ranges stay native and publish only changed results afte
 	rows[2][1] = '=CORREL(A1:A100000,A1:A100000)';
 	rows[3][1] = '=CORREL(A1:A3*1E100,A1:A3*1E100)';
 	const Core = await loadCore();
-	const calls: string[] = [];
-	using core = new Core({
-		invoke(name: string, args: Argument[]) {
-			calls.push(name);
-			return calculateFunction(name, args);
-		},
-	}, calculationSignatures());
+	using core = new Core(calculationSignatures());
 	const packets = new SheetPackets();
 	const apply = (update: SheetUpdate) => {
 		core.begin(new Uint8Array(packets.encode(update)));
@@ -458,7 +440,6 @@ test('Large statistical ranges stay native and publish only changed results afte
 	const edit = (value: string) => apply({ kind: 'edit', height: count, width: 2, keys: [cellKey(count - 1, 0)], values: [value] });
 	assert.deepEqual([...edit('0').keys()], []);
 	assert.equal(edit('1').size, 2);
-	assert.deepEqual(calls, []);
 });
 
 test('Spills settle in row order after collisions and nested output changes', async () => {
@@ -539,13 +520,7 @@ test('The 26 deterministic priority functions and common helpers run without hos
 		['2', '4', '6'][i] ?? '', ['east', 'west', 'east'][i] ?? '', '=' + expr,
 	]));
 	const Core = await loadCore();
-	const calls: string[] = [];
-	using core = new Core({
-		invoke(name: string, args: Argument[]) {
-			calls.push(name);
-			return calculateFunction(name, args);
-		},
-	}, calculationSignatures());
+	using core = new Core(calculationSignatures());
 	const packets = new SheetPackets();
 	const results = new SheetResults(sheet);
 	const apply = (update: SheetUpdate) => {
@@ -560,11 +535,9 @@ test('The 26 deterministic priority functions and common helpers run without hos
 	apply(open(sheet));
 	sheet.rows[0][0] = '12';
 	apply({ kind: 'edit', height: sheet.rows.length, width: 3, keys: [0], values: ['12'] });
-	assert.deepEqual(calls, []);
 	// Switching from a priority formula to a factorial stays native.
 	sheet.rows[0][2] = '=FACT(5)';
 	apply({ kind: 'edit', height: sheet.rows.length, width: 3, keys: [2], values: [sheet.rows[0][2]] });
-	assert.deepEqual(calls, []);
 	assert.equal(results.display(0, 2), '120');
 });
 
@@ -951,6 +924,34 @@ test('Regex spills, replacement captures and URL host checks agree after edits i
 			assert.equal(calc.display(0, 1), '#N/A');
 			assert.equal(calc.display(1, 2), 'FALSE');
 			assert.equal(calc.display(0, 4), 'FALSE');
+		}
+	});
+});
+
+test('Complex TEXT, VALUE and calendar formulas agree before and after edits', async () => {
+	const sheet = createWorksheet([
+		['7', '=TEXT(A1,"000")', '=TEXT(A1,"0.00;[Red](0.00)")', '=VALUE("($1,234.50)")'],
+		['=DATEVALUE("March 15, 2026")', '=TEXT(A2,"yyyy-mm-dd")', '=TIMEVALUE("6:00 PM")', '=VALUE("2 1/4")'],
+		['=VALUE("1,2,3")', '=DATEVALUE("2026-02-29")', '=TEXT(60,"yyyy-mm-dd")', '=VALUE("2 1/0")'],
+	]);
+	const local = SheetCalculation.forSheet(sheet);
+	await exercise(sheet, async (send, worker) => {
+		await send(open(sheet));
+		for (const calc of [local, worker]) {
+			for (const [i, row] of [
+				['7', '007', '7.00', '-1234.5'],
+				['46096', '2026-03-15', '0.75', '2.25'],
+				['#VALUE!', '#VALUE!', '1900-02-29', '#VALUE!'],
+			].entries()) {
+				for (const [j, expected] of row.entries()) assert.equal(calc.display(i, j), expected, sheet.rows[i][j]);
+			}
+		}
+		sheet.rows[0][0] = '-8';
+		local.invalidate([{ row: 0, column: 0 }]);
+		await send({ kind: 'edit', height: 3, width: 4, keys: [0], values: ['-8'] });
+		for (const calc of [local, worker]) {
+			assert.equal(calc.display(0, 1), '-008');
+			assert.equal(calc.display(0, 2), '(8.00)');
 		}
 	});
 });

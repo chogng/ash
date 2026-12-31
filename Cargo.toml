@@ -474,6 +474,7 @@ memchr = "2"
 notify = { version = "8.2.2", default-features = false, features = ["macos_fsevent"] }
 nucleo-matcher = { git = "https://github.com/helix-editor/nucleo.git", rev = "4253de9faabb4e5c6d81d946a5e35a90f87347ee" }
 nucleo = { git = "https://github.com/helix-editor/nucleo.git", rev = "4253de9faabb4e5c6d81d946a5e35a90f87347ee" }
+ooxml-numfmt = { version = "0.2.3", default-features = false }
 opentelemetry = "0.31.0"
 opentelemetry_sdk = "0.31.0"
 opentelemetry-proto = { version = "0.31.0", default-features = false }
@@ -762,6 +763,11 @@ codegen-units = 1
 
 [profile.sheet-wasm.package."*"]
 opt-level = "s"
+
+# Patterns are compiled once and reused during recalculation. Only shrink
+# the syntax compiler more aggressively, keeping the matching loop fast.
+[profile.sheet-wasm.package.regex-syntax]
+opt-level = "z"
 
 [profile.canvas-wasm]
 # Optimize the complete browser module for size, including generated serializers.

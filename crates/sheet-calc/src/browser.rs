@@ -8,14 +8,6 @@ use std::collections::HashMap;
 use std::rc::Rc;
 use wasm_bindgen::prelude::*;
 
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(typescript_type = "object")]
-    pub type Catalog;
-    #[wasm_bindgen(method, structural, catch)]
-    fn invoke(this: &Catalog, name: &str, args: &Array) -> std::result::Result<JsValue, JsValue>;
-}
-
 #[wasm_bindgen(js_name = compiledModule)]
 pub fn compiled_module() -> JsValue {
     wasm_bindgen::module()
@@ -38,7 +30,6 @@ fn js(v: &Value) -> JsValue {
 }
 
 struct BrowserFunctions {
-    host: Catalog,
     signatures: HashMap<String, Signature>,
 }
 
@@ -48,7 +39,7 @@ struct Signature {
 }
 
 impl BrowserFunctions {
-    fn new(host: Catalog, signatures: &str) -> Result<Self> {
+    fn new(signatures: &str) -> Result<Self> {
         let mut signatures_by_name = HashMap::new();
         for line in signatures.lines() {
             let (name, bounds) = line.split_once(',').ok_or("Missing function signature")?;
@@ -68,7 +59,6 @@ impl BrowserFunctions {
             );
         }
         Ok(Self {
-            host,
             signatures: signatures_by_name,
         })
     }
@@ -81,31 +71,6 @@ impl Functions for BrowserFunctions {
             return Err("#VALUE!".into());
         }
         Ok(())
-    }
-    fn call(&self, name: &str, args: &[Value]) -> Result<Value> {
-        // A conversion failure in a native function is a formula error. Only
-        // explicitly supported platform services may cross the Wasm boundary.
-        if !matches!(name, "TEXT" | "VALUE" | "parseDate") {
-            return Err("#VALUE!".into());
-        }
-        let value = self
-            .host
-            .invoke(name, &args.iter().map(js).collect())
-            .map_err(|error| {
-                Rc::<str>::from(
-                    error
-                        .as_string()
-                        .filter(|e| e.starts_with('#'))
-                        .unwrap_or_else(|| "#ERROR!".to_owned()),
-                )
-            })?;
-        if let Some(n) = value.as_f64() {
-            return Ok(Value::Number(n));
-        }
-        value
-            .as_string()
-            .map(|s| Value::Text(s.into()))
-            .ok_or_else(|| "#VALUE!".into())
     }
 }
 
@@ -122,16 +87,15 @@ fn error(message: Rc<str>) -> JsValue {
 #[wasm_bindgen]
 impl Worksheet {
     #[wasm_bindgen(constructor)]
-    pub fn new(host: Catalog, signatures: &str) -> std::result::Result<Self, JsValue> {
+    pub fn new(signatures: &str) -> std::result::Result<Self, JsValue> {
         Ok(Self {
             core: Sheet::default(),
-            functions: BrowserFunctions::new(host, signatures).map_err(error)?,
+            functions: BrowserFunctions::new(signatures).map_err(error)?,
         })
     }
 
     #[wasm_bindgen(js_name = onDemand)]
     pub fn on_demand(
-        host: Catalog,
         signatures: &str,
         input: Option<js_sys::Function>,
     ) -> std::result::Result<Self, JsValue> {
@@ -152,7 +116,7 @@ impl Worksheet {
         };
         Ok(Self {
             core,
-            functions: BrowserFunctions::new(host, signatures).map_err(error)?,
+            functions: BrowserFunctions::new(signatures).map_err(error)?,
         })
     }
 

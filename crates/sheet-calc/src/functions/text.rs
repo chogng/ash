@@ -6,67 +6,6 @@ use crate::Value::Number;
 use crate::Value::Text;
 use std::fmt::Write;
 
-// Formatting uses fixed digits of the binary value. ROUND operates on the
-// shortest round-tripping decimal instead. Keep those tie rules distinct.
-fn fixed(n: f64, places: usize, grouped: bool) -> String {
-    let mut buffer = ryu_js::Buffer::new();
-    let digits = buffer.format_to_fixed(n.abs(), places as u8);
-    if !grouped || digits.contains('e') {
-        return digits.to_owned();
-    }
-    let point = digits.find('.').unwrap_or(digits.len());
-    let mut output = String::new();
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && i < point && (point - i).is_multiple_of(3) {
-            output.push(',');
-        }
-        output.push(c);
-    }
-    output
-}
-
-fn formatted(value: &Value, pattern: &Value) -> Option<String> {
-    let Text(pattern) = pattern else {
-        return None;
-    };
-    let mut n = value.number().ok()?;
-    let percent = pattern.ends_with('%');
-    let mask = pattern.strip_prefix('$').unwrap_or(pattern);
-    let mask = mask.strip_suffix('%').unwrap_or(mask);
-    let (integer, fraction) = mask.split_once('.').unwrap_or((mask, ""));
-    if integer.is_empty()
-        || !integer.bytes().all(|b| matches!(b, b'0' | b'#' | b','))
-        || !fraction.bytes().all(|b| b == b'0')
-    {
-        return None;
-    }
-    if percent {
-        n *= 100.;
-    }
-    let mut places = 0;
-    if let Some((_, fraction)) = pattern.split_once('.') {
-        places = fraction.split('.').next()?.matches('0').count();
-        if places == 0 || places > 15 {
-            return None;
-        }
-    }
-    if !n.is_finite() || n.abs() >= 1e21 {
-        return None;
-    }
-    let mut result = String::new();
-    if n < 0. {
-        result.push('-');
-    }
-    if pattern.starts_with('$') {
-        result.push('$');
-    }
-    result.push_str(&fixed(n, places, pattern.contains(',')));
-    if percent {
-        result.push('%');
-    }
-    Some(result)
-}
-
 const VALUE: &str = "#VALUE!";
 const NUM: &str = "#NUM!";
 const MAX: usize = 32767;
@@ -179,7 +118,7 @@ fn money(n: f64, args: &[Value], currency: bool) -> Result<String> {
     } else {
         n.abs()
     };
-    let text = fixed(magnitude, places as usize, grouped);
+    let text = super::formats::fixed(magnitude, places as usize, grouped, "");
     Ok(match (currency, n < 0.) {
         (true, true) => format!("(${text})"),
         (true, false) => format!("${text}"),
@@ -336,15 +275,93 @@ fn transform(name: &str, args: &[Value]) -> Result<Value> {
     Ok(Text(result.into()))
 }
 
-pub(super) fn evaluate(name: &str, args: &[Value]) -> Answer {
-    match name {
-        "TEXT" => formatted(&args[0], &args[1]).map(|s| Ok(Text(s.into()))),
-        "VALUE" => {
-            let raw = args[0].text();
-            let s = raw.trim();
-            let n = s.strip_suffix('%').unwrap_or(s).parse::<f64>().ok()?;
-            Some(Ok(Number(if s.ends_with('%') { n / 100. } else { n })))
-        }
-        _ => Some(transform(name, args)),
+fn parse_value(raw: &str) -> Option<f64> {
+    let s = raw.trim();
+    let (s, scale) = match s.strip_suffix('%') {
+        Some(s) => (s.trim_end(), 100.),
+        None => (s, 1.),
+    };
+    if let Ok(n) = s.parse::<f64>() {
+        return n.is_finite().then_some(n / scale);
     }
+    let (s, sign) = if let Some(inner) = s.strip_prefix('(').and_then(|v| v.strip_suffix(')')) {
+        (inner.trim(), -1.)
+    } else if let Some(inner) = s.strip_prefix('-') {
+        (inner.trim_start(), -1.)
+    } else {
+        (s, 1.)
+    };
+    if s.starts_with(['-', '+']) {
+        return None;
+    }
+    let currency = ['$', '€', '£', '¥', '₹', '₩'];
+    let amount = s
+        .strip_prefix(currency)
+        .or_else(|| s.strip_suffix(currency))
+        .unwrap_or(s)
+        .trim();
+    let integer = amount.split(['.', 'e', 'E']).next()?;
+    if sign < 0. && amount.starts_with(['-', '+']) {
+        return None;
+    }
+    if integer.contains(',') {
+        let mut groups = integer.split(',');
+        if (1..=3).contains(&groups.next()?.len())
+            && groups.all(|g| g.len() == 3 && g.bytes().all(|b| b.is_ascii_digit()))
+            && !amount[integer.len()..].contains(',')
+        {
+            return amount
+                .replace(',', "")
+                .parse::<f64>()
+                .ok()
+                .filter(|v| v.is_finite())
+                .map(|n| sign * n / scale);
+        }
+    }
+    if let Ok(n) = amount.parse::<f64>() {
+        return n.is_finite().then_some(sign * n / scale);
+    }
+    if let Some((whole, fraction)) = amount.split_once(' ')
+        && let Some((num, den)) = fraction.trim().split_once('/')
+        && let (Ok(whole), Ok(num), Ok(den)) =
+            (whole.parse::<u32>(), num.parse::<u32>(), den.parse::<u32>())
+    {
+        return (den != 0)
+            .then(|| sign * (f64::from(whole) + f64::from(num) / f64::from(den)) / scale);
+    }
+    super::dates::parse_serial(raw, false, "")
+}
+
+fn formatted(value: &Value, mask: &Value) -> Result<Value> {
+    let n = match value {
+        Text(s) if s.trim().is_empty() => 0.,
+        Text(s) => parse_value(s).ok_or(VALUE)?,
+        _ => value.number()?,
+    };
+    let owned;
+    let code = match mask {
+        Text(s) => s.as_ref(),
+        _ => {
+            owned = mask.text();
+            &owned
+        }
+    };
+    if code.is_empty() {
+        return Ok(Text("".into()));
+    }
+    super::formats::number(code, n, "", "")
+        .map(|s| Text(s.into()))
+        .ok_or_else(|| VALUE.into())
+}
+
+pub(super) fn evaluate(name: &str, args: &[Value]) -> Answer {
+    Some(match name {
+        "TEXT" => formatted(&args[0], &args[1]),
+        "VALUE" => match &args[0] {
+            Text(s) => parse_value(s).map(Number).ok_or_else(|| VALUE.into()),
+            Number(n) => Ok(Number(*n)),
+            _ => Err(VALUE.into()),
+        },
+        _ => transform(name, args),
+    })
 }

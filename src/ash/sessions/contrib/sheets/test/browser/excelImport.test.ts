@@ -2,6 +2,7 @@ import { loadSheetRuntime } from '../../common/sheetRuntime.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
+import { excelWorksheet } from '../../common/excelWorksheet.js';
 import { importExcel } from '../../browser/sheetImport.js';
 import { isWorkbook } from '../../common/worksheet.js';
 import { XlsImportWorker } from '../../browser/xlsImportWorker.js';
@@ -115,4 +116,12 @@ test('Excel reports only formatting used in a selected worksheet and bounds the 
 	assert.deepEqual(result?.omitted.sort(), ['alignment', 'border', 'conditional', 'dimensions', 'fill', 'font', 'number']);
 	assert.equal(result?.frozen, 5);
 	assert.deepEqual(result?.examples, ['A1', 'B1', 'C1']);
+});
+
+test('Custom Excel masks shift months in 1904 workbooks and preserve minutes and literal labels', () => {
+	const result = excelWorksheet('Calendar', true, ['mmmm', 'mm:ss', '[h]:mm', '0 "days"', 'yyyy-mm-dd'].map((pattern, column) => ({
+		row: 0, column, value: '1', type: 'number' as const, format: { kind: 'custom' as const, pattern },
+	})), []);
+	assert.ok('sheet' in result);
+	assert.deepEqual(result.sheet.rows, [['1463', '1', '1', '1', '1463']]);
 });

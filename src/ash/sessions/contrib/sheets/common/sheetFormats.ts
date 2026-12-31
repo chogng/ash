@@ -1,4 +1,4 @@
-import { dateFromSerial, dateToSerial, format, isDateFormat, isValidFormat, parseDate, parseTime, tokenize } from 'numfmt';
+import { formatNumber, formatText, maskKind, MaskKind, parseSerial, serialParts } from '../../../../../../.build/sheet-calc/web/ash_sheet_calc.js';
 import { safeIntl } from '../../../../base/common/date.js';
 import { LRUCache } from '../../../../base/common/map.js';
 import type { SheetValues } from './sheetFormula.js';
@@ -248,25 +248,17 @@ const dates: Record<Exclude<DateFormat, 'duration'>, Intl.DateTimeFormatOptions>
 	dateTime: { year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit' },
 };
 
+function patternKind(pattern: string): MaskKind {
+	return pattern.length <= maxPatternLength && pattern.trim() ? maskKind(pattern) : MaskKind.Invalid;
+}
+
 export function validPattern(pattern: string): boolean {
-	if (!pattern.trim() || pattern.length > maxPatternLength) return false;
-	try {
-		if (!isValidFormat(pattern)) return false;
-		let points = 0, value = false, date = false;
-		for (const token of tokenize(pattern)) {
-			if (token.type === 'BREAK') {
-				points = 0;
-				date = false;
-			} else if (token.type === 'DATETIME' || token.type === 'DURATION') {
-				date = value = true;
-			} else if (token.type === 'POINT' && !date && ++points > 1) return false;
-			else if (token.type === 'CHAR' && /[a-z]/iu.test(token.value)) return false;
-			else if (['ZERO', 'HASH', 'QMARK', 'GENERAL', 'TEXT'].includes(token.type)) value = true;
-		}
-		return value;
-	} catch {
-		return false;
-	}
+	return patternKind(pattern) !== MaskKind.Invalid;
+}
+
+export function calendarDate(format: CellNumberFormat): boolean {
+	return format.kind === 'date' || format.kind === 'dateTime'
+		|| format.kind === 'custom' && patternKind(format.pattern) === MaskKind.Calendar;
 }
 
 export function decimalFormat(current: CellNumberFormat | undefined, value: string, percent: boolean): DecimalFormat | undefined {
@@ -283,6 +275,10 @@ type Formatter = (value: string) => string | undefined;
 export class SheetNumbers implements NumberSettings {
 	private readonly cache = new LRUCache<string, Formatter>(128);
 	private readonly zone;
+	private separators?: string;
+	private dayFirst?: boolean;
+	private monthNames?: string;
+	private calendarNames?: string;
 	readonly locale: string;
 	readonly timeZone: string;
 
@@ -306,6 +302,36 @@ export class SheetNumbers implements NumberSettings {
 		return { flags, value: formatted ?? base, align };
 	}
 
+	private symbols(): string {
+		if (!this.separators) {
+			const parts = new Intl.NumberFormat(this.locale).formatToParts(12345.6);
+			this.separators = (parts.find(part => part.type === 'decimal')?.value ?? '.') + (parts.find(part => part.type === 'group')?.value ?? ',');
+		}
+		return this.separators;
+	}
+
+	private months(): string {
+		if (!this.monthNames) {
+			this.monthNames = (['short', 'long'] as const).flatMap(month => {
+				const formatter = new Intl.DateTimeFormat(this.locale, { month, timeZone: 'UTC', calendar: 'gregory' });
+				return Array.from({ length: 12 }, (_, i) => formatter.format(Date.UTC(2024, i, 1)));
+			}).join('|');
+		}
+		return this.monthNames;
+	}
+
+	private calendarLabels(): string {
+		if (!this.calendarNames) {
+			// The mask renderer takes short and long months followed by short and long weekdays, Sunday first.
+			const days = (['short', 'long'] as const).flatMap(weekday => {
+				const formatter = new Intl.DateTimeFormat(this.locale, { weekday, timeZone: 'UTC', calendar: 'gregory' });
+				return Array.from({ length: 7 }, (_, i) => formatter.format(Date.UTC(2024, 0, 7 + i)));
+			});
+			this.calendarNames = [this.months(), ...days].join('|');
+		}
+		return this.calendarNames;
+	}
+
 	/** Serial dates and unzoned inputs use wall time. Only explicit instants follow the workbook time zone. */
 	private serial(text: string): number | undefined {
 		const number = parseCellNumber(text);
@@ -314,10 +340,14 @@ export class SheetNumbers implements NumberSettings {
 			const instant = Date.parse(text);
 			if (!Number.isFinite(instant)) return undefined;
 			const parts = this.zone.value.formatToParts(instant);
-			return dateToSerial(['year', 'month', 'day', 'hour', 'minute', 'second'].map(name => Number(parts.find(part => part.type === name)?.value)));
+			const field = (name: Intl.DateTimeFormatPartTypes) => parts.find(part => part.type === name)?.value;
+			return parseSerial(field('year') + '-' + field('month') + '-' + field('day') + ' ' + field('hour') + ':' + field('minute') + ':' + field('second'), false, '');
 		}
-		const options = { locale: this.locale };
-		return parseTime(text, options)?.value ?? parseDate(text.replace(/(\d)T(?=\d)/u, '$1 '), options)?.value;
+		if (this.dayFirst === undefined) {
+			const parts = new Intl.DateTimeFormat(this.locale, { timeZone: 'UTC', calendar: 'gregory' }).formatToParts(0);
+			this.dayFirst = parts.findIndex(p => p.type === 'day') < parts.findIndex(p => p.type === 'month');
+		}
+		return parseSerial(text, this.dayFirst, /[^\d.:/ -]/u.test(text) ? this.months() : '');
 	}
 
 	public display(value: string, spec: CellNumberFormat): string | undefined {
@@ -341,12 +371,14 @@ export class SheetNumbers implements NumberSettings {
 		if (spec.kind === 'text') return () => undefined;
 		if (spec.kind === 'custom') {
 			const { pattern } = spec;
-			if (!validPattern(pattern)) return () => undefined;
-			const date = isDateFormat(pattern);
+			const kind = patternKind(pattern);
+			if (kind === MaskKind.Invalid) return () => undefined;
+			const date = kind === MaskKind.Calendar || kind === MaskKind.Time;
+			const labels = kind === MaskKind.Calendar && /mmm|ddd/iu.test(pattern) && !/^en(-|$)/iu.test(locale) ? this.calendarLabels() : '';
 			return value => {
 				const number = date ? this.serial(value) : parseCellNumber(value);
-				if (number !== undefined) return format(pattern, number, { locale });
-				return pattern.includes('@') && !value.startsWith('#') ? format(pattern, value, { locale }) : undefined;
+				if (number !== undefined) return formatNumber(pattern, number, this.symbols(), labels);
+				return pattern.includes('@') && !value.startsWith('#') ? formatText(pattern, value) : undefined;
 			};
 		}
 		if ('decimals' in spec) {
@@ -354,7 +386,7 @@ export class SheetNumbers implements NumberSettings {
 				const pattern = '0' + (spec.decimals ? '.' + '0'.repeat(spec.decimals) : '') + 'E+00';
 				return value => {
 					const n = parseCellNumber(value);
-					return n === undefined ? undefined : format(pattern, n, { locale });
+					return n === undefined ? undefined : formatNumber(pattern, n, this.symbols(), '');
 				};
 			}
 			const formatter = new Intl.NumberFormat(locale, {
@@ -373,8 +405,10 @@ export class SheetNumbers implements NumberSettings {
 		return value => {
 			const n = this.serial(value);
 			if (n === undefined) return undefined;
-			if (!date) return format('[h]:mm:ss', n, { locale });
-			const [year, month, day, hour, minute, second] = dateFromSerial(n);
+			if (!date) return formatNumber('[h]:mm:ss', n, this.symbols(), '');
+			const parts = serialParts(n);
+			if (!parts) return undefined;
+			const [year, month, day, hour, minute, second] = parts;
 			return date.format(Date.UTC(year, month - 1, day, hour, minute, second));
 		};
 	}

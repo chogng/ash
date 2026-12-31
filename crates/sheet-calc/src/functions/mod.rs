@@ -2,11 +2,12 @@
 mod arrays;
 mod bonds;
 mod criteria;
-mod dates;
+pub(crate) mod dates;
 mod decimal;
 mod distributions;
 mod engineering;
 mod financial;
+pub(crate) mod formats;
 mod lookup;
 mod numeric;
 mod pattern;
@@ -73,7 +74,7 @@ pub(crate) fn eager(host: &dyn crate::Functions, name: &str, args: &[Value]) -> 
         | "YEAR" | "DAYS" | "DAYS360" | "EDATE" | "EOMONTH" | "TIME" | "TIMEVALUE" | "WEEKDAY"
         | "ISOWEEKNUM" | "WEEKNUM" | "NETWORKDAYS" | "NETWORKDAYS.INTL" | "WORKDAY"
         | "WORKDAY.INTL" | "EPOCHTODATE" | "TO_DATE" | "YEARFRAC" => {
-            dates::calculate(host, name, args).map(Number)
+            dates::calculate(name, args).map(Number)
         }
         "DGET" | "DAVERAGE" | "DCOUNT" | "DCOUNTA" | "DMAX" | "DMIN" | "DPRODUCT" | "DSTDEV"
         | "DSTDEVP" | "DSUM" | "DVAR" | "DVARP" => criteria::database(name, args),

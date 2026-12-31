@@ -278,9 +278,6 @@ importers:
       node:
         specifier: runtime:24.24.0
         version: runtime:24.24.0
-      numfmt:
-        specifier: 4.1.5
-        version: 4.1.5
       paper:
         specifier: 0.12.18
         version: 0.12.18
@@ -2299,9 +2296,6 @@ packages:
 
   nth-check@2.1.1:
     resolution: {integrity: sha512-lqjrjmaOoAnWfMmBPL+XNnynZh2+swxiX3WUE0s4yEHI6m+AwrK2UZOimIRl3X/4QctVqS8AiZjFqyOGrMXb/w==}
-
-  numfmt@4.1.5:
-    resolution: {integrity: sha512-HyDWFRtOUz0QiBhFJBIJ8y+9VHHSI1cT+zn/f/vctvdGuPX5NMq8G3aaIMoGC932WPzoC4w0CbLQtqpMRBrCWg==}
 
   oniguruma-parser@0.12.2:
     resolution: {integrity: sha512-6HVa5oIrgMC6aA6WF6XyyqbhRPJrKR02L20+2+zpDtO5QAzGHAUGw5TKQvwi5vctNnRHkJYmjAhRVQF2EKdTQw==}
@@ -4491,8 +4485,6 @@ snapshots:
   nth-check@2.1.1:
     dependencies:
       boolbase: 1.0.0
-
-  numfmt@4.1.5: {}
 
   oniguruma-parser@0.12.2: {}
 

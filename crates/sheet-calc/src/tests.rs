@@ -828,3 +828,80 @@ fn on_demand_edits_preserve_pending_dependencies_until_a_resize() {
     assert_eq!(host.0.get(), 1);
     assert_eq!(sheet.pending(), 0);
 }
+
+#[test]
+fn excel_formats_distinguish_masks_and_preserve_the_1900_leap_day() {
+    use crate::functions::formats::MaskKind;
+    use crate::functions::formats::mask_kind;
+    use crate::functions::formats::number;
+    for (code, expected) in [
+        ("[h]:mm:ss", MaskKind::Time),
+        ("mm:ss", MaskKind::Time),
+        ("mmmm", MaskKind::Calendar),
+        ("dd/mm/yyyy", MaskKind::Calendar),
+        ("0.0 \"days\"", MaskKind::Number),
+        ("[Red](0.00)", MaskKind::Number),
+        ("[>=10]0;0.0", MaskKind::Number),
+        ("@", MaskKind::Number),
+        ("hello", MaskKind::Invalid),
+        ("0.0.0", MaskKind::Invalid),
+        ("[Red", MaskKind::Invalid),
+        ("ss.0000000000", MaskKind::Invalid),
+    ] {
+        assert_eq!(mask_kind(code), expected, "{code}");
+    }
+    for (code, value, expected) in [
+        ("000", 7., "007"),
+        ("0.00", 1.125, "1.13"),
+        ("0.00", 1.005, "1.00"),
+        ("#,##0.00;[Red](#,##0.00)", -1234.5, "(1,234.50)"),
+        ("yyyy-mm-dd", 60., "1900-02-29"),
+        ("yyyy-mm-dd", 61., "1900-03-01"),
+        ("[h]:mm:ss", 1.5, "36:00:00"),
+        ("0.00E+00", 1234., "1.23E+03"),
+    ] {
+        assert_eq!(
+            number(code, value, "", "").as_deref(),
+            Some(expected),
+            "{code}"
+        );
+    }
+    assert_eq!(
+        number("#,##0.00", 1234.5, ",.", "").as_deref(),
+        Some("1.234,50")
+    );
+    assert_eq!(number(&"0".repeat(1025), 1., "", ""), None);
+}
+
+#[test]
+fn currency_fraction_and_clock_strings_share_the_worksheet_calendar() {
+    use crate::Value::Number;
+    use crate::Value::Text;
+    let run = |name, s: &str| crate::functions::eager(&Catalog::default(), name, &[Text(s.into())]);
+    for (name, s, expected) in [
+        ("VALUE", "($1,234.50)", -1234.5),
+        ("VALUE", "25%", 0.25),
+        ("VALUE", "2 1/4", 2.25),
+        ("VALUE", "1.2e3", 1200.),
+        ("VALUE", "2024-02-29T12:00", 45351.5),
+        ("DATEVALUE", "March 15, 2026", 46096.),
+        ("DATEVALUE", "29-Feb-24", 45351.),
+        ("DATEVALUE", "2/29/1900", 60.),
+        ("TIMEVALUE", "12:00 AM", 0.),
+        ("TIMEVALUE", "6:00 PM", 0.75),
+    ] {
+        assert_eq!(run(name, s), Ok(Number(expected)), "{s}");
+    }
+    for s in [
+        "1,2,3",
+        "1,00",
+        "--1",
+        "2024-02-30",
+        "25:60",
+        "0:00 PM",
+        "2 1/0",
+        "",
+    ] {
+        assert_eq!(run("VALUE", s), Err("#VALUE!".into()), "{s}");
+    }
+}

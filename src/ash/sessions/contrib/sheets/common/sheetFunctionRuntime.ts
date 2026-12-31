@@ -1,8 +1,6 @@
-import { format, parseDate, parseTime, parseValue } from 'numfmt';
 import { functionGroups } from './sheetFunctions.js';
 
 export type Scalar = number | string | boolean | null;
-export type Argument = Scalar | Scalar[][];
 
 // Insertion-only entries have no calculation semantics yet. The catalog
 // coverage test requires an example before any new name can be enabled.
@@ -26,34 +24,3 @@ export function canCalculate(name: string, arity?: number): boolean {
 export function calculationSignatures(): string {
 	return Array.from(calculations, ([name, { min, max }]) => [name, min, Number.isFinite(max) ? max : ''].join(',')).join('\n');
 }
-
-// The only services supplied by the renderer and worker. Use the same
-// number-format parser as the grid, including localized dates and masks.
-export function calculateFunction(name: string, [input, pattern]: Argument[]): Argument {
-	switch (name) {
-		case 'TEXT': {
-			const code = String(pattern ?? '');
-			if (code.length > 1024 || Array.isArray(input) || !Number.isFinite(Number(input))) throw new Error('#VALUE!');
-			return format(code, Number(input));
-		}
-		case 'VALUE': {
-			const n = parseValue(String(input ?? ''))?.value;
-			if (typeof n !== 'number') throw new Error('#VALUE!');
-			return n;
-		}
-		case 'parseDate': {
-			const text = String(input ?? '');
-			const parsed = parseDate(text) ?? parseTime(text);
-			if (!parsed) throw new Error('#VALUE!');
-			return parsed.value;
-		}
-		default: throw new Error('#VALUE!');
-	}
-}
-
-export const catalog = {
-	invoke(name: string, args: Argument[]) {
-		try { return calculateFunction(name, args); }
-		catch (error) { throw error instanceof Error && error.message.startsWith('#') ? error.message : '#ERROR!'; }
-	},
-};
