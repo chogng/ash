@@ -8,7 +8,9 @@ Artifacts 用于继续编辑作品。[资源库素材分区](../assets/browser/a
 
 The seven creation shortcuts select a type in a new chat. Removing the type keeps the message and attachments. Questions and clarifications leave the document uncreated. The model submits a title and initial content with `create_artifact`. An explicitly requested blank document can have empty content. Saving binds the artifact to the conversation. The active conversation opens its editor, while background conversations retain an artifact card. Generated DOCX cards return to the source chat, which can open the file in Ash Docs.
 
-Library opens an artifact in the standalone editor, even when the artifact has a bound thread. **Show chat** is available only for unbound artifacts and opens a draft for the document. Sending from **Ask Ash** continues the bound conversation when one exists. The first accepted turn binds a managed document to its thread. Failed submissions leave it unbound.
+Opening an artifact from the Library keeps the current conversation unchanged. The title bar offers **Expand** or **Collapse** and **Toggle Side Panel** for a linked conversation. Restoring the split, hiding the editor and using **Ask Ash** all prefer the current linked thread, then the most recently viewed available thread. Archived or missing sessions and threads are skipped. A session outside the loaded catalog page is checked by ID.
+
+Adding a tab in an existing conversation links the new artifact to that thread. Standalone tabs, imported documents and independent copies can start without a conversation. If no link is usable, the title bar offers **Chat**. Both **Chat** and **Ask Ash** reuse the document’s draft or open one on demand. The first accepted turn binds the managed document to its thread. A failed submission rolls back the provisional link. A failed catalog lookup alone never starts a draft.
 
 The Library hides the editor tab strip and supports filtering by artifact type. Its catalog comes from generated files, document editors, canvas documents, workbooks and data dashboards without persisting a second index.
 

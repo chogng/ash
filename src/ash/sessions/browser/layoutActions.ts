@@ -73,7 +73,7 @@ registerAction2(class ToggleSessionPartAction extends Action2 {
 			toggled: {
 				condition: SessionsPartHiddenContext.isEqualTo(true),
 				title: localize2('sessions.layout.restoreSplitView', 'Restore split view'),
-				tooltip: localize2('sessions.layout.showChat', 'Show chat'),
+				tooltip: localize2('sessions.layout.collapse', 'Collapse'),
 				icon: Lxicon.minimize,
 			},
 			menu: {
@@ -102,14 +102,13 @@ registerAction2(class CloseEditorPartAction extends Action2 {
 		});
 	}
 
-	override run(accessor: ServicesAccessor): void {
+	override run(accessor: ServicesAccessor): Promise<void> | undefined {
 		const contextKeys = accessor.get(IContextKeyService);
 		if (!contextKeys.getValue(IsSessionsWindowContext.key) || !contextKeys.getValue(SessionsEditorPageHasConversationContext.key)) return;
 		const layout = accessor.get(IAgentWorkbenchLayoutService);
 		const editor = accessor.get(IEditorPartsService) as EditorParts;
 		if (!editor.mainPart.hasProductPage || !layout.isPartVisible('editor')) return;
-		layout.hidePart('editor');
-		layout.focus();
+		return accessor.get(IAgentWindowService).setConversationVisible(true, { hideEditor: true });
 	}
 });
 registerAction2(class ShowConversationAction extends Action2 {

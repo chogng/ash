@@ -1,7 +1,7 @@
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { combinedDisposable } from '../../../../base/common/lifecycle.js';
-import { ResourceSet } from '../../../../base/common/map.js';
+import { ResourceMap } from '../../../../base/common/map.js';
 import { derived, observableSignalFromEvent, type IObservable } from '../../../../base/common/observable.js';
 import { forgetArtifactSelection, isUntitledArtifact, onDidResolveUntitledArtifact, rememberArtifact, selectedArtifact } from './untitledArtifact.js';
 import { extUri } from '../../../../base/common/resources.js';
@@ -47,7 +47,7 @@ export function readArtifactSessionBindings(storage: IStorageService, sessionId?
 }
 
 /** Share the lookup across tab switches while a standalone editor is active. */
-export function observeBoundArtifactResources(storage: IStorageService): IObservable<ReadonlySet<URI>> {
+export function observeArtifactSessionBindings(storage: IStorageService): IObservable<ReadonlyMap<URI, readonly ArtifactSessionBinding[]>> {
 	const changed = observableSignalFromEvent(storage, listener => combinedDisposable(
 		storage.onDidChangeValue(event => {
 			if (event.scope === StorageScope.WORKSPACE && event.key.startsWith(artifactSessionBindingKeyPrefix)) listener(undefined);
@@ -58,8 +58,12 @@ export function observeBoundArtifactResources(storage: IStorageService): IObserv
 	));
 	return derived(reader => {
 		changed.read(reader);
-		const resources = new ResourceSet(resource => extUri.getComparisonKey(resource));
-		for (const binding of readArtifactSessionBindings(storage)) resources.add(binding.resource);
+		const resources = new ResourceMap<ArtifactSessionBinding[]>(resource => extUri.getComparisonKey(resource));
+		for (const binding of readArtifactSessionBindings(storage)) {
+			const bindings = resources.get(binding.resource);
+			if (bindings) bindings.push(binding);
+			else resources.set(binding.resource, [binding]);
+		}
 		return resources;
 	});
 }
