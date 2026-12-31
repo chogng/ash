@@ -96,6 +96,18 @@ pub fn artifact_context(intent: &ash_protocol::ArtifactIntent) -> ash_protocol::
     if matches!(
         intent,
         ArtifactIntent::Create {
+            kind: ArtifactKind::Design,
+            ..
+        } | ArtifactIntent::Bound {
+            kind: ArtifactKind::Design,
+            ..
+        }
+    ) {
+        content.push_str(" When designing an app, website or prototype, make the main user journey playable in the same canvas batch unless the user requests a static mockup. Leave static artwork and unrelated edits alone. Use one visible root frame per screen or overlay, with editable child layers in local coordinates. Name each screen with artboard and set flow on the starting frame. Make each button a nested frame containing its label and put an interaction on the frame so the whole button responds. Use a fresh rule UUID per interaction. For example, trigger click with action overlay targets a dialog frame by destination ID. Use close to dismiss it, navigate for the next screen and back for a return path. Simulate outcomes locally. Never claim a real transaction or service call.");
+    }
+    if matches!(
+        intent,
+        ArtifactIntent::Create {
             kind: ArtifactKind::Motion,
             ..
         } | ArtifactIntent::Bound {
@@ -215,7 +227,9 @@ pub(super) fn add_instructions(result: &mut Value) -> Result<(), CoreError> {
             "Use object IDs to address edits. For text sizes use font. Add a frame with a null parent for each slide, conventionally 1920 by 1080. Use its frame ID as parent for slide content. Use slideExit for a separate exit (motion.out), even when hidden by cue.exit. Use action add with an effect to append an exit to an entrance, update with only the requested fields to change it, or remove with just the object ID to delete only the exit and keep the entrance. clearMotion clears both animations. Times are in milliseconds. Exit effects rise, drop and grow mean sink, lift and shrink.",
         ArtifactKind::Motion =>
             "Scenes are root frames in film order. Use scene with the frame ID to edit name, duration (100–600000 ms), caption or one-based position. Duration stretches the existing source interval. Use object IDs to update child artwork and motion. Read a scene, group or layer by object_id for details. Keep other scenes intact. Legacy canvases without scenes play as a single composition.",
-        ArtifactKind::Design | ArtifactKind::Whiteboard =>
+        ArtifactKind::Design =>
+            "Use object IDs to edit native layers. Use font for text size and milliseconds for motion. For Play, artboard sets a root frame's name and flowStart (flow is the flow name, empty to clear). On a button or layer, use interaction with id set to the layer ID and rule set to a fresh UUID or an existing interactions[].id to replace just that rule. Use one rule per trigger. Set destination to another visible root frame ID for navigate, overlay or swap. Omit the destination for close and back. Use removeInteraction with id and rule to disconnect. Preserve unrelated rules and layers.",
+        ArtifactKind::Whiteboard =>
             "Use object IDs to address edits. For text sizes use font. Use a null parent for root shapes. For motion, duration is in milliseconds, keyframes include offset, x, y, rotation and opacity, and repeat controls looping.",
     });
     Ok(())

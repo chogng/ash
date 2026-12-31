@@ -8,6 +8,7 @@ tools:
       Use document for docs, sheet for Sheets, data for Data dashboards, and canvas for slides, design, whiteboard or motion.
       For Data use sourceId "source" and null queries and widgets for automatic layout.
       Canvas additions need fresh UUIDs, a null parent for roots and a root frame for each slide.
+      For Design interfaces create editable screens and wire their main flow in the same canvas batch with artboard and interaction edits. Keep explicitly static requests static.
       For Motion add a root frame per shot and a scene edit with its ID, name and duration in milliseconds. Animate its children.
       Continue with the matching edit tool and returned revision. Do not create again.
   search_artifact_assets:
@@ -65,6 +66,7 @@ tools:
     description: >-
       Edit objects in the open Slides, Design, Whiteboard or Motion artifact at its current revision.
       Add shapes with fresh UUIDs and reference their parents or existing objects by ID. A slide is a root frame.
+      In Design use artboard to name a root frame and set its starting flow. Use interaction on a layer with a rule UUID, trigger and action. Reuse a rule ID to replace it or use removeInteraction to delete it.
       In Slides use slideExit with action add, update or remove for a separate exit. To keep the entrance and delete only the exit, use slideExit with action remove and the object ID. clearMotion removes both.
       In Motion use scene on a root frame to set timing, caption, name or order. Use motion for object keyframes.
       Update only the requested fields. Re-read if the revision changed.

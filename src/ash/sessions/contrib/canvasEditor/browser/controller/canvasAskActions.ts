@@ -68,7 +68,7 @@ function selectionAttachment(
 	return { id: generateUuid(), kind: attachment?.kind ?? 'canvasSelection', iconPath: Lxicon.layers, name, tooltip, resolve: async () => ({ name, content }) };
 }
 
-export function canvasAskContext(editor: CanvasEditorWidget, options: CanvasAskOptions, instruction?: string) {
+export function canvasAskContext(editor: CanvasEditorWidget, options: CanvasAskOptions) {
 	const { workingCopy, text } = editor;
 	const range = text.range;
 	// Clip the active layer once so the label, snapshot and draft share the same text.
@@ -85,12 +85,12 @@ export function canvasAskContext(editor: CanvasEditorWidget, options: CanvasAskO
 		if (editor.selection.ids.has(shape.id)) return describeCanvasShape(shape, index);
 		return shape.name;
 	});
-	const draft = [instruction, workingCopy.name, scope?.title, ...lines.filter(value => value !== selection?.name)].filter(Boolean).join('\n');
+	const draft = [workingCopy.name, scope?.title, ...lines.filter(value => value !== selection?.name)].filter(Boolean).join('\n');
 	return { draft, selection };
 }
 
-export function askCanvas(editor: CanvasEditorWidget, accessor: ServicesAccessor, options: CanvasAskOptions, instruction?: string): Promise<void> | undefined {
-	const context = canvasAskContext(editor, options, instruction);
+function askCanvas(editor: CanvasEditorWidget, accessor: ServicesAccessor, options: CanvasAskOptions): Promise<void> | undefined {
+	const context = canvasAskContext(editor, options);
 	if (!context) return;
 	return appendArtifactToChatDraft(accessor, context.draft + '\n', editor.captureSelection(), context.selection);
 }

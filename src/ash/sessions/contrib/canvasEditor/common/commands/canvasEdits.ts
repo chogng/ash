@@ -34,6 +34,11 @@ function toolError(reason: string, edit: ArtifactCanvasEdit): string {
 		case 'invalidBinding': return localize('sessions.design.invalidBinding', 'Choose an enabled design system and its exact token, style or theme name.');
 		case 'invalidMeasurement': return localize('sessions.design.invalidMeasurement', 'This layer does not support {0}. Spacing requires an auto layout frame, font measurements require text, and stroke width requires a path.', edit.type === 'bindDesign' ? edit.measurement?.property : undefined);
 		case 'incompleteMotion': return localize('sessions.artifacts.incompleteToolMotion', 'New motion needs a duration, repeat setting and keyframes.');
+		case 'designRequired': return localize('sessions.artifacts.prototypeDesignOnly', 'Prototype interactions require a Design document.');
+		case 'invalidArtboard': return localize('sessions.artifacts.invalidArtboard', 'Choose a visible top-level Design frame and supply its name or flow.');
+		case 'invalidInteraction': return localize('sessions.artifacts.invalidInteraction', 'Check the rule UUID and trigger settings. Only key triggers need a key and only delay triggers need a delay.');
+		case 'invalidInteractionTarget': return localize('sessions.artifacts.invalidInteractionTarget', 'Use a visible source inside a Design artboard. Navigate, overlay and swap require another visible artboard ID. Back and close take no destination.');
+		case 'duplicateTrigger': return localize('sessions.artifacts.duplicateTrigger', 'This layer already has that trigger. Reuse its rule ID to replace the interaction.');
 		case 'slideExitAdd': return localize('sessions.artifacts.slideExitAdd', 'Choose an exit effect and a slide object with an entrance and no separate exit.');
 		case 'slideExitRequired': return localize('sessions.artifacts.slideExitRequired', 'Choose a slide object that already has a separate exit animation.');
 		case 'slideExitRemoveFields': return localize('sessions.artifacts.slideExitRemoveFields', 'To remove a separate exit, omit the effect and timing settings.');

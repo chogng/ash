@@ -72,6 +72,14 @@ All relative Design references below start under `app.asar/resources/frame/types
 
 The local worker around 520000, 526042 and 528709 resolves a system for read access, provides token metadata and supports file copies with a base version. A canvas revision changes the copy. It does not write through to the original. Slides also holds per-namespace records in its own v4 index (`resources/frame/types/slides/artifact-type/app.js` around 508591 and 1641535).
 
+### Prototype playback
+
+Follow-up on Claude Desktop 20.10192.1 for macOS. The offsets here apply to this build only. REA identified `app.asar` in `ev_387cfeb92cf7d458c5be7076ba07a7f2427696ec8fdeeec67d72a1444a31521f`. The graph analyzer hit its memory limit on both bundles. The following observations come from direct static reads of the packed Design files under `artifact-type/`. They do not establish which features are enabled for a particular account.
+
+- **Play** groups artboards into prototypes and other boards using `is_interactive` (`app.js` near 832149, 1259614 and 6045470). The in-place button uses the same flag and switches to Stop during playback (798450 and 5851766). A separate control opens the board full window (5848584).
+- The flag identifies a working prototype. Its behavior comes from links, inputs and event handlers written into the artboard. The runtime updates local state and calls `renderVals()` again (`dc-runtime.js` near 210116 and 212861). The editor routes links between artboards during playback (`app.js` near 1122226 and 1892613). See `reference/format.md` lines 73–80 and 120–142 and `reference/what-people-can-do.md` line 9.
+- In Ash, [Play preview](../../src/ash/sessions/contrib/design/browser/interactionPreview.ts) runs the native interaction model. [Preview HTML](../../src/ash/sessions/contrib/design/browser/designCodeGenerator.ts) embeds the model as JSON without a playback engine. The [agent canvas edit schema](../../crates/app-server-protocol/src/protocol/app_tools/artifact_edits.rs) supports native Design artboards and interaction rules in the same batch as their layers.
+
 ## Claude's own UI
 
 The renderer stylesheet `assets/v1/c6a992d55-9KJAE0A4.css` uses CDS semantic roles. The values here assume 16 px per rem and a scale of one. Density and user preferences can change them.
@@ -116,7 +124,7 @@ The [application tools](../../crates/ext/app-tools/src/tools/artifacts.rs) adver
 
 The [start picker](../../src/ash/sessions/contrib/design/browser/designStartPicker.ts) shows up to four usable previews and keeps blank sizes available. [Frame generation](../../src/ash/sessions/contrib/design/common/designSystemFrame.ts) supplies the same editable artwork to the preview and insertion. [Resource commands](../../src/ash/sessions/contrib/canvasEditor/common/commands/resourceCommands.ts) install the snapshot and first frame in one undoable edit. The [properties pane](../../src/ash/sessions/contrib/canvasEditor/browser/properties/resourcePropertiesWidget.ts) installs systems in existing documents. The [working copy](../../src/ash/sessions/contrib/canvasEditor/browser/canvasWorkingCopy.ts) can stage a newer version for explicit acceptance. Opening a saved document resolves its existing resources offline.
 
-For an Ash-managed Design, [Build with Agent](../../src/ash/sessions/contrib/design/browser/designWorkspace.ts) uses the existing canvas conversation path, including selection information. Standalone files supply resolved artwork through a draft HTML attachment. HTML has no automatic reverse mapping to native layers.
+For an Ash-managed Design, [Ask Ash](../../src/ash/sessions/contrib/canvasEditor/browser/controller/canvasAskActions.ts) sends the selection to the canvas conversation as a draft. Generated HTML has no automatic reverse mapping to native layers.
 
 ### Verification and limits
 

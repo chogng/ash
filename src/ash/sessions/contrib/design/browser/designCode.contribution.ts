@@ -16,6 +16,8 @@ class DesignCodeWidget extends Disposable {
 	public readonly layer: HTMLElement;
 	public readonly exportFormats = new Map([['html', () => this.exportCode()]]);
 	private readonly source: InputBox<true>;
+	private readonly preview: HTMLIFrameElement;
+	private readonly previewButton: Button;
 	private readonly exportButton: Button;
 	private document: CanvasDocument | undefined;
 	private active = false;
@@ -27,24 +29,43 @@ class DesignCodeWidget extends Disposable {
 		this.layer = h(ownerDocument, 'section', { className: 'ash-design-code-widget', attributes: { 'aria-label': ariaLabel } });
 		const header = h(ownerDocument, 'div', { className: 'ash-design-code-header' });
 		header.append(h(ownerDocument, 'span', {}, localize('sessions.design.codeHint', 'Runnable HTML/CSS/SVG with object IDs, keyframes and editable design JSON for agents.')));
-		this.exportButton = this._register(new Button(header, {
+		const actions = h(ownerDocument, 'div', { className: 'ash-design-code-actions' });
+		header.append(actions);
+		this.previewButton = this._register(new Button(actions, {
+			...defaultButtonStyles, presentation: 'secondary', checked: false,
+			label: localize('sessions.design.previewHtml', 'Preview HTML'),
+			onClick: () => {
+				this.previewButton.checked = !this.previewButton.checked;
+				this.refreshPreview();
+			},
+		}));
+		this.previewButton.hidden = context.workingCopy.kind !== 'design';
+		this.exportButton = this._register(new Button(actions, {
 			...defaultButtonStyles,
 			presentation: 'secondary',
 			label: localize('sessions.design.exportCode', 'Export code'),
 			onClick: () => this.exportCode(),
 		}));
-		this.layer.append(header);
-		this.source = this._register(new InputBox(this.layer, {
+		const content = h(ownerDocument, 'div', { className: 'ash-design-code-content' });
+		this.layer.append(header, content);
+		this.source = this._register(new InputBox(content, {
 			flexibleHeight: true, multiline: { sizing: 'fixed' }, presentation: 'field', readOnly: true, ariaLabel,
 		}));
 		this.source.element.classList.add('ash-design-code-source');
 		this.source.inputElement.wrap = 'off';
+		this.preview = h(ownerDocument, 'iframe', {
+			className: 'ash-design-html-preview',
+			attributes: { title: localize('sessions.design.runningPreview', 'Running preview'), sandbox: 'allow-scripts' },
+		});
+		this.preview.hidden = true;
+		content.append(this.preview);
 	}
 
 	public setActive(active: boolean): void {
 		this.active = active;
 		this.layer.classList.toggle('visible', active);
 		this.updateSelection();
+		if (!active) this.refreshPreview();
 	}
 
 	public updateSelection(): void {
@@ -55,6 +76,13 @@ class DesignCodeWidget extends Disposable {
 			this.source.value = generateDesignCode(document, this.context.workingCopy.getEmbeddedImageSources(document));
 			this.document = document;
 		}
+		if (this.active && this.previewButton.checked) this.refreshPreview();
+	}
+
+	private refreshPreview(): void {
+		this.preview.hidden = !this.active || !this.previewButton.checked;
+		const html = this.preview.hidden ? '' : this.source.value;
+		if (this.preview.srcdoc !== html) this.preview.srcdoc = html;
 	}
 
 	public getAccessibleContent(): string | undefined { return this.active ? this.source.value : undefined; }

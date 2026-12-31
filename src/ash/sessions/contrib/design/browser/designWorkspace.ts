@@ -1,24 +1,33 @@
 import { logicalKey, physicalKey } from '../../../../base/common/keybindings.js';
-import { ContextKeyExpr, RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
+import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { canvasCanModify, canvasHasContent, canvasObjectSelection, canvasObjectWorkspace } from '../../canvasEditor/browser/widget/canvasObjectContext.js';
+import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
+import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
 import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
-import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
+import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
+import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import './designWorkspace.css';
-import { h } from '../../../../base/browser/dom.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { registerCanvasAction, registerCanvasLayoutAction } from '../../canvasEditor/browser/controller/canvasActions.js';
 import { registerCanvasObjectAction } from '../../canvasEditor/browser/controller/canvasObjectActions.js';
 import { DesignStartPicker } from './designStartPicker.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { NativeBoard } from '../../canvasEditor/common/model/canvasNativeBoard.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
 import { ActiveArtifactWorkspace, ArtifactWorkspaceCanEdit, CanvasWorkspace, registerCanvasWorkspaceAction } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { CanvasWorkspaceId, CanvasEditorMode } from '../../canvasEditor/common/canvasKinds.js';
-import { generateDesignCode } from './designCodeGenerator.js';
-import { askCanvas } from '../../canvasEditor/browser/controller/canvasAskActions.js';
+import { artifactMenuPresentation, ArtifactMenuSection } from '../../artifact/browser/artifactContextMenu.js';
+import { canvasBoardShortcut } from '../../canvasEditor/browser/canvasEditorActions.js';
+import { canvasLinkFrames, isCanvasLinkFrame } from '../../canvasEditor/common/model/canvasInteractions.js';
+import { isInteractive, playbackStart } from './artboardPlayButton.js';
+import { InteractionEditor } from './interactionEditor.js';
+
+const playId = 'sessions.artifacts.design.play';
+const canPlay = new RawContextKey<boolean>('sessions.design.canPlay', false);
 
 const canCreateComponent = new RawContextKey<boolean>('sessions.design.canCreateComponent', false);
 const canDetachInstance = new RawContextKey<boolean>('sessions.design.canDetachInstance', false);
@@ -38,12 +47,7 @@ const framePresets = [
 	...variantPresets,
 ];
 
-/** Visual editing, generated source and HTML preview share the same Design document. */
 export class DesignWorkspace extends CanvasWorkspace {
-	private previewDomNode!: HTMLIFrameElement;
-	private visible = false;
-	private previewVisible = false;
-
 	public static registerToolbarActions(): void {
 		const design = canvasObjectWorkspace.isEqualTo(CanvasWorkspaceId.Design);
 		MenusRegistry.appendMenuItem(Menus.CanvasContext, {
@@ -84,20 +88,32 @@ export class DesignWorkspace extends CanvasWorkspace {
 			const [first] = editor.commands.createSizeVariants(editor.selection.ids, variantPresets);
 			if (first) editor.revealShape(first);
 		});
-		const when = ActiveArtifactWorkspace.isEqualTo(CanvasWorkspaceId.Design);
-		const menu = { id: Menus.ArtifactFloatingToolbar, group: 'navigation', when };
-		const editable = ArtifactWorkspaceCanEdit.isEqualTo(true);
 		registerCanvasWorkspaceAction(DesignWorkspace, {
-			id: 'sessions.artifacts.design.agent', title: localize2('sessions.design.buildWithAgent', 'Build with Agent'),
-			precondition: editable, menu: { ...menu, order: 0 },
-		}, (workspace, accessor) => workspace.buildWithAgent(accessor));
-		registerCanvasWorkspaceAction(DesignWorkspace, {
-			id: 'sessions.artifacts.design.previewHtml', title: localize2('sessions.design.previewHtml', 'Preview HTML'),
-			precondition: editable, menu: { ...menu, order: 1 },
-		}, workspace => workspace.togglePreview());
+			id: playId, title: localize2('sessions.design.play', 'Play'), icon: Lxicon.play,
+			precondition: canPlay.isEqualTo(true),
+			keybinding: canvasBoardShortcut(physicalKey('Enter', { primaryKey: true })),
+			menu: {
+				id: Menus.ArtifactEditorToolbar, group: 'navigation', order: 2,
+				when: ContextKeyExpr.and(ActiveArtifactWorkspace.isEqualTo(CanvasWorkspaceId.Design), ArtifactKindContext.isEqualTo('design')),
+			},
+		}, workspace => workspace.play());
 	}
 
 	protected override bindToolbarContext(scope: IContextKeyService): () => void {
+		const playable = canPlay.bindTo(scope);
+		const menus = this.instantiation.get(IContextMenuService);
+		const dropdown = (enabled: boolean) => new SubmenuAction(playId + '.artboards',
+			localize('sessions.design.chooseArtboard', 'Choose artboard to play'), [], Lxicon.play, async () => this.playActions(), enabled);
+		this.editorToolbarOptions = {
+			contextKeyService: scope,
+			responsiveBehavior: { enabled: true, getOverflowAction: action => action.id === playId ? dropdown(action.enabled) : action },
+			actionViewItemProvider: (action, options) => {
+				if (action.id !== playId) return;
+				return new DropdownWithPrimaryActionViewItem(action, dropdown(action.enabled), () => this.playActions(), {
+					showContextMenu: delegate => menus.showContextMenu({ ...delegate, gap: 4, ...artifactMenuPresentation({}, delegate) }),
+				}, { ...options, openMenuOnVerticalArrows: true });
+			},
+		};
 		const variants = canCreateSizeVariants.bindTo(scope);
 		const component = canCreateComponent.bindTo(scope);
 		const layout = canAddLayout.bindTo(scope);
@@ -105,6 +121,8 @@ export class DesignWorkspace extends CanvasWorkspace {
 		const commands = this.editor.commands;
 		let previous: readonly CanvasShape[] | undefined;
 		return () => {
+			playable.set(this.artifactKind === CanvasWorkspaceId.Design && !this.document.isBusy
+				&& this.editor.currentMode === CanvasEditorMode.Design && this.document.model.value.shapes.some(isCanvasLinkFrame));
 			const current = this.editor.objectContext.current;
 			if (previous === current) return;
 			previous = current;
@@ -117,7 +135,6 @@ export class DesignWorkspace extends CanvasWorkspace {
 	}
 
 	protected override createModeContent(): void {
-		this.domNode.classList.add('ash-design-workspace');
 		if (this.artifactKind === CanvasWorkspaceId.Design) {
 			this._register(new DesignStartPicker(this.editor, this.instantiation, framePresets, preset => {
 				if (!this.canRun(ArtifactWorkspaceCanEdit.isEqualTo(true))) return;
@@ -131,49 +148,46 @@ export class DesignWorkspace extends CanvasWorkspace {
 				this.editor.focus();
 			}));
 		}
-		this.previewDomNode = h(this.ownerDocument, 'iframe', {
-			className: 'ash-design-html-preview',
-			attributes: { title: localize('sessions.design.runningPreview', 'Running preview'), sandbox: 'allow-scripts' },
-		});
-		this.previewDomNode.hidden = true;
-		this.contentDomNode.append(this.previewDomNode);
-		this._register(this.document.model.onDidChange(() => this.refreshPreview()));
 	}
 
 	protected override revealInitialShape(id: string): void {
+		if (this.artifactKind === CanvasWorkspaceId.Design) {
+			const start = canvasLinkFrames(this.document.model.value.shapes).find(frame => frame.flowStart);
+			if (start) return super.revealInitialShape(start.id);
+		}
 		super.revealInitialShape(id);
 		if (NativeBoard.get(this.document.model.value.shapes)) return;
 		const animatedShape = flattenCanvasShapes(this.document.model.value.shapes).find(shape => shape.motion);
 		if (animatedShape) { this.editor.selectShape(animatedShape.id); }
 	}
 
-	private togglePreview(): void {
-		this.previewVisible = !this.previewVisible;
-		this.previewDomNode.hidden = !this.previewVisible;
-		this.editor.setMode(this.previewVisible ? CanvasEditorMode.Code : CanvasEditorMode.Design);
-		this.refreshPreview();
+	private play(frameId?: string): void {
+		if (!this.canRun(canPlay.isEqualTo(true)) || this.editor.isGesturing) return;
+		this.editor.getContribution(InteractionEditor)?.showPreview(frameId ? { frameId } : undefined);
 	}
 
-	private refreshPreview(): void {
-		// Hidden previews release scripts; the document remains with its existing owner.
-		this.previewDomNode.srcdoc = this.visible && this.previewVisible
-			? generateDesignCode(this.document.model.value, this.document.getEmbeddedImageSources()) : '';
-	}
-
-	private buildWithAgent(accessor: ServicesAccessor): Promise<unknown> | undefined {
-		if (this.document.artifactKind === 'design') {
-			return askCanvas(this.editor, accessor, {}, localize('sessions.design.agentEdit', 'Update this design using its enabled design systems. Keep the layers editable.'));
+	private playActions(): IAction[] {
+		const frames = canvasLinkFrames(this.document.model.value.shapes);
+		const start = playbackStart(this.editor, frames);
+		const shortcut = this.instantiation.getOptional(IKeybindingService)?.lookupKeybinding(playId);
+		const prototypes: IAction[] = [], others: IAction[] = [];
+		const names = new Map<string, number>();
+		for (const [index, frame] of frames.entries()) {
+			const preset = framePresets.find(size => size.width === frame.width && size.height === frame.height);
+			const name = frame.name || frame.flowStart || preset?.label.value || localize('sessions.artifacts.links.artboard', 'Artboard {0}', index + 1);
+			const count = (names.get(name) ?? 0) + 1;
+			names.set(name, count);
+			const group = isInteractive(frame) ? prototypes : others;
+			group.push({
+				id: playId + '.' + frame.id, label: count === 1 ? name : name + ' ' + count, enabled: true, tooltip: '',
+				keybinding: frame === start ? shortcut : undefined, run: () => this.play(frame.id),
+			});
 		}
-		// The HTML handoff needs the resolved artwork, not library paths, source notes or disabled definitions.
-		const { resources: _resources, ...artwork } = this.document.model.value;
-		return accessor.get(ICommandService).executeCommand('sessions.design.buildWithAgent', {
-			content: generateDesignCode(artwork, this.document.getEmbeddedImageSources()),
-		});
-	}
-
-	public override setVisible(visible: boolean): void {
-		this.visible = visible;
-		super.setVisible(visible);
-		this.refreshPreview();
+		const section = (id: string, label: string, items: IAction[]): IAction[] => items.length
+			? [new ArtifactMenuSection(playId + '.section.' + id, label), ...items] : [];
+		return Separator.join(
+			section('prototypes', localize('sessions.design.prototypes', 'Prototypes'), prototypes),
+			section('static', localize('sessions.design.staticArtboards', 'Static artboards'), others),
+		);
 	}
 }

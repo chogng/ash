@@ -197,6 +197,7 @@ let editSelectedSlideExit: (edit: Omit<Extract<ArtifactCanvasEdit, { type: 'slid
 let chooseImportFile: (content: string | number[] | undefined, extension: 'csv' | 'xls' | 'xlsx' | 'xlsm' | 'mp4' | 'webm' | 'json' | 'css' | 'zip', expected: readonly string[], name?: string) => Promise<void>;
 type DesignTool = DesignSystemOperation | Extract<ArtifactHostOperation, { type: 'createArtifact' | 'readBoundArtifact' | 'editBoundCanvas' }>;
 let designSystemTool: (operation: DesignTool, turnId?: string, useChoice?: boolean) => Promise<unknown>;
+let openCanvasArtifact: (documentId: string) => Promise<boolean>;
 let designSystemReview: AbortController | undefined;
 let chooseExportFile: (extension: 'pptx' | 'pdf' | 'mp4' | 'gif' | 'png' | 'zip') => Promise<void>;
 let bindChatSheet: (bound: boolean, host?: 'Host A' | 'Host B') => Promise<void>;
@@ -234,6 +235,10 @@ registerWorkbenchServiceContribution({
 			if (!assetGrant) return [];
 			const page = await search(service, { ...target, turnId: 'new', artifact: { type: 'create', kind: 'docs', assetGrant } }, '', 0, signal);
 			return page.items;
+		};
+		openCanvasArtifact = async documentId => {
+			const { openArtifactCommands } = await import('../../../src/ash/sessions/contrib/artifact/common/artifactWorkspace.js');
+			return context.container.get(ICommandService).executeCommand<boolean>(openArtifactCommands.canvas, documentId);
 		};
 		designSystemTool = async (operation, turnId = 'proposal', useChoice = false) => {
 			const { IArtifactHost } = await import('../../../src/ash/sessions/services/artifact/common/artifactHost.js');
@@ -1376,9 +1381,11 @@ declare global {
 			chooseExportedVideo(): Promise<void>;
 			chooseMotionVideo(bytes: number[]): Promise<void>;
 			chooseDesignTokens(name: string, content: string, global?: boolean): Promise<void>;
+			chooseDesignFile(content: string): Promise<void>;
 			chooseExportedDesignSystem(): Promise<void>;
 			chooseDesignSource(content: string): Promise<void>;
 			designSystemTool: typeof designSystemTool;
+			openCanvasArtifact: typeof openCanvasArtifact;
 			stopDesignReview(): void;
 			chooseSheetCsv(content: string): Promise<void>;
 			chooseDataCsv(content: string): Promise<void>;
@@ -1442,9 +1449,11 @@ window.ashSessionsIntegration = {
 	chooseExportedVideo: () => chooseImportFile(undefined, 'mp4', ['mp4', 'webm']),
 	chooseMotionVideo: bytes => chooseImportFile(bytes, 'webm', ['mp4', 'webm']),
 	chooseDesignTokens: (name, content, global) => chooseImportFile(content, 'json', global ? ['json', 'zip'] : ['ash-design-library', 'json'], name),
+	chooseDesignFile: content => chooseImportFile(content, 'json', ['ash-design', 'json']),
 	chooseExportedDesignSystem: () => chooseImportFile(undefined, 'zip', ['json', 'zip']),
 	chooseDesignSource: content => chooseImportFile(content, 'css', ['css', 'scss', 'sass', 'less', 'json', 'ts', 'tsx', 'js', 'jsx', 'vue', 'svelte', 'html', 'md', 'yaml', 'yml'], 'theme'),
 	designSystemTool: (operation, turnId, useChoice) => designSystemTool(operation, turnId, useChoice),
+	openCanvasArtifact: id => openCanvasArtifact(id),
 	stopDesignReview: () => designSystemReview?.abort(),
 	chooseSheetCsv: content => chooseImportFile(content, 'csv', ['csv']),
 	chooseDataCsv: content => chooseImportFile(content, 'csv', ['csv', 'tsv']),

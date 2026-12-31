@@ -2707,6 +2707,7 @@ test('Design owns HTML preview and retires the independent Make entry', () => {
 	const preview = fixture.page.domNode.querySelector<HTMLIFrameElement>('.ash-design-html-preview')!;
 	const picker = fixture.page.domNode.querySelector<HTMLElement>('.ash-design-start')!;
 	assert.equal(preview.hidden, true);
+	fixture.click('Code');
 	fixture.click('Preview HTML');
 	assert.equal(preview.hidden, false);
 	assert.equal(picker.hidden, true);
@@ -2720,6 +2721,8 @@ test('Design owns HTML preview and retires the independent Make entry', () => {
 	assert.match(preview.srcdoc, /doctype html/iu);
 	fixture.click('Preview HTML');
 	assert.equal(preview.hidden, true);
+	assert.equal(picker.hidden, true);
+	fixture.click('Design');
 	assert.equal(picker.hidden, false);
 	assert.equal(preview.srcdoc, '');
 	assert.equal(CommandsRegistry.hasCommand('sessions.artifacts.open.make'), false);

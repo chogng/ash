@@ -323,6 +323,133 @@ fn fresh_primitive_field_order_is_independent_of_the_host() {
 }
 
 #[test]
+fn prototype_batches_resolve_forward_links_and_preserve_other_rules() {
+    let cart = "dc5962b9-6d7a-4b65-af9c-6dd62810c001";
+    let click = "dc5962b9-6d7a-4b65-af9c-6dd62810c002";
+    let key = "dc5962b9-6d7a-4b65-af9c-6dd62810c003";
+    let edits = json!([
+        {"type":"artboard","id":FRAME,"name":"Shop","flow":"Buy"},
+        {"type":"interaction","id":ITEM,"rule":click,"trigger":"click","action":"overlay","destination":cart,"transition":"dissolve","duration":180},
+        {"type":"interaction","id":ITEM,"rule":key,"trigger":"key","key":"Enter","action":"navigate","destination":cart},
+        {"type":"add","id":cart,"parent":null,"shape":{"kind":"frame","fill":"#ffffff","bounds":{"x":320,"y":0,"width":240,"height":180},"clip":true}},
+        {"type":"artboard","id":cart,"name":"Cart","flow":null}
+    ]).to_string();
+    let source = Store::open(&projection(30).to_string(), ()).unwrap();
+    let plan = plan_tools("design", FIXTURE, &edits, "{}").unwrap();
+    assert_eq!(
+        source
+            .plan_tools(&source.version(), "design", &edits, "{}", None)
+            .unwrap(),
+        plan
+    );
+    let objects = |content: &str| {
+        serde_json::from_str::<Value>(content).unwrap()["artifacts"][ART]["objects"].take()
+    };
+    let initial = objects(&plan);
+    assert_eq!(initial[FRAME]["flowStart"], "Buy");
+    assert_eq!(initial[cart]["name"], "Cart");
+    assert_eq!(
+        initial[ITEM]["interactions"][0]["actions"][0],
+        json!({
+            "action":"overlay","destination":cart,
+            "transition":{"type":"dissolve","duration":180,"easing":"easeOut","direction":"left"}
+        })
+    );
+    let edit =
+        |input: &str, ops: Value| plan_tools("design", input, &ops.to_string(), "{}").unwrap();
+    let changed = edit(
+        &plan,
+        json!([
+            {"type":"interaction","id":ITEM,"rule":click,"trigger":"click","action":"navigate","destination":cart},
+            {"type":"artboard","id":FRAME,"flow":""}
+        ]),
+    );
+    let layers = objects(&changed);
+    assert!(layers[FRAME].get("flowStart").is_none());
+    assert_eq!(layers[FRAME]["name"], "Shop");
+    assert_eq!(
+        layers[ITEM]["interactions"][0]["actions"][0]["action"],
+        "navigate"
+    );
+    assert_eq!(
+        initial[ITEM]["interactions"][1],
+        layers[ITEM]["interactions"][1]
+    );
+    let removed = edit(
+        &changed,
+        json!([
+            {"type":"removeInteraction","id":ITEM,"rule":click},
+            {"type":"removeInteraction","id":ITEM,"rule":key}
+        ]),
+    );
+    assert!(objects(&removed)[ITEM].get("interactions").is_none());
+}
+
+#[test]
+fn prototype_rules_reject_unplayable_or_ambiguous_edits_without_writing() {
+    let store = Store::open(&projection(30).to_string(), ()).unwrap();
+    let base = store.version();
+    let rule = json!({"type":"interaction","id":ITEM,"rule":DOC,"trigger":"click","action":"back"});
+    for (kind, edit, reason) in [
+        ("motion", rule.clone(), "designRequired"),
+        ("slides", rule.clone(), "designRequired"),
+        ("whiteboard", rule.clone(), "designRequired"),
+        (
+            "design",
+            json!({"type":"artboard","id":ITEM,"name":"Child"}),
+            "invalidArtboard",
+        ),
+        (
+            "design",
+            json!({"type":"interaction","id":ITEM,"rule":DOC,"trigger":"click","action":"navigate","destination":ART}),
+            "invalidInteractionTarget",
+        ),
+        (
+            "design",
+            json!({"type":"interaction","id":ITEM,"rule":DOC,"trigger":"click","action":"overlay","destination":FRAME}),
+            "invalidInteractionTarget",
+        ),
+        (
+            "design",
+            json!({"type":"interaction","id":ITEM,"rule":DOC,"trigger":"delay","delay":0,"action":"back"}),
+            "invalidInteraction",
+        ),
+        (
+            "design",
+            json!({"type":"interaction","id":ITEM,"rule":DOC,"trigger":"key","action":"close"}),
+            "invalidInteraction",
+        ),
+        (
+            "design",
+            json!({"type":"interaction","id":ITEM,"rule":DOC,"trigger":"click","action":"close","destination":FRAME}),
+            "invalidInteractionTarget",
+        ),
+    ] {
+        let edits = json!([{"type":"update","id":ITEM,"fields":{"y":42}},edit]).to_string();
+        let failure = plan_tools(kind, FIXTURE, &edits, "{}").unwrap_err();
+        assert_eq!((failure.index, failure.reason), (1, reason));
+        assert!(store.plan_tools(&base, kind, &edits, "{}", None).is_err());
+    }
+    let duplicate = json!([rule, {"type":"interaction","id":ITEM,"rule":ART,"trigger":"click","action":"close"}]);
+    assert_eq!(
+        plan_tools("design", FIXTURE, &duplicate.to_string(), "{}")
+            .unwrap_err()
+            .reason,
+        "duplicateTrigger"
+    );
+    let mut locked = serde_json::from_str::<Value>(FIXTURE).unwrap();
+    locked["artifacts"][ART]["objects"][FRAME]["locked"] = json!(true);
+    assert_eq!(
+        plan_tools("design", &locked.to_string(), &duplicate.to_string(), "{}")
+            .unwrap_err()
+            .reason,
+        "lockedLayer"
+    );
+    assert_eq!(store.version(), base);
+    assert_eq!(store.serialized(), FIXTURE);
+}
+
+#[test]
 fn sparse_tool_plans_match_full_edits_and_follow_the_lock_in_each_revision() {
     let mut store = Store::open(&projection(30).to_string(), ()).unwrap();
     let batch = json!([

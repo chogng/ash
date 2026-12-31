@@ -8,12 +8,20 @@ import { canvasBounds, type CanvasBounds } from '../../canvasEditor/common/canva
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { CanvasTool } from '../../canvasEditor/common/canvasKinds.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { interactionFrames, type InteractionFrame } from '../../canvasEditor/common/model/canvasInteractions.js';
+import { canvasLinkFrames, interactionOwner, type InteractionFrame } from '../../canvasEditor/common/model/canvasInteractions.js';
 
-function isInteractive(shape: CanvasShape): boolean {
-	if (shape.visible === false) return false;
+export function isInteractive(shape: CanvasShape): boolean {
+	if (shape.visible === false || shape.opacity === 0) return false;
 	if (shape.interactions?.length || shape.flowStart || (shape.overflowDirection && shape.overflowDirection !== 'none')) return true;
+	if (shape.kind === 'text') return !!shape.textLink || !!shape.textRuns?.some(run => run.style.textLink);
 	return (shape.kind === 'frame' || shape.kind === 'group') && shape.children.some(isInteractive);
+}
+
+export function playbackStart(context: ICanvasEditor, frames: readonly InteractionFrame[]): InteractionFrame | undefined {
+	const id = context.selection.ids.values().next().value;
+	const selected = id && interactionOwner(context.workingCopy.model.value.shapes, id);
+	if (selected && frames.includes(selected)) return selected;
+	return frames.find(frame => frame.flowStart) ?? frames.find(isInteractive) ?? frames[0];
 }
 
 export function frameOnCanvas(frame: InteractionFrame, viewport: ICanvasEditor['viewport']) {
@@ -46,7 +54,7 @@ export class ArtboardPlayButtons extends Disposable {
 	}
 
 	public update(shapes: readonly CanvasShape[]): void {
-		this.frames = this.context.currentTool === CanvasTool.Select ? interactionFrames(shapes) : [];
+		this.frames = this.context.currentTool === CanvasTool.Select ? canvasLinkFrames(shapes) : [];
 		this.layout();
 	}
 

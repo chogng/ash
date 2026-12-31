@@ -334,6 +334,9 @@ suite('Design workspace', () => {
 		const desktop = choices.getByRole('button', { name: 'Desktop' });
 		const phone = choices.getByRole('button', { name: 'Phone' });
 		await expect(choices.getByRole('button')).toHaveCount(6);
+		const toolbar = canvas.locator('.ash-floating-toolbar:not(.ash-canvas-selection-toolbar)');
+		await expect(toolbar.getByRole('button', { name: 'Preview HTML', exact: true })).toHaveCount(0);
+		await expect(toolbar.getByRole('button', { name: 'Build with Agent', exact: true })).toHaveCount(0);
 		await desktop.hover();
 		await expect(desktop.locator('.ash-icon-add-large')).toBeVisible();
 		await canvas.screenshot({ path: info.outputPath('design-first-frame.png') });
@@ -355,10 +358,9 @@ suite('Design workspace', () => {
 		const hint = (await canvas.locator('.ash-design-start p').boundingBox())!;
 		expect((await size.boundingBox())!.y).toBeGreaterThanOrEqual(hint.y + hint.height);
 		const landscape = (await choices.getByRole('button', { name: 'Landscape' }).boundingBox())!;
-		const toolbar = canvas.locator('.ash-floating-toolbar:not(.ash-canvas-selection-toolbar)');
 		expect(landscape.y).toBeGreaterThan((await phone.boundingBox())!.y);
 		expect(landscape.y + landscape.height).toBeLessThan((await toolbar.boundingBox())!.y);
-		await expect(toolbar.getByRole('button', { name: 'More Actions', exact: true })).toHaveCount(1);
+		await expect(toolbar.getByRole('button', { name: 'Code', exact: true })).toBeVisible();
 		await expect(toolbar.getByRole('button', { name: 'Select (V)', exact: true })).toBeVisible();
 		expect(await toolbar.evaluate(node => node.scrollWidth <= node.clientWidth + 1)).toBe(true);
 		await canvas.screenshot({ path: info.outputPath('design-first-frame-narrow.png') });
@@ -374,6 +376,151 @@ suite('Design workspace', () => {
 		expect(placed.y).toBeGreaterThanOrEqual(narrow.y);
 		expect(placed.y + placed.height).toBeLessThan((await toolbar.boundingBox())!.y);
 		await canvas.screenshot({ path: info.outputPath('design-first-frame-created.png') });
+	});
+
+	test('Design header plays the selected artboard and offers static artboards by name', async () => {
+		const { page, info } = browserTests;
+		await openSessionsPage(page, 'multiHost');
+		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const header = page.locator('.ash-artifact-title-actions[data-toolbar-kind="design"]');
+		const play = header.getByRole('button', { name: 'Play', exact: true });
+		const choose = header.getByRole('button', { name: 'Choose artboard to play', exact: true });
+		await expect(play).toBeDisabled();
+		await expect(choose).toBeDisabled();
+		await canvas.getByRole('button', { name: 'Phone', exact: true }).click();
+		await expect(play).toBeEnabled();
+		await choose.click();
+		const menu = page.getByRole('menu');
+		await expect(menu).toContainText('Static artboards');
+		await page.screenshot({ path: info.outputPath('design-play-menu.png') });
+		await menu.getByRole('menuitem', { name: 'Phone' }).click();
+		const preview = page.getByRole('region', { name: 'Play preview' });
+		await expect(preview).toBeFocused();
+		await expect(preview).not.toHaveClass(/on-canvas/);
+		await page.keyboard.press('Escape');
+		await expect(preview).toBeHidden();
+		await play.click();
+		await expect(preview).toBeFocused();
+		await page.keyboard.press('Escape');
+		await canvas.press('ControlOrMeta+Enter');
+		await expect(preview).toBeFocused();
+		await page.keyboard.press('Escape');
+		await canvas.getByRole('button', { name: 'Code', exact: true }).click();
+		await canvas.getByRole('button', { name: 'Preview HTML', exact: true }).click();
+		await expect(canvas.locator('.ash-design-html-preview')).toBeVisible();
+		await canvas.getByRole('button', { name: 'Design', exact: true }).click();
+		await expect(canvas.locator('.ash-design-html-preview')).toBeHidden();
+	});
+
+	test('Agent-created Design layers and rules play immediately and accept a revision in the open editor', async () => {
+		const { page } = browserTests;
+		await openSessionsPage(page, 'multiHost');
+		const home = crypto.randomUUID(), details = crypto.randomUUID(), button = crypto.randomUUID();
+		const label = crypto.randomUUID(), back = crypto.randomUUID(), visit = crypto.randomUUID(), leave = crypto.randomUUID();
+		const create: CreateArtifactOperation = {
+			type: 'createArtifact', kind: 'design', title: 'Plant shop',
+			content: {
+				type: 'canvas', edits: [
+					{ type: 'add', id: details, parent: null, shape: { kind: 'frame', bounds: { x: 400, y: 0, width: 280, height: 180 }, fill: '#ffffff', clip: true } },
+					{ type: 'artboard', id: details, name: 'Details' },
+					{ type: 'add', id: back, parent: details, shape: { kind: 'text', bounds: { x: 24, y: 36, width: 180, height: 42 }, text: 'Return', fill: '#114422', font: 20 } },
+					{ type: 'interaction', id: back, rule: leave, trigger: 'click', action: 'back' },
+					{ type: 'add', id: home, parent: null, shape: { kind: 'frame', bounds: { x: 0, y: 0, width: 360, height: 540 }, fill: '#ffffff', clip: true } },
+					{ type: 'artboard', id: home, name: 'Shop', flow: 'Browse' },
+					{ type: 'add', id: button, parent: home, shape: { kind: 'frame', bounds: { x: 20, y: 180, width: 320, height: 52 }, fill: '#143f33', clip: true } },
+					{ type: 'add', id: label, parent: button, shape: { kind: 'text', bounds: { x: 16, y: 12, width: 225, height: 28 }, text: 'View details', fill: '#ffffff', font: 18 } },
+					{ type: 'interaction', id: button, rule: visit, trigger: 'click', action: 'navigate', destination: details },
+				]
+			},
+		};
+		const result = await page.evaluate(operation => window.ashSessionsIntegration.designSystemTool(operation), create) as { revision: string; };
+		const read = await page.evaluate(() => window.ashSessionsIntegration.designSystemTool({ type: 'readBoundArtifact' })) as { content: string; };
+		const document = JSON.parse(read.content);
+		const layers = document.artifacts[document.artifactOrder[0]].objects;
+		expect(layers[button].interactions).toMatchObject([{ id: visit, trigger: 'click', actions: [{ action: 'navigate', destination: details }] }]);
+		expect(await page.evaluate(id => window.ashSessionsIntegration.openCanvasArtifact(id), document.documentId)).toBe(true);
+		const play = page.locator('.ash-artifact-title-actions[data-toolbar-kind="design"]').getByRole('button', { name: 'Play', exact: true });
+		const preview = page.getByRole('region', { name: 'Play preview' });
+		const status = preview.getByRole('status');
+		await play.click();
+		await expect(status).toHaveText('Shop');
+		await preview.getByRole('button', { name: /^View details/ }).click({ position: { x: 3, y: 8 } });
+		await expect(status).toHaveText('Details');
+		await preview.getByRole('button', { name: /^Return/ }).click();
+		await expect(status).toHaveText('Shop');
+		await page.keyboard.press('Escape');
+		const edit = await page.evaluate(({ revision, button, label, details, visit, back, leave }) => window.ashSessionsIntegration.designSystemTool({
+			type: 'editBoundCanvas', revision, edits: [
+				{ type: 'update', id: label, fields: { text: 'Quick view' } },
+				{ type: 'interaction', id: button, rule: visit, trigger: 'click', action: 'overlay', destination: details },
+				{ type: 'interaction', id: back, rule: leave, trigger: 'click', action: 'close' },
+			],
+		}), { revision: result.revision, button, label, details, visit, back, leave });
+		expect(edit).toMatchObject({ saved: true });
+		await play.click();
+		const quick = preview.getByRole('button', { name: /^Quick view/ });
+		await quick.press('Enter');
+		await expect(status).toHaveText('Details');
+		await expect(preview.locator('[data-shape-id="' + button + '"]')).toBeVisible();
+		await preview.getByRole('button', { name: /^Return/ }).click();
+		await expect(quick).toBeVisible();
+		await page.keyboard.press('Escape');
+		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const layer = '[data-shape-id="' + button + '"]';
+		const bounds = (await canvas.locator('.ash-canvas-world ' + layer).boundingBox())!;
+		await page.mouse.click(bounds.x + bounds.width * 0.9, bounds.y + bounds.height / 2);
+		const properties = page.locator('.ash-sessions-design-properties:visible');
+		if (!await properties.isVisible()) await canvas.locator('.ash-canvas-object-toolbar').getByRole('button', { name: 'Shape properties' }).click();
+		const interactions = properties.locator('.ash-interaction-properties');
+		await interactions.locator('summary').click();
+		const action = interactions.getByRole('combobox', { name: 'Action', exact: true });
+		await expect(action).toHaveValue('overlay');
+		await action.selectOption('navigate');
+		await expect(interactions.getByRole('combobox', { name: 'Destination' })).toHaveValue(details);
+		await play.click();
+		await quick.click();
+		await expect(status).toHaveText('Details');
+		await expect(preview.locator(layer)).toHaveCount(0);
+		await page.keyboard.press('Escape');
+	});
+
+	test('Design header plays the Window Garden prototype without selecting the menu target', async () => {
+		const { page, info } = browserTests;
+		await openSessionsPage(page, 'multiHost');
+		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
+		const canvas = page.getByRole('region', { name: 'Design canvas' });
+		const source = await readFile('examples/design-prototypes/WindowGarden.ash-design/manifest.json', 'utf8');
+		await page.evaluate(content => window.ashSessionsIntegration.chooseDesignFile(content), source);
+		await canvas.press('Shift+F10');
+		await page.getByRole('menuitem', { name: 'Open design' }).click();
+		const header = page.locator('.ash-artifact-title-actions[data-toolbar-kind="design"]');
+		const play = header.getByRole('button', { name: 'Play', exact: true });
+		await expect(play).toBeEnabled();
+		await play.press('ArrowDown');
+		const menu = page.getByRole('menu');
+		await expect(menu).toContainText('Prototypes');
+		await expect(menu).toContainText('Static artboards');
+		await page.screenshot({ path: info.outputPath('design-prototype-menu.png') });
+		await menu.getByRole('menuitem', { name: 'Care guide' }).click();
+		const preview = page.getByRole('region', { name: 'Play preview' });
+		await expect(preview.getByRole('status')).toHaveText('Care guide');
+		await page.keyboard.press('Escape');
+		await play.click();
+		await expect(preview.getByRole('status')).toHaveText('Sweet basil');
+		await page.screenshot({ path: info.outputPath('design-prototype-start.png') });
+		const add = preview.getByRole('button', { name: /^Add to cart/ });
+		await add.click();
+		await expect(preview.getByRole('status')).toHaveText('Shopping cart');
+		await page.screenshot({ path: info.outputPath('design-prototype-cart.png') });
+		await preview.getByRole('button', { name: /^Keep browsing/ }).click();
+		await add.click();
+		await preview.getByRole('button', { name: /^Confirm pickup/ }).click();
+		await expect(preview.getByRole('status')).toHaveText('Pickup');
+		await preview.getByRole('button', { name: /^Back to shop/ }).click();
+		await expect(add).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(preview).toBeHidden();
 	});
 
 	test('Design frame choices have Chinese labels and remain usable in a short high-contrast window', async () => {
@@ -394,5 +541,8 @@ suite('Design workspace', () => {
 		await square.click();
 		await expect(choices).toBeHidden();
 		await expect(canvas.locator('.ash-canvas-world svg[data-shape-id]')).toHaveAttribute('viewBox', '0 0 1080 1080');
+		await page.getByRole('button', { name: '选择要播放的画板' }).click();
+		await expect(page.getByRole('menu')).toContainText('静态画板');
+		await expect(page.getByRole('menuitem', { name: '正方形' })).toBeVisible();
 	});
 });

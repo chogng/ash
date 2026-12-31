@@ -1,6 +1,6 @@
 import { isCanvasColor } from '../../canvasEditor/common/model/canvasPaint.js';
 import { interactionScrollTargets, interactionScrollRange } from '../common/interactionScroll.js';
-import { interactionVariants, defaultInteractionTransition, flattenInteractionActions, isInteractionUrl, interactionFrames, interactionOwner, type CanvasInteraction, type InteractionStep, type InteractionSpring, interactionExpressionType, type InteractionExpression } from '../../canvasEditor/common/model/canvasInteractions.js';
+import { interactionVariants, defaultInteractionTransition, flattenInteractionActions, isInteractionUrl, interactionFrames, interactionOwner, isCanvasLinkFrame, type CanvasInteraction, type InteractionStep, type InteractionSpring, interactionExpressionType, type InteractionExpression } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { NativeBoard } from '../../canvasEditor/common/model/canvasNativeBoard.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
 import { CanvasEditorMode } from '../../canvasEditor/common/canvasKinds.js';
@@ -22,7 +22,7 @@ import { parseInteractionExpression, formatInteractionExpression } from '../comm
 import { springProgress, interactionTransitionDuration } from '../common/interactionPlayback.js';
 import { InteractionConnections } from './interactionConnections.js';
 import { ArtboardPlayButtons } from './artboardPlayButton.js';
-import { InteractionPreview } from './interactionPreview.js';
+import { InteractionPreview, type InteractionPreviewOptions } from './interactionPreview.js';
 import { actionLabels, transitionLabels, triggerLabels } from './interactionLabels.js';
 
 const defaultInteractionSpring: InteractionSpring = Object.freeze({ mass: 1, stiffness: 100, damping: 15, initialVelocity: 0 });
@@ -59,7 +59,7 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 		this.connections = this._register(new InteractionConnections(context, this.commands, interactionId => { if (interactionId) { this.interactionId = interactionId; } this.domNode.open = true; this.update(this.scale, this.active, true); this.fields.querySelector<HTMLElement>('select')?.focus(); }));
 		this.preview = this._register(new InteractionPreview(context, url => { void opener.open(URI.parse(url), { openExternal: true, allowCommands: false }).catch(error => status(String(error))); }));
 		this.previewDomNode = this.preview.domNode;
-		this.playButtons = this._register(new ArtboardPlayButtons(context, id => this.showPreview(id)));
+		this.playButtons = this._register(new ArtboardPlayButtons(context, frameId => this.showPreview({ frameId, onCanvas: true })));
 		this._register(addDisposableListener(this.domNode, 'toggle', () => { if (this.domNode.open) { this.showConnections = true; this.update(this.scale, this.active, true); } }));
 	}
 	public update(scale: number, active: boolean, force = false): void {
@@ -76,7 +76,7 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 		const board = NativeBoard.get(doc.shapes);
 		const frames = board && !board.frame ? [] : interactionFrames(doc.shapes);
 		const shape = this.context.selection.singleShape;
-		this.button('preview', localize('sessions.design.interactions.preview', 'Play preview'), () => this.showPreview(), !!frames.length);
+		this.button('preview', localize('sessions.design.interactions.preview', 'Play preview'), () => this.showPreview(), frames.some(isCanvasLinkFrame));
 		this.check('connections', localize('sessions.design.interactions.connections', 'Show connections'), this.showConnections, value => { this.showConnections = value; this.connections.update(this.scale, this.active && value); });
 		if (shape && frames.some(frame => frame.id === shape.id)) {
 			this.check('startingPoint', localize('sessions.design.interactions.startingPoint', 'Flow starting point'), !!shape.flowStart, value => this.commands.setFlow(shape.id, value ? localize('sessions.design.interactions.defaultFlow', 'Flow 1') : undefined));
@@ -240,11 +240,11 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 		graph.append(svg(this.context.ownerDocument, 'path', { className: 'ash-interaction-spring-target', attributes: { d: `M 0 ${y(1)} H 100` } }), svg(this.context.ownerDocument, 'path', { attributes: { d: values.map((value, index) => `${index ? 'L' : 'M'} ${index} ${y(value)}`).join(' ') } }));
 		(this.parent ?? this.fields).append(graph, h(this.context.ownerDocument, 'span', {}, localize('sessions.design.interactions.settlingDuration', 'Settling duration: {0} ms', duration)));
 	}
-	public showPreview(frameId?: string): void {
+	public showPreview(options?: InteractionPreviewOptions): void {
 		if (!this.active || this.context.workingCopy.isBusy) return;
 		this.context.finishEditing();
 		this.connections.cancel();
-		this.preview.show(frameId);
+		this.preview.show(options);
 	}
 	public setVisible(visible: boolean): void { if (!visible) { this.connections.cancel(); if (this.preview.isOpen) { this.preview.close(false); } } }
 	public focus(): boolean { if (this.preview.isOpen) { this.preview.focus(); return true; } return false; }

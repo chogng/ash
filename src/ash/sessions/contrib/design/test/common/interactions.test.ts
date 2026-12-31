@@ -14,6 +14,40 @@ function box(name: string, x = 0): CanvasShape { return { id: generateUuid(), ki
 function interaction(action: InteractionStep['action'], destination?: string, changes: Partial<InteractionStep> = {}): CanvasInteraction { return { id: generateUuid(), trigger: 'click', actions: [{ action, ...(destination ? { destination } : {}), transition: defaultInteractionTransition, ...changes }] }; }
 function execute(player: InteractionPlayback, interaction: CanvasInteraction, sourceId?: string): boolean { return [...player.run(interaction, sourceId)].length > 0; }
 
+test('Design tool rules survive native layer edits, rewiring, undo and reopen', () => {
+	using model = new CanvasModel();
+	const button = box('Details'), home = screen('Home', [button]), details = screen('Details'), cart = screen('Cart');
+	const rule = generateUuid();
+	model.replace(documentFromShapes([home, details, cart]));
+	const initial = model.snapshot();
+	const wire = { type: 'interaction', id: button.id, rule, trigger: 'click', action: 'navigate', destination: details.id } as const;
+	assert.throws(() => model.prepareToolEdit(initial.version, 'design', [
+		{ type: 'update', id: button.id, fields: { width: 123 } }, { ...wire, destination: generateUuid() },
+	], new Map()), /visible artboard/);
+	assert.deepEqual(model.snapshot(), initial);
+	using write = model.prepareToolEdit(initial.version, 'design', [
+		{ type: 'artboard', id: home.id, flow: 'Shop' }, wire,
+	], new Map());
+	model.commitEdit(write);
+	const hotspot = () => model.getShapeEntry(button.id)!.shape;
+	const current = () => hotspot().interactions![0];
+	new DocumentCommands(model).updateShape({ ...hotspot(), width: 144 });
+	const editor = new InteractionCommands(model);
+	editor.setInteractions(button.id, [{ ...current(), actions: [{ ...current().actions[0], action: 'overlay', destination: cart.id }] }]);
+	assert.equal(current().id, rule);
+	model.undo();
+	assert.equal(current().actions[0].destination, details.id);
+	assert.equal(hotspot().width, 144);
+	model.redo();
+	const reopened = parseCanvasDocument(model.snapshot().content);
+	const player = new InteractionPlayback(reopened.shapes, home.id);
+	const edited = player.hotspots.find(layer => layer.id === button.id)!;
+	assert.equal(edited.width, 144);
+	assert.ok(execute(player, edited.interactions![0], edited.id));
+	assert.equal(player.activeFrame.id, cart.id);
+	assert.equal(model.value.shapes[0].flowStart, 'Shop');
+});
+
 test('Interaction commands create branched wires and a flow in one edit, save immutable settings and undo target deletion', () => {
 	using model = new CanvasModel(); const commands = new DocumentCommands(model);
 	const interactionCommands = new InteractionCommands(model); const a = screen('Home', [box('Sign in'), box('Sign up')]), b = screen('Login'), c = screen('Register');

@@ -1,7 +1,7 @@
 import type { IConversationHost } from '../../../browser/windowContributions.js';
 import { AppServerAvailableContext } from '../../../../workbench/common/contextkeys.js';
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
-import { localize, localize2 } from '../../../../nls.js';
+import { localize2 } from '../../../../nls.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
 import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
@@ -93,17 +93,6 @@ export function registerConversationCommands(services: InstantiationService, lif
 		if (lifetime.isDisposed) return;
 		host.sessionsView.openNewSession(undefined, target);
 		host.conversation.addContext({ id: 'artifact-handoff', name, kind: 'file', resolve: async () => ({ name, content }) });
-		host.conversation.focus();
-	}));
-	lifetime.add(CommandsRegistry.register('sessions.design.buildWithAgent', async (accessor, value) => {
-		if (!isRecord(value) || typeof value.content !== 'string') {
-			throw new TypeError('Invalid Design request');
-		}
-		const { content } = value;
-		await accessor.get(IAgentWindowService).setConversationVisible(true);
-		if (lifetime.isDisposed) return;
-		host.conversation.addContext({ id: 'design-source', name: 'design.html', kind: 'file', resolve: async () => ({ name: 'design.html', content }) });
-		host.conversation.appendToDraft(localize('sessions.design.agentRequest', 'Update the attached Design HTML and return a runnable preview.'));
 		host.conversation.focus();
 	}));
 	lifetime.add(CommandsRegistry.register('sessions.addContextToAgent', async (_accessor, value) => {

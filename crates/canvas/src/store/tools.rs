@@ -2,6 +2,7 @@
 //! libraries are available to the batch. A rejected operation drops the whole copy.
 
 mod design;
+mod prototype;
 mod timing;
 
 use std::collections::HashMap;
@@ -75,6 +76,16 @@ enum Operation {
         fields: Fields,
     },
     BindDesign(design::Binding),
+    Artboard {
+        id: String,
+        name: Option<String>,
+        flow: Option<String>,
+    },
+    Interaction(prototype::Rule),
+    RemoveInteraction {
+        id: String,
+        rule: String,
+    },
     Motion {
         id: String,
         duration: Option<u32>,
@@ -339,19 +350,26 @@ impl Draft {
     }
 
     fn run(&mut self, items: Vec<Operation>) -> std::result::Result<(), ToolError> {
+        let mut links = Vec::new();
         for (index, operation) in items.into_iter().enumerate() {
+            if let Operation::Interaction(rule) = &operation {
+                links.push((index, rule.id.clone(), rule.rule.clone()));
+            }
             self.apply(operation)
                 .map_err(|reason| ToolError { index, reason })?;
         }
-        Ok(())
+        self.validate_links(&links)
     }
 
     fn apply(&mut self, edit: Operation) -> Result<()> {
         let target = match &edit {
             Operation::Add { parent, .. } => parent.as_ref(),
             Operation::BindDesign(binding) => Some(&binding.id),
+            Operation::Interaction(rule) => Some(&rule.id),
             Operation::SlideExit(exit) => Some(&exit.id),
             Operation::Update { id, .. }
+            | Operation::Artboard { id, .. }
+            | Operation::RemoveInteraction { id, .. }
             | Operation::Remove { id }
             | Operation::Motion { id, .. }
             | Operation::ClearMotion { id }
@@ -379,6 +397,9 @@ impl Draft {
         match edit {
             Operation::Add { id, parent, shape } => self.add(id, parent, shape),
             Operation::Remove { id } => self.remove(id),
+            Operation::Artboard { id, name, flow } => self.artboard(&id, name, flow),
+            Operation::Interaction(rule) => rule.apply(self),
+            Operation::RemoveInteraction { id, rule } => self.remove_interaction(&id, &rule),
             Operation::Update { id, fields } => {
                 update(objects.get_mut(&id).ok_or(INVALID)?, fields)
             }

@@ -1,10 +1,24 @@
 # Design
 
-[Design](browser/design.contribution.ts) registers the workspace, properties pane, interaction editor and restore command. [DesignWorkspace](browser/designWorkspace.ts) hosts the shared [Canvas Editor](../artifact/README.md#ownership-and-maintenance) and releases the HTML preview when the workspace hides.
+[Design](browser/design.contribution.ts) registers the workspace, properties pane, interaction editor and restore command. [DesignWorkspace](browser/designWorkspace.ts) hosts the shared [Canvas Editor](../artifact/README.md#ownership-and-maintenance).
 
 [InteractionEditor](browser/interactionEditor.ts) edits connections and starts previews. The [play button](browser/artboardPlayButton.ts) also works with properties collapsed. [InteractionCommands](common/interactionCommands.ts) updates the document. [InteractionPlayback](common/interactionPlayback.ts) owns navigation, overlays, scroll offsets and variables for the lifetime of a preview.
 
-The [Code contribution](browser/designCode.contribution.ts) displays and exports the document snapshot. The [generator](browser/designCodeGenerator.ts) supplies HTML, CSS and SVG to Code and preview. **Build with Agent** prepares an unsent chat. A managed Design opens its editable working copy with the selected layer IDs and text range, when present. A standalone file attaches `design.html` with the resolved artwork and omits the library catalog. Generated HTML cannot write back to canvas layers.
+**Play** in the top right (Cmd+Enter on macOS, Ctrl+Enter elsewhere) starts on the selected layer’s artboard. With no matching selection it tries a flow starting point, the first interactive artboard, then the first visible artboard. The menu groups prototypes and static artboards and can start either without changing the selection. Escape closes the top overlay or exits playback.
+
+Try [Window Garden](../../../../../examples/design-prototypes/WindowGarden.ash-design/manifest.json) from the canvas context menu with **Open design**. Play **Sweet basil**, choose **Add to cart** to open an overlay, then **Keep browsing** to dismiss it or **Confirm pickup** to navigate to another artboard. The example uses local interactions only. Select a button layer in the editor and expand **Interactions** to inspect its trigger, action and destination.
+
+**[Code](browser/designCode.contribution.ts) → Preview HTML** renders the [generated HTML, CSS and SVG](browser/designCodeGenerator.ts) beside the source. It shows layout and CSS animations. The code view releases the preview when hidden.
+
+**[Ask Ash](../canvasEditor/browser/controller/canvasAskActions.ts)** prepares a chat draft with the selected layers or text range. A managed Design keeps its editable canvas in the conversation.
+
+## Agent-authored prototypes
+
+For app and website designs, the agent can create a playable flow alongside the editable artwork. Static artwork needs no interaction rules. Both `create_artifact` and `edit_bound_canvas` use the same [canvas edits](../../../../../crates/app-server-protocol/src/protocol/app_tools/artifact_edits.rs). The [planner](../../../../../crates/canvas/src/store/tools/prototype.rs) checks links against the completed batch before saving.
+
+1. Add a visible root frame for each screen or dialog. Give it an `artboard` edit with a name. Set `flow` to a journey name on the starting frame. An empty flow clears that starting point.
+2. Add a nested frame for each button and place the text inside it. Attach the `interaction` to the button frame so the entire control responds. For example, a click can open an overlay, swap it for another, close it, navigate to a screen or go back. Use a destination frame ID for `navigate`, `overlay` and `swap`.
+3. To revise a rule, read the current revision and layer. Set `id` to the layer ID and `rule` to the existing `interactions[].id`. The edit replaces that one rule with a single action. Use a fresh UUID to add a rule or `removeInteraction` to remove one. The editor can refine transitions and add more actions. Keep existing multi-action rules intact unless replacing them is intended.
 
 ## Design systems
 

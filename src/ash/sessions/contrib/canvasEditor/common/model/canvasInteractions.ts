@@ -112,8 +112,12 @@ export function canvasLinkHref(step: InteractionStep): string | undefined {
 	return undefined;
 }
 
+export function isCanvasLinkFrame(shape: CanvasShape): shape is InteractionFrame {
+	return shape.kind === 'frame' && !shape.component && shape.visible !== false && shape.opacity !== 0;
+}
+
 export function canvasLinkFrames(shapes: readonly CanvasShape[]) {
-	return interactionFrames(shapes).filter(shape => shape.visible !== false && shape.opacity !== 0);
+	return shapes.filter(isCanvasLinkFrame);
 }
 
 /** Relative references are resolved against the current visible order at activation or export. */

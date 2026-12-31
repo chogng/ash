@@ -62,6 +62,38 @@ pub enum ArtifactCanvasEdit {
         #[ts(optional = nullable)]
         measurement: Option<ArtifactDesignMeasurement>,
     },
+    /// Design only. Name a visible root frame and optionally set its Play starting point. Null keeps a field and an empty flow removes the starting point.
+    Artboard {
+        id: String,
+        #[ts(optional = nullable)]
+        name: Option<String>,
+        #[ts(optional = nullable)]
+        flow: Option<String>,
+    },
+    /// Design only. Add or replace one native Play rule on layer id. Supply a fresh rule UUID or the existing interaction ID to replace. Other rules remain intact.
+    Interaction {
+        id: String,
+        rule: String,
+        trigger: ArtifactInteractionTrigger,
+        /// Only for a key trigger.
+        #[ts(optional = nullable)]
+        key: Option<String>,
+        /// Only for a delay trigger, 1–60000 ms.
+        #[ts(optional = nullable)]
+        delay: Option<u32>,
+        action: ArtifactInteractionAction,
+        /// A visible root frame ID for navigate, overlay or swap. Null for back or close.
+        #[ts(optional = nullable)]
+        destination: Option<String>,
+        /// Defaults to instant.
+        #[ts(optional = nullable)]
+        transition: Option<ArtifactInteractionTransition>,
+        /// Transition length in milliseconds, 1–10000. Defaults to 300.
+        #[ts(optional = nullable)]
+        duration: Option<u32>,
+    },
+    /// Design only. Remove the rule with this interaction ID from layer id.
+    RemoveInteraction { id: String, rule: String },
     /// Remove an existing object and its descendants.
     Remove { id: String },
     /// Set primary motion on an object. Supply duration, repeat and keyframes for new motion. Use slideExit for a later exit.
@@ -107,6 +139,44 @@ pub enum ArtifactCanvasEdit {
         #[ts(optional = nullable)]
         caption: Option<String>,
     },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtifactInteractionTrigger {
+    Click,
+    Hover,
+    Press,
+    Drag,
+    Enter,
+    Leave,
+    Down,
+    Up,
+    Key,
+    Delay,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtifactInteractionAction {
+    Navigate,
+    Overlay,
+    Swap,
+    Back,
+    Close,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtifactInteractionTransition {
+    Instant,
+    Dissolve,
+    Smart,
+    MoveIn,
+    MoveOut,
+    Push,
+    SlideIn,
+    SlideOut,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

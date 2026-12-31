@@ -7,13 +7,25 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { Icon } from '../../../../base/common/icon.js';
-import { frameOnCanvas, positionFrameControls } from './artboardPlayButton.js';
+import { frameOnCanvas, playbackStart, positionFrameControls } from './artboardPlayButton.js';
 import { localize } from '../../../../nls.js';
 import { renderCanvasShape } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import { canvasLinkAction, canvasLinkFrames, defaultInteractionTransition, interactionFrames, interactionOwner, type InteractionFrame, type CanvasInteraction, type InteractionTransition, type InteractionTrigger } from '../../canvasEditor/common/model/canvasInteractions.js';
+import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import { canvasLinkAction, canvasLinkFrames, defaultInteractionTransition, interactionFrames, type InteractionFrame, type CanvasInteraction, type InteractionTransition, type InteractionTrigger } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { InteractionPlayback, sampleInteractionTransition, interactionTransitionDuration, interactionProgress, springProgress, type InteractionEffect, type InteractionSnapshot } from '../common/interactionPlayback.js';
 import { actionLabels, triggerLabels } from './interactionLabels.js';
+
+export interface InteractionPreviewOptions {
+	readonly frameId: string;
+	readonly onCanvas?: boolean;
+}
+
+function hotspotLabel(shape: CanvasShape): string {
+	const label = shape.kind === 'text' ? shape : shape.kind === 'frame' || shape.kind === 'group'
+		? shape.children.find(child => child.kind === 'text' && child.visible !== false && child.opacity !== 0) : undefined;
+	return shape.name || (label?.kind === 'text' && label.text) || localize('sessions.design.interactions.hotspot', 'Hotspot');
+}
 
 /** Playback input, timers and animation frames have the lifetime of one preview, never of the file. */
 export class InteractionPreview extends Disposable {
@@ -154,19 +166,18 @@ export class InteractionPreview extends Disposable {
 		(frame ? this.domNode : this.controls).append(this.status);
 	}
 
-	public show(frameId?: string): void {
-		if (this.isOpen) { this.focus(); return; }
-		const shapes = this.context.workingCopy.model.value.shapes;
-		const frames = interactionFrames(shapes);
-		const frame = frames.find(item => item.id === frameId);
-		if (!frames.length || (frameId && !frame)) return;
+	public show(options?: InteractionPreviewOptions): void {
+		if (this.isOpen && !options) { this.focus(); return; }
+		const frames = canvasLinkFrames(this.context.workingCopy.model.value.shapes);
+		const selected = options ? frames.find(item => item.id === options.frameId) : playbackStart(this.context, frames);
+		if (!selected) return;
+		if (this.isOpen) this.close(false);
 		this.returnFocus = this.context.ownerDocument.activeElement as HTMLElement;
-		const selected = frame ?? interactionOwner(shapes, [...this.context.selection.ids][0]);
-		this.prepareControls(frame);
+		this.prepareControls(options?.onCanvas ? selected : undefined);
 		this.domNode.hidden = false;
 		for (const sibling of this.domNode.parentElement?.children ?? []) { if (sibling !== this.domNode && sibling instanceof this.context.ownerDocument.defaultView!.HTMLElement) { this.inertSiblings.set(sibling, sibling.inert); sibling.inert = true; } }
 		this.flow.replaceChildren(...frames.filter(frame => frame.flowStart).map(frame => h(this.context.ownerDocument, 'option', { properties: { value: frame.id } }, frame.flowStart!)));
-		this.restart(selected?.id ?? frames.find(frame => frame.flowStart)?.id ?? frames[0].id);
+		this.restart(selected.id);
 		this.focus();
 	}
 	public focus(): void { this.domNode.focus(); }
@@ -271,7 +282,7 @@ export class InteractionPreview extends Disposable {
 		const element = this.scene.querySelector<SVGGraphicsElement>(`[data-shape-id="${this.playback?.activeFrame.id}"]`), matrix = element?.getScreenCTM?.()?.inverse();
 		return matrix ? { x: matrix.a * x + matrix.c * y, y: matrix.b * x + matrix.d * y } : { x, y };
 	}
-	private renderShape(shape: InteractionFrame | import('../../canvasEditor/common/model/canvasDocument.js').CanvasShape): SVGGraphicsElement {
+	private renderShape(shape: CanvasShape): SVGGraphicsElement {
 		const element = renderCanvasShape(shape, undefined, this.context.workingCopy.getEmbeddedImageSources());
 		for (const guide of element.querySelectorAll('[data-layout-guide]')) { guide.remove(); }
 		return element;
@@ -309,7 +320,7 @@ export class InteractionPreview extends Disposable {
 		for (const shape of playback.hotspots) {
 			const element = this.scene.querySelector<SVGGraphicsElement>(`[data-shape-id="${shape.id}"]`);
 			if (!element || !shape.interactions?.some(item => !['delay', 'key'].includes(item.trigger))) { continue; }
-			const label = shape.name || (shape.kind === 'text' ? shape.text : localize('sessions.design.interactions.hotspot', 'Hotspot'));
+			const label = hotspotLabel(shape);
 			element.setAttribute('tabindex', '0'); element.setAttribute('role', 'button'); element.setAttribute('aria-label', label + ': ' + shape.interactions!.map(item => `${triggerLabels()[item.trigger]} · ${item.actions.map(action => actionLabels()[action.action]).join(' → ')}`).join(', ')); element.classList.add('ash-interaction-hotspot');
 		}
 		for (const shape of schedule ? playback.delayHotspots : []) {
@@ -324,7 +335,7 @@ export class InteractionPreview extends Disposable {
 		if (hadFocus) { const target = focusId ? this.scene.querySelector<SVGGraphicsElement>(`[data-shape-id="${focusId}"][tabindex="0"]`) : undefined; if (target) { target.focus(); } else { this.focus(); } }
 	}
 	public getAccessibleContent(): string {
-		return this.playback ? [localize('sessions.design.interactions.currentScreen', 'Current screen: {0}', this.status.textContent ?? ''), ...this.playback.scrollRegions.map(frame => localize('sessions.design.interactions.scrollSummary', '{0}: scroll position {1}, {2}.', frame.name || localize('sessions.design.interactions.scrollableFrame', 'Scrollable frame'), Math.round(this.playback!.scrollOffset(frame.id).x), Math.round(this.playback!.scrollOffset(frame.id).y))), ...this.playback.hotspots.map(shape => `${shape.name || (shape.kind === 'text' ? shape.text : localize('sessions.design.interactions.hotspot', 'Hotspot'))}: ${shape.interactions!.map(item => `${triggerLabels()[item.trigger]} · ${item.actions.map(action => actionLabels()[action.action]).join(' → ')}`).join(', ')}`)].join('\n') : '';
+		return this.playback ? [localize('sessions.design.interactions.currentScreen', 'Current screen: {0}', this.status.textContent ?? ''), ...this.playback.scrollRegions.map(frame => localize('sessions.design.interactions.scrollSummary', '{0}: scroll position {1}, {2}.', frame.name || localize('sessions.design.interactions.scrollableFrame', 'Scrollable frame'), Math.round(this.playback!.scrollOffset(frame.id).x), Math.round(this.playback!.scrollOffset(frame.id).y))), ...this.playback.hotspots.map(shape => `${hotspotLabel(shape)}: ${shape.interactions!.map(item => `${triggerLabels()[item.trigger]} · ${item.actions.map(action => actionLabels()[action.action]).join(' → ')}`).join(', ')}`)].join('\n') : '';
 	}
 	public override dispose(): void { this.close(false); this.domNode.remove(); super.dispose(); }
 }

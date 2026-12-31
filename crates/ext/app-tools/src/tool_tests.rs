@@ -634,6 +634,46 @@ fn artifact_creation_requires_matching_content_or_explicit_blank() {
 }
 
 #[test]
+fn design_prototype_edits_are_typed_in_both_canvas_tools() {
+    let edits = json!([
+        {"type":"artboard","id":"home","name":"Home","flow":"Browse"},
+        {"type":"interaction","id":"buy","rule":"open","trigger":"click","action":"overlay","destination":"cart","transition":"dissolve","duration":180},
+        {"type":"interaction","id":"cancel","rule":"dismiss","trigger":"key","key":"Enter","action":"close","destination":null}
+    ]);
+    let create = json!({"kind":"design","title":"Shop","content":{"type":"canvas","edits":edits}});
+    assert!(AppToolService::operation(&call("create_artifact", create)).is_ok());
+    let mut edit = json!({"revision":"a".repeat(64),"edits":edits});
+    edit["edits"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"type":"removeInteraction","id":"buy","rule":"open"}));
+    assert!(AppToolService::operation(&call("edit_bound_canvas", edit.clone())).is_ok());
+    for (key, value) in [
+        ("action", "script"),
+        ("trigger", "load"),
+        ("url", "https://example.com"),
+    ] {
+        let mut invalid = edit.clone();
+        invalid["edits"][1][key] = json!(value);
+        assert!(AppToolService::operation(&call("edit_bound_canvas", invalid)).is_err());
+    }
+    let tools = AppToolService::new(Arc::new(Host));
+    for name in ["edit_bound_canvas", "create_artifact"] {
+        let definition = tools
+            .definitions()
+            .into_iter()
+            .find(|tool| tool.name.as_str() == name)
+            .unwrap();
+        let parameters = definition.parameters.to_string();
+        assert!(
+            definition.strict
+                && parameters.contains("removeInteraction")
+                && parameters.contains("artboard")
+        );
+    }
+}
+
+#[test]
 fn artifact_edit_tools_require_a_revision_and_structured_operations() {
     let revision = "a".repeat(64);
     let canvas = json!({
@@ -986,6 +1026,13 @@ fn artifact_guidance_uses_the_submitted_kind_and_keeps_the_target_private() {
     assert!(content.contains("Never infer a subject"));
     assert!(content.contains("ask a brief question without calling tools"));
     assert!(content.contains("read_bound_data"));
+    assert!(!content.contains("interaction"));
+    let (_, design) = guidance(ArtifactIntent::Create {
+        design_system_grant: None,
+        asset_grant: None,
+        kind: ArtifactKind::Design,
+    });
+    assert!(design.contains("playable") && design.contains("rule UUID"));
     let (name, content) = guidance(ArtifactIntent::Create {
         design_system_grant: None,
         asset_grant: None,
@@ -1012,6 +1059,7 @@ fn artifact_guidance_uses_the_submitted_kind_and_keeps_the_target_private() {
     });
     assert_eq!(name, "ash.boundArtifact");
     assert!(content.contains("design"));
+    assert!(content.contains("interaction"));
     assert!(!content.contains("scene edit"));
     assert!(!content.contains("shell-command"));
     let (_, content) = guidance(ArtifactIntent::External {
