@@ -9,6 +9,7 @@ import { type RenderingContext, type RestrictedRenderingContext } from './render
 import { ViewPart } from './viewPart.js';
 import { ViewPartRows } from './viewLayer.js';
 import { renderLineDecorationIcons } from '../viewParts/linesDecorations/linesDecorations.js';
+import { updatePlainLineNumber } from '../viewParts/lineNumbers/lineNumbers.js';
 
 export class ViewOverlays extends ViewPart {
 	protected readonly domNode: FastDomNode<HTMLElement>;
@@ -111,10 +112,11 @@ export class ViewOverlays extends ViewPart {
 			const lineNumber = lineIndex + 1;
 			let content = '';
 			for (const overlay of this._dynamicOverlays) content += overlay.render(startLineNumber, lineNumber);
-			if (this.renderedContents.get(row) !== content) {
-				row.innerHTML = content;
+			const previous = this.renderedContents.get(row) ?? '';
+			if (previous !== content) {
+				if (!updatePlainLineNumber(row, previous, content)) row.innerHTML = content;
 				this.renderedContents.set(row, content);
-				renderLineDecorationIcons(row);
+				if (content.includes('data-ash-icon-id')) renderLineDecorationIcons(row);
 			}
 		}
 	}

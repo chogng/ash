@@ -232,7 +232,6 @@ export class DiffEditorGutter extends Disposable {
 			if (node.hidden) return;
 			if (height === item.height) return;
 			item.height = height;
-			this.itemsVersion.set(this.itemsVersion.get() + 1);
 			this.contentHeightEmitter.fire();
 		}));
 		return {
@@ -242,8 +241,11 @@ export class DiffEditorGutter extends Disposable {
 				node.classList.toggle('active', isSelection || !!cursor && mapping.modified.contains(cursor.lineNumber));
 				const visibleTop = Math.max(viewport.start, itemRange.start);
 				const visibleBottom = Math.min(viewport.endExclusive, itemRange.endExclusive);
-				const toolbarTop = Math.max(viewport.start, Math.min(Math.max(viewport.start, viewport.endExclusive - item.height), (visibleTop + visibleBottom - item.height) / 2));
-				toolbar.element.style.top = `${toolbarTop - itemRange.start}px`;
+				// Percentage translation uses the toolbar's actual height on first paint.
+				// A newly visible hunk no longer needs a second layout after ResizeObserver.
+				const center = (visibleTop + visibleBottom) / 2;
+				toolbar.element.style.top = `${center - itemRange.start}px`;
+				toolbar.element.style.transform = `translateY(clamp(${viewport.start - center}px, -50%, calc(${viewport.endExclusive - center}px - 100%)))`;
 			},
 		};
 	}

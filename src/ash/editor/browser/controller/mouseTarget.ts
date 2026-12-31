@@ -213,7 +213,7 @@ export class MouseTargetFactory {
 		if (!element || !row || !this.viewHelper.viewLinesDomNode.contains(row)) {
 			return null;
 		}
-		return this.viewHelper.getPositionFromDOMInfo(element, offset);
+		return this.viewHelper.getPositionFromDOMInfo(node, offset);
 	}
 
 	private positionAt(relativePos: CoordinatesRelativeToEditor): Position | null {

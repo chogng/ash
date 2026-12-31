@@ -816,7 +816,6 @@ export class DiffEditorWidget extends DelegatingEditor implements IDiffEditor {
 				this.syncingScroll = false;
 			}
 		}
-		this.updateOverview();
 	}
 
 	private updateOverview(): void {

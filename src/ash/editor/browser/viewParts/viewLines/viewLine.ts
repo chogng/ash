@@ -6,11 +6,20 @@ import { type ViewLineOptions } from './viewLineOptions.js';
 import { EditorFontLigatures } from '../../../common/config/editorOptions.js';
 import { SemanticTokenModifier, SemanticTokenPresentation, type ResolvedSemanticToken } from '../../../common/tokens/languageTokens.js';
 import { type LanguageToken } from '../../../common/tokens/languageTokens.js';
-import { CharacterMapping, DomPosition } from '../../../common/viewLayout/viewLineRenderer.js';
+import { CharacterMapping, DomPosition, escapeText } from '../../../common/viewLayout/viewLineRenderer.js';
 import { InlineDecorationType, type InlineDecoration } from '../../../common/viewModel/inlineDecorations.js';
 import { type ViewGpuContext } from '../../gpu/viewGpuContext.js';
 import { FloatHorizontalRange, VisibleRanges } from '../../view/renderingContext.js';
+import type { EditorVisualLine } from '../../../common/viewModel/modelLineProjection.js';
 import { Range } from '../../../common/core/range.js';
+
+export interface ViewLineInput {
+	readonly visualLine: EditorVisualLine;
+	readonly gpu: boolean;
+	readonly text: string;
+	readonly tokens: readonly ResolvedSemanticToken[];
+	readonly decorations: readonly InlineDecoration[];
+}
 
 interface MonospaceMetrics {
 	readonly spaceWidth: number;
@@ -41,16 +50,48 @@ export class ViewLine {
 		this.getDomNode().dataset.logicalLineIndex = String(index);
 	}
 
-	constructor(host: HTMLElement, lineIndex: number, private _options: ViewLineOptions, tabSize: number, viewGpuContext?: ViewGpuContext) {
+	constructor(host: HTMLElement, lineIndex: number, private _options: ViewLineOptions, tabSize: number, viewGpuContext?: ViewGpuContext, row?: HTMLElement) {
 		if (!Number.isSafeInteger(tabSize) || tabSize < 1) throw new RangeError('View line tab size must be a positive safe integer');
-		const domNode = new FastDomNode(h(host.ownerDocument, 'div'));
-		const textElement = h(host.ownerDocument, 'span');
-		domNode.setClassName(ViewLine.CLASS_NAME);
-		domNode.domNode.dataset.lineIndex = String(lineIndex);
-		textElement.className = 'stanza-editor-line-text';
-		domNode.domNode.append(textElement);
+		const domNode = new FastDomNode(row ?? h(host.ownerDocument, 'div'));
+		const textElement = row ? row.firstElementChild as HTMLSpanElement : h(host.ownerDocument, 'span');
+		if (!row) {
+			domNode.setClassName(ViewLine.CLASS_NAME);
+			domNode.domNode.dataset.lineIndex = String(lineIndex);
+			textElement.className = 'stanza-editor-line-text';
+			domNode.domNode.append(textElement);
+		}
 		this._viewGpuContext = viewGpuContext;
 		this._renderedViewLine = new RenderedViewLine(domNode, textElement, tabSize);
+	}
+
+	/** Parse the entering window once. Only numeric indices and validated
+	 * syntax markup enter the batch. Complex lines receive empty shells. */
+	public static createLines(host: HTMLElement, options: ViewLineOptions, tabSize: number, inputs: readonly ViewLineInput[]): ViewLine[] {
+		let html = '';
+		const runs = inputs.map(({ visualLine, text, tokens, decorations }) => {
+			const index = visualLine.visualLineIndex;
+			if (!Number.isSafeInteger(index) || index < 0) throw new RangeError('Invalid view line index');
+			const run = options.stopRenderingLineAfter < 0 || text.length <= options.stopRenderingLineAfter
+				? compileSyntaxLine(text, tokens, tabSize, decorations, index + 1) : undefined;
+			html += '<div class="view-line" data-line-index="' + index + '"><span class="stanza-editor-line-text">' + (run?.html ?? '') + '</span></div>';
+			return run;
+		});
+		const parent = h(host.ownerDocument, 'div');
+		parent.innerHTML = html;
+		let row = parent.firstElementChild as HTMLElement;
+		return inputs.map((input, i) => {
+			const line = new ViewLine(host, input.visualLine.visualLineIndex, options, tabSize, undefined, row);
+			row = row.nextElementSibling as HTMLElement;
+			line.renderInput(input, runs[i]);
+			return line;
+		});
+	}
+
+	public renderInput(input: ViewLineInput, prepared?: SyntaxLine): void {
+		this.setLogicalLineIndex(input.visualLine.logicalLineIndex);
+		if (!prepared) this.getDomNode().classList.toggle('gpu-rendered', input.gpu);
+		this._renderedViewLine.render(input.text, input.tokens, 0, input.decorations, input.visualLine.visualLineIndex + 1, this._options, prepared);
+		this._isMaybeInvalid = false;
 	}
 
 	public getDomNode(): HTMLElement {
@@ -142,7 +183,7 @@ export class ViewLine {
 		return fastRange ? new VisibleRanges(false, [fastRange]) : null;
 	}
 
-	public getColumnOfNodeOffset(spanNode: HTMLElement, offset: number): number {
+	public getColumnOfNodeOffset(spanNode: Node, offset: number): number {
 		return this._renderedViewLine.getColumnOfNodeOffset(spanNode, offset);
 	}
 
@@ -152,6 +193,7 @@ export class ViewLine {
 }
 
 class RenderedViewLine {
+	private syntaxLine?: SyntaxLine;
 	private characterMapping: CharacterMapping;
 	private renderedText = '';
 	private wrappedTextIndentWidth = 0;
@@ -191,9 +233,18 @@ class RenderedViewLine {
 		return !this.canUseMonospaceMetrics && this.cachedWidth !== undefined && (this.cachedWidth > this.wrappedTextIndentWidth || this.renderedText.length === 0);
 	}
 
-	render(text: string, tokens: readonly ResolvedSemanticToken[], wrappedTextIndentWidth: number, inlineDecorations: readonly InlineDecoration[], lineNumber: number, options: ViewLineOptions): boolean {
+	render(text: string, tokens: readonly ResolvedSemanticToken[], wrappedTextIndentWidth: number, inlineDecorations: readonly InlineDecoration[], lineNumber: number, options: ViewLineOptions, prepared?: SyntaxLine): boolean {
 		const stopRenderingLineAfter = options.stopRenderingLineAfter;
-		const characterMapping = projectStanzaSemanticTokenLine(this.textElement, text, tokens, this.tabSize, inlineDecorations, lineNumber, stopRenderingLineAfter);
+		const previous = this.syntaxLine;
+		const run = prepared ?? (previous && (stopRenderingLineAfter < 0 || text.length <= stopRenderingLineAfter)
+			? compileSyntaxLine(text, tokens, this.tabSize, inlineDecorations, lineNumber) : undefined);
+		if (run && previous && run.html !== previous.html) {
+			const nodes = run.styles === previous.styles ? collectSpanText(this.textElement, run.boundaries.length - 1) : undefined;
+			if (nodes) patchSpanText(nodes, text, run.boundaries);
+			else this.textElement.innerHTML = run.html;
+		}
+		this.syntaxLine = run && previous?.html === run.html ? previous : run;
+		const characterMapping = this.syntaxLine?.mapping ?? projectStanzaSemanticTokenLine(this.textElement, text, tokens, this.tabSize, inlineDecorations, lineNumber, stopRenderingLineAfter);
 		const changed = characterMapping !== this.characterMapping || wrappedTextIndentWidth !== this.wrappedTextIndentWidth;
 		if (!changed && !this.shouldUpdateWidth) {
 			return false;
@@ -240,8 +291,8 @@ class RenderedViewLine {
 		return new FloatHorizontalRange(start, Math.max(0, end - start));
 	}
 
-	getColumnOfNodeOffset(spanNode: HTMLElement, offset: number): number {
-		const partIndex = Array.prototype.indexOf.call(this.textElement.children, spanNode) as number;
+	getColumnOfNodeOffset(spanNode: Node, offset: number): number {
+		const partIndex = Array.prototype.indexOf.call(this.textElement.childNodes, spanNode) as number;
 		if (partIndex < 0 || !Number.isSafeInteger(offset) || offset < 0) return -1;
 		const partLength = spanNode.textContent?.length ?? 0;
 		if (offset > partLength) return -1;
@@ -249,7 +300,19 @@ class RenderedViewLine {
 	}
 
 	isRightToLeft(): boolean {
-		return this.textElement.ownerDocument.defaultView?.getComputedStyle(this.textElement).direction === 'rtl';
+		const win = this.textElement.ownerDocument.defaultView;
+		// The editor sets dir on its root. :dir follows the browser's resolution
+		// of dir=auto without flushing style for newly inserted lines. Standalone
+		// rows and inline direction overrides still need the computed direction.
+		if (win?.CSS?.supports('selector(:dir(ltr))')) {
+			for (let node: HTMLElement | null = this.textElement; node; node = node.parentElement) {
+				if (node.style.direction) break;
+				if (node.dir && node.classList.contains('stanza-editor')) {
+					return this.textElement.matches(':dir(rtl)');
+				}
+			}
+		}
+		return win?.getComputedStyle(this.textElement).direction === 'rtl';
 	}
 
 	getWidth(context: DomReadingContext | null): number {
@@ -312,11 +375,86 @@ const renderedLineInputs = new WeakMap<HTMLElement, {
 function collectSpanText(element: HTMLElement, count: number): Text[] | undefined {
 	const nodes: Text[] = [];
 	for (let span = element.firstChild; span; span = span.nextSibling) {
+		if (span.nodeType === 3) {
+			nodes.push(span as Text);
+			continue;
+		}
 		const node = span.firstChild;
 		if (node?.nodeType !== 3 || node.nextSibling) return undefined;
 		nodes.push(node as Text);
 	}
 	return nodes.length === count ? nodes : undefined;
+}
+
+function patchSpanText(nodes: readonly Text[], text: string, boundaries: readonly number[]): void {
+	for (let i = 0; i < nodes.length; i++) {
+		const value = text.slice(boundaries[i], boundaries[i + 1]);
+		if (nodes[i]!.data !== value) nodes[i]!.data = value;
+	}
+}
+
+interface SyntaxLine {
+	readonly html: string;
+	readonly styles: string;
+	readonly boundaries: readonly number[];
+	readonly mapping: CharacterMapping;
+}
+
+// The common syntax-only case can emit the span run and its UTF-16 mapping
+// together. CSS classes come from the validated token enum and built-in bracket
+// palette. Arbitrary styles, injected content and semantic metadata use the DOM path.
+function compileSyntaxLine(
+	text: string, tokens: readonly ResolvedSemanticToken[], tabSize: number,
+	decorations: readonly InlineDecoration[], lineNumber: number,
+): SyntaxLine | undefined {
+	if (!text.length || tokens.length > 32 || /[\0\r]/.test(text)) return undefined;
+	validateLineTokens(text, tokens);
+	let tabs = 0;
+	while (text.charCodeAt(tabs) === 9) tabs++;
+	if (text.includes('\t', tabs)) return undefined;
+	let last = 0;
+	for (const d of decorations) {
+		const r = d.range;
+		if (!preservesMonospaceWidth(d) || !Number.isSafeInteger(r.startColumn) || r.startLineNumber !== lineNumber || r.endLineNumber !== lineNumber
+			|| r.startColumn <= last || r.endColumn !== r.startColumn + 1 || r.startColumn > text.length) return undefined;
+		last = r.startColumn;
+	}
+	for (const token of tokens) {
+		const style = token.syntaxPresentation;
+		if (token.semanticType || token.modifiers?.length || style?.background !== undefined || style?.fontStyle !== undefined
+			|| (style?.foreground !== undefined && !/^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(style.foreground))) return undefined;
+	}
+
+	const boundaries = [0];
+	let html = '', styles = '';
+	let tokenIndex = 0, decorationIndex = 0;
+	for (let start = 0; start < text.length;) {
+		const next = tokens[tokenIndex];
+		const token = next && next.startColumn <= start ? next : undefined;
+		const bracket = decorations[decorationIndex];
+		const stop = bracket ? bracket.range.startColumn - 1 : text.length;
+		const decorated = start === stop;
+		const end = decorated ? start + 1 : Math.min(stop, token?.endColumn ?? next?.startColumn ?? text.length);
+		// A gap between styled spans is already a single DOM text run.
+		// Keep the traditional anchor span on a wholly unstyled line.
+		let open = start === 0 && end === text.length ? '<span>' : '';
+		if (token || decorated) {
+			const color = token?.syntaxPresentation?.foreground;
+			const style = color ? ' style="--ash-editor-token-foreground:' + color + '"' : '';
+			const presentation = token?.presentation ? ' ' + token.presentation : '';
+			const decoration = decorated ? ' ' + bracket!.inlineClassName : '';
+			open = '<span class="stanza-editor-token' + presentation + decoration + '"' + style + '>';
+		}
+		styles += open || '#';
+		const content = escapeText(text.slice(start, end));
+		html += open ? open + content + '</span>' : content;
+		boundaries.push(end);
+		if (decorated) decorationIndex++;
+		if (token?.endColumn === end) tokenIndex++;
+		start = end;
+	}
+	const mapping = new CharacterMapping(text.length + 1, boundaries.length - 1, boundaries, tabs, tabSize);
+	return { html, styles, boundaries, mapping };
 }
 
 /** Projects one line transactionally while preserving its exact source text. */
@@ -387,18 +525,17 @@ export function projectStanzaSemanticTokenLine(
 		}
 		boundaries = [...stops].sort((a, b) => a - b);
 	}
+	// Leading tabs each occupy exactly one tab stop. Only interior tabs and
+	// injected spans require walking every character to map visual columns.
+	let leadingTabs = 0;
+	while (visibleText.charCodeAt(leadingTabs) === 9) leadingTabs++;
+	const direct = visibleText.length > 0 && !visibleText.includes('\t', leadingTabs) && !lineDecorations.some(d => d.type === InlineDecorationType.WidthOnly);
+	const characterMapping = new CharacterMapping(visibleText.length + 1, Math.max(1, boundaries.length - 1), direct ? boundaries : undefined, leadingTabs, tabSize);
 	const patchText = spanStyles !== undefined && previous?.spanStyles === spanStyles ? collectSpanText(element, boundaries.length - 1) : undefined;
-	if (patchText && !visibleText.includes('\t')) {
-		// No tab expansion, decorations or clipping. Each source offset is
-		// also the horizontal offset and only the modified spans need writes.
-		const mapping = new CharacterMapping(visibleText.length + 1, patchText.length, boundaries);
-		for (let i = 0; i < patchText.length; i++) {
-			const node = patchText[i]!;
-			const text = visibleText.slice(boundaries[i], boundaries[i + 1]);
-			if (node.data !== text) node.data = text;
-		}
-		renderedLineInputs.set(element, { key: inputs, tokenKey, decorationKey, spanStyles, mapping });
-		return mapping;
+	if (patchText && direct) {
+		patchSpanText(patchText, visibleText, boundaries);
+		renderedLineInputs.set(element, { key: inputs, tokenKey, decorationKey, spanStyles, mapping: characterMapping });
+		return characterMapping;
 	}
 	const fragment = createFragment(ownerDocument);
 	// Decoration updates on dense lines often touch just two brackets. Keep
@@ -408,10 +545,6 @@ export function projectStanzaSemanticTokenLine(
 	const old = sameTokens ? previous.segments : undefined;
 	const reuse = segments && old && old.boundaries.length === boundaries.length
 		&& boundaries.every((value, index) => value === old.boundaries[index]) ? old : undefined;
-	// With no tabs every UTF-16 offset is its own horizontal offset. The
-	// span boundaries already encode the complete column mapping.
-	const direct = visibleText.length > 0 && !visibleText.includes('\t') && !lineDecorations.some(d => d.type === InlineDecorationType.WidthOnly);
-	const characterMapping = new CharacterMapping(visibleText.length + 1, Math.max(1, boundaries.length - 1), direct ? boundaries : undefined);
 	let visibleColumn = 0;
 	if (visibleText.length === 0) {
 		const appendDecorations = (type: InlineDecorationType.Before | InlineDecorationType.After) => {
@@ -535,7 +668,7 @@ function validatePresentation(presentation: SemanticTokenPresentation): void {
 }
 
 function validateModifiers(modifiers: readonly SemanticTokenModifier[] | undefined): void {
-	if (modifiers === undefined) return;
+	if (modifiers === undefined || modifiers.length === 0) return;
 	if (new Set(modifiers).size !== modifiers.length || modifiers.some(modifier => !Object.values(SemanticTokenModifier).includes(modifier))) {
 		throw new TypeError('Unknown or duplicate Stanza semantic token modifier');
 	}

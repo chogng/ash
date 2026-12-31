@@ -1,5 +1,5 @@
 import './indentGuides.css';
-import { h } from '../../../../base/browser/dom.js';
+import { htmlAttributeEncodeValue } from '../../../../base/common/strings.js';
 import { EditorOption, type InternalGuidesOptions } from '../../../common/config/editorOptions.js';
 import { Position } from '../../../common/core/position.js';
 import { HorizontalGuidesState, type IndentGuide } from '../../../common/textModelGuides.js';
@@ -8,12 +8,10 @@ import { type EditorVisualLine, type EditorVisualLineProjection } from '../../..
 import { DynamicViewOverlay } from '../../view/dynamicViewOverlay.js';
 import { type RenderingContext } from '../../view/renderingContext.js';
 import { type ViewContext } from '../../../common/viewModel/viewContext.js';
-import { renderViewPartRows } from '../../view/viewLayer.js';
 import * as viewEvents from '../../../common/viewEvents.js';
 
 interface IndentGuidesOptions {
 	readonly viewModel: IViewModel;
-	readonly host: HTMLElement;
 	readonly readVisualProjection: () => EditorVisualLineProjection;
 	readonly readTextLeft: () => number;
 	readonly textMeasurer: TextMeasurer;
@@ -25,7 +23,6 @@ export class IndentGuidesOverlay extends DynamicViewOverlay {
 	private guides: InternalGuidesOptions;
 	private primaryPosition: Position | undefined;
 	private readonly viewModel: IViewModel;
-	private readonly host: HTMLElement;
 	private readonly readVisualProjection: () => EditorVisualLineProjection;
 	private readonly readTextLeft: () => number;
 	private readonly textMeasurer: TextMeasurer;
@@ -35,7 +32,6 @@ export class IndentGuidesOverlay extends DynamicViewOverlay {
 		this.guides = this.context.configuration.options.get(EditorOption.guides);
 		this.primaryPosition = options.viewModel.getPrimaryCursorState().modelState.position;
 		this.viewModel = options.viewModel;
-		this.host = options.host;
 		this.readVisualProjection = options.readVisualProjection;
 		this.readTextLeft = options.readTextLeft;
 		this.textMeasurer = options.textMeasurer;
@@ -84,40 +80,47 @@ export class IndentGuidesOverlay extends DynamicViewOverlay {
 		const projection = this.readVisualProjection();
 		const textLeft = this.readTextLeft();
 		const measureLineWidth = this.textMeasurer.measureLineWidth.bind(this.textMeasurer);
-		this._renderResult = renderViewPartRows(context, this.host.ownerDocument, rows => {
-			for (const [visualLineIndex, row] of rows) {
-				const visualLine = projection.lineAt(visualLineIndex);
-				if (!visualLine) continue;
-				const bracketColumns = new Set<number>();
-				for (const guide of bracketGuides[visualLineIndex + 1 - startLineNumber] ?? []) {
-					if (this.appendBracketGuide(row, visualLine, context.getLineHeightForLineNumber(visualLineIndex + 1), guide, textLeft, measureLineWidth)) {
-						bracketColumns.add(guide.visibleColumn);
-					}
-				}
-				const lineNumber = visualLineIndex + 1;
-				const depth = indentation[lineNumber - startLineNumber] ?? 0;
-				const highlight = this.guides.highlightActiveIndentation === 'always' || row.childElementCount === 0;
-				if (this.guides.indentation) {
-					for (let level = 1; level <= depth; level++) {
-						const offset = this.textMeasurer.measureLineWidth(' '.repeat((level - 1) * indentSize));
-						if (!visualLine.firstForLogicalLine && offset >= (visualLine.wrappedTextIndentWidth ?? 0)) {
-							break;
-						}
-						if (bracketColumns.has((level - 1) * indentSize + 1)) {
-							continue;
-						}
-						const element = h(row.ownerDocument, 'span');
-						element.className = 'core-guide stanza-editor-indent-guide';
-						element.dataset.indentLevel = String(level);
-						element.style.left = `${textLeft + offset}px`;
-						if (highlight && activeIndentation?.indent === level && activeIndentation.startLineNumber <= lineNumber && lineNumber <= activeIndentation.endLineNumber) {
-							element.classList.add('active');
-						}
-						row.append(element);
-					}
-				}
+		// ViewOverlays consumes HTML. Share repeated indentation levels for this
+		// pass without creating and serializing a second, detached viewport.
+		const offsets: number[] = [];
+		const guides: string[] = [];
+		const activeGuides: string[] = [];
+		const plainRows: string[] = [];
+		const output: string[] = [];
+		for (let lineNumber = startLineNumber; lineNumber <= endLineNumber; lineNumber++) {
+			const index = lineNumber - startLineNumber;
+			const visualLine = projection.lineAt(lineNumber - 1);
+			if (!visualLine) continue;
+			let content = '';
+			let bracketColumns: Set<number> | undefined;
+			for (const guide of bracketGuides[index] ?? []) {
+				const html = this.renderBracketGuide(visualLine, context.getLineHeightForLineNumber(lineNumber), guide, textLeft, measureLineWidth);
+				if (!html) continue;
+				content += html;
+				if (!guide.horizontalLine) (bracketColumns ??= new Set()).add(guide.visibleColumn);
 			}
-		});
+			const highlight = this.guides.highlightActiveIndentation === 'always' || !content;
+			const depth = indentation[index] ?? 0;
+			const activeLevel = highlight && activeIndentation && activeIndentation.startLineNumber <= lineNumber && lineNumber <= activeIndentation.endLineNumber
+				? activeIndentation.indent : undefined;
+			const plain = !content && visualLine.firstForLogicalLine && activeLevel === undefined;
+			if (plain && plainRows[depth] !== undefined) {
+				output[index] = plainRows[depth];
+				continue;
+			}
+			for (let level = 1; level <= depth; level++) {
+				const spaces = (level - 1) * indentSize;
+				const offset = offsets[level] ??= measureLineWidth(' '.repeat(spaces));
+				if (!visualLine.firstForLogicalLine && offset >= (visualLine.wrappedTextIndentWidth ?? 0)) break;
+				if (bracketColumns?.has(spaces + 1)) continue;
+				const active = activeLevel === level;
+				const cache = active ? activeGuides : guides;
+				content += cache[level] ??= `<span class="core-guide stanza-editor-indent-guide${active ? ' active' : ''}" data-indent-level="${level}" style="left:${textLeft + offset}px"></span>`;
+			}
+			if (plain) plainRows[depth] = content;
+			output[index] = content;
+		}
+		this._renderResult = output;
 	}
 
 	public render(startLineNumber: number, lineNumber: number): string {
@@ -146,20 +149,19 @@ export class IndentGuidesOverlay extends DynamicViewOverlay {
 		);
 	}
 
-	private appendBracketGuide(
-		row: HTMLElement,
+	private renderBracketGuide(
 		visualLine: EditorVisualLine,
 		lineHeight: number,
 		guide: IndentGuide,
 		textLeft: number,
 		measureLineWidth: (text: string) => number,
-	): boolean {
+	): string {
 		if (guide.visibleColumn < 1) {
-			return false;
+			return '';
 		}
 		const offset = measureLineWidth(' '.repeat(guide.visibleColumn - 1));
 		if (!visualLine.firstForLogicalLine && offset >= (visualLine.wrappedTextIndentWidth ?? 0)) {
-			return false;
+			return '';
 		}
 		const left = textLeft + offset;
 		const text = this.viewModel.model.getLineContent(visualLine.logicalLineIndex + 1);
@@ -167,30 +169,22 @@ export class IndentGuidesOverlay extends DynamicViewOverlay {
 		if (guide.horizontalLine) {
 			const endColumn = guide.horizontalLine.endColumn - 1;
 			if (endColumn < visualLine.startColumn || endColumn >= visualLine.endColumn) {
-				return false;
+				return '';
 			}
 			const end = bracketLeft(endColumn);
 			if (end <= left) {
-				return false;
+				return '';
 			}
-			const horizontal = h(row.ownerDocument, 'span');
-			horizontal.className = `stanza-editor-bracket-guide-horizontal ${guide.className}`;
-			horizontal.style.left = `${left}px`;
-			horizontal.style.width = `${end - left}px`;
-			horizontal.style.top = `${guide.horizontalLine.top ? lineHeight / 2 : lineHeight}px`;
-			if (!guide.horizontalLine.top) {
-				horizontal.style.transform = 'translateY(-100%)';
-			}
-			row.append(horizontal);
-			return false;
+			const position = guide.horizontalLine.top ? `top:${lineHeight / 2}px` : `top:${lineHeight}px;transform:translateY(-100%)`;
+			return `<span class="stanza-editor-bracket-guide-horizontal ${htmlAttributeEncodeValue(guide.className)}" style="left:${left}px;width:${end - left}px;${position}"></span>`;
 		}
 		const openingColumnIndex = guide.forWrappedLinesAfterColumn - 1;
 		const closingColumnIndex = guide.forWrappedLinesBeforeOrAtColumn - 1;
 		if (openingColumnIndex >= 0 && visualLine.endColumn <= openingColumnIndex) {
-			return false;
+			return '';
 		}
 		if (closingColumnIndex >= 0 && visualLine.startColumn > closingColumnIndex) {
-			return false;
+			return '';
 		}
 		const openingVisualLine = openingColumnIndex >= visualLine.startColumn && openingColumnIndex < visualLine.endColumn;
 		const closingVisualLine = closingColumnIndex >= visualLine.startColumn && closingColumnIndex < visualLine.endColumn;
@@ -200,12 +194,6 @@ export class IndentGuidesOverlay extends DynamicViewOverlay {
 		if (closingVisualLine) {
 			bottom = text.slice(visualLine.startColumn, closingColumnIndex).trim() ? 1 : lineHeight / 2;
 		}
-		const vertical = h(row.ownerDocument, 'span');
-		vertical.className = `core-guide stanza-editor-bracket-guide ${guide.className}`;
-		vertical.style.left = `${left}px`;
-		vertical.style.top = `${top}px`;
-		vertical.style.height = `${lineHeight - top - bottom}px`;
-		row.append(vertical);
-		return true;
+		return `<span class="core-guide stanza-editor-bracket-guide ${htmlAttributeEncodeValue(guide.className)}" style="left:${left}px;top:${top}px;height:${lineHeight - top - bottom}px"></span>`;
 	}
 }

@@ -13,6 +13,19 @@ interface LineNumbersOverlayOptions {
 	readonly readVisualProjection: () => EditorVisualLineProjection;
 }
 
+// Most recycled margin rows only change their number. Keep the existing
+// text node when both projections consist of exactly one plain numeric label.
+const plainNumber = /^<span class="line-numbers">(\d+)<\/span>$/;
+
+export function updatePlainLineNumber(row: HTMLElement, previous: string, content: string): boolean {
+	if (!plainNumber.test(previous)) return false;
+	const label = plainNumber.exec(content);
+	const text = row.firstChild?.firstChild;
+	if (!label || text?.nodeType !== 3) return false;
+	text.nodeValue = label[1]!;
+	return true;
+}
+
 /** Projects line numbers into virtual rows. */
 export class LineNumbersOverlay extends DynamicViewOverlay {
 	public static readonly CLASS_NAME = 'line-numbers';

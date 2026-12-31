@@ -1,6 +1,8 @@
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
+import { AnimationFrameScheduler } from '../../../../base/browser/scheduler.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Position } from '../../../common/core/position.js';
+import { EditorViewportChangeReason } from '../../../common/viewLayout/viewLayout.js';
 import { type ICodeEditor } from '../../../browser/editorBrowser.js';
 import { EditorOption } from '../../../common/config/editorOptions.js';
 import { type View } from '../../../browser/view.js';
@@ -111,7 +113,11 @@ export class StickyScrollController extends Disposable {
 			stopEvent(event);
 			this.editor.invokeWithinContext(accessor => CommandsRegistry.getCommand(command)!(accessor));
 		}));
-		this._register(viewport.onDidChangeLayout(() => this.render()));
+		const layout = this._register(new AnimationFrameScheduler(viewport.domNode.domNode.ownerDocument.defaultView!, () => this.render()));
+		this._register(viewport.onDidChangeLayout(event => {
+			if (event.reason === EditorViewportChangeReason.Scroll) layout.schedule();
+			else this.render();
+		}));
 		this._register(this.candidateProvider.onDidChangeStickyScroll(() => this.render(true)));
 		this._register(folding.onDidChange(() => this.render(true)));
 		this._register(viewport.textModel.tokenization.renderedTokens.onDidChange(() => this.render(true)));

@@ -8,7 +8,7 @@ import { type RestrictedRenderingContext } from './renderingContext.js';
 import { type EditorLineRange } from '../../common/viewModel.js';
 
 export interface ViewLayerLineRenderer<TLine> {
-	createLine(visualLineIndex: number): TLine;
+	createLines(lines: readonly EditorVisualLine[]): readonly TLine[];
 	getDomNode(line: TLine): HTMLElement;
 	isDirty(line: TLine): boolean;
 	renderLine(line: TLine, visualLine: EditorVisualLine): void;
@@ -107,12 +107,23 @@ export class ViewLayer<TLine> extends Disposable {
 			return;
 		}
 
+		// Build just the incoming rows together. The overlapping window keeps
+		// its DOM nodes, selection and cached measurements.
+		const entering: EditorVisualLine[] = [];
+		for (let i = renderRange.startLineIndex; i < renderRange.endLineIndexExclusive; i++) {
+			if (this.lines.has(i)) continue;
+			const visualLine = visualProjection.lineAt(i);
+			if (!visualLine) throw new Error('Viewport render range exceeds the visual line projection');
+			entering.push(visualLine);
+		}
+		const incoming = entering.length ? this.lineRenderer.createLines(entering) : [];
+		let created = 0;
 		const ordered: HTMLElement[] = [];
 		const next = new Map<number, TLine>();
 		for (let visualLineIndex = renderRange.startLineIndex; visualLineIndex < renderRange.endLineIndexExclusive; visualLineIndex += 1) {
 			const existing = this.lines.get(visualLineIndex);
-			const line = existing ?? this.lineRenderer.createLine(visualLineIndex);
-			const needsLineRender = !existing || structureChanged || (contentChanged && this.lineRenderer.isDirty(line));
+			const line = existing ?? incoming[created++]!;
+			const needsLineRender = existing && (structureChanged || (contentChanged && this.lineRenderer.isDirty(line)));
 			if (needsLineRender) {
 				const visualLine = visualProjection.lineAt(visualLineIndex);
 				if (!visualLine) throw new Error('Viewport render range exceeds the visual line projection');
@@ -184,28 +195,48 @@ export class ViewPartRows extends Disposable {
 			}
 			return this.projected;
 		}
-		const ordered: HTMLElement[] = [];
 		const next = new Map<number, FastDomNode<HTMLDivElement>>();
 		const projected = new Map<number, HTMLElement>();
+		// Only the ends of the ordered window can change. Move outgoing rows
+		// directly to the opposite edge, keeping the overlapping rows mounted.
+		const parent = this.domNode.domNode;
+		const outgoing: FastDomNode<HTMLDivElement>[] = [];
+		let firstRetained: HTMLElement | null = null;
+		for (const [index, row] of this.rows) {
+			if (index + 1 < startLineNumber || index + 1 > endLineNumber) {
+				outgoing.push(row);
+			} else {
+				firstRetained ??= row.domNode;
+			}
+		}
+		let used = 0;
+		let before = firstRetained;
 		for (let lineNumber = startLineNumber; lineNumber <= endLineNumber; lineNumber += 1) {
 			const lineIndex = lineNumber - 1;
 			let row = this.rows.get(lineIndex);
-			if (!row) {
-				const element = h(this.domNode.domNode.ownerDocument, 'div');
-				element.className = this.rowClassName;
-				element.dataset.lineIndex = String(lineIndex);
-				row = new FastDomNode(element);
+			if (row) {
+				before = null;
+			} else {
+				row = outgoing[used++];
+				if (!row) {
+					row = new FastDomNode(h(this.domNode.domNode.ownerDocument, 'div'));
+					row.setClassName(this.rowClassName);
+					row.setPosition('absolute');
+					parent.insertBefore(row.domNode, before);
+				} else if (firstRetained) {
+					if (parent.moveBefore) parent.moveBefore(row.domNode, before);
+					else parent.insertBefore(row.domNode, before);
+				}
+				row.domNode.dataset.lineIndex = String(lineIndex);
 			}
 			const height = context.getLineHeightForLineNumber(lineNumber);
 			row.setHeight(height);
 			row.setLineHeight(height);
-			row.setPosition('absolute');
 			row.setTop(relativeVerticalOffset[lineNumber - startLineNumber]!);
 			next.set(lineIndex, row);
 			projected.set(lineIndex, row.domNode);
-			ordered.push(row.domNode);
 		}
-		reconcileChildren(this.domNode.domNode, ordered);
+		for (; used < outgoing.length; used++) outgoing[used]!.domNode.remove();
 		this.rows = next;
 		this.projected = projected;
 		return projected;

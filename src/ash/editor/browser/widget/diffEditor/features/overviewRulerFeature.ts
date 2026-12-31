@@ -50,13 +50,19 @@ export class OverviewRulerFeature extends Disposable {
 		// Each side can emit multiple geometry events while diff zones are aligned.
 		// The widget flushes once at the end of layout. Independent editor changes
 		// still update the ruler on the next frame.
-		const invalidate = () => {
-			this.dirty = true;
+		const scheduleRender = () => {
 			if (!this.enabled || this.pendingRender.value) return;
 			this.pendingRender.value = scheduleAtNextAnimationFrame(getWindow(this.domNode), () => {
 				this.renderRows();
 				this.updateViewport(this.modified.getContentHeight(), this.modified.getScrollTop());
 			});
+		};
+		this._register(modified.onDidScrollChange(event => {
+			if (event.scrollTopChanged) scheduleRender();
+		}));
+		const invalidate = () => {
+			this.dirty = true;
+			scheduleRender();
 		};
 		for (const editor of [original, modified]) {
 			this._register(editor.onDidLayoutChange(invalidate));

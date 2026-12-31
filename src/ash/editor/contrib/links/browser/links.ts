@@ -119,7 +119,7 @@ export class LinkDetector extends Disposable {
 	}
 
 	private update(event: PointerEvent): void {
-		if (!this.editor.getOption(EditorOption.links)) return;
+		if (!this.editor.getOption(EditorOption.links) || this.links?.length === 0) return;
 		const target = this.viewport.getNearestTargetAtClientPoint({ clientX: event.clientX, clientY: event.clientY });
 		if (!target || target.kind !== 'text') {
 			this.clearHover();

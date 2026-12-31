@@ -505,7 +505,11 @@ function resolveLineTokens(tokens: readonly LanguageToken[], kind: 'syntax' | 's
 	const resolved: ResolvedSemanticToken[] = [];
 	for (const token of tokens) {
 		const tokenStyling = resolveSemanticTokenStyling(token);
-		if (kind === 'syntax' && tokenStyling.presentation === undefined && token.presentation === undefined) continue;
+		// A capture can carry language information but no visual styling. Keep
+		// it in the source index without splitting plain text in the renderer.
+		const style = token.presentation;
+		if (kind === 'syntax' && tokenStyling.presentation === undefined && !tokenStyling.modifiers.length
+			&& style?.foreground === undefined && style?.background === undefined && style?.fontStyle === undefined) continue;
 		resolved.push(Object.freeze({
 			startColumn: token.range.startColumn - 1,
 			endColumn: token.range.endColumn - 1,

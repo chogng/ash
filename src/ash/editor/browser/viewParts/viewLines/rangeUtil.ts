@@ -1,6 +1,13 @@
+import { isHTMLElement } from '../../../../base/browser/dom.js';
 import { Constants } from '../../../../base/common/uint.js';
 import { FloatHorizontalRange } from '../../view/renderingContext.js';
 import { DomReadingContext } from './domReadingContext.js';
+
+// Syntax gaps can be direct text children, while styled and injected
+// parts are elements. Mapping indices always refer to childNodes.
+function partText(part: ChildNode): ChildNode | null {
+	return part.nodeType === 3 ? part : part.firstChild;
+}
 
 export class RangeUtil {
 
@@ -88,16 +95,17 @@ export class RangeUtil {
 	public static readHorizontalRanges(domNode: HTMLElement, startChildIndex: number, startOffset: number, endChildIndex: number, endOffset: number, context: DomReadingContext): FloatHorizontalRange[] | null {
 		// Panic check
 		const min = 0;
-		const max = domNode.children.length - 1;
+		const parts = domNode.childNodes;
+		const max = parts.length - 1;
 		if (min > max) {
 			return null;
 		}
 		startChildIndex = Math.min(max, Math.max(min, startChildIndex));
 		endChildIndex = Math.min(max, Math.max(min, endChildIndex));
-		const startObject = domNode.children[startChildIndex] as HTMLElement;
-		const endObject = domNode.children[endChildIndex] as HTMLElement;
+		const startObject = parts[startChildIndex];
+		const endObject = parts[endChildIndex];
 		// An object replacement character's glyph has no advance in some fonts. Its reserved box owns both caret edges.
-		if (startChildIndex === endChildIndex && startObject.dataset.ashInlineObject === 'true') {
+		if (startChildIndex === endChildIndex && isHTMLElement(startObject) && startObject.dataset.ashInlineObject === 'true') {
 			const box = startObject.getBoundingClientRect();
 			context.markDidDomLayout();
 			const left = (box.left - context.clientRectDeltaLeft) / context.clientRectScale;
@@ -105,10 +113,10 @@ export class RangeUtil {
 			return [new FloatHorizontalRange(startOffset === 0 ? left : right, startOffset === endOffset ? 0 : right - left)];
 		}
 
-		if (startChildIndex === endChildIndex && startOffset === endOffset && startOffset === 0 && !domNode.children[startChildIndex].firstChild) {
+		if (startChildIndex === endChildIndex && startOffset === endOffset && startOffset === 0 && isHTMLElement(startObject) && !startObject.firstChild) {
 			// We must find the position at the beginning of a <span>
 			// To cover cases of empty <span>s, avoid using a range and use the <span>'s bounding box
-			const clientRects = domNode.children[startChildIndex].getClientRects();
+			const clientRects = startObject.getClientRects();
 			context.markDidDomLayout();
 			return this._createHorizontalRangesFromClientRects(clientRects, context.clientRectDeltaLeft, context.clientRectScale);
 		}
@@ -122,17 +130,17 @@ export class RangeUtil {
 			}
 		}
 
-		let startElement = domNode.children[startChildIndex].firstChild;
-		let endElement = domNode.children[endChildIndex].firstChild;
+		let startElement = partText(parts[startChildIndex]);
+		let endElement = partText(parts[endChildIndex]);
 
 		if (!startElement || !endElement) {
 			// When having an empty <span> (without any text content), try to move to the previous <span>
 			if (!startElement && startOffset === 0 && startChildIndex > 0) {
-				startElement = domNode.children[startChildIndex - 1].firstChild;
+				startElement = partText(parts[startChildIndex - 1]);
 				startOffset = Constants.MAX_SAFE_SMALL_INTEGER;
 			}
 			if (!endElement && endOffset === 0 && endChildIndex > 0) {
-				endElement = domNode.children[endChildIndex - 1].firstChild;
+				endElement = partText(parts[endChildIndex - 1]);
 				endOffset = Constants.MAX_SAFE_SMALL_INTEGER;
 			}
 		}
@@ -148,7 +156,7 @@ export class RangeUtil {
 		context.markDidDomLayout();
 		const ranges = this._createHorizontalRangesFromClientRects(clientRects, context.clientRectDeltaLeft, context.clientRectScale) ?? [];
 		for (const [element, include] of [[startObject, startOffset === 0], [endObject, endOffset > 0]] as const) {
-			if (!include || element.dataset.ashInlineObject !== 'true') continue;
+			if (!include || !isHTMLElement(element) || element.dataset.ashInlineObject !== 'true') continue;
 			const box = element.getBoundingClientRect();
 			context.markDidDomLayout();
 			ranges.push(new FloatHorizontalRange((box.left - context.clientRectDeltaLeft) / context.clientRectScale, box.width / context.clientRectScale));

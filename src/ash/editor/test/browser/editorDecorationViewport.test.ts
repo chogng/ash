@@ -72,6 +72,54 @@ test('overlapping scrolls share a model query and a changed decoration invalidat
 	} finally { dom.window.close(); }
 });
 
+test('Scrolling recycles overlay rows without carrying decorations or line numbers to another line', () => {
+	const dom = new JSDOM('<!doctype html><body><main></main></body>');
+	try {
+		using model = new TextModel('one\ntwo\nthree\nfour\n' + 'next\n'.repeat(40));
+		model.deltaDecorations([], [{
+			range: new Range(1, 1, 1, 3),
+			options: { description: 'first row', isWholeLine: true, className: 'first-only' },
+		}]);
+		using view = new View({
+			container: requiredElement(dom.window.document, 'main'), model, lineHeight: 20,
+			minimap: { enabled: false }, textMeasurer: new FixedTextMeasurer(),
+		});
+		view.layout({ width: 300, height: 80 });
+		const root = view.domNode.domNode;
+		const rows = () => [...root.querySelectorAll<HTMLElement>('.margin-view-overlays > .view-overlay-line')];
+		const scroll = (top: number) => {
+			view.scrollTo({ left: 0, top });
+			view.render(true, false);
+			const visible = rows();
+			for (const [offset, row] of visible.entries()) {
+				assert.equal(Number(row.dataset.lineIndex), Number(visible[0]!.dataset.lineIndex) + offset);
+				assert.equal(requiredElement(row, '.line-numbers').textContent, String(Number(row.dataset.lineIndex) + 1));
+			}
+		};
+		scroll(0);
+		const initial = rows();
+		assert.ok(initial.length >= 3);
+		assert.ok(root.querySelector('.first-only'));
+		scroll(20);
+		assert.equal(rows()[0], initial[1]);
+		assert.equal(root.querySelector('.first-only'), null);
+		scroll(400);
+		assert.ok(rows().some(row => initial.includes(row)));
+		assert.equal(root.querySelector('.first-only'), null);
+		const first = rows()[0]!;
+		const number = requiredElement(first, '.line-numbers').firstChild;
+		scroll(420);
+		assert.equal(rows().at(-1), first);
+		assert.equal(requiredElement(first, '.line-numbers').firstChild, number);
+		scroll(400);
+		assert.equal(rows()[0], first);
+		scroll(0);
+		assert.equal(root.querySelectorAll('[data-line-index="0"] .first-only').length, 1);
+	} finally {
+		dom.window.close();
+	}
+});
+
 test('Viewport text rendering keeps decoration queries bounded after an update', () => {
 	const dom = new JSDOM('<!doctype html><body><main></main></body>');
 	try {

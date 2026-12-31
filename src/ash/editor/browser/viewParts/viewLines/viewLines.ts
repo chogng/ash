@@ -22,7 +22,7 @@ import { type ScrollType } from '../../../common/editorCommon.js';
 import { type ColorScheme } from '../../../../platform/theme/common/theme.js';
 import { type ViewContext } from '../../../common/viewModel/viewContext.js';
 import { VerticalRevealType, type ViewConfigurationChangedEvent, type ViewCursorStateChangedEvent, type ViewDecorationsChangedEvent, type ViewFlushedEvent, type ViewLinesChangedEvent, type ViewLinesDeletedEvent, type ViewLinesInsertedEvent, type ViewRevealRangeRequestEvent, type ViewScrollChangedEvent, type ViewThemeChangedEvent, type ViewTokensChangedEvent, type ViewZonesChangedEvent } from '../../../common/viewEvents.js';
-import { ViewLine, type ResolvedSemanticToken, type SemanticTokenSource } from './viewLine.js';
+import { ViewLine, type ViewLineInput, type ResolvedSemanticToken, type SemanticTokenSource } from './viewLine.js';
 import { DomReadingContext } from './domReadingContext.js';
 import { ViewLineOptions } from './viewLineOptions.js';
 import { ViewLayer } from '../../view/viewLayer.js';
@@ -99,21 +99,11 @@ export class ViewLines extends ViewPart implements IViewLines {
 			readProjectionRevision: options.readProjectionRevision,
 			readContentRevision: () => this.contentRevision,
 			lineRenderer: {
-				createLine: visualLineIndex => new ViewLine(this.domNode.domNode, visualLineIndex, this._viewLineOptions, options.tabSize),
+				createLines: lines => ViewLine.createLines(this.domNode.domNode, this._viewLineOptions, options.tabSize,
+					lines.map(line => this.getLineInput(line))),
 				getDomNode: line => line.getDomNode(),
 				isDirty: line => line.isDirty,
-				renderLine: (line, visualLine) => {
-					const lineDomNode = line.getDomNode();
-					line.setLogicalLineIndex(visualLine.logicalLineIndex);
-					const renderedOnGpu = this.isGpuLine(visualLine.visualLineIndex + 1);
-					lineDomNode.classList.toggle('gpu-rendered', renderedOnGpu);
-					if (renderedOnGpu) {
-						// Retained layout rows must release glyphs from an earlier DOM frame.
-						line.renderLine('', []);
-					} else {
-						this.projectLineText(line, visualLine, this.resolveSemanticTokensForLine(visualLine));
-					}
-				},
+				renderLine: (line, visualLine) => line.renderInput(this.getLineInput(visualLine)),
 				layoutLine: (line, lineHeight) => {
 					line.layoutLine(lineHeight);
 				},
@@ -313,9 +303,9 @@ export class ViewLines extends ViewPart implements IViewLines {
 		return true;
 	}
 
-	public getPositionFromDOMInfo(spanNode: HTMLElement, offset: number): Position | null {
+	public getPositionFromDOMInfo(spanNode: Node, offset: number): Position | null {
 		if (!Number.isSafeInteger(offset) || offset < 0) return null;
-		const row = this._getViewLineDomNode(spanNode);
+		const row = this._getViewLineDomNode(isHTMLElement(spanNode) ? spanNode : spanNode.parentElement);
 		if (!row) return null;
 		const lineNumber = this._getLineNumberFor(row);
 		const visualLineIndex = lineNumber - 1;
@@ -325,11 +315,11 @@ export class ViewLines extends ViewPart implements IViewLines {
 		const textElement = row.firstElementChild as HTMLElement | null;
 		if (!textElement) return null;
 		const part = textElement === spanNode
-			? textElement.children[offset] ?? textElement.children[offset - 1]
+			? textElement.childNodes[offset] ?? textElement.childNodes[offset - 1]
 			: directChildOf(textElement, spanNode);
-		if (!isHTMLElement(part)) return null;
+		if (!part) return null;
 		const partOffset = textElement === spanNode
-			? part === textElement.children[offset] ? 0 : part.textContent?.length ?? 0
+			? part === textElement.childNodes[offset] ? 0 : part.textContent?.length ?? 0
 			: Math.min(offset, part.textContent?.length ?? 0);
 		const column = line.getColumnOfNodeOffset(part, partOffset);
 		if (column < 1) return null;
@@ -524,11 +514,15 @@ export class ViewLines extends ViewPart implements IViewLines {
 		return this.semanticTokenSource?.getLineTokens(visualLine.logicalLineIndex) ?? [];
 	}
 
-	private projectLineText(line: ViewLine, visualLine: EditorVisualLine, tokens: readonly ResolvedSemanticToken[]): void {
+	private getLineInput(visualLine: EditorVisualLine): ViewLineInput {
 		const viewLineNumber = visualLine.visualLineIndex + 1;
+		if (this.isGpuLine(viewLineNumber)) {
+			return { visualLine, gpu: true, text: '', tokens: [], decorations: [] };
+		}
+		const tokens = this.resolveSemanticTokensForLine(visualLine);
 		const lineData = this.lastViewportData!.getViewLineRenderingData(viewLineNumber);
 		const inlineDecorations = [...lineData.inlineDecorations];
-		if (this._context.theme.value.getColor(editorSelectionForeground)) {
+		if (this.hadSelection && this._context.theme.value.getColor(editorSelectionForeground)) {
 			const lineRange = new Range(viewLineNumber, 1, viewLineNumber, lineData.content.length + 1);
 			for (const state of this._context.viewModel.getCursorStates()) {
 				const selectedRange = Range.intersectRanges(lineRange, state.viewState.selection);
@@ -543,13 +537,7 @@ export class ViewLines extends ViewPart implements IViewLines {
 			? projected.map(token => token.semanticType ? {
 				...token, syntaxPresentation: resolveSemanticTokenPresentation(token, this._context.theme.value, true),
 			} : token) : projected;
-		line.renderLine(
-			lineData.content,
-			styled,
-			0,
-			inlineDecorations,
-			viewLineNumber,
-		);
+		return { visualLine, gpu: false, text: lineData.content, tokens: styled, decorations: inlineDecorations };
 	}
 
 	public applyHorizontalReveal(viewportData: ViewportData, gpu: IViewLines | undefined): void {
@@ -616,8 +604,8 @@ function readingContext(line: ViewLine): DomReadingContext {
 	return new DomReadingContext(row, textElement);
 }
 
-function directChildOf(parent: HTMLElement, descendant: HTMLElement): HTMLElement | null {
-	let current: HTMLElement | null = descendant;
+function directChildOf(parent: HTMLElement, descendant: Node): Node | null {
+	let current: Node | null = descendant;
 	while (current && current.parentElement !== parent) current = current.parentElement;
 	return current?.parentElement === parent ? current : null;
 }

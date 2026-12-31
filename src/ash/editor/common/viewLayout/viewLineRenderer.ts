@@ -118,7 +118,7 @@ export class CharacterMapping {
 	private readonly positions: DomPosition[];
 	private readonly horizontalOffsets: number[];
 
-	constructor(length: number, _partCount: number, private spans?: readonly number[]) {
+	constructor(length: number, _partCount: number, private spans?: readonly number[], private readonly leadingTabs = 0, private readonly tabSize = 1) {
 		this.length = Math.max(0, length);
 		if (spans) {
 			this.positions = [];
@@ -131,8 +131,12 @@ export class CharacterMapping {
 		this.horizontalOffsets = new Array<number>(this.length).fill(0);
 	}
 
-	// Unexpanded text maps offsets directly to columns. Keep only span
-	// boundaries until a caller asks for a mutable or exhaustive mapping.
+	// Leading tabs change visual columns, but never DOM or UTF-16 offsets.
+	private horizontalOffset(offset: number): number {
+		return offset + Math.min(this.leadingTabs, offset) * (this.tabSize - 1);
+	}
+
+	// Keep only span boundaries until a caller asks for a mutable or exhaustive mapping.
 	private materialize(): void {
 		const spans = this.spans;
 		if (!spans) return;
@@ -141,7 +145,7 @@ export class CharacterMapping {
 			const end = part === spans.length - 2 ? this.length : spans[part + 1]!;
 			for (let offset = spans[part]!; offset < end; offset++) {
 				this.positions.push(new DomPosition(part, offset - spans[part]!));
-				this.horizontalOffsets.push(offset);
+				this.horizontalOffsets.push(this.horizontalOffset(offset));
 			}
 		}
 	}
@@ -156,7 +160,7 @@ export class CharacterMapping {
 	getHorizontalOffset(column: number): number {
 		if (this.length === 0) return 0;
 		const offset = clamp(column - 1, 0, this.length - 1);
-		return this.spans ? offset : this.horizontalOffsets[offset]!;
+		return this.spans ? this.horizontalOffset(offset) : this.horizontalOffsets[offset]!;
 	}
 
 	getDomPosition(column: number): DomPosition {
@@ -398,7 +402,8 @@ function isForeign(type: InlineDecorationType): boolean {
 	return type === InlineDecorationType.Before || type === InlineDecorationType.After || type === InlineDecorationType.WidthOnly;
 }
 
-function escapeText(value: string): string {
+export function escapeText(value: string): string {
+	if (!/[&<>\u00a0]/.test(value)) return value;
 	return value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('\u00a0', '&nbsp;');
 }
 

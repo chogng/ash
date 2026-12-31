@@ -16,6 +16,45 @@ import { type TextMeasurer } from '../../common/viewModel.js';
 const { TestView: View } = await import('./viewModel/testViewModel.js');
 const { EditorLineWrapping } = await import('../../common/config/editorOptions.js');
 
+test('Plain syntax captures do not split text or remove explicit style resets and semantic metadata', () => {
+	using model = new TextModel(';,!');
+	using store = createLanguageTokenStore(model);
+	acceptTokens(store, model, 1, [
+		token(0, 0, 1, 'punctuation'),
+		{ ...token(0, 1, 2, 'punctuation'), presentation: {} },
+		{ ...token(0, 2, 3, 'punctuation'), presentation: { fontStyle: [] } },
+	]);
+	using index = new LanguageTokenLineIndex(store);
+	using syntax = new StyledTokenSource(index, 'syntax');
+	using semantic = new StyledTokenSource(index, 'semantic');
+	assert.equal(index.getLineTokens(0).length, 3);
+	assert.deepEqual(syntax.getLineTokens(0).map(t => t.startColumn), [2]);
+	assert.deepEqual(semantic.getLineTokens(0).map(t => t.semanticType), ['punctuation', 'punctuation', 'punctuation']);
+});
+
+test('Mixed syntax rows resolve text offsets and browser child boundaries to UTF-16 columns', () => {
+	const dom = new JSDOM('<!doctype html><body><main></main></body>');
+	try {
+		using model = new TextModel('aif 😊');
+		using store = createLanguageTokenStore(model);
+		acceptTokens(store, model, 1, [token(0, 1, 3, 'keyword')]);
+		using index = new LanguageTokenLineIndex(store);
+		using source = new StyledTokenSource(index, 'syntax');
+		using view = new View({
+			container: requiredElement(dom.window.document, 'main'), model, lineHeight: 20,
+			textMeasurer: new FixedTextMeasurer(), semanticTokenSource: source,
+		});
+		view.layout({ width: 200, height: 20 });
+		const text = requiredElement(requiredLine(view.domNode.domNode, 0), '.stanza-editor-line-text');
+		assert.equal(view.getPositionFromDOMInfo(text.firstChild!, 1)?.column, 2);
+		assert.equal(view.getPositionFromDOMInfo(text.childNodes[1]!.firstChild!, 1)?.column, 3);
+		assert.equal(view.getPositionFromDOMInfo(text.lastChild!, 3)?.column, 7);
+		assert.deepEqual([0, 1, 2, 3].map(i => view.getPositionFromDOMInfo(text, i)?.column), [1, 2, 4, 7]);
+	} finally {
+		dom.window.close();
+	}
+});
+
 test('Viewport projects tokens only for virtualized lines and preserves overlapping rows', () => {
 	const dom = new JSDOM('<!doctype html><body><main></main></body>');
 	const container = requiredElement<HTMLElement>(dom.window.document, 'main');

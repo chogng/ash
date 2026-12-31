@@ -288,6 +288,38 @@ suite('diff action visibility', () => {
 		await browserTests.page.evaluate(() => window.ashDiffIntegration?.dispose());
 	});
 
+	test('gutter toolbars stay centered in clipped hunks across scroll reversals', async () => {
+		const { page } = browserTests;
+		await page.goto('/diff.html');
+		await page.waitForFunction(() => !!window.ashDiffIntegration);
+		await page.evaluate(() => {
+			window.ashDiffIntegration.setEditorFeatures({ glyphMargin: false, renderMarginRevertIcon: false, renderGutterMenu: true });
+			window.ashDiffIntegration.setViewMode(true, false, 900);
+			const lines = Array.from({ length: 140 }, (_, i) => 'line ' + i);
+			window.ashDiffIntegration.setComparisonText(lines.join('\n'), lines.map((s, i) => i === 0 || (i >= 25 && i < 80) || i === 139 ? 'changed ' + s : s).join('\n'));
+		});
+		const gutter = page.locator('#single .ash-diff-gutter');
+		await expect(gutter.locator('.ash-toolbar').first()).toBeVisible();
+		for (const top of [0, 780, 100000, 0]) {
+			await page.evaluate(async top => {
+				window.ashDiffIntegration.scrollModified(top);
+				await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+			}, top);
+			const errors = await gutter.evaluate(root => {
+				const clip = root.getBoundingClientRect();
+				return [...root.querySelectorAll('.ash-diff-gutter-item')].map(item => {
+					const box = item.getBoundingClientRect();
+					const toolbar = item.querySelector('.ash-toolbar')!.getBoundingClientRect();
+					const center = (Math.max(box.top, clip.top) + Math.min(box.bottom, clip.bottom)) / 2;
+					const expected = Math.max(clip.top, Math.min(clip.bottom - toolbar.height, center - toolbar.height / 2));
+					return Math.abs(toolbar.top - expected);
+				});
+			});
+			expect(errors.length).toBeGreaterThan(0);
+			expect(Math.max(...errors)).toBeLessThanOrEqual(1);
+		}
+	});
+
 	for (const locale of ['en', 'zh-CN']) {
 		test(`gutter actions and legacy arrows follow layout, writability and their own settings (${locale})`, async () => {
 			const { page } = browserTests;

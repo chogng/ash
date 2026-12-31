@@ -1,4 +1,5 @@
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
+import { AnimationFrameScheduler } from '../../../../../base/browser/scheduler.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { autorun, observableValue, type IObservable, type IReader, type ISettableObservable } from '../../../../../base/common/observable.js';
 import { LineRange } from '../../../../common/core/ranges/lineRange.js';
@@ -35,7 +36,11 @@ export class EditorGutter<T extends IGutterItemInfo> extends Disposable {
 	constructor(editor: CodeEditorWidget, domNode: HTMLElement, provider: IGutterItemProvider<T>) {
 		super();
 		const invalidate = (): void => this.geometry.set(this.geometry.get() + 1);
-		this._register(editor.onDidScrollChange(invalidate));
+		// Construct and position incoming toolbars in the editor's paint frame.
+		const scroll = this._register(new AnimationFrameScheduler(domNode.ownerDocument.defaultView!, invalidate));
+		this._register(editor.onDidScrollChange(event => {
+			if (event.scrollTopChanged) scroll.schedule();
+		}));
 		this._register(editor.onDidLayoutChange(invalidate));
 		// Alignment zones can change without changing the editor's viewport or scroll position.
 		this._register(editor.onDidChangeViewZones(invalidate));

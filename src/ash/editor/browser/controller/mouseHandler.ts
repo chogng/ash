@@ -31,7 +31,7 @@ export interface IPointerHandlerHelper {
 	renderNow(): void;
 	shouldSuppressMouseDownOnViewZone(viewZoneId: string): boolean;
 	shouldSuppressMouseDownOnWidget(widgetId: string): boolean;
-	getPositionFromDOMInfo(spanNode: HTMLElement, offset: number): Position | null;
+	getPositionFromDOMInfo(spanNode: Node, offset: number): Position | null;
 	visibleRangeForPosition(lineNumber: number, column: number): HorizontalPosition | null;
 	getLineWidth(lineNumber: number): number;
 }

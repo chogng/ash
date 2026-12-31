@@ -972,9 +972,7 @@ export class View extends ViewEventHandler {
 		if (!caret) return undefined;
 		const node = 'offsetNode' in caret ? caret.offsetNode : caret.startContainer;
 		const offset = 'offsetNode' in caret ? caret.offset : caret.startOffset;
-		const element = node.nodeType === node.TEXT_NODE ? node.parentElement : node as HTMLElement;
-		if (!element) return undefined;
-		const viewPosition = this.getPositionFromDOMInfo(element, offset);
+		const viewPosition = this.getPositionFromDOMInfo(node, offset);
 		return viewPosition ? Object.freeze({
 			kind: EditorHitTargetKind.Text,
 			position: this.coordinatesConverter.convertViewPositionToModelPosition(viewPosition),
@@ -983,7 +981,7 @@ export class View extends ViewEventHandler {
 		}) : undefined;
 	}
 
-	getPositionFromDOMInfo(spanNode: HTMLElement, offset: number): Position | null {
+	getPositionFromDOMInfo(spanNode: Node, offset: number): Position | null {
 		return this.viewLines.getPositionFromDOMInfo(spanNode, offset);
 	}
 
@@ -1248,10 +1246,9 @@ export class View extends ViewEventHandler {
 	}
 
 	public override onScrollChanged(event: viewEvents.ViewScrollChangedEvent): boolean {
-		if (!event.scrollLeftChanged && !event.scrollTopChanged) return false;
-		// Move existing rows synchronously with wheel input; reconciliation can share a frame.
-		this.projectScrollPosition(this.viewport.layout);
-		return true;
+		// Commit the transform with its rows in renderText. Moving the old window
+		// during wheel dispatch forces hit testing against a half-updated view.
+		return event.scrollLeftChanged || event.scrollTopChanged;
 	}
 
 	public override onFlushed(): boolean {

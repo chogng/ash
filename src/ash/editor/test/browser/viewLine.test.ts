@@ -9,8 +9,45 @@ import { InlineDecoration, InlineDecorationType } from '../../common/viewModel/i
 import { createTestConfiguration } from './config/testConfiguration.js';
 
 const { SemanticTokenPresentation } = await import('../../browser/viewParts/viewLines/viewLine.js');
-const { ViewLine } = await import('../../browser/viewParts/viewLines/viewLine.js');
+const { ViewLine, projectStanzaSemanticTokenLine } = await import('../../browser/viewParts/viewLines/viewLine.js');
 const { DomReadingContext } = await import('../../browser/viewParts/viewLines/domReadingContext.js');
+
+test('Entering rows preserve mixed text boundaries, escaped content and complex fallback lines', () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const host = dom.window.document.body;
+		using configuration = createTestConfiguration(host, { renderWhitespace: 'none' });
+		const options = new ViewLineOptions(configuration, ColorScheme.Dark);
+		const input = (text: string, index: number) => ({
+			visualLine: {
+				visualLineIndex: index, logicalLineIndex: index, startColumn: 0, endColumn: text.length,
+				firstForLogicalLine: true, lastForLogicalLine: true,
+			},
+			gpu: false, text, decorations: [],
+			tokens: [{ startColumn: 1, endColumn: 3, presentation: SemanticTokenPresentation.Keyword, syntaxPresentation: { foreground: '#123456' } }],
+		});
+		const inputs = ['\tfn <img src=x> &amp; 😊', '\tfn\0x', '\tfn\rx', '\tfn\tx'].map(input);
+		const lines = ViewLine.createLines(host, options, 4, inputs);
+		for (const [index, line] of lines.entries()) {
+			assert.equal(line.getDomNode().textContent, inputs[index]!.text);
+			assert.equal(line.getDomNode().querySelector('img'), null);
+		}
+		const line = lines[0]!;
+		const text = line.getDomNode().firstElementChild!;
+		const nodes = [...text.childNodes];
+		assert.deepEqual(nodes.map(node => node.nodeType), [3, 1, 3]);
+		assert.equal(line.getColumnOfNodeOffset(nodes[0]!, 1), 2);
+		assert.equal(line.getColumnOfNodeOffset(nodes[1]!, 1), 3);
+		assert.equal(line.getColumnOfNodeOffset(nodes[2]!, 1), 5);
+		line.renderInput(input('\tfn 😊', 0));
+		nodes.forEach((node, i) => assert.equal(text.childNodes[i], node));
+		assert.equal(line.getColumnOfNodeOffset(nodes[2]!, 3), 7);
+		line.renderInput({ ...input('\tfn 😊', 0), decorations: [new InlineDecoration(new Range(1, 5, 1, 7), 'change', InlineDecorationType.Regular)] });
+		assert.equal(text.querySelector('.change')?.textContent, '😊');
+	} finally {
+		dom.window.close();
+	}
+});
 
 test('ViewLine clips spanning inline decorations to each visible row', () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
@@ -231,6 +268,58 @@ test('Plain ASCII widths reuse measured font advances and reset eligibility with
 		line.renderLine('plain', []);
 		assert.equal(line.getWidth(null), 91);
 		assert.equal(reads, 2);
+	} finally {
+		dom.window.close();
+	}
+});
+
+test('leading tabs preserve DOM offsets and tab stops across patches and materialization', () => {
+	const dom = new JSDOM('<main></main>');
+	try {
+		const row = dom.window.document.querySelector('main')!;
+		const project = (startColumn: number, tabSize: number) => projectStanzaSemanticTokenLine(
+			row, '\t'.repeat(startColumn) + 'foo', [{ startColumn, endColumn: startColumn + 3 }], tabSize,
+		);
+		const first = project(2, 4);
+		const token = row.lastChild;
+		assert.deepEqual([1, 2, 3, 4, 5, 6].map(column => first.getHorizontalOffset(column)), [0, 4, 8, 9, 10, 11]);
+		assert.equal(first.getColumn(first.getDomPosition(4), 3), 4);
+		assert.deepEqual(first.inflate(), [[0, 0, 0], [0, 1, 4], [1, 0, 8], [1, 1, 9], [1, 2, 10], [1, 3, 11]]);
+		const patched = project(1, 8);
+		assert.equal(row.lastChild, token);
+		assert.equal(row.textContent, '\tfoo');
+		assert.equal(patched.getHorizontalOffset(5), 11);
+		assert.equal(patched.getDomPosition(2).partIndex, 1);
+		assert.equal(projectStanzaSemanticTokenLine(row, '\tfoo\t!', [], 4).getHorizontalOffset(7), 9);
+	} finally {
+		dom.window.close();
+	}
+});
+
+test('managed lines follow changes in inherited direction without flushing computed style', () => {
+	const dom = new JSDOM('<main class="stanza-editor" dir="auto"></main>');
+	try {
+		const host = dom.window.document.querySelector('main')!;
+		using configuration = createTestConfiguration(host);
+		const line = new ViewLine(host, 0, new ViewLineOptions(configuration, ColorScheme.Dark), 4);
+		const row = line.getDomNode();
+		host.append(row);
+		line.renderLine('plain', []);
+		Object.defineProperty(dom.window, 'CSS', { value: { supports: () => true } });
+		let reads = 0;
+		const computed = dom.window.getComputedStyle.bind(dom.window);
+		dom.window.getComputedStyle = element => { reads++; return computed(element); };
+		const text = row.firstElementChild as HTMLElement;
+		const context = new DomReadingContext(row, text);
+		assert.equal(line.getVisibleRangesForRange(1, 2, 4, context)?.ranges[0]?.width, 16);
+		host.dir = 'rtl';
+		assert.equal(line.isRenderedRTL(), true);
+		host.dir = 'ltr';
+		assert.equal(line.isRenderedRTL(), false);
+		assert.equal(reads, 0);
+		text.style.direction = 'rtl';
+		assert.equal(line.isRenderedRTL(), true);
+		assert.ok(reads > 0);
 	} finally {
 		dom.window.close();
 	}

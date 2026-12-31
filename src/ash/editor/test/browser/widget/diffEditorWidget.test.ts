@@ -605,6 +605,7 @@ test('Dense diff markers share pixels and scrolling measures only nearby hunks',
 	let reads = 0;
 	target.getTopForLineNumber = (...args) => { reads++; return getTop(...args); };
 	target.setScrollTop(10010);
+	await new Promise<void>(resolve => browserEnvironment.window.requestAnimationFrame(() => resolve()));
 	assert.ok(reads < 40, `Expected bounded gutter measurement, got ${reads}`);
 	assert.equal(markers()[0], marker);
 	assert.ok(editor.element.querySelectorAll('.ash-diff-gutter-item').length >= 2);

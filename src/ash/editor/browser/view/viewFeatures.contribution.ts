@@ -18,7 +18,7 @@ onActivate(() => registerTextViewFeature({
 onActivate(() => registerTextViewFeature({
 	id: 'indentGuides',
 	install: source => source.registerContentOverlay(new IndentGuidesOverlay(source.context, {
-		viewModel: source.viewModel, host: source.contentHost,
+		viewModel: source.viewModel,
 		readVisualProjection: source.readVisualProjection, readTextLeft: source.readTextLeft, textMeasurer: source.textMeasurer,
 	})),
 }));
