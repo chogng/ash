@@ -974,6 +974,7 @@
     "agentsGraphic.comparison": "窗口对比",
     "agentsGraphic.many": "多个窗口汇聚",
     "agentsGraphic.auto": "自动",
+    "multiDiff.preview.readOnly": "只读差异审阅。",
     "multiDiff.preview.label": "只读差异审阅。使用方向键选择行，按住 Shift 扩展选择，按 Enter 打开完整编辑器。",
     "multiDiff.preview.hidden": "显示 {0} 行未修改代码",
     "multiDiff.preview.open": "打开完整编辑器",

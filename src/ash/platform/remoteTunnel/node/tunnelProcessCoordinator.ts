@@ -1,9 +1,11 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
 import { Emitter } from '../../../base/common/event.js';
 import type { Event } from '../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../base/common/lifecycle.js';
 import { createDecorator } from '../../instantiation/common/instantiation.js';
 import { ILogService, type LogLevel } from '../../log/common/log.js';
+import type { MobileRelay } from '../common/mobileAccess.js';
 import type { TunnelMode, TunnelStatus } from '../common/remoteTunnel.js';
 import { INACTIVE_TUNNEL_MODE } from '../common/remoteTunnel.js';
 import { parseTunnelMachineStatus, type TunnelMachineStatus } from './tunnelMachineStatus.js';
@@ -46,9 +48,10 @@ interface Run {
 	stop(): Promise<void>;
 }
 
-/** Owns one helper process across windows; Rust owns SSH and the shared Web lease. */
+/** Coordinates inbound helpers. Desktop and phone access have independent owners. */
 export class TunnelProcessCoordinator extends Disposable implements ITunnelProcessCoordinator {
 	declare public readonly _serviceBrand: undefined;
+	private readonly lifetime = new AbortController();
 	private readonly changed = this._register(new Emitter<ITunnelProcessStatus>());
 	private readonly output = this._register(new Emitter<ITunnelProcessOutput>());
 	private readonly machine = this._register(new Emitter<ITunnelProcessMachineStatus>());
@@ -66,6 +69,7 @@ export class TunnelProcessCoordinator extends Disposable implements ITunnelProce
 		super();
 		this._register(toDisposable(() => {
 			this.generation++;
+			this.lifetime.abort();
 			// EOF reaches Rust even if Main is exiting; killing the helper first would
 			// prevent its lease and SSH cleanup from running.
 			void this.run?.stop();
@@ -115,12 +119,58 @@ export class TunnelProcessCoordinator extends Disposable implements ITunnelProce
 		}
 	}
 
+	/** Keep the same loopback route and browser credentials through short SSH outages. */
+	public async connectMobileTunnel(
+		relay: MobileRelay, gatewayPort: number, owner: AbortSignal, verify: (signal: AbortSignal) => Promise<void>,
+		onState: (state: TunnelProcessConnectionState) => void,
+	): Promise<void> {
+		const signal = AbortSignal.any([owner, this.lifetime.signal]);
+		const connect = async () => {
+			signal.throwIfAborted();
+			const run = this.startHelper([
+				'--relay', relay.alias, '--ssh', this.options.sshExecutable,
+				'--gateway-port', String(gatewayPort), '--relay-port', String(relay.port),
+			], this.options.environment, line => line === 'ready');
+			const stop = () => { void run.stop(); };
+			signal.addEventListener('abort', stop, { once: true });
+			const closed = new AbortController();
+			void run.closed.then(() => {
+				signal.removeEventListener('abort', stop);
+				closed.abort();
+			});
+			try {
+				await run.ready;
+				const active = AbortSignal.any([signal, closed.signal]);
+				await verify(active);
+				active.throwIfAborted();
+				return run;
+			} catch (error) {
+				await run.stop();
+				throw error;
+			}
+		};
+		await maintainMobileTunnel(connect, signal, onState);
+	}
+
 	private launch(relay: string, workspaceRoot: string, generation: number): Run {
-		const child = spawn(this.options.executable, ['--relay', relay, '--ssh', this.options.sshExecutable, '--backend', this.options.backendExecutable, '--assets', this.options.assets], {
-			env: { ...this.options.environment, ASH_WORKSPACE_ROOT: workspaceRoot },
-			stdio: ['pipe', 'pipe', 'pipe'],
-			windowsHide: true,
+		const run = this.startHelper(
+			['--relay', relay, '--ssh', this.options.sshExecutable, '--backend', this.options.backendExecutable, '--assets', this.options.assets],
+			{ ...this.options.environment, ASH_WORKSPACE_ROOT: workspaceRoot },
+			(line, run) => {
+				const status = parseTunnelMachineStatus(line);
+				if (generation !== this.generation || status?.type !== 'connected') return false;
+				this.machine.fire({ mode: 'remoteAccess', status, cancel: () => { void run.stop(); } });
+				return true;
+			},
+		);
+		void run.closed.then(() => {
+			if (generation === this.generation && !this.isDisposed) this.update({ ...this.status, connectionState: 'disconnected' });
 		});
+		return run;
+	}
+
+	private startHelper(args: string[], env: NodeJS.ProcessEnv, accept: (line: string, run: Run) => boolean): Run {
+		const child = spawn(this.options.executable, args, { env, stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
 		let resolveReady!: () => void;
 		let rejectReady!: (error: Error) => void;
 		const ready = new Promise<void>((resolve, reject) => { resolveReady = resolve; rejectReady = reject; });
@@ -151,16 +201,13 @@ export class TunnelProcessCoordinator extends Disposable implements ITunnelProce
 			clearTimeout(timer);
 			rejectReady(new Error('Inbound hosting exited'));
 			resolveClosed();
-			if (generation === this.generation && !this.isDisposed) {
-				this.update({ ...this.status, connectionState: 'disconnected' });
-			}
 		});
 		// Never forward raw launcher output: it contains a bearer ticket. Drain
 		// diagnostics without retaining them or exposing them to renderer logs.
 		child.stderr.resume();
 		child.stdout.setEncoding('utf8');
 		child.stdout.on('data', (chunk: string) => {
-			if (generation !== this.generation || this.isDisposed || stopping) { return; }
+			if (this.isDisposed || stopping) { return; }
 			buffer += chunk;
 			if (buffer.length > 16_384) {
 				rejectReady(new Error('Invalid hosting output'));
@@ -169,14 +216,12 @@ export class TunnelProcessCoordinator extends Disposable implements ITunnelProce
 			}
 			const newline = buffer.indexOf('\n');
 			if (newline < 0) { return; }
-			const status = parseTunnelMachineStatus(buffer.slice(0, newline));
-			buffer = buffer.slice(newline + 1);
-			if (published || !status || status.type !== 'connected' || buffer.length !== 0) {
+			if (published || newline !== buffer.length - 1 || !accept(buffer.slice(0, newline), run)) {
 				rejectReady(new Error('Invalid hosting output')); void run.stop(); return;
 			}
 			published = true;
+			buffer = '';
 			clearTimeout(timer);
-			this.machine.fire({ mode: 'remoteAccess', status, cancel: () => { void run.stop(); } });
 			resolveReady();
 		});
 		return run;
@@ -186,4 +231,30 @@ export class TunnelProcessCoordinator extends Disposable implements ITunnelProce
 		this.status = status;
 		this.changed.fire(status);
 	}
+}
+
+interface Connection {
+	readonly closed: Promise<void>;
+}
+
+/** Preserve the active browser lease while its outbound transport recovers. */
+export async function maintainMobileTunnel(connect: () => Promise<Connection>, signal: AbortSignal, onState: (state: TunnelProcessConnectionState) => void): Promise<void> {
+	const monitor = async (run: Connection) => {
+		while (!signal.aborted) {
+			await run.closed;
+			if (signal.aborted) return;
+			onState('connecting');
+			let replacement: Connection | undefined;
+			for (const ms of [500, 1500, 4000]) {
+				await delay(ms, undefined, { signal });
+				try { replacement = await connect(); break; }
+				catch { signal.throwIfAborted(); }
+			}
+			if (!replacement) { onState('disconnected'); return; }
+			run = replacement;
+			if (!signal.aborted) onState('connected');
+		}
+	};
+	const first = await connect();
+	void monitor(first).catch(() => { if (!signal.aborted) onState('disconnected'); });
 }

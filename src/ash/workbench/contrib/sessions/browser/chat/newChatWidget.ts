@@ -30,7 +30,9 @@ import { CHAT_HISTORY_VIRTUALIZE_FROM } from './chatPresentation.js';
 import { SessionChatInputToolbar } from './sessionChatInputToolbar.js';
 import { SessionArtifacts } from './sessionArtifacts.js';
 import { NewSessionPickersAvailableContext } from './newChatPickerKeybinding.js';
-import { SessionsChatResponseFileChangesProvider } from './sessionTurnChanges.js';
+import { IsPhoneLayoutContext } from '../../../../common/contextkeys.js';
+import { ISessionChangesService } from '../../../../services/sessions/common/sessionChangesService.js';
+import { openThreadChanges, SessionsChatResponseFileChangesProvider } from './sessionTurnChanges.js';
 import { refreshChatInputStack } from '../../../chat/browser/widget/input/chatInputStack.js';
 import { resolveChatContextAttachment } from '../../../../services/chat/common/chatContextService.js';
 import { IChatSessionNavigationService } from '../../../../services/chat/common/chatSessionNavigationService.js';
@@ -130,7 +132,14 @@ export class NewChatWidget extends ChatWidget<ChatWidgetModel> {
 				return composer.input;
 			}, {
 			// Before first send, the environment card reviews the selected checkout.
-			changes: { refreshConversation: () => model.refreshChanges() },
+			changes: {
+				refreshConversation: () => model.refreshChanges(),
+				openConversation: contextKeys.getValue(IsPhoneLayoutContext.key) ? async (revision, file) => {
+					if (!model.isDisposed && model.sessionId && model.threadId) {
+						await openThreadChanges(instantiationService.get(ISessionChangesService), model.sessionId, model.threadId, revision, file);
+					}
+				} : undefined,
+			},
 			promptTimelineChanges: (prompt, detail) => turnChanges.getChangesForPrompt(prompt, detail),
 			getTurnChanges: source => turnChanges.getChangesForResponse(source),
 			messagePresentation,

@@ -1,0 +1,379 @@
+.ash-sessions-window.mobile-workbench {
+	/* The header occupies its own row. Desktop panes reserve overlay space. */
+	--ash-sessions-titlebar-height: 0px;
+	overscroll-behavior: none;
+}
+
+.ash-mobile-layout {
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px)
+		env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+}
+
+.ash-mobile-layout > .ash-workbench-part {
+	flex: 1 1 0;
+	width: 100%;
+	box-sizing: border-box;
+	overflow: hidden;
+}
+
+.ash-mobile-layout > .ash-mobile-titlebar {
+	flex: 0 0 auto;
+	padding-inline: var(--ash-spacing-size40);
+	border-bottom: var(--ash-strokeThickness) solid var(--ash-sessions-divider);
+}
+
+.ash-mobile-layout > .ash-mobile-titlebar > .ash-workbench-part-content {
+	flex: 1 1 auto;
+	flex-direction: row;
+	justify-content: space-between;
+	align-items: center;
+}
+
+.ash-mobile-titlebar .ash-workbench-part-content > .ash-button {
+	--ash-button-icon-size: 20px;
+	width: 44px;
+	height: 44px;
+	flex-shrink: 0;
+}
+
+.ash-mobile-titlebar .ash-workbench-part-content > .ash-mobile-connection {
+	width: auto;
+	min-width: 44px;
+	max-width: 42%;
+	flex-shrink: 1;
+}
+
+.ash-mobile-titlebar .ash-workbench-part-content > .ash-mobile-changes {
+	width: auto;
+	min-width: 44px;
+}
+
+@media (max-width: 340px) {
+	.ash-mobile-titlebar .ash-mobile-changes .ash-icon-label-container {
+		display: none;
+	}
+}
+
+.ash-mobile-layout
+	:is(.ash-chat-changes-actions, .ash-chat-edit-file-actions)
+	.ash-button {
+	min-height: 44px;
+	min-width: 44px;
+}
+
+/* Give every visible line the widest line's track so the gutter stays pinned
+ * when a horizontal swipe moves past the end of a shorter line. */
+.ash-mobile-layout
+	.ash-session-changes-editor
+	.ash-diff-review-column:not([hidden]) {
+	display: grid;
+	grid-template-columns: minmax(max-content, 1fr);
+	grid-template-rows: 0;
+}
+
+.ash-mobile-layout .ash-session-changes-editor .ash-diff-review-row {
+	position: relative;
+	grid-area: 1 / 1;
+	width: auto;
+}
+
+.ash-mobile-layout .ash-session-changes-editor .ash-sessions-editor-message {
+	padding-inline: var(--ash-spacing-size160);
+}
+
+.ash-mobile-layout .ash-session-changes-editor .comparison-unavailable {
+	padding: var(--ash-spacing-size80) var(--ash-spacing-size160);
+	overflow: auto;
+	overflow-wrap: anywhere;
+	align-items: safe center;
+}
+
+.ash-mobile-layout
+	.ash-session-changes-editor
+	.stanza-multi-diff-editor-section:has(.comparison-unavailable)
+	.stanza-multi-diff-editor-incomplete-status {
+	display: none;
+}
+
+.ash-mobile-titlebar .ash-window-mode-control {
+	--ash-segmented-control-option-size: 40px;
+}
+
+.ash-mobile-review-title,
+.ash-mobile-session-title {
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+	font-weight: var(--ash-fontWeight-semiBold);
+}
+
+.ash-mobile-layout :is(.ash-sessions-chat-slot, .ash-sessions-chat-content) {
+	--ash-chat-content-min-padding: var(--ash-spacing-size160);
+	--ash-chat-content-padding: var(--ash-spacing-size160);
+}
+
+.ash-mobile-session-title > .ash-button {
+	max-width: 100%;
+	height: 44px;
+	font-weight: inherit;
+}
+
+.ash-mobile-session-title > .ash-button .ash-icon-label {
+	flex-direction: row-reverse;
+}
+
+/* Give the branch toggle its own column so it cannot cover the conversation target. */
+.ash-mobile-layout .ash-sessions-list-row {
+	--ash-sessions-sidebar-row-height: 44px;
+	--ash-toolbar-actionSize: 44px;
+}
+
+.ash-mobile-layout
+	.ash-sessions-list-row:has(> .ash-sessions-list-branch-toggle) {
+	grid-template-columns: minmax(0, 1fr) 44px auto;
+}
+
+.ash-mobile-layout
+	.ash-sessions-list-row
+	> .ash-sessions-list-branch-toggle.ash-button {
+	position: static;
+	grid-area: 1 / 2;
+}
+
+.ash-mobile-layout
+	.ash-sessions-list-branch-toggle
+	~ .ash-sessions-list-trailing {
+	grid-area: 1 / 3;
+}
+
+.ash-mobile-layout
+	.ash-sessions-list-row:has(> .ash-sessions-list-branch-toggle)
+	.ash-sessions-list-label {
+	padding-inline-end: 0;
+	--sessions-row-actions-space: 0px;
+}
+
+.ash-mobile-layout .ash-chat-input-part {
+	--ash-toolbar-actionSize: 44px;
+	max-height: 100%;
+}
+
+.ash-mobile-layout
+	.ash-chat-input-stack-input-focused
+	.ash-sessions-chat-tip-slot {
+	visibility: hidden;
+}
+
+.ash-mobile-layout .ash-chat-input-part > .ash-chat-interaction {
+	flex: 0 1 auto;
+	min-height: 0;
+	margin-inline: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+	font-size: max(16px, var(--ash-fontSize-body1));
+}
+
+.ash-mobile-layout .ash-chat-interaction :is(pre, input, select, textarea) {
+	box-sizing: border-box;
+	max-width: 100%;
+	overflow: auto;
+	font-size: inherit;
+}
+
+.ash-mobile-layout .ash-chat-interaction-actions .ash-button {
+	--ash-icon-label-white-space: normal;
+	overflow-wrap: anywhere;
+	padding-block: var(--ash-spacing-size60);
+	height: auto;
+	max-width: 100%;
+	white-space: normal;
+}
+
+.ash-mobile-layout .ash-chat-staged-files:not([hidden]) {
+	flex-wrap: nowrap;
+	overflow-x: auto;
+	overscroll-behavior-inline: contain;
+}
+
+.ash-mobile-layout .ash-chat-staged-file {
+	flex-shrink: 0;
+}
+
+.ash-mobile-layout .ash-chat-attachment-remove.ash-button {
+	width: 44px;
+	height: 44px;
+}
+
+.ash-mobile-layout
+	:is(.ash-chat-input-toolbars, .ash-chat-input-footer, .ash-chat-interaction)
+	:is(.ash-button, .ash-chat-input-picker-button, button) {
+	min-height: 44px;
+	min-width: 44px;
+}
+
+.ash-mobile-layout .ash-chat-input-permission-slot {
+	margin-inline-start: auto;
+}
+
+.ash-mobile-layout .ash-chat-input-permission-slot.warning .ash-button {
+	color: var(--ash-warning-foreground);
+}
+
+.ash-mobile-layout .ash-chat-scroll-to-latest.ash-button {
+	min-width: 44px;
+	min-height: 44px;
+}
+
+/* Popovers and native dialogs use viewport coordinates even inside the workbench. */
+.mobile-workbench :is(.ash-mobile-menu-sheet, .ash-mobile-dialog-sheet) {
+	position: fixed;
+	inset: auto auto calc(100% - var(--ash-mobile-bottom, 100%))
+		var(--ash-mobile-left, 0px);
+	margin: 0;
+	box-sizing: border-box;
+	width: var(--ash-mobile-width, 100%);
+	max-width: none;
+	max-height: calc(
+		var(--ash-mobile-height, 100dvh) - max(16px, env(safe-area-inset-top))
+	);
+	padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom)
+		env(safe-area-inset-left);
+	background: var(--ash-sessions-raisedBackground);
+	border: var(--ash-strokeThickness) solid var(--ash-sessions-raisedBorder);
+	border-radius: var(--ash-cornerRadius-xLarge) var(--ash-cornerRadius-xLarge)
+		0 0;
+}
+
+.mobile-workbench .ash-mobile-menu-sheet {
+	--ash-list-rowHeight: 44px;
+	--ash-context-view-viewport-height: var(--ash-mobile-height, 100dvh);
+	display: flex;
+	flex-direction: column;
+	color: var(--ash-foreground);
+	font-size: max(16px, var(--ash-fontSize-body1));
+	box-shadow: 0 -4px 16px var(--ash-widget-shadow);
+}
+
+.mobile-workbench .ash-mobile-menu-sheet > .ash-context-view-pointer-shield,
+.mobile-workbench .ash-mobile-picker-sheet {
+	background: var(--ash-dialog-backdropBackground);
+}
+
+.ash-mobile-sheet-header {
+	display: flex;
+	flex: none;
+	align-items: center;
+	justify-content: space-between;
+	gap: var(--ash-spacing-size80);
+	padding: var(--ash-spacing-size40) var(--ash-spacing-size80)
+		var(--ash-spacing-size40) var(--ash-spacing-size160);
+	border-bottom: var(--ash-strokeThickness) solid var(--ash-sessions-divider);
+}
+
+.ash-mobile-sheet-title {
+	font-weight: var(--ash-fontWeight-semiBold);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ash-mobile-sheet-header > .ash-button {
+	width: 44px;
+	height: 44px;
+	flex: none;
+}
+
+.mobile-workbench .ash-mobile-menu-sheet > :is(.ash-menu, .ash-action-widget) {
+	min-width: 100%;
+	max-width: 100%;
+	max-height: none;
+	min-height: 0;
+	overflow: auto;
+	overscroll-behavior: contain;
+	border: none;
+	border-radius: 0;
+	box-shadow: none;
+	background: transparent;
+	animation: none;
+}
+
+.mobile-workbench .ash-mobile-menu-sheet .ash-menu {
+	--ash-list-rowHeight: 44px;
+	--ash-menu-item-padding-inline: var(--ash-spacing-size120);
+	max-width: 100%;
+	font-size: inherit;
+}
+
+.mobile-workbench
+	.ash-mobile-menu-sheet
+	.ash-menu
+	> .ash-action-view-item
+	> .ash-button {
+	min-height: 44px;
+	font-size: max(16px, var(--ash-fontSize-body1));
+}
+
+.mobile-workbench
+	.ash-mobile-menu-sheet
+	:is(.ash-input-box, .ash-switch, .ash-chat-slider-catalog > .ash-button) {
+	min-height: 44px;
+}
+
+.mobile-workbench
+	:is(
+		.ash-mobile-menu-sheet,
+		.ash-mobile-dialog-sheet,
+		.ash-mobile-picker-sheet
+	)
+	input {
+	font-size: max(16px, var(--ash-fontSize-body1));
+}
+
+.mobile-workbench .ash-mobile-dialog-sheet {
+	padding: 16px max(16px, env(safe-area-inset-right))
+		max(16px, env(safe-area-inset-bottom))
+		max(16px, env(safe-area-inset-left));
+	overflow-y: auto;
+	overscroll-behavior: contain;
+}
+
+.mobile-workbench
+	.ash-mobile-dialog-sheet
+	:is(.ash-dialog-actions, .ash-dialog-close)
+	.ash-button {
+	min-height: 44px;
+	min-width: 44px;
+}
+
+.mobile-workbench .ash-mobile-picker-sheet {
+	--ash-list-rowHeight: 44px;
+	align-items: flex-end;
+	pointer-events: auto;
+	padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+	padding-bottom: env(safe-area-inset-bottom);
+}
+
+.mobile-workbench .ash-mobile-picker-sheet[popover] {
+	inset: var(--ash-mobile-top, 0px) auto auto var(--ash-mobile-left, 0px);
+	width: var(--ash-mobile-width, 100%);
+	height: var(--ash-mobile-height, 100dvh);
+}
+
+.mobile-workbench .ash-mobile-picker-sheet .ash-quick-pick-row-content {
+	padding-inline: var(--ash-spacing-size160);
+}
+
+.mobile-workbench .ash-mobile-picker-sheet .ash-input-box {
+	min-height: 44px;
+}
+
+.mobile-workbench .ash-mobile-picker-sheet > :first-child {
+	font-size: max(16px, var(--ash-fontSize-body1));
+	width: 100%;
+	max-width: 100%;
+	max-height: 100%;
+	overscroll-behavior: contain;
+}

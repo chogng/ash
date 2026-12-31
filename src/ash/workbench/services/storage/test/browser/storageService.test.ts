@@ -55,6 +55,29 @@ test('namespace migration resumes after interrupted cleanup without replacing cu
 	} finally { dom.window.close(); }
 });
 
+test('a fresh device pairing clears only the active tab scopes and keeps the new credential', () => {
+	const dom = new JSDOM('', { url: 'https://phone.example.test' });
+	try {
+		const backend = dom.window.sessionStorage;
+		const options = { ownerWindow: dom.window as unknown as Window, workspaceId: 'mobile', backend, flushInterval: 0 };
+		const scopes = [StorageScope.WORKSPACE, StorageScope.PROFILE, StorageScope.APPLICATION];
+		backend.setItem('ash.appServer.session', 'next');
+		dom.window.localStorage.setItem('ash.storage.workspace.mobile', 'persistent');
+		{
+			using previous = new BrowserStorageService(options);
+			for (const scope of scopes) previous.store('draft', 'previous', scope, StorageTarget.USER);
+		}
+		{
+			using reloaded = new BrowserStorageService(options);
+			for (const scope of scopes) assert.equal(reloaded.get('draft', scope), 'previous');
+		}
+		using paired = new BrowserStorageService({ ...options, reset: true });
+		for (const scope of scopes) assert.equal(paired.get('draft', scope), undefined);
+		assert.equal(backend.getItem('ash.appServer.session'), 'next');
+		assert.equal(dom.window.localStorage.getItem('ash.storage.workspace.mobile'), 'persistent');
+	} finally { dom.window.close(); }
+});
+
 test('Browser storage persists scoped values and target metadata', () => {
 	const dom = new JSDOM('<!doctype html><body></body>', {
 		url: 'https://ash.test',

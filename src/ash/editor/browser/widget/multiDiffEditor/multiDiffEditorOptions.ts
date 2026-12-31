@@ -75,7 +75,6 @@ export function validateMultiDiffEditorOptions(options: IMultiDiffEditorWidgetOp
 		if (value !== undefined && typeof value !== 'boolean') throw new TypeError(`Multi-diff editor option '${name}' must be boolean`);
 	}
 	if (options.onOpenEditor !== undefined && typeof options.onOpenEditor !== 'function') throw new TypeError('Multi-diff editor open callback must be a function');
-	if (options.preview && !options.onOpenEditor) throw new TypeError('Review preview requires a full-editor entry point');
 	if (options.ariaLabel !== undefined && (typeof options.ariaLabel !== 'string' || options.ariaLabel.trim().length === 0)) throw new TypeError('Multi-diff editor ARIA label must be a non-empty string');
 	if (options.workbenchUIElementFactory !== undefined && typeof options.workbenchUIElementFactory.createItemActions !== 'function') throw new TypeError('Multi-diff editor Workbench factory must create item actions');
 	if (options.container.ownerDocument.defaultView !== getWindow(options.container)) throw new Error('Multi-diff editor container must belong to its owner window');

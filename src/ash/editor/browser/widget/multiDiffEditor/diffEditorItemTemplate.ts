@@ -35,6 +35,7 @@ export interface DiffEditorItemLayout {
 export interface DiffEditorItemViewState {
 	readonly original: CodeEditorViewState | null;
 	readonly modified: CodeEditorViewState | null;
+	readonly previewScrollLeft?: number;
 	readonly preview?: { readonly side: 'original' | 'modified'; readonly range: Range; };
 }
 
@@ -57,6 +58,7 @@ export class DiffEditorItemTemplate extends Disposable {
 	private layingOutEditor = false;
 	private readonly previewSlot = this._register(new MutableDisposable<ReviewPreview>());
 	private previewState: DiffEditorItemViewState['preview'];
+	private previewScrollLeft = 0;
 
 	constructor(
 		container: HTMLElement,
@@ -187,20 +189,23 @@ export class DiffEditorItemTemplate extends Disposable {
 
 	public renderPreview(model: ReviewModel, layout: DiffPreviewLayout, scrollTop: number, lineHeight: number, overscan: number,
 		font: { readonly family: string; readonly size: number; readonly ligatures: boolean; }, theme: IColorTheme, showInlineChanges: boolean,
-		open: (side: 'original' | 'modified', range: Range) => void, reveal: (row: number, side: 'original' | 'modified') => void, expand: (row: number) => void, onMeasure: (correction: number) => void): void {
+		open: ((side: 'original' | 'modified', range: Range) => void) | undefined, reveal: (row: number, side: 'original' | 'modified') => void, expand: (row: number) => void, onMeasure: (correction: number) => void): void {
 		let preview = this.previewSlot.value;
 		const restoreFocus = preview && preview.model !== model && preview.hasFocus();
 		if (preview && preview.model !== model) {
 			this.previewState = preview.location;
+			this.previewScrollLeft = preview.scrollLeft;
 			this.previewSlot.clear();
 			preview = undefined;
 		}
+		const mounting = !preview;
 		if (!preview) {
 			const cursor = this.modifiedState?.cursorState[0];
 			const initial = this.previewState ?? (cursor ? { side: 'modified' as const, range: Range.fromPositions(cursor.selectionStart, cursor.position) } : undefined);
 			preview = this.previewSlot.value = this.instantiationService.createInstance(ReviewPreview, this.editorHostDomNode, model, open, reveal, expand, initial);
 		}
 		preview.render(layout, scrollTop, this.editorHeight, lineHeight, overscan, font, theme, showInlineChanges, onMeasure);
+		if (mounting && this.previewScrollLeft) preview.scrollLeft = this.previewScrollLeft;
 		if (restoreFocus) preview.focus();
 	}
 
@@ -211,7 +216,7 @@ export class DiffEditorItemTemplate extends Disposable {
 	public focusPreview(): void { this.previewSlot.value?.focus(); }
 
 	public getAccessibleContent(): string | undefined {
-		return this.item.unavailableMessage ?? this.previewSlot.value?.getAccessibleContent();
+		return this.item.unavailableMessage ?? (this.item.state === 'error' ? this.item.error?.message : this.previewSlot.value?.getAccessibleContent());
 	}
 
 	public retainModel(): void {
@@ -244,7 +249,10 @@ export class DiffEditorItemTemplate extends Disposable {
 	}
 
 	public unmount(): void {
-		if (this.previewSlot.value) this.previewState = this.previewSlot.value.location;
+		if (this.previewSlot.value) {
+			this.previewState = this.previewSlot.value.location;
+			this.previewScrollLeft = this.previewSlot.value.scrollLeft;
+		}
 		this.previewSlot.clear();
 		const editor = this.editor;
 		if (!editor) { this.modelRetention.clear(); return; }
@@ -269,17 +277,21 @@ export class DiffEditorItemTemplate extends Disposable {
 				? { ...current, viewState: { ...current.viewState, scrollLeft: saved.viewState.scrollLeft } }
 				: current;
 		};
+		const previewScrollLeft = this.previewSlot.value?.scrollLeft ?? this.previewScrollLeft;
 		return {
+			...(previewScrollLeft && { previewScrollLeft }),
 			original: capture(this.editor?.originalEditor, this.originalState),
 			modified: capture(this.editor?.modifiedEditor, this.modifiedState),
 			...((this.previewSlot.value?.location ?? this.previewState) ? { preview: this.previewSlot.value?.location ?? this.previewState } : {}),
 		};
 	}
 
-	public restoreViewState(original: CodeEditorViewState | null, modified: CodeEditorViewState | null, preview?: DiffEditorItemViewState['preview']): void {
+	public restoreViewState(original: CodeEditorViewState | null, modified: CodeEditorViewState | null, preview?: DiffEditorItemViewState['preview'], previewScrollLeft = 0): void {
 		this.originalState = original;
 		this.modifiedState = modified;
 		this.previewState = preview;
+		this.previewScrollLeft = previewScrollLeft;
+		if (this.previewSlot.value) this.previewSlot.value.scrollLeft = previewScrollLeft;
 		this.restoreEditorState();
 	}
 
@@ -317,24 +329,30 @@ export class DiffEditorItemTemplate extends Disposable {
 	}
 
 	public setCollapsed(collapsed: boolean): void {
+		if (collapsed) this.unmount();
 		this.domNode.classList.toggle('collapsed', collapsed);
 		this.toggleDomNode.setAttribute('aria-expanded', String(!collapsed));
 		this.updateToggleLabel(collapsed);
-		if (collapsed) this.unmount();
 	}
 
 	public updateStatus(): void {
-		if ((this.item.binary || this.item.unavailableMessage) && !this.editorHostDomNode.classList.contains('comparison-unavailable')) {
+		const unavailable = this.item.unavailableMessage ?? (this.item.state === 'error' ? this.item.error?.message : undefined);
+		if ((this.item.binary || unavailable) && !this.editorHostDomNode.classList.contains('comparison-unavailable')) {
 			this.editorHostDomNode.classList.add('comparison-unavailable');
 			this.editorHostDomNode.classList.toggle('binary', this.item.binary === true);
 			this.editorHostDomNode.tabIndex = 0;
 			this.editorHostDomNode.setAttribute('role', 'group');
 			this.editorHostDomNode.setAttribute('aria-label', this.item.label);
-			this.editorHostDomNode.textContent = this.item.unavailableMessage ?? localize('multiDiffEditor.binary', 'Binary file changed. Text comparison is unavailable.');
-			if (this.item.unavailableMessage) {
-				this.toggleDomNode.setAttribute('aria-description', this.item.unavailableMessage);
-				this.editorHostDomNode.setAttribute('aria-description', this.item.unavailableMessage);
+			this.editorHostDomNode.textContent = unavailable ?? localize('multiDiffEditor.binary', 'Binary file changed. Text comparison is unavailable.');
+			if (unavailable) {
+				this.toggleDomNode.setAttribute('aria-description', unavailable);
+				this.editorHostDomNode.setAttribute('aria-description', unavailable);
 			}
+		} else if (!this.item.binary && !unavailable && this.editorHostDomNode.classList.contains('comparison-unavailable')) {
+			this.editorHostDomNode.classList.remove('comparison-unavailable');
+			this.editorHostDomNode.textContent = '';
+			this.toggleDomNode.removeAttribute('aria-description');
+			for (const attribute of ['aria-description', 'role', 'aria-label', 'tabindex']) this.editorHostDomNode.removeAttribute(attribute);
 		}
 		this.updateToggleLabel(this.domNode.classList.contains('collapsed'));
 		const model = this.item.model ?? this.item.snapshot;
@@ -390,7 +408,7 @@ class ReviewPreview extends Disposable {
 	private snapshotTokens: Partial<Record<'original' | 'modified', ReadonlyMap<number, readonly LanguageToken[]>>> = {};
 
 	constructor(container: HTMLElement, readonly model: ReviewModel,
-		private readonly open: (side: 'original' | 'modified', range: Range) => void,
+		private readonly open: ((side: 'original' | 'modified', range: Range) => void) | undefined,
 		private readonly reveal: (row: number, side: 'original' | 'modified') => void, private readonly expand: (row: number) => void,
 		initial: DiffEditorItemViewState['preview'],
 		@IContextKeyService contextKeyService: IContextKeyService) {
@@ -406,7 +424,9 @@ class ReviewPreview extends Disposable {
 		this.domNode.setAttribute('role', 'group');
 		const context = this._register(contextKeyService.createScoped(this.domNode));
 		MultiDiffReviewPreviewContext.bindTo(context).set(true);
-		this.domNode.setAttribute('aria-label', localize('multiDiff.preview.label', 'Read-only diff review. Use arrow keys to choose a line, Shift to extend selection, and Enter to open the full editor.'));
+		this.domNode.setAttribute('aria-label', open
+			? localize('multiDiff.preview.label', 'Read-only diff review. Use arrow keys to choose a line, Shift to extend selection, and Enter to open the full editor.')
+			: localize('multiDiff.preview.readOnly', 'Read-only diff review.'));
 		this.columns = (['original', 'modified'] as const).map(side => {
 			const column = h(container.ownerDocument, 'div');
 			column.className = `ash-diff-review-column ${side}`;
@@ -445,7 +465,7 @@ class ReviewPreview extends Disposable {
 		this._register(addDisposableListener(this.domNode.ownerDocument, 'selectionchange', () => this.captureTextSelection()));
 		this._register(addDisposableListener<KeyboardEvent>(this.domNode, 'keydown', event => {
 			if (event.defaultPrevented || event.isComposing || event.altKey) return;
-			if (event.key === 'Enter') { event.preventDefault(); this.openSelection(); return; }
+			if (event.key === 'Enter' && this.open) { event.preventDefault(); this.openSelection(); return; }
 			if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
 				event.preventDefault();
 				const side = this.selected?.side ?? 'modified';
@@ -486,6 +506,9 @@ class ReviewPreview extends Disposable {
 
 	private readonly attachments: ReturnType<DiffModel['original']['onBeforeAttached']>[] = [];
 	private onTokensChanged: (() => void) | undefined;
+	public get scrollLeft(): number { return this.layout?.inline ? this.columns[0]!.scrollLeft : 0; }
+	public set scrollLeft(value: number) { if (this.layout?.inline) this.columns[0]!.scrollLeft = value; }
+
 	public get location(): DiffEditorItemViewState['preview'] {
 		return this.selected && this.selectionAnchor ? { side: this.selected.side, range: this.selectionAnchor.range } : this.selected;
 	}
@@ -660,7 +683,7 @@ class ReviewPreview extends Disposable {
 	private openSelection(): void {
 		if (!this.selected) this.select(this.layout?.getVisibleRows(0, 1)[0]?.rowIndex ?? 0, 'modified', false, false);
 		const location = this.location;
-		if (location) this.open(location.side, location.range);
+		if (location) this.open?.(location.side, location.range);
 	}
 
 	private setSelection(side: 'original' | 'modified', range: Range): void {

@@ -1,6 +1,6 @@
 import './media/quickInput.css';
 import { getVisibleWCOTitlebarAreaRect, getWindowControlsOverlay } from '../../../base/browser/browser.js';
-import { mountOverlay } from '../../../base/browser/ui/contextview/overlay.js';
+import { getOverlayPresentation, mountOverlay } from '../../../base/browser/ui/contextview/overlay.js';
 import { getWindowControlsOverlayBounds } from '../../../base/browser/ui/contextview/windowControlsOverlay.js';
 import { addDisposableListener, getWindow, h, isHTMLElement } from '../../../base/browser/dom.js';
 import { observeResize } from '../../../base/browser/observer.js';
@@ -233,7 +233,7 @@ export class QuickInputController extends Disposable {
 
 	/** Custom coordinates use the same host-relative fractions as saved positions. */
 	public setAlignment(alignment: 'top' | 'center' | { top: number; left: number; }): void {
-		if (this.active?.anchor) return;
+		if (this.active?.anchor || this.active?.hostPlacement) return;
 		if (!this.active) this.loadViewState();
 		this.dragListeners.clear();
 		this.viewState = alignment === 'top' ? undefined : alignment === 'center' ? { top: 0.25, left: 0.5 } : alignment;
@@ -351,6 +351,7 @@ export class QuickInputController extends Disposable {
 	}
 
 	private isDragTarget(target: EventTarget | null): boolean {
+		if (this.active?.hostPlacement) return false;
 		if (!this.active || !isHTMLElement(target)) return false;
 		if (this.active.anchor) return false;
 		// Only surface/header whitespace is draggable; fields, tabs and actions keep their input behavior.
@@ -406,6 +407,7 @@ export class QuickInputController extends Disposable {
 	private layoutActiveInput(): void {
 		const input = this.active;
 		if (!input) return;
+		if (input.hostPlacement) { input.layout(); return; }
 		const element = input.element;
 		const bounds = this.resizeEdges.length ? this.getWidthBounds(element) : undefined;
 		const hasControls = bounds && (bounds.left > 0 || bounds.right < this.host.clientWidth);
@@ -457,10 +459,15 @@ export class QuickInputController extends Disposable {
 		}
 		this.visibleListeners.add(mount);
 		this.visibleListeners.add(suspendWindowDrag(this.host.ownerDocument));
-		this.loadViewState();
-		quickPick.element.classList.toggle('anchored', !!anchor);
-		if (!anchor) for (const property of ['width', 'left', 'top']) quickPick.element.style.removeProperty(property);
-		if (!anchor && quickPick.type !== QuickInputType.QuickWidget) {
+		const placement = quickPick.type !== QuickInputType.QuickWidget
+			? getOverlayPresentation(this.host)?.present('picker', this.host, quickPick.element, () => quickPick.hide(QuickInputHideReason.Gesture))
+			: undefined;
+		quickPick.hostPlacement = !!placement;
+		if (placement) this.visibleListeners.add(placement);
+		else this.loadViewState();
+		quickPick.element.classList.toggle('anchored', !!anchor && !placement);
+		if (!anchor || placement) for (const property of ['width', 'left', 'top']) quickPick.element.style.removeProperty(property);
+		if (!placement && !anchor && quickPick.type !== QuickInputType.QuickWidget) {
 			this.addResizeEdge(quickPick.element, true);
 			this.addResizeEdge(quickPick.element, false);
 			const overlay = getWindowControlsOverlay(getWindow(this.host));

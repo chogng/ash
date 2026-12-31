@@ -8,9 +8,9 @@ import { ProfileConfiguration } from '../../../workbench/contrib/sessions/common
 import { ChatRequestQueueKind, ChatThreadNotFoundError } from '../../../workbench/services/chat/common/chatService.js';
 import { observableFromEvent, observableValue } from '../../../base/common/observable.js';
 import { TestConfigurationService } from '../../../workbench/services/configuration/test/common/testServices.js';
-import { ContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
+import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { AgentWindowModeContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { IsSessionsWindowContext } from '../../../workbench/common/contextkeys.js';
+import { IsPhoneLayoutContext, IsSessionsWindowContext } from '../../../workbench/common/contextkeys.js';
 import type { IStorageService } from '../../../platform/storage/common/storage.js';
 import assert from 'node:assert/strict';
 import { mock } from 'node:test';
@@ -34,7 +34,7 @@ import type { IAgentTurnService } from '../../../platform/agentHost/common/agent
 import type { AgentContextUsage, AgentInteractionOffer, QueuedMessage, ThreadRead, ThreadSnapshotHistory, ThreadSubscription, ThreadUpdateEnvelope, ThreadTranscriptUpdateEnvelope, SessionOperationInput, ThreadItem, Turn } from '../../../platform/agentHost/common/agent.js';
 import type { AdvisorConfig, IAgentModelsService, ModelCatalogEntry } from '../../../platform/models/common/agentModels.js';
 import type { IAgentExecutionSettingsService } from '../../../platform/agentHost/common/agentExecutionSettingsService.js';
-import type { IAppServerApi, AppServerConnectionState } from '../../../platform/agentHost/common/appServerApi.js';
+import { IAppServerApi, type AppServerConnectionState, type IAppServerConnectionRecovery } from '../../../platform/agentHost/common/appServerApi.js';
 import type { ITurnChangesApi, TurnChangeDetails, TurnChangeSetSummary, TurnChangesUpdate } from '../../../platform/agentHost/common/agentTurnChanges.js';
 import type { IAgentSkill, IPromptsService } from '../../../workbench/contrib/chat/common/promptSyntax/service/promptsService.js';
 import type { ILanguageModelsService } from '../../../workbench/contrib/chat/common/languageModels.js';
@@ -431,7 +431,7 @@ function messageHistory(threadId: string, sequence: number, text: string): Threa
 	};
 }
 
-function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Promise<ThreadSubscription>, waiting = false, routed = false, skillService?: IPromptsService, otherScope?: ISessionProviderScope) {
+function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Promise<ThreadSubscription>, waiting = false, routed = false, skillService?: IPromptsService, otherScope?: ISessionProviderScope, recovery?: IAppServerConnectionRecovery) {
 	const resources = new DisposableStore();
 	const updates = resources.add(new Emitter<ThreadUpdateEnvelope>());
 	const transcripts = resources.add(new Emitter<ThreadTranscriptUpdateEnvelope>());
@@ -466,7 +466,7 @@ function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Prom
 		start: async (input: SessionOperationInput<'startTurn'>) => { starts.push(input); return { turnId: 'started', sequence: 2 }; }, enqueue: async (input: Parameters<IAgentTurnService['enqueue']>[0]) => { queues.push(input); return { sessionId: input.sessionId, threadId: input.threadId, commandId: input.commandId, revision: 1, execution: 'agent', text: '', contextCount: 0, status: 'pending' as const }; }, editQueued: async () => { throw new Error('Unexpected queue edit'); }, cancelQueued: async () => { throw new Error('Unexpected queue cancel'); }, listQueued: async () => ({ messages: [] }), steer: async (input: SessionOperationInput<'steerTurn'>) => { steers.push(input); return { turnId: input.turnId, sequence: 2 }; }, consultAdvisor: async (input: SessionOperationInput<'consultAdvisor'>) => { consults.push(input); return { turnId: 'consultation', sequence: 2 }; }, compact: async (input: SessionOperationInput<'compactContext'>) => { compacts.push(input); return { turnId: 'compacted', sequence: 2 }; }, interrupt: async () => ({ sequence: 2 }), resolveInteraction: async () => ({ sequence: 2 })
 	} as IAgentTurnService;
 	const execution: IAgentExecutionSettingsService = { _serviceBrand: undefined, onDidChange: Event.None, read: async () => ({ revision: 1, settings: { approvalMode: 'manual', commandFileAccess: 'directoryWrite', commandNetworkAccess: 'denied' } }), configure: async () => { } };
-	const appServer = { _serviceBrand: undefined, isAvailable: true, get connectionGeneration() { return generation; }, getConnectionState: async () => 'ready', onConnectionState: connection.event, getSlashCommands: async () => [] } as IAppServerApi;
+	const appServer = { _serviceBrand: undefined, isAvailable: true, recovery, get connectionGeneration() { return generation; }, getConnectionState: async () => 'ready', onConnectionState: connection.event, getSlashCommands: async () => [] } as IAppServerApi;
 	const changeUpdates = resources.add(new Emitter<TurnChangesUpdate>());
 	const changeApi = { onDidChange: changeUpdates.event, list: async () => ({ changeSets: [] }), summary: async () => ({ sequence: 1, revision: 'initial', statistics: { files: 0, additions: 0, deletions: 0 }, repositories: [], warnings: [] }) } as unknown as ITurnChangesApi;
 	const configuration = resources.add(new TestConfigurationService());
@@ -504,7 +504,13 @@ function fixture(kind: 'Code' | 'Cowork', subscribe?: (threadId: string) => Prom
 	const commands = { executeCommand: async () => { throw new Error('Unexpected command in this fixture'); } } as unknown as ICommandService;
 	const contextKeys = resources.add(new ContextKeyService());
 	AgentWindowModeContext.bindTo(contextKeys).set(kind === 'Code' ? 'code' : 'chat');
-	const model = resources.add(kind === 'Code' ? new ChatWidgetModel({ selection }, routedChat, sessions, prompts, models, execution, configuration, storage, commands, contextKeys) : new AshChatModel(selection, 'session', sessions, routedChat, prompts, models, execution, configuration, storage, commands, undefined, preferences));
+	const services = recovery ? resources.add(new InstantiationService()) : undefined;
+	if (services) {
+		IsPhoneLayoutContext.bindTo(contextKeys).set(true);
+		services.registerInstance(IAppServerApi, appServer);
+		services.registerInstance(IContextKeyService, contextKeys);
+	}
+	const model = resources.add(kind === 'Code' ? new ChatWidgetModel({ selection }, routedChat, sessions, prompts, models, execution, configuration, storage, commands, contextKeys, services) : new AshChatModel(selection, 'session', sessions, routedChat, prompts, models, execution, configuration, storage, commands, undefined, preferences, services));
 	return { resources, model, configuration, storage, commands, artifacts, contextKeys, chat, routedChat, models, prompts, executionSettings: execution, threadApi, turnApi, changeApi, changeUpdates, modelApi, execution, starts, queues, steers, consults, compacts, historyRequests, updates, transcripts, offers, session, sessions, reconnect: () => { generation++; connection.fire('ready'); } };
 }
 
@@ -2776,6 +2782,42 @@ for (const kind of ['Code', 'Cowork'] as const) {
 }
 
 for (const kind of ['Code', 'Cowork'] as const) {
+	test(`${kind} phone waits for the current thread and never replays an approval answered elsewhere`, async () => {
+		using changes = new Emitter<void>();
+		let status: IAppServerConnectionRecovery['status'] = 'idle';
+		const rebound = new DeferredPromise<ThreadSubscription>();
+		let reads = 0;
+		const f = fixture(kind, async id => ++reads === 1 ? { ...snapshot(id, 1, true), updates: [] } : rebound.p,
+			true, false, undefined, undefined, {
+			get status() { return status; }, error: undefined, onDidChange: changes.event, reconnect: async () => { },
+		});
+		using resources = f.resources;
+		await f.model.initialize();
+		let decisions = 0;
+		f.turnApi.resolveInteraction = async () => { decisions++; return { sequence: 2 }; };
+		f.offers.fire(approval('old'));
+		assert.equal(f.model.inputState.interaction?.requestId, 'old');
+		const respond = () => f.model.resolveInteraction({ type: 'approval', response: { decision: 'approveOnce' } }, 'old');
+		status = 'suspended';
+		changes.fire();
+		assert.equal(f.model.inputState.inputBlocked, true);
+		assert.equal(f.model.inputState.canInterrupt, false);
+		assert.equal(f.model.inputState.interaction, undefined);
+		await assert.rejects(respond(), isCancellationError);
+		await assert.rejects(f.model.send('unsent'), isCancellationError);
+		f.reconnect();
+		status = 'idle';
+		changes.fire();
+		await waitFor(() => reads === 2);
+		assert.equal(f.model.inputState.inputBlocked, true);
+		await assert.rejects(respond(), isCancellationError);
+		await rebound.complete({ ...snapshot('A', 2, false), updates: [] });
+		await waitFor(() => f.model.state === 'ready');
+		assert.equal(f.model.inputState.interaction, undefined);
+		await assert.rejects(respond(), isCancellationError);
+		assert.equal(decisions, 0);
+		assert.equal(f.starts.length + f.queues.length, 0);
+	});
 	test(`${kind} a displayed request identity cannot approve a replacement offer`, async () => {
 		const f = fixture(kind, undefined, true); using resources = f.resources; await f.model.initialize();
 		let calls = 0;

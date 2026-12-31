@@ -27,6 +27,38 @@ fn host_options_reject_option_injection_and_incomplete_assets() {
     assert!(Options::parse(vec!["--unknown".into(), "value".into()]).is_err());
 }
 
+#[test]
+fn phone_gateway_requires_two_bound_ports_and_excludes_backend_options() {
+    let parse = |extra: &[&str]| {
+        Options::parse(
+            [
+                "--ssh",
+                "ssh",
+                "--relay",
+                "relay",
+                "--gateway-port",
+                "44123",
+            ]
+            .iter()
+            .chain(extra)
+            .map(|value| value.to_string())
+            .collect(),
+        )
+    };
+    for value in ["0", "80", "65536", "127.0.0.1:1234", "-1"] {
+        assert!(parse(&["--relay-port", value]).is_err());
+    }
+    assert!(parse(&[]).is_err());
+    assert!(parse(&["--relay-port", "5175", "--backend", "/other"]).is_err());
+    assert!(matches!(
+        parse(&["--relay-port", "5175"]).unwrap().target,
+        Target::Phone {
+            gateway_port: 44123,
+            relay_port: 5175
+        }
+    ));
+}
+
 #[cfg(unix)]
 #[test]
 fn real_children_release_the_web_lease_and_ssh_master_after_stop() {
@@ -55,8 +87,11 @@ sys.stdin.buffer.read()
         &ssh,
         format!(
             r#"#!/usr/bin/env python3
-import socket,sys,time
+import pathlib,socket,sys,time
 if '-O' in sys.argv:
+ if 'exit' in sys.argv:
+  control=pathlib.Path(sys.argv[sys.argv.index('-S') + 1]).parent
+  if control.is_dir(): pathlib.Path(__file__).with_name('exit').write_text(str(control))
  if 'forward' in sys.argv:
   assert '127.0.0.1:0:127.0.0.1:{web_port}' in sys.argv
   print(43123,flush=True)
@@ -74,8 +109,10 @@ while True: time.sleep(1)
     let options = Options {
         relay: SshHost::parse("relay").unwrap(),
         ssh,
-        backend,
-        assets: directory.path().into(),
+        target: Target::Workbench {
+            backend,
+            assets: directory.path().into(),
+        },
     };
     let stopped = Arc::new(AtomicBool::new(false));
     let worker_stop = Arc::clone(&stopped);
@@ -97,6 +134,8 @@ while True: time.sleep(1)
     assert!(TcpStream::connect(("127.0.0.1", web_port)).is_ok());
     stopped.store(true, Ordering::Release);
     worker.join().unwrap().unwrap();
+    let control = std::fs::read_to_string(directory.path().join("exit")).unwrap();
+    assert!(!std::path::Path::new(&control).exists());
     assert!(TcpStream::connect(("127.0.0.1", web_port)).is_err());
     assert!(TcpStream::connect(("127.0.0.1", master_port)).is_err());
 }
@@ -116,8 +155,10 @@ fn cancellation_before_web_readiness_reaps_the_launcher() {
     let options = Options {
         relay: SshHost::parse("relay").unwrap(),
         ssh: "ssh".into(),
-        backend,
-        assets: directory.path().into(),
+        target: Target::Workbench {
+            backend,
+            assets: directory.path().into(),
+        },
     };
     let stopped = AtomicBool::new(true);
     let error = host(&options, &stopped, &mut Vec::new()).unwrap_err();

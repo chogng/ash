@@ -3,7 +3,11 @@ import { ColorScheme } from '../../platform/theme/common/theme.js';
 import type { IPartsSplash } from '../../platform/theme/common/themeService.js';
 import { showPartsSplash } from '../../workbench/contrib/splash/browser/splash.js';
 
-export function showSessionsSplash(document: Document, splash: IPartsSplash): void {
+export function showSessionsSplash(document: Document, splash: IPartsSplash, phoneLayout = false): void {
+	if (phoneLayout) {
+		showPartsSplash(document, { ...splash, layoutInfo: undefined });
+		return;
+	}
 	splash = alignLightConversationBackground(identifyLegacyChrome(splash));
 	const shell = showPartsSplash(document, splash);
 	const parts = splash.layoutInfo?.partBounds;

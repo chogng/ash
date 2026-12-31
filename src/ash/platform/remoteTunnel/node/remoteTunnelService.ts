@@ -4,7 +4,7 @@ import { isRecord } from '../../../base/common/types.js';
 import type { IServerChannel } from '../../../base/parts/ipc/common/ipc.js';
 import { LogLevel } from '../../log/common/log.js';
 import { localize } from '../../../nls.js';
-import { INACTIVE_TUNNEL_MODE, TunnelStates, type ActiveTunnelMode, type IRemoteTunnelService, type TunnelMode, type TunnelStatus } from '../common/remoteTunnel.js';
+import { INACTIVE_TUNNEL_MODE, isSshRelayAlias, TunnelStates, type ActiveTunnelMode, type IRemoteTunnelService, type TunnelMode, type TunnelStatus } from '../common/remoteTunnel.js';
 import { ITunnelProcessCoordinator } from './tunnelProcessCoordinator.js';
 
 /** Standard status facade above the sole application helper coordinator. */
@@ -114,7 +114,7 @@ function validateMode(value: unknown): TunnelMode {
 	if (value.active === false && Object.keys(value).length === 1) { return INACTIVE_TUNNEL_MODE; }
 	if (value.active !== true || value.asService !== false || Object.keys(value).length !== 3 || !isRecord(value.session)) { throw new TypeError('Unsupported tunnel mode'); }
 	const session = value.session;
-	if (session.providerId !== 'ssh' || typeof session.sessionId !== 'string' || !/^[a-zA-Z0-9](?:[a-zA-Z0-9_.-]{0,251}[a-zA-Z0-9])?$/.test(session.sessionId)
+	if (session.providerId !== 'ssh' || typeof session.sessionId !== 'string' || !isSshRelayAlias(session.sessionId)
 		|| typeof session.accountLabel !== 'string' || session.accountLabel.length > 253 || !session.accountLabel || Object.keys(session).length !== 3) {
 		throw new TypeError('Invalid SSH relay session');
 	}

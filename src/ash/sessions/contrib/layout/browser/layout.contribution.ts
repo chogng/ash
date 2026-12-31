@@ -17,7 +17,6 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
 import { IHoverService, type IManagedHover } from '../../../../platform/hover/browser/hoverService.js';
-import { registerSingleton, InstantiationType } from '../../../../platform/instantiation/common/extensions.js';
 import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -33,11 +32,7 @@ import { IAgentWindowService } from '../../../../workbench/services/sessions/com
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { IAgentWorkbenchLayoutService, type SidePanePosition } from '../../../browser/workbench.js';
 import { START_ARTIFACT_CHAT_COMMAND_ID } from '../../../common/sessionCommands.js';
-import { ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { BaseLayoutController } from './baseSessionLayoutController.js';
-import { DesktopLayoutController } from './desktopLayoutController.js';
-
-registerSingleton(ISessionEditorWorkingSetService, DesktopLayoutController, InstantiationType.Delayed);
 
 registerWorkbenchContribution('sessions.contrib.sidePaneLayout', WorkbenchPhase.BlockRestore, accessor => {
 	const items = accessor.get(IActionViewItemService);

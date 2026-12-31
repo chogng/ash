@@ -30,7 +30,7 @@ import { canceled, isCancellationError } from '../../../../../base/common/errors
 import { Disposable, MutableDisposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import type { TurnChangeDetails, ThreadChangesSummary, TurnChangeSetSummary } from '../../../../../platform/agentHost/common/agentTurnChanges.js';
 import { localize } from '../../../../../nls.js';
-import type { SkillReference } from '../../../../../platform/agentHost/common/appServerApi.js';
+import { IAppServerApi, type SkillReference } from '../../../../../platform/agentHost/common/appServerApi.js';
 import type { ResolvedChatContext } from '../../../../services/chat/common/chatContextService.js';
 import type { SessionHistoryBindingDiagnostic } from '../sessionOpenTelemetryService.js';
 import {
@@ -64,7 +64,7 @@ import { getActiveArtifactBinding, EXTERNAL_DOCUMENT_SCHEME, prepareArtifactSess
 import type { ArtifactIntent } from '../../../../../platform/agentHost/common/agent.js';
 import { readPendingCreationKind, readPendingTaskCommand, writePendingCreationKind, writePendingTaskCommand } from '../../common/newChatDraftState.js';
 import { SessionArtifactType } from '../../../../../platform/agentHost/common/sessionArtifacts.js';
-import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
+import { IsPhoneLayoutContext, IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { type AgentBot, agentDelegationContext, resolveAgentBotMention } from '../../common/agentBot.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { CHAT_HISTORY_PAGE_TURNS } from './chatPresentation.js';
@@ -120,6 +120,7 @@ export class ChatWidgetModel extends Disposable {
 	readonly onDidFinishHistoryBinding = this.historyBindingFinished.event;
 	private readonly _onDidChangeComposer = this._register(new Emitter<void>());
 	private _composerGeneration = 0;
+	private readonly mobileRecovery?: IAppServerApi['recovery'];
 	private pendingSends = new AbortController();
 	private materializingComposer: { readonly untitledSessionId: string; readonly generation: number; readonly threadId: ThreadId; } | undefined;
 	private firstRequestGeneration: number | undefined;
@@ -288,6 +289,15 @@ export class ChatWidgetModel extends Disposable {
 	) {
 		super();
 		this.chatService = chatService;
+		if ((contextKeys ?? services?.getOptional(IContextKeyService))?.getValue(IsPhoneLayoutContext.key)) {
+			this.mobileRecovery = services?.getOptional(IAppServerApi)?.recovery;
+			if (this.mobileRecovery) {
+				this._register(this.mobileRecovery.onDidChange(() => {
+					if (this.mobileRecovery?.status !== 'idle') this.cancelPendingSends();
+					this._onDidChange.fire();
+				}));
+			}
+		}
 		const agentSessions = services?.getOptional(IAgentSessionService);
 		if (agentSessions?.allowHighMemory) {
 			this.resourceProtection = this._register(new SessionResourceProtection(agentSessions, () => this.sessionId, () => this._onDidChange.fire()));
@@ -399,6 +409,11 @@ export class ChatWidgetModel extends Disposable {
 		if (this.initializeInConstructor) void this.initialize();
 	}
 
+	/** A restored socket can become ready before the current thread has rebound. */
+	private get awaitingMobileSession(): boolean {
+		return !!this.mobileRecovery && (this.mobileRecovery.status !== 'idle' || this._state === 'loading' || this.historyStatus !== undefined);
+	}
+
 	get state(): ChatWidgetState {
 		return this._state;
 	}
@@ -421,7 +436,7 @@ export class ChatWidgetModel extends Disposable {
 			steerTurnId: turn?.execution === 'agent' && isSteerableTurn(turn) ? turn.turnId : undefined,
 			queuedMessages: this.queue.filter(message => message.status !== 'rejected').length,
 			phase: this._state,
-			inputBlocked: this.readOnly || modelUnavailableMessage !== undefined || this.requiresWorkspaceSelection || this.historyStatus !== undefined || this.configuration.getValue<boolean>(ChatAIDisabledSettingId),
+			inputBlocked: this.awaitingMobileSession || this.readOnly || modelUnavailableMessage !== undefined || this.requiresWorkspaceSelection || this.historyStatus !== undefined || this.configuration.getValue<boolean>(ChatAIDisabledSettingId),
 			status: modelUnavailableMessage,
 			aiDisabled: this.configuration.getValue<boolean>(ChatAIDisabledSettingId),
 			error: this.historyStatus ? undefined : this.error,
@@ -831,11 +846,12 @@ export class ChatWidgetModel extends Disposable {
 
 	private get asyncQuestion() {
 		const turn = this._thread?.turns.at(-1);
-		if (this.readOnly || turn?.pendingInteraction || !this.activeSession || this.historyStatus || this.requiresWorkspaceSelection) return undefined;
+		if (this.awaitingMobileSession || this.readOnly || turn?.pendingInteraction || !this.activeSession || this.historyStatus || this.requiresWorkspaceSelection) return undefined;
 		return this.asyncQuestions.current(turn);
 	}
 
 	get interaction(): TurnInteraction | undefined {
+		if (this.awaitingMobileSession) return undefined;
 		const active = this.activeSession;
 		if (!active) return undefined;
 		const offer = this.chatService.getInteractionOffer(active.session.sessionId, active.threadId);
@@ -889,6 +905,7 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	get canInterrupt(): boolean {
+		if (this.awaitingMobileSession) return false;
 		if (activeTurn(this._thread)) return true;
 		return this.selection.kind === 'untitled' && this._state === 'submitting'
 			&& this.sessionService.untitledSessions.some(draft => draft.untitledSessionId === this.untitledSessionId && draft.devContainer);
@@ -1123,6 +1140,7 @@ export class ChatWidgetModel extends Disposable {
 
 	private async submitMessage(text: string, skills?: readonly SkillReference[], contexts?: readonly ResolvedChatContext[], options?: ChatSubmissionOptions & { readonly question?: TurnInteraction; }, backgroundDraftId?: string): Promise<IActiveSessionThread | undefined> {
 		if (!text.trim() && !contexts?.length) return;
+		if (this.awaitingMobileSession) throw canceled();
 		this.assertAIEnabled();
 		this.assertWorkspaceSelected();
 		const draft = !this.requestHandler && this.selection.kind === 'untitled' && !this.selection.session.forkSource ? this.selection.session : undefined;
@@ -1526,6 +1544,7 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	async interrupt(): Promise<void> {
+		if (this.awaitingMobileSession) throw canceled();
 		this.cancelPendingSends();
 		if (this.selection.kind === 'untitled' && this._state === 'submitting') {
 			if (this.firstRequestGeneration !== this.composerGeneration) this.sessionService.cancelUntitledSessionPreparation(this.selection.session.untitledSessionId);
@@ -1561,6 +1580,7 @@ export class ChatWidgetModel extends Disposable {
 	}
 
 	async resolveInteraction(response: AgentInteractionDecision, expectedRequestId?: string): Promise<void> {
+		if (this.awaitingMobileSession) throw canceled();
 		const thread = this._thread;
 		const offer = thread ? this.chatService.getInteractionOffer(thread.sessionId, thread.threadId) : undefined;
 		const interaction = offer?.interaction;

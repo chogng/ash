@@ -1,6 +1,7 @@
 import type { ProjectDto } from '../../../../../.build/protocol/typescript/index.js';
 import type { Event } from '../../../base/common/event.js';
 import { combinedDisposable } from '../../../base/common/lifecycle.js';
+import { isWeb } from '../../../base/common/platform.js';
 import { URI } from '../../../base/common/uri.js';
 import { generateUuid } from '../../../base/common/uuid.js';
 import { localize } from '../../../nls.js';
@@ -11,6 +12,7 @@ import type { IProjectService, Project, ProjectAppearance, ProjectMaterial, Proj
 
 export class AppServerProjectService implements IProjectService {
 	declare readonly _serviceBrand: undefined;
+	public readonly isAvailable = !isWeb;
 	public readonly onDidChange: Event<void>;
 
 	constructor(private readonly connection: AppServerProtocolClient) {

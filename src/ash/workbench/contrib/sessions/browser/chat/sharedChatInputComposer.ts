@@ -16,6 +16,8 @@ import { chatInputStateChanges, type ChatInputDelegate } from '../../../chat/bro
 import { ChatInputPart, type ChatInputPartOptions } from '../../../chat/browser/widget/input/chatInputPart.js';
 import type { IChatInputEditorProvider } from '../../../chat/browser/widget/input/chatInputEditorRegistry.js';
 import { ChatInputEditor } from '../../../chat/browser/widget/input/chatInputEditor.js';
+import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
+import { IsPhoneLayoutContext } from '../../../../common/contextkeys.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { SessionPermissionMode } from './sessionPermissionMode.js';
 import { getSessionsChatAccessibilityHelp } from './sessionsChatAccessibilityHelp.js';
@@ -60,6 +62,7 @@ export class SharedChatInputComposer extends Disposable {
 		const composer = getNewChatComposerOptions(configuration, layout);
 		const { hasFooter } = composer;
 		const showContextUsage = hasFooter && !replyOnly;
+		const phone = instantiationService.get(IContextKeyService).getValue(IsPhoneLayoutContext.key) === true;
 		const permissions = hasFooter && !replyOnly ? this._register(new SessionPermissionMode(model, commands)) : undefined;
 		const input = this.input = instantiationService.createInstance(ChatInputPart, container, delegate, contextMenus, contextViews, accessibleViews, notifications, {
 			create: options => {
@@ -95,10 +98,11 @@ export class SharedChatInputComposer extends Disposable {
 				return status;
 			},
 			attachGitHubReference: (kind, signal) => attachSessionGitHubReference(kind, model, github, quickInput, signal),
+			footerPermissions: phone ? permissions : undefined,
 			attachMenuHost: {
 				mode: hasFooter ? 'code' : undefined,
 				additionalActions: options?.additionalActions,
-				permissions,
+				permissions: phone ? undefined : permissions,
 			},
 		} satisfies ChatInputPartOptions);
 		applyNewChatComposerLayout(input, 'session');

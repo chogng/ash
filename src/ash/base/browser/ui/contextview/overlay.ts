@@ -2,6 +2,29 @@ import { addDisposableListener, closestAcrossShadowRoots, getActiveElement, isCo
 import { onUnexpectedError } from '../../../common/errors.js';
 import { toDisposable, type IDisposable } from '../../../common/lifecycle.js';
 
+export interface IOverlayPresentation {
+	/** Cover the parent menu while a child is open, including its pointer targets. */
+	readonly modalSubmenus?: boolean;
+	/** Return a lifetime when the host owns placement. The control still owns dismissal and focus. */
+	present(kind: 'menu' | 'picker' | 'dialog', host: HTMLElement, content: HTMLElement, dismiss: () => void): IDisposable | undefined;
+}
+
+const presentations = new WeakMap<HTMLElement, IOverlayPresentation>();
+
+/** Limit alternative overlay placement to a single workbench, including its nested popovers. */
+export function registerOverlayPresentation(root: HTMLElement, presentation: IOverlayPresentation): IDisposable {
+	presentations.set(root, presentation);
+	return toDisposable(() => presentations.delete(root));
+}
+
+export function getOverlayPresentation(element: HTMLElement): IOverlayPresentation | undefined {
+	for (let parent = element.parentElement; parent; parent = parent.parentElement) {
+		const presentation = presentations.get(parent);
+		if (presentation) return presentation;
+	}
+	return undefined;
+}
+
 /** Follow the composed tree so embedded controls keep their native modal scope. */
 export function containingDialog(target: Element | null): HTMLDialogElement | undefined {
 	return closestAcrossShadowRoots<HTMLDialogElement>(target, 'dialog[open]') ?? undefined;

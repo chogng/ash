@@ -113,6 +113,31 @@ async function readComposedTurnFiles(chatService: IChatService, captures: readon
 	return [...composed.values()];
 }
 
+function turnChangeItem(change: ISessionFileChange, canReview: boolean, repositories: readonly string[], contents?: TurnChangeFileContents): MultiDiffEditorInputItem {
+	const binary = contents?.binary ?? change.file.binary;
+	return {
+		label: change.file.previousPath ? `${change.file.previousPath} → ${change.file.path}` : change.file.path, binary,
+		fileList: {
+			path: change.file.path, originalPath: change.file.previousPath,
+			status: change.file.kind === 'typeChanged' ? 'modified' : change.file.kind,
+			group: turnFileListGroup(repositories, change.summary.repositoryId),
+			statistics: binary ? undefined : { additions: change.file.additions, deletions: change.file.deletions },
+		},
+		contextKeys: turnReviewContextKeys(change.summary, change.file.path, canReview),
+		original: contents ? turnSnapshotSide(change.originalUri, contents.before) : { resource: change.originalUri, readOnly: true },
+		modified: contents ? turnSnapshotSide(change.modifiedUri, contents.after) : { resource: change.modifiedUri, readOnly: true },
+	};
+}
+
+/** Associate normalized items with their captures without persisting file contents or session objects. */
+export function createDeferredTurnChangesInput(resource: URI, label: string, changes: readonly ISessionFileChange[], deferred: WeakMap<MultiDiffEditorInputItem, ISessionFileChange>): MultiDiffEditorInput {
+	const repositories = [...new Set(changes.map(change => change.summary.repositoryId))];
+	const items = changes.map(change => turnChangeItem(change, false, repositories));
+	const input = createMultiDiffEditorInput(resource, items, label, { kind: 'snapshot', label });
+	input.items.forEach((item, index) => deferred.set(item, changes[index]));
+	return input;
+}
+
 /** Opens a selection from the Changes editor with that selection's review capabilities. */
 export async function createTurnChangesSelectionInput(
 	chat: IChatService,
@@ -134,18 +159,7 @@ export async function createTurnChangesSelectionInput(
 		try {
 			const items = await Promise.all(group.map(async ({ change, canReview }): Promise<MultiDiffEditorInputItem> => {
 				const contents = await readTurnFileContents(chat, change, signal);
-				return {
-					label: change.file.previousPath ? `${change.file.previousPath} → ${change.file.path}` : change.file.path, binary: contents.binary,
-					fileList: {
-						path: change.file.path, originalPath: change.file.previousPath,
-						status: change.file.kind === 'typeChanged' ? 'modified' : change.file.kind,
-						group: turnFileListGroup(repositories, change.summary.repositoryId),
-						statistics: contents.binary ? undefined : { additions: change.file.additions, deletions: change.file.deletions },
-					},
-					contextKeys: turnReviewContextKeys(change.summary, change.file.path, canReview),
-					original: turnSnapshotSide(change.originalUri, contents.before),
-					modified: turnSnapshotSide(change.modifiedUri, contents.after),
-				};
+				return turnChangeItem(change, canReview, repositories, contents);
 			}));
 			const captures = new Map(group.map(({ change }) => [JSON.stringify([change.summary.sessionId, change.summary.threadId, change.summary.changeSetId]), change.summary]));
 			await Promise.all([...captures.values()].map(summary => assertTurnCaptureCurrent(chat, summary, signal)));

@@ -3,7 +3,7 @@ import { AppServerAppToolsHost } from '../../../services/appTools/browser/appSer
 import { IUpdateService } from '../../../../platform/update/common/updateService.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { IWindowContributions, type IConversationHost, type RestoreToolTabs } from '../../../browser/windowContributions.js';
-import type { IWorkbenchOptions, IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
+import { type IWorkbenchOptions, IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { registerPreferences } from '../../preferences/browser/registerPreferences.js';
 import { registerMods } from '../../mods/browser/mods.contribution.js';
 import { registerSessionsChatWindows } from '../../chatWindow/browser/chatWindow.contribution.js';
@@ -37,12 +37,20 @@ import { restoreLegacyCodeBrowserEditors } from '../../browserView/browser/sessi
 import { registerSideChatAction } from '../../chat/browser/sideChatActions.js';
 import type { ISessionsGridDelegate } from '../../../../workbench/contrib/sessions/browser/parts/sessionsGridContent.js';
 
+import { ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
+import { DesktopLayoutController } from '../../layout/browser/desktopLayoutController.js';
+import { MobileLayoutController } from '../../layout/browser/mobileLayoutController.js';
+
 class WindowContributions implements IWindowContributions {
 	declare readonly _serviceBrand: undefined;
 	readonly registerViews = registerSessionsNavigation;
 	readonly createEmptyState = createSessionsEditorEmptyState;
 
 	registerSessionActions(services: InstantiationService): void {
+		services.registerSingleton(ISessionEditorWorkingSetService, () => {
+			const layout = services.get(IAgentWorkbenchLayoutService);
+			return services.createInstance(layout.isPhoneLayout ? MobileLayoutController : DesktopLayoutController);
+		});
 		services.registerSingleton(IAgentSessionActionsService, () => services.createInstance(SessionActionsService, services.get(IChatListCatalog)));
 	}
 
@@ -51,7 +59,7 @@ class WindowContributions implements IWindowContributions {
 		lifetime.add(services.createInstance(SubscriptionLogout));
 	}
 
-	registerSidebar(services: InstantiationService, lifetime: DisposableStore, showContextMenu: (event: MouseEvent | KeyboardEvent) => void): void {
+	registerSidebar(services: InstantiationService, lifetime: DisposableStore, showContextMenu?: (event: MouseEvent | KeyboardEvent) => void): void {
 		const menu = services.createInstance(SessionsAccountMenu);
 		lifetime.add(menu.registerActionViewItem(services.get(IActionViewItemService), showContextMenu));
 	}

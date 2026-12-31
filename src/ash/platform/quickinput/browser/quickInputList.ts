@@ -44,6 +44,7 @@ export class QuickInputList<TItem extends IQuickPickItem>
 	private readonly sectionHeaders = new Map<TItem, string>();
 	public keyMods: IKeyMods = { ctrlCmd: false, alt: false, shift: false };
 	private _visibleItems: readonly TItem[] = [];
+	private minimumRowHeight = 22;
 	private detailRowHeight = 44;
 	private measureDetails = false;
 	private maxHeight = Number.POSITIVE_INFINITY;
@@ -96,7 +97,7 @@ export class QuickInputList<TItem extends IQuickPickItem>
 		this._register(toDisposable(() => this.element.remove()));
 		container.append(this.element);
 
-		const getRowHeight = (item: TItem): number => (item.detail ? this.detailRowHeight : 22) + (this.sectionHeaders.has(item) ? 22 : 0);
+		const getRowHeight = (item: TItem): number => Math.max(this.minimumRowHeight, item.detail ? this.detailRowHeight : 0) + (this.sectionHeaders.has(item) ? 22 : 0);
 		this.list = this._register(new List<TItem>(this.element, {
 			styles: defaultListStyles,
 			ariaLabel: localize('quickInput.results', 'Quick Pick results'),
@@ -236,6 +237,12 @@ export class QuickInputList<TItem extends IQuickPickItem>
 
 	acceptActive(event?: KeyboardEvent): void {
 		this.list.acceptActive(event);
+	}
+
+	setMinimumRowHeight(height: number): void {
+		if (height === this.minimumRowHeight) return;
+		this.minimumRowHeight = height;
+		this.list.items = this._visibleItems;
 	}
 
 	layout(maxHeight = this.maxHeight): void {

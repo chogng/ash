@@ -13,7 +13,7 @@ import { IChatWidgetService } from '../../../../../workbench/contrib/chat/browse
 import { AgentWindowModeContext, ChatConversationPageContext, CodeConversationPageContext, ConversationCoveredContext, SessionsPartHiddenContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import type { ModHomeEffect } from '../../../../../workbench/services/extensions/browser/modSurface.js';
 import { ITitleService } from '../../../../../workbench/services/title/browser/titleService.js';
-import { getSessionsTitlebarPart } from '../../../../browser/parts/titlebarPart.js';
+import { getSessionsTitlebarPart, TitlebarPart } from '../../../../browser/parts/titlebarPart.js';
 import { HomeEffect } from './homeEffect.js';
 import type { ModViewTargets } from '../modSurfaceService.js';
 
@@ -113,7 +113,9 @@ export class HomeEffectController extends Disposable {
 			if (this.homeEffect.value?.card !== card || this.homeEffect.value.provider !== provider) {
 				this.homeEffect.clear();
 				const editor = this.widgets.getAllWidgets().find(widget => widget.input.composerForm === card)?.inputEditor;
-				this.homeEffect.value = this.instantiation.createInstance(HomeEffect, provider, home, card, getSessionsTitlebarPart(this.titleService, root), editor);
+				const titlebar = getSessionsTitlebarPart(this.titleService, root);
+				if (!(titlebar instanceof TitlebarPart)) return;
+				this.homeEffect.value = this.instantiation.createInstance(HomeEffect, provider, home, card, titlebar, editor);
 			}
 			this.homeEffect.value.update(scheme === ColorScheme.Dark, this.accessibility.isMotionReduced());
 		}

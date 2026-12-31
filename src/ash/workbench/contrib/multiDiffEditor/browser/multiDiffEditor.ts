@@ -69,6 +69,9 @@ export interface MultiDiffEditorOptions {
 	readonly createFileListActions?: (row: HTMLElement, item: MultiDiffEditorInputItem) => IDisposable;
 	readonly viewMode?: 'inline' | 'sideBySide';
 	readonly compactFileHeader?: boolean;
+	/** Keep snapshot previews inline without editor entry points or changes to profile preferences. */
+	readonly previewOnly?: boolean;
+	readonly fileHeaderHeight?: number;
 	/** Session hosts can resolve an immutable revision only when the file is projected. */
 	readonly resolveItem?: (item: MultiDiffEditorInputItem, signal: AbortSignal) => Promise<MultiDiffEditorInputItem>;
 	readonly createFileActions?: (container: HTMLElement, item: MultiDiffEditorInputItem) => IDisposable;
@@ -123,9 +126,9 @@ export class MultiDiffEditor extends EditorPane implements IEditorPaneWithViewSt
 		super(MULTI_DIFF_EDITOR_ID, themeService, fileListStorage);
 		this.fileListAvailable = (!options.activeEditorId || options.activeEditorId === MULTI_DIFF_EDITOR_ID) && !options.attachEditor;
 		this._register(onDidChangeMultiDiffEditorFileList(fileListStorage, () => this.updateFileList()));
-		this.previewEnabled = !options.attachEditor && configuration.getValue(CodeEditorConfiguration.diffReviewPreview);
+		this.previewEnabled = !options.attachEditor && (options.previewOnly || configuration.getValue(CodeEditorConfiguration.diffReviewPreview));
 		this._register(configuration.onDidChangeConfiguration(event => {
-			if (!event.affectsConfiguration(CodeEditorConfiguration.diffReviewPreview)) return;
+			if (options.previewOnly || !event.affectsConfiguration(CodeEditorConfiguration.diffReviewPreview)) return;
 			this.previewEnabled = !options.attachEditor && configuration.getValue(CodeEditorConfiguration.diffReviewPreview);
 			this.session.value?.editor?.setPreview(this.previewEnabled);
 			this.updateCollapseContext();
@@ -252,7 +255,7 @@ export class MultiDiffEditor extends EditorPane implements IEditorPaneWithViewSt
 
 	public get preview(): boolean { return this.previewEnabled; }
 	public async togglePreview(): Promise<void> {
-		if (this.options.attachEditor) return;
+		if (this.options.attachEditor || this.options.previewOnly) return;
 		await this.configuration.updateValue(CodeEditorConfiguration.diffReviewPreview, !this.previewEnabled);
 	}
 	public reveal(resource: IMultiDiffResourceId, options?: RevealOptions): void { this.session.value?.editor?.reveal(resource, options); }
@@ -447,7 +450,7 @@ class MultiDiffEditorSession extends Disposable {
 				}
 				if (event.affectsConfiguration(CodeEditorConfiguration.diffWordWrap)
 					|| event.affectsConfiguration(CodeEditorConfiguration.wordWrap)) {
-					this.editor?.setConfiguredWordWrap(getDiffWordWrap(configuration));
+					if (!options.previewOnly) this.editor?.setConfiguredWordWrap(getDiffWordWrap(configuration));
 				}
 				if ([CodeEditorConfiguration.wordWrapColumn, CodeEditorConfiguration.lineHeight, CodeEditorConfiguration.fontFamily,
 				CodeEditorConfiguration.fontSize, CodeEditorConfiguration.fontLigatures,
@@ -472,12 +475,12 @@ class MultiDiffEditorSession extends Disposable {
 			this.editor = this._register(instantiationService.createInstance(MultiDiffEditorWidget, {
 				container: this.editorDomNode,
 				model: this.model,
-				preview: !options.attachEditor && configuration.getValue<boolean>(CodeEditorConfiguration.diffReviewPreview),
+				preview: !options.attachEditor && (options.previewOnly || configuration.getValue<boolean>(CodeEditorConfiguration.diffReviewPreview)),
 				attachEditor: options.attachEditor && ((item: IDocumentDiffItem, editor: DiffEditorWidget) => {
 					const input = this.entries.get(item.id)?.input;
 					return input && options.attachEditor!(input, editor);
 				}),
-				onOpenEditor: (item: IDocumentDiffItem, side: 'original' | 'modified', range: Range) => {
+				onOpenEditor: options.previewOnly ? undefined : (item: IDocumentDiffItem, side: 'original' | 'modified', range: Range) => {
 					const entry = this.entries.get(item.id);
 					if (!entry) return;
 					// Writable comparisons share their TextModel, unsaved text and undo history.
@@ -491,7 +494,7 @@ class MultiDiffEditorSession extends Disposable {
 						.catch(error => { if (!this.isDisposed) void this.dialogs.error(String(error)); })
 						.finally(() => retention?.dispose());
 				},
-				wordWrap: getDiffWordWrap(configuration),
+				wordWrap: options.previewOnly ? 'off' : getDiffWordWrap(configuration),
 				...(options.viewMode ? { renderSideBySide: options.viewMode === 'sideBySide', useInlineViewWhenSpaceIsLimited: false } : isSessionsWindow ? {
 					renderSideBySide: configuration.getValue<boolean>('diffEditor.renderSideBySide'),
 					useInlineViewWhenSpaceIsLimited: configuration.getValue<boolean>('diffEditor.useInlineViewWhenSpaceIsLimited'),
@@ -501,6 +504,7 @@ class MultiDiffEditorSession extends Disposable {
 				...this.getEditorOptions(),
 				workbenchUIElementFactory: {
 					compactFileHeader: options.compactFileHeader,
+					fileHeaderHeight: options.fileHeaderHeight,
 					canReuseHeader: (item: IDocumentDiffItem) => {
 						const entry = this.entries.get(item.id);
 						return !!options.compactFileHeader && !!(entry?.statistics || entry?.input.fileList?.statistics);
@@ -536,12 +540,12 @@ class MultiDiffEditorSession extends Disposable {
 					createItemActions: (container: HTMLElement, item: IDocumentDiffItem) => {
 						const input = this.entries.get(item.id)?.input;
 						if (!input) throw new RangeError(`Unknown multi-diff item '${item.id}'`);
-						if (options.compactFileHeader && options.createFileActions) {
+						if (options.compactFileHeader && (options.createFileActions || options.previewOnly)) {
 							const resources = new DisposableStore();
 							const stats = h(container.ownerDocument, 'span');
 							container.append(stats);
 							resources.add(this.renderStatistics(stats, input));
-							resources.add(options.createFileActions(container, input));
+							if (options.createFileActions) resources.add(options.createFileActions(container, input));
 							return resources;
 						}
 						const actions = this.createFileActions(container, item, input);

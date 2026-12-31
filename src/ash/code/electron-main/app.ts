@@ -199,6 +199,8 @@ import { WorkspaceOpenTargetKind } from '../../platform/environment/common/argv.
 import { parseLaunchArguments, parseMainProcessArgv, windowsCommandLine } from '../../platform/environment/node/argvHelper.js';
 import { LaunchMainService, parseWindowLaunch, type IStartArguments } from '../../platform/launch/electron-main/launchMainService.js';
 import { RemoteTunnelService } from '../../platform/remoteTunnel/node/remoteTunnelService.js';
+import { mobileAccessChannel } from '../../platform/remoteTunnel/common/mobileAccess.js';
+import { DesktopMobileAccess, type DesktopMobileHost } from '../../platform/remoteTunnel/node/desktopMobileAccess.js';
 import { ITunnelProcessCoordinator, TunnelProcessCoordinator } from '../../platform/remoteTunnel/node/tunnelProcessCoordinator.js';
 import { ILogService } from '../../platform/log/common/log.js';
 import { InstantiationService } from '../../platform/instantiation/common/instantiationService.js';
@@ -265,6 +267,7 @@ class SessionsWindowRecord extends Disposable {
 	readonly remoteConnections: IRemoteConnectionApi;
 	readonly runtimeResources = this._register(new MutableDisposable<DisposableStore>());
 	readonly retention = this._register(new MutableDisposable<IDisposable>());
+	readonly onDidRetain = this._register(new Emitter<void>());
 	supervisor: AppServerConnectionRelay | undefined;
 	windowState: { readonly window: BrowserWindow; readonly workspaceId: string; readonly handler: WindowsStateHandler; readonly tracking: IDisposable; } | undefined;
 
@@ -303,6 +306,9 @@ type WindowSessionEntry =
 	| { readonly kind: 'sessions' | 'sessions-code'; readonly workspace: IAnyWorkspaceIdentifier; };
 
 const agentsWindowKey = 'agents';
+// Replaced at packaging time. Workspace and renderer settings cannot redirect this endpoint.
+declare const __ASH_CLOUD_MOBILE_ORIGIN__: string | undefined;
+
 const agentWindowRetentionMs = 120_000;
 
 /** Owns the Electron application's persistent services, Workbench windows, IPC, and shutdown. */
@@ -700,6 +706,11 @@ export class AshApplication extends Disposable {
 			environment: { ...process.env, ASH_HOME: this.profileRoot },
 		}));
 		tunnelServices.registerInstance(ITunnelProcessCoordinator, coordinator);
+		const phoneService = app.isPackaged
+			? typeof __ASH_CLOUD_MOBILE_ORIGIN__ === 'string' ? __ASH_CLOUD_MOBILE_ORIGIN__ : undefined
+			: process.env.ASH_CLOUD_MOBILE_ORIGIN;
+		const mobile = this._register(new DesktopMobileAccess(this.rendererRoot, context => this.mobileHost(context), process.env, coordinator, phoneService));
+		this.mainProcessIpcServer.registerChannel(mobileAccessChannel, mobile);
 		const remoteTunnel = tunnelServices.createInstance(RemoteTunnelService);
 		this.remoteTunnel.value = remoteTunnel;
 		this.mainProcessIpcServer.registerChannel('remoteTunnel', remoteTunnel.createChannel(context => {
@@ -2425,6 +2436,57 @@ export class AshApplication extends Disposable {
 		return menuWindows;
 	}
 
+	private mobileHost(context: string): DesktopMobileHost | undefined {
+		const agents = this.sessionsByContext.get(context);
+		const ide = [...this.workbenchWindowData.values()].find(record => `window:${record.id}` === context);
+		const window = agents?.windowState?.window ?? ide?.window;
+		const owner = agents ?? ide;
+		const relay = owner?.supervisor;
+		if (!window || window.isDestroyed() || agents?.retention.value || !owner || relay?.state !== 'ready' || !relay.options.enabled) return undefined;
+		const launcher = relay.options.processLauncher;
+		const workspace = owner.workspaceContext.getResolvedWorkspace();
+		if (!(launcher instanceof AppServerDaemonLauncher) || getWorkspaceRemoteAuthority(owner.workspaceContext.getWorkspace())
+			|| workspace.folders.length > 1 || workspace.folders.some(folder => folder.uri.scheme !== 'file')) return undefined;
+
+		const folder = workspace.folders[0]?.uri.fsPath;
+		const root = folder ?? join(launcher.environment.ASH_HOME, 'mobile-workspace');
+		return {
+			root, createRoot: !folder,
+			attach: (assets, signal) => launcher.attachWeb(root, assets, signal),
+			onDidRetire: listener => {
+				const retired = new DisposableStore();
+				const stop = () => listener(undefined);
+				window.on('closed', stop);
+				retired.add(toDisposable(() => window.removeListener('closed', stop)));
+				if (agents) retired.add(agents.onDidRetain.event(stop));
+				retired.add(owner.workspaceContext.onDidChangeWorkspace(stop));
+				retired.add(relay.onStateChange(state => { if (state !== 'ready') stop(); }));
+				const codeWindow = this.windowsMainService.getWindowById(window.id);
+				if (codeWindow) retired.add(codeWindow.onWillLoad(stop));
+				return retired;
+			},
+			selectCertificate: async kind => {
+				const title = kind === 'cert' ? localize({ bundle: 'ash.workbench', key: 'mobileAccess.cert' }, 'Choose the trusted certificate chain (PEM)')
+					: localize({ bundle: 'ash.workbench', key: 'mobileAccess.key' }, 'Choose the certificate’s private key (PEM)');
+				const result = await this.dialogs.showOpenDialog({ title, properties: ['openFile'] }, window);
+				return result.canceled ? undefined : result.filePaths[0];
+			},
+			confirm: async (origin, relay) => {
+				const destination = relay === 'cloud' ? localize({ bundle: 'ash.workbench', key: 'mobileAccess.cloudWarning' },
+					'The phone opens {0}. Only allow a trusted site to access this profile. Session content is end-to-end encrypted between the phone and this desktop. The Ash Cloud relay can see connection times and traffic size.', origin) : relay ? localize({ bundle: 'ash.workbench', key: 'mobileAccess.relayWarning' },
+						'The public HTTPS proxy can read the pairing credentials and session traffic. Only use a trusted proxy.\n\n{0} via SSH relay {1} (127.0.0.1:{2})', origin, relay.alias, relay.port) : origin;
+				const result = await this.dialogs.showMessageBox({
+					type: 'warning', noLink: true, defaultId: 0, cancelId: 0,
+					message: localize({ bundle: 'ash.workbench', key: 'mobileAccess.confirm' }, 'Allow a phone to connect to this Ash profile?'),
+					detail: localize({ bundle: 'ash.workbench', key: 'mobileAccess.authority' }, 'Anyone with the link can read and change sessions and use available tools. Only pair a trusted device. Access ends when this window closes or after eight hours.\n\n{0}\n{1}', destination,
+						folder ?? localize({ bundle: 'ash.workbench', key: 'mobileAccess.empty' }, 'Phone workspace: {0}', root)),
+					buttons: [localize('dialog.cancel', 'Cancel'), localize({ bundle: 'ash.workbench', key: 'mobileAccess.allow' }, 'Create Pairing Link')],
+				}, window);
+				return result.response === 1;
+			},
+		};
+	}
+
 	private getBrowserHostChannel(context: string): IServerChannel<string> {
 		const channel = this.browserChannels.get(context)?.host;
 		if (!channel) { throw new Error('BrowserCapabilityUnavailable'); }
@@ -2570,6 +2632,7 @@ export class AshApplication extends Disposable {
 		window.hide();
 		const retention = disposableTimeout(() => this.releaseRetainedWindow(session, retention), agentWindowRetentionMs);
 		session.retention.value = retention;
+		session.onDidRetain.fire();
 		this.windowSessionStateHandler.windowClosed({ kind: 'sessions', workspace: session.workspaceContext.getWorkspace() });
 		return true;
 	}

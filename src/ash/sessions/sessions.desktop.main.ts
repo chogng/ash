@@ -4,6 +4,7 @@ import { WorktreeCreatedTaskDispatcher } from './contrib/chat/browser/worktreeCr
 import { SessionsWindowNotifier } from './contrib/sessions/browser/sessionsWindowNotifier.js';
 
 import './contrib/sessions/electron-browser/sessions.contribution.js';
+import '../workbench/contrib/remoteTunnel/electron-browser/mobileAccess.contribution.js';
 import '../workbench/contrib/screenshotTool/electron-browser/screenshotTool.contribution.js';
 import '../workbench/contrib/debug/electron-browser/extensionHostDebugService.js';
 import { registerDevelopmentProject } from '../workbench/contrib/extensions/electron-browser/developmentProject.contribution.js';

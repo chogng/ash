@@ -49,7 +49,7 @@ import { ChatEditorConfiguration, ChatInputConfiguration } from '../../common/co
 import { observableConfigValue } from '../../../../../platform/observable/common/platformObservableUtils.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
-import { IsSessionsWindowContext } from '../../../../common/contextkeys.js';
+import { IsPhoneLayoutContext, IsSessionsWindowContext } from '../../../../common/contextkeys.js';
 import { DomWidget } from '../../../../../platform/domWidget/browser/domWidget.js';
 import type { IChatMcpAppDelegate } from './chatContentParts/toolInvocationParts/chatMcpAppModel.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
@@ -565,18 +565,19 @@ export class ChatListWidget extends DomWidget {
 			this.updateCodeBlockOptions();
 			if (this.visible) this.layout(anchor);
 		}));
+		const minimumFontSize = contextKeys.getValue(IsPhoneLayoutContext.key) ? 16 : 0;
 		const requestFontSize = contextKeys.getValue<boolean>(IsSessionsWindowContext.key)
 			? observableConfigValue(ChatInputConfiguration.fontSize, 14, this.configurationService)
 			: undefined;
 		this._register(autorun(reader => {
 			const family = chatLayoutService.fontFamily.read(reader);
-			const size = chatLayoutService.fontSize.read(reader);
+			const size = Math.max(minimumFontSize, chatLayoutService.fontSize.read(reader));
 			const requestSize = requestFontSize?.read(reader);
 			if (this.visible) this.captureFollowState();
 			const anchor = this.visible && !this.shouldFollow ? this.readingPosition : undefined;
 			this.transcript.style.fontFamily = family ?? '';
 			this.transcript.style.fontSize = `${size}px`;
-			if (requestSize !== undefined) this.transcript.style.setProperty('--ash-chat-request-font-size', `${requestSize}px`);
+			if (requestSize !== undefined) this.transcript.style.setProperty('--ash-chat-request-font-size', `${Math.max(minimumFontSize, requestSize)}px`);
 			// Font changes reflow retained rows; restore the position captured before the change.
 			if (this.visible) this.layout(anchor, false);
 		}));

@@ -30,20 +30,47 @@ import { WorkbenchConfiguration } from '../../../workbench/common/configuration.
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { SessionsWindowTitlebarHeight } from '../../../platform/window/common/window.js';
 
-export function getSessionsTitlebarPart(titleService: ITitleService, container: HTMLElement): TitlebarPart {
+export function getSessionsTitlebarPart(titleService: ITitleService, container: HTMLElement): SessionsTitlebarPart {
 	const part = titleService.getPart(container);
-	if (!(part instanceof TitlebarPart)) throw new Error('The Sessions window requires a Sessions titlebar');
+	if (!(part instanceof SessionsTitlebarPart)) throw new Error('The Sessions window requires a Sessions titlebar');
 	return part;
 }
 
 /** Window chrome and primary product actions for the dedicated Sessions Workbench. */
-export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
+export abstract class SessionsTitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 	readonly onMenubarVisibilityChange = Event.None;
 
 	// This part presents the active session, independent of the editor window title template.
 	updateProperties(): void { }
 	registerVariables(): void { }
 
+	abstract readonly setWindowModeControlHidden: (hidden: boolean) => void;
+
+	protected createModeControl(container: HTMLElement, active: AgentWindowMode, services: IInstantiationService, presentation: 'icon' | 'label' = 'icon') {
+		const commands = services.get(ICommandService);
+		const modes = () => [
+			{ id: 'chat', label: localize({ bundle: 'ash', key: 'windowMode.agents' }, 'Ash'), icon: Lxicon.chat, commandId: OPEN_AGENT_WINDOW_CHAT_MODE_COMMAND },
+			{ id: 'code', label: localize({ bundle: 'ash', key: 'windowMode.code' }, 'Code'), icon: Lxicon.code, commandId: OPEN_AGENT_WINDOW_CODE_MODE_COMMAND },
+		] as const;
+		const label = () => localize({ bundle: 'ash', key: 'windowMode.label' }, 'Chat and Code');
+		const control = this._register(new SegmentedControl(container, {
+			ariaLabel: label(),
+			items: modes(),
+			selectedId: active,
+			presentation,
+			hoverDelegate: services.get(IHoverService),
+			onActivate: mode => {
+				// Reactivating the current workspace also returns from one of its child pages.
+				void commands.executeCommand(OPEN_AGENT_WINDOW_MODE_COMMAND, mode).catch(onUnexpectedError);
+			},
+		}));
+		control.domNode.classList.add('ash-window-mode-control', 'ash-titlebar-interactive-region');
+		this._register(onDidChangeLanguage(() => control.setLabels(label(), modes())));
+		return control;
+	}
+}
+
+export class TitlebarPart extends SessionsTitlebarPart {
 	private readonly leftControls: HTMLElement;
 	private readonly sidebarBand: HTMLElement;
 	private readonly sidebarHover = this._register(new Emitter<'toggle' | 'controls' | 'outside'>());
@@ -344,28 +371,5 @@ export class TitlebarPart extends WebTitlebarPart implements ITitlebarPart {
 	private updateRightControlsVisibility(): void {
 		// An empty controls area would still reserve its padding beside the editor region.
 		this.rightControls.hidden = this.layoutActions.element.hidden;
-	}
-
-	private createModeControl(container: HTMLElement, active: AgentWindowMode, services: IInstantiationService) {
-		const commands = services.get(ICommandService);
-		const modes = () => [
-			{ id: 'chat', label: localize({ bundle: 'ash', key: 'windowMode.agents' }, 'Ash'), icon: Lxicon.chat, commandId: OPEN_AGENT_WINDOW_CHAT_MODE_COMMAND },
-			{ id: 'code', label: localize({ bundle: 'ash', key: 'windowMode.code' }, 'Code'), icon: Lxicon.code, commandId: OPEN_AGENT_WINDOW_CODE_MODE_COMMAND },
-		] as const;
-		const label = () => localize({ bundle: 'ash', key: 'windowMode.label' }, 'Chat and Code');
-		const control = this._register(new SegmentedControl(container, {
-			ariaLabel: label(),
-			items: modes(),
-			selectedId: active,
-			presentation: 'icon',
-			hoverDelegate: services.get(IHoverService),
-			onActivate: mode => {
-				// Reactivating the current workspace also returns from one of its child pages.
-				void commands.executeCommand(OPEN_AGENT_WINDOW_MODE_COMMAND, mode).catch(onUnexpectedError);
-			},
-		}));
-		control.domNode.classList.add('ash-window-mode-control', 'ash-titlebar-interactive-region');
-		this._register(onDidChangeLanguage(() => control.setLabels(label(), modes())));
-		return control;
 	}
 }

@@ -89,7 +89,7 @@ export class SessionsAccountMenu {
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 	) { }
 
-	registerActionViewItem(presentations: IActionViewItemService, showContextMenu: (event: MouseEvent | KeyboardEvent) => void): IDisposable {
+	registerActionViewItem(presentations: IActionViewItemService, showContextMenu?: (event: MouseEvent | KeyboardEvent) => void): IDisposable {
 		return presentations.register(Menus.SidebarFooter, accountsActionId, (action, options, instantiation) =>
 			instantiation.createInstance(AccountsActionViewItem, action, options, this, showContextMenu));
 	}
@@ -120,7 +120,7 @@ class AccountsActionViewItem extends ActionViewItem {
 		action: IAction,
 		options: ActionViewItemOptions,
 		private readonly menu: SessionsAccountMenu,
-		private readonly showContextMenu: (event: MouseEvent | KeyboardEvent) => void,
+		private readonly showContextMenu: ((event: MouseEvent | KeyboardEvent) => void) | undefined,
 		@IConfigurationService private readonly configuration: IConfigurationService,
 		@IStorageService private readonly storage: IStorageService,
 	) { super(action, options); }
@@ -139,12 +139,13 @@ class AccountsActionViewItem extends ActionViewItem {
 		container.classList.add('ash-sessions-activity-bottom');
 		container.classList.add('labeled');
 		button.element.classList.add('ash-sessions-activity-item');
-		this._register(addDisposableListener(button.element, 'contextmenu', this.showContextMenu));
-		this._register(addDisposableListener(button.element, 'keydown', event => {
-			if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) {
-				this.showContextMenu(event);
-			}
-		}));
+		const showContextMenu = this.showContextMenu;
+		if (showContextMenu) {
+			this._register(addDisposableListener(button.element, 'contextmenu', showContextMenu));
+			this._register(addDisposableListener(button.element, 'keydown', event => {
+				if (event.key === 'ContextMenu' || (event.key === 'F10' && event.shiftKey)) showContextMenu(event);
+			}));
+		}
 		this._register(this.menu.bind(button.element));
 	}
 

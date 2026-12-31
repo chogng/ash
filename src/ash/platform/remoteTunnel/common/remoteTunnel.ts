@@ -1,6 +1,10 @@
 import type { Event } from '../../../base/common/event.js';
 import { createDecorator } from '../../instantiation/common/instantiation.js';
 
+export function isSshRelayAlias(value: string): boolean {
+	return /^[a-zA-Z0-9](?:[a-zA-Z0-9_.-]{0,251}[a-zA-Z0-9])?$/.test(value);
+}
+
 export interface IRemoteTunnelSession {
 	readonly providerId: string;
 	readonly sessionId: string;

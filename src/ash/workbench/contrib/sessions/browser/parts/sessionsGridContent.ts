@@ -57,6 +57,7 @@ export interface ISessionsGridDelegate {
 		selection: SessionsViewSelection,
 	) => ISessionsConversationPane;
 	readonly returnToGrid: (selection: SessionsViewSelection) => void;
+	readonly singlePane?: boolean;
 	readonly createComparisonControls?: (container: HTMLElement) => IDisposable;
 	readonly createSessionActivityBar?: (container: HTMLElement) => IDisposable;
 }
@@ -184,23 +185,23 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		this.content = h(contentArea.ownerDocument, 'section');
 		this.content.className = 'ash-sessions-chat-view';
 		this._register(this.trackViewed(this.content.ownerDocument, () => this.markActiveViewViewed()));
-		this._register(registerSessionSwipeNavigation(this.content, this.configuration, this.commands));
+		if (!delegate.singlePane) this._register(registerSessionSwipeNavigation(this.content, this.configuration, this.commands));
 		contentArea.append(this.content);
 		this.empty = this._register(
 			new SessionsChatEmptyView(this.content, () =>
 				storageService.getBoolean(WELCOME_COMPLETE_KEY, StorageScope.PROFILE, false),
 			),
 		);
-		this.grid = this._register(new SessionGridLayout(this.content, this.empty, loadSessionGridLayout(storageService)));
-		this._register(bindSessionGridLayoutStorage(storageService, this.grid, this.lifecycle));
-		if (delegate.createComparisonControls) {
+		this.grid = this._register(new SessionGridLayout(this.content, this.empty, delegate.singlePane ? undefined : loadSessionGridLayout(storageService)));
+		if (!delegate.singlePane) this._register(bindSessionGridLayoutStorage(storageService, this.grid, this.lifecycle));
+		if (!delegate.singlePane && delegate.createComparisonControls) {
 			this._register(delegate.createComparisonControls(contentArea));
 			this._register(autorun(reader => {
 				contentArea.classList.toggle('desktop-chat-source', this.hasDesktopChatSource.read(reader));
 				this.host.requestLayout();
 			}));
 		}
-		if (delegate.createSessionActivityBar) {
+		if (!delegate.singlePane && delegate.createSessionActivityBar) {
 			this._register(delegate.createSessionActivityBar(this.content));
 		}
 		this._register(observeElementSize(this.grid.element, ({ width, height }) => {
@@ -380,7 +381,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			// Return the same pane before the popup document and its listeners go away.
 			if (this.isDisposed || view.isDisposed || ![...this.entries.values()].includes(view)) return;
 			this.reconcileGrid();
-			view.setVisible(this.agentViewsVisible);
+			view.setVisible(this.isAgentViewVisible(view));
 			try { view.setConversationKind(this.kind); }
 			catch (error) { this.notifications.error(String(error)); }
 			if (this.agentViewsVisible && this.activeAgentView === view) view.focus();
@@ -487,7 +488,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 	private reconcileGrid(): void {
 		const desktopChat = this.desktopChatView;
 		const source = this.renderedSource.get();
-		const entries = desktopChat ? this.desktopPanes.map((pane, index) => {
+		const candidates = desktopChat ? this.desktopPanes.map((pane, index) => {
 			const id = chatPaneKey(pane);
 			const view = this.chatViews.get(id)!;
 			view.element.classList.toggle('last-slot', index === this.desktopPanes.length - 1);
@@ -496,12 +497,14 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			const view = this.entries.get(id);
 			return view ? [{ id, view: this.detachedViews.get(view)?.placeholder ?? view }] : [];
 		});
+		const active = source ? chatPaneKey(source) : [...this.entries].find(([, view]) => view === this.activeAgentView)?.[0] ?? 'empty';
+		// Project only the current pane. Keep sibling views and drafts in the model.
+		const entries = this.delegate.singlePane ? candidates.filter(entry => entry.id === active) : candidates;
 		const docked = entries.flatMap(({ view }) => view instanceof SessionView ? [view] : []);
 		for (const view of docked) view.setSplit(docked.length > 1);
-		const active = source ? chatPaneKey(source) : [...this.entries].find(([, view]) => view === this.activeAgentView)?.[0] ?? 'empty';
 		this.splitActive.set(this.visible && entries.length > 1 && this.activeGridPane !== undefined);
 		this.content.classList.toggle('single-chat', entries.length === 1);
-		this.grid.reconcile(entries.length ? entries : [{ id: 'empty', view: this.empty }], active, desktopChat === undefined);
+		this.grid.reconcile(entries.length ? entries : [{ id: 'empty', view: this.empty }], active, !this.delegate.singlePane && desktopChat === undefined);
 		this.updateInfoContext();
 	}
 
@@ -671,7 +674,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		this.reconcileGrid();
 		for (const key of desired.keys()) {
 			const view = this.entries.get(key)!;
-			if (!this.detachedViews.has(view)) view.setVisible(this.agentViewsVisible);
+			if (!this.detachedViews.has(view)) view.setVisible(this.isAgentViewVisible(view));
 		}
 		while (this.recentViews.size > 2) {
 			const [key, view] = this.recentViews.entries().next().value!;
@@ -739,12 +742,16 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		this.markActiveViewViewed();
 	}
 
+	private isAgentViewVisible(view: AgentSessionView): boolean {
+		return this.agentViewsVisible && (!this.delegate.singlePane || view === this.activeAgentView);
+	}
+
 	private updateContentVisibility(): void {
-		for (const pane of this.desktopPanes) this.chatViews.get(chatPaneKey(pane))?.setVisible(this.visible);
+		for (const pane of this.desktopPanes) this.chatViews.get(chatPaneKey(pane))?.setVisible(this.visible && (!this.delegate.singlePane || pane === this.renderedSource.get()));
 		this.grid.setVisible(this.visible);
-		this.splitActive.set(this.visible && (this.desktopChatView ? this.desktopPanes.length : this.mountedPanes.size) > 1 && this.activeGridPane !== undefined);
+		this.splitActive.set(this.visible && !this.delegate.singlePane && (this.desktopChatView ? this.desktopPanes.length : this.mountedPanes.size) > 1 && this.activeGridPane !== undefined);
 		for (const view of this.entries.values()) {
-			if (!this.detachedViews.has(view)) view.setVisible(this.agentViewsVisible);
+			if (!this.detachedViews.has(view)) view.setVisible(this.isAgentViewVisible(view));
 		}
 		this.updateInfoContext();
 	}

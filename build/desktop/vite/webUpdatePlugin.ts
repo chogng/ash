@@ -3,7 +3,7 @@ import { posix } from 'node:path';
 import type { Plugin } from 'vite';
 
 /** Publishes one deployment identity shared by the served pages and the update probe. */
-export function webUpdatePlugin(): Plugin {
+export function webUpdatePlugin(appServer = false): Plugin {
 	return {
 		name: 'ash-web-update',
 		apply: 'build',
@@ -27,7 +27,7 @@ export function webUpdatePlugin(): Plugin {
 					const manifest = posix.relative(posix.dirname(output.fileName), 'web-version.json');
 					output.source = source.replace(/<head\b[^>]*>/iu, head => `${head}\n\t\t<meta name="ash-web-build" content="${version}" data-version-url="${manifest}" />`);
 				}
-				this.emitFile({ type: 'asset', fileName: 'web-version.json', source: JSON.stringify({ version }) });
+				this.emitFile({ type: 'asset', fileName: 'web-version.json', source: JSON.stringify({ version, appServer, mobileProtocol: appServer ? 'ash-mobile-v2' : undefined }) });
 			},
 		},
 	};

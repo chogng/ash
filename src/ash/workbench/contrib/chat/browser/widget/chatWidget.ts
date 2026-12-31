@@ -458,8 +458,10 @@ export class ChatWidget<TModel extends IChatWidgetModel = IChatWidgetModel> exte
 			openChanges: changes && (async (revision, file) => {
 				const { sessionId, threadId, untitledSessionId } = this.model;
 				if (sessionId && threadId) {
-					try { await commandService.executeCommand(OPEN_CHAT_CHANGES_COMMAND_ID, sessionId, threadId, revision, file); }
-					finally { void changes.refreshConversation(); }
+					try {
+						if (changes.openConversation) await changes.openConversation(revision, file);
+						else await commandService.executeCommand(OPEN_CHAT_CHANGES_COMMAND_ID, sessionId, threadId, revision, file);
+					} finally { void changes.refreshConversation(); }
 				} else if (changes.readWorkspace && untitledSessionId) {
 					await commandService.executeCommand(OPEN_CHAT_CHANGES_COMMAND_ID);
 				}

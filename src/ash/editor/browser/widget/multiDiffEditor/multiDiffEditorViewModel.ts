@@ -20,6 +20,7 @@ export interface MultiDiffEditorViewState {
 		readonly id: string;
 		readonly original: CodeEditorViewState | null;
 		readonly modified: CodeEditorViewState | null;
+		readonly previewScrollLeft?: number;
 		readonly preview?: DiffEditorItemViewState['preview'];
 	}[];
 }
@@ -107,7 +108,7 @@ export class MultiDiffEditorViewModel extends Disposable {
 			...(this.selectedChange ? { activeChange: this.selectedChange } : {}),
 			collapsedItemIds: [...this.collapsedItemIds],
 			itemViewStates: [...this.itemViewStates].flatMap(([id, state]) =>
-				state.original || state.modified || state.preview ? [{ id, ...state }] : []),
+				state.original || state.modified || state.preview || state.previewScrollLeft ? [{ id, ...state }] : []),
 		};
 	}
 
@@ -144,6 +145,7 @@ function isMultiDiffEditorViewState(value: unknown): value is MultiDiffEditorVie
 			return typeof entry.id === 'string'
 				&& (entry.original === null || isCodeEditorViewState(entry.original))
 				&& (entry.modified === null || isCodeEditorViewState(entry.modified))
+				&& (entry.previewScrollLeft === undefined || isFiniteNumber(entry.previewScrollLeft) && entry.previewScrollLeft >= 0)
 				&& (entry.preview === undefined || (entry.preview.side === 'original' || entry.preview.side === 'modified')
 					&& Range.isIRange(entry.preview.range)
 					&& [entry.preview.range.startLineNumber, entry.preview.range.startColumn, entry.preview.range.endLineNumber, entry.preview.range.endColumn].every(value => Number.isSafeInteger(value) && value > 0));

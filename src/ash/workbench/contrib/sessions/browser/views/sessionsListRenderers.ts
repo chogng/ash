@@ -279,13 +279,13 @@ export type SessionTemplate = SessionItemTemplate | SessionHeaderTemplate | Sess
 export class SessionsTreeDelegate implements IListVirtualDelegate<SessionListElement> {
 	firstId?: string;
 
-	constructor(private readonly isCollapsed?: (id: string) => boolean | undefined) { }
+	constructor(private readonly isCollapsed?: (id: string) => boolean | undefined, private readonly rowHeight = 32) { }
 
 	getHeight(element: SessionListElement): number {
 		if (element.kind === 'status') return 38;
 		const gap = element.parentSection !== undefined ? 2 : element.id !== this.firstId && element.section !== undefined ? 8 : 0;
 		const hint = element.data.header?.expandedDescription && !this.isCollapsed?.(element.id);
-		return gap + 32 + (hint ? 34 : 0);
+		return gap + this.rowHeight + (hint ? 34 : 0);
 	}
 
 	getTemplateId(element: SessionListElement): string {

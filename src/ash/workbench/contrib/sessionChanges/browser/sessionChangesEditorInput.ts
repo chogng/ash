@@ -13,7 +13,12 @@ import './media/sessionChangesEditorInput.css';
 export class SessionChangesEditorInput extends DockedEditorInput {
 	public readonly contentType = 'application/vnd.ash.session-changes';
 	public readonly resource: URI;
-	constructor(selection: SessionsViewSelection | URI, public readonly changesetSelection?: ISessionChangesEditorOptions['changesetSelection']) {
+	constructor(
+		selection: SessionsViewSelection | URI,
+		public readonly changesetSelection?: ISessionChangesEditorOptions['changesetSelection'],
+		/** Initial navigation target, never persisted with the tab. */
+		public readonly revealFile?: URI,
+	) {
 		super();
 		// All changesets for this session share one review tab across groups.
 		this.capabilities = EditorInputCapabilities.Singleton;

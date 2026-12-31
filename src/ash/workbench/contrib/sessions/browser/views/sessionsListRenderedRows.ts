@@ -36,8 +36,8 @@ export class SessionsListRenderedRows {
 	readonly renderers: readonly SessionRenderer[];
 	private readonly mounted = new Map<string, RenderedRow>();
 
-	constructor(renderers: readonly SessionRenderer[], release: (element: SessionListElement, template: SessionTemplate) => void, isCollapsed: (id: string) => boolean | undefined) {
-		this.delegate = new SessionsTreeDelegate(isCollapsed);
+	constructor(renderers: readonly SessionRenderer[], release: (element: SessionListElement, template: SessionTemplate) => void, isCollapsed: (id: string) => boolean | undefined, rowHeight?: number) {
+		this.delegate = new SessionsTreeDelegate(isCollapsed, rowHeight);
 		this.renderers = renderers.map(renderer => ({
 			templateId: renderer.templateId,
 			renderTemplate: container => renderer.renderTemplate(container),

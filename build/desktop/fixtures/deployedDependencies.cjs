@@ -69,7 +69,7 @@ while (pending.length) {
 }
 
 // Exercise JS loading and a Node-API native package as well as resolving manifests.
-for (const name of ['playwright-core', 'undici', 'koffi']) insideApp(appRequire.resolve(name));
+for (const name of ['playwright-core', 'undici', 'koffi', '@hpke/core']) insideApp(appRequire.resolve(name));
 assert.equal(typeof appRequire('playwright-core').chromium.connectOverCDP, 'function');
 assert.equal(typeof appRequire('undici').WebSocket, 'function');
 const koffi = appRequire('koffi');

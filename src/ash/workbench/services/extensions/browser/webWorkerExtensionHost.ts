@@ -72,11 +72,18 @@ export class WebWorkerExtensionHost extends Disposable implements IExtensionHost
 			this.changes.fire(++this.snapshotGeneration);
 			// A refresh can preserve the trust boolean, so transition participants alone
 			// cannot restore Workers after an invalidated permission projection settles.
-			void trust.resolveWorkspaceTrust().then(() => {
-				if (this.isDisposed) { return; }
+			// Disconnect also invalidates trust. Retire Workers immediately, but wait
+			// for the new connection's trust projection before reading its catalog.
+			const revision = this.remoteConnectionRevision;
+			void trust.resolveWorkspaceTrust().then(async () => {
+				if (this.isDisposed || revision !== this.remoteConnectionRevision) return;
+				const state = await this.remote.getConnectionState();
+				if (state !== 'ready' || revision !== this.remoteConnectionRevision || this.isDisposed) return;
 				this.pendingMode = 'refresh';
-				return this.reconcile('refresh');
-			}).catch(error => console.error('Browser extension trust refresh failed', error));
+				await this.reconcile('refresh');
+			}).catch(error => {
+				if (revision === this.remoteConnectionRevision && !this.isDisposed) console.error('Browser extension trust refresh failed', error);
+			});
 		}));
 		this._register(trust.addWorkspaceTrustTransitionParticipant({
 			participate: async () => {

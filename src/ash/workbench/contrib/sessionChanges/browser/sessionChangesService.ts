@@ -63,7 +63,7 @@ export class SessionChangesService extends Disposable implements ISessionChanges
 	public async openChangesEditor(sessionResource: URI, options?: ISessionChangesEditorOptions, group?: EditorOpenTarget): Promise<IEditorGroup | undefined> {
 		if (sessionResource.scheme !== 'ash-session') { throw new Error(localize('sessions.changes.invalidSelection', 'This review has no Turn selection.')); }
 		if (!sessionResource.path.startsWith('/draft/')) { this.getConversation(sessionResource); }
-		const input = new SessionChangesEditorInput(this.getChangesEditorResource(sessionResource), options?.changesetSelection);
+		const input = new SessionChangesEditorInput(this.getChangesEditorResource(sessionResource), options?.changesetSelection, options?.viewState?.revealData?.resource.modified);
 		const selection = options?.selection;
 		const selectionSource = options?.selectionSource;
 		await this.editors.openEditor(input, {

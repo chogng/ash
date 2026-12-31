@@ -113,6 +113,26 @@ function browser(remote: RemoteHost): WebWorkerExtensionHost {
 
 const request = { extensionId: 'lazy', activationGeneration: 7, event: { type: 'command' as const, command: 'lazy.run' } };
 
+test('trust invalidation while disconnected waits for a ready host before refreshing the catalog', async () => {
+	using remote = new RemoteHost();
+	let state: AppServerConnectionState = 'stopped';
+	remote.getConnectionState = async () => state;
+	remote.reconcile = async () => ({ generation: 1, extensions: [] });
+	let reads = 0;
+	using host = remote.createBrowserHost({
+		_serviceBrand: undefined,
+		list: async () => { reads++; return { generation: 1, extensions: [], diagnostics: [] }; },
+		resources: new ExtensionResourceLoaderService(async () => new Uint8Array()),
+	});
+	remote.trust.invalidations.fire();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(reads, 0);
+	state = 'ready';
+	remote.trust.invalidations.fire();
+	await new Promise<void>(resolve => setImmediate(resolve));
+	assert.equal(reads, 1);
+});
+
 test('workspace trust gates built-in browser activation and retires old command registrations', async () => {
 	const originalWorker = Object.getOwnPropertyDescriptor(globalThis, 'Worker');
 	const activated: string[] = [];

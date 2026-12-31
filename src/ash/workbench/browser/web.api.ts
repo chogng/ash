@@ -20,6 +20,7 @@ import type { IUpdateProvider } from '../services/update/browser/updateService.j
  * obeys the same renderer contract as the Electron preload bridge.
  */
 export interface IWebWorkbenchHost {
+	readonly encryptedMobileSession?: boolean;
 	readonly api: IWorkbenchHost;
 	/** A separately hosted copy of the webview assets; {{uuid}} identifies an isolated origin. */
 	readonly webviewEndpoint?: string;

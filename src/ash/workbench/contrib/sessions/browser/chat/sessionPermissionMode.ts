@@ -13,7 +13,7 @@ function label(mode: ApprovalMode): string {
 	return localize(key, text);
 }
 
-/** The Add button and its submenu follow the same conversation's permission choice. */
+/** Both the Add submenu and the dedicated picker follow the owning conversation. */
 export class SessionPermissionMode extends Disposable implements PermissionMenuProvider {
 	readonly onDidChange: PermissionMenuProvider['onDidChange'];
 
@@ -26,11 +26,13 @@ export class SessionPermissionMode extends Disposable implements PermissionMenuP
 	}
 
 	get indicator() {
-		const { available, mode, defaultMode } = this.model.permissionModeState;
+		const { available, enabled, mode, defaultMode } = this.model.permissionModeState;
 		if (!available || !mode) return undefined;
+		const current = label(mode);
 		return {
+			label: current, enabled,
 			icon: approvalModeIcons[mode],
-			description: localize('sessions.chat.permission.label', 'Permissions: {0}', label(mode)),
+			description: localize('sessions.chat.permission.label', 'Permissions: {0}', current),
 			warning: approvalModeDefinition(mode).requiresConfirmation
 				|| (mode === 'auto' && defaultMode !== undefined && defaultMode !== 'auto'),
 		};

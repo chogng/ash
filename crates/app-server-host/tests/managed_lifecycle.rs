@@ -445,6 +445,15 @@ fn failed_initialize_cleans_the_published_backend_before_retry() {
 
 #[test]
 fn web_launch_reuses_the_managed_process_and_releases_its_listener() {
+    exercise_web_lease(false);
+}
+
+#[test]
+fn web_attach_only_borrows_the_current_desktop_generation() {
+    exercise_web_lease(true);
+}
+
+fn exercise_web_lease(attach_only: bool) {
     use std::io::Read;
     use std::process::Command;
     use std::process::Stdio;
@@ -464,7 +473,6 @@ fn web_launch_reuses_the_managed_process_and_releases_its_listener() {
         options: options.clone(),
         executable,
     };
-    let started = run_lifecycle(LifecycleCommand::Start, options.clone(), executable).unwrap();
     struct Launcher(std::process::Child);
     impl Drop for Launcher {
         fn drop(&mut self) {
@@ -472,17 +480,38 @@ fn web_launch_reuses_the_managed_process_and_releases_its_listener() {
             let _ = self.0.wait();
         }
     }
-    let mut launch = Launcher(
-        Command::new(executable)
-            .args(["--web", "--port", "0"])
-            .env("ASH_HOME", &profile)
-            .env("ASH_WORKSPACE_ROOT", &dir)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .spawn()
-            .unwrap(),
-    );
+    let mut command = Command::new(executable);
+    command.arg("--web");
+    if attach_only {
+        command.arg("--attach");
+    }
+    command
+        .args(["--port", "0"])
+        .env("ASH_HOME", &profile)
+        .env("ASH_WORKSPACE_ROOT", &dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit());
+    let wait_for_exit = |launch: &mut Launcher| {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            if let Some(status) = launch.0.try_wait().unwrap() {
+                return status;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "Web launcher did not exit"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    if attach_only {
+        // With stdin still open, a missing desktop must fail instead of booting a daemon.
+        let mut absent = Launcher(command.spawn().unwrap());
+        assert!(!wait_for_exit(&mut absent).success());
+    }
+    let started = run_lifecycle(LifecycleCommand::Start, options.clone(), executable).unwrap();
+    let mut launch = Launcher(command.spawn().unwrap());
     let stdout = launch.0.stdout.take().unwrap();
     let (sender, receiver) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -516,6 +545,10 @@ fn web_launch_reuses_the_managed_process_and_releases_its_listener() {
         latest_pid = run_lifecycle(LifecycleCommand::Restart, options.clone(), executable)
             .unwrap()
             .pid;
+        if attach_only {
+            // Restart must retire the old phone invite even with stdin open.
+            break;
+        }
         let deadline = std::time::Instant::now() + Duration::from_secs(10);
         loop {
             assert!(
@@ -538,22 +571,10 @@ fn web_launch_reuses_the_managed_process_and_releases_its_listener() {
             std::thread::sleep(Duration::from_millis(20));
         }
     }
-    drop(launch.0.stdin.take());
-    let deadline = std::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        if let Some(status) = launch.0.try_wait().unwrap() {
-            assert!(
-                status.success(),
-                "Web launcher failed to release its listener: {status}"
-            );
-            break;
-        }
-        assert!(
-            std::time::Instant::now() < deadline,
-            "Web launcher did not exit after stdin closed"
-        );
-        std::thread::sleep(Duration::from_millis(20));
+    if !attach_only {
+        drop(launch.0.stdin.take());
     }
+    assert!(wait_for_exit(&mut launch).success());
     assert!(std::net::TcpStream::connect(authority).is_err());
     let still_running = run_lifecycle(LifecycleCommand::Version, options, executable).unwrap();
     assert_eq!(still_running.pid, latest_pid);

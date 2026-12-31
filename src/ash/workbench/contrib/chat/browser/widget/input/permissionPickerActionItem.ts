@@ -26,7 +26,13 @@ export const approvalModeIcons: Record<ApprovalMode, Icon> = {
 
 export interface PermissionMenuProvider {
 	readonly onDidChange: Event<void>;
-	readonly indicator: { readonly icon: Icon; readonly description: string; readonly warning: boolean; } | undefined;
+	readonly indicator: {
+		readonly label: string;
+		readonly enabled: boolean;
+		readonly icon: Icon;
+		readonly description: string;
+		readonly warning: boolean;
+	} | undefined;
 	getMenu(): SubmenuAction | undefined;
 }
 

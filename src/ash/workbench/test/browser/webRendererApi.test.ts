@@ -11,6 +11,7 @@ import { DisposableStore, toDisposable } from '../../../base/common/lifecycle.js
 import { isRecord } from '../../../base/common/types.js';
 import { AppServerRemoteError } from '../../../platform/agentHost/common/appServerError.js';
 import { APP_SERVER_METHODS, APP_SERVER_SERVER_REQUESTS, APP_SERVER_PROTOCOL_MAJOR, APP_SERVER_SCHEMA_HASH, type InitializeResult, type ServerNotification } from '../../../../../.build/protocol/typescript/index.js';
+import { bindMobileConnection } from '../../browser/web.host.js';
 import { connectWebRendererApi } from '../../browser/webRendererApi.js';
 import { WEB_APP_SERVER_CLOSED_EVENT, WEB_APP_SERVER_CONNECTED_EVENT, WEB_APP_SERVER_CONNECT_EVENT, WEB_APP_SERVER_DISCONNECT_EVENT, WEB_APP_SERVER_FRAME_EVENT, WEB_APP_SERVER_PROTOCOL_VERSION, type AppServerTransport } from '../../../platform/agentHost/common/appServerTransport.js';
 import { AppServerProtocolClient } from '../../../platform/agentHost/browser/appServerProtocolClient.js';
@@ -51,6 +52,41 @@ test('Session runtime discovery reports unavailable when its contract was not ne
 	const before = transport.requests.length;
 	assert.deepEqual(await connected.api.session.invokeRuntime!('ash.dev-containers', { operation: 'probe', workspace: 'C:\\work' }, new AbortController().signal), { type: 'availability', available: false });
 	assert.equal(transport.requests.length, before);
+});
+
+test('Phone coalesces overlapping page-cache, background and network transitions into one fresh handshake', async () => {
+	const transport = new FakeTransport();
+	const connected = await connectWebRendererApi(transport, connectorHostServices);
+	using cleanup = toDisposable(() => connected.dispose());
+	const recovery = connected.api.appServer.recovery!;
+	const document = Object.assign(new EventTarget(), { hidden: false });
+	const win = Object.assign(new EventTarget(), { document });
+	const listeners = bindMobileConnection(win as unknown as Window, connected);
+	using unsubscribe = toDisposable(() => listeners.dispose());
+	const transitions: string[] = [];
+	using monitor = recovery.onDidChange(() => transitions.push(recovery.status));
+	const handshakes = () => transport.requests.filter(message => message.method === 'initialize').length;
+	document.hidden = true;
+	document.dispatchEvent(new Event('visibilitychange'));
+	win.dispatchEvent(Object.assign(new Event('pagehide'), { persisted: true }));
+	win.dispatchEvent(new Event('offline'));
+	document.hidden = false;
+	document.dispatchEvent(new Event('visibilitychange'));
+	win.dispatchEvent(new Event('online'));
+	assert.equal(recovery.status, 'suspended');
+	assert.equal(handshakes(), 1);
+	const ready = new Promise<void>(resolve => {
+		const subscription = recovery.onDidChange(() => {
+			if (recovery.status === 'idle') { subscription.dispose(); resolve(); }
+		});
+	});
+	win.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+	win.dispatchEvent(new Event('online'));
+	await ready;
+	listeners.dispose();
+	win.dispatchEvent(new Event('offline'));
+	assert.equal(handshakes(), 2);
+	assert.deepEqual(transitions, ['suspended', 'recovering', 'idle']);
 });
 
 test('Secret storage status is assembled on the shared renderer connection', async () => {
@@ -1316,6 +1352,9 @@ test('Call service is assembled from the negotiated contract and ignores stale o
 		const calls = connected.api.calls;
 		assert.ok(calls);
 		const starting = calls.start({ type: 'local' });
+		// The video capability probe completes before call/start is sent.
+		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.equal(transport.requests.at(-1)?.method, 'call/start');
 		const params = transport.requests.at(-1)?.params as { resourceId: string; };
 		const status = {
 			resourceId: params.resourceId, sequence: 1, connection: 'connected' as const,

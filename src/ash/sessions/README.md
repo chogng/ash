@@ -136,8 +136,9 @@ editor and draft policy to the shared input. File selection, paste,
 drop, attachment preparation and cancellation belong to the shared Workbench input.
 The shared composer presents local staging and gates Send on attachment readiness.
 Backends that upload ahead of Send own transfer, retries and remote confirmation.
-Its permission slot binds the current model to Workbench `PermissionPickerActionItem`, which owns
-the shared permission menu, keyboard interaction and popup lifetime.
+Code uses the same permission provider for the desktop Add submenu and the
+phone footer. The phone uses Workbench `PermissionPickerActionItem` for the
+menu, keyboard interaction and popup lifetime.
 
 ### Projects and drafts
 
@@ -238,6 +239,10 @@ Sessions Workbench. Disposing during startup shuts down the instance once it
 finishes opening. The Vite host generates the Code product page at
 `/browser/sessions/sessions.html`; no Sessions page bootstrap lives under
 `code/browser/sessions`.
+
+On iOS and Android below 640 CSS pixels, the Web entry selects the
+[phone workbench](LAYOUT.md#mobile-boundary) at launch. [Ash Mobile](../../../docs/design/mobile.md)
+covers conversation interactions, review and access from another device.
 
 ## Code tools and GitHub integration
 
@@ -402,7 +407,7 @@ activity. Desktop storage owns usage and impression persistence, while Rust cont
 to own Session, Thread and execution state. The Workbench contribution reuses notification
 Parts and the existing window handoff acknowledgment before clearing an unsent draft.
 
-The [shared Parts contract](LAYOUT.md#shared-parts-and-mode-content) provides shared editor and optional sidebar/view-container hosts for desktop pages. [Activity Bar entry switching](LAYOUT.md#activity-bar-entry-switching) activates a sidebar ViewContainer and coordinates the central editor page and right-hand container through feature-owned entry commands. SessionsPart remains the conversation host; Projects and Artifacts use retained EditorPanes. The boundary between shared window assembly, concrete layout families and page compositions is defined in [Layout implementation boundary](LAYOUT.md#layout-implementation-boundary). The phone implementation remains planned.
+The [shared Parts contract](LAYOUT.md#shared-parts-and-mode-content) provides shared editor and optional sidebar/view-container hosts for desktop pages. [Activity Bar entry switching](LAYOUT.md#activity-bar-entry-switching) activates a sidebar ViewContainer and coordinates the central editor page and right-hand container through feature-owned entry commands. SessionsPart remains the conversation host; Projects and Artifacts use retained EditorPanes. The boundary between shared window assembly, concrete layout families and page compositions is defined in [Layout implementation boundary](LAYOUT.md#layout-implementation-boundary).
 
 The shared Session pane uses the Workbench Chat renderer for Code and
 [native Chat](contrib/chat/browser/nativeChatPaneFactory.ts). The Chat contribution
@@ -476,10 +481,9 @@ or voice session can start.
 
 ## Execution path
 
-1. The Code browser or Electron entry calls `createSessionsWorkbench` to prepare
-   window resources and create one `DesktopWorkbench`. `Workbench` is its
-   abstract shared host; the phone presentation specified in `LAYOUT.md` remains
-   unimplemented.
+1. The browser or Electron entry calls `createSessionsWorkbench` to prepare
+   window resources and create a `DesktopWorkbench` or `MobileWorkbench`.
+   Both use `Workbench` for shared window assembly.
 2. `sessions.common.main.ts` loads the service registrations for each Agent Window.
    The Workbench creates the window service container and owns startup order.
    The Agent Host contribution registers the primary provider before the Workbench

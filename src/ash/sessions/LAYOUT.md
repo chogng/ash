@@ -128,11 +128,11 @@ VS Code's Sessions `DesktopWorkbench` and `MobileWorkbench` split provides a ref
 
 The window retains one instance of each Part. Mode commands select the content and visibility of those hosts.
 
-The intended startup contract selects one of two concrete workbenches: `DesktopWorkbench` for every
-non-phone window, and `MobileWorkbench` for mobile web windows below the phone
-breakpoint. `Workbench` owns their shared window assembly and is not instantiated
-directly. Currently Ash constructs `DesktopWorkbench` with `DesktopWorkbenchLayout`
-for both browser and Electron; the phone workbench remains unimplemented.
+The Sessions Web entry selects [MobileWorkbench](browser/mobileWorkbench.ts)
+on iOS or Android below 640 CSS pixels. Electron and all other Web windows
+use [DesktopWorkbench](browser/desktopWorkbench.ts). Both use the same
+[Workbench](browser/workbench.ts) for service setup, restoration, Part
+construction and shutdown. The desktop layout has the following structure.
 
 ```text
 Window
@@ -300,7 +300,47 @@ BaseLayoutController restores editor state for the active Session or Thread. Edi
 
 ## Mobile boundary
 
-The planned phone layout replaces selected parts and pickers with mobile subclasses and uses platform back navigation to dismiss custom views. It shares the window's service and provider contracts. The Artifacts composition above defines the desktop layout contract.
+The Web page makes one [layout choice](browser/layoutPolicy.ts) before
+splash paint and passes it to the window factory. Rotation, resizing and the
+soft keyboard keep the selected layout. An embedded window without a supplied
+choice measures its container at startup, falling back to its owner window.
+
+`MobileWorkbenchLayout` keeps the existing Parts and places one below
+[MobileTitlebarPart](browser/parts/mobile/mobileTitlebarPart.ts). The header
+opens the sidebar, switches Ash and Code using the shared mode control and
+runs the existing New command. The full-width drawer covers the conversation.
+Opening a conversation closes the drawer. The shared Sessions grid presents
+one active view while retaining the other slots and drafts.
+
+The drawer uses the shared session search and the title uses Quick Input
+to switch between threads of the selected session. The window registers
+[MobileOverlayPresentation](browser/parts/mobile/mobileOverlayPresentation.ts)
+on its own root. It places menus, pickers and dialogs above the keyboard
+without replacing their controllers or saving desktop picker coordinates.
+A conversation change dismisses its transient pickers. Dialog cancellation
+goes through the dialog owner, and inline approvals require a decision.
+
+[MobileNavigationStack](browser/mobileNavigationStack.ts) handles drawer,
+detail, menu, quick input and dialog dismissal. It adds a same-URL browser history
+entry while a layer is open. At the conversation root the browser owns Back.
+[MobileVisualViewport](browser/parts/mobile/mobileVisualViewport.ts) sizes the
+window to the visible part of its host at normal scale. CSS applies safe areas.
+
+Code review uses the existing editor Part. The phone header shows the active
+thread's change count, then borrows the visible Changes pane's scope, file
+picker and fold commands. The pane selects a read-only inline multi-diff and
+releases hidden comparisons. The Sessions Part saves the reading position
+while its transcript can still be measured.
+
+Mobile uses workspace `sessions.mobile`. The hosted entry isolates workbench
+storage in the paired tab and resets it for each new pairing. The phone
+controller keeps working sets separate and skips desktop split persistence.
+The drawer and other temporary layers are never saved as desktop geometry.
+The [browser host](../workbench/browser/web.host.ts) binds phone lifecycle
+events to the shared connection recovery controller. The title bar reflects
+its state while the composer waits for the current thread to reconnect.
+See [device access](../../../docs/design/mobile.md#access-from-another-device)
+for pairing, expiry and revocation.
 
 ## Contributions and loading
 

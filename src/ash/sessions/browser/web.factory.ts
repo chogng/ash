@@ -6,10 +6,10 @@ import { createSessionsProfile, type SessionsProfile } from '../../workbench/ser
 import { SessionsBrowserMain } from './web.main.js';
 
 /** Creates Sessions in the supplied container; disposal waits for startup before shutdown. */
-export function create(domElement: HTMLElement, options: SessionsProfile): IDisposable {
+export function create(domElement: HTMLElement, options: SessionsProfile, phoneLayout?: boolean): IDisposable {
 	const ownerWindow = domElement.ownerDocument.defaultView;
 	if (!ownerWindow) { throw new Error('Sessions renderer requires an owner window'); }
-	const main = new SessionsBrowserMain(domElement, createSessionsProfile(options));
+	const main = new SessionsBrowserMain(domElement, createSessionsProfile(options), phoneLayout);
 	const lifetime = new DisposableStore();
 	const opening = main.open();
 	// A close during asynchronous startup still owns the instance that finishes opening.
@@ -22,7 +22,9 @@ export function create(domElement: HTMLElement, options: SessionsProfile): IDisp
 			}
 		}, () => main.dispose()).catch(onUnexpectedError);
 	}));
-	lifetime.add(addDisposableListener(ownerWindow, 'pagehide', () => lifetime.dispose(), { once: true }));
+	lifetime.add(addDisposableListener<PageTransitionEvent>(ownerWindow, 'pagehide', event => {
+		if (!event.persisted) lifetime.dispose();
+	}));
 	void opening.catch(error => {
 		if (lifetime.isDisposed) { return; }
 		lifetime.add(showStartupError(domElement, error));

@@ -59,6 +59,7 @@ export interface BrowserQuickInputHostOptions {
 export interface IBrowserQuickInputHost extends IQuickInput {
 	readonly element: HTMLDivElement;
 	readonly isContextMenuVisible: boolean;
+	hostPlacement: boolean;
 	focus(): void;
 	layout(): void;
 	dispose(): void;
@@ -69,6 +70,7 @@ export abstract class QuickInput extends Disposable implements IBrowserQuickInpu
 	abstract readonly type: QuickInputType;
 	readonly element: HTMLDivElement;
 	protected visible = false;
+	hostPlacement = false;
 	protected readonly descriptionElement: HTMLDivElement;
 	protected readonly progress: HTMLDivElement;
 	protected readonly header: HTMLDivElement;
@@ -238,6 +240,12 @@ export abstract class QuickInput extends Disposable implements IBrowserQuickInpu
 	}
 	layout(): void {
 		const anchor = this.anchor;
+		if (this.hostPlacement) {
+			if (isHTMLElement(anchor) && !anchor.isConnected) { this.hide(); return; }
+			const style = this.host.ownerDocument.defaultView!.getComputedStyle(this.host);
+			this.layoutContents(Math.max(0, this.host.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom)));
+			return;
+		}
 		if (!anchor) { this.layoutContents(); return; }
 		if (isHTMLElement(anchor) && !anchor.isConnected) { this.hide(); return; }
 		const viewport = getViewport(this.element.ownerDocument.defaultView!);
@@ -567,6 +575,10 @@ export class QuickPick<TItem extends IQuickPickItem>
 
 	protected override layoutContents(anchoredHeight?: number): void {
 		const ownerWindow = this.element.ownerDocument.defaultView!;
+		if (this.hostPlacement) {
+			const height = parseFloat(ownerWindow.getComputedStyle(this.element).getPropertyValue('--ash-list-rowHeight'));
+			if (height > 0) this.list.setMinimumRowHeight(height);
+		}
 		const chromeHeight = [this.header, this.inputBox.element, this.descriptionElement, this.navigationHost, this.progress]
 			.reduce((sum, child) => sum + child.getBoundingClientRect().height, 0);
 		if (anchoredHeight !== undefined) {

@@ -141,7 +141,7 @@ import { ModelPickerActionItem } from './modelPicker/modelPickerActionItem.js';
 import { ChatInputModelSelectionController } from './chatInputModelSelectionController.js';
 import { findModelForChatInput, getNextModelInCycle, sameModel } from './chatInputModelUtils.js';
 import { approvalModeDefinition, approvalModeDefinitions } from '../../../../../../platform/agentHost/common/approvalModes.js';
-import { approvalModeIcons, PermissionAttachActionViewItem, PermissionPickerActionItem } from './permissionPickerActionItem.js';
+import { approvalModeIcons, PermissionAttachActionViewItem, PermissionPickerActionItem, type PermissionMenuProvider } from './permissionPickerActionItem.js';
 import { AgentPickerActionItem } from './agentPickerActionItem.js';
 import { ChatContextUsageWidget } from '../../widgetHosts/viewPane/chatContextUsageWidget.js';
 import { IActionViewItemService } from '../../../../../../platform/actions/browser/actionViewItemService.js';
@@ -265,6 +265,7 @@ export interface ChatInputPartOptions {
 	readonly draftStorage?: 'input' | 'host';
 	/** Allows a conversation host to store GitHub references beyond the current draft. */
 	readonly attachGitHubReference?: (kind: 'issue' | 'pullRequest', signal: AbortSignal) => Promise<boolean>;
+	readonly footerPermissions?: PermissionMenuProvider;
 	readonly attachMenuHost?: ChatInputAttachMenuOptions['host'];
 }
 
@@ -641,6 +642,9 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 		this.inputToolbar = surface.toolbar;
 		this.inlineActionsToolbar = surface.inlineActionsToolbar;
 		this.inputFooter = surface.footer;
+		if (options.footerPermissions && this.inputFooter) {
+			this.createFooterPermissionPicker(this.inputFooter, options.footerPermissions);
+		}
 		if (options.agentWindowControls && this.inputFooter) {
 			this._register(onDidChangeLanguage(() => this.updatePlaceholder()));
 		}
@@ -2554,6 +2558,32 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			if (!lifetime.aborted) this.publishDictationError(error);
 			throw error;
 		}
+	}
+
+	private createFooterPermissionPicker(footer: HTMLElement, provider: PermissionMenuProvider): void {
+		const slot = h(footer.ownerDocument, 'div', { className: 'ash-chat-input-permission-slot' });
+		footer.append(slot);
+		let current: PermissionMenuProvider['indicator'];
+		const update = () => {
+			current = provider.indicator;
+			slot.hidden = !current;
+			slot.classList.toggle('warning', current?.warning ?? false);
+		};
+		update();
+		this._register(provider.onDidChange(update));
+		const picker = this.permissionWidget = this._register(this.instantiationService.createInstance(PermissionPickerActionItem, {
+			id: 'ash.chat.input.permissions',
+			get label() { return current?.label ?? ''; },
+			get tooltip() { return current?.description ?? ''; },
+			get enabled() { return !!current?.enabled; },
+			run: () => this.openPermissionPicker(),
+		}, provider.onDidChange, {
+			getActions: () => provider.getMenu()?.actions.map(action => ({
+				id: action.id, label: action.label, checked: action.checked, enabled: action.enabled,
+				tooltip: action.menuDescription ?? action.tooltip, run: () => action.run(),
+			})) ?? [],
+		}));
+		picker.render(slot);
 	}
 
 	private createSecondaryToolbar(): HTMLElement {

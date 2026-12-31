@@ -96,7 +96,7 @@ import { IAssetService } from '../../platform/assets/common/assetService.js';
 import { IPdfService } from '../../platform/pdf/common/pdfService.js';
 import { IApprovalEnvironmentService, NullApprovalEnvironmentService } from '../../platform/approvalEnvironment/common/approvalEnvironmentService.js';
 import { WorkbenchConfiguration } from '../../workbench/common/configuration.js';
-import { AppServerAvailableContext, AuxiliaryBarVisibleContext, EditorAreaVisibleContext, IsSessionsWindowContext, SessionsCodeEditorContext, SideBarVisibleContext, WorkspaceFolderCountContext } from '../../workbench/common/contextkeys.js';
+import { AppServerAvailableContext, AuxiliaryBarVisibleContext, EditorAreaVisibleContext, IsPhoneLayoutContext, IsSessionsWindowContext, SessionsCodeEditorContext, SideBarVisibleContext, WorkspaceFolderCountContext } from '../../workbench/common/contextkeys.js';
 import { EditorPanes } from '../../workbench/browser/editor.js';
 import { EditorContextKeyController } from '../../workbench/browser/parts/editor/editorContextKeys.js';
 import { WorkbenchEditorContextKeysHandler } from '../../workbench/browser/contextkeys.js';
@@ -323,7 +323,7 @@ import { IPaneCompositePartService } from '../../workbench/services/panecomposit
 import { registerSessionsParts, type SessionsParts } from './parts/sessionsParts.js';
 import { SidebarPart } from './parts/sidebarPart.js';
 import { ITitleService } from '../../workbench/services/title/browser/titleService.js';
-import { getSessionsTitlebarPart, type TitlebarPart } from './parts/titlebarPart.js';
+import { getSessionsTitlebarPart, type SessionsTitlebarPart } from './parts/titlebarPart.js';
 
 export interface IWorkbenchOptions {
 	readonly initialAgentWindowMode?: AgentWindowMode;
@@ -426,7 +426,8 @@ export abstract class Workbench extends Disposable {
 			: services.get(IAgentWindowService).open('chat');
 		this.openLinkedArtifact = resource => features.openLinkedArtifact(services, resource);
 
-		this.createActivityBar(services, sidebar, !!options.api.agentHosts);
+		if (layout.isPhoneLayout) features.registerSidebar(services, this._store);
+		else this.createActivityBar(services, sidebar, !!options.api.agentHosts);
 
 		this.sessionsParts = registerSessionsParts(services, this._store);
 		const conversationHost: IConversationHost = {
@@ -924,6 +925,7 @@ export abstract class Workbench extends Disposable {
 				: undefined,
 		}));
 		services.registerInstance(IAgentWorkbenchLayoutService, layout);
+		IsPhoneLayoutContext.bindTo(contextKeys).set(!!layout.isPhoneLayout);
 		const notificationService = this._register(services.createInstance(NotificationService));
 		services.registerInstance(INotificationService, notificationService);
 		const feedbackHost = h(ownerDocument, 'div');
@@ -1039,7 +1041,7 @@ export abstract class Workbench extends Disposable {
 	private createNavigationParts(
 		services: InstantiationService,
 		options: IWorkbenchOptions,
-	): { titlebar: TitlebarPart; sidebar: SidebarPart; } {
+	): { titlebar: SessionsTitlebarPart; sidebar: SidebarPart; } {
 		options.registerTitleService(this.domNode, options.profile.label, services);
 		const titlebar = getSessionsTitlebarPart(services.get(ITitleService), this.domNode);
 		const viewDescriptors = this._register(services.createInstance(ViewDescriptorService, { registry: SessionsViewRegistry }));
@@ -1098,7 +1100,7 @@ export abstract class Workbench extends Disposable {
 
 	private createEditorParts(
 		services: InstantiationService,
-		titlebar: TitlebarPart,
+		titlebar: SessionsTitlebarPart,
 		languageDiagnosticsService: ILanguageDiagnosticsService | undefined,
 	): EditorParts {
 		const menus = services.get(IMenuService);
@@ -1205,7 +1207,7 @@ export abstract class Workbench extends Disposable {
 	private createWorkbenchLayout(
 		services: InstantiationService,
 		editor: EditorParts,
-		{ titlebar, sidebar, auxiliarybar, customview }: { titlebar: TitlebarPart; sidebar: Part; auxiliarybar: Part; customview: Part; },
+		{ titlebar, sidebar, auxiliarybar, customview }: { titlebar: SessionsTitlebarPart; sidebar: Part; auxiliarybar: Part; customview: Part; },
 	): void {
 		const layout = this.layoutService;
 		const contextKeys = services.get(IContextKeyService);
@@ -1236,7 +1238,7 @@ export abstract class Workbench extends Disposable {
 	private registerWorkbenchListeners(
 		services: InstantiationService,
 		editor: EditorParts,
-		titlebar: TitlebarPart,
+		titlebar: SessionsTitlebarPart,
 	): void {
 		const layout = this.layoutService;
 		const textModels = services.get(IFileTextModelService);
@@ -1438,6 +1440,7 @@ function sameWorkspace(first: SessionWorkspaceSelection, second: SessionWorkspac
 export type SidePanePosition = 'left' | 'right' | 'top' | 'bottom';
 
 export interface IAgentWorkbenchLayoutService extends ILayoutService {
+	readonly isPhoneLayout?: boolean;
 	readonly sessionActivityBarColumn?: HTMLElement;
 	getSideBarPosition(): Position;
 	createWorkbenchLayout(parts: ReadonlyMap<SessionsPartId, Part>, editorParts?: EditorParts): void;

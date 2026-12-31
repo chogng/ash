@@ -64,11 +64,18 @@ export function installMultiHostSessionsFixture(): {
 	rejectPausedRename(): void;
 	pauseNextArchive(): { resume(): void; };
 	pauseNextUserSettingsRead(): { readonly paused: boolean; resume(): void; };
+	readonly reviewReads: string[];
+	pauseReview(): void;
+	resumeReview(): void;
+	changeRevision(): void;
 	openSlowEditor(): { resume(): Promise<void>; };
 	stopForMemory(host: string): void;
 	calls: { host: string; method: string; sessionId: string; threadId: string; }[];
 	submissions: Submission[];
 } {
+	const reviewReads: string[] = [];
+	let reviewGate: DeferredPromise<void> | undefined;
+	let revision = 1;
 	const calls: { host: string; method: string; sessionId: string; threadId: string; }[] = [];
 	const submissions: Submission[] = [];
 	let pausedRename: DeferredPromise<void> | undefined;
@@ -124,6 +131,8 @@ export function installMultiHostSessionsFixture(): {
 				const read = (sessionId: string, threadId: string): ThreadRead => ({
 					thread: { advisor: { type: 'default' }, agentId: 'agent', origin: { type: 'root' }, sessionId, threadId, title: name, status: 'active', sequence: 1, usage, turns: approval ? [{
 						kind: 'coding', execution: 'agent', approvalMode: 'manual', usage, items: [], turnId: approval.turnId, status: 'waitingForApproval', pendingInteraction: { requestId: approval.interaction.requestId, kind: 'approval' },
+					}] : params.has('reviewTurn') ? [{
+						kind: 'coding', execution: 'agent', approvalMode: 'manual', usage, items: [], turnId: 'review-turn', status: 'completed',
 					}] : discussionReplies.get(sessionId) ?? [] },
 					transcript: {
 						sessionId, threadId, durableSequence: 1, revision: 1,
@@ -146,7 +155,7 @@ export function installMultiHostSessionsFixture(): {
 				const changedPaths = params.get('changesMenu') === 'long' ? Array.from({ length: 32 }, (_, index) => `src/file${index}.ts`)
 					: params.has('changesMenu') ? ['src/main.ts', 'test/app.test.ts', 'build/task.ts', 'dist/app.js'] : [];
 				const capture = {
-					sessionId: 'same', threadId: 'same', repositoryId: 'repo', turnId: 'turn', changeSetId: 'capture',
+					sessionId: 'same', threadId: 'same', repositoryId: 'repo', turnId: params.has('reviewTurn') ? 'review-turn' : 'turn', changeSetId: 'capture',
 					revision: 1, captureState: 'sealed', messageState: 'unconfigured', commitState: 'idle', committedPaths: [],
 					statistics: { files: changedPaths.length, additions: changedPaths.length, deletions: changedPaths.length },
 					dependencies: [], externalDependencyPaths: [], conflictPaths: [], warnings: [],
@@ -167,16 +176,29 @@ export function installMultiHostSessionsFixture(): {
 					readContextUsage: async () => ({ estimatedTokens: 0, categories: [] }), readQueue: async () => [],
 					listTurnChanges: async () => params.has('changesActions') ? [capture] : [],
 					readTurnChange: async () => ({
-						summary: capture, files: changedPaths.map(path => ({ path, kind: 'modified', binary: false, additions: 1, deletions: 1 })),
+						summary: { ...capture, revision }, files: changedPaths.map(path => ({ path, kind: 'modified', binary: false, additions: 1, deletions: 1 })),
 					}),
 					readThreadChanges: async () => ({
-						sequence: 1, revision: '1', warnings: [],
+						sequence: 1, revision: String(revision), warnings: [],
 						statistics: { files: changedPaths.length, additions: changedPaths.length, deletions: changedPaths.length },
 						repositories: changedPaths.length ? [{ repositoryId: 'repo', files: changedPaths.map(path => ({ path, kind: 'modified', binary: false, additions: 1, deletions: 1 })) }] : [],
 					}),
-					readThreadChangeFile: async (_session: string, _thread: string, _revision: string, _repo: string, path: string) => ({
-						path, binary: false, truncated: false, before: 'old value ' + path, after: 'new value ' + path + ' content'.repeat(32),
-					}),
+					readThreadChangeFile: async (session: string, thread: string, version: string, _repo: string, path: string) => {
+						reviewReads.push([name, session, thread, version, path].join('/'));
+						await reviewGate?.p;
+						if (path === params.get('missingChange')) throw new Error('Missing snapshot for ' + path);
+						const lines = (value: string) => params.has('tallChange') && path === changedPaths[0] ? Array(500).fill(value).join('\n') : value;
+						return {
+							path, binary: false, truncated: false,
+							before: lines('old value ' + path),
+							after: lines('new value ' + path + ' content'.repeat(32)),
+						};
+					},
+					readTurnChangeFile: async (session: string, thread: string, id: string, path: string) => {
+						reviewReads.push([name, session, thread, id, path].join('/'));
+						await reviewGate?.p;
+						return { path, binary: false, truncated: false, before: 'before capture ' + path, after: 'captured value ' + path };
+					},
 					readHistoryState: async () => ({ sequence: 1, canUndo: false, canRedo: false }), readCheckpoints: async () => [],
 					startTurn: async (options: StartTurnOptions) => {
 						record('send', options.sessionId, options.threadId);
@@ -448,6 +470,10 @@ export function installMultiHostSessionsFixture(): {
 	});
 	return {
 		calls,
+		reviewReads,
+		pauseReview: () => { reviewGate = new DeferredPromise<void>(); },
+		resumeReview: () => { void reviewGate?.complete(); reviewGate = undefined; },
+		changeRevision: () => { revision++; },
 		submissions,
 		sortChats(direction) {
 			const model = services.get(ISessionsListModelService);

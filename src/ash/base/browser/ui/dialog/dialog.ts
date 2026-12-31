@@ -1,5 +1,6 @@
 import { closeModal, registerModalDismissal, showModal } from './modal.js';
 import './dialog.css';
+import { getOverlayPresentation } from '../contextview/overlay.js';
 import { addDisposableListener, getActiveElement, getWindow, h, isHTMLElement } from '../../dom.js';
 import { StandardKeyboardEvent } from '../../keyboardEvent.js';
 import { type CancellationToken, CancellationTokenSource } from '../../../common/cancellation.js';
@@ -106,6 +107,7 @@ export class Dialog extends Disposable {
 	private shown = false;
 	private visible = false;
 	private dragSuspension?: IDisposable;
+	private presentation?: IDisposable;
 	private closePending: CancellationTokenSource | undefined;
 	private focusToReturn: HTMLElement | undefined;
 
@@ -406,6 +408,7 @@ export class Dialog extends Disposable {
 			} else {
 				showModal(this.element);
 			}
+			this.presentation = getOverlayPresentation(this.element)?.present('dialog', this.element, this.element, () => void this.requestClose());
 			this.visible = true;
 			if (this.canCloseOnBackdropClick) {
 				this.dragSuspension = suspendWindowDrag(this.element.ownerDocument);
@@ -436,6 +439,8 @@ export class Dialog extends Disposable {
 		const resolve = this.resolve;
 		if (!resolve) return;
 		this.resolve = undefined;
+		this.presentation?.dispose();
+		this.presentation = undefined;
 		this.closePending?.cancel();
 		const result: IDialogResult = {
 			button,

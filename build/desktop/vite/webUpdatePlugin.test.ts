@@ -16,16 +16,18 @@ test('Web deployments stamp the same content identity into both entry pages and 
 	}
 	await writeFile(join(root, 'main.js'), 'import "./style.css";globalThis.ashFixture="first";');
 	await writeFile(join(root, 'style.css'), 'body{color:black}');
-	const compile = async (): Promise<string> => {
+	const compile = async (connected = false): Promise<string> => {
 		const result = await build({
 			configFile: false, root, base: './', logLevel: 'silent',
-			plugins: [webUpdatePlugin()],
+			plugins: [webUpdatePlugin(connected)],
 			build: { write: false, rolldownOptions: { input: entries.map(entry => join(root, entry)) } },
 		});
 		assert.ok(!Array.isArray(result) && 'output' in result);
 		const manifest = result.output.find(output => output.fileName === 'web-version.json');
 		assert.ok(manifest?.type === 'asset');
-		const { version } = JSON.parse(String(manifest.source));
+		const { version, appServer, mobileProtocol } = JSON.parse(String(manifest.source));
+		assert.equal(mobileProtocol, connected ? 'ash-mobile-v2' : undefined);
+		assert.equal(appServer, connected);
 		assert.match(version, /^[a-f0-9]{64}$/u);
 		for (const entry of entries) {
 			const html = result.output.find(output => output.fileName === entry);
@@ -36,6 +38,7 @@ test('Web deployments stamp the same content identity into both entry pages and 
 		}
 		return version;
 	};
+	await compile(true);
 	const initial = await compile();
 	assert.equal(await compile(), initial, 'Identical frontend artifacts must not announce an update');
 	await writeFile(join(root, 'main.js'), 'import "./style.css";globalThis.ashFixture="next";');

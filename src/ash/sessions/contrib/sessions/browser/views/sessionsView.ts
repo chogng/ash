@@ -1,6 +1,7 @@
 import { ISessionDraftsService } from '../../../../../workbench/contrib/sessions/browser/sessionDraftsService.js';
 import { openChatDraftWith } from '../../../chat/browser/chatDraftContext.js';
 import '../media/sessionsViewPane.css';
+import { IAgentWorkbenchLayoutService } from '../../../../browser/workbench.js';
 import { getWindow } from '../../../../../base/browser/dom.js';
 import { SyncDescriptor } from '../../../../../platform/instantiation/common/descriptors.js';
 import type { IViewPaneOptions } from '../../../../../workbench/browser/parts/views/viewPane.js';
@@ -90,7 +91,14 @@ export class SessionsView extends BaseSessionsView {
 				manageProjectBots: (id: string, restoreFocus: () => void) => this.projectDialogs.showCodeProjectBotsDialog(this.element, { id, restoreFocus }),
 			};
 		}
-		this.mountList(instantiation, { ...presentation, pendingSections: drafts.sections });
+		const layout = instantiation.get(IAgentWorkbenchLayoutService);
+		this.mountList(instantiation, {
+			...presentation, pendingSections: drafts.sections,
+			rowHeight: layout.isPhoneLayout ? 44 : undefined,
+			onDidOpenConversation: layout.isPhoneLayout ? () => {
+				if (this.isBodyVisible()) layout.hidePart('sidebar');
+			} : undefined,
+		});
 	}
 
 	protected override onHideList(): void {

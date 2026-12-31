@@ -514,6 +514,7 @@
     "workspace.serverPermissionDenied": "服务器未授权此次工作区更改。",
     "workspace.serverTransitionBusy": "另一个工作区更改仍在等待完成。",
     "workspace.serverSessionClosed": "工作区会话已关闭，请重新打开已认证的服务器链接。",
+    "workspace.mobileUnavailable": "请先在桌面端打开工作区，再进行配对。",
     "workspace.serverRequestFailed": "服务器无法完成工作区请求。",
     "workspace.invalidTransaction": "无法恢复已保存的工作区切换。",
     "workspace.reloadFailed": "无法更新工作区文件夹。已保留上次接受的文件夹。{0}",

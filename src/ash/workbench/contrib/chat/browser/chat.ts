@@ -181,6 +181,8 @@ export interface IChatWidgetViewOptions {
 	readonly openParagraphSources?: import('./widget/chatContentParts/chatMarkdownDecorationsRenderer.js').ChatParagraphSourcesOpener;
 	readonly changes?: {
 		refreshConversation(): Promise<void>;
+		/** Allows a host with a dedicated review pane to open the same checkpoint. */
+		readonly openConversation?: ChatInputDelegate['openChanges'];
 		/** Only hosts that own a window workspace may supply its change summary. */
 		readonly readWorkspace?: ChatInputDelegate['readWorkspaceChanges'];
 	};

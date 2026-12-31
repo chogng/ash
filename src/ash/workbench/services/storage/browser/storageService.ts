@@ -45,6 +45,8 @@ export interface BrowserStorageServiceOptions {
 	readonly workspaceId: string;
 	readonly profileId?: string;
 	readonly backend?: Storage;
+	/** Start a new pairing on a shared origin without restoring the previous device's scopes. */
+	readonly reset?: boolean;
 	readonly flushInterval?: number;
 	readonly onError?: (error: unknown) => void;
 }
@@ -151,6 +153,7 @@ export class BrowserStorageService extends AbstractStorageService {
 		this.backend = options.backend ?? readLocalStorage(this.ownerWindow, this.onError);
 		if (this.backend) { migrateBrowserStorage(this.backend); }
 		for (const scope of storageScopes) {
+			if (options.reset) this.backend?.removeItem(this.storageKey(scope));
 			this.entries.set(scope, this.load(scope));
 		}
 

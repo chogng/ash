@@ -89,6 +89,30 @@ test('a daemon launcher starts a connection carrier with its selected environmen
 	assert.deepStrictEqual(launched, { executable: '/package/ash-app-server-daemon', args: ['connect-selected'], options: { environment: { ASH_HOME: '/profile', ASH_APP_SERVER_PATH: '/backend/new' } } });
 });
 
+test('a Web attachment validates the selected backend and never changes the desktop workspace', async () => {
+	const environment = { ASH_HOME: '/profile', ASH_APP_SERVER_PATH: '/backend/selected', ASH_APP_SERVER_SHA256: digest('selected'), ASH_WORKSPACE_ROOT: '/desktop' };
+	const launched: unknown[] = [];
+	let binary = 'other';
+	using launcher = new AppServerDaemonLauncher({
+		executable: '/package/ash-app-server-daemon', args: ['connect-selected'], environment,
+		fileExists: () => true, fileSha256: async () => digest(binary),
+		spawnProcess: (executable, args, options) => { launched.push({ executable, args, options }); return {} as ReturnType<AppServerDaemonLauncher['launch']>; },
+	});
+	const attach = (signal = new AbortController().signal) => launcher.attachWeb('/mobile', '/assets', signal);
+	await assert.rejects(attach(), /integrity validation/);
+	binary = 'selected';
+	await assert.rejects(attach(AbortSignal.abort()), { name: 'AbortError' });
+	const stale = attach();
+	launcher.replaceEnvironment({ ...environment });
+	await assert.rejects(stale, /environment changed/);
+	await attach();
+	assert.deepStrictEqual(launched, [{
+		executable: '/backend/selected', args: ['--web', '--attach', '--assets', '/assets'],
+		options: { environment: { ...environment, ASH_WORKSPACE_ROOT: '/mobile' } },
+	}]);
+	assert.equal(launcher.environment.ASH_WORKSPACE_ROOT, '/desktop');
+});
+
 function digest(contents: string): string {
 	return createHash('sha256').update(contents).digest('hex');
 }

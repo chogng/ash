@@ -1,5 +1,5 @@
 import { ChangesActionModel, ChangesHasActionsContext, IChangesPullRequestService } from './changesActionBar.js';
-import { constObservable } from '../../../../base/common/observable.js';
+import { constObservable, observableFromEvent } from '../../../../base/common/observable.js';
 import { IMenuService } from '../../../../platform/actions/common/actions.js';
 import { ChangesEmptyState } from './changesEmptyState.js';
 import { ChangesHasRepositoriesContext, ChangesViewModel, changesScopeLabel } from './changesViewService.js';
@@ -26,11 +26,11 @@ import { IChatService, createThreadChangeFileResource } from '../../../services/
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
 import type { IEditorPaneWithViewState } from '../../../browser/parts/editor/editorWithViewState.js';
 import { getSessionById, ISessionsManagementService } from '../../sessions/common/sessionsManagement.js';
-import { createTurnChangesSelectionInput, createTurnMultiDiffEditorInput } from '../../sessions/browser/turnMultiDiffSource.js';
+import { createDeferredTurnChangesInput, createTurnChangesSelectionInput, createTurnMultiDiffEditorInput, readCapturedTurnFile } from '../../sessions/browser/turnMultiDiffSource.js';
 import { readThreadChangesComparison } from '../../chat/browser/chatEditing/chatEditingActions.js';
 import type { MultiDiffEditorInput, MultiDiffEditorInputItem } from '../../multiDiffEditor/browser/multiDiffEditorInput.js';
 import { CodeEditorConfiguration } from '../../codeEditor/common/editorConfiguration.js';
-import { MultiDiffEditor } from '../../multiDiffEditor/browser/multiDiffEditor.js';
+import { MultiDiffEditor, MultiDiffEditorAllCollapsed } from '../../multiDiffEditor/browser/multiDiffEditor.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
@@ -59,6 +59,7 @@ export const ChangesScopeContext = new RawContextKey<ChangesScope>('sessions.cha
 export const ChangesHasWorkspaceContext = new RawContextKey<boolean>('sessions.changes.hasWorkspace', false);
 
 interface SessionChangesEditorOptions {
+	readonly readOnlyReview?: boolean;
 	readonly showFileList?: boolean;
 	/** Optional host policy for a temporary, pane-local file list. */
 	readonly fileListLayout?: {
@@ -82,6 +83,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 	private input: IResourceEditorInput | undefined;
 	private comparisonInput: MultiDiffEditorInput | undefined;
 	private viewState: unknown;
+	private readonly deferredTurns = new WeakMap<MultiDiffEditorInputItem, ISessionFileChange>();
 	private dimension: IDimension = Dimension.Zero;
 	private visible = false;
 	private revision = 0;
@@ -103,6 +105,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 	readonly headerActions = this._register(new ChangesActionModel());
 	private draftTarget: ReturnType<typeof getDraftChangesTarget>;
 	readonly changesView: ChangesViewModel;
+	readonly allCollapsed;
 	private gitRoot?: URI;
 
 	constructor(
@@ -122,6 +125,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		super(SessionChangesEditor.ID, themeService, fileListStorage);
 		this.scopeContext = ChangesScopeContext.bindTo(contextKeys);
 		this.changesView = new ChangesViewModel(views);
+		this.allCollapsed = observableFromEvent(this, contextKeys.onDidChangeContext, () => contextKeys.getValue(MultiDiffEditorAllCollapsed.key) === true);
 		this.multipleRepositories = contextKeys.createKey<boolean>(ChangesHasRepositoriesContext, false);
 		this._register(this.changesView.state.onDidChange(() => {
 			if (!this.visible) return;
@@ -209,7 +213,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 	public override async setInput(input: IResourceEditorInput, signal: AbortSignal): Promise<void> {
 		throwIfCancelled(signal);
 		if (this.isDisposed) { throw canceled(); }
-		if (this.input && !extUri.isEqual(this.input.resource, input.resource)) {
+		if (this.input && (!extUri.isEqual(this.input.resource, input.resource) || this.options.readOnlyReview && this.input !== input)) {
 			this.clearInput();
 		}
 		if (this.input !== input) {
@@ -273,8 +277,10 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		signal.throwIfAborted();
 		const query = new URLSearchParams(item.modified.resource.query);
 		const path = item.fileList!.path;
-		const contents = await raceCancellationError(this.chat.readThreadChangeFile(query.get('session')!, query.get('thread')!,
-			query.get('revision')!, query.get('repository')!, path), signal);
+		const capture = this.deferredTurns.get(item);
+		const contents = capture ? await readCapturedTurnFile(this.chat, capture, signal)
+			: await raceCancellationError(this.chat.readThreadChangeFile(query.get('session')!, query.get('thread')!,
+				query.get('revision')!, query.get('repository')!, path), signal);
 		signal.throwIfAborted();
 		if (contents.path !== path || contents.binary || contents.truncated) throw new Error(localize('sessions.changes.truncated', 'This change is too large to compare in full.'));
 		return {
@@ -285,7 +291,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 	}
 
 	private isDeferred(item: MultiDiffEditorInputItem): boolean {
-		return !item.binary && !!item.fileList && item.modified.resource.scheme === 'ash-thread-change' && item.modified.initialText === undefined;
+		return !item.binary && !!item.fileList && (item.modified.resource.scheme === 'ash-thread-change' || this.deferredTurns.has(item)) && item.modified.initialText === undefined;
 	}
 
 	/** Only the explicit Accessible View needs every file, including those outside the viewport. */
@@ -327,7 +333,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 			this.revision++;
 			this.scopeRequest.clear();
 			this.pending.clear();
-			if (this.comparisonInput) {
+			if (this.comparisonInput && !this.options.readOnlyReview) {
 				this.hideComparison();
 				this.releaseHiddenComparison.schedule();
 			} else if (!this.releaseHiddenComparison.isScheduled()) {
@@ -596,7 +602,7 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 		const input = this.input;
 		const item = this.findComparisonItem(resource);
 		const signal = this.pending.value?.signal;
-		if (this.changesView.isGit || !this.visible || !input || this.draftTarget || !comparison || !item || !signal) { return undefined; }
+		if (this.options.readOnlyReview || this.changesView.isGit || !this.visible || !input || this.draftTarget || !comparison || !item || !signal) { return undefined; }
 		// A cumulative comparison may start in an earlier Turn; its modified side identifies the capture being reviewed.
 		const currentResource = item.modified.resource;
 		if (currentResource.scheme === 'ash-thread-change') {
@@ -710,8 +716,8 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 			this.clearComparison();
 			this.domNode.setAttribute('aria-busy', 'false');
 			this.emptyState.hide();
-			this.messageDomNode.textContent = '';
-			this.messageDomNode.hidden = true;
+			this.messageDomNode.textContent = this.options.readOnlyReview ? localize('chat.changes.loadFailed', 'Changes are unavailable. Open Changes to retry.') : '';
+			this.messageDomNode.hidden = !this.options.readOnlyReview;
 			this.layout(this.dimension);
 			return;
 		}
@@ -807,13 +813,17 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 					: scopeLabel ?? changesScopeLabel('turn');
 				const resource = selected.kind === 'transient' ? input.resource
 					: input.resource.with({ scheme: 'ash-multi-diff', fragment: selected.turnId });
-				comparison = await createTurnChangesSelectionInput(this.chat, resource, label, changes, controller.signal,
-					repositories.length > 1 && !selection.repositoryId ? failRepository : undefined);
+				comparison = this.options.readOnlyReview
+					? createDeferredTurnChangesInput(resource, label, changes.map(entry => entry.change), this.deferredTurns)
+					: await createTurnChangesSelectionInput(this.chat, resource, label, changes, controller.signal,
+						repositories.length > 1 && !selection.repositoryId ? failRepository : undefined);
 			} else if (!selected?.id) {
-				const result = await readThreadChangesComparison(this.chat, session.sessionId, threadId, undefined, controller.signal,
-					selection.repositoryId ? { repositoryId: selection.repositoryId } : undefined, this.configuration.getValue(CodeEditorConfiguration.diffReviewPreview), failRepository);
+				const result = await readThreadChangesComparison(this.chat, session.sessionId, threadId, selected?.revision, controller.signal,
+					selection.repositoryId ? { repositoryId: selection.repositoryId, path: selected?.path } : undefined,
+					this.options.readOnlyReview || this.configuration.getValue(CodeEditorConfiguration.diffReviewPreview), failRepository);
 				repositories = changeRepositories(result.summary.repositories.map(repo => repo.repositoryId));
-				comparison = { ...result.input, items: result.input.items.map(item => ({ ...item, contextKeys: { ...item.contextKeys, 'sessions.changesCanReview': true } })) };
+				if (selected?.path) scopeLabel = selected.path;
+				comparison = this.options.readOnlyReview ? result.input : { ...result.input, items: result.input.items.map(item => ({ ...item, contextKeys: { ...item.contextKeys, 'sessions.changesCanReview': true } })) };
 			} else {
 				const changes = await raceCancellationError(this.chat.listTurnChanges(session.sessionId, threadId), controller.signal);
 				if (this.isDisposed || revision !== this.revision || controller.signal.aborted) { return; }
@@ -826,7 +836,14 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 				}
 				if (selected?.id) { operationSource = await raceCancellationError(this.changesService.resolveChangeset(new SessionChangesEditorInput(input.resource).sessionResource, selected.id), controller.signal); }
 				if (this.isDisposed || revision !== this.revision || controller.signal.aborted) { return; }
-				comparison = await createTurnMultiDiffEditorInput(this.chat, { session, threadId }, 'throughCurrentTurn', selected?.id ? [selected.id] : undefined, controller.signal);
+				if (this.options.readOnlyReview && operationSource) {
+					const target = input instanceof SessionChangesEditorInput ? input.revealFile : undefined;
+					const files = operationSource.changes.get().filter(change => !target || extUri.isEqual(change.modifiedUri, target));
+					if (!operationSource.isEnabled.get() || target && !files.length) throw new Error(localize('sessions.changes.captureChanged', 'This Turn capture changed while loading. Reopen its changes to review the latest revision.'));
+					comparison = createDeferredTurnChangesInput(operationSource.resource ?? input.resource, scopeLabel ?? operationSource.label, files, this.deferredTurns);
+				} else {
+					comparison = await createTurnMultiDiffEditorInput(this.chat, { session, threadId }, 'throughCurrentTurn', selected?.id ? [selected.id] : undefined, controller.signal);
+				}
 			}
 			if (this.isDisposed || revision !== this.revision || controller.signal.aborted) {
 				return;
@@ -853,13 +870,14 @@ export class SessionChangesEditor extends EditorPane implements IEditorPaneWithV
 				});
 				this.comparison = this._register(this.instantiation.createInstance(MultiDiffEditor, {
 					activeEditorId: this.id,
+					...(this.options.readOnlyReview && { viewMode: 'inline' as const, previewOnly: true, fileHeaderHeight: 44 }),
 					showFileListStatistics: this.options.showFileList,
 					createFileListActions: this.options.showFileList
 						? (row: HTMLElement, item: MultiDiffEditorInputItem) => createChangesFileListActions(this.instantiation, row, item, reviewTarget(item))
 						: undefined,
 					compactFileHeader: true,
 					resolveItem: (item: MultiDiffEditorInputItem, signal: AbortSignal) => this.resolveItem(item, signal),
-					createFileActions: (container: HTMLElement, item: MultiDiffEditorInputItem) => {
+					createFileActions: this.options.readOnlyReview ? undefined : (container: HTMLElement, item: MultiDiffEditorInputItem) => {
 						const resource = this.input!.resource;
 						const thread = new URLSearchParams(resource.query).get('thread');
 						const owner = thread && getSessionById(this.sessions, resource.path.slice(1));

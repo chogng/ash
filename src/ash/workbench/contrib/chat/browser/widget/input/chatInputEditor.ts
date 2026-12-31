@@ -3,6 +3,9 @@ import { onDidChangeLanguage } from '../../../../../../nls.js';
 import { Selection } from '../../../../../../editor/common/core/selection.js';
 import type { ChatInputEditorSelection, ChatInputRowLayout } from './chatInputEditorRegistry.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
+import { ILayoutService } from '../../../../../../platform/layout/browser/layoutService.js';
+import { IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
+import { IsPhoneLayoutContext } from '../../../../../common/contextkeys.js';
 import { getChatInputEditorFont } from '../chatOptions.js';
 import './chatInputEditor.css';
 import './editor/chatInputEditorContrib.js';
@@ -57,6 +60,7 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 	private height = CHAT_INPUT_MIN_HEIGHT;
 	private readonly minimumHeight: number;
 	private readonly maximumHeight: number;
+	private readonly phoneLayout: ILayoutService | undefined;
 	private readonly expandedMinLines: number;
 	private rowLayout: ChatInputRowLayout = 'inline';
 	private defaultPlaceholder: string;
@@ -71,6 +75,8 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 	) {
 		super();
 		this.model = this._register(models.createModel('', { languageId: CHAT_INPUT_LANGUAGE_ID, onDidChange: Event.None }, options.inputUri ?? createChatInputUri(), false));
+		this.phoneLayout = instantiationService.getOptional(IContextKeyService)?.getValue(IsPhoneLayoutContext.key)
+			? instantiationService.get(ILayoutService) : undefined;
 		this.minimumHeight = options.height?.minimum ?? CHAT_INPUT_MIN_HEIGHT;
 		this.maximumHeight = options.height?.maximum ?? CHAT_INPUT_DEFAULT_MAX_HEIGHT;
 		this.expandedMinLines = options.expandedMinLines ?? 0;
@@ -166,6 +172,7 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 		}));
 		this._register(toDisposable(() => this.element.remove()));
 		this._register(observeResize(this.element, () => layout.schedule()));
+		if (this.phoneLayout) this._register(this.phoneLayout.onDidLayoutMainContainer(() => layout.schedule()));
 		layout.schedule();
 	}
 
@@ -269,12 +276,17 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 	}
 
 	layout(): void {
+		// Keep room for the attachment strip and actions as the keyboard resizes the window.
+		const maximumHeight = this.phoneLayout
+			? Math.min(this.maximumHeight, Math.max(this.minimumHeight, this.editor.getOption(EditorOption.lineHeight) * 2,
+				Math.floor((this.phoneLayout.mainContainerDimension.height - this.phoneLayout.mainContainerOffset.top) / 4)))
+			: this.maximumHeight;
 		const expandedHeight = this.rowLayout === 'tall' ? this.expandedMinLines * this.editor.getOption(EditorOption.lineHeight) : 0;
 		const textWidth = this.element.clientWidth;
 		if (textWidth <= 0) {
 			// Replacement drafts are configured before their pane is attached. Reserve
 			// the expanded rows immediately, without measuring wrapped content yet.
-			const reserved = Math.min(this.maximumHeight, expandedHeight);
+			const reserved = Math.min(maximumHeight, expandedHeight);
 			if (this.height < reserved) {
 				this.height = reserved;
 				this.element.style.height = `${reserved}px`;
@@ -289,9 +301,9 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 		if (hadScrollbar) this.editor.updateOptions({ scrollbar: { verticalScrollbarSize: 0 } });
 		this.editor.layout({ width, height: this.height });
 		const contentHeight = this.editor.getBottomForLineNumber(this.model.getLineCount()) + CHAT_INPUT_EDITOR_PADDING.bottom;
-		const needsScrollbar = this.scrollbarInset === 0 && contentHeight > this.maximumHeight;
+		const needsScrollbar = this.scrollbarInset === 0 && contentHeight > maximumHeight;
 		if (needsScrollbar) this.editor.updateOptions({ scrollbar: { verticalScrollbarSize: this.verticalScrollbarSize } });
-		const height = Math.min(this.maximumHeight, Math.max(this.minimumHeight, expandedHeight, contentHeight));
+		const height = Math.min(maximumHeight, Math.max(this.minimumHeight, expandedHeight, contentHeight));
 		if (height !== this.height) {
 			this.height = height;
 			this.element.style.height = `${height}px`;
@@ -302,7 +314,7 @@ export class ChatInputEditor extends Disposable implements IChatInputEditor {
 	}
 
 	private getFontOptions(): Pick<CodeEditorWidgetOptions, 'fontFamily' | 'fontSize' | 'lineHeight'> {
-		const font = getChatInputEditorFont(this.configurationService);
+		const font = getChatInputEditorFont(this.configurationService, this.phoneLayout ? 16 : undefined);
 		const hasAttachmentControls = this.inlineAttachments?.getPillReferences().some(attachment => attachment.kind !== 'file' && attachment.kind !== 'codeSelection') ?? false;
 		return {
 			...font,

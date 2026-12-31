@@ -263,7 +263,7 @@ fn connect_ready(options: &ConnectionOptions) -> Result<(), LifecycleError> {
 pub(crate) fn launch_web(
     options: ConnectionOptions,
     mut web: ash_app_server_protocol::WebLaunchOptions,
-    backend_executable: &Path,
+    backend_executable: Option<&Path>,
 ) -> Result<(), String> {
     use std::io::Write;
     use std::sync::mpsc;
@@ -273,7 +273,12 @@ pub(crate) fn launch_web(
         BackendClosed,
     }
 
-    run_lifecycle(LifecycleCommand::Start, options.clone(), backend_executable)?;
+    // A desktop invite borrows the running generation. It must never select,
+    // replace or start a backend for the profile.
+    if let Some(executable) = backend_executable {
+        run_lifecycle(LifecycleCommand::Start, options.clone(), executable)?;
+    }
+    let attach_only = backend_executable.is_none();
     let endpoint = EndpointPaths::prepare(options.profile_root())?;
     let workspace = dunce::canonicalize(
         options
@@ -308,14 +313,22 @@ pub(crate) fn launch_web(
         // Attach to one managed generation while lifecycle commands hold off replacement.
         // Release before waiting on the lease so stop/restart can close its connection.
         let operation = endpoint.acquire_operation_lock()?;
-        let Some(control) = request_control(&endpoint, ControlCommand::Status)? else {
+        let control = request_control(&endpoint, ControlCommand::Status)?;
+        if attach_only
+            && !control
+                .as_ref()
+                .is_some_and(|c| c.state == ControlState::Running)
+        {
+            break Err("No running desktop App Server for this profile".into());
+        }
+        let Some(control) = control.filter(|c| c.state != ControlState::Stopping) else {
             continue;
         };
-        if control.state == ControlState::Stopping {
-            continue;
-        }
         validate_managed_response(&endpoint, &control)?;
         let Some(stream) = connect_existing(&endpoint.socket)? else {
+            if attach_only {
+                break Err("The desktop App Server disconnected".into());
+            }
             continue;
         };
         let mut stream =
@@ -334,6 +347,9 @@ pub(crate) fn launch_web(
         }
         let info: ash_app_server_protocol::WebListenInfo =
             serde_json::from_str(&line).map_err(|error| error.to_string())?;
+        if info.pid != control.pid {
+            break Err("Web listener belongs to a different App Server".into());
+        }
         let port = info
             .endpoint
             .strip_prefix("http://127.0.0.1:")
@@ -381,7 +397,7 @@ pub(crate) fn launch_web(
         closed
             .join()
             .map_err(|_| "Web lease reader panicked".to_string())?;
-        if stopping {
+        if stopping || attach_only {
             break release;
         }
         retry_delay = Duration::ZERO;

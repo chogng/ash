@@ -225,6 +225,8 @@ fn stop_history_host() -> Result<PathBuf, String> {
 }
 
 fn launch_web(arguments: &[String]) -> Result<(), String> {
+    let attach = arguments.first().is_some_and(|flag| flag == "--attach");
+    let arguments = if attach { &arguments[1..] } else { arguments };
     let mut lease_id = [0_u8; 32];
     getrandom::getrandom(&mut lease_id).map_err(|error| error.to_string())?;
     let mut web = ash_app_server_protocol::WebLaunchOptions {
@@ -262,6 +264,9 @@ fn launch_web(arguments: &[String]) -> Result<(), String> {
         ash_app_server_daemon::GrantSource::HostConfiguration,
         options.product_services,
     );
+    if attach {
+        return ash_app_server_daemon::attach_web(connection, web);
+    }
     ash_app_server_daemon::launch_web(
         connection,
         web,
@@ -294,7 +299,7 @@ fn parse_arguments(arguments: &[String]) -> Result<(Command, Option<PathBuf>), S
 }
 
 fn usage() -> &'static str {
-    "usage: ash-app-server (--listen stdio:// | --listen ws://127.0.0.1:0 --ws-auth capability-token --ws-token-sha256 HEX --emit-listen-info stdout-json) [--product-services PATH]; ash-app-server --web [--port PORT] [--assets PATH] [--origin ORIGIN] [--product-services PATH] (requires ASH_WORKSPACE_ROOT)"
+    "usage: ash-app-server (--listen stdio:// | --listen ws://127.0.0.1:0 --ws-auth capability-token --ws-token-sha256 HEX --emit-listen-info stdout-json) [--product-services PATH]; ash-app-server --web [--attach] [--port PORT] [--assets PATH] [--origin ORIGIN] [--product-services PATH] (requires ASH_WORKSPACE_ROOT)"
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

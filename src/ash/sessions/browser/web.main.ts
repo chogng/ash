@@ -8,11 +8,13 @@ import '../../workbench/contrib/url/browser/url.contribution.js';
 import '../../platform/meteredConnection/browser/meteredConnectionService.js';
 import { IndexedDBFileSystemProvider } from '../../platform/files/browser/indexedDBFileSystemProvider.js';
 import { Schemas } from '../../base/common/network.js';
+import { hostedMobileEntry, hostedMobileKey, mobileDestination } from '../../platform/remoteTunnel/common/mobileAccess.js';
 import { AppServerProtocolClient } from '../../platform/agentHost/browser/appServerProtocolClient.js';
 import { AppServerTextDocumentHost } from '../../workbench/services/textfile/browser/appServerTextDocumentHost.js';
 import { IChatEditingService } from '../../workbench/contrib/chat/common/editing/chatEditingService.js';
 import { sessionsChatContributionIds } from '../sessions.common.main.js';
 import { HTMLFileSystemProvider } from '../../platform/files/browser/htmlFileSystemProvider.js';
+import { InMemoryFileSystemProvider } from '../../platform/files/common/inMemoryFilesystemProvider.js';
 import { IFileService } from '../../platform/files/common/files.js';
 import { IDE_EXTENSIONS_FRAGMENT } from '../../platform/extensionManagement/common/extensionManagementService.js';
 import { IDialogService } from '../../platform/dialogs/common/dialogs.js';
@@ -31,6 +33,8 @@ import { workspaceFromIdentifier } from '../../platform/workspace/common/workspa
 import type { SessionsProfile } from '../../workbench/services/sessions/common/sessionsProfile.js';
 import type { IWorkbenchOptions, Workbench } from './workbench.js';
 import { createSessionsWorkbench } from './workbenchFactory.js';
+import { MobileWorkbench } from './mobileWorkbench.js';
+import { isPhoneViewport } from './layoutPolicy.js';
 import { registerTitleService } from './titleService.js';
 import { BrowserStorageService } from '../../workbench/services/storage/browser/storageService.js';
 import { LogService } from '../../platform/log/common/logServiceImpl.js';
@@ -54,7 +58,11 @@ registerSingleton(ILanguagePackStore, BrowserLanguagePackStore, InstantiationTyp
 
 /** Owns the browser services and Workbench created for one Sessions embedder. */
 export class SessionsBrowserMain extends Disposable {
-	constructor(private readonly container: HTMLElement, private readonly profile: SessionsProfile) {
+	constructor(
+		private readonly container: HTMLElement,
+		private readonly profile: SessionsProfile,
+		private readonly phoneLayout?: boolean,
+	) {
 		super();
 	}
 
@@ -62,15 +70,20 @@ export class SessionsBrowserMain extends Disposable {
 		this.assertNotDisposed();
 		const { container, profile } = this;
 		try {
+			const ownerWindow = container.ownerDocument.defaultView;
+			if (!ownerWindow) throw new Error('Sessions renderer requires an owner window');
+			const phone = this.phoneLayout ?? isPhoneViewport(container.getBoundingClientRect().width || ownerWindow.innerWidth, ownerWindow.navigator);
+			// The host removes credentials from the fragment during authentication.
+			const destination = mobileDestination(ownerWindow.location);
+			const hosted = ownerWindow.location.pathname === hostedMobileEntry;
+			const newPairing = hosted && new URLSearchParams(ownerWindow.location.hash.slice(1)).has(hostedMobileKey);
 			let documentClient: AppServerProtocolClient | undefined;
-			const connectedHost = await connectBrowserWorkbenchHost('agentWindow', [client => { documentClient = client; return {}; }], true, true);
+			const connectedHost = await connectBrowserWorkbenchHost('agentWindow', [client => { documentClient = client; return {}; }], { textDocuments: true, appTools: true, phone });
 			if (this.isDisposed) { connectedHost?.dispose(); this.assertNotDisposed(); }
 			if (connectedHost) { this._register(connectedHost); }
 			installBaseUiStyles();
 			this.assertNotDisposed();
 			const host = globalThis.ashWebWorkbenchHost;
-			const ownerWindow = container.ownerDocument.defaultView;
-			if (!ownerWindow) throw new Error('Sessions renderer requires an owner window');
 			const browserFiles = host?.webWorkspaceClient ? undefined : this._register(new HTMLFileSystemProvider(ownerWindow.indexedDB, ownerWindow));
 			const workbench = await createSessionsWorkbench({
 				beforeRestore,
@@ -114,7 +127,7 @@ export class SessionsBrowserMain extends Disposable {
 					'workbench.contrib.defaultFormatter',
 					'workbench.contrib.sessions.editorTitleMenuBridge',
 					AGENT_WINDOW_CONTRIBUTION_ID,
-					'sessions.contrib.sidePaneLayout',
+					...(phone ? [] : ['sessions.contrib.sidePaneLayout']),
 					'sessions.contrib.filesView',
 					'workbench.contrib.call',
 					'workbench.contrib.memories',
@@ -125,10 +138,9 @@ export class SessionsBrowserMain extends Disposable {
 					'sessions.projectsView',
 					'sessions.customizeView',
 					'sessions.libraryView',
-					'sessions.contrib.titleBarWidget',
-					'sessions.titlebar.breadcrumbs',
+					...(phone ? [] : ['sessions.contrib.titleBarWidget', 'sessions.titlebar.breadcrumbs']),
 					'sessions.contrib.share',
-					'sessions.contrib.titleBarShare',
+					...(phone ? [] : ['sessions.contrib.titleBarShare']),
 					'sessions.contrib.discussions',
 					'sessions.contrib.codeReview.replies',
 					'workbench.contrib.sessionsMouseNavigation',
@@ -167,13 +179,19 @@ export class SessionsBrowserMain extends Disposable {
 					'workbench.contrib.speechAccessibilitySignal',
 					'workbench.contrib.saveAccessibilitySignals',
 				],
-				createStorageService: async storageOptions => new BrowserStorageService(storageOptions),
+				createStorageService: async storageOptions => new BrowserStorageService({
+					...storageOptions,
+					...((phone || hosted) && { workspaceId: 'sessions.mobile' }),
+					// Hosted desktops share an origin. A reload preserves the tab, a new
+					// invitation resets all three scopes after successful authentication.
+					...(hosted && { backend: ownerWindow.sessionStorage, reset: newPairing }),
+				}),
 				createLogService: () => new LogService({ sinks: [new ConsoleLogSink()] }),
 				profile,
 				api: host?.api ?? createDisconnectedRendererApi(),
 				workspaceSelection: () => host?.workspace ? selectionFromWorkspace(workspaceFromIdentifier(host.workspace)) : { type: 'current' },
 				workspace: () => host?.workspace ? workspaceFromIdentifier(host.workspace) : { id: 'sessions', folders: [] },
-				createUserDataFileSystemProvider: () => IndexedDBFileSystemProvider.create(ownerWindow.indexedDB, Schemas.vscodeUserData).then(async provider => {
+				createUserDataFileSystemProvider: hosted ? async () => new InMemoryFileSystemProvider() : () => IndexedDBFileSystemProvider.create(ownerWindow.indexedDB, Schemas.vscodeUserData).then(async provider => {
 					try {
 						await migrateLegacyBrowserSettings(ownerWindow.indexedDB, provider, SettingsURI.from({ scheme: Schemas.vscodeUserData, path: '/user/settings.json' }));
 						return provider;
@@ -204,13 +222,19 @@ export class SessionsBrowserMain extends Disposable {
 				},
 				createContextMenuService: services => services.createInstance(BrowserContextMenuService),
 				createHostColorSchemeService: () => new BrowserHostColorSchemeService(ownerWindow),
-				registerTitleService,
+				registerTitleService: phone ? MobileWorkbench.registerTitleService : registerTitleService,
 				container,
-			});
+			}, phone ? MobileWorkbench.create : undefined);
 			if (this.isDisposed) { workbench.dispose(); this.assertNotDisposed(); }
 			this._register(workbench);
 			await workbench.whenRestored;
 			this.assertNotDisposed();
+			if (connectedHost && destination) {
+				// An archived or deleted destination must leave the shared catalog accessible.
+				try { await workbench.acceptHandoff(destination); }
+				catch { if (!this.isDisposed) await workbench.acceptHandoff({ mode: destination.mode }); }
+				this.assertNotDisposed();
+			}
 			return workbench;
 		} catch (error) {
 			this.dispose();

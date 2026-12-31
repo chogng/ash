@@ -134,7 +134,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 		this.viewModel = this._register(new MultiDiffEditorViewModel(this.items));
 		this.onDidChangeCollapseState = this.viewModel.onDidChangeCollapseState;
 		this.workbenchUIElementFactory = options.workbenchUIElementFactory;
-		this.headerHeight = this.workbenchUIElementFactory?.compactFileHeader ? 36 : 34;
+		this.headerHeight = this.workbenchUIElementFactory?.fileHeaderHeight ?? (this.workbenchUIElementFactory?.compactFileHeader ? 36 : 34);
 		const rawLineHeight = options.lineHeight ?? DEFAULT_LINE_HEIGHT;
 		this.overscanRowCount = options.overscanRowCount ?? DEFAULT_OVERSCAN_ROW_COUNT;
 		this.loopChanges = options.loopChanges ?? true;
@@ -182,7 +182,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 				section.domNode.classList.toggle('active', this.viewModel.activeItemId === item.id);
 				const state = this.viewModel.getItemViewState(item.id);
 				if (cached) section.updateStatus();
-				if (state || cached) section.restoreViewState(state?.original ?? null, state?.modified ?? null, state?.preview);
+				if (state || cached) section.restoreViewState(state?.original ?? null, state?.modified ?? null, state?.preview, state?.previewScrollLeft);
 				return section;
 			},
 			(index, section) => {
@@ -309,7 +309,6 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 
 	public setPreview(enabled: boolean): void {
 		if (this.previewEnabled === enabled) return;
-		if (enabled && !this.onOpenEditor) throw new Error('Review preview requires a full-editor entry point');
 		for (const section of this.sections.values()) this.viewModel.saveItemViewState(section.item.id, section.saveViewState());
 		this.scrollView.resetItems();
 		this.previewEnabled = enabled;
@@ -413,7 +412,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 			section.setCollapsed(this.viewModel.isCollapsed(section.item.id));
 			section.domNode.classList.toggle('active', section.item.id === this.viewModel.activeItemId);
 			const itemState = this.viewModel.getItemViewState(section.item.id);
-			section.restoreViewState(itemState?.original ?? null, itemState?.modified ?? null, itemState?.preview);
+			section.restoreViewState(itemState?.original ?? null, itemState?.modified ?? null, itemState?.preview, itemState?.previewScrollLeft);
 		}
 		// Keep the file anchor until its resolved geometry can actually contain it.
 		// Short loading estimates can otherwise clamp the saved position into a preceding file.
@@ -731,7 +730,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 			rows ??= { height: 0, getOffset: () => 0 };
 			// A short placeholder would pull many unresolved files into the viewport
 			// and load them before the first comparison establishes its real height.
-			const estimatedHeight = model?.diff ? rows.height : item.binary || item.unavailableMessage ? this.lineHeight * 5
+			const estimatedHeight = model?.diff ? rows.height : item.binary || item.unavailableMessage || item.state === 'error' ? this.lineHeight * 5
 				: Math.max(this.lineHeight * 5, this.viewportHeight - this.headerHeight);
 			const bodyHeight = collapsed ? 0 : Math.max(this.lineHeight, this.measuredHeights.get(item.id) ?? estimatedHeight);
 			const height = this.headerHeight + bodyHeight;
@@ -798,7 +797,7 @@ export class MultiDiffEditorWidgetImpl extends Disposable {
 					section.renderPreview(comparison, layout.rows as DiffPreviewLayout, Math.max(0, viewportTop - layout.top), this.lineHeight, overscan, {
 						family: this.fontInfoSettings.fontFamily, size: this.fontInfoSettings.fontSize, ligatures: this.editorOptions.fontLigatures ?? false,
 					}, this.themeService.getColorTheme(), this.editorOptions.showInlineChanges ?? true,
-						(side, range) => this.onOpenEditor?.(item, side, range), (row, side) => {
+						this.onOpenEditor ? (side, range) => this.onOpenEditor!(item, side, range) : undefined, (row, side) => {
 							const current = this.layouts[index]!;
 							this.scrollView.setLogicalScrollTop(current.top + current.rows.getOffset(row, side));
 							this.project();

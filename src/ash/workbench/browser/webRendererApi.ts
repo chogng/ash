@@ -63,6 +63,8 @@ export type RendererCapabilityContribution = (connection: AppServerProtocolClien
 export interface ConnectedWebRendererApi {
 	readonly api: IWorkbenchHost;
 	readonly metadata: AppServerConnectionMetadata;
+	suspend(): void;
+	resume(): void;
 	dispose(): void;
 }
 
@@ -93,6 +95,13 @@ export async function connectWebRendererApi(transport: AppServerTransport, conne
 		return {
 			api,
 			metadata: metadata!,
+			suspend: () => {
+				recovery.suspend();
+				// A mobile browser may freeze a live-looking socket indefinitely. Retire
+				// its subscriptions before the next foreground handshake.
+				if (recovery.status === 'suspended') connection.disconnect();
+			},
+			resume: () => recovery.resume(),
 			dispose: () => { recovery.dispose(); memories?.dispose(); memoryDiagnostics?.dispose(); automation?.dispose(); symphony?.dispose(); calls?.dispose(); channels?.dispose(); api.mcpServerManagement.dispose(); api.contextResourceHost?.dispose(); connection.dispose(); },
 		};
 	} catch (error) {

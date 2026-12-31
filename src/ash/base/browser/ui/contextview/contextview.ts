@@ -1,5 +1,5 @@
 import './contextview.css';
-import { mountOverlay, pointOwner } from './overlay.js';
+import { getOverlayPresentation, mountOverlay, pointOwner } from './overlay.js';
 import { findLast } from '../../../common/arraysFind.js';
 import { Emitter } from '../../../common/event.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../common/lifecycle.js';
@@ -121,6 +121,7 @@ export class ContextView
 	private options: ContextViewOptions | undefined;
 	private menuRegion: { element: Element; rightGap?: number; containInline?: boolean; } | undefined;
 	private pointerShield: HTMLElement | undefined;
+	private hostPlacement = false;
 
 	constructor(container: HTMLElement | ShadowRoot) {
 		super();
@@ -217,6 +218,7 @@ export class ContextView
 		}
 		this.options = options;
 		const isMenu = this.isMenu;
+		const presentation = isMenu ? getOverlayPresentation(this.element) : undefined;
 		const trigger = options.dropdownTrigger;
 		const restore = options.focusRestore ?? (isMenu ? trigger ?? ContextViewFocusRestore.Previous : ContextViewFocusRestore.None);
 		const target = restore === ContextViewFocusRestore.Previous ? DOM.getActiveElement(ownerDocument) : restore;
@@ -260,7 +262,8 @@ export class ContextView
 				if (event.button === 0) event.preventDefault();
 			}));
 		}
-		if (options.blockOutsidePointer ?? (isMenu && !parent?.isMenu)) {
+		const modalSubmenu = parent?.isMenu && presentation?.modalSubmenus;
+		if (modalSubmenu || (options.blockOutsidePointer ?? (isMenu && !parent?.isMenu))) {
 			const shield = this.pointerShield = DOM.h(ownerDocument, 'div', { className: 'ash-context-view-pointer-shield' });
 			shield.setAttribute('aria-hidden', 'true');
 			this.element.prepend(shield);
@@ -276,7 +279,7 @@ export class ContextView
 			this.visibleListeners.add(DOM.addDisposableListener(shield, 'click', event => {
 				event.stopPropagation();
 				if (!pressed && event.detail !== 0) return;
-				this.hide(ContextViewHideReason.OutsidePointer);
+				this.hide(modalSubmenu ? ContextViewHideReason.Escape : ContextViewHideReason.OutsidePointer);
 			}));
 			this.visibleListeners.add(DOM.addDisposableListener(shield, 'contextmenu', event => event.preventDefault()));
 			if (options.onOutsidePointerMove) {
@@ -298,6 +301,12 @@ export class ContextView
 			return false;
 		}
 		this.visibleListeners.add(mount);
+		const placement = presentation?.present('menu', this.element, options.content, () => this.hide(
+			modalSubmenu ? ContextViewHideReason.Escape : ContextViewHideReason.Programmatic));
+		if (placement) {
+			this.visibleListeners.add(placement);
+			this.hostPlacement = true;
+		}
 		this.layoutAtAnchor(options, true);
 		if (!this.visible) return false;
 		this.element.style.visibility = '';
@@ -418,6 +427,7 @@ export class ContextView
 			this.hide(ContextViewHideReason.AnchorRemoved);
 			return;
 		}
+		if (this.hostPlacement) return;
 		const viewport = getViewport(targetWindow);
 		const region = this.menuRegion?.element.getBoundingClientRect();
 		let available = viewport;
@@ -531,6 +541,7 @@ export class ContextView
 			((isTopmostContextView(this) && isAncestorOfActiveElement(this.element)) ||
 				(activeElement !== null && this.containsRelatedTarget(activeElement)));
 		this.options = undefined;
+		this.hostPlacement = false;
 		this.menuRegion = undefined;
 		this.pointerShield = undefined;
 		unregisterVisibleContextView(this);

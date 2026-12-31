@@ -1,9 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { mkdtemp, rm } from 'node:fs/promises';
+import { once } from 'node:events';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { chromium, type Page } from '@playwright/test';
+import { chromium, devices, type Page } from '@playwright/test';
+import { createMobileWebGateway, mobileWebOrigin } from '../../../../build/desktop/mobileWeb.ts';
 import { developmentAshPackagePath } from '../../../../build/desktop/runtimeStore.ts';
 import { authenticatedWebUrl, startWeb } from '../../../../build/desktop/web.ts';
 import { expect, test } from '../../../automation/test.js';
@@ -153,6 +155,72 @@ for (const [mode, entry] of [['production', 'workbench'], ['development', 'workb
 		}
 	});
 }
+
+test('Mobile Web pairs once, keeps the selected thread and draft across reconnect and revokes live sockets', { tag: ['@browser-app-server'] }, async ({ target, testWorkspace }) => {
+	test.setTimeout(90_000);
+	const profile = await mkdtemp(join(tmpdir(), 'ash-mobile-web-'));
+	const environment = { ...process.env, ASH_WEB_APP_SERVER_PROFILE: profile, ASH_HOME: profile, ASH_WORKSPACE_ROOT: testWorkspace.directory };
+	const browser = await chromium.launch();
+	let launch: Awaited<ReturnType<typeof startWeb>> | undefined;
+	let gateway: ReturnType<typeof createMobileWebGateway> | undefined;
+	try {
+		launch = await startWeb({ port: 0, assets: join(repository, '.build/desktop/web/ash'), environment, preparedBackend: true });
+		const origin = mobileWebOrigin('http://127.0.0.1:' + await freePort());
+		gateway = createMobileWebGateway(launch.info, origin);
+		gateway.server.listen(Number(origin.port), origin.hostname);
+		await once(gateway.server, 'listening');
+		const auth = new URL('/ash/session', origin);
+		const exchange = (source: string) => fetch(auth, { method: 'POST', headers: { Origin: source }, body: launch!.info.ticket });
+		expect((await exchange('https://untrusted.invalid')).status).toBe(403);
+		expect((await fetch(new URL('/ash/workspace/list', origin), { headers: { Origin: origin.origin } })).status).toBe(404);
+		const page = await browser.newPage(devices['Pixel 7']);
+		let sockets = 0;
+		page.on('websocket', socket => { if (new URL(socket.url()).pathname === '/ash/app-server') sockets++; });
+		await page.goto(gateway.link.href);
+		await expectWorkspace(page, 'sessions');
+		expect(new URL(page.url()).hash).toBe('');
+		expect((await exchange(origin.origin)).status).toBe(401);
+		const header = page.locator('.ash-mobile-titlebar');
+		const status = header.locator('.ash-mobile-connection');
+		const title = 'Phone conversation';
+		await createConversation(page, title);
+		await header.getByRole('button', { name: 'Show sidebar' }).tap();
+		await header.getByLabel('Code', { exact: true }).tap();
+		const row = page.locator('.ash-sessions-list-item').filter({ hasText: title });
+		await expect(row).toBeVisible();
+		await row.tap();
+		await expect(header.locator('.ash-mobile-session-title')).toContainText(title);
+		const editor = new Editor(page.locator('.ash-sessions-chat-slot.active:visible'));
+		await editor.waitForEditorFocus();
+		await editor.waitForTypeInEditor('Keep this draft');
+		const recovery = () => page.evaluate(() => globalThis.ashWebWorkbenchHost?.api.appServer.recovery?.status);
+		await page.context().setOffline(true);
+		await expect(status).toHaveText('Offline');
+		await page.context().setOffline(false);
+		await expect.poll(recovery).toBe('idle');
+		await expect(status).toBeHidden();
+		await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true })));
+		await expect.poll(recovery).toBe('suspended');
+		await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })));
+		await expect.poll(recovery).toBe('idle');
+		await expectWorkspace(page, 'sessions');
+		expect(sockets).toBe(3);
+		await expect(page.getByText('Could not load projects.', { exact: true })).toHaveCount(0);
+		await expect(header.locator('.ash-mobile-session-title')).toContainText(title);
+		await editor.waitForEditorContents(text => text === 'Keep this draft');
+		gateway.revoke();
+		await expect.poll(recovery).toBe('unavailable');
+		await expect(status).toHaveText('Open a new link');
+		expect(await page.evaluate(() => sessionStorage.getItem('ash.appServer.session:' + location.origin))).toBeNull();
+		expect(sockets).toBe(3);
+	} finally {
+		gateway?.close();
+		await browser.close();
+		await launch?.close();
+		if (launch) await stopBackend(environment);
+		await rm(profile, { recursive: true, force: true, maxRetries: 3 });
+	}
+});
 
 test('Web backend selection restores a Sessions connection and preserves its draft', { tag: ['@browser-app-server'] }, async ({ target, testWorkspace }) => {
 	test.setTimeout(90_000);

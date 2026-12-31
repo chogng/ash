@@ -361,37 +361,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 				if (this.artifactTabs?.owner === from) this.artifactTabs = { owner: to, resources: this.artifactTabs.resources };
 			},
 		});
-		const savedVisibility = storage.get(visibilityKey, StorageScope.PROFILE);
-		const previousVisibility = [
-			storage.get('sessions.layout.modeState', StorageScope.PROFILE),
-			storage.get(agentWindowStateKey(visibilityKey, 'chat'), StorageScope.PROFILE),
-			storage.get(agentWindowStateKey(visibilityKey, 'code'), StorageScope.PROFILE),
-		];
-		for (const raw of savedVisibility === undefined ? previousVisibility : [savedVisibility]) {
-			if (raw === undefined) continue;
-			const value: unknown = JSON.parse(raw);
-			if (!isRecord(value)) {
-				throw new TypeError(localize('sessions.layout.invalidState', 'Saved session editor layout is invalid.'));
-			}
-			for (const [id, state] of Object.entries(value)) {
-				if (!isRecord(state) || typeof state.details !== 'boolean' || typeof state.documents !== 'boolean') {
-					throw new TypeError(localize('sessions.layout.invalidState', 'Saved session editor layout is invalid.'));
-				}
-				this.visibility.set(id, { details: state.details, documents: state.documents });
-			}
-		}
-		const legacyVisibility = storage.get('sessions.singlePane.sidePaneVisibility', StorageScope.WORKSPACE);
-		if (legacyVisibility !== undefined) {
-			const value: unknown = JSON.parse(legacyVisibility);
-			if (!isRecord(value) || typeof value.editor !== 'boolean' || typeof value.details !== 'boolean') {
-				throw new TypeError(localize('sessions.layout.invalidState', 'Saved session editor layout is invalid.'));
-			}
-			if (!this.visibility.has(documentEntry.id)) {
-				this.visibility.set(documentEntry.id, { details: value.details, documents: value.editor });
-			}
-			storage.store(visibilityKey, JSON.stringify(Object.fromEntries(this.visibility)), StorageScope.PROFILE, StorageTarget.MACHINE);
-			storage.remove('sessions.singlePane.sidePaneVisibility', StorageScope.WORKSPACE);
-		}
+		if (!layout.isPhoneLayout) this.restoreVisibility(storage);
 		this._register(editorParts.setGroupScope(
 			() => true,
 			() => this.isDocumentContent,
@@ -1233,7 +1203,42 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		parts.mainPart.setArtifactTabs(resources);
 	}
 
+	private restoreVisibility(storage: IStorageService): void {
+		const savedVisibility = storage.get(visibilityKey, StorageScope.PROFILE);
+		const previousVisibility = [
+			storage.get('sessions.layout.modeState', StorageScope.PROFILE),
+			storage.get(agentWindowStateKey(visibilityKey, 'chat'), StorageScope.PROFILE),
+			storage.get(agentWindowStateKey(visibilityKey, 'code'), StorageScope.PROFILE),
+		];
+		for (const raw of savedVisibility === undefined ? previousVisibility : [savedVisibility]) {
+			if (raw === undefined) continue;
+			const value: unknown = JSON.parse(raw);
+			if (!isRecord(value)) {
+				throw new TypeError(localize('sessions.layout.invalidState', 'Saved session editor layout is invalid.'));
+			}
+			for (const [id, state] of Object.entries(value)) {
+				if (!isRecord(state) || typeof state.details !== 'boolean' || typeof state.documents !== 'boolean') {
+					throw new TypeError(localize('sessions.layout.invalidState', 'Saved session editor layout is invalid.'));
+				}
+				this.visibility.set(id, { details: state.details, documents: state.documents });
+			}
+		}
+		const legacyVisibility = storage.get('sessions.singlePane.sidePaneVisibility', StorageScope.WORKSPACE);
+		if (legacyVisibility !== undefined) {
+			const value: unknown = JSON.parse(legacyVisibility);
+			if (!isRecord(value) || typeof value.editor !== 'boolean' || typeof value.details !== 'boolean') {
+				throw new TypeError(localize('sessions.layout.invalidState', 'Saved session editor layout is invalid.'));
+			}
+			if (!this.visibility.has(documentEntry.id)) {
+				this.visibility.set(documentEntry.id, { details: value.details, documents: value.editor });
+			}
+			storage.store(visibilityKey, JSON.stringify(Object.fromEntries(this.visibility)), StorageScope.PROFILE, StorageTarget.MACHINE);
+			storage.remove('sessions.singlePane.sidePaneVisibility', StorageScope.WORKSPACE);
+		}
+	}
+
 	private saveVisibility(): void {
+		if (this.layout.isPhoneLayout) return;
 		const entry = this.activeEntry.get();
 		if (this.isDisposed || this.isChangingContent || !entry || entry.pageWorkingSet || this.customViews.activeCustomView.get()) { return; }
 		if (entry.editorTool === 'artifacts') this.saveArtifactEditors(this.editor as EditorParts);

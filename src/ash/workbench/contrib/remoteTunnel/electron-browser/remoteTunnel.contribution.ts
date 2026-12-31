@@ -6,7 +6,7 @@ import { IContextKeyService, RawContextKey, type IContextKey } from '../../../..
 import { IDialogService, DialogSeverity } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
-import { IRemoteTunnelService, INACTIVE_TUNNEL_MODE, type ConnectionInfo } from '../../../../platform/remoteTunnel/common/remoteTunnel.js';
+import { IRemoteTunnelService, INACTIVE_TUNNEL_MODE, isSshRelayAlias, type ConnectionInfo } from '../../../../platform/remoteTunnel/common/remoteTunnel.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { registerWorkbenchContribution, WorkbenchPhase, type IWorkbenchContribution } from '../../../common/contributions.js';
 
@@ -51,7 +51,7 @@ registerAction2(class extends Action2 {
 		const relay = await accessor.get(IQuickInputService).input({
 			title: localize({ bundle: 'ash.workbench', key: 'remoteTunnel.relayTitle' }, 'SSH relay for this local workspace'),
 			placeHolder: localize({ bundle: 'ash.workbench', key: 'remoteTunnel.relayPlaceholder' }, 'OpenSSH host alias, for example ash-relay'),
-			validateInput: async value => /^[a-zA-Z0-9](?:[a-zA-Z0-9_.-]{0,251}[a-zA-Z0-9])?$/.test(value.trim()) ? undefined : localize({ bundle: 'ash.workbench', key: 'remoteTunnel.invalidRelay' }, 'Enter an OpenSSH host alias using letters, numbers, dots, underscores or hyphens.'),
+			validateInput: async value => isSshRelayAlias(value.trim()) ? undefined : localize({ bundle: 'ash.workbench', key: 'remoteTunnel.invalidRelay' }, 'Enter an OpenSSH host alias using letters, numbers, dots, underscores or hyphens.'),
 		});
 		if (relay === undefined) { return; }
 		try {

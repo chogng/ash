@@ -16,11 +16,31 @@ import { webUpdatePlugin } from './webUpdatePlugin.ts';
 import { browserExtensionsPlugin } from './extensionsPlugin.ts';
 import { CSSDevelopmentService } from '../../../src/ash/platform/cssDev/node/cssDevService.ts';
 
+// The WebKit version on some phones lacks explicit resource management.
+// Initialize it before the first computed Symbol.dispose key in each realm.
+const resourceManagement = [
+	'es.symbol.dispose', 'es.symbol.async-dispose', 'es.suppressed-error.constructor',
+	'es.disposable-stack.constructor', 'es.async-disposable-stack.constructor',
+].map(name => 'core-js/modules/' + name + '.js');
+
+function webResourceManagement(): Plugin {
+	return {
+		name: 'ash-web-resource-management',
+		enforce: 'pre',
+		transform(source, id) {
+			if (!id.endsWith('/ash/base/common/lifecycle.ts')) return;
+			return resourceManagement.map(name => `import '${name}';`).join('\n') + '\n' + source;
+		},
+	};
+}
+
 export default defineConfig(({ mode, command }): UserConfig => {
 	const desktopRoot = resolve(import.meta.dirname, '../../..');
 	const repositoryRoot = desktopRoot;
 	const webAppServerEnabled = process.env.ASH_WEB_APP_SERVER === '1';
 	const webOnly = mode === 'web';
+	// Desktop bundles also serve their Sessions page to paired phones.
+	const servesBrowser = webOnly || command === 'build';
 	const agentsWindow = process.env.ASH_DEV_AGENTS_WINDOW === '1';
 	// Separate Web origins allow parallel IDE/Agents debugging; Desktop keeps its renderer port.
 	const developmentPort = (webAppServerEnabled ? 5174 : 5173) + (webOnly && agentsWindow ? 2 : 0);
@@ -32,7 +52,7 @@ export default defineConfig(({ mode, command }): UserConfig => {
 <html lang="en">
 	<head>
 		<meta charset="utf-8" />
-		<meta name="viewport" content="width=device-width,initial-scale=1" />
+		<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
 		<link rel="apple-touch-icon" href="/ash-192.png" />
 		<link rel="icon" href="/favicon.ico" type="image/x-icon" />
 		<link rel="manifest" href="/manifest.json" />
@@ -51,10 +71,12 @@ export default defineConfig(({ mode, command }): UserConfig => {
 			import { getNLSLanguage } from '${moduleUrl('nls.ts')}';
 			import { showStartupError } from '${moduleUrl('workbench/browser/startupError.ts')}';
 			import { readBrowserPartsSplash } from '${moduleUrl('workbench/contrib/splash/browser/splash.ts')}';
+			import { isPhoneViewport } from '${moduleUrl('sessions/browser/layoutPolicy.ts')}';
 			import { showSessionsSplash } from '${moduleUrl('sessions/browser/sessionsSplash.ts')}';
 			const container = document.getElementById('app');
 			try {
-				showSessionsSplash(document, readBrowserPartsSplash(window));
+				const phone = isPhoneViewport(window.innerWidth, window.navigator);
+				showSessionsSplash(document, readBrowserPartsSplash(window), phone);
 				{
 					using provider = await IndexedDBFileSystemProvider.create(window.indexedDB, Schemas.vscodeUserData);
 					await migrateLegacyBrowserSettings(window.indexedDB, provider, URI.from({ scheme: Schemas.vscodeUserData, path: '/user/settings.json' }));
@@ -64,7 +86,7 @@ export default defineConfig(({ mode, command }): UserConfig => {
 				}
 				document.documentElement.lang = getNLSLanguage();
 				const { create } = await import('${moduleUrl('sessions/sessions.web.main.internal.ts')}');
-				create(container, import.meta.env.ASH_SESSIONS_PROFILE);
+				create(container, import.meta.env.ASH_SESSIONS_PROFILE, phone);
 			} catch (error) {
 				showStartupError(container, error);
 			}
@@ -99,7 +121,7 @@ export default defineConfig(({ mode, command }): UserConfig => {
 	return {
 		base: './',
 		// Module Workers can load language chunks without bundling every grammar at startup.
-		worker: { format: 'es' },
+		worker: { format: 'es', plugins: () => servesBrowser ? [webResourceManagement()] : [] },
 		root: sourceRoot,
 		publicDir: resolve(repositoryRoot, 'resources/server'),
 		define: {
@@ -108,7 +130,8 @@ export default defineConfig(({ mode, command }): UserConfig => {
 		},
 		plugins: [
 			{ name: 'ash-browser-wasm', async buildStart() { const { prepareBrowserWasm } = await import('../../browserWasm.ts'); await prepareBrowserWasm(); } },
-			...(webOnly ? [webUpdatePlugin()] : [desktopStartupChunks()]),
+			...(servesBrowser ? [webResourceManagement()] : []),
+			...(webOnly ? [webUpdatePlugin(webAppServerEnabled)] : [desktopStartupChunks()]),
 			buildMetricsPlugin(),
 			{
 				name: 'ash-type-license',
@@ -171,7 +194,7 @@ export default defineConfig(({ mode, command }): UserConfig => {
 			// The dependency scanner parses source before Vite transforms parameter decorators.
 			noDiscovery: true,
 			// The Sheets and PowerPoint workers import CommonJS dependencies.
-			include: ['pptx-viewer-core', '@xterm/xterm', '@xterm/addon-fit', '@vscode/tree-sitter-wasm'],
+			include: [...(webOnly ? resourceManagement : []), 'pptx-viewer-core', '@xterm/xterm', '@xterm/addon-fit', '@vscode/tree-sitter-wasm'],
 		},
 		resolve: { alias: rendererDependencyAliases },
 		server: {

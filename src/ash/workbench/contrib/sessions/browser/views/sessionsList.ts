@@ -85,6 +85,8 @@ const codeFolderProjectMigrationKey = 'sessions.code.folderProjectsMigrated';
 const createCodeProjectAction = 'sessions.list.createCodeProject';
 
 export type SessionsListPresentation = 'chat' | 'code' | ({
+	readonly rowHeight?: number;
+	readonly onDidOpenConversation?: () => void;
 	readonly pendingSections?: IObservable<readonly IPendingSessionSection[]>;
 } & (
 		| {
@@ -141,6 +143,7 @@ export class SessionsList extends DomWidget {
 	private readonly catalog: SessionsCatalogListInput | undefined;
 	private readonly createProjectForConversation: ((creator: NonNullable<SessionListProjectOrganization['creator']>, restoreFocus: () => void) => void) | undefined;
 	private readonly menuContext: IScopedContextKeyService;
+	private readonly onDidOpenConversation?: () => void;
 	private readonly pendingSections?: IObservable<readonly IPendingSessionSection[]>;
 	private readonly attention: IObservable<ReadonlyMap<string, IBlockedSession>>;
 	private readonly catalogViewport: HTMLElement | null | undefined;
@@ -236,7 +239,8 @@ export class SessionsList extends DomWidget {
 			new SessionItemRenderer(mode, contextMenus, itemActions, SessionItemRenderer.PENDING_TEMPLATE_ID),
 			new SessionShowMoreRenderer(),
 			new SessionPlaceholderRenderer(),
-		], (element, template) => this.releaseRow(element, template), id => this.tree.isCollapsed(id));
+		], (element, template) => this.releaseRow(element, template), id => this.tree.isCollapsed(id),
+			typeof presentation === 'string' ? undefined : presentation.rowHeight);
 		if (this.automations) this._register(autorun(reader => {
 			this.automations!.automations.read(reader);
 			this.updateScheduledCards();
@@ -244,7 +248,10 @@ export class SessionsList extends DomWidget {
 		this.stateStorage = new SessionsListStateStorage(mode, storage);
 		this.openProjectChat = typeof presentation !== 'string' && 'openProjectChat' in presentation ? presentation.openProjectChat : undefined;
 		this.selectionContextKey = mode === 'code' ? CodeConversationPageContext.key : ChatNavigationSelectedContext.key;
-		if (typeof presentation !== 'string') this.pendingSections = presentation.pendingSections;
+		if (typeof presentation !== 'string') {
+			this.pendingSections = presentation.pendingSections;
+			this.onDidOpenConversation = presentation.onDidOpenConversation;
+		}
 		this.attention = derived(reader => new Map(indicator.blockedSessions.read(reader).map(alert => [alert.session.sessionId, alert] as const)));
 		const nativeLoading = observableFromEvent(this, sessionService.onDidChange, () => sessionService.state === 'loading' && sessionService.sessions.length > 0);
 		this.loading = nativeLoading.map((loading, reader) => loading || !!this.catalog?.snapshot.read(reader).loading);
@@ -399,7 +406,7 @@ export class SessionsList extends DomWidget {
 			this.render();
 		}));
 		this.render();
-		if (!this.catalog) {
+		if (!this.catalog && projectService.isAvailable !== false) {
 			this._register(projectService.onDidChange(() => { void this.loadProjects(); }));
 			void this.loadProjects();
 		}
@@ -434,7 +441,9 @@ export class SessionsList extends DomWidget {
 				// The workspace list stays mounted while a product page owns the center.
 				await this.commands.executeCommand('sessions.open.chat');
 			}
-			if (!this.isDisposed) await open(this.mode === 'code' ? { reveal: 'code' } : undefined);
+			if (this.isDisposed) return;
+			await open(this.mode === 'code' ? { reveal: 'code' } : undefined);
+			if (!this.isDisposed) this.onDidOpenConversation?.();
 		} catch (error) {
 			if (!this.isDisposed) this.notifications.error(String(error));
 		}
@@ -563,9 +572,14 @@ export class SessionsList extends DomWidget {
 		});
 	}
 
-	private openCatalogConversation(open: () => void | Promise<void>): void {
+	private async openCatalogConversation(open: () => void | Promise<void>): Promise<void> {
 		this.openingCatalogItem.clear();
-		void open();
+		try {
+			await open();
+			if (!this.isDisposed) this.onDidOpenConversation?.();
+		} catch (error) {
+			if (!this.isDisposed && !isCancellationError(error)) this.notifications.error(toErrorMessage(error));
+		}
 	}
 
 	focus(): void {
@@ -657,7 +671,7 @@ export class SessionsList extends DomWidget {
 	}
 
 	private shouldMigrateCodeFolderProjects(): boolean {
-		return this.mode === 'code' && this.sessionService.state === 'ready' && this.sessionService.primaryCatalogReady
+		return this.projectService.isAvailable !== false && this.mode === 'code' && this.sessionService.state === 'ready' && this.sessionService.primaryCatalogReady
 			&& !this.sessionService.hasMoreSessions?.(false)
 			&& !this.storage.getBoolean(codeFolderProjectMigrationKey, StorageScope.PROFILE, false);
 	}
@@ -1168,7 +1182,8 @@ export class SessionsList extends DomWidget {
 				else if (this.contextKeys.getValue(AgentWindowModeContext.key) !== 'code') {
 					if (project) await this.openProjectChat?.(projectId);
 					else await start?.(signal);
-				}
+				} else return;
+				if (!signal.aborted) this.onDidOpenConversation?.();
 			});
 		} : undefined);
 		if (options.preview) section.preview?.update(this.hoverService, options.preview);

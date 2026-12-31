@@ -274,7 +274,16 @@ pub fn launch_web(
     web: ash_app_server_protocol::WebLaunchOptions,
     backend_executable: &Path,
 ) -> Result<(), String> {
-    client::launch_web(options, web, backend_executable)
+    client::launch_web(options, web, Some(backend_executable))
+}
+
+/// Leases a browser listener only for the lifetime of the current desktop generation.
+#[cfg(any(unix, windows))]
+pub fn attach_web(
+    options: ConnectionOptions,
+    web: ash_app_server_protocol::WebLaunchOptions,
+) -> Result<(), String> {
+    client::launch_web(options, web, None)
 }
 
 /// Returns the profile-scoped daemon endpoint path used for diagnostics and integration tests.

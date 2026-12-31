@@ -9,6 +9,7 @@ export const StatusBarFocused = new RawContextKey<boolean>('statusBarFocused', f
 /** Stable host capability for this window, independent of connection state. */
 export const AppServerAvailableContext = new RawContextKey<boolean>('appServerAvailable', false);
 
+export const IsPhoneLayoutContext = new RawContextKey<boolean>('sessions.isPhoneLayout', false);
 export const IsSessionsWindowContext = new RawContextKey<boolean>('isSessionsWindow', false);
 
 /** Whether the Sessions window is showing Code's document tools. */

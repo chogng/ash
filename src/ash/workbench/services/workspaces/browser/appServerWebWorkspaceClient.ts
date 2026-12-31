@@ -29,7 +29,7 @@ export interface IWebWorkspaceClient {
 export class AppServerWebWorkspaceClient implements IWebWorkspaceClient {
 	constructor(
 		private readonly endpoint: URL,
-		private readonly token: string,
+		private readonly token: string | undefined,
 		private readonly targetWindow: Window,
 		private initialWorkspace?: WebWorkspaceState,
 	) { }
@@ -40,6 +40,7 @@ export class AppServerWebWorkspaceClient implements IWebWorkspaceClient {
 
 	/** A page reload settles the last explicitly recorded UI outcome before restoring editors. */
 	async recoverPending(): Promise<void> {
+		if (!this.token) return;
 		const value = this.targetWindow.sessionStorage.getItem(this.transactionKey);
 		if (!value) return;
 		const pending: unknown = JSON.parse(value);
@@ -96,6 +97,7 @@ export class AppServerWebWorkspaceClient implements IWebWorkspaceClient {
 	}
 
 	private async request(operation: 'list' | 'open' | 'update', payload: object): Promise<unknown> {
+		if (!this.token) throw new Error(localize('workspace.mobileUnavailable', 'Open the workspace on the desktop before pairing.'));
 		const response = await fetch(new URL(`/ash/workspace/${operation}`, this.endpoint), {
 			method: 'POST', credentials: 'omit', cache: 'no-store', signal: operation === 'list' ? AbortSignal.timeout(30_000) : undefined,
 			headers: { Authorization: `Bearer ${this.token}`, 'Content-Type': 'application/json' },

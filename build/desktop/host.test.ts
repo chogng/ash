@@ -6,8 +6,16 @@ import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import test from 'node:test';
-import { copyHostOutput, copyPreloadOutput, writeApplicationChecksums } from './host.ts';
+import { cloudMobileOrigin, copyHostOutput, copyPreloadOutput, writeApplicationChecksums } from './host.ts';
 import { createHash } from 'node:crypto';
+
+test('phone service packaging accepts only an exact HTTPS origin', () => {
+	assert.equal(cloudMobileOrigin(undefined), undefined);
+	assert.equal(cloudMobileOrigin('https://phone.example.test:8443'), 'https://phone.example.test:8443');
+	for (const value of ['http://phone.example.test', 'https://0.0.0.0', 'https://[::]', 'https://host:0', 'https://user@host', 'https://host/path', 'https://host?query', 'https://host#key']) {
+		assert.throws(() => cloudMobileOrigin(value), /HTTPS/);
+	}
+});
 
 test('Desktop packaging publishes only bundled Main and child entrypoints and keeps optional modules lazy', async t => {
 	const root = await mkdtemp(join(tmpdir(), 'ash-main-bundle-'));
@@ -25,7 +33,7 @@ test('Desktop packaging publishes only bundled Main and child entrypoints and ke
 		'src/startup.js': 'export const message = "ready";',
 		'src/optional.js': 'console.log("optional");',
 		'src/unused.js': 'throw new Error("unused");',
-		'src/main.js': 'import { message } from "./startup.js"; console.log(message); if (process.argv[2]) await import("./optional.js");',
+		'src/main.js': 'import { message } from "./startup.js"; if (__ASH_CLOUD_MOBILE_ORIGIN__ !== "https://phone.example.test") throw new Error("Unexpected release endpoint"); console.log(message); if (process.argv[2]) await import("./optional.js");',
 		[sharedProcess]: 'import { message } from "../../../../startup.js"; console.log(`shared ${message}`);',
 		[fileWatcher]: 'import { message } from "../../../../startup.js"; console.log(`watcher ${message}`);',
 		'src/ash/platform/storage/electron-main/storageDatabase.js': 'import { message } from "../../../../startup.js"; console.log(`storage ${message}`);',
@@ -35,7 +43,14 @@ test('Desktop packaging publishes only bundled Main and child entrypoints and ke
 		await mkdir(join(source, path, '..'), { recursive: true });
 		await writeFile(join(source, path), content);
 	}
-	await copyHostOutput(source, destination, { bundle: true });
+	const original = process.env.ASH_CLOUD_MOBILE_ORIGIN;
+	try {
+		process.env.ASH_CLOUD_MOBILE_ORIGIN = 'https://phone.example.test';
+		await copyHostOutput(source, destination, { bundle: true });
+	} finally {
+		if (original === undefined) delete process.env.ASH_CLOUD_MOBILE_ORIGIN;
+		else process.env.ASH_CLOUD_MOBILE_ORIGIN = original;
+	}
 	assert.equal(await readFile(join(destination, 'src/localizationCatalog.zh-CN.json'), 'utf8'), '{"locale":"zh-CN"}');
 	for (const path of ['.build/desktop/hostLogs.js', 'host-logs/old/host.exe', 'src/startup.js', 'src/optional.js', 'src/unused.js']) {
 		await assert.rejects(stat(join(destination, path)), { code: 'ENOENT' });

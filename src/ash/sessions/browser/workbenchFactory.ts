@@ -13,11 +13,20 @@ import { ExtensionColorThemeService } from '../../workbench/services/extensions/
 import type { IStorageService } from '../../platform/storage/common/storage.js';
 import type { IDisposable } from '../../base/common/lifecycle.js';
 import type { IFileSystemProvider } from '../../platform/files/common/files.js';
+import type { LogService } from '../../platform/log/common/logServiceImpl.js';
 import type { Workbench, IWorkbenchOptions } from './workbench.js';
 import { DesktopWorkbench } from './desktopWorkbench.js';
 
-/** Prepares the window resources and starts its supported desktop presentation. */
-export async function createSessionsWorkbench(options: IWorkbenchOptions): Promise<Workbench> {
+export type WorkbenchCreator = (
+	options: IWorkbenchOptions,
+	themes: ExtensionColorThemeService,
+	storage: IStorageService & IDisposable,
+	logger: LogService,
+	userDataFiles: IFileSystemProvider & IDisposable,
+) => Workbench;
+
+/** Prepares the window resources and starts the selected presentation. */
+export async function createSessionsWorkbench(options: IWorkbenchOptions, create: WorkbenchCreator = DesktopWorkbench.create): Promise<Workbench> {
 	const themes = new ExtensionColorThemeService(options.api.extensions, options.api.events);
 	const logger = options.createLogService();
 	let storage: IStorageService & IDisposable | undefined;
@@ -46,7 +55,7 @@ export async function createSessionsWorkbench(options: IWorkbenchOptions): Promi
 			collection.set(IDefaultLogLevelsService, new SyncDescriptor(DefaultLogLevelsService, [levels]));
 			options = { ...options, serviceCollection: collection, initialConfiguration: options.initialConfiguration ?? configuration?.toJSON() };
 		}
-		return DesktopWorkbench.create(options, themes, storage, logger, userDataFiles);
+		return create(options, themes, storage, logger, userDataFiles);
 	} catch (error) {
 		userDataFiles?.dispose();
 		logger.error('startup', 'Agents startup failed', error);

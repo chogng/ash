@@ -24,7 +24,7 @@ export interface IWindowContributions {
 	registerViews(): IDisposable;
 	registerSessionActions(services: InstantiationService): void;
 	registerShell(services: InstantiationService, lifetime: DisposableStore, layout: IAgentWorkbenchLayoutService, adjustContentWidth: () => void, openExtensions: IWorkbenchOptions['openIdeExtensions']): void;
-	registerSidebar(services: InstantiationService, lifetime: DisposableStore, showContextMenu: (event: MouseEvent | KeyboardEvent) => void): void;
+	registerSidebar(services: InstantiationService, lifetime: DisposableStore, showContextMenu?: (event: MouseEvent | KeyboardEvent) => void): void;
 	createPanes(services: InstantiationService, lifetime: DisposableStore, createNewSession: () => void): Pick<ISessionsGridDelegate, 'createChatPane' | 'createComparisonControls'>;
 	registerConversation(services: InstantiationService, lifetime: DisposableStore, primaryProviderId: string, host: IConversationHost): void;
 	openLinkedArtifact(services: InstantiationService, resource: string): Promise<boolean>;

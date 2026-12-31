@@ -17,6 +17,7 @@ import { IContextKeyService } from '../../../../platform/contextkey/browser/cont
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
+import { IsPhoneLayoutContext } from '../../../../workbench/common/contextkeys.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
 import {
 	AccessibleContentProvider,
@@ -193,7 +194,8 @@ class WorkspaceStatusContribution extends Disposable {
 					severity: Severity.Error,
 					message,
 					sticky: true,
-					actions: { primary: [reload] },
+					// A revoked device needs a new link. Reloading would lose the open draft.
+					actions: contextKeys.getValue(IsPhoneLayoutContext.key) ? undefined : { primary: [reload] },
 				});
 				this.recoveryNotification.value = toDisposable(() => notification.close());
 			} else {

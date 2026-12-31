@@ -68,3 +68,4 @@ registerSingleton(IRemoteAuthorityResolverService, RemoteAuthorityResolverServic
 
 registerSingleton(IRemoteTunnelService, RemoteTunnelService, InstantiationType.Delayed);
 import './contrib/remoteTunnel/electron-browser/remoteTunnel.contribution.js';
+import './contrib/remoteTunnel/electron-browser/mobileAccess.contribution.js';

@@ -4,8 +4,8 @@ import type { IConfigurationService } from '../../../../../platform/configuratio
 import { CodeEditorConfiguration } from '../../../codeEditor/common/editorConfiguration.js';
 import { ChatEditorConfiguration, ChatInputConfiguration } from '../../common/constants.js';
 
-export function getChatInputEditorFont(configuration: IConfigurationService) {
-	const fontSize = configuration.getValue<number>(ChatInputConfiguration.fontSize);
+export function getChatInputEditorFont(configuration: IConfigurationService, minimumFontSize = 0) {
+	const fontSize = Math.max(minimumFontSize, configuration.getValue<number>(ChatInputConfiguration.fontSize));
 	const configuredLineHeight = configuration.getValue<number>(ChatInputConfiguration.lineHeight);
 	return {
 		fontFamily: configuration.getValue<string>(ChatInputConfiguration.fontFamily) || DEFAULT_FONT_FAMILY,

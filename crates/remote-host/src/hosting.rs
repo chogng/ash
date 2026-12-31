@@ -22,7 +22,7 @@ const START_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(50);
 const MAX_RECORD: u64 = 16_384;
 
-/// Owns one application-scoped inbound SSH listener and an existing App Server Web lease.
+/// Owns one loopback reverse forward. A phone gateway already owns its Web lease.
 /// Closing stdin cancels startup or releases both resources; credentials stay in OpenSSH.
 pub fn run_hosted_tunnel(arguments: Vec<String>) -> io::Result<()> {
     let options = Options::parse(arguments)?;
@@ -42,8 +42,12 @@ pub fn run_hosted_tunnel(arguments: Vec<String>) -> io::Result<()> {
 struct Options {
     relay: SshHost,
     ssh: PathBuf,
-    backend: PathBuf,
-    assets: PathBuf,
+    target: Target,
+}
+
+enum Target {
+    Workbench { backend: PathBuf, assets: PathBuf },
+    Phone { gateway_port: u16, relay_port: u16 },
 }
 
 impl Options {
@@ -53,8 +57,10 @@ impl Options {
             let [key, value] = pair else {
                 return Err(invalid("host options require values"));
             };
-            if !matches!(key.as_str(), "--relay" | "--ssh" | "--backend" | "--assets")
-                || values.insert(key.as_str(), value).is_some()
+            if !matches!(
+                key.as_str(),
+                "--relay" | "--ssh" | "--backend" | "--assets" | "--gateway-port" | "--relay-port"
+            ) || values.insert(key.as_str(), value).is_some()
             {
                 return Err(invalid("unknown or repeated host option"));
             }
@@ -66,34 +72,101 @@ impl Options {
                 .ok_or_else(|| invalid("missing host option"))
         };
         let relay = SshHost::parse(required("--relay")?).map_err(invalid)?;
-        let options = Self {
-            relay,
-            ssh: required("--ssh")?.into(),
-            backend: required("--backend")?.into(),
-            assets: required("--assets")?.into(),
+        let ssh = required("--ssh")?.into();
+        let target = if values.contains_key("--gateway-port") {
+            let mut port = |key: &str| {
+                values
+                    .remove(key)
+                    .and_then(|value| value.parse::<u16>().ok())
+                    .filter(|value| *value >= 1024)
+                    .ok_or_else(|| invalid("expected an unprivileged phone tunnel port"))
+            };
+            Target::Phone {
+                gateway_port: port("--gateway-port")?,
+                relay_port: port("--relay-port")?,
+            }
+        } else {
+            let backend = PathBuf::from(
+                values
+                    .remove("--backend")
+                    .ok_or_else(|| invalid("missing backend"))?,
+            );
+            let assets = PathBuf::from(
+                values
+                    .remove("--assets")
+                    .ok_or_else(|| invalid("missing assets"))?,
+            );
+            if !backend.is_absolute()
+                || !assets.is_absolute()
+                || !assets.join("browser/workbench/workbench.html").is_file()
+            {
+                return Err(invalid(
+                    "hosting requires packaged backend and Browser Workbench assets",
+                ));
+            }
+            Target::Workbench { backend, assets }
         };
-        if !options.backend.is_absolute()
-            || !options.assets.is_absolute()
-            || !options
-                .assets
-                .join("browser/workbench/workbench.html")
-                .is_file()
-        {
-            return Err(invalid(
-                "hosting requires packaged backend and Browser Workbench assets",
-            ));
+        if !values.is_empty() {
+            return Err(invalid("conflicting host options"));
         }
-        Ok(options)
+        Ok(Self { relay, ssh, target })
     }
 }
 
 fn host(options: &Options, stopped: &AtomicBool, output: &mut impl Write) -> io::Result<()> {
     let deadline = Instant::now() + START_TIMEOUT;
+    let mut web = None;
+    let (info, port, requested) = match &options.target {
+        Target::Workbench { backend, assets } => {
+            let (child, info, port) = launch_web(backend, assets, stopped, deadline)?;
+            web = Some(child);
+            (Some(info), port, 0)
+        }
+        Target::Phone {
+            gateway_port,
+            relay_port,
+        } => (None, *gateway_port, *relay_port),
+    };
+    let (mut master, relay_port) = reverse_forward(options, port, requested, stopped, deadline)?;
+    check_stopped(stopped, deadline)?;
+    if let Some(web) = &mut web {
+        web.check_running()?;
+    }
+    if let Some(info) = info {
+        let hosted = RemoteTunnelHostInfo {
+            relay_host: options.relay.as_str().into(),
+            relay_port,
+            web: info,
+        };
+        output.write_all(b"__ASH_TUNNEL_STATUS__")?;
+        serde_json::to_writer(&mut *output, &hosted).map_err(invalid)?;
+        output.write_all(b"\n")?;
+    } else {
+        // The desktop owns the ticket. No Web credentials enter this process.
+        writeln!(output, "ready")?;
+    }
+    output.flush()?;
+    while !stopped.load(Ordering::Acquire) {
+        master.process.check_running()?;
+        if let Some(web) = &mut web {
+            web.check_running()?;
+        }
+        thread::sleep(POLL);
+    }
+    Ok(())
+}
+
+fn launch_web(
+    backend: &std::path::Path,
+    assets: &std::path::Path,
+    stopped: &AtomicBool,
+    deadline: Instant,
+) -> io::Result<(OwnedChild, WebListenInfo, u16)> {
     let mut web = OwnedChild::spawn(
-        Command::new(&options.backend)
+        Command::new(backend)
             .arg("--web")
             .arg("--assets")
-            .arg(&options.assets)
+            .arg(assets)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit()),
@@ -135,11 +208,33 @@ fn host(options: &Options, stopped: &AtomicBool, output: &mut impl Write) -> io:
     if endpoint.scheme() != "http" || endpoint.host_str() != Some("127.0.0.1") || port == 0 {
         return Err(invalid("Web endpoint must remain loopback HTTP"));
     }
-    // A private, short socket path avoids other users controlling the SSH master and
-    // stays within macOS's Unix-socket path limit even with a long user profile path.
-    let control_directory = tempfile::Builder::new()
-        .prefix("ash-host-")
-        .tempdir_in(std::env::temp_dir())?;
+    Ok((web, info, port))
+}
+
+fn reverse_forward(
+    options: &Options,
+    port: u16,
+    requested: u16,
+    stopped: &AtomicBool,
+    deadline: Instant,
+) -> io::Result<(SshMaster, u16)> {
+    check_stopped(stopped, deadline)?;
+    // OpenSSH appends a dot and 16 random bytes before binding the master.
+    // Leave space for the suffix even under a long, nested macOS TMPDIR.
+    let base = std::env::temp_dir();
+    let mut directory = tempfile::Builder::new();
+    directory.prefix("ash-host-");
+    #[cfg(unix)]
+    let base = {
+        use std::os::unix::fs::PermissionsExt;
+        directory.permissions(std::fs::Permissions::from_mode(0o700));
+        if base.as_os_str().len() + "/ash-host-XXXXXX/s.XXXXXXXXXXXXXXXX".len() >= 104 {
+            PathBuf::from("/tmp")
+        } else {
+            base
+        }
+    };
+    let control_directory = directory.tempdir_in(base)?;
     let control = control_directory.path().join("s");
     let master_process = OwnedChild::spawn(
         Command::new(&options.ssh)
@@ -169,7 +264,7 @@ fn host(options: &Options, stopped: &AtomicBool, output: &mut impl Write) -> io:
     let mut master = SshMaster {
         process: master_process,
         ssh: options.ssh.clone(),
-        control: control.clone(),
+        control_directory,
         relay: options.relay.as_str().into(),
     };
     loop {
@@ -196,7 +291,7 @@ fn host(options: &Options, stopped: &AtomicBool, output: &mut impl Write) -> io:
             .arg("-S")
             .arg(&control)
             .args(["-O", "forward", "-R"])
-            .arg(format!("127.0.0.1:0:127.0.0.1:{port}"))
+            .arg(format!("127.0.0.1:{requested}:127.0.0.1:{port}"))
             .arg(options.relay.as_str())
             .stdin(Stdio::null())
             .stdout(allocation.try_clone()?)
@@ -205,28 +300,13 @@ fn host(options: &Options, stopped: &AtomicBool, output: &mut impl Write) -> io:
     if !forward.wait(stopped, deadline)?.success() {
         return Err(invalid("SSH relay refused reverse forwarding"));
     }
-    let relay_port = read_allocation(allocation)?;
-    master.process.check_running()?;
-    web.check_running()?;
-    check_stopped(stopped, deadline)?;
-    let hosted = RemoteTunnelHostInfo {
-        relay_host: options.relay.as_str().into(),
-        relay_port,
-        web: info,
+    let relay_port = if requested == 0 {
+        read_allocation(allocation)?
+    } else {
+        requested
     };
-    output.write_all(b"__ASH_TUNNEL_STATUS__")?;
-    serde_json::to_writer(&mut *output, &hosted).map_err(invalid)?;
-    output.write_all(b"\n")?;
-    output.flush()?;
-    while !stopped.load(Ordering::Acquire) {
-        master.process.check_running()?;
-        web.check_running()?;
-        thread::sleep(POLL);
-    }
-    // Drop order closes the reverse listener before revoking the Web lease.
-    drop(master);
-    drop(web);
-    Ok(())
+    master.process.check_running()?;
+    Ok((master, relay_port))
 }
 
 fn read_allocation(mut file: std::fs::File) -> io::Result<u16> {
@@ -251,7 +331,7 @@ fn read_allocation(mut file: std::fs::File) -> io::Result<u16> {
 struct SshMaster {
     process: OwnedChild,
     ssh: PathBuf,
-    control: PathBuf,
+    control_directory: tempfile::TempDir,
     relay: String,
 }
 
@@ -263,7 +343,7 @@ impl Drop for SshMaster {
         if let Ok(mut exit) = OwnedChild::spawn(
             Command::new(&self.ssh)
                 .arg("-S")
-                .arg(&self.control)
+                .arg(self.control_directory.path().join("s"))
                 .args(["-O", "exit"])
                 .arg(&self.relay)
                 .stdin(Stdio::null())

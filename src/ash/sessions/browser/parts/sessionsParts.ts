@@ -39,6 +39,7 @@ export class SessionsParts extends Disposable implements ISessionsPartService {
 			const visible = observableFromEvent(this, layout.onDidChangePartVisibility, () => layout.isPartVisible('sessions'));
 			scope.registerInstance(ISessionsGridDelegate, {
 				_serviceBrand: undefined,
+				singlePane: layout.isPhoneLayout,
 				...contributions.createPanes(scope, this._store, () => view.openNewSession()),
 				createSessionActivityBar: container => scope.createInstance(
 					SessionActivityBar, container, layout.sessionActivityBarColumn, visible, () => this.mainPart.focus(),

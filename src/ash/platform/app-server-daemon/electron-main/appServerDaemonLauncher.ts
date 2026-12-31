@@ -162,10 +162,14 @@ export class AppServerDaemonLauncher extends AbstractDisposable implements IAppS
 			previous?.dispose();
 		}
 		this.developmentRuntime?.assertActive();
-		if (!this.fileExists(this.executable)) throw new Error(`Packaged Ash binary is missing: ${this.executable}`);
-		if (this.options.expectedSha256 !== undefined) {
-			const actual = await this.fileSha256(this.executable);
-			if (actual !== this.options.expectedSha256) throw new Error(`Packaged Ash binary failed integrity validation: ${this.executable}`);
+		await this.validateBinary(this.executable, this.options.expectedSha256);
+	}
+
+	private async validateBinary(executable: string, expectedSha256: string | undefined): Promise<void> {
+		if (!this.fileExists(executable)) throw new Error(`Packaged Ash binary is missing: ${executable}`);
+		if (expectedSha256 !== undefined) {
+			const actual = await this.fileSha256(executable);
+			if (actual !== expectedSha256) throw new Error(`Packaged Ash binary failed integrity validation: ${executable}`);
 		}
 	}
 
@@ -196,6 +200,22 @@ export class AppServerDaemonLauncher extends AbstractDisposable implements IAppS
 		delete environment.ASH_DESKTOP_STARTUP_TRACE_CARRIER_PID;
 		if (environment.ASH_DESKTOP_STARTUP_TRACE === '1') environment.ASH_DESKTOP_STARTUP_TRACE_ID = randomUUID();
 		return this.spawnProcess(this.executable, this.options.args, { environment });
+	}
+
+	/** Borrow the selected runtime without running a lifecycle command or adopting a new generation. */
+	async attachWeb(workspaceRoot: string, assets: string, signal: AbortSignal): Promise<ChildProcessWithoutNullStreams> {
+		this.assertNotDisposed();
+		const environment = this.environmentValue;
+		const executable = environment.ASH_APP_SERVER_PATH;
+		validateExecutable(executable);
+		await this.validateBinary(executable, environment.ASH_APP_SERVER_SHA256);
+		signal.throwIfAborted();
+		this.assertNotDisposed();
+		this.developmentRuntime?.assertActive();
+		if (environment !== this.environmentValue) throw new Error('App Server environment changed');
+		return this.spawnProcess(executable, ['--web', '--attach', '--assets', assets], {
+			environment: { ...environment, ASH_WORKSPACE_ROOT: workspaceRoot },
+		});
 	}
 
 	/** Let a cancelled window's command release daemon operation locks before exiting. */

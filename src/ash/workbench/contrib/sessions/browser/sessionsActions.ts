@@ -106,7 +106,7 @@ export function registerSessionSelectionActions(
 
 export const SHOW_SESSIONS_PICKER_COMMAND_ID = 'sessions.showSessionsPicker';
 
-function showSessionsPicker(accessor: ServicesAccessor): void {
+export function showSessionsPicker(accessor: ServicesAccessor, onAccept?: () => void): void {
 	const contextKeys = accessor.get(IContextKeyService);
 	const mode = contextKeys.getValue(AgentWindowModeContext.key);
 	const nativeChat = mode === 'chat' && CommandsRegistry.hasCommand(SHOW_ASH_CHAT_COMMAND);
@@ -137,6 +137,7 @@ function showSessionsPicker(accessor: ServicesAccessor): void {
 		if (!item) return;
 		picker.hide();
 		if (contextKeys.getValue(AgentWindowModeContext.key) !== mode) return;
+		onAccept?.();
 		if (commands) {
 			void commands.executeCommand(SHOW_ASH_CHAT_COMMAND).then(() => {
 				if (contextKeys.getValue(AgentWindowModeContext.key) === 'chat') sessions.selectChatThread(item.sessionId, item.threadId);
@@ -177,7 +178,7 @@ export function registerSessionsActions(): void {
 		override run(accessor: ServicesAccessor): void { showSessionsPicker(accessor); }
 	});
 
-	CommandsRegistry.register('sessions.chat.history', showSessionsPicker);
+	CommandsRegistry.register('sessions.chat.history', accessor => showSessionsPicker(accessor));
 
 	registerAction2(class ReopenLastClosedItemAction extends Action2 {
 		constructor() {

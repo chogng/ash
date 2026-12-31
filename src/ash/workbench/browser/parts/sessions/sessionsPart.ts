@@ -58,8 +58,10 @@ export class SessionsPart extends Part implements ISessionsPartContentHost {
 	override setVisible(visible: boolean): void {
 		if (this.partVisible === visible) return;
 		this.partVisible = visible;
+		// Capture the reading anchor before the browser collapses the viewport.
+		if (this.contentVisible && !visible) this.content.setVisible(false);
 		super.setVisible(visible);
-		if (this.contentVisible) this.content.setVisible(visible);
+		if (this.contentVisible && visible) this.content.setVisible(true);
 	}
 
 	focus(): void {

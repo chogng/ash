@@ -1,6 +1,7 @@
 import { canceled, isCancellationError } from '../../../../../base/common/errors.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { derived, observableFromEvent, type IObservable } from '../../../../../base/common/observable.js';
+import type { ChatChangedFileTarget } from '../../../chat/common/chat.js';
 import type { IChatListItem } from '../../../chat/common/model/chatViewModel.js';
 import { LocalChatSessionUri } from '../../../chat/common/model/chatUri.js';
 import type { IEditSessionEntryDiff } from '../../../chat/common/editing/chatEditingService.js';
@@ -14,6 +15,16 @@ import { readCapturedTurnFile } from '../turnMultiDiffSource.js';
 import { getTurnChangesSummary } from '../../common/changes.js';
 import { createSessionFileChange } from '../../../../services/sessions/common/session.js';
 import { ISessionChangesService, type ISessionChangesEditorOptions } from '../../../../services/sessions/common/sessionChangesService.js';
+
+function sessionResource(sessionId: string, threadId: string): URI {
+	return URI.from({ scheme: 'ash-session', path: `/${sessionId}`, query: new URLSearchParams({ thread: threadId }).toString() });
+}
+
+export async function openThreadChanges(changes: ISessionChangesService, sessionId: string, threadId: string, revision?: string, file?: ChatChangedFileTarget): Promise<void> {
+	await changes.openChangesEditor(sessionResource(sessionId, threadId), {
+		changesetSelection: { kind: 'id', id: undefined, revision, ...file },
+	});
+}
 
 interface CapturedFileDiff extends IEditSessionEntryDiff {
 	readonly presentation: ChatTurnFileChange;
@@ -77,7 +88,7 @@ export class SessionsChatResponseFileChangesProvider implements IChatResponseFil
 		const isCurrent = () => this.sessions.getSessionForChatResource(uri)?.chat === chat && !this.model.isDisposed && this.model.composerGeneration === generation
 			&& this.model.sessionId === source.sessionId && this.model.threadId === source.threadId;
 		const open = async (options: ISessionChangesEditorOptions) => {
-			const resource = URI.from({ scheme: 'ash-session', path: `/${source.sessionId}`, query: new URLSearchParams({ thread: source.threadId }).toString() });
+			const resource = sessionResource(source.sessionId, source.threadId);
 			try {
 				await this.changes.openChangesEditor(resource, options);
 			} catch (error) {

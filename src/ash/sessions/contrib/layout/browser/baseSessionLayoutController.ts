@@ -297,7 +297,7 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 			}
 			for (const [key, saved] of migrated) this.layoutFor(key).editorWorkingSet = saved;
 		}
-		this.migrateProjectLayouts();
+		if (!this.layout.isPhoneLayout) this.migrateProjectLayouts();
 		const artifacts = this.storage.get(legacyArtifactEditorsKey, StorageScope.WORKSPACE);
 		if (artifacts !== undefined) {
 			// The old window-wide strip has no conversation owner.
