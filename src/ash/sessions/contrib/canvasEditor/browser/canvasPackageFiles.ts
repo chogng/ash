@@ -7,9 +7,21 @@ import { dirname } from '../../../../base/common/resources.js';
 import { FileSystemProviderErrorCode, toFileSystemProviderErrorCode, type IFileContent, type IFileService } from '../../../../platform/files/common/files.js';
 import { localize } from '../../../../nls.js';
 import { artifactDigest } from '../../artifact/common/artifactStorage.js';
-import type { CanvasDocument, CanvasVideoSource } from '../common/model/canvasDocument.js';
+import { decodeBase64 } from '../../../../base/common/buffer.js';
+import type { CanvasAsset, CanvasAssetVersion, CanvasDocument, CanvasVideoSource } from '../common/model/canvasDocument.js';
 import { canvasDirectory, canvasBlockHashes, canvasTileIndices, predictCanvasRanges, readCanvasRanges, readCanvasLeaves, takeNativeRoot, windowCanvasTiles, encodeNativePackage, type PreviousPackage, type NativeSnapshot, type CanvasDirectory, readCanvasPage, type CanvasBlockReader } from '../common/model/canvasPackage.js';
 import type { CanvasDocumentCache } from './canvasDocumentCache.js';
+
+export function assetFiles(asset: CanvasAsset): readonly (CanvasAssetVersion | CanvasVideoSource)[] {
+	return asset.versions.flatMap<CanvasAssetVersion | CanvasVideoSource>(version => version.video ? [version, version.video] : [version]);
+}
+
+export function decodeCanvasMedia(value: unknown): Uint8Array {
+	if (typeof value !== 'string' || value.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/u.test(value)) {
+		throw new TypeError(localize('sessions.design.backupMediaMissing', 'Missing design backup media'));
+	}
+	return decodeBase64(value).buffer;
+}
 
 type Reader = Pick<IFileService, 'readFileBytes'>;
 

@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use serde_json::Value;
 
 use super::Projection;
-use super::can_link;
+use super::link_checks;
 
 /// Component names and property values have the same UTF-16 limits as the inspector.
 pub fn valid_component(value: &Value) -> bool {
@@ -35,6 +35,54 @@ pub fn valid_component(value: &Value) -> bool {
         }
         _ => false,
     }
+}
+
+fn variant_key(set: &Value, main: &Value) -> Option<Vec<String>> {
+    let keys = set["properties"].as_array()?;
+    let values = main["variant"].as_object()?;
+    if keys.len() != values.len() {
+        return None;
+    }
+    keys.iter()
+        .map(|k| values.get(k.as_str()?)?.as_str().map(str::to_owned))
+        .collect()
+}
+
+/// Edits carry only the proposed component metadata, never the layer tree.
+pub fn valid_variants(input: &Value) -> bool {
+    let set = &input["set"];
+    let mut combinations = HashSet::new();
+    set["kind"] == "set"
+        && valid_component(set)
+        && input["mains"].as_array().is_some_and(|mains| {
+            mains.iter().all(|main| {
+                main["kind"] == "main"
+                    && valid_component(main)
+                    && variant_key(set, main).is_some_and(|key| combinations.insert(key))
+            })
+        })
+}
+
+/// Match the requested property, retaining as many other values as possible.
+/// A tie keeps the first variant in document order.
+pub fn match_variant(input: &Value) -> Option<usize> {
+    let property = input["property"].as_str()?;
+    let current = input["current"].as_object()?;
+    input["variants"]
+        .as_array()?
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| row.get(property) == input.get("value"))
+        .max_by_key(|(i, row)| {
+            (
+                current
+                    .iter()
+                    .filter(|(key, value)| row.get(*key) == Some(*value))
+                    .count(),
+                std::cmp::Reverse(*i),
+            )
+        })
+        .map(|(i, _)| i)
 }
 
 /// Ownership follows containment only. Cycle detection also follows links,
@@ -71,23 +119,10 @@ pub fn validate<P: Projection>(host: &P, roots: &[u32]) -> Result<bool, P::Failu
         for child in node.children.unwrap_or_default() {
             if set {
                 let variant = host.read(child)?;
-                let Some(values) = variant.component["variant"].as_object() else {
-                    return Ok(false);
-                };
-                let Some(keys) = node.component["properties"].as_array() else {
-                    return Ok(false);
-                };
-                if !variant.main || values.len() != keys.len() {
-                    return Ok(false);
-                }
-                let Some(key) = keys
-                    .iter()
-                    .map(|k| values.get(k.as_str()?)?.as_str().map(str::to_owned))
-                    .collect::<Option<Vec<_>>>()
-                else {
-                    return Ok(false);
-                };
-                if !combinations.insert(key) {
+                if !variant.main
+                    || !variant_key(&node.component, &variant.component)
+                        .is_some_and(|key| combinations.insert(key))
+                {
                     return Ok(false);
                 }
             }
@@ -95,8 +130,11 @@ pub fn validate<P: Projection>(host: &P, roots: &[u32]) -> Result<bool, P::Failu
         }
     }
     if links {
-        can_link(host, roots, None)
-    } else {
-        Ok(true)
+        for allowed in link_checks(host, roots, None) {
+            if !allowed? {
+                return Ok(false);
+            }
+        }
     }
+    Ok(true)
 }

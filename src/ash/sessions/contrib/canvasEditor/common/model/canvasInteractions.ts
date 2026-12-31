@@ -1,5 +1,5 @@
 import { canvasInput, canvasRuntime, type CanvasStore } from '../engine/canvasRuntime.js';
-import { canvasSlots, flattenCanvasShapes, getCanvasShapePath, mapCanvasShapes } from './canvasShapes.js';
+import { canvasSlots, getCanvasShapePath, mapCanvasShapes } from './canvasShapes.js';
 import { isUUID } from '../../../../../base/common/uuid.js';
 import { isArtifactWebLink } from '../../../artifact/common/artifactWebLink.js';
 import type { CanvasShape, CanvasShapeGeometry } from './canvasDocument.js';
@@ -59,11 +59,12 @@ export function interactionComponent(shapes: readonly CanvasShape[], id: string)
 	return findLast(getCanvasShapePath(shapes, id), (shape): shape is InteractionFrame => shape.kind === 'frame' && (!!shape.instance || shape.component?.kind === 'main'));
 }
 
-export function interactionVariants(shapes: readonly CanvasShape[], id: string): readonly InteractionFrame[] {
+export function interactionVariants(shapes: readonly CanvasShape[], id: string, library?: readonly CanvasShape[]): readonly InteractionFrame[] {
 	const component = interactionComponent(shapes, id);
 	const mainId = component?.instance?.componentId ?? component?.id;
-	const set = flattenCanvasShapes(shapes).find(shape => shape.kind === 'frame' && shape.component?.kind === 'set' && shape.children.some(child => child.id === mainId));
-	return set?.kind === 'frame' ? set.children.filter((shape): shape is InteractionFrame => shape.kind === 'frame' && shape.component?.kind === 'main' && shape.id !== mainId) : [];
+	if (!mainId) return [];
+	const set = getCanvasShapePath(shapes, mainId).at(-2) ?? (library && getCanvasShapePath(library, mainId).at(-2));
+	return set?.kind === 'frame' && set.component?.kind === 'set' ? set.children.filter((shape): shape is InteractionFrame => shape.kind === 'frame' && shape.component?.kind === 'main' && shape.id !== mainId) : [];
 }
 
 /** Scroll actions stay within one screen, or within their reusable component definition. */

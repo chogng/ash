@@ -170,6 +170,7 @@ pub fn transform(rows: &mut [f64], options: &[f64]) -> Result<(), Error> {
 
 pub fn command(input: &Value) -> Result<Value, Error> {
     match input["type"].as_str() {
+        Some("matchVariant") => Ok(json!(crate::components::match_variant(input))),
         Some("create") => create(input),
         Some("link") => super::schema::edit_link(input).ok_or(Error::InvalidBatch),
         Some("edit") => Ok(crate::components::literal_edit(input)),

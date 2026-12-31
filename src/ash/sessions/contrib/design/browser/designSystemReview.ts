@@ -82,7 +82,7 @@ function systemPreview(doc: Document, { library, source }: DesignSystem, notes?:
 	return result;
 }
 
-export interface DesignSystemReview {
+interface DesignSystemReview {
 	readonly source: DesignSystemSource;
 	readonly replacing?: CanvasLibrary;
 	readonly mode?: 'inspect' | 'edit';

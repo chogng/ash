@@ -98,7 +98,7 @@ test('Each pane reuses its selection plan and root shapes until the selection or
 	commands.removeShapes(new Set([ids[1]]));
 	assert.equal(first.retain(), true);
 	assert.deepEqual(first.shapes.map(shape => shape.id), [ids[0], ids[2]]);
-	assert.deepEqual(first.plan.editable, [1]);
+	assert.deepEqual(model.selectionPlan(first.ids).editable, [1]);
 });
 
 test('Vector actions distinguish text outlines, mixed flattening and boolean operations', () => {
@@ -1108,6 +1108,28 @@ test('Pane selection snapshots stay stable across toggles, rotated marquee and r
 	selection.set([]);
 	assert.equal(selection.widthPointIds.size, 0);
 	assert.equal(selection.editingHandles, false);
+});
+
+test('Scene selection reuses world frames until the selection or preview changes', () => {
+	using scene = new WasmCanvasScene();
+	const child: CanvasShape = { kind: 'rectangle', id: generateUuid(), x: 2, y: 3, width: 12, height: 20, rotation: 0, fill: '#aa0000' };
+	const frame: CanvasShape = { ...child, kind: 'frame', id: generateUuid(), x: 100, locked: true, clip: true, children: [child] };
+	const shapes = [frame];
+	const ids = new Set([child.id]);
+	scene.update(shapes, 'a');
+	const first = scene.selection(ids);
+	assert.equal(first.worlds[0].x, 102);
+	assert.equal(first.blockedByAncestor, true);
+	assert.equal(first.locked, false);
+	scene.update(shapes, 'a');
+	scene.commentEntries(frame.id);
+	assert.equal(scene.selection(ids), first);
+	scene.update([{ ...frame, x: 200, locked: false }], 'a');
+	const preview = scene.selection(ids);
+	assert.equal(preview.worlds[0].x, 202);
+	assert.equal(preview.blockedByAncestor, false);
+	assert.equal(scene.selection(new Set([child.id, frame.id])).blockedByAncestor, true);
+	assert.equal(scene.selection(new Set()).entries.length, 0);
 });
 
 test('A snapped preview expires on cancellation and a new press reads the current origin', () => {

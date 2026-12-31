@@ -1,6 +1,6 @@
 import { WeakCachedFunction } from '../../../../base/common/cache.js';
 import { canvasRuntime } from '../../canvasEditor/common/engine/canvasRuntime.js';
-import { canvasSlots, flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
+import { canvasSlotIndex, canvasSlots, flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
 import type { CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { interactionScrollScope, type InteractionFrame } from '../../canvasEditor/common/model/canvasInteractions.js';
@@ -29,11 +29,17 @@ const frames = new WeakCachedFunction((root: InteractionFrame) => {
 		rows.set([parents[i] ?? -1, x, y, width, height, rotation, shape.kind === 'group' ? shape.contentWidth : width,
 		shape.kind === 'group' ? shape.contentHeight : height, flags], i * stride);
 	}
-	return { flat, parents, rows, scrolling };
+	let kinds: Uint8Array | undefined;
+	let slots: ReadonlyMap<string, number> | undefined;
+	return {
+		flat, parents, rows, scrolling,
+		get targets() { return kinds ??= canvasRuntime().scrollTargetKinds(rows); },
+		slot: (id: string) => (slots ??= canvasSlotIndex(flat)).get(id) ?? -1,
+	};
 });
 
 function input(root: InteractionFrame, positions: InteractionScrollPositions) {
-	const { flat, parents, rows, scrolling } = frames.get(root);
+	const { flat, parents, rows, scrolling, slot } = frames.get(root);
 	let moved: Float64Array | undefined;
 	for (const i of scrolling) {
 		const point = positions[flat[i].id];
@@ -42,7 +48,7 @@ function input(root: InteractionFrame, positions: InteractionScrollPositions) {
 		moved[stride * i + 9] = point.x;
 		moved[stride * i + 10] = point.y;
 	}
-	return { flat, parents, rows: moved ?? rows };
+	return { flat, parents, rows: moved ?? rows, slot };
 }
 
 function updated(flat: readonly CanvasShape[], positions: InteractionScrollPositions, updates: Float64Array): InteractionScrollPositions {
@@ -52,11 +58,36 @@ function updated(flat: readonly CanvasShape[], positions: InteractionScrollPosit
 	return result;
 }
 
-export function interactionScrollTargets(shapes: readonly CanvasShape[], source: string, direct = true): readonly CanvasShape[] {
+export function interactionScrollTargets(shapes: readonly CanvasShape[], source: string) {
 	const owner = interactionScrollScope(shapes, source);
-	if (!owner) return [];
-	const { flat, rows } = frames.get(owner);
-	return Array.from(canvasRuntime().scrollTargets(rows, flat.findIndex(shape => shape.id === source), direct), i => flat[i]);
+	if (!owner) return undefined;
+	const { flat, targets, slot } = frames.get(owner);
+	const direct = (shape: CanvasShape, i: number) => targets[i] === 1 && shape.id !== source;
+	let first: CanvasShape | null | undefined;
+	let options: readonly CanvasShape[] | undefined;
+	let aliases: Map<string, CanvasShape> | undefined;
+	return {
+		get first() {
+			if (first === undefined) first = flat.find(direct) ?? null;
+			return first;
+		},
+		has(id: string) { return id !== source && !!targets[slot(id)]; },
+		/** Keep a wired nested destination or inherited source ID in the picker. */
+		choices(id: string | undefined): readonly CanvasShape[] {
+			options ??= flat.filter(direct);
+			if (!id) return options;
+			if (this.has(id)) return targets[slot(id)] === 1 ? options : [...options, flat[slot(id)]];
+			if (!aliases) {
+				aliases = new Map();
+				for (let i = 0; i < flat.length; i++) {
+					const shape = flat[i];
+					if (targets[i] && shape.id !== source && shape.sourceId && !aliases.has(shape.sourceId)) aliases.set(shape.sourceId, shape);
+				}
+			}
+			const target = aliases.get(id);
+			return target ? [...options, { ...target, id }] : options;
+		},
+	};
 }
 
 const ranges = new WeakCachedFunction((frame: InteractionFrame) => {
@@ -87,13 +118,13 @@ export function applyInteractionScroll(frame: InteractionFrame, positions: Inter
 }
 
 export function interactionScrollTo(frame: InteractionFrame, target: string, positions: InteractionScrollPositions): InteractionScrollPositions {
-	const { flat, rows } = input(frame, positions);
-	return updated(flat, positions, canvasRuntime().revealSlot(rows, flat.findIndex(shape => shape.id === target)));
+	const { flat, rows, slot } = input(frame, positions);
+	return updated(flat, positions, canvasRuntime().revealSlot(rows, slot(target)));
 }
 
 export function interactionScrollBy(frame: InteractionFrame, target: string, positions: InteractionScrollPositions, delta: CanvasPoint, edge?: boolean): InteractionScrollPositions {
-	const { flat, rows } = input(frame, positions);
-	return updated(flat, positions, canvasRuntime().scrollBy(rows, flat.findIndex(shape => shape.id === target), delta.x, delta.y, edge));
+	const { flat, rows, slot } = input(frame, positions);
+	return updated(flat, positions, canvasRuntime().scrollBy(rows, slot(target), delta.x, delta.y, edge));
 }
 
 export function rememberInteractionScroll(from: InteractionFrame, to: InteractionFrame, positions: InteractionScrollPositions, reset: boolean): InteractionScrollPositions {

@@ -581,7 +581,7 @@ export class MotionEditor extends DesignMotionWidget {
 	private async insertMedia(frame: MotionFrame, kind: 'image' | 'video'): Promise<void> {
 		const generation = this.viewGeneration;
 		const isCurrent = () => !this.isDisposed && this.active && this.viewGeneration === generation && this.current?.frame === frame;
-		await this.context.workingCopy.importMedia({
+		await this.context.workingCopy.imports.fromFile({
 			frameId: frame.id, x: frame.x + frame.width / 2, y: frame.y + frame.height / 2, fitEmptyScene: true, isCurrent,
 		}, kind);
 	}

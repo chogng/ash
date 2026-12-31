@@ -1771,7 +1771,7 @@ test('Design imports backend identity and content and replaces only the current 
 	fixture.openMode(CanvasWorkspaceId.Design);
 	const editor = fixture.editors.activeEditor.get()!;
 	const controller = editor.workingCopy;
-	const id = await controller.importImage({ x: 500, y: 400 });
+	const id = await controller.imports.fromFile({ x: 500, y: 400 }, 'image');
 	assert.ok(id);
 	assert.equal(imports, 1);
 	const asset = controller.model.value.assets[0];
@@ -1810,8 +1810,8 @@ test('Design reuses the exact Library version without importing again or duplica
 	const version = { assetId: generateUuid(), versionId: generateUuid(), name: 'Library image', source: URI.file('/image.png'), sha256: createHash('sha256').update(bytes).digest('hex'), mediaType: 'image/png' as const, size: bytes.length, width: 100, height: 60 };
 	child.registerInstance(IAssetService, { _serviceBrand: undefined, getCatalog: unexpected, updateEntry: unexpected, createCollection: unexpected, deleteCollection: unexpected, importImage: unexpected, getVersion: unexpected, readVersion: async selected => { assert.equal(selected, version); return bytes; } });
 	using controller = child.createInstance(CanvasWorkingCopy, CanvasWorkspaceId.Design);
-	await controller.adoptAssetVersion(version, { x: 200, y: 200 });
-	await controller.adoptAssetVersion(version, { x: 400, y: 400 });
+	await controller.imports.adoptAssetVersion(version, { x: 200, y: 200 });
+	await controller.imports.adoptAssetVersion(version, { x: 400, y: 400 });
 	assert.equal(controller.model.value.assets.length, 1);
 	assert.equal(controller.model.value.assets[0].versions.length, 1);
 	assert.deepEqual(controller.model.value.shapes.map(shape => shape.kind === 'image' ? [shape.assetId, shape.assetVersionId] : undefined), [[version.assetId, version.versionId], [version.assetId, version.versionId]]);
@@ -3865,9 +3865,9 @@ test('Design system catalog copies folder data, retains bindings through profile
 	assert.equal(revised.library.id, studio.library.id);
 	assert.notEqual(revised.library.version, studio.library.version);
 	await assert.rejects(systems.remove(studio.library), /changed or was removed/);
-	await copy.checkLibraryUpdate(studio.library.id);
+	await copy.libraries.checkUpdate(studio.library.id);
 	assert.equal(copy.model.value.shapes[0].fill, '#ff8800');
-	copy.acceptLibraryUpdate(studio.library.id);
+	copy.libraries.acceptUpdate(studio.library.id);
 	assert.equal(copy.model.value.shapes[0].fill, '#224488');
 	assert.equal(copy.model.value.resources?.libraries[0].name, 'Renamed');
 	await systems.remove(revised.library);
@@ -3923,14 +3923,14 @@ test('Design system review shows guidance, usage and changes confined to the sec
 	const { DocumentCommands } = await import('../../contrib/canvasEditor/common/commands/documentCommands.js');
 	new DocumentCommands(copy.model).resources.installDesignSystems([first.library]);
 	const second = await systems.save(source('Use for articles.', 'All headings', '0 4px 12px #0008'), first.library);
-	await copy.checkLibraryUpdate(first.library.id);
+	await copy.libraries.checkUpdate(first.library.id);
 	const changes = [...view.propertiesDomNode.querySelectorAll('.ash-design-resource-change')].map(node => node.textContent);
 	assert.equal(changes.length, 3);
 	assert.ok(changes.some(text => /Use for covers\.[\s\S]*Use for articles\./u.test(text)));
 	assert.ok(changes.some(text => /Title only[\s\S]*All headings/u.test(text)));
 	assert.ok(changes.some(text => /night: none[\s\S]*night: 0px 4px 12px/u.test(text)));
 	assert.equal(copy.model.value.resources?.libraries[0].version, first.library.version);
-	copy.acceptLibraryUpdate(first.library.id);
+	copy.libraries.acceptUpdate(first.library.id);
 	assert.equal(copy.model.value.resources?.libraries[0].version, second.library.version);
 	copy.model.undo();
 	assert.equal(copy.model.value.resources?.libraries[0].guidance, first.library.guidance);
@@ -4124,17 +4124,17 @@ test('Design system imports stage changes, preserve accepted tokens offline and 
 	assert.equal(copy.model.value, initial);
 	fixture.beforeRead = undefined;
 	view.openMode(CanvasWorkspaceId.Design);
-	await copy.addLibrary();
+	await copy.libraries.add();
 	const library = copy.model.value.resources!.libraries[0];
 	assert.equal(library.name, 'Studio');
 	view.click('Studio');
 	const surface = () => copy.model.value.shapes[0].fill;
 	assert.equal(surface(), '#123456');
 	await put('#fedcba');
-	await copy.checkLibraryUpdate(library.id);
-	assert.ok(copy.getLibraryUpdate(library.id));
+	await copy.libraries.checkUpdate(library.id);
+	assert.ok(copy.libraries.getUpdate(library));
 	assert.equal(surface(), '#123456');
-	copy.acceptLibraryUpdate(library.id);
+	copy.libraries.acceptUpdate(library.id);
 	assert.equal(surface(), '#fedcba');
 	copy.model.undo();
 	assert.equal(surface(), '#123456');
@@ -4143,7 +4143,7 @@ test('Design system imports stage changes, preserve accepted tokens offline and 
 	fixture.beforeRead = async file => { assert.notEqual(file.toString(), resource.toString()); };
 	copy.restoreBackup(saved);
 	assert.equal(surface(), '#fedcba');
-	assert.equal(copy.getLibraryUpdate(library.id), undefined);
+	assert.equal(copy.libraries.getUpdate(library), undefined);
 });
 
 test('Design library files publish media and review updates before changing consumers, preserving overrides and undo', async () => {
@@ -4161,17 +4161,17 @@ test('Design library files publish media and review updates before changing cons
 	const main: CanvasShape = { id: generateUuid(), kind: 'frame', name: 'Button', x: 0, y: 0, width: 140, height: 40, rotation: 0, fill: '#ffffff', clip: false, children: [label, picture], component: { kind: 'main' } };
 	publisher.restoreBackup(JSON.stringify({ manifest: serializeCanvasDocument(documentFromShapes([main], undefined, [{ id: assetId, name: 'Icon', versions: [{ id: versionId, sha256, path: `assets/${sha256}`, mediaType: 'image/png', width: 20, height: 20 }] }])), media: { [sha256]: Buffer.from(bytes).toString('base64') } }));
 	author.insertShape({ ...label, id: generateUuid(), text: 'Unpublished notes', x: 1000 });
-	await publisher.publishLibrary(); const initialPublication = await readPublication();
+	await publisher.libraries.publish(); const initialPublication = await readPublication();
 	assert.equal(JSON.parse(initialPublication).kind, 'ash-design-library');
 	assert.equal(JSON.stringify(JSON.parse(initialPublication).document).includes('Unpublished notes'), false);
 	using view = new DesignEditorFixture(fixture.child); const consumer = view.editor.workingCopy; const commands = new DocumentCommands(consumer.model);
-	await consumer.addLibrary(); assert.equal(consumer.model.value.resources!.libraries.length, 1);
+	await consumer.libraries.add(); assert.equal(consumer.model.value.resources!.libraries.length, 1);
 	const id = commands.components.createInstance(main.id)!; const current = () => consumer.model.value.shapes[0] as Extract<CanvasShape, { kind: 'frame'; }>;
 	const child = current().children[0]; assert.equal(current().instance!.componentId, main.id);
 	commands.updateShape({ ...child, kind: 'text', text: 'My label', fontSize: 16 });
-	author.updateShape({ ...label, text: 'Published', fill: '#ff0000' }); await publisher.publishLibrary();
-	assert.notEqual(await readPublication(), initialPublication); await consumer.checkLibraryUpdate(publisher.model.value.documentId);
-	assert.equal(current().children[0].fill, '#123456'); assert.ok(consumer.getLibraryUpdate(publisher.model.value.documentId));
+	author.updateShape({ ...label, text: 'Published', fill: '#ff0000' }); await publisher.libraries.publish();
+	assert.notEqual(await readPublication(), initialPublication); await consumer.libraries.checkUpdate(publisher.model.value.documentId);
+	assert.equal(current().children[0].fill, '#123456'); assert.ok(consumer.libraries.getUpdate(consumer.model.value.resources!.libraries[0]));
 	assert.match(view.propertiesDomNode.textContent!, /Review the published changes/u);
 	const accept = [...view.propertiesDomNode.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent?.startsWith('Accept update:'))!; accept.click();
 	assert.equal(current().children[0].fill, '#ff0000'); assert.equal((current().children[0] as Extract<CanvasShape, { kind: 'text'; }>).text, 'My label');
@@ -4184,13 +4184,30 @@ test('Design library files publish media and review updates before changing cons
 	assert.deepEqual(consumer.readMedia(saved.assets[0].versions[0]), bytes); assert.deepEqual(errors, []);
 });
 
+test('Failed media edits roll back staged bytes and retain existing content', () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(CanvasWorkspaceId.Design);
+	const copy = fixture.editors.activeEditor.get()!.workingCopy;
+	const source = (sha256: string) => ({ sha256, mediaType: 'video/mp4' as const, path: 'assets/' + sha256 });
+	const saved = source('a'.repeat(64)), staged = source('b'.repeat(64));
+	const bytes = Uint8Array.of(1);
+	copy.installMedia(new Map([[saved.sha256, bytes]]));
+	const media = new Map([[saved.sha256, Uint8Array.of(2)], [staged.sha256, Uint8Array.of(3)]]);
+	assert.throws(() => copy.applyWithMedia(media, () => {
+		assert.equal(copy.readMedia(staged), media.get(staged.sha256));
+		throw new Error('Rejected edit');
+	}), /Rejected edit/u);
+	assert.equal(copy.readMedia(saved), bytes);
+	assert.throws(() => copy.readMedia(staged), /Media data is missing/u);
+});
+
 test('Design library imports reject corrupt media without changing the active document', async () => {
 	errors = [];
 	using view = createView(); const controller = view.editor.workingCopy; pressCanvas(view, 'r'); const before = serializeCanvasDocument(controller.model.value);
 	const assetId = generateUuid(); const versionId = generateUuid(); const hash = '0'.repeat(64);
 	const snapshot = documentFromShapes([], undefined, [{ id: assetId, name: 'Corrupt', versions: [{ id: versionId, sha256: hash, path: `assets/${hash}`, mediaType: 'image/png', width: 10, height: 10 }] }]);
 	fileContent = JSON.stringify({ kind: 'ash-design-library', name: 'Broken', document: JSON.parse(serializeCanvasDocument(snapshot)), media: { [hash]: 'YWJj' } });
-	await controller.addLibrary(); assert.equal(serializeCanvasDocument(controller.model.value), before); assert.deepEqual(errors, ['Could not update the design library.']); errors = [];
+	await controller.libraries.add(); assert.equal(serializeCanvasDocument(controller.model.value), before); assert.deepEqual(errors, ['Could not update the design library.']); errors = [];
 });
 
 test('Design text, effect and layout guide styles render safely and artwork exports omit guides', async () => {
@@ -5866,8 +5883,8 @@ test('Slides imports target the active placeholder and stop following it after a
 	const open = (id: string) => view.runCommand('sessions.artifacts.openCanvasArtifact', deck.model.value.documentId, undefined, id);
 	await open(first.id);
 	const editor = view.editors.activeEditor.get()!;
-	const targets: Parameters<typeof deck.importMedia>[0][] = [];
-	deck.importMedia = async (target, kind) => {
+	const targets: Parameters<typeof deck.imports.fromFile>[0][] = [];
+	deck.imports.fromFile = async (target, kind) => {
 		assert.equal(kind, 'image');
 		targets.push(target);
 		return undefined;
@@ -6654,7 +6671,7 @@ test('Design publishes a library only when explicitly requested', async () => {
 	await document.flushAutoSave();
 	assert.equal(fixture.saveDialogs, 0);
 	await fixture.files.createDirectory(URI.file('/'));
-	await document.publishLibrary();
+	await document.libraries.publish();
 	assert.equal(fixture.saveDialogs, 1);
 	const published = JSON.parse((await fixture.files.readFile(fixture.copyResource)).content);
 	assert.equal(published.kind, 'ash-design-library');

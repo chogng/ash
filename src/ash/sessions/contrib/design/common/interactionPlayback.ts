@@ -11,7 +11,7 @@ import { remapCanvasInstance, resolveCanvasComponents } from '../../canvasEditor
 import { emptyCanvasResources, getCanvasResourceCatalog, resolveCanvasVariable, getCanvasLibraryShapes, resolveCanvasResources, type CanvasResources } from '../../canvasEditor/common/model/canvasResources.js';
 
 interface OverlayState { readonly frame: InteractionFrame; readonly settings: NonNullable<InteractionStep['overlay']>; }
-export interface InteractionState { readonly frame: InteractionFrame; readonly overlays: readonly OverlayState[]; }
+interface InteractionState { readonly frame: InteractionFrame; readonly overlays: readonly OverlayState[]; }
 export interface InteractionSnapshot { readonly state: InteractionState; readonly history: readonly InteractionState[]; readonly scroll: InteractionScrollPositions; readonly values: Readonly<Record<string, InteractionValue>>; readonly modes: Readonly<Record<string, string>>; }
 export interface InteractionEffect { readonly from: InteractionFrame; readonly transition: InteractionTransition; readonly url?: string; readonly failed?: boolean; readonly scroll?: { readonly from: InteractionScrollPositions; readonly to: InteractionScrollPositions; }; }
 
@@ -139,10 +139,6 @@ function interactionScene(state: InteractionState): InteractionFrame {
 	return { ...state.frame, x: 0, y: 0, rotation: 0, clip: true, children };
 }
 
-export function interactionProgress(time: number, easing: InteractionTransition['easing']): number {
-	return canvasRuntime().interactionProgress(time, easing);
-}
-
 /** Intern identities once per scene pair. Text, images and paths keep their
  * payloads in the renderer. The planner only needs content equality. */
 const transitions = new WeakCachedFunction((from: CanvasShape) => new WeakCachedFunction((to: CanvasShape) => {
@@ -166,7 +162,7 @@ const transitions = new WeakCachedFunction((from: CanvasShape) => new WeakCached
 	return { source: a.flat, target: b.flat, pairs: canvasRuntime().transitionPairs(a.rows, b.rows) };
 }));
 
-export function smartAnimate(from: CanvasShape, to: CanvasShape, t: number): CanvasShape {
+function smartAnimate(from: CanvasShape, to: CanvasShape, t: number): CanvasShape {
 	const { source, target, pairs } = transitions.get(from).get(to);
 	const poses = canvasRuntime().sampleTransition(pairs, t);
 	let root: CanvasShape | undefined;
@@ -192,7 +188,7 @@ export function smartAnimate(from: CanvasShape, to: CanvasShape, t: number): Can
 	return root!;
 }
 
-export interface InteractionAnimationLayer { readonly shape: CanvasShape; readonly x: number; readonly y: number; readonly opacity: number; }
+interface InteractionAnimationLayer { readonly shape: CanvasShape; readonly x: number; readonly y: number; readonly opacity: number; }
 export function sampleInteractionTransition(from: InteractionFrame, to: InteractionFrame, transition: InteractionTransition, progress: number): readonly InteractionAnimationLayer[] {
 	if (transition.type === 'instant' || progress >= 1) return [{ shape: to, x: 0, y: 0, opacity: 1 }];
 	const t = transitionProgress(transition, progress);
@@ -205,7 +201,7 @@ export function transitionProgress(transition: InteractionTransition, progress: 
 	if (progress >= 1) return 1;
 	return transition.easing === 'spring' && transition.spring
 		? springProgress(progress * interactionTransitionDuration(transition) / 1000, transition.spring)
-		: interactionProgress(progress, transition.easing);
+		: canvasRuntime().interactionProgress(progress, transition.easing);
 }
 
 export function springProgress(time: number, spring: InteractionSpring): number {

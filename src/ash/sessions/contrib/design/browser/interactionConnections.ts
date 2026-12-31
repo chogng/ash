@@ -1,5 +1,5 @@
 import { interactionScrollTargets } from '../common/interactionScroll.js';
-import { interactionVariants, flattenInteractionActions, interactionFrames, interactionScrollScope } from '../../canvasEditor/common/model/canvasInteractions.js';
+import { flattenInteractionActions, interactionFrames, interactionScrollScope } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { findLast } from '../../../../base/common/arraysFind.js';
 import { canvasPointFromCenter, type CanvasFrame, toCanvasLocal, type CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
 import type { InteractionCommands } from '../common/interactionCommands.js';
@@ -41,7 +41,7 @@ export class InteractionConnections extends Disposable {
 			event.preventDefault(); event.stopImmediatePropagation();
 			const point = context.toDesignPoint(event);
 			const model = context.workingCopy.model;
-			const targets = new Set([...this.draggedIds].flatMap(id => interactionScrollTargets(model.value.shapes, id, false).map(shape => shape.id)));
+			const targets = [...this.draggedIds].map(id => interactionScrollTargets(model.value.shapes, id));
 			const contains = (frame: CanvasFrame) => {
 				const local = toCanvasLocal(frame, point);
 				return local.x >= 0 && local.y >= 0 && local.x <= frame.width && local.y <= frame.height;
@@ -49,7 +49,7 @@ export class InteractionConnections extends Disposable {
 			const target = findLast(model.shapeEntries, ({ world, ancestors }) => {
 				if (world.visible === false || !contains(world)) return false;
 				const screen = world.kind === 'frame' && (world.component?.kind === 'main' || !ancestors.length && !world.component);
-				if (!screen && !targets.has(world.id)) return false;
+				if (!screen && !targets.some(scope => scope?.has(world.id))) return false;
 				return ancestors.every(id => {
 					const parent = model.getShapeEntry(id)!.world;
 					return parent.visible !== false && (parent.kind !== 'frame' || !parent.clip || contains(parent));
@@ -81,8 +81,11 @@ export class InteractionConnections extends Disposable {
 			this.marks.append(svg(ownerDocument, 'path', { className: source ? 'ash-interaction-wire' : '', attributes: { ...(source ? { 'data-interaction-source': source, 'data-interaction-id': interaction! } : {}), d: `M ${from.x} ${from.y} C ${from.x + bend} ${from.y}, ${to.x - bend} ${to.y}, ${to.x} ${to.y}` } }));
 			this.marks.append(svg(ownerDocument, 'path', { attributes: { d: `M ${to.x - 6 / this.scale} ${to.y - 4 / this.scale} L ${to.x} ${to.y} L ${to.x - 6 / this.scale} ${to.y + 4 / this.scale}` } }));
 		};
-		for (const { shape, world } of model.shapeEntries) {
-			if (shape.visible === false) { continue; }
+		const selected = this.context.selection.ids;
+		for (const entry of model.shapeEntries) {
+			const { shape } = entry;
+			if (shape.visible === false || !shape.interactions?.length && !shape.flowStart && !selected.has(shape.id)) continue;
+			const { world } = entry;
 			const from = canvasPointFromCenter(world, world.width / 2, 0);
 			for (const interaction of shape.interactions ?? []) {
 				for (const action of flattenInteractionActions(interaction.actions)) {
@@ -90,7 +93,7 @@ export class InteractionConnections extends Disposable {
 					if (target) { wire(from, { x: target.x, y: target.y + target.height / 2 }, shape.id, interaction.id); }
 				}
 			}
-			if (this.context.selection.ids.has(shape.id) && (interactionScrollScope(shapes, shape.id) || interactionVariants(shapes, shape.id).length)) {
+			if (selected.has(shape.id) && interactionScrollScope(shapes, shape.id)) {
 				this.marks.append(svg(ownerDocument, 'circle', { className: 'ash-interaction-handle', attributes: { 'data-interaction-handle': shape.id, cx: `${from.x}`, cy: `${from.y}`, r: `${6 / this.scale}` } }));
 			}
 			if (shape.flowStart) {

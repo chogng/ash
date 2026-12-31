@@ -2,7 +2,7 @@ import { canvasRuntime } from './engine/canvasRuntime.js';
 import type { CanvasFrame, CanvasPoint } from './canvasGeometry.js';
 import { WeakCachedFunction } from '../../../../base/common/cache.js';
 import { equalSets } from '../../../../base/common/collections.js';
-import type { CanvasModel, SelectionPlan } from './model/canvasModel.js';
+import type { CanvasModel, SelectionCapabilities } from './model/canvasModel.js';
 import type { CanvasShape } from './model/canvasDocument.js';
 import type { ShapeEntry } from './model/canvasShapes.js';
 
@@ -20,7 +20,7 @@ export class CanvasSelection {
 	constructor(private readonly model: CanvasModel) { }
 
 	private readonly state = new (canvasRuntime().CanvasSelection)();
-	private selected?: { ids: ReadonlySet<string>; version: string; plan?: SelectionPlan; shapes?: readonly CanvasShape[]; single?: ShapeEntry; };
+	private selected?: { ids?: ReadonlySet<string>; version: string; plan?: SelectionCapabilities; shapes?: readonly CanvasShape[]; single?: ShapeEntry; };
 	private nodes?: ReadonlySet<number>;
 	private widths?: ReadonlySet<string>;
 	public dispose(): void { this.state.free(); }
@@ -70,14 +70,14 @@ export class CanvasSelection {
 	// version invalidates the derived controls even if all IDs survived.
 	private get current() {
 		const version = this.model.version;
-		if (this.selected?.version !== version) this.selected = { version, ids: this.selected?.ids ?? new Set(this.state.ids()) };
+		if (this.selected?.version !== version) this.selected = { version, ids: this.selected?.ids };
 		return this.selected;
 	}
 
-	public get ids(): ReadonlySet<string> { return this.current.ids; }
-	public get plan(): SelectionPlan {
+	public get ids(): ReadonlySet<string> { return this.current.ids ??= new Set(this.state.ids()); }
+	public get plan(): SelectionCapabilities {
 		const current = this.current;
-		return current.plan ??= this.model.selectionPlan(current.ids);
+		return current.plan ??= this.model.selectionCapabilities(this.state);
 	}
 
 	/** A path can keep its object ID while a menu or asynchronous edit targets different nodes. */
@@ -93,15 +93,16 @@ export class CanvasSelection {
 	}
 
 	public matches(shapes: readonly CanvasShape[]): boolean {
-		const { ids, shapes: selected } = this.current;
-		return ids.size === shapes.length && (shapes === selected || shapes.every(shape => ids.has(shape.id)));
+		const ids = this.ids;
+		return ids.size === shapes.length && (shapes === this.current.shapes || shapes.every(shape => ids.has(shape.id)));
 	}
 
 	public get singleEntry(): ShapeEntry | undefined {
 		const current = this.current;
-		if (current.ids.size !== 1) return;
+		const ids = this.ids;
+		if (ids.size !== 1) return;
 		if (!current.single) {
-			const [id] = current.ids;
+			const [id] = ids;
 			current.single = this.model.getShapeEntry(id);
 		}
 		return current.single;
@@ -112,11 +113,11 @@ export class CanvasSelection {
 	/** Keep document order and exclude children already covered by a selected parent. */
 	public get shapes(): readonly CanvasShape[] {
 		const current = this.current;
-		if (!current.shapes && current.ids.size === 1) {
+		if (!current.shapes && this.ids.size === 1) {
 			const shape = this.singleShape;
 			return current.shapes = shape ? [shape] : [];
 		}
-		return current.shapes ??= this.model.getShapeEntries(current.ids, { rootsOnly: true }).map(entry => entry.shape);
+		return current.shapes ??= this.model.getShapeEntries(this.ids, { rootsOnly: true }).map(entry => entry.shape);
 	}
 
 	public set(ids: readonly string[]): void {

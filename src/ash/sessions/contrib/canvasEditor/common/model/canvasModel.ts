@@ -124,16 +124,20 @@ export function retainCanvasFile(document: CanvasDocument) {
 	});
 }
 
-export interface SelectionPlan {
+interface SelectionPlan extends SelectionCapabilities {
+	readonly editable: readonly number[];
+	readonly copies: readonly number[];
+	readonly variant: number | null;
+}
+
+export interface SelectionCapabilities {
+	readonly componentSet: boolean;
 	readonly hasInstanceChild: boolean;
 	readonly hasIndependent: boolean;
 	readonly hasText: boolean;
 	readonly textOnly: boolean;
 	readonly vector: boolean;
 	readonly flatten: boolean;
-	readonly editable: readonly number[];
-	readonly copies: readonly number[];
-	readonly variant: number | null;
 	readonly group: boolean;
 	readonly combine: boolean;
 	readonly component: boolean;
@@ -194,6 +198,10 @@ export class CanvasModel extends Disposable {
 			return entry ? [entry] : [];
 		}
 		return this.shapeIndex.get(this.document.shapes).selection(ids).filter(entry => !options?.rootsOnly || !entry.ancestors.some(id => ids.has(id)));
+	}
+
+	public selectionCapabilities(selection: CanvasSelectionState): SelectionCapabilities {
+		return JSON.parse(this.store.selectionCapabilities(selection));
 	}
 
 	public selectionPlan(ids: ReadonlySet<string>): SelectionPlan {

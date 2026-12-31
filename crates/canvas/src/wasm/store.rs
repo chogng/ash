@@ -85,6 +85,11 @@ impl CanvasStore {
         self.0.independent_positions()
     }
 
+    #[wasm_bindgen(js_name = selectionCapabilities)]
+    pub fn selection_capabilities(&self, selection: &super::view::CanvasSelection) -> String {
+        self.0.selection_capabilities(&selection.0)
+    }
+
     #[wasm_bindgen(js_name = selectionPlan)]
     pub fn selection_plan(&self, base: &str, ids: &str) -> Result<String, JsError> {
         Ok(self.0.selection_plan(base, ids)?)

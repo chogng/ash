@@ -26,6 +26,14 @@ import { ArtboardPlayButtons } from './artboardPlayButton.js';
 import { InteractionPreview, type InteractionPreviewOptions } from './interactionPreview.js';
 import { actionLabels, transitionLabels, triggerLabels } from './interactionLabels.js';
 
+interface ActionChoices {
+	readonly frames: ReturnType<typeof interactionFrames>;
+	readonly variants: ReturnType<typeof interactionVariants>;
+	readonly catalog: ReturnType<typeof getCanvasResourceCatalog>;
+	readonly scrollTargets: ReturnType<typeof interactionScrollTargets>;
+	readonly canAdd: boolean;
+}
+
 const defaultInteractionSpring: InteractionSpring = Object.freeze({ mass: 1, stiffness: 100, damping: 15, initialVelocity: 0 });
 
 /** Authoring UI stores only choices and focus. Settings are written through InteractionCommands. */
@@ -88,7 +96,7 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 		}
 		if (!shape) { this.fields.append(h(this.context.ownerDocument, 'p', {}, localize('sessions.design.interactions.selectHotspot', 'Select a layer to add an interaction. Drag its connection handle to a destination screen, or use the fields below.'))); return; }
 		this.renderScroll(shape);
-		const variants = board ? [] : interactionVariants([...doc.shapes, ...getCanvasLibraryShapes(doc.resources)], shape.id);
+		const variants = board ? [] : interactionVariants(doc.shapes, shape.id, getCanvasLibraryShapes(doc.resources));
 		this.button('add', localize('sessions.design.interactions.add', 'Add interaction'), () => {
 			const owner = interactionOwner(doc.shapes, shape.id);
 			const destination = (owner ? frames.find(frame => frame.id !== owner.id) : undefined) ?? variants[0];
@@ -105,41 +113,40 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 			this.select('trigger', localize('sessions.design.interactions.trigger', 'Trigger'), interaction.trigger, Object.entries(triggerLabels()), value => edit({ trigger: value as CanvasInteraction['trigger'], ...(value === 'delay' ? { delay: interaction.delay ?? 800 } : {}), ...(value === 'key' ? { key: interaction.key ?? 'Enter' } : {}) }));
 			if (interaction.trigger === 'delay') { this.number('delay', localize('sessions.design.interactions.delayMs', 'Delay (ms)'), interaction.delay ?? 800, 1, 60000, value => edit({ delay: value })); }
 			if (interaction.trigger === 'key') { this.input('key', localize('sessions.design.interactions.keyName', 'Key'), interaction.key ?? 'Enter', value => { if (value && value.length <= 64) { edit({ key: value }); } }); }
-			this.renderActions(interaction.actions, actions => edit({ actions }), shape.id, 'actions', 0);
+			const scrollTargets = interactionScrollTargets(doc.shapes, shape.id);
+			this.renderActions(interaction.actions, actions => edit({ actions }), {
+				frames, variants, scrollTargets, catalog: getCanvasResourceCatalog(doc.resources),
+				canAdd: flattenInteractionActions(interaction.actions).length < 1000,
+			}, 'actions', 0);
 			this.button('remove', localize('sessions.design.interactions.remove', 'Remove interaction'), () => this.commands.setInteractions(shape.id, interactions.filter(item => item.id !== interaction.id)));
 		}
 		if (focusKey) { this.fields.querySelector<HTMLElement>(`[data-interaction-control="${focusKey}"]`)?.focus(); }
 	}
-	private createAction(type: InteractionStep['action'], shapeId: string): InteractionStep {
-		const doc = this.context.workingCopy.model.value;
-		const catalog = getCanvasResourceCatalog(doc.resources);
+	private createAction(type: InteractionStep['action'], { catalog, frames, variants, scrollTargets }: ActionChoices): InteractionStep {
 		const variable = catalog.variables[0];
 		return {
 			action: type, transition: defaultInteractionTransition,
-			...(['navigate', 'overlay', 'swap'].includes(type) ? { destination: interactionFrames(doc.shapes)[0]?.id } : {}),
-			...(type === 'scrollTo' ? { destination: interactionScrollTargets(doc.shapes, shapeId)[0]?.id } : {}),
-			...(type === 'changeTo' ? { destination: interactionVariants([...doc.shapes, ...getCanvasLibraryShapes(doc.resources)], shapeId)[0]?.id } : {}),
+			...(['navigate', 'overlay', 'swap'].includes(type) ? { destination: frames[0]?.id } : {}),
+			...(type === 'scrollTo' ? { destination: scrollTargets?.first?.id } : {}),
+			...(type === 'changeTo' ? { destination: variants[0]?.id } : {}),
 			...(type === 'url' ? { url: '' } : {}),
 			...(type === 'setVariable' ? { variableId: variable.id, value: { kind: 'literal', value: variable.type === 'number' ? 0 : variable.type === 'boolean' ? false : variable.type === 'color' ? '#000000' : '' } as const } : {}),
 			...(type === 'setMode' ? { collectionId: catalog.collections[0].id, modeId: catalog.collections[0].defaultMode } : {}),
 			...(type === 'conditional' ? { branches: [{ condition: { kind: 'literal', value: true } as const, actions: [] }, { actions: [] }] } : {}),
 		};
 	}
-	private renderActions(actions: readonly InteractionStep[], change: (actions: readonly InteractionStep[]) => void, shapeId: string, prefix: string, depth: number): void {
+	private renderActions(actions: readonly InteractionStep[], change: (actions: readonly InteractionStep[]) => void, choices: ActionChoices, prefix: string, depth: number): void {
 		const parent = this.parent;
-		const doc = this.context.workingCopy.model.value;
-		const frames = interactionFrames(doc.shapes), variants = interactionVariants([...doc.shapes, ...getCanvasLibraryShapes(doc.resources)], shapeId);
-		const { variables, collections } = getCanvasResourceCatalog(doc.resources);
+		const { frames, variants, scrollTargets, catalog: { variables, collections } } = choices;
 		for (const [index, action] of actions.entries()) {
 			const path = `${prefix}.${index}`;
 			const group = h(this.context.ownerDocument, 'fieldset', { className: 'ash-interaction-action', attributes: { 'data-interaction-action': path } }, h(this.context.ownerDocument, 'legend', {}, localize('sessions.design.interactions.actionNumber', '{0}. {1}', index + 1, actionLabels()[action.action])));
 			(parent ?? this.fields).append(group); this.parent = group;
 			const replace = (next: InteractionStep): void => change(actions.map((item, i) => i === index ? next : item));
 			const editStep = (changes: Partial<InteractionStep>): void => replace({ ...action, ...changes });
-			this.select(`${path}.action`, localize('sessions.design.interactions.action', 'Action'), action.action, Object.entries(actionLabels()).filter(([key]) => key === 'scrollTo' ? interactionScrollTargets(doc.shapes, shapeId).length > 0 || action.action === key : key === 'changeTo' ? variants.length > 0 || action.action === 'changeTo' : key === 'setVariable' ? variables.length > 0 || action.action === key : key === 'setMode' ? collections.length > 0 || action.action === key : key === 'conditional' ? depth < 16 : frames.length || !['navigate', 'overlay', 'swap'].includes(key)), value => { const next = this.createAction(value as InteractionStep['action'], shapeId); replace({ ...next, ...(!['conditional', 'setVariable', 'setMode', 'url', 'scrollTo'].includes(value) && action.action !== 'scrollTo' ? { transition: action.transition } : {}), ...(['navigate', 'overlay', 'swap'].includes(value) && frames.some(frame => frame.id === action.destination) ? { destination: action.destination } : {}) }); });
+			this.select(`${path}.action`, localize('sessions.design.interactions.action', 'Action'), action.action, Object.entries(actionLabels()).filter(([key]) => key === 'scrollTo' ? !!scrollTargets?.first || action.action === key : key === 'changeTo' ? variants.length > 0 || action.action === 'changeTo' : key === 'setVariable' ? variables.length > 0 || action.action === key : key === 'setMode' ? collections.length > 0 || action.action === key : key === 'conditional' ? depth < 16 : frames.length || !['navigate', 'overlay', 'swap'].includes(key)), value => { const next = this.createAction(value as InteractionStep['action'], choices); replace({ ...next, ...(!['conditional', 'setVariable', 'setMode', 'url', 'scrollTo'].includes(value) && action.action !== 'scrollTo' ? { transition: action.transition } : {}), ...(['navigate', 'overlay', 'swap'].includes(value) && frames.some(frame => frame.id === action.destination) ? { destination: action.destination } : {}) }); });
 
-			const scrollTargets = interactionScrollTargets(doc.shapes, shapeId), wiredTarget = interactionScrollTargets(doc.shapes, shapeId, false).find(target => target.id === action.destination || target.sourceId === action.destination);
-			const destinations = action.action === 'scrollTo' ? [...scrollTargets, ...(wiredTarget && !scrollTargets.some(target => target.id === action.destination) ? [{ ...wiredTarget, id: action.destination! }] : [])] : action.action === 'changeTo' ? variants : frames;
+			const destinations = action.action === 'scrollTo' ? scrollTargets?.choices(action.destination) ?? [] : action.action === 'changeTo' ? variants : frames;
 			if (['navigate', 'overlay', 'swap', 'changeTo', 'scrollTo'].includes(action.action)) { this.select(`${path}.destination`, localize('sessions.design.interactions.destination', 'Destination'), action.destination ?? '', [...destinations.map((frame, index) => [frame.id, frame.name || localize('sessions.design.interactions.screenNumber', 'Screen {0}', index + 1)] as const), ...(!destinations.some(frame => frame.id === action.destination) ? [[action.destination ?? '', localize('sessions.design.interactions.missingDestination', 'Missing destination')] as const] : [])], value => editStep({ destination: value })); }
 			if (['navigate', 'overlay', 'swap'].includes(action.action)) { this.check(`${path}.resetScroll`, localize('sessions.design.interactions.resetScroll', 'Reset scroll position'), !!action.resetScroll, resetScroll => editStep({ resetScroll })); }
 			if (action.action === 'url') { this.input(`${path}.url`, localize('sessions.design.interactions.link', 'Link URL'), action.url ?? '', value => { if (!value || isInteractionUrl(value)) { editStep({ url: value }); } else { status(localize('sessions.design.interactions.invalidUrl', 'Enter an http, https or mailto link.')); this.update(this.scale, this.active, true); } }); }
@@ -178,7 +185,7 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 					group.append(branchGroup); this.parent = branchGroup;
 					const editBranch = (changes: Partial<typeof branch>): void => editStep({ branches: branches.map((item, i) => i === branchIndex ? { ...item, ...changes } : item) });
 					if (branch.condition) { this.expression(`${branchPath}.condition`, localize('sessions.design.interactions.condition', 'Condition'), branch.condition, 'boolean', condition => editBranch({ condition })); }
-					this.renderActions(branch.actions, actions => editBranch({ actions }), shapeId, branchPath, depth + 1);
+					this.renderActions(branch.actions, actions => editBranch({ actions }), choices, branchPath, depth + 1);
 					if (branchIndex > 0) { this.button(`${branchPath}.remove`, localize('sessions.design.interactions.removeBranch', 'Remove branch'), () => editStep({ branches: branches.filter((_, i) => i !== branchIndex) })); }
 				}
 				this.parent = group;
@@ -193,11 +200,10 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 			this.parent = parent;
 		}
 		this.parent = parent;
-		const total = this.context.workingCopy.model.getShapeEntry(shapeId)?.shape?.interactions?.find(item => item.id === this.interactionId)?.actions ?? [];
-		this.button(`${prefix}.add`, localize('sessions.design.interactions.addAction', 'Add action'), () => change([...actions, this.createAction('back', shapeId)]), flattenInteractionActions(total).length < 1000);
+		this.button(`${prefix}.add`, localize('sessions.design.interactions.addAction', 'Add action'), () => change([...actions, this.createAction('back', choices)]), choices.canAdd);
 	}
 	private renderScroll(shape: CanvasShape): void {
-		const parent = this.context.workingCopy.model.getShapeEntry(shape.id)?.parent;
+		const parent = this.context.selection.singleEntry?.parent;
 		const edit = (settings: Pick<Partial<CanvasShape>, 'overflowDirection' | 'scrollPosition' | 'layoutPositioning'>): void => this.commands.setScroll(shape.id, settings);
 		if (shape.kind === 'frame') {
 			this.select('overflow', localize('sessions.design.interactions.overflow', 'Overflow scrolling'), shape.overflowDirection ?? 'none', [['none', localize('sessions.design.interactions.noScrolling', 'No scrolling')], ['horizontal', localize('sessions.design.interactions.horizontalScroll', 'Horizontal')], ['vertical', localize('sessions.design.interactions.verticalScroll', 'Vertical')], ['both', localize('sessions.design.interactions.bothScroll', 'Horizontal and vertical')]], value => edit({ overflowDirection: value as CanvasShape['overflowDirection'] }));

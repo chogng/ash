@@ -113,9 +113,9 @@ export function resetCanvasOverrides(shape: CanvasShape, field?: CanvasOverride)
 	return new ComponentProjection().project([shape], { type: 'reset', field })[0];
 }
 
-export function canLinkCanvasComponents(shapes: readonly CanvasShape[], forbidden?: string, lookup?: (id: string) => CanvasShape | undefined): boolean {
+export function canvasComponentLinkChecks(shapes: readonly CanvasShape[], forbidden?: string, lookup?: (id: string) => CanvasShape | undefined): Uint8Array {
 	const host = new ComponentProjection(lookup ? [] : shapes, undefined, lookup);
-	return canvasRuntime().canLinkComponents(host, Uint32Array.from(shapes, host.slot), forbidden);
+	return canvasRuntime().componentLinkChecks(host, Uint32Array.from(shapes, host.slot), forbidden);
 }
 
 export function pushCanvasOverrides(instance: Frame, main: Frame): CanvasShape {

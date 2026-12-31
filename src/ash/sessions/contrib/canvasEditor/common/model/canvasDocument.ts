@@ -5,7 +5,7 @@ import { bufferedPath, CanvasPathReader, isBufferedContour } from './canvasPathB
 import { canvasInput, canvasRuntime } from '../engine/canvasRuntime.js';
 import { isFiniteNumber } from '../../../../../base/common/numbers.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
-import { isCanvasColor, canvasBlendModes, parseCanvasPaints, type CanvasBlendMode, type CanvasPaint } from './canvasPaint.js';
+import { isCanvasColor, type CanvasBlendMode, type CanvasPaint } from './canvasPaint.js';
 import { isCanvasOption, isCanvasPoint, isCanvasVertex, type CanvasVertex, CanvasFrameSet, flattenCanvasShapes, mapCanvasShapes } from './canvasShapes.js';
 import { resolveCanvasConnectors, type CanvasConnector, type CanvasRouteChanges } from './canvasConnectors.js';
 import type { CanvasEffects } from './canvasEffects.js';
@@ -17,7 +17,7 @@ import { isArtifactName } from '../../../artifact/common/artifactWorkspace.js';
 import { localize } from '../../../../../nls.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { generateUuid, isUUID } from '../../../../../base/common/uuid.js';
-import { canvasPropertyTypes, canvasStyleFields, parseCanvasResources, parseCanvasResourceProperties, resourceShapeKeys, getCanvasLibraryShapes, getCanvasResourceCatalog, type CanvasBindableProperty, type CanvasBindings, type CanvasResources, type CanvasStyleKind, type CanvasLayoutGuide } from './canvasResources.js';
+import { canvasPropertyTypes, canvasStyleFields, parseCanvasResources, getCanvasLibraryShapes, getCanvasResourceCatalog, type CanvasBindableProperty, type CanvasBindings, type CanvasResources, type CanvasStyleKind, type CanvasLayoutGuide } from './canvasResources.js';
 import { parseInteractionProperties, validateCanvasInteractions, type CanvasInteraction } from './canvasInteractions.js';
 import type { CanvasFrame, CanvasPoint } from '../canvasGeometry.js';
 import { isCommentAuthor, isCommentList, isCommentThread, type CommentAuthor, type ResourceComment, type ResourceCommentThread } from '../../../../../platform/comments/common/comments.js';
@@ -593,6 +593,8 @@ const pathOptions = Object.entries({ fillRule: ['nonzero', 'evenodd'], strokeCap
 const contourKeys = ['nodes', 'closed', 'strokeWidth', 'subpaths', 'cornerSmoothing', 'stroke', ...pathOptions.map(([key]) => key)];
 const frameKeys = ['id', 'kind', 'x', 'y', 'width', 'height', 'rotation', 'fill'];
 const layoutKeys = ['name', 'sizing', 'constraints', 'sizeLimits', 'gridCell'];
+const resourceShapeKeys = ['opacity', 'visible', 'locked', 'fontFamily', 'fontWeight', 'lineHeight', 'letterSpacing', 'effects', 'layoutGuide', 'bindings', 'styleBindings', 'variableModes'];
+const layerKeys = [...layoutKeys, ...resourceShapeKeys];
 const simpleShapeKeys = new Set([...frameKeys, ...layoutKeys]);
 const simplePathKeys = new Set([...frameKeys, ...contourKeys]);
 
@@ -693,7 +695,7 @@ function parseShape(value: unknown, ids: Set<string>, readObject?: (id: unknown)
 			return shape;
 		}
 		if (keys.every(key => simpleShapeKeys.has(key) && value[key] !== undefined)) {
-			return snapshotCanvasValue({ id, x, y, width, height, rotation, fill, ...parseLayoutProperties(value), kind });
+			return snapshotCanvasValue({ id, x, y, width, height, rotation, fill, ...parseLayerProperties(value), kind });
 		}
 	}
 	if (value.kind === 'path' && Object.keys(value).every(key => simplePathKeys.has(key))) {
@@ -703,8 +705,7 @@ function parseShape(value: unknown, ids: Set<string>, readObject?: (id: unknown)
 		return Object.freeze(shape);
 	}
 	if ((value.sourceId !== undefined && (typeof value.sourceId !== 'string' || !isUUID(value.sourceId))) || (value.overrides !== undefined && (!Array.isArray(value.overrides) || new Set(value.overrides).size !== value.overrides.length || value.overrides.some(field => !isCanvasOverride(field))))) { throw new TypeError(localize('sessions.design.invalidComponent', 'Invalid component or instance')); }
-	if (value.blendMode !== undefined && value.blendMode !== 'pass-through' && !canvasBlendModes.includes(value.blendMode as CanvasBlendMode)) { throw new TypeError(localize('sessions.design.invalidPaint', 'Invalid design fill, gradient, or blend mode')); }
-	const geometry: CanvasShapeGeometry = { ...(value.fills !== undefined ? { fills: parseCanvasPaints(value.fills) } : {}), ...(value.blendMode !== undefined ? { blendMode: value.blendMode as CanvasShapeGeometry['blendMode'] } : {}), id: value.id, x: value.x, y: value.y, width: value.width, height: value.height, rotation: value.rotation, fill: value.fill, ...(value.sourceId === undefined ? {} : { sourceId: value.sourceId as string }), ...(value.overrides === undefined ? {} : { overrides: value.overrides as CanvasOverride[] }), ...(value.motion === undefined ? {} : { motion: value.motion as CanvasMotion }), ...parseLayoutProperties(value), ...parseCanvasResourceProperties(value), ...parseInteractionProperties(value) };
+	const geometry: CanvasShapeGeometry = { ...(value.fills !== undefined ? { fills: value.fills as readonly CanvasPaint[] } : {}), ...(value.blendMode !== undefined ? { blendMode: value.blendMode as CanvasShapeGeometry['blendMode'] } : {}), id: value.id, x: value.x, y: value.y, width: value.width, height: value.height, rotation: value.rotation, fill: value.fill, ...(value.sourceId === undefined ? {} : { sourceId: value.sourceId as string }), ...(value.overrides === undefined ? {} : { overrides: value.overrides as CanvasOverride[] }), ...(value.motion === undefined ? {} : { motion: value.motion as CanvasMotion }), ...parseLayerProperties(value), ...parseInteractionProperties(value) };
 	const keys = [...frameKeys, 'fills', 'blendMode', ...resourceShapeKeys];
 	for (const key of [...layoutKeys, 'sourceId', 'overrides', 'interactions', 'flowStart', 'overflowDirection', 'scrollPosition', 'layoutPositioning']) { if (value[key] !== undefined) { keys.push(key); } }
 	if (value.motion !== undefined) { keys.push('motion'); }
@@ -781,34 +782,41 @@ function parseShape(value: unknown, ids: Set<string>, readObject?: (id: unknown)
 	return shape;
 }
 
-function parseLayoutProperties(value: Record<string, unknown>): Pick<CanvasShapeGeometry, 'name' | 'sizing' | 'constraints' | 'sizeLimits' | 'gridCell'> {
+function parseLayerProperties(value: Record<string, unknown>): Partial<CanvasShapeGeometry> {
 	if (value.name !== undefined && (typeof value.name !== 'string' || value.name.length > 1024)) { throw new TypeError(localize('sessions.design.invalidLayerName', 'Invalid layer name')); }
-	const { sizing, constraints, sizeLimits: limits, gridCell: cell, autoLayout, scene, motion, component, kind, opacity, visible, locked, fontFamily, fontWeight, letterSpacing, lineHeight } = value;
+	const { sizing, constraints, sizeLimits: limits, gridCell: cell, autoLayout, scene, motion, component, kind, opacity, visible, locked, fills, blendMode, effects, bindings, styleBindings, variableModes, layoutGuide, fontFamily, fontWeight, letterSpacing, lineHeight } = value;
 	const misplacedText = kind !== 'text' && (fontFamily !== undefined || fontWeight !== undefined || letterSpacing !== undefined || lineHeight !== undefined);
 	if (sizing !== undefined || constraints !== undefined || limits !== undefined || cell !== undefined || autoLayout !== undefined
 		|| scene !== undefined || motion !== undefined || component !== undefined || opacity !== undefined || visible !== undefined || locked !== undefined
-		|| misplacedText) {
+		|| fills !== undefined || blendMode !== undefined || effects !== undefined || misplacedText
+		|| bindings !== undefined || styleBindings !== undefined || variableModes !== undefined || layoutGuide !== undefined) {
 		const input = JSON.stringify({
-			kind, sizing, constraints, sizeLimits: limits, gridCell: cell, autoLayout, scene, motion, component, opacity, visible, locked,
+			kind, sizing, constraints, sizeLimits: limits, gridCell: cell, autoLayout, scene, motion, component, opacity, visible, locked, fills, blendMode, effects, bindings, styleBindings, variableModes, layoutGuide,
 			...(misplacedText && { fontFamily, fontWeight, lineHeight, letterSpacing }),
 		});
 		// Repeated instances and grid siblings often share exactly the same layout.
-		if (!checkedLayouts.has(input)) {
+		if (!checkedProperties.has(input)) {
 			const error = canvasRuntime().invalidLayerProperty(input);
 			if (error) throw new TypeError(layerError(error));
 			if (!scene && !motion && !component && input.length <= 1024) {
-				if (checkedLayouts.size >= 32) checkedLayouts.clear();
-				checkedLayouts.add(input);
+				if (checkedProperties.size >= 32) checkedProperties.clear();
+				checkedProperties.add(input);
 			}
 		}
 	}
-	return { ...(value.name === undefined ? {} : { name: value.name as string }), ...(sizing === undefined ? {} : { sizing: sizing as CanvasShapeGeometry['sizing'] }), ...(constraints === undefined ? {} : { constraints: constraints as CanvasShapeGeometry['constraints'] }), ...(limits === undefined ? {} : { sizeLimits: limits as CanvasShapeGeometry['sizeLimits'] }), ...(cell === undefined ? {} : { gridCell: cell as CanvasShapeGeometry['gridCell'] }) };
+	const properties: Record<string, unknown> = {};
+	for (const key of layerKeys) {
+		if (value[key] !== undefined) properties[key] = value[key];
+	}
+	return properties as Partial<CanvasShapeGeometry>;
 }
 
-const checkedLayouts = new Set<string>();
+const checkedProperties = new Set<string>();
 
 function layerError(key: string): string {
 	switch (key) {
+		case 'paint': return localize('sessions.design.invalidPaint', 'Invalid design fill, gradient, or blend mode');
+		case 'effects': return localize('sessions.design.invalidEffects', 'Invalid design effect, shadow, or blur.');
 		case 'resources': return localize('sessions.design.invalidResources', 'Invalid design resource, binding, or circular variable alias.');
 		case 'sizing': return localize('sessions.design.invalidSizing', 'Invalid layer sizing');
 		case 'constraints': return localize('sessions.design.invalidConstraints', 'Invalid layer constraints');

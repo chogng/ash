@@ -110,13 +110,19 @@ a second index for every model query.
 ### Feature policies
 
 The [selection planner](../crates/canvas/src/store/file/selection.rs)
-checks ancestry, locks, instance boundaries, layout and vector eligibility
-against a committed version. Each pane shares the plan and selected roots
-across its toolbars and property panels until the version or selection
-changes. Commands use the same planner to check the current version before
-applying edits. [Layer commands](../crates/canvas/src/store/command.rs)
+checks ancestry, locks, instance boundaries, layout, component sets and
+vector eligibility against a committed version. It reads the pane's Rust
+selection directly and returns capability flags. Toolbars and property
+panels share those flags until the version or selection changes. Each pane
+also caches the selected world frames, locks and ancestor state for its
+current scene. A drag preview invalidates that cache even if the committed
+version stays the same. Commands ask the planner for ordered slots before
+applying edits.
+[Layer commands](../crates/canvas/src/store/command.rs)
 build new layers and containers. Scaling and reparenting pass frames,
 keyframes and stroke weights together in one numeric buffer.
+The component picker checks nested swap candidates in one Rust traversal,
+sharing the result of each dependency check across all candidates.
 
 [Contour edits](../crates/canvas/src/scene/contour.rs) choose join direction
 in design pixels and plan slices for cuts. [Network edits](../crates/canvas/src/scene/vector/edit.rs)
@@ -149,6 +155,8 @@ The [action cursor](../crates/canvas/src/prototype/actions.rs) advances one
 effect at a time so the host can finish an animation before the next read.
 [Scroll geometry](../crates/canvas/src/scene/scroll.rs) handles nested
 viewports, sticky and fixed layers, clipping and propagation of wheel input.
+Rust classifies direct and nested scroll targets once per immutable frame.
+The interaction editor shares those choices across actions and branches.
 The Slides renderer sends sampled curves with each PowerPoint export so the
 worker can install its RPC listener without loading a second WASM instance.
 
@@ -165,10 +173,13 @@ contours in one call. Rust returns indices for inherited paints, transparent
 faces and reversed hole boundaries. The adapter attaches the original
 vertex objects, paint keys and UUIDs.
 
-The browser still constructs the immutable layer tree, reads rich clipboard
-and package records, checks paint and effect fields, compares host values
-and applies patches. It retains navigation snapshots and coordinates
-animations, clipboard, media and DOM events.
+The [appearance schema](../crates/canvas/src/store/schema/appearance.rs)
+validates paints, gradients, blend modes and effects for layers, styles
+and their mode overrides. Gradient editing uses the same handle constraints.
+The browser constructs the immutable layer tree, reads rich clipboard
+and package records, compares host values and applies patches. Media imports
+and library updates share the working copy's file operation guard and roll
+back newly staged media if a synchronous edit fails.
 
 Motion and Design retain one [keyframe table](../crates/canvas/src/motion.rs)
 for each active immutable scene. A sample returns all animated layers in one

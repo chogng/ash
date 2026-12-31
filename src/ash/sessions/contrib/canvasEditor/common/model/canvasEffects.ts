@@ -1,7 +1,5 @@
-import { isFiniteNumber } from '../../../../../base/common/numbers.js';
-import { isCanvasColor, canvasBlendLabel, canvasBlendModes, canvasPaints, type CanvasBlendMode } from './canvasPaint.js';
-import { isRecord } from '../../../../../base/common/types.js';
-import { generateUuid, isUUID } from '../../../../../base/common/uuid.js';
+import { canvasBlendLabel, canvasPaints, type CanvasBlendMode } from './canvasPaint.js';
+import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import type { CanvasShape } from './canvasDocument.js';
 
@@ -110,56 +108,6 @@ export function canvasEffectPadding(
 		}
 	}
 	return (shadow + blur * 2 + children) * (Math.abs(Math.cos(shape.rotation * Math.PI / 180)) + Math.abs(Math.sin(shape.rotation * Math.PI / 180)));
-}
-
-export function parseCanvasEffects(
-	value: unknown): CanvasEffects {
-	const fail = (): never => {
-		throw new TypeError(localize('sessions.design.invalidEffects', 'Invalid design effect, shadow, or blur.'));
-	};
-	if (isRecord(value) && Object.keys(value).every(key => ['x', 'y', 'blur', 'color'].includes(key)) &&
-		isFiniteNumber(value.x) && isFiniteNumber(value.y) && isFiniteNumber(value.blur) && value.blur >= 0 && isCanvasColor(value.color)) {
-		return value as CanvasEffects;
-	}
-	if (!Array.isArray(value) || value.length > 18) {
-		return fail();
-	}
-	const ids = new Set<string>();
-	const effects: CanvasEffect[] = [];
-	for (const entry of value) {
-		if (!isRecord(entry) || typeof entry.id !== 'string' || !isUUID(entry.id) || ids.has(entry.id) ||
-			typeof entry.type !== 'string' || !Object.hasOwn(canvasEffectNames, entry.type) ||
-			!isFiniteNumber(entry.blur) || entry.blur < 0 || entry.visible !== undefined && typeof entry.visible !== 'boolean') {
-			return fail();
-		}
-		const shadow = entry.type === 'drop-shadow' || entry.type === 'inner-shadow';
-		const allowed = ['id', 'type', 'blur', 'visible', ...(shadow ? ['x', 'y', 'color', 'spread', 'blendMode', ...(entry.type === 'drop-shadow' ? ['showBehind'] : [])] : ['progressive'])];
-		if (Object.keys(entry).some(key => !allowed.includes(key))) {
-			return fail();
-		}
-		if (shadow && (!isFiniteNumber(entry.x) || !isFiniteNumber(entry.y) || !isCanvasColor(entry.color) ||
-			entry.spread !== undefined && !isFiniteNumber(entry.spread) ||
-			entry.showBehind !== undefined && typeof entry.showBehind !== 'boolean' ||
-			entry.blendMode !== undefined && !canvasBlendModes.includes(entry.blendMode as CanvasBlendMode))) {
-			return fail();
-		}
-		if (!shadow && entry.progressive !== undefined) {
-			const progressive = entry.progressive;
-			const point = (value: unknown): boolean => isRecord(value) &&
-				Object.keys(value).every(key => key === 'x' || key === 'y') && isFiniteNumber(value.x) && isFiniteNumber(value.y);
-			if (!isRecord(progressive) || Object.keys(progressive).some(key => !['startBlur', 'start', 'end'].includes(key)) ||
-				!isFiniteNumber(progressive.startBlur) || progressive.startBlur < 0 || !point(progressive.start) || !point(progressive.end)) {
-				return fail();
-			}
-		}
-		const effect = entry as unknown as CanvasEffect;
-		if (!canAddCanvasEffect(effects, effect.type)) {
-			return fail();
-		}
-		ids.add(effect.id);
-		effects.push(effect);
-	}
-	return effects;
 }
 
 export const canvasEffectNames = {

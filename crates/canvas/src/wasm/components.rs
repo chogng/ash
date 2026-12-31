@@ -81,20 +81,19 @@ pub fn project_components(
     )
 }
 
-#[wasm_bindgen(js_name = canLinkComponents)]
-pub fn can_link_components(
+#[wasm_bindgen(js_name = componentLinkChecks)]
+pub fn component_link_checks(
     layers: &Layers,
     roots: &[u32],
     forbidden: Option<String>,
-) -> Result<bool, JsValue> {
-    crate::components::can_link(
-        &ProjectionCache {
-            host: layers,
-            layers: RefCell::default(),
-        },
-        roots,
-        forbidden.as_deref(),
-    )
+) -> Result<Vec<u8>, JsValue> {
+    let cache = ProjectionCache {
+        host: layers,
+        layers: RefCell::default(),
+    };
+    crate::components::link_checks(&cache, roots, forbidden.as_deref())
+        .map(|result| result.map(u8::from))
+        .collect()
 }
 
 #[wasm_bindgen(js_name = validComponents)]

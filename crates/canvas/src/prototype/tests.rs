@@ -16,6 +16,17 @@ fn precedence_types_and_lazy_reads() {
         )
         .unwrap()
     };
+    let calc = |text: &str| evaluate(&read(text), &mut |_| Some(json!(3)));
+    assert_eq!(calc("count + 2 * 4").unwrap().as_f64(), Some(11.));
+    assert_eq!(calc("( count + 2 ) * 4").unwrap().as_f64(), Some(20.));
+    assert_eq!(
+        calc("count >= 3 and not ( count == 4 ) or false"),
+        Some(json!(true))
+    );
+    assert_eq!(calc(r#""Items:" + count + "!""#), Some(json!("Items:3!")));
+    assert_eq!(calc("- count / 2"), Some(json!(-1.5)));
+    assert_eq!(calc("1e308 * 1e308"), None);
+    assert_eq!(evaluate(&read("count > 2"), &mut |_| None), None);
     let root = read("false and count + 2 * 3 > 4");
     assert_eq!(infer(&root, &json!({id:"number"})), Some("boolean"));
     assert_eq!(infer(&root, &json!({id:"boolean"})), None);

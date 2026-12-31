@@ -42,7 +42,7 @@ export function motionTemplates() {
 	] as const;
 }
 
-export type MotionTemplate = ReturnType<typeof motionTemplates>[number];
+type MotionTemplate = ReturnType<typeof motionTemplates>[number];
 export interface MotionBrief {
 	readonly template: MotionTemplate;
 	readonly seconds: number;

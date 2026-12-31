@@ -4,7 +4,7 @@ import { timeout } from '../../../../base/common/async.js';
 import { localize } from '../../../../nls.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
 import { decodeCanvasSvg } from '../../canvasEditor/browser/rendering/canvasMedia.js';
-import { loadCanvasVectorGeometry } from '../../canvasEditor/browser/rendering/canvasVectorGeometry.js';
+import { ensureCanvasVectorGeometry } from '../../canvasEditor/browser/rendering/canvasVectorGeometry.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
 import { MotionTimeline, motionFps, motionVideos } from '../common/motion.js';
 import { encodeMotionAudio } from './motionAudio.js';
@@ -56,10 +56,10 @@ async function renderMotion(copy: CanvasWorkingCopy, scope: MotionExportScope, f
 	const duration = selected?.frame.scene.duration ?? film.duration;
 	const rate = format === 'gif' ? gifFps : motionFps;
 	const count = format === 'png' ? 1 : Math.ceil(duration * rate / 1000);
-	const shapes = flattenCanvasShapes(selected ? [selected.frame] : film.shots.map(shot => shot.frame));
+	const shapes = selected ? [selected.frame] : film.shots.map(shot => shot.frame);
 	const owner = mainWindow.document;
 	signal.throwIfAborted();
-	if (shapes.some(shape => shape.kind === 'group' && shape.booleanOperation)) await loadCanvasVectorGeometry();
+	await ensureCanvasVectorGeometry(shapes);
 	await owner.fonts.ready;
 	signal.throwIfAborted();
 	const images = copy.getEmbeddedImageSources(snapshot);
@@ -75,7 +75,7 @@ async function renderMotion(copy: CanvasWorkingCopy, scope: MotionExportScope, f
 	const image = owner.createElement('img');
 	const serializer = new mainWindow.XMLSerializer();
 	const encoder = format === 'mp4' ? await createMotionEncoder(canvas) : undefined;
-	const gif = format === 'gif' ? new MotionGif(context, shapes.map(shape => shape.fill)) : undefined;
+	const gif = format === 'gif' ? new MotionGif(context, flattenCanvasShapes(shapes).map(shape => shape.fill)) : undefined;
 	let renderer: MotionRenderer | undefined;
 	try {
 		const audioWeight = sound && encoder ? 0.1 : 0;

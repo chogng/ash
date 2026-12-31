@@ -3,14 +3,6 @@ use wasm_bindgen::prelude::*;
 
 use crate::prototype;
 
-#[wasm_bindgen]
-extern "C" {
-    #[wasm_bindgen(typescript_type = "{ read(id: string): string | undefined }")]
-    pub type Variables;
-    #[wasm_bindgen(method)]
-    fn read(this: &Variables, id: &str) -> Option<String>;
-}
-
 #[wasm_bindgen(js_name = invalidLinks)]
 pub fn invalid_links(layers: &str, types: &str) -> bool {
     crate::store::invalid_links(layers, types)
@@ -37,15 +29,6 @@ pub fn infer(input: &str, variables: &str) -> Option<String> {
 pub fn parse(tokens: Vec<String>, variables: &str) -> Option<String> {
     let vars = serde_json::from_str::<Vec<_>>(variables).ok()?;
     Some(prototype::parse(&tokens, &vars)?.to_string())
-}
-
-#[wasm_bindgen(js_name = evaluateExpression)]
-pub fn evaluate(input: &str, host: &Variables) -> Option<String> {
-    let root = serde_json::from_str(input).ok()?;
-    Some(
-        prototype::evaluate(&root, &mut |id| serde_json::from_str(&host.read(id)?).ok())?
-            .to_string(),
-    )
 }
 
 #[wasm_bindgen(js_name = navigation)]
@@ -117,9 +100,9 @@ pub fn visible(rows: &[f64], clip: bool) -> Result<Vec<u32>, JsError> {
     Ok(ScrollTree::new(rows)?.visible(clip))
 }
 
-#[wasm_bindgen(js_name = scrollTargets)]
-pub fn targets(rows: &[f64], source: usize, direct: bool) -> Result<Vec<u32>, JsError> {
-    Ok(ScrollTree::new(rows)?.targets(source, direct))
+#[wasm_bindgen(js_name = scrollTargetKinds)]
+pub fn target_kinds(rows: &[f64]) -> Result<Vec<u8>, JsError> {
+    Ok(ScrollTree::target_kinds(rows)?)
 }
 
 #[wasm_bindgen(js_name = revealSlot)]

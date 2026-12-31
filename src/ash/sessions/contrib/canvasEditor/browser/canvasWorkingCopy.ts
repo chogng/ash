@@ -1,19 +1,20 @@
-import { NativeBoard } from '../common/model/canvasNativeBoard.js';
 import { canPatchTiles, type CanvasDirectory, type NativeSnapshot } from '../common/model/canvasPackage.js';
-import { type CanvasTiles, CanvasPackageMedia, readCanvasPackage, writeCanvasPackage } from './canvasPackageFiles.js';
+import { CanvasMediaImports } from './canvasMediaImports.js';
+import { CanvasLibraries } from './canvasLibraries.js';
+import { assetFiles, decodeCanvasMedia, type CanvasTiles, CanvasPackageMedia, readCanvasPackage, writeCanvasPackage } from './canvasPackageFiles.js';
 import { CanvasDocumentCache } from './canvasDocumentCache.js';
 import { artifactDigest, managedArtifactResource, readArtifactState } from '../../artifact/common/artifactStorage.js';
 import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
 import { canvasDocumentName, getCanvasDocumentOptions, type CanvasPageReader } from './canvasDocumentOptions.js';
 import { ArtifactVersionHistory, versionConflict } from '../../artifact/browser/artifactVersionHistory.js';
-import { loadCanvasVectorGeometry, isCanvasVectorGeometryReady } from './rendering/canvasVectorGeometry.js';
+import { ensureCanvasVectorGeometry } from './rendering/canvasVectorGeometry.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { measureCanvasText, clearCanvasTextMeasurements } from './rendering/canvasTextRendering.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { CanvasWorkspaceId, canvasModes, legacySitesResource, type CanvasKind } from '../common/canvasKinds.js';
 import { Emitter } from '../../../../base/common/event.js';
-import { decodeBase64, encodeBase64, VSBuffer } from '../../../../base/common/buffer.js';
+import { encodeBase64, VSBuffer } from '../../../../base/common/buffer.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { DeferredPromise, RunOnceScheduler, TaskQueue } from '../../../../base/common/async.js';
@@ -28,45 +29,23 @@ import { IArtifactWriteService } from '../../../../platform/artifactCatalog/comm
 import { CanvasWriteAccess, canvasWriteConflict } from './canvasWriteAccess.js';
 import { FileKind, FileNotFoundError, FileRevisionConflictError, IFileService } from '../../../../platform/files/common/files.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
-import { canvasPreviewScene, documentFromShapes, maxSceneDuration, minSceneDuration, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAssetVersion, type CanvasVideoSource, type CanvasDocument, type CanvasShape } from '../common/model/canvasDocument.js';
-import { flattenCanvasShapes } from '../common/model/canvasShapes.js';
-import { DocumentCommands } from '../common/commands/documentCommands.js';
+import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAssetVersion, type CanvasVideoSource, type CanvasDocument, type CanvasShape } from '../common/model/canvasDocument.js';
 import type { CanvasBounds, CanvasPoint } from '../common/canvasGeometry.js';
-import { createCanvasAssetVersion, CanvasMediaPreview, type CanvasImageSource, renderCanvasPng, renderCanvasSnapshot, videoPoster } from './rendering/canvasMedia.js';
-import { IAssetService, type AssetVersion } from '../../../../platform/assets/common/assetService.js';
+import { CanvasMediaPreview, type CanvasImageSource, renderCanvasPng } from './rendering/canvasMedia.js';
 import type { CanvasWrite } from '../common/engine/canvasRuntime.js';
 import { CanvasModel } from '../common/model/canvasModel.js';
-import { parseCanvasDesignTokens } from '../common/model/canvasDesignTokens.js';
-import { designSystemScheme, IDesignSystemService, systemSourceName, tokenFileLimit } from './designSystemService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { emptyCanvasResources, getCanvasResourceCatalog, getCanvasLibraryShapes, type CanvasLibrary, type CanvasResources } from '../common/model/canvasResources.js';
+import type { CanvasResources } from '../common/model/canvasResources.js';
 import { exportCanvasSvg } from './rendering/canvasSvgRenderer.js';
 import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
 import { updateCreatedArtifactTitle } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 
-export type CanvasImageCopy = { id: string; title: string; blob: Blob; width: number; height: number; mediaType: CanvasAssetVersion['mediaType']; };
-
 type CanvasExport = { title: string; filename: string; extension: string; } & (
 	| { content: string; }
 	| { readonly pageId?: string; generate(signal: AbortSignal, report: (progress: number) => void, services: IInstantiationService): Promise<Uint8Array>; isCurrent?(): boolean; }
 );
-
-interface MediaDestination {
-	/** A dialog or decode can outlive the originating view without changing the model version. */
-	readonly isCurrent?: () => boolean;
-}
-type MediaPosition = CanvasPoint & MediaDestination & { readonly frameId?: string; readonly fitEmptyScene?: boolean; };
-type MediaTarget = MediaPosition | (MediaDestination & ({ readonly placeholderId: string; } | { readonly imageId: string; }));
-
-function assetFiles(asset: CanvasAsset): readonly (CanvasAssetVersion | CanvasVideoSource)[] {
-	return asset.versions.flatMap<CanvasAssetVersion | CanvasVideoSource>(version => version.video ? [version, version.video] : [version]);
-}
-
-function isEncodedMedia(value: unknown): value is string {
-	return typeof value === 'string' && value.length % 4 === 0 && /^[A-Za-z0-9+/]+={0,2}$/u.test(value);
-}
 
 export interface CanvasInput {
 	readonly cache?: CanvasDocumentCache;
@@ -106,7 +85,14 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	private readonly access: CanvasWriteAccess;
 	private recovery?: Promise<void>;
 	public get isReadOnly(): boolean { return this.access.readOnly; }
-	public get writeGeneration() { return this.access.generation; }
+	/** A tool or history capture can precede the first lease, but never span a lease change. */
+	public captureWriteCheck(allowAcquisition = false): (version: string) => boolean {
+		let generation = this.access.generation;
+		return version => {
+			if (allowAcquisition) generation ??= this.access.generation;
+			return !this.isDisposed && !this.isBusy && !this.hasExternalChange && generation === this.access.generation && this.model.version === version;
+		};
+	}
 	private externalChange = false;
 	private externalCheckVersion = 0;
 	private readonly externalChangeEmitter = this._register(new Emitter<void>());
@@ -177,17 +163,18 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		if (this.artifact && !this.file && !this.isDirty && !this.autoSaveRunning) return localize('document.untitled', 'Untitled');
 		return this.isDirty || this.autoSaveRunning ? localize('sessions.design.saving', 'Saving…') : localize('sessions.design.allSaved', 'All changes saved');
 	}
-	private publication: { readonly documentId: string; readonly resource: URI; } | undefined;
-	private readonly libraryUpdates = new Map<string, { readonly library: CanvasLibrary; readonly baseVersion: string; readonly media: ReadonlyMap<string, Uint8Array>; }>();
-	public getLibraryUpdate(id: string): CanvasLibrary | undefined {
-		const pending = this.libraryUpdates.get(id);
-		return pending?.baseVersion === this.model.value.resources?.libraries.find(library => library.id === id)?.version ? pending?.library : undefined;
+	private mediaImports?: CanvasMediaImports;
+	private designLibraries?: CanvasLibraries;
+	public get imports(): CanvasMediaImports {
+		return this.mediaImports ??= this.services.createInstance(CanvasMediaImports, this, this.lifetime.signal);
+	}
+	public get libraries(): CanvasLibraries {
+		return this.designLibraries ??= this.services.createInstance(CanvasLibraries, this);
 	}
 
 	constructor(
 		input: CanvasWorkspaceId | typeof legacySitesResource | CanvasInput,
 		@IFileService private readonly files: IFileService,
-		@IAssetService private readonly assets: IAssetService,
 		@IFileDialogService private readonly fileDialogs: IFileDialogService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@IWorkspaceContextService private readonly workspace: IWorkspaceContextService,
@@ -205,7 +192,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			this.changeEmitter.fire({ message: this.saveStatus });
 			this.labelChange.fire();
 		}));
-		if (writes) this._register(writes.onDidReconnect(() => { if (this.writeGeneration) void this.retryWriteAccess(); }));
+		if (writes) this._register(writes.onDidReconnect(() => { if (this.access.generation) void this.retryWriteAccess(); }));
 		this.model = this._register(new CanvasModel(this.mode, measureCanvasText, () => {
 			if (this.isReadOnly) throw canvasWriteConflict();
 		}));
@@ -217,7 +204,15 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		if (mainWindow.document.fonts) { this._register(addDisposableListener(mainWindow.document.fonts, 'loadingdone', () => { clearCanvasTextMeasurements(); if (!this.isReadOnly) this.model.refreshTextLayout(); })); }
 		if (!this.artifact?.shapes?.length && !this.artifact?.resources) this.saved.value = this.model.checkpoint();
 		this.draftHome = artifactFilesRoot(profiles.currentProfile.location);
-		this._register(this.model.onDidChange(kind => { if (kind === 'replace') { this.libraryUpdates.clear(); } if (!isCanvasVectorGeometryReady() && !NativeBoard.get(this.model.value.shapes) && flattenCanvasShapes(this.model.value.shapes).some(shape => shape.kind === 'group' && shape.booleanOperation)) { void loadCanvasVectorGeometry().then(() => { if (!this.isDisposed) { this.changeEmitter.fire({}); } }, error => { if (!this.isDisposed) { this.changeEmitter.fire({ message: String(error) }); } }); } this.contentChange.fire(); this.dirtyChange.fire(); }));
+		this._register(this.model.onDidChange(kind => {
+			if (kind === 'replace') this.designLibraries?.clear();
+			void ensureCanvasVectorGeometry(this.model.value.shapes)?.then(
+				() => { if (!this.isDisposed) this.changeEmitter.fire({}); },
+				error => { if (!this.isDisposed) this.report(String(error)); },
+			);
+			this.contentChange.fire();
+			this.dirtyChange.fire();
+		}));
 		this._register(this.onDidChange(() => this.dirtyChange.fire()));
 		const check = this._register(new RunOnceScheduler(() => void this.checkExternalChange(), 0));
 		this._register(files.onDidChangeFiles(event => {
@@ -493,8 +488,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 				const encoded = value.media[version.sha256];
 				if (encoded === undefined && this.file && value.baseRevision === this.file.revision && this.packageMedia?.has(version.sha256)
 					&& !('id' in version)) continue;
-				if (!isEncodedMedia(encoded)) { throw new TypeError(localize('sessions.design.backupMediaMissing', 'Missing design backup media')); }
-				media.set(version.sha256, decodeBase64(encoded).buffer);
+				media.set(version.sha256, decodeCanvasMedia(encoded));
 			}
 		}
 		// Recover the original loaded ranges, even when the new camera sees
@@ -548,88 +542,19 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		return CanvasMediaPreview.getSources(document, version => media.get(version.sha256) ?? this.readMedia(version));
 	}
 
-	public getLibraryImageSources(library: CanvasLibrary): ReadonlyMap<string, CanvasImageSource> {
-		const pending = this.libraryUpdates.get(library.id);
-		return this.getEmbeddedImageSources(library.document, pending?.library.version === library.version ? pending.media : this.media);
-	}
+	public report(message: string): void { this.changeEmitter.fire({ message }); }
 
-	public importImage(center: CanvasPoint): Promise<string | undefined> {
-		return this.importMedia(center, 'image');
-	}
-
-	public async importMedia(target: MediaTarget, kind: 'image' | 'video'): Promise<string | undefined> {
-		await this.ready;
-		await this.autoSavePromise;
-		if (this.isBusy) { return undefined; }
-		this.isFileOperationRunning = true;
-		this.changeEmitter.fire({});
-		const versionToken = this.model.version;
-		try {
-			const resources = await this.fileDialogs.showOpenDialog({
-				title: kind === 'video' ? localize('sessions.design.importVideo', 'Import video') : localize('sessions.design.importImage', 'Import image'),
-				canSelectFiles: true, canSelectFolders: false,
-				filters: [kind === 'video' ? { name: localize('sessions.design.videos', 'Videos'), extensions: ['mp4', 'webm'] }
-					: { name: localize('sessions.design.images', 'Images'), extensions: ['png', 'jpg', 'jpeg', 'webp'] }],
-			});
-			if (!resources?.length || this.isDisposed || target.isCurrent?.() === false) { return undefined; }
-			const read = await this.files.readFileBytes(resources[0]);
-			if (kind === 'video') {
-				const name = basename(read.resource);
-				const mediaType = name.toLowerCase().endsWith('.webm') ? 'video/webm' : 'video/mp4';
-				const { width, height, poster, duration } = await videoPoster(mainWindow.document, read.bytes, mediaType, this.lifetime.signal);
-				const version = await createCanvasAssetVersion({ id: generateUuid(), width, height, mediaType: 'image/png' }, poster, { mediaType, bytes: read.bytes });
-				return this.insertMedia(generateUuid(), name, version, poster, target, versionToken, read.bytes, duration);
-			}
-			const metadata = await this.assets.importImage({ assetId: generateUuid(), versionId: generateUuid(), name: basename(read.resource), source: read.resource, bytes: read.bytes });
-			return await this.placeImage(metadata, target, versionToken);
-		} catch (error) {
-			if (!this.isDisposed) {
-				await this.dialogs.error(kind === 'video' ? localize('sessions.design.importVideoFailed', 'Could not import the video.') : localize('sessions.design.importFailed', 'Could not import the image.'), String(error));
-			}
-			return undefined;
-		} finally {
-			this.isFileOperationRunning = false;
-			if (!this.isDisposed) { this.changeEmitter.fire({}); }
-		}
-	}
-	public adoptAssetVersion(metadata: AssetVersion, center: CanvasPoint): Promise<string | undefined> {
-		return this.runImageImport(token => this.placeImage(metadata, center, token));
-	}
-
-	public insertImageCopy(image: CanvasImageCopy, target: MediaTarget): Promise<string | undefined> {
-		return this.runImageImport(async token => {
-			const bytes = new Uint8Array(await image.blob.arrayBuffer());
-			const version = await createCanvasAssetVersion(image, bytes);
-			return this.insertMedia(image.id, image.title, version, bytes, target, token);
-		});
-	}
-
-	public async insertSnapshot(source: CanvasWorkingCopy, center: MediaPosition): Promise<string | undefined> {
-		await source.ready;
-		await source.loadBoard();
-		return this.runImageImport(async token => {
-			if (source.isDisposed) { return undefined; }
-			const model = source.model.value;
-			const scene = canvasPreviewScene(model);
-			if (flattenCanvasShapes(scene.shapes).some(shape => shape.kind === 'group' && shape.booleanOperation)) { await loadCanvasVectorGeometry(); }
-			const svg = exportCanvasSvg(scene, source.getEmbeddedImageSources(scene));
-			const { bytes, width, height } = await renderCanvasSnapshot(mainWindow.document, svg, model.background);
-			const version = await createCanvasAssetVersion({ id: generateUuid(), width, height, mediaType: 'image/png' }, bytes);
-			return this.insertMedia(generateUuid(), source.name, version, bytes, center, token);
-		});
-	}
-
-	private async runImageImport(insert: (token: string) => Promise<string | undefined>): Promise<string | undefined> {
+	public async runFileEdit<T>(failure: string, edit: (version: string) => Promise<T>): Promise<T | undefined> {
 		await this.ready;
 		await this.autoSavePromise;
 		if (this.isDisposed || this.isBusy) { return undefined; }
 		this.isFileOperationRunning = true;
 		this.changeEmitter.fire({});
 		try {
-			return await insert(this.model.version);
+			return await edit(this.model.version);
 		}
 		catch (error) {
-			if (!this.isDisposed) { await this.dialogs.error(localize('sessions.design.importFailed', 'Could not import the image.'), String(error)); }
+			if (!this.isDisposed) { await this.dialogs.error(failure, String(error)); }
 			return undefined;
 		}
 		finally {
@@ -638,53 +563,13 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 		}
 	}
 
-	private async placeImage(metadata: AssetVersion, target: MediaTarget, versionToken: string): Promise<string | undefined> {
-		const bytes = await this.assets.readVersion(metadata);
-		const sha256 = metadata.sha256;
-		const version: CanvasAssetVersion = { mediaType: metadata.mediaType, width: metadata.width, height: metadata.height, id: metadata.versionId, sha256, path: `assets/${sha256}` };
-		return this.insertMedia(metadata.assetId, metadata.name, version, bytes, target, versionToken);
-	}
-
-	private insertMedia(assetId: string, name: string, version: CanvasAssetVersion, bytes: Uint8Array, target: MediaTarget, versionToken: string, video?: Uint8Array, seconds?: number): string | undefined {
-		if (this.isDisposed || target.isCurrent?.() === false) { return undefined; }
-		if (this.model.version !== versionToken) { throw new Error(localize('sessions.design.importChanged', 'The design changed while importing. Import again at the current location.')); }
-		const existing = this.model.value.assets.find(asset => asset.id === assetId);
-		const versions = existing ? [...existing.versions] : [];
-		if (!versions.some(saved => saved.id === version.id)) { versions.push(version); }
-		const asset = { id: assetId, name, versions };
-		const assets = [...this.model.value.assets.filter(saved => saved.id !== asset.id), asset];
-		const image = { kind: 'image' as const, assetId: asset.id, assetVersionId: version.id, crop: { x: 0, y: 0, width: 1, height: 1 }, fill: '#ffffff' };
-		const commands = new DocumentCommands(this.model, () => 'frameId' in target ? target.frameId : undefined);
-		const frame = 'fitEmptyScene' in target && target.fitEmptyScene ? this.model.value.shapes.find(item => item.id === target.frameId) : undefined;
-		const scene = frame?.kind === 'frame' && !frame.locked && !frame.instance && !frame.children.length ? frame.scene : undefined;
-		let shape: CanvasShape;
-		if ('imageId' in target) {
-			const previous = this.model.getShapeEntry(target.imageId)?.shape;
-			if (previous?.kind !== 'image') return undefined;
-			shape = { ...previous, assetId: asset.id, assetVersionId: version.id };
-		} else if ('placeholderId' in target) {
-			const placeholder = this.model.getShapeEntry(target.placeholderId)?.shape;
-			if (placeholder?.kind !== 'rectangle' || !placeholder.imagePlaceholder) { return undefined; }
-			const { imagePlaceholder: _, ...geometry } = placeholder;
-			shape = { ...geometry, ...image };
-		} else {
-			const scale = scene && frame ? Math.min(frame.width / version.width, frame.height / version.height) : Math.min(1, 480 / Math.max(version.width, version.height));
-			const width = version.width * scale;
-			const height = version.height * scale;
-			shape = { ...image, id: generateUuid(), x: target.x - width / 2, y: target.y - height / 2, width, height, rotation: 0 };
-		}
-		this.media.set(version.sha256, bytes);
-		if (version.video && video) { this.media.set(version.video.sha256, video); }
-		if (scene && frame?.kind === 'frame') {
-			const duration = seconds && Number.isFinite(seconds) ? Math.max(minSceneDuration, Math.min(maxSceneDuration, Math.round(seconds * 1000))) : undefined;
-			const timing = duration ? { ...scene, duration, sourceStart: undefined, sourceDuration: undefined } : scene;
-			const child = { ...shape, x: (frame.width - shape.width) / 2, y: (frame.height - shape.height) / 2 };
-			commands.updateShapes([{ ...frame, scene: timing, children: [child] }], assets);
-		}
-		else if ('placeholderId' in target || 'imageId' in target) { commands.updateShapes([shape], assets); }
-		else { commands.insertShape(shape, assets); }
-		this.changeEmitter.fire({ message: localize('sessions.design.imageImported', 'Imported {0}', asset.name) });
-		return shape.id;
+	public applyWithMedia(media: ReadonlyMap<string, Uint8Array>, commit: () => void): void {
+		// The synchronous model event needs media ready for rendering. Roll back
+		// additions if graph validation rejects the candidate before committing it.
+		const added: string[] = [];
+		for (const [hash, bytes] of media) { if (!this.media.has(hash)) { this.media.set(hash, bytes); added.push(hash); } }
+		try { commit(); }
+		catch (error) { for (const hash of added) { this.media.delete(hash); } throw error; }
 	}
 
 	public async save(signal: AbortSignal): Promise<void> { signal.throwIfAborted(); if (this.automaticallySaves) { await this.flushAutoSave(); } else { await this.saveDocument(); } }
@@ -713,7 +598,7 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			}
 			const document = this.model.value;
 			if (!output || output === 'png') {
-				if (flattenCanvasShapes(document.shapes).some(shape => shape.kind === 'group' && shape.booleanOperation)) { await loadCanvasVectorGeometry(); }
+				await ensureCanvasVectorGeometry(document.shapes);
 				if (png) { await mainWindow.document.fonts?.ready; }
 				const extension = png ? 'png' : 'svg';
 				output = {
@@ -860,13 +745,13 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public async restoreVersion(content: string, expected: string): Promise<void> {
 		const document = parseCanvasDocument(content);
 		if (!this.artifact || document.mode !== this.mode || document.documentId !== this.artifact.id || this.model.version !== expected || document.artifactId !== this.model.value.artifactId) throw versionConflict();
-		const generation = this.writeGeneration;
+		const current = this.captureWriteCheck();
 		const media = new CanvasPackageMedia(this.files, this.artifact.resource, this.lifetime.signal);
 		await media.open(document);
 		for (const asset of document.assets) for (const version of asset.versions) {
 			if (version.video) await media.video(version.video);
 		}
-		if (this.isDisposed || this.isBusy || generation !== this.writeGeneration || this.hasExternalChange || this.model.version !== expected) throw versionConflict();
+		if (!current(expected)) throw versionConflict();
 		this.model.replace(document, () => {
 			this.tiles = undefined;
 			this.installMedia(media.bytes);
@@ -1142,151 +1027,6 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	}
 
 	/** Publish a portable, immutable version through the same local/remote workspace file service. */
-	public async publishLibrary(): Promise<void> {
-		await this.libraryOperation(async () => {
-			const source = this.model.value;
-			const resource = this.publication?.documentId === source.documentId ? this.publication.resource : await this.fileDialogs.showSaveDialog({ title: localize('sessions.design.publishLibrary', 'Publish library'), defaultUri: this.workspace.getWorkspace().folders[0]?.uri.joinPathSegment('library.ash-design-library'), filters: [{ name: localize('sessions.design.designLibrary', 'Design library'), extensions: ['ash-design-library'] }] });
-			if (!resource || this.isDisposed) { return; }
-			const resources = source.resources ?? emptyCanvasResources;
-			const reusable = (shapes: readonly CanvasShape[]): readonly CanvasShape[] => shapes.flatMap(shape => shape.kind === 'frame' && shape.component ? [shape] : shape.kind === 'frame' || shape.kind === 'group' ? reusable(shape.children) : []);
-			const shapes = reusable([...source.shapes, ...getCanvasLibraryShapes(resources)]);
-			const images = flattenCanvasShapes(shapes).filter(shape => shape.kind === 'image');
-			const assets = source.assets.flatMap(asset => { const versions = asset.versions.filter(version => images.some(shape => shape.assetId === asset.id && shape.assetVersionId === version.id)); return versions.length ? [{ ...asset, versions }] : []; });
-			const document = documentFromShapes(shapes, { ...source, resources: { ...getCanvasResourceCatalog(resources), libraries: [], modes: resources.modes } }, assets);
-			const media: Record<string, string> = {};
-			await this.loadVideoSources(document);
-			for (const asset of document.assets) {
-				for (const version of assetFiles(asset)) {
-					const bytes = this.readMedia(version);
-					if (await artifactDigest(bytes) !== version.sha256) { throw new Error(localize('sessions.design.mediaCorrupt', 'Media content does not match its saved version: {0}', asset.name)); }
-					media[version.sha256] = encodeBase64(VSBuffer.wrap(bytes));
-				}
-			}
-			let expectedRevision: string | undefined;
-			try {
-				const current = await this.files.readFile(resource);
-				const old: unknown = JSON.parse(current.content);
-				if (!isRecord(old) || old.kind !== 'ash-design-library' || !isRecord(old.document) || old.document.documentId !== source.documentId) { throw new Error(localize('sessions.design.libraryConflict', 'This library contains conflicting resource identities.')); }
-				expectedRevision = current.revision;
-			} catch (error) { if (!(error instanceof FileNotFoundError)) { throw error; } }
-			const name = basename(resource).replace(/\.ash-design-library$/u, '');
-			await this.files.writeFile({ resource, expectedRevision, content: JSON.stringify({ kind: 'ash-design-library', name, document: JSON.parse(serializeCanvasDocument(document)), media }) });
-			if (!this.isDisposed) { this.publication = { documentId: source.documentId, resource }; this.changeEmitter.fire({ message: localize('sessions.design.libraryPublished', 'Published {0}. Other files can review and accept this version.', name) }); }
-		});
-	}
-	public async addLibrary(isCurrent: () => boolean = () => true): Promise<void> {
-		await this.libraryOperation(async () => {
-			if (this.isDisposed || !isCurrent()) return;
-			const token = this.model.version;
-			const paths = await this.fileDialogs.showOpenDialog({
-				title: localize('sessions.design.addLibrary', 'Add library'), canSelectFiles: true, canSelectFolders: false,
-				filters: [{ name: localize('sessions.design.designSystemFiles', 'Design libraries and tokens'), extensions: ['ash-design-library', 'json'] }],
-			});
-			if (!paths?.length || this.isDisposed || !isCurrent() || token !== this.model.version) return;
-			const loaded = await this.readLibrary(paths[0]);
-			if (this.isDisposed || !isCurrent() || token !== this.model.version) return;
-			const current = this.model.value.resources?.libraries.find(library => library.id === loaded.library.id);
-			if (current) {
-				if (current.version !== loaded.library.version) {
-					this.libraryUpdates.set(current.id, { ...loaded, baseVersion: current.version });
-					this.changeEmitter.fire({ message: localize('sessions.design.libraryPending', 'Review the update to {0} in Design resources.', current.name) });
-				}
-				else {
-					this.libraryUpdates.delete(current.id);
-					if (!current.enabled) new DocumentCommands(this.model).resources.setLibraryEnabled(current.id, true);
-				}
-			} else {
-				this.applyLibrary(loaded.library, loaded.media);
-				this.changeEmitter.fire({ message: localize('sessions.design.libraryAdded', 'Added {0} to Design resources.', loaded.library.name) });
-			}
-		});
-	}
-	public async checkLibraryUpdate(id: string): Promise<void> {
-		await this.libraryOperation(async () => {
-			const current = this.model.value.resources?.libraries.find(library => library.id === id); if (!current) { return; }
-			const token = this.model.version;
-			const resource = URI.parse(current.uri);
-			const loaded = resource.scheme === designSystemScheme
-				? await this.readDesignSystem(current)
-				: await this.readLibrary(resource);
-			if (this.isDisposed || token !== this.model.version) { return; }
-			if (loaded.library.id !== id) { throw new TypeError(localize('sessions.design.libraryConflict', 'This library contains conflicting resource identities.')); }
-			if (loaded.library.version !== current.version) { this.libraryUpdates.set(id, { ...loaded, baseVersion: current.version }); }
-			else { this.libraryUpdates.delete(id); this.changeEmitter.fire({ message: localize('sessions.design.libraryCurrent', '{0} is up to date.', current.name) }); }
-		});
-	}
-	public acceptLibraryUpdate(id: string): void {
-		const update = this.libraryUpdates.get(id); const library = this.getLibraryUpdate(id);
-		if (this.isBusy || !update || !library) { return; }
-		try {
-			const current = this.model.value.resources!.libraries.find(library => library.id === id)!;
-			this.applyLibrary({ ...library, enabled: current.enabled }, update.media);
-			this.libraryUpdates.delete(id);
-			this.changeEmitter.fire({ message: localize('sessions.design.libraryUpdated', 'Updated {0}. Instance overrides were retained.', library.name) });
-		} catch (error) { void this.dialogs.error(localize('sessions.design.libraryFailed', 'Could not update the design library.'), String(error)); }
-	}
-	private applyLibrary(library: CanvasLibrary, media: ReadonlyMap<string, Uint8Array>): void {
-		// The synchronous model event needs media ready for rendering. Roll back
-		// additions if graph validation rejects the candidate before committing it.
-		const added: string[] = [];
-		for (const [hash, bytes] of media) { if (!this.media.has(hash)) { this.media.set(hash, bytes); added.push(hash); } }
-		try { new DocumentCommands(this.model).resources.acceptLibrary(library); }
-		catch (error) { for (const hash of added) { this.media.delete(hash); } throw error; }
-	}
-
-	private async libraryOperation(run: () => Promise<void>): Promise<void> {
-		await this.ready;
-		await this.autoSavePromise;
-		if (this.isBusy) { return; }
-		this.isFileOperationRunning = true; this.changeEmitter.fire({});
-		try {
-			await run();
-		}
-		catch (error) {
-			await this.dialogs.error(localize('sessions.design.libraryFailed', 'Could not update the design library.'), String(error));
-		}
-		finally {
-			this.isFileOperationRunning = false;
-			if (!this.isDisposed) { this.changeEmitter.fire({}); }
-		}
-	}
-	private async readDesignSystem(current: CanvasLibrary) {
-		const catalog = await this.services.get(IDesignSystemService).load(true);
-		const system = catalog.systems.find(({ library }) => library.id === current.id && library.uri === current.uri);
-		if (!system) throw new Error(localize('sessions.design.systemRemoved', 'This design system is no longer available. The document keeps its saved copy.'));
-		return { library: system.library, media: new Map<string, Uint8Array>() };
-	}
-
-	private async readLibrary(resource: URI): Promise<{ readonly library: CanvasLibrary; readonly media: ReadonlyMap<string, Uint8Array>; }> {
-		const read = await this.files.readFile(resource);
-		const json = resource.path.toLowerCase().endsWith('.json');
-		if (json && read.content.length > tokenFileLimit) {
-			throw new TypeError(localize('sessions.design.tokensTooLarge', 'The design token file exceeds 1,048,576 characters.'));
-		}
-		const value: unknown = JSON.parse(read.content);
-		if (json && isRecord(value) && value.kind === undefined) {
-			const name = systemSourceName(resource);
-			const uri = resource.toString();
-			const document = parseCanvasDesignTokens(value, uri, name);
-			const version = await artifactDigest(read.content);
-			return { library: { id: document.documentId, name, uri, version, enabled: true, document }, media: new Map() };
-		}
-		if (!isRecord(value) || value.kind !== 'ash-design-library' || typeof value.name !== 'string' || !value.name.trim() || value.name.length > 256 || !isRecord(value.media) || Object.keys(value).some(key => !['kind', 'name', 'document', 'media'].includes(key))) { throw new TypeError(localize('sessions.design.invalidResources', 'Invalid design resource, binding, or circular variable alias.')); }
-		const document = parseCanvasDocument(JSON.stringify(value.document));
-		if (document.resources?.libraries.length) { throw new TypeError(localize('sessions.design.libraryConflict', 'This library contains conflicting resource identities.')); }
-		const media = new Map<string, Uint8Array>();
-		for (const asset of document.assets) {
-			for (const version of assetFiles(asset)) {
-				const encoded = value.media[version.sha256];
-				if (!isEncodedMedia(encoded)) { throw new TypeError(localize('sessions.design.backupMediaMissing', 'Missing design backup media')); }
-				const bytes = decodeBase64(encoded).buffer;
-				if (await artifactDigest(bytes) !== version.sha256) { throw new Error(localize('sessions.design.mediaCorrupt', 'Media content does not match its saved version: {0}', asset.name)); }
-				media.set(version.sha256, bytes);
-			}
-		}
-		return { library: { id: document.documentId, name: value.name, uri: resource.toString(), version: await artifactDigest(read.content), enabled: true, document }, media };
-	}
-
 	private setExternalChange(value: boolean): void {
 		if (this.externalChange !== value) { this.externalChange = value; this.externalChangeEmitter.fire(); }
 	}

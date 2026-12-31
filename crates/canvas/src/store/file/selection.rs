@@ -14,18 +14,33 @@ impl<T> Store<T> {
     pub fn selection_plan(&self, base: &str, ids: &str) -> Result<String, Error> {
         self.check(base)?;
         let selected: Vec<&str> = serde_json::from_str(ids).map_err(|_| Error::InvalidBatch)?;
-        let root = &self.current.root;
-        let mut slots: Vec<_> = selected
-            .iter()
-            .filter_map(|id| root.index.slots.get(*id).copied())
-            .collect();
-        slots.sort_unstable();
-        slots.dedup();
-        Ok(root.selection(&slots, selected.len()).to_string())
+        Ok(self
+            .current
+            .root
+            .plan_selection(&selected, true)
+            .to_string())
+    }
+
+    /// A pane only needs the flags. Keep IDs and command slot lists in Rust.
+    pub fn selection_capabilities(&self, selection: &crate::scene::Selection) -> String {
+        self.current
+            .root
+            .plan_selection(selection.ids(), false)
+            .to_string()
     }
 }
 
 impl Root {
+    fn plan_selection(&self, selected: &[impl AsRef<str>], commands: bool) -> Value {
+        let mut slots: Vec<_> = selected
+            .iter()
+            .filter_map(|id| self.index.slots.get(id.as_ref()).copied())
+            .collect();
+        slots.sort_unstable();
+        slots.dedup();
+        self.selection(&slots, selected.len(), commands)
+    }
+
     fn is_set(&self, i: usize) -> bool {
         self.layers[i]
             .record()
@@ -58,7 +73,7 @@ impl Root {
             })
     }
 
-    fn selection(&self, slots: &[usize], count: usize) -> Value {
+    fn selection(&self, slots: &[usize], count: usize, commands: bool) -> Value {
         let selected: HashSet<_> = slots.iter().copied().collect();
         let mut unlocked = Vec::new();
         let mut editable = Vec::new();
@@ -117,16 +132,8 @@ impl Root {
             .first()
             .copied()
             .filter(|_| editable.len() == 1 && count == 1);
-        let variant = unlocked.first().copied().filter(|&i| {
-            unlocked.len() == 1 && self.index.parents[i].is_some_and(|p| self.is_set(p))
-        });
-        let copies: Vec<_> = editable
-            .iter()
-            .copied()
-            .filter(|&i| !self.index.parents[i].is_some_and(|p| self.is_set(p)))
-            .collect();
-        json!({
-            "editable":editable, "copies":copies, "variant":variant,
+        let mut result = json!({
+            "componentSet": group && editable.iter().all(|&i| self.layers[i].record().is_some_and(|r| r["component"]["kind"] == "main")),
             "hasInstanceChild": has_instance_child, "hasIndependent": has_independent,
             "hasText":text > 0, "textOnly":text > 0 && text == roots,
             "vector":vector, "flatten":vector || (roots == 1 && text == 1) || flatten_group,
@@ -136,6 +143,19 @@ impl Root {
             "align":can_arrange && (!flow || grid), "grid":grid, "distribute":siblings && editable.len() >= 3 && !flow,
             "sizes":one.is_some_and(|i|self.size_variant(i)),
             "ungroup":one.is_some_and(|i|self.layers[i].kind()=="group" && self.layers[i].record().is_some_and(|r|r["motion"].is_null()))
-        })
+        });
+        if commands {
+            result["variant"] = json!(unlocked.first().copied().filter(|&i| {
+                unlocked.len() == 1 && self.index.parents[i].is_some_and(|p| self.is_set(p))
+            }));
+            result["copies"] = editable
+                .iter()
+                .copied()
+                .filter(|&i| !self.index.parents[i].is_some_and(|p| self.is_set(p)))
+                .map(Value::from)
+                .collect();
+            result["editable"] = Value::from(editable);
+        }
+        result
     }
 }

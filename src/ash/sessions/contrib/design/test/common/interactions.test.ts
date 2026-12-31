@@ -7,7 +7,7 @@ import { DocumentCommands } from '../../../canvasEditor/common/commands/document
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../canvasEditor/common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../../canvasEditor/common/model/canvasShapes.js';
 import { defaultInteractionTransition, type InteractionFrame, type CanvasInteraction, type InteractionStep } from '../../../canvasEditor/common/model/canvasInteractions.js';
-import { InteractionPlayback, interactionProgress, sampleInteractionTransition, smartAnimate } from '../../common/interactionPlayback.js';
+import { InteractionPlayback, sampleInteractionTransition, transitionProgress } from '../../common/interactionPlayback.js';
 
 function screen(name: string, children: readonly CanvasShape[] = []): InteractionFrame { return { id: generateUuid(), kind: 'frame', name, x: 0, y: 0, width: 390, height: 844, rotation: 0, fill: '#ffffff', clip: true, children }; }
 function box(name: string, x = 0): CanvasShape { return { id: generateUuid(), kind: 'rectangle', name, x, y: 20, width: 80, height: 40, rotation: 0, fill: '#000000' }; }
@@ -127,12 +127,16 @@ test('Overlay placement and input exclude hidden subtrees and covered screens', 
 	const placed = player.scene.children.at(-1)!; assert.deepEqual([placed.x, placed.y], [290, 644]);
 });
 
+function sampleSmart(from: InteractionFrame, to: InteractionFrame, progress: number): InteractionFrame {
+	return sampleInteractionTransition(from, to, { ...defaultInteractionTransition, type: 'smart', easing: 'linear' }, progress)[0].shape as InteractionFrame;
+}
+
 test('Smart Animate matches hierarchy and names, interpolates geometry and color, and dissolves unmatched layers', () => {
 	const from = screen('A', [box('Button', 0), box('Removed')]); const to = screen('B', [{ ...box('Button', 100), width: 160, rotation: 90, fill: '#ffffff', opacity: 0.5 }, box('Added')]);
-	const sampled = smartAnimate(from, to, 0.5) as InteractionFrame;
+	const sampled = sampleSmart(from, to, 0.5);
 	assert.deepEqual([sampled.children[0].x, sampled.children[0].width, sampled.children[0].rotation, sampled.children[0].fill, sampled.children[0].opacity], [50, 120, 45, '#808080ff', 0.75]);
 	assert.deepEqual(sampled.children.slice(1).map(shape => [shape.name, shape.opacity]), [['Added', 0.5], ['Removed', 0.5]]);
-	const nested = smartAnimate(screen('A', [screen('Old parent', [box('Same')])]), screen('B', [screen('New parent', [box('Same', 100)])]), 0.5) as InteractionFrame;
+	const nested = sampleSmart(screen('A', [screen('Old parent', [box('Same')])]), screen('B', [screen('New parent', [box('Same', 100)])]), 0.5);
 	assert.equal(nested.children.length, 2); assert.equal((nested.children[0] as InteractionFrame).children[0].x, 100);
 });
 
@@ -143,7 +147,7 @@ test('Smart Animate pairs repeated names per parent and dissolves changed text i
 	const from = screen('A', [screen('Group', [box('Duplicate', 10), previous, box('Duplicate', 100)])]);
 	const to = screen('B', [screen('Group', [box('Duplicate', 30), next, box('Duplicate', 200)])]);
 	for (const t of [0.25, 0.5, 0.75]) {
-		const frame = smartAnimate(from, to, t) as InteractionFrame;
+		const frame = sampleSmart(from, to, t);
 		const children = (frame.children[0] as InteractionFrame).children;
 		assert.deepEqual(children.map(child => child.x), [10 + 20 * t, 0, 0, 100 + 100 * t]);
 		assert.deepEqual(children.slice(1, 3).map(child => [child.id, child.opacity]), [['exit-' + previous.id, 1 - t], [next.id, t]]);
@@ -157,7 +161,7 @@ test('Interaction transitions have stable endpoints, directional displacement an
 	}
 	const push = sampleInteractionTransition(a, b, { ...defaultInteractionTransition, type: 'push', easing: 'linear' }, 0.5);
 	assert.deepEqual(push.map(layer => [layer.x, layer.y]), [[195, 0], [-195, 0]]);
-	assert.ok(interactionProgress(0.5, 'easeIn') < 0.5); assert.ok(interactionProgress(0.5, 'easeOut') > 0.5); assert.ok(Math.abs(interactionProgress(0.5, 'easeInOut') - 0.5) < 0.00001);
+	assert.ok(transitionProgress({ ...defaultInteractionTransition, easing: 'easeIn' }, 0.5) < 0.5); assert.ok(transitionProgress({ ...defaultInteractionTransition, easing: 'easeOut' }, 0.5) > 0.5); assert.ok(Math.abs(transitionProgress({ ...defaultInteractionTransition, easing: 'easeInOut' }, 0.5) - 0.5) < 0.00001);
 	assert.equal(flattenCanvasShapes([a, b]).length, 2);
 });
 
@@ -232,19 +236,13 @@ test('Flow starting points belong to placed instances and survive main edits and
 	assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(model.value)), model.value);
 });
 
-test('Interaction expressions follow precedence, preserve variable identities and reject coercion or executable syntax', async () => {
-	const { parseInteractionExpression: parse, evaluateInteractionExpression: evaluate, formatInteractionExpression: format } = await import('../../common/interactionExpression.js');
+test('Interaction expressions preserve variable identities and reject coercion or executable syntax', async () => {
+	const { parseInteractionExpression: parse, formatInteractionExpression: format } = await import('../../common/interactionExpression.js');
 	const { variables } = interactionResources();
-	const calc = (text: string) => evaluate(parse(text, variables), id => id === variables[0].id ? 3 : undefined);
-	assert.equal(calc('count + 2 * 4'), 11); assert.equal(calc('(count + 2) * 4'), 20);
-	assert.equal(calc('count >= 3 and not (count == 4) or false'), true);
-	assert.equal(calc('"Items: " + count + "!"'), 'Items: 3!'); assert.equal(calc('-count / 2'), -1.5);
-	assert.equal(calc('1 / 0'), undefined); assert.equal(calc('1e308 * 1e308'), undefined);
 	const expression = parse('count + 1', variables); const renamed = variables.map((variable, index) => index === 0 ? { ...variable, name: 'cart count' } : variable);
 	assert.equal(format(expression, renamed), '(`cart count` + 1)'); assert.deepEqual(parse(format(expression, renamed), renamed), expression);
 	for (const text of ['count = 5', 'count.toString()', 'true + 1', '3 and true', '"4" == 4', '"x" > "a"', 'constructor()', '1e999', 'unknown + 1', 'count +', '('.repeat(40) + '1' + ')'.repeat(40)]) { assert.throws(() => parse(text, variables), /expression/iu, text); }
-	assert.equal(evaluate(parse('false and count > 2', variables), () => undefined), false);
-	assert.equal(evaluate(parse('count > 2', variables), () => undefined), undefined);
+
 });
 
 function interactionResources() {
@@ -407,8 +405,16 @@ test('Scroll to resolves nested viewports, scaled groups and conditional chains 
 	const target = { ...box('Target'), x: 20, y: 50 };
 	const group: CanvasShape = { ...box('Group'), kind: 'group', x: 10, y: 300, width: 200, height: 200, contentWidth: 100, contentHeight: 100, children: [target] };
 	const source = box('Button'), page = { ...screen('Page', [source, group, { ...box('Footer'), y: 1000 }]), height: 200, overflowDirection: 'vertical' as const };
-	assert.equal(interactionScrollTargets([page], source.id).some(shape => shape.id === target.id), false);
-	assert.equal(interactionScrollTargets([page], source.id, false).some(shape => shape.id === target.id), true);
+	const targets = interactionScrollTargets([page], source.id)!;
+	assert.equal(targets.choices(undefined).some(shape => shape.id === target.id), false);
+	assert.equal(targets.has(target.id), true);
+	assert.equal(targets.has(source.id), false);
+	assert.equal(targets.choices(target.id).at(-1)?.id, target.id);
+	const inherited = { ...target, sourceId: generateUuid() };
+	const instance = { ...page, children: [source, { ...group, children: [inherited] }] };
+	const choices = interactionScrollTargets([instance], source.id)!.choices(inherited.sourceId);
+	assert.equal(choices.at(-1)?.id, inherited.sourceId);
+	assert.equal(choices.at(-1)?.name, target.name);
 	const player = new InteractionPlayback([page], page.id);
 	const action = interaction('scrollTo', target.id, { transition: { ...defaultInteractionTransition, type: 'scroll' } }).actions[0];
 	const chain = { ...interaction('back'), actions: [{ action: 'conditional' as const, transition: defaultInteractionTransition, branches: [{ condition: { kind: 'literal' as const, value: true }, actions: [action] }] }] };

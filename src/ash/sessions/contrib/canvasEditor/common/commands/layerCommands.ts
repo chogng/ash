@@ -1,3 +1,4 @@
+import type { CanvasModel } from '../model/canvasModel.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import type { CanvasFrame, CanvasPoint } from '../canvasGeometry.js';
 import { canvasInput, canvasRuntime } from '../engine/canvasRuntime.js';
@@ -23,6 +24,17 @@ export function wrapLayers(children: readonly CanvasShape[], type: 'layout' | 'c
 	};
 	const layer = existing ? { ...children[0], ...fields } : { ...fields, children: children.map((child, i) => moveCanvasShape(child, ...positions[i])) };
 	return { existing, layer: layer as CanvasShape };
+}
+
+export function wrapSelection(model: CanvasModel, ids: ReadonlySet<string>, type: 'layout' | 'component', label?: string): string | undefined {
+	const plan = model.selectionPlan(ids);
+	if (!plan[type]) return;
+	const entries = model.shapeEntries;
+	const children = plan.editable.map(slot => entries[slot].shape);
+	const { existing, layer } = wrapLayers(children, type, undefined, label);
+	if (existing) model.replaceShape(layer);
+	else model.editOrder(children.map(shape => shape.id), { type: 'wrap' }, () => [layer]);
+	return layer.id;
 }
 
 /** One packet per gesture sample. Controls, media and unchanged subtrees stay in the host. */

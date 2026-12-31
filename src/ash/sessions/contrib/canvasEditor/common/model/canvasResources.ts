@@ -1,8 +1,9 @@
+import { WeakCachedFunction } from '../../../../../base/common/cache.js';
 import { snapshots } from './canvasSnapshot.js';
 import { mapCanvasSiblings } from './canvasShapes.js';
 import { canvasRuntime } from '../engine/canvasRuntime.js';
-import { parseCanvasPaints, canvasPaints, withCanvasPaintColor, type CanvasPaint } from './canvasPaint.js';
-import { parseCanvasEffects, type CanvasEffects } from './canvasEffects.js';
+import { canvasPaints, withCanvasPaintColor, type CanvasPaint } from './canvasPaint.js';
+import type { CanvasEffects } from './canvasEffects.js';
 import { canvasTextStyleKeys, updateCanvasText, type CanvasTextRun, type CanvasTextStyle } from './canvasText.js';
 import { localize } from '../../../../../nls.js';
 import { isRecord } from '../../../../../base/common/types.js';
@@ -83,16 +84,36 @@ export interface CanvasResources {
 export const emptyCanvasResources: CanvasResources = Object.freeze({ collections: Object.freeze([]), variables: Object.freeze([]), styles: Object.freeze([]), libraries: Object.freeze([]) });
 export const canvasStyleFields = { fill: ['fill', 'fills'], text: canvasTextStyleKeys.filter(key => key !== 'fill' && key !== 'textAlign' && key !== 'textDirection' && key !== 'textLink'), effect: ['effects'], grid: ['layoutGuide'] } as const;
 function fail(): never { throw new TypeError(localize('sessions.design.invalidResources', 'Invalid design resource, binding, or circular variable alias.')); }
-export function getCanvasResourceCatalog(resources: CanvasResources = emptyCanvasResources, enabledOnly = false): Pick<CanvasResources, 'collections' | 'variables' | 'styles'> {
-	if (!resources.libraries.length) return { collections: resources.collections, variables: resources.variables, styles: resources.styles };
-	const libraries = resources.libraries.filter(library => !enabledOnly || library.enabled);
+function catalog(resources: CanvasResources, libraries: readonly CanvasLibrary[]): Pick<CanvasResources, 'collections' | 'variables' | 'styles'> {
+	if (!libraries.length) return { collections: resources.collections, variables: resources.variables, styles: resources.styles };
 	return {
 		collections: [...resources.collections, ...libraries.flatMap(library => library.document.resources?.collections ?? [])],
 		variables: [...resources.variables, ...libraries.flatMap(library => library.document.resources?.variables ?? [])],
 		styles: [...resources.styles, ...libraries.flatMap(library => library.document.resources?.styles ?? [])],
 	};
 }
-export function getCanvasLibraryShapes(resources: CanvasResources = emptyCanvasResources, enabledOnly = false): readonly CanvasShape[] { return resources.libraries.filter(library => !enabledOnly || library.enabled).flatMap(library => library.document.shapes); }
+// Disabled libraries still supply existing references, but are excluded from pickers.
+function resourceIndex(enabledOnly: boolean) {
+	return new WeakCachedFunction((resources: CanvasResources) => {
+		const libraries = enabledOnly ? resources.libraries.filter(library => library.enabled) : resources.libraries;
+		let entries: ReturnType<typeof catalog> | undefined;
+		let shapes: readonly CanvasShape[] | undefined;
+		return {
+			get catalog() { return entries ??= catalog(resources, libraries); },
+			get shapes() { return shapes ??= libraries.flatMap(library => library.document.shapes); },
+		};
+	});
+}
+const allResources = resourceIndex(false);
+const enabledResources = resourceIndex(true);
+
+export function getCanvasResourceCatalog(resources: CanvasResources = emptyCanvasResources, enabledOnly = false) {
+	return (enabledOnly ? enabledResources : allResources).get(resources).catalog;
+}
+
+export function getCanvasLibraryShapes(resources: CanvasResources = emptyCanvasResources, enabledOnly = false): readonly CanvasShape[] {
+	return (enabledOnly ? enabledResources : allResources).get(resources).shapes;
+}
 
 export function supportsCanvasProperty(shape: { readonly kind: CanvasShape['kind']; readonly autoLayout?: CanvasAutoLayout; }, property: CanvasBindableProperty): boolean {
 	return canvasRuntime().supportsBinding(shape.kind, !!shape.autoLayout, property);
@@ -273,22 +294,6 @@ export function canvasBindingResolver(resources: CanvasResources, catalog: Retur
 	};
 }
 
-/** Validate only at the persistence boundary, then keep typed commands inside the owner. */
-export function parseCanvasResourceProperties(value: Record<string, unknown>): Partial<CanvasShape> {
-	if (value.effects !== undefined) parseCanvasEffects(value.effects);
-	const properties: Record<string, unknown> = {};
-	for (const key of Object.keys(value)) {
-		if (resourceShapeKeys.includes(key)) properties[key] = value[key];
-	}
-	const { bindings, styleBindings, variableModes, layoutGuide } = properties;
-	if (bindings !== undefined || styleBindings !== undefined || variableModes !== undefined || layoutGuide !== undefined) {
-		const input = { kind: value.kind, layout: !!value.autoLayout, properties: { bindings, styleBindings, variableModes, layoutGuide }, types: bindings && canvasPropertyTypes };
-		if (!canvasRuntime().validCanvasRecord('bindings', JSON.stringify(input))) fail();
-	}
-	return properties as Partial<CanvasShape>;
-}
-export const resourceShapeKeys = ['opacity', 'visible', 'locked', 'fontFamily', 'fontWeight', 'lineHeight', 'letterSpacing', 'effects', 'layoutGuide', 'bindings', 'styleBindings', 'variableModes'];
-
 export function parseCanvasResources(value: unknown, readLibraryDocument: (value: unknown) => CanvasDocument, shapes: readonly CanvasShape[] = []): CanvasResources {
 	if (!isRecord(value) || !Array.isArray(value.libraries)) fail();
 	const libraries = value.libraries.map((entry: unknown) => {
@@ -299,12 +304,6 @@ export function parseCanvasResources(value: unknown, readLibraryDocument: (value
 	});
 	const resources = { ...value, libraries } as unknown as CanvasResources;
 	validateCanvasResources(resources, shapes);
-	for (const style of resources.styles) {
-		const { values, modeEffects } = style;
-		if (modeEffects) for (const effects of Object.values(modeEffects.values)) parseCanvasEffects(effects);
-		if (values.fills !== undefined) parseCanvasPaints(values.fills);
-		parseCanvasResourceProperties({ ...values, kind: style.kind === 'text' ? 'text' : 'frame', bindings: style.bindings });
-	}
 	return resources;
 }
 

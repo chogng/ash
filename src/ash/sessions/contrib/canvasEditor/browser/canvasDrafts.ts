@@ -80,15 +80,14 @@ for (const kind of canvasKinds) {
 			await document.ready;
 			if (document.isReadOnly) await document.retryWriteAccess();
 			if (document.isReadOnly) throw canvasWriteConflict();
-			let generation = document.writeGeneration;
+			const canWrite = document.captureWriteCheck(true);
 			await document.loadAllPages();
 			signal.throwIfAborted();
 			const current = document.model.value;
 			const { content, version } = document.model.snapshot();
 			// Undo can restore the identical object while the caller is awaiting media or archival.
 			const checkVersion = () => {
-				generation ??= document.writeGeneration;
-				if (document.isDisposed || document.isBusy || generation !== document.writeGeneration || document.hasExternalChange || document.model.version !== version) throw revisionConflict();
+				if (!canWrite(version)) throw revisionConflict();
 			};
 			return await run({
 				content, format: 'ash-canvas-json', inspect: kind === 'design' || kind === 'slides' ? designView(content, current.resources) : undefined,

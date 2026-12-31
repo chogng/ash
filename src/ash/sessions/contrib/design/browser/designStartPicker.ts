@@ -96,7 +96,7 @@ export class DesignStartPicker extends Disposable {
 		const isCurrent = () => !this.isDisposed && this.editor.canRun(undefined) && this.editor.domNode.isConnected;
 		if (!isCurrent() || copy.isBusy || this.current.element.hidden) return;
 		const before = copy.model.value.resources;
-		await copy.addLibrary(isCurrent);
+		await copy.libraries.add(isCurrent);
 		if (!isCurrent() || this.current.element.hidden) return;
 		if (before !== copy.model.value.resources && this.systems.value) this.current.focus();
 		else this.add.focus();

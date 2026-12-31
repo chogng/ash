@@ -78,12 +78,14 @@ export class CanvasLayersWidget extends Disposable {
 			if (editor) store.add(registerCanvasEditorTarget(treeContainer, editor));
 			let renderedShapes: readonly LayerElement[] | undefined = [];
 			let active: string | undefined;
+			let selectedIds: ReadonlySet<string> | undefined;
 			const refresh = (): void => {
 				const shapes = editor?.editableShapes;
 				const board = shapes && NativeBoard.get(shapes);
 				// A translation preserves the layer labels, order and selection IDs.
 				const source = board?.leaves ?? shapes;
-				if (source !== renderedShapes) {
+				const changed = source !== renderedShapes;
+				if (changed) {
 					renderedShapes = source;
 					// Frontmost objects appear first, without changing the document's paint order.
 					const layers = (items: readonly LayerElement[]): CanvasLayer[] => [...items].reverse().map(element => {
@@ -93,7 +95,10 @@ export class CanvasLayersWidget extends Disposable {
 					this.tree.setChildren(layers(board && !board.frame ? board.leaves : shapes ?? []));
 				}
 				empty.hidden = !!shapes?.length;
-				const ids = [...(editor?.selection.ids ?? [])];
+				const selection = editor?.selection.ids;
+				if (!changed && selection === selectedIds) return;
+				selectedIds = selection;
+				const ids = selection ? [...selection] : [];
 				const selected = ids.at(-1);
 				if (compact && active !== selected) {
 					active = selected;

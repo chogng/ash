@@ -2,6 +2,11 @@ use wasm_bindgen::prelude::*;
 
 use crate::scene::{self, Frame, SceneError};
 
+#[wasm_bindgen(js_name = validGradientHandles)]
+pub fn valid_gradient_handles(x: f64, y: f64, u: f64, v: f64, a: f64, b: f64) -> bool {
+    crate::store::valid_gradient_handles([x, y, u, v, a, b])
+}
+
 fn frame(input: &[f64]) -> Result<Frame, JsError> {
     let values: [f64; 5] = input.try_into().map_err(|_| SceneError::InvalidScene)?;
     Ok(Frame::from(values))

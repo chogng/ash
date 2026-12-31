@@ -3,9 +3,14 @@ import { test } from 'mocha';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
-import { addCanvasGradientStop, maxGradientStops, moveCanvasGradientHandle, moveCanvasGradientStop, createCanvasPaint, canvasGradientPosition, canvasPaints, parseCanvasPaints, sampleCanvasPaint, withCanvasPaintColor, type CanvasPaint } from '../../common/model/canvasPaint.js';
+import { addCanvasGradientStop, maxGradientStops, moveCanvasGradientHandle, moveCanvasGradientStop, createCanvasPaint, canvasGradientPosition, canvasPaints, sampleCanvasPaint, withCanvasPaintColor, type CanvasPaint } from '../../common/model/canvasPaint.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../common/model/canvasShapes.js';
+
+function parseCanvasPaints(fills: unknown) {
+	return parseCanvasDocument(JSON.stringify({ version: 1, shapes: [{ ...rectangle(), fills }] })).shapes[0].fills;
+}
+
 const rectangle = (): CanvasShape => ({ id: generateUuid(), kind: 'rectangle', x: 0, y: 0, width: 200, height: 100, rotation: 0, fill: '#3366ff' });
 const gradient = (type: Exclude<CanvasPaint['type'], 'solid'> = 'linear') => createCanvasPaint(type, '#ff0000') as Exclude<CanvasPaint, {
 	type: 'solid';
@@ -80,7 +85,7 @@ test('Persistence rejects invalid paint identities, colors, blend scopes, stops 
 	for (const bad of [[paint, paint], [{ ...paint, opacity: -1 }], [{ ...paint, blendMode: 'pass-through' }], [{ ...paint, visible: 1 }], [{ ...paint, handles: [paint.handles[0], paint.handles[0], paint.handles[2]] }], [{ ...paint, stops: [paint.stops[0]] }], [{ ...paint, stops: paint.stops.slice().reverse() }], [{ ...paint, stops: [paint.stops[0], paint.stops[0]] }], [{ ...paint, stops: [{ ...paint.stops[0], color: 'url(https://example.com)' }, paint.stops[1]] }], [{ ...paint, type: 'mesh' }], [{ ...paint, extra: true }]]) {
 		assert.throws(() => parseCanvasPaints(bad), /Invalid design fill/u);
 	}
-	assert.throws(() => parseCanvasDocument(JSON.stringify({ ...documentFromShapes([]), shapes: [{ ...rectangle(), blendMode: 'invalid' }] })));
+	assert.throws(() => parseCanvasDocument(JSON.stringify({ version: 1, shapes: [{ ...rectangle(), blendMode: 'invalid' }] })));
 });
 test('Fill styles and library instances retain stacks, inherit updates and isolate local overrides', () => {
 	using source = new CanvasModel();

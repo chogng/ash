@@ -12,7 +12,7 @@ import { designShadowValues, designVariableReader } from '../../canvasEditor/com
 import { reviewDesignSystem } from './designSystemReview.js';
 
 /** Page by definition, never by serialized bytes. A page stays within one system so equal names cannot be confused. */
-export function designSystemPage(systems: readonly CanvasLibrary[], offset: number, modes?: CanvasResources['modes']) {
+function designSystemPage(systems: readonly CanvasLibrary[], offset: number, modes?: CanvasResources['modes']) {
 	if (!Number.isSafeInteger(offset) || offset < 0) throw mismatchedEdit();
 	const available = systems.filter(({ enabled, document: { resources } }) =>
 		enabled && resources && (resources.variables.some(item => item.type === 'color' || item.type === 'number') || resources.styles.some(item => item.kind === 'text' || item.kind === 'effect')));

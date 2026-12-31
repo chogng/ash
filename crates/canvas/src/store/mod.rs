@@ -12,7 +12,10 @@ pub use links::invalid_links;
 mod path;
 mod properties;
 mod schema;
-pub use schema::{assets, link_slot, mode, read_interactions, valid_record, validate_properties};
+pub use schema::{
+    assets, link_slot, mode, read_interactions, valid_gradient_handles, valid_record,
+    validate_properties,
+};
 #[cfg(test)]
 mod tests;
 pub mod text;

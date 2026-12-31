@@ -169,6 +169,13 @@ export class WasmCanvasScene extends Disposable {
 	private get index() { return this.board ?? this.local; }
 	private get entries(): readonly ShapeEntry[] { return this.index?.entries ?? []; }
 	private readonly comments = new Set<string>();
+	private selected?: {
+		readonly ids: ReadonlySet<string>;
+		readonly entries: readonly ShapeEntry[];
+		readonly worlds: readonly CanvasShape[];
+		readonly locked: boolean;
+		readonly blockedByAncestor: boolean;
+	};
 	private version?: string;
 	private contours?: Contours;
 	private drag?: readonly number[];
@@ -201,12 +208,28 @@ export class WasmCanvasScene extends Disposable {
 
 	get requiresFullSvg(): boolean { return this.composited.size !== 0; }
 
-	selection(ids: ReadonlySet<string>): ShapeEntry[] {
-		return ids.size ? this.index!.selection(ids) : [];
+	/** The pane replaces its ID set on edit. A preview can change world geometry
+	 * without changing that set or the committed version. */
+	selection(ids: ReadonlySet<string>) {
+		if (this.selected?.ids === ids) return this.selected;
+		const index = this.index!;
+		const entries = ids.size ? index.selection(ids) : [];
+		const ancestors = new Set<string>();
+		const worlds: CanvasShape[] = [];
+		let locked = false;
+		for (const entry of entries) {
+			worlds.push(entry.world);
+			locked ||= !!entry.shape.locked;
+			for (const id of entry.ancestors) ancestors.add(id);
+		}
+		const blockedByAncestor = ancestors.size > 0 && index.selection(ancestors).some(({ shape }) =>
+			ids.has(shape.id) || shape.locked || shape.visible === false || shape.kind === 'frame' && !!shape.instance);
+		return this.selected = { ids, entries, worlds, locked, blockedByAncestor };
 	}
 
 	commentEntries(active?: string): ShapeEntry[] {
-		return this.selection(active && !this.comments.has(active) ? new Set([...this.comments, active]) : this.comments);
+		const ids = active && !this.comments.has(active) ? new Set([...this.comments, active]) : this.comments;
+		return ids.size ? this.index!.selection(ids) : [];
 	}
 
 	draw({ x, y, width, height }: CanvasBounds) {
@@ -253,12 +276,14 @@ export class WasmCanvasScene extends Disposable {
 		this.board = undefined;
 		this.local = undefined;
 		this.comments.clear();
+		this.selected = undefined;
 		this.roots = undefined;
 	}
 
 	/** A new topology gets a fresh index. Same-order edits transfer only the modified nodes. */
 	update(shapes: readonly CanvasShape[], version: string, resolve?: Contours): readonly ShapeEntry[] {
 		if (this.roots === shapes && this.version === version && this.contours === resolve) return this.entries;
+		this.selected = undefined;
 		const last = this.leaf?.last;
 		if (last && last.roots === shapes && version === this.version && resolve === this.contours) {
 			this.scene!.translate(last.slot, last.shape.x, last.shape.y);

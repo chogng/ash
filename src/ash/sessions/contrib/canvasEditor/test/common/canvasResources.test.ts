@@ -19,6 +19,21 @@ function find<T extends CanvasShape = CanvasShape>(model: CanvasModel, id: strin
 function roundTrip(model: CanvasModel): void { assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(model.value)), model.value); }
 function library(model: CanvasModel, version = 'a'.repeat(64)): CanvasLibrary { return { id: model.value.documentId, name: 'UI', uri: 'file:///ui.ash-design-library', version, enabled: true, document: model.value }; }
 
+test('Layer validation rejects unknown bindings and properties outside their supported layer kind', () => {
+	const id = generateUuid();
+	for (const fields of [
+		{ bindings: { unknown: id } },
+		{ bindings: { text: id } },
+		{ bindings: { gap: id } },
+		{ styleBindings: { grid: id } },
+		{ variableModes: { [id]: 'bad' } },
+		{ layoutGuide: { size: 4, color: '#000000' } },
+	]) {
+		const input = { version: 1, shapes: [{ ...rectangle(), ...fields }] };
+		assert.throws(() => parseCanvasDocument(JSON.stringify(input)), /Invalid design resource/u);
+	}
+});
+
 test('Design variables inherit collection modes through frames, aliases and styles, including reload and undo', () => {
 	using model = new CanvasModel(); const commands = new DocumentCommands(model); const resources = commands.resources;
 	const a = rectangle(); const b = rectangle(); const parent = frame([a, frame([b])]); model.applyEdit([parent]);
@@ -109,7 +124,7 @@ test('Design libraries accept explicit versions, reuse component variants and pr
 	const collection = author.resources.addCollection('Theme'); const mode = author.resources.value.collections[0].defaultMode; const color = author.resources.addVariable(collection, 'Brand', 'color'); author.resources.setVariableValue(color, mode, '#ff0000'); author.resources.bind(new Set([label.id]), 'fill', color);
 	using consumer = new CanvasModel(); const commands = new DocumentCommands(consumer); commands.resources.acceptLibrary(library(source));
 	const id = commands.components.createInstance(main.id)!; const child = find<Frame>(consumer, id).children[0].id;
-	assert.equal(find(consumer, child).fill, '#ff0000'); assert.equal(commands.components.canPush(id), false);
+	assert.equal(find(consumer, child).fill, '#ff0000'); assert.equal(commands.components.preparePush(id), undefined);
 	commands.updateShape({ ...find<Text>(consumer, child), text: 'Custom' });
 	author.resources.setVariableValue(color, mode, '#0000ff'); author.updateShape({ ...find<Text>(source, label.id), text: 'Published' });
 	assert.equal(find(consumer, child).fill, '#ff0000');
@@ -162,7 +177,7 @@ test('Design instance binding overrides inherit unrelated new bindings and can r
 	resources.bind(new Set([label.id]), 'fontSize', size);
 	assert.equal(find<Text>(model, child).fontSize, 24); assert.equal(find(model, child).bindings?.fill, color); assert.equal(find(model, child).bindings?.fontSize, size);
 	assert.deepEqual(find(model, child).overrides, ['bindings:fill']);
-	commands.components.push(first); assert.equal(find(model, label.id).bindings?.fill, color); assert.equal(find(model, label.id).bindings?.fontSize, size);
+	commands.components.preparePush(first)?.(); assert.equal(find(model, label.id).bindings?.fill, color); assert.equal(find(model, label.id).bindings?.fontSize, size);
 	commands.updateShape({ ...find(model, child), fill: '#123456' }); resources.setVariableValue(size, mode, 32); assert.equal(find<Text>(model, child).fontSize, 32); assert.equal(find(model, child).fill, '#123456');
 	commands.components.reset(child); assert.equal(find(model, child).fill, '#808080'); assert.equal(find<Text>(model, child).fontSize, 32); roundTrip(model);
 });

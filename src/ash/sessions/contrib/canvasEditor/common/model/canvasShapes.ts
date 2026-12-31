@@ -269,6 +269,14 @@ export function mapCanvasShapes(shapes: readonly CanvasShape[], edit: (shape: Ca
 
 /** Path from the outermost container through the requested shape, or empty if it is absent. */
 export function getCanvasShapePath(shapes: readonly CanvasShape[], id: string): readonly CanvasShape[] {
+	const index = CanvasFrameSet.get(shapes)?.index;
+	if (index) {
+		const path: CanvasShape[] = [];
+		for (let slot = index.byId.get(id); slot !== undefined; slot = index.slots.parents[slot]) {
+			path.push(index.slots.flat[slot]);
+		}
+		return path.reverse();
+	}
 	for (const shape of shapes) {
 		if (shape.id === id) return [shape];
 		if (shape.kind !== 'frame' && shape.kind !== 'group') continue;

@@ -15,7 +15,8 @@ pub fn supports(kind: &str, layout: bool, key: &str) -> bool {
             kind == "frame" && layout
         }
         "width" | "height" | "minWidth" | "maxWidth" | "minHeight" | "maxHeight" => kind != "group",
-        _ => true,
+        "fill" | "opacity" | "visible" => true,
+        _ => false,
     }
 }
 

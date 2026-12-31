@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { generateUuid } from '../../../../../base/common/uuid.js';
+import { CanvasSelection } from '../../common/canvasSelection.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
@@ -13,6 +14,46 @@ function text(name = 'Label'): Text { return { id: generateUuid(), kind: 'text',
 function main(children: readonly CanvasShape[] = [text()]): Frame { return { id: generateUuid(), name: 'Button', kind: 'frame', x: 20, y: 20, width: 120, height: 40, rotation: 0, fill: '#ffffff', clip: false, children, component: { kind: 'main' } }; }
 function find<T extends CanvasShape = Frame>(model: CanvasModel, id: string): T { return flattenCanvasShapes(model.value.shapes).find(shape => shape.id === id) as T; }
 function roundTrip(model: CanvasModel): void { assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(model.value)), model.value); }
+
+test('Component eligibility follows the pane selection, ownership, locks and undo', () => {
+	using model = new CanvasModel();
+	using selection = new CanvasSelection(model);
+	const { components } = new DocumentCommands(model);
+	const a = main([]), b = main([]);
+	model.applyEdit([a, b]);
+	selection.set([b.id, a.id]);
+	assert.equal(selection.plan.componentSet, true);
+	assert.equal(model.selectionPlan(selection.ids).componentSet, true);
+	const set = components.combine(selection.ids);
+	assert.ok(set);
+	assert.equal(components.getSet(a.id)?.id, set);
+	assert.equal(selection.plan.componentSet, false);
+	assert.equal(components.combine(selection.ids), undefined);
+	model.undo();
+	assert.equal(selection.plan.componentSet, true);
+	model.applyEdit([a, { ...b, locked: true }]);
+	assert.equal(selection.plan.componentSet, false);
+	assert.equal(components.combine(selection.ids), undefined);
+});
+
+test('Prepared overrides cannot overwrite a later edit', () => {
+	using model = new CanvasModel();
+	const commands = new DocumentCommands(model);
+	const source = main();
+	model.applyEdit([source]);
+	const id = commands.components.createInstance(source.id)!;
+	const child = find(model, id).children[0] as Text;
+	commands.updateShape({ ...child, text: 'First' });
+	const push = commands.components.preparePush(id);
+	assert.ok(push);
+	commands.updateShape({ ...find<Text>(model, child.id), text: 'Second' });
+	assert.equal(find<Text>(model, child.id).text, 'Second');
+	const version = model.version;
+	push();
+	assert.equal(model.version, version);
+	assert.equal(find<Text>(model, child.id).text, 'Second');
+	assert.equal(find<Text>(model, source.children[0].id).text, 'Default');
+});
 
 test('Design comments are local to a component or its instance', () => {
 	using model = new CanvasModel();
@@ -104,7 +145,7 @@ test('Design nested components inherit outer overrides, push to their owning mai
 	const nestedCopy = find(model, id).children[0] as Frame; const label = nestedCopy.children[0].id;
 	assert.equal(find<Text>(model, label).text, 'Outer default');
 	commands.updateShape({ ...find<Text>(model, label), text: 'Pushed outer' });
-	commands.components.push(id);
+	commands.components.preparePush(id)?.();
 	assert.equal(find<Text>(model, inner.children[0].id).text, 'Default');
 	assert.equal(find<Text>(model, innerLabel).text, 'Pushed outer');
 	assert.equal(find<Text>(model, label).text, 'Pushed outer');
@@ -144,7 +185,7 @@ test('Design swaps drop overrides from unmatched layers and reject recursive com
 	commands.components.swap(id, second.id);
 	assert.equal((find(model, id).children[0] as Text).text, 'Default');
 	const outer = main([find(model, id)]); model.applyEdit([find(model, first.id), find(model, second.id), outer]);
-	assert.equal(commands.components.canSwap(id, outer.id), false);
+	assert.deepEqual(commands.components.swapTargets(id).map(frame => frame.id), [first.id, second.id]);
 	const version = model.version; commands.components.swap(id, outer.id); assert.equal(model.version, version);
 	roundTrip(model);
 });
@@ -224,8 +265,8 @@ test('Design nested instance swaps reset to their outer source and cannot push r
 	commands.components.reset(instanceId);
 	assert.equal(find(model, nestedId).instance?.componentId, first.id);
 	commands.components.swap(nestedId, outer.id);
-	assert.equal(commands.components.canPush(instanceId), false);
-	const version = model.version; commands.components.push(instanceId); assert.equal(model.version, version);
+	assert.equal(commands.components.preparePush(instanceId), undefined);
+	const version = model.version; commands.components.preparePush(instanceId)?.(); assert.equal(model.version, version);
 	roundTrip(model);
 });
 
@@ -242,7 +283,7 @@ test('Design pushing a nested swap retains its overrides without modifying the s
 	const instanceId = commands.components.createInstance(outer.id)!; const nestedId = find(model, instanceId).children[0].id;
 	commands.components.swap(nestedId, second.id);
 	commands.updateShape({ ...find<Text>(model, find(model, nestedId).children[0].id), text: 'Only outer' });
-	commands.components.push(instanceId);
+	commands.components.preparePush(instanceId)?.();
 	assert.equal(find(model, childId).instance?.componentId, second.id);
 	assert.equal((find(model, childId).children[0] as Text).text, 'Only outer');
 	assert.equal(find<Text>(model, second.children[0].id).text, 'Default');

@@ -4,12 +4,12 @@
 
 mod edit;
 mod validate;
-pub use validate::valid_component;
 pub use validate::validate;
+pub use validate::{match_variant, valid_component, valid_variants};
 #[cfg(test)]
 mod tests;
 
-pub use edit::can_link;
+pub use edit::link_checks;
 
 use std::collections::HashMap;
 use std::collections::HashSet;

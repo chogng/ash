@@ -58,7 +58,7 @@ export class DesignResourceProperties extends Disposable implements ICanvasEdito
 		const { workingCopy, selection, commands } = this.editor;
 		const document = workingCopy.model.value;
 		const resources = commands.resources.value;
-		const revision = `${workingCopy.model.version}:${workingCopy.isBusy}:${resources.libraries.map(library => workingCopy.getLibraryUpdate(library.id)?.version ?? '').join(',')}`;
+		const revision = `${workingCopy.model.version}:${workingCopy.isBusy}:${workingCopy.libraries.revision}`;
 		if (!force && revision === this.revision && this.selectedIds === selection.ids) return;
 		this.revision = revision;
 		this.selectedIds = selection.ids;
@@ -161,8 +161,8 @@ export class DesignResourceProperties extends Disposable implements ICanvasEdito
 		}
 
 		const libraries = this.section('libraries', localize('sessions.design.libraries', 'Libraries'), open);
-		this.button(libraries, 'publish', localize('sessions.design.publishLibrary', 'Publish library'), () => workingCopy.publishLibrary());
-		this.button(libraries, 'addLibrary', localize('sessions.design.addLibrary', 'Add library'), () => workingCopy.addLibrary());
+		this.button(libraries, 'publish', localize('sessions.design.publishLibrary', 'Publish library'), () => workingCopy.libraries.publish());
+		this.button(libraries, 'addLibrary', localize('sessions.design.addLibrary', 'Add library'), () => workingCopy.libraries.add());
 		const systems = this.instantiation.getOptional(IDesignSystemService);
 		if (systems) {
 			this.button(libraries, 'useDesignSystems', localize('sessions.design.useSystems', 'Use design systems'), () => this.chooseSystems(systems));
@@ -171,8 +171,8 @@ export class DesignResourceProperties extends Disposable implements ICanvasEdito
 		for (const library of resources.libraries) {
 			libraries.append(h(this.editor.ownerDocument, 'p', { className: 'ash-design-resource-name' }, library.name));
 			this.select(libraries, `enabled:${library.id}`, localize('sessions.design.libraryAvailability', '{0}: availability', library.name), String(library.enabled), [['true', localize('sessions.design.libraryEnabled', 'Enabled')], ['false', localize('sessions.design.libraryDisabled', 'Disabled (keep existing references)')]], value => commands.resources.setLibraryEnabled(library.id, value === 'true'));
-			this.button(libraries, `check:${library.id}`, localize('sessions.design.checkLibrary', 'Check updates: {0}', library.name), () => workingCopy.checkLibraryUpdate(library.id));
-			const update = workingCopy.getLibraryUpdate(library.id);
+			this.button(libraries, `check:${library.id}`, localize('sessions.design.checkLibrary', 'Check updates: {0}', library.name), () => workingCopy.libraries.checkUpdate(library.id));
+			const update = workingCopy.libraries.getUpdate(library);
 			if (update) {
 				libraries.append(h(this.editor.ownerDocument, 'p', { attributes: { role: 'status' } }, localize('sessions.design.libraryUpdateAvailable', 'Review the published changes before updating {0}.', library.name)));
 				const before = libraryEntries(library); const after = libraryEntries(update);
@@ -182,7 +182,7 @@ export class DesignResourceProperties extends Disposable implements ICanvasEdito
 					if (old?.shape || next?.shape) { const previews = h(this.editor.ownerDocument, 'div', { className: 'ash-design-library-previews' }); if (old?.shape) { previews.append(this.preview(old.shape, library, localize('sessions.design.before', 'Before'))); } if (next?.shape) { previews.append(this.preview(next.shape, update, localize('sessions.design.after', 'After'))); } change.append(previews); }
 					libraries.append(change);
 				}
-				this.button(libraries, `accept:${library.id}`, localize('sessions.design.acceptLibraryUpdate', 'Accept update: {0}', library.name), () => workingCopy.acceptLibraryUpdate(library.id));
+				this.button(libraries, `accept:${library.id}`, localize('sessions.design.acceptLibraryUpdate', 'Accept update: {0}', library.name), () => workingCopy.libraries.acceptUpdate(library.id));
 			}
 		}
 		if (key) {
@@ -207,12 +207,13 @@ export class DesignResourceProperties extends Disposable implements ICanvasEdito
 		const main = selected ? commands.getMain(selected.id) : undefined;
 		const instance = selected ? commands.getInstance(selected.id) : undefined;
 		const set = main ? commands.getSet(main.id) : frame?.component?.kind === 'set' ? frame : undefined;
-		this.components.hidden = !selected && !selection.ids.size && !commands.mains.length;
+		const mains = commands.mains;
+		this.components.hidden = !selected && !selection.ids.size && !mains.length;
 		const select = (id: string | undefined): void => { if (id) { selection.set([id]); this.editor.renderShapes(); } };
 		if (selection.plan.component) {
 			this.button(fields, 'create', localize('sessions.design.createComponent', 'Create component'), () => select(commands.create(selection.ids)));
 		}
-		if (commands.canCombine(selection.ids)) {
+		if (selection.plan.componentSet) {
 			this.button(fields, 'combine', localize('sessions.design.combineVariants', 'Combine as variants'), () => select(commands.combine(selection.ids)));
 		}
 		if (frame?.component) {
@@ -224,11 +225,12 @@ export class DesignResourceProperties extends Disposable implements ICanvasEdito
 			if (main) {
 				if (commands.isLocal(main.id)) { this.button(fields, 'main', localize('sessions.design.goToMain', 'Go to main component'), () => select(main.id)); }
 				this.button(fields, 'reset', localize('sessions.design.resetOverrides', 'Reset all overrides'), () => commands.reset(selected.id));
-				if (frame?.instance && commands.canPush(frame.id)) { this.button(fields, 'push', localize('sessions.design.pushOverrides', 'Push overrides to main'), () => commands.push(frame.id)); }
+				const push = frame?.instance && commands.preparePush(frame.id);
+				if (push) this.button(fields, 'push', localize('sessions.design.pushOverrides', 'Push overrides to main'), push);
 			} else { this.button(fields, 'restore', localize('sessions.design.restoreMain', 'Restore main component'), () => select(commands.restore(instance.id))); }
 			if (frame?.instance) {
-				if (!commands.isInstanceChild(frame.id)) { this.button(fields, 'detach', localize('sessions.design.detachInstance', 'Detach instance'), () => commands.detach(frame.id)); }
-				const candidates = commands.mains.filter(source => commands.canSwap(frame.id, source.id));
+				if (!selection.plan.hasInstanceChild) { this.button(fields, 'detach', localize('sessions.design.detachInstance', 'Detach instance'), () => commands.detach(frame.id)); }
+				const candidates = commands.swapTargets(frame.id, mains);
 				this.select(fields, 'swap', localize('sessions.design.swapInstance', 'Swap instance'), frame.instance.componentId, candidates.map(source => [source.id, componentLabel(source)]), value => commands.swap(frame.id, value));
 				if (set?.component?.kind === 'set' && main?.component?.kind === 'main') {
 					for (const property of set.component.properties) {
@@ -256,8 +258,8 @@ export class DesignResourceProperties extends Disposable implements ICanvasEdito
 				commands.setProperties(set.id, [...properties, name]);
 			});
 		}
-		if (!instance && commands.mains.length) {
-			this.select(fields, 'library', localize('sessions.design.insertComponent', 'Insert component'), '', [['', localize('sessions.design.chooseComponent', 'Choose a component')], ...commands.mains.map(source => [source.id, componentLabel(source)] as const)], value => { if (value) { select(commands.createInstance(value)); } });
+		if (!instance && mains.length) {
+			this.select(fields, 'library', localize('sessions.design.insertComponent', 'Insert component'), '', [['', localize('sessions.design.chooseComponent', 'Choose a component')], ...mains.map(source => [source.id, componentLabel(source)] as const)], value => { if (value) { select(commands.createInstance(value)); } });
 		}
 	}
 
@@ -293,7 +295,7 @@ export class DesignResourceProperties extends Disposable implements ICanvasEdito
 		const bounds = getCanvasRenderBounds([shape]);
 		svg.setAttribute('viewBox', `${bounds.x - 8} ${bounds.y - 8} ${bounds.width + 16} ${bounds.height + 16}`);
 		svg.setAttribute('aria-hidden', 'true');
-		svg.append(renderCanvasShape(shape, undefined, this.editor.workingCopy.getLibraryImageSources(library)));
+		svg.append(renderCanvasShape(shape, undefined, this.editor.workingCopy.libraries.getImageSources(library)));
 		for (const guide of svg.querySelectorAll('[data-layout-guide]')) { guide.remove(); }
 		return h(doc, 'figure', {}, h(doc, 'figcaption', {}, caption), svg);
 	}

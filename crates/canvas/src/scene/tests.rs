@@ -631,6 +631,25 @@ fn anchor_gestures_keep_paint_order_and_move_only_incident_controls() {
 }
 
 #[test]
+fn scroll_targets_distinguish_direct_children_and_exclude_hidden_subtrees() {
+    let row = |parent, flags| [parent, 0., 0., 10., 10., 0., 10., 10., flags, 0., 0.];
+    let rows = [
+        row(-1., 18.),
+        row(0., 16.),
+        row(1., 0.),
+        row(0., 82.),
+        row(3., 0.),
+        row(0., 17.),
+        row(5., 0.),
+    ];
+    assert_eq!(
+        super::ScrollTree::target_kinds(rows.as_flattened()).unwrap(),
+        [0, 1, 2, 0, 0, 1, 1]
+    );
+    assert!(super::ScrollTree::target_kinds([row(-1., 18.), row(1., 0.)].as_flattened()).is_err());
+}
+
+#[test]
 fn nested_viewports_consume_deltas_before_their_ancestors() {
     let rows = [
         [-1., 0., 0., 100., 100., 0., 100., 100., 18., 0., 0.],

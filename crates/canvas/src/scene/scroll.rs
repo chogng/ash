@@ -82,6 +82,15 @@ struct Viewport {
 
 pub struct ScrollTree(Vec<Node>);
 
+fn parent_slot(i: usize, parent: f64) -> Result<Option<usize>, SceneError> {
+    if (i == 0 && parent != -1.)
+        || (i > 0 && (parent < 0. || parent as usize >= i || parent.fract() != 0.))
+    {
+        return Err(SceneError::InvalidScene);
+    }
+    Ok((i != 0).then_some(parent as usize))
+}
+
 impl ScrollTree {
     /// Rows contain parent, frame, content size, flags and requested offset.
     pub fn new(rows: &[f64]) -> Result<Self, SceneError> {
@@ -91,13 +100,8 @@ impl ScrollTree {
         }
         let mut nodes = Vec::with_capacity(rows.len());
         for (i, &[parent, x, y, w, h, r, cw, ch, flags, dx, dy]) in rows.iter().enumerate() {
-            if (i == 0 && parent != -1.)
-                || (i > 0 && (parent < 0. || parent as usize >= i || parent.fract() != 0.))
-            {
-                return Err(SceneError::InvalidScene);
-            }
             nodes.push(Node {
-                parent: (i != 0).then_some(parent as usize),
+                parent: parent_slot(i, parent)?,
                 frame: [x, y, w, h, r].into(),
                 content: [cw, ch],
                 flags: flags as u32,
@@ -217,20 +221,29 @@ impl ScrollTree {
         result
     }
 
-    pub fn targets(&self, source: usize, direct: bool) -> Vec<u32> {
-        let mut result = Vec::new();
-        let mut visible = vec![false; self.0.len()];
-        let mut within = vec![false; self.0.len()];
-        for (i, node) in self.0.iter().enumerate() {
-            visible[i] = !node.has(HIDDEN) && node.parent.is_none_or(|p| visible[p]);
-            if let Some(p) = node.parent {
-                within[i] = self.0[p].has(X | Y) || (!direct && within[p]);
-                if visible[i] && within[i] && i != source {
-                    result.push(i as u32);
+    /// One byte per preorder slot. Target eligibility does not depend on
+    /// offsets, extents or the source, so it survives scrolling and selection.
+    pub fn target_kinds(rows: &[f64]) -> Result<Vec<u8>, SceneError> {
+        let (rows, tail) = rows.as_chunks::<11>();
+        if !tail.is_empty() || rows.is_empty() {
+            return Err(SceneError::InvalidScene);
+        }
+        let mut kinds = vec![0; rows.len()];
+        let mut visible = vec![false; rows.len()];
+        for (i, row) in rows.iter().enumerate() {
+            let parent = parent_slot(i, row[0])?;
+            visible[i] = (row[8] as u32 & HIDDEN) == 0 && parent.is_none_or(|p| visible[p]);
+            if visible[i]
+                && let Some(p) = parent
+            {
+                if rows[p][8] as u32 & (X | Y) != 0 {
+                    kinds[i] = 1;
+                } else if kinds[p] != 0 {
+                    kinds[i] = 2;
                 }
             }
         }
-        result
+        Ok(kinds)
     }
 
     fn place(

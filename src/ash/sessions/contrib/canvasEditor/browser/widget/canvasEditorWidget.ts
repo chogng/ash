@@ -32,7 +32,8 @@ import { hitTestCanvasShapes, WasmCanvasScene } from '../../common/engine/wasmCa
 import { canvasBounds, rotateCanvasDelta, type CanvasBounds, type CanvasPoint, CanvasViewport } from '../../common/canvasGeometry.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasSelection } from '../../common/canvasSelection.js';
-import type { CanvasImageCopy, CanvasWorkingCopy } from '../canvasWorkingCopy.js';
+import type { CanvasImageCopy } from '../canvasMediaImports.js';
+import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
 import type { CanvasFrameNavigator } from '../canvasFrameNavigator.js';
 import { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
@@ -705,7 +706,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			const replace = target?.kind === 'image' && !this.commands.components.isInstanceChild(target.id)
 				&& !getCanvasImage(this.workingCopy.model.value, target)?.version.video;
 			const isCurrent = () => this.visible && !this.isDisposed && this.pageView?.pages.selectedId === page?.id && this.presentedFrame?.id === presentation?.id;
-			id = await this.workingCopy.insertImageCopy(asset, replace ? { imageId: target.id, isCurrent } : slot ? { placeholderId: slot.id, isCurrent } : { ...point, frameId: page?.id ?? presentation?.id, isCurrent });
+			id = await this.workingCopy.imports.insertImageCopy(asset, replace ? { imageId: target.id, isCurrent } : slot ? { placeholderId: slot.id, isCurrent } : { ...point, frameId: page?.id ?? presentation?.id, isCurrent });
 			if (!this.canInsertAsset() || !isCurrent()) return;
 		} else {
 			id = generateUuid();
@@ -735,7 +736,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		const isCurrent = () => this.canRun(undefined) && this.interaction === 'edit' &&
 			this.currentTool === CanvasTool.Select && selection.ids.size === 1 && selection.ids.has(shape.id) &&
 			this.selectedShapes[0] === shape;
-		await workingCopy.importMedia({ ...target, isCurrent }, 'image');
+		await workingCopy.imports.fromFile({ ...target, isCurrent }, 'image');
 		if (this.canRun(undefined) && selection.ids.has(shape.id)) this.focus();
 	}
 
@@ -749,7 +750,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		this.input.cancelGesture();
 		const selected = this.workingCopy.model.getShapeEntries(this.selection.ids)[0];
 		const center = selected?.world.kind === 'frame' ? { x: selected.world.x + selected.world.width / 2, y: selected.world.y + selected.world.height / 2 } : this.viewportCenter();
-		const id = await this.workingCopy.importMedia(center, kind);
+		const id = await this.workingCopy.imports.fromFile(center, kind);
 		if (this.isDisposed) { return; }
 		if (id) {
 			this.select([id]);
@@ -762,7 +763,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	public async adoptAssetVersion(version: AssetVersion): Promise<void> {
 		this.setMode(CanvasEditorMode.Design);
 		this.input.cancelGesture();
-		const id = await this.workingCopy.adoptAssetVersion(version, this.viewportCenter());
+		const id = await this.workingCopy.imports.adoptAssetVersion(version, this.viewportCenter());
 		if (this.isDisposed) { return; }
 		if (id) { this.select([id]); this.render(); }
 		this.focus();
@@ -858,12 +859,11 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			if (preview.length) shapes = resolveCanvasConnectors(shapes);
 		}
 		const entries = this.scene.update(shapes, this.sceneVersion, isCanvasVectorGeometryReady() ? getCanvasVectorContours : undefined);
-		const ids = this.selection.ids;
-		const selected = this.scene.selection(ids);
+		const { entries: selected, worlds, blockedByAncestor, locked } = this.scene.selection(this.selection.ids);
 		const editPath = this.selection.editingVector && !selected.some(entry => this.commands.components.isInstanceChild(entry.shape.id));
 		this.canvas.render({
 			shapes, camera: this.camera, size: this.canvasSize,
-			selectedShapes: selected.map(entry => entry.world),
+			selectedShapes: worlds,
 			images: this.imageSources,
 			draft: this.input.draft,
 			selectionRect: this.input.selectionRect, activeContour: this.selection.contourIndex, selectedNodes: this.selection.nodeIndices,
@@ -879,13 +879,9 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		this.vectorSelectionStatus = vectorStatus;
 		this.text.update();
 		if (this.text.editingId) { this.canvas.domNode.querySelector<SVGElement>(`[data-shape-id="${this.text.editingId}"]`)?.setAttribute('visibility', 'hidden'); }
-		const ancestorIds = new Set<string>();
-		for (const entry of selected) for (const id of entry.ancestors) ancestorIds.add(id);
-		const ancestors = this.scene.selection(ancestorIds);
-		const blockedByAncestor = ancestors.some(({ shape }) => ids.has(shape.id) || shape.locked || shape.visible === false || shape.kind === 'frame' && !!shape.instance);
 		this.objectContext.update(selected, blockedByAncestor);
 		const showProperties = this.hasProperties;
-		this.properties.domNode.inert = this.presentationActive || selected.some(entry => entry.shape.locked);
+		this.properties.domNode.inert = this.presentationActive || locked;
 		// A properties preview changes the canvas, not the committed anchors addressed by the other editing controls.
 		this.properties.update(showProperties && selected.length === 1 ? this.properties.preview ? this.selectedShape : selected[0].shape : undefined, showProperties, this.pageView?.pages.selectedFrame);
 		const canComment = this.visible && this.interaction !== 'none' && !this.presentationActive && !this.workingCopy.isBusy;

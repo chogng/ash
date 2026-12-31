@@ -249,12 +249,11 @@ export function canvasVersions(document: CanvasWorkingCopy): ArtifactVersionTarg
 		lines: content => JSON.stringify(JSON.parse(content), undefined, 2).split('\n'),
 		capture() {
 			const expected = document.model.version;
-			let generation = document.writeGeneration;
+			const canWrite = document.captureWriteCheck(true);
 			return {
 				content: document.model.serialized,
 				check() {
-					generation ??= document.writeGeneration;
-					if (document.isDisposed || document.hasExternalChange || document.isBusy || generation !== document.writeGeneration || document.model.version !== expected) throw versionConflict();
+					if (!canWrite(expected)) throw versionConflict();
 				},
 				async save() {
 					if (!await document.flushAutoSave()) throw new Error(document.saveStatus);

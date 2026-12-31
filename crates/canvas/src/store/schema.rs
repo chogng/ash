@@ -4,6 +4,8 @@ use serde_json::Value;
 
 use super::validate_id;
 
+mod appearance;
+pub use appearance::valid_gradient_handles;
 mod catalog;
 mod document;
 pub use document::{assets, mode};
@@ -25,8 +27,8 @@ fn digest(v: &Value) -> bool {
 
 pub fn valid_record(kind: &str, input: &Value) -> bool {
     match kind {
+        "variants" => crate::components::valid_variants(input),
         "catalog" => catalog::catalog(input).is_some(),
-        "bindings" => catalog::valid_bindings(input),
         "style" => valid_style(input),
         "text" => typography::valid_text(input),
         _ => false,
@@ -334,7 +336,8 @@ pub fn validate_properties(v: &Value) -> Result<(), &'static str> {
     if !v.is_object() {
         return Err("shape");
     }
-    if v.get("opacity").is_some_and(|v| !unit(v))
+    if !catalog::valid_bindings(v)
+        || v.get("opacity").is_some_and(|v| !unit(v))
         || v.get("visible").is_some_and(|v| !v.is_boolean())
         || v.get("locked").is_some_and(|v| !v.is_boolean())
         || v["kind"] != "text"
@@ -344,6 +347,7 @@ pub fn validate_properties(v: &Value) -> Result<(), &'static str> {
     {
         return Err("resources");
     }
+    appearance::validate(v)?;
     layout(v)?;
     if let Some(m) = v.get("motion") {
         motion(m)?;

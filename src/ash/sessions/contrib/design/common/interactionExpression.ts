@@ -1,17 +1,6 @@
 import { canvasRuntime } from '../../canvasEditor/common/engine/canvasRuntime.js';
 import type { CanvasVariable } from '../../canvasEditor/common/model/canvasResources.js';
-import { invalidInteractionExpression, interactionExpressionType, type InteractionExpression, type InteractionValue } from '../../canvasEditor/common/model/canvasInteractions.js';
-
-/** Undefined propagates rather than coercing missing variables, division by zero, or invalid operands. */
-export function evaluateInteractionExpression(expression: InteractionExpression, resolve: (id: string) => InteractionValue | undefined): InteractionValue | undefined {
-	const value = canvasRuntime().evaluateExpression(JSON.stringify(expression), {
-		read(id) {
-			const value = resolve(id);
-			return value === undefined ? undefined : JSON.stringify(value);
-		}
-	});
-	return value === undefined ? undefined : JSON.parse(value);
-}
+import { invalidInteractionExpression, interactionExpressionType, type InteractionExpression } from '../../canvasEditor/common/model/canvasInteractions.js';
 
 /** Names with spaces or punctuation use backticks; duplicate names require a variable ID token. */
 export function formatInteractionExpression(expression: InteractionExpression, variables: readonly CanvasVariable[]): string {

@@ -212,7 +212,7 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		if (!position) return;
 		this.context.setTool(CanvasTool.Select);
 		const slot = kind === 'image' && this.imagePlaceholder;
-		const id = await this.context.workingCopy.importMedia(slot ? { placeholderId: slot.id, isCurrent: position.isCurrent } : position, kind);
+		const id = await this.context.workingCopy.imports.fromFile(slot ? { placeholderId: slot.id, isCurrent: position.isCurrent } : position, kind);
 		if (!position.isCurrent()) return;
 		if (id) this.context.selectShape(id);
 		this.context.focus();
@@ -230,7 +230,7 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 		const position = this.mediaPosition;
 		if (!position || !this.enabled) return;
 		this.context.setTool(CanvasTool.Select);
-		const id = await this.context.workingCopy.insertSnapshot(document, position);
+		const id = await this.context.workingCopy.imports.insertSnapshot(document, position);
 		if (id && position.isCurrent()) {
 			this.context.selectShape(id);
 			this.context.focus();

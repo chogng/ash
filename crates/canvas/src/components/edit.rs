@@ -7,41 +7,47 @@ use super::Patch;
 use super::Projection;
 use super::Resolver;
 
-/// A proposed swap must not reach the instance being changed. For a push
-/// validate the entire proposed graph, including newly cloned descendants.
-pub fn can_link<P: Projection>(
-    host: &P,
-    roots: &[u32],
-    forbidden: Option<&str>,
-) -> Result<bool, P::Failure> {
-    let mut active = HashSet::new();
-    let mut visited = HashSet::new();
-    let mut work: Vec<_> = roots.iter().map(|&s| (s, false)).collect();
-    while let Some((slot, leaving)) = work.pop() {
-        if leaving {
-            active.remove(&slot);
-            continue;
+/// A swap must not reach the edited instance. Pushes check the whole graph
+/// for cycles. All candidates share one traversal of common dependencies.
+pub fn link_checks<'a, P: Projection>(
+    host: &'a P,
+    roots: &'a [u32],
+    forbidden: Option<&'a str>,
+) -> impl Iterator<Item = Result<bool, P::Failure>> + 'a {
+    let mut allowed = HashMap::new();
+    let mut work = Vec::new();
+    roots.iter().map(move |&root| {
+        work.clear();
+        work.push((root, false));
+        while let Some((slot, leaving)) = work.pop() {
+            if leaving {
+                allowed.insert(slot, true);
+                continue;
+            }
+            if let Some(&ok) = allowed.get(&slot) {
+                if !ok {
+                    return Ok(false);
+                }
+                continue;
+            }
+            // Until a node exits it is on the active path. A cycle or a
+            // forbidden descendant invalidates exactly that path, so the
+            // early return also memoizes every rejected ancestor.
+            allowed.insert(slot, false);
+            let layer = host.read(slot)?;
+            if forbidden == Some(layer.id.as_str()) {
+                return Ok(false);
+            }
+            work.push((slot, true));
+            if let Some(children) = layer.children {
+                work.extend(children.into_iter().map(|s| (s, false)));
+            }
+            if let Some(source) = layer.instance.and_then(|id| host.find(&id)) {
+                work.push((source, false));
+            }
         }
-        if forbidden.is_none() && active.contains(&slot) {
-            return Ok(false);
-        }
-        if !visited.insert(slot) {
-            continue;
-        }
-        let layer = host.read(slot)?;
-        if forbidden == Some(layer.id.as_str()) {
-            return Ok(false);
-        }
-        active.insert(slot);
-        work.push((slot, true));
-        if let Some(children) = layer.children {
-            work.extend(children.into_iter().map(|s| (s, false)));
-        }
-        if let Some(source) = layer.instance.and_then(|id| host.find(&id)) {
-            work.push((source, false));
-        }
-    }
-    Ok(true)
+        Ok(true)
+    })
 }
 
 impl<P: Projection> Resolver<'_, P> {

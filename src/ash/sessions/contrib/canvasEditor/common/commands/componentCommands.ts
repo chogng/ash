@@ -1,12 +1,14 @@
-import { wrapLayers } from './layerCommands.js';
+import { WeakCachedFunction } from '../../../../../base/common/cache.js';
+import { canvasRuntime } from '../engine/canvasRuntime.js';
+import { wrapSelection } from './layerCommands.js';
 import { NativeBoard } from '../model/canvasNativeBoard.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
 import { canvasBounds } from '../canvasGeometry.js';
 import { offsetCanvasShape, type CanvasOverride, type CanvasShape } from '../model/canvasDocument.js';
-import { flattenCanvasShapes, mapCanvasShapes } from '../model/canvasShapes.js';
+import { CanvasFrameSet, CanvasShapeIndex, canvasSlots, flattenCanvasShapes, mapCanvasShapes } from '../model/canvasShapes.js';
 import type { CanvasModel } from '../model/canvasModel.js';
-import { canLinkCanvasComponents, cloneCanvasVariant, pushCanvasOverrides, restoreCanvasMain, detachCanvasInstance, remapCanvasInstance, resetCanvasOverrides } from '../model/components.js';
+import { canvasComponentLinkChecks, cloneCanvasVariant, pushCanvasOverrides, restoreCanvasMain, detachCanvasInstance, remapCanvasInstance, resetCanvasOverrides } from '../model/components.js';
 import { getCanvasLibraryShapes } from '../model/canvasResources.js';
 
 type Frame = Extract<CanvasShape, { kind: 'frame'; }>;
@@ -15,14 +17,31 @@ function isInstance(shape: CanvasShape): shape is Frame {
 	return shape.kind === 'frame' && !!shape.instance;
 }
 
+const libraryIndex = new WeakCachedFunction((shapes: readonly CanvasShape[]) => new CanvasShapeIndex(canvasSlots(shapes)));
+const mainFrames = new WeakCachedFunction((shapes: readonly CanvasShape[]) =>
+	(CanvasFrameSet.get(shapes)?.slots.flat ?? flattenCanvasShapes(shapes))
+		.filter((shape): shape is Frame => shape.kind === 'frame' && shape.component?.kind === 'main'));
+
+function validVariants(set: Frame['component'], mains: readonly Frame['component'][]): boolean {
+	return canvasRuntime().validCanvasRecord('variants', JSON.stringify({ set, mains }));
+}
+
 /** Component operations share the document model's single commit, inheritance and undo boundary. */
 export class ComponentCommands {
 	constructor(private readonly model: CanvasModel) { }
 	private get shapes(): readonly CanvasShape[] { return this.model.value.shapes; }
 	public isLocal(id: string): boolean { return !!this.model.getShapeEntry(id); }
-	private get sources(): readonly CanvasShape[] { return [...this.shapes, ...getCanvasLibraryShapes(this.model.value.resources)]; }
-	private find(id: string): CanvasShape | undefined { return this.model.getShapeEntry(id)?.shape ?? flattenCanvasShapes(getCanvasLibraryShapes(this.model.value.resources)).find(shape => shape.id === id); }
-	public get mains(): readonly Frame[] { return NativeBoard.get(this.shapes) ? [] : flattenCanvasShapes([...this.shapes, ...getCanvasLibraryShapes(this.model.value.resources, true)]).filter((shape): shape is Frame => shape.kind === 'frame' && shape.component?.kind === 'main'); }
+	private get library() { return getCanvasLibraryShapes(this.model.value.resources); }
+	private entry(id: string) {
+		return this.model.getShapeEntry(id) ?? libraryIndex.get(this.library).get(id);
+	}
+	private find(id: string): CanvasShape | undefined { return this.entry(id)?.shape; }
+	public get mains(): readonly Frame[] {
+		if (NativeBoard.get(this.shapes)) return [];
+		const local = mainFrames.get(this.shapes);
+		const enabled = getCanvasLibraryShapes(this.model.value.resources, true);
+		return enabled.length ? [...local, ...mainFrames.get(enabled)] : local;
+	}
 	public getInstance(id: string): Frame | undefined {
 		const shape = this.model.getShapeEntry(id)?.shape;
 		if (shape && isInstance(shape)) return shape;
@@ -32,9 +51,10 @@ export class ComponentCommands {
 	public isInstanceChild(id: string): boolean { return !!this.model.findAncestor(id, isInstance); }
 	public getSet(id: string): Frame | undefined {
 		if (NativeBoard.get(this.shapes)) return;
-		const shape = this.find(id);
-		if (shape?.kind === 'frame' && shape.component?.kind === 'set') { return shape; }
-		return flattenCanvasShapes(this.sources).find((shape): shape is Frame => shape.kind === 'frame' && shape.component?.kind === 'set' && shape.children.some(child => child.id === id));
+		const entry = this.entry(id);
+		if (entry?.shape.kind === 'frame' && entry.shape.component?.kind === 'set') return entry.shape;
+		const parent = entry?.parent;
+		return parent?.kind === 'frame' && parent.component?.kind === 'set' ? parent : undefined;
 	}
 	public getMain(id: string): Frame | undefined {
 		const instance = this.getInstance(id);
@@ -42,13 +62,7 @@ export class ComponentCommands {
 		return source?.kind === 'frame' && source.component?.kind === 'main' ? source : undefined;
 	}
 	public create(ids: ReadonlySet<string>): string | undefined {
-		const { component, editable } = this.model.selectionPlan(ids);
-		if (!component) return;
-		const selected = editable.map(slot => this.model.shapeEntries[slot].shape);
-		const { existing, layer } = wrapLayers(selected, 'component', undefined, localize('sessions.design.component', 'Component'));
-		if (existing) this.model.replaceShape(layer);
-		else this.model.editOrder(selected.map(shape => shape.id), { type: 'wrap' }, () => [layer]);
-		return layer.id;
+		return wrapSelection(this.model, ids, 'component', localize('sessions.design.component', 'Component'));
 	}
 	public makeInstance(source: Frame): Frame {
 		const { component: _component, sourceId: _source, overrides: _overrides, comments: _comments, commentsResolved: _resolved, commentsStartedBy: _startedBy, ...frame } = source;
@@ -56,7 +70,10 @@ export class ComponentCommands {
 	}
 	public createInstance(id: string): string | undefined {
 		let source = this.find(id);
-		if (source?.kind === 'frame' && source.component?.kind === 'set') { source = [...source.children].sort((a, b) => a.y - b.y || a.x - b.x)[0]; }
+		if (source?.kind === 'frame' && source.component?.kind === 'set') {
+			source = source.children.reduce<CanvasShape | undefined>((first, child) =>
+				!first || child.y < first.y || child.y === first.y && child.x < first.x ? child : first, undefined);
+		}
 		if (source?.kind !== 'frame' || source.component?.kind !== 'main') { return undefined; }
 		const anchor = this.getSet(source.id) ?? source;
 		const world = this.model.getShapeEntry(anchor.id)?.world ?? { x: 40, y: 0, width: source.width, height: 0 };
@@ -72,16 +89,20 @@ export class ComponentCommands {
 	public detach(id: string): void {
 		const instance = this.find(id);
 		if (instance?.kind !== 'frame' || !instance.instance || this.isInstanceChild(id)) { return; }
-		this.model.replaceShape(detachCanvasInstance(instance, this.sources));
+		this.model.replaceShape(detachCanvasInstance(instance, [...this.shapes, ...this.library]));
 	}
-	public canSwap(id: string, componentId: string): boolean {
-		const instance = this.find(id); const main = this.find(componentId);
-		if (instance?.kind !== 'frame' || !instance.instance || main?.kind !== 'frame' || main.component?.kind !== 'main') { return false; }
-		return canLinkCanvasComponents([main], id, key => this.find(key));
+	public swapTargets(id: string, mains: readonly Frame[] = this.mains): readonly Frame[] {
+		const instance = this.find(id);
+		if (instance?.kind !== 'frame' || !instance.instance) return [];
+		// A main can only reach an existing instance through its owning main.
+		if (!this.model.findAncestor(id, shape => shape.kind === 'frame' && shape.component?.kind === 'main')) return mains;
+		const allowed = canvasComponentLinkChecks(mains, id, key => this.find(key));
+		return mains.filter((_, i) => allowed[i]);
 	}
 	public swap(id: string, componentId: string): void {
-		if (!this.canSwap(id, componentId)) { return; }
-		const instance = this.find(id) as Frame; const main = this.find(componentId) as Frame;
+		const main = this.find(componentId);
+		if (main?.kind !== 'frame' || main.component?.kind !== 'main' || !this.swapTargets(id, [main]).length) return;
+		const instance = this.find(id) as Frame;
 		const previous = this.getMain(id);
 		const set = this.getSet(main.id);
 		const inheritedSource = instance.sourceId ? this.find(instance.sourceId) : undefined;
@@ -89,12 +110,7 @@ export class ComponentCommands {
 		if (this.isInstanceChild(id)) { updated = { ...updated, overrides: [...new Set([...(updated.overrides ?? []), 'instance' as const])] }; }
 		this.model.replaceShape(updated);
 	}
-	public canPush(id: string): boolean { return !!this.pushEdits(id); }
-	public push(id: string): void {
-		const shapes = this.pushEdits(id);
-		if (shapes) { this.model.applyEdit(shapes); }
-	}
-	private pushEdits(id: string): readonly CanvasShape[] | undefined {
+	public preparePush(id: string): (() => void) | undefined {
 		const instance = this.find(id); const main = this.getMain(id);
 		if (instance?.kind !== 'frame' || !instance.instance || !main || !this.isLocal(main.id) || this.isInstanceChild(id)) { return; }
 		if (this.model.findAncestor(main.id, shape => shape.kind === 'frame' && shape.component?.kind === 'main')) return;
@@ -102,7 +118,11 @@ export class ComponentCommands {
 		const shapes = mapCanvasShapes(this.shapes, shape => updates.get(shape.id) ?? shape);
 		// A nested swap can be valid in an instance but recursive when pushed into
 		// its definition. Check the proposed graph before crossing the history boundary.
-		return canLinkCanvasComponents(shapes) ? shapes : undefined;
+		if (canvasComponentLinkChecks(shapes).includes(0)) return;
+		const version = this.model.version;
+		return () => {
+			if (this.model.version === version) this.model.applyEdit(shapes);
+		};
 	}
 	public restore(id: string): string | undefined {
 		const instance = this.find(id);
@@ -111,15 +131,13 @@ export class ComponentCommands {
 		this.model.applyEdit([...this.shapes, main]);
 		return main.id;
 	}
-	public canCombine(ids: ReadonlySet<string>): boolean {
-		const entries = this.model.getShapeEntries(ids);
-		return entries.length > 1 && entries.every(entry => !this.model.isLocked(entry.shape.id) && entry.parent?.id === entries[0].parent?.id && entry.shape.kind === 'frame' && entry.shape.component?.kind === 'main' && !this.getSet(entry.shape.id) && !this.isInstanceChild(entry.shape.id));
-	}
 	public combine(ids: ReadonlySet<string>): string | undefined {
-		if (!this.canCombine(ids)) { return undefined; }
-		const entries = this.model.getShapeEntries(ids);
-		const set = makeSet(entries.map(entry => entry.shape as Frame));
-		this.model.editOrder(entries.map(entry => entry.shape.id), { type: 'wrap' }, () => [set]);
+		const { componentSet, editable } = this.model.selectionPlan(ids);
+		if (!componentSet) return;
+		const entries = this.model.shapeEntries;
+		const mains = editable.map(slot => entries[slot].shape as Frame);
+		const set = makeSet(mains);
+		this.model.editOrder(mains.map(main => main.id), { type: 'wrap' }, () => [set]);
 		return set.id;
 	}
 	public addVariant(id: string): string | undefined {
@@ -130,10 +148,17 @@ export class ComponentCommands {
 		let copy = cloneCanvasVariant(main);
 		if (set?.component?.kind === 'set') {
 			const property = set.component.properties[0];
-			let suffix = set.children.length + 1;
-			const value = (): string => localize('sessions.design.variantNumber', 'Variant {0}', suffix);
-			while (set.children.some(child => child.kind === 'frame' && child.component?.kind === 'main' && child.component.variant?.[property] === value())) { suffix++; }
-			copy = { ...copy, x: Math.max(0, ...set.children.map(child => child.x + child.width)) + 24, y: 24, component: { kind: 'main', variant: { ...main.component.variant, [property]: value() } } };
+			const names = new Set<string>();
+			let right = 0;
+			for (const child of set.children) {
+				right = Math.max(right, child.x + child.width);
+				const value = child.kind === 'frame' && child.component?.kind === 'main' && child.component.variant?.[property];
+				if (value) names.add(value);
+			}
+			let suffix = set.children.length;
+			let name: string;
+			do { name = localize('sessions.design.variantNumber', 'Variant {0}', ++suffix); } while (names.has(name));
+			copy = { ...copy, x: right + 24, y: 24, component: { kind: 'main', variant: { ...main.component.variant, [property]: name } } };
 			this.model.replaceShape({ ...set, width: copy.x + copy.width + 24, height: Math.max(set.height, copy.height + 48), children: [...set.children, copy] });
 		} else {
 			copy = offsetCanvasShape(copy, main.width + 24, 0);
@@ -145,33 +170,34 @@ export class ComponentCommands {
 	}
 	public setProperties(id: string, properties: readonly string[], renamed?: readonly [string, string]): boolean {
 		const set = this.getSet(id);
-		if (set?.component?.kind !== 'set' || properties.length < 1 || properties.length > 32 || new Set(properties).size !== properties.length || properties.some(name => !name.trim() || name.length > 256)) { return false; }
+		if (set?.component?.kind !== 'set') return false;
 		const children = set.children.map(child => {
 			const main = child as Frame;
 			const values = main.component?.kind === 'main' ? main.component.variant ?? {} : {};
 			return { ...main, component: { kind: 'main' as const, variant: Object.fromEntries(properties.map(property => [property, values[renamed?.[1] === property ? renamed[0] : property] ?? localize('sessions.design.defaultVariantValue', 'Default')])) } };
 		});
-		const keys = children.map(child => JSON.stringify(properties.map(property => child.component.variant[property])));
-		if (new Set(keys).size !== keys.length) { return false; }
-		this.model.replaceShape({ ...set, component: { kind: 'set', properties }, children });
+		const component = { kind: 'set' as const, properties };
+		if (!validVariants(component, children.map(child => child.component))) return false;
+		this.model.replaceShape({ ...set, component, children });
 		return true;
 	}
 	public setVariantValue(id: string, property: string, value: string): boolean {
 		const main = this.find(id); const set = this.getSet(id);
-		if (main?.kind !== 'frame' || main.component?.kind !== 'main' || set?.component?.kind !== 'set' || !set.component.properties.includes(property) || !value.trim() || value.length > 256) { return false; }
-		const variant = { ...main.component.variant, [property]: value };
-		if (set.children.some(child => child.id !== id && child.kind === 'frame' && child.component?.kind === 'main' && set.component?.kind === 'set' && set.component.properties.every(key => child.component?.kind === 'main' && child.component.variant?.[key] === variant[key]))) { return false; }
-		this.model.replaceShape({ ...main, component: { kind: 'main', variant } });
+		if (main?.kind !== 'frame' || main.component?.kind !== 'main' || set?.component?.kind !== 'set') return false;
+		const component = { kind: 'main' as const, variant: { ...main.component.variant, [property]: value } };
+		const mains = set.children.map(child => child.id === id ? component : (child as Frame).component);
+		if (!validVariants(set.component, mains)) return false;
+		this.model.replaceShape({ ...main, component });
 		return true;
 	}
 	public selectVariant(id: string, property: string, value: string): void {
 		const main = this.getMain(id); const set = main ? this.getSet(main.id) : undefined;
 		if (!main || set?.component?.kind !== 'set') { return; }
-		const values = main.component?.kind === 'main' ? main.component.variant : undefined;
-		const candidates = set.children.filter((child): child is Frame => child.kind === 'frame' && child.component?.kind === 'main' && child.component.variant?.[property] === value);
-		const score = (child: Frame): number => Object.entries(values ?? {}).filter(([key, value]) => child.component?.kind === 'main' && child.component.variant?.[key] === value).length;
-		candidates.sort((a, b) => score(b) - score(a));
-		if (candidates[0]) { this.swap(id, candidates[0].id); }
+		const variants = set.children.map(child => child.kind === 'frame' && child.component?.kind === 'main' ? child.component.variant : undefined);
+		const index: number | null = JSON.parse(canvasRuntime().layerCommand(JSON.stringify({
+			type: 'matchVariant', current: main.component?.kind === 'main' ? main.component.variant : {}, variants, property, value,
+		})));
+		if (index !== null) this.swap(id, set.children[index].id);
 	}
 }
 

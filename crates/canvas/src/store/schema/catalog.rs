@@ -29,18 +29,20 @@ fn style_kind(kind: &str) -> bool {
     matches!(kind, "text" | "grid" | "fill" | "effect")
 }
 
-pub fn valid_bindings(input: &Value) -> bool {
-    let v = &input["properties"];
-    let kind = input["kind"].as_str().unwrap_or_default();
-    let layout = input["layout"] == true;
-    v.get("layoutGuide").is_none_or(|g| {
-        kind == "frame" && only(g, &["size", "color"]) && positive(&g["size"]) && color(&g["color"])
-    }) && v.get("variableModes").is_none_or(modes)
+fn guide(g: &Value) -> bool {
+    only(g, &["size", "color"]) && positive(&g["size"]) && color(&g["color"])
+}
+
+pub(super) fn valid_bindings(v: &Value) -> bool {
+    let kind = v["kind"].as_str().unwrap_or_default();
+    let layout = v.get("autoLayout").is_some();
+    v.get("layoutGuide")
+        .is_none_or(|g| kind == "frame" && guide(g))
+        && v.get("variableModes").is_none_or(modes)
         && v.get("bindings").is_none_or(|b| {
             b.as_object().is_some_and(|m| {
-                m.iter().all(|(key, value)| {
-                    input["types"].get(key).is_some() && id(value) && supports(kind, layout, key)
-                })
+                m.iter()
+                    .all(|(key, value)| id(value) && supports(kind, layout, key))
             })
         })
         && v.get("styleBindings").is_none_or(|b| {
@@ -240,6 +242,8 @@ pub fn catalog(input: &Value) -> Option<()> {
                     .is_some_and(|a| a.iter().any(|k| k == key))
             })
             || kind == "text" && !valid_style(values)
+            || super::appearance::validate(values).is_err()
+            || values.get("layoutGuide").is_some_and(|g| !guide(g))
             || values.get("fill").is_some_and(|c| !color(c))
         {
             return None;
@@ -249,6 +253,7 @@ pub fn catalog(input: &Value) -> Option<()> {
             let map = theme["values"].as_object()?;
             if kind != "effect"
                 || !only(theme, &["collectionId", "values"])
+                || !map.values().all(super::appearance::effects)
                 || map.len() != expected.len()
                 || !map.keys().all(|k| expected.contains(k.as_str()))
             {

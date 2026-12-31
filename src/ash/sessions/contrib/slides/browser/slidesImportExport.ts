@@ -22,11 +22,11 @@ import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorking
 import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
 import { createCanvasAssetVersion, CanvasMediaPreview, renderCanvasPng, renderCanvasSnapshot, renderCanvasThumbnail, videoPoster } from '../../canvasEditor/browser/rendering/canvasMedia.js';
 import { canvasExportBounds, exportCanvasSvg } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
-import { loadCanvasVectorGeometry } from '../../canvasEditor/browser/rendering/canvasVectorGeometry.js';
+import { ensureCanvasVectorGeometry } from '../../canvasEditor/browser/rendering/canvasVectorGeometry.js';
 import { documentFromShapes, type CanvasAsset, type CanvasDocument, type CanvasShape, type CanvasVideoSource } from '../../canvasEditor/common/model/canvasDocument.js';
 import { canvasObjectLink, canvasLinkFrames, resolveCanvasPage } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { toCanvasLocal } from '../../canvasEditor/common/canvasGeometry.js';
-import { flattenCanvasShapes, getCanvasShapePath } from '../../canvasEditor/common/model/canvasShapes.js';
+import { getCanvasShapePath } from '../../canvasEditor/common/model/canvasShapes.js';
 import { canvasTextSegments, type CanvasTextShape, type CanvasTextStyle } from '../../canvasEditor/common/model/canvasText.js';
 import { canvasPathData, canvasPathStrokeContours } from '../../canvasEditor/common/model/canvasVector.js';
 import { canvasEndpointContours } from '../../canvasEditor/common/model/canvasVectorStroke.js';
@@ -314,7 +314,7 @@ export async function exportPresentation(copy: CanvasWorkingCopy, extension: Sli
 			const slides = canvasLinkFrames(snapshot.shapes).filter(frame => !pageId || frame.id === pageId)
 				.map(frame => visibleShape({ ...frame, x: 0, y: 0, rotation: 0, clip: true }));
 			if (!slides.length) throw new Error(localize('sessions.artifacts.slides.noSlides', 'No visible slides to export.'));
-			if (flattenCanvasShapes(slides).some(shape => shape.kind === 'group' && shape.booleanOperation)) await loadCanvasVectorGeometry();
+			await ensureCanvasVectorGeometry(slides);
 			await mainWindow.document.fonts?.ready;
 			signal.throwIfAborted();
 			if (extension === 'pptx') {

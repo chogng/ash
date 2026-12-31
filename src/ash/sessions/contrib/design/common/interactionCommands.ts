@@ -14,14 +14,14 @@ export class InteractionCommands {
 		const shapes = this.model.value.shapes;
 		const frames = interactionFrames(shapes);
 		const isScreen = frames.some(frame => frame.id === destination);
-		const sources = [...shapes, ...getCanvasLibraryShapes(this.model.value.resources)];
+		const library = getCanvasLibraryShapes(this.model.value.resources);
 		const updates = new Map<string, CanvasShape>();
 		const hasFlow = frames.some(frame => frame.flowStart);
 		for (const { shape } of this.model.getShapeEntries(ids)) {
 			if ((shape.interactions?.length ?? 0) >= 100) { continue; }
 			const owner = interactionOwner(shapes, shape.id);
-			const isScroll = interactionScrollTargets(shapes, shape.id, false).some(target => target.id === destination);
-			const isVariant = interactionVariants(sources, shape.id).some(frame => frame.id === destination);
+			const isScroll = interactionScrollTargets(shapes, shape.id)?.has(destination);
+			const isVariant = interactionVariants(shapes, shape.id, library).some(frame => frame.id === destination);
 			if (!isScroll && !isVariant && (!isScreen || !owner || owner.id === destination)) { continue; }
 			updates.set(shape.id, { ...shape, interactions: [...shape.interactions ?? [], { id: generateUuid(), trigger: 'click', actions: [{ action: isScroll ? 'scrollTo' : isVariant ? 'changeTo' : 'navigate', destination, transition: defaultInteractionTransition }] }] });
 			if (!isScroll && !isVariant && owner && !hasFlow && ![...updates.values()].some(shape => shape.flowStart)) { updates.set(owner.id, { ...updates.get(owner.id) ?? owner, flowStart: localize('sessions.design.interactions.defaultFlow', 'Flow 1') }); }

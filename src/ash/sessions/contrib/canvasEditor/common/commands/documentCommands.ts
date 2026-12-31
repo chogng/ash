@@ -1,4 +1,4 @@
-import { createLayer, transformLayers, wrapLayers } from './layerCommands.js';
+import { createLayer, transformLayers, wrapLayers, wrapSelection } from './layerCommands.js';
 import { formatCanvasText, type CanvasTextToggle, replaceCanvasText, type CanvasTextRun, type CanvasTextShape, type CanvasTextStyle, updateCanvasText } from '../model/canvasText.js';
 import { defaultInteractionTransition, canvasObjectLink, canvasLinkAction } from '../model/canvasInteractions.js';
 import { VectorCommands, flattenCanvasVector } from './vectorCommands.js';
@@ -236,13 +236,7 @@ export class DocumentCommands {
 	}
 
 	public addAutoLayout(ids: ReadonlySet<string>): string | undefined {
-		const { layout, editable } = this.model.selectionPlan(ids);
-		if (!layout) return;
-		const children = this.shapesAt(editable);
-		const { existing, layer } = wrapLayers(children, 'layout');
-		if (existing) this.updateShape(layer);
-		else this.model.editOrder(children.map(shape => shape.id), { type: 'wrap' }, () => [layer]);
-		return layer.id;
+		return wrapSelection(this.model, ids, 'layout');
 	}
 
 	public group(ids: ReadonlySet<string>, booleanOperation?: CanvasBooleanOperation): string | undefined { return this.combine(ids, booleanOperation); }

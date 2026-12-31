@@ -3,10 +3,14 @@ import { test } from 'mocha';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
-import { canAddCanvasEffect, createCanvasEffect, canvasEffectPadding, canvasEffects, parseCanvasEffects, supportsCanvasShadowSpread, type CanvasEffect } from '../../common/model/canvasEffects.js';
+import { canAddCanvasEffect, createCanvasEffect, canvasEffectPadding, canvasEffects, supportsCanvasShadowSpread, type CanvasEffect } from '../../common/model/canvasEffects.js';
 import { createCanvasPaint } from '../../common/model/canvasPaint.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../common/model/canvasShapes.js';
+
+function parseCanvasEffects(effects: unknown) {
+	return parseCanvasDocument(JSON.stringify({ version: 1, shapes: [{ ...rectangle(), effects }] })).shapes[0].effects;
+}
 
 const rectangle = (): CanvasShape => ({ id: generateUuid(), kind: 'rectangle', x: 0, y: 0, width: 200, height: 100, rotation: 0, fill: '#3366ff' });
 const progressive = { startBlur: 32, start: { x: -.25, y: .1 }, end: { x: 1.25, y: .9 } };
@@ -66,7 +70,7 @@ test('Effect persistence rejects duplicate identities, invalid fields and counts
 	assert.equal(canAddCanvasEffect(maximum, 'drop-shadow'), false);
 	assert.equal(canAddCanvasEffect(maximum, 'background-blur'), false);
 	assert.deepEqual(parseCanvasEffects([{ ...drop, x: -20, spread: -12 }]), [{ ...drop, x: -20, spread: -12 }]);
-	assert.throws(() => parseCanvasDocument(JSON.stringify({ ...documentFromShapes([]), shapes: [{ ...rectangle(), effects: [{ ...blur, blur: -1 }] }] })));
+	assert.throws(() => parseCanvasDocument(JSON.stringify({ version: 1, shapes: [{ ...rectangle(), effects: [{ ...blur, blur: -1 }] }] })));
 });
 
 test('Spread follows geometry and clipped-frame fill coverage without discarding unsupported values', () => {
