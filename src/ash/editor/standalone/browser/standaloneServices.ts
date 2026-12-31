@@ -26,7 +26,7 @@ import { IInstantiationService, type ServiceIdentifier } from '../../../platform
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { SyncDescriptor } from '../../../platform/instantiation/common/descriptors.js';
 import { IThemeService } from '../../../platform/theme/common/themeService.js';
-import { IStorageService, StorageScope, StorageTarget, WillSaveStateReason, type IStorageValueChangeEvent, type IWillSaveStateEvent, type StorageValue } from '../../../platform/storage/common/storage.js';
+import { IStorageService, InMemoryStorageService } from '../../../platform/storage/common/storage.js';
 import { ConfigurationTarget, IConfigurationService, isConfigurationUpdateOverrides, type IConfigurationChangeEvent, type IConfigurationData, type IConfigurationOverrides, type IConfigurationUpdateOptions, type IConfigurationUpdateOverrides, type IConfigurationValue } from '../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { ICodeEditorService, type ICodeEditorService as ICodeEditorServiceContract } from '../../browser/services/codeEditorService.js';
@@ -57,7 +57,7 @@ import { BrowserClipboardService } from '../../../platform/clipboard/browser/cli
 import { IClipboardService } from '../../../platform/clipboard/common/clipboardService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { addDisposableListener, getActiveElement, stopEvent } from '../../../base/browser/dom.js';
-import { ContextView } from '../../../base/browser/ui/contextview/contextview.js';
+import { ContextViewService } from '../../../platform/contextview/browser/contextViewService.js';
 import { RunOnceScheduler } from '../../../base/common/async.js';
 import { parseKeybinding } from '../../../base/common/keybindingParser.js';
 import { type Keybinding, type KeybindingEvent, type ResolvedKeybinding, resolveKeybinding } from '../../../base/common/keybindings.js';
@@ -65,7 +65,7 @@ import { CommandsRegistry, ICommandService, type ICommandEvent } from '../../../
 import { IMenuService } from '../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../platform/actions/common/menuService.js';
 import type { Context, IContextKey } from '../../../platform/contextkey/common/contextkey.js';
-import { BrowserContextMenuService } from '../../../platform/contextview/browser/contextMenuService.js';
+import { ContextMenuService } from '../../../platform/contextview/browser/contextMenuService.js';
 import { IContextMenuService, IContextViewService } from '../../../platform/contextview/browser/contextView.js';
 import { HoverService, IHoverService } from '../../../platform/hover/browser/hoverService.js';
 import { IKeybindingService, KeybindingContextKeys, type KeybindingsSchemaContribution } from '../../../platform/keybinding/common/keybinding.js';
@@ -198,7 +198,7 @@ export class StandaloneServiceCollection extends InstantiationService {
 		this.registerSingleton(IMenuService, () => this.createInstance(new SyncDescriptor(MenuService)));
 		this.registerSingleton(IContextViewService, () => this.createInstance(StandaloneContextViewService));
 		this.registerSingleton(IActionWidgetService, () => this.createInstance(ActionWidgetService));
-		this.registerSingleton(IContextMenuService, () => this.createInstance(new SyncDescriptor(BrowserContextMenuService)));
+		this.registerSingleton(IContextMenuService, () => this.createInstance(new SyncDescriptor(ContextMenuService)));
 		this.registerSingleton(IHoverService, accessor => new HoverService(
 			accessor.get(IConfigurationService),
 			accessor.get(IContextViewService),
@@ -210,7 +210,7 @@ export class StandaloneServiceCollection extends InstantiationService {
 		this.registerSingleton(ICodeEditorService, () => this.createInstance(StandaloneCodeEditorService));
 		this.registerSingleton(IOpenerService, () => this.createInstance(OpenerService));
 		this.registerSingleton(ILayoutService, () => this.createInstance(StandaloneLayoutService));
-		this.registerSingleton(IStorageService, () => new StandaloneStorageService());
+		this.registerSingleton(IStorageService, () => new InMemoryStorageService());
 		this.registerSingleton(IQuickInputService, () => this.createInstance(StandaloneQuickInputService));
 		this.registerSingleton(IBulkEditService, () => this.createInstance(StandaloneBulkEditService));
 		this.codeEditorService = this.get(ICodeEditorService);
@@ -451,66 +451,13 @@ export class StandaloneNotificationService extends Disposable implements INotifi
 	}
 }
 
-/** Embedding hosts can override storage; the default lasts for this service scope. */
-class StandaloneStorageService extends Disposable implements IStorageService {
-	declare readonly _serviceBrand: undefined;
-	private readonly values = new Map<StorageScope, Map<string, { value: string; target: StorageTarget; }>>();
-	private readonly changes = this._register(new Emitter<IStorageValueChangeEvent>());
-	private readonly saving = this._register(new Emitter<IWillSaveStateEvent>());
-	readonly onDidChangeValue = this.changes.event;
-	readonly onWillSaveState = this.saving.event;
-
-	get(key: string, scope: StorageScope, fallbackValue: string): string;
-	get(key: string, scope: StorageScope): string | undefined;
-	get(key: string, scope: StorageScope, fallbackValue?: string): string | undefined {
-		return this.values.get(scope)?.get(key)?.value ?? fallbackValue;
-	}
-	getBoolean(key: string, scope: StorageScope, fallbackValue: boolean): boolean;
-	getBoolean(key: string, scope: StorageScope): boolean | undefined;
-	getBoolean(key: string, scope: StorageScope, fallbackValue?: boolean): boolean | undefined {
-		const value = this.get(key, scope);
-		return value === undefined ? fallbackValue : value === 'true';
-	}
-	getNumber(key: string, scope: StorageScope, fallbackValue: number): number;
-	getNumber(key: string, scope: StorageScope): number | undefined;
-	getNumber(key: string, scope: StorageScope, fallbackValue?: number): number | undefined {
-		const value = this.get(key, scope);
-		return value === undefined ? fallbackValue : Number(value);
-	}
-	store(key: string, value: StorageValue, scope: StorageScope, target: StorageTarget): void {
-		if (value === null || value === undefined) { this.remove(key, scope); return; }
-		let values = this.values.get(scope);
-		if (!values) this.values.set(scope, values = new Map());
-		const previous = values.get(key);
-		if (previous?.value === String(value) && previous.target === target) return;
-		values.set(key, { value: String(value), target });
-		this.changes.fire({ key, scope, target, external: false });
-	}
-	remove(key: string, scope: StorageScope): void {
-		const values = this.values.get(scope);
-		const previous = values?.get(key);
-		if (!previous) return;
-		values!.delete(key);
-		this.changes.fire({ key, scope, target: previous.target, external: false });
-	}
-	keys(scope: StorageScope, target: StorageTarget): readonly string[] {
-		return [...this.values.get(scope) ?? []].filter(([, value]) => value.target === target).map(([key]) => key);
-	}
-	isNew(_scope: StorageScope): boolean { return true; }
-	async flush(reason = WillSaveStateReason.PERIODIC): Promise<void> { this.saving.fire({ reason }); }
-}
-
-class StandaloneContextViewService extends ContextView implements IContextViewService {
-	declare readonly _serviceBrand: undefined;
-	// Child views need a stable host: showing this view replaces its own content.
-	get container(): HTMLElement { return this.element.ownerDocument.body; }
-
+class StandaloneContextViewService extends ContextViewService {
 	constructor() {
 		super(document.body);
 		// Standalone editors have no workbench accessibility commands or Accessible View host.
-		this._register(addDisposableListener(this.element, 'keydown', async event => {
+		this._register(addDisposableListener(this.contextView.element, 'keydown', async event => {
 			if (event.defaultPrevented || !event.altKey || event.key !== 'F1') return;
-			using provider = createActionWidgetHelpProvider(getActiveElement(this.element.ownerDocument));
+			using provider = createActionWidgetHelpProvider(getActiveElement(this.contextView.element.ownerDocument));
 			if (!provider) return;
 			stopEvent(event);
 			using help = new Dialog(this.container, localize('actionWidget.helpTitle', 'Action menu accessibility help'), [], {
@@ -518,7 +465,7 @@ class StandaloneContextViewService extends ContextView implements IContextViewSe
 				checkboxStyles: defaultCheckboxStyles, inputBoxStyles: defaultInputBoxStyles,
 				disableDefaultAction: true, detail: provider.provideContent(),
 			});
-			using hide = this.onDidHide(() => help.dispose());
+			using hide = this.contextView.onDidHide(() => help.dispose());
 			await help.show();
 		}));
 	}

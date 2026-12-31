@@ -10,7 +10,7 @@ import { createMultiDiffEditorInput, type MultiDiffEditorInput, type MultiDiffEd
 import { URI } from '../../../../../base/common/uri.js';
 import { createSshRemoteWorkspaceUri, createProviderRemoteWorkspaceUri, withRemoteWorkspacePath } from '../../../../../platform/remote/common/remote.js';
 import { localize, localize2 } from '../../../../../nls.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -52,7 +52,7 @@ export function registerChatEditRequestAction(): void {
 		[IsSessionsWindowContext.isEqualTo(true), Lxicon.simpleEdit],
 		[ContextKeyExpr.not(IsSessionsWindowContext.key), Lxicon.edit],
 	] as const) {
-		MenusRegistry.appendMenuItem(MenuId.ChatMessageTitle, {
+		MenuRegistry.appendMenuItem(MenuId.ChatMessageTitle, {
 			command: { ...command, icon }, group: 'navigation', order: 2,
 			when: ContextKeyExpr.and(canEditRequest, windowContext),
 		});

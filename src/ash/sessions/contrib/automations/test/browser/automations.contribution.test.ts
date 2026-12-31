@@ -5,7 +5,7 @@ import { migrateSettings } from '../../../../../workbench/services/configuration
 import '../../../titlebarBreadcrumbs/browser/titlebarBreadcrumbs.contribution.js';
 import { IProjectsViewService } from '../../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
-import { IMenuService, isMenuItem, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { IMenuService, isIMenuItem, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { codeConversationWorkspaceKey } from '../../../../../workbench/contrib/sessions/common/codeConversationDefaults.js';
 import { ISessionsManagementService } from '../../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -791,7 +791,7 @@ test('Run cancellation after admission stops the host run once; disposing the fr
 });
 
 test('Reloading the Scheduled view module keeps a single breadcrumb action', async () => {
-	const actions = () => MenusRegistry.getMenuItems(Menus.TitleBarCenterLeft).filter(isMenuItem).map(item => item.command.id);
+	const actions = () => MenuRegistry.getMenuItems(Menus.TitleBarCenterLeft).filter(isIMenuItem).map(item => item.command.id);
 	assert.deepEqual(actions(), ['sessions.titlebar.breadcrumbs']);
 	await import(new URL('../../../sessions/browser/views/automationsView.js?reload', import.meta.url).href);
 	assert.deepEqual(actions(), ['sessions.titlebar.breadcrumbs']);

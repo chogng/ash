@@ -5794,11 +5794,11 @@ test('Diff title menu follows each group and updates layout and whitespace check
 	);
 	const diffActions = () =>
 		menus
-			.getMenuActions(MenuId.EditorTitle, { arg: { groupId: review.id } }, reviewContext)
+			.getMenuActions(MenuId.EditorTitle, reviewContext, { arg: { groupId: review.id } })
 			.find(([group]) => group === '1_diff')![1];
 	const whitespaceButton = () => review.domNode.querySelector<HTMLButtonElement>(`[data-action-id="${TOGGLE_DIFF_IGNORE_TRIM_WHITESPACE}"] button`)!;
 	const layoutActions = () =>
-		menus.getMenuActions(MenuId.DiffEditorViewSubmenu, undefined, reviewContext).flatMap(([, actions]) => actions);
+		menus.getMenuActions(MenuId.DiffEditorViewSubmenu, reviewContext).flatMap(([, actions]) => actions);
 	const checkedLayout = () =>
 		layoutActions()
 			.filter(action => action.checked)
@@ -5840,7 +5840,7 @@ test('Diff title menu follows each group and updates layout and whitespace check
 		code.domNode.querySelector<HTMLElement>('.ash-editor-title-actions')!,
 	);
 	assert.equal(
-		menus.getMenuActions(MenuId.EditorTitle, undefined, codeContext).some(([group]) => group === '1_diff'),
+		menus.getMenuActions(MenuId.EditorTitle, codeContext).some(([group]) => group === '1_diff'),
 		false,
 	);
 	assert.equal(code.domNode.querySelector(`[data-action-id="${TOGGLE_DIFF_IGNORE_TRIM_WHITESPACE}"]`), null);

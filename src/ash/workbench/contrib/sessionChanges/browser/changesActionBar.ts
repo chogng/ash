@@ -109,8 +109,8 @@ export class ChangesActionModel extends Disposable {
 
 	bindMenus(service: IMenuService, context: IContextKeyService, session: unknown): void {
 		this.menus.clear();
-		const toolbar = this.menus.add(service.createMenu(Menus.AgentsChangesToolbar, context));
-		const dropdown = this.menus.add(service.createMenu(Menus.ChangesOperationsDropdown, context));
+		const toolbar = this.menus.add(service.createMenu(Menus.AgentsChangesToolbar, context, { emitEventsForSubmenuChanges: true }));
+		const dropdown = this.menus.add(service.createMenu(Menus.ChangesOperationsDropdown, context, { emitEventsForSubmenuChanges: true }));
 		const update = () => {
 			const options = { arg: session };
 			const groups = dropdown.getActions(options);

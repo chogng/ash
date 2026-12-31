@@ -9,27 +9,32 @@ export interface IActionTelemetryOptions {
 	readonly telemetryService?: ITelemetryService;
 }
 
+/** Instance action IDs can contain resource names. Only registered commands are safe to report. */
+export function logActionExecution(telemetryService: ITelemetryService, id: string, from: string): void {
+	if (!CommandsRegistry.hasCommand(id)) return;
+	telemetryService.publicLog2<{ id: string; from: string; }, {
+		owner: 'ash';
+		comment: 'Registered commands invoked from an action bar or menu.';
+		id: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Command identifier.'; };
+		from: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Action source.'; };
+	}>('workbenchActionExecuted', { id, from });
+}
+
 /** Record registered commands before execution can dispose the originating control. */
 export function trackActionExecution(runner: Pick<IActionRunner, 'onWillRun'>, options: IActionTelemetryOptions): IDisposable {
 	const { telemetryService, telemetrySource } = options;
 	if (!telemetryService || !telemetrySource) return Disposable.None;
-	return runner.onWillRun(({ action }) => {
-		// Instance action IDs can contain resource names.
-		if (!CommandsRegistry.hasCommand(action.id)) return;
-		telemetryService.publicLog2<{ id: string; from: string; }, {
-			owner: 'ash';
-			comment: 'Registered commands invoked from an action bar.';
-			id: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Command identifier.'; };
-			from: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Action bar location.'; };
-		}>('workbenchActionExecuted', { id: action.id, from: telemetrySource });
-	});
+	return runner.onWillRun(({ action }) => logActionExecution(telemetryService, action.id, telemetrySource));
 }
 
 export interface IWorkbenchActionBarOptions extends ActionBarOptions, IActionTelemetryOptions { }
 
 export class WorkbenchActionBar extends ActionBar {
 	constructor(container: HTMLElement, options: IWorkbenchActionBarOptions, @ITelemetryService telemetry: ITelemetryService) {
-		super(container, options);
+		super(container, {
+			...options,
+			actionViewItemOptions: { ...options.actionViewItemOptions, skipTelemetry: options.actionViewItemOptions?.skipTelemetry || !!options.telemetrySource },
+		});
 		this._register(trackActionExecution(this, { ...options, telemetryService: options.telemetryService ?? telemetry }));
 	}
 }

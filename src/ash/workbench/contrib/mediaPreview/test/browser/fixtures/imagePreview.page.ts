@@ -11,7 +11,7 @@ import { IConfigurationService } from '../../../../../../platform/configuration/
 import { InMemoryConfigurationService } from '../../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { IQuickInputService } from '../../../../../../platform/quickinput/common/quickInput.js';
 import { TestQuickInputService } from '../../../../../../platform/quickinput/test/browser/testQuickInputService.js';
@@ -83,7 +83,7 @@ services.registerInstance(IContextMenuService, {
 services.registerInstance(IQuickInputService, resources.add(new TestQuickInputService({ container: document.body })));
 const statusbar = resources.add(new StatusbarService());
 services.registerInstance(IStatusbarService, statusbar);
-services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body)));
+services.registerInstance(IContextViewService, resources.add(new ContextViewService(document.body)));
 resources.add(services.createInstance(StatusbarPart, document.querySelector<HTMLElement>('#statusbar')!));
 resources.add(statusbar.onDidChangeEntries(() => {
 	document.querySelector('#status')!.textContent = statusbar.getEntries(StatusbarAlignment.Right).map(item => item.entry.text).join(' ');

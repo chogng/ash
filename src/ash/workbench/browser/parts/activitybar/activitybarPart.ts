@@ -96,7 +96,7 @@ export class ActivitybarPart extends Part {
 				// Snapshot item-specific menu conditions without changing window context.
 				using context = this.contextKeys.createScoped(h(this.domNode.ownerDocument, 'div'));
 				context.setContext('viewContainerLocation', ViewContainerLocation.Sidebar);
-				const groups = this.menuService.getMenuActions(ActivityBarItemContextMenu, { arg: id }, context);
+				const groups = this.menuService.getMenuActions(ActivityBarItemContextMenu, context, { arg: id });
 				const keybindingActions = groups.filter(([group]) => group === '1_keybinding').flatMap(([, items]) => items);
 				const moveGroups = groups.filter(([group]) => group !== '1_keybinding').map(([, items]) => [...items]);
 				return Separator.join([...keybindingActions, ...actions], ...moveGroups);

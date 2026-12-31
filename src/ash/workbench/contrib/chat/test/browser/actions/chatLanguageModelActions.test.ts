@@ -7,7 +7,7 @@ import { setARIAContainer } from '../../../../../../base/browser/ui/aria/aria.js
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../../nls.js';
 import { commandActionLabel } from '../../../../../../platform/action/common/action.js';
-import { MenuId, MenusRegistry } from '../../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { IDialogService } from '../../../../../../platform/dialogs/common/dialogs.js';
@@ -122,7 +122,7 @@ suite('Manage model connection access', () => {
 	});
 
 	test('the registered command has a Chinese palette label', () => {
-		const item = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === id);
+		const item = MenuRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === id);
 		assert.ok(item && 'command' in item);
 		setNlsMessages('zh-CN', chinese);
 		try { assert.equal(commandActionLabel(item.command.title), '管理模型访问…'); }

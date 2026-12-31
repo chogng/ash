@@ -1,6 +1,6 @@
 import { localize, localize2 } from '../../../../nls.js';
 import { IWorkbenchThemeService } from '../../../services/themes/common/workbenchThemeService.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IUserThemeService } from '../../../common/userThemes.js';
@@ -89,7 +89,7 @@ registerAction2(
 		}
 	},
 );
-MenusRegistry.appendMenuItem(themesMenu, {
+MenuRegistry.appendMenuItem(themesMenu, {
 	command: { id: 'workbench.action.openThemeEditor', title: localize2('themeEditor.open', 'Open Theme Editor') },
 	order: 4,
 });

@@ -207,7 +207,7 @@ export class CanvasObjectContext extends Disposable {
 		if (!editor.isCanvasEditing || !text.range || editor.workingCopy.isBusy) return;
 		const isCurrent = editor.captureSelection();
 		this.menu.show({
-			menuId: Menus.CanvasTextContext, contextKeyService: contextKeys, autoSelectFirstItem: isElement(source),
+			menuId: Menus.CanvasTextContext, contextKeyService: contextKeys, autoSelectItem: isElement(source),
 			anchor: isElement(source) ? source : this.menuAnchor(source),
 			commandArg: { isCurrent } satisfies CanvasMenuTarget, restoreFocus: () => { if (isCurrent()) text.focus(); },
 		});
@@ -221,7 +221,7 @@ export class CanvasObjectContext extends Disposable {
 		// A failed restore has no editable canvas yet. Keep only the recovery action available.
 		if (workingCopy.isBusy) {
 			if (workingCopy.needsSaveRetry) this.menu.show({
-				contextKeyService: contextKeys, actions: [], anchor, restoreFocus, autoSelectFirstItem: isElement(anchor),
+				contextKeyService: contextKeys, actions: [], anchor, restoreFocus, autoSelectItem: isElement(anchor),
 			});
 			return;
 		}
@@ -233,7 +233,7 @@ export class CanvasObjectContext extends Disposable {
 		const actions = object && editor.canRun(canvasCanModify.isEqualTo(true)) ? editor.properties.getActions() : [];
 		this.menu.show({
 			menuId: object ? Menus.CanvasObjectContext : Menus.CanvasContext,
-			contextKeyService: contextKeys, actions, anchor, restoreFocus, autoSelectFirstItem: isElement(anchor),
+			contextKeyService: contextKeys, actions, anchor, restoreFocus, autoSelectItem: isElement(anchor),
 			commandArg: { point, isCurrent: editor.captureSelection() } satisfies CanvasMenuTarget,
 		});
 	}

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { suite, test } from 'mocha';
+import { expect } from '@playwright/test';
+import { useBrowserTests } from '../../../../../../test/unit/browser/context.js';
 import type { IContextMenuDelegate } from '../../../../base/browser/contextmenu.js';
 import { ButtonBar, ButtonBarAlignment, ButtonWithDropdown } from '../../../../base/browser/ui/button/button.js';
 import { Action, SubmenuAction } from '../../../../base/common/actions.js';
@@ -14,9 +16,42 @@ import { ContextKeyService } from '../../../contextkey/browser/contextKeyService
 import { ContextKeyExpr } from '../../../contextkey/common/contextkey.js';
 import { NullTelemetryServiceShape } from '../../../telemetry/common/telemetryUtils.js';
 import { MenuWorkbenchButtonBar, WorkbenchButtonBar } from '../../browser/buttonbar.js';
-import { MenuId, MenusRegistry } from '../../common/actions.js';
+import { MenuId, MenuRegistry } from '../../common/actions.js';
 import { MenuService } from '../../common/menuService.js';
 import { createTestMenuToolbarServices } from './testMenuToolbarServices.js';
+
+suite('Rendered action presentations', () => {
+	const browser = useBrowserTests();
+
+	test('spinners replace the icon without shifting labelled or icon-only buttons', async () => {
+		const { page } = browser;
+		await page.goto('/button.html?menuStyles');
+		await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+		for (const index of [0, 1]) {
+			const idle = page.locator('#idle-bar button').nth(index);
+			const busy = page.locator('#progress-bar button').nth(index);
+			// Rotation changes the spinner's painted bounds without changing its layout box.
+			const slot = (element: HTMLElement) => [element.offsetLeft, element.offsetWidth, element.offsetHeight];
+			const icon = await idle.locator('.ash-icon-label-icon').evaluate(slot);
+			const spinner = await busy.locator('.ash-loading-spinner').evaluate(slot);
+			expect(spinner).toEqual(icon);
+			expect((await busy.boundingBox())!.width).toBeCloseTo((await idle.boundingBox())!.width);
+		}
+	});
+
+	test('text entries show the shortcut and checked split buttons paint a single background', async () => {
+		const { page } = browser;
+		await page.goto('/button.html?menuStyles');
+		const text = page.locator('.ash-menu-entry.text-only');
+		await expect(text).toHaveText('Accept (⏎)');
+		await expect(text.locator('.ash-icon-label-icon')).toBeHidden();
+		expect(await text.locator('.ash-button-label').evaluate(label => getComputedStyle(label, '::after').content)).toBe('", "');
+		const split = page.locator('#default-toolbar .ash-split-action.checked');
+		await split.evaluate(element => element.style.setProperty('--ash-actionBar-toggledBackground', 'rgb(20, 40, 60)'));
+		await expect(split).toHaveCSS('background-color', 'rgb(20, 40, 60)');
+		await expect(split.locator('.ash-split-action-primary button')).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+	});
+});
 
 suite('Button bars', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -71,6 +106,7 @@ suite('Button bars', () => {
 		const target = {};
 		using bar = f.services.createInstance(WorkbenchButtonBar, f.host, {
 			actionContext: target,
+			telemetryService: new NullTelemetryServiceShape(), telemetrySource: 'buttonBarTest',
 			buttonConfigProvider: () => ({ customLabelObs: label, showIcon: true, showSpinner: true }),
 		});
 		bar.update([new SubmenuAction('file', 'File', [save, copy])], [close]);
@@ -85,10 +121,12 @@ suite('Button bars', () => {
 		assert.equal(split.dropdownButton.enabled, true);
 		split.dropdownButton.element.click();
 		assert.deepEqual(f.menu().getActions(), [copy]);
+		assert.equal(f.menu().skipTelemetry, true);
 		assert.equal(f.menu().getActionsContext?.(), target);
 		f.menu().onHide?.(false);
 		more.element.click();
 		assert.deepEqual(f.menu().getActions(), [close]);
+		assert.equal(f.menu().skipTelemetry, true);
 		assert.equal(f.menu().getActionsContext?.(), target);
 	});
 
@@ -124,7 +162,7 @@ suite('Button bars', () => {
 		using bar = f.services.createInstance(MenuWorkbenchButtonBar, f.host, menu, {
 			contextKeyService: scope, menuOptions: { arg: 'target' }, alignment: ButtonBarAlignment.Vertical,
 		});
-		using items = MenusRegistry.appendMenuItems(['Save', 'Cancel'].map(title => ({
+		using items = MenuRegistry.appendMenuItems(['Save', 'Cancel'].map(title => ({
 			id: menu, item: {
 				command: { id: 'test.' + title, title }, group: 'navigation',
 				order: title === 'Save' ? 1 : 2, when: ContextKeyExpr.has('canSave')

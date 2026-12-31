@@ -11,7 +11,7 @@ import type { ICommandService } from '../../../../../platform/commands/common/co
 import type { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import type { SessionsViewSelection } from '../../../../services/sessions/browser/visibleSessions.js';
-import { joinContextMenuGroups, MenusRegistry, type IMenuService, type MenuActionGroup, type MenuId } from '../../../../../platform/actions/common/actions.js';
+import { joinContextMenuGroups, MenuRegistry, type IMenuService, type MenuActionGroup, type MenuId } from '../../../../../platform/actions/common/actions.js';
 import { menuDeleteKey, Menus } from '../menus.js';
 import type { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import type { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
@@ -148,7 +148,7 @@ function registerSessionActions(menuId: MenuId): void {
 	const draft = SessionsMenuDraftContext.isEqualTo(true);
 	const organize = ContextKeyExpr.or(SessionsMenuActiveConversationContext.isEqualTo(true), draft);
 	const canPin = SessionMenuCanPin.isEqualTo(true);
-	MenusRegistry.appendMenuItems([
+	MenuRegistry.appendMenuItems([
 		{ id: menuId, item: { when: ContextKeyExpr.and(canPin, SessionsMenuConversationPinnedContext.isEqualTo(false)), group: '1_state', order: 1, menuShortcut: 'P', command: pin() } },
 		{ id: menuId, item: { when: ContextKeyExpr.and(canPin, SessionsMenuConversationPinnedContext.isEqualTo(true)), group: '1_state', order: 1, menuShortcut: 'P', command: { ...pin(), ...unpin() } } },
 		{ id: menuId, item: { when: SessionMenuCanRename.isEqualTo(true), group: '1_state', order: 2, menuShortcut: 'R', command: rename() } },
@@ -280,7 +280,7 @@ export function conversationMenuActions(
 	const conversation = catalog?.forkTarget ?? (session && thread ? { session, threadId: thread.threadId } : undefined);
 	const fork = conversation && createConversationForkAction(mode, conversation, commands);
 	return joinContextMenuGroups([
-		...menus.getMenuActions(menu, { arg: thread ?? target }, context).map(([group, actions]): MenuActionGroup => [
+		...menus.getMenuActions(menu, context, { arg: thread ?? target }).map(([group, actions]): MenuActionGroup => [
 			group, actions.flatMap(action => {
 				if (action.id === 'agentSession.moveToGroup') return [createMoveToGroupMenu(action, target, groups.getTree(mode), commands)];
 				if (action.id === 'agentSession.addToProject') return projectMenu?.actions ?? (local || draft ? [action] : []);

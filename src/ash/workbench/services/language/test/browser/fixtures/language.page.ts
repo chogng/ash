@@ -1,4 +1,4 @@
-import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { TestThemeService } from '../../../../../../platform/theme/test/common/testThemeService.js';
 import { lightColorTheme, darkColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../../../../platform/theme/common/colorTheme.js';
 import { TestWorkspaceTrustManagementService } from '../../../../../test/common/workbenchTestServices.js';
@@ -78,7 +78,7 @@ statusServices.registerInstance(IPaneCompositePartService, { getProgressIndicato
 statusServices.registerSingleton(IProgressService, () => statusServices.createInstance(ProgressService));
 const statusHost = document.createElement('section');
 document.body.append(statusHost);
-statusServices.registerInstance(IContextViewService, store.add(new BrowserContextViewService(statusHost)));
+statusServices.registerInstance(IContextViewService, store.add(new ContextViewService(statusHost)));
 const statusTheme = store.add(new TestThemeService(lightColorTheme));
 statusServices.registerInstance(IThemeService, statusTheme);
 store.add(toDisposable(() => statusHost.remove()));

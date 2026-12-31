@@ -3,7 +3,7 @@ import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { CancellationTokenSource } from '../../../../../../base/common/cancellation.js';
 import { DisposableStore, toDisposable } from '../../../../../../base/common/lifecycle.js';
-import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { ArtifactDetailsContextView } from '../../../browser/chat/artifactDetailsContextView.js';
@@ -14,7 +14,7 @@ test('Artifact details describes an action before returning its explicit selecti
 	lifetime.add(toDisposable(() => dom.window.close()));
 	const document = dom.window.document;
 	const anchor = document.querySelector('button')!;
-	const context = lifetime.add(new BrowserContextViewService(document.body));
+	const context = lifetime.add(new ContextViewService(document.body));
 	const services = lifetime.add(new InstantiationService());
 	services.registerInstance(IContextViewService, context);
 	const panel = lifetime.add(services.createInstance(ArtifactDetailsContextView, anchor));

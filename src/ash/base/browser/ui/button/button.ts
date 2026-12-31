@@ -60,6 +60,7 @@ export interface IButtonWithDropdownOptions extends IButtonOptions {
 	readonly contextMenuProvider: IContextMenuProvider;
 	readonly actions: readonly IAction[] | IActionProvider;
 	readonly actionRunner?: IActionRunner;
+	readonly skipTelemetry?: boolean;
 	readonly actionContext?: unknown;
 	readonly addPrimaryActionToDropdown?: boolean;
 }
@@ -304,7 +305,9 @@ export class ButtonWithDropdown extends Disposable {
 			onClick: undefined,
 		}));
 		this.menu = this._register(new DropdownMenu(this.dropdownButton.element, () => this.getMenuActions(),
-			options.contextMenuProvider, () => ({ actionRunner: options.actionRunner, getActionsContext: () => options.actionContext })));
+			options.contextMenuProvider, () => ({
+				actionRunner: options.actionRunner, getActionsContext: () => options.actionContext, skipTelemetry: options.skipTelemetry,
+			})));
 		this._register(this.menu.onDidChangeVisibility(visible => this.element.classList.toggle('active', visible)));
 		// Follow the rendered border box, including larger fonts and host-specific button sizing.
 		this._register(observeElementSize(this.primaryButton.element, size => {

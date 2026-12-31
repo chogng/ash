@@ -32,7 +32,7 @@ import { IRemoteConnectionService, type RemoteConnectionResolver, type RemoteCon
 import { localize } from '../../../nls.js';
 import { MainThreadStatusBar } from './mainThreadStatusBar.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
-import { MenuId, MenusRegistry, type IMenuItem } from '../../../platform/actions/common/actions.js';
+import { type MenuId, MenuRegistry, type IMenuItem } from '../../../platform/actions/common/actions.js';
 import type { CommandDefinition, CommandRegistration, CommandRegistry } from '../../../platform/commands/common/commands.js';
 import type { ServicesAccessor } from '../../../platform/instantiation/common/instantiation.js';
 import { createExtensionHostInitialization } from '../../services/extensions/common/extensionHostProtocol.js';
@@ -907,12 +907,12 @@ export class MainThreadExtensionApi extends Disposable {
 		}
 		this.activeContributions = next;
 		this.commandMenus.clear();
+		// Register explicit visibility rules before the implicit palette entries.
+		this.commandMenus.add(MenuRegistry.appendMenuItems(next.menus));
 		for (const command of next.commands) {
-			if (command.metadata?.description === command.id || next.menus.some(placement => placement.id === MenuId.CommandPalette && placement.item.command.id === command.id)) continue;
-			this.commandMenus.add(MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id: command.id, title: command.metadata!.description } }));
+			const title = command.metadata?.description;
+			if (title && title !== command.id) this.commandMenus.add(MenuRegistry.addCommand({ id: command.id, title }));
 		}
-		// Menu declarations belong to the activated package, and disappear with its command authority.
-		this.commandMenus.add(MenusRegistry.appendMenuItems(next.menus));
 		this.retireContributions(previous, next, 'Extension Host fleet generation was replaced');
 	}
 

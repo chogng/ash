@@ -1,3 +1,4 @@
+import { NullTelemetryService } from '../../../../telemetry/common/telemetryUtils.js';
 import { addDisposableListener } from '../../../../../base/browser/dom.js';
 import { Event } from '../../../../../base/common/event.js';
 import { DisposableStore, MutableDisposable } from '../../../../../base/common/lifecycle.js';
@@ -19,8 +20,8 @@ import { IOpenerService } from '../../../../opener/common/opener.js';
 import { URI } from '../../../../../base/common/uri.js';
 import type Severity from '../../../../../base/common/severity.js';
 import { ContextKeyService } from '../../../../contextkey/browser/contextKeyService.js';
-import { BrowserContextMenuService } from '../../../../contextview/browser/contextMenuService.js';
-import { BrowserContextViewService } from '../../../../contextview/browser/contextViewService.js';
+import { ContextMenuService } from '../../../../contextview/browser/contextMenuService.js';
+import { ContextViewService } from '../../../../contextview/browser/contextViewService.js';
 import { IContextMenuService } from '../../../../contextview/browser/contextView.js';
 import type { IMenuService } from '../../../../actions/common/actions.js';
 import type { IKeybindingService } from '../../../../keybinding/common/keybinding.js';
@@ -41,11 +42,12 @@ scope.registerInstance(IStorageService, storage);
 const opened: string[] = [];
 scope.registerInstance(IOpenerService, { async open(target: string) { opened.push(target); return true; } } as unknown as IOpenerService);
 const contexts = resources.add(new ContextKeyService());
-const views = resources.add(new BrowserContextViewService(document.body));
-scope.registerInstance(IContextMenuService, resources.add(new BrowserContextMenuService(
+const views = resources.add(new ContextViewService(document.body));
+scope.registerInstance(IContextMenuService, resources.add(new ContextMenuService(
 	{ getMenuActions() { throw new Error('Unexpected contributed menu'); } } as unknown as IMenuService,
 	contexts, { lookupKeybinding: () => undefined } as unknown as IKeybindingService,
 	views, resources.add(new TestNotificationService()),
+	NullTelemetryService,
 )));
 const service = resources.add(new TestQuickInputService({ container: document.body, instantiationService: scope, contextKeyService: contexts }));
 scope.registerInstance(IQuickInputService, service);

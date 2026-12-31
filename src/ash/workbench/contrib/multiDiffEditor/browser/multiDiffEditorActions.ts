@@ -2,7 +2,7 @@ import type { IResourceEditorInput } from '../../../common/editor.js';
 import { localize2 } from '../../../../nls.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IEditorPart } from '../../../browser/parts/editor/editorPart.js';
 import { ActiveEditorContext } from '../../../common/contextkeys.js';
@@ -27,7 +27,7 @@ const MultiDiffEditorActive = ActiveEditorContext.isEqualTo(MULTI_DIFF_EDITOR_ID
 
 export function registerMultiDiffEditorFileListViewActions(): DisposableStore {
 	const actions = new DisposableStore();
-	actions.add(MenusRegistry.appendMenuItem(MenuId.EditorTitle, {
+	actions.add(MenuRegistry.appendMenuItem(MenuId.EditorTitle, {
 		submenu: MultiDiffEditorFilesViewMenu, title: getMultiDiffEditorFilesViewTitle(), group: '2_fileList',
 		when: ContextKeyExpr.and(MultiDiffEditorActive, MultiDiffEditorFileListAvailableContext.isEqualTo(true)),
 	}));

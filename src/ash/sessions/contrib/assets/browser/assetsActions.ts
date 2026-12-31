@@ -1,6 +1,6 @@
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { ContextKeyExpr, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -33,7 +33,7 @@ export function registerAssetsActions(): void {
 			const run = (target as AssetActionTarget | undefined)?.[key];
 			if (typeof run === 'function') return run();
 		});
-		MenusRegistry.appendMenuItem(Menus.AssetCardContext, {
+		MenuRegistry.appendMenuItem(Menus.AssetCardContext, {
 			command, group, order: 1, when: ContextKeyExpr.has(`assetCard.${key}`),
 		});
 	}
@@ -41,7 +41,7 @@ export function registerAssetsActions(): void {
 
 export function registerChatAssetActions(): void {
 	for (const menu of [MenuId.ChatContext, MenuId.ChatResponseSelection]) {
-		MenusRegistry.appendMenuItem(menu, {
+		MenuRegistry.appendMenuItem(menu, {
 			command: { id: saveSelectionCommand, title: localize2('sessions.assets.saveSelection', 'Save to library'), icon: Lxicon.library },
 			group: 'navigation', order: 4,
 		});

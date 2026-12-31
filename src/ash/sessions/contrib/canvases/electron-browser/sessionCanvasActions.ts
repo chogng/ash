@@ -1,7 +1,7 @@
 import { DisposableMap, DisposableStore, MutableDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun } from '../../../../base/common/observable.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
-import { Action2, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -156,7 +156,7 @@ export function registerSessionCanvasActions(canvases: ICanvasService, registry:
 						if (current && isCanvasOwner(current, owner)) return registry.openCanvas(owner, definition);
 					}));
 				}
-				menu.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTabsBarAddTabCanvas, { command: { id, title: labels[index]! }, group: 'new', order: index }));
+				menu.add(MenuRegistry.appendMenuItem(Menus.SessionsEditorTabsBarAddTabCanvas, { command: { id, title: labels[index]! }, group: 'new', order: index }));
 			}
 		}
 		const liveLabels = getCanvasInstanceLabels(live.map(target => target.canvas));
@@ -169,17 +169,17 @@ export function registerSessionCanvasActions(canvases: ICanvasService, registry:
 			if (!commands.has(id)) {
 				commands.set(id, CommandsRegistry.register(id, () => canvases.isOwnerPresentable(reference) ? canvases.revealCanvas(reference) : undefined));
 			}
-			menu.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTabsBarAddTabCanvas, { command: { id, title: localize2('canvas.reopenNamed', 'Reopen {0}', liveLabels[index]!) }, group: 'live', order: index }));
+			menu.add(MenuRegistry.appendMenuItem(Menus.SessionsEditorTabsBarAddTabCanvas, { command: { id, title: localize2('canvas.reopenNamed', 'Reopen {0}', liveLabels[index]!) }, group: 'live', order: index }));
 		}
 		if (definitions.length || live.length) {
-			menu.add(MenusRegistry.appendMenuItem(Menus.EditorAddTab, {
+			menu.add(MenuRegistry.appendMenuItem(Menus.EditorAddTab, {
 				submenu: Menus.SessionsEditorTabsBarAddTabCanvas,
 				title: localize2('canvas.editorName', 'Canvas'),
 				icon: Lxicon.preview,
 				group: 'navigation',
 				order: 20,
 			}));
-			if (!activity.value) { activity.value = MenusRegistry.appendMenuItem(Menus.ActivityBar, { command: { id: OPEN_SESSION_CANVAS_COMMAND_ID, title: localize2('canvas.editorName', 'Canvas'), icon: Lxicon.preview }, group: 'navigation', order: 40 }); }
+			if (!activity.value) { activity.value = MenuRegistry.appendMenuItem(Menus.ActivityBar, { command: { id: OPEN_SESSION_CANVAS_COMMAND_ID, title: localize2('canvas.editorName', 'Canvas'), icon: Lxicon.preview }, group: 'navigation', order: 40 }); }
 		} else { activity.clear(); }
 		for (const id of commands.keys()) { if (!active.has(id)) { commands.deleteAndDispose(id); } }
 	}));

@@ -27,16 +27,12 @@ test('failed menubar updates retain the last installed revision', async () => {
 		},
 	} as ICommandService;
 	using contextKeys = new ContextKeyService();
-	const alternate = new MenuItemAction(
-		{ id: 'save-as', title: 'Save As' },
-		undefined,
-		undefined,
-		contextKeys,
-		commandService,
-	);
+	const alternate = { id: 'save-as', title: 'Save As' };
 	const primary = new MenuItemAction(
 		{ id: 'save', title: 'Save' },
 		alternate,
+		undefined,
+		undefined,
 		undefined,
 		contextKeys,
 		commandService,
@@ -44,6 +40,7 @@ test('failed menubar updates retain the last installed revision', async () => {
 	const menu = {
 		onDidChange: changes.event,
 		getActions: () => [['navigation', [new SubmenuAction('file', 'File', [primary])]]] as const,
+		flushChanges: () => false,
 		dispose() { },
 		[Symbol.dispose]() { },
 	};
@@ -73,8 +70,8 @@ test('failed menubar updates retain the last installed revision', async () => {
 
 	failures.add(2);
 	failures.add(3);
-	changes.fire({ isStructuralChange: true, isEnablementChange: false, isToggleChange: false });
-	changes.fire({ isStructuralChange: true, isEnablementChange: false, isToggleChange: false });
+	changes.fire({ menu, isStructuralChange: true, isEnablementChange: false, isToggleChange: false });
+	changes.fire({ menu, isStructuralChange: true, isEnablementChange: false, isToggleChange: false });
 	await waitFor(() => updates.length === 3);
 	selections.fire({ revision: 1, id: firstItem.id });
 	await waitFor(() => runs.length === 2);

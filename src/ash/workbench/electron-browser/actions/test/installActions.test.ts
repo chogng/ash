@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { IDialogService, type IConfirmationDialogOptions } from '../../../../platform/dialogs/common/dialogs.js';
 import { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
 import type { IMainProcessService } from '../../../../platform/ipc/common/mainProcessService.js';
@@ -19,7 +19,7 @@ test('desktop CLI commands use the native host and keep uninstall scheduling dis
 	const update = 'workbench.action.updateCommandLine';
 	const uninstall = 'workbench.action.uninstallCommandLine';
 	for (const id of [install, update, uninstall]) {
-		const entries = MenusRegistry.getMenuItems(MenuId.CommandPalette).filter(item => 'command' in item && item.command.id === id);
+		const entries = MenuRegistry.getMenuItems(MenuId.CommandPalette).filter(item => 'command' in item && item.command.id === id);
 		assert.equal(entries.length, 1);
 	}
 

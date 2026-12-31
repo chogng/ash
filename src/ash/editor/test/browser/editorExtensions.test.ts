@@ -5,7 +5,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../base/test/comm
 import { Disposable } from '../../../base/common/lifecycle.js';
 import { EditorAction, EditorContributionInstantiation, EditorExtensionsRegistry } from '../../browser/editorExtensions.js';
 import { localize2, resetNlsResolver, setNlsMessages } from '../../../nls.js';
-import { isMenuItem, MenuId, MenusRegistry } from '../../../platform/actions/common/actions.js';
+import { isIMenuItem, MenuId, MenuRegistry } from '../../../platform/actions/common/actions.js';
 import { commandActionLabel } from '../../../platform/action/common/action.js';
 import { TriggerInlineEditCommandsRegistry } from '../../browser/triggerInlineEditCommandsRegistry.js';
 
@@ -28,8 +28,8 @@ suite('Admitted editor contribution batches', () => {
 		}();
 		const registration = action.register();
 		try {
-			const item = MenusRegistry.getMenuItems(menuId)[0];
-			assert.ok(isMenuItem(item));
+			const item = MenuRegistry.getMenuItems(menuId)[0];
+			assert.ok(isIMenuItem(item));
 			setNlsMessages('zh-CN', { ash: { 'test.editor.open': '打开' } });
 			assert.equal(action.label, '打开');
 			assert.equal(action.alias, 'Open');

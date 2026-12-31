@@ -9,7 +9,7 @@ import { DeferredPromise } from '../../../base/common/async.js';
 import { CancellationError } from '../../../base/common/errors.js';
 import { DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
 import { IContextMenuService, IContextViewService } from '../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../platform/contextview/browser/contextViewService.js';
 import { IFileService, type IFileBytes } from '../../../platform/files/common/files.js';
 import { IClipboardService } from '../../../platform/clipboard/common/clipboardService.js';
 import { BrowserClipboardService } from '../../../platform/clipboard/browser/clipboardService.js';
@@ -98,7 +98,7 @@ suite('Desktop editor groups', () => {
 		using part = hosts.editor.createEditorPart(popup.window.document.body, {});
 		using attached = hosts.editor.registerWindowEditorPart(part, () => part);
 		using services = hosts.services.createChild();
-		using views = new BrowserContextViewService(document.body);
+		using views = new ContextViewService(document.body);
 		using clipboard = new BrowserClipboardService(undefined);
 		using notifications = new TestNotificationService();
 		services.registerInstance(IContextViewService, views);

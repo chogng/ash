@@ -1,15 +1,14 @@
 import './media/chatEditingEditorOverlay.css';
 import { addDisposableListener, h } from '../../../../../base/browser/dom.js';
-import { observeResize } from '../../../../../base/browser/observer.js';
 import { status } from '../../../../../base/browser/ui/aria/aria.js';
 import { Separator, type IAction } from '../../../../../base/common/actions.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { extUriBiasedIgnorePathCase } from '../../../../../base/common/resources.js';
-import { type ICodeEditor, type IOverlayWidget, OverlayWidgetPositionPreference } from '../../../../../editor/browser/editorBrowser.js';
+import { type ICodeEditor, OverlayWidgetPositionPreference } from '../../../../../editor/browser/editorBrowser.js';
 import { EditorOption } from '../../../../../editor/common/config/editorOptions.js';
+import { FloatingEditorToolbarWidget } from '../../../../../editor/contrib/floatingMenu/browser/floatingMenu.js';
 import { localize } from '../../../../../nls.js';
-import { FloatingToolbar, type IFloatingToolbarOptions } from '../../../../../platform/actions/browser/floatingToolbar.js';
 import { MenuId } from '../../../../../platform/actions/common/actions.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
@@ -20,9 +19,9 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { IChatEditingService, type IModifiedFileEntry, type IModifiedFileEntryChangeHunk } from '../../common/editing/chatEditingService.js';
 
 /** Owns only the review controls and decorations attached to one existing code editor. */
-export class ChatEditingCodeEditorIntegration extends Disposable implements IOverlayWidget {
+export class ChatEditingCodeEditorIntegration extends Disposable {
 	private readonly overlay = this._register(new DisposableStore());
-	private toolbar: FloatingToolbar | undefined;
+	private toolbar: FloatingEditorToolbarWidget | undefined;
 	private readonly labelDomNode: HTMLElement;
 	private readonly countdownDomNode: HTMLElement;
 	private countingDown = false;
@@ -54,14 +53,16 @@ export class ChatEditingCodeEditorIntegration extends Disposable implements IOve
 
 	private showToolbar(): void {
 		const editor = this.editor;
-		const toolbar = this.toolbar = this.overlay.add(this.instantiation.createInstance(FloatingToolbar, editor.getContainerDomNode(), {
+		const toolbar = this.toolbar = this.overlay.add(this.instantiation.createInstance(FloatingEditorToolbarWidget, editor, {
+			widgetId: 'chat.edits.review',
+			position: OverlayWidgetPositionPreference.TOP_CENTER,
 			menuId: MenuId.ChatEditingReviewToolbar,
 			ariaLabel: localize('chatEditing.toolbar', 'Review Agent changes'),
 			responsiveBehavior: {
 				// Preserve the file decision and countdown controls ahead of individual changes.
 				overflowsLast: action => action.id === 'chatEditing.accept' || action.id === 'chatEditing.reject' || action.id === 'chatEditing.cancelAutoAccept',
 			},
-		} satisfies IFloatingToolbarOptions));
+		}));
 		const domNode = toolbar.element;
 		domNode.classList.add('ash-chat-editing-overlay');
 		toolbar.prependControl(h(domNode.ownerDocument, 'div', { className: 'ash-chat-editing-status' }, this.labelDomNode, this.countdownDomNode));
@@ -85,17 +86,7 @@ export class ChatEditingCodeEditorIntegration extends Disposable implements IOve
 			const hint = this.accessibleViews.getOpenAriaHint(AccessibilityVerbositySettingId.ChatEditing);
 			if (hint) { domNode.setAttribute('aria-description', hint); }
 		}));
-		this.overlay.add(addDisposableListener(domNode, 'keydown', event => {
-			if (event.key === 'Escape') { event.stopPropagation(); editor.focus(); }
-		}));
-		editor.addOverlayWidget(this);
-		this.overlay.add(toDisposable(() => editor.removeOverlayWidget(this)));
-		this.overlay.add(observeResize(domNode, () => editor.layoutOverlayWidget(this)));
 	}
-
-	public getId(): string { return 'chat.edits.review'; }
-	public getDomNode(): HTMLElement { return this.toolbar!.element; }
-	public getPosition(): { preference: OverlayWidgetPositionPreference; } { return { preference: OverlayWidgetPositionPreference.TOP_CENTER }; }
 
 	private accessibleContent(type: AccessibleViewType): string {
 		if (type === AccessibleViewType.Help) {
@@ -166,7 +157,7 @@ export class ChatEditingCodeEditorIntegration extends Disposable implements IOve
 			}
 		});
 		this.updateCountdown(true);
-		if (reviewHadFocus && entry.isReviewSuspended && !this.getDomNode().contains(this.labelDomNode.ownerDocument.activeElement)) this.labelDomNode.focus();
+		if (reviewHadFocus && entry.isReviewSuspended && !this.toolbar?.element.contains(this.labelDomNode.ownerDocument.activeElement)) this.labelDomNode.focus();
 	}
 
 	private renderActions(entry: IModifiedFileEntry): void {
@@ -217,7 +208,6 @@ export class ChatEditingCodeEditorIntegration extends Disposable implements IOve
 		}
 		// Ticks update only text, preserving diff zones and the focused toolbar action.
 		if (refreshActions) this.renderActions(this.entry);
-		this.editor.layoutOverlayWidget(this);
 	}
 
 	private action(id: string, label: string, icon: IAction['icon'], run: () => unknown, enabled = !this.entry?.isBusy && !this.entry?.isReviewSuspended): IAction {

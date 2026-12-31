@@ -380,11 +380,11 @@ export class CollabViewPane extends ViewPane {
 		this.tree.expandTo(id); this.tree.setFocus(id); this.tree.reveal(id); this.tree.domFocus();
 	}
 
-	private showChannelMenu(id: string, autoSelectFirstItem: boolean): void {
+	private showChannelMenu(id: string, autoSelectItem: boolean): void {
 		this.selectedId = id; this.tree.setSelection([id]); this.tree.setFocus(id); this.updateActions();
 		const anchor = this.tree.element.querySelector<HTMLElement>(`[data-channel-id="${id}"]`) ?? this.tree.element;
 		this.menus.showContextMenu({
-			getAnchor: () => anchor, getActions: () => this.channelActions(id), autoSelectFirstItem,
+			getAnchor: () => anchor, getActions: () => this.channelActions(id), autoSelectItem,
 			onHide: cancelled => { if (cancelled && !this.isDisposed) this.tree.domFocus(); }
 		});
 	}

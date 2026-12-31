@@ -1,4 +1,7 @@
+import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
+import { NullTelemetryService } from '../../../../platform/telemetry/common/telemetryUtils.js';
 import '../../../contrib/design/browser/designCode.contribution.js';
+import { InMemoryStorageService, IStorageService } from '../../../../platform/storage/common/storage.js';
 import { registerTestComponentServices } from '../../../../workbench/test/common/testEditorServices.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import '../../../../base/browser/ui/styles.css';
@@ -8,12 +11,12 @@ import { Disposable, DisposableStore } from '../../../../base/common/lifecycle.j
 import { Event } from '../../../../base/common/event.js';
 import { localize, setNlsMessages } from '../../../../nls.js';
 import { MenuService } from '../../../../platform/actions/common/menuService.js';
-import { IMenuService, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { IMenuService, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyService, IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
-import { BrowserContextViewService } from '../../../../platform/contextview/browser/contextViewService.js';
+import { ContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextViewService } from '../../../../platform/contextview/browser/contextViewService.js';
 import { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
@@ -51,11 +54,13 @@ const themes = { light: lightColorTheme, dark: darkColorTheme, hcDark: highContr
 const theme = resources.add(new TestThemeService(themes[query.get('theme') as keyof typeof themes] ?? lightColorTheme));
 resources.add(bindTestColorTheme(theme, document.body));
 const services = resources.add(new InstantiationService());
+services.registerSingleton(IStorageService, () => new InMemoryStorageService());
 registerTestComponentServices(services);
 services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
 services.registerInstance(ICommandService, resources.add(new CommandService(services)));
 services.registerInstance(IMenuService, services.createInstance(MenuService));
-services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body)));
+services.registerInstance(IContextViewService, resources.add(new ContextViewService(document.body)));
+services.registerInstance(ITelemetryService, NullTelemetryService);
 services.registerInstance(INotificationService, resources.add(new TestNotificationService()));
 services.registerInstance(IKeybindingService, {
 	_serviceBrand: undefined,
@@ -64,7 +69,7 @@ services.registerInstance(IKeybindingService, {
 	resolveKeybinding() { throw new Error('No keybinding in this fixture'); },
 	resolveUserBinding: () => undefined, lookupKeybindings: () => [], lookupKeybinding: () => undefined,
 });
-services.registerInstance(IContextMenuService, resources.add(services.createInstance(BrowserContextMenuService)));
+services.registerInstance(IContextMenuService, resources.add(services.createInstance(ContextMenuService)));
 let tool = CanvasTool.Select;
 let mode = CanvasEditorMode.Design;
 let busy = false;
@@ -101,7 +106,7 @@ if (query.has('contributions')) {
 		if (targets.length !== 1 || targets[0] !== origin) throw new Error('Action received another artifact');
 		document.querySelector('output')!.textContent = origin.name;
 	}));
-	resources.add(MenusRegistry.appendMenuItems([Menus.ArtifactFloatingToolbar, Menus.ArtifactContext].map(id => ({
+	resources.add(MenuRegistry.appendMenuItems([Menus.ArtifactFloatingToolbar, Menus.ArtifactContext].map(id => ({
 		id, item: { command, group: 'navigation', when: ArtifactKindContext.isEqualTo('design') },
 	}))));
 	const surface = document.createElement('div');
@@ -115,7 +120,7 @@ if (query.has('contributions')) {
 	resources.add(addDisposableListener(surface, 'keydown', event => {
 		if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
 			event.preventDefault();
-			contextMenu.show({ anchor: surface, actions: [], autoSelectFirstItem: true, restoreFocus: () => surface.focus() });
+			contextMenu.show({ anchor: surface, actions: [], autoSelectItem: true, restoreFocus: () => surface.focus() });
 		}
 	}));
 }

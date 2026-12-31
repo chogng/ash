@@ -35,7 +35,7 @@ suite('ActionBar open dropdown updates', () => {
 			await bar.run(action);
 			assert.equal(menus.length, 1);
 			assert.equal(menus[0]!.getAnchor(), bar.domNode.querySelector('button'));
-			assert.equal(menus[0]!.autoSelectFirstItem, true);
+			assert.equal(menus[0]!.autoSelectItem, true);
 			assert.deepEqual(menus[0]!.getActions(), [entry]);
 			bar.pull(0);
 			assert.equal(menus[0]!.cancellationToken?.isCancellationRequested, true);
@@ -44,7 +44,7 @@ suite('ActionBar open dropdown updates', () => {
 			bar.push(action);
 			bar.domNode.querySelector('button')!.dispatchEvent(new dom.window.MouseEvent('click', { detail: 1 }));
 			assert.equal(menus.length, 2);
-			assert.equal(menus[1]!.autoSelectFirstItem, false);
+			assert.equal(menus[1]!.autoSelectItem, false);
 		} finally { dom.window.close(); }
 	});
 

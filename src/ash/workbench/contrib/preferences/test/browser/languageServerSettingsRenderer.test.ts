@@ -13,7 +13,7 @@ import { ConfigurationTarget, IConfigurationService } from '../../../../../platf
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ILanguageServerService, OPEN_LANGUAGE_SERVERS_COMMAND_ID, type LanguageServerConfiguration, type LanguageServerSnapshot } from '../../../../../platform/language/common/languageServerService.js';
 import { IExtensionManagementService, OPEN_EXTENSIONS_COMMAND_ID } from '../../../../../platform/extensionManagement/common/extensionManagementService.js';
@@ -81,7 +81,7 @@ class SettingsFixture extends DisposableStore {
 			},
 		});
 		this.services.registerInstance(IAppServerRemoteAgentService, { onDidChangeConnection: Event.None, onDidChangeConnectionState: this.connection.event } as IAppServerRemoteAgentService);
-		this.services.registerInstance(IContextViewService, this.add(new BrowserContextViewService(this.root)));
+		this.services.registerInstance(IContextViewService, this.add(new ContextViewService(this.root)));
 		this.services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
 		this.services.registerInstance(IConfigurationService, this.add(new InMemoryConfigurationService()));
 		this.services.registerInstance(IContextKeyService, this.add(new ContextKeyService()));

@@ -5,7 +5,7 @@ import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
-import { type IAction2Options, MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { type IAction2Options, MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { parseArtifactLink, type ArtifactIdentity } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { ContextKeyExpr, type ContextKeyExpression, type RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
@@ -69,9 +69,9 @@ export function registerArtifactLinkCommands(
 	}
 	const toggle = { ...add, toggled: { condition: linked.isEqualTo(true), title: editTitle, tooltip: editTitle } };
 	const placement = group.toolbarPlacement ?? { group: 'navigation_3', order: 1 };
-	MenusRegistry.appendMenuItem(toolbar, { command: toggle, ...placement, when: group.toolbarVisible });
-	if (properties) MenusRegistry.appendMenuItem(properties, { command: toggle, group: 'navigation', order: 1, when: editable });
-	MenusRegistry.appendMenuItem(menu, { command: { ...add, title: editTitle }, group: 'navigation', order: 1, when: editable });
+	MenuRegistry.appendMenuItem(toolbar, { command: toggle, ...placement, when: group.toolbarVisible });
+	if (properties) MenuRegistry.appendMenuItem(properties, { command: toggle, group: 'navigation', order: 1, when: editable });
+	MenuRegistry.appendMenuItem(menu, { command: { ...add, title: editTitle }, group: 'navigation', order: 1, when: editable });
 	register(add, 'edit');
 	for (const [operation, title, icon, order] of [
 		['open', localize({ bundle: 'ash.artifacts', key: 'sheetOpenLink' }, 'Open link'), Lxicon.linkExternal, 0],
@@ -80,8 +80,8 @@ export function registerArtifactLinkCommands(
 	] as const) {
 		const when = operation === 'remove' ? ContextKeyExpr.and(editable, existing) : ContextKeyExpr.and(existing, group.single?.isEqualTo(true));
 		const command = { id: prefix + '.' + operation + 'Link', title, icon, precondition: when };
-		MenusRegistry.appendMenuItem(menu, { command, group: operation === 'remove' ? '4_manage' : 'navigation', order, when });
-		if (properties) MenusRegistry.appendMenuItem(properties, { command, group: 'navigation', order, when });
+		MenuRegistry.appendMenuItem(menu, { command, group: operation === 'remove' ? '4_manage' : 'navigation', order, when });
+		if (properties) MenuRegistry.appendMenuItem(properties, { command, group: 'navigation', order, when });
 		register(command, operation);
 	}
 }
@@ -167,10 +167,10 @@ export function registerDraftLinkActions<T extends DraftLinkEditor>(
 			id: prefix + '.' + suffix, title, icon, precondition: available,
 			keybinding: { primary: Keybinding.single(key), when: group.shortcutWhen, priority: 1100 },
 		};
-		MenusRegistry.appendMenuItem(context, { command, group: '2_organize', order: order + 20, when: ContextKeyExpr.and(available, group.contextWhen) });
-		MenusRegistry.appendMenuItem(toolbar, { command, group: 'more_3', order, when: available });
-		MenusRegistry.appendMenuItem(properties, { command, group: 'navigation_location', order, when: available });
-		if (additionalMenu) MenusRegistry.appendMenuItem(additionalMenu, { command, group: '3_navigation', order, when: available });
+		MenuRegistry.appendMenuItem(context, { command, group: '2_organize', order: order + 20, when: ContextKeyExpr.and(available, group.contextWhen) });
+		MenuRegistry.appendMenuItem(toolbar, { command, group: 'more_3', order, when: available });
+		MenuRegistry.appendMenuItem(properties, { command, group: 'navigation_location', order, when: available });
+		if (additionalMenu) MenuRegistry.appendMenuItem(additionalMenu, { command, group: '3_navigation', order, when: available });
 		register(command, (editor, accessor, tab) => {
 			const location = editor.location(tab);
 			if (location) return runArtifactLocationCommand(accessor, operation, targets(editor), location);

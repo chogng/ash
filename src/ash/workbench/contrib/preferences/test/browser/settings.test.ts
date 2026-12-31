@@ -150,7 +150,7 @@ const { IClipboardService: ClipboardServiceId } = await import('../../../../../p
 const { IConfigurationService: ConfigurationServiceId } = await import('../../../../../platform/configuration/common/configuration.js');
 const { IContextMenuService } = await import('../../../../../platform/contextview/browser/contextView.js');
 const { IContextViewService } = await import('../../../../../platform/contextview/browser/contextView.js');
-const { BrowserContextViewService } = await import('../../../../../platform/contextview/browser/contextViewService.js');
+const { ContextViewService } = await import('../../../../../platform/contextview/browser/contextViewService.js');
 const { InstantiationService } = await import('../../../../../platform/instantiation/common/instantiationService.js');
 const { IExtensionService } = await import('../../../../services/extensions/common/extensionService.js');
 const { TestExtensionService } = await import('../../../../test/common/testExtensionServices.js');
@@ -433,7 +433,7 @@ test('Chinese Grep settings explain indexed Grep in the control and accessibilit
 	const services = resources.add(new InstantiationService());
 	services.registerInstance(ConfigurationServiceId, resources.add(new WorkspaceService()));
 	services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
-	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
+	services.registerInstance(IContextViewService, resources.add(new ContextViewService(root)));
 	services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
 	services.registerInstance(RemoteAgentServiceId, {
 		_serviceBrand: undefined,
@@ -794,7 +794,7 @@ test('String array settings edit individual entries and persist ordered values t
 	const widget = resources.add(createSettingWidget(resources, root, new DefaultSettings(registry).get('sample.values'), {
 		configurationService: configuration,
 		clipboardService: resources.add(new BrowserClipboardService(undefined)),
-		contextViewProvider: resources.add(new BrowserContextViewService(root)),
+		contextViewProvider: resources.add(new ContextViewService(root)),
 		contextMenuProvider: { showContextMenu() { } },
 		onStatus() { },
 	}));
@@ -1010,7 +1010,7 @@ for (const locale of ['en', 'zh-CN']) {
 		const root = h(browserEnvironment.window.document, 'div');
 		browserEnvironment.window.document.body.append(root);
 		resources.add(toDisposable(() => root.remove()));
-		const contextView = resources.add(new BrowserContextViewService(root));
+		const contextView = resources.add(new ContextViewService(root));
 		for (const key of ['fontFamily', 'codeFontFamily', 'blockquoteFontFamily']) {
 			const id = `markdown.preview.${key}`;
 			const widget = resources.add(createSettingWidget(resources, root, defaults.get(id), {
@@ -1078,7 +1078,7 @@ for (const locale of ['en', 'zh-CN']) {
 		const root = h(browserEnvironment.window.document, 'div');
 		browserEnvironment.window.document.body.replaceChildren(root);
 		resources.add(toDisposable(() => root.remove()));
-		const contextView = resources.add(new BrowserContextViewService(root));
+		const contextView = resources.add(new ContextViewService(root));
 		let actions: readonly IAction[] = [];
 		const errors: string[] = [];
 		const widgets = ['lru.capacity', 'numThreads'].map(key => {
@@ -1175,7 +1175,7 @@ test('File exclusion Settings show defaults, persist disabled rules and reset th
 	const widget = resources.add(
 		createSettingWidget(resources, root, new DefaultSettings().get('files.exclude'), {
 			configurationService: configuration,
-			contextViewProvider: resources.add(new BrowserContextViewService(root)),
+			contextViewProvider: resources.add(new ContextViewService(root)),
 			contextMenuProvider: {
 				showContextMenu: delegate => {
 					menuActions = delegate.getActions().filter((action): action is IAction => !(action instanceof Separator));
@@ -1305,7 +1305,7 @@ test('URL rule suggestions follow extension registration without changing saved 
 			root.remove();
 		}),
 	);
-	const contextView = resources.add(new BrowserContextViewService(root));
+	const contextView = resources.add(new ContextViewService(root));
 	const widget = resources.add(
 		createSettingWidget(resources, root, new DefaultSettings().get('workbench.externalUriOpeners'), {
 			configurationService: configuration,
@@ -1374,7 +1374,7 @@ test('Configured markers follow explicit local user overrides and expose one acc
 	const root = h(browserEnvironment.window.document, 'div');
 	browserEnvironment.window.document.body.replaceChildren(root);
 	resources.add(toDisposable(() => root.remove()));
-	const contextView = resources.add(new BrowserContextViewService(root));
+	const contextView = resources.add(new ContextViewService(root));
 	const widgets = new DefaultSettings(registry).all.map(setting => {
 		const widget = resources.add(
 			createSettingWidget(resources, root, setting, {
@@ -1459,7 +1459,7 @@ for (const locale of ['en', 'zh-CN']) {
 			const root = h(browserEnvironment.window.document, 'div');
 			browserEnvironment.window.document.body.replaceChildren(root);
 			resources.add(toDisposable(() => root.remove()));
-			const contextView = resources.add(new BrowserContextViewService(root));
+			const contextView = resources.add(new ContextViewService(root));
 			const clipboard = resources.add(new BrowserClipboardService(undefined));
 			let actions: readonly IAction[] = [];
 			const widgets = new DefaultSettings(registry).all.map(setting => {
@@ -1538,7 +1538,7 @@ test('Copy Setting as JSON reads the latest local user values and preserves fals
 	const root = h(browserEnvironment.window.document, 'div');
 	browserEnvironment.window.document.body.replaceChildren(root);
 	resources.add(toDisposable(() => root.remove()));
-	const contextView = resources.add(new BrowserContextViewService(root));
+	const contextView = resources.add(new ContextViewService(root));
 	let actions: readonly IAction[] = [];
 	const copied: string[] = [];
 	const errors: string[] = [];
@@ -1629,7 +1629,7 @@ test('Copy Setting as JSON uses the current window default and reports clipboard
 	const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
 	setNlsResolver((bundle, key, fallback, parameters) => formatNlsMessage(chinese.bundles[bundle]?.[key] ?? fallback, parameters));
 	resources.add(toDisposable(resetNlsResolver));
-	const contextView = resources.add(new BrowserContextViewService(root));
+	const contextView = resources.add(new ContextViewService(root));
 	let actions: readonly IAction[] = [];
 	let copied = '';
 	let revealed = '';
@@ -1702,7 +1702,7 @@ test('Chinese setting actions, search filters and pending saves expose translate
 	browserEnvironment.window.document.body.replaceChildren(root);
 	resources.add(toDisposable(() => root.remove()));
 	const configuration = resources.add(new WorkspaceService());
-	const contextView = resources.add(new BrowserContextViewService(root));
+	const contextView = resources.add(new ContextViewService(root));
 	let actions: readonly IAction[] = [];
 	const contextMenuProvider = {
 		showContextMenu: (delegate: import('../../../../../base/browser/contextmenu.js').IContextMenuDelegate) => {
@@ -2003,7 +2003,7 @@ test('editor line height displays pixels and preserves automatic settings until 
 	const errors: string[] = [];
 	const widget = resources.add(createSettingWidget(resources, root, new DefaultSettings().get('editor.lineHeight'), {
 		configurationService: configuration,
-		contextViewProvider: resources.add(new BrowserContextViewService(root)),
+		contextViewProvider: resources.add(new ContextViewService(root)),
 		contextMenuProvider: { showContextMenu: delegate => { actions = delegate.getActions(); } },
 		clipboardService: {
 			_serviceBrand: undefined,
@@ -2667,7 +2667,7 @@ test('Models Settings keeps loading API connections when the model catalog chang
 	const root = h(ownerDocument, 'div');
 	ownerDocument.body.append(root);
 	const configuration = disposables.add(new WorkspaceService());
-	const contextView = disposables.add(new BrowserContextViewService(root));
+	const contextView = disposables.add(new ContextViewService(root));
 	const changed = disposables.add(new Emitter<void>());
 	const model = { provider: 'openai', model: 'gpt-test' };
 	let catalog = [{ model, displayName: 'GPT Test' }];
@@ -2730,7 +2730,7 @@ test('Models Settings keeps loading API connections when the model catalog chang
 		}),
 		configure: async () => { },
 	});
-	services.registerInstance(IContextViewService, disposables.add(new BrowserContextViewService(root)));
+	services.registerInstance(IContextViewService, disposables.add(new ContextViewService(root)));
 	services.registerInstance(IAccessibleViewService, {
 		_serviceBrand: undefined,
 		show: () => true,
@@ -2892,7 +2892,7 @@ test('Models Settings sorts enabled models on entry and keeps their order until 
 	services.registerSingleton(ICommandService, () => new CommandService(services));
 	services.registerSingleton(IContextKeyService, () => new ContextKeyService());
 	services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
-	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
+	services.registerInstance(IContextViewService, resources.add(new ContextViewService(root)));
 	const content = createContributedSettingsSection(services, resources, root, 'workbench', languageModelSettings) as SettingsPageRenderer<SettingsSectionReference>;
 	const tree = resources.add(new SettingsTreeModel<SettingsSectionReference>());
 	resources.add(
@@ -3195,7 +3195,7 @@ test('SettingsEditor opens directly and updates registry-backed settings', async
 		},
 		refreshModels: async () => [{ model, displayName: 'GPT Test' }],
 	} as unknown as IChatService;
-	const contextView = disposables.add(new BrowserContextViewService(root));
+	const contextView = disposables.add(new ContextViewService(root));
 	let hookReads = 0;
 	let hooksFailure = false;
 	let openUserToml = 0;
@@ -4749,7 +4749,7 @@ test('Local model Settings rows share translated snapshots and keep preparation 
 	const root = h(browserEnvironment.window.document, 'div');
 	root.ownerDocument.body.append(root);
 	resources.add(toDisposable(() => root.remove()));
-	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
+	services.registerInstance(IContextViewService, resources.add(new ContextViewService(root)));
 	services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
 	services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
 	services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
@@ -4874,7 +4874,7 @@ test('Models Settings separates its model, subscription and API cards and saves 
 		}),
 		configure: async () => { },
 	});
-	services.registerInstance(IContextViewService, disposables.add(new BrowserContextViewService(root)));
+	services.registerInstance(IContextViewService, disposables.add(new ContextViewService(root)));
 	services.registerInstance(ConfigurationServiceId, configuration);
 	services.registerInstance(IAccessibleViewService, {
 		_serviceBrand: undefined,
@@ -5104,7 +5104,7 @@ test('Chinese editor tab styles link to Modern UI and retain keyboard focus acro
 			writeResources: async () => { },
 			hasResources: async () => false,
 		},
-		contextViewProvider: resources.add(new BrowserContextViewService(root)),
+		contextViewProvider: resources.add(new ContextViewService(root)),
 		contextMenuProvider: { showContextMenu() { } },
 		onStatus() { },
 		onRevealSetting: key => reveals.push(key),
@@ -5136,7 +5136,7 @@ test('Settings widgets require their scoped clipboard registration and clean up 
 	const services = resources.add(new InstantiationService());
 	const configuration = resources.add(new WorkspaceService());
 	services.registerInstance(ConfigurationServiceId, configuration);
-	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
+	services.registerInstance(IContextViewService, resources.add(new ContextViewService(root)));
 	services.registerInstance(IContextMenuService, {
 		_serviceBrand: undefined,
 		contextMenuStyle: 'custom' as const,
@@ -5190,7 +5190,7 @@ test('Models Settings keeps checks silent and removes the recovery row after exp
 	services.registerSingleton(ICommandService, () => new CommandService(services));
 	services.registerSingleton(IContextKeyService, () => new ContextKeyService());
 	services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } });
-	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
+	services.registerInstance(IContextViewService, resources.add(new ContextViewService(root)));
 	const content = createContributedSettingsSection(services, resources, root, 'workbench', languageModelSettings) as SettingsPageRenderer<SettingsSectionReference>;
 	content.setVisible(true);
 	await nextTurn();
@@ -5219,7 +5219,7 @@ test('segmentedIcons select setting renders equal-width icon options, updates la
 	services.registerInstance(ConfigurationServiceId, configuration);
 	const { BrowserClipboardService } = await import('../../../../../platform/clipboard/browser/clipboardService.js');
 	services.registerInstance(ClipboardServiceId, resources.add(new BrowserClipboardService(undefined)));
-	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
+	services.registerInstance(IContextViewService, resources.add(new ContextViewService(root)));
 	services.registerInstance(IContextMenuService, {
 		_serviceBrand: undefined,
 		contextMenuStyle: 'custom' as const,

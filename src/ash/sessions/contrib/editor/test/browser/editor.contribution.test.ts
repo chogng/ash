@@ -10,7 +10,7 @@ import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { autorun, constObservable, observableValue } from '../../../../../base/common/observable.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { isMenuItem, MenuId, MenuItemAction, MenusRegistry, registerAction2, SubmenuItemAction } from '../../../../../platform/actions/common/actions.js';
+import { isIMenuItem, MenuId, MenuItemAction, MenuRegistry, registerAction2, SubmenuItemAction } from '../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
@@ -101,23 +101,23 @@ test('the startup contribution projects shared editor commands and submenus unti
 	const shared = { command: { id: 'test.sessions.sharedEditorCommand', title: 'Shared editor command' } };
 	const excluded = { command: { id: 'workbench.action.splitEditor', title: 'Split editor' } };
 	const dynamic = { submenu, title: 'Dynamic editor submenu', group: 'navigation' };
-	using initialPlacements = MenusRegistry.appendMenuItems([
+	using initialPlacements = MenuRegistry.appendMenuItems([
 		{ id: MenuId.EditorTitle, item: shared },
 		{ id: MenuId.EditorTitle, item: excluded },
 	]);
-	const projected = () => MenusRegistry.getMenuItems(Menus.SessionsEditorTitle);
+	const projected = () => MenuRegistry.getMenuItems(Menus.SessionsEditorTitle);
 	assert.ok(!projected().includes(shared));
 	contribution.advance(WorkbenchPhase.BlockStartup);
 	assert.ok(projected().includes(shared));
 	assert.ok(!projected().includes(excluded));
-	using submenuPlacement = MenusRegistry.appendMenuItem(MenuId.EditorTitle, dynamic);
+	using submenuPlacement = MenuRegistry.appendMenuItem(MenuId.EditorTitle, dynamic);
 	assert.ok(projected().includes(dynamic));
 	submenuPlacement.dispose();
 	assert.ok(!projected().includes(dynamic));
 	assert.ok(projected().includes(shared));
 	contribution.dispose();
 	assert.ok(!projected().includes(shared));
-	assert.ok(MenusRegistry.getMenuItems(MenuId.EditorTitle).includes(shared));
+	assert.ok(MenuRegistry.getMenuItems(MenuId.EditorTitle).includes(shared));
 });
 
 test('editor contributions follow layout state, serialize Add Tab commands and release window registrations', async () => {
@@ -259,7 +259,7 @@ test('editor contributions follow layout state, serialize Add Tab commands and r
 	const desktopIds = () => desktopTitle.getActions().flatMap(([, actions]) => actions).map(action => action.id);
 	assert.deepEqual(desktopTitle.getActions().find(([group]) => group === '9_layout')?.[1].map(action => action.id),
 		['ash.sessions.toggleDetails', detailsPositionId, 'ash.sessions.showEditor']);
-	assert.ok(!MenusRegistry.getMenuItems(MenuId.EditorTitle).some(item => 'command' in item && item.command.id === 'ash.sessions.toggleDetails'));
+	assert.ok(!MenuRegistry.getMenuItems(MenuId.EditorTitle).some(item => 'command' in item && item.command.id === 'ash.sessions.toggleDetails'));
 	ActiveEditorContext.bindTo(contextKeys).set('ash.sessions.changesEditor');
 	ResourceSchemeContext.bindTo(contextKeys).set('ash-session-changes');
 	contextKeys.setContext('sessions.changes.hasWorkspace', true);
@@ -580,9 +580,9 @@ test('Add Tab offers Search Session Files in Chat while Code Files keeps file se
 	const code = SessionsCodeEditorContext.bindTo(contextKeys);
 	const chat = ChatConversationPageContext.bindTo(contextKeys);
 	code.set(true);
-	const files = MenusRegistry.getMenuItems(Menus.EmptyFileEditorActions).filter(isMenuItem);
+	const files = MenuRegistry.getMenuItems(Menus.EmptyFileEditorActions).filter(isIMenuItem);
 	assert.deepEqual(files.map(item => item.command.id), [OPEN_SESSION_FILE_COMMAND_ID, NEW_UNTITLED_FILE_COMMAND_ID]);
-	const fileCommands = (menu: MenuId) => MenusRegistry.getMenuItems(menu).filter(isMenuItem)
+	const fileCommands = (menu: MenuId) => MenuRegistry.getMenuItems(menu).filter(isIMenuItem)
 		.filter(entry => files.some(item => item.command.id === entry.command.id) && contextKeys.contextMatchesRules(entry.when))
 		.map(entry => entry.command);
 	assert.deepEqual(fileCommands(Menus.EditorAddTab), []);

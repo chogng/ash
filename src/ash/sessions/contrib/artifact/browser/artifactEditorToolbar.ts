@@ -133,7 +133,7 @@ export class ArtifactEditorToolbar extends Disposable {
 					return split(primary, action, menu);
 				}
 				if (isTitle(action)) {
-					const trigger = responsiveBehavior?.enabled ? new SubmenuItemAction({ ...action.item, icon: Lxicon.artifacts }, action.actions) : action;
+					const trigger = responsiveBehavior?.enabled ? new SubmenuItemAction({ ...action.item, icon: Lxicon.artifacts }, action.hideActions, action.actions, action.checked, action.groupTitle) : action;
 					this.titleMenu = new SubmenuEntryActionViewItem(trigger, contextMenus, {
 						...options, buttonPresentation: 'quiet', iconOnly: true,
 					}, getTitleActions);

@@ -24,7 +24,7 @@ export class ViewMenuActions extends Disposable {
 		@IMenuService private readonly menuService: IMenuService,
 	) {
 		super();
-		this.titleMenu = this._register(menuService.createMenu(menuId, contextKeyService));
+		this.titleMenu = this._register(menuService.createMenu(menuId, contextKeyService, { emitEventsForSubmenuChanges: true }));
 		this._register(this.titleMenu.onDidChange(() => this.changed.fire()));
 	}
 
@@ -38,7 +38,7 @@ export class ViewMenuActions extends Disposable {
 
 	public getContextMenuActions(): IAction[] {
 		// The context menu is resolved when opened. Only the title menu needs live invalidation.
-		return this.contextMenuId ? getFlatContextMenuActions(this.menuService.getMenuActions(this.contextMenuId, this.options, this.contextKeyService)) : [];
+		return this.contextMenuId ? getFlatContextMenuActions(this.menuService.getMenuActions(this.contextMenuId, this.contextKeyService, this.options)) : [];
 	}
 
 	private resolveTitleActions(): PrimaryAndSecondaryActions {

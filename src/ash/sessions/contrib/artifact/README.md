@@ -170,7 +170,7 @@ See [Artifact context menus](CONTEXT_MENUS.md) for pointer targets, shared comma
 | Canvas object selection      | `Menus.CanvasObjectToolbar`                     | [`CanvasObjectContext`](../canvasEditor/browser/widget/canvasObjectContext.ts) |
 | 内容底部的浮动工具栏         | `Menus.ArtifactFloatingToolbar`                 | [`FloatingToolbar`](../../../platform/actions/browser/floatingToolbar.ts)      |
 
-Editors register persistent commands with `registerAction2` and submenus with `MenusRegistry`. Scoped context keys control visibility, availability and checked state. The toolbar forwards the originating editor through `actionContext` and `shouldForwardArgs`. Editors supply custom action views for document-specific dropdowns and split buttons. The floating toolbar shows the `navigation` and `navigation_*` groups directly and places other groups in More Actions.
+Editors register persistent commands with `registerAction2` and submenus with `MenuRegistry`. Scoped context keys control visibility, availability and checked state. The toolbar forwards the originating editor through `actionContext` and `shouldForwardArgs`. Editors supply custom action views for document-specific dropdowns and split buttons. The floating toolbar shows the `navigation` and `navigation_*` groups directly and places other groups in More Actions.
 
 All canvas editors share [Ask Ash](CONTEXT_MENUS.md#ask-ash) and [link commands](LINKS.md). Slides adds fixed and relative destinations, Design adds artboards and Docs adds heading anchors for text and images. Whiteboard pictures support web links.
 

@@ -21,7 +21,7 @@ import { ChangesFileListPosition, ChangesGroupByFolder, ChangesSeparateFiles, Ch
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { localize2 } from '../../../../nls.js';
-import { Action2, type IAction2Options, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, type IAction2Options, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
@@ -68,7 +68,7 @@ export function registerChangesEditorTitleActions(editor: IEditorPart, presentat
 		menu: menu('2_files', 1),
 		toggled: ChangesShowFileList.isEqualTo(true), keybinding: shortcut('y', true),
 	}, inPane(pane => pane.toggleFileList()));
-	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
+	disposables.add(MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 		submenu: listPositionMenu, title: localize2('sessions.changes.fileListPosition', 'File List Position'),
 		isSelection: true, when: changesTool, group: '2_files', order: 2,
 	}));
@@ -98,7 +98,7 @@ export function registerChangesEditorTitleActions(editor: IEditorPart, presentat
 		id: 'ash.sessions.changes.expandAll', title: expandAllTitle,
 		precondition: hasFiles,
 	}, inPane(pane => pane.expandAll()));
-	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
+	disposables.add(MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 		submenu: MenuId.DiffEditorViewSubmenu, title: localize2({ bundle: 'ash.workbench', key: 'diffView' }, 'Diff View'),
 		when: changesTool, group: '4_diff', order: 1,
 	}));
@@ -131,7 +131,7 @@ export function registerChangesEditorTitleActions(editor: IEditorPart, presentat
 		id: 'ash.sessions.changes.hideWhitespace', title: localize2('sessions.changes.hideWhitespace', 'Hide Whitespace Changes'),
 		menu: menu('4_diff', 3), toggled: ContextKeyExpr.equals('config.diffEditor.ignoreTrimWhitespace', true),
 	}, toggleDiff(SESSIONS_DIFF_IGNORE_WHITESPACE, 'diffEditor.ignoreTrimWhitespace'));
-	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
+	disposables.add(MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 		submenu: moreSettingsMenu, title: localize2('sessions.changes.moreSettings', 'More Settings'),
 		when: changesTool, group: '4_diff', order: 4,
 	}));
@@ -158,7 +158,7 @@ export function registerChangesEditorTitleActions(editor: IEditorPart, presentat
 	}, inPane(pane => pane.reload()));
 	const headerTitle = localize2('sessions.changes.headerActions', 'Changes Actions');
 	disposables.add(CommandsRegistry.register(CHANGES_HEADER_ACTIONS_ID, inPane(pane => pane.headerActions.state.get().actions[0]?.run())));
-	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
+	disposables.add(MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 		command: { id: CHANGES_HEADER_ACTIONS_ID, title: headerTitle }, group: 'navigation', order: 0,
 		when: ContextKeyExpr.and(changesTool, ChangesHasActionsContext.isEqualTo(true)),
 	}));
@@ -181,7 +181,7 @@ export function registerChangesEditorTitleActions(editor: IEditorPart, presentat
 			if (group?.activePane instanceof SessionChangesEditor) return group.activePane.selectScope(scope, group.id);
 			return undefined;
 		}));
-		disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorHeaderPrimary, {
+		disposables.add(MenuRegistry.appendMenuItem(Menus.SessionsEditorHeaderPrimary, {
 			command: { id, title }, when, group: 'navigation', order,
 		}));
 		if (presentations) {
@@ -200,11 +200,11 @@ export function registerChangesEditorTitleActions(editor: IEditorPart, presentat
 		toggled: MultiDiffEditorFileListEnabledContext.isEqualTo(true),
 	};
 	const listAvailable = ContextKeyExpr.and(changesTool, hasFiles);
-	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorHeaderPrimary, {
+	disposables.add(MenuRegistry.appendMenuItem(Menus.SessionsEditorHeaderPrimary, {
 		command: toggleList, group: 'navigation', order: -1,
 		when: ContextKeyExpr.and(listAvailable, ChangesFileListPosition.isEqualTo('left')),
 	}));
-	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
+	disposables.add(MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 		command: toggleList, group: 'navigation', order: 100,
 		when: ContextKeyExpr.and(listAvailable, ContextKeyExpr.notEquals(ChangesFileListPosition.key, 'left')),
 	}));
@@ -215,7 +215,7 @@ export function registerChangesEditorTitleActions(editor: IEditorPart, presentat
 		[false, collapseAllTitle, Lxicon.collapseFiles],
 		[true, expandAllTitle, Lxicon.expandFiles],
 	] as const) {
-		disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
+		disposables.add(MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 			command: { id: toggleCollapseId, title, icon }, group: 'navigation', order: 101,
 			when: ContextKeyExpr.and(listAvailable, MultiDiffEditorAllCollapsed.isEqualTo(collapsed)),
 		}));

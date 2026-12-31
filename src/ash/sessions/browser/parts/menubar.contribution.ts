@@ -1,6 +1,6 @@
 import { localize2 } from '../../../nls.js';
 
-import { MenuId, MenusRegistry } from '../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../platform/actions/common/actions.js';
 import { RETURN_TO_WORKBENCH_COMMAND_ID } from '../../common/windowNavigation.js';
 import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 
@@ -14,13 +14,13 @@ const sections = [
 	[localize2({ bundle: 'ash.menu', key: 'help' }, 'Help'), MenuId.MenubarHelpMenu, 8],
 ] as const;
 
-MenusRegistry.appendMenuItems(sections.map(([title, submenu, order]) => ({
+MenuRegistry.appendMenuItems(sections.map(([title, submenu, order]) => ({
 	id: Menus.MenubarMainMenu,
 	item: { title, submenu, group: 'navigation', order },
 })));
 
 // Common sections are explicitly shared; window-specific commands belong to the Sessions File menu.
-MenusRegistry.appendMenuItem(Menus.MenubarFileMenu, {
+MenuRegistry.appendMenuItem(Menus.MenubarFileMenu, {
 	command: {
 		id: RETURN_TO_WORKBENCH_COMMAND_ID,
 		title: localize2({ bundle: 'ash', key: 'sessions.menu.workbench' }, 'Return to Workbench'),

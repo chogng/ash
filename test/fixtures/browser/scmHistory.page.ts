@@ -17,8 +17,8 @@ import { MenuService } from '../../../src/ash/platform/actions/common/menuServic
 import { IClipboardService } from '../../../src/ash/platform/clipboard/common/clipboardService.js';
 import { BrowserClipboardService } from '../../../src/ash/platform/clipboard/browser/clipboardService.js';
 import { IContextMenuService, IContextViewService } from '../../../src/ash/platform/contextview/browser/contextView.js';
-import { BrowserContextMenuService } from '../../../src/ash/platform/contextview/browser/contextMenuService.js';
-import { BrowserContextViewService } from '../../../src/ash/platform/contextview/browser/contextViewService.js';
+import { ContextMenuService } from '../../../src/ash/platform/contextview/browser/contextMenuService.js';
+import { ContextViewService } from '../../../src/ash/platform/contextview/browser/contextViewService.js';
 import { HoverService, IHoverService } from '../../../src/ash/platform/hover/browser/hoverService.js';
 import { HoverConfiguration } from '../../../src/ash/platform/hover/common/hoverService.js';
 import { ILayoutService } from '../../../src/ash/platform/layout/browser/layoutService.js';
@@ -75,8 +75,8 @@ services.registerInstance(ILayoutService, { mainContainer: root } as ILayoutServ
 services.registerInstance(ICommandService, resources.add(new CommandService(services)));
 services.registerInstance(IProgressService, { _serviceBrand: undefined, withProgress: (_options, task) => task({ report() { } }) });
 services.registerInstance(IMenuService, services.createInstance(MenuService));
-services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
-services.registerInstance(IContextMenuService, resources.add(services.createInstance(BrowserContextMenuService)));
+services.registerInstance(IContextViewService, resources.add(new ContextViewService(root)));
+services.registerInstance(IContextMenuService, resources.add(services.createInstance(ContextMenuService)));
 services.registerInstance(IHoverService, resources.add(new HoverService(configuration, services.get(IContextViewService), services.get(IContextMenuService))));
 services.registerInstance(IAccessibleViewService, resources.add(services.createInstance(AccessibleViewService)));
 services.registerInstance(IClipboardService, new BrowserClipboardService(navigator.clipboard));

@@ -11,7 +11,7 @@ import { resetNlsResolver, setNlsResolver, formatNlsMessage } from '../../../../
 import { IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { IFileService, FileKind, type IFileChangeEvent, FileSystemProviderCapabilities, createFileSystemProviderError, FileSystemProviderErrorCode } from '../../../../../platform/files/common/files.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { EditorPanes } from '../../../../browser/editor.js';
@@ -126,7 +126,7 @@ test('Image preview opens through the registered pane, zooms and releases its UR
 test('Image information reports clipboard failures without closing or changing the preview', async () => {
 	using fixture = new ImageFixture();
 	const document = fixture.browser.window.document;
-	using views = new BrowserContextViewService(document.body);
+	using views = new ContextViewService(document.body);
 	fixture.services.registerInstance(IContextViewService, views);
 	await fixture.preview.setInput({ resource, label: 'Product' }, new AbortController().signal);
 	const anchor = document.createElement('button');
@@ -231,7 +231,7 @@ test('Image preview initializes its visible and accessible text in Chinese', asy
 	assert.match(fixture.preview.getAccessibleContent(), /图片：product.png[\s\S]*格式：image\/png/);
 	assert.equal(fixture.browser.window.document.querySelector('button')!.hidden, true);
 	const document = fixture.browser.window.document;
-	using views = new BrowserContextViewService(document.body);
+	using views = new ContextViewService(document.body);
 	fixture.services.registerInstance(IContextViewService, views);
 	const anchor = document.createElement('button');
 	document.body.append(anchor);

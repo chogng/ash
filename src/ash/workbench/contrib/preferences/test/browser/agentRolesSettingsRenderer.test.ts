@@ -14,7 +14,7 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import type { RemoteConnectionState } from '../../../../../platform/remote/common/remote.js';
 import type { IResourceEditorInput } from '../../../../common/editor.js';
@@ -65,7 +65,7 @@ class RolesFixture extends DisposableStore {
 		this.services.registerInstance(IConfigurationService, this.add(new InMemoryConfigurationService()));
 		this.services.registerInstance(IContextKeyService, this.add(new ContextKeyService()));
 		this.services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => 'Accessibility help' } as unknown as IAccessibleViewService);
-		this.services.registerInstance(IContextViewService, this.add(new BrowserContextViewService(this.root)));
+		this.services.registerInstance(IContextViewService, this.add(new ContextViewService(this.root)));
 		this.services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
 		const section = getSettingsSections('workbench').find(section => section.id === AgentDefinitionsSettingsId);
 		assert.ok(section && 'model' in section);

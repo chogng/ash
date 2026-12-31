@@ -60,14 +60,14 @@ function fixture(options: { readonly readOnly?: boolean; readonly tableSelection
 	toolbar.update();
 	const contextActions = (menu = Menus.DocsContext) => getArtifactContextActions(menus, context, menu, { docsToolbar: toolbar }, item => toolbar.resolveContextSubmenu(item));
 	const read = () => getActionBarActions(menus.getMenuActions(Menus.ArtifactFloatingToolbar,
-		{ arg: { docsToolbar: toolbar }, preserveEmptySubmenus: true }), floatingToolbarOptions.primaryGroup);
+		undefined, { arg: { docsToolbar: toolbar }, preserveEmptySubmenus: true }), floatingToolbarOptions.primaryGroup);
 	return {
 		toolbar, services, commands, widget: editor.getControl()!, dispose: () => store.dispose(),
 		get bold() { return bold; },
 		clearSelection() { widget.hasTextSelection = false; toolbar.update(); },
 		setReadOnly(value: boolean) { Object.assign(editor, { isReadonly: value }); toolbar.update(); },
 		actions: () => read().primary,
-		selection: () => menus.getMenuActions(Menus.DocsSelectionToolbar, { arg: { docsToolbar: toolbar }, preserveEmptySubmenus: true }, context).flatMap(([, actions]) => actions),
+		selection: () => menus.getMenuActions(Menus.DocsSelectionToolbar, context, { arg: { docsToolbar: toolbar }, preserveEmptySubmenus: true }).flatMap(([, actions]) => actions),
 		comments: (menu: MenuId) => menus.getMenuActions(menu).flatMap(([, actions]) => actions).find(item => item.id === 'sessions.docs.comments'),
 		contextActions,
 		typography: () => contextActions().find(action => action.id === 'sessions.docs.typography')!,

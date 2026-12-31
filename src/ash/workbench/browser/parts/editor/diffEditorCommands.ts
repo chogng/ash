@@ -1,7 +1,7 @@
 import { localize2 } from '../../../../nls.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, type ContextKeyExpression } from '../../../../platform/contextkey/common/contextkey.js';
 import { ActiveEditorContext } from '../../../common/contextkeys.js';
 import { DIFF_EDITOR_ID } from '../../../common/editor/diffEditorInput.js';
@@ -24,7 +24,7 @@ export const TOGGLE_DIFF_IGNORE_TRIM_WHITESPACE = 'toggle.diff.ignoreTrimWhitesp
 export const DIFF_SWAP_SIDES = 'workbench.action.compareEditor.swapSides';
 
 export function registerDiffEditorViewMenu(when: ContextKeyExpression): void {
-	MenusRegistry.appendMenuItem(MenuId.EditorTitle, {
+	MenuRegistry.appendMenuItem(MenuId.EditorTitle, {
 		submenu: MenuId.DiffEditorViewSubmenu,
 		title: localize2({ bundle: 'ash.workbench', key: 'diffView' }, 'Diff View'),
 		when,

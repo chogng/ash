@@ -5,7 +5,7 @@ import { suite, suiteSetup, test } from 'mocha';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../../nls.js';
 import { commandActionLabel } from '../../../../../../platform/action/common/action.js';
-import { MenuId, MenusRegistry, registerAction2 } from '../../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry, registerAction2 } from '../../../../../../platform/actions/common/actions.js';
 import { ChatAIDisabledSettingId } from '../../../../../../platform/chat/common/chatSettings.js';
 import { CommandsRegistry, ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
@@ -49,13 +49,13 @@ suite('Chat plugin commands', () => {
 
 	test('explicit registration exposes a localized Chat command only when AI is enabled', () => {
 		assert.equal(importedWithoutCommands, true);
-		const item = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === id);
+		const item = MenuRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === id);
 		assert.ok(item && 'command' in item);
 		setNlsMessages('zh-CN', chinese);
 		try {
 			assert.equal(commandActionLabel(item.command.title), '插件');
 			assert.equal(commandActionLabel(item.command.category!), '聊天');
-			const update = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === updateId);
+			const update = MenuRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === updateId);
 			assert.ok(update && 'command' in update);
 			assert.equal(commandActionLabel(update.command.title), '更新插件');
 		} finally { resetNlsResolver(); }

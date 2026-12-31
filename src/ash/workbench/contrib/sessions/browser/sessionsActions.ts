@@ -9,7 +9,7 @@ import { TerminalContextKeys } from '../../terminal/common/terminalContextKey.js
 import { inQuickInputContext } from '../../../../platform/quickinput/browser/quickInput.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -94,7 +94,7 @@ export function registerSessionSelectionActions(
 	] as const) {
 		const command = { id, title, icon, precondition };
 		disposables.add(
-			MenusRegistry.appendMenuItems([
+			MenuRegistry.appendMenuItems([
 				{ id: Menus.TitleBarLeftLayout, item: { command, group: 'navigation', order } },
 				{ id: MenuId.MenubarGoMenu, item: { command, group: 'navigation', order } },
 			]),

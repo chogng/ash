@@ -1,7 +1,7 @@
 import { localize2 } from '../../../../nls.js';
 import {
 	MenuId,
-	MenusRegistry,
+	MenuRegistry,
 } from '../../../../platform/actions/common/actions.js';
 
 const applicationMenus = [
@@ -15,7 +15,7 @@ const applicationMenus = [
 	[localize2({ bundle: 'ash.menu', key: 'help' }, 'Help'), MenuId.MenubarHelpMenu],
 ] as const;
 
-MenusRegistry.appendMenuItems(applicationMenus.map(([title, submenu], index) => ({
+MenuRegistry.appendMenuItems(applicationMenus.map(([title, submenu], index) => ({
 	id: MenuId.MenubarMainMenu,
 	item: {
 		title,

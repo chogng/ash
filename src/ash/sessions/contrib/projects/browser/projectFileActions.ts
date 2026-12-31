@@ -70,7 +70,7 @@ export function projectFileMenuActions(menus: IMenuService, context: IContextKey
 	context?.bufferChangeEvents(() => {
 		for (const { key } of projectFileActions) context.setContext(`projectFile.${key}`, !!fileActions[key]);
 	});
-	const contributed = menus.getMenuActions(Menus.ProjectFileContext, { arg: fileActions }, context);
+	const contributed = menus.getMenuActions(Menus.ProjectFileContext, context, { arg: fileActions });
 	const targets = destinations?.map(({ id, title, move }): IAction => ({
 		id: `sessions.projectFile.move.${id}`, label: title, tooltip: title, icon: Lxicon.projects, enabled: true, run: () => run(move),
 	}));

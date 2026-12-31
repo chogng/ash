@@ -1448,13 +1448,13 @@ App Server 先检查当前 `network.allowedHosts`，再通过 Core 的网络审�
 
 浏览器工具栏通过 `IContextMenuService` 请求自绘菜单的非模态子窗口。网页继续由 Main 的 `BrowserView` 持有；菜单窗口只承载可信界面，不转移网页、Session、Group/CDP 或编辑器归属。
 
-| Owner                                                                                                                                      | 职责                                                                                                                                     |
-| ------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| [`BrowserNavigationFeatures`](../src/ash/workbench/contrib/browserView/electron-browser/features/browserNavigationFeatures.ts)             | 为导航、刷新和页面操作菜单选择原生窗口呈现，沿用原 `IAction` 和上下文。                                                                  |
-| [`ElectronContextMenuService`](../src/ash/workbench/services/contextmenu/electron-browser/contextMenuService.ts)                           | 协调呈现方式、请求取消、关闭原因与后继菜单。Agent Window 固定使用自绘样式；IDE 保留配置选择。                                            |
-| [`ContextMenuWindow`（Renderer）](../src/ash/workbench/services/contextmenu/electron-browser/contextMenuWindow.ts)                         | 持有临时文档，镜像来源样式、语言和主题，按按钮位置、来源缩放和屏幕可用区域定位。菜单尺寸限制独立于弹窗视口，避免窗口缩小后再次裁切菜单。 |
-| [`BrowserContextMenuService`](../src/ash/platform/contextview/browser/contextMenuService.ts)、`ContextMenuHandler`、`Menu` / `ContextView` | 保留唯一的动作执行、键盘导航、菜单 DOM、ARIA 和浮层生命周期。窗口宿主仅接收挂载 root 与几何信息。                                        |
-| [`ContextMenuWindow`（Main）](../src/ash/base/parts/contextmenu/electron-main/contextMenuWindow.ts)                                        | 创建非模态、无边框的沙箱子窗口，阻止导航和派生窗口，管理父子窗口的释放。该窗口不注册为产品窗口或辅助 EditorPart。                        |
+| Owner                                                                                                                               | 职责                                                                                                                                     |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| [`BrowserNavigationFeatures`](../src/ash/workbench/contrib/browserView/electron-browser/features/browserNavigationFeatures.ts)      | 为导航、刷新和页面操作菜单选择原生窗口呈现，沿用原 `IAction` 和上下文。                                                                  |
+| [`ElectronContextMenuService`](../src/ash/workbench/services/contextmenu/electron-browser/contextMenuService.ts)                    | 协调呈现方式、请求取消、关闭原因与后继菜单。Agent Window 固定使用自绘样式；IDE 保留配置选择。                                            |
+| [`ContextMenuWindow`（Renderer）](../src/ash/workbench/services/contextmenu/electron-browser/contextMenuWindow.ts)                  | 持有临时文档，镜像来源样式、语言和主题，按按钮位置、来源缩放和屏幕可用区域定位。菜单尺寸限制独立于弹窗视口，避免窗口缩小后再次裁切菜单。 |
+| [`ContextMenuService`](../src/ash/platform/contextview/browser/contextMenuService.ts)、`ContextMenuHandler`、`Menu` / `ContextView` | 保留唯一的动作执行、键盘导航、菜单 DOM、ARIA 和浮层生命周期。窗口宿主仅接收挂载 root 与几何信息。                                        |
+| [`ContextMenuWindow`（Main）](../src/ash/base/parts/contextmenu/electron-main/contextMenuWindow.ts)                                 | 创建非模态、无边框的沙箱子窗口，阻止导航和派生窗口，管理父子窗口的释放。该窗口不注册为产品窗口或辅助 EditorPart。                        |
 
 Shadow DOM 隔离同一 Renderer 内的菜单样式；Popover 将 DOM 浮层放进该 Renderer 的顶层。两者都不改变原生 `WebContentsView` 的合成层级。浏览器工具栏菜单由独立原生子窗口承载。
 

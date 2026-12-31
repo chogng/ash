@@ -135,7 +135,7 @@ import { IHostService } from '../../../src/ash/workbench/services/host/browser/h
 import { IsSessionsWindowContext } from '../../../src/ash/workbench/common/contextkeys.js';
 import { AgentWindowModeContext } from '../../../src/ash/workbench/contrib/sessions/common/sessionContextKeys.js';
 import '../../../src/ash/sessions/contrib/chat/browser/chatRunAnotherVersionActions.js';
-import { BrowserContextViewService } from '../../../src/ash/platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../src/ash/platform/contextview/browser/contextViewService.js';
 import { ISpeechService, SpeechToTextStatus, type ISpeechToTextEvent } from '../../../src/ash/workbench/contrib/speech/common/speechService.js';
 import { ExtensionIdentifier } from '../../../src/ash/platform/extensions/common/extensions.js';
 import { IChatWidgetService, type IChatWidget, unwrapChatResponseActionContext } from '../../../src/ash/workbench/contrib/chat/browser/chat.js';
@@ -1526,7 +1526,7 @@ window.ashChatTranscriptIntegration = {
 			chatServices.get(IStorageService).remove(AgentsVoiceStorageKeys.IntroBannerShown, StorageScope.PROFILE);
 		}
 		chatServices.registerSingleton(IMenuService, () => chatServices.createInstance(MenuService));
-		const contextView = resources.add(new BrowserContextViewService(document.body));
+		const contextView = resources.add(new ContextViewService(document.body));
 		chatServices.registerInstance(IContextViewService, contextView);
 		if (new URLSearchParams(location.search).has('richInput')) {
 			resources.add(ChatInputEditors.register({ id: 'integration', create: options => chatServices.createInstance(ChatInputEditor, options) }));

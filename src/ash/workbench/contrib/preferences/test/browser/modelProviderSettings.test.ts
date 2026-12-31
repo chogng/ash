@@ -7,7 +7,7 @@ import { browserEnvironment } from '../../../../../editor/test/browser/testEdito
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { INotificationService, Severity } from '../../../../../platform/notification/common/notification.js';
 import { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import type { CustomModelProvider } from '../../../../../platform/models/common/agentModels.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { TestNotificationService } from '../../../../services/notification/test/common/testNotificationService.js';
@@ -34,7 +34,7 @@ function setup(resources: DisposableStore, configuration = provider) {
 	const source = { catalog: [] as readonly ModelCatalogEntry[], failDiscovery: false, failSave: false, confirmed: false, failRemove: false, probe: undefined as Promise<{ type: 'passed'; }> | undefined };
 	services.registerInstance(INotificationService, notifications);
 	services.registerInstance(IDialogService, { confirm: async () => ({ confirmed: source.confirmed }) } as unknown as IDialogService);
-	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body)));
+	services.registerInstance(IContextViewService, resources.add(new ContextViewService(document.body)));
 	const models: Partial<ILanguageModelsService> = {
 		onDidChangeModels: Event.None,
 		listModelCatalog: async () => source.catalog,

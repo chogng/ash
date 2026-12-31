@@ -2,7 +2,7 @@ import { Emitter } from '../../../../base/common/event.js';
 import { getKeybindingLabel, KeybindingLabelStyle } from '../../../../base/common/keybindingLabels.js';
 import { serializeKeybinding } from '../../../../base/common/keybindingParser.js';
 import { commandActionLabel } from '../../../../platform/action/common/action.js';
-import { isMenuItem, MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { isIMenuItem, MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, type CommandDefinition, type CommandId, type CommandRegistry } from '../../../../platform/commands/common/commands.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { KeybindingRuleKind, KeybindingsRegistry, KeybindingSource, type KeybindingRegistry } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
@@ -53,7 +53,7 @@ export class KeybindingsEditorModel extends EditorModel {
 		this.refresh();
 		this._register(onDidChangeLanguage(() => this.refresh()));
 		this._register(this.commandRegistry.onDidChangeCommands(() => this.refresh()));
-		this._register(MenusRegistry.onDidChangeMenu(event => { if (event.has(MenuId.CommandPalette)) this.refresh(); }));
+		this._register(MenuRegistry.onDidChangeMenu(event => { if (event.has(MenuId.CommandPalette)) this.refresh(); }));
 		this._register(this.keybindingRegistry.onDidChangeKeybindings(() => this.refresh()));
 		this._register(this.keybindings.onDidUpdateKeybindings(() => this.refresh()));
 	}
@@ -218,8 +218,8 @@ export function getKeybindingCommandLabelProvider(commands: ReadonlyMap<CommandI
 		if (command.metadata?.title) labels.set(id, commandActionLabel(command.metadata.title));
 	}
 	// Commands registered before display titles were supported can still contribute a menu label.
-	for (const item of MenusRegistry.getMenuItems(MenuId.CommandPalette)) {
-		if (isMenuItem(item) && !labels.has(item.command.id)) labels.set(item.command.id, commandActionLabel(item.command.title));
+	for (const item of MenuRegistry.getMenuItems(MenuId.CommandPalette)) {
+		if (isIMenuItem(item) && !labels.has(item.command.id)) labels.set(item.command.id, commandActionLabel(item.command.title));
 	}
 	return (command: CommandId) => labels.get(command) ?? fallbackCommandLabel(command);
 }

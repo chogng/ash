@@ -1344,7 +1344,7 @@ export class SCMHistoryViewPane extends ViewPane {
 	private renderInlineActions(container: HTMLElement, menuId: MenuId, target: SCMHistoryItemViewModelTreeElement | SCMHistoryItemChangeViewModelTreeElement | undefined, scope: IScopedContextKeyService, resources: DisposableStore, ariaLabel: string): void {
 		// Toolbar keys belong to its controls, rather than the containing history tree.
 		resources.add(addDisposableListener(container, 'keydown', event => event.stopPropagation()));
-		const menu = resources.add(this.menuService.createMenu(menuId, scope));
+		const menu = resources.add(this.menuService.createMenu(menuId, scope, { emitEventsForSubmenuChanges: true }));
 		const toolbar = resources.add(new WorkbenchToolBar(container, this.contextMenuService, { ariaLabel }));
 		resources.add(toolbar.onDidChangeDropdownVisibility(visible => container.classList.toggle('dropdown-visible', visible)));
 		const update = (): void => {
@@ -1702,13 +1702,13 @@ export class SCMHistoryViewPane extends ViewPane {
 				ariaLabel: historyItem.subject,
 				actionViewItemProvider: (action, options) => new LabelActionViewItem(action, { ...options, tooltip: '' }),
 			}));
-			const openChanges = this.menuService.getMenuActions(MenuId.SCMHistoryItemContext, { arg: target }, scope)
+			const openChanges = this.menuService.getMenuActions(MenuId.SCMHistoryItemContext, scope, { arg: target })
 				.flatMap(([, actions]) => actions).find(action => action.id === 'workbench.scm.action.graph.viewChanges')!;
 			toolbar.setActions([openChanges]);
 			hover.append(subject, range, actions);
 			return { domNode: hover, toolbar };
 		}
-		const openChanges = this.menuService.getMenuActions(MenuId.SCMHistoryItemContext, { arg: target }, scope)
+		const openChanges = this.menuService.getMenuActions(MenuId.SCMHistoryItemContext, scope, { arg: target })
 			.flatMap(([, actions]) => actions).find(action => action.id === 'workbench.scm.action.graph.viewChanges')!;
 		return toHistoryItemHoverContent({
 			resources,

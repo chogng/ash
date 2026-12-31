@@ -15,10 +15,10 @@ Command 要出现在哪些 `MenuId` 中；Titlebar、Editor、Chat 或 Menubar �
 ```text
 Action2 / registerAction2
   ├─→ CommandsRegistry：注册可执行行为
-  ├─→ MenusRegistry(MenuId)：注册 UI 位置
+  ├─→ MenuRegistry(MenuId)：注册 UI 位置
   └─→ KeybindingsRegistry：注册可选快捷键
 
-MenusRegistry + ContextKeyService
+MenuRegistry + ContextKeyService
   → MenuService
   → 分组后的 MenuItemAction / SubmenuItemAction
   → MenuWorkbenchToolBar
@@ -45,7 +45,7 @@ Menu 系统解决的是 **action 的跨模块发现、条件投影、排序和�
 | Command        | `CommandsRegistry`、`ICommandService`                                                 | 命令 ID、执行入口、依赖服务访问                                                  | UI 出现位置、排序和样式               |
 | Action 声明    | `Action2`、`registerAction2()`                                                        | 把一个内建 action 的 command、menu、keybinding、F1 声明集中注册                  | host 布局和 DOM                       |
 | 位置标识       | `MenuId`                                                                              | 标识一个稳定的 action 贡献槽位                                                   | 菜单实例、DOM ID、业务服务定位        |
-| 静态注册表     | `MenusRegistry`                                                                       | 保存 `MenuId → contribution[]`，提供注册和释放事件                               | 判断当前 context、执行命令            |
+| 静态注册表     | `MenuRegistry`                                                                        | 保存 `MenuId → contribution[]`，提供注册和释放事件                               | 判断当前 context、执行命令            |
 | 条件状态       | `IContextKeyService`                                                                  | 提供 visibility、enablement、checked 等规则的输入                                | 业务权限和最终执行校验                |
 | 菜单契约       | `platform/actions/common/actions.ts` 中的 `IMenu`、`IMenuService`、`IMenuChangeEvent` | 定义菜单查询、变化事件和服务注入入口                                             | 具体解析流程                          |
 | 解析层         | `platform/actions/common/menuService.ts` 中的 `MenuService`                           | 按 context 过滤、排序、分组、解析 submenu，并生成 runtime action                 | 控件布局和视觉样式                    |
@@ -141,10 +141,10 @@ registerAction2(class TogglePanelAction extends Action2 {
 
 ### 动态添加位置
 
-Command 已经存在，只需要动态改变 UI 位置时，可以直接使用 `MenusRegistry`：
+Command 已经存在，只需要动态改变 UI 位置时，可以直接使用 `MenuRegistry`：
 
 ```ts
-const registration = MenusRegistry.appendMenuItem(MenuId.EditorTitle, {
+const registration = MenuRegistry.appendMenuItem(MenuId.EditorTitle, {
   command: {
     id: "editor.action.preview",
     title: "Open Preview",
@@ -169,14 +169,14 @@ Submenu 自己也是一个 `MenuId`，父菜单只贡献一个指向它的入口
 ```ts
 const RefactorMenu = MenuId.for("EditorRefactor");
 
-const submenuRegistration = MenusRegistry.appendMenuItem(MenuId.EditorTitle, {
+const submenuRegistration = MenuRegistry.appendMenuItem(MenuId.EditorTitle, {
   title: "Refactor",
   submenu: RefactorMenu,
   group: "1_modification",
   order: 10,
 });
 
-const itemRegistration = MenusRegistry.appendMenuItem(RefactorMenu, {
+const itemRegistration = MenuRegistry.appendMenuItem(RefactorMenu, {
   command: {
     id: "editor.action.rename",
     title: "Rename Symbol",
@@ -307,16 +307,11 @@ Base `Menu` 负责导航和焦点呈现，`ContextMenuHandler`、`ActionList` �
 
 ## 生命周期与失败语义
 
-- `MenusRegistry` 是当前 JavaScript realm 内的共享注册表。
-- `appendMenuItem()` 与 `registerAction2()` 都返回可释放注册；动态调用方必须与自己的
-  生命周期绑定。
-- `MenuService.getMenuActions()` 是一次性解析；`createMenu()` 返回可观察、可释放的 `IMenu`。
-- `IMenu.onDidChange` 只响应自身及子菜单相关的 Registry 变化、相关 Context Key 变化和
-  语言变化。事件分别标记结构、可用状态和选中状态的变化；语言变化时三个标记都为 `false`，
-  调用方仍需更新可见文本。
-- `getMenuItems()` 返回数组副本，调用方不能借此修改 Registry。
-- Submenu 循环会报错；空 submenu 默认丢弃。
-- Command 的执行错误由 `CommandService.executeCommand()` 返回的 Promise 向调用方传播。
+- `MenuRegistry` holds command metadata and menu placements for the current JavaScript realm. Dispose dynamic registrations with their owner. Explicit Command Palette placements take precedence over implicit entries for both the command and its alternate.
+- `MenuService.getMenuActions(id, contextKeyService, options)` resolves one snapshot. Use `createMenu(id, contextKeyService, options)` when a host needs to observe changes. Both default to the window context when the caller omits the scope.
+- `IMenu.onDidChange` reports structural, enablement and toggle changes. Language changes and visibility preferences trigger structural updates. Pass `emitEventsForSubmenuChanges: true` when the host renders nested actions. Notifications are synchronous unless the caller supplies a positive `eventDebounceDelay` in milliseconds.
+- Menu lookups return copies. Empty submenus are omitted unless the caller requests them. Cycles raise an error.
+- `CommandService.executeCommand()` propagates execution errors to its caller.
 
 ## 禁止的耦合方式
 
@@ -362,23 +357,33 @@ revision, intentional differences and coverage of keyboard and pointer behavior.
 
 Commands supply their checked state, shortcut and optional `IAction.menuHint`. A single-choice submenu can set `isSelection: true` on its contribution. `SubmenuItemAction` then reads the checked child's label from the resolved actions. File List Position and File Tree Position use this convention. A submenu that groups independent toggles has no single current value.
 
+On a toolbar, a single-choice submenu uses a `SelectBox` and runs the selected command with the toolbar context. In a popup, the same submenu shows the current value beside its title.
+
+Use `MenuRegistry.appendMenuGroup(menuId, { group, title })` to label a group. Browser menus associate the header with its items for screen readers. System menus display a disabled label. An explicit `new Separator(title)` overrides the contributed title for that group.
+
 The shared [Menu](../src/ash/base/browser/ui/menu/menu.design.md#agent-window-menu-rows) positions these elements. Command rows own the checkmark and submenu triggers own the chevron. Features supply values through the action, including `menuDescription` for wrapping text below the label. They leave indicator slots, shortcut typography and spacing to the shared presentation.
 
 Chat and Code opt in through the window's context view service and theme. Context menus and dropdowns inherit the host placement. A widget that constructs a `Menu` directly passes the host's `menuIconPlacement` through to `iconPlacement`. The standalone IDE retains its defaults.
 
 [ActionList](../src/ash/platform/actionWidget/browser/actionList.ts) supplies filtering, selection, shortcuts, hover text and accessible descriptions. Ordinary Agent Window commands use the same menu renderer even when they have row tooltips. Detail pickers, multiselect lists, switches and headers keep their specialized behavior. A custom view item should own only the interaction that needs it, such as a search input or a toolbar embedded in one row.
 
+### Menu dismissal and command telemetry
+
+`DropdownMenu` uses `contextViewMenuCloseAnimation` when motion is enabled. Other browser menus can opt in with `closeAnimation`. Dismissal immediately releases input, restores focus where appropriate and calls `onHide`. The host keeps the inert rendering until the animation ends or another view replaces it. System menus own their visual transitions.
+
+Browser and system menus report registered commands through `ITelemetryService` as `workbenchActionExecuted` with the command ID and source `contextMenu`. Set `skipTelemetry` when the action runner already reports the command. A toolbar or button bar with a `telemetrySource` and telemetry service does this for its dropdowns. Instance action IDs can contain resource names and are excluded.
+
 ### Toolbar customization
+
+Set `isSplitButton: true` to pair the first command with a dropdown. Set `isSplitButton: { togglePrimaryAction: true }` on a menu-backed toolbar to remember the last dropdown command in the workspace. With `primaryActionIds`, only the listed commands can become primary, including when run from another surface. Use `excludePrimaryActionFromDropdown` to omit the current primary command from the popup.
 
 Opt in with `hiddenItemStrategy` on a persistent toolbar. The default, `NoHide`, leaves transient controls alone. `RenderInSecondaryGroup` moves hidden commands to More Actions. `Ignore` removes them and protects the last route to customization. Use `alwaysShownItems` for mandatory controls. A submenu can also declare `isAlwaysShown`.
 
-The menu service records exceptions to `isHiddenByDefault` per profile, source menu and command or submenu ID. Reset Menu restores the source menus of inlined actions too. Temporary overflow never writes a preference.
+The menu service records exceptions to `isHiddenByDefault` per profile, source menu and command or submenu ID. Reset Menu restores the source menus of inlined actions too. Reset All Menus (`menu.resetHiddenStates`) clears menu visibility preferences for the profile. Temporary overflow never writes a preference.
 
 Use `overflowBehavior.maxItems` to cap the primary group before measuring available width. Exempt commands count toward the cap and stay in the group. Pinned trailing controls have their own slots. For width-based overflow, see the [toolbar layout guide](../src/ash/base/browser/ui/toolbar/toolbar.design.md).
 
 Set `configureKeybinding` to expose the keyboard shortcuts editor when available. Right-click, the Context Menu key and Shift+F10 use the same actions. Supply `contextMenu` for registered groups or `getContextMenuActions` for host-specific actions. Manual toolbars receive the corresponding services through options.
-
-Set `telemetrySource` to a static location name to record registered commands through the telemetry service. Instance action IDs can contain resource names and are excluded.
 
 Menu-backed toolbars publish `onDidChangeMenuItems` after applying the latest pending update. An open dropdown or an active pointer gesture retains its original controls and menu until dismissal or activation. Hosts can call `refresh()` to flush an optional debounce delay.
 

@@ -3,7 +3,7 @@ import { IWorkbenchThemeService } from '../../../services/themes/common/workbenc
 import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { commandActionLabel } from '../../../../platform/action/common/action.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -16,7 +16,7 @@ interface ThemeQuickPickItem extends IQuickPickItem {
 
 const themesMenu = MenuId.for('ThemesSubMenu');
 
-MenusRegistry.appendMenuItem(MenuId.GlobalActivity, {
+MenuRegistry.appendMenuItem(MenuId.GlobalActivity, {
 	title: localize2({ bundle: 'ash', key: 'workbench.manageThemes' }, 'Themes'),
 	submenu: themesMenu,
 	group: '2_configuration',
@@ -76,7 +76,7 @@ for (const [index, themeAction] of themeActions.entries()) {
 			picker.show();
 		}
 	});
-	MenusRegistry.appendMenuItem(themesMenu, {
+	MenuRegistry.appendMenuItem(themesMenu, {
 		command: { id: themeAction.id, title: themeAction.title },
 		order: index + 1,
 	});

@@ -66,7 +66,7 @@ export class GlobalCompositeBar extends Disposable {
 		this.domNode.className = 'ash-global-composite-bar';
 		container.append(this.domNode);
 		this._register(toDisposable(() => this.domNode.remove()));
-		this.manageMenu = this._register(this.menuService.createMenu(MenuId.GlobalActivity));
+		this.manageMenu = this._register(this.menuService.createMenu(MenuId.GlobalActivity, undefined, { emitEventsForSubmenuChanges: true }));
 		this.actionBar = this._register(new ActionBar(this.domNode, {
 			actionViewItemOptions: { buttonStyles: defaultButtonStyles },
 			ariaLabel: this.label('workbench.activityBarGlobalActions', 'Activity Bar global actions'),

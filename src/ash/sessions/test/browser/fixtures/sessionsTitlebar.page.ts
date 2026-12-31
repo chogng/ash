@@ -5,13 +5,13 @@ import '../../../browser/media/style.css';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Event } from '../../../../base/common/event.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { IMenuService, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { IMenuService, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../platform/actions/common/menuService.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ContextKeyService, IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../platform/contextview/browser/contextViewService.js';
 import { HoverService, IHoverService } from '../../../../platform/hover/browser/hoverService.js';
 import { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
@@ -45,7 +45,7 @@ const contextMenus: IContextMenuService = {
 	showContextMenu() { }, hideContextMenu() { },
 };
 services.registerInstance(IContextMenuService, contextMenus);
-const views = resources.add(new BrowserContextViewService(root));
+const views = resources.add(new ContextViewService(root));
 const configuration = resources.add(new TestConfigurationService());
 services.registerInstance(IConfigurationService, configuration);
 services.registerInstance(IHoverService, resources.add(new HoverService(configuration, views, contextMenus)));
@@ -55,7 +55,7 @@ resources.add(bindTestColorTheme(theme, root));
 services.registerInstance(IStorageService, resources.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'sessions-titlebar-fixture', flushInterval: 0 })));
 let runs = 0;
 resources.add(CommandsRegistry.register('test.sessionInformation', () => { runs++; }));
-resources.add(MenusRegistry.appendMenuItem(Menus.TitleBarRightLayout, {
+resources.add(MenuRegistry.appendMenuItem(Menus.TitleBarRightLayout, {
 	command: { id: 'test.sessionInformation', title: 'Session information', icon: Lxicon.info }, group: 'navigation',
 }));
 for (const [id, title, icon] of [
@@ -63,7 +63,7 @@ for (const [id, title, icon] of [
 	['test.back', 'Back', Lxicon.chevronLeftLarge],
 	['test.forward', 'Forward', Lxicon.chevronRightLarge],
 ] as const) {
-	resources.add(MenusRegistry.appendMenuItem(Menus.TitleBarLeftLayout, {
+	resources.add(MenuRegistry.appendMenuItem(Menus.TitleBarLeftLayout, {
 		command: { id, title, icon }, group: 'navigation',
 	}));
 }

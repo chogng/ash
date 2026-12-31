@@ -25,7 +25,7 @@ import { disposableWindowTimeout, scheduleAtNextAnimationFrame } from '../../sch
 import { Lxicon } from '../../../common/lxicons.js';
 import type { Icon } from '../../../common/icon.js';
 import { URI } from '../../../common/uri.js';
-import { ActionBar } from '../actionbar/actionbar.js';
+import { ActionBar, prepareActions } from '../actionbar/actionbar.js';
 import { ActionViewItem, SeparatorActionViewItem, type ActionViewItemOptions } from '../actionbar/actionViewItems.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewFocusRestore, ContextViewHideReason } from '../contextview/contextview.js';
 import { getHoverDelegate, HoverHideDelay, HoverPointerGracePeriod } from '../hover/hoverDelegate.js';
@@ -73,6 +73,7 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 	private renderedLabelDescription: string | undefined;
 	private renderedMenuDescription: string | undefined;
 	private renderedAriaDescription: string | undefined;
+	private groupHeader?: HTMLElement;
 	private hint: HTMLElement | undefined;
 	private renderedClass: string | undefined;
 	private renderedIcon: Icon | URI | undefined;
@@ -102,6 +103,22 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 
 	get reservesIconColumn(): boolean {
 		return (this.iconSlot?.childElementCount ?? 0) > 0;
+	}
+
+	setGroupHeader(header: HTMLElement | undefined): void {
+		if (this.groupHeader === header) return;
+		this.groupHeader = header;
+		this.updateAriaDescription();
+	}
+
+	private updateAriaDescription(): void {
+		const button = this.button.element;
+		const description = this.renderedAriaDescription;
+		// aria-describedby takes precedence over aria-description. Preserve the row's own hint too.
+		if (this.groupHeader && !description) button.setAttribute('aria-describedby', this.groupHeader.id);
+		else button.removeAttribute('aria-describedby');
+		if (description) button.setAttribute('aria-description', this.groupHeader ? `${this.groupHeader.textContent}, ${description}` : description);
+		else button.removeAttribute('aria-description');
 	}
 
 	protected createIconSlot(placement: 'leading' | 'trailing'): HTMLElement {
@@ -178,9 +195,8 @@ abstract class MenuButtonActionViewItem extends ActionViewItem {
 		this.updateHint(hint);
 		const description = this.menuOptions.ariaDescription ?? action.menuDescription ?? hint;
 		if (description !== this.renderedAriaDescription) {
-			if (description) this.button.element.setAttribute('aria-description', description);
-			else this.button.element.removeAttribute('aria-description');
 			this.renderedAriaDescription = description;
+			this.updateAriaDescription();
 		}
 		const shortcut = (action === this.action && action.menuShortcut) || this.mnemonic;
 		if (shortcut) this.button.element.setAttribute('aria-keyshortcuts', shortcut);
@@ -612,13 +628,29 @@ export class SubmenuMenuActionViewItem extends MenuButtonActionViewItem {
 	}
 }
 
+class MenuSeparatorActionViewItem extends SeparatorActionViewItem {
+	private static nextId = 0;
+	header?: HTMLElement;
+
+	override render(container: HTMLElement): void {
+		super.render(container);
+		container.classList.toggle('ash-menu-header', !!this.action.label);
+		if (!this.action.label) return;
+		container.setAttribute('role', 'presentation');
+		const header = this.header = h(container.ownerDocument, 'span');
+		header.id = `ash-menu-header-${MenuSeparatorActionViewItem.nextId++}`;
+		header.textContent = this.action.label;
+		container.append(header);
+	}
+}
+
 /** Creates the menu representation for an action. */
 function createMenuActionViewItem(
 	action: IAction,
 	options: MenuActionViewItemOptions = {},
 ): ActionViewItem {
 	if (action instanceof Separator) {
-		return new SeparatorActionViewItem(action);
+		return new MenuSeparatorActionViewItem(action);
 	}
 	if (action instanceof SubmenuAction) {
 		return new SubmenuMenuActionViewItem(action, options);
@@ -670,6 +702,8 @@ export interface IMenuOptions {
 	readonly submenuContextView?: ContextView;
 	readonly buttonStyles?: IButtonStyles;
 	readonly keybindingLabelStyles?: IKeybindingLabelStyles;
+	/** Resolve a header from the first action of a group without an explicit separator label. */
+	readonly getGroupTitle?: (action: IAction) => string | undefined;
 	readonly getAriaDescription?: (action: IAction) => string | undefined;
 	readonly getTooltip?: (action: IAction) => string | undefined;
 	readonly getInlineActions?: (action: IAction) => readonly IAction[] | undefined;
@@ -777,7 +811,7 @@ export class Menu extends ActionBar {
 		}));
 		this._register(addDisposableListener(element, 'scroll', () => this.syncScroll()));
 		this._register(observeResize(element, () => this.syncScroll()));
-		this.push(actions.filter(action => !options.submenuIds?.has(action.id)));
+		this.setActions(actions);
 		this._register(addDisposableListener(element, 'focusin', (event) => {
 			const entry = this.findEntry(event.target);
 			if (entry && this.isFocusable(entry)) this.setFocusedEntry(entry);
@@ -949,6 +983,10 @@ export class Menu extends ActionBar {
 	}
 
 	/** Menu focus and action focus are separate so opening need not highlight a row. */
+	indexOfAction(action: IAction): number {
+		return this.entries.findIndex(entry => entry.action === action);
+	}
+
 	public override focus(selectFirst?: boolean, options?: FocusOptions): void;
 	public override focus(index?: number): void;
 	public override focus(target: boolean | number = true, options?: FocusOptions): void {
@@ -986,13 +1024,13 @@ export class Menu extends ActionBar {
 
 	override pull(index: number): void {
 		super.pull(index);
-		this.updateIconColumn();
+		this.updateRows();
 	}
 
 	override setActions(actions: readonly IAction[], options?: { readonly retainOpenDropdowns?: boolean; }): void {
 		this.inlineHistory = undefined;
-		super.setActions(actions, options);
-		this.updateIconColumn();
+		super.setActions(this.prepareMenuActions(actions), options);
+		this.updateRows();
 	}
 
 	private expandInline(item: SubmenuMenuActionViewItem, selectFirst: boolean): void {
@@ -1003,7 +1041,7 @@ export class Menu extends ActionBar {
 		const actions = this.entries.map(entry => entry.action);
 		(this.inlineHistory ??= []).push({ actions, index });
 		super.setActions([...actions.slice(0, index), ...action.actions, ...actions.slice(index + 1)]);
-		this.updateIconColumn();
+		this.updateRows();
 		if (selectFirst) this.focus(index);
 	}
 
@@ -1012,14 +1050,28 @@ export class Menu extends ActionBar {
 		const previous = this.inlineHistory?.pop();
 		if (!previous) return false;
 		super.setActions(previous.actions);
-		this.updateIconColumn();
+		this.updateRows();
 		this.focus(previous.index);
 		return true;
 	}
 
 	override updateActions(actions: readonly IAction[]): void {
-		super.updateActions(actions);
+		super.updateActions(this.prepareMenuActions(actions));
+		this.updateRows();
+	}
+
+	private prepareMenuActions(actions: readonly IAction[]): IAction[] {
+		const ancestors = this.options?.submenuIds;
+		return prepareActions(ancestors ? actions.filter(action => !ancestors.has(action.id)) : actions, this.options?.getGroupTitle);
+	}
+
+	private updateRows(): void {
 		this.updateIconColumn();
+		let header: HTMLElement | undefined;
+		for (const { item } of this.entries) {
+			if (item instanceof MenuSeparatorActionViewItem) header = item.header;
+			else if (item instanceof MenuButtonActionViewItem) item.setGroupHeader(header);
+		}
 	}
 
 	private updateIconColumn(): void {

@@ -1,13 +1,17 @@
 import './contextview.css';
+import contextviewCSS from './contextview.css?inline';
+import { createStyleSheet } from '../../domStylesheets.js';
 import { getOverlayPresentation, mountOverlay, pointOwner } from './overlay.js';
 import { findLast } from '../../../common/arraysFind.js';
 import { Emitter } from '../../../common/event.js';
-import { Disposable, DisposableStore, toDisposable } from '../../../common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, type IDisposable, toDisposable } from '../../../common/lifecycle.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, type IRectangle, type ISize, layout2d } from '../../../common/layout.js';
 import * as DOM from '../../dom.js';
 import { isAncestorOfActiveElement, isFocusable, restoreFocus } from '../../focus.js';
 import { getViewport } from '../../geometry.js';
 import { observeResize } from '../../observer.js';
+import { disposableWindowTimeout } from '../../scheduler.js';
+import { isReducedMotion } from '../animations/animations.js';
 import { suspendWindowDrag } from '../../window.js';
 import { getVisibleWCOTitlebarAreaRect, getWindowControlsOverlay } from '../../browser.js';
 import { PixelRatio } from '../../pixelRatio.js';
@@ -18,6 +22,15 @@ export {
 	AnchorAxisAlignment,
 	AnchorPosition,
 } from '../../../common/layout.js';
+
+/** A viewport point or rectangle in the originating window. */
+export interface IAnchor {
+	readonly x: number;
+	readonly y: number;
+	readonly width?: number;
+	readonly height?: number;
+	readonly targetWindow?: Window;
+}
 
 export type ContextViewAnchor = Element | (IRectangle & { readonly targetWindow?: Window; });
 
@@ -38,6 +51,30 @@ export enum ContextViewHideReason {
 /** Named shell treatments; plain lets the content own its floating surface. */
 export type ContextViewPresentation = 'default' | 'hover' | 'menu' | 'dialog' | 'plain';
 
+export interface IContextViewCloseAnimation {
+	readonly className: string;
+	readonly duration: number;
+	/** Requirements apply to one ancestor. A nested list accepts any of its classes. */
+	readonly requiredAncestorClasses?: readonly (string | readonly string[])[];
+}
+
+export const contextViewMenuCloseAnimation: IContextViewCloseAnimation = {
+	className: 'ash-context-view-menu-closing',
+	duration: 150,
+	requiredAncestorClasses: ['ash-enable-motion'],
+};
+
+const closeAnimationDurationVariable = '--ash-context-view-close-animation-duration';
+
+export function hasRequiredAncestorClasses(element: HTMLElement, requirements: IContextViewCloseAnimation['requiredAncestorClasses']): boolean {
+	if (!requirements?.length) return true;
+	for (let node: Element | null = element; node; node = node.parentElement ?? DOM.getShadowRoot(node)?.host ?? null) {
+		const classes = node.classList;
+		if (requirements.every(item => typeof item === 'string' ? classes.contains(item) : item.some(name => classes.contains(name)))) return true;
+	}
+	return false;
+}
+
 export interface ContextViewOptions {
 	readonly anchor: ContextViewAnchor;
 	/** Gets the current placement rectangle in the anchor's viewport. An unavailable rectangle dismisses the view. */
@@ -45,6 +82,10 @@ export interface ContextViewOptions {
 	readonly content: HTMLElement;
 	/** Keep the last position when false, for example while the view animates out. */
 	readonly canRelayout?: boolean;
+	/** Update the view before measuring a subsequent layout. */
+	readonly layout?: () => void;
+	/** Keep a popup in its owner's DOM while escaping its clipping boundaries. */
+	readonly hostAsPopover?: boolean | 'allow-keybindings';
 	readonly anchorAlignment?: AnchorAlignment;
 	readonly anchorPosition?: AnchorPosition;
 	readonly anchorAxisAlignment?: AnchorAxisAlignment;
@@ -74,7 +115,15 @@ export interface ContextViewOptions {
 	readonly isTargetWithin?: (target: Node) => boolean;
 	/** Handle Escape inside the popup before the default dismissal. */
 	readonly onEscape?: (event: KeyboardEvent) => boolean;
-	readonly onHide?: (reason: ContextViewHideReason) => void;
+	readonly closeAnimation?: IContextViewCloseAnimation;
+	/** Runs immediately. Keep visual resources in closing until the exit animation ends. */
+	readonly onHide?: (reason: ContextViewHideReason, closing?: DisposableStore) => void;
+}
+
+/** Render directly into the mounted host and own the result until dismissal. */
+export interface ContextViewRenderOptions extends Omit<ContextViewOptions, 'content'> {
+	render(container: HTMLElement): IDisposable;
+	onDOMEvent?(event: Event, activeElement: HTMLElement): void;
 }
 
 interface MenuRegions {
@@ -115,6 +164,9 @@ export class ContextView
 	readonly element: HTMLDivElement;
 	private readonly _onDidHide = this._register(new Emitter<ContextViewHideReason>());
 	readonly onDidHide = this._onDidHide.event;
+	private readonly rendered = this._register(new MutableDisposable<IDisposable>());
+	private readonly overlay = this._register(new DisposableStore());
+	private readonly closing = this._register(new MutableDisposable<DisposableStore>());
 	private readonly visibleListeners = this._register(new DisposableStore());
 	private readonly submenus = new Set<ContextView>();
 	private restoreFocusTo: HTMLElement | undefined;
@@ -203,10 +255,11 @@ export class ContextView
 		return isTopmostContextView(this);
 	}
 
-	show(options: ContextViewOptions): boolean {
-		if (this.visible) {
-			this.hide(ContextViewHideReason.Replaced);
-		}
+	show(request: ContextViewOptions | ContextViewRenderOptions): boolean {
+		this.hide(ContextViewHideReason.Replaced);
+		// A replacement opened by the previous view's hide callback owns the host.
+		if (this.visible || this.isDisposed) return false;
+		const options = 'render' in request ? { ...request, content: this.element } : request;
 		this.visibleListeners.clear();
 		const { anchor } = options;
 		const isElementAnchor = DOM.isElement(anchor);
@@ -220,7 +273,7 @@ export class ContextView
 		const isMenu = this.isMenu;
 		const presentation = isMenu ? getOverlayPresentation(this.element) : undefined;
 		const trigger = options.dropdownTrigger;
-		const restore = options.focusRestore ?? (isMenu ? trigger ?? ContextViewFocusRestore.Previous : ContextViewFocusRestore.None);
+		const restore = options.focusRestore ?? (isMenu || options.hostAsPopover ? trigger ?? ContextViewFocusRestore.Previous : ContextViewFocusRestore.None);
 		const target = restore === ContextViewFocusRestore.Previous ? DOM.getActiveElement(ownerDocument) : restore;
 		this.restoreFocusTo = DOM.isHTMLElement(target) && target.ownerDocument === ownerDocument ? target : undefined;
 		const regions = menuRegions.get(ownerDocument);
@@ -236,7 +289,8 @@ export class ContextView
 			};
 		}
 		const owner = isElementAnchor ? anchor : pointOwner(ownerDocument, anchor.left, anchor.top);
-		DOM.reset(this.element, options.content);
+		if ('render' in request) DOM.reset(this.element);
+		else DOM.reset(this.element, options.content);
 		const source = isElementAnchor ? anchor : trigger ?? (DOM.isHTMLElement(restore) ? restore : owner);
 		const parent = isMenu && source ? ContextView.getContainingView(source) : undefined;
 		if (parent) {
@@ -294,21 +348,58 @@ export class ContextView
 		);
 		this.element.style.visibility = 'hidden';
 		this.element.hidden = false;
-		const menu = isMenu ? { shield: this.pointerShield } : undefined;
+		const menu = isMenu || options.hostAsPopover ? { shield: this.pointerShield } : undefined;
 		const mount = mountOverlay(this.element, owner, () => this.hide(ContextViewHideReason.AnchorRemoved), menu);
 		if (!mount) {
 			this.hide();
 			return false;
 		}
-		this.visibleListeners.add(mount);
-		const placement = presentation?.present('menu', this.element, options.content, () => this.hide(
-			modalSubmenu ? ContextViewHideReason.Escape : ContextViewHideReason.Programmatic));
-		if (placement) {
-			this.visibleListeners.add(placement);
-			this.hostPlacement = true;
+		this.overlay.add(mount);
+		if (options.hostAsPopover === true) {
+			for (const type of ['keydown', 'keyup', 'keypress']) {
+				this.visibleListeners.add(DOM.addDisposableListener(this.element, type, event => event.stopPropagation()));
+			}
+		}
+		if ('render' in request) {
+			// Prebuilt menus already share a stylesheet with their submenus in the same shadow root.
+			const root = DOM.getShadowRoot(this.element);
+			if (root) this.overlay.add(createStyleSheet(root, contextviewCSS).registration);
+			const parent = this.element.parentNode;
+			if (parent && request.onDOMEvent) {
+				const listener = (event: Event) => {
+					const active = DOM.getActiveElement(ownerDocument);
+					if (DOM.isHTMLElement(active)) request.onDOMEvent?.(event, active);
+				};
+				for (const type of ['click', 'keydown', 'focus', 'blur']) {
+					this.visibleListeners.add(DOM.addDisposableListener(parent, type, listener));
+				}
+				this.visibleListeners.add(DOM.addDisposableListener(parent, 'click', listener, true));
+			}
+			let rendered: IDisposable;
+			try {
+				rendered = request.render(this.element);
+			} catch (error) {
+				if (this.options === options) this.hide();
+				throw error;
+			}
+			if (this.options !== options) {
+				rendered.dispose();
+				return false;
+			}
+			this.rendered.value = rendered;
+		}
+		if (presentation) {
+			// A sheet inserts its own header immediately before the rendered menu.
+			const content = 'render' in request ? this.element.querySelector<HTMLElement>(':scope > :not(.ash-context-view-pointer-shield)') : options.content;
+			const placement = content && presentation.present('menu', this.element, content, () => this.hide(
+				modalSubmenu ? ContextViewHideReason.Escape : ContextViewHideReason.Programmatic));
+			if (placement) {
+				this.visibleListeners.add(placement);
+				this.hostPlacement = true;
+			}
 		}
 		this.layoutAtAnchor(options, true);
-		if (!this.visible) return false;
+		if (this.options !== options) return false;
 		this.element.style.visibility = '';
 		registerVisibleContextView(this);
 		if (options.dismissOnFocusOut ?? (isMenu && !!this.pointerShield)) {
@@ -419,10 +510,15 @@ export class ContextView
 			this.hide(ContextViewHideReason.AnchorRemoved);
 			return;
 		}
-		if (!initial && options.canRelayout === false) return;
+		if (!initial) {
+			if (options.canRelayout === false) return;
+			options.layout?.();
+			if (this.options !== options) return;
+		}
 		const targetWindow = DOM.getWindow(this.element);
 		const anchor = options.getAnchor ? options.getAnchor() :
 			DOM.isElement(options.anchor) ? options.anchor.getBoundingClientRect() : options.anchor;
+		if (this.options !== options) return;
 		if (!anchor) {
 			this.hide(ContextViewHideReason.AnchorRemoved);
 			return;
@@ -531,6 +627,12 @@ export class ContextView
 	hide(
 		reason: ContextViewHideReason = ContextViewHideReason.Programmatic,
 	): void {
+		const skipAnimation = this.isDisposed || reason === ContextViewHideReason.Replaced ||
+			reason === ContextViewHideReason.AnchorRemoved || reason === ContextViewHideReason.WindowBlur;
+		if (this.closing.value) {
+			if (skipAnimation) this.closing.clear();
+			return;
+		}
 		const options = this.options;
 		if (!options) return;
 		// Removing content loses its active element; a newer view or modal owns its own focus.
@@ -540,17 +642,20 @@ export class ContextView
 			!isTargetInAnotherModal(activeElement, this.element) &&
 			((isTopmostContextView(this) && isAncestorOfActiveElement(this.element)) ||
 				(activeElement !== null && this.containsRelatedTarget(activeElement)));
+		const rendered = this.rendered.clearAndLeak();
+		const animation = !skipAnimation && !this.hostPlacement && this.element.isConnected &&
+			this.element.style.visibility !== 'hidden' ? options.closeAnimation : undefined;
 		this.options = undefined;
 		this.hostPlacement = false;
 		this.menuRegion = undefined;
+		this.pointerShield?.remove();
 		this.pointerShield = undefined;
 		unregisterVisibleContextView(this);
 		this.visibleListeners.clear();
-		this.element.hidden = true;
-		DOM.reset(this.element);
-		this.element.style.removeProperty('--ash-context-view-layer');
 		const restoreFocusTo = this.restoreFocusTo;
 		this.restoreFocusTo = undefined;
+		const closing = animation && this.startCloseAnimation(animation, rendered);
+		if (!closing) this.reset();
 		try {
 			if (
 				shouldRestoreFocus &&
@@ -561,11 +666,43 @@ export class ContextView
 			}
 		} finally {
 			try {
-				options.onHide?.(reason);
+				options.onHide?.(reason, closing?.isDisposed ? undefined : closing);
 			} finally {
-				this._onDidHide.fire(reason);
+				try {
+					if (!closing) rendered?.dispose();
+				} finally {
+					this._onDidHide.fire(reason);
+				}
 			}
 		}
+	}
+
+	private startCloseAnimation(animation: IContextViewCloseAnimation, rendered: IDisposable | undefined): DisposableStore | undefined {
+		if (animation.duration <= 0 || !hasRequiredAncestorClasses(this.element, animation.requiredAncestorClasses) || isReducedMotion(this.element)) {
+			return undefined;
+		}
+		// Reset the shared host before disposing a rendering that may open a successor.
+		const lifetime = this.closing.value = new DisposableStore();
+		lifetime.add(rendered);
+		const resources = lifetime.add(new DisposableStore());
+		lifetime.add(toDisposable(() => {
+			this.element.classList.remove(animation.className);
+			this.element.style.removeProperty(closeAnimationDurationVariable);
+			this.element.inert = false;
+			this.reset();
+		}));
+		lifetime.add(disposableWindowTimeout(DOM.getWindow(this.element), () => this.closing.clear(), animation.duration));
+		this.element.style.setProperty(closeAnimationDurationVariable, `${animation.duration}ms`);
+		this.element.classList.add(animation.className);
+		this.element.inert = true;
+		return resources;
+	}
+
+	private reset(): void {
+		this.overlay.clear();
+		this.element.hidden = true;
+		DOM.reset(this.element);
+		this.element.style.removeProperty('--ash-context-view-layer');
 	}
 }
 

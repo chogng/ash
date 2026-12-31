@@ -20,7 +20,7 @@ import { CREATE_ARTIFACT_SESSION_COMMAND_ID, EXPORT_CREATED_ARTIFACT_COMMAND_ID,
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { URI } from '../../../../base/common/uri.js';
-import { Action2, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ICommandService, CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { parseArtifactLink } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
 import { openArtifactCommands, openLinkedArtifactCommand } from '../common/artifactWorkspace.js';
@@ -80,7 +80,7 @@ CommandsRegistry.register(openLinkedArtifactCommand, async (accessor, value) => 
 });
 
 for (const menu of [Menus.ActivityBarItemToolbar, Menus.ActivityBarContext]) {
-	MenusRegistry.appendMenuItem(menu, {
+	MenuRegistry.appendMenuItem(menu, {
 		submenu: Menus.NewArtifact,
 		title: localize2('sessions.artifacts.new', 'New artifact'),
 		icon: Lxicon.addLarge,
@@ -91,7 +91,7 @@ for (const menu of [Menus.ActivityBarItemToolbar, Menus.ActivityBarContext]) {
 
 CommandsRegistry.register(importArtifactCommand.id, pickArtifactSource);
 for (const menu of [Menus.NewArtifact, Menus.EditorAddTab]) {
-	MenusRegistry.appendMenuItem(menu, {
+	MenuRegistry.appendMenuItem(menu, {
 		command: { ...importArtifactCommand, icon: Lxicon.upload },
 		group: '2_import',
 		when: menu === Menus.EditorAddTab ? SessionsEditorToolContext.isEqualTo('artifacts') : undefined,
@@ -106,14 +106,14 @@ registerAssetFileHandler({
 for (const [order, kind] of chatCreationKinds.entries()) {
 	const addId = `sessions.artifacts.addToChat.${kind}`;
 	CommandsRegistry.register(addId, accessor => addArtifactToChat(accessor, kind));
-	MenusRegistry.appendMenuItem(Menus.EditorAddTab, {
+	MenuRegistry.appendMenuItem(Menus.EditorAddTab, {
 		when: SessionsEditorToolContext.isEqualTo('artifacts'),
 		command: { id: addId, title: getArtifactTitle(kind), icon: creationIcons[kind] },
 		group: 'navigation', order,
 	});
 	const id = `${CREATE_ARTIFACT_SESSION_COMMAND_ID}.${kind}`;
 	CommandsRegistry.register(id, accessor => accessor.get(ICommandService).executeCommand(CREATE_ARTIFACT_SESSION_COMMAND_ID, kind));
-	MenusRegistry.appendMenuItem(Menus.NewArtifact, {
+	MenuRegistry.appendMenuItem(Menus.NewArtifact, {
 		command: { id, title: getArtifactTitle(kind), icon: creationIcons[kind] },
 		group: 'navigation',
 		order,

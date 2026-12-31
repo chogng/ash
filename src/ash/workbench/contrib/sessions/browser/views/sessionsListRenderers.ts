@@ -629,7 +629,7 @@ export class SessionHeaderTemplate extends Disposable {
 		this.projectActions = actions;
 		this.setContextMenu(actions && (anchor => this.showMenu?.({
 			getAnchor: () => anchor, getActions: () => actions(anchor),
-			autoSelectFirstItem: anchor === this.button,
+			autoSelectItem: anchor === this.button,
 		})));
 	}
 
@@ -836,7 +836,7 @@ export class SessionItemTemplate extends AbstractDisposable {
 			const request = this.menuRequest = new CancellationTokenSource();
 			const present = (actions: IAction[]) => {
 				if (this.element && request === this.menuRequest && actions.length && this.domNode.isConnected) showMenuForRow(this.element, {
-					getAnchor: () => anchor, getActions: () => actions, autoSelectFirstItem: keyboard,
+					getAnchor: () => anchor, getActions: () => actions, autoSelectItem: keyboard,
 					focusRestore: keyboard ? this.button : undefined,
 				});
 			};

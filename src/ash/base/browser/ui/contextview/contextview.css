@@ -10,6 +10,33 @@
 	max-height: calc(var(--ash-context-view-viewport-height, 100vh) - 8px);
 }
 
+.ash-context-view-menu-closing {
+	pointer-events: none;
+	transform-origin: top left;
+	animation: ash-context-view-menu-close
+		var(--ash-context-view-close-animation-duration)
+		cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.ash-context-view-menu-closing.ash-context-view-above {
+	transform-origin: bottom left;
+}
+
+.ash-context-view-menu-closing.ash-context-view-align-right {
+	transform-origin: top right;
+}
+
+.ash-context-view-menu-closing.ash-context-view-above.ash-context-view-align-right {
+	transform-origin: bottom right;
+}
+
+@keyframes ash-context-view-menu-close {
+	to {
+		opacity: 0;
+		transform: scale(0.99);
+	}
+}
+
 .ash-context-view-pointer-shield {
 	position: fixed;
 	inset: 0;

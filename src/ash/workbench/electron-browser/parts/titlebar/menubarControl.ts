@@ -49,10 +49,10 @@ export class NativeMenubarControl extends Disposable
 		@INotificationService private readonly notifications: INotificationService,
 	) {
 		super();
-		this.menu = this._register(menuService.createMenu(applicationMenuId));
+		this.menu = this._register(menuService.createMenu(applicationMenuId, undefined, { emitEventsForSubmenuChanges: true }));
 		this._register(this.menu.onDidChange(() => this.synchronize()));
 		if (isMacintosh) {
-			this.touchBarMenu = this._register(menuService.createMenu(MenuId.TouchBarContext));
+			this.touchBarMenu = this._register(menuService.createMenu(MenuId.TouchBarContext, undefined, { emitEventsForSubmenuChanges: true }));
 			this._register(this.touchBarMenu.onDidChange(() => this.synchronize()));
 		}
 		const selection = this.menubarService.onDidSelect(({ revision, id }) => {

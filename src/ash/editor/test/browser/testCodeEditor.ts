@@ -1,3 +1,4 @@
+import { InMemoryStorageService, IStorageService } from '../../../platform/storage/common/storage.js';
 import { IClipboardService } from '../../../platform/clipboard/common/clipboardService.js';
 import { BrowserClipboardService } from '../../../platform/clipboard/browser/clipboardService.js';
 import { getSingletonServiceDescriptors } from '../../../platform/instantiation/common/extensions.js';
@@ -45,8 +46,8 @@ import { IMenuService } from '../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { IContextMenuService, IContextViewService } from '../../../platform/contextview/browser/contextView.js';
 import { HoverService, IHoverService } from '../../../platform/hover/browser/hoverService.js';
-import { BrowserContextViewService } from '../../../platform/contextview/browser/contextViewService.js';
-import { BrowserContextMenuService } from '../../../platform/contextview/browser/contextMenuService.js';
+import { ContextViewService } from '../../../platform/contextview/browser/contextViewService.js';
+import { ContextMenuService } from '../../../platform/contextview/browser/contextMenuService.js';
 import { IAccessibilityService } from '../../../platform/accessibility/common/accessibility.js';
 import { AccessibilityService } from '../../../platform/accessibility/browser/accessibilityService.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
@@ -127,17 +128,18 @@ export function registerCodeEditorServices(services: InstantiationService): void
 	if (!services.has(IQuickInputService)) {
 		services.registerSingleton(IQuickInputService, () => new TestQuickInputService({ instantiationService: services, container: document.body }));
 	}
+	if (!services.has(IStorageService)) services.registerSingleton(IStorageService, () => new InMemoryStorageService());
 	if (!services.has(IMenuService)) {
 		services.registerSingleton(IMenuService, () => services.createInstance(new SyncDescriptor(MenuService)));
 	}
 	if (!services.has(IContextViewService)) {
-		services.registerSingleton(IContextViewService, () => services.createInstance(BrowserContextViewService, document.body));
+		services.registerSingleton(IContextViewService, () => services.createInstance(ContextViewService, document.body));
 	}
 	if (!services.has(IActionWidgetService)) {
 		services.registerSingleton(IActionWidgetService, () => services.createInstance(ActionWidgetService));
 	}
 	if (!services.has(IContextMenuService)) {
-		services.registerSingleton(IContextMenuService, () => services.createInstance(new SyncDescriptor(BrowserContextMenuService)));
+		services.registerSingleton(IContextMenuService, () => services.createInstance(new SyncDescriptor(ContextMenuService)));
 	}
 	if (!services.has(IHoverService)) {
 		services.registerSingleton(IHoverService, accessor => new HoverService(
@@ -187,7 +189,7 @@ export function createTestCodeEditor(options: TestCodeEditorOptions): CodeEditor
 		setIconResolver(widgetOptions.container.ownerDocument, icon => getIconDefinition(icon));
 		const overrides = resources.add(instantiationService ? instantiationService.createChild() : new InstantiationService());
 		if (!overrides.has(IContextViewService)) {
-			overrides.registerSingleton(IContextViewService, () => overrides.createInstance(BrowserContextViewService, widgetOptions.container.ownerDocument.body));
+			overrides.registerSingleton(IContextViewService, () => overrides.createInstance(ContextViewService, widgetOptions.container.ownerDocument.body));
 		}
 		if (!overrides.has(IQuickInputService)) {
 			overrides.registerSingleton(IQuickInputService, () => new TestQuickInputService({ instantiationService: overrides, container: widgetOptions.container.ownerDocument.body }));

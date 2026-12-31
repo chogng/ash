@@ -6,7 +6,7 @@ import { KeybindingWeight } from '../../platform/keybinding/common/keybindingsRe
 import { EditorContextKeys } from '../../editor/common/editorContextKeys.js';
 import { TerminalContextKeys } from '../../workbench/contrib/terminal/common/terminalContextKey.js';
 import { Lxicon } from '../../base/common/lxicons.js';
-import { MenusRegistry, Action2, registerAction2 } from '../../platform/actions/common/actions.js';
+import { MenuRegistry, Action2, registerAction2 } from '../../platform/actions/common/actions.js';
 import { ChatAIDisabledSettingId } from '../../platform/chat/common/chatSettings.js';
 import { ContextKeyExpr, IContextKeyService } from '../../platform/contextkey/common/contextkey.js';
 import {
@@ -151,7 +151,7 @@ registerAction2(class ShowConversationAction extends Action2 {
 		}
 	}
 });
-MenusRegistry.appendMenuItem(Menus.EditorAddTab, {
+MenuRegistry.appendMenuItem(Menus.EditorAddTab, {
 	// Keep this entry disabled until a simulator host can open and own its view.
 	command: {
 		id: 'ash.sessions.openIOSSimulator',

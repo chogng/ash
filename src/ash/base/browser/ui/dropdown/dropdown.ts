@@ -6,9 +6,9 @@ import type { Icon } from '../../../common/icon.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../common/lifecycle.js';
 import { Lxicon } from '../../../common/lxicons.js';
 import type { IContextMenuDelegate, IContextMenuProvider } from '../../contextmenu.js';
-import { addDisposableListener, stopEvent, h } from '../../dom.js';
+import { addDisposableListener, getWindow, stopEvent, h } from '../../dom.js';
 import { setAriaAttribute } from '../aria/aria.js';
-import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewFocusRestore, ContextViewHideReason, type IContextViewProvider } from '../contextview/contextview.js';
+import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextView, ContextViewFocusRestore, ContextViewHideReason, contextViewMenuCloseAnimation, type IContextViewProvider } from '../contextview/contextview.js';
 import { appendIcon, getWindowIcon } from '../lxicons/lxicon.js';
 import './dropdown.css';
 
@@ -240,7 +240,7 @@ export class DropdownMenu extends Disposable {
 		private readonly button: HTMLElement,
 		private readonly actions: DropdownMenuActions,
 		private readonly provider: IContextMenuProvider,
-		private readonly getOptions?: () => Pick<IContextMenuDelegate, 'actionRunner' | 'getActionsContext' | 'menuWidth' | 'gap' | 'anchorAlignment' | 'anchorAxisAlignment'>,
+		private readonly getOptions?: () => Pick<IContextMenuDelegate, 'actionRunner' | 'getActionsContext' | 'menuWidth' | 'gap' | 'anchorAlignment' | 'anchorAxisAlignment' | 'closeAnimation' | 'skipTelemetry'>,
 		activation: 'button' | 'command' = 'button',
 	) {
 		super();
@@ -248,9 +248,9 @@ export class DropdownMenu extends Disposable {
 		if (activation === 'button') this._register(addDisposableListener(button, 'click', event => this.toggle(event.detail === 0)));
 	}
 
-	toggle(autoSelectFirstItem = false): void {
+	toggle(autoSelectItem = false): void {
 		if (this.request.value) this.hide();
-		else this.show(autoSelectFirstItem);
+		else this.show(autoSelectItem);
 	}
 
 	private get triggerUnavailable(): boolean {
@@ -258,7 +258,7 @@ export class DropdownMenu extends Disposable {
 		return this.button.matches(':disabled, [aria-busy="true"]');
 	}
 
-	show(autoSelectFirstItem = false): void {
+	show(autoSelectItem = false): void {
 		if (this.isDisposed || this.triggerUnavailable || this.request.value) return;
 		const options = this.getOptions?.();
 		const request = this.request.value = new CancellationTokenSource();
@@ -275,10 +275,12 @@ export class DropdownMenu extends Disposable {
 			if (request.token.isCancellationRequested) return close();
 			this.provider.showContextMenu({
 				...options,
+				// A host without CSS animations must release the menu synchronously.
+				closeAnimation: options?.closeAnimation ?? (getWindow(this.button).CSSAnimation ? contextViewMenuCloseAnimation : undefined),
 				getAnchor: () => this.button,
 				dropdownTrigger: this.button,
 				getActions: () => actions,
-				autoSelectFirstItem,
+				autoSelectItem,
 				cancellationToken: request.token,
 				onHide: close,
 			});

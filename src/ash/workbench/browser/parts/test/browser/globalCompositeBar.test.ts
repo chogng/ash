@@ -40,7 +40,7 @@ const { IStorageService: StorageServiceId } = await import('../../../../../platf
 const { BrowserStorageService } = await import('../../../../services/storage/browser/storageService.js');
 const { ILocalizationService: LocalizationServiceId } = await import('../../../../services/localization/common/localizationService.js');
 const { IGitHubConnectionService: GitHubConnectionServiceId } = await import('../../../../services/accounts/common/gitHubConnectionService.js');
-const { IMenuService, MenuId, MenusRegistry } = await import('../../../../../platform/actions/common/actions.js');
+const { IMenuService, MenuId, MenuRegistry } = await import('../../../../../platform/actions/common/actions.js');
 const { MenuService } = await import('../../../../../platform/actions/common/menuService.js');
 const { ICommandService, CommandsRegistry } = await import('../../../../../platform/commands/common/commands.js');
 const { ContextKeyService } = await import('../../../../../platform/contextkey/browser/contextKeyService.js');
@@ -146,7 +146,7 @@ test('Activity Bar global actions open account and management menus', async () =
 	let manageAccountsOpened = 0;
 	disposables.add(CommandsRegistry.register('test.activityBar.settings', () => { settingsOpened = true; }));
 	disposables.add(CommandsRegistry.register('workbench.action.manageAccounts', () => { manageAccountsOpened++; }));
-	disposables.add(MenusRegistry.appendMenuItem(MenuId.GlobalActivity, { command: { id: 'test.activityBar.settings', title: 'Settings' }, group: '2_configuration' }));
+	disposables.add(MenuRegistry.appendMenuItem(MenuId.GlobalActivity, { command: { id: 'test.activityBar.settings', title: 'Settings' }, group: '2_configuration' }));
 	const { getHoverDelegate, setHoverDelegate } = await import('../../../../../base/browser/ui/hover/hoverDelegate.js');
 	const delegate = getHoverDelegate();
 	const positions = new WeakMap<HTMLElement, () => HoverPosition | undefined>();

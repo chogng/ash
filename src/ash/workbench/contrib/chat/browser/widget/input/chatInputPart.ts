@@ -81,7 +81,7 @@ import { Lxicon } from '../../../../../../base/common/lxicons.js';
 import { localize, localize2, onDidChangeLanguage } from '../../../../../../nls.js';
 import { MenuWorkbenchToolBar, WorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../../../platform/actions/browser/toolbar.js';
 import { MenuEntryActionViewItem } from '../../../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import { IMenuService, MenuId, MenuItemAction, MenusRegistry } from '../../../../../../platform/actions/common/actions.js';
+import { IMenuService, MenuId, MenuItemAction, MenuRegistry } from '../../../../../../platform/actions/common/actions.js';
 import { generateUuid } from '../../../../../../base/common/uuid.js';
 import { AccessibleViewRegistry } from '../../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../../../platform/accessibility/browser/accessibleView.js';
@@ -194,7 +194,7 @@ function agentTaskModes(): readonly { command: NonNullable<ChatInputState['selec
 
 const deepSearchId = 'ash.chat.input.deepSearch';
 const deepSearchSelected = new RawContextKey<boolean>('chatInputDeepSearchSelected', false);
-MenusRegistry.appendMenuItem(MenuId.ChatInput, {
+MenuRegistry.appendMenuItem(MenuId.ChatInput, {
 	command: { id: deepSearchId, title: deepSearchTitle, icon: Lxicon.telescope },
 	when: deepSearchSelected.isEqualTo(true), group: 'navigation', order: 2,
 });
@@ -214,7 +214,7 @@ for (const filesOnly of [false, true]) {
 		[IsSessionsWindowContext.isEqualTo(true), Lxicon.addLarge],
 		[ContextKeyExpr.not(IsSessionsWindowContext.key), Lxicon.add],
 	] as const) {
-		MenusRegistry.appendMenuItem(MenuId.ChatInput, {
+		MenuRegistry.appendMenuItem(MenuId.ChatInput, {
 			command: {
 				id: attachActionId, icon, precondition: canAttach.isEqualTo(true),
 				title: filesOnly ? localize2('chat.input.attachFiles', 'Attach files') : localize2('chat.context.add', 'Add context'),
@@ -546,7 +546,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			blocked: ChatContextKeys.inputBlocked.bindTo(context), progress: ChatContextKeys.transcriptProgressActive.bindTo(context),
 		};
 		this.executeInstantiation = this._register(instantiationService.createChild(new ServiceCollection([IContextKeyService, context])));
-		this.executeMenu = this._register(menuService.createMenu(MenuId.ChatExecute, context));
+		this.executeMenu = this._register(menuService.createMenu(MenuId.ChatExecute, context, { emitEventsForSubmenuChanges: true }));
 		this.queueDefault = context.createKey(`config.${ChatConfiguration.RequestQueueingDefaultAction}`, this.defaultFollowUpAction());
 		this._register(configuration.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration(ChatConfiguration.RequestQueueingDefaultAction)) this.queueDefault.set(this.defaultFollowUpAction());
@@ -923,7 +923,7 @@ export class ChatInputPart extends Disposable implements IChatInputPart {
 			.addOverlay(this.inputContainer, this.inputContainer, delegate.draft ? () => this.state.draft?.canAttachFiles === true : undefined);
 		if (!surface.attachmentToolbar) {
 			// The regular composer places input menu actions alongside its model and execution controls.
-			const inputMenu = this._register(menuService.createMenu(MenuId.ChatInput, context));
+			const inputMenu = this._register(menuService.createMenu(MenuId.ChatInput, context, { emitEventsForSubmenuChanges: true }));
 			const updateInputActions = () => {
 				this.inputMenuActions = inputMenu.getActions({ shouldForwardArgs: true }).flatMap(([, actions]) => actions);
 			};
@@ -3235,7 +3235,7 @@ export class ChatQueueEditor extends Disposable {
 				? this.presentations.lookUp(MenuId.ChatExecute, action.item.submenu)?.(action, { ...options, actionContext: { widget: this.widget } }, scope, 0)
 				: undefined,
 		}));
-		const menu = lifetime.add(this.menus.createMenu(MenuId.ChatExecute, context));
+		const menu = lifetime.add(this.menus.createMenu(MenuId.ChatExecute, context, { emitEventsForSubmenuChanges: true }));
 		const renderActions = () => toolbar.setActions(menu.getActions({ arg: { widget: this.widget } }).flatMap(([, actions]) => actions));
 		lifetime.add(menu.onDidChange(renderActions));
 		const save = lifetime.add(new Button(content, { label: localize('chat.queue.save', 'Save queued message'), presentation: 'primary' }));

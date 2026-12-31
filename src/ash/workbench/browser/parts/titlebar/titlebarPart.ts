@@ -391,8 +391,8 @@ export class BrowserTitlebarPart extends WebTitlebarPart implements ITitlebarPar
 					: undefined),
 		}));
 		this._register(observeResize([this.domNode, actionsDomNode, this.editorTitleControlHost], () => this.layoutCommandCenter()));
-		this.layoutMenu = this._register(menuService.createMenu(MenuId.LayoutControlMenu, this.contextKeyService));
-		this.globalMenu = this._register(menuService.createMenu(MenuId.TitleBar, this.contextKeyService));
+		this.layoutMenu = this._register(menuService.createMenu(MenuId.LayoutControlMenu, this.contextKeyService, { emitEventsForSubmenuChanges: true }));
+		this.globalMenu = this._register(menuService.createMenu(MenuId.TitleBar, this.contextKeyService, { emitEventsForSubmenuChanges: true }));
 		this._register(this.layoutMenu.onDidChange(() => this.updateToolbarActions()));
 		this._register(this.globalMenu.onDidChange(() => this.updateToolbarActions()));
 		this.updateToolbarActions();

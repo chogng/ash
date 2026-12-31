@@ -16,7 +16,7 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { IProjectService, type Project, type ProjectMaterial } from '../../../../../platform/projects/common/projectService.js';
@@ -48,7 +48,7 @@ function environmentHarness(remoteHosts?: IRemoteAgentHostService) {
 	lifetime.add(toDisposable(() => dom.window.close()));
 	const document = dom.window.document;
 	const services = lifetime.add(new InstantiationService());
-	services.registerInstance(IContextViewService, lifetime.add(new BrowserContextViewService(document.body)));
+	services.registerInstance(IContextViewService, lifetime.add(new ContextViewService(document.body)));
 	services.registerInstance(IConfigurationService, lifetime.add(new InMemoryConfigurationService()));
 	services.registerInstance(IActionWidgetService, lifetime.add(services.createInstance(ActionWidgetService)));
 	const storage = lifetime.add(new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'test', flushInterval: 0 }));
@@ -356,7 +356,7 @@ test('Environment discovery yields to an existing or newer workspace menu and ca
 	const footer = document.querySelector<HTMLElement>('#footer')!;
 	const workspace = document.querySelector<HTMLButtonElement>('#workspace')!;
 	const services = lifetime.add(new InstantiationService());
-	services.registerInstance(IContextViewService, lifetime.add(new BrowserContextViewService(document.body)));
+	services.registerInstance(IContextViewService, lifetime.add(new ContextViewService(document.body)));
 	services.registerInstance(IConfigurationService, lifetime.add(new InMemoryConfigurationService()));
 	const menus = lifetime.add(services.createInstance(ActionWidgetService));
 	services.registerInstance(IActionWidgetService, menus);

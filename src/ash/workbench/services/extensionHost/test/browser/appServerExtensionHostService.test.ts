@@ -107,7 +107,7 @@ import { createExtensionHostLanguageProviderBatch } from '../../../../api/browse
 import { ILanguageFeaturesService } from '../../../../../editor/common/services/languageFeatures.js';
 import { IOutputService } from '../../../output/common/output.js';
 import { IEditorPart } from '../../../../browser/parts/editor/editorPart.js';
-import { IMenuService, MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { IMenuService, MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IMarkdownRendererService, MarkdownRendererService } from '../../../../../platform/markdown/browser/markdownRenderer.js';
@@ -501,7 +501,7 @@ test('extension command palette declarations replace implicit entries and retire
 	const commands = new CommandRegistry();
 	using languages = new LanguageFeaturesService();
 	using services = createServices(api, languages, new ProviderSink<TaskProvider>(), new ProviderSink<TestProfileProvider>());
-	const items = () => MenusRegistry.getMenuItems(MenuId.CommandPalette).filter(item => 'command' in item && item.command.id.startsWith('acme.graph.'));
+	const items = () => MenuRegistry.getMenuItems(MenuId.CommandPalette).filter(item => 'command' in item && item.command.id.startsWith('acme.graph.'));
 	using service = services.createInstance(AppServerExtensionHostService, commands, 1_000);
 	await service.start();
 	assert.equal(items().length, 3, 'Each registered command has one palette placement');
@@ -540,7 +540,7 @@ test('extension editor menus capture the clicked input and reject malformed repl
 		arguments: [{ groupId: group.id, editorIndex: 0 }],
 		activeEditor: { resource: inputs[0]!.resource.toJSON(), groupId: group.id, editorIndex: 0, viewColumn: 1 },
 	});
-	const placements = MenusRegistry.getMenuItems(MenuId.EditorTitleContext).filter(item => 'command' in item && item.command.id === 'acme.preview');
+	const placements = MenuRegistry.getMenuItems(MenuId.EditorTitleContext).filter(item => 'command' in item && item.command.id === 'acme.preview');
 	assert.equal(placements.length, 1);
 	assert.ok('command' in placements[0]!);
 	assert.equal(placements[0].command.title, 'Preview');
@@ -551,7 +551,7 @@ test('extension editor menus capture the clicked input and reject malformed repl
 	assert.match(services.get(IOutputService).getChannel('extension-host')!.getText(), /Invalid menu order.*acme.preview/);
 	assert.equal(commands.hasCommand('acme.old'), true);
 	assert.equal(commands.hasCommand('acme.new'), false);
-	assert.deepEqual(MenusRegistry.getMenuItems(MenuId.EditorTitleContext).filter(item => 'command' in item && item.command.id === 'acme.preview'), placements);
+	assert.deepEqual(MenuRegistry.getMenuItems(MenuId.EditorTitleContext).filter(item => 'command' in item && item.command.id === 'acme.preview'), placements);
 });
 
 test('range formatting bridge preserves the request snapshot and forwards cancellation', async () => {
@@ -1381,7 +1381,7 @@ for (const language of ['en', 'zh-CN']) test(`dormant package commands appear in
 	await host.start();
 	const expected = language === 'en' ? 'LLDB: Install or Retry Debugger' : 'LLDB：安装或重试调试器';
 	assert.equal(commands.getCommands().get('acme.lazy')?.metadata?.description, expected);
-	const items = () => MenusRegistry.getMenuItems(MenuId.CommandPalette).filter(item => 'command' in item && item.command.id === 'acme.lazy');
+	const items = () => MenuRegistry.getMenuItems(MenuId.CommandPalette).filter(item => 'command' in item && item.command.id === 'acme.lazy');
 	assert.deepEqual(items().map(item => 'command' in item && item.command.title), [expected]);
 	assert.equal(api.activations.length, 0);
 	assert.equal(api.current.extensions[0]!.activation!.commands[0]!.title, '%command.install%');
@@ -2234,7 +2234,7 @@ suite('Extension terminal trusted runtime binding', () => {
 		assert.equal(api.reconciles, 1, 'Catalog changes do not restart or reconcile the executable host');
 		assert.equal(host.currentSnapshot.fleetGeneration, 1);
 		assert.equal(host.state, 'ready');
-		assert.ok(MenusRegistry.getMenuItems(MenuId.CommandPalette).some(item => 'command' in item && item.command.id === 'acme.catalogReady'));
+		assert.ok(MenuRegistry.getMenuItems(MenuId.CommandPalette).some(item => 'command' in item && item.command.id === 'acme.catalogReady'));
 		api.invocationResult = Promise.resolve({ options: null });
 		await services.get(ITerminalProfileService).getContributedProfileProvider('acme.demo', 'shell')!.createContributedTerminalProfile({});
 		assert.equal(api.invocations.at(-1)?.operation, 'createTerminalProfile');

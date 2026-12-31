@@ -7,7 +7,7 @@ import { IAssetService } from '../../../../../platform/assets/common/assetServic
 import { IMenuService } from '../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { IContextMenuService, IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
-import { ContextView } from '../../../../../base/browser/ui/contextview/contextview.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { IDialogService, IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { CommandService } from '../../../../../workbench/services/commands/common/commandService.js';
@@ -25,7 +25,7 @@ import '../../browser/canvasEditor.contribution.js';
 
 test('A standalone canvas gains Ash export when its importer registers and keeps public snapshots disabled', () => {
 	using services = createTestEditorServices();
-	using contextView = new ContextView(document.body);
+	using contextView = new ContextViewService(document.body);
 	using notifications = new TestNotificationService();
 	using commands = new CommandService(services);
 	const unexpected = async (): Promise<never> => { throw new Error('Unexpected service call'); };
@@ -33,7 +33,7 @@ test('A standalone canvas gains Ash export when its importer registers and keeps
 	services.registerInstance(ICommandService, commands);
 	services.registerInstance(INotificationService, notifications);
 	services.registerInstance(IMenuService, services.createInstance(MenuService));
-	services.registerInstance(IContextViewService, Object.assign(contextView, { _serviceBrand: undefined, container: document.body }));
+	services.registerInstance(IContextViewService, contextView);
 	services.registerInstance(IContextMenuService, {
 		_serviceBrand: undefined,
 		contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,

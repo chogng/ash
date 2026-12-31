@@ -1,7 +1,7 @@
 import { IProjectDialogService, ProjectDialogService } from './projectDialogService.js';
 import { getActiveElement } from '../../../../base/browser/dom.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { type MenuId, MenusRegistry, Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { type MenuId, MenuRegistry, Action2, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ActivityBarItemContext, AgentWindowModeContext, SessionsEntryDetailsContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { localize, localize2 } from '../../../../nls.js';
@@ -98,7 +98,7 @@ CommandsRegistry.register(createFromCatalog, accessor => {
 	accessor.get(ICustomViewService).showCustomView(projectsViewId, { state: 'create', preserveFocus: true });
 });
 
-MenusRegistry.appendMenuItem(Menus.ActivityBarItemToolbar, {
+MenuRegistry.appendMenuItem(Menus.ActivityBarItemToolbar, {
 	command: { id: createFromCatalog, title: localize2('projects.newProject', 'New project'), icon: Lxicon.addLarge },
 	group: 'navigation',
 	when: ActivityBarItemContext.isEqualTo(openProjectsCommand),
@@ -112,7 +112,7 @@ function registerProjectMenu(menuId: MenuId, keys: readonly SidebarProjectAction
 		const id = `sessions.sidebarProject.${key}`;
 		const when = ContextKeyExpr.has(`sidebarProject.${key}`);
 		if (toolbar && (key === 'pin' || key === 'unpin')) {
-			MenusRegistry.appendMenuItem(menuId, {
+			MenuRegistry.appendMenuItem(menuId, {
 				command: {
 					id, ...appearance,
 					title: key === 'pin' ? localize2('projects.pin', 'Pin project') : localize2('projects.unpin', 'Unpin project'),
@@ -121,7 +121,7 @@ function registerProjectMenu(menuId: MenuId, keys: readonly SidebarProjectAction
 				group: 'navigation', order, when,
 			});
 		}
-		MenusRegistry.appendMenuItem(menuId, {
+		MenuRegistry.appendMenuItem(menuId, {
 			command: {
 				id, title, ...appearance,
 				precondition: isChat && (key === 'rename' || key === 'edit') ? ContextKeyExpr.not('sidebarProject.busy') : undefined,
@@ -139,7 +139,7 @@ registerProjectMenu(Menus.ProjectTitleContext, ['rename', 'edit', 'archive', 're
 registerProjectMenu(Menus.SidebarChatProjectContext, ['pin', 'unpin', 'rename', 'copy', 'edit', 'archive', 'remove']);
 registerProjectMenu(Menus.SidebarCodeProjectContext, ['pin', 'unpin', 'rename', 'edit', 'manageBots', 'archive', 'remove']);
 const projectPinEnabled = SidebarProjectPinStateContext.isEqualTo('pinned');
-MenusRegistry.appendMenuItems([{
+MenuRegistry.appendMenuItems([{
 	id: Menus.SessionSectionToolbar,
 	item: {
 		command: {
@@ -154,20 +154,20 @@ MenusRegistry.appendMenuItems([{
 	},
 }]);
 
-MenusRegistry.appendMenuItems(projectFileActions.map(({ key, group, menuShortcut, ...presentation }, order) => ({
+MenuRegistry.appendMenuItems(projectFileActions.map(({ key, group, menuShortcut, ...presentation }, order) => ({
 	id: Menus.ProjectFileContext,
 	item: { command: { id: `sessions.projectFile.${key}`, ...presentation }, group, menuShortcut, order, when: ContextKeyExpr.has(`projectFile.${key}`) },
 })));
 
-MenusRegistry.appendMenuItem(Menus.ProjectCatalogToolbar, {
+MenuRegistry.appendMenuItem(Menus.ProjectCatalogToolbar, {
 	command: { id: ProjectCatalogCommands.search, title: localize2('projects.search', 'Search projects'), icon: Lxicon.searchLarge },
 	group: 'navigation', order: 1,
 });
-MenusRegistry.appendMenuItem(Menus.ProjectCatalogToolbar, {
+MenuRegistry.appendMenuItem(Menus.ProjectCatalogToolbar, {
 	submenu: Menus.ProjectSort, title: localize2('projects.sort', 'Sort projects'), icon: Lxicon.sort,
 	group: 'navigation', order: 2,
 });
-MenusRegistry.appendMenuItem(Menus.ProjectCatalogToolbar, {
+MenuRegistry.appendMenuItem(Menus.ProjectCatalogToolbar, {
 	command: {
 		id: ProjectCatalogCommands.create, title: localize2('projects.newProject', 'New project'),
 		precondition: ProjectCatalogCanCreateContext.isEqualTo(true),
@@ -180,7 +180,7 @@ const sortLabels = {
 	created: localize2('projects.sortCreated', 'Date created'),
 	name: localize2('projects.sortName', 'Alphabetical'),
 };
-MenusRegistry.appendMenuItems(projectSortOrders.map((sort, order) => ({
+MenuRegistry.appendMenuItems(projectSortOrders.map((sort, order) => ({
 	id: Menus.ProjectSort,
 	item: {
 		command: { id: `projects.sort.${sort}`, title: sortLabels[sort], toggled: ProjectSortContext.isEqualTo(sort) },

@@ -128,7 +128,7 @@ registerEditorToolAction(class OpenBrowserSettingsAction extends Action2 {
 	override async run(accessor: ServicesAccessor): Promise<void> { await accessor.get(ICommandService).executeCommand(OpenSettingsCommandId, 'Browser'); }
 });
 
-import { MenuId, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
 import { resolveCommandsContext } from '../../../../browser/parts/editor/editorCommandsContext.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
@@ -187,5 +187,5 @@ for (const [id, title, group, order, when] of [
 	[UNPIN_EDITOR_COMMAND_ID, localize2({ bundle: 'ash', key: 'workbench.unpinEditor' }, 'Unpin'), '3_pin', 1, ActiveEditorStickyContext.isEqualTo(true)],
 	[ReopenClosedEditorCommandId, localize2({ bundle: 'ash', key: 'workbench.reopenClosedEditor' }, 'Reopen Closed Tab'), '4_history', 1, undefined],
 ] as const) {
-	MenusRegistry.appendMenuItem(MenuId.BrowserTabContext, { command: { id, title }, group, order, when });
+	MenuRegistry.appendMenuItem(MenuId.BrowserTabContext, { command: { id, title }, group, order, when });
 }

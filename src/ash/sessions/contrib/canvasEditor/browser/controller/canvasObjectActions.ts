@@ -11,7 +11,7 @@ import { IQuickInputService } from '../../../../../platform/quickinput/common/qu
 import { canvasFillTarget } from '../canvasDocumentOptions.js';
 import { logicalKey, physicalKey } from '../../../../../base/common/keybindings.js';
 import { registerCanvasAction, registerCanvasLayoutAction } from './canvasActions.js';
-import { type IAction2Options, type MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { type IAction2Options, type MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import { toggleArtifactDetails } from '../../../artifact/browser/artifactProperties.js';
@@ -122,11 +122,11 @@ registerCanvasObjectAction({
 
 const reorder = canvasCanReorder.isEqualTo(true);
 const showLayers = ContextKeyExpr.and(canvasObjectSelection.isEqualTo(true), reorder);
-MenusRegistry.appendMenuItem(Menus.CanvasObjectToolbar, {
+MenuRegistry.appendMenuItem(Menus.CanvasObjectToolbar, {
 	submenu: Menus.CanvasObjectLayers, title: localize('sessions.design.layers', 'Layers'), icon: Lxicon.layers,
 	group: 'navigation_2', order: 0, when: showLayers,
 });
-MenusRegistry.appendMenuItem(Menus.CanvasObjectContext, {
+MenuRegistry.appendMenuItem(Menus.CanvasObjectContext, {
 	submenu: Menus.CanvasObjectLayers, title: localize('sessions.design.layers', 'Layers'),
 	group: '2_organize', order: 0, when: canvasCanReorder.isEqualTo(true),
 });
@@ -140,10 +140,10 @@ for (const [order, [direction, title, name, key]] of canvasLayerOrderOptions.ent
 
 const duplicate = { id: 'sessions.design.duplicate', title: localize('sessions.design.duplicate', 'Duplicate'), precondition: reorder };
 registerCanvasLayoutAction(duplicate, logicalKey('d', { primaryKey: true }), editor => editor.duplicateSelected());
-MenusRegistry.appendMenuItem(Menus.CanvasObjectContext, {
+MenuRegistry.appendMenuItem(Menus.CanvasObjectContext, {
 	command: duplicate, group: '3_copy', order: 5,
 });
-MenusRegistry.appendMenuItem(Menus.CanvasObjectToolbar, {
+MenuRegistry.appendMenuItem(Menus.CanvasObjectToolbar, {
 	command: { ...duplicate, icon: Lxicon.copy }, group: '1_edit', order: 1, when: showLayers,
 });
 
@@ -163,11 +163,11 @@ for (const [name, title, key, alternate] of [
 
 const menu = Menus.CanvasObjectAlignment;
 const canAlign = canvasCanArrange.isEqualTo(true);
-MenusRegistry.appendMenuItem(Menus.CanvasObjectToolbar, {
+MenuRegistry.appendMenuItem(Menus.CanvasObjectToolbar, {
 	submenu: menu, title: localize('sessions.artifacts.canvas.align', 'Align'), icon: Lxicon.alignLeft,
 	group: 'navigation_2', order: 1, when: ContextKeyExpr.and(canvasObjectSelection.isEqualTo(true), canAlign),
 });
-MenusRegistry.appendMenuItem(Menus.CanvasObjectContext, {
+MenuRegistry.appendMenuItem(Menus.CanvasObjectContext, {
 	submenu: menu, title: localize('sessions.artifacts.canvas.align', 'Align'), group: '2_organize', order: 1, when: canAlign,
 });
 for (const [order, [axis, alignment, title]] of canvasAlignmentOptions.entries()) {
@@ -216,7 +216,7 @@ registerCanvasAction({
 }, editor => editor.togglePaintRegions());
 
 const objects = canvasObjectSelection.isEqualTo(true);
-MenusRegistry.appendMenuItem(Menus.CanvasObjectToolbar, {
+MenuRegistry.appendMenuItem(Menus.CanvasObjectToolbar, {
 	command: { id: toggleArtifactDetails, title: localize('sessions.artifacts.canvas.shapeProperties', 'Shape properties'), icon: Lxicon.settings },
 	group: 'navigation_3', order: 1, when: objects,
 });

@@ -17,7 +17,7 @@ import { Extensions, type IConfigurationRegistry } from '../../../../../../../pl
 import { Registry } from '../../../../../../../platform/registry/common/platform.js';
 import { InMemoryConfigurationService } from '../../../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { ContextKeyService } from '../../../../../../../platform/contextkey/browser/contextKeyService.js';
-import { BrowserContextMenuService } from '../../../../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextMenuService } from '../../../../../../../platform/contextview/browser/contextMenuService.js';
 import { IContextMenuService } from '../../../../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../../../../platform/dialogs/common/dialogs.js';
 import { FileService } from '../../../../../../../platform/files/common/fileService.js';
@@ -218,7 +218,7 @@ for (const [selector, command] of [['#reject', 'chatEditing.rejectAll'], ['#revi
 }
 if (parameters.has('editor')) {
 	const editorServices = resources.add(createTestEditorServices(undefined, services));
-	editorServices.registerSingleton(IContextMenuService, () => editorServices.createInstance(BrowserContextMenuService));
+	editorServices.registerSingleton(IContextMenuService, () => editorServices.createInstance(ContextMenuService));
 	registerCodeEditorServices(editorServices);
 	editorServices.registerInstance(ILayoutService, resources.add(new BrowserLayoutService({ root: document.body })));
 	editorServices.registerSingleton(IAccessibleViewService, () => editorServices.createInstance(AccessibleViewService));

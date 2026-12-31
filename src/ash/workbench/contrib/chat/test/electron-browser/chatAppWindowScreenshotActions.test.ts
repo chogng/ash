@@ -34,7 +34,7 @@ import { LocalChatSessionUri } from '../../common/model/chatUri.js';
 import { initializeTestLocalization } from '../../../../services/localization/test/common/localizationTestUtils.js';
 import { resetNlsResolver } from '../../../../../nls.js';
 import { commandActionLabel } from '../../../../../platform/action/common/action.js';
-import { MenusRegistry, MenuId } from '../../../../../platform/actions/common/actions.js';
+import { MenuRegistry, MenuId } from '../../../../../platform/actions/common/actions.js';
 
 suite('App window screenshot commands', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
@@ -118,7 +118,7 @@ suite('App window screenshot commands', () => {
 		try {
 			using lifetime = new DisposableStore(); const f = fixture(lifetime);
 			assert.equal(f.state.context!.label, '截取应用窗口…');
-			const item = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === ATTACH_APP_WINDOW_SCREENSHOT_COMMAND_ID);
+			const item = MenuRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === ATTACH_APP_WINDOW_SCREENSHOT_COMMAND_ID);
 			assert.ok(item && 'command' in item);
 			assert.equal(commandActionLabel(item.command.title), '附加应用窗口快照');
 		} finally { resetNlsResolver(); }

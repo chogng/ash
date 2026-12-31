@@ -7,7 +7,7 @@ import { URI } from '../../../../../../base/common/uri.js';
 import type { ISandboxGlobals } from '../../../../../../base/parts/sandbox/electron-browser/sandboxTypes.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../../nls.js';
 import { commandActionLabel } from '../../../../../../platform/action/common/action.js';
-import { MenuId, MenusRegistry } from '../../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../../platform/actions/common/actions.js';
 import { IAppServerApi, type AppServerConnectionState } from '../../../../../../platform/agentHost/common/appServerApi.js';
 import { LOCAL_APP_SERVER_DIAGNOSTICS_CHANNEL, LOCAL_APP_SERVER_RESTART_CHANNEL } from '../../../../../../platform/agentHost/common/appServerTransport.js';
 import { CommandsRegistry } from '../../../../../../platform/commands/common/commands.js';
@@ -93,12 +93,7 @@ suite('Desktop Chat developer commands', () => {
 		};
 		Object.defineProperty(globalThis, 'ash', { configurable: true, value: globals });
 		const { registerChatDeveloperActions } = await import('../../../electron-browser/actions/chatDeveloperActions.js');
-		setNlsMessages('zh-CN', chineseCatalog.bundles);
-		try {
-			registerChatDeveloperActions();
-		} finally {
-			resetNlsResolver();
-		}
+		registerChatDeveloperActions();
 	});
 	suiteTeardown(() => {
 		if (previousGlobals) {
@@ -110,13 +105,18 @@ suite('Desktop Chat developer commands', () => {
 
 	test('registers localized, Chat-gated Command Palette entries', () => {
 		const ids = [storageCommand, restartCommand, debugCommand, startProfileCommand, stopProfileCommand, networkCommand];
-		const commands = MenusRegistry.getMenuItems(MenuId.CommandPalette).flatMap(item =>
+		const commands = MenuRegistry.getMenuItems(MenuId.CommandPalette).flatMap(item =>
 			'command' in item && ids.includes(item.command.id) ? [item.command] : []);
-		assert.deepEqual(commands.map(command => commandActionLabel(command.title)), [
-			'打开本地聊天存储文件夹', '重启本地 App Server', '调试本地 App Server',
-			'开始录制本地 App Server CPU 样本', '停止录制本地 App Server CPU 样本', '网络诊断',
-		]);
-		assert.ok(commands.every(command => commandActionLabel(command.category!) === '开发人员'));
+		setNlsMessages('zh-CN', chineseCatalog.bundles);
+		try {
+			assert.deepEqual(commands.map(command => commandActionLabel(command.title)), [
+				'打开本地聊天存储文件夹', '重启本地 App Server', '调试本地 App Server',
+				'开始录制本地 App Server CPU 样本', '停止录制本地 App Server CPU 样本', '网络诊断',
+			]);
+			assert.ok(commands.every(command => commandActionLabel(command.category!) === '开发人员'));
+		} finally {
+			resetNlsResolver();
+		}
 		assert.ok(commands.every(command => command.precondition?.keys().has(ChatContextKeys.enabled.key)));
 	});
 

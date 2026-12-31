@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { suiteTeardown, test } from 'mocha';
 import { DeferredPromise } from '../../../../../../base/common/async.js';
 import { DisposableStore } from '../../../../../../base/common/lifecycle.js';
-import { MenuId, MenusRegistry, registerAction2 } from '../../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry, registerAction2 } from '../../../../../../platform/actions/common/actions.js';
 import { IAccessibilityService } from '../../../../../../platform/accessibility/common/accessibility.js';
 import { IAgentThreadService } from '../../../../../../platform/agentHost/common/agentService.js';
 import { CommandsRegistry } from '../../../../../../platform/commands/common/commands.js';
@@ -21,8 +21,8 @@ test('New Chat in Session is removed and Fork stays in the Command Palette rathe
 	using resources = new DisposableStore();
 	resources.add(registerAction2(ForkConversationAction));
 	assert.equal(CommandsRegistry.getCommand('sessions.chatCompositeBar.addChat'), undefined);
-	assert.equal(MenusRegistry.getMenuItems(MenuId.ChatTitle).some(item => 'command' in item && item.command.id === ForkConversationActionId), false);
-	assert.equal(MenusRegistry.getMenuItems(MenuId.CommandPalette).some(item => 'command' in item && item.command.id === ForkConversationActionId), true);
+	assert.equal(MenuRegistry.getMenuItems(MenuId.ChatTitle).some(item => 'command' in item && item.command.id === ForkConversationActionId), false);
+	assert.equal(MenuRegistry.getMenuItems(MenuId.CommandPalette).some(item => 'command' in item && item.command.id === ForkConversationActionId), true);
 });
 
 function fixture(resources: DisposableStore) {

@@ -1,7 +1,7 @@
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../../nls.js';
-import { Action2, MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
 import { IAgentThreadService } from '../../../../../platform/agentHost/common/agentService.js';
 import { buildOpenSessionLinkUri } from '../../../../../platform/agentHost/common/openSessionLink.js';
@@ -18,7 +18,7 @@ import { ChatRequestActionContext, ChatResponseActionContext, IChatWidgetService
 export const ForkConversationActionId = 'workbench.action.chat.forkConversation';
 
 export function registerCodeRequestForkMenu(): void {
-	MenusRegistry.appendMenuItem(MenuId.ChatMessageCheckpoint, {
+	MenuRegistry.appendMenuItem(MenuId.ChatMessageCheckpoint, {
 		command: {
 			id: ForkConversationActionId,
 			title: localize2('chat.forkConversation.tooltip', 'Fork chat from this point'),

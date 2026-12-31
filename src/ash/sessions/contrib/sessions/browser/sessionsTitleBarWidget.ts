@@ -19,7 +19,7 @@ import { environment } from '../../../../base/common/platform.js';
 import { getNLSLanguage, localize, localize2, onDidChangeLanguage } from '../../../../nls.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
-import { IMenuService, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { IMenuService, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
@@ -120,7 +120,7 @@ export class SessionsTitleBarContribution extends Disposable {
 		this._register(toDisposable(() => windowRoot.classList.remove('has-session-title')));
 		this._register(items.register(Menus.CommandCenter, SHOW_SESSIONS_PICKER_COMMAND_ID, (action, options, instantiation) =>
 			instantiation.createInstance(SessionsTitleBarWidget, action, options, this.state)));
-		this._register(MenusRegistry.appendMenuItem(Menus.CommandCenter, {
+		this._register(MenuRegistry.appendMenuItem(Menus.CommandCenter, {
 			command: {
 				id: SHOW_SESSIONS_PICKER_COMMAND_ID,
 				title: localize2({ bundle: 'ash.sessions', key: 'command.ShowSessionsChatHistoryAction' }, 'Show Session History'),
@@ -316,7 +316,7 @@ export class SessionsTitleBarWidget extends ActionViewItem {
 			using context = contextKeys.createScoped(moreButton.element);
 			const actions = conversationMenuActions(surface, menus, commands, context, management, groups, configuration, {
 				...options, projectMenu, displayedSelection: desktopChat.get() ? sessions.compactPane.selection.get() : selection,
-				groups: menus.getMenuActions(Menus.SessionTitleBarMore, undefined, context),
+				groups: menus.getMenuActions(Menus.SessionTitleBarMore, context),
 			});
 			return actions.map(action => action instanceof Separator || action instanceof SubmenuAction ? action : {
 				...action, run: () => {

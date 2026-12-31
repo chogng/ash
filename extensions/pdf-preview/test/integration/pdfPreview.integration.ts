@@ -1,3 +1,5 @@
+import { ITelemetryService } from '../../../../src/ash/platform/telemetry/common/telemetry.js';
+import { NullTelemetryService } from '../../../../src/ash/platform/telemetry/common/telemetryUtils.js';
 import { CommandService } from '../../../../src/ash/workbench/services/commands/common/commandService.js';
 import { ICommandService } from '../../../../src/ash/platform/commands/common/commands.js';
 import { BrowserClipboardService } from '../../../../src/ash/platform/clipboard/browser/clipboardService.js';
@@ -9,10 +11,10 @@ import { DialogService } from '../../../../src/ash/workbench/services/dialogs/co
 import { IChatSessionNavigationService } from '../../../../src/ash/workbench/services/chat/common/chatSessionNavigationService.js';
 import { MenuService } from '../../../../src/ash/platform/actions/common/menuService.js';
 import { IMenuService } from '../../../../src/ash/platform/actions/common/actions.js';
-import { BrowserContextViewService } from '../../../../src/ash/platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../src/ash/platform/contextview/browser/contextViewService.js';
 import { registerTestTitlebarServices } from '../../../../src/ash/workbench/test/common/testTitlebarServices.js';
 import { ContextKeyService, IContextKeyService } from '../../../../src/ash/platform/contextkey/browser/contextKeyService.js';
-import { BrowserContextMenuService } from '../../../../src/ash/platform/contextview/browser/contextMenuService.js';
+import { ContextMenuService } from '../../../../src/ash/platform/contextview/browser/contextMenuService.js';
 import { IContextMenuService, IContextViewService } from '../../../../src/ash/platform/contextview/browser/contextView.js';
 import { INotificationService, Severity } from '../../../../src/ash/platform/notification/common/notification.js';
 import { NotificationService } from '../../../../src/ash/workbench/services/notification/common/notificationService.js';
@@ -142,14 +144,15 @@ const initialMode = new URL(location.href).searchParams.get('scrollMode');
 if (initialMode) { await configuration.updateValue(pdfScrollModeSetting, initialMode, ConfigurationTarget.USER_LOCAL); }
 services.registerSingleton(IContextKeyService, () => new ContextKeyService());
 const notifications = services.createInstance(NotificationService);
+services.registerInstance(ITelemetryService, NullTelemetryService);
 services.registerInstance(INotificationService, notifications);
 registerTestTitlebarServices(services);
 const commands = new CommandService(services);
 services.registerInstance(ICommandService, commands);
 services.registerInstance(IMenuService, services.createInstance(MenuService));
-const contextViews = new BrowserContextViewService(document.body);
+const contextViews = new ContextViewService(document.body);
 services.registerInstance(IContextViewService, contextViews);
-const menus = services.createInstance(BrowserContextMenuService);
+const menus = services.createInstance(ContextMenuService);
 services.registerInstance(IContextMenuService, menus);
 services.registerSingleton(IWorkingCopyService, () => services.createInstance(BrowserWorkingCopyService));
 services.registerSingleton(IPdfWorkingCopyService, () => services.createInstance(PdfWorkingCopyService));

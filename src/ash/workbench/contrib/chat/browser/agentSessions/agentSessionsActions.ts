@@ -18,7 +18,7 @@ import {
 	getChatSessionArchivedSectionLabel,
 } from '../../../../../platform/chat/common/sessionArchiveActions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { Dimension } from '../../../../../base/browser/dom.js';
@@ -402,7 +402,7 @@ export function registerAgentSessionActions(): void {
 		const done = ContextKeyExpr.equals(`config.${ChatSessionArchiveActionWordingSettingId}`, 'done');
 		const when = wording === ChatSessionArchiveActionWording.MarkAsDone ? done : ContextKeyExpr.notEquals(`config.${ChatSessionArchiveActionWordingSettingId}`, 'done');
 		for (const [id, action] of [[archiveId, presentation.archive], [RestoreAgentSessionActionId, presentation.unarchive], [archiveAllId, presentation.archiveAll]] as const) {
-			MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id, title: localize2('chatSession.paletteAction', 'Chat: {0}', action.title), icon: action.icon }, when });
+			MenuRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id, title: localize2('chatSession.paletteAction', 'Chat: {0}', action.title), icon: action.icon }, when });
 		}
 	}
 

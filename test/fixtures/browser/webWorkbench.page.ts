@@ -11,7 +11,7 @@ import { Event } from '../../../src/ash/base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../src/ash/base/common/lifecycle.js';
 import { isStandalone } from '../../../src/ash/base/browser/browser.js';
 import { SerializableGrid } from '../../../src/ash/base/browser/ui/grid/grid.js';
-import { IMenuService, MenuId, MenusRegistry } from '../../../src/ash/platform/actions/common/actions.js';
+import { IMenuService, MenuId, MenuRegistry } from '../../../src/ash/platform/actions/common/actions.js';
 import { MenuService } from '../../../src/ash/platform/actions/common/menuService.js';
 import { CommandsRegistry, ICommandService } from '../../../src/ash/platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../src/ash/platform/contextkey/browser/contextKeyService.js';
@@ -91,9 +91,9 @@ Object.defineProperty(navigator, 'windowControlsOverlay', { configurable: true, 
 resources.add(toDisposable(() => Reflect.deleteProperty(navigator, 'windowControlsOverlay')));
 let actionRuns = 0;
 resources.add(CommandsRegistry.register('test.webTitlebarAction', () => { actionRuns++; }));
-resources.add(MenusRegistry.appendMenuItem(MenuId.TitleBar, { command: { id: 'test.webTitlebarAction', title: 'Titlebar action' }, group: 'navigation' }));
-resources.add(MenusRegistry.appendMenuItem(MenuId.MenubarMainMenu, { title: 'File', submenu: MenuId.MenubarFileMenu }));
-resources.add(MenusRegistry.appendMenuItem(MenuId.MenubarFileMenu, { command: { id: 'test.webTitlebarAction', title: 'Titlebar action' } }));
+resources.add(MenuRegistry.appendMenuItem(MenuId.TitleBar, { command: { id: 'test.webTitlebarAction', title: 'Titlebar action' }, group: 'navigation' }));
+resources.add(MenuRegistry.appendMenuItem(MenuId.MenubarMainMenu, { title: 'File', submenu: MenuId.MenubarFileMenu }));
+resources.add(MenuRegistry.appendMenuItem(MenuId.MenubarFileMenu, { command: { id: 'test.webTitlebarAction', title: 'Titlebar action' } }));
 const titlebar = resources.add(createBrowserTitlebarPart(root, {
 	windowTitle: { value: 'Ash Web', onDidChange: Event.None, updateProperties() { }, registerVariables() { } },
 }, services));

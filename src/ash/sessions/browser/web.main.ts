@@ -27,7 +27,7 @@ import { Disposable } from '../../base/common/lifecycle.js';
 import { createDisconnectedRendererApi } from '../../workbench/browser/rendererApi.js';
 import { BrowserLifecycleService } from '../../workbench/services/lifecycle/browser/lifecycleService.js';
 import { BrowserHostColorSchemeService } from '../../workbench/services/themes/browser/browserHostColorSchemeService.js';
-import { BrowserContextMenuService } from '../../platform/contextview/browser/contextMenuService.js';
+import { ContextMenuService } from '../../platform/contextview/browser/contextMenuService.js';
 import { connectBrowserWorkbenchHost } from '../../workbench/browser/web.host.js';
 import { workspaceFromIdentifier } from '../../platform/workspace/common/workspace.js';
 import type { SessionsProfile } from '../../workbench/services/sessions/common/sessionsProfile.js';
@@ -220,7 +220,7 @@ export class SessionsBrowserMain extends Disposable {
 					url.hash = new URLSearchParams({ [IDE_EXTENSIONS_FRAGMENT]: JSON.stringify(options) }).toString();
 					ownerWindow.open(url.href, '_blank', 'noopener');
 				},
-				createContextMenuService: services => services.createInstance(BrowserContextMenuService),
+				createContextMenuService: services => services.createInstance(ContextMenuService),
 				createHostColorSchemeService: () => new BrowserHostColorSchemeService(ownerWindow),
 				registerTitleService: phone ? MobileWorkbench.registerTitleService : registerTitleService,
 				container,

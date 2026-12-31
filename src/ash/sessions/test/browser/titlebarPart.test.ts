@@ -21,7 +21,7 @@ import { ButtonActionViewItem } from '../../../base/browser/ui/actionbar/actionV
 import { Emitter, Event } from '../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
 import { installEditorTestDom } from '../../../editor/test/browser/editorTestGlobals.js';
-import { IMenuService, MenusRegistry } from '../../../platform/actions/common/actions.js';
+import { IMenuService, MenuRegistry } from '../../../platform/actions/common/actions.js';
 import { IActionViewItemService } from '../../../platform/actions/browser/actionViewItemService.js';
 import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
@@ -31,7 +31,7 @@ import { IConfigurationService } from '../../../platform/configuration/common/co
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
 import { ICommandService } from '../../../platform/commands/common/commands.js';
-import { BrowserContextViewService } from '../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../platform/contextview/browser/contextViewService.js';
 import { HoverService, IHoverService } from '../../../platform/hover/browser/hoverService.js';
 import { TestConfigurationService } from '../../../workbench/services/configuration/test/common/testServices.js';
 import { formatNlsMessage, resetNlsResolver, setNlsResolver } from '../../../nls.js';
@@ -188,7 +188,7 @@ test('Sessions titlebar restores only the alerts ignored by each notification ac
 	using catalogChanged = new Emitter<void>();
 	using globals = installEditorTestDom(browser, ['Node', 'Element', 'HTMLElement', 'Event', 'MouseEvent', 'KeyboardEvent']);
 	const document = browser.window.document;
-	using contextViews = new BrowserContextViewService(document.body);
+	using contextViews = new ContextViewService(document.body);
 	const anchor = document.querySelector('button')!;
 	const press = (element: Element, key: string, altKey = false) => element.dispatchEvent(new browser.window.KeyboardEvent('keydown', { key, altKey, bubbles: true, cancelable: true }));
 	const opened: string[] = [];
@@ -329,8 +329,8 @@ test('Sessions titlebar initializes localized actions and closes the application
 	services.registerInstance(ICommandService, commands);
 	const menus = new MenuService(commands, contextKeys);
 	using resources = new DisposableStore();
-	using fileCommand = MenusRegistry.appendMenuItem(Menus.MenubarFileMenu, { command: { id: 'test.sessions.titlebar', title: 'Test command' } });
-	using fileMenu = MenusRegistry.appendMenuItem(Menus.MenubarMainMenu, { title: 'File', submenu: Menus.MenubarFileMenu });
+	using fileCommand = MenuRegistry.appendMenuItem(Menus.MenubarFileMenu, { command: { id: 'test.sessions.titlebar', title: 'Test command' } });
+	using fileMenu = MenuRegistry.appendMenuItem(Menus.MenubarMainMenu, { title: 'File', submenu: Menus.MenubarFileMenu });
 	const contextMenus: IContextMenuService = {
 		_serviceBrand: undefined,
 		contextMenuStyle: 'custom' as const,
@@ -371,7 +371,7 @@ test('Sessions titlebar initializes localized actions and closes the application
 	};
 	using configuration = new TestConfigurationService();
 	services.registerInstance(IConfigurationService, configuration);
-	using contextViews = new BrowserContextViewService(browser.window.document.body);
+	using contextViews = new ContextViewService(browser.window.document.body);
 	using hovers = new HoverService(configuration, contextViews, contextMenus);
 	services.registerInstance(IHoverService, hovers);
 	setNlsResolver((bundle, key, fallback) => {
@@ -412,7 +412,7 @@ test('Sessions titlebar initializes localized actions and closes the application
 			}
 			using presentation = services.get(IActionViewItemService).register(Menus.TitleBarCenterLeft, command.id,
 				(action, options) => new PageViewItem(action, options));
-			using entry = MenusRegistry.appendMenuItem(Menus.TitleBarCenterLeft, { command, when: ContextKeyExpr.has('test.pageVisible') });
+			using entry = MenuRegistry.appendMenuItem(Menus.TitleBarCenterLeft, { command, when: ContextKeyExpr.has('test.pageVisible') });
 			contextKeys.setContext('test.pageVisible', true);
 			assert.equal(centerLeft.hidden, false);
 			assert.equal(centerLeft.querySelector('button[data-page-title]')?.textContent, 'Test page');

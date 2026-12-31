@@ -1,7 +1,7 @@
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
 import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { getContextMenuActions } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
-import { IMenuService, MenuId, MenusRegistry, registerAction2, Action2 } from '../../../../platform/actions/common/actions.js';
+import { IMenuService, MenuId, MenuRegistry, registerAction2, Action2 } from '../../../../platform/actions/common/actions.js';
 import type { ICommandAction } from '../../../../platform/action/common/action.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey, type ContextKeyExpression } from '../../../../platform/contextkey/common/contextkey.js';
@@ -197,7 +197,7 @@ export function createChangesFileActions(services: IInstantiationService, contai
 			? { x: event.clientX, y: event.clientY, targetWindow: getWindow(header) } : toolbar.element;
 		menus.showContextMenu({
 			getAnchor: () => anchor,
-			getActions: () => getContextMenuActions(services.get(IMenuService).getMenuActions(menuId, menuOptions, scoped)).secondary,
+			getActions: () => getContextMenuActions(services.get(IMenuService).getMenuActions(menuId, scoped, menuOptions)).secondary,
 			iconPlacement: 'none',
 		});
 	}));
@@ -224,7 +224,7 @@ const openCommand = {
 	icon: Lxicon.goToFile, precondition: canOpen.isEqualTo(true),
 };
 
-MenusRegistry.appendMenuItems([
+MenuRegistry.appendMenuItems([
 	{ id: fileToolbar, item: { command: markCommand, group: 'navigation', order: 1, when } },
 	{ id: fileToolbar, item: { command: openCommand, group: 'navigation', order: 22, when } },
 	{ id: fileToolbar, item: { submenu: copyMenu, title: localize2('sessions.changes.copyFile', 'Copy'), group: '1_context', order: 3, when } },

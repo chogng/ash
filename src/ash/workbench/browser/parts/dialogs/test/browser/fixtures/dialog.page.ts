@@ -5,7 +5,7 @@ import { defaultButtonStyles, defaultCheckboxStyles, defaultDialogStyles, defaul
 import { Dialog, DialogContentsAlignment, type IDialogResult } from '../../../../../../../base/browser/ui/dialog/dialog.js';
 import { Button } from '../../../../../../../base/browser/ui/button/button.js';
 import { setHoverDelegate } from '../../../../../../../base/browser/ui/hover/hoverDelegate.js';
-import { BrowserContextViewService } from '../../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../../../platform/contextview/browser/contextViewService.js';
 import { HoverService } from '../../../../../../../platform/hover/browser/hoverService.js';
 import { Emitter, Event } from '../../../../../../../base/common/event.js';
 import { DisposableStore, MutableDisposable } from '../../../../../../../base/common/lifecycle.js';
@@ -15,7 +15,7 @@ import type { ISandboxGlobals } from '../../../../../../../base/parts/sandbox/el
 import type { AppServerProtocolClient } from '../../../../../../../platform/agentHost/browser/appServerProtocolClient.js';
 import type { IWorkspaceTrustApi } from '../../../../../../../platform/workspace/common/workspaceTrust.js';
 import type { IDirectoryPermissionRequestService } from '../../../../../../../platform/workspace/common/workspaceTrust.js';
-import { MenuId, MenusRegistry } from '../../../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../../../platform/actions/common/menuService.js';
 import { CommandRegistry, ICommandService } from '../../../../../../../platform/commands/common/commands.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../../../platform/contextkey/browser/contextKeyService.js';
@@ -117,7 +117,7 @@ let cancelDirectoryPermission = (): void => { };
 window.addEventListener('pagehide', () => commandResources.dispose(), { once: true });
 const hover = commandResources.add(new HoverService(
 	commandResources.add(new InMemoryConfigurationService()),
-	commandResources.add(new BrowserContextViewService(document.body)),
+	commandResources.add(new ContextViewService(document.body)),
 	{
 		_serviceBrand: undefined,
 		contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
@@ -334,7 +334,7 @@ window.ashDialogIntegration = {
 		const services = commandResources.add(new InstantiationService());
 		const registry = new CommandRegistry();
 		commandResources.add(registry.register('test.commandFailure', () => { throw new Error('The command could not finish.'); }));
-		commandResources.add(MenusRegistry.appendMenuItem(MenuId.CommandPalette, {
+		commandResources.add(MenuRegistry.appendMenuItem(MenuId.CommandPalette, {
 			command: { id: 'test.commandFailure', title: 'Failing command' },
 		}));
 		const commands = commandResources.add(new CommandService(services, registry));

@@ -10,7 +10,7 @@ import { CommandsRegistry, ICommandService } from '../../../platform/commands/co
 import { IMenuService } from '../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
-import { transformContextMenuDelegate } from '../../../platform/contextview/browser/contextMenuService.js';
+import { ContextMenuMenuDelegate } from '../../../platform/contextview/browser/contextMenuService.js';
 import { IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
@@ -48,7 +48,7 @@ for (const locale of ['en', 'zh-CN']) test(`Sessions account menu opens settings
 			showContextMenu(delegate) {
 				assert.equal(delegate.getAnchor(), anchor);
 				assert.equal(delegate.getMenuClassName?.(), 'ash-sessions-account-menu');
-				actions = transformContextMenuDelegate(delegate, menus, contextKeys).getActions();
+				actions = ContextMenuMenuDelegate.transform(delegate, menus, contextKeys).getActions();
 				hide = () => delegate.onHide?.(false);
 			},
 			hideContextMenu() { },

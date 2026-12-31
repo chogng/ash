@@ -8,7 +8,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { URI } from '../../../../base/common/uri.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { Action2, MenusRegistry, MenuId, isMenuItem, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuRegistry, MenuId, isIMenuItem, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { IEditorGroupViewOptions } from '../../../../workbench/browser/parts/editor/editor.js';
@@ -31,7 +31,7 @@ registerAction2(NewSearchTabAction);
 // Each tab row owns one maximize slot. A single group expands the whole panel.
 const restorePanel = localize2('sessions.layout.restoreSidePane', 'Restore Side Panel Size');
 const restoreGroup = localize2('sessions.layout.restoreGroup', 'Restore group');
-MenusRegistry.appendMenuItem(Menus.SessionsEditorHeaderLayout, {
+MenuRegistry.appendMenuItem(Menus.SessionsEditorHeaderLayout, {
 	command: {
 		id: TOGGLE_SESSION_PART_COMMAND_ID,
 		title: localize2('sessions.layout.maximizeSidePane', 'Maximize Side Panel'),
@@ -42,7 +42,7 @@ MenusRegistry.appendMenuItem(Menus.SessionsEditorHeaderLayout, {
 		SessionsEditorPageHasConversationContext.isEqualTo(false), EditorPartMultipleEditorGroupsContext.isEqualTo(false)),
 	group: 'navigation', order: 1,
 });
-MenusRegistry.appendMenuItem(Menus.SessionsEditorHeaderLayout, {
+MenuRegistry.appendMenuItem(Menus.SessionsEditorHeaderLayout, {
 	command: {
 		id: TOGGLE_MAXIMIZE_EDITOR_GROUP,
 		title: localize2('sessions.layout.maximizeGroup', 'Maximize group'),
@@ -71,11 +71,11 @@ export class EditorTitleMenuBridgeContribution extends Disposable implements IWo
 		super();
 		const projection = this._register(new MutableDisposable());
 		const update = (): void => runWithBufferedEvents(() => {
-			const items = MenusRegistry.getMenuItems(MenuId.EditorTitle)
-				.filter(item => !isMenuItem(item) || !editorTitleCommandsHandledBySessions.has(item.command.id));
-			projection.value = MenusRegistry.appendMenuItems(items.map(item => ({ id: Menus.SessionsEditorTitle, item })));
+			const items = MenuRegistry.getMenuItems(MenuId.EditorTitle)
+				.filter(item => !isIMenuItem(item) || !editorTitleCommandsHandledBySessions.has(item.command.id));
+			projection.value = MenuRegistry.appendMenuItems(items.map(item => ({ id: Menus.SessionsEditorTitle, item })));
 		});
-		this._register(MenusRegistry.onDidChangeMenu(event => {
+		this._register(MenuRegistry.onDidChangeMenu(event => {
 			if (event.has(MenuId.EditorTitle)) update();
 		}));
 		update();

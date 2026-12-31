@@ -59,7 +59,7 @@ test('Changes can set the shared diff view without a mounted diff and the single
 	services.registerInstance(IConfigurationService, configuration);
 
 	using titleActions = registerChangesEditorTitleActions(services.get(IEditorPart));
-	const diffView = (menu = MenuId.EditorTitle) => menuService.getMenuActions(menu, { arg: { groupId: changesGroupId } })
+	const diffView = (menu = MenuId.EditorTitle) => menuService.getMenuActions(menu, contexts, { arg: { groupId: changesGroupId } })
 		.flatMap(([, actions]) => actions)
 		.find((action): action is SubmenuItemAction => action instanceof SubmenuItemAction && action.item.submenu === MenuId.DiffEditorViewSubmenu);
 	activeEditor.set(paneId);

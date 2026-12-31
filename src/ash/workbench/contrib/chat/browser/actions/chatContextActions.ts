@@ -13,7 +13,7 @@ import { IViewsService } from '../../../../services/views/common/viewsService.js
 import type { IView } from '../../../../common/views.js';
 import { CHAT_VIEW_ID } from '../../common/chat.js';
 import { ChatContextKeys } from '../../common/actions/chatContextKeys.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ChatInstructionsPickerPick } from '../promptSyntax/attachInstructionsAction.js';
 import { pickFiles } from '../../../../../base/browser/fileAccess.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
@@ -74,7 +74,7 @@ export function registerAddSelectionToChatAction(): void {
 			if (context instanceof ChatContextMenuActionContext) context.addToChat?.();
 		}
 	});
-	MenusRegistry.appendMenuItem(MenuId.ChatResponseSelection, {
+	MenuRegistry.appendMenuItem(MenuId.ChatResponseSelection, {
 		command: { id: addToChatId, get title() { return addToChatTitle(); } },
 		...addToChatMenu,
 	});

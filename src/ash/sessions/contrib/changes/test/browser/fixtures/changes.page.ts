@@ -43,7 +43,7 @@ import type { StartReviewOptions, StartTurnOptions, ThreadTranscriptEntry, Turn 
 import { IAgentThreadService } from '../../../../../../platform/agentHost/common/agentService.js';
 import { ICodeEditorService } from '../../../../../../editor/browser/services/codeEditorService.js';
 import { registerCodeEditorServices } from '../../../../../../editor/test/browser/testCodeEditor.js';
-import { BrowserContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
 import { IKeybindingService } from '../../../../../../platform/keybinding/common/keybinding.js';
 import { IMenuService } from '../../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../../platform/actions/common/menuService.js';
@@ -90,7 +90,7 @@ import { IOpenerService } from '../../../../../../platform/opener/common/opener.
 import { URI } from '../../../../../../base/common/uri.js';
 import { ICommandService, CommandsRegistry } from '../../../../../../platform/commands/common/commands.js';
 import { IContextViewService, IContextMenuService } from '../../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { bindTestColorTheme } from '../../../../../../../../test/fixtures/browser/themeFixture.js';
 import { darkColorTheme, lightColorTheme, highContrastDarkColorTheme } from '../../../../../../platform/theme/common/colorTheme.js';
 import { TestThemeService } from '../../../../../../platform/theme/test/common/testThemeService.js';
@@ -159,7 +159,7 @@ services.registerSingleton(IAccessibilityService, accessor => new AccessibilityS
 }));
 const accountChanged = resources.add(new Emitter<AccountState>());
 services.registerInstance(IAccountService, { onDidChangeAccounts: accountChanged.event } as unknown as IAccountService);
-services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body)));
+services.registerInstance(IContextViewService, resources.add(new ContextViewService(document.body)));
 let setColorTheme: TestThemeService['setColorTheme'];
 if (fixtureParams.has('fileList')) {
 	const languages = resources.add(new LanguageService());
@@ -344,7 +344,7 @@ services.registerInstance(IKeybindingService, {
 	resolveUserBinding: () => undefined, lookupKeybindings: () => [], lookupKeybinding: () => undefined,
 });
 services.registerInstance(IMenuService, services.createInstance(MenuService));
-services.registerInstance(IContextMenuService, resources.add(services.createInstance(BrowserContextMenuService)));
+services.registerInstance(IContextMenuService, resources.add(services.createInstance(ContextMenuService)));
 
 services.registerInstance(IQuickInputService, commitPreview
 	? resources.add(new TestQuickInputService({ container: document.body, instantiationService: services }))
@@ -476,7 +476,7 @@ window.ashChangesIntegration = {
 		contextKeys.setContext(SessionsCodeEditorContext.key, true);
 		contextKeys.setContext(ActiveEditorContext.key, SessionChangesEditor.ID);
 		contextKeys.setContext(ChangesHasWorkspaceContext.key, true);
-		const action = services.get(IMenuService).getMenuActions(Menus.SessionsEditorHeaderPrimary, { arg: { groupId: 1 } }, contextKeys)
+		const action = services.get(IMenuService).getMenuActions(Menus.SessionsEditorHeaderPrimary, contextKeys, { arg: { groupId: 1 } })
 			.flatMap(([, actions]) => actions).find(action => action.id === id);
 		if (action) {
 			await action.run();

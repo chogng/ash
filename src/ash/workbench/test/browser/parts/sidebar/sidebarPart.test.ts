@@ -7,7 +7,7 @@ import { Event } from '../../../../../base/common/event.js';
 import { Sash } from '../../../../../base/browser/ui/sash/sash.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
-import { IMenuService, MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { IMenuService, MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { CommandService } from '../../../../services/commands/common/commandService.js';
@@ -57,7 +57,7 @@ suite('SidebarPart boundary sashes', () => {
 		}));
 		const title = sidebar.domNode.querySelector<HTMLElement>('.ash-workbench-part-title')!;
 		assert.equal(title.hidden, true);
-		using action = MenusRegistry.appendMenuItem(menuId, {
+		using action = MenuRegistry.appendMenuItem(menuId, {
 			command: { id: 'test.sidebar.titleAction', title: 'Title action' },
 			when: ContextKeyExpr.has('test.sidebar.showTitleAction'), group: 'navigation',
 		});

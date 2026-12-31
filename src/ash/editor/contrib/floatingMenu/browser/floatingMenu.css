@@ -1,0 +1,4 @@
+/* Keep editor controls clickable above the minimap. */
+.ash-floating-editor-toolbar {
+	z-index: 10;
+}

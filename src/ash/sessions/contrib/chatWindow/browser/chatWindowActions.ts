@@ -1,7 +1,7 @@
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { localize2 } from '../../../../nls.js';
-import { Action2, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { BrowserViewUri } from '../../../../platform/browserView/common/browserViewUri.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -72,10 +72,10 @@ for (const [order, { id, title, icon, when }] of tabs.entries()) {
 
 const actions = getChatWindowActions();
 for (const [order, command] of [actions.newChat, actions.pickChat].entries()) {
-	MenusRegistry.appendMenuItem(Menus.ChatWindowAddChat, { command, when: inWindow, group: 'navigation', order });
+	MenuRegistry.appendMenuItem(Menus.ChatWindowAddChat, { command, when: inWindow, group: 'navigation', order });
 }
 for (const menu of [Menus.ChatWindowAddTab, Menus.ChatWindowAddTerminal]) {
-	MenusRegistry.appendMenuItem(menu, {
+	MenuRegistry.appendMenuItem(menu, {
 		command: { ...actions.newTerminal, title: localize2({ bundle: 'ash', key: 'sessions.layout.addTab.terminal' }, 'Terminal') },
 		when: ContextKeyExpr.and(inWindow, AppServerAvailableContext.isEqualTo(true)), group: 'navigation', order: 3,
 	});

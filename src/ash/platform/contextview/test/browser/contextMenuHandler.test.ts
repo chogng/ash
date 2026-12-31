@@ -1,3 +1,4 @@
+import { NullTelemetryService } from '../../../telemetry/common/telemetryUtils.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
@@ -20,8 +21,7 @@ test('context menus focus the container unless first-item selection is requested
 	try {
 		const { ContextMenuHandler } = await import('../../browser/contextMenuHandler.js');
 		let options: ContextViewOptions | undefined;
-		const contextView: IContextViewService = {
-			_serviceBrand: undefined,
+		const contextView: Pick<IContextViewService, 'container' | 'show' | 'hide' | 'layout'> = {
 			container: dom.window.document.body,
 			show(value) { options = value; return true; },
 			hide() { options?.onHide?.(ContextViewHideReason.Programmatic); options = undefined; },
@@ -31,16 +31,16 @@ test('context menus focus the container unless first-item selection is requested
 			lookupKeybinding() { return undefined; },
 		} as unknown as IKeybindingService, {
 			error(error: unknown) { throw error; },
-		} as unknown as INotificationService);
-		for (const autoSelectFirstItem of [undefined, false, true]) {
+		} as unknown as INotificationService, NullTelemetryService);
+		for (const autoSelectItem of [undefined, false, true]) {
 			handler.showContextMenu({
 				getAnchor: () => dom.window.document.body,
 				getActions: () => [{ id: 'run', label: 'Run', tooltip: 'Run', enabled: true, run() { } }],
-				autoSelectFirstItem,
+				autoSelectItem,
 			});
 			const menu = dom.window.document.querySelector<HTMLElement>('[role="menu"]')!;
-			assert.equal(dom.window.document.activeElement, autoSelectFirstItem ? menu.querySelector('[role="menuitem"]') : menu);
-			assert.equal(menu.querySelectorAll('.focused').length, autoSelectFirstItem ? 1 : 0);
+			assert.equal(dom.window.document.activeElement, autoSelectItem ? menu.querySelector('[role="menuitem"]') : menu);
+			assert.equal(menu.querySelectorAll('.focused').length, autoSelectItem ? 1 : 0);
 		}
 	} finally {
 		dom.window.close();
@@ -62,12 +62,11 @@ test('a context menu that cannot be shown releases its execution resources', asy
 	const tracker = new DisposableTracker();
 	using installation = installDisposableTracker(tracker);
 	const contextView = {
-		_serviceBrand: undefined,
 		container: dom.window.document.body,
 		show() { return false; },
 		hide() { },
 		layout() { },
-	} as IContextViewService;
+	};
 	const keybindings = {
 		_serviceBrand: undefined,
 		inChordMode: false,
@@ -82,7 +81,7 @@ test('a context menu that cannot be shown releases its execution resources', asy
 	} satisfies IKeybindingService;
 	using handler = new ContextMenuHandler(contextView, keybindings, {
 		error(error: unknown) { throw error; },
-	} as unknown as INotificationService);
+	} as unknown as INotificationService, NullTelemetryService);
 	const ownedBefore = tracker.leaks().map(leak => leak.label).sort();
 	let hideCount = 0;
 	for (let index = 0; index < 3; index++) {

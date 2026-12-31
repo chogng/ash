@@ -544,7 +544,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 			setSheetMenuTarget(this, axis ?? 'cell');
 			this.contextMenu.show({
 				anchor: 'clientX' in event ? { x: event.clientX, y: event.clientY, targetWindow: grid.ownerDocument.defaultView! } : target,
-				autoSelectFirstItem: event.type === 'keydown',
+				autoSelectItem: event.type === 'keydown',
 				menuId: Menus.SheetGridContext,
 				resolveSubmenu: item => resolveSheetSubmenu(this, item),
 				restoreFocus: () => focusTarget?.focus({ preventScroll: true }),

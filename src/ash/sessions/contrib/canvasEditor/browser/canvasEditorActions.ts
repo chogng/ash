@@ -6,7 +6,7 @@ import { canvasEditable } from './widget/canvasObjectContext.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { Icon } from '../../../../base/common/icon.js';
-import { Action2, type IAction2Options, MenuId, MenusRegistry, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
+import { Action2, type IAction2Options, MenuId, MenuRegistry, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { CanvasInteraction, ICanvasEditorContribution } from './canvasEditorBrowser.js';
 import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
@@ -116,7 +116,7 @@ export function canvasModeHelp(): string {
 registerCanvasModeAction(CanvasEditorMode.Draw, { title: localize2('sessions.design.drawMode', 'Draw'), icon: Lxicon.edit });
 registerCanvasModeAction(CanvasEditorMode.Design, { title: localize2('sessions.design.designMode', 'Design'), icon: Lxicon.designLarge });
 
-MenusRegistry.appendMenuItems([
+MenuRegistry.appendMenuItems([
 	{ id: toolbar, item: { submenu: pointers, title: localize2('sessions.design.pointerTools', 'Selection tools'), isSplitButton: true, when: active, group: 'navigation_1', order: 0 } },
 	{ id: toolbar, item: { submenu: shapes, title: localize2('sessions.design.shapeTools', 'Shape tools'), isSplitButton: true, when: standard, group: 'navigation_1', order: 1 } },
 ]);

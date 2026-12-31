@@ -25,7 +25,7 @@ import { IThemeService } from '../../../../../platform/theme/common/themeService
 import { ILocalizationService } from '../../../../services/localization/common/localizationService.js';
 import { WorkbenchLocalizationService } from '../../../../services/localization/browser/workbenchLocalizationService.js';
 import { initializeTestLocalization } from '../../../../services/localization/test/common/localizationTestUtils.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { IAppServerHookApi, IAppServerSkillApi, type HookSource } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { createDisconnectedRendererApi } from '../../../../browser/rendererApi.js';
@@ -57,7 +57,7 @@ function setup(resources: DisposableStore, read: () => Promise<readonly HookSour
 	const keys = resources.add(new ContextKeyService());
 	const files = resources.add(createTestFileService(resources.add(new InMemoryFileSystemProvider())));
 	services.registerInstance(IFileService, files);
-	const views = resources.add(new BrowserContextViewService(document.body));
+	const views = resources.add(new ContextViewService(document.body));
 	const theme = resources.add(new TestThemeService(darkColorTheme));
 	const workspace = resources.add(new TestWorkspaceService({ id: 'fixture', folders: [{ id: 'folder', name: 'fixture', index: 0, uri: URI.file('/fixture') }] }));
 	const saved = resources.add(new Emitter<ITextFileSaveEvent>());

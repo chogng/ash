@@ -1,3 +1,4 @@
+import { InMemoryStorageService, IStorageService } from '../../../../../../platform/storage/common/storage.js';
 import { browserEnvironment } from '../../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
 import { test, suiteTeardown } from 'mocha';
@@ -78,6 +79,7 @@ function queueFixture() {
 	registerCommands(services);
 	services.registerInstance(IContextKeyService, lifetime.add(new ContextKeyService()));
 	services.registerInstance(IConfigurationService, lifetime.add(new InMemoryConfigurationService()));
+	services.registerSingleton(IStorageService, () => new InMemoryStorageService());
 	services.registerSingleton(IMenuService, () => services.createInstance(MenuService));
 	services.registerSingleton(IActionViewItemService, () => services.createInstance(getSingletonServiceDescriptors().find(([id]) => id === IActionViewItemService)![1]) as IActionViewItemService);
 	services.registerInstance(IContextMenuService, { showContextMenu: () => { throw new Error('Unexpected context menu'); } } as unknown as IContextMenuService);

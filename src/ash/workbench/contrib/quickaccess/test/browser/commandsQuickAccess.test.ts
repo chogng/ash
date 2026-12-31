@@ -15,7 +15,7 @@ import { ClearCommandHistoryAction } from '../../browser/commandsQuickAccess.js'
 import '../../browser/quickAccess.contribution.js';
 import { formatNlsMessage, localize2, resetNlsResolver, setNlsResolver } from '../../../../../nls.js';
 import { filterQuickPickItems } from '../../../../../platform/quickinput/browser/quickInputList.js';
-import { MenuId, MenusRegistry, IMenuService } from '../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry, IMenuService } from '../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { CommandRegistry, CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
@@ -84,10 +84,10 @@ test('Command Palette finds localized commands by their English title and report
 	try {
 		const registry = new CommandRegistry();
 		resources.add(registry.register('test.commandFailure', () => { throw new Error('Command failed'); }));
-		resources.add(MenusRegistry.appendMenuItem(MenuId.CommandPalette, {
+		resources.add(MenuRegistry.appendMenuItem(MenuId.CommandPalette, {
 			command: { id: 'test.commandFailure', title: localize2('debug.start', 'Start Debugging') },
 		}));
-		resources.add(MenusRegistry.appendMenuItem(MenuId.CommandPalette, {
+		resources.add(MenuRegistry.appendMenuItem(MenuId.CommandPalette, {
 			command: { id: 'test.categorized', title: localize2('debug.start', 'Start Debugging'), category: localize2({ bundle: 'ash.menu', key: 'file' }, 'File') },
 		}));
 		using services = new InstantiationService();
@@ -149,7 +149,7 @@ test('Command Palette does not show a dialog for cancelled commands', async () =
 	using resources = new DisposableStore();
 	const registry = new CommandRegistry();
 	resources.add(registry.register('test.cancelCommand', () => { throw new CancellationError(); }));
-	resources.add(MenusRegistry.appendMenuItem(MenuId.CommandPalette, {
+	resources.add(MenuRegistry.appendMenuItem(MenuId.CommandPalette, {
 		command: { id: 'test.cancelCommand', title: 'Cancelled command' },
 	}));
 	using services = new InstantiationService();

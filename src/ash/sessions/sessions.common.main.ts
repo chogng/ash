@@ -1,3 +1,4 @@
+import '../platform/actions/common/actions.contribution.js';
 import '../workbench/contrib/sessions/providers/remoteAgentHost/browser/cloudSandboxPorts.contribution.js';
 import { registerSessionPortsView } from '../workbench/contrib/sessions/browser/sessionPorts/sessionPorts.contribution.js';
 import './browser/parts/sessionsParts.js';
@@ -133,7 +134,7 @@ import { registerMemoryManagement } from '../workbench/contrib/memories/browser/
 import { SessionsViewRegistry } from './common/views.js';
 import { ViewContainerLocation } from '../workbench/common/views.js';
 import { Lxicon } from '../base/common/lxicons.js';
-import { MenusRegistry } from '../platform/actions/common/actions.js';
+import { MenuRegistry } from '../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../platform/contextkey/common/contextkey.js';
 import { localize2 } from '../nls.js';
 import { Menus } from '../workbench/contrib/sessions/browser/menus.js';
@@ -154,7 +155,7 @@ for (const [title, when, page] of [
 	[localize2({ bundle: 'ash', key: 'sessions.activity.newChat' }, 'New Chat'), ContextKeyExpr.notEquals(AgentWindowModeContext.key, 'code'), ChatNavigationSelectedContext],
 	[localize2({ bundle: 'ash', key: 'sessions.activity.newSession' }, 'New Session'), AgentWindowModeContext.isEqualTo('code'), CodeConversationPageContext],
 ] as const) {
-	MenusRegistry.appendMenuItem(Menus.ActivityBar, {
+	MenuRegistry.appendMenuItem(Menus.ActivityBar, {
 		command: {
 			id: 'sessions.newSession', title, icon: Lxicon.addLarge,
 			toggled: ContextKeyExpr.and(page.isEqualTo(true), IsNewChatSessionContext.isEqualTo(true)),
@@ -164,7 +165,7 @@ for (const [title, when, page] of [
 	});
 }
 
-MenusRegistry.appendMenuItem(Menus.ActivityBar, {
+MenuRegistry.appendMenuItem(Menus.ActivityBar, {
 	command: { id: CUSTOMIZE_SIDEBAR_COMMAND_ID, title: localize2('sessions.activity.more', 'More'), icon: Lxicon.ellipsisLarge },
 	group: 'navigation', order: 100,
 });

@@ -280,7 +280,7 @@ export class StatusbarPart extends Part implements IStatusbarEntryContainer {
 					: target?.domNode ?? this.domNode,
 				getActions: () => actions,
 				getCheckedActionsRepresentation: () => 'checkbox',
-				autoSelectFirstItem: event.type === 'keydown',
+				autoSelectItem: event.type === 'keydown',
 				cancellationToken: source.token,
 				onHide: () => {
 					if (this.contextMenu !== source) return;

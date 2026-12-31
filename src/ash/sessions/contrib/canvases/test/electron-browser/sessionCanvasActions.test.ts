@@ -8,7 +8,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/tes
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ILogService } from '../../../../../platform/log/common/log.js';
 import { IQuickInputService, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
-import { MenusRegistry, isMenuItem, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { MenuRegistry, isIMenuItem, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import type { ICanvas } from '../../../../../workbench/common/canvasReference.js';
@@ -29,8 +29,8 @@ suite('Sessions Canvas actions', () => {
 		using resources = new DisposableStore();
 		const services = resources.add(new InstantiationService());
 		resources.add(registerAction2(NewCanvasSessionAction));
-		assert.equal(MenusRegistry.getMenuItems(Menus.SessionsViewFilter)
-			.some(item => isMenuItem(item) && item.command.id === 'workbench.action.agentSessions.newCanvasSession'), false);
+		assert.equal(MenuRegistry.getMenuItems(Menus.SessionsViewFilter)
+			.some(item => isIMenuItem(item) && item.command.id === 'workbench.action.agentSessions.newCanvasSession'), false);
 		const definitions: ICanvasDefinition[] = [
 			{ extensionId: 'test.canvases', canvasId: 'board', extensionSource: 'user', displayName: 'Board', description: '', requiresInput: false },
 			{ extensionId: 'test.canvases', canvasId: 'form', extensionSource: 'user', displayName: 'Form', description: '', requiresInput: true },
@@ -179,7 +179,7 @@ suite('Sessions Canvas actions', () => {
 			openCanvas: async owner => { opened.push(owner.chat); },
 		}, contexts));
 		const commands = resources.add(new CommandService(services));
-		const definitionCommand = () => MenusRegistry.getMenuItems(Menus.SessionsEditorTabsBarAddTabCanvas).find(isMenuItem)!.command.id;
+		const definitionCommand = () => MenuRegistry.getMenuItems(Menus.SessionsEditorTabsBarAddTabCanvas).find(isIMenuItem)!.command.id;
 		const originalCommand = definitionCommand();
 		const originalHandler = CommandsRegistry.getCommand(originalCommand)!;
 		const peer = { ...owner, chat: URI.parse('ash-thread:/peer') };

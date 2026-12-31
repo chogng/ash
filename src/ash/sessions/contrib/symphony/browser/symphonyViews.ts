@@ -168,7 +168,7 @@ export class SymphonyMonitorEditor extends EditorPane {
 			const keyboard = trigger.matches(':focus-visible');
 			const show = (actions: IAction[]) => this.menus.showContextMenu({
 				getAnchor: () => trigger, menuTarget: { element: trigger, getExpandedTrigger: () => trigger },
-				autoSelectFirstItem: keyboard, iconPlacement: 'none', getActions: () => actions,
+				autoSelectItem: keyboard, iconPlacement: 'none', getActions: () => actions,
 			});
 			if (publishableIssues(project.projectRecord, [item]).length) {
 				const label = localize('symphony.publishToGitHub', 'Publish to GitHub');

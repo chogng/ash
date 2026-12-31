@@ -336,11 +336,10 @@ import { startExtensionHost } from '../api/browser/extensionHost.contribution.js
 import { ISnippetsService } from '../contrib/snippets/browser/snippets.js';
 import { ITerminalProfileService } from '../contrib/terminal/common/terminal.js';
 import { IMenuService } from '../../platform/actions/common/actions.js';
-import { MenuService } from '../../platform/actions/common/menuService.js';
 import { ICommandService } from '../../platform/commands/common/commands.js';
 import { IContextKeyService, ContextKeyService } from '../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../platform/contextview/browser/contextViewService.js';
 import { setHoverDelegate } from '../../base/browser/ui/hover/hoverDelegate.js';
 import { HoverService, IHoverService } from '../../platform/hover/browser/hoverService.js';
 import { IKeybindingService } from '../../platform/keybinding/common/keybinding.js';
@@ -1089,9 +1088,8 @@ export class Workbench extends Disposable {
 		services.registerInstance(IKeybindingService, keybindings);
 		const keybindingsReady = keybindings.initialize().catch(error => { notificationService.warn(localize({ bundle: 'ash', key: 'keybindings.invalid' }, 'Could not load keybindings.json: {0}', getErrorMessage(error))); });
 		services.registerInstance(IKeyboardShortcutTroubleshootingService, keybindings);
-		const menus = new MenuService(commandService, contextKeys, services.get(IStorageService));
-		services.registerInstance(IMenuService, menus);
-		const contextViews = this._register(new BrowserContextViewService(layoutService.activeContainer, layoutService));
+		const menus = services.get(IMenuService);
+		const contextViews = this._register(new ContextViewService(layoutService.activeContainer, layoutService));
 		services.registerInstance(IContextViewService, contextViews);
 		services.registerSingleton(IPreferencesService, () => services.createInstance(PreferencesService));
 		const contextMenus = this._register(createContextMenuService(services));

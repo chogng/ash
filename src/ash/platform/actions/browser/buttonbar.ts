@@ -1,3 +1,4 @@
+import './buttonbar.css';
 import { Button, ButtonBar, ButtonWithDropdown, type IButtonBarOptions, type IButtonOptions } from '../../../base/browser/ui/button/button.js';
 import { DropdownMenu } from '../../../base/browser/ui/dropdown/dropdown.js';
 import { createLoadingSpinner } from '../../../base/browser/ui/loadingSpinner/loadingSpinner.js';
@@ -86,7 +87,7 @@ export class WorkbenchButtonBar extends ButtonBar {
 			});
 			more.setTitle(more.label);
 			this.buttonStore.add(new DropdownMenu(more.element, secondary, this.menus, () => ({
-				actionRunner: this.runner, getActionsContext: () => this.options.actionContext,
+				actionRunner: this.runner, getActionsContext: () => this.options.actionContext, skipTelemetry: this.tracksCommands,
 			})));
 		}
 		if (focused >= 0) {
@@ -94,6 +95,10 @@ export class WorkbenchButtonBar extends ButtonBar {
 			this.focus(index >= 0 ? index : Math.min(focused, this.buttons.length - 1));
 		}
 		this.changed.fire(this);
+	}
+
+	private get tracksCommands(): boolean {
+		return !!(this.options.telemetrySource && this.options.telemetryService);
 	}
 
 	private renderButton(action: IAction, submenu?: SubmenuAction): void {
@@ -109,6 +114,7 @@ export class WorkbenchButtonBar extends ButtonBar {
 		};
 		const control = children && children.length > 1 ? this.addButtonWithDropdown({
 			...options, contextMenuProvider: this.menus, actionRunner: this.runner, actionContext: this.options.actionContext,
+			skipTelemetry: this.tracksCommands,
 			actions: config?.includePrimaryInDropdown ? children : children.slice(1),
 			addPrimaryActionToDropdown: false,
 		}) : this.addButton(options);
@@ -117,6 +123,8 @@ export class WorkbenchButtonBar extends ButtonBar {
 		const button = control instanceof Button ? control : control.primaryButton;
 		if (config?.customClass) button.element.classList.add(config.customClass);
 		const spinner = config?.showSpinner ? createLoadingSpinner(this.element.ownerDocument) : undefined;
+		spinner?.classList.add('ash-button-leading-spinner');
+		if (config?.showIcon || spinner) button.element.classList.add('ash-button-with-leading-icon');
 		const customLabel = config?.customLabelObs;
 		const sync = (value?: string) => {
 			const label = value ?? config?.customLabel ?? action.label;
@@ -162,7 +170,7 @@ export class MenuWorkbenchButtonBar extends WorkbenchButtonBar {
 			...options,
 			telemetryService: options?.telemetryService ?? (options?.telemetrySource ? services.getOptional(ITelemetryService) : undefined),
 		}, menus);
-		const menu = this._register(menuService.createMenu(menuId, options?.contextKeyService));
+		const menu = this._register(menuService.createMenu(menuId, options?.contextKeyService, { emitEventsForSubmenuChanges: true }));
 		const layout = options?.toolbarOptions;
 		const update = () => {
 			const { primary, secondary } = getActionBarActions(menu.getActions(options?.menuOptions), layout?.primaryGroup, layout?.shouldInlineSubmenu);

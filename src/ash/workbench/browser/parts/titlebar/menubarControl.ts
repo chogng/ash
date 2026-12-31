@@ -101,7 +101,7 @@ export class BrowserMenubarControl extends Disposable implements IMenubarControl
 	) {
 		super();
 		const applicationMenuLabel = () => localize(localizationService, { bundle: 'ash.regions', key: 'applicationMenu' }, 'Application menu');
-		this.menu = this._register(menuService.createMenu(options.applicationMenuId ?? MenuId.MenubarMainMenu, contextKeyService));
+		this.menu = this._register(menuService.createMenu(options.applicationMenuId ?? MenuId.MenubarMainMenu, contextKeyService, { emitEventsForSubmenuChanges: true }));
 		const runner = this._register(new ActionRunner());
 		this._register(runner.onDidRun(event => {
 			if (!this.isDisposed && event.error !== undefined) notifications.error(toErrorMessage(event.error));

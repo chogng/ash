@@ -43,6 +43,30 @@ test('Menu constructs recursive action graphs one level at a time and releases o
 	}
 });
 
+test('menu updates replace group headers and clear stale descriptions on retained rows', async () => {
+	const dom = new JSDOM('<!doctype html><body></body>');
+	try {
+		const { Separator } = await import('../../common/actions.js');
+		const { Menu, unthemedMenuStyles } = await import('../../browser/ui/menu/menu.js');
+		const first = { id: 'first', label: 'First', tooltip: '', enabled: true, run() { } };
+		const second = { ...first, id: 'second', label: 'Second' };
+		const root = dom.window.document.body;
+		using menu = new Menu(root, [first, new Separator('Tools'), second], {}, unthemedMenuStyles);
+		const button = root.querySelectorAll('button')[1];
+		const title = () => dom.window.document.getElementById(button.getAttribute('aria-describedby')!)?.textContent;
+		assert.equal(title(), 'Tools');
+		menu.updateActions([first, new Separator('Layout'), second]);
+		assert.equal(title(), 'Layout');
+		menu.updateActions([first, new Separator(), second]);
+		assert.equal(root.querySelector('.ash-menu-header'), null);
+		assert.equal(root.querySelectorAll('button')[1], button);
+		assert.equal(button.hasAttribute('aria-describedby'), false);
+		assert.equal(root.querySelectorAll('[role="separator"]').length, 1);
+	} finally {
+		dom.window.close();
+	}
+});
+
 test('inline submenu expansion retains siblings, restores focus and forgets stale actions', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using globals = installEditorTestDom(dom, ['Node']);

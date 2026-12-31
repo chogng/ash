@@ -3,7 +3,7 @@ import { artifactPresentationAction } from '../../artifact/browser/artifactPrese
 import { logicalKey, physicalKey, type KeybindingChord } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { type IAction2Options, type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { type IAction2Options, type MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IQuickInputService } from '../../../../platform/quickinput/common/quickInput.js';
@@ -102,7 +102,7 @@ registerSlideAction(toolbar, 0, {
 	id: 'text', title: localize2('sessions.design.text', 'Text'), icon: Lxicon.text, key: logicalKey('t'),
 	toggled: SlidesToolContext.Tool.isEqualTo(CanvasTool.Text), run: workspace => workspace.tools.activate('text'),
 });
-MenusRegistry.appendMenuItem(toolbar, {
+MenuRegistry.appendMenuItem(toolbar, {
 	when: HasActiveSlide, group: 'navigation', order: 1, submenu: Menus.SlidesMedia,
 	title: localize2('sessions.artifacts.whiteboard.insertMedia', 'Insert media'), icon: Lxicon.image,
 });
@@ -110,12 +110,12 @@ registerSlideAction(toolbar, 2, {
 	id: 'table', title: localize2('sessions.artifacts.whiteboard.table', 'Table'), icon: Lxicon.sheets,
 	run: workspace => workspace.tools.insertTable(),
 });
-MenusRegistry.appendMenuItem(toolbar, {
+MenuRegistry.appendMenuItem(toolbar, {
 	when: HasActiveSlide, group: 'navigation', order: 3, submenu: Menus.SlidesShapes,
 	title: localize2('sessions.design.shapeTools', 'Shape tools'), icon: Lxicon.square, isSplitButton: true,
 });
 registerCanvasAskActions('slides', { when: HasActiveSlide, hasBottomInput: true, context: slideAskContext });
-MenusRegistry.appendMenuItem(toolbar, {
+MenuRegistry.appendMenuItem(toolbar, {
 	command: { ...artifactChatInputCommand, precondition: ContextKeyExpr.and(HasActiveSlide, canvasAIEnabled.isEqualTo(true), canvasEditable.isEqualTo(true)) },
 	group: 'navigation', order: 4, when: SlidesActive,
 });
@@ -170,7 +170,7 @@ export function slidesExports(document: CanvasExportTarget, currentPage?: () => 
 	}));
 }
 
-MenusRegistry.appendMenuItem(Menus.SlidesMedia, {
+MenuRegistry.appendMenuItem(Menus.SlidesMedia, {
 	command: { id: 'sessions.design.importImage', title: localize2('sessions.design.image', 'Image'), icon: Lxicon.image, precondition: SlidesEditable },
 	group: 'navigation', order: 0, when: HasActiveSlide,
 });
@@ -209,11 +209,11 @@ const shapeKeys: Partial<Record<SlideShape, KeybindingChord>> = {
 	});
 });
 
-MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
+MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
 	submenu: Menus.SlidesView, title: localize2('sessions.artifacts.slides.view', 'View'),
 	group: 'navigation', order: -4, when: HasActiveSlide,
 });
-MenusRegistry.appendMenuItem(Menus.SlidesView, {
+MenuRegistry.appendMenuItem(Menus.SlidesView, {
 	submenu: Menus.SlidesZoom, title: localize2('sessions.artifacts.slides.zoom', 'Zoom'), group: '3_zoom',
 });
 

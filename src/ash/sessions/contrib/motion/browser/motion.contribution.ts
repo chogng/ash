@@ -10,7 +10,7 @@ import { registerCanvasSource, registerCanvasWorkspace } from '../../canvasEdito
 import { CanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
 import { canvasToolCommands, canEditCanvas } from '../../canvasEditor/browser/canvasEditorActions.js';
-import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { CanvasPropertiesViewPane, registerCanvasProperties } from '../../canvasEditor/browser/canvasPropertiesView.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { registerCanvasObjectAction } from '../../canvasEditor/browser/controller/canvasObjectActions.js';
@@ -44,7 +44,7 @@ registerCanvasAskActions('motion', {
 	}),
 });
 for (const [order, tool] of [CanvasTool.Select, CanvasTool.Rectangle, CanvasTool.Ellipse, CanvasTool.Pen, CanvasTool.Text].entries()) {
-	MenusRegistry.appendMenuItem(motionSceneMenu, {
+	MenuRegistry.appendMenuItem(motionSceneMenu, {
 		command: canvasToolCommands.get(tool)!, group: 'navigation_1', order, when: canEditCanvas.isEqualTo(true),
 	});
 }

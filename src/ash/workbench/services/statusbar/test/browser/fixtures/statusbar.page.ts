@@ -1,3 +1,5 @@
+import { ITelemetryService } from '../../../../../../platform/telemetry/common/telemetry.js';
+import { NullTelemetryService } from '../../../../../../platform/telemetry/common/telemetryUtils.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import '../../../../../../base/browser/ui/styles.css';
 import '../../../../../browser/media/style.css';
@@ -16,8 +18,8 @@ import { bindTestColorTheme } from '../../../../../../../../test/fixtures/browse
 import { IStatusbarService } from '../../../browser/statusbar.js';
 import { IContextKeyService, ContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
-import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { IMenuService } from '../../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../../platform/actions/common/menuService.js';
 import { ICommandService } from '../../../../../../platform/commands/common/commands.js';
@@ -54,7 +56,8 @@ const editor = document.createElement('textarea');
 editor.setAttribute('aria-label', 'Editor input');
 root.append(editor);
 services.registerInstance(ILayoutService, resources.add(new BrowserLayoutService({ root, focus: () => editor.focus() })));
-services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
+services.registerInstance(IContextViewService, resources.add(new ContextViewService(root)));
+services.registerInstance(ITelemetryService, NullTelemetryService);
 services.registerInstance(INotificationService, resources.add(services.createInstance(NotificationService)));
 const commands = resources.add(new CommandService(services));
 services.registerInstance(ICommandService, commands);
@@ -72,7 +75,7 @@ const keybindings = resources.add(services.createInstance(WorkbenchKeybindingSer
 await keybindings.initialize();
 services.registerInstance(IKeybindingService, keybindings);
 services.registerInstance(IMenuService, services.createInstance(MenuService));
-services.registerInstance(IContextMenuService, resources.add(services.createInstance(BrowserContextMenuService)));
+services.registerInstance(IContextMenuService, resources.add(services.createInstance(ContextMenuService)));
 let activations = 0;
 const branch = resources.add(entries.addEntry({ text: 'main', ariaLabel: 'Branch main', run: () => { activations++; } }, { id: 'fixture.branch', alignment: StatusbarAlignment.Left }));
 resources.add(entries.addEntry({ text: 'Language', run() { } }, { id: 'fixture.language', alignment: StatusbarAlignment.Right, priority: 80 }));

@@ -84,7 +84,7 @@ for (const [name, value] of Object.entries({
 const { SessionChatViewPane } = await import('../../../workbench/contrib/sessions/browser/agentsView/sessionChatViewPane.js');
 await import('../../../workbench/contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.js');
 await import('../../../workbench/contrib/chat/browser/chat.contribution.js');
-const { BrowserContextViewService } = await import('../../../platform/contextview/browser/contextViewService.js');
+const { ContextViewService } = await import('../../../platform/contextview/browser/contextViewService.js');
 const { BrowserLayoutService } = await import('../../../platform/layout/browser/layoutService.js');
 
 suiteTeardown(() => browserEnvironment.window.close());
@@ -95,7 +95,7 @@ test('opens a local Chat conversation before the backend session request settles
 	using errors = toDisposable(errorHandler.addListener(error => escaped.push(error)));
 	const sessionService = new PendingSessionService();
 	using layoutService = new VisibleAuxiliarybarLayoutService({ root: document.body });
-	using contextViewService = new BrowserContextViewService(document.body);
+	using contextViewService = new ContextViewService(document.body);
 	using services = createTestEditorServices();
 	services.registerSingleton(ICommandService, () => new CommandService(services));
 	services.registerInstance(IKeybindingService, {
@@ -409,10 +409,13 @@ function emptyMenuService(): IMenuService {
 	const menu = Object.assign(toDisposable(() => { }), {
 		onDidChange: () => toDisposable(() => { }),
 		getActions: () => [],
+		flushChanges: () => false,
 	}) satisfies IMenu;
 	return {
 		_serviceBrand: undefined,
 		createMenu: () => menu,
 		getMenuActions: () => [],
+		getMenuContexts: () => new Set<string>(),
+		resetHiddenStates() { },
 	};
 }

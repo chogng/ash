@@ -26,7 +26,7 @@ import { InMemoryConfigurationService } from '../../../../../platform/configurat
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { DeferredPromise } from '../../../../../base/common/async.js';
 import { IFilesConfigurationService } from '../../../../services/filesConfiguration/common/filesConfigurationService.js';
-import { isMenuItem, MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { isIMenuItem, MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IEditorGroupsService } from '../../../../services/editor/common/editorGroupsService.js';
@@ -839,7 +839,7 @@ test('Explorer bulk commands retain multi-selection and deduplicate nested delet
 
 test('Reveal in OS command sends the selected local file to the desktop host', async () => {
 	const locations = [MenuId.ExplorerContext, MenuId.EditorTitleContext, MenuId.EditorTitle, MenuId.CommandPalette].filter(menu =>
-		MenusRegistry.getMenuItems(menu).some(item => isMenuItem(item) && item.command.id === REVEAL_IN_OS_COMMAND_ID));
+		MenuRegistry.getMenuItems(menu).some(item => isIMenuItem(item) && item.command.id === REVEAL_IN_OS_COMMAND_ID));
 	assert.deepEqual(locations, [MenuId.ExplorerContext, MenuId.EditorTitleContext, MenuId.CommandPalette]);
 	const root = URI.parse('file:///C:/project');
 	const selected = URI.parse('file:///C:/project/src/main.ts');
@@ -904,7 +904,7 @@ test('tab copy actions copy clicked and selected file paths without changing the
 	const active = new FileEditorInput(URI.file('/project/active.ts'));
 	const clicked = new FileEditorInput(URI.file('/project/src/clicked.ts'));
 	const second = new FileEditorInput(URI.file('/project/src/second.ts'));
-	const group = { id: 1, inputs: [active, clicked, second], selectedInputs: [active], editors: [active, clicked, second].map(input => ({ input })), activeInput: active };
+	const group = { id: 1, inputs: [active, clicked, second], selectedInputs: [active], editors: [active, clicked, second].map(editor => ({ editor })), activeInput: active };
 	const copied: string[] = [];
 	using workspace = new TestWorkspaceService({ id: 'project', uri: URI.file('/project') });
 	using services = createFileActionServices();
@@ -916,7 +916,7 @@ test('tab copy actions copy clicked and selected file paths without changing the
 	using context = new ContextKeyService();
 	context.setContext(ResourceSchemeContext.key, clicked.resource.scheme);
 	const menus = new MenuService(commands, context);
-	const copyActions = (): readonly IAction[] => menus.getMenuActions(MenuId.EditorTitleContext, { arg: { groupId: group.id, editorIndex: 1 } }).find(([name]) => name === '2_files')![1].filter(action => action.id === COPY_PATH_COMMAND_ID || action.id === COPY_RELATIVE_PATH_COMMAND_ID);
+	const copyActions = (): readonly IAction[] => menus.getMenuActions(MenuId.EditorTitleContext, context, { arg: { groupId: group.id, editorIndex: 1 } }).find(([name]) => name === '2_files')![1].filter(action => action.id === COPY_PATH_COMMAND_ID || action.id === COPY_RELATIVE_PATH_COMMAND_ID);
 	const actions = copyActions();
 	assert.deepEqual(actions.map(action => action.id), [COPY_PATH_COMMAND_ID, COPY_RELATIVE_PATH_COMMAND_ID]);
 	for (const action of actions) await action.run();
@@ -941,7 +941,7 @@ test('Reveal tab menu groups both destinations and targets the clicked inactive 
 	await import('../../../../browser/parts/editor/editor.contribution.js');
 	const active = new FileEditorInput(URI.file('/project/active.ts'));
 	const clicked = new FileEditorInput(URI.file('/project/src/clicked.ts'));
-	const group = { id: 1, inputs: [active, clicked], selectedInputs: [active], editors: [{ input: active }, { input: clicked }], activeInput: active };
+	const group = { id: 1, inputs: [active, clicked], selectedInputs: [active], editors: [{ editor: active }, { editor: clicked }], activeInput: active };
 	const effects: unknown[] = [];
 	using workspace = new TestWorkspaceService({ id: 'project', uri: URI.file('/project') });
 	using explorer = createExplorerService(workspace);
@@ -974,7 +974,7 @@ test('Reveal tab menu groups both destinations and targets the clicked inactive 
 	context.setContext(ActiveEditorPinnedContext.key, false);
 	context.setContext(ActiveEditorStickyContext.key, false);
 	const menus = new MenuService(commands, context);
-	const actions = menus.getMenuActions(MenuId.EditorTitleContext, { arg: { groupId: group.id, editorIndex: 1 } }).find(([name]) => name === '2_files')![1];
+	const actions = menus.getMenuActions(MenuId.EditorTitleContext, context, { arg: { groupId: group.id, editorIndex: 1 } }).find(([name]) => name === '2_files')![1];
 	assert.deepEqual(menus.getMenuActions(MenuId.EditorTitleContext).map(([name]) => name), ['1_close', '1_open', '2_files', '3_preview', '5_split', '7_new_window']);
 	assert.deepEqual(actions.map(action => action.id), [COPY_PATH_COMMAND_ID, COPY_RELATIVE_PATH_COMMAND_ID, REVEAL_IN_EXPLORER_COMMAND_ID, REVEAL_IN_OS_COMMAND_ID]);
 	for (const action of actions.filter(action => action.id === REVEAL_IN_EXPLORER_COMMAND_ID || action.id === REVEAL_IN_OS_COMMAND_ID)) await action.run();

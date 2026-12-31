@@ -31,7 +31,7 @@ import { DialogService } from '../../../../services/dialogs/common/dialogService
 import assert from 'node:assert/strict';
 import { suite, suiteSetup, suiteTeardown, test } from 'mocha';
 import { JSDOM } from 'jsdom';
-import { Action2, IMenuService, MenuId, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { Action2, IMenuService, MenuId, MenuRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import {
 	ICommandService,
@@ -80,7 +80,7 @@ const contextMenus: IContextMenuService = {
 };
 
 test('Show All Commands is not duplicated in the titlebar action menu', () => {
-	const titlebarCommandIds = MenusRegistry.getMenuItems(MenuId.TitleBar)
+	const titlebarCommandIds = MenuRegistry.getMenuItems(MenuId.TitleBar)
 		.flatMap((item) => 'command' in item ? [item.command.id] : []);
 
 	assert.equal(titlebarCommandIds.includes(ShowAllCommandsCommandId), false);

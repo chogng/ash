@@ -240,7 +240,7 @@ suite('Browser Workbench page lifecycle', () => {
 		using commands = new CommandService(f.services);
 		const menus = new MenuService(commands, contexts);
 		const argument = { groupId: 1, editorIndex: 0, editor: clicked };
-		const actions = () => menus.getMenuActions(MenuId.BrowserTabContext, { arg: argument }).flatMap(([, actions]) => actions);
+		const actions = () => menus.getMenuActions(MenuId.BrowserTabContext, contexts, { arg: argument }).flatMap(([, actions]) => actions);
 		const ids = actions().map(action => action.id);
 		assert.ok(ids.includes('workbench.action.browser.tab.copyUrl'));
 		assert.ok(!ids.includes('workbench.action.browser.tab.closeOthers'));
@@ -294,7 +294,7 @@ suite('Browser Workbench page lifecycle', () => {
 		SessionsCodeEditorContext.bindTo(contexts).set(false);
 		assert.ok(developerTools()?.enabled);
 		const pane = Object.create(BrowserEditor.prototype, { model: { value: await f.views.getKnownBrowserViews().get(id)!.resolve() } });
-		const toolbarAction = () => menus.getMenuActions(MenuId.BrowserActionsToolbar, { arg: pane })
+		const toolbarAction = () => menus.getMenuActions(MenuId.BrowserActionsToolbar, contexts, { arg: pane })
 			.flatMap(([, actions]) => actions)
 			.find(candidate => candidate.id === 'workbench.action.browser.toggleDevTools');
 		assert.equal(toolbarAction()?.checked, false);
@@ -325,7 +325,7 @@ suite('Browser Workbench page lifecycle', () => {
 			model: { value: model },
 			ensureBrowserFocus: { value: () => { } },
 		});
-		const actions = menus.getMenuActions(MenuId.BrowserActionsToolbar, { arg: pane }).flatMap(([, actions]) => actions);
+		const actions = menus.getMenuActions(MenuId.BrowserActionsToolbar, contexts, { arg: pane }).flatMap(([, actions]) => actions);
 		const chat = actions.find(action => action instanceof SubmenuItemAction && action.item.submenu === MenuId.BrowserChatActionsMenu) as SubmenuItemAction;
 		assert.ok(chat);
 		assert.equal(chat.item.icon?.id, 'inspect');

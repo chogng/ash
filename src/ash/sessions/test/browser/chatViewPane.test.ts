@@ -136,7 +136,7 @@ import { Lxicon } from '../../../base/common/lxicons.js';
 import { IMenuService, MenuId } from '../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { IContextViewService, IContextMenuService } from '../../../platform/contextview/browser/contextView.js';
-import { BrowserContextMenuService } from '../../../platform/contextview/browser/contextMenuService.js';
+import { ContextMenuService } from '../../../platform/contextview/browser/contextMenuService.js';
 import { TestNotificationService } from '../../../workbench/services/notification/test/common/testNotificationService.js';
 import { IAgentSessionActionsService, IAgentSessionsService } from '../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { getSingletonServiceDescriptors } from '../../../platform/instantiation/common/extensions.js';
@@ -398,7 +398,7 @@ await import(
 	'../../../workbench/contrib/sessions/browser/editorWindow/editorWindowSessions.contribution.js'
 );
 await import('../../../workbench/contrib/chat/browser/chat.contribution.js');
-const { BrowserContextViewService } = await import(
+const { ContextViewService } = await import(
 	'../../../platform/contextview/browser/contextViewService.js'
 );
 const { SessionChatViewPane } = await import(
@@ -520,7 +520,7 @@ test('Chat loads an Ash remote workspace image through the file service', async 
 	Object.defineProperty(dom.window.URL, 'createObjectURL', { configurable: true, value: () => objectUrl });
 	Object.defineProperty(dom.window.URL, 'revokeObjectURL', { configurable: true, value: () => undefined });
 	try {
-		using contextViewService = new BrowserContextViewService(dom.window.document.body);
+		using contextViewService = new ContextViewService(dom.window.document.body);
 		using sessions = new SessionsManagementService(fake.api);
 		using contextKeys = new ContextKeyService();
 		const services = new InstantiationService();
@@ -594,7 +594,7 @@ for (const [query, submission] of [
 	const dom = new JSDOM('<!doctype html><body><button>Editor</button></body>');
 	using browserOwner = toDisposable(() => dom.window.close());
 	dom.window.HTMLElement.prototype.scrollTo = () => { };
-	using contextView = new BrowserContextViewService(dom.window.document.body);
+	using contextView = new ContextViewService(dom.window.document.body);
 	const fake = fakeApi({
 		sessions: [session('existing', 'existing-thread')],
 		createSession: session('session-1', 'thread-1'),
@@ -719,7 +719,7 @@ test('100 catalog sessions instantiate only opened conversations and reconnect t
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using browserOwner = toDisposable(() => dom.window.close());
 	dom.window.HTMLElement.prototype.scrollTo = () => { };
-	using contextView = new BrowserContextViewService(dom.window.document.body);
+	using contextView = new ContextViewService(dom.window.document.body);
 	const fake = fakeApi({ sessions: Array.from({ length: 100 }, (_, index) => session(`session-${index + 1}`, `thread-${index + 1}`)) });
 	const subscribed: string[] = [];
 	const subscribe = fake.api.thread.subscribe;
@@ -761,7 +761,7 @@ test('Chat title and history switching retain conversations and drafts', async (
 	const dom = new JSDOM('<!doctype html><body></body>');
 	dom.window.HTMLElement.prototype.scrollTo = () => { };
 	Object.defineProperty(dom.window, 'ResizeObserver', { configurable: true, value: globalThis.ResizeObserver });
-	using contextViewService = new BrowserContextViewService(dom.window.document.body);
+	using contextViewService = new ContextViewService(dom.window.document.body);
 	const subscriptionModel = {
 		model: { provider: 'openai', model: 'gpt-6.1-sol' },
 		displayName: 'GPT-6.1-Sol',
@@ -1288,7 +1288,7 @@ async function sessionsInputFixture(send: ChatInputDelegate['send'] = async () =
 		const chat = resources.add(createChatService(fake.api));
 		const model = resources.add(createWidgetModel(chat, { kind: 'untitled', session: draft }, sessions, execution));
 		await model.initialize();
-		const contextView = resources.add(new BrowserContextViewService(document.body));
+		const contextView = resources.add(new ContextViewService(document.body));
 		const parentServices = resources.add(createInputServices(contextView, chat));
 		const services = resources.add(parentServices.createChild());
 		services.registerInstance(ISessionsManagementService, sessions);
@@ -2074,7 +2074,7 @@ for (const background of [false, true]) test(background
 		editorServices.registerSingleton(ISpeechService, () => editorServices.createInstance(SpeechService));
 		editorServices.registerSingleton(IChatSpeechToTextService, () => editorServices.createInstance(ChatSpeechToTextService));
 		editorServices.registerSingleton(IVoiceInputModeService, () => editorServices.createInstance(VoiceInputModeService));
-		using contextViewService = new BrowserContextViewService(dom.window.document.body);
+		using contextViewService = new ContextViewService(dom.window.document.body);
 		editorServices.registerInstance(IAccessibleViewService, unavailableAccessibleViewService);
 		editorServices.registerInstance(INotificationService, notifications);
 		const opened: { sessionId: string; threadId: string; }[] = [];
@@ -2281,7 +2281,7 @@ for (const background of [false, true]) test(background
 test('an empty Session list opens an untitled session and persists it on its first send', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	dom.window.HTMLElement.prototype.scrollTo = () => { };
-	using contextViewService = new BrowserContextViewService(dom.window.document.body);
+	using contextViewService = new ContextViewService(dom.window.document.body);
 	let failAgentList = false;
 	const createdSession = session('session-1', undefined, 'New Chat');
 	const attachedSession = session('session-1', 'thread-1', 'New Chat');
@@ -2420,7 +2420,7 @@ test('an empty Session list opens an untitled session and persists it on its fir
 
 test('the New Chat slash command opens an untitled session', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	using contextViewService = new BrowserContextViewService(dom.window.document.body);
+	using contextViewService = new ContextViewService(dom.window.document.body);
 	const initialSession = session('session-1', 'thread-1', 'First Chat');
 	const fake = fakeApi({ sessions: [initialSession] });
 	const services = new InstantiationService();
@@ -2500,7 +2500,7 @@ test('the New Chat slash command opens an untitled session', async () => {
 
 test('first Turn rejection keeps the prepared session as an input draft', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	using contextViewService = new BrowserContextViewService(dom.window.document.body);
+	using contextViewService = new ContextViewService(dom.window.document.body);
 	const fake = fakeApi({
 		sessions: [],
 		createSession: session('session-1', 'thread-1', 'New Chat'),
@@ -2589,7 +2589,7 @@ test('first Turn rejection keeps the prepared session as an input draft', async 
 
 test('one Session retains one Chat pane while its selected Thread changes', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	using contextViewService = new BrowserContextViewService(dom.window.document.body);
+	using contextViewService = new ContextViewService(dom.window.document.body);
 	const multiThreadSession: ISession = copySession(session('session-1', 'thread-1', 'One Chat'), {
 		chats: [
 			{ threadId: 'thread-1', origin: { type: 'root' }, status: 'active' },
@@ -4598,7 +4598,7 @@ test('Compact Chat restores the preferred effort when the connection supports it
 	});
 	using chat = createChatService(fake.api);
 	using sessions = new SessionsManagementService(fake.api);
-	using contextView = new BrowserContextViewService(document.body);
+	using contextView = new ContextViewService(document.body);
 	using services = createInputServices(contextView, chat).createChild();
 	const reference = { kind: 'thread' as const, sessionId: active.session.sessionId, threadId: active.threadId };
 	const selection = observableValue<StoredChatSelection>('selection', reference);
@@ -4986,7 +4986,7 @@ for (const locale of ['en', 'zh-CN']) test(`Permission menu exposes option descr
 	initializeTestLocalization(locale);
 	try {
 		using fixture = await sessionsInputFixture();
-		using menus = fixture.services.createInstance(BrowserContextMenuService);
+		using menus = fixture.services.createInstance(ContextMenuService);
 		fixture.services.registerInstance(IContextMenuService, menus);
 		const add = fixture.input.element.querySelector<HTMLButtonElement>('[data-action-id="ash.chat.input.attach"] button')!;
 		assert.ok(add);
@@ -5997,7 +5997,7 @@ test('reconnection keeps a draft and blocks submission until thread subscription
 	using sessions = new SessionsManagementService(fake.api, undefined, chat);
 	using model = createWidgetModel(chat, { kind: 'session', active: { session: activeSession, threadId: 'thread-1' } }, sessions);
 	await model.initialize();
-	using contextView = new BrowserContextViewService(document.body);
+	using contextView = new ContextViewService(document.body);
 	const services = createInputServices(contextView, chat);
 	const delegate: ChatInputDelegate = {
 		send: text => model.send(text),
@@ -6226,7 +6226,7 @@ for (const locale of ['en', 'zh-CN']) for (const kind of ['Code', 'Cowork'] as c
 		using sessions = new SessionsManagementService(fake.api);
 		using model = createWidgetModel(chat, { kind: 'session', active: { session: activeSession, threadId: 'thread-1' } }, sessions);
 		await model.initialize();
-		using contextView = new BrowserContextViewService(document.body);
+		using contextView = new ContextViewService(document.body);
 		const services = createInputServices(contextView, chat);
 		const createInput = (container: HTMLElement, delegate: ChatInputDelegate) => services.createInstance(ChatInputPart, container, delegate, { _serviceBrand: undefined } as IContextMenuService, contextView, unavailableAccessibleViewService, notifications, ChatInputEditors, [], { agentPicker: 'visible' as const, modelPickerPosition: 'leading' as const });
 		using widget = kind === 'Code'
@@ -6266,7 +6266,7 @@ for (const kind of ['Code', 'Cowork'] as const) test(`${kind} widget submits inl
 	using sessions = new SessionsManagementService(fake.api);
 	using model = createWidgetModel(chat, { kind: 'session', active: { session: activeSession, threadId: 'thread-1' } }, sessions);
 	await model.initialize();
-	using contextView = new BrowserContextViewService(document.body);
+	using contextView = new ContextViewService(document.body);
 	const services = createInputServices(contextView, chat);
 	const createInput = (container: HTMLElement, delegate: ChatInputDelegate) => services.createInstance(ChatInputPart, container, delegate, { _serviceBrand: undefined } as IContextMenuService, contextView, unavailableAccessibleViewService, notifications, ChatInputEditors, [], { agentPicker: 'visible' as const, modelPickerPosition: 'leading' as const });
 	using widget = kind === 'Code'
@@ -6301,7 +6301,7 @@ test('Chat footer permission changes use the current model and confirm full acce
 	using sessions = new SessionsManagementService(fake.api);
 	using model = createWidgetModel(chat, { kind: 'session', active: { session: activeSession, threadId: 'thread-1' } }, sessions);
 	await model.initialize();
-	using contextView = new BrowserContextViewService(document.body);
+	using contextView = new ContextViewService(document.body);
 	const services = createInputServices(contextView, chat);
 	let confirmed = false;
 	let confirmations = 0;
@@ -6550,7 +6550,7 @@ async function createNavigationInputPane(configurationSource = '{}', configurati
 	resources.add(toDisposable(() => dom.window.close()));
 	dom.window.focus = () => { };
 	const auxiliaryWindows = new TestChatAuxiliaryWindows();
-	const contextView = resources.add(new BrowserContextViewService(dom.window.document.body));
+	const contextView = resources.add(new ContextViewService(dom.window.document.body));
 	const activeSession: ISession = copySession(session('session-1', 'thread-1', 'Navigation fixture'), {
 		chats: [
 			{ threadId: 'thread-1', origin: { type: 'root' }, status: 'active' },
@@ -7672,7 +7672,7 @@ for (const locale of ['en', 'zh-CN']) {
 			const tab = labels[1]!;
 			Object.defineProperty(tab, 'getClientRects', { value: () => [new f.dom.window.DOMRect(0, 0, 100, 20)] });
 			Object.defineProperty(f.dom.window.Element.prototype, 'scrollTo', { value: () => { } });
-			using menus = f.inputServices.createInstance(BrowserContextMenuService);
+			using menus = f.inputServices.createInstance(ContextMenuService);
 			f.contextMenus.showContextMenu = value => {
 				menu = value as IContextMenuDelegate;
 				menus.showContextMenu(value);
@@ -8309,7 +8309,7 @@ test('composer navigation stable A sends held file context exactly once', async 
 test('composer navigation keeps the first untitled materialization in the same input lifetime', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using domLifetime = toDisposable(() => dom.window.close());
-	using contextView = new BrowserContextViewService(dom.window.document.body);
+	using contextView = new ContextViewService(dom.window.document.body);
 	const fake = fakeApi({ createSession: session('session-1', undefined, 'First request'), createThread: { session: session('session-1', 'thread-1'), threadId: 'thread-1' } });
 	using sessions = new SessionsManagementService(fake.api);
 	using chat = createChatService(fake.api);
@@ -8441,7 +8441,7 @@ for (const navigate of [false, true]) {
 		using lifetime = resources;
 		const dom = new JSDOM('<!doctype html><body></body>');
 		resources.add(toDisposable(() => dom.window.close()));
-		const contextView = resources.add(new BrowserContextViewService(dom.window.document.body));
+		const contextView = resources.add(new ContextViewService(dom.window.document.body));
 		const created = session('session-1', 'thread-1', 'Early created Session');
 		const fake = fakeApi({ sessions: [], createSession: created });
 		const reply = new DeferredPromise<void>();
@@ -8529,7 +8529,7 @@ test('Cowork consumes rich tool evidence from its actual scoped transcript and c
 	const fake = fakeApi({ sessions: [durable], thread: () => current });
 	using chat = createChatService(fake.api);
 	using sessions = new SessionsManagementService(fake.api);
-	using contextView = new BrowserContextViewService(document.body);
+	using contextView = new ContextViewService(document.body);
 	using services = createInputServices(contextView, chat);
 	using preferences = services.createInstance(NativeChatModelPreferencesService);
 	services.registerInstance(INativeChatModelPreferences, preferences);
@@ -9025,7 +9025,7 @@ for (const [message, expected] of [
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using environment = toDisposable(() => dom.window.close());
 	dom.window.HTMLElement.prototype.scrollTo = () => { };
-	using contextView = new BrowserContextViewService(dom.window.document.body);
+	using contextView = new ContextViewService(dom.window.document.body);
 	const fake = fakeApi({ sessions: [], createSession: session('session-1', 'thread-1'), thread: () => thread() });
 	using sessions = new SessionsManagementService(fake.api);
 	await sessions.initialize();
@@ -9049,7 +9049,7 @@ test('Welcome routes the accepted snapshot before model send and restores a reje
 	const dom = new JSDOM('<!doctype html><body></body>');
 	using environment = toDisposable(() => dom.window.close());
 	dom.window.HTMLElement.prototype.scrollTo = () => { };
-	using contextView = new BrowserContextViewService(dom.window.document.body);
+	using contextView = new ContextViewService(dom.window.document.body);
 	const fake = fakeApi({ sessions: [], createSession: session('should-not-exist', 'thread') });
 	using sessions = new SessionsManagementService(fake.api);
 	await sessions.initialize();

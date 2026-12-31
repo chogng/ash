@@ -65,7 +65,7 @@ class BotMenuTarget {
 
 export function showBotItemMenu(services: ServicesAccessor, contextKeys: IContextKeyService, bot: IBotEntry,
 	run: (action: IBotItemAction) => Promise<void>,
-	presentation: Pick<IContextMenuMenuDelegate, 'getAnchor' | 'menuTarget' | 'onHide' | 'cancellationToken' | 'autoSelectFirstItem'>,
+	presentation: Pick<IContextMenuMenuDelegate, 'getAnchor' | 'menuTarget' | 'onHide' | 'cancellationToken' | 'autoSelectItem'>,
 ): void {
 	const aiEnabled = !services.get(IConfigurationService).getValue<boolean>(ChatAIDisabledSettingId);
 	contextKeys.bufferChangeEvents(() => {

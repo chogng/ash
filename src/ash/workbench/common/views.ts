@@ -11,7 +11,7 @@ import type { SyncDescriptor } from '../../platform/instantiation/common/descrip
 import type { Icon } from '../../base/common/icon.js';
 import { createServiceIdentifier } from '../../platform/instantiation/common/instantiation.js';
 import { localize2, type LocalizationKey } from '../../nls.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../platform/instantiation/common/instantiation.js';
 import { getVisibleViewContextKey } from './contextkeys.js';
 import { IViewsService } from '../services/views/common/viewsService.js';
@@ -86,7 +86,7 @@ export interface ITreeViewDragAndDropController {
 	handleDrop(elements: VSDataTransfer, target: ITreeItem | undefined, token: CancellationToken, operationUuid?: string, sourceTreeId?: string, sourceTreeItemHandles?: string[]): Promise<void>;
 }
 
-MenusRegistry.appendMenuItem(MenuId.ViewContainerTitle, {
+MenuRegistry.appendMenuItem(MenuId.ViewContainerTitle, {
 	title: localize2('views', 'Views'),
 	submenu: MenuId.for('ViewsSubMenu'),
 	group: '1_views',

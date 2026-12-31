@@ -100,7 +100,7 @@ test('new window tab menus resolve the clicked tab, multiselection and invalid t
 	const windowCommands = [MoveEditorToNewWindowCommandId, CopyEditorToNewWindowCommandId, 'workbench.action.moveEditorGroupToNewWindow', 'workbench.action.copyEditorGroupToNewWindow'];
 	for (const visible of [true, false]) {
 		context.setContext(EditorsVisibleContext.key, visible);
-		const titleActions = menus.getMenuActions(MenuId.EditorTitle, { arg: { groupId: group.id } })
+		const titleActions = menus.getMenuActions(MenuId.EditorTitle, context, { arg: { groupId: group.id } })
 			.flatMap(([, actions]) => actions).filter(action => windowCommands.includes(action.id));
 		assert.deepEqual(titleActions, []);
 	}
@@ -111,7 +111,7 @@ test('new window tab menus resolve the clicked tab, multiselection and invalid t
 		'Copy Editor Group into New Window', 'Copy to New Window',
 		'Move Editor Group into New Window', 'Move to New Window',
 	]);
-	const groups = menus.getMenuActions(MenuId.EditorTitleContext, { arg: argument });
+	const groups = menus.getMenuActions(MenuId.EditorTitleContext, context, { arg: argument });
 	assert.ok(groups.findIndex(([name]) => name === '7_new_window') > groups.findIndex(([name]) => name === '5_split'));
 	const actions = groups.find(([name]) => name === '7_new_window')![1];
 	assert.deepEqual(actions.map(action => [action.id, action.label]), [
@@ -176,7 +176,7 @@ test('tab close and split menus operate on the clicked group and selected editor
 		]);
 	}
 	const argument = { groupId: group.id, editorIndex: 1 };
-	const close = () => menus.getMenuActions(MenuId.EditorTitleContext, { arg: argument }).find(([name]) => name === '1_close')![1];
+	const close = () => menus.getMenuActions(MenuId.EditorTitleContext, context, { arg: argument }).find(([name]) => name === '1_close')![1];
 	assert.deepEqual(close().map(action => [action.id, action.label]), [
 		['workbench.action.closeActiveEditor', 'Close'],
 		[CLOSE_OTHER_EDITORS_IN_GROUP_COMMAND_ID, 'Close Others'],
@@ -196,7 +196,7 @@ test('tab close and split menus operate on the clicked group and selected editor
 		closed.length = 0;
 		const action = close().find(action => action.id === id)!;
 		if (id === 'workbench.action.closeEditorsToTheLeft') {
-			await menus.getMenuActions(MenuId.EditorTitleContext, { arg: { groupId: group.id, editorIndex: 3 } }).flatMap(([, actions]) => actions).find(action => action.id === id)!.run();
+			await menus.getMenuActions(MenuId.EditorTitleContext, context, { arg: { groupId: group.id, editorIndex: 3 } }).flatMap(([, actions]) => actions).find(action => action.id === id)!.run();
 		} else {
 			await action.run();
 		}
@@ -204,7 +204,7 @@ test('tab close and split menus operate on the clicked group and selected editor
 	}
 	await close().find(action => action.id === CloseAllEditorsCommandId)!.run();
 	assert.deepEqual(closeAllOptions, { excludeSticky: true });
-	await menus.getMenuActions(MenuId.EditorTitleContext, { arg: argument }).flatMap(([, actions]) => actions).find(action => action.id === ReopenClosedEditorCommandId)!.run();
+	await menus.getMenuActions(MenuId.EditorTitleContext, context, { arg: argument }).flatMap(([, actions]) => actions).find(action => action.id === ReopenClosedEditorCommandId)!.run();
 	assert.equal(reopened, 1);
 	cancelled = true;
 	closed.length = 0;
@@ -226,7 +226,7 @@ test('tab close and split menus operate on the clicked group and selected editor
 	closed.length = 0;
 	await commands.executeCommand('workbench.action.closeEditorsToTheLeft', argument);
 	assert.deepEqual(closed, []);
-	const splitGroup = menus.getMenuActions(MenuId.EditorTitleContext, { arg: argument }).find(([name]) => name === '5_split')![1];
+	const splitGroup = menus.getMenuActions(MenuId.EditorTitleContext, context, { arg: argument }).find(([name]) => name === '5_split')![1];
 	assert.equal(splitGroup.length, 1);
 	const submenu = splitGroup[0];
 	assert.ok(submenu instanceof SubmenuAction);

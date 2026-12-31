@@ -1,3 +1,5 @@
+import { ITelemetryService } from '../../../../../../platform/telemetry/common/telemetry.js';
+import { NullTelemetryService } from '../../../../../../platform/telemetry/common/telemetryUtils.js';
 import { IOpenerService } from '../../../../../../platform/opener/common/opener.js';
 import { createTestPathService, testAppServerApi } from '../../../../../test/common/workbenchHostTestServices.js';
 import { StatusbarService } from '../../../../../browser/parts/statusbar/statusbarPart.js';
@@ -33,7 +35,7 @@ import { TestWorkspaceService } from '../../../../../services/configuration/test
 import { IEditorService, type EditorOpenOptions, type EditorOpenTarget } from '../../../../../services/editor/common/editorService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { HoverService, IHoverService } from '../../../../../../platform/hover/browser/hoverService.js';
 import '../../../../accessibility/browser/accessibilityConfiguration.js';
 import '../../../../../../base/browser/ui/styles.css';
@@ -75,7 +77,7 @@ import { IClipboardService } from '../../../../../../platform/clipboard/common/c
 import { BrowserClipboardService } from '../../../../../../platform/clipboard/browser/clipboardService.js';
 import { ILabelService } from '../../../../../../platform/label/common/label.js';
 import { LabelService } from '../../../../../services/label/common/labelService.js';
-import { BrowserContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
 import { IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
 import { MenuService } from '../../../../../../platform/actions/common/menuService.js';
 import { IMenuService } from '../../../../../../platform/actions/common/actions.js';
@@ -126,7 +128,7 @@ instantiation.registerInstance(IConfigurationService, configuration);
 instantiation.registerInstance(IContextKeyService, store.add(new ContextKeyService()));
 let treeViewAction: IAction | undefined;
 let hideTreeViewMenu: ((didCancel: boolean) => void) | undefined;
-let resultMenus: BrowserContextMenuService;
+let resultMenus: ContextMenuService;
 // Existing toolbar scenarios retain their action; result menus exercise the production menu host.
 const menus: IContextMenuService = {
 	_serviceBrand: undefined,
@@ -139,8 +141,9 @@ const menus: IContextMenuService = {
 	},
 	hideContextMenu: () => resultMenus.hideContextMenu(),
 };
-const contextView = store.add(new BrowserContextViewService(document.body));
+const contextView = store.add(new ContextViewService(document.body));
 instantiation.registerInstance(IContextViewService, contextView);
+instantiation.registerInstance(ITelemetryService, NullTelemetryService);
 instantiation.registerInstance(INotificationService, store.add(new TestNotificationService()));
 instantiation.registerInstance(IUserDataProfileService, new UserDataProfileService());
 instantiation.registerInstance(IFileService, {
@@ -152,8 +155,7 @@ const keyboardLayout = store.add(new BrowserKeyboardLayoutService({ navigator })
 const keybindings = store.add(instantiation.createInstance(WorkbenchKeybindingService, { ownerDocument: document, commandService: commands, contextKeyService: instantiation.get(IContextKeyService), keyboardLayoutService: keyboardLayout }));
 await keybindings.initialize();
 instantiation.registerInstance(IKeybindingService, keybindings);
-instantiation.registerInstance(IMenuService, instantiation.createInstance(MenuService));
-resultMenus = store.add(instantiation.createInstance(BrowserContextMenuService));
+resultMenus = store.add(instantiation.createInstance(ContextMenuService));
 instantiation.registerInstance(IContextMenuService, menus);
 instantiation.registerInstance(IHoverService, store.add(new HoverService(configuration, contextView, menus)));
 const workspace = store.add(new TestWorkspaceService({
@@ -171,6 +173,7 @@ instantiation.registerInstance(IClipboardService, new BrowserClipboardService({
 	}
 } as Clipboard));
 instantiation.registerInstance(IStorageService, store.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'search-integration', flushInterval: 0 })));
+instantiation.registerInstance(IMenuService, instantiation.createInstance(MenuService));
 const editing = store.add(new BulkEditTestServices([[URI.file('/workspace/src/main.ts'), 'const needle = true;']]));
 instantiation.registerInstance(ITextModelResourceService, editing.models);
 instantiation.registerInstance(IFileTextModelService, editing.models);

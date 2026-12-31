@@ -1,5 +1,4 @@
-import type { ActionViewItem } from '../../../base/browser/ui/actionbar/actionViewItems.js';
-import type { ActionViewItemOptions } from '../../../base/browser/ui/actionbar/actionViewItems.js';
+import type { ActionViewItem, ActionViewItemOptions } from '../../../base/browser/ui/actionbar/actionViewItems.js';
 import type { IAction } from '../../../base/common/actions.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
 import { Disposable, DisposableStore, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
@@ -23,7 +22,7 @@ export interface IActionViewItemService {
 
 class ActionViewItemService extends Disposable implements IActionViewItemService {
 	declare readonly _serviceBrand: undefined;
-	private readonly presentations = new Map<MenuId, Map<MenuId | string, IActionViewItemFactory>>();
+	private readonly presentations = new Map<MenuId, Map<string, IActionViewItemFactory>>();
 	private readonly changed = this._register(new Emitter<MenuId>());
 	readonly onDidChange = this.changed.event;
 	private readonly lifetimes = this._register(new DisposableStore());
@@ -32,12 +31,13 @@ class ActionViewItemService extends Disposable implements IActionViewItemService
 		this.assertNotDisposed();
 		let entries = this.presentations.get(menu);
 		if (!entries) this.presentations.set(menu, entries = new Map());
-		if (entries.has(item)) throw new Error(`Action presentation is already registered in ${menu.id}`);
-		entries.set(item, provider);
+		const id = typeof item === 'string' ? item : item.id;
+		if (entries.has(id)) throw new Error(`Action presentation for ${id} is already registered in ${menu.id}`);
+		entries.set(id, provider);
 		const lifetime = this.lifetimes.add(new DisposableStore());
 		if (event) lifetime.add(event(() => this.changed.fire(menu)));
 		lifetime.add(toDisposable(() => {
-			entries.delete(item);
+			entries.delete(id);
 			if (!entries.size) this.presentations.delete(menu);
 			this.changed.fire(menu);
 		}));
@@ -46,7 +46,7 @@ class ActionViewItemService extends Disposable implements IActionViewItemService
 	}
 
 	lookUp(menu: MenuId, item: MenuId | string): IActionViewItemFactory | undefined {
-		return this.presentations.get(menu)?.get(item);
+		return this.presentations.get(menu)?.get(typeof item === 'string' ? item : item.id);
 	}
 }
 

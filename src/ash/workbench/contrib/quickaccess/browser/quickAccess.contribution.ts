@@ -1,4 +1,4 @@
-import { MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import '../../../browser/actions/quickAccessActions.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { EditorContextKeys } from '../../../../editor/common/editorContextKeys.js';
@@ -55,7 +55,7 @@ QuickAccessRegistry.register({
 registerAction2(ShowAllCommandsAction);
 registerAction2(ClearCommandHistoryAction);
 
-MenusRegistry.appendMenuItem(MenuId.EditorContext, {
+MenuRegistry.appendMenuItem(MenuId.EditorContext, {
 	group: 'z_commands',
 	when: ContextKeyExpr.not(EditorContextKeys.editorSimpleInput.key),
 	command: {

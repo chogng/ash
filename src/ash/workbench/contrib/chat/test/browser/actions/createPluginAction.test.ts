@@ -6,7 +6,7 @@ import { URI } from '../../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../../nls.js';
 import { commandActionLabel } from '../../../../../../platform/action/common/action.js';
-import { MenuId, MenusRegistry } from '../../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { FileService } from '../../../../../../platform/files/common/fileService.js';
@@ -117,7 +117,7 @@ suite('Create Ash plugin from Skill', () => {
 			assert.match((await f.prompts[0].validateInput!('../escape'))!, /publisher\/plugin-name/u);
 			for (const path of ['../escape', '/absolute', 'nested//folder', 'nested\\folder', '.']) assert.match((await f.prompts[1].validateInput!(path))!, /工作区/u);
 			assert.equal(await f.prompts[1].validateInput!('.ash/skills/review'), undefined);
-			const command = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === id);
+			const command = MenuRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === id);
 			assert.ok(command && 'command' in command);
 			assert.equal(commandActionLabel(command.command.title), '从 Skill 创建插件…');
 		} finally { resetNlsResolver(); }

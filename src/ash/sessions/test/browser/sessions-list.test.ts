@@ -480,7 +480,7 @@ test('Code project actions use the saved workspace and yield to later navigation
 	const pending = new DeferredPromise<Project>();
 	projectRead = pending.p;
 	const menus = new MenuService(commands, context);
-	const action = menus.getMenuActions(Menus.SidebarCodeProjectContext, { arg: target })
+	const action = menus.getMenuActions(Menus.SidebarCodeProjectContext, context, { arg: target })
 		.flatMap(([, items]) => items).find(item => item.id === NEW_CODE_SESSION_IN_PROJECT_COMMAND);
 	assert.equal(action, undefined);
 	const opening = commands.executeCommand(NEW_CODE_SESSION_IN_PROJECT_COMMAND, target);
@@ -2074,7 +2074,7 @@ test('The keyboard menu uses project actions locally and targets the original ne
 	row.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true }));
 	const items = menu!.getActions();
 	assert.equal(menu!.iconPlacement, 'none');
-	assert.equal(menu!.autoSelectFirstItem, true);
+	assert.equal(menu!.autoSelectItem, true);
 	assert.equal(items[0]?.id, 'sessions.openInNewWindow');
 	assert.deepEqual(items.slice(-2).map(action => action.id), ['agentSession.archive', 'agentSession.delete']);
 	assert.deepEqual(items.map(action => action.menuShortcut).filter(Boolean), ['O', 'P', 'R', 'A', menuDeleteKey]);

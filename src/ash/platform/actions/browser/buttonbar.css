@@ -1,0 +1,19 @@
+/* An action icon and the spinner that replaces it occupy the same leading slot. */
+.ash-button-bar .ash-button.ash-button-with-leading-icon {
+	--ash-icon-label-icon-slot-size: var(--ash-lxiconFontSize);
+}
+
+.ash-button-bar .ash-button > .ash-button-leading-spinner {
+	flex: none;
+	inline-size: var(--ash-lxiconFontSize);
+	block-size: var(--ash-lxiconFontSize);
+	color: inherit;
+}
+
+/* The hidden label still names the button, but must not add a second flex gap. */
+.ash-button-bar
+	.ash-button.icon-only
+	> .ash-button-leading-spinner
+	+ .ash-button-content {
+	display: none;
+}

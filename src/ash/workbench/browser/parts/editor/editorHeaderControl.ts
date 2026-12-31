@@ -96,7 +96,7 @@ export class EditorHeaderControl extends Disposable {
 			actionRow.append(trailing);
 			const menuOptions = group === undefined ? undefined : { arg: { groupId: group } };
 			if (viewOptions.menuIds?.tabsBarAddTab) {
-				const menu = actions.menuService.createMenu(viewOptions.menuIds.tabsBarAddTab, actions.contextKeyService);
+				const menu = actions.menuService.createMenu(viewOptions.menuIds.tabsBarAddTab, actions.contextKeyService, { emitEventsForSubmenuChanges: true });
 				this.addTabElement = this._register(new EditorAddTabControl(tabStrip ?? trailing, menu, actions.contextMenuProvider, group)).element;
 			}
 			this._register(instantiationService.createInstance(MenuWorkbenchToolBar, trailing, MenuId.EditorTabsTrailing, {
@@ -275,7 +275,7 @@ export class EditorHeaderControl extends Disposable {
 					getAnchor: () => anchor,
 					getActions: () => createEditorTypeActions(choices, current.id, select),
 					getCheckedActionsRepresentation: () => 'radio',
-					autoSelectFirstItem: event.detail === 0,
+					autoSelectItem: event.detail === 0,
 					focusRestore: anchor,
 				});
 			} : undefined);

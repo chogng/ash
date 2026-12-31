@@ -10,7 +10,7 @@ import { IQuickInputService, type IQuickPickItem } from '../../../platform/quick
 import { IWorkspaceFolderLocationService, type IFolderLocation } from '../../../platform/workspace/common/folderLocations.js';
 
 import { Keybinding, logicalKey } from '../../../base/common/keybindings.js';
-import { Action2, MenuId, MenusRegistry } from '../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry } from '../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../platform/contextkey/common/contextkey.js';
 import { IsNativeContext } from '../../../platform/contextkey/common/contextkeys.js';
 import type { ServicesAccessor } from '../../../platform/instantiation/common/instantiation.js';
@@ -245,7 +245,7 @@ export class CloseWorkspaceAction extends Action2 {
 	}
 }
 
-MenusRegistry.appendMenuItems([
+MenuRegistry.appendMenuItems([
 	{
 		id: MenuId.MenubarFileMenu,
 		item: {

@@ -36,7 +36,7 @@ test('dropdown menu shortcuts open the menu while vertical arrows stay with the 
 		for (const key of ['ContextMenu', 'F10']) {
 			assert.equal(press(key, key === 'F10'), false);
 			assert.equal(provider.lastOptions?.getActions()[0]?.id, 'rename');
-			assert.equal(provider.lastOptions?.autoSelectFirstItem, true);
+			assert.equal(provider.lastOptions?.autoSelectItem, true);
 			assert.equal(button.getAttribute('aria-expanded'), 'true');
 			provider.lastOptions?.onHide?.(true);
 			assert.equal(button.getAttribute('aria-expanded'), 'false');

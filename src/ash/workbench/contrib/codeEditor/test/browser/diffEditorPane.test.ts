@@ -153,7 +153,7 @@ test('Diff commands navigate and focus the active comparison through the Workben
 	menuContext.setContext(ActiveEditorContext.key, pane.id);
 	const menus = container.get(IMenuService);
 	const runMenuAction = async (menu: MenuId, id: string): Promise<void> => {
-		const action = menus.getMenuActions(menu, { arg: { groupId: 1 } }).flatMap(([, actions]) => actions).find(action => action.id === id);
+		const action = menus.getMenuActions(menu, menuContext, { arg: { groupId: 1 } }).flatMap(([, actions]) => actions).find(action => action.id === id);
 		assert.ok(action?.enabled);
 		await action.run();
 	};

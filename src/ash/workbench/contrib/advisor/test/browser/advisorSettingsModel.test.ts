@@ -1,3 +1,4 @@
+import { NullTelemetryService } from '../../../../../platform/telemetry/common/telemetryUtils.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
@@ -11,7 +12,7 @@ import type { IContextMenuService } from '../../../../../platform/contextview/br
 import { ContextMenuHandler } from '../../../../../platform/contextview/browser/contextMenuHandler.js';
 import type { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import type { AdvisorConfig, IChatService } from '../../../../services/chat/common/chatService.js';
 import type { ModelCatalogEntry } from '../../../../services/chat/common/modelCatalog.js';
 import { AdvisorSettingsModel } from '../../browser/advisorSettingsModel.js';
@@ -225,9 +226,9 @@ function elementOf(content: ManagementFormRenderer): HTMLElement {
 
 function advisorRenderer(resources: DisposableStore, document: Document, chat: IChatService, models: ILanguageModelsService) {
 	const model = resources.add(new AdvisorSettingsModel(chat, models));
-	const views = resources.add(new BrowserContextViewService(document.body));
+	const views = resources.add(new ContextViewService(document.body));
 	const handler = resources.add(new ContextMenuHandler(views, { lookupKeybinding: () => undefined } as unknown as IKeybindingService,
-		{ error: (message: string) => assert.fail(message) } as unknown as INotificationService));
+		{ error: (message: string) => assert.fail(message) } as unknown as INotificationService, NullTelemetryService));
 	const menus = {
 		_serviceBrand: undefined,
 		contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,

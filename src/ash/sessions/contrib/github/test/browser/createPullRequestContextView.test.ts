@@ -11,7 +11,7 @@ import { toDisposable } from '../../../../../base/common/lifecycle.js';
 import type { AutomationDefinition } from '../../../../../platform/automations/common/automation.js';
 import type { GitHubPullRequestReference } from '../../../../../platform/github/common/githubService.js';
 import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
-import type { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import type { INotificationService } from '../../../../../platform/notification/common/notification.js';
 import type { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
@@ -70,14 +70,15 @@ function fixture() {
 		}
 	} as unknown as IInstantiationService;
 	const created: [string, boolean][] = [];
+	const contextViews = new ContextViewService(document.body);
 	const view = new CreatePullRequestContextView(instantiation,
-		{ _serviceBrand: undefined, container: document.body, show: () => true, hide: () => { }, layout: () => { } } as IContextViewService,
+		contextViews,
 		{ ...testSessionPanes({ code: () => ({ kind: 'session', active: { session, threadId: 'qualified-thread' } }) }), onDidChange: Event.None } as unknown as ISessionsService,
 		{} as IQuickInputService,
 		{ getScope: () => scope, onDidChangeScopes: Event.None } as unknown as ISessionProviderScopeService,
 		{ info: () => { }, error: () => { } } as unknown as INotificationService,
 		{ notifyCreatePullRequestInvoked: (id: string, draft: boolean) => created.push([id, draft]) } as unknown as ISessionsGitHubService);
-	return { [Symbol.dispose]: () => view.dispose(), view, calls, plans, created, get recorded() { return recorded; }, retire: () => { retired = true; }, get creation() { assert.ok(options); return options.creation; } };
+	return { [Symbol.dispose]: () => { view.dispose(); contextViews.dispose(); }, view, calls, plans, created, get recorded() { return recorded; }, retire: () => { retired = true; }, get creation() { assert.ok(options); return options.creation; } };
 }
 
 test('PR creation captures the selected remote Thread checkout and attaches the result through its raw backend identity', async () => {

@@ -92,7 +92,7 @@ export class SlideAnimationInspector extends Disposable {
 						this.setEffect(value);
 					},
 				})),
-				dropdownTrigger: add.element, autoSelectFirstItem: true, gap: 4,
+				dropdownTrigger: add.element, autoSelectItem: true, gap: 4,
 			});
 		});
 		const preview = this.previewButton(fields.actions, localize('sessions.artifacts.slides.previewAnimation', 'Preview animation'), false);

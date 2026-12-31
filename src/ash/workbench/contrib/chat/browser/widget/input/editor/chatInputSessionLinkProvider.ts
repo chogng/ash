@@ -6,7 +6,7 @@ import { Range } from '../../../../../../../editor/common/core/range.js';
 import type { ILinksList, ILink, LinkProvider } from '../../../../../../../editor/common/languages.js';
 import { ILanguageFeaturesService } from '../../../../../../../editor/common/services/languageFeatures.js';
 import { localize, localize2 } from '../../../../../../../nls.js';
-import { MenuId, MenusRegistry } from '../../../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../../../platform/actions/common/actions.js';
 import { OPEN_SESSION_LINK_SCHEME, parseOpenSessionLinkUri } from '../../../../../../../platform/agentHost/common/openSessionLink.js';
 import { isArtifactLink, parseArtifactLink } from '../../../../../../../platform/artifactIntegrations/common/artifactLink.js';
 import { ChatContextKeys } from '../../../../common/actions/chatContextKeys.js';
@@ -20,7 +20,7 @@ export class ChatInputSessionLinkProvider extends Disposable implements LinkProv
 	constructor(@ILanguageFeaturesService features: ILanguageFeaturesService) {
 		super();
 		this._register(features.linkProvider.register({ language: CHAT_INPUT_LANGUAGE_ID }, this));
-		this._register(MenusRegistry.appendMenuItem(MenuId.CommandPalette, {
+		this._register(MenuRegistry.appendMenuItem(MenuId.CommandPalette, {
 			command: { id: 'editor.action.openLink', title: localize2({ bundle: 'ash', key: 'editor.openLink' }, 'Open Link') },
 			when: ChatContextKeys.enabled.isEqualTo(true),
 		}));

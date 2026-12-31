@@ -43,13 +43,13 @@ Object.defineProperty(environment.window.Element.prototype, 'scrollTo', {
 	value(this: Element, left: number, top: number) { this.scrollLeft = left; this.scrollTop = top; },
 });
 
-const { BrowserContextViewService } = await import('../../../contextview/browser/contextViewService.js');
+const { ContextViewService } = await import('../../../contextview/browser/contextViewService.js');
 const { HoverService, IHoverService } = await import('../../browser/hoverService.js');
 
 test('managed hovers switch typography with content and support compact formatted hints', () => {
 	const target = requiredElement<HTMLButtonElement>('#first');
 	using configuration = new InMemoryConfigurationService();
-	using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+	using views = new ContextViewService(requiredElement<HTMLElement>('main'));
 	using menus = new TestContextMenuService();
 	using service = new HoverService(configuration, views, menus);
 	const hint = h(document, 'span', undefined, 'Help');
@@ -67,7 +67,7 @@ test('managed hovers switch typography with content and support compact formatte
 test('HoverService resolves action keycaps on display and clears them for unbound or rich content', () => {
 	const target = requiredElement<HTMLButtonElement>('#first');
 	using configuration = new InMemoryConfigurationService();
-	using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+	using views = new ContextViewService(requiredElement<HTMLElement>('main'));
 	using menus = new TestContextMenuService();
 	const shortcut = Keybinding.single(logicalKey('b', { primaryKey: true }));
 	let binding: ReturnType<typeof resolveKeybinding> | undefined;
@@ -105,7 +105,7 @@ test('a toolbar hover looks up the shortcut in the supplied command context', ()
 	const target = requiredElement<HTMLButtonElement>('#first');
 	const editor = requiredElement<HTMLElement>('#second');
 	using configuration = new InMemoryConfigurationService();
-	using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+	using views = new ContextViewService(requiredElement<HTMLElement>('main'));
 	using menus = new TestContextMenuService();
 	using service = new HoverService(configuration, views, menus, {
 		lookupKeybinding: (_id, element) => element === editor ? undefined : resolveKeybinding(Keybinding.single(logicalKey('b'))),
@@ -126,7 +126,7 @@ test('managed hovers respect the open menu boundary and share its lifetime', () 
 	const row = h(document, 'button');
 	menu.append(row);
 	using configuration = new InMemoryConfigurationService();
-	using views = new BrowserContextViewService(container);
+	using views = new ContextViewService(container);
 	using menus = new TestContextMenuService();
 	using service = new HoverService(configuration, views, menus);
 	assert.ok(views.show({ anchor: outside, content: menu, blockOutsidePointer: true }));
@@ -153,7 +153,7 @@ test('a managed menu owns its focus and keeps nested action hints alive until di
 	container.append(trigger);
 	try {
 		using configuration = new InMemoryConfigurationService();
-		using views = new BrowserContextViewService(container);
+		using views = new ContextViewService(container);
 		using menus = new TestContextMenuService();
 		using service = new HoverService(configuration, views, menus);
 		using popup = service.setupHover({ target: trigger, content: menu, menu: { focus: () => action.focus() } });
@@ -197,7 +197,7 @@ test('only opted-in menu items show hints while a dropdown is open', () => {
 	const row = h(document, 'button');
 	const menu = h(document, 'div', {}, row);
 	using configuration = new InMemoryConfigurationService();
-	using views = new BrowserContextViewService(container);
+	using views = new ContextViewService(container);
 	using menus = new TestContextMenuService();
 	using service = new HoverService(configuration, views, menus);
 	assert.ok(views.show({ anchor: trigger, content: menu, presentation: 'menu', isTargetWithin: node => node === trigger }));
@@ -219,7 +219,7 @@ test('a managed hover inside an anchored dialog leaves the dialog open', () => {
 	const button = h(document, 'button');
 	dialog.append(button);
 	using configuration = new InMemoryConfigurationService();
-	using views = new BrowserContextViewService(container);
+	using views = new ContextViewService(container);
 	using menus = new TestContextMenuService();
 	using service = new HoverService(configuration, views, menus);
 	assert.ok(views.show({ anchor, content: dialog, presentation: 'dialog' }));
@@ -236,7 +236,7 @@ for (const reducedDelay of [false, true]) {
 		mock.timers.enable({ apis: ['setTimeout'] });
 		try {
 			using configuration = new InMemoryConfigurationService();
-			using contextViews = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+			using contextViews = new ContextViewService(requiredElement<HTMLElement>('main'));
 			using contextMenus = new TestContextMenuService();
 			using service = new HoverService(configuration, contextViews, contextMenus);
 			const target = requiredElement<HTMLButtonElement>('#first');
@@ -265,7 +265,7 @@ for (const reducedDelay of [false, true]) {
 		mock.timers.enable({ apis: ['setTimeout'] });
 		try {
 			using configuration = new InMemoryConfigurationService();
-			using contextViews = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+			using contextViews = new ContextViewService(requiredElement<HTMLElement>('main'));
 			using contextMenus = new TestContextMenuService();
 			using service = new HoverService(configuration, contextViews, contextMenus);
 			const target = requiredElement<HTMLButtonElement>('#first');
@@ -292,7 +292,7 @@ test('HoverService adopts dynamic titles on demand and releases them after point
 	container.append(target);
 	try {
 		using configuration = new InMemoryConfigurationService();
-		using views = new BrowserContextViewService(container);
+		using views = new ContextViewService(container);
 		using menus = new TestContextMenuService();
 		using service = new HoverService(configuration, views, menus, { manageTitles: true });
 		await configuration.updateValue(HoverConfiguration.delay, 120);
@@ -349,7 +349,7 @@ test('HoverService keeps title adoption scoped and defers to explicit previews',
 	const over = (node: HTMLElement) => node.dispatchEvent(new environment.window.MouseEvent('pointerover', { bubbles: true }));
 	try {
 		using configuration = new InMemoryConfigurationService();
-		using views = new BrowserContextViewService(container);
+		using views = new ContextViewService(container);
 		using menus = new TestContextMenuService();
 		{
 			using service = new HoverService(configuration, views, menus);
@@ -380,7 +380,7 @@ test('HoverService releases auxiliary window titles and listeners on close', () 
 	const auxiliary = new JSDOM('<body><button title="Auxiliary">Action</button></body>');
 	try {
 		using configuration = new InMemoryConfigurationService();
-		using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+		using views = new ContextViewService(requiredElement<HTMLElement>('main'));
 		using menus = new TestContextMenuService();
 		using closed = new Emitter<void>();
 		using opened = new Emitter<{ container: HTMLElement; onDidClose: typeof closed.event; }>();
@@ -406,7 +406,7 @@ test('HoverService uses the same tooltip delay for text and rich content indepen
 	mock.timers.enable({ apis: ['setTimeout'] });
 	try {
 		using configuration = new InMemoryConfigurationService();
-		using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+		using views = new ContextViewService(requiredElement<HTMLElement>('main'));
 		using menus = new TestContextMenuService();
 		using service = new HoverService(configuration, views, menus, { submenuHoverDelay: 120 });
 		const target = requiredElement<HTMLButtonElement>('#first');
@@ -451,7 +451,7 @@ test('tooltip delay starts on movement, tolerates jitter and restarts after trav
 	mock.timers.enable({ apis: ['setTimeout'] });
 	try {
 		using configuration = new InMemoryConfigurationService();
-		using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+		using views = new ContextViewService(requiredElement<HTMLElement>('main'));
 		using menus = new TestContextMenuService();
 		using service = new HoverService(configuration, views, menus);
 		const target = requiredElement<HTMLButtonElement>('#first');
@@ -486,7 +486,7 @@ test('touch and drag visits do not arm tooltips when the pointer is released', (
 	mock.timers.enable({ apis: ['setTimeout'] });
 	try {
 		using configuration = new InMemoryConfigurationService();
-		using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+		using views = new ContextViewService(requiredElement<HTMLElement>('main'));
 		using menus = new TestContextMenuService();
 		using service = new HoverService(configuration, views, menus);
 		const target = requiredElement<HTMLButtonElement>('#first');
@@ -515,7 +515,7 @@ test('scrolling cancels pending tooltips and dismisses visible ones without rest
 	mock.timers.enable({ apis: ['setTimeout'] });
 	try {
 		using configuration = new InMemoryConfigurationService();
-		using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+		using views = new ContextViewService(requiredElement<HTMLElement>('main'));
 		using menus = new TestContextMenuService();
 		using service = new HoverService(configuration, views, menus);
 		const first = requiredElement<HTMLButtonElement>('#first');
@@ -550,7 +550,7 @@ test('HoverService uses the submenu delay for the first expansion and switches s
 	document.body.append(container);
 	try {
 		using configuration = new InMemoryConfigurationService();
-		using views = new BrowserContextViewService(container);
+		using views = new ContextViewService(container);
 		using menus = new TestContextMenuService();
 		using service = new HoverService(configuration, views, menus, { submenuHoverDelay: 120 });
 		using delegate = setHoverDelegate(service);
@@ -589,7 +589,7 @@ test('HoverService uses an explicit initial delay and skips it between grouped t
 	mock.timers.enable({ apis: ['setTimeout'] });
 	try {
 		using configuration = new InMemoryConfigurationService();
-		using contextViews = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+		using contextViews = new ContextViewService(requiredElement<HTMLElement>('main'));
 		using contextMenus = new TestContextMenuService();
 		using service = new HoverService(configuration, contextViews, contextMenus);
 		const firstTarget = requiredElement<HTMLButtonElement>('#first');
@@ -618,7 +618,7 @@ for (const dismissal of ['hide', 'menu', 'escape', 'blur'] as const) {
 		mock.timers.enable({ apis: ['setTimeout'] });
 		try {
 			using configuration = new InMemoryConfigurationService();
-			using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+			using views = new ContextViewService(requiredElement<HTMLElement>('main'));
 			using menus = new TestContextMenuService();
 			using service = new HoverService(configuration, views, menus);
 			const target = requiredElement<HTMLButtonElement>('#first');
@@ -639,7 +639,7 @@ for (const dismissal of ['hide', 'menu', 'escape', 'blur'] as const) {
 
 test('HoverService closes plain hints on typing and keeps interactive content usable', () => {
 	using configuration = new InMemoryConfigurationService();
-	using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+	using views = new ContextViewService(requiredElement<HTMLElement>('main'));
 	using menus = new TestContextMenuService();
 	using service = new HoverService(configuration, views, menus);
 	const target = requiredElement<HTMLButtonElement>('#first');
@@ -660,7 +660,7 @@ test('HoverService holds a hint while Alt is down and releases it outside the ta
 	mock.timers.enable({ apis: ['setTimeout'] });
 	try {
 		using configuration = new InMemoryConfigurationService();
-		using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+		using views = new ContextViewService(requiredElement<HTMLElement>('main'));
 		using menus = new TestContextMenuService();
 		using service = new HoverService(configuration, views, menus);
 		const target = requiredElement<HTMLButtonElement>('#first');
@@ -679,7 +679,7 @@ test('HoverService holds a hint while Alt is down and releases it outside the ta
 
 test('HoverService keeps a parent card open for nested hints and closes the focused child first', () => {
 	using configuration = new InMemoryConfigurationService();
-	using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+	using views = new ContextViewService(requiredElement<HTMLElement>('main'));
 	using menus = new TestContextMenuService();
 	using service = new HoverService(configuration, views, menus);
 	const content = h(environment.window.document, 'div');
@@ -709,7 +709,7 @@ test('HoverService keeps a parent card open for nested hints and closes the focu
 
 test('HoverService replaces sibling hints and dismisses the whole card chain for a context menu', () => {
 	using configuration = new InMemoryConfigurationService();
-	using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+	using views = new ContextViewService(requiredElement<HTMLElement>('main'));
 	using menus = new TestContextMenuService();
 	using service = new HoverService(configuration, views, menus);
 	const content = h(environment.window.document, 'div');
@@ -733,7 +733,7 @@ test('HoverService replaces sibling hints and dismisses the whole card chain for
 
 test('HoverService exposes the focused control through the registered Workbench command', () => {
 	using configuration = new InMemoryConfigurationService();
-	using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+	using views = new ContextViewService(requiredElement<HTMLElement>('main'));
 	using menus = new TestContextMenuService();
 	using service = new HoverService(configuration, views, menus);
 	using services = new InstantiationService();
@@ -754,7 +754,7 @@ test('HoverService exposes the focused control through the registered Workbench 
 
 test('HoverService accessible content survives dismissal and restores the live hover on close', () => {
 	using configuration = new InMemoryConfigurationService();
-	using views = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+	using views = new ContextViewService(requiredElement<HTMLElement>('main'));
 	using menus = new TestContextMenuService();
 	using service = new HoverService(configuration, views, menus);
 	using services = new InstantiationService();
@@ -782,7 +782,7 @@ test('HoverService coordinates grouped Hovers and context menus', async () => {
 	const secondTarget = requiredElement<HTMLButtonElement>('#second');
 	firstTarget.getBoundingClientRect = () => rectangle(20, 60, 80, 24);
 	secondTarget.getBoundingClientRect = () => rectangle(120, 60, 80, 24);
-	const contextViews = new BrowserContextViewService(container);
+	const contextViews = new ContextViewService(container);
 	const contextViewElement = container.querySelector<HTMLElement>('.ash-context-view');
 	assert.ok(contextViewElement);
 	contextViewElement.getBoundingClientRect = () => rectangle(0, 0, 120, 40);
@@ -842,7 +842,7 @@ test('HoverService coordinates grouped Hovers and context menus', async () => {
 
 test('HoverService reports dismissal so callers release each shown card', () => {
 	using configuration = new InMemoryConfigurationService();
-	using contextViews = new BrowserContextViewService(requiredElement<HTMLElement>('main'));
+	using contextViews = new ContextViewService(requiredElement<HTMLElement>('main'));
 	using contextMenus = new TestContextMenuService();
 	using service = new HoverService(configuration, contextViews, contextMenus);
 	let hidden = 0;
@@ -870,7 +870,7 @@ test('HoverService suppresses replacement Hovers until the pointer moves after a
 	target.textContent = 'Action';
 	container.append(target);
 	target.getBoundingClientRect = () => rectangle(140, 100, 80, 24);
-	const contextViews = new BrowserContextViewService(container);
+	const contextViews = new ContextViewService(container);
 	const contextViewElement = container.querySelector<HTMLElement>('.ash-context-view');
 	assert.ok(contextViewElement);
 	contextViewElement.getBoundingClientRect = () => rectangle(0, 0, 120, 40);
@@ -928,7 +928,7 @@ test('HoverService focuses a requested keyboard hover', () => {
 	target.tabIndex = 0;
 	container.append(target);
 	target.getBoundingClientRect = () => rectangle(20, 100, 80, 24);
-	const contextViews = new BrowserContextViewService(container);
+	const contextViews = new ContextViewService(container);
 	const contextMenus = new TestContextMenuService();
 	using configuration = new InMemoryConfigurationService();
 	const hoverService = new HoverService(configuration, contextViews, contextMenus);
@@ -949,7 +949,7 @@ test('HoverService resolves delayed content and position once at display time', 
 	const container = requiredElement<HTMLElement>('main');
 	const target = requiredElement<HTMLButtonElement>('#first');
 	target.getBoundingClientRect = () => rectangle(200, 200, 80, 24);
-	using contextViews = new BrowserContextViewService(container);
+	using contextViews = new ContextViewService(container);
 	const contextViewElement = container.querySelector<HTMLElement>('.ash-context-view');
 	assert.ok(contextViewElement);
 	contextViewElement.getBoundingClientRect = () => rectangle(0, 0, 120, 40);
@@ -1043,11 +1043,17 @@ async function nextTimer(): Promise<void> {
 
 suite('HoverService browser interaction', () => {
 	const browser = useBrowserTests();
+
+	async function pauseHoverClock(): Promise<void> {
+		// A live clock can advance past the caller's timestamp while the pause request is in flight.
+		await browser.page.clock.install({ time: new Date('2026-01-01T00:00:00Z') });
+		await browser.page.clock.pauseAt(new Date('2026-01-01T00:01:00Z'));
+	}
+
 	test('only keyboard navigation opens a hint on focus', async () => {
 		const { page } = browser;
 		await page.goto('/hover.html');
-		await page.clock.install();
-		await page.clock.pauseAt(new Date());
+		await pauseHoverClock();
 		const details = page.getByRole('button', { name: 'Details', exact: true });
 		const first = page.getByRole('button', { name: 'First action' });
 		const hint = page.getByRole('tooltip');
@@ -1092,8 +1098,7 @@ suite('HoverService browser interaction', () => {
 	test('repeated button text only appears as a hint when the caption is clipped', async () => {
 		const { page } = browser;
 		await page.goto('/hover.html');
-		await page.clock.install();
-		await page.clock.pauseAt(new Date());
+		await pauseHoverClock();
 		const button = page.getByRole('button', { name: 'Full caption' });
 		await button.hover();
 		await page.clock.runFor(150);
@@ -1111,8 +1116,7 @@ suite('HoverService browser interaction', () => {
 		const { page } = browser;
 		await page.emulateMedia({ reducedMotion: 'reduce' });
 		await page.goto('/hover.html');
-		await page.clock.install();
-		await page.clock.pauseAt(new Date());
+		await pauseHoverClock();
 		await page.getByRole('button', { name: 'First action' }).hover();
 		await page.clock.runFor(100);
 		const hint = page.getByRole('tooltip');
@@ -1138,8 +1142,7 @@ suite('HoverService browser interaction', () => {
 	test('independent toolbars each wait before showing their first hint', async () => {
 		const { page } = browser;
 		await page.goto('/hover.html');
-		await page.clock.install();
-		await page.clock.pauseAt(new Date());
+		await pauseHoverClock();
 		await page.getByRole('button', { name: 'First action', exact: true }).hover();
 		await page.clock.runFor(100);
 		await expect(page.getByRole('tooltip')).toHaveText('First hint');

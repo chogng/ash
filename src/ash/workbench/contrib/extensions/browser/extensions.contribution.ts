@@ -12,7 +12,7 @@ import { Registry } from '../../../../platform/registry/common/platform.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { RunOnceScheduler } from '../../../../base/common/async.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ExtensionUiTarget, OPEN_EXTENSIONS_COMMAND_ID, OPEN_INSTALLED_EXTENSIONS_COMMAND_ID, type ExtensionsOpenOptions } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../common/contributions.js';
@@ -137,7 +137,7 @@ registerWorkbenchContribution('workbench.contrib.extensions', WorkbenchPhase.Blo
 	return registrations;
 });
 
-MenusRegistry.appendMenuItem(MenuId.GlobalActivity, {
+MenuRegistry.appendMenuItem(MenuId.GlobalActivity, {
 	command: { id: OPEN_EXTENSIONS_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.manageExtensions' }, 'Extensions') },
 	group: '2_configuration',
 	order: 3,

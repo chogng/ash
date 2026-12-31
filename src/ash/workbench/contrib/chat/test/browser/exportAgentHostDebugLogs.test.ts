@@ -8,7 +8,7 @@ import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { canceled } from '../../../../../base/common/errors.js';
 import { resetNlsResolver } from '../../../../../nls.js';
-import { registerAction2, MenuId, MenusRegistry, isMenuItem } from '../../../../../platform/actions/common/actions.js';
+import { registerAction2, MenuId, MenuRegistry, isIMenuItem } from '../../../../../platform/actions/common/actions.js';
 import { IAppServerApi, type AppServerConnectionState } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { IAgentSessionService } from '../../../../../platform/agentHost/common/agentService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
@@ -469,8 +469,8 @@ suite('Export Agent Host debug logs', () => {
 		try {
 			using fixture = new ExportFixture(false);
 			fixture.active = undefined;
-			const item = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(item => isMenuItem(item) && item.command.id === ExportAgentHostDebugLogsAction.ID);
-			assert(item && isMenuItem(item));
+			const item = MenuRegistry.getMenuItems(MenuId.CommandPalette).find(item => isIMenuItem(item) && item.command.id === ExportAgentHostDebugLogsAction.ID);
+			assert(item && isIMenuItem(item));
 			assert.deepEqual(item.command.title, { original: 'Export Agent Host Debug Logs…', value: '导出 Agent Host 调试日志…' });
 			await fixture.run();
 			assert.match(fixture.notifications[0].message, /调试日志已导出，但有 1 项收集问题/);

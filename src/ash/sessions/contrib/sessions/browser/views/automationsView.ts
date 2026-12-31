@@ -261,7 +261,7 @@ export class AutomationsCardsWidget extends Disposable {
 			tabNavigation: 'each-action',
 			actionViewItemProvider: (action, options) => {
 				if (action === create) return new DropdownMenuActionViewItem(action,
-					() => getFlatActionBarActions(menuService.getMenuActions(Menus.ScheduledNewTask, undefined, contexts)),
+					() => getFlatActionBarActions(menuService.getMenuActions(Menus.ScheduledNewTask, contexts)),
 					this.menus, { ...options, ...catalogDropdownOptions, iconOnly: false, buttonPresentation: 'primary' });
 				return new DropdownMenuActionViewItem(action, () => statusFilters.map(value => ({
 					id: 'scheduled.filter.' + value,

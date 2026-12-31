@@ -500,7 +500,7 @@ export class TreeView extends Disposable {
 		const scope = lifetime.add(this.contextKeys.getContextKeyService(this.container!).createScoped(row));
 		scope.createKey('view', this.id);
 		scope.createKey('viewItem', node.contextValue ?? '');
-		const menu = lifetime.add(this.menus.createMenu(MenuId.for('view/item/context'), scope));
+		const menu = lifetime.add(this.menus.createMenu(MenuId.for('view/item/context'), scope, { emitEventsForSubmenuChanges: true }));
 		const actions = lifetime.add(new ActionBar(row, {
 			ariaLabel: localize('treeView.itemActions', 'Item actions'),
 			actionViewItemOptions: { buttonClassName: 'ash-custom-tree-action' },
@@ -526,7 +526,7 @@ export class TreeViewPane extends ViewPane {
 		super(container, options);
 		const scope = this._register(contexts.createScoped(this.element));
 		scope.createKey('view', treeView.id);
-		this.titleMenu = this._register(menus.createMenu(MenuId.for('view/title'), scope));
+		this.titleMenu = this._register(menus.createMenu(MenuId.for('view/title'), scope, { emitEventsForSubmenuChanges: true }));
 		this._register(this.titleMenu.onDidChange(() => this.updateTitleArea()));
 		const updateTitle = () => {
 			this.setTitle(treeView.title);

@@ -39,7 +39,7 @@ export function commentFormActions(
 		get arg() { return { $ashComment: { ...handle, resource: resource.toString(), range, text: readText() } }; },
 	};
 	const menu = message ? MenuId.CommentActions : MenuId.CommentThreadActions;
-	return menus.getMenuActions(menu, options, context).flatMap(([, items]) => items);
+	return menus.getMenuActions(menu, context, options).flatMap(([, items]) => items);
 }
 
 /** Menu conditions and command arguments refer to the clicked discussion, even when another editor has focus. */
@@ -61,7 +61,7 @@ export function bindCommentMenus(
 		const ids = message ? [MenuId.for('comments/comment/title')]
 			: [MenuId.for('comments/commentThread/title'), MenuId.for('comments/commentThread/additionalActions')];
 		for (const id of ids) {
-			for (const [, actions] of menus.getMenuActions(id, options, context)) {
+			for (const [, actions] of menus.getMenuActions(id, context, options)) {
 				for (const action of actions) render(action);
 			}
 		}
@@ -71,7 +71,7 @@ export function bindCommentMenus(
 	const menuId = MenuId.for(target === 'view' ? 'commentsView/commentThread/context'
 		: message ? 'comments/commentThread/comment/context' : 'comments/commentThread/title/context');
 	lifetime.add(addDisposableListener(node, 'contextmenu', event => {
-		if (event.defaultPrevented || !menus.getMenuActions(menuId, options, context).length) return;
+		if (event.defaultPrevented || !menus.getMenuActions(menuId, context, options).length) return;
 		event.stopPropagation();
 		event.preventDefault();
 		contextMenu.showContextMenu({

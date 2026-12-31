@@ -12,7 +12,7 @@ The editor chooses a target and updates its scoped context keys before opening [
 | [Sheets grid](../sheets/browser/sheetActions.ts)           | `Menus.SheetGridContext`     | Set `sessions.sheet.menuTarget` to `cell`, `row` or `column`. Keep the selected range when appropriate. Headers expose commands for their own axis. Cells also offer links, filters, named ranges, protection and history. |
 | [Data dashboard card](../data/browser/dataEditorWidget.ts) | `Menus.DataCardContext`      | Select the card before resolving commands. The card menu button and keyboard menu use the same target. Card type, query, position and data sources determine the available edits.                                          |
 
-Shift+F10 and the Menu key use the focused target. Supply a keyboard anchor and `autoSelectFirstItem`. Restore focus on dismissal and cancel the menu with `hide()` when changing or hiding editors. Arkdown image, table and source menus, worksheet tabs, Data source previews and filter controls retain their own interactions.
+Shift+F10 and the Menu key use the focused target. Supply a keyboard anchor and `autoSelectItem`. Restore focus on dismissal and cancel the menu with `hide()` when changing or hiding editors. Arkdown image, table and source menus, worksheet tabs, Data source previews and filter controls retain their own interactions.
 
 ## Shared menu groups
 
@@ -31,7 +31,7 @@ Shift+F10 and the Menu key use the focused target. Supply a keyboard anchor and 
 
 The clipboard group calls the editor's registration function once per operation. Use `additionalMenu` to place the same paste command on the background. Set `menuPrecondition` when the menu needs a stricter check than the command. Canvas objects use `canvasShortcut` as the `keybinding` factory. Docs, Sheets and inline canvas text keep native clipboard events and display shortcut hints.
 
-1. Register each command once. Reuse the descriptor with `Action2.menu` or `MenusRegistry.appendMenuItem` for other surfaces. Use `when` to select a target and `precondition` to control availability. Keep checked state in the editor scope. [Text formatting](TEXT_FORMATTING.md) uses the same pattern.
+1. Register each command once. Reuse the descriptor with `Action2.menu` or `MenuRegistry.appendMenuItem` for other surfaces. Use `when` to select a target and `precondition` to control availability. Keep checked state in the editor scope. [Text formatting](TEXT_FORMATTING.md) uses the same pattern.
 2. Give fixed actions and submenus a group and order. Use `2_organize` for structural operations and `4_manage` for management actions. For choices that depend on live editor data, register the submenu and supply `resolveSubmenu` to `show()`. It resolves the top-level submenu in place before groups are joined. Returning `undefined` retains registered children and drops an empty submenu. Examples include the Docs color palette, Sheets named ranges and Data field choices.
 3. Route shortcuts to the same editor commands. Docs maps Arkdown shortcuts to the registered mark, comment, heading, list and indentation commands in the originating pane. Arkdown keeps shortcuts outside the host's supported selection and heading levels. Native clipboard events retain their event data and use the editor's clipboard operations. Opening a menu never reads the clipboard. Check the originating editor, selection and document version again before applying asynchronous edits.
 
@@ -103,7 +103,7 @@ The [artifact composer](browser/artifactChatInput.ts) appends to the document’
 
 ### Add a command
 
-1. Reuse an existing command ID with another `menu` placement or `MenusRegistry.appendMenuItem`. Reuse the Layers and Align submenus when the set of actions is identical.
+1. Reuse an existing command ID with another `menu` placement or `MenuRegistry.appendMenuItem`. Reuse the Layers and Align submenus when the set of actions is identical.
 2. For a new command use [registerCanvasAction](../canvasEditor/browser/controller/canvasActions.ts). For a selection toolbar action also needed on right-click, add a `contextMenu` placement to [registerCanvasObjectAction](../canvasEditor/browser/controller/canvasObjectActions.ts). Use [registerCanvasWorkspaceAction](../canvasEditor/browser/canvasWorkspace.ts) for actions that need a specific workspace.
 3. Use `when` to choose the workspace and target. Use `precondition` for availability. Keep toolbar-only visibility keys off context menu placements. Only a shortcut without an explicit target may use the [focused editor](../canvasEditor/browser/canvasEditorService.ts).
 4. Declare a rebindable shortcut on the command. [canvasShortcut](../canvasEditor/browser/canvasEditorActions.ts) scopes it to the focused canvas. Use `canvasBoardShortcut` when page editors have their own behavior. The shortcut settings read command metadata. Keep local gesture handling such as Tab traversal and Escape cancellation in the widget.

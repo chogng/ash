@@ -7,6 +7,7 @@ import type {
 	AnchorAxisAlignment,
 	AnchorPosition,
 	ContextViewHideReason,
+	IContextViewCloseAnimation,
 } from './ui/contextview/contextview.js';
 import type { ActionViewItem } from './ui/actionbar/actionViewItems.js';
 import type { IMenuOptions, MenuActionViewItemOptions } from './ui/menu/menu.js';
@@ -51,6 +52,10 @@ export interface IContextMenuDelegate {
 	readonly contextViewContainer?: HTMLElement;
 	/** Element that should own the browser menu's isolated DOM and styles. */
 	readonly domForShadowRoot?: HTMLElement;
+	/** Mount outside the owner's stacking context in its window. */
+	readonly useWindowContainerForShadowRoot?: boolean;
+	/** Keep the menu in its owner's focus scope and let it dismiss itself on outside presses. */
+	readonly hostAsPopover?: boolean | 'allow-keybindings';
 	getActionsContext?(event?: IContextMenuEvent): unknown;
 	getCheckedActionsRepresentation?(action: IAction): 'radio' | 'checkbox';
 	getActionViewItem?(
@@ -68,13 +73,18 @@ export interface IContextMenuDelegate {
 	readonly iconPlacement?: IMenuOptions['iconPlacement'];
 	/** Overrides icon placement for all popup submenus. */
 	readonly submenuIconPlacement?: IMenuOptions['submenuIconPlacement'];
+	/** Called once the menu is mounted, before it takes focus. */
+	onShow?(): void;
 	/** Browser menus also report how the popup closed. */
 	readonly onHide?: (didCancel: boolean, reason?: ContextViewHideReason) => void;
 	/** Cancels only this presentation; an action that has already started still completes. */
 	readonly cancellationToken?: CancellationToken;
 	readonly actionRunner?: IActionRunner;
-	/** Selects the first enabled action on opening; otherwise only the menu receives focus. */
-	readonly autoSelectFirstItem?: boolean;
+	/** The host already records commands executed by this runner. */
+	readonly skipTelemetry?: boolean;
+	readonly closeAnimation?: IContextViewCloseAnimation;
+	/** True selects the first enabled action. An index counts separators and submenus in getActions(). */
+	readonly autoSelectItem?: boolean | number;
 	readonly anchorAlignment?: AnchorAlignment;
 	readonly anchorAxisAlignment?: AnchorAxisAlignment;
 	readonly anchorPosition?: AnchorPosition;
@@ -91,6 +101,15 @@ export interface IContextMenuDelegate {
  */
 export interface IContextMenuProvider {
 	showContextMenu(delegate: IContextMenuDelegate): void;
+}
+
+/** Normalize the requested selection before the menu adds headers or removes separators. */
+export function getContextMenuAutoSelectItem(delegate: IContextMenuDelegate, actions: readonly IAction[]): boolean | number {
+	const selection = delegate.autoSelectItem;
+	if (typeof selection === 'number') {
+		return Number.isInteger(selection) && selection >= 0 && selection < actions.length ? selection : false;
+	}
+	return selection === true;
 }
 
 /** A button anchors its menu, exposes expansion and receives focus back on dismissal. */

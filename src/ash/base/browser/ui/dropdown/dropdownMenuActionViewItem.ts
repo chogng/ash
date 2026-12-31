@@ -28,6 +28,7 @@ export interface DropdownMenuActionViewItemOptions extends ActionViewItemOptions
 	/** Toolbars normally hide the indicator on icon-only actions. */
 	readonly indicator?: 'automatic' | 'visible';
 	readonly menuWidth?: IContextMenuDelegate['menuWidth'];
+	readonly closeAnimation?: IContextMenuDelegate['closeAnimation'];
 	/** Space between the trigger and its menu. */
 	readonly gap?: IContextMenuDelegate['gap'];
 }
@@ -79,6 +80,8 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 			return {
 				getActionsContext: () => context,
 				actionRunner: this.actionRunner,
+				skipTelemetry: options.skipTelemetry,
+				closeAnimation: options.closeAnimation,
 				menuWidth: options.menuWidth,
 				gap: options.gap,
 				...this.getAnchorOptions?.(button.element),
@@ -123,12 +126,12 @@ export class DropdownMenuActionViewItem extends ActionViewItem {
 		if (this.button) this.button.element.tabIndex = tabbable ? 0 : -1;
 	}
 
-	show(autoSelectFirstItem = false): void {
-		this.dropdown?.show(autoSelectFirstItem);
+	show(autoSelectItem = false): void {
+		this.dropdown?.show(autoSelectItem);
 	}
 
-	toggle(autoSelectFirstItem = false): void {
-		this.dropdown?.toggle(autoSelectFirstItem);
+	toggle(autoSelectItem = false): void {
+		this.dropdown?.toggle(autoSelectItem);
 	}
 
 	hide(): void {

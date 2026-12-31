@@ -1,6 +1,6 @@
 import { Disposable } from '../../../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../../../nls.js';
-import { MenuId, MenusRegistry } from '../../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IsSessionsWindowContext } from '../../../../../common/contextkeys.js';
 import { CommandsRegistry, ICommandService } from '../../../../../../platform/commands/common/commands.js';
@@ -34,7 +34,7 @@ export class SSHAgentHostContribution extends Disposable {
 			return this.addEnvironment(transport);
 		}));
 		const command = { id: manageHostsCommand, title: localize2({ bundle: 'ash.workbench', key: 'agentHosts.manage' }, 'Agents: Manage Connected Hosts') };
-		this._register(MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command, when: IsSessionsWindowContext.isEqualTo(true) }));
+		this._register(MenuRegistry.appendMenuItem(MenuId.CommandPalette, { command, when: IsSessionsWindowContext.isEqualTo(true) }));
 	}
 
 	private async addEnvironment(transport?: 'ssh' | 'tunnel'): Promise<boolean> {

@@ -3,7 +3,7 @@ import { logicalKey } from '../../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize, localize2 } from '../../../../../nls.js';
-import { MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, type ContextKeyExpression } from '../../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
@@ -111,7 +111,7 @@ export function registerCanvasAskActions(kind: CanvasWorkingCopy['kind'], option
 		registerArtifactAskActions({ menu, when, order: 21 }, command);
 	}
 	for (const [menu, visible] of [[Menus.CanvasObjectToolbar, canvasObjectSelection], [Menus.CanvasTextToolbar, canvasTextSelection]] as const) {
-		MenusRegistry.appendMenuItem(menu, {
+		MenuRegistry.appendMenuItem(menu, {
 			command, group: options.hasBottomInput ? '1_ask' : 'navigation_3', order: 3, when: ContextKeyExpr.and(when, visible.isEqualTo(true)),
 		});
 	}

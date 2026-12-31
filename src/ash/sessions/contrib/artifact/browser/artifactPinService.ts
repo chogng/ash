@@ -3,7 +3,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, observableValue, type IReader } from '../../../../base/common/observable.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
-import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { createServiceIdentifier, IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
@@ -57,12 +57,12 @@ export class ArtifactPinService extends Disposable implements IArtifactPinServic
 				items.add(CommandsRegistry.register(id, (_accessor, source) => commands.executeCommand(
 					openArtifactCommands[identity.type], identity.id, source,
 				)));
-				items.add(MenusRegistry.appendMenuItem(Menus.ActivityBar, {
+				items.add(MenuRegistry.appendMenuItem(Menus.ActivityBar, {
 					command: { id, title: card.title, icon: getArtifactIcon(card.kind) }, group: 'pinned', order: 51,
 				}));
 				const unpin = `${id}.unpin`;
 				items.add(CommandsRegistry.register(unpin, () => this.setPinned(identity, false)));
-				items.add(MenusRegistry.appendMenuItem(Menus.ActivityBarContext, {
+				items.add(MenuRegistry.appendMenuItem(Menus.ActivityBarContext, {
 					command: { id: unpin, title: localize2('sessions.artifacts.unpin', 'Unpin from sidebar'), icon: Lxicon.unpin },
 					group: 'artifact', when: ActivityBarItemContext.isEqualTo(id),
 				}));

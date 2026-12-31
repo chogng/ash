@@ -13,7 +13,7 @@ import { IEditorContribution, IDiffEditorContribution } from '../common/editorCo
 import { ITextModel } from '../common/model.js';
 import { IModelService } from '../common/services/model.js';
 import { ITextModelService } from '../common/services/resolverService.js';
-import { MenuId, MenusRegistry, Action2 } from '../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry, Action2 } from '../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandMetadata } from '../../platform/commands/common/commands.js';
 import { ContextKeyExpr, ContextKeyExpression } from '../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../platform/contextkey/browser/contextKeyService.js';
@@ -195,7 +195,7 @@ export abstract class Command {
 	}
 
 	private _registerMenuItem(item: ICommandMenuOptions): IDisposable {
-		return MenusRegistry.appendMenuItem(item.menuId, {
+		return MenuRegistry.appendMenuItem(item.menuId, {
 			group: item.group,
 			command: {
 				id: this.id,

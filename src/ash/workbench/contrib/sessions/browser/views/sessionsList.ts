@@ -455,7 +455,7 @@ export class SessionsList extends DomWidget {
 			Object.assign(new SubmenuAction(id, label, actions), { labelDescription: actions.find(action => action.checked)?.label });
 		const sortMenu = (actions: readonly IAction[]) => submenu('sessions.list.sortBy', localize('sessions.list.sortBy', 'Sort by'), actions);
 		const model = this.listModel;
-		const contributed = getFlatContextMenuActions(this.menus.getMenuActions(Menus.SessionsViewFilter, undefined, this.menuContext));
+		const contributed = getFlatContextMenuActions(this.menus.getMenuActions(Menus.SessionsViewFilter, this.menuContext));
 		const scope = model.windowScope;
 		const sessions = this.sessionService.sessions.filter(session => getSessionWindowMode(session) === this.mode);
 		const folders = !scope.fixed ? scope.options(sessions) : undefined;
@@ -837,7 +837,7 @@ export class SessionsList extends DomWidget {
 			const trigger = section.getMenuTrigger(anchor);
 			this.showRowMenu(element, {
 				getAnchor: () => anchor, getActions: () => Separator.join(order, actions),
-				autoSelectFirstItem: trigger === section.button || !!trigger?.matches(':focus-visible'),
+				autoSelectItem: trigger === section.button || !!trigger?.matches(':focus-visible'),
 			});
 		}
 	}
@@ -904,7 +904,7 @@ export class SessionsList extends DomWidget {
 		};
 		bindProjectMenuContext(this.menuContext, menuTarget);
 		const menuId = this.mode === 'code' ? Menus.SidebarCodeProjectContext : Menus.SidebarChatProjectContext;
-		return getFlatContextMenuActions(this.menus.getMenuActions(menuId, { arg: menuTarget }, this.menuContext));
+		return getFlatContextMenuActions(this.menus.getMenuActions(menuId, this.menuContext, { arg: menuTarget }));
 	}
 
 	private restoreProjectFocus(id: string, more: boolean, preventScroll = true): void {

@@ -4,7 +4,7 @@ import type { ActionViewItemOptions } from '../../../../../base/browser/ui/actio
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { IActionViewItemService } from '../../../../../platform/actions/browser/actionViewItemService.js';
-import { Action2, MenuId, MenuItemAction, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuItemAction, MenuRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
 import { IAppServerApi } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { buildOpenSessionLinkUri } from '../../../../../platform/agentHost/common/openSessionLink.js';
@@ -232,7 +232,7 @@ export function registerChatCopyActions(): void {
 			}
 		}
 	});
-	MenusRegistry.appendMenuItem(MenuId.ChatContext, {
+	MenuRegistry.appendMenuItem(MenuId.ChatContext, {
 		command: {
 			id: CopyItemActionId,
 			get title() { return localize2('chat.message.copyTooltip', 'Copy'); },

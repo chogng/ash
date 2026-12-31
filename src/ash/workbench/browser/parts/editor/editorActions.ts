@@ -1,7 +1,7 @@
 import { localize, localize2 } from '../../../../nls.js';
 import { QuickAccessRegistry } from '../../../../platform/quickinput/common/quickAccess.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
@@ -50,7 +50,7 @@ for (const down of [false, true]) {
 		title: down ? localize2('workbench.splitEditorRight', 'Split Right') : localize2('workbench.splitEditorDown', 'Split Down'),
 		icon: down ? Lxicon.splitHorizontal : Lxicon.splitVertical
 	};
-	MenusRegistry.appendMenuItem(MenuId.EditorTitle, {
+	MenuRegistry.appendMenuItem(MenuId.EditorTitle, {
 		command: primary, alt: alternate, group: 'navigation', order: 100000,
 		when: ContextKeyExpr.and(editorGroupSplitting, down
 			? ContextKeyExpr.equals('config.workbench.editor.openSideBySideDirection', 'down')

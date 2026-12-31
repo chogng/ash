@@ -2,7 +2,7 @@ import './media/settingsTree.css';
 import '../../../browser/media/settingsCard.css';
 import { createSettingRow, setSettingRowTitle } from '../../../browser/settingRow.js';
 import type { ObjectTreeNode } from '../../../../base/browser/ui/tree/objectTreeModel.js';
-import { Disposable, toDisposable, DisposableMap, type IDisposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
+import { combinedDisposable, Disposable, toDisposable, DisposableMap, type IDisposable, DisposableStore, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import {
 	getSettingsSections, SettingsSearchQuery, type SettingsHost, type SettingsSearchTarget,
 	type SettingsSectionContribution, type SettingsSectionReference, type SettingsTreeElement,
@@ -41,7 +41,7 @@ import { IHostService } from '../../../services/host/browser/host.js';
 import { createWorkbenchDialogOptions } from '../../../browser/parts/dialogs/dialog.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
 import { Menu } from '../../../../base/browser/ui/menu/menu.js';
-import { AnchorAlignment, ContextView, ContextViewFocusRestore } from '../../../../base/browser/ui/contextview/contextview.js';
+import { AnchorAlignment, ContextViewFocusRestore } from '../../../../base/browser/ui/contextview/contextview.js';
 import { textMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
@@ -61,7 +61,8 @@ import { AccessibleViewRegistry } from '../../../../platform/accessibility/brows
 import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
-import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
+import { ContextViewService } from '../../../../platform/contextview/browser/contextViewService.js';
+import { IContextMenuService, IContextViewService, type IOpenContextView } from '../../../../platform/contextview/browser/contextView.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { settingsLayoutItem } from './settingsLayout.js';
 import type { ManagementMenuOption, ManagementFormField, ManagementFormListRow, ManagementFormModel, ManagementFormRecord, ManagementReportBlock, ManagementTableCell } from '../../../services/management/common/managementForms.js';
@@ -652,14 +653,7 @@ async function showSettingsFormDialog(instantiation: IInstantiationService, owne
 		const parent = context.overlayContainer ?? context.container;
 		const document = parent.ownerDocument;
 		const content = h(document, 'div');
-		const contextView = resources.add(new ContextView(content));
-		const contextViewService: IContextViewService = {
-			_serviceBrand: undefined,
-			container: content,
-			show: options => contextView.show(options),
-			hide: reason => contextView.hide(reason),
-			layout: () => contextView.layout(),
-		};
+		const contextViewService = resources.add(new ContextViewService(content));
 		const services = resources.add(instantiation.createChild(new ServiceCollection([IContextViewService, contextViewService])));
 		const model = resources.add(options.createModel(services));
 		const form = resources.add(services.createInstance(ManagementFormRenderer, {
@@ -1925,7 +1919,8 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 	private registerSearchMenu(input: InputBox<boolean>, menuId: string): void {
 		const element = input.inputElement;
 		let popup: Menu | undefined;
-		const hide = () => { if (popup) this.contextView.hide(); };
+		let view: IOpenContextView | undefined;
+		const hide = () => view?.close();
 		this._register(toDisposable(hide));
 		this._register(addDisposableListener(element, 'input', event => {
 			hide();
@@ -1936,22 +1931,24 @@ export class ManagementFormRenderer extends SettingsPageRenderer<SettingsSection
 			if (field?.kind !== 'headingMenu' || field.hidden || !field.actions.length) return;
 
 			// Leave focus in the search field until the user navigates into the menu.
-			const menu = popup = new Menu(h(element.ownerDocument, 'div'), field.actions, {
-				ariaLabel: field.label, iconPlacement: field.textOnly ? 'none' : undefined,
-				buttonStyles: defaultButtonStyles, onDidSelect: hide,
-			}, defaultMenuStyles);
-			const content = menu.getContainer();
-			content.id = generateUuid();
-			element.setAttribute('aria-controls', content.id);
-			const blur = menu.onDidBlur(hide);
-			this.contextView.show({
-				anchor: element, content, presentation: 'menu', focusRestore: ContextViewFocusRestore.Previous,
-				// This is an autocomplete suggestion for the active search input.
+			view = this.contextView.showContextView({
+				getAnchor: () => element,
+				presentation: 'menu',
+				focusRestore: ContextViewFocusRestore.Previous,
 				blockOutsidePointer: false,
+				render: container => {
+					const menu = popup = new Menu(container, field.actions, {
+						ariaLabel: field.label, iconPlacement: field.textOnly ? 'none' : undefined,
+						buttonStyles: defaultButtonStyles, onDidSelect: hide,
+					}, defaultMenuStyles);
+					const content = menu.getContainer();
+					content.id = generateUuid();
+					element.setAttribute('aria-controls', content.id);
+					return combinedDisposable(menu.onDidBlur(hide), menu);
+				},
 				onHide: () => {
+					view = undefined;
 					popup = undefined;
-					blur.dispose();
-					menu.dispose();
 					element.removeAttribute('aria-controls');
 					if (input.value === value) input.value = (value.slice(0, end - 1) + value.slice(end)).trim();
 				},

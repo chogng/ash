@@ -1,5 +1,6 @@
 import '../../../../../../editor/test/browser/testEditorDom.js';
 import assert from 'node:assert/strict';
+import { InMemoryStorageService, IStorageService } from '../../../../../../platform/storage/common/storage.js';
 import { suite, test } from 'mocha';
 import { Event } from '../../../../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../../../../base/common/lifecycle.js';
@@ -18,7 +19,7 @@ import { ChatReferenceAttachmentWidgetContribution } from '../../../browser/atta
 import { ChatReferenceAttachmentWidget, DefaultChatAttachmentWidget, ElementChatAttachmentWidget, SCMHistoryItemAttachmentWidget, SCMHistoryItemChangeAttachmentWidget, FileAttachmentWidget, ImageAttachmentWidget, PromptFileAttachmentWidget, TerminalCommandAttachmentWidget, ToolSetOrToolItemAttachmentWidget } from '../../../browser/attachments/chatAttachmentWidgets.js';
 import { IResourceIconRenderer } from '../../../../../browser/labels.js';
 import { IThemeService, noFileIconTheme } from '../../../../../../platform/theme/common/themeService.js';
-import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { IContextMenuService, IContextViewService, type IContextMenuMenuDelegate } from '../../../../../../platform/contextview/browser/contextView.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { ILabelService } from '../../../../../../platform/label/common/label.js';
@@ -68,9 +69,10 @@ suite('Registered Chat reference attachments', () => {
 		result.services.registerInstance(ICommandService, commands);
 		result.services.registerInstance(IThemeService, { onDidColorThemeChange: Event.None } as unknown as IThemeService);
 		result.services.registerInstance(IResourceIconRenderer, { _serviceBrand: undefined, onDidChangeResourceIcons: Event.None, getFileIconTheme: () => noFileIconTheme, renderFileIcon() { } });
-		const views = resources.add(new BrowserContextViewService(document.body));
+		const views = resources.add(new ContextViewService(document.body));
 		result.services.registerInstance(IContextViewService, views);
 		const contextKeys = resources.add(new ContextKeyService());
+		result.services.registerSingleton(IStorageService, () => new InMemoryStorageService());
 		result.services.registerInstance(IContextKeyService, contextKeys);
 		const menus: IContextMenuMenuDelegate[] = [];
 		result.services.registerInstance(IContextMenuService, {
@@ -112,7 +114,7 @@ suite('Registered Chat reference attachments', () => {
 		assert.equal(menu.contextKeyService!.getContext().getValue('resourceScheme'), 'file');
 		assert.equal(menu.contextKeyService!.getContext().getValue('resource'), resource.toString());
 		assert.equal(contextKeys.getContext().getValue('resourceScheme'), 'https');
-		const actions = services.createInstance(MenuService).getMenuActions(menu.menuId!, menu.menuActionOptions, menu.contextKeyService).flatMap(([, actions]) => actions);
+		const actions = services.createInstance(MenuService).getMenuActions(menu.menuId!, menu.contextKeyService, menu.menuActionOptions).flatMap(([, actions]) => actions);
 		assert.deepEqual(actions.map(action => action.id), ['explorer.openToSide', 'revealInExplorer', 'copyFilePath', 'copyRelativeFilePath']);
 		await actions[0]!.run();
 		assert.deepEqual(calls, [['explorer.openToSide', resource]]);
@@ -170,7 +172,7 @@ suite('Registered Chat reference attachments', () => {
 			source.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true }));
 			assert.equal(menus.length, 1);
 			assert.equal(menus[0]!.menuId, kind === 'symbol' ? MenuId.ChatInputSymbolAttachmentContext : MenuId.ChatInputResourceAttachmentContext);
-			const actions = services.createInstance(MenuService).getMenuActions(menus[0]!.menuId!, menus[0]!.menuActionOptions, menus[0]!.contextKeyService).flatMap(([, actions]) => actions);
+			const actions = services.createInstance(MenuService).getMenuActions(menus[0]!.menuId!, menus[0]!.contextKeyService, menus[0]!.menuActionOptions).flatMap(([, actions]) => actions);
 			assert.equal(actions.some(action => action.id === 'explorer.openToSide'), kind !== 'directory');
 			assert.equal(removed, 0);
 		});

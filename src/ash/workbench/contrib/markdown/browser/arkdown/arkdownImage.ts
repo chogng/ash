@@ -131,7 +131,7 @@ export class ArkdownImage extends Disposable {
 		this.menuVisible = true;
 		this.menus.showContextMenu({
 			getAnchor: () => ({ x: x ?? rect.left, y: y ?? rect.bottom, targetWindow: getWindow(this.domNode) }),
-			autoSelectFirstItem: x === undefined,
+			autoSelectItem: x === undefined,
 			getActions: () => this.getActions(this.domNode.closest('.wide') !== null).more,
 			focusRestore: this.domNode,
 			onHide: () => { this.menuVisible = false; },

@@ -2,7 +2,7 @@ import { localize2, localize } from '../../../../nls.js';
 
 import { isMacintosh, isWindows } from '../../../../base/common/platform.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { Severity, INotificationService, type INotificationHandle } from '../../../../platform/notification/common/notification.js';
 import { IUpdateService, type UpdateCheckResult } from '../../../../platform/update/common/updateService.js';
@@ -121,7 +121,7 @@ if (isWindows || isMacintosh) {
 		}, 60_000);
 		return toDisposable(() => { disposed = true; networkChange.dispose(); clearTimeout(initial); if (interval) clearInterval(interval); });
 	});
-	MenusRegistry.appendMenuItem(MenuId.GlobalActivity, {
+	MenuRegistry.appendMenuItem(MenuId.GlobalActivity, {
 		command: { id: CHECK_FOR_UPDATES_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'update.checkForUpdates' }, 'Check for Updates...') },
 		group: '7_update',
 		order: 1,

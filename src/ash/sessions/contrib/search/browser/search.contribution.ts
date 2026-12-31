@@ -16,7 +16,7 @@ import {
 	AccessibilityVerbositySettingId,
 } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import {
 	Extensions,
 	type IConfigurationRegistry,
@@ -34,7 +34,7 @@ import { ISessionsSearchService, SessionsSearchService } from './searchService.j
 
 registerSingleton(ISessionsSearchService, SessionsSearchService, InstantiationType.Delayed);
 
-MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
+MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 	command: { id: 'workbench.action.quickOpen', title: localize2('workbench.editor.goToFile', 'Go to File') },
 	when: ContextKeyExpr.and(
 		canSearchFiles,
@@ -69,7 +69,7 @@ registerAction2(class FindInFolderAction extends Action2 {
 	}
 });
 
-MenusRegistry.appendMenuItem(Menus.ActivityBar, {
+MenuRegistry.appendMenuItem(Menus.ActivityBar, {
 	command: { id: 'sessions.search', title: localize2('sessions.search.title', 'Search'), icon: Lxicon.searchLarge },
 	group: 'navigation', order: 15,
 });

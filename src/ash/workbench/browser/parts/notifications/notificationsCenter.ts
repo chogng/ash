@@ -313,12 +313,12 @@ export class NotificationsCenter extends Disposable implements INotificationsCen
 		return actions;
 	}
 
-	private showHeaderMenu(button: Button, actions: readonly IAction[], autoSelectFirstItem: boolean): void {
+	private showHeaderMenu(button: Button, actions: readonly IAction[], autoSelectItem: boolean): void {
 		this.cancelHeaderMenu();
 		const source = this.headerMenu = new CancellationTokenSource();
 		try {
 			this.contextMenuService.showContextMenu({
-				...menuButtonTarget(button.element), getActions: () => actions, actionRunner: this.actionRunner, autoSelectFirstItem, cancellationToken: source.token,
+				...menuButtonTarget(button.element), getActions: () => actions, actionRunner: this.actionRunner, autoSelectItem, cancellationToken: source.token,
 				onHide: () => {
 					if (this.headerMenu === source) this.headerMenu = undefined;
 					source.dispose();

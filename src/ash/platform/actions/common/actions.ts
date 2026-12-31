@@ -1,50 +1,23 @@
-import {
-	Separator,
-	SubmenuAction,
-	type IAction,
-} from '../../../base/common/actions.js';
+import { Separator, SubmenuAction, type IAction } from '../../../base/common/actions.js';
 import { Emitter, type Event } from '../../../base/common/event.js';
 import type { Icon } from '../../../base/common/icon.js';
 import type { Keybinding } from '../../../base/common/keybindings.js';
-import {
-	DisposableStore,
-	type IDisposable,
-	toDisposable,
-} from '../../../base/common/lifecycle.js';
+import { DisposableStore, type IDisposable, toDisposable } from '../../../base/common/lifecycle.js';
+import { LinkedList } from '../../../base/common/linkedList.js';
 import { getOrSet } from '../../../base/common/map.js';
 import { operatingSystem, OperatingSystem } from '../../../base/common/platform.js';
-import {
-	commandActionLabel,
-	type CommandActionTitle,
-	type ICommandAction,
-	isCommandActionToggleInfo,
-} from '../../action/common/action.js';
-import {
-	CommandsRegistry,
-	type ICommandService,
-} from '../../commands/common/commands.js';
-import type {
-	ContextKeyExpression,
-	IContextKeyService,
-} from '../../contextkey/common/contextkey.js';
-import {
-	ContextKeyExpr,
-} from '../../contextkey/common/contextkey.js';
-import {
-	createServiceIdentifier,
-	type ServicesAccessor,
-} from '../../instantiation/common/instantiation.js';
-import {
-	KeybindingsRegistry,
-	type KeybindingSource,
-} from '../../keybinding/common/keybindingsRegistry.js';
+import { commandActionLabel, type CommandActionTitle, type ICommandAction, isCommandActionToggleInfo } from '../../action/common/action.js';
+import { CommandsRegistry, ICommandService } from '../../commands/common/commands.js';
+import { ContextKeyExpr, type ContextKeyExpression, IContextKeyService } from '../../contextkey/common/contextkey.js';
+import { createDecorator, type ServicesAccessor } from '../../instantiation/common/instantiation.js';
+import { KeybindingsRegistry, type KeybindingSource } from '../../keybinding/common/keybindingsRegistry.js';
 
 export interface IMenuItemHide {
 	readonly menuId: MenuId;
-	readonly id: string;
 	readonly isHidden: boolean;
 	readonly isModifiedFromDefault: boolean;
-	setHidden(hidden: boolean): void;
+	readonly hide: IAction;
+	readonly toggle: IAction;
 	reset(): void;
 }
 
@@ -62,11 +35,16 @@ export interface IMenuItem {
 export interface ISubmenuItem {
 	readonly isHiddenByDefault?: boolean;
 	readonly isAlwaysShown?: boolean;
+	readonly toggled?: ContextKeyExpression;
 	/** The checked child names the current value of this single-choice submenu. */
 	readonly isSelection?: boolean;
-	/** Render the first submenu action as the primary trigger beside its action menu. */
+	/** Show a primary command beside the dropdown. Defaults to the first command. */
 	readonly isSplitButton?: boolean | {
-		readonly excludePrimaryActionFromDropdown: boolean;
+		/** Remember the last command selected from this dropdown in the workspace. */
+		readonly togglePrimaryAction?: boolean;
+		/** Only these commands can become primary, including when run outside the dropdown. */
+		readonly primaryActionIds?: readonly string[];
+		readonly excludePrimaryActionFromDropdown?: boolean;
 		readonly highlightChecked?: boolean;
 	};
 	readonly title: CommandActionTitle;
@@ -79,8 +57,17 @@ export interface ISubmenuItem {
 
 export type MenuRegistryItem = IMenuItem | ISubmenuItem;
 
-export function isMenuItem(item: MenuRegistryItem): item is IMenuItem {
-	return 'command' in item;
+export function isIMenuItem(item: unknown): item is IMenuItem {
+	return !!item && typeof item === 'object' && 'command' in item && item.command !== undefined;
+}
+
+export function isISubmenuItem(item: unknown): item is ISubmenuItem {
+	return !!item && typeof item === 'object' && 'submenu' in item && item.submenu !== undefined;
+}
+
+export interface IMenuGroup {
+	readonly group: string;
+	readonly title: string;
 }
 
 /** Identifies an action contribution location, regardless of its final UI. */
@@ -194,57 +181,119 @@ export interface IMenuRegistryChangeEvent {
 	has(id: MenuId): boolean;
 }
 
-/** Keeps each placement's lifetime separate when callers reuse one menu item object. */
 interface MenuContribution {
 	readonly id: MenuId;
 	readonly item: MenuRegistryItem;
 }
 
-/** Realm-wide registry of static and dynamic action placements. */
-export class MenuRegistry {
-	private readonly items = new Map<MenuId, MenuContribution[]>();
-	private readonly _onDidChangeMenu = new Emitter<IMenuRegistryChangeEvent>();
+export interface IMenuRegistry {
+	readonly onDidChangeMenu: Event<IMenuRegistryChangeEvent>;
+	addCommand(command: ICommandAction): IDisposable;
+	getCommand(id: string): ICommandAction | undefined;
+	getCommands(): Map<string, ICommandAction>;
+	appendMenuItem(id: MenuId, item: MenuRegistryItem): IDisposable;
+	appendMenuItems(entries: Iterable<MenuContribution>): IDisposable;
+	getMenuItems(id: MenuId): MenuRegistryItem[];
+	appendMenuGroup(id: MenuId, group: IMenuGroup): IDisposable;
+	getMenuGroup(id: MenuId, group: string): IMenuGroup | undefined;
+}
 
-	readonly onDidChangeMenu: Event<IMenuRegistryChangeEvent> =
-		this._onDidChangeMenu.event;
+class MenuRegistryImpl implements IMenuRegistry {
+	private readonly commands = new Map<string, LinkedList<ICommandAction>>();
+	private readonly items = new Map<MenuId, LinkedList<MenuRegistryItem>>();
+	private readonly groups = new Map<MenuId, LinkedList<IMenuGroup>>();
+	private readonly changed = new Emitter<IMenuRegistryChangeEvent>();
+	readonly onDidChangeMenu = this.changed.event;
 
-	appendMenuItem(id: MenuId, item: MenuRegistryItem): IDisposable {
-		return this.appendMenuItems([{ id, item }]);
+	addCommand(command: ICommandAction): IDisposable {
+		return this.register([], command);
 	}
 
-	appendMenuItems(
-		entries: Iterable<{ readonly id: MenuId; readonly item: MenuRegistryItem; }>,
-	): IDisposable {
-		const contributions = Array.from(entries, ({ id, item }) => ({ id, item }));
-		const changed = new Set<MenuId>();
-		for (const contribution of contributions) {
-			getOrSet(this.items, contribution.id, []).push(contribution);
-			changed.add(contribution.id);
-		}
-		if (changed.size > 0) this._onDidChangeMenu.fire(changed);
+	getCommand(id: string): ICommandAction | undefined {
+		return this.commands.get(id)?.peek();
+	}
 
+	getCommands(): Map<string, ICommandAction> {
+		const result = new Map<string, ICommandAction>();
+		for (const [id, commands] of this.commands) result.set(id, commands.peek()!);
+		return result;
+	}
+
+	appendMenuItem(id: MenuId, item: MenuRegistryItem): IDisposable {
+		return this.register([{ id, item }]);
+	}
+
+	appendMenuItems(entries: Iterable<MenuContribution>): IDisposable {
+		return this.register([...entries]);
+	}
+
+	/** Publish an action's palette metadata and placements together, including on disposal. */
+	register(entries: readonly MenuContribution[], command?: ICommandAction): IDisposable {
+		const changed = new Set<MenuId>();
+		const removals: (() => void)[] = [];
+		if (command) {
+			const commands = getOrSet(this.commands, command.id, new LinkedList<ICommandAction>());
+			const remove = commands.push(command);
+			removals.push(() => {
+				remove();
+				if (commands.isEmpty()) this.commands.delete(command.id);
+			});
+			changed.add(MenuId.CommandPalette);
+		}
+		for (const { id, item } of entries) {
+			const items = getOrSet(this.items, id, new LinkedList<MenuRegistryItem>());
+			const remove = items.push(item);
+			removals.push(() => {
+				remove();
+				if (items.isEmpty()) this.items.delete(id);
+			});
+			changed.add(id);
+		}
+		if (changed.size) this.changed.fire(changed);
 		return toDisposable(() => {
-			const removed = new Set<MenuId>();
-			for (const contribution of contributions) {
-				const current = this.items.get(contribution.id);
-				if (!current) continue;
-				const index = current.indexOf(contribution);
-				if (index < 0) continue;
-				current.splice(index, 1);
-				if (current.length === 0) this.items.delete(contribution.id);
-				removed.add(contribution.id);
-			}
-			if (removed.size > 0) this._onDidChangeMenu.fire(removed);
+			for (const remove of removals) remove();
+			if (changed.size) this.changed.fire(changed);
 		});
 	}
 
-	getMenuItems(id: MenuId): readonly MenuRegistryItem[] {
-		return (this.items.get(id) ?? []).map(({ item }) => item);
+	getMenuItems(id: MenuId): MenuRegistryItem[] {
+		const items = Array.from(this.items.get(id) ?? []);
+		if (id === MenuId.CommandPalette) {
+			// Explicit placements own visibility even when their when clause is false.
+			const explicit = new Set<string>();
+			for (const item of items) {
+				if (!isIMenuItem(item)) continue;
+				explicit.add(item.command.id);
+				if (item.alt) explicit.add(item.alt.id);
+			}
+			for (const [id, commands] of this.commands) {
+				if (!explicit.has(id)) items.push({ command: commands.peek()! });
+			}
+		}
+		return items;
+	}
+
+	appendMenuGroup(id: MenuId, group: IMenuGroup): IDisposable {
+		const groups = getOrSet(this.groups, id, new LinkedList<IMenuGroup>());
+		const remove = groups.unshift(group);
+		this.changed.fire(new Set([id]));
+		return toDisposable(() => {
+			remove();
+			if (groups.isEmpty()) this.groups.delete(id);
+			this.changed.fire(new Set([id]));
+		});
+	}
+
+	getMenuGroup(id: MenuId, group: string): IMenuGroup | undefined {
+		for (const candidate of this.groups.get(id) ?? []) {
+			if (candidate.group === group) return candidate;
+		}
+		return undefined;
 	}
 }
 
-/** Realm-wide menu contributions populated by static contribution modules. */
-export const MenusRegistry = new MenuRegistry();
+const registry = new MenuRegistryImpl();
+export const MenuRegistry: IMenuRegistry = registry;
 
 export interface IMenuActionOptions {
 	readonly arg?: unknown;
@@ -252,6 +301,10 @@ export interface IMenuActionOptions {
 	readonly shouldForwardArgs?: boolean;
 	readonly renderShortTitle?: boolean;
 	readonly preserveEmptySubmenus?: boolean;
+}
+
+export interface IMenuItemActionOptions extends IMenuActionOptions {
+	readonly groupTitle?: string;
 }
 
 export type MenuActionGroup = readonly [
@@ -263,7 +316,7 @@ export function compareMenuGroups(
 	first: string | undefined,
 	second: string | undefined,
 ): number {
-	if (first === second) return 0;
+	if ((first ?? '') === (second ?? '')) return 0;
 	if (!first) return 1;
 	if (!second) return -1;
 	if (first === 'navigation') return -1;
@@ -281,6 +334,7 @@ export function joinContextMenuGroups(groups: readonly MenuActionGroup[]): IActi
 }
 
 export interface IMenuChangeEvent {
+	readonly menu: IMenu;
 	readonly isStructuralChange: boolean;
 	readonly isEnablementChange: boolean;
 	readonly isToggleChange: boolean;
@@ -290,26 +344,25 @@ export interface IMenu extends IDisposable {
 	readonly onDidChange: Event<IMenuChangeEvent>;
 
 	getActions(options?: IMenuActionOptions): readonly MenuActionGroup[];
+	/** Deliver a pending change immediately when a host explicitly refreshes. */
+	flushChanges(): boolean;
 }
+
+export interface IMenuCreateOptions {
+	readonly emitEventsForSubmenuChanges?: boolean;
+	/** Omit the delay to keep changes synchronous. */
+	readonly eventDebounceDelay?: number;
+}
+
+export const IMenuService = createDecorator<IMenuService>('menuService');
 
 export interface IMenuService {
 	readonly _serviceBrand: undefined;
-	resetHiddenStates?(menuIds?: readonly MenuId[]): void;
-
-	createMenu(
-		id: MenuId,
-		contextKeyService?: IContextKeyService,
-	): IMenu;
-
-	getMenuActions(
-		id: MenuId,
-		options?: IMenuActionOptions,
-		contextKeyService?: IContextKeyService,
-	): readonly MenuActionGroup[];
+	createMenu(id: MenuId, contextKeyService?: IContextKeyService, options?: IMenuCreateOptions): IMenu;
+	getMenuActions(id: MenuId, contextKeyService?: IContextKeyService, options?: IMenuActionOptions): readonly MenuActionGroup[];
+	getMenuContexts(id: MenuId): ReadonlySet<string>;
+	resetHiddenStates(menuIds?: readonly MenuId[]): void;
 }
-
-export const IMenuService =
-	createServiceIdentifier<IMenuService>('menuService');
 
 /** A command contribution resolved into a runnable UI action. */
 export class MenuItemAction implements IAction {
@@ -320,24 +373,26 @@ export class MenuItemAction implements IAction {
 	readonly destructive?: boolean;
 	readonly enabled: boolean;
 	readonly checked?: boolean;
-	private readonly options: IMenuActionOptions | undefined;
-	private readonly commandService: ICommandService;
+	readonly alt: MenuItemAction | undefined;
+	readonly groupTitle: string | undefined;
+
+	static label(item: ICommandAction, options?: IMenuActionOptions): string {
+		return commandActionLabel(options?.renderShortTitle && item.shortTitle ? item.shortTitle : item.title);
+	}
 
 	constructor(
 		readonly item: ICommandAction,
-		readonly alt: MenuItemAction | undefined,
-		options: IMenuActionOptions | undefined,
-		contextKeyService: IContextKeyService,
-		commandService: ICommandService,
-		readonly menuShortcut?: string,
-		readonly hideActions?: IMenuItemHide,
+		alt: ICommandAction | undefined,
+		private readonly options: IMenuItemActionOptions | undefined,
+		readonly hideActions: IMenuItemHide | undefined,
+		readonly menuShortcut: string | undefined,
+		@IContextKeyService contextKeyService: IContextKeyService,
+		@ICommandService private readonly commandService: ICommandService,
 	) {
-		this.options = options;
-		this.commandService = commandService;
 		this.id = item.id;
-		this.label = options?.renderShortTitle && item.shortTitle
-			? commandActionLabel(item.shortTitle)
-			: commandActionLabel(item.title);
+		this.alt = alt ? new MenuItemAction(alt, undefined, options, hideActions, undefined, contextKeyService, commandService) : undefined;
+		this.groupTitle = options?.groupTitle;
+		this.label = MenuItemAction.label(item, options);
 		this.tooltip = item.tooltip
 			? commandActionLabel(item.tooltip)
 			: this.label;
@@ -375,17 +430,25 @@ export class MenuItemAction implements IAction {
 /** A submenu contribution resolved into a nested runtime action. */
 export class SubmenuItemAction extends SubmenuAction {
 	override readonly tooltip: string;
+	override readonly checked: boolean | undefined;
 	readonly menuHint?: string;
 
 	constructor(
 		readonly item: ISubmenuItem,
+		readonly hideActions: IMenuItemHide | undefined,
 		actions: readonly IAction[],
-		readonly hideActions?: IMenuItemHide,
+		checked?: boolean,
+		readonly groupTitle?: string,
 	) {
 		super(`submenu.${item.submenu.id}`, commandActionLabel(item.title), actions, item.icon);
+		this.checked = checked;
 		this.tooltip = item.icon ? this.label : '';
 		if (item.isSelection) this.menuHint = actions.find(action => action.checked)?.label;
 	}
+}
+
+export function getMenuActionGroupTitle(action: IAction): string | undefined {
+	return action instanceof MenuItemAction || action instanceof SubmenuItemAction ? action.groupTitle : undefined;
 }
 
 type OneOrMany<T> = T | readonly T[];
@@ -409,7 +472,7 @@ export interface IAction2KeybindingOptions extends IAction2PlatformKeybindingOpt
 }
 
 export interface IAction2Options extends ICommandAction {
-	readonly menu?: OneOrMany<{ readonly id: MenuId; } & Omit<IMenuItem, 'command' | 'alt'>>;
+	readonly menu?: OneOrMany<{ readonly id: MenuId; readonly precondition?: null; } & Omit<IMenuItem, 'command'>>;
 	readonly keybinding?: OneOrMany<IAction2KeybindingOptions>;
 	readonly f1?: boolean;
 }
@@ -467,29 +530,16 @@ export function registerAction2(
 			}
 		}
 
-		const menuItems: Array<{ id: MenuId; item: MenuRegistryItem; }> = [];
-		for (const placement of toArray(action.desc.menu)) {
-			menuItems.push({
-				id: placement.id,
-				item: {
-					command: action.desc,
-					menuShortcut: placement.menuShortcut,
-					...(placement.isHiddenByDefault ? { isHiddenByDefault: true } : {}),
-					when: placement.when,
-					group: placement.group,
-					order: placement.order,
-				},
-			});
+		const menuItems: MenuContribution[] = [];
+		for (const { id, precondition, ...placement } of toArray(action.desc.menu)) {
+			const command = precondition === null ? { ...action.desc, precondition: undefined } : action.desc;
+			menuItems.push({ id, item: { command, ...placement } });
 		}
-
 		if (action.desc.f1) {
-			menuItems.push({
-				id: MenuId.CommandPalette,
-				item: { command: action.desc, when: action.desc.precondition },
-			});
+			menuItems.push({ id: MenuId.CommandPalette, item: { command: action.desc, when: action.desc.precondition } });
 		}
-		if (menuItems.length > 0) {
-			registrations.add(MenusRegistry.appendMenuItems(menuItems));
+		if (menuItems.length) {
+			registrations.add(registry.register(menuItems, action.desc.f1 ? action.desc : undefined));
 		}
 	} catch (error) {
 		registrations.dispose();

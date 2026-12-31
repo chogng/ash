@@ -5,7 +5,7 @@ import { isRecord } from '../../../../base/common/types.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { ActiveEditorContext } from '../../../../workbench/common/contextkeys.js';
 import { localize2 } from '../../../../nls.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { ISessionsProvidersService } from '../../../../workbench/contrib/sessions/browser/sessionsProvidersService.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
@@ -94,11 +94,11 @@ export function registerPinnedCanvasSidebar(pins: IPinnedCanvasService, notifica
 				try { await operation(accessor, source); } catch (error) { notifications.error(String(error)); }
 			};
 			items.add(CommandsRegistry.register(id, invoke((_accessor, source) => pins.show(pin, source === pointerNavigation ? pointerNavigation : undefined))));
-			items.add(MenusRegistry.appendMenuItem(Menus.ActivityBar, { command: { id, title: labels[index]!, icon: Lxicon.preview, toggled: selected === pin ? ContextKeyExpr.true() : ContextKeyExpr.false() }, group: 'pinned', order: 50 + index }));
+			items.add(MenuRegistry.appendMenuItem(Menus.ActivityBar, { command: { id, title: labels[index]!, icon: Lxicon.preview, toggled: selected === pin ? ContextKeyExpr.true() : ContextKeyExpr.false() }, group: 'pinned', order: 50 + index }));
 			for (const action of headerActions) {
 				const command = id + '.' + action.id.slice(action.id.lastIndexOf('.') + 1);
 				items.add(CommandsRegistry.register(command, invoke(accessor => runPinnedAction(accessor, action, pin))));
-				items.add(MenusRegistry.appendMenuItem(Menus.ActivityBarContext, {
+				items.add(MenuRegistry.appendMenuItem(Menus.ActivityBarContext, {
 					command: { id: command, title: action.title, icon: action.icon }, group: 'canvas', when: ActivityBarItemContext.isEqualTo(id),
 				}));
 			}

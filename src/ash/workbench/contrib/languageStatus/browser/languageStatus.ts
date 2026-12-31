@@ -78,7 +78,7 @@ export class LanguageStatusContribution extends Disposable {
 		else this.entry.value = this.statusbar.addEntry(entry, { id: LanguageStatusContribution.Id, alignment: StatusbarAlignment.Right, priority: 15 });
 	}
 
-	private open(autoSelectFirstItem: boolean): void {
+	private open(autoSelectItem: boolean): void {
 		this.menu.clear();
 		const anchor = this.contextView.container.ownerDocument.querySelector<HTMLElement>(`[data-statusbar-item-id="${LanguageStatusContribution.Id}"] .ash-statusbar-item-label`);
 		if (!anchor) return;
@@ -102,7 +102,7 @@ export class LanguageStatusContribution extends Disposable {
 			// Keep explanatory rows in the shared DOM surface, including accessible views.
 			getMenuClassName: () => 'ash-language-status-menu',
 			cancellationToken: cancelOnDispose(resources),
-			anchorPosition: AnchorPosition.Above, autoSelectFirstItem,
+			anchorPosition: AnchorPosition.Above, autoSelectItem,
 			focusRestore: anchor,
 			onHide: () => this.menuFocused.reset(),
 		});

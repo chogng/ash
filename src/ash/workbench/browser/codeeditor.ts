@@ -1,5 +1,3 @@
-import { h } from '../../base/browser/dom.js';
-import { Button } from '../../base/browser/ui/button/button.js';
 import { getKeybindingLabel } from '../../base/common/keybindingLabels.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../base/common/lifecycle.js';
 import { extUri } from '../../base/common/resources.js';
@@ -10,7 +8,7 @@ import { CursorChangeReason } from '../../editor/common/cursorEvents.js';
 import { TrackedRangeStickiness } from '../../editor/common/model.js';
 import { localize } from '../../nls.js';
 import { IKeybindingService } from '../../platform/keybinding/common/keybinding.js';
-import { defaultButtonStyles } from '../../platform/theme/browser/defaultStyles.js';
+import { FloatingClickWidget } from '../../platform/actions/browser/floatingMenu.js';
 import { IEditorService } from '../services/editor/common/editorService.js';
 
 export interface IRangeHighlightDecoration {
@@ -64,10 +62,8 @@ export class RangeHighlightDecorations extends Disposable {
 }
 
 /** A single editor action positioned by the editor's overlay layout. */
-export class FloatingEditorClickWidget extends Disposable implements IOverlayWidget {
-	private readonly element: HTMLDivElement;
+export class FloatingEditorClickWidget extends FloatingClickWidget implements IOverlayWidget {
 	private readonly attachment = this._register(new MutableDisposable());
-	readonly onClick;
 
 	constructor(
 		private readonly editor: ICodeEditor,
@@ -75,17 +71,11 @@ export class FloatingEditorClickWidget extends Disposable implements IOverlayWid
 		keybindingAction: string | null,
 		@IKeybindingService keybindings: IKeybindingService,
 	) {
-		super();
-		this.element = h(editor.getDomNode()!.ownerDocument, 'div');
 		const shortcut = keybindingAction ? keybindings.lookupKeybinding(keybindingAction) : undefined;
-		const button = this._register(new Button(this.element, {
-			...defaultButtonStyles,
-			label,
+		super(label, editor.getContainerDomNode().ownerDocument, {
 			title: shortcut ? localize({ bundle: 'ash.workbench', key: 'floatingEditorClickWidget.title' }, '{0} ({1})', label, getKeybindingLabel(shortcut)) : undefined,
-			presentation: 'secondary',
-			size: 'small',
-		}));
-		this.onClick = button.onDidClick;
+			presentation: 'secondary', size: 'small',
+		});
 		this._register(editor.onDidDispose(() => this.dispose()));
 	}
 
@@ -93,16 +83,13 @@ export class FloatingEditorClickWidget extends Disposable implements IOverlayWid
 		return 'editor.overlayWidget.floatingClickWidget';
 	}
 
-	getDomNode(): HTMLElement {
-		return this.element;
-	}
-
 	getPosition(): IOverlayWidgetPosition {
 		return { preference: OverlayWidgetPositionPreference.BOTTOM_RIGHT_CORNER };
 	}
 
-	render(): void {
+	override render(): void {
 		if (this.isDisposed || this.attachment.value) return;
+		super.render();
 		this.editor.addOverlayWidget(this);
 		this.attachment.value = toDisposable(() => this.editor.removeOverlayWidget(this));
 	}

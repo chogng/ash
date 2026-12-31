@@ -12,7 +12,7 @@ import { URI } from '../../../../base/common/uri.js';
 import { localize } from '../../../../nls.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { InMemoryFileSystemProvider } from '../../../../platform/files/common/inMemoryFilesystemProvider.js';
-import { BrowserContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
 import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { LogService } from '../../../../platform/log/common/logServiceImpl.js';
@@ -342,7 +342,7 @@ const workbench = resources.add(
 		createUserDataFileSystemProvider: async () => new InMemoryFileSystemProvider(),
 		createLogService: () => new LogService({ sinks: [new ConsoleLogSink()] }),
 		createLifecycleService: host.createLifecycleService,
-		createContextMenuService: scope => scope.createInstance(BrowserContextMenuService),
+		createContextMenuService: scope => scope.createInstance(ContextMenuService),
 		createTitleService: (container, productName, groups, scope) =>
 			scope.createInstance(BrowserTitleService, container, productName, createBrowserTitlebarPart, groups),
 		createURLService: scope => {

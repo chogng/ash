@@ -49,10 +49,10 @@ import { CanvasWorkspaceId } from '../../contrib/canvas/common/canvasKinds.js';
 import { CanvasEditorMode, CanvasTool } from '../../contrib/canvasEditor/common/canvasEditorModes.js';
 import { Emitter, Event as AshEvent, Event } from '../../../base/common/event.js';
 import { URI } from '../../../base/common/uri.js';
-import { transformContextMenuDelegate } from '../../../platform/contextview/browser/contextMenuService.js';
+import { ContextMenuMenuDelegate } from '../../../platform/contextview/browser/contextMenuService.js';
 import type { IContextMenuDelegate } from '../../../base/browser/contextmenu.js';
 import { IContextMenuService, IContextViewService } from '../../../platform/contextview/browser/contextView.js';
-import { ContextView } from '../../../base/browser/ui/contextview/contextview.js';
+import { ContextViewService } from '../../../platform/contextview/browser/contextViewService.js';
 import { ConfirmResult, IDialogService, IFileDialogService } from '../../../platform/dialogs/common/dialogs.js';
 import { FileKind, FileRevisionConflictError, FileNotFoundError, IFileService, type IFileChangeEvent, type IFileWriteRequest, type IFileSystemProvider, type IFileWriteOptions, type IFileWriteResult, FileSystemProviderCapabilities } from '../../../platform/files/common/files.js';
 import { IWorkspaceContextService } from '../../../platform/workspace/common/workspace.js';
@@ -157,15 +157,14 @@ services.registerInstance(INotificationService, notifications);
 setup(() => notifications.model.clear());
 suiteTeardown(() => notifications.dispose());
 services.registerSingleton(IUriIdentityService, () => services.createInstance(UriIdentityService));
-const colorContextView = new ContextView(browser.window.document.body);
-services.registerInstance(IContextViewService, Object.assign(colorContextView, { _serviceBrand: undefined, container: browser.window.document.body }));
+const colorContextView = new ContextViewService(browser.window.document.body);
+services.registerInstance(IContextViewService, colorContextView);
 const contextKeys = new ContextKeyService();
 const configuration = new WorkbenchConfigurationService();
 const theme = new TestThemeService(lightColorTheme);
 const commandService = services.invokeFunction(accessor => new CommandService(accessor));
 services.registerInstance(ICommandService, commandService);
 services.registerInstance(IContextKeyService, contextKeys);
-services.registerInstance(IMenuService, services.createInstance(MenuService));
 services.registerSingleton(IWorkingCopyService, () => services.createInstance(BrowserWorkingCopyService));
 services.registerInstance(IConfigurationService, configuration);
 services.registerSingleton(IShareLinkService, () => services.createInstance(ShareLinkService));
@@ -173,6 +172,7 @@ services.registerInstance(IThemeService, theme);
 services.registerInstance(IWorkspaceContextService, new TestWorkspaceService({ id: 'design-test', folders: [] }));
 const designStorage = new BrowserStorageService({ ownerWindow: browser.window as unknown as Window, workspaceId: generateUuid(), flushInterval: 0 });
 services.registerInstance(IStorageService, designStorage);
+services.registerInstance(IMenuService, services.createInstance(MenuService));
 services.registerInstance(IUserDataProfileService, new UserDataProfileService());
 setup(() => designStorage.remove('artifacts.design.activeDocument', StorageScope.WORKSPACE));
 const resource = URI.file('/design.ash');
@@ -212,7 +212,7 @@ services.registerInstance(IContextMenuService, {
 	onDidHideContextMenu: AshEvent.None,
 	showContextMenu: delegate => {
 		contextMenu?.onHide?.(true);
-		const opened = contextMenu = transformContextMenuDelegate(delegate, services.get(IMenuService), contextKeys);
+		const opened = contextMenu = ContextMenuMenuDelegate.transform(delegate, services.get(IMenuService), contextKeys);
 		delegate.cancellationToken?.onCancellationRequested(() => {
 			if (contextMenu === opened) {
 				contextMenu = undefined;
@@ -687,7 +687,7 @@ test('Design color formats preserve alpha, reject invalid values and share docum
 	assert.equal(model.value.shapes[0].fill, '#80000040');
 	view.editor.workingCopy.model.undo();
 	assert.equal(model.value.shapes[0].fill, '#ff000040');
-	assert.equal(colorContextView.visible, false);
+	assert.equal(colorContextView.getContextViewElement().hidden, true);
 });
 
 test('Design color preview cancels without editing and one committed range gesture undoes once', () => {
@@ -746,7 +746,7 @@ test('Design color picker uses Chinese labels and releases its overlay when the 
 		assert.ok(picker.querySelector('[aria-label="饱和度和亮度"]'));
 		assert.ok(picker.querySelector('[aria-label="文档颜色"]'));
 		view.pane.setVisible(false);
-		assert.equal(colorContextView.visible, false);
+		assert.equal(colorContextView.getContextViewElement().hidden, true);
 	} finally { resetNlsResolver(); }
 });
 
@@ -8467,7 +8467,7 @@ test('Export and Share on a creation card target its own artifact even after ano
 		const creation = { id: generateUuid(), title, turnId: kind };
 		await f.bind({ ...owner, kind, resource, creation });
 		await f.bind({ ...owner, kind: 'sheet', resource: other });
-		const actions = menus.getMenuActions(Menus.ChatArtifactCardToolbar, { args: [owner.sessionId, owner.threadId, creation.id] });
+		const actions = menus.getMenuActions(Menus.ChatArtifactCardToolbar, f.child.get(IContextKeyService), { args: [owner.sessionId, owner.threadId, creation.id] });
 		const exportAction = actions.flatMap(([, items]) => items).find(item => item.id === EXPORT_CREATED_ARTIFACT_COMMAND_ID);
 		assert.ok(exportAction);
 		await exportAction.run();

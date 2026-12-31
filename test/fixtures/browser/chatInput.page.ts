@@ -1,3 +1,5 @@
+import { NullTelemetryService } from '../../../src/ash/platform/telemetry/common/telemetryUtils.js';
+import { InMemoryStorageService, IStorageService } from '../../../src/ash/platform/storage/common/storage.js';
 import { AgentHostQuestionAnswerCompletions } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/editor/agentHostQuestionAnswerCompletions.js';
 import { AgentHostInputCompletions } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/editor/agentHostInputCompletions.js';
 import { IChatSessionsService } from '../../../src/ash/workbench/contrib/chat/common/chatSessionsService.js';
@@ -72,7 +74,7 @@ import { ITerminalConfigurationService } from '../../../src/ash/workbench/contri
 import { ITerminalLogService } from '../../../src/ash/platform/terminal/common/terminal.js';
 import { TerminalLogService } from '../../../src/ash/platform/terminal/common/terminalLogService.js';
 import { ILoggerService, NullLoggerService } from '../../../src/ash/platform/log/common/log.js';
-import { IMenuService, MenusRegistry } from '../../../src/ash/platform/actions/common/actions.js';
+import { IMenuService, MenuRegistry } from '../../../src/ash/platform/actions/common/actions.js';
 import { MenuService } from '../../../src/ash/platform/actions/common/menuService.js';
 import { ContextKeyService, IContextKeyService } from '../../../src/ash/platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../src/ash/platform/contextkey/common/contextkey.js';
@@ -150,8 +152,8 @@ import { CHAT_VIEW_ID } from '../../../src/ash/workbench/contrib/chat/common/cha
 import type { ChatInputDelegate, ChatInputState } from '../../../src/ash/workbench/contrib/chat/browser/widget/input/chatInput.js';
 import { InstantiationService } from '../../../src/ash/platform/instantiation/common/instantiationService.js';
 import { IContextViewService, IContextMenuService } from '../../../src/ash/platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../src/ash/platform/contextview/browser/contextViewService.js';
-import { BrowserContextMenuService } from '../../../src/ash/platform/contextview/browser/contextMenuService.js';
+import { ContextViewService } from '../../../src/ash/platform/contextview/browser/contextViewService.js';
+import { ContextMenuService } from '../../../src/ash/platform/contextview/browser/contextMenuService.js';
 import { WorkbenchKeybindingService } from '../../../src/ash/workbench/services/keybinding/browser/keybindingService.js';
 import { BrowserKeyboardLayoutService } from '../../../src/ash/workbench/services/keybinding/browser/keyboardLayoutService.js';
 import { IUserDataProfileService } from '../../../src/ash/workbench/services/userDataProfile/common/userDataProfile.js';
@@ -395,10 +397,11 @@ if (sideChatFixture) {
 }
 
 
+services.registerSingleton(IStorageService, () => new InMemoryStorageService());
 services.registerSingleton(IMenuService, () => services.createInstance(MenuService));
 const footerStatusVisible = contextKeys.createKey<boolean>('test.chat.status.visible', false);
 const footerStatus = new URLSearchParams(location.search).has('footerStatus')
-	? resources.add(MenusRegistry.appendMenuItem(extensionMenuId('chat/input/status'), {
+	? resources.add(MenuRegistry.appendMenuItem(extensionMenuId('chat/input/status'), {
 		command: { id: 'test.chat.status', title: 'Extension status', icon: Lxicon.chat },
 		when: ContextKeyExpr.has('test.chat.status.visible'), group: 'status',
 	})) : undefined;
@@ -538,18 +541,19 @@ const gitHubContextService: Pick<IGitHubService, 'listAccounts' | 'listIssues' |
 services.registerInstance(IGitHubService, gitHubContextService as unknown as IGitHubService);
 services.registerSingleton(IActionWidgetService, () => services.createInstance(ActionWidgetService));
 services.registerInstance(IContextViewService, resources.add(agentScreenshot
-	? new BrowserContextViewService(screenshotContainer, undefined, 'leading-with-trailing-check')
-	: new BrowserContextViewService(document.body)));
+	? new ContextViewService(screenshotContainer, undefined, 'leading-with-trailing-check')
+	: new ContextViewService(document.body)));
 services.registerInstance(IWebWorkerService, new WebWorkerService());
 services.registerSingleton(IDiffProviderFactoryService, () => services.createInstance(WorkerBasedDiffProviderFactoryService));
 services.registerSingleton(IDiffService, () => services.createInstance(DiffService));
 services.registerSingleton(ILinkPresentationService, () => services.createInstance(LinkPresentationService));
 services.registerSingleton(ISessionSummaryHoverService, () => services.createInstance(SessionSummaryHoverService));
 services.registerInstance(ILabelService, { _serviceBrand: undefined, getUriLabel: resource => resource.scheme === 'file' ? resource.fsPath : resource.toString() } as ILabelService);
-services.registerSingleton(IContextMenuService, () => new BrowserContextMenuService(
+services.registerSingleton(IContextMenuService, () => new ContextMenuService(
 	services.get(IMenuService), contextKeys,
 	{ lookupKeybinding: () => undefined } as unknown as IKeybindingService,
 	services.get(IContextViewService), services.get(INotificationService),
+	NullTelemetryService,
 ));
 const accessibleView = { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService;
 services.registerInstance(IAccessibleViewService, accessibleView);

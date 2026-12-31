@@ -873,13 +873,22 @@ export class ActionBar extends Disposable implements IActionRunner {
 	}
 }
 
-/** Remove leading, trailing and repeated separators without changing the source actions. */
-export function prepareActions(actions: readonly IAction[]): IAction[] {
+/** Keep a separator only if it introduces a group. An explicit header takes precedence over the first action's title. */
+export function prepareActions(actions: readonly IAction[], getGroupTitle?: (action: IAction) => string | undefined): IAction[] {
 	const result: IAction[] = [];
+	let separator: IAction | undefined;
 	for (const action of actions) {
-		if (action.id === Separator.ID && (!result.length || result.at(-1)?.id === Separator.ID)) continue;
+		if (action.id === Separator.ID) {
+			if (!separator || separator.label || action.label) separator = action;
+			continue;
+		}
+		if (separator || !result.length) {
+			const title = separator?.label || getGroupTitle?.(action);
+			if (title) result.push(separator?.label ? separator : new Separator(title));
+			else if (separator && result.length) result.push(separator);
+			separator = undefined;
+		}
 		result.push(action);
 	}
-	if (result.at(-1)?.id === Separator.ID) result.pop();
 	return result;
 }

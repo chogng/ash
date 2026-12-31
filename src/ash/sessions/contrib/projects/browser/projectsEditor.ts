@@ -244,7 +244,7 @@ export class ProjectsEditor extends EditorPane implements IEditorPane {
 		const target = { projectId: title.id, actions: { ...actions, rename: title.rename && rename } };
 		using context = this.contextKeys.createScoped(this.pageHeader);
 		bindProjectMenuContext(context, target);
-		return getFlatContextMenuActions(this.menus.getMenuActions(Menus.ProjectTitleContext, { arg: target }, context));
+		return getFlatContextMenuActions(this.menus.getMenuActions(Menus.ProjectTitleContext, context, { arg: target }));
 	}
 
 	private getProjectChoices(): IAction[] {

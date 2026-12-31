@@ -15,6 +15,8 @@ import { appendIcon } from '../lxicons/lxicon.js';
 /** Presentation options shared by every ActionBar item representation. */
 export interface ActionViewItemOptions {
 	readonly actionRunner?: IActionRunner;
+	/** The action bar records commands from its dropdowns. */
+	readonly skipTelemetry?: boolean;
 	readonly actionContext?: unknown;
 	/** Adjacent actions share their host's delay history, independently of other toolbars. */
 	readonly hoverGroupId?: string;

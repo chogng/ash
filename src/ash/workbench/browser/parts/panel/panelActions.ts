@@ -1,7 +1,7 @@
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { localize2 } from '../../../../nls.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IsAuxiliaryWindowContext, IsSessionsWindowContext, PanelMaximizedContext, PanelPositionContext, PanelVisibleContext, WorkbenchEditorToolsAvailable } from '../../../common/contextkeys.js';
 import { ViewContainerLocation } from '../../../common/views.js';
@@ -117,7 +117,7 @@ registerAction2(class ToggleMaximizedPanelAction extends Action2 {
 	}
 });
 
-MenusRegistry.appendMenuItem(MenuId.PanelTitle, {
+MenuRegistry.appendMenuItem(MenuId.PanelTitle, {
 	command: {
 		id: 'workbench.action.closePanel',
 		title: localize2({ bundle: 'ash.actions', key: 'closePanel' }, 'Close Panel'),
@@ -130,7 +130,7 @@ MenusRegistry.appendMenuItem(MenuId.PanelTitle, {
 
 // All entry points mutate the window layout owner; terminal panes follow its position event.
 const panelPositionMenu = MenuId.for('PanelPositionMenu');
-MenusRegistry.appendMenuItem(MenuId.ViewContainerTitleContext, {
+MenuRegistry.appendMenuItem(MenuId.ViewContainerTitleContext, {
 	submenu: panelPositionMenu, title: localize2('positionPanel', 'Panel Position'),
 	when: ContextKeyExpr.and(ContextKeyExpr.equals('viewContainerLocation', 'panel'), WorkbenchEditorToolsAvailable), group: '3_layout',
 });

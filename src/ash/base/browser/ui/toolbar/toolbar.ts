@@ -40,6 +40,7 @@ export interface IToolBarResponsiveBehaviorOptions {
 
 export interface ToolBarOptions {
 	readonly actionRunner?: IActionRunner;
+	readonly skipTelemetry?: boolean;
 	readonly responsiveBehavior?: IToolBarResponsiveBehaviorOptions;
 	readonly buttonStyles?: IButtonStyles;
 	readonly contextMenuProvider: IContextMenuProvider;
@@ -90,7 +91,9 @@ export class ToolBar extends Disposable {
 
 	constructor(private readonly container: HTMLElement, private readonly options: ToolBarOptions) {
 		super();
-		const actionViewItemOptions: ActionViewItemOptions = { buttonStyles: options.buttonStyles, hoverAnchorPosition: options.hoverAnchorPosition };
+		const actionViewItemOptions: ActionViewItemOptions = {
+			buttonStyles: options.buttonStyles, hoverAnchorPosition: options.hoverAnchorPosition, skipTelemetry: options.skipTelemetry,
+		};
 		this.actionBar = this._register(new ActionBar(container, {
 			actionRunner: options.actionRunner,
 			ariaLabel: options.ariaLabel,

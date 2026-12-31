@@ -1,5 +1,5 @@
 import { Lxicon } from '../../../../../../base/common/lxicons.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../../../platform/instantiation/common/instantiation.js';
@@ -38,7 +38,7 @@ for (const [order, direction, id, title, icon, largeIcon] of [
 		[IsSessionsWindowContext.isEqualTo(true), largeIcon],
 		[ContextKeyExpr.not(IsSessionsWindowContext.key), icon],
 	] as const) {
-		MenusRegistry.appendMenuItem(MenuId.ChatTipToolbar, {
+		MenuRegistry.appendMenuItem(MenuId.ChatTipToolbar, {
 			command: { id, get title() { return title(); }, icon: drawing },
 			group: 'navigation', order,
 			when: ContextKeyExpr.and(windowContext, direction === undefined ? undefined : multipleChatTips.isEqualTo(true)),

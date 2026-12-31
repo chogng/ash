@@ -647,7 +647,7 @@ export class ChatListWidget extends DomWidget {
 		ChatContextKeys.contextMenuCanAddSelectionToChat.bindTo(menuContext).set(!!actionContext.addToChat);
 		ChatContextKeys.contextMenuCanAskInSideChat.bindTo(menuContext).set(!!actionContext.sideChat);
 		const actions = getFlatContextMenuActions(
-			this.menuService.getMenuActions(MenuId.ChatContext, { shouldForwardArgs: true }, menuContext),
+			this.menuService.getMenuActions(MenuId.ChatContext, menuContext, { shouldForwardArgs: true }),
 		);
 		if (!actions.length) return;
 
@@ -662,7 +662,7 @@ export class ChatListWidget extends DomWidget {
 			getActionsContext: () => actionContext,
 			getActions: () => actions,
 			iconPlacement: 'leading-with-trailing-check',
-			autoSelectFirstItem: !mouseEvent,
+			autoSelectItem: !mouseEvent,
 			cancellationToken: source.token,
 			onHide: () => {
 				// Native menus report closure before dispatching the chosen action.

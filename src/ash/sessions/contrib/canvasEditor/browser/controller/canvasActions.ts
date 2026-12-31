@@ -1,7 +1,7 @@
 import { Keybinding, logicalKey, physicalKey, type KeybindingChord } from '../../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../../nls.js';
-import { type IAction2Options, MenusRegistry, Action2, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { type IAction2Options, MenuRegistry, Action2, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, type ContextKeyExpression } from '../../../../../platform/contextkey/common/contextkey.js';
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import { toggleArtifactDetails } from '../../../artifact/browser/artifactProperties.js';
@@ -70,7 +70,7 @@ for (const [id, title, available, key, group, order] of [
 	['selectAll', localize2('sessions.design.selectAll', 'Select all'), canvasCanSelectAll, 'a', '2_organize', 0],
 ] as const) {
 	const command = { id: 'sessions.design.' + id, title };
-	MenusRegistry.appendMenuItem(Menus.CanvasContext, { command: { ...command, precondition: available.isEqualTo(true) }, group, order });
+	MenuRegistry.appendMenuItem(Menus.CanvasContext, { command: { ...command, precondition: available.isEqualTo(true) }, group, order });
 	registerCanvasAction({
 		...command,
 		keybinding: {
@@ -165,7 +165,7 @@ registerTextColor(target);
 registerTextLists(target, { bullet: prefix + 'bullet', number: prefix + 'number' }, (desc, value) =>
 	registerCanvasTextAction(desc, bar => bar.format({ listType: bar.context.contextKeys.getValue(textList.key) === value ? 'none' : value })));
 registerTextAlignment(target, prefix, (desc, textAlign) => registerCanvasTextAction(desc, bar => bar.format({ textAlign })));
-MenusRegistry.appendMenuItem(textMenu, {
+MenuRegistry.appendMenuItem(textMenu, {
 	command: { id: toggleArtifactDetails, title: localize('sessions.artifacts.canvas.textProperties', 'Text properties'), icon: Lxicon.settings },
 	group: 'navigation_3', order: 1, when: text,
 });
@@ -178,7 +178,7 @@ registerTextComment({ menu: Menus.CanvasTextToolbar, when: text, editable: canCo
 	for (const menu of [Menus.CanvasContext, Menus.CanvasObjectContext, Menus.CanvasTextContext]) {
 		registerArtifactCommentActions({ menu, when: canComment, order: 20 }, command);
 	}
-	MenusRegistry.appendMenuItem(Menus.CanvasObjectToolbar, {
+	MenuRegistry.appendMenuItem(Menus.CanvasObjectToolbar, {
 		command, group: 'navigation_3', order: 0, when: ContextKeyExpr.and(canvasObjectSelection.isEqualTo(true), canComment),
 	});
 	registerCanvasAction(command, (editor, _accessor, target) => {

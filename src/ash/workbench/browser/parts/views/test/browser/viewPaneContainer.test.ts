@@ -341,7 +341,7 @@ test('Pane Composite combines scoped container and View actions while retaining 
 	const { PaneComposite } = await import('../../../../panecomposite.js');
 	const { SidebarPart } = await import('../../../../../../workbench/browser/parts/sidebar/sidebarPart.js');
 	const { SyncDescriptor } = await import('../../../../../../platform/instantiation/common/descriptors.js');
-	const { MenusRegistry, MenuId } = await import('../../../../../../platform/actions/common/actions.js');
+	const { MenuRegistry, MenuId } = await import('../../../../../../platform/actions/common/actions.js');
 	const { ContextKeyExpr } = await import('../../../../../../platform/contextkey/common/contextkey.js');
 	using resources = new DisposableStore();
 	const services = resources.add(new InstantiationService());
@@ -369,9 +369,9 @@ test('Pane Composite combines scoped container and View actions while retaining 
 	if (!services.has(IActivityService)) services.registerSingleton(IActivityService, () => services.createInstance(ActivityService));
 	services.registerInstance(IConfigurationService, resources.add(new InMemoryConfigurationService()));
 	const menus = registerContainerServices(services).get(IMenuService);
-	resources.add(MenusRegistry.appendMenuItem(MenuId.ViewContainerTitle, { command: { id: 'fixture.containerAction', title: 'Container action' }, group: 'navigation', when: ContextKeyExpr.equals('viewContainer', active.id) }));
-	resources.add(MenusRegistry.appendMenuItem(MenuId.ViewContainerTitleContext, { command: { id: 'fixture.containerContext', title: 'Container context' }, when: ContextKeyExpr.equals('viewContainer', active.id) }));
-	resources.add(MenusRegistry.appendMenuItem(MenuId.SidebarTitle, { command: { id: 'fixture.globalAction', title: 'Global action' }, group: 'navigation' }));
+	resources.add(MenuRegistry.appendMenuItem(MenuId.ViewContainerTitle, { command: { id: 'fixture.containerAction', title: 'Container action' }, group: 'navigation', when: ContextKeyExpr.equals('viewContainer', active.id) }));
+	resources.add(MenuRegistry.appendMenuItem(MenuId.ViewContainerTitleContext, { command: { id: 'fixture.containerContext', title: 'Container context' }, when: ContextKeyExpr.equals('viewContainer', active.id) }));
+	resources.add(MenuRegistry.appendMenuItem(MenuId.SidebarTitle, { command: { id: 'fixture.globalAction', title: 'Global action' }, group: 'navigation' }));
 	let shown: readonly import('../../../../../../base/common/actions.js').IAction[] = [];
 	const contextMenuProvider = { showContextMenu: (delegate: import('../../../../../../base/browser/contextmenu.js').IContextMenuDelegate) => { shown = delegate.getActions() ?? []; } };
 	const toolbarServices = resources.add(createTestMenuToolbarServices(menus, contextMenuProvider, services));
@@ -417,10 +417,10 @@ test('Pane Composite combines scoped container and View actions while retaining 
 	const submenuId = MenuId.for('fixture.containerSubmenu');
 	const argumentsReceived: unknown[][] = [];
 	resources.add(CommandsRegistry.register('fixture.nestedAction', (_accessor, ...args) => { argumentsReceived.push([...args]); }));
-	resources.add(MenusRegistry.appendMenuItem(MenuId.ViewContainerTitle, { submenu: submenuId, title: 'Nested actions', when: ContextKeyExpr.equals('viewContainer', active.id) }));
+	resources.add(MenuRegistry.appendMenuItem(MenuId.ViewContainerTitle, { submenu: submenuId, title: 'Nested actions', when: ContextKeyExpr.equals('viewContainer', active.id) }));
 	let menuUpdates = 0;
 	resources.add(composite.onTitleAreaUpdate(() => menuUpdates++));
-	const nestedItem = resources.add(MenusRegistry.appendMenuItem(submenuId, { command: { id: 'fixture.nestedAction', title: 'Nested action', precondition: ContextKeyExpr.has('fixture.nestedEnabled') } }));
+	const nestedItem = resources.add(MenuRegistry.appendMenuItem(submenuId, { command: { id: 'fixture.nestedAction', title: 'Nested action', precondition: ContextKeyExpr.has('fixture.nestedEnabled') } }));
 	assert.ok(menuUpdates > 0, 'Nested menu contributions refresh the retained title');
 	const nestedAction = (): import('../../../../../../base/common/actions.js').IAction => {
 		const submenu = composite.getSecondaryActions().find(action => action.id === `submenu.${submenuId.id}`) as import('../../../../../../platform/actions/common/actions.js').SubmenuItemAction;
@@ -428,7 +428,7 @@ test('Pane Composite combines scoped container and View actions while retaining 
 	};
 	assert.equal(nestedAction().enabled, false);
 	const beforeContextContribution = menuUpdates;
-	resources.add(MenusRegistry.appendMenuItem(MenuId.ViewContainerTitleContext, {
+	resources.add(MenuRegistry.appendMenuItem(MenuId.ViewContainerTitleContext, {
 		command: { id: 'fixture.contextAction', title: 'Context action', precondition: ContextKeyExpr.has('fixture.nestedEnabled') },
 		when: ContextKeyExpr.and(ContextKeyExpr.equals('viewContainer', active.id), ContextKeyExpr.has('fixture.showContextAction')),
 	}));
@@ -457,7 +457,7 @@ test('Pane Composite combines scoped container and View actions while retaining 
 	assert.equal(part.activeCompositeId, undefined);
 	assert.equal(part.domNode.querySelector('[data-action-id="fixture.viewAction"]'), null);
 	const before = titleChanges;
-	resources.add(MenusRegistry.appendMenuItem(MenuId.ViewContainerTitle, { command: { id: 'fixture.afterDispose', title: 'After disposal' }, group: 'navigation' }));
+	resources.add(MenuRegistry.appendMenuItem(MenuId.ViewContainerTitle, { command: { id: 'fixture.afterDispose', title: 'After disposal' }, group: 'navigation' }));
 	assert.equal(titleChanges, before, 'Removed containers release their menu subscriptions');
 });
 

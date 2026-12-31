@@ -434,7 +434,7 @@ export class TerminalTitleActions extends Disposable {
 			if (shortcut || voice) action = new MenuItemAction({
 				...action.item,
 				...(shortcut ? { tooltip: localize('terminal.title.actionKeybinding', '{0} ({1})', action.tooltip, shortcut) } : {}),
-			}, action.alt, voice && this.activeInstance ? { arg: new InstanceContext(this.activeInstance) } : { shouldForwardArgs: true }, this.contextKeyService, this.commandService);
+			}, action.alt?.item, voice && this.activeInstance ? { arg: new InstanceContext(this.activeInstance) } : { shouldForwardArgs: true }, action.hideActions, action.menuShortcut, this.contextKeyService, this.commandService);
 		}
 		switch (action.id) {
 			case TerminalCommandId.Focus:
@@ -468,7 +468,7 @@ export class TerminalTitleActions extends Disposable {
 			canSplit ? [new SubmenuAction('split.profile', localize('terminal.title.splitWithProfile', 'Split Terminal with Profile'),
 				this.profiles.map(profile => terminalProfileMenuAction(profile,
 					profileId => this.commandService.executeCommand(TerminalCommandId.Split, new InstanceContext(instance), profileId), TerminalCommandId.Split)))] : [],
-			...this.menuService.getMenuActions(MenuId.TerminalNewDropdownContext, { shouldForwardArgs: true }).map(([, actions]) => [...actions]),
+			...this.menuService.getMenuActions(MenuId.TerminalNewDropdownContext, this.contextKeyService, { shouldForwardArgs: true }).map(([, actions]) => [...actions]),
 		);
 	}
 

@@ -158,7 +158,7 @@ export class DiffEditorGutter extends Disposable {
 
 	private hasActions(): boolean {
 		return this.canRevert || [MenuId.DiffEditorHunkToolbar, MenuId.DiffEditorSelectionToolbar].some(id =>
-			this.menus.getMenuActions(id, undefined, this.scope).some(([, actions]) => actions.length > 0));
+			this.menus.getMenuActions(id, this.scope).some(([, actions]) => actions.length > 0));
 	}
 
 	public computeStagedValue(mapping: DetailedLineRangeMapping): string {

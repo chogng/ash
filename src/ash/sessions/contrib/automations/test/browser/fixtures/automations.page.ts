@@ -1,3 +1,5 @@
+import { ITelemetryService } from '../../../../../../platform/telemetry/common/telemetry.js';
+import { NullTelemetryService } from '../../../../../../platform/telemetry/common/telemetryUtils.js';
 import { IChatService } from '../../../../../../workbench/services/chat/common/chatService.js';
 import { testSessionLookup } from '../../../../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { createDraftSession, createSession } from '../../../../../../workbench/contrib/sessions/common/sessionModel.js';
@@ -14,11 +16,11 @@ import { BrowserDialogHandler } from '../../../../../../workbench/browser/parts/
 import { DialogHandlerContribution } from '../../../../../../workbench/browser/parts/dialogs/dialog.web.contribution.js';
 import { IKeybindingService } from '../../../../../../platform/keybinding/common/keybinding.js';
 import { createLabelKeybindingService } from '../../../../../../platform/keybinding/test/common/keybindingTestUtils.js';
-import { BrowserContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
 import { setHoverDelegate } from '../../../../../../base/browser/ui/hover/hoverDelegate.js';
 import { HoverService } from '../../../../../../platform/hover/browser/hoverService.js';
 import { IContextMenuService, IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { createContributedSettingsSection, SettingsTree } from '../../../../../../workbench/contrib/preferences/browser/settingsTree.js';
 import { getSettingsSections, SettingsTreeModel, type SettingsSectionReference } from '../../../../../../workbench/contrib/preferences/browser/settingsTreeModels.js';
 import { OpenSettingsCommandId } from '../../../../../../workbench/contrib/preferences/common/preferences.js';
@@ -168,6 +170,7 @@ const notify = (message: string, actions: readonly IAction[] = []): INotificatio
 	const handle = notificationService.notify({ severity: Severity.Info, message: message, actions: { primary: actions } });
 	return { ...handle, close: () => { item.closed = true; handle.close(); } };
 };
+services.registerInstance(ITelemetryService, NullTelemetryService);
 services.registerInstance(INotificationService, {
 	error: (message: string, actions?: readonly IAction[]) => { errors.push(message); return notify(message, actions); }, warn: notify, info: notify, notify: (options: INotification) => {
 		if (options.severity === Severity.Error) errors.push(String(options.message));
@@ -462,8 +465,8 @@ services.registerInstance(IChatSessionNavigationService, {
 services.registerInstance(IMenuService, new MenuService(commands, contexts));
 services.registerInstance(IKeybindingService, createLabelKeybindingService());
 services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
-services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root, undefined, 'leading-with-trailing-check')));
-services.registerInstance(IContextMenuService, resources.add(services.createInstance(BrowserContextMenuService)));
+services.registerInstance(IContextViewService, resources.add(new ContextViewService(root, undefined, 'leading-with-trailing-check')));
+services.registerInstance(IContextMenuService, resources.add(services.createInstance(ContextMenuService)));
 const hover = resources.add(new HoverService(services.get(IConfigurationService), services.get(IContextViewService), services.get(IContextMenuService)));
 resources.add(setHoverDelegate(hover));
 const dialogs = resources.add(new DialogService());

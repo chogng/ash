@@ -96,7 +96,7 @@ if (new URL(location.href).searchParams.has('artifactExamples')) {
 	await import('../../../src/ash/sessions/test/browser/fixtures/artifactExamples.contribution.js');
 }
 if (new URL(location.href).searchParams.has('sheetActions')) {
-	const { MenusRegistry } = await import('../../../src/ash/platform/actions/common/actions.js');
+	const { MenuRegistry } = await import('../../../src/ash/platform/actions/common/actions.js');
 	const { Menus } = await import('../../../src/ash/workbench/contrib/sessions/browser/menus.js');
 	const { ArtifactKindContext } = await import('../../../src/ash/workbench/contrib/sessions/common/sessionContextKeys.js');
 	const { SheetEditorWidget } = await import('../../../src/ash/sessions/contrib/sheets/browser/sheetEditorWidget.js');
@@ -107,7 +107,7 @@ if (new URL(location.href).searchParams.has('sheetActions')) {
 		const { top, left, bottom, right } = editor.range;
 		editor.domNode.dataset.fixtureSelection = [top, left, bottom, right].join(',');
 	}));
-	registrations.add(MenusRegistry.appendMenuItems([Menus.ArtifactFloatingToolbar, Menus.SheetGridContext].map(id => ({
+	registrations.add(MenuRegistry.appendMenuItems([Menus.ArtifactFloatingToolbar, Menus.SheetGridContext].map(id => ({
 		id, item: { command, group: 'navigation', when: ArtifactKindContext.isEqualTo('sheet') },
 	}))));
 	window.addEventListener('pagehide', () => registrations.dispose(), { once: true });

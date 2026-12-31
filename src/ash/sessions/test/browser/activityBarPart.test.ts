@@ -24,20 +24,18 @@ for (const [name, value] of Object.entries({
 
 const { InstantiationService } = await import('../../../platform/instantiation/common/instantiationService.js');
 const { IConfigurationService } = await import('../../../platform/configuration/common/configuration.js');
-const { BrowserContextViewService } = await import('../../../platform/contextview/browser/contextViewService.js');
+const { ContextViewService } = await import('../../../platform/contextview/browser/contextViewService.js');
 const { HoverService, IHoverService } = await import('../../../platform/hover/browser/hoverService.js');
 const { Event } = await import('../../../base/common/event.js');
 const { setARIAContainer } = await import('../../../base/browser/ui/aria/aria.js');
 const { ActivityBar } = await import('../../browser/parts/activitybar/activityBarPart.js');
-const { MenusRegistry, IMenuService } = await import('../../../platform/actions/common/actions.js');
+const { MenuRegistry, IMenuService } = await import('../../../platform/actions/common/actions.js');
 const { MenuService } = await import('../../../platform/actions/common/menuService.js');
 const { ContextKeyService, IContextKeyService } = await import('../../../platform/contextkey/browser/contextKeyService.js');
 const { CommandRegistry, CommandsRegistry, ICommandService } = await import('../../../platform/commands/common/commands.js');
 const { CommandService } = await import('../../../workbench/services/commands/common/commandService.js');
-const { IEditorService } = await import('../../../workbench/services/editor/common/editorService.js');
-const { IEditorPart } = await import('../../../workbench/browser/parts/editor/editorPart.js');
-const { IAgentWindowService, pointerNavigation } = await import('../../../workbench/services/sessions/common/agentWindowService.js');
-const { IProjectsViewService } = await import('../../../workbench/contrib/sessions/browser/projects/projectsView.js');
+const { pointerNavigation } = await import('../../../workbench/services/sessions/common/agentWindowService.js');
+const { ICustomViewService } = await import('../../../workbench/contrib/sessions/browser/customView.js');
 const { DisposableStore } = await import('../../../base/common/lifecycle.js');
 const { Menus } = await import('../../../workbench/contrib/sessions/browser/menus.js');
 const { ActivityBarItemContext } = await import('../../../workbench/contrib/sessions/common/sessionContextKeys.js');
@@ -138,7 +136,7 @@ test('New Chat is selected only while the current page shows a new draft', async
 		hideContextMenu() { },
 	};
 	const configuration = new WorkbenchConfigurationService();
-	using contextViews = new BrowserContextViewService(ownerDocument.body);
+	using contextViews = new ContextViewService(ownerDocument.body);
 	using hovers = new HoverService(configuration, contextViews, contextMenu);
 	using services = new InstantiationService();
 	services.registerInstance(IConfigurationService, configuration);
@@ -204,7 +202,7 @@ test('New Chat is selected only while the current page shows a new draft', async
 		assert.equal(buttons[0]!.getAttribute('aria-current'), null);
 		const requests: unknown[] = [];
 		using observe = services.get(ICommandService).onWillExecuteCommand(event => {
-			if (event.commandId === 'sessions.show.projects') requests.push(event.args[0]);
+			if (event.commandId === 'sessions.open.projects') requests.push(event.args[0]);
 		});
 		buttons[2]!.dispatchEvent(new browser.window.MouseEvent('click', { bubbles: true, detail: 1 }));
 		// No intervening keydown or pointerdown. Each activation supplies its own focus intent.
@@ -228,7 +226,7 @@ test('New Chat is selected only while the current page shows a new draft', async
 
 test('navigation order survives a new window and includes new menu contributions', async () => {
 	using configuration = new WorkbenchConfigurationService();
-	using contextViews = new BrowserContextViewService(document.body);
+	using contextViews = new ContextViewService(document.body);
 	let shownActions: readonly IAction[] = [];
 	const contextMenu: IContextMenuService = { _serviceBrand: undefined, contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu(delegate) { shownActions = delegate.getActions!(); }, hideContextMenu() { } };
 	using hovers = new HoverService(configuration, contextViews, contextMenu);
@@ -269,7 +267,7 @@ test('navigation order survives a new window and includes new menu contributions
 	await storage.flush();
 	using restored = registerTestComponentServices(services).createInstance(ActivityBar, document.body);
 	assert.deepEqual([...restored.domNode.querySelectorAll('button.ash-sessions-activity-item')].map(button => button.textContent), ['New Chat', 'Projects', 'Search', 'Your library', 'Customize', 'More']);
-	using contribution = MenusRegistry.appendMenuItem(Menus.ActivityBar, { command: { id: 'test.activity', title: 'Test action', icon: Lxicon.chat }, order: 60 });
+	using contribution = MenuRegistry.appendMenuItem(Menus.ActivityBar, { command: { id: 'test.activity', title: 'Test action', icon: Lxicon.chat }, order: 60 });
 	assert.deepEqual([...restored.domNode.querySelectorAll('button.ash-sessions-activity-item')].map(button => button.textContent), ['New Chat', 'Projects', 'Search', 'Your library', 'Customize', 'Test action', 'More']);
 	assert.equal(restored.domNode.querySelector('button')!.getAttribute('aria-current'), null);
 });
@@ -286,7 +284,7 @@ test('sidebar maturity stays with the navigation button as its contribution chan
 	const stage = context.createKey<string>('test.stage', 'preview');
 	using items = new DisposableStore();
 	for (const [value, tags] of [['preview', ['preview']], ['experiment', ['preview', 'experimental']], ['stable', undefined]] as const) {
-		items.add(MenusRegistry.appendMenuItem(Menus.ActivityBar, {
+		items.add(MenuRegistry.appendMenuItem(Menus.ActivityBar, {
 			command: { id, title: 'Atlas', tags, icon: Lxicon.chat }, when: ContextKeyExpr.equals('test.stage', value),
 		}));
 	}
@@ -308,7 +306,7 @@ test('sidebar maturity stays with the navigation button as its contribution chan
 
 test('sidebar order and visibility are scoped to each mode and restored in a new window', () => {
 	using configuration = new WorkbenchConfigurationService();
-	using contextViews = new BrowserContextViewService(document.body);
+	using contextViews = new ContextViewService(document.body);
 	const menus: IContextMenuService = { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } };
 	using hovers = new HoverService(configuration, contextViews, menus);
 	using services = new InstantiationService();
@@ -358,7 +356,7 @@ test('workspace mode controls switch retained pages, bind shortcuts and show com
 	const ownerDocument = browser.window.document;
 	ownerDocument.body.replaceChildren();
 	using configuration = new WorkbenchConfigurationService();
-	using views = new BrowserContextViewService(ownerDocument.body);
+	using views = new ContextViewService(ownerDocument.body);
 	const contextMenus: IContextMenuService = { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } };
 	const bindings = new Map([
 		[OPEN_AGENT_WINDOW_CHAT_MODE_COMMAND, resolveKeybinding(Keybinding.single(logicalKey('ArrowLeft', { ctrlKey: true, altKey: true })), OperatingSystem.Windows)],
@@ -445,22 +443,15 @@ function registerMenus(services: InstanceType<typeof InstantiationService>, regi
 		contexts.setContext('sessions.activity.chatNavigationSelected', id === 'chat');
 		for (const [candidate, key] of keys) { key.set(candidate === id); }
 	});
-	services.registerInstance(IAgentWindowService, {
-		openEntry: async (entry: { activityContext?: string; }) => {
-			const id = entry.activityContext?.match(/^sessions\.activity\.(.+)Selected$/u)?.[1];
-			if (id) select(id);
-		}
-	} as unknown as import('../../../workbench/services/sessions/common/agentWindowService.js').IAgentWindowService);
-	services.registerInstance(IEditorPart, { activePane: undefined } as unknown as import('../../../workbench/browser/parts/editor/editorPart.js').IEditorPart);
-	services.registerInstance(IProjectsViewService, { state: { get: () => ({ selectedId: undefined, conversationProjectId: undefined }) } } as import('../../../workbench/contrib/sessions/browser/projects/projectsView.js').IProjectsViewService);
+	services.registerInstance(ICustomViewService, {
+		showCustomView: (id: string) => select(id),
+	} as import('../../../workbench/contrib/sessions/browser/customView.js').ICustomViewService);
 	resources.add(registry.register('sessions.open.customize', CommandsRegistry.getCommand('sessions.open.customize')!));
 	resources.add(registry.register('sessions.newSession', () => select(contexts.getValue('sessions.agentWindowMode') === 'code' ? 'code' : 'chat')));
 	for (const id of ['chat', 'discussions', 'teams', 'code']) { resources.add(registry.register(`sessions.open.${id}`, () => select(id))); }
 	for (const id of ['projects', 'artifacts']) {
 		resources.add(registry.register(`sessions.open.${id}`, CommandsRegistry.getCommand(`sessions.open.${id}`)!));
 	}
-	resources.add(registry.register('sessions.show.projects', CommandsRegistry.getCommand('sessions.show.projects')!));
 	resources.add(registry.register('sessions.show.artifacts', () => select('artifacts')));
-	services.registerInstance(IEditorService, { openEditor: async (input: { resource: { scheme: string; }; }) => select(input.resource.scheme === 'ash-projects' ? 'projects' : 'artifacts') } as unknown as import('../../../workbench/services/editor/common/editorService.js').IEditorService);
 	return resources;
 }

@@ -10,7 +10,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { Schemas } from '../../../../base/common/network.js';
 import { isMacintosh, isWindows } from '../../../../base/common/platform.js';
 import { EditorContextKeys } from '../../../../editor/common/editorContextKeys.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IDesktopFileDownloadService } from '../../../../platform/files/common/diskFileSystemProviderClient.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
@@ -138,7 +138,7 @@ registerAction2(class OpenFileAction extends Action2 {
 	}
 });
 
-MenusRegistry.appendMenuItem(MenuId.CommandPalette, {
+MenuRegistry.appendMenuItem(MenuId.CommandPalette, {
 	command: { id: OPEN_FILE_COMMAND_ID, title: localize2('files.browseForFile', 'Browse for File...') },
 	when: agentWindow,
 });
@@ -270,7 +270,7 @@ for (const action of [
 	},
 ]) {
 	CommandsRegistry.register(action.id, accessor => accessor.get(ICommandService).executeCommand(action.commandId));
-	MenusRegistry.appendMenuItem(MenuId.for('ViewTitle'), {
+	MenuRegistry.appendMenuItem(MenuId.for('ViewTitle'), {
 		command: { id: action.id, title: action.title, icon: action.icon },
 		when: explorerTitleWhen,
 		group: 'navigation',
@@ -333,19 +333,19 @@ CommandsRegistry.registerMany([
 	{ id: CANCEL_CUT_COMMAND_ID, handler: cancelExplorerCut },
 ]);
 
-MenusRegistry.appendMenuItem(MenuId.ExplorerContext, {
+MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
 	command: { id: ADD_ROOT_FOLDER_COMMAND_ID, title: localize2('workspace.addFolder', 'Add Folder to Workspace...') },
 	when: ContextKeyExpr.and(ExplorerRootContext.isEqualTo(true), EnterMultiRootWorkspaceSupportContext.isEqualTo(true)),
 	group: '2_workspace', order: 10,
 });
-MenusRegistry.appendMenuItem(MenuId.ExplorerContext, {
+MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
 	command: { id: REMOVE_ROOT_FOLDER_COMMAND_ID, title: localize2('workspace.removeFolder', 'Remove Folder from Workspace...') },
 	when: ContextKeyExpr.and(ExplorerRootContext.isEqualTo(true), ExplorerFolderContext.isEqualTo(true), EnterMultiRootWorkspaceSupportContext.isEqualTo(true), ContextKeyExpr.notEquals(WorkspaceFolderCountContext.key, 0)),
 	group: '2_workspace', order: 30,
 });
 
 const workspaceAvailable = ContextKeyExpr.notEquals(WorkspaceFolderCountContext.key, 0);
-MenusRegistry.appendMenuItems([
+MenuRegistry.appendMenuItems([
 	{
 		id: MenuId.CommandPalette,
 		item: {
@@ -361,99 +361,99 @@ MenusRegistry.appendMenuItems([
 		},
 	},
 ]);
-MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id: NEW_FOLDER_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'files.newFolder' }, 'New Folder...') }, when: ContextKeyExpr.notEquals(WorkspaceFolderCountContext.key, 0) });
-MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id: COPY_PATH_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.copyPath' }, 'Copy Path') }, when: fileResourceWhen });
-MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id: COPY_RELATIVE_PATH_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.copyRelativePath' }, 'Copy Relative Path') }, when: fileResourceWhen });
+MenuRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id: NEW_FOLDER_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'files.newFolder' }, 'New Folder...') }, when: ContextKeyExpr.notEquals(WorkspaceFolderCountContext.key, 0) });
+MenuRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id: COPY_PATH_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.copyPath' }, 'Copy Path') }, when: fileResourceWhen });
+MenuRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id: COPY_RELATIVE_PATH_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.copyRelativePath' }, 'Copy Relative Path') }, when: fileResourceWhen });
 
-MenusRegistry.appendMenuItem(MenuId.EditorTitleContext, {
+MenuRegistry.appendMenuItem(MenuId.EditorTitleContext, {
 	command: { id: COPY_PATH_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.copyPath' }, 'Copy Path'), precondition: fileResourceWhen },
 	group: '2_files',
 	order: 10,
 });
-MenusRegistry.appendMenuItem(MenuId.EditorTitleContext, {
+MenuRegistry.appendMenuItem(MenuId.EditorTitleContext, {
 	command: { id: COPY_RELATIVE_PATH_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.copyRelativePath' }, 'Copy Relative Path'), precondition: fileResourceWhen },
 	group: '2_files',
 	order: 20,
 });
 
 for (const id of [MenuId.ChatInputResourceAttachmentContext, MenuId.ChatInputSymbolAttachmentContext]) {
-	MenusRegistry.appendMenuItem(id, {
+	MenuRegistry.appendMenuItem(id, {
 		command: { id: OPEN_TO_SIDE_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'files.openToSide' }, 'Open to the Side') },
 		when: ContextKeyExpr.and(ResourceSetContext.isEqualTo(true), ExplorerFolderContext.isEqualTo(false)),
 		group: 'navigation', order: 10,
 	});
-	MenusRegistry.appendMenuItem(id, {
+	MenuRegistry.appendMenuItem(id, {
 		command: { id: REVEAL_IN_EXPLORER_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'files.revealInExplorer' }, 'Reveal in Explorer View') },
 		when: fileResourceWhen, group: 'navigation', order: 20,
 	});
-	MenusRegistry.appendMenuItem(id, {
+	MenuRegistry.appendMenuItem(id, {
 		command: { id: COPY_PATH_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.copyPath' }, 'Copy Path') },
 		when: fileResourceWhen, group: '1_cutcopypaste', order: 10,
 	});
-	MenusRegistry.appendMenuItem(id, {
+	MenuRegistry.appendMenuItem(id, {
 		command: { id: COPY_RELATIVE_PATH_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.copyRelativePath' }, 'Copy Relative Path') },
 		when: fileResourceWhen, group: '1_cutcopypaste', order: 20,
 	});
 }
 
-MenusRegistry.appendMenuItem(MenuId.ExplorerContext, {
+MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
 	command: { id: NEW_FILE_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.newFile' }, 'New File...') },
 	when: canCreateWhen,
 	group: 'navigation',
 	order: 4,
 });
-MenusRegistry.appendMenuItem(MenuId.ExplorerContext, {
+MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
 	command: { id: NEW_FOLDER_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'files.newFolder' }, 'New Folder...') },
 	when: canCreateWhen,
 	group: 'navigation',
 	order: 6,
 });
-MenusRegistry.appendMenuItem(MenuId.ExplorerContext, {
+MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
 	command: { id: OPEN_TO_SIDE_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'files.openToSide' }, 'Open to the Side') },
 	when: selectedFileWhen,
 	group: 'navigation',
 	order: 10,
 });
-MenusRegistry.appendMenuItem(MenuId.ExplorerContext, {
+MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
 	command: { id: DOWNLOAD_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.downloadFile' }, 'Download File...') },
 	when: downloadWhen,
 	group: '5b_importexport',
 	order: 10,
 });
-MenusRegistry.appendMenuItem(MenuId.ExplorerContext, {
+MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
 	command: { id: CUT_FILE_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'files.cut' }, 'Cut') },
 	when: canModifyWhen,
 	group: '5_cutcopypaste', order: 8,
 });
-MenusRegistry.appendMenuItem(MenuId.ExplorerContext, {
+MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
 	command: { id: COPY_FILE_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'files.copy' }, 'Copy') },
 	when: canModifyWhen,
 	group: '5_cutcopypaste', order: 10,
 });
-MenusRegistry.appendMenuItem(MenuId.ExplorerContext, {
+MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
 	command: { id: PASTE_FILE_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'files.paste' }, 'Paste') },
 	when: canCreateWhen,
 	group: '5_cutcopypaste', order: 20,
 });
-MenusRegistry.appendMenuItem(MenuId.ExplorerContext, {
+MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
 	command: { id: COPY_PATH_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.copyPath' }, 'Copy Path') },
 	when: selectedResourceWhen,
 	group: '6_copypath',
 	order: 10,
 });
-MenusRegistry.appendMenuItem(MenuId.ExplorerContext, {
+MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
 	command: { id: COPY_RELATIVE_PATH_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.copyRelativePath' }, 'Copy Relative Path') },
 	when: selectedResourceWhen,
 	group: '6_copypath',
 	order: 20,
 });
-MenusRegistry.appendMenuItem(MenuId.ExplorerContext, {
+MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
 	command: { id: RENAME_FILE_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'files.rename' }, 'Rename'), precondition: canModifyWhen },
 	when: canModifyWhen,
 	group: '7_modification',
 	order: 10,
 });
-MenusRegistry.appendMenuItem(MenuId.ExplorerContext, {
+MenuRegistry.appendMenuItem(MenuId.ExplorerContext, {
 	command: { id: DELETE_FILE_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'files.deletePermanently' }, 'Delete Permanently'), precondition: canModifyWhen },
 	when: canModifyWhen,
 	group: '7_modification',

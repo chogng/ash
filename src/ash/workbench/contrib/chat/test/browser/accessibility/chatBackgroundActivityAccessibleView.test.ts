@@ -10,7 +10,7 @@ import { InstantiationService } from '../../../../../../platform/instantiation/c
 import { ITerminalProcessService, type IBackgroundShellSnapshot } from '../../../../../../platform/terminal/common/terminal.js';
 import { ChatPetJumpGameAccessibleView } from '../../../browser/accessibility/chatPetJumpGameAccessibleView.js';
 import { SessionBackgroundShellsControl } from '../../../browser/sessionBackgroundShellsControl.js';
-import type { IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
+import { ContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
 import { ChatPetJumpGame } from '../../../browser/widget/chatPetJumpGame.js';
 
@@ -54,7 +54,7 @@ suite('Chat background activity accessibility', () => {
 				return response.p;
 			},
 		} satisfies Partial<ITerminalProcessService> as ITerminalProcessService);
-		const contextView: IContextViewService = { _serviceBrand: undefined, container: host, layout() { }, hide() { }, show: () => false };
+		const contextView = resources.add(new ContextViewService(host));
 		const control = resources.add(services.createInstance(SessionBackgroundShellsControl, host.ownerDocument, contextView, () => { }));
 		host.append(control.element);
 		control.setSource(source, true);

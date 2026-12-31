@@ -1,7 +1,7 @@
 import { ConfigurationScope, Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../common/contributions.js';
@@ -54,7 +54,7 @@ CommandsRegistry.register('workbench.scm.action.focusNextResourceGroup', async a
 	const pane = await accessor.get(IViewsService).openView<ScmViewPane>(VIEW_PANE_ID);
 	pane?.focusNextResourceGroup();
 });
-MenusRegistry.appendMenuItem(MenuId.SCMTitle, {
+MenuRegistry.appendMenuItem(MenuId.SCMTitle, {
 	submenu: scmViewSortMenu, title: localize2('scm.viewSort', 'View & Sort'),
 	when: ContextKeyExpr.notEquals(SCMProviderContext.key, ''), group: '0_view', order: 2,
 });

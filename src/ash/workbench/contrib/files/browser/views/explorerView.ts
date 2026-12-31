@@ -171,7 +171,7 @@ export class ExplorerView extends ViewPane implements IExplorerView {
 		this.find = this._register(new ExplorerFindProvider(this.tree, sessions ? this.scrollContent : this.headerElement, sessions ? 'filter' : undefined));
 		this.scopedContext = this._register(contextKeyService.createScoped(this.element));
 		this.scopedContext.setContext('view', options.id);
-		this.titleMenu = this._register(menuService.createMenu(MenuId.for('ViewTitle'), this.scopedContext));
+		this.titleMenu = this._register(menuService.createMenu(MenuId.for('ViewTitle'), this.scopedContext, { emitEventsForSubmenuChanges: true }));
 		this._register(this.titleMenu.onDidChange(() => {
 			this.renderHeaderActions();
 			this.updateTitleArea();

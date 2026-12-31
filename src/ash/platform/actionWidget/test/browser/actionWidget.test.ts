@@ -10,7 +10,7 @@ import { setIconResolver } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import { IConfigurationService } from '../../../configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../configuration/common/inMemoryConfigurationService.js';
 import { IContextViewService } from '../../../contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../contextview/browser/contextViewService.js';
 import { InstantiationService } from '../../../instantiation/common/instantiationService.js';
 import { ServiceCollection } from '../../../instantiation/common/serviceCollection.js';
 import { getSingletonServiceDescriptors } from '../../../instantiation/common/extensions.js';
@@ -30,7 +30,7 @@ function createServices(document: Document, resources: DisposableStore): Instant
 		collection.set(id, descriptor);
 	}
 	const services = resources.add(new InstantiationService(collection));
-	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body)));
+	services.registerInstance(IContextViewService, resources.add(new ContextViewService(document.body)));
 	services.registerInstance(IConfigurationService, resources.add(new InMemoryConfigurationService()));
 	return services;
 }

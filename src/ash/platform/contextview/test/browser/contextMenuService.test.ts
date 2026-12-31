@@ -1,25 +1,32 @@
 import assert from 'node:assert/strict';
+import { mock } from 'node:test';
+import { InMemoryStorageService, IStorageService } from '../../../storage/common/storage.js';
 import { test } from 'mocha';
 import { JSDOM } from 'jsdom';
-import { h } from '../../../../base/browser/dom.js';
+import { h, ModifierKeyEmitter } from '../../../../base/browser/dom.js';
 import type { IAction } from '../../../../base/common/actions.js';
-import { type IMenuActionOptions, IMenuService, MenuId } from '../../../actions/common/actions.js';
+import { type IMenuActionOptions, IMenuService, MenuId, MenuRegistry } from '../../../actions/common/actions.js';
 import { ContextKeyService, IContextKeyService } from '../../../contextkey/browser/contextKeyService.js';
 import { InstantiationService } from '../../../instantiation/common/instantiationService.js';
-import { ActionRunner } from '../../../../base/common/actions.js';
+import { ActionRunner, Separator, SubmenuAction } from '../../../../base/common/actions.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { Event } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { MenuService } from '../../../actions/common/menuService.js';
-import { ICommandService } from '../../../commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../commands/common/commands.js';
+import { ITelemetryService } from '../../../telemetry/common/telemetry.js';
+import { NullTelemetryServiceShape } from '../../../telemetry/common/telemetryUtils.js';
+import { WorkbenchToolBar } from '../../../actions/browser/toolbar.js';
+import { contextViewMenuCloseAnimation } from '../../../../base/browser/ui/contextview/contextview.js';
 import { IContextViewService } from '../../browser/contextView.js';
-import { BrowserContextViewService } from '../../browser/contextViewService.js';
-import { BrowserContextMenuService } from '../../browser/contextMenuService.js';
+import { ContextViewService } from '../../browser/contextViewService.js';
+import { ContextMenuService } from '../../browser/contextMenuService.js';
 import { IKeybindingService } from '../../../keybinding/common/keybinding.js';
 import { INotificationService } from '../../../notification/common/notification.js';
 import { promiseWithResolvers } from '../../../../base/common/async.js';
 import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
-import { errorHandler } from '../../../../base/common/errors.js';
+import { DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
+import { CancellationError, errorHandler } from '../../../../base/common/errors.js';
 import { contextMenuTargetClass } from '../../../../base/browser/contextmenu.js';
 
 test('menu delegates prepend explicit actions and use their context-key scope', async () => {
@@ -28,7 +35,7 @@ test('menu delegates prepend explicit actions and use their context-key scope', 
 		configurable: true,
 		value: environment.window,
 	});
-	const { transformContextMenuDelegate } = await import(
+	const { ContextMenuMenuDelegate } = await import(
 		'../../browser/contextMenuService.js'
 	);
 	const explicit = action('explicit');
@@ -39,14 +46,14 @@ test('menu delegates prepend explicit actions and use their context-key scope', 
 	const menuService = {
 		getMenuActions(
 			_id: MenuId,
-			_options?: IMenuActionOptions,
 			contextKeyService?: IContextKeyService,
+			_options?: IMenuActionOptions,
 		) {
 			receivedContext = contextKeyService;
 			return [['navigation', [contributed]]];
 		},
 	} as unknown as IMenuService;
-	const delegate = transformContextMenuDelegate({
+	const delegate = ContextMenuMenuDelegate.transform({
 		menuId: MenuId.for('test.contextMenu'),
 		contextKeyService: scopedContext,
 		getAnchor: () => environment.window.document.body,
@@ -73,16 +80,18 @@ function action(id: string): IAction {
 }
 
 test('browser context menus reject missing services during creation', async () => {
-	const { BrowserContextMenuService } = await import('../../browser/contextMenuService.js');
+	const { ContextMenuService } = await import('../../browser/contextMenuService.js');
 	using services = new InstantiationService();
-	assert.throws(() => services.createInstance(BrowserContextMenuService), /menuService/);
+	assert.throws(() => services.createInstance(ContextMenuService), /menuService/);
 });
 
 class BrowserMenuFixture extends Disposable {
 	readonly document: Document;
 	readonly services: InstantiationService;
-	readonly views: BrowserContextViewService;
-	readonly menus: BrowserContextMenuService;
+	readonly views: ContextViewService;
+	readonly menus: ContextMenuService;
+	readonly telemetry = new NullTelemetryServiceShape();
+	readonly events: unknown[] = [];
 	readonly errors: string[] = [];
 	readonly origin: HTMLButtonElement;
 	readonly outside: HTMLButtonElement;
@@ -106,8 +115,9 @@ class BrowserMenuFixture extends Disposable {
 			async executeCommand() { throw new Error('No command in this fixture'); },
 		};
 		this.services.registerInstance(ICommandService, commands);
+		this.services.registerSingleton(IStorageService, () => new InMemoryStorageService());
 		this.services.registerInstance(IMenuService, this.services.createInstance(MenuService));
-		this.views = this._register(new BrowserContextViewService(this.document.body));
+		this.views = this._register(new ContextViewService(this.document.body));
 		this.services.registerInstance(IContextViewService, this.views);
 		this.services.registerInstance(IKeybindingService, {
 			_serviceBrand: undefined,
@@ -117,8 +127,10 @@ class BrowserMenuFixture extends Disposable {
 			resolveKeybinding() { throw new Error('No binding in this fixture'); },
 			resolveUserBinding: () => undefined, lookupKeybindings: () => [], lookupKeybinding: () => undefined,
 		});
+		this.telemetry.publicLog2 = (name, data) => this.events.push([name, data]);
+		this.services.registerInstance(ITelemetryService, this.telemetry);
 		this.services.registerInstance(INotificationService, { error: (message: string) => this.errors.push(message) } as unknown as INotificationService);
-		this.menus = this._register(this.services.createInstance(BrowserContextMenuService));
+		this.menus = this._register(this.services.createInstance(ContextMenuService));
 	}
 
 	show(label: string, token?: CancellationToken, onHide?: (cancelled: boolean) => void): void {
@@ -129,6 +141,158 @@ class BrowserMenuFixture extends Disposable {
 		return this.document.querySelector('[role="menuitem"]')?.textContent ?? undefined;
 	}
 }
+
+test('browser menus only report executed, registered commands and respect skipTelemetry', async () => {
+	using fixture = new BrowserMenuFixture();
+	using runner = new ActionRunner();
+	using command = CommandsRegistry.register('menu.test.run', () => undefined);
+	const selected = action('menu.test.run');
+	const local = action('private/resource');
+	const delegate = { getAnchor: () => fixture.origin, getActions: () => [local, selected], actionRunner: runner };
+	fixture.menus.showContextMenu(delegate);
+	fixture.menus.hideContextMenu();
+	fixture.menus.showContextMenu(delegate);
+	await runner.run(local);
+	fixture.menus.showContextMenu({ ...delegate, skipTelemetry: true });
+	await runner.run(selected);
+	assert.deepEqual(fixture.events, []);
+	fixture.menus.showContextMenu(delegate);
+	await runner.run(selected, { resource: 'private' });
+	await runner.run(selected);
+	assert.deepEqual(fixture.events, [['workbenchActionExecuted', { id: selected.id, from: 'contextMenu' }]]);
+});
+
+test('a toolbar overflow action is recorded once with its toolbar source', () => {
+	using fixture = new BrowserMenuFixture();
+	using command = CommandsRegistry.register('menu.test.overflow', () => undefined);
+	using toolbar = new WorkbenchToolBar(fixture.document.body, fixture.menus, {
+		telemetryService: fixture.telemetry, telemetrySource: 'toolbarTest',
+	});
+	const item = action('menu.test.overflow');
+	toolbar.setActions([], [item]);
+	toolbar.element.querySelector('button')!.click();
+	assert.equal(fixture.visibleLabel, item.label);
+	fixture.document.querySelector<HTMLElement>('[role="menuitem"]')!.click();
+	assert.equal(fixture.visibleLabel, undefined);
+	assert.deepEqual(fixture.events, [['workbenchActionExecuted', { id: item.id, from: 'toolbarTest' }]]);
+});
+
+test('dropdowns close synchronously when the window cannot play CSS animations', () => {
+	using fixture = new BrowserMenuFixture();
+	fixture.document.body.classList.add('ash-enable-motion');
+	using dropdown = new DropdownMenu(fixture.origin, [action('Open')], fixture.menus);
+	dropdown.show();
+	assert.equal(fixture.visibleLabel, 'Open');
+	dropdown.hide();
+	assert.equal(fixture.visibleLabel, undefined);
+	assert.ok(fixture.views.getContextViewElement().hidden);
+});
+
+test('a pending hover cannot open a submenu during its parent’s close animation', () => {
+	using fixture = new BrowserMenuFixture();
+	const { menus, origin, document } = fixture;
+	document.body.classList.add('ash-enable-motion');
+	mock.timers.enable({ apis: ['setTimeout'] });
+	using reset = toDisposable(() => mock.timers.reset());
+	menus.showContextMenu({
+		getAnchor: () => origin, getActions: () => [new SubmenuAction('parent', 'Parent', [action('Child')])],
+		closeAnimation: contextViewMenuCloseAnimation, submenuHoverDelay: 50,
+	});
+	const trigger = document.querySelector<HTMLElement>('.ash-submenu-trigger')!;
+	const move = new document.defaultView!.MouseEvent('mousemove', { bubbles: true });
+	Object.defineProperty(move, 'movementX', { value: 1 });
+	trigger.dispatchEvent(move);
+	menus.hideContextMenu();
+	mock.timers.tick(50);
+	assert.equal(trigger.getAttribute('aria-expanded'), 'false');
+	assert.equal(document.querySelectorAll('[role="menu"]').length, 1);
+});
+
+test('animated menus release their target immediately and discard the old rendering on replacement or disposal', () => {
+	using fixture = new BrowserMenuFixture();
+	const { menus, origin, document } = fixture;
+	document.body.classList.add('ash-enable-motion');
+	const hidden: boolean[] = [];
+	for (const local of [false, true]) {
+		menus.showContextMenu({
+			getAnchor: () => origin, getActions: () => [action('First')], menuTarget: { element: origin },
+			closeAnimation: contextViewMenuCloseAnimation, domForShadowRoot: local ? origin : undefined,
+			onHide: cancelled => hidden.push(cancelled),
+		});
+		const root = local ? origin.lastElementChild!.shadowRoot! : document;
+		const view = root.querySelector<HTMLElement>('.ash-context-view-menu')!;
+		assert.ok(origin.classList.contains(contextMenuTargetClass));
+		menus.hideContextMenu();
+		menus.hideContextMenu();
+		assert.ok(!origin.classList.contains(contextMenuTargetClass));
+		assert.ok(view.inert && view.querySelector('[role="menu"]'));
+		if (local) menus.dispose();
+		else fixture.show('Next');
+		assert.equal(view.querySelector('[role="menu"]')?.textContent, local ? undefined : 'Next');
+		assert.equal(origin.childElementCount, 0);
+	}
+	assert.deepEqual(hidden, [true, true]);
+});
+
+test('numeric selection follows the requested action through menu group headers and separators', () => {
+	using fixture = new BrowserMenuFixture();
+	const { document, origin, menus, services } = fixture;
+	const id = MenuId.for('test.browser.menuSelection');
+	using title = MenuRegistry.appendMenuGroup(id, { group: 'navigation', title: 'Section' });
+	using entry = MenuRegistry.appendMenuItem(id, { group: 'navigation', command: { id: 'test.group.selected', title: 'Item' } });
+	const first = services.get(IMenuService).getMenuActions(id)[0][1][0];
+	const actions = [first, new Separator(), new Separator(), action('Last')];
+	for (const autoSelectItem of [0, 3, 1, -1, 1.5, 4, NaN]) {
+		menus.showContextMenu({ getAnchor: () => origin, getActions: () => actions, autoSelectItem });
+		const items = document.querySelectorAll('[role="menuitem"]');
+		const expected = autoSelectItem === 0 ? items[0] : autoSelectItem === 3 ? items[1] : document.querySelector('[role="menu"]');
+		assert.equal(document.activeElement, expected, String(autoSelectItem));
+	}
+});
+
+test('show callbacks, mouse blocking and modifier reset apply only to mounted menus', () => {
+	using fixture = new BrowserMenuFixture();
+	const { document, menus, origin } = fixture;
+	const targetWindow = document.defaultView!;
+	const modifiers = ModifierKeyEmitter.getInstance(targetWindow);
+	using cleanup = toDisposable(() => ModifierKeyEmitter.disposeInstance(targetWindow));
+	targetWindow.dispatchEvent(new targetWindow.KeyboardEvent('keydown', { key: 'Alt', altKey: true }));
+	let shown = 0;
+	const request = { getAnchor: () => origin, onShow: () => { shown++; } };
+	menus.showContextMenu({ ...request, getActions: () => [] });
+	assert.equal(shown, 0);
+	assert.equal(modifiers.keyStatus.altKey, true);
+	menus.configure({ blockMouse: false });
+	menus.showContextMenu({ ...request, getActions: () => [action('Run')] });
+	assert.equal(shown, 1);
+	assert.equal(document.querySelector('.ash-context-view-pointer-shield'), null);
+	menus.hideContextMenu();
+	assert.equal(modifiers.keyStatus.altKey, false);
+	menus.configure({ blockMouse: true });
+	menus.showContextMenu({ ...request, getActions: () => [action('Run')] });
+	assert.ok(document.querySelector('.ash-context-view-pointer-shield'));
+	assert.equal(shown, 2);
+});
+
+test('explicit group headers override contributed titles and leave unrelated groups unlabelled', () => {
+	using fixture = new BrowserMenuFixture();
+	const { document, origin, services, menus } = fixture;
+	const id = MenuId.for('test.browser.menuGroups');
+	using title = MenuRegistry.appendMenuGroup(id, { group: 'navigation', title: 'Contributed' });
+	using entry = MenuRegistry.appendMenuItem(id, { group: 'navigation', command: { id: 'test.group.item', title: 'Item' } });
+	const item = services.get(IMenuService).getMenuActions(id)[0][1][0];
+	menus.showContextMenu({
+		getAnchor: () => origin,
+		getActions: () => [new Separator('Empty'), new Separator('Explicit'), item, { ...action('Next'), menuHint: 'Hint' },
+		new Separator(), action('Last'), new Separator('Trailing')],
+	});
+	const headers = document.querySelectorAll('.ash-menu-header span');
+	assert.deepEqual([...headers].map(header => header.textContent), ['Explicit']);
+	const [first, next, last] = document.querySelectorAll('[role="menuitem"]');
+	assert.equal(first.getAttribute('aria-describedby'), headers[0].id);
+	assert.equal(next.getAttribute('aria-description'), 'Explicit, Hint');
+	assert.equal(last.hasAttribute('aria-describedby'), false);
+});
 
 test('a point menu inside a picker returns focus one level at a time', () => {
 	using fixture = new BrowserMenuFixture();
@@ -403,6 +567,15 @@ for (const disposed of [false, true]) {
 		assert.deepEqual(fixture.errors, disposed ? [] : ['Clipboard fixture failure']);
 	});
 }
+
+test('canceling a running menu action does not show an error notification', async () => {
+	using fixture = new BrowserMenuFixture();
+	using runner = new ActionRunner();
+	const selected = { ...action('Cancel'), run() { throw new CancellationError(); } };
+	fixture.menus.showContextMenu({ getAnchor: () => fixture.origin, getActions: () => [selected], actionRunner: runner });
+	await runner.run(selected);
+	assert.deepEqual(fixture.errors, []);
+});
 
 test('browser context menu action failures retain structured error messages', async () => {
 	using fixture = new BrowserMenuFixture();

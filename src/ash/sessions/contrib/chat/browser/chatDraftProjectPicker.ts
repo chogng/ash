@@ -1,6 +1,6 @@
 import type { ActionViewItemProvider } from '../../../../base/browser/ui/actionbar/actionbar.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
@@ -60,7 +60,7 @@ function selectedProject(projects: IProjectsViewService, state: ChatDraftProject
 const projectPickerId = 'sessions.chat.projectPicker';
 const projectVisible = new RawContextKey<boolean>('chatDraftProjectVisible', false);
 const projectEnabled = new RawContextKey<boolean>('chatDraftProjectEnabled', false);
-MenusRegistry.appendMenuItem(MenuId.ChatInput, {
+MenuRegistry.appendMenuItem(MenuId.ChatInput, {
 	command: { id: projectPickerId, title: localize2('sessions.chat.projectPicker.project', 'Project'), icon: Lxicon.projects, precondition: projectEnabled.isEqualTo(true) },
 	when: projectVisible.isEqualTo(true), group: 'navigation', order: 2,
 });

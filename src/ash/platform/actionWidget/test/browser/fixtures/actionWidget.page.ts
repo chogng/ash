@@ -10,7 +10,7 @@ import { MultiSelectDropdown, type IMultiSelectDropdownSection } from '../../../
 import { IConfigurationService } from '../../../../configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../configuration/common/inMemoryConfigurationService.js';
 import { IContextViewService } from '../../../../contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../contextview/browser/contextViewService.js';
 import { InstantiationService } from '../../../../instantiation/common/instantiationService.js';
 import { bindTestColorTheme } from '../../../../../../../test/fixtures/browser/themeFixture.js';
 import { darkColorTheme, lightColorTheme, highContrastDarkColorTheme, highContrastLightColorTheme } from '../../../../theme/common/colorTheme.js';
@@ -44,7 +44,7 @@ declare global {
 const resources = new DisposableStore();
 const services = resources.add(new InstantiationService());
 const trailingChecks = new URLSearchParams(location.search).has('trailingChecks');
-services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body, undefined, trailingChecks ? 'leading-with-trailing-check' : undefined)));
+services.registerInstance(IContextViewService, resources.add(new ContextViewService(document.body, undefined, trailingChecks ? 'leading-with-trailing-check' : undefined)));
 services.registerInstance(IConfigurationService, resources.add(new InMemoryConfigurationService()));
 services.registerSingleton(IActionWidgetService, () => services.createInstance(ActionWidgetService));
 const theme = resources.add(new TestThemeService(darkColorTheme));

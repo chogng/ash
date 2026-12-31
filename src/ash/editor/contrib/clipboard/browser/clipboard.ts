@@ -9,7 +9,7 @@ import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { isNative } from '../../../../base/common/platform.js';
 import * as nls from '../../../../nls.js';
-import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { CopyOptions, generateDataToCopyAndStoreInMemory, InMemoryClipboardMetadataManager } from '../../../browser/controller/editContext/clipboardUtils.js';
@@ -68,13 +68,13 @@ export const PasteAction = registerCommand(new MultiCommand({
 	menuOpts: clipboardMenuOptions(nls.localize2('actions.clipboard.pasteLabel', 'Paste'), 4, true),
 }));
 
-onActivate(() => MenusRegistry.appendMenuItem(MenuId.MenubarEditMenu, {
+onActivate(() => MenuRegistry.appendMenuItem(MenuId.MenubarEditMenu, {
 	submenu: MenuId.MenubarCopy,
 	title: nls.localize2('copy as', 'Copy As'),
 	group: '2_ccp',
 	order: 3,
 }));
-onActivate(() => MenusRegistry.appendMenuItem(MenuId.EditorContext, {
+onActivate(() => MenuRegistry.appendMenuItem(MenuId.EditorContext, {
 	submenu: MenuId.EditorContextCopy,
 	title: nls.localize2('copy as', 'Copy As'),
 	group: CLIPBOARD_CONTEXT_MENU_GROUP,

@@ -29,7 +29,7 @@ import { ContextKeyService } from '../../../platform/contextkey/browser/contextK
 import { h } from '../../../base/browser/dom.js';
 import type { ILocalizationService } from '../../../workbench/services/localization/common/localizationService.js';
 import { HoverService, IHoverService } from '../../../platform/hover/browser/hoverService.js';
-import { BrowserContextViewService } from '../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../platform/contextview/browser/contextViewService.js';
 import { IHostService } from '../../services/host/browser/host.js';
 import { TestHostService } from '../../services/host/test/browser/testHostService.js';
 
@@ -2901,7 +2901,7 @@ test('Auxiliary Bar retains its View and exposes container selection as a standa
 		onDidShowContextMenu: BaseEvent.None,
 		onDidHideContextMenu: BaseEvent.None,
 	});
-	const contextViews = disposables.add(new BrowserContextViewService(dom.window.document.body));
+	const contextViews = disposables.add(new ContextViewService(dom.window.document.body));
 	auxiliaryServices.registerInstance(
 		IHoverService,
 		disposables.add(
@@ -3699,9 +3699,9 @@ test('auxiliary containers route Quick Input and context views through focus, re
 		picker.hide();
 		assert.equal(popup.window.document.activeElement, target);
 
-		const { BrowserContextViewService } =
+		const { ContextViewService } =
 			await import('../../../platform/contextview/browser/contextViewService.js');
-		using contextViews = new BrowserContextViewService(harness.container, harness.layout);
+		using contextViews = new ContextViewService(harness.container, harness.layout);
 		const content = h(popup.window.document, 'div');
 		assert.equal(contextViews.show({ anchor: target, content }), true);
 		assert.equal(content.closest('.ash-workbench') ?? content.parentElement?.parentElement, root);

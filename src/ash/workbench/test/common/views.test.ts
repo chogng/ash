@@ -417,7 +417,7 @@ test('view visibility menus execute in the invoking window and expire with decla
 		const model = first.getViewContainerModel('test.visibility');
 		for (const view of model.allViewDescriptors) containerContext.setContext(`viewContainer.${view.id}`, containerContext.getValue('viewContainer') === 'test.visibility');
 		containerContext.setContext('viewContainer.visibleViewCount', model.visibleViewDescriptors.length);
-		return menus.getMenuActions(MenuId.ViewContainerTitleContext, undefined, containerContext).flatMap(([, actions]) => actions).filter(action => action.id.startsWith('test.visibility.'));
+		return menus.getMenuActions(MenuId.ViewContainerTitleContext, containerContext).flatMap(([, actions]) => actions).filter(action => action.id.startsWith('test.visibility.'));
 	};
 	assert.deepEqual(items().map(action => [action.label, action.checked, action.enabled]), [['First', true, true], ['Second', true, true]]);
 	await items().find(action => action.label === 'Second')!.run();

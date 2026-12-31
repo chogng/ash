@@ -4,7 +4,7 @@ import { Emitter } from '../../../../base/common/event.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { Action2, type IAction2Options, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, type IAction2Options, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { RawContextKey, type IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { ResourceComments, type CommentHost } from '../../../../workbench/contrib/comments/browser/resourceComments.js';
@@ -15,7 +15,7 @@ import type { ArtifactEditorToolbar } from './artifactEditorToolbar.js';
 const available = new RawContextKey<boolean>('sessions.artifacts.commentsAvailable', false);
 const reviewing = new RawContextKey<boolean>('sessions.artifacts.reviewing', false);
 const hiddenPins = new RawContextKey<boolean>('sessions.artifacts.hiddenCommentPins', false);
-MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
+MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
 	group: 'navigation', order: 4, submenu: Menus.ArtifactCommentOptions, title: localize2('comments.options', 'Comment options'),
 	icon: Lxicon.shapeComment, isSplitButton: true, when: available.isEqualTo(true),
 });

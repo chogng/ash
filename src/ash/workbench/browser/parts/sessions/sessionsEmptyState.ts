@@ -4,7 +4,7 @@ import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { MenuWorkbenchButtonBar } from '../../../../platform/actions/browser/buttonbar.js';
-import { MenusRegistry, type MenuId } from '../../../../platform/actions/common/actions.js';
+import { MenuRegistry, type MenuId } from '../../../../platform/actions/common/actions.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import './media/sessionsEmptyState.css';
@@ -43,7 +43,7 @@ export class SessionsEmptyState extends Disposable {
 		if (actions) {
 			const { menuId, ariaLabel, contextKeyService } = actions;
 			const createButtons = () => {
-				if (this.buttons || !MenusRegistry.getMenuItems(menuId).length) { return; }
+				if (this.buttons || !MenuRegistry.getMenuItems(menuId).length) { return; }
 				const host = h(parent.ownerDocument, 'div', {
 					className: 'ash-session-empty-state-actions', attributes: { role: 'group', 'aria-label': ariaLabel },
 				});
@@ -55,7 +55,7 @@ export class SessionsEmptyState extends Disposable {
 				this._register(bar.onDidChange(update));
 				update();
 			};
-			this._register(MenusRegistry.onDidChangeMenu(event => {
+			this._register(MenuRegistry.onDidChangeMenu(event => {
 				if (event.has(menuId)) { createButtons(); }
 			}));
 			createButtons();

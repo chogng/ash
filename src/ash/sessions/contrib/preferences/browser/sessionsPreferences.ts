@@ -62,8 +62,8 @@ import { addDisposableListener, getWindow, h, type IDimension } from '../../../.
 import { getWindowId } from '../../../../base/browser/window.js';
 import { observeElementSize } from '../../../../base/browser/observer.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
-import { ContextView, type ContextViewOptions, type ContextViewHideReason } from '../../../../base/browser/ui/contextview/contextview.js';
+import { ContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextViewService } from '../../../../platform/contextview/browser/contextViewService.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { ScrollableElement } from '../../../../base/browser/ui/scrollbar/scrollableElement.js';
 import type { Icon } from '../../../../base/common/icon.js';
@@ -500,14 +500,9 @@ export class SessionsPreferences extends Disposable implements IPreferencesServi
 			ariaControls: page.id,
 		}));
 		const closeSettings = () => this.close();
-		const contextView = resources.add(new ContextView(content));
-		const contentServices = resources.add(this.instantiationService.createChild(new ServiceCollection([IContextViewService, {
-			container: content,
-			show: (options: ContextViewOptions) => contextView.show(options),
-			hide: (reason?: ContextViewHideReason) => contextView.hide(reason),
-			layout: () => contextView.layout(),
-		}])));
-		const contextMenus = resources.add(contentServices.createInstance(BrowserContextMenuService));
+		const contextView = resources.add(new ContextViewService(content));
+		const contentServices = resources.add(this.instantiationService.createChild(new ServiceCollection([IContextViewService, contextView])));
+		const contextMenus = resources.add(contentServices.createInstance(ContextMenuService));
 		contentServices.registerInstance(IContextMenuService, contextMenus);
 		// Resolve window services before a handoff releases the settings page's scope.
 		const notifications = this.instantiationService.invokeFunction(accessor => accessor.get(INotificationService));

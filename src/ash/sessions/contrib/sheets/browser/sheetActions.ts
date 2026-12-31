@@ -7,7 +7,7 @@ import { showDropdown } from './sheetDropdownActions.js';
 import type { RegisterDraftAction } from '../../artifact/browser/artifactDraftEditor.js';
 import { isMacintosh } from '../../../../base/common/platform.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
-import { MenuId, MenusRegistry, type SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry, type SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
@@ -149,7 +149,7 @@ function registerSheetContextActions(register: RegisterDraftAction<SheetEditorWi
 	});
 
 	const unlocked = ContextKeyExpr.and(cell, protectedSheet.isEqualTo(false));
-	MenusRegistry.appendMenuItems([
+	MenuRegistry.appendMenuItems([
 		{ submenu: cellType, title: localize({ bundle: 'ash.artifacts', key: 'sheetCellType' }, 'Cell type'), icon: Lxicon.dropdown, group: '1_state', order: 1, when: editing },
 		{ submenu: Menus.SheetTextFormatting, title: localize({ bundle: 'ash.artifacts', key: 'cellFormatting' }, 'Formatting'), icon: Lxicon.font, group: '1_state', order: 2, when: editing },
 		{ submenu: conditional, title: localize({ bundle: 'ash.artifacts', key: 'conditionalFormat' }, 'Conditional formatting'), icon: Lxicon.conditionalFormat, group: '1_state', order: 3, when: editing },
@@ -171,7 +171,7 @@ function registerSheetContextActions(register: RegisterDraftAction<SheetEditorWi
 	const protect = { id: 'sheet.protectCells', title: localize({ bundle: 'ash.artifacts', key: 'protectCells' }, 'Protect cells'), icon: Lxicon.lock, precondition: unlocked };
 	register(protect, editor => editor.toggleCellProtection());
 	for (const enabled of [true, false]) {
-		MenusRegistry.appendMenuItem(grid, {
+		MenuRegistry.appendMenuItem(grid, {
 			command: enabled ? protect : { ...protect, title: localize({ bundle: 'ash.artifacts', key: 'unprotectCells' }, 'Unprotect cells') },
 			group: '4_manage', order: 1, when: ContextKeyExpr.and(unlocked, editable.isEqualTo(enabled)),
 		});
@@ -276,12 +276,12 @@ export const formatItems = formatMenus.map(([name, title, icon, group, order]) =
 export function registerSheetActions(register: RegisterDraftAction<SheetEditorWidget>): void {
 	registerSheetContextActions(register);
 	for (const { submenu, title, icon, group, order } of formatItems) {
-		MenusRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, { submenu, title, icon, group, order, when: editing });
+		MenuRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, { submenu, title, icon, group, order, when: editing });
 	}
-	MenusRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, {
+	MenuRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, {
 		submenu: rowsMenu, title: localize({ bundle: 'ash.artifacts', key: 'insertRows' }, 'Insert rows'), icon: Lxicon.splitVertical, group: 'more_1', order: 0, when: editing,
 	});
-	MenusRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, {
+	MenuRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, {
 		submenu: columnsMenu, title: localize({ bundle: 'ash.artifacts', key: 'insertColumns' }, 'Insert columns'), icon: Lxicon.splitHorizontal, group: 'more_1', order: 1, when: editing,
 	});
 	for (const { axis, command, enabled, order, index } of insertCommands) {
@@ -320,7 +320,7 @@ export function registerSheetActions(register: RegisterDraftAction<SheetEditorWi
 		bold: 'sheet.bold', italic: 'sheet.italic', underline: 'sheet.underline', strikethrough: 'sheet.strikethrough',
 	}, (desc, mark, order) => {
 		register({ ...desc, keybinding: shortcuts[mark] }, editor => editor.format(sheetMarkFlags[mark]));
-		MenusRegistry.appendMenuItem(Menus.SheetTextFormatting, { command: desc, group: 'navigation', order, when: editing });
+		MenuRegistry.appendMenuItem(Menus.SheetTextFormatting, { command: desc, group: 'navigation', order, when: editing });
 	});
 	register({
 		id: 'sheet.clearFormatting', title: localize({ bundle: 'ash.artifacts', key: 'clearFormatting' }, 'Clear formatting'), icon: Lxicon.eraser,
@@ -335,7 +335,7 @@ export function registerSheetActions(register: RegisterDraftAction<SheetEditorWi
 		id: 'sheet.ask', title: localize({ bundle: 'ash.artifacts', key: 'askAsh' }, 'Ask Ash'), icon: Lxicon.chat,
 		precondition: ContextKeyExpr.and(sheetGridActive, askAvailable.isEqualTo(true))!,
 	};
-	MenusRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, {
+	MenuRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, {
 		command: artifactChatInputCommand, group: 'navigation_4', order: 8, when: ask.precondition,
 	});
 	registerArtifactAskActions({ menu: Menus.SheetGridContext, when: ask.precondition }, ask);

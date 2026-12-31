@@ -1,3 +1,5 @@
+import { ITelemetryService } from '../../../../../../platform/telemetry/common/telemetry.js';
+import { NullTelemetryService } from '../../../../../../platform/telemetry/common/telemetryUtils.js';
 import { ILocalizationService } from '../../../../../services/localization/common/localizationService.js';
 import { DisposableStore, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { Pane, PaneView } from '../../../../../../base/browser/ui/splitview/paneview.js';
@@ -7,11 +9,11 @@ import { getKeybindingLabelParts, KeybindingLabelStyle, getKeybindingLabel } fro
 import { Keybinding, logicalKey } from '../../../../../../base/common/keybindings.js';
 import { KeybindingsRegistry, KeybindingSource } from '../../../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
-import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
-import { BrowserContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
 import { IContextMenuService, IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
 import { IFileService, FileKind, type IFileSystemProvider } from '../../../../../../platform/files/common/files.js';
-import { MenuId, IMenuService, MenusRegistry } from '../../../../../../platform/actions/common/actions.js';
+import { MenuId, IMenuService, MenuRegistry } from '../../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../../platform/contextkey/common/contextkey.js';
 import { BrowserMenubarControl } from '../../../../../browser/parts/titlebar/menubarControl.js';
 import { MenuService } from '../../../../../../platform/actions/common/menuService.js';
@@ -92,6 +94,7 @@ const contexts = services.get(IContextKeyService);
 const commands = lifetime.add(new CommandService(services));
 services.registerInstance(ICommandService, commands);
 services.registerInstance(IDialogService, lifetime.add(new DialogService()));
+services.registerInstance(ITelemetryService, NullTelemetryService);
 services.registerInstance(INotificationService, lifetime.add(new TestNotificationService()));
 services.registerInstance(IUserDataProfileService, profiles);
 // Playwright emits US key events; host layout discovery must not reset a shortcut between its chords.
@@ -105,9 +108,9 @@ const keybindings = lifetime.add(services.createInstance(WorkbenchKeybindingServ
 await keybindings.initialize();
 services.registerInstance(IKeybindingService, keybindings);
 services.registerInstance(IMenuService, services.createInstance(MenuService));
-const views = lifetime.add(new BrowserContextViewService(document.body));
+const views = lifetime.add(new ContextViewService(document.body));
 services.registerInstance(IContextViewService, views);
-const menus = lifetime.add(services.createInstance(BrowserContextMenuService));
+const menus = lifetime.add(services.createInstance(ContextMenuService));
 services.registerInstance(IContextMenuService, menus);
 if (new URLSearchParams(location.search).has('applicationMenu')) {
 	await import('../../../../../browser/parts/titlebar/media/titlebarpart.css');
@@ -118,7 +121,7 @@ if (new URLSearchParams(location.search).has('applicationMenu')) {
 	const editMenu = new MenuId('integration.application.edit');
 	const titlebarMenu = new MenuId('integration.application.titlebar');
 	for (const [title, submenu] of [['File', fileMenu], ['Edit', editMenu]] as const) {
-		lifetime.add(MenusRegistry.appendMenuItem(rootMenu, { title, submenu }));
+		lifetime.add(MenuRegistry.appendMenuItem(rootMenu, { title, submenu }));
 	}
 	for (const [id, title, icon, toggled] of [
 		['fixture.icon', 'With icon', Lxicon.add, undefined],
@@ -126,13 +129,13 @@ if (new URLSearchParams(location.search).has('applicationMenu')) {
 		['fixture.checked', 'Checked', Lxicon.layoutSidebarLeft, ContextKeyExpr.true()],
 		['fixture.unchecked', 'Unchecked', Lxicon.layoutSidebarLeft, ContextKeyExpr.false()],
 	] as const) {
-		lifetime.add(MenusRegistry.appendMenuItem(fileMenu, { command: { id, title, icon, toggled } }));
+		lifetime.add(MenuRegistry.appendMenuItem(fileMenu, { command: { id, title, icon, toggled } }));
 	}
 	for (const [command, key] of [['fixture.icon', 'n'], ['fixture.plain', 'a']] as const) {
 		lifetime.add(KeybindingsRegistry.registerKeybindingRule({ command, source: KeybindingSource.Workbench, keybinding: Keybinding.single(logicalKey(key, { primaryKey: true })) }));
 	}
-	lifetime.add(MenusRegistry.appendMenuItem(titlebarMenu, { command: { id: 'fixture.sidebar', title: 'Toggle sidebar', icon: Lxicon.layoutSidebarLeft }, group: 'navigation' }));
-	lifetime.add(MenusRegistry.appendMenuItem(editMenu, { command: { id: 'fixture.edit', title: 'Edit item' } }));
+	lifetime.add(MenuRegistry.appendMenuItem(titlebarMenu, { command: { id: 'fixture.sidebar', title: 'Toggle sidebar', icon: Lxicon.layoutSidebarLeft }, group: 'navigation' }));
+	lifetime.add(MenuRegistry.appendMenuItem(editMenu, { command: { id: 'fixture.edit', title: 'Edit item' } }));
 	const host = document.body.insertBefore(document.createElement('div'), document.body.firstChild);
 	host.classList.add('ash-workbench-titlebar');
 	services.registerInstance(ILocalizationService, { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback });

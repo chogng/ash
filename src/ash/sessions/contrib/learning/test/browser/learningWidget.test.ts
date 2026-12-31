@@ -5,7 +5,7 @@ import { Emitter, Event } from '../../../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { observableValue } from '../../../../../base/common/observable.js';
 import { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ILearningService, type LearningAction, type LearningPage, type LearningSpace, type LearningView } from '../../../../../platform/learning/common/learningService.js';
@@ -29,7 +29,7 @@ function fixture(resources: DisposableStore, selected = page) {
 	resources.add(toDisposable(() => window.close()));
 	const { document } = window;
 	const services = resources.add(new InstantiationService());
-	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body)));
+	services.registerInstance(IContextViewService, resources.add(new ContextViewService(document.body)));
 	const unexpected = async (): Promise<never> => { throw new Error('Unexpected dialog'); };
 	services.registerInstance(IDialogService, {
 		_serviceBrand: undefined,

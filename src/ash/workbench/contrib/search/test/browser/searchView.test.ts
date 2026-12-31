@@ -31,7 +31,7 @@ import { Selection } from '../../../../../editor/common/core/selection.js';
 import { TextModel } from '../../../../../editor/common/model/textModel.js';
 import { IEditorService } from '../../../../services/editor/common/editorService.js';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { HoverService, IHoverService } from '../../../../../platform/hover/browser/hoverService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import '../../../../contrib/accessibility/browser/accessibilityConfiguration.js';
@@ -859,7 +859,7 @@ function createServices(store: DisposableStore, browser: JSDOM, search: ViewSear
 	const services = store.add(new InstantiationService());
 	services.registerInstance(ICommandService, store.add(new CommandService(services)));
 	const menus: IContextMenuService = { _serviceBrand: undefined, contextMenuStyle: 'custom' as const, onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } };
-	const contextView = store.add(new BrowserContextViewService(browser.window.document.body));
+	const contextView = store.add(new ContextViewService(browser.window.document.body));
 	services.registerInstance(ContentSearchServiceId, {
 		_serviceBrand: undefined,
 		search: (folder, query, options) => search.search(query, {

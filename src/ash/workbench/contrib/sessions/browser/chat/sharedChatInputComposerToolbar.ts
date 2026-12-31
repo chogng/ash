@@ -8,7 +8,7 @@ import { KeyCode, KeyMod } from '../../../../../base/common/keyCodes.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import { IActionViewItemService } from '../../../../../platform/actions/browser/actionViewItemService.js';
 import { MenuWorkbenchToolBar } from '../../../../../platform/actions/browser/toolbar.js';
-import { Action2, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { Action2, MenuRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { KeybindingWeight } from '../../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { chatInputStateChanges } from '../../../chat/browser/widget/input/chatInput.js';
@@ -204,7 +204,7 @@ export function registerSharedChatInputComposerToolbar(): void {
 		});
 
 		// The keyboard command requires editor focus. The toolbar's native triggers own their enablement.
-		MenusRegistry.appendMenuItem(Menus.NewSessionChatInputToolbar, {
+		MenuRegistry.appendMenuItem(Menus.NewSessionChatInputToolbar, {
 			command: { id, title }, group: 'navigation', order,
 		});
 	}

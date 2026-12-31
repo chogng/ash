@@ -14,7 +14,7 @@ import { IConfigurationService } from '../../../../../../platform/configuration/
 import { InMemoryConfigurationService } from '../../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { HoverService, IHoverService } from '../../../../../../platform/hover/browser/hoverService.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
 import { getSingletonServiceDescriptors } from '../../../../../../platform/instantiation/common/extensions.js';
@@ -54,7 +54,7 @@ services.registerInstance(IKeybindingService, StandaloneServices.get(IKeybinding
 services.registerInstance(ILayoutService, resources.add(new BrowserLayoutService({ root: document.body })));
 const menus: IContextMenuService = { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { throw new Error('Unexpected context menu'); }, hideContextMenu() { } };
 services.registerInstance(IContextMenuService, menus);
-const views = resources.add(new BrowserContextViewService(document.body));
+const views = resources.add(new ContextViewService(document.body));
 services.registerInstance(IHoverService, resources.add(new HoverService(configuration, views, menus)));
 let copied = '';
 services.registerInstance(IClipboardService, resources.add(new BrowserClipboardService({ writeText: async value => { copied = value; } } as Clipboard)));

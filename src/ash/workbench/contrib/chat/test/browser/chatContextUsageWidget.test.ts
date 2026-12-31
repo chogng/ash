@@ -5,7 +5,7 @@ import { Event } from '../../../../../base/common/event.js';
 import type { IDisposable } from '../../../../../base/common/lifecycle.js';
 import { installEditorTestDom } from '../../../../../editor/test/browser/editorTestGlobals.js';
 import { resetNlsResolver } from '../../../../../nls.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { initializeTestLocalization } from '../../../../services/localization/test/common/localizationTestUtils.js';
 import { getContextInputBudget, type ChatContextUsage } from '../../../../services/chat/common/chatService.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -13,7 +13,7 @@ import { ChatContextUsageWidget } from '../../browser/widgetHosts/viewPane/chatC
 
 suite('Chat context budget', () => {
 	let environment: JSDOM;
-	let contextViews: BrowserContextViewService;
+	let contextViews: ContextViewService;
 	let widget: ChatContextUsageWidget;
 	let installedGlobals: IDisposable;
 	let commands: { id: string; args: unknown[]; }[];
@@ -24,7 +24,7 @@ suite('Chat context budget', () => {
 		environment.window.HTMLElement.prototype.scrollTo = () => { };
 		installedGlobals = installEditorTestDom(environment, ['Node', 'Element', 'HTMLElement', 'Event', 'KeyboardEvent']);
 		initializeTestLocalization('en');
-		contextViews = new BrowserContextViewService(environment.window.document.body);
+		contextViews = new ContextViewService(environment.window.document.body);
 		commands = [];
 		const commandService: ICommandService = { _serviceBrand: undefined, onWillExecuteCommand: Event.None, onDidExecuteCommand: Event.None, executeCommand: async <T>(id: string, ...args: readonly unknown[]): Promise<T> => { commands.push({ id, args: [...args] }); return undefined as T; } };
 		widget = new ChatContextUsageWidget(environment.window.document.body, 'ring', contextViews, commandService);

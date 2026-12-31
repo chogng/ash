@@ -1,10 +1,11 @@
+import { NullTelemetryService } from '../../../../../../platform/telemetry/common/telemetryUtils.js';
 import '../../../../github/browser/githubPlugin.contribution.js';
 import { promiseWithResolvers } from '../../../../../../base/common/async.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { createTestLanguageModelToolsService } from '../../../../chat/test/common/tools/testLanguageModelToolsService.js';
 import { BrowserClipboardService } from '../../../../../../platform/clipboard/browser/clipboardService.js';
 import { IClipboardService } from '../../../../../../platform/clipboard/common/clipboardService.js';
-import { BrowserContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
 import type { IKeybindingService } from '../../../../../../platform/keybinding/common/keybinding.js';
 import { TestNotificationService } from '../../../../../../../../test/fixtures/browser/notificationFixture.js';
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
@@ -57,7 +58,7 @@ import { IAccessibleViewService } from '../../../../../../platform/accessibility
 import { ContextKeyService, IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { HoverService, IHoverService } from '../../../../../../platform/hover/browser/hoverService.js';
 import { IContextViewService } from '../../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { ChatAIDisabledSettingId } from '../../../../../../platform/chat/common/chatSettings.js';
 import { IConfigurationService, type IConfigurationChangeEvent } from '../../../../../../platform/configuration/common/configuration.js';
 import { ICommandService } from '../../../../../../platform/commands/common/commands.js';
@@ -483,10 +484,10 @@ services.registerInstance(ILanguageServerService, {
 });
 services.registerInstance(IContextKeyService, disposables.add(new ContextKeyService()));
 services.registerInstance(IStorageService, disposables.add(new BrowserStorageService({ ownerWindow: window, workspaceId: 'extensions-fixture', backend: window.localStorage, flushInterval: 0 })));
-services.registerInstance(IContextViewService, disposables.add(new BrowserContextViewService(document.body)));
+services.registerInstance(IContextViewService, disposables.add(new ContextViewService(document.body)));
 services.registerInstance(IMenuService, new MenuService(services.get(ICommandService), services.get(IContextKeyService)));
-const titleMenus = disposables.add(new BrowserContextMenuService(services.get(IMenuService), services.get(IContextKeyService),
-	{ lookupKeybinding: () => undefined } as unknown as IKeybindingService, services.get(IContextViewService), disposables.add(new TestNotificationService())));
+const titleMenus = disposables.add(new ContextMenuService(services.get(IMenuService), services.get(IContextKeyService),
+	{ lookupKeybinding: () => undefined } as unknown as IKeybindingService, services.get(IContextViewService), disposables.add(new TestNotificationService()), NullTelemetryService));
 services.registerInstance(IContextMenuService, titleMenus);
 services.registerInstance(IHoverService, disposables.add(new HoverService(services.get(IConfigurationService), services.get(IContextViewService), titleMenus)));
 services.registerInstance(IQuickInputService, disposables.add(new TestQuickInputService({ instantiationService: services, container: document.body, contextKeyService: services.get(IContextKeyService) })));

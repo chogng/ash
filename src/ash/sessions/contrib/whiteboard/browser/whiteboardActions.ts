@@ -4,7 +4,7 @@ import type { CanvasExportTarget } from '../../canvas/browser/export/canvasExpor
 import { physicalKey } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { artifactPresentationAction } from '../../artifact/browser/artifactPresentationActions.js';
@@ -69,7 +69,7 @@ for (const { run, ...desc } of [
 }
 
 for (const [order, tool] of [CanvasTool.Text, CanvasTool.Pen].entries()) {
-	MenusRegistry.appendMenuItem(toolbar, { command: canvasToolCommands.get(tool)!, group: 'navigation_1', order: order + 1, when: whiteboard });
+	MenuRegistry.appendMenuItem(toolbar, { command: canvasToolCommands.get(tool)!, group: 'navigation_1', order: order + 1, when: whiteboard });
 }
 
 registerCanvasWorkspaceAction(WhiteboardWorkspace, {
@@ -78,7 +78,7 @@ registerCanvasWorkspaceAction(WhiteboardWorkspace, {
 	precondition: canSelectTool.isEqualTo(true), toggled: currentTool.isEqualTo(CanvasTool.Rectangle),
 }, workspace => workspace.tools.showPicker());
 
-MenusRegistry.appendMenuItems([
+MenuRegistry.appendMenuItems([
 	{ id: Menus.CanvasContext, item: { command: { id: 'sessions.artifacts.whiteboard.video', title: localize2('sessions.design.importVideo', 'Import video'), precondition: editable }, group: 'navigation', order: 11, when: whiteboard } },
 	{ id: toolbar, item: { submenu: media, title: localize2('sessions.artifacts.whiteboard.insertMedia', 'Insert media'), icon: Lxicon.image, group: 'navigation_1', order: 5, when: whiteboard } },
 	{ id: toolbar, item: { submenu: canvasModeMenu, title: localize2('sessions.artifacts.canvasEditorModes', 'Editor modes'), icon: Lxicon.layers, group: 'navigation_1', order: 6, when: whiteboard } },

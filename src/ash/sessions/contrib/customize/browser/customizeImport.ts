@@ -149,7 +149,7 @@ function mountImport(
 	], {
 		showContextMenu: delegate => menus.showContextMenu({
 			...delegate, getAnchor: () => prompt, menuTarget: { element: drop },
-			autoSelectFirstItem: true, menuWidth: 'content', gap: 8,
+			autoSelectItem: true, menuWidth: 'content', gap: 8,
 		}),
 	}));
 	resources.add(addDisposableListener(drop, 'dragover', event => {

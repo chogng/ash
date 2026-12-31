@@ -4,7 +4,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize2, type ILocalizedString, type LocalizationKey } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
-import { MenusRegistry, type MenuId } from '../../../../platform/actions/common/actions.js';
+import { MenuRegistry, type MenuId } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { type Constructor, SyncDescriptor } from '../../../../platform/instantiation/common/descriptors.js';
 import { ViewPane, type IViewPaneOptions } from '../../../../workbench/browser/parts/views/viewPane.js';
@@ -59,7 +59,7 @@ export function registerArtifactProperties(pane: PropertiesViewPaneConstructor, 
 
 	const show = options?.show ?? localize2('sessions.artifacts.showProperties', 'Show Properties');
 	const hide = options?.hide ?? localize2('sessions.artifacts.hideProperties', 'Hide Properties');
-	MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
+	MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
 		command: {
 			id: toggleArtifactDetails, title: show, tooltip: show, icon: Lxicon.settings,
 			toggled: { condition: AuxiliaryBarVisibleContext.isEqualTo(true), title: hide, tooltip: hide },

@@ -1,5 +1,4 @@
 import { addDisposableListener, h, isHTMLElement } from '../../../../base/browser/dom.js';
-import { observeResize } from '../../../../base/browser/observer.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
 import { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
@@ -8,14 +7,14 @@ import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDispos
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { isMacintosh } from '../../../../base/common/platform.js';
 import type { URI } from '../../../../base/common/uri.js';
-import { OverlayWidgetPositionPreference, type ICodeEditor, type IOverlayWidget } from '../../../../editor/browser/editorBrowser.js';
+import { OverlayWidgetPositionPreference, type ICodeEditor } from '../../../../editor/browser/editorBrowser.js';
 import { ICodeEditorService } from '../../../../editor/browser/services/codeEditorService.js';
 import { EditorOption } from '../../../../editor/common/config/editorOptions.js';
 import { Range } from '../../../../editor/common/core/range.js';
+import { FloatingEditorToolbarWidget } from '../../../../editor/contrib/floatingMenu/browser/floatingMenu.js';
 import { localize } from '../../../../nls.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../platform/accessibility/browser/accessibleViewRegistry.js';
-import { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { MenuId } from '../../../../platform/actions/common/actions.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { defaultButtonStyles, defaultInputBoxStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -64,8 +63,7 @@ export class AgentEditorCommentsEditorContribution extends Disposable {
 }
 
 /** Shows controls for a single commentable editor model. The provider owns saved comments. */
-class AgentEditorCommentsOverlayWidget extends Disposable implements IOverlayWidget {
-	private readonly domNode: HTMLElement;
+class AgentEditorCommentsOverlayWidget extends Disposable {
 	private readonly previous: Action;
 	private readonly next: Action;
 	private readonly count: HTMLElement;
@@ -82,18 +80,13 @@ class AgentEditorCommentsOverlayWidget extends Disposable implements IOverlayWid
 	) {
 		super();
 		const document = editor.getContainerDomNode().ownerDocument;
-		const toolbar = this._register(instantiation.createInstance(FloatingToolbar, editor.getContainerDomNode(), {
+		const toolbar = this._register(instantiation.createInstance(FloatingEditorToolbarWidget, editor, {
+			widgetId: 'agentEditorComments',
+			position: OverlayWidgetPositionPreference.TOP_RIGHT_CORNER,
 			menuId: MenuId.AgentEditorCommentsToolbar,
 			ariaLabel: localize('agentEditorComments.label', 'Agent comments'),
-			responsiveBehavior: {
-				getAvailableWidth: () => {
-					const layout = editor.getLayoutInfo();
-					return layout.width - layout.verticalScrollbarWidth - layout.minimap.minimapWidth;
-				},
-			},
 		}));
-		this.domNode = toolbar.element;
-		this.domNode.classList.add('ash-agent-editor-comments-overlay');
+		toolbar.element.classList.add('ash-agent-editor-comments-overlay');
 		this.count = h(document, 'span', { attributes: { role: 'status' } });
 		toolbar.prependControl(this.count);
 		const add = this._register(new Action('agentEditorComments.add', localize('agentEditorComments.add', 'Add comment'), '', true, () => this.addComment()));
@@ -114,27 +107,17 @@ class AgentEditorCommentsOverlayWidget extends Disposable implements IOverlayWid
 			onOpen: () => { this.selected = undefined; },
 			render: (line, body, resources) => this.renderThread(line, body, resources),
 		}, new ReviewFloatingWidget(editor), instantiation));
-		editor.addOverlayWidget(this);
-		this._register(editor.onDidLayoutChange(() => toolbar.actions.relayout()));
-		this._register(observeResize(this.domNode, () => editor.layoutOverlayWidget(this)));
 		this._register(toDisposable(() => {
-			editor.removeOverlayWidget(this);
 			if (!glyphMargin) editor.updateOptions({ glyphMargin });
 		}));
 		this._register(editor.onKeyDown(event => {
 			if (event.isComposing || event.repeat || !event.matches({ code: 'KeyM', altKey: true, ctrlKey: !isMacintosh, metaKey: isMacintosh })) return;
 			if (this.addComment()) event.stop({ preventDefault: true });
 		}));
-		this._register(addDisposableListener(this.domNode, 'keydown', event => {
-			if (event.key === 'Escape') {
-				event.stopPropagation();
-				editor.focus();
-			}
-		}));
-		this._register(addDisposableListener(this.domNode, 'focusin', () => {
+		this._register(addDisposableListener(toolbar.element, 'focusin', () => {
 			const hint = accessibleViews.getOpenAriaHint(AccessibilityVerbositySettingId.AgentEditorComments);
-			if (hint) this.domNode.setAttribute('aria-description', hint);
-			else this.domNode.removeAttribute('aria-description');
+			if (hint) toolbar.element.setAttribute('aria-description', hint);
+			else toolbar.element.removeAttribute('aria-description');
 		}));
 		for (const type of [AccessibleViewType.Help, AccessibleViewType.View]) {
 			this._register(AccessibleViewRegistry.register({
@@ -155,12 +138,6 @@ class AgentEditorCommentsOverlayWidget extends Disposable implements IOverlayWid
 			if (resource.toString() === changed.toString()) this.refresh();
 		}));
 		this.refresh();
-	}
-
-	getId(): string { return 'agentEditorComments'; }
-	getDomNode(): HTMLElement { return this.domNode; }
-	getPosition(): { preference: OverlayWidgetPositionPreference; } {
-		return { preference: OverlayWidgetPositionPreference.TOP_RIGHT_CORNER };
 	}
 
 	private orderedComments(): readonly IAgentEditorComment[] {

@@ -5,7 +5,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, observableFromEvent, observableValue, type IObservable } from '../../../../base/common/observable.js';
 import { URI } from '../../../../base/common/uri.js';
 import { getNLSLanguage, onDidChangeLanguage } from '../../../../nls.js';
-import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import type { SkillDescriptor } from '../../../../platform/agentHost/common/appServerApi.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -159,7 +159,7 @@ export class PluginViews extends Disposable {
 					if (registration.value && this.mode.get() === 'chat') this.views.showCustomView(spec.id, source === pointerNavigation ? pointerNavigation : undefined);
 				}));
 				const icon = getRegisteredIcon(spec.icon, this.layout.mainContainer.ownerDocument) ?? Lxicon.extensionsLarge;
-				store.add(MenusRegistry.appendMenuItem(Menus.ActivityBar, {
+				store.add(MenuRegistry.appendMenuItem(Menus.ActivityBar, {
 					command: { id: spec.id, title: spec.owner.title, icon, tags: spec.tags, toggled: ContextKeyExpr.equals(activeKey, spec.id) },
 					group: 'navigation', order: 46, when: AgentWindowModeContext.isEqualTo('chat'),
 				}));

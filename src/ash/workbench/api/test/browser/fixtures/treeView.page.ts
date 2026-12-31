@@ -1,3 +1,4 @@
+import { NullTelemetryService } from '../../../../../platform/telemetry/common/telemetryUtils.js';
 import { IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import '../../../../../base/browser/ui/styles.css';
 import '../../../../browser/media/style.css';
@@ -20,12 +21,12 @@ import { TestThemeService } from '../../../../../platform/theme/test/common/test
 import { lightColorTheme, darkColorTheme, highContrastDarkColorTheme } from '../../../../../platform/theme/common/colorTheme.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
-import { IMenuService, MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { IMenuService, MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { IContextMenuService, IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
-import { BrowserContextMenuService } from '../../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextMenuService } from '../../../../../platform/contextview/browser/contextMenuService.js';
 import type { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../../platform/accessibility/browser/accessibleView.js';
@@ -81,10 +82,10 @@ services.registerInstance(IFileService, { readFileBytes: async (resource: import
 services.registerInstance(ICommandService, { executeCommand: async (...args: unknown[]) => { commands.push(args); } } as unknown as ICommandService);
 services.registerInstance(IMenuService, services.createInstance(MenuService));
 const editableItem = ContextKeyExpr.and(ContextKeyExpr.equals('view', 'test.tree'), ContextKeyExpr.equals('viewItem', 'editable'));
-resources.add(MenusRegistry.appendMenuItem(MenuId.for('view/item/context'), { command: { id: 'test.inspect', title: 'Inspect item' }, group: 'inline', when: editableItem }));
-resources.add(MenusRegistry.appendMenuItem(MenuId.for('view/item/context'), { command: { id: 'test.more', title: 'More item actions' }, when: editableItem }));
-services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body)));
-const menus = resources.add(new BrowserContextMenuService(services.get(IMenuService), contexts, { lookupKeybinding: () => undefined } as unknown as IKeybindingService, services.get(IContextViewService), services.get(INotificationService)));
+resources.add(MenuRegistry.appendMenuItem(MenuId.for('view/item/context'), { command: { id: 'test.inspect', title: 'Inspect item' }, group: 'inline', when: editableItem }));
+resources.add(MenuRegistry.appendMenuItem(MenuId.for('view/item/context'), { command: { id: 'test.more', title: 'More item actions' }, when: editableItem }));
+services.registerInstance(IContextViewService, resources.add(new ContextViewService(document.body)));
+const menus = resources.add(new ContextMenuService(services.get(IMenuService), contexts, { lookupKeybinding: () => undefined } as unknown as IKeybindingService, services.get(IContextViewService), services.get(INotificationService), NullTelemetryService));
 services.registerInstance(IContextMenuService, menus);
 resources.add(setHoverDelegate(resources.add(new HoverService(configuration, services.get(IContextViewService), menus))));
 if (params.has('empty')) { resources.add(ViewsRegistry.registerViewWelcomeContent('test.tree', { content: 'Provider welcome' })); }

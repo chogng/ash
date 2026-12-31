@@ -14,7 +14,7 @@ import {
 	IAccessibleViewService,
 } from '../../../../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../../../../platform/accessibility/browser/accessibleViewRegistry.js';
-import { Action2, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { Action2, MenuRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
@@ -77,7 +77,7 @@ export class SessionActivityBar extends Disposable {
 			this._register(configuration.onDidChangeConfiguration(event => {
 				if (event.affectsConfiguration(fixed)) updatePosition();
 			}));
-			this._register(MenusRegistry.appendMenuItem(Menus.SessionActivityBarContext, {
+			this._register(MenuRegistry.appendMenuItem(Menus.SessionActivityBarContext, {
 				title: localize2('sessions.sessionActivityBar.position', 'Position'),
 				submenu: Menus.SessionActivityBarPosition,
 				group: 'position',

@@ -41,7 +41,7 @@ import { ContextKeyExpr } from '../../../../../../platform/contextkey/common/con
 import { ActivityBarPosition } from '../../../../../common/configuration.js';
 import type { PartTitleProjection } from '../../../../../browser/parts/views/viewPane.js';
 import { HoverService, IHoverService } from '../../../../../../platform/hover/browser/hoverService.js';
-import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 
 const resources = new DisposableStore();
 window.addEventListener('pagehide', () => resources.dispose(), { once: true });
@@ -52,7 +52,7 @@ const context = services.get(IContextKeyService);
 const commands = resources.add(new CommandService(services));
 services.registerInstance(IMenuService, new MenuService(commands, context));
 services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
-const contextViews = resources.add(new BrowserContextViewService(root));
+const contextViews = resources.add(new ContextViewService(root));
 services.registerInstance(IHoverService, resources.add(new HoverService(services.get(IConfigurationService), contextViews, services.get(IContextMenuService))));
 services.registerInstance(ILocalizationService, { _serviceBrand: undefined, whenReady: Promise.resolve(), translate: (_bundle, _key, fallback) => fallback });
 const theme = resources.add(new TestThemeService(darkColorTheme));

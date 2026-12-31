@@ -4,7 +4,7 @@ import { Lazy } from '../../../../base/common/lazy.js';
 import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle.js';
 import { autorun, derived, observableFromEvent } from '../../../../base/common/observable.js';
 import { localize2 } from '../../../../nls.js';
-import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
@@ -85,10 +85,10 @@ registerWorkbenchContribution('sessions.contrib.titleBarShare', WorkbenchPhase.B
 		if (selected?.enabled) await runShareAction(selected.run);
 	}));
 	resources.add(CommandsRegistry.register(manageNativeShares, () => runShareAction(() => nativeChatShare.value.revokeFromPicker())));
-	resources.add(MenusRegistry.appendMenuItem(MenuId.CommandPalette, {
+	resources.add(MenuRegistry.appendMenuItem(MenuId.CommandPalette, {
 		command: { id: manageNativeShares, title: localize2('sessions.chat.shareRevokeCommand', 'Revoke Ash Share Link') },
 	}));
-	resources.add(MenusRegistry.appendMenuItem(Menus.SessionTitleBarMore, {
+	resources.add(MenuRegistry.appendMenuItem(Menus.SessionTitleBarMore, {
 		command: { ...shareConversation, precondition: shareEnabled.isEqualTo(true) },
 		when: shareAvailable.isEqualTo(true), group: '3_copy', order: 1,
 	}));

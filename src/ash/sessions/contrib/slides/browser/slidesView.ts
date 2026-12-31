@@ -395,7 +395,7 @@ class SlideThumbnailList extends Disposable {
 				getActions: () => actions.getActions(id),
 				dropdownTrigger: more.element,
 				focusRestore: event ? button : more.element,
-				autoSelectFirstItem: !point, gap: 4,
+				autoSelectItem: !point, gap: 4,
 			});
 		};
 		store.add(more.onDidClick(() => open()));

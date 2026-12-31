@@ -55,7 +55,7 @@ import './browser/parts/menubar.contribution.js';
 import './contrib/openAgentsWindow/electron-browser/openAgentsWindowKeybindingTip.js';
 import { registerOpenAgentsWindowCommand } from './contrib/openAgentsWindow/electron-browser/openAgentsWindowCommand.js';
 import { OpenAshWindowAction, OpenSessionInAshAction } from './electron-browser/actions/ashActions.js';
-import { MenusRegistry, registerAction2 } from '../platform/actions/common/actions.js';
+import { MenuRegistry, registerAction2 } from '../platform/actions/common/actions.js';
 import { Menus } from '../workbench/contrib/sessions/browser/menus.js';
 import { WorktreeCleanupAction } from './contrib/sessions/browser/worktreeCleanupAction.js';
 import { IHostService } from '../workbench/services/host/browser/host.js';
@@ -106,7 +106,7 @@ registerAction2(ReloadWindowAction);
 registerAction2(WorktreeCleanupAction);
 registerWorkbenchContribution(AgentsWindowInvitationContribution.ID, WorkbenchPhase.BlockStartup, accessor => accessor.get(IInstantiationService).createInstance(AgentsWindowInvitationContribution));
 
-MenusRegistry.appendMenuItem(Menus.MenubarFileMenu, {
+MenuRegistry.appendMenuItem(Menus.MenubarFileMenu, {
 	command: { id: 'workbench.action.closeWindow', title: localize2({ bundle: 'ash', key: 'workbench.closeWindow' }, 'Close Window') },
 	group: '6_close',
 	order: 5,

@@ -6,7 +6,7 @@ import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../base/test/c
 import { ContextKeyService, IContextKeyService } from '../../../contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../contextkey/common/contextkey.js';
 import { FloatingToolbar } from '../../browser/floatingToolbar.js';
-import { MenuId, MenusRegistry } from '../../common/actions.js';
+import { MenuId, MenuRegistry } from '../../common/actions.js';
 import { MenuService } from '../../common/menuService.js';
 import { createTestMenuToolbarServices } from './testMenuToolbarServices.js';
 
@@ -43,7 +43,7 @@ suite('FloatingToolbar', () => {
 			assert.equal(toolbar.element.style.maxWidth, '50px');
 			assert.equal(toolbar.actions.getItemsLength(), 2);
 			assert.equal(toolbar.element.querySelectorAll('.ash-toolbar-more-actions').length, 1);
-			using registration = MenusRegistry.appendMenuItem(menuId, {
+			using registration = MenuRegistry.appendMenuItem(menuId, {
 				command: { id: 'test.floatingToolbar.extra', title: 'Extra' }, group: 'navigation',
 			});
 			assert.equal(toolbar.element.querySelectorAll('.ash-toolbar-more-actions').length, 1);
@@ -80,7 +80,7 @@ suite('FloatingToolbar', () => {
 			services.registerInstance(IContextKeyService, scope);
 			const menu = MenuId.for('test.floatingToolbar');
 			const command = { id: 'test.floatingToolbar.accept', title: 'Accept' };
-			using registration = MenusRegistry.appendMenuItem(menu, {
+			using registration = MenuRegistry.appendMenuItem(menu, {
 				command, group: 'navigation', when: ContextKeyExpr.has('test.hasChanges'),
 			});
 			const actionContext = { host };

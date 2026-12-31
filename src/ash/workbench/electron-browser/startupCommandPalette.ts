@@ -1,3 +1,5 @@
+import { ITelemetryService } from '../../platform/telemetry/common/telemetry.js';
+import { NullTelemetryService } from '../../platform/telemetry/common/telemetryUtils.js';
 import { addDisposableListener } from '../../base/browser/dom.js';
 import { ManagedStyleSheet } from '../../base/browser/domStylesheets.js';
 import { DisposableStore, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
@@ -9,9 +11,9 @@ import { IMenuService } from '../../platform/actions/common/actions.js';
 import { MenuService } from '../../platform/actions/common/menuService.js';
 import { CommandRegistry, ICommandService } from '../../platform/commands/common/commands.js';
 import { ContextKeyService, IContextKeyService } from '../../platform/contextkey/browser/contextKeyService.js';
-import { BrowserContextMenuService } from '../../platform/contextview/browser/contextMenuService.js';
+import { ContextMenuService } from '../../platform/contextview/browser/contextMenuService.js';
 import { IContextMenuService, IContextViewService } from '../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../platform/contextview/browser/contextViewService.js';
 import type { InstantiationService } from '../../platform/instantiation/common/instantiationService.js';
 import { ServiceCollection } from '../../platform/instantiation/common/serviceCollection.js';
 import { IKeybindingService } from '../../platform/keybinding/common/keybinding.js';
@@ -66,9 +68,10 @@ export function createStartupCommandPalette(parent: InstantiationService, ownerW
 		scope.registerSingleton(ICodeEditorService, () => scope.createInstance(StandaloneCodeEditorService));
 		scope.registerSingleton(IOpenerService, () => scope.createInstance(OpenerService));
 		scope.registerSingleton(IMenuService, () => scope.createInstance(MenuService));
+		scope.registerInstance(ITelemetryService, NullTelemetryService);
 		scope.registerSingleton(INotificationService, () => scope.createInstance(NotificationService));
-		scope.registerSingleton(IContextViewService, () => scope.createInstance(BrowserContextViewService, root));
-		scope.registerSingleton(IContextMenuService, () => scope.createInstance(BrowserContextMenuService));
+		scope.registerSingleton(IContextViewService, () => scope.createInstance(ContextViewService, root));
+		scope.registerSingleton(IContextMenuService, () => scope.createInstance(ContextMenuService));
 		const keyboard = lifetime.add(new BrowserKeyboardLayoutService({ navigator: ownerWindow.navigator, layoutProvider: local.keyboardLayout, userLayoutProvider: local.userKeyboardLayout }));
 		let ready = false;
 		const keybindings = lifetime.add(scope.createInstance(WorkbenchKeybindingService, {

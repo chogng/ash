@@ -16,7 +16,7 @@ import { ProgressService } from '../../../src/ash/workbench/services/progress/br
 import { AppServerRemoteError } from '../../../src/ash/platform/agentHost/common/appServerError.js';
 import { RustGitHostFixture } from '../../fixtures/browser/rustGitHostFixture.js';
 import '../../../src/ash/workbench/browser/parts/editor/editor.contribution.js';
-import { MenuId, MenusRegistry } from '../../../src/ash/platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../src/ash/platform/actions/common/actions.js';
 import { ContextKeyService, IContextKeyService } from '../../../src/ash/platform/contextkey/browser/contextKeyService.js';
 import { setIconResolver } from '../../../src/ash/base/browser/ui/lxicons/lxicon.js';
 import { getIconDefinition } from '../../../src/ash/platform/theme/common/iconRegistry.js';
@@ -83,7 +83,7 @@ import { IConfigurationService } from '../../../src/ash/platform/configuration/c
 import { IClipboardService } from '../../../src/ash/platform/clipboard/common/clipboardService.js';
 import { BrowserClipboardService } from '../../../src/ash/platform/clipboard/browser/clipboardService.js';
 import { IContextMenuService, IContextViewService } from '../../../src/ash/platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../src/ash/platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../src/ash/platform/contextview/browser/contextViewService.js';
 import { ILogService } from '../../../src/ash/platform/log/common/log.js';
 import { DefaultSettings, ExtensionSettingBinding } from '../../../src/ash/workbench/services/preferences/common/preferencesModels.js';
 import { parseExtensionManifest } from '../../../src/ash/workbench/services/extensions/common/extensionManifest.js';
@@ -562,7 +562,7 @@ const gitSettingsIntegration = {
 		ui.registerInstance(IServerEventApi, { _serviceBrand: undefined, subscribe: listener => configurationEvents.event(listener) });
 		ui.registerInstance(ILogService, { _serviceBrand: undefined, trace() { }, debug() { }, info() { }, warn() { }, error: (message, ...args) => { errors.push(`${message}: ${args.join(' ')}`); } } satisfies ILogService);
 		ui.registerInstance(IConfigurationService, configuration);
-		ui.registerInstance(IContextViewService, lifetime.add(new BrowserContextViewService(document.body)));
+		ui.registerInstance(IContextViewService, lifetime.add(new ContextViewService(document.body)));
 		ui.registerInstance(IContextMenuService, { onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: options => { settingsMenuActions = options.getActions?.() ?? []; } } as IContextMenuService);
 		ui.registerInstance(IHoverService, lifetime.add(new HoverService(configuration, ui.get(IContextViewService), ui.get(IContextMenuService))));
 		ui.registerInstance(IClipboardService, lifetime.add(new BrowserClipboardService(navigator.clipboard)));
@@ -626,7 +626,7 @@ const gitScmPaneIntegration = {
 			generationCount++;
 			await done.p;
 		}));
-		lifetime.add(MenusRegistry.appendMenuItem(MenuId.SCMInputBox, {
+		lifetime.add(MenuRegistry.appendMenuItem(MenuId.SCMInputBox, {
 			command: { id: 'test.scm.generateCommitMessage', title: localize('scm.input.generate', 'Generate commit message') },
 			when: ContextKeyExpr.equals('scmProvider', 'git'),
 		}));
@@ -686,7 +686,7 @@ async function openEditor(): Promise<void> {
 }
 const isolation = {
 	openSideVisible: (scheme: string) => {
-		const item = MenusRegistry.getMenuItems(MenuId.EditorTitle).find(item => 'command' in item && item.command.id === 'workbench.action.compareEditor.openSide');
+		const item = MenuRegistry.getMenuItems(MenuId.EditorTitle).find(item => 'command' in item && item.command.id === 'workbench.action.compareEditor.openSide');
 		using context = new ContextKeyService(); context.setContext('activeEditor', 'stanza.editor.diff'); context.setContext('resourceScheme', scheme);
 		return !!item && context.contextMatchesRules(item.when);
 	},

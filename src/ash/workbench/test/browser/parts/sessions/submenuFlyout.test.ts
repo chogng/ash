@@ -7,7 +7,7 @@ import { ToolBar } from '../../../../../base/browser/ui/toolbar/toolbar.js';
 import { Action, SubmenuAction } from '../../../../../base/common/actions.js';
 import { Disposable, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../base/test/common/utils.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { createLabelKeybindingService } from '../../../../../platform/keybinding/test/common/keybindingTestUtils.js';
 import { SubmenuFlyout } from '../../../../browser/parts/sessions/submenuFlyout.js';
 
@@ -25,7 +25,7 @@ class FlyoutFixture extends Disposable {
 		Object.defineProperty(this.window.HTMLButtonElement.prototype, 'getClientRects', {
 			value: () => [new this.window.DOMRect(0, 0, 128, 96)],
 		});
-		const views = this._register(new BrowserContextViewService(this.window.document.body));
+		const views = this._register(new ContextViewService(this.window.document.body));
 		const keybindings = createLabelKeybindingService();
 		this.toolbar = this._register(new ToolBar(this.window.document.body, {
 			contextMenuProvider: { showContextMenu() { } },

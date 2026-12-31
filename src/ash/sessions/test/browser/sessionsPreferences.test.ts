@@ -405,8 +405,8 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	const { IClipboardService: ClipboardService } = await import('../../../platform/clipboard/common/clipboardService.js');
 	const { IContextMenuService: ContextMenus } = await import('../../../platform/contextview/browser/contextView.js');
 	const { IContextViewService } = await import('../../../platform/contextview/browser/contextView.js');
-	const { BrowserContextViewService } = await import('../../../platform/contextview/browser/contextViewService.js');
-	const { BrowserContextMenuService } = await import('../../../platform/contextview/browser/contextMenuService.js');
+	const { ContextViewService } = await import('../../../platform/contextview/browser/contextViewService.js');
+	const { ContextMenuService } = await import('../../../platform/contextview/browser/contextMenuService.js');
 	const { IAccessibleViewService: AccessibleView } = await import('../../../platform/accessibility/browser/accessibleView.js');
 	const copied: string[] = [];
 	const openedDirectories: string[] = [];
@@ -427,9 +427,9 @@ test('Sessions preferences opens preferences and service controls in one localiz
 		resolveKeybinding,
 		resolveUserBinding: () => undefined, lookupKeybindings: () => [], lookupKeybinding: () => undefined,
 	});
-	using windowContextView = new BrowserContextViewService(window.document.body);
+	using windowContextView = new ContextViewService(window.document.body);
 	services.registerInstance(IContextViewService, windowContextView);
-	services.registerSingleton(ContextMenus, () => services.createInstance(BrowserContextMenuService));
+	services.registerSingleton(ContextMenus, () => services.createInstance(ContextMenuService));
 	const { HoverService, IHoverService } = await import('../../../platform/hover/browser/hoverService.js');
 	services.registerSingleton(IHoverService, () => new HoverService(configuration, windowContextView, services.get(ContextMenus)));
 	services.registerInstance(AccessibleView, accessibleView);
@@ -472,7 +472,6 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	using inheritedCommands = commandRegistry.registerMany([...CommandsRegistry.getCommands().values()].filter(command => !simulatedCommands.has(command.id)));
 	using commands = new CommandService(services, commandRegistry);
 	services.registerInstance(ICommandService, commands);
-	services.registerInstance(IMenuService, services.createInstance(MenuService));
 	let confirmClearUsage = false;
 	let clearRequests = 0;
 	let dailyUsageReads = 0;
@@ -613,6 +612,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	services.registerInstance(IChatSessionNavigationService, { _serviceBrand: undefined, createNewConversation: () => { throw new Error('Unexpected draft creation'); }, revision: 0, getActiveConversation: () => undefined, getConversations: () => [], captureActiveDraft: async () => undefined, openConversation: async () => { }, startVoiceConversation: async () => { throw new Error('Unexpected voice start'); }, appendToActiveDraft: () => { } });
 	using storage = new BrowserStorageService({ ownerWindow: window as unknown as Window, workspaceId: 'sessions-preferences', flushInterval: 0 });
 	services.registerInstance(IStorageService, storage);
+	services.registerInstance(IMenuService, services.createInstance(MenuService));
 	using symphony = new SymphonyService(NullSymphonyBackendService, storage, notifications);
 	services.registerInstance(ISymphonyService, symphony);
 	services.registerInstance(IUriIdentityService, workingCopyServices.get(IUriIdentityService));

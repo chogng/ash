@@ -1,6 +1,6 @@
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
-import { type IAction2Options, type ISubmenuItem, type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { type IAction2Options, type ISubmenuItem, type MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, type ContextKeyExpression, type IContextKeyService, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 
@@ -37,7 +37,7 @@ export function registerTextMarks(
 	ids: Record<TextMark, string>,
 	register: (desc: IAction2Options, mark: TextMark, order: number) => void,
 ): void {
-	MenusRegistry.appendMenuItem(menu, {
+	MenuRegistry.appendMenuItem(menu, {
 		submenu: Menus.ArtifactTextDecoration, icon: Lxicon.underline, group, order: 3, when,
 		title: decorationTitle,
 		isSplitButton: true,
@@ -58,8 +58,8 @@ const listChoices = {
 };
 
 function registerTextSubmenu(target: TextMenu, item: ISubmenuItem, order: number): void {
-	MenusRegistry.appendMenuItem(target.menu, { ...item, when: target.when });
-	if (target.contextMenu) MenusRegistry.appendMenuItem(target.contextMenu, { ...item, group: '2_organize', order, when: target.when });
+	MenuRegistry.appendMenuItem(target.menu, { ...item, when: target.when });
+	if (target.contextMenu) MenuRegistry.appendMenuItem(target.contextMenu, { ...item, group: '2_organize', order, when: target.when });
 }
 
 export function registerTextLists(
@@ -112,7 +112,7 @@ export function registerTextAlignment(
 	{ menu, when, editable }: TextMenu, prefix: string,
 	register: (desc: IAction2Options, value: 'left' | 'center' | 'right' | 'justify') => void,
 ): void {
-	MenusRegistry.appendMenuItem(menu, {
+	MenuRegistry.appendMenuItem(menu, {
 		submenu: Menus.ArtifactTextAlignment, title: localize('sessions.design.textAlign', 'Text alignment'),
 		icon: Lxicon.alignLeft, group: 'navigation_2', order: 1, when,
 	});

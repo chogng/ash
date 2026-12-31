@@ -1,13 +1,16 @@
+import { ITelemetryService } from '../../../../../platform/telemetry/common/telemetry.js';
+import { NullTelemetryService, NullTelemetryServiceShape } from '../../../../../platform/telemetry/common/telemetryUtils.js';
+import { InMemoryStorageService, IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { isMacintosh } from '../../../../../base/common/platform.js';
 import { registerWindowDragRegions } from '../../../../../base/browser/window.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { promiseWithResolvers } from '../../../../../base/common/async.js';
 import { CancellationToken, CancellationTokenSource } from '../../../../../base/common/cancellation.js';
-import { SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
+import { Separator, SubmenuAction, type IAction } from '../../../../../base/common/actions.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
-import { ICommandService } from '../../../../../platform/commands/common/commands.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { CommandService } from '../../../commands/common/commandService.js';
 import { TestNotificationService } from '../../../notification/test/common/testNotificationService.js';
 import { ElectronContextMenuService } from '../../electron-browser/contextMenuService.js';
@@ -21,7 +24,7 @@ import { Event } from '../../../../../base/common/event.js';
 import { DisposableTracker, installDisposableTracker } from '../../../../../base/common/lifecycle.js';
 import { AnchorAlignment, AnchorAxisAlignment, ContextViewHideReason, type ContextViewOptions } from '../../../../../base/browser/ui/contextview/contextview.js';
 import type { IContextMenuWindowPresentation, INativeContextMenuApi, INativeContextMenuRequest, INativeContextMenuResult } from '../../../../../base/parts/contextmenu/common/contextmenu.js';
-import { IMenuService } from '../../../../../platform/actions/common/actions.js';
+import { IMenuService, MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { ConfigurationRegistry } from '../../../../../platform/configuration/common/configurationRegistry.js';
@@ -70,6 +73,7 @@ test('system menus retain scoped shortcut hints, chord labels and delegate overr
 	services.registerInstance(IMenuService, { _serviceBrand: undefined } as IMenuService);
 	services.registerInstance(IContextKeyService, contexts);
 	services.registerInstance(IKeybindingService, keybindings);
+	services.registerInstance(ITelemetryService, NullTelemetryService);
 	services.registerInstance(INotificationService, lifetime.add(new TestNotificationService()));
 	const { NativeContextMenuService } = await import('../../electron-browser/contextMenuService.js');
 	const service = lifetime.add(services.createInstance(NativeContextMenuService, api));
@@ -133,6 +137,7 @@ test('Electron context menus run the selected action with its delegate context',
 	services.registerInstance(IMenuService, { _serviceBrand: undefined } as IMenuService);
 	services.registerInstance(IContextKeyService, contextKeyService);
 	services.registerInstance(IKeybindingService, keybindingService);
+	services.registerInstance(ITelemetryService, NullTelemetryService);
 	services.registerInstance(INotificationService, notificationService);
 	using service = services.createInstance(NativeContextMenuService, api);
 	const actionContext = { resource: 'test.txt' };
@@ -193,6 +198,7 @@ test('Electron context menus position element and point anchors in CSS pixels', 
 	services.registerInstance(IMenuService, { _serviceBrand: undefined } as IMenuService);
 	services.registerInstance(IContextKeyService, contextKeyService);
 	services.registerInstance(IKeybindingService, keybindingService);
+	services.registerInstance(ITelemetryService, NullTelemetryService);
 	services.registerInstance(INotificationService, { error: (error: unknown) => { throw error; } } as unknown as INotificationService);
 	using service = services.createInstance(NativeContextMenuService, api);
 	const button = environment.window.document.querySelector('button')!;
@@ -203,7 +209,7 @@ test('Electron context menus position element and point anchors in CSS pixels', 
 		getActions: () => [action],
 		anchorAlignment: AnchorAlignment.Right,
 		anchorAxisAlignment: AnchorAxisAlignment.Horizontal,
-		autoSelectFirstItem: true,
+		autoSelectItem: true,
 	});
 	await new Promise<void>(resolve => setTimeout(resolve, 0));
 	button.getBoundingClientRect = () => ({ left: -10, top: -5, right: 30, bottom: 20, width: 40, height: 25, x: -10, y: -5, toJSON: () => ({}) });
@@ -276,6 +282,7 @@ test('macOS switches context menu implementation when the menu style changes', a
 	services.registerInstance(IContextKeyService, contextKeyService);
 	services.registerInstance(IKeybindingService, keybindingService);
 	services.registerInstance(IContextViewService, contextView);
+	services.registerInstance(ITelemetryService, NullTelemetryService);
 	services.registerInstance(INotificationService, { error: (error: unknown) => { throw error; } } as unknown as INotificationService);
 	using service = services.createInstance(ElectronContextMenuService, api, 'configuration');
 	assert.equal(service.contextMenuStyle, isMacintosh ? 'system' : 'custom');
@@ -330,6 +337,9 @@ test('Electron context menus reject missing window services without retaining re
 	services.registerInstance(IContextKeyService, contextKeys);
 	services.registerInstance(IKeybindingService, { _serviceBrand: undefined } as IKeybindingService);
 	assert.throws(() => services.createInstance(ElectronContextMenuService, api, 'configuration'), /contextViewService/);
+	services.registerInstance(IContextViewService, { _serviceBrand: undefined } as IContextViewService);
+	services.registerInstance(INotificationService, { _serviceBrand: undefined } as INotificationService);
+	assert.throws(() => services.createInstance(ElectronContextMenuService, api, 'configuration'), /telemetryService/);
 	tracker.assertNoLeaks();
 });
 
@@ -360,11 +370,13 @@ for (const anchor of ['point', 'element'] as const) {
 		fixture.popups[0]!.finish({ selectedId: 'action-1' });
 		await hidden.promise;
 		assert.deepEqual(calls, ['alternate']);
+		assert.equal(ModifierKeyEmitter.getInstance(targetWindow).keyStatus.altKey, false);
 	});
 }
 
 class SystemMenuFixture extends Disposable {
 	readonly document: Document;
+	readonly telemetry: unknown[] = [];
 	readonly presentations: IContextMenuWindowPresentation[] = [];
 	readonly menus: ElectronContextMenuService;
 	readonly notifications: TestNotificationService;
@@ -381,10 +393,13 @@ class SystemMenuFixture extends Disposable {
 		this.document = browser.window.document;
 		const services = this._register(new InstantiationService());
 		this.notifications = this._register(new TestNotificationService());
+		const telemetry = new NullTelemetryServiceShape();
+		telemetry.publicLog2 = (name, data) => this.telemetry.push([name, data]);
+		services.registerInstance(ITelemetryService, telemetry);
 		services.registerInstance(INotificationService, this.notifications);
 		const contextKeys = this._register(new ContextKeyService());
 		services.registerInstance(IContextKeyService, contextKeys);
-		const contextViews = this._register(new BrowserContextViewService(this.document.body));
+		const contextViews = this._register(new ContextViewService(this.document.body));
 		services.registerInstance(IContextViewService, contextViews);
 		const registry = new ConfigurationRegistry();
 		registry.registerConfiguration({ key: 'window.menuStyle', defaultValue: 'system', parse: value => value });
@@ -393,6 +408,7 @@ class SystemMenuFixture extends Disposable {
 		services.registerInstance(IConfigurationService, configuration);
 		const commands = this._register(new CommandService(services));
 		services.registerInstance(ICommandService, commands);
+		services.registerSingleton(IStorageService, () => new InMemoryStorageService());
 		services.registerInstance(IMenuService, services.createInstance(MenuService));
 		services.registerInstance(IKeybindingService, {
 			_serviceBrand: undefined,
@@ -446,6 +462,75 @@ class SystemMenuFixture extends Disposable {
 function menuAction(label: string): IAction {
 	return { id: label, label, tooltip: '', enabled: true, run() { } };
 }
+
+test('system menu telemetry excludes dismissed, private and already tracked actions', async () => {
+	using fixture = new SystemMenuFixture();
+	const id = 'menu.test.native';
+	using command = CommandsRegistry.register(id, () => undefined);
+	for (const [actionId, skipTelemetry, selected] of [[id, false, false], ['private/file', false, true], [id, true, true], [id, false, true]] as const) {
+		const hidden = promiseWithResolvers<void>();
+		fixture.menus.showContextMenu({
+			getAnchor: () => fixture.document.getElementById('origin')!,
+			getActions: () => [menuAction(actionId)], getActionsContext: () => ({ resource: 'private' }),
+			skipTelemetry, onHide: () => hidden.resolve(),
+		});
+		fixture.popups.at(-1)!.finish(selected ? { selectedId: 'action-1' } : {});
+		await hidden.promise;
+	}
+	assert.deepEqual(fixture.telemetry, [['workbenchActionExecuted', { id, from: 'contextMenu' }]]);
+});
+
+test('native selection accounts for filtered submenus, separators and generated header rows', async () => {
+	using fixture = new SystemMenuFixture();
+	const hidden = promiseWithResolvers<void>();
+	let shown = 0;
+	fixture.menus.showContextMenu({
+		getAnchor: () => fixture.document.body,
+		getActions: () => [menuAction('One'), new Separator('More'), menuAction('Two'), new SubmenuAction('empty', 'Empty', [])],
+		autoSelectItem: 2,
+		onShow: () => shown++,
+		onHide: () => hidden.resolve(),
+	});
+	const { request, finish } = fixture.popups[0]!;
+	assert.equal(shown, 1);
+	assert.equal(request.positioningItem, 3);
+	const selected = request.items[request.positioningItem];
+	assert.ok(selected.type === 'action' && selected.label === 'Two');
+	finish({});
+	await hidden.promise;
+});
+
+test('system menus present non-executable group titles at each level and omit empty groups', async () => {
+	using fixture = new SystemMenuFixture();
+	const root = MenuId.for('test.native.groups');
+	const child = MenuId.for('test.native.groups.child');
+	using top = MenuRegistry.appendMenuGroup(root, { group: 'navigation', title: 'Tools' });
+	using nested = MenuRegistry.appendMenuGroup(child, { group: 'navigation', title: 'More tools' });
+	using items = MenuRegistry.appendMenuItems([
+		{ id: root, item: { group: 'navigation', title: 'Options', submenu: child } },
+		{ id: child, item: { group: 'navigation', command: { id: 'test.native.item', title: 'Item' } } },
+	]);
+	const closed = promiseWithResolvers<boolean>();
+	fixture.menus.showContextMenu({
+		menuId: root,
+		getAnchor: () => fixture.document.body,
+		getActions: () => [new Separator('Explicit'), menuAction('Run'), new Separator('Empty'), new SubmenuAction('empty', 'Empty', [])],
+		onHide: cancelled => closed.resolve(cancelled),
+	});
+	const { request, finish } = fixture.popups[0];
+	const [header, run, divider, tools, options] = request.items;
+	assert.equal(request.items.length, 5);
+	assert.ok(header.type === 'action' && !header.enabled && header.label === 'Explicit');
+	assert.ok(run.type === 'action' && run.label === 'Run');
+	assert.equal(divider.type, 'separator');
+	assert.ok(tools.type === 'action' && !tools.enabled && tools.label === 'Tools');
+	assert.ok(options.type === 'submenu' && options.items.length === 2);
+	const [nestedHeader, item] = options.items;
+	assert.ok(nestedHeader.type === 'action' && !nestedHeader.enabled && nestedHeader.label === 'More tools');
+	assert.ok(item.type === 'action' && item.label === 'Item');
+	finish({ selectedId: header.id });
+	assert.equal(await closed.promise, true);
+});
 
 test('caller-styled menus render in the browser even when system menus are configured', () => {
 	using fixture = new SystemMenuFixture();
@@ -921,7 +1006,7 @@ suite('Native menu dismissal', () => {
 			getAnchor: () => fixture.document.getElementById('origin')!,
 			getActions: () => [menuAction('Open')],
 			useNativeWindow: true,
-			autoSelectFirstItem: true,
+			autoSelectItem: true,
 		});
 		await new Promise(resolve => setImmediate(resolve));
 		assert.equal(fixture.presentations.length, 1);

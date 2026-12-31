@@ -13,7 +13,7 @@ import { ISessionsService } from '../../../../../workbench/contrib/sessions/brow
 import { SHOW_ASH_CHAT_COMMAND } from '../../../../../workbench/services/sessions/common/chatWorkspace.js';
 import { AgentWindowModeContext } from '../../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { SessionsViewRegistry } from '../../../../common/views.js';
-import { MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
 import '../../browser/chatDebug.contribution.js';
 
@@ -46,7 +46,7 @@ suite('Sessions Agent Debug Logs entry', () => {
 		let draft = false;
 		services.registerInstance(ISessionsService, {
 			...testSessionPanes({ grid: () => ({ activeSelection: selected('code') }), compact: () => draft ? { kind: 'untitled' } : selected('chat') }),
-
+			chatSelection: constObservable(undefined),
 		} as unknown as ISessionsService);
 		const open = CommandsRegistry.getCommand('workbench.action.chat.openAgentDebugPanelForSession')!;
 		mode.set('code');
@@ -111,7 +111,7 @@ suite('Sessions Agent Debug Logs commands', () => {
 	});
 
 	test('keeps Agent Debug Logs out of the Activity Bar', () => {
-		assert.equal(MenusRegistry.getMenuItems(Menus.ActivityBar).some(item => 'command' in item && item.command.id === 'workbench.action.chat.openAgentDebugPanel'), false);
+		assert.equal(MenuRegistry.getMenuItems(Menus.ActivityBar).some(item => 'command' in item && item.command.id === 'workbench.action.chat.openAgentDebugPanel'), false);
 	});
 	for (const source of [undefined, 'restore']) {
 		test(`opens the home view without a session when source is ${String(source)}`, async () => {

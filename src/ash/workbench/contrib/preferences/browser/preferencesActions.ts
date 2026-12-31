@@ -11,7 +11,7 @@ import { IEditorService } from '../../../services/editor/common/editorService.js
 import { ILanguageModelToolsService, type IToolData } from '../../chat/common/tools/languageModelToolsService.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IPreferencesService, type IOpenSettingsOptions } from '../../../services/preferences/common/preferences.js';
 import { OpenKeyboardShortcutsCommandId, OpenSettingsCommandId, OpenSettingsJsonCommandId, OpenSettingsUICommandId } from '../common/preferences.js';
@@ -132,7 +132,7 @@ registerAction2(class OpenSettingsAction extends Action2 {
 	}
 });
 
-MenusRegistry.appendMenuItem(MenuId.GlobalActivity, {
+MenuRegistry.appendMenuItem(MenuId.GlobalActivity, {
 	command: { id: OpenSettingsCommandId, title: localize2({ bundle: 'ash', key: 'workbench.manageSettings' }, 'Settings') },
 	group: '2_configuration',
 	order: 2,
@@ -153,7 +153,7 @@ registerAction2(class OpenKeyboardShortcutsAction extends Action2 {
 	}
 });
 
-MenusRegistry.appendMenuItem(MenuId.GlobalActivity, {
+MenuRegistry.appendMenuItem(MenuId.GlobalActivity, {
 	command: { id: OpenKeyboardShortcutsCommandId, title: localize2({ bundle: 'ash', key: 'workbench.manageKeyboardShortcuts' }, 'Keyboard Shortcuts') },
 	group: '2_configuration',
 	order: 4,

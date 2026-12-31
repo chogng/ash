@@ -54,6 +54,7 @@
 		)
 	);
 	--ash-menu-padding: var(--ash-spacing-size40);
+	--ash-menu-icon-gap: var(--ash-spacing-size60, 6px);
 	--ash-menu-row-action-size: var(--ash-list-rowHeight);
 	--ash-menu-content-inset: var(
 		--ash-menu-item-padding-inline,
@@ -103,6 +104,7 @@
 /* Only the command spans the row. Embedded controls own their geometry. */
 .ash-menu > :where(.ash-action-view-item) > .ash-button {
 	width: 100%;
+	column-gap: var(--ash-menu-icon-gap);
 	padding: 0 var(--ash-menu-content-inset);
 	padding-inline-end: var(
 		--ash-menu-item-padding-end,
@@ -288,10 +290,12 @@
    row's slot for the check, but leave plain commands free of empty slots. */
 @container style(--ash-menu-trailing-layout: grouped) {
 	:is(.ash-menu-icons-trailing, .ash-menu-indicators-trailing)
+		> .ash-action-view-item {
+		--ash-menu-icon-gap: var(--ash-spacing-size80);
+	}
+	:is(.ash-menu-icons-trailing, .ash-menu-indicators-trailing)
 		> .ash-action-view-item
 		> .ash-button {
-		column-gap: var(--ash-spacing-size80);
-
 		& > .ash-menu-trailing-slot:empty {
 			display: none;
 		}
@@ -405,6 +409,24 @@
 	margin-inline: var(--ash-menu-content-inset);
 	background: none;
 	opacity: 1;
+}
+.ash-menu > .ash-menu-header {
+	height: auto;
+	border-block-end: 0;
+	color: var(--ash-description-foreground);
+	font-size: var(--ash-fontSize-label2);
+	font-weight: var(--ash-fontWeight-regular);
+}
+.ash-menu.has-icon-column:not(.ash-menu-icons-trailing) > .ash-menu-header {
+	padding-inline-start: calc(
+		var(--ash-menu-trailing-icon-size, var(--ash-lxiconFontSize, 16px)) +
+			var(--ash-menu-icon-gap)
+	);
+}
+.ash-menu > .ash-menu-header:not(:first-child) {
+	border-block-start: var(--ash-strokeThickness, 1px) solid
+		var(--ash-menu-divider-color);
+	padding-block-start: var(--ash-spacing-size80);
 }
 .ash-menu:not(.ash-menu-icons-trailing, .ash-menu-indicators-trailing)
 	.ash-button.ash-submenu-trigger {

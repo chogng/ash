@@ -2,7 +2,7 @@ import { artifactEmailLinkProvider, ArtifactLinkTargetRegistry } from '../../art
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactLinkProperties } from '../../artifact/browser/artifactProperties.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { Action2, type IAction2Options, IMenuService, MenuId, MenuItemAction, MenusRegistry, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
+import { Action2, type IAction2Options, IMenuService, MenuId, MenuItemAction, MenuRegistry, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { appendArtifactToChatDraft, artifactChatButton, artifactChatInputCommand } from '../../artifact/browser/artifactChatInput.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
@@ -142,7 +142,7 @@ export class DocsToolbar extends Disposable {
 	}
 
 	static registerActions(): void {
-		MenusRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, { submenu: typography, title: typographyTitle, icon: Lxicon.font, group: 'navigation_1', order: 0, when: docs });
+		MenuRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, { submenu: typography, title: typographyTitle, icon: Lxicon.font, group: 'navigation_1', order: 0, when: docs });
 		function action(desc: IAction2Options, run: (editor: DocsToolbar, widget: ArkdownEditor) => unknown): void {
 			registerAction2(class extends Action2 {
 				constructor() { super(desc); }
@@ -197,8 +197,8 @@ export class DocsToolbar extends Disposable {
 		}, registerLink('text'));
 		const document = { menu: Menus.DocsContext, when: docs };
 		const text = { menu: Menus.DocsTextContext, when: selectingText };
-		MenusRegistry.appendMenuItem(document.menu, { submenu: typography, title: typographyTitle, icon: Lxicon.font, group: '1_state', order: 0, when: docs });
-		MenusRegistry.appendMenuItem(document.menu, {
+		MenuRegistry.appendMenuItem(document.menu, { submenu: typography, title: typographyTitle, icon: Lxicon.font, group: '1_state', order: 0, when: docs });
+		MenuRegistry.appendMenuItem(document.menu, {
 			submenu: more, title: localize({ bundle: 'ash.docs', key: 'more' }, 'More'), icon: Lxicon.ellipsisLarge, group: '2_organize', order: 5, when: docs,
 		});
 		const menu = Menus.DocsSelectionToolbar;
@@ -206,8 +206,8 @@ export class DocsToolbar extends Disposable {
 		registerTextMarks(target, markCommands, (desc, mark, order) => {
 			const supportsCaret = mark === 'bold' || mark === 'italic';
 			const command = supportsCaret ? { ...desc, precondition: writable.isEqualTo(true) } : desc;
-			if (supportsCaret) MenusRegistry.appendMenuItem(document.menu, { command, group: '1_state', order: order + 1, when: docs });
-			MenusRegistry.appendMenuItem(text.menu, { command, group: '1_state', order: order + 1, when: selectingText });
+			if (supportsCaret) MenuRegistry.appendMenuItem(document.menu, { command, group: '1_state', order: order + 1, when: docs });
+			MenuRegistry.appendMenuItem(text.menu, { command, group: '1_state', order: order + 1, when: selectingText });
 			action(command, (_, widget) => {
 				if (mark === 'underline') widget.toggleUnderline();
 				else widget.format(({ bold: '**', italic: '_', strikethrough: '~~' } as const)[mark]);
@@ -274,7 +274,7 @@ export class DocsToolbar extends Disposable {
 			id: 'sessions.docs.askAsh', title: localize2({ bundle: 'ash.docs', key: 'askAsh' }, 'Ask Ash'), icon: Lxicon.chat,
 			precondition: ask.isEqualTo(true),
 		};
-		MenusRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, {
+		MenuRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, {
 			command: { ...artifactChatInputCommand, precondition: askCommand.precondition }, group: 'navigation_1', order: 6, when: docs,
 		});
 		registerArtifactAskActions(document, askCommand);
@@ -292,12 +292,12 @@ export class DocsToolbar extends Disposable {
 			bullet: textCommands.bullet, number: textCommands.ordered,
 		}, (desc, value) => {
 			const order = value === 'bullet' ? 1 : 2;
-			MenusRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, { command: desc, group: 'more_1', order, when: docs });
-			MenusRegistry.appendMenuItem(more, { command: desc, group: '1_state', order, when: docs });
+			MenuRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, { command: desc, group: 'more_1', order, when: docs });
+			MenuRegistry.appendMenuItem(more, { command: desc, group: '1_state', order, when: docs });
 			action(desc, (_, widget) => widget.setListKind(value === 'bullet' ? 'bullet' : 'ordered'));
 		});
 		// Insertion is stateless. Only the selection menu checks the current list kind.
-		MenusRegistry.appendMenuItem(Menus.ArtifactTextList, {
+		MenuRegistry.appendMenuItem(Menus.ArtifactTextList, {
 			command: { id: textCommands.task, title: localize({ bundle: 'ash.docs', key: 'checklist' }, 'Checklist'), icon: checklistIcon, precondition: editable, toggled: textList.isEqualTo('task') },
 			group: 'navigation', order: 3, when: selectingText,
 		});
@@ -327,7 +327,7 @@ export class DocsToolbar extends Disposable {
 
 	imageActions(image: ArkdownImage) {
 		this.update();
-		const actions = (menu: MenuId) => this.menus.getMenuActions(menu, { arg: { docsToolbar: this, image } }, this.scope).flatMap(([, actions]) => actions);
+		const actions = (menu: MenuId) => this.menus.getMenuActions(menu, this.scope, { arg: { docsToolbar: this, image } }).flatMap(([, actions]) => actions);
 		return { primary: actions(imageToolbar)[0], more: actions(imageContext) };
 	}
 
@@ -395,7 +395,7 @@ export class DocsToolbar extends Disposable {
 	}
 
 	getDocumentActions(): readonly IAction[] {
-		return this.menus.getMenuActions(documentActions, { arg: { docsToolbar: this } }, this.scope).flatMap(([, actions]) => actions);
+		return this.menus.getMenuActions(documentActions, this.scope, { arg: { docsToolbar: this } }).flatMap(([, actions]) => actions);
 	}
 
 	get paletteState(): string {

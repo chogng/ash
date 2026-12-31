@@ -5,7 +5,6 @@ import { DropdownWithPrimaryActionViewItem } from './dropdownWithPrimaryActionVi
 import { defaultButtonStyles } from '../../theme/browser/defaultStyles.js';
 import { prepareActions } from '../../../base/browser/ui/actionbar/actionbar.js';
 import { ToolBar, type ToolBarOptions } from '../../../base/browser/ui/toolbar/toolbar.js';
-import { RunOnceScheduler } from '../../../base/common/async.js';
 import { localize } from '../../../nls.js';
 import { CommandsRegistry, ICommandService } from '../../commands/common/commands.js';
 import { ITelemetryService } from '../../telemetry/common/telemetry.js';
@@ -92,9 +91,11 @@ export class WorkbenchToolBar extends ToolBar {
 		container: HTMLElement,
 		contextMenuProvider: IContextMenuProvider,
 		options: IWorkbenchToolBarOptions = {},
+		@IInstantiationService instantiationService?: IInstantiationService,
 	) {
 		super(container, {
 			...options,
+			skipTelemetry: options.skipTelemetry || !!(options.telemetrySource && options.telemetryService),
 			responsiveBehavior: options.responsiveBehavior && {
 				...options.responsiveBehavior,
 				getOverflowAction: options.responsiveBehavior.getOverflowAction ?? (action => splitMenu(action, action.icon) ?? action),
@@ -103,7 +104,7 @@ export class WorkbenchToolBar extends ToolBar {
 			contextMenuProvider,
 			actionViewItemProvider: (action: IToolBarAction, itemOptions) => {
 				const viewOptions = options.compactIndicator === undefined ? itemOptions : { ...itemOptions, compactIndicator: options.compactIndicator };
-				const custom = options.actionViewItemProvider?.(action, viewOptions) ?? createActionViewItem(action, contextMenuProvider, viewOptions);
+				const custom = options.actionViewItemProvider?.(action, viewOptions) ?? createActionViewItem(action, contextMenuProvider, viewOptions, instantiationService);
 				if (custom || action instanceof Separator) return custom;
 				const iconOnly = action.iconOnly ?? options.iconOnly;
 				if (!action.dropdown && !(action instanceof ToolBarMenu) && iconOnly === undefined && !action.presentation &&
@@ -216,7 +217,7 @@ export class WorkbenchToolBar extends ToolBar {
 		if (!action || action.id === Separator.ID) return;
 		const { menuService, commandService, contextMenu, menuOptions, contextKeyService } = this.settings;
 		const groups: MenuActionGroup[] = contextMenu && menuService
-			? [...menuService.getMenuActions(contextMenu, menuOptions, contextKeyService)] : [];
+			? [...menuService.getMenuActions(contextMenu, contextKeyService, menuOptions)] : [];
 		const create = (id: string, label: string, run: () => unknown, enabled = true): IAction => ({ id, label, tooltip: label, enabled, run });
 		if (this.settings.configureKeybinding && commandService && CommandsRegistry.hasCommand(configureShortcutCommand)
 			&& !(action instanceof SubmenuAction)
@@ -237,18 +238,18 @@ export class WorkbenchToolBar extends ToolBar {
 		const seen = new Set<string>();
 		for (const item of this.customizable) {
 			const state = item.hideActions!;
-			const key = state.menuId.id + '/' + state.id;
-			const checked = !state.isHidden || item === this.forcedVisible;
+			const { toggle } = state;
+			const checked = toggle.checked || item === this.forcedVisible;
 			const enabled = this.canHideLast || !checked;
 			if (item === action) {
-				groups.push(['2_organize', [create('hide/' + key, localize('toolbar.hide', 'Hide {0}', item.label),
-					() => change(() => state.setHidden(true)), enabled)]]);
+				const { hide } = state;
+				groups.push(['2_organize', [{ ...hide, enabled, run: () => change(() => hide.run()) }]]);
 			}
-			if (seen.has(key)) continue;
-			seen.add(key);
+			if (seen.has(toggle.id)) continue;
+			seen.add(toggle.id);
 			modified ||= state.isModifiedFromDefault;
 			resets.set(state.menuId, state.reset);
-			toggles.push({ ...create('toggle/' + key, item.label, () => change(() => state.setHidden(checked)), enabled), checked });
+			toggles.push({ ...toggle, checked, enabled, run: () => change(() => toggle.run()) });
 		}
 		if (toggles.length) groups.push(['1_state', toggles]);
 		if (modified && this.settings.resetMenu !== false) {
@@ -256,7 +257,7 @@ export class WorkbenchToolBar extends ToolBar {
 			const menuIds = new Set(resets.keys());
 			if (root) menuIds.add(root);
 			groups.push(['4_manage', [create('resetThisMenu', localize('toolbar.resetMenu', 'Reset Menu'), () => change(() => {
-				if (menuService?.resetHiddenStates) menuService.resetHiddenStates([...menuIds]);
+				if (menuService) menuService.resetHiddenStates([...menuIds]);
 				else for (const reset of resets.values()) reset();
 			}))]]);
 		}
@@ -269,7 +270,7 @@ export class WorkbenchToolBar extends ToolBar {
 		const anchor = 'clientX' in event ? { x: event.clientX, y: event.clientY, targetWindow: getWindow(target) } : button;
 		this.provider.showContextMenu({
 			getAnchor: () => anchor, getActions: () => actions, getActionsContext: () => this.actionBar.context,
-			focusRestore: button, autoSelectFirstItem: keyboard, getCheckedActionsRepresentation: () => 'checkbox',
+			focusRestore: button, autoSelectItem: keyboard, getCheckedActionsRepresentation: () => 'checkbox',
 		});
 	}
 }
@@ -301,7 +302,6 @@ export class MenuWorkbenchToolBar extends WorkbenchToolBar {
 	private additionalSecondary: readonly IAction[] = [];
 	private menuTrailingActions: readonly IAction[] = [];
 	private readonly menu: IMenu;
-	private readonly scheduler?: RunOnceScheduler;
 	private notify = false;
 	private structural = false;
 
@@ -327,21 +327,17 @@ export class MenuWorkbenchToolBar extends WorkbenchToolBar {
 				if (!factory) return options.actionViewItemProvider?.(action, itemOptions);
 				return factory(action, { ...itemOptions, actionContext: options.actionContext }, instantiationService, getWindowId(getWindow(container)) ?? 0);
 			},
-		});
+		}, instantiationService);
 		this.leadingActions = options.leadingActions ?? [];
 		this.menuOptions = options.menuOptions;
 		this.toolbarOptions = options.toolbarOptions;
-		const menu = this._register(menuService.createMenu(menuId, options.contextKeyService));
-		this.menu = menu;
+		this.menu = this._register(menuService.createMenu(menuId, options.contextKeyService, {
+			emitEventsForSubmenuChanges: true, eventDebounceDelay: options.eventDebounceDelay,
+		}));
 		this.context = options.actionContext;
-		if (options.eventDebounceDelay) {
-			this.scheduler = this._register(new RunOnceScheduler(() => this.update(false), options.eventDebounceDelay));
-		}
-		this._register(menu.onDidChange(event => {
+		this._register(this.menu.onDidChange(event => {
 			this.notify = true;
-			this.structural ||= event.isStructuralChange;
-			if (this.scheduler) this.scheduler.schedule();
-			else this.update(false);
+			this.update(event.isStructuralChange);
 		}));
 		this._register(actionViewItems.onDidChange(changedMenu => {
 			if (changedMenu !== menuId) return;
@@ -379,7 +375,7 @@ export class MenuWorkbenchToolBar extends WorkbenchToolBar {
 
 	private update(isStructuralChange = true): void {
 		this.structural ||= isStructuralChange;
-		this.scheduler?.cancel();
+		if (this.menu.flushChanges()) return;
 		this.actionBar.runWhenIdle(() => {
 			const structural = this.structural;
 			const notify = this.notify;

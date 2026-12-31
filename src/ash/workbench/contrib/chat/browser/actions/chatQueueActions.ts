@@ -1,5 +1,5 @@
 import { CancellationTokenSource } from '../../../../../base/common/cancellation.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import { Keybinding, logicalKey } from '../../../../../base/common/keybindings.js';
 import { KeybindingWeight } from '../../../../../platform/keybinding/common/keybindingsRegistry.js';
@@ -197,13 +197,13 @@ export function registerChatQueueActions(): void {
 	registerAction2(ChatRemovePendingRequestAction);
 	registerAction2(ChatSendPendingImmediatelyAction);
 	registerAction2(ChatRemoveAllPendingRequestsAction);
-	MenusRegistry.appendMenuItem(MenuId.ChatExecuteQueue, {
+	MenuRegistry.appendMenuItem(MenuId.ChatExecuteQueue, {
 		command: { id: ChatQueueMessageAction.ID, title: localize2('chat.queuePicker.queue', 'Add to Queue'), icon: Lxicon.add, precondition: queueAvailable }, group: 'navigation', order: 1,
 	});
-	MenusRegistry.appendMenuItem(MenuId.ChatExecuteQueue, {
+	MenuRegistry.appendMenuItem(MenuId.ChatExecuteQueue, {
 		command: { id: ChatSteerWithMessageAction.ID, title: localize2('chat.queuePicker.steer', 'Steer with Message'), icon: Lxicon.enter, precondition: queueAvailable }, group: 'navigation', order: 2,
 	});
-	MenusRegistry.appendMenuItem(MenuId.ChatExecute, {
+	MenuRegistry.appendMenuItem(MenuId.ChatExecute, {
 		submenu: MenuId.ChatExecuteQueue, title: localize2('chat.queuePicker.label', 'Send a Follow-up Message'), when: ContextKeyExpr.or(queueVisible, replySideChatVisible), group: 'navigation',
 	});
 }

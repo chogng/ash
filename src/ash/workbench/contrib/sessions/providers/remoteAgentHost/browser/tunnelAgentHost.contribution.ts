@@ -4,7 +4,7 @@ import { CancellationTokenSource } from '../../../../../../base/common/cancellat
 import { isCancellationError } from '../../../../../../base/common/errors.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../../../nls.js';
-import { MenuId, MenusRegistry } from '../../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../../../platform/commands/common/commands.js';
 import { tunnelEndpoint } from '../../../../../../platform/agentHost/common/remoteAgentHostService.js';
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
@@ -28,7 +28,7 @@ export class TunnelAgentHostContribution extends Disposable {
 			return this.connect(endpoint === undefined ? undefined : tunnelEndpoint(endpoint).href);
 		}));
 		const command = { id, title: localize2('sessions.hosts.connectTunnel', 'Agents: Connect to Ash Tunnel…') };
-		this._register(MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command }));
+		this._register(MenuRegistry.appendMenuItem(MenuId.CommandPalette, { command }));
 	}
 
 	private async connect(expectedEndpoint?: string): Promise<string | undefined> {

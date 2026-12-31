@@ -14,7 +14,7 @@ import {
 	joinContextMenuGroups,
 	MenuId,
 	MenuItemAction,
-	MenusRegistry,
+	MenuRegistry,
 	registerAction2,
 	SubmenuItemAction,
 } from '../../../../platform/actions/common/actions.js';
@@ -98,7 +98,7 @@ test('registerAction2 connects command execution and menu placement', async () =
 			resolveKeybinding(keybinding, OperatingSystem.Windows),
 	}).lookupKeybinding('test.actions.registered', contexts));
 
-	const groups = menus.getMenuActions(menuId, {
+	const groups = menus.getMenuActions(menuId, contexts, {
 		shouldForwardArgs: true,
 	});
 	assert.equal(groups.length, 1);
@@ -120,17 +120,17 @@ test('registerAction2 publishes all menu placements as one change', () => {
 	const firstMenu = new MenuId('test.actions.batch.first');
 	const secondMenu = new MenuId('test.actions.batch.second');
 	for (const [title, submenu] of [['First', firstMenu], ['Second', secondMenu]] as const) {
-		registrations.add(MenusRegistry.appendMenuItem(rootMenu, { title, submenu }));
+		registrations.add(MenuRegistry.appendMenuItem(rootMenu, { title, submenu }));
 	}
 	const contexts = registrations.add(new ContextKeyService());
 	const commands = new CommandService(new InstantiationService());
-	const menu = registrations.add(new MenuService(commands, contexts).createMenu(rootMenu));
+	const menu = registrations.add(new MenuService(commands, contexts).createMenu(rootMenu, contexts, { emitEventsForSubmenuChanges: true }));
 	const snapshots: string[][] = [];
 	const changedMenus: boolean[][] = [];
 	registrations.add(menu.onDidChange(() => {
 		snapshots.push(menu.getActions().flatMap(([, actions]) => actions.map(action => action.label)));
 	}));
-	registrations.add(MenusRegistry.onDidChangeMenu(event => {
+	registrations.add(MenuRegistry.onDidChangeMenu(event => {
 		if (event.has(firstMenu) || event.has(secondMenu)) {
 			changedMenus.push([event.has(firstMenu), event.has(secondMenu), event.has(MenuId.CommandPalette)]);
 		}
@@ -162,15 +162,15 @@ test('menu registration disposes its own placement when an item is reused', () =
 	const menuId = new MenuId('test.actions.reused-item');
 	const shared = { command: { id: 'test.actions.shared', title: 'Shared' } };
 	const middle = { command: { id: 'test.actions.middle', title: 'Middle' } };
-	const first = registrations.add(MenusRegistry.appendMenuItem(menuId, shared));
-	registrations.add(MenusRegistry.appendMenuItem(menuId, middle));
-	const last = registrations.add(MenusRegistry.appendMenuItem(menuId, shared));
+	const first = registrations.add(MenuRegistry.appendMenuItem(menuId, shared));
+	registrations.add(MenuRegistry.appendMenuItem(menuId, middle));
+	const last = registrations.add(MenuRegistry.appendMenuItem(menuId, shared));
 
-	assert.deepEqual(MenusRegistry.getMenuItems(menuId), [shared, middle, shared]);
+	assert.deepEqual(MenuRegistry.getMenuItems(menuId), [shared, middle, shared]);
 	last.dispose();
-	assert.deepEqual(MenusRegistry.getMenuItems(menuId), [shared, middle]);
+	assert.deepEqual(MenuRegistry.getMenuItems(menuId), [shared, middle]);
 	first.dispose();
-	assert.deepEqual(MenusRegistry.getMenuItems(menuId), [middle]);
+	assert.deepEqual(MenuRegistry.getMenuItems(menuId), [middle]);
 });
 
 test('registerAction2 accepts independently conditioned keybinding contributions', () => {
@@ -269,7 +269,7 @@ test('menu actions react to visibility, enablement, and toggle context', () => {
 	const commandId = 'test.actions.contextual';
 
 	registrations.add(CommandsRegistry.register(commandId, () => undefined));
-	registrations.add(MenusRegistry.appendMenuItem(menuId, {
+	registrations.add(MenuRegistry.appendMenuItem(menuId, {
 		command: {
 			id: commandId,
 			title: 'Contextual action',
@@ -290,7 +290,8 @@ test('menu actions react to visibility, enablement, and toggle context', () => {
 		readonly isToggleChange: boolean;
 	}> = [];
 	registrations.add(menu.onDidChange((event) => {
-		changes.push(event);
+		assert.equal(event.menu, menu);
+		changes.push({ isStructuralChange: event.isStructuralChange, isEnablementChange: event.isEnablementChange, isToggleChange: event.isToggleChange });
 	}));
 
 	assert.deepEqual(menu.getActions(), []);
@@ -330,7 +331,7 @@ test('menu actions react to visibility, enablement, and toggle context', () => {
 test('menu actions react to alternate enablement and toggle context', () => {
 	using registrations = new DisposableStore();
 	const menuId = new MenuId('test.actions.alternate-context');
-	registrations.add(MenusRegistry.appendMenuItem(menuId, {
+	registrations.add(MenuRegistry.appendMenuItem(menuId, {
 		command: { id: 'test.actions.primary', title: 'Primary' },
 		alt: {
 			id: 'test.actions.alternate',
@@ -362,7 +363,7 @@ test('menu actions react to alternate enablement and toggle context', () => {
 test('menus can resolve actions against a caller-owned context scope', () => {
 	using registrations = new DisposableStore();
 	const menuId = new MenuId('test.actions.scoped-menu');
-	registrations.add(MenusRegistry.appendMenuItem(menuId, {
+	registrations.add(MenuRegistry.appendMenuItem(menuId, {
 		command: { id: 'test.actions.scoped-command', title: 'Scoped command' },
 		when: ContextKeyExpr.has('test.scopeVisible'),
 	}));
@@ -373,7 +374,7 @@ test('menus can resolve actions against a caller-owned context scope', () => {
 	const menus = new MenuService(new CommandService(new InstantiationService()), rootContexts);
 
 	assert.deepEqual(menus.getMenuActions(menuId), []);
-	assert.equal(menus.getMenuActions(menuId, undefined, scopedContexts)[0]?.[1].length, 1);
+	assert.equal(menus.getMenuActions(menuId, scopedContexts)[0]?.[1].length, 1);
 	using menu = menus.createMenu(menuId, scopedContexts);
 	assert.equal(menu.getActions()[0]?.[1].length, 1);
 });
@@ -381,7 +382,7 @@ test('menus can resolve actions against a caller-owned context scope', () => {
 test('history menus ignore sibling row creation and disposal while reacting to inherited context', () => {
 	using registrations = new DisposableStore();
 	const menuId = new MenuId('test.actions.history-row-isolation');
-	registrations.add(MenusRegistry.appendMenuItem(menuId, {
+	registrations.add(MenuRegistry.appendMenuItem(menuId, {
 		command: { id: 'test.history.row', title: 'History action', precondition: ContextKeyExpr.not('scmHistoryBusy') },
 		when: ContextKeyExpr.equals('scmHistoryProviderId', 'git'),
 	}));
@@ -412,11 +413,11 @@ test('menu change events include context keys used by nested submenus', () => {
 	const rootMenu = new MenuId('test.actions.nested-root');
 	const childMenu = new MenuId('test.actions.nested-child');
 
-	registrations.add(MenusRegistry.appendMenuItem(rootMenu, {
+	registrations.add(MenuRegistry.appendMenuItem(rootMenu, {
 		title: 'Nested',
 		submenu: childMenu,
 	}));
-	registrations.add(MenusRegistry.appendMenuItem(childMenu, {
+	registrations.add(MenuRegistry.appendMenuItem(childMenu, {
 		command: {
 			id: 'test.actions.nested-command',
 			title: 'Nested command',
@@ -426,7 +427,7 @@ test('menu change events include context keys used by nested submenus', () => {
 
 	const commands = new CommandService(new InstantiationService());
 	const contexts = registrations.add(new ContextKeyService());
-	const menu = registrations.add(new MenuService(commands, contexts).createMenu(rootMenu));
+	const menu = registrations.add(new MenuService(commands, contexts).createMenu(rootMenu, contexts, { emitEventsForSubmenuChanges: true }));
 	let changes = 0;
 	registrations.add(menu.onDidChange(() => {
 		changes += 1;
@@ -450,7 +451,7 @@ test('menu service sorts groups and resolves submenus', () => {
 		registrations.add(CommandsRegistry.register(commandId, () => undefined));
 	}
 
-	registrations.add(MenusRegistry.appendMenuItem(rootMenu, {
+	registrations.add(MenuRegistry.appendMenuItem(rootMenu, {
 		command: {
 			id: commandIds[1],
 			title: 'First',
@@ -458,7 +459,7 @@ test('menu service sorts groups and resolves submenus', () => {
 		group: 'primary',
 		order: 1,
 	}));
-	registrations.add(MenusRegistry.appendMenuItem(rootMenu, {
+	registrations.add(MenuRegistry.appendMenuItem(rootMenu, {
 		command: {
 			id: commandIds[0],
 			title: 'Navigation',
@@ -466,13 +467,13 @@ test('menu service sorts groups and resolves submenus', () => {
 		group: 'navigation',
 		order: 100,
 	}));
-	registrations.add(MenusRegistry.appendMenuItem(childMenu, {
+	registrations.add(MenuRegistry.appendMenuItem(childMenu, {
 		command: {
 			id: commandIds[2],
 			title: 'Second',
 		},
 	}));
-	registrations.add(MenusRegistry.appendMenuItem(rootMenu, {
+	registrations.add(MenuRegistry.appendMenuItem(rootMenu, {
 		title: 'More',
 		submenu: childMenu,
 		group: 'primary',
@@ -500,7 +501,7 @@ test('menu service does not read titles of actions hidden by context', () => {
 	using registrations = new DisposableStore();
 	const menuId = new MenuId('test.actions.hidden-title');
 	let hiddenTitleReads = 0;
-	registrations.add(MenusRegistry.appendMenuItem(menuId, {
+	registrations.add(MenuRegistry.appendMenuItem(menuId, {
 		command: {
 			id: 'test.actions.hidden',
 			get title() {
@@ -510,7 +511,7 @@ test('menu service does not read titles of actions hidden by context', () => {
 		},
 		when: ContextKeyExpr.has('test.showHidden'),
 	}));
-	registrations.add(MenusRegistry.appendMenuItem(menuId, {
+	registrations.add(MenuRegistry.appendMenuItem(menuId, {
 		command: { id: 'test.actions.visible', title: 'Visible' },
 	}));
 	const contexts = registrations.add(new ContextKeyService());
@@ -529,7 +530,7 @@ test('registered submenus and commands refresh when the language changes', () =>
 	const childMenuId = new MenuId('test.actions.localization.child');
 	const commandId = 'test.actions.localization.command';
 	const title = localize2('palette', 'Chat: {0}', localize2('open', 'Open'));
-	registrations.add(MenusRegistry.appendMenuItem(menuId, {
+	registrations.add(MenuRegistry.appendMenuItem(menuId, {
 		title: localize2({ bundle: 'ash.menu', key: 'file' }, 'File'),
 		submenu: childMenuId,
 	}));

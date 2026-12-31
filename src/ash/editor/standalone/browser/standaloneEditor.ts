@@ -25,7 +25,7 @@ import { CommandsRegistry, type CommandHandler } from '../../../platform/command
 import { KeybindingsRegistry } from '../../../platform/keybinding/common/keybindingsRegistry.js';
 import { EditorAction, EditorCommand, EditorExtensionsRegistry, type ServicesAccessor } from '../../browser/editorExtensions.js';
 import { ContextKeyExpr } from '../../../platform/contextkey/common/contextkey.js';
-import { MenuId, MenusRegistry } from '../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../platform/actions/common/actions.js';
 import { createWebWorker as createStandaloneWebWorker, type MonacoWebWorker } from './standaloneWebWorker.js';
 import type { StandaloneWorkerOptions } from './standaloneWebWorker.js';
 
@@ -284,7 +284,7 @@ export function addEditorAction(descriptor: IActionDescriptor): IDisposable {
 			EditorCommand.runEditorCommand(accessor, args, precondition, (_editorAccessor, editor, commandArgs) => descriptor.run(editor, ...commandArgs))));
 		resources.add(EditorExtensionsRegistry.registerDynamicEditorAction(action));
 		if (descriptor.contextMenuGroupId) {
-			resources.add(MenusRegistry.appendMenuItem(MenuId.EditorContext, {
+			resources.add(MenuRegistry.appendMenuItem(MenuId.EditorContext, {
 				command: { id: descriptor.id, title: descriptor.label },
 				when: precondition,
 				group: descriptor.contextMenuGroupId,

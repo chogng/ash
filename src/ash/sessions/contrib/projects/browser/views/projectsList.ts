@@ -214,7 +214,7 @@ export class ProjectsList extends Disposable {
 				if (action instanceof SubmenuItemAction && action.item.submenu === Menus.ProjectSort) {
 					return new SubmenuEntryActionViewItem(action, {
 						showContextMenu: delegate => menus.showContextMenu({
-							...delegate, autoSelectFirstItem: true, menuTarget: { element: toolbar.element },
+							...delegate, autoSelectItem: true, menuTarget: { element: toolbar.element },
 							getCheckedActionsRepresentation: () => 'radio',
 						}),
 					}, { ...options, iconOnly: true });
@@ -333,7 +333,7 @@ export class ProjectsList extends Disposable {
 			this.menus.showContextMenu({
 				menuId: Menus.ProjectCardContext, contextKeyService: context,
 				menuActionOptions: { arg: target('open') }, iconPlacement: 'none',
-				getAnchor: () => open, menuTarget: { element: card }, autoSelectFirstItem: keyboard,
+				getAnchor: () => open, menuTarget: { element: card }, autoSelectItem: keyboard,
 			});
 		});
 		return card;

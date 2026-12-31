@@ -58,7 +58,7 @@ import { IConfigurationService } from '../../../src/ash/platform/configuration/c
 import { Registry } from '../../../src/ash/platform/registry/common/platform.js';
 import { Extensions as ConfigurationExtensions, type IConfigurationRegistry } from '../../../src/ash/platform/configuration/common/configurationRegistry.js';
 import { CommandsRegistry, ICommandService } from '../../../src/ash/platform/commands/common/commands.js';
-import { MenusRegistry, MenuId, IMenuService, registerAction2 } from '../../../src/ash/platform/actions/common/actions.js';
+import { MenuRegistry, MenuId, IMenuService, registerAction2 } from '../../../src/ash/platform/actions/common/actions.js';
 import { MenuService } from '../../../src/ash/platform/actions/common/menuService.js';
 import { IContextKeyService } from '../../../src/ash/platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../../src/ash/platform/contextview/browser/contextView.js';
@@ -458,7 +458,7 @@ const harness = {
 		resources.add(CommandsRegistry.register('integration.inspectMultiDiffFile', (_accessor, input: unknown) => {
 			inspectedFiles.push((input as { resource: URI; }).resource.toString());
 		}));
-		resources.add(MenusRegistry.appendMenuItem(MenuId.MultiDiffEditorFileToolbar, {
+		resources.add(MenuRegistry.appendMenuItem(MenuId.MultiDiffEditorFileToolbar, {
 			command: { id: 'integration.inspectMultiDiffFile', title: 'Inspect File' },
 			when: ContextKeyExpr.equals('resource', 'file:///workspace/src/first.ts'),
 			group: 'navigation', order: 23,
@@ -535,7 +535,7 @@ const harness = {
 						try { await invokeRustGit(commandId, 'execute', { arguments: [value] }); }
 						catch (error) { services.get(INotificationService).error(error instanceof Error ? error.message : String(error)); }
 					}));
-					resources.add(MenusRegistry.appendMenuItem(menuName === 'diffEditor/hunkToolbar' ? MenuId.DiffEditorHunkToolbar : MenuId.DiffEditorSelectionToolbar, {
+					resources.add(MenuRegistry.appendMenuItem(menuName === 'diffEditor/hunkToolbar' ? MenuId.DiffEditorHunkToolbar : MenuId.DiffEditorSelectionToolbar, {
 						command: { id: commandId, title, icon: definition.icon ? Icon.fromId(definition.icon.slice(2, -1)) : undefined },
 						group: 'group' in entry ? entry.group : undefined,
 						when: ContextKeyExpr.deserialize('when' in entry ? entry.when : undefined),
@@ -1035,7 +1035,7 @@ const harness = {
 			const context = args[0] as DiffEditorSelectionHunkToolbarContext;
 			lastHunkAction = { text: context.originalWithModifiedChanges, originalStart: context.mapping.original.startLineNumber, modifiedStart: context.mapping.modified.startLineNumber };
 		}));
-		resources.add(MenusRegistry.appendMenuItem(selection ? MenuId.DiffEditorSelectionToolbar : MenuId.DiffEditorHunkToolbar, {
+		resources.add(MenuRegistry.appendMenuItem(selection ? MenuId.DiffEditorSelectionToolbar : MenuId.DiffEditorHunkToolbar, {
 			command: { id: command, title: selection ? 'Apply selected change' : 'Apply change', icon: Icon.fromId('add') }, group: 'primary',
 		}));
 	},

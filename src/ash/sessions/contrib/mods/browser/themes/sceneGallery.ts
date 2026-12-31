@@ -232,7 +232,7 @@ export class SceneGallery extends ComposerBand {
 					const keyboard = event.type === 'keydown';
 					options.contextMenus.showContextMenu({
 						getAnchor: () => 'clientX' in event ? { x: event.clientX, y: event.clientY, targetWindow: getWindow(button) } : button,
-						autoSelectFirstItem: keyboard, menuTarget: { element: button }, focusRestore: button,
+						autoSelectItem: keyboard, menuTarget: { element: button }, focusRestore: button,
 						cancellationToken: menus.token, iconPlacement: 'none',
 						getActions: () => [
 							{ id: 'theme.rename', label: localize('sessions.scene.rename', 'Rename'), tooltip: '', enabled: true, run: () => manage('rename') },

@@ -9,12 +9,12 @@ import { SubmenuAction, type IAction } from '../../../base/common/actions.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { DisposableStore } from '../../../base/common/lifecycle.js';
 import { installEditorTestDom } from '../../../editor/test/browser/editorTestGlobals.js';
-import { IMenuService, MenuId, MenusRegistry } from '../../../platform/actions/common/actions.js';
+import { IMenuService, MenuId, MenuRegistry } from '../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../platform/actions/common/menuService.js';
 import { CommandsRegistry } from '../../../platform/commands/common/commands.js';
 import { ContextKeyService, IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../platform/contextview/browser/contextViewService.js';
 import { InstantiationService } from '../../../platform/instantiation/common/instantiationService.js';
 import { CommandService } from '../../../workbench/services/commands/common/commandService.js';
 import { IActionViewItemService } from '../../../platform/actions/browser/actionViewItemService.js';
@@ -38,11 +38,11 @@ test('Sessions and Workbench menus keep product commands separate while sharing 
 	let commandRuns = 0;
 	let didRun: (() => void) | undefined;
 	using command = CommandsRegistry.register('test.sessions.menubar.command', () => { commandRuns++; didRun?.(); });
-	using fileCommand = MenusRegistry.appendMenuItem(Menus.MenubarFileMenu, { command: { id: 'test.sessions.menubar.command', title: 'Selected command' } });
-	using workbenchFile = MenusRegistry.appendMenuItem(MenuId.MenubarMainMenu, { title: 'File', submenu: MenuId.MenubarFileMenu });
-	using workbenchCommand = MenusRegistry.appendMenuItem(MenuId.MenubarFileMenu, { command: { id: 'test.workbench.command', title: 'Workbench command' } });
+	using fileCommand = MenuRegistry.appendMenuItem(Menus.MenubarFileMenu, { command: { id: 'test.sessions.menubar.command', title: 'Selected command' } });
+	using workbenchFile = MenuRegistry.appendMenuItem(MenuId.MenubarMainMenu, { title: 'File', submenu: MenuId.MenubarFileMenu });
+	using workbenchCommand = MenuRegistry.appendMenuItem(MenuId.MenubarFileMenu, { command: { id: 'test.workbench.command', title: 'Workbench command' } });
 	using returnCommand = CommandsRegistry.register(RETURN_TO_WORKBENCH_COMMAND_ID, () => { commandRuns++; didRun?.(); });
-	using runCommand = MenusRegistry.appendMenuItem(MenuId.MenubarRunMenu, { command: { id: 'test.sessions.menubar.command', title: 'Excluded command' } });
+	using runCommand = MenuRegistry.appendMenuItem(MenuId.MenubarRunMenu, { command: { id: 'test.sessions.menubar.command', title: 'Excluded command' } });
 	const contextMenus: IContextMenuService = {
 		_serviceBrand: undefined,
 		contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None,
@@ -84,7 +84,7 @@ test('Sessions and Workbench menus keep product commands separate while sharing 
 		workbenchMenubar.domNode.querySelector<HTMLButtonElement>('[data-action-id="ash.applicationMenu"] button')!.click();
 		{
 			using failing = CommandsRegistry.register('test.sessions.menubar.failure', async () => { throw new Error('Menu command failed'); });
-			using failureItem = MenusRegistry.appendMenuItem(Menus.MenubarFileMenu, { command: { id: 'test.sessions.menubar.failure', title: 'Fail command' } });
+			using failureItem = MenuRegistry.appendMenuItem(Menus.MenubarFileMenu, { command: { id: 'test.sessions.menubar.failure', title: 'Fail command' } });
 			let reported: (() => void) | undefined;
 			const notified = new Promise<void>(resolve => { reported = resolve; });
 			using notification = menuNotifications.model.onDidAdd(item => {
@@ -97,7 +97,7 @@ test('Sessions and Workbench menus keep product commands separate while sharing 
 			await notified;
 		}
 		menuButton().click();
-		using helpCommand = MenusRegistry.appendMenuItem(MenuId.MenubarHelpMenu, { command: { id: 'test.sessions.menubar.command', title: 'Help command' } });
+		using helpCommand = MenuRegistry.appendMenuItem(MenuId.MenubarHelpMenu, { command: { id: 'test.sessions.menubar.command', title: 'Help command' } });
 		assert.equal(menuButton().getAttribute('aria-expanded'), 'false');
 		menuButton().click();
 		assert.deepEqual(categoryLabels(), ['File', 'Help']);
@@ -127,7 +127,7 @@ test('Sessions and Workbench menus keep product commands separate while sharing 
 		windowRoot.className = 'ash-sessions-window';
 		browser.window.document.body.dataset.colorScheme = 'light';
 		browser.window.document.body.append(windowRoot);
-		using contextViews = new BrowserContextViewService(windowRoot, undefined, 'leading-with-trailing-check');
+		using contextViews = new ContextViewService(windowRoot, undefined, 'leading-with-trailing-check');
 		const sessionsServices = services.createChild(new ServiceCollection([IContextViewService, contextViews]));
 		using styledMenubar = sessionsServices.createInstance(BrowserMenubarControl, windowRoot, { applicationMenuId: Menus.MenubarMainMenu, titlebarMenuId: Menus.TitleBarLeftLayout });
 		openFile(styledMenubar);

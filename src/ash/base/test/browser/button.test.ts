@@ -261,6 +261,29 @@ suite('Split button rendering', () => {
 		await expect(page.locator('output')).toBeEmpty();
 	});
 
+	test('closing a dropdown returns focus and releases its shield before the popover finishes animating', async () => {
+		const { page } = browser;
+		await page.evaluate(() => document.body.classList.add('ash-enable-motion'));
+		const dropdown = page.locator('#buttons').getByRole('button', { name: 'More Actions...', exact: true });
+		await dropdown.click();
+		await expect(page.getByRole('menu')).toBeFocused();
+		const state = await dropdown.evaluate((trigger: HTMLElement) => {
+			const view = document.querySelector<HTMLElement>('.ash-context-view:popover-open')!;
+			trigger.click();
+			return {
+				expanded: trigger.getAttribute('aria-expanded'), focused: trigger === document.activeElement,
+				shield: !!document.querySelector('.ash-context-view-pointer-shield'), open: view.matches(':popover-open'),
+				menu: !!view.querySelector('[role="menu"]'), inert: view.inert, animation: getComputedStyle(view).animationName,
+			};
+		});
+		expect(state).toEqual({
+			expanded: 'false', focused: true, shield: false, open: true, menu: true, inert: true, animation: 'ash-context-view-menu-close',
+		});
+		await expect(page.locator('.ash-context-view:popover-open')).toHaveCount(0);
+		await expect(page.locator('[role="menu"]')).toHaveCount(0);
+		await expect(dropdown).toBeFocused();
+	});
+
 	test('hiding the dropdown button dismisses its menu and releases the shield', async () => {
 		const { page } = browser;
 		const dropdown = page.locator('#buttons').getByRole('button', { name: 'More Actions...', exact: true });

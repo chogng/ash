@@ -4,7 +4,8 @@ import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { ThemeIcon } from '../../../../base/common/themables.js';
 import { ICodeEditorService } from '../../../../editor/browser/services/codeEditorService.js';
-import { Action2, IMenuService, MenuId, MenuItemAction, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { Action2, IMenuService, MenuId, MenuItemAction, MenuRegistry } from '../../../../platform/actions/common/actions.js';
+import { getEnabledMenuItems } from '../../../../platform/actions/common/menuService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
@@ -17,7 +18,7 @@ import { filterQuickPickItems } from '../../../../platform/quickinput/browser/qu
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { ShowAllCommandsCommandId } from '../../../browser/quickaccess.js';
-import { commandActionLabel } from '../../../../platform/action/common/action.js';
+import { commandActionLabel, isCommandActionToggleInfo } from '../../../../platform/action/common/action.js';
 import { IPreferencesService } from '../../../services/preferences/common/preferences.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ILayoutService } from '../../../../platform/layout/browser/layoutService.js';
@@ -30,7 +31,7 @@ interface ICommandQuickPickItem extends IPickerQuickAccessItem {
 export class CommandsQuickAccessProvider extends PickerQuickAccessProvider<ICommandQuickPickItem> {
 	constructor(
 		@ICommandService private readonly commandService: ICommandService,
-		@IMenuService private readonly menuService: IMenuService,
+		@IMenuService menuService: IMenuService,
 		@IKeybindingService private readonly keybindingService: IKeybindingService,
 		@IDialogService private readonly dialogService: IDialogService,
 		@ICodeEditorService private readonly codeEditorService: ICodeEditorService,
@@ -49,8 +50,9 @@ export class CommandsQuickAccessProvider extends PickerQuickAccessProvider<IComm
 		const container = layout.activeContainer;
 		const focused = getActiveElement(container.ownerDocument);
 		const target = focused && container.contains(focused) ? focused : container;
-		this.menu = this._register(this.menuService.createMenu(MenuId.CommandPalette, contextKeys.getContextKeyService(target)));
-		this._register(this.menu.onDidChange(() => this.refresh()));
+		this.contextKeys = contextKeys.getContextKeyService(target);
+		const menu = this._register(menuService.createMenu(MenuId.CommandPalette, this.contextKeys));
+		this._register(menu.onDidChange(() => this.refresh()));
 		this._register(this.keybindingService.onDidUpdateKeybindings(() => this.refresh()));
 		this._register(this.configurationService.onDidChangeConfiguration(event => {
 			if (event.affectsConfiguration('workbench.commandPalette.history')) this.refresh();
@@ -62,10 +64,10 @@ export class CommandsQuickAccessProvider extends PickerQuickAccessProvider<IComm
 
 	private readonly history: CommandsHistory;
 	private readonly editor: ReturnType<ICodeEditorService['getActiveCodeEditor']>;
-	private readonly menu: ReturnType<IMenuService['createMenu']>;
+	private readonly contextKeys: IContextKeyService;
 
 	protected override _getPicks(query: string): Picks<ICommandQuickPickItem> {
-		const { editor, history, menu, keybindingService } = this;
+		const { editor, history, contextKeys, keybindingService } = this;
 		// A preview can close while the picker is open; the service owns editor registration.
 		const editorActions = editor && this.codeEditorService.listCodeEditors().includes(editor) ? editor.getSupportedActions() : [];
 		const editorCommands = editorActions.map(action => {
@@ -77,22 +79,21 @@ export class CommandsQuickAccessProvider extends PickerQuickAccessProvider<IComm
 			};
 		});
 		const editorCommandIds = new Set(editorCommands.map(command => command.commandId));
-		const globalCommands = menu.getActions()
-			.flatMap(([, actions]) => actions)
-			.filter((action): action is MenuItemAction => action instanceof MenuItemAction && action.enabled)
-			.filter(action => !editorCommandIds.has(action.id))
-			.map(action => {
-				const category = action.item.category;
-				const title = action.item.title;
-				const label = category ? localize('quickAccess.categoryTitle', '{0}: {1}', commandActionLabel(category), action.label) : action.label;
+		const globalCommands = getEnabledMenuItems(MenuId.CommandPalette, contextKeys)
+			.filter(({ command }) => !editorCommandIds.has(command.id))
+			.map(({ command }) => {
+				const { category, title, toggled } = command;
+				const text = toggled && isCommandActionToggleInfo(toggled) && toggled.title && contextKeys.contextMatchesRules(toggled.condition)
+					? commandActionLabel(toggled.title) : MenuItemAction.label(command);
+				const label = category ? localize('quickAccess.categoryTitle', '{0}: {1}', commandActionLabel(category), text) : text;
 				const originalTitle = typeof title === 'string' ? title : title.original;
 				const original = category
 					? localize2('quickAccess.categoryTitle', '{0}: {1}', typeof category === 'string' ? category : category.original, originalTitle).original
 					: typeof title === 'string' ? undefined : originalTitle;
 				return {
-					commandId: action.id,
+					commandId: command.id,
 					label,
-					description: action.id,
+					description: command.id,
 					detail: original !== label ? original : undefined,
 				};
 			});
@@ -185,7 +186,7 @@ export class ClearCommandHistoryAction extends Action2 {
 	}
 }
 
-MenusRegistry.appendMenuItem(MenuId.GlobalActivity, {
+MenuRegistry.appendMenuItem(MenuId.GlobalActivity, {
 	command: { id: ShowAllCommandsCommandId, title: localize2({ bundle: 'ash', key: 'workbench.commandPalette' }, 'Command Palette...') },
 	group: '1_command',
 	order: 1,

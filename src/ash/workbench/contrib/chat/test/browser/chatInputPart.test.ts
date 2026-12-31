@@ -1,3 +1,4 @@
+import { InMemoryStorageService, IStorageService } from '../../../../../platform/storage/common/storage.js';
 import { mock } from 'node:test';
 import { ChatPersistentProgress } from '../../browser/widget/chatPersistentProgress.js';
 import { browserEnvironment } from '../../../../../editor/test/browser/testEditorDom.js';
@@ -39,7 +40,7 @@ import { expect } from '@playwright/test';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import type { } from '../../../../../../../test/fixtures/browser/chatInput.page.js';
 import { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
-import { BrowserContextMenuService } from '../../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextMenuService } from '../../../../../platform/contextview/browser/contextMenuService.js';
 import { IImageEditorService } from '../../../../services/imageEditor/common/imageEditorService.js';
 import { BrowserImageEditorService } from '../../../../services/imageEditor/browser/browserImageEditorService.js';
 import { IHostService } from '../../../../services/host/browser/host.js';
@@ -72,7 +73,7 @@ import { NullTelemetryServiceShape } from '../../../../../platform/telemetry/com
 import { test, suiteTeardown, suite } from 'mocha';
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { ActionWidgetService, IActionWidgetService } from '../../../../../platform/actionWidget/browser/actionWidget.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
@@ -185,6 +186,7 @@ function inputPart(notifications: TestNotificationService, dictation?: TestDicta
 	if (!partServices.has(IChatResponseResourceFileSystemProvider)) partServices.registerSingleton(IChatResponseResourceFileSystemProvider, () => new ChatResponseResourceFileSystemProvider());
 	if (!partServices.has(IWebviewService)) partServices.registerSingleton(IWebviewService, () => partServices.createInstance(WebviewService));
 	partServices.registerInstance(ICommandService, { executeCommand: async (id: string, context?: unknown) => { const handler = CommandsRegistry.getCommand(id); if (handler) return handler(partServices, context); } } as ICommandService);
+	if (!partServices.has(IStorageService)) partServices.registerSingleton(IStorageService, () => new InMemoryStorageService());
 	partServices.registerSingleton(IMenuService, () => partServices.createInstance(MenuService));
 	partServices.registerInstance(INotificationService, notifications);
 	partServices.registerInstance(IChatSessionNavigationService, { openConversation: async () => { } } as unknown as IChatSessionNavigationService);
@@ -192,8 +194,8 @@ function inputPart(notifications: TestNotificationService, dictation?: TestDicta
 		readThread: async () => { throw new Error('Unexpected transcript read'); },
 	} as unknown as IChatService);
 	partServices.registerInstance(IKeybindingService, { lookupKeybinding: () => undefined } as unknown as IKeybindingService);
-	partServices.registerSingleton(IContextMenuService, () => partServices.createInstance(BrowserContextMenuService));
-	const contextView = inputResources.add(new BrowserContextViewService(document.body));
+	partServices.registerSingleton(IContextMenuService, () => partServices.createInstance(ContextMenuService));
+	const contextView = inputResources.add(new ContextViewService(document.body));
 	partServices.registerInstance(IContextViewService, contextView);
 	if (!partServices.has(IConfigurationService)) partServices.registerInstance(IConfigurationService, inputResources.add(new InMemoryConfigurationService()));
 	if (!partServices.has(IAccessibilityService)) partServices.registerSingleton(IAccessibilityService, accessor => new AccessibilityService({
@@ -5531,7 +5533,7 @@ suite('chatInput browser component', () => {
 				const animation = () => preparingPreview.evaluate(element => getComputedStyle(element, '::after').animationName);
 				expect(await animation()).toBe('ash-chat-staged-image-sweep');
 				await page.emulateMedia({ reducedMotion: 'reduce' });
-				expect(await animation()).toBe('none');
+				await expect.poll(animation).toBe('none');
 				expect(await preparingPreview.evaluate(element => getComputedStyle(element, '::after').content)).toBe('""');
 				await page.evaluate(() => window.dispatchEvent(new Event('finish-preview-read')));
 				await expect(preparing).toHaveCount(0);

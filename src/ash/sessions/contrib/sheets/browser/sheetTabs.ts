@@ -64,7 +64,7 @@ export class SheetTabs extends Disposable {
 			const tab = (event.target as HTMLElement).closest<HTMLElement>('.ash-tab:not(.renaming)');
 			if (!tab) return;
 			stopEvent(event);
-			this.showMenu(tab, { autoSelectFirstItem: event.type !== 'contextmenu', getActions: () => this.tabActions(tab) });
+			this.showMenu(tab, { autoSelectItem: event.type !== 'contextmenu', getActions: () => this.tabActions(tab) });
 		};
 		this._register(addDisposableListener(this.tabs.element, 'contextmenu', menu));
 		this._register(addDisposableListener(this.tabs.element, 'keydown', event => {

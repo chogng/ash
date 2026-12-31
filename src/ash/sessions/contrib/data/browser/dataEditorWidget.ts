@@ -13,7 +13,7 @@ import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionView
 import type { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import { type MenuActionViewItemOptions, SubmenuMenuActionViewItem } from '../../../../base/browser/ui/menu/menu.js';
-import { MenuId, MenusRegistry, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, type ContextKeyExpression, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
 import { addDisposableListener, getWindow, getWindowId, h, stopEvent } from '../../../../base/browser/dom.js';
@@ -68,9 +68,9 @@ export const viewMenu = new MenuId('data.view');
 export const sourcesMenu = new MenuId('data.sources');
 export const sourceOptions = new MenuId('data.sourceOptions');
 // Keep the view and source controls together before the shared artifact actions.
-MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: viewMenu, title: labels.view, group: 'navigation', order: -5, when: data });
-MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourcesMenu, title: labels.source, icon: Lxicon.database, group: 'navigation', order: -4, when: ContextKeyExpr.and(data, showSources.isEqualTo(true)) });
-MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourceOptions, title: labels.settings, icon: Lxicon.ellipsisLarge, group: 'navigation', order: -2, when: data });
+MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: viewMenu, title: labels.view, group: 'navigation', order: -5, when: data });
+MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourcesMenu, title: labels.source, icon: Lxicon.database, group: 'navigation', order: -4, when: ContextKeyExpr.and(data, showSources.isEqualTo(true)) });
+MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, { submenu: sourceOptions, title: labels.settings, icon: Lxicon.ellipsisLarge, group: 'navigation', order: -2, when: data });
 
 const selectedType = new RawContextKey<string>('sessions.data.selectedType', '');
 const hasCard = ContextKeyExpr.has(selectedType.key);
@@ -102,8 +102,8 @@ const visualMenus = [
 ] as const;
 const visualItems = visualMenus.map(([name, title, icon, group, order, condition]) => {
 	const submenu = new MenuId('data.' + name);
-	MenusRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, { submenu, title, icon, group, order, when: ContextKeyExpr.and(data, condition) });
-	if (name !== 'add') MenusRegistry.appendMenuItem(Menus.DataCardContext, {
+	MenuRegistry.appendMenuItem(Menus.ArtifactFloatingToolbar, { submenu, title, icon, group, order, when: ContextKeyExpr.and(data, condition) });
+	if (name !== 'add') MenuRegistry.appendMenuItem(Menus.DataCardContext, {
 		submenu, title, icon, group: group === 'navigation_2' ? '1_state' : '2_organize', order,
 		when: ContextKeyExpr.and(cardTarget, condition),
 	});
@@ -376,7 +376,7 @@ export class DataEditorWidget extends Disposable {
 		const refresh = { id: 'data.refresh', title: labels.refresh, icon: Lxicon.refresh, precondition: refreshing.isEqualTo(false) };
 		register(refresh, widget => widget.refresh());
 		for (const busy of [false, true]) {
-			MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
+			MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
 				command: { ...refresh, tooltip: busy ? labels.loading : labels.refresh }, group: 'navigation', order: -3,
 				when: ContextKeyExpr.and(data, linked.isEqualTo(true), refreshing.isEqualTo(busy)),
 			});
@@ -477,7 +477,7 @@ export class DataEditorWidget extends Disposable {
 				const entry = visualItems.find(({ submenu }) => submenu === item.item.submenu);
 				return entry && controls?.[entry.name];
 			},
-			autoSelectFirstItem: !event,
+			autoSelectItem: !event,
 			restoreFocus: () => owner.focus({ preventScroll: true }),
 		});
 	}
@@ -607,7 +607,7 @@ export class DataEditorWidget extends Disposable {
 			...defaultButtonStyles, presentation: filter ? 'secondary' : 'quiet', icon: Lxicon.listFilter,
 			label: filterLabel(analysis),
 			onClick: () => this.menu.show({
-				anchor: filterButton.element, actions: filterActions(source, this.quickInput), autoSelectFirstItem: true,
+				anchor: filterButton.element, actions: filterActions(source, this.quickInput), autoSelectItem: true,
 				restoreFocus: () => filterButton.element.focus({ preventScroll: true }),
 			}),
 		}));

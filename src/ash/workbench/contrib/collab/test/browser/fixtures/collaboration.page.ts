@@ -1,3 +1,4 @@
+import { NullTelemetryService } from '../../../../../../platform/telemetry/common/telemetryUtils.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { ChannelServiceFixture } from '../../../../../../../../test/fixtures/browser/channelServiceFixture.js';
 import { IChannelService, type ChannelRole } from '../../../../../../platform/collab/common/channelService.js';
@@ -28,8 +29,8 @@ import { ICallService, type CallState, type CallDeployment, type MeetingMinutes,
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
-import { BrowserContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
-import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { IContextMenuService } from '../../../../../../platform/contextview/browser/contextView.js';
 import { HoverService, IHoverService } from '../../../../../../platform/hover/browser/hoverService.js';
 import { InstantiationService } from '../../../../../../platform/instantiation/common/instantiationService.js';
@@ -84,10 +85,10 @@ const commands = resources.add(new CommandService(services));
 services.registerInstance(ICommandService, commands);
 const menuService = new MenuService(commands, context);
 services.registerInstance(IMenuService, menuService);
-const contextView = resources.add(new BrowserContextViewService(root));
+const contextView = resources.add(new ContextViewService(root));
 const notifications = resources.add(new TestNotificationService());
-const menus = resources.add(new BrowserContextMenuService(menuService, context,
-	{ lookupKeybinding: () => undefined } as unknown as IKeybindingService, contextView, notifications));
+const menus = resources.add(new ContextMenuService(menuService, context,
+	{ lookupKeybinding: () => undefined } as unknown as IKeybindingService, contextView, notifications, NullTelemetryService));
 services.registerInstance(IContextMenuService, menus);
 services.registerInstance(IHoverService, resources.add(new HoverService(configuration, contextView, menus)));
 services.registerInstance(IOpenerService, { open: async () => { throw new Error('Unexpected collaboration picker link'); } } as unknown as IOpenerService);

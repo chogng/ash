@@ -3,9 +3,9 @@ import { ContextKeyService } from '../../../contextkey/browser/contextKeyService
 import { InstantiationService } from '../../../instantiation/common/instantiationService.js';
 import { CommandsRegistry } from '../../../commands/common/commands.js';
 import { CommandService } from '../../../../workbench/services/commands/common/commandService.js';
-import { NullTelemetryServiceShape } from '../../../telemetry/common/telemetryUtils.js';
+import { NullTelemetryService, NullTelemetryServiceShape } from '../../../telemetry/common/telemetryUtils.js';
 import { BrowserStorageService } from '../../../../workbench/services/storage/browser/storageService.js';
-import { MenuId, MenusRegistry, type MenuItemAction, SubmenuItemAction } from '../../common/actions.js';
+import { MenuId, MenuRegistry, type MenuItemAction, SubmenuItemAction } from '../../common/actions.js';
 import { MenuService } from '../../common/menuService.js';
 import { HiddenItemStrategy, MenuWorkbenchToolBar, ToolBarMenu, WorkbenchToolBar } from '../../browser/toolbar.js';
 import { createTestMenuToolbarServices } from './testMenuToolbarServices.js';
@@ -84,7 +84,7 @@ suite('Toolbar open menu refreshes', () => {
 					const event = new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true });
 					primary.dispatchEvent(event);
 					assert.equal(event.defaultPrevented, !!openMenuOnVerticalArrows);
-					assert.equal(menu?.autoSelectFirstItem, openMenuOnVerticalArrows);
+					assert.equal(menu?.autoSelectItem, openMenuOnVerticalArrows);
 					menu?.onHide?.(true);
 					menu = undefined;
 				}
@@ -185,7 +185,7 @@ test('toolbar submenu items retain toolbar button semantics', async () => {
 			title: 'More',
 			submenu: MenuId.for('test.toolbar.submenu'),
 			icon: Lxicon.listFilter,
-		}, [childAction]),
+		}, undefined, [childAction]),
 		{
 			showContextMenu(options) {
 				shownOptions = options;
@@ -223,7 +223,7 @@ test('Agent Window separates quiet split actions while preserving menu buttons a
 		const menu = new ToolBarMenu('media', 'Media', [testAction('image')], Lxicon.image);
 		const shapes = { ...testAction('rectangle'), icon: Lxicon.square, dropdown: { label: 'Shapes', actions: [testAction('ellipse')] } };
 		const filled = { ...shapes, id: 'create', presentation: 'primary' as const };
-		const declared = new SubmenuItemAction({ title: 'Tools', submenu: MenuId.for('test.agent.tools'), isSplitButton: true }, [testAction('select'), testAction('hand')]);
+		const declared = new SubmenuItemAction({ title: 'Tools', submenu: MenuId.for('test.agent.tools'), isSplitButton: true }, undefined, [testAction('select'), testAction('hand')]);
 		using toolbar = new WorkbenchToolBar(dom.window.document.body, { showContextMenu() { } }, { iconOnly: true });
 		toolbar.setActions([menu, shapes, declared, filled]);
 		const [media, shape, tools, create] = [...toolbar.element.children];
@@ -254,7 +254,7 @@ test('split toolbar representations propagate replaced runners and context to bo
 			const secondary = { ...testAction('secondary'), run(context: unknown) { calls.push(context); } };
 			let menu: import('../../../../base/browser/contextmenu.js').IContextMenuDelegate | undefined;
 			const provider = { showContextMenu(delegate: NonNullable<typeof menu>) { menu = delegate; } };
-			const submenu = new SubmenuItemAction({ title: 'Split', submenu: MenuId.for(`split-${split}`) }, [primary, secondary]);
+			const submenu = new SubmenuItemAction({ title: 'Split', submenu: MenuId.for(`split-${split}`) }, undefined, [primary, secondary]);
 			using toolbar = new ToolBar(dom.window.document.body, {
 				contextMenuProvider: provider,
 				actionViewItemProvider: () => split === 'primary'
@@ -341,16 +341,12 @@ test('menu entry actions switch to their alternative while Alt is held', async (
 		},
 	} as unknown as import('../../../../platform/commands/common/commands.js').ICommandService;
 	using contexts = new ContextKeyService();
-	const alternate = new MenuItemAction(
-		{ id: 'test.toolbar.alternative', title: 'Alternative' },
-		undefined,
-		undefined,
-		contexts,
-		commandService,
-	);
+	const alternate = { id: 'test.toolbar.alternative', title: 'Alternative' };
 	const primary = new MenuItemAction(
 		{ id: 'test.toolbar.primary', title: 'Primary' },
 		alternate,
+		undefined,
+		undefined,
 		undefined,
 		contexts,
 		commandService,
@@ -363,8 +359,10 @@ test('menu entry actions switch to their alternative while Alt is held', async (
 	const button = container.querySelector('button');
 	assert.ok(button instanceof dom.window.HTMLButtonElement);
 
-	container.dispatchEvent(new dom.window.MouseEvent('mouseenter'));
+	container.classList.add('ash-reduce-motion');
 	dom.window.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Alt', altKey: true }));
+	assert.equal(button.textContent, 'Primary');
+	container.dispatchEvent(new dom.window.MouseEvent('mouseenter'));
 	assert.equal(button.textContent, 'Alternative');
 	button.click();
 	await new Promise(resolve => setTimeout(resolve, 0));
@@ -393,8 +391,8 @@ test('split primary menu commands preserve modifiers without changing their drop
 		using contexts = new ContextKeyService();
 		const runs: Array<{ id: string; args: readonly unknown[]; }> = [];
 		const commands = { executeCommand: async (id: string, ...args: readonly unknown[]) => { runs.push({ id, args }); } } as unknown as import('../../../commands/common/commands.js').ICommandService;
-		const alternate = new MenuItemAction({ id: 'split.alternate', title: 'Split' }, undefined, { arg: 'origin' }, contexts, commands);
-		const action = new MenuItemAction({ id: 'split.primary', title: 'New' }, alternate, { arg: 'origin' }, contexts, commands);
+		const alternate = { id: 'split.alternate', title: 'Split' };
+		const action = new MenuItemAction({ id: 'split.primary', title: 'New' }, alternate, { arg: 'origin' }, undefined, undefined, contexts, commands);
 		let shown: import('../../../../base/browser/contextmenu.js').IContextMenuDelegate | undefined;
 		const menuAction = testAction('profiles');
 		const profile = testAction('shell');
@@ -572,6 +570,7 @@ test('menu toolbar applies custom primary groups and submenu inlining', async ()
 	const menu = {
 		onDidChange: Event.None,
 		getActions: () => groups,
+		flushChanges: () => false,
 		dispose() { },
 		[Symbol.dispose]() { },
 	};
@@ -579,6 +578,8 @@ test('menu toolbar applies custom primary groups and submenu inlining', async ()
 		_serviceBrand: undefined,
 		createMenu: () => menu,
 		getMenuActions: () => groups,
+		getMenuContexts: () => new Set<string>(),
+		resetHiddenStates() { },
 	} as import('../../../../platform/actions/common/actions.js').IMenuService;
 	using toolbarServices = createTestMenuToolbarServices(menuService, { showContextMenu() { } });
 	using toolbar = toolbarServices.createInstance(MenuWorkbenchToolBar, dom.window.document.body, MenuId.for('test.toolbar.custom-groups'), {
@@ -603,7 +604,7 @@ test('workbench toolbar adapts manually supplied platform menu actions', async (
 		value: dom.window,
 	});
 	const [
-		{ MenuId, MenusRegistry },
+		{ MenuId, MenuRegistry },
 		{ MenuService },
 		{ CommandsRegistry },
 		{ ContextKeyService },
@@ -625,7 +626,7 @@ test('workbench toolbar adapts manually supplied platform menu actions', async (
 	const menuId = new MenuId('test.toolbar.workbench');
 	const commandId = 'test.toolbar.workbench.action';
 	registrations.add(CommandsRegistry.register(commandId, () => undefined));
-	registrations.add(MenusRegistry.appendMenuItem(menuId, {
+	registrations.add(MenuRegistry.appendMenuItem(menuId, {
 		command: { id: commandId, title: 'Workbench action' },
 		group: 'navigation',
 	}));
@@ -652,7 +653,7 @@ test('menu toolbar keeps navigation inline and moves other groups into More Acti
 		value: dom.window,
 	});
 	const [
-		{ MenuId, MenusRegistry },
+		{ MenuId, MenuRegistry },
 		{ MenuService },
 		{ CommandsRegistry },
 		{ ContextKeyService },
@@ -680,14 +681,14 @@ test('menu toolbar keeps navigation inline and moves other groups into More Acti
 		'test.toolbar.secondary',
 		() => undefined,
 	));
-	registrations.add(MenusRegistry.appendMenuItem(menuId, {
+	registrations.add(MenuRegistry.appendMenuItem(menuId, {
 		command: {
 			id: 'test.toolbar.navigation',
 			title: 'Navigation',
 		},
 		group: 'navigation',
 	}));
-	registrations.add(MenusRegistry.appendMenuItem(menuId, {
+	registrations.add(MenuRegistry.appendMenuItem(menuId, {
 		command: {
 			id: 'test.toolbar.secondary',
 			title: 'Secondary',
@@ -742,7 +743,7 @@ test('menu toolbar projects empty state as a stable visual class', async () => {
 		value: dom.window,
 	});
 	const [
-		{ MenuId, MenusRegistry },
+		{ MenuId, MenuRegistry },
 		{ MenuService },
 		{ CommandsRegistry },
 		{ ContextKeyService },
@@ -764,7 +765,7 @@ test('menu toolbar projects empty state as a stable visual class', async () => {
 	const menuId = new MenuId('test.toolbar.empty-state');
 	const actionId = 'test.toolbar.visible-action';
 	registrations.add(CommandsRegistry.register(actionId, () => undefined));
-	registrations.add(MenusRegistry.appendMenuItem(menuId, {
+	registrations.add(MenuRegistry.appendMenuItem(menuId, {
 		command: { id: actionId, title: 'Visible action' },
 		group: 'navigation',
 		when: ContextKeyExpr.and(ContextKeyExpr.has('test.toolbar.visible'), ContextKeyExpr.has('test.toolbar.available')),
@@ -796,7 +797,7 @@ test('menu toolbar projects empty state as a stable visual class', async () => {
 
 test('menu toolbar follows command and submenu view registrations in its window', async () => {
 	const dom = new JSDOM('<!doctype html><body></body>');
-	const { MenuId, MenusRegistry } = await import('../../common/actions.js');
+	const { MenuId, MenuRegistry } = await import('../../common/actions.js');
 	const { MenuService } = await import('../../common/menuService.js');
 	const { IActionViewItemService } = await import('../../browser/actionViewItemService.js');
 	const { MenuWorkbenchToolBar } = await import('../../browser/toolbar.js');
@@ -815,7 +816,7 @@ test('menu toolbar follows command and submenu view registrations in its window'
 		const menu = MenuId.for('test.toolbar.viewItems');
 		const submenu = MenuId.for('test.toolbar.viewItems.submenu');
 		const commandId = 'test.toolbar.viewItems.command';
-		resources.add(MenusRegistry.appendMenuItems([
+		resources.add(MenuRegistry.appendMenuItems([
 			{ id: menu, item: { command: { id: commandId, title: 'Command' }, group: 'navigation', order: 1 } },
 			{ id: menu, item: { submenu, title: 'Submenu', group: 'navigation', order: 2 } },
 			{ id: submenu, item: { command: { id: 'test.toolbar.viewItems.child', title: 'Child' } } },
@@ -853,7 +854,7 @@ test('menu toolbar retains action slots for enablement and toggle changes', asyn
 		value: dom.window,
 	});
 	const [
-		{ MenuId, MenusRegistry },
+		{ MenuId, MenuRegistry },
 		{ MenuService },
 		{ CommandsRegistry },
 		{ ContextKeyService },
@@ -875,7 +876,7 @@ test('menu toolbar retains action slots for enablement and toggle changes', asyn
 	const menuId = new MenuId('test.toolbar.retained-actions');
 	const actionId = 'test.toolbar.retained-action';
 	registrations.add(CommandsRegistry.register(actionId, () => undefined));
-	registrations.add(MenusRegistry.appendMenuItem(menuId, {
+	registrations.add(MenuRegistry.appendMenuItem(menuId, {
 		command: {
 			id: actionId,
 			title: 'Retained action',
@@ -936,8 +937,8 @@ test('More Actions opens an anchored Menu with actionable list items', async () 
 		{ MenuService },
 		{ InstantiationService },
 		{ CommandService },
-		{ BrowserContextViewService },
-		{ BrowserContextMenuService },
+		{ ContextViewService },
+		{ ContextMenuService },
 	] = await Promise.all([
 		import('../../../../base/common/actions.js'),
 		import('../../../../base/browser/ui/toolbar/toolbar.js'),
@@ -953,12 +954,12 @@ test('More Actions opens an anchored Menu with actionable list items', async () 
 	using contexts = new ContextKeyService();
 	const commands = new CommandService(new InstantiationService());
 	const menus = new MenuService(commands, contexts);
-	using contextViews = new BrowserContextViewService(host);
+	using contextViews = new ContextViewService(host);
 	const notificationMessages: string[] = [];
 	let errorReported!: () => void;
 	const errorFeedback = new Promise<void>(resolve => { errorReported = resolve; });
 	const notifications = { error: (message: string) => { notificationMessages.push(message); errorReported(); } } as unknown as INotificationService;
-	using contextMenus = new BrowserContextMenuService(
+	using contextMenus = new ContextMenuService(
 		menus,
 		contexts,
 		{
@@ -975,6 +976,7 @@ test('More Actions opens an anchored Menu with actionable list items', async () 
 		},
 		contextViews,
 		notifications,
+		NullTelemetryService,
 	);
 	const openingOrder: string[] = [];
 	contextMenus.onDidShowContextMenu(() => openingOrder.push('show'));
@@ -1071,7 +1073,7 @@ suite('Toolbar customization and refresh', () => {
 			const id = MenuId.for('test.toolbar.pendingChange');
 			const when = ContextKeyExpr.has('fixture.visible');
 			contexts.setContext('fixture.visible', true);
-			using entries = MenusRegistry.appendMenuItems([
+			using entries = MenuRegistry.appendMenuItems([
 				{ id, item: { command: { id: 'primary', title: 'Primary' }, group: 'navigation', when } },
 				{ id, item: { command: { id: 'secondary', title: 'Secondary' }, when } },
 			]);
@@ -1109,7 +1111,7 @@ suite('Toolbar customization and refresh', () => {
 			const child = MenuId.for('test.toolbar.personalize.child');
 			const extra = MenuId.for('test.toolbar.personalize.context');
 			const item = { command: { id: 'copy', title: 'Copy' }, group: 'navigation' };
-			using entries = MenusRegistry.appendMenuItems([
+			using entries = MenuRegistry.appendMenuItems([
 				{ id, item: { ...item, order: 1 } },
 				{ id, item: { submenu: child, title: 'Tools', group: 'navigation', order: 2 } },
 				{ id: child, item: { command: { id: 'format', title: 'Format' }, isHiddenByDefault: true } },
@@ -1133,7 +1135,7 @@ suite('Toolbar customization and refresh', () => {
 			button.focus();
 			button.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'F10', shiftKey: true, bubbles: true, cancelable: true }));
 			assert.equal(popup!.getAnchor(), button);
-			assert.equal(popup!.autoSelectFirstItem, true);
+			assert.equal(popup!.autoSelectItem, true);
 			assert.equal(popup!.getActions()[0].id, 'copy');
 			await popup!.getActions().find(item => item.id === 'configureKeybinding/copy')!.run();
 			assert.deepEqual(queries, ['@command:copy']);
@@ -1168,7 +1170,7 @@ suite('Toolbar customization and refresh', () => {
 			let popup: IContextMenuDelegate | undefined;
 			using services = createTestMenuToolbarServices(menus, { showContextMenu: menu => { popup = menu; } });
 			const id = MenuId.for('test.toolbar.ignore');
-			using item = MenusRegistry.appendMenuItem(id, { command: { id: 'one', title: 'One' }, group: 'navigation', order: 1 });
+			using item = MenuRegistry.appendMenuItem(id, { command: { id: 'one', title: 'One' }, group: 'navigation', order: 1 });
 			using toolbar = services.createInstance(MenuWorkbenchToolBar, dom.window.document.body, id, {
 				alwaysShownItems: ['pinned'], hiddenItemStrategy: HiddenItemStrategy.Ignore,
 			});
@@ -1177,7 +1179,7 @@ suite('Toolbar customization and refresh', () => {
 				return popup!.getActions();
 			};
 			assert.equal(menu().find(item => item.label === 'One')!.enabled, false);
-			using pinned = MenusRegistry.appendMenuItem(id, { command: { id: 'pinned', title: 'Pinned' }, isHiddenByDefault: true, group: 'navigation', order: 2 });
+			using pinned = MenuRegistry.appendMenuItem(id, { command: { id: 'pinned', title: 'Pinned' }, isHiddenByDefault: true, group: 'navigation', order: 2 });
 			assert.equal(menu().find(item => item.label === 'One')!.enabled, true);
 			menu().find(item => item.label === 'One')!.run();
 			assert.equal(toolbar.getItemsLength(), 1);
@@ -1200,8 +1202,8 @@ suite('Toolbar customization and refresh', () => {
 			using toolbar = services.createInstance(MenuWorkbenchToolBar, dom.window.document.body, id, { eventDebounceDelay: 1000 });
 			const seen: number[] = [];
 			using listener = toolbar.onDidChangeMenuItems(() => seen.push(toolbar.getItemsLength()));
-			using first = MenusRegistry.appendMenuItem(id, { command: { id: 'a', title: 'A' }, group: 'navigation' });
-			using second = MenusRegistry.appendMenuItem(id, { command: { id: 'b', title: 'B' }, group: 'navigation' });
+			using first = MenuRegistry.appendMenuItem(id, { command: { id: 'a', title: 'A' }, group: 'navigation' });
+			using second = MenuRegistry.appendMenuItem(id, { command: { id: 'b', title: 'B' }, group: 'navigation' });
 			assert.equal(toolbar.isEmpty(), true);
 			assert.deepEqual(seen, []);
 			toolbar.refresh();
@@ -1240,7 +1242,7 @@ suite('Toolbar customization and refresh', () => {
 			using commands = new CommandService(scope);
 			const menus = new MenuService(commands, contexts);
 			const id = MenuId.for('test.toolbar.manual');
-			using item = MenusRegistry.appendMenuItem(id, { command: { id: 'run', title: 'Run' } });
+			using item = MenuRegistry.appendMenuItem(id, { command: { id: 'run', title: 'Run' } });
 			const primary = menus.getMenuActions(id)[0][1];
 			let popup: IContextMenuDelegate | undefined;
 			const provider = { showContextMenu: (menu: IContextMenuDelegate) => { popup = menu; } };

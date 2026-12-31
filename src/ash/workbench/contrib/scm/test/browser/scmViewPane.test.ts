@@ -46,8 +46,8 @@ import { KeybindingsRegistry } from '../../../../../platform/keybinding/common/k
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
 import { IContextMenuService, IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextMenuService, transformContextMenuDelegate } from '../../../../../platform/contextview/browser/contextMenuService.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextMenuService, ContextMenuMenuDelegate } from '../../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import type { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import type { IOpenerService } from '../../../../../platform/opener/common/opener.js';
 import type { HoverSetupOptions, IHoverService, IManagedHover } from '../../../../../platform/hover/browser/hoverService.js';
@@ -209,6 +209,7 @@ test('SCM history title operations keep refresh and busy state with their starti
 		await import('../../browser/scm.contribution.js');
 		using historyConfiguration = new InMemoryConfigurationService();
 		using historyUiServices = createTestComponentServices(undefined, undefined, browser.window.document);
+		using contextViews = new ContextViewService(browser.window.document.body);
 		using historyQuickInput = new TestQuickInputService({ container: browser.window.document.body });
 		using pane = createTestSCMHistoryViewPane(SCMHistoryViewPane, browser.window.document.body, { id: 'history.operation.test', title: 'Graph' }, view, menus, { _serviceBrand: undefined } as IContextMenuService, context, {
 			_serviceBrand: undefined,
@@ -226,7 +227,7 @@ test('SCM history title operations keep refresh and busy state with their starti
 			showAccessibleViewHelp: () => { },
 			dispose() { },
 			[Symbol.dispose]() { },
-		}, { _serviceBrand: undefined, container: browser.window.document.body, show: () => true, hide() { }, layout() { } }, testHistoryClipboard, testHistoryOpener, historyConfiguration, historyQuickInput, historyUiServices.get(IStorageService), scm);
+		}, contextViews, testHistoryClipboard, testHistoryOpener, historyConfiguration, historyQuickInput, historyUiServices.get(IStorageService), scm);
 		pane.setVisible(true);
 		await waitFor(() => pane.element.querySelector('.ash-scm-empty') !== null);
 		const firstOperation = new DeferredPromise<void>();
@@ -336,6 +337,7 @@ for (const revisionSource of ['query', 'snapshot', 'id', 'current'] as const) {
 			await configuration.updateValue('scm.graph.pageOnScroll', false);
 			await configuration.updateValue('scm.graph.badges', 'all');
 			using ui = createTestComponentServices(undefined, undefined, browser.window.document);
+			using contextViews = new ContextViewService(browser.window.document.body);
 			using quickInput = new TestQuickInputService({ container: browser.window.document.body });
 			using pane = createTestSCMHistoryViewPane(SCMHistoryViewPane, browser.window.document.body, { id: 'history.fetched.test', title: 'Graph' }, view, menus, { _serviceBrand: undefined } as IContextMenuService, context, {
 				_serviceBrand: undefined,
@@ -346,7 +348,7 @@ for (const revisionSource of ['query', 'snapshot', 'id', 'current'] as const) {
 			}, testEditorService(), testResourceLabelService(), {
 				_serviceBrand: undefined,
 				show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp() { }, dispose() { }, [Symbol.dispose]() { },
-			}, { _serviceBrand: undefined, container: browser.window.document.body, show: () => true, hide() { }, layout() { } }, testHistoryClipboard, testHistoryOpener, configuration, quickInput, ui.get(IStorageService), scm);
+			}, contextViews, testHistoryClipboard, testHistoryOpener, configuration, quickInput, ui.get(IStorageService), scm);
 			assert.equal(referenceQueries, 0);
 			assert.equal(requests.length, 0);
 			pane.setVisible(true);
@@ -460,6 +462,7 @@ test('SCM history reference changes apply immediately and survive dismissal, inc
 		using registration = scm.registerSCMProvider(testSCMProvider('live-filter', 'Live filter repository', provider));
 		using configuration = new InMemoryConfigurationService();
 		using ui = createTestComponentServices(undefined, undefined, browser.window.document);
+		using contextViews = new ContextViewService(browser.window.document.body);
 		using quickInput = new TestQuickInputService({ container: browser.window.document.body });
 		using pane = createTestSCMHistoryViewPane(SCMHistoryViewPane, browser.window.document.body, { id: 'history.live-filter.test', title: 'Graph' }, view, menus, { _serviceBrand: undefined } as IContextMenuService, context, {
 			_serviceBrand: undefined,
@@ -470,7 +473,7 @@ test('SCM history reference changes apply immediately and survive dismissal, inc
 		}, testEditorService(), testResourceLabelService(), {
 			_serviceBrand: undefined,
 			show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp() { }, dispose() { }, [Symbol.dispose]() { },
-		}, { _serviceBrand: undefined, container: browser.window.document.body, show: () => true, hide() { }, layout() { } }, testHistoryClipboard, testHistoryOpener, configuration, quickInput, ui.get(IStorageService), scm);
+		}, contextViews, testHistoryClipboard, testHistoryOpener, configuration, quickInput, ui.get(IStorageService), scm);
 		pane.setVisible(true);
 		browser.window.document.body.append(pane.element);
 		const shownIds = () => [...pane.element.querySelectorAll<HTMLElement>('.ash-scm-graph-commit')].map(row => row.dataset.historyItemId);
@@ -600,12 +603,13 @@ test('SCM history details expose copy and remote actions without extension menu 
 		await import('../../browser/scm.contribution.js');
 		using historyConfiguration = new InMemoryConfigurationService();
 		using historyUiServices = createTestComponentServices(undefined, undefined, browser.window.document);
+		using contextViews = new ContextViewService(browser.window.document.body);
 		using historyQuickInput = new TestQuickInputService({ container: browser.window.document.body });
 		await historyConfiguration.updateValue('scm.graph.pageSize', 3);
 		using pane = createTestSCMHistoryViewPane(SCMHistoryViewPane, browser.window.document.body, { id: 'history.hover.test', title: 'Graph' }, view, menus, testContextMenuProvider as IContextMenuService, context, hover, testEditorService(), testResourceLabelService(), {
 			_serviceBrand: undefined,
 			show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp() { }, dispose() { }, [Symbol.dispose]() { },
-		}, { _serviceBrand: undefined, container: browser.window.document.body, show: () => true, hide() { }, layout() { } },
+		}, contextViews,
 			{ writeText: async (text: string) => { copied = text; } } as unknown as IClipboardService,
 			{ open: async (...args: unknown[]) => { opened.push(args); return true; } } as unknown as IOpenerService, historyConfiguration, historyQuickInput, historyUiServices.get(IStorageService), scm);
 		pane.setVisible(true);
@@ -697,6 +701,7 @@ test('SCM history restores a late HEAD and moves its marker without reloading or
 		await import('../../browser/scm.contribution.js');
 		using historyConfiguration = new InMemoryConfigurationService();
 		using historyUiServices = createTestComponentServices(undefined, undefined, browser.window.document);
+		using contextViews = new ContextViewService(browser.window.document.body);
 		using historyQuickInput = new TestQuickInputService({ container: browser.window.document.body });
 		using pane = createTestSCMHistoryViewPane(SCMHistoryViewPane, browser.window.document.body, { id: 'history.lateHead.test', title: 'Graph' }, view, menus, { _serviceBrand: undefined } as IContextMenuService, context, {
 			_serviceBrand: undefined,
@@ -707,7 +712,7 @@ test('SCM history restores a late HEAD and moves its marker without reloading or
 		}, testEditorService(), testResourceLabelService(), {
 			_serviceBrand: undefined,
 			show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp() { }, dispose() { }, [Symbol.dispose]() { },
-		}, { _serviceBrand: undefined, container: browser.window.document.body, show: () => true, hide() { }, layout() { } }, testHistoryClipboard, testHistoryOpener, historyConfiguration, historyQuickInput, historyUiServices.get(IStorageService), scm);
+		}, contextViews, testHistoryClipboard, testHistoryOpener, historyConfiguration, historyQuickInput, historyUiServices.get(IStorageService), scm);
 		pane.setVisible(true);
 		await waitFor(() => pane.element.querySelectorAll('.ash-scm-graph-commit').length === 2);
 		const rows = [...pane.element.querySelectorAll<HTMLElement>('.ash-scm-graph-commit')];
@@ -742,7 +747,7 @@ test('SCM history restores a late HEAD and moves its marker without reloading or
 		assert.equal(historyTreeRow(rows[0]).getAttribute('aria-expanded'), 'false');
 		pressHistoryKey(tree, 'ArrowRight');
 		await waitFor(() => historyTreeRow(rows[0]).getAttribute('aria-expanded') === 'true');
-		const reveal = menus.getMenuActions(MenuId.SCMHistoryTitle, { arg: pane }).flatMap(([, actions]) => actions).find(action => action.id === 'workbench.scm.action.graph.revealCurrentHistoryItem')!;
+		const reveal = menus.getMenuActions(MenuId.SCMHistoryTitle, context, { arg: pane }).flatMap(([, actions]) => actions).find(action => action.id === 'workbench.scm.action.graph.revealCurrentHistoryItem')!;
 		assert.equal(reveal.enabled, true);
 		services.registerInstance(IViewsService, { getActiveViewWithId: (id: string) => id === 'ash.gitGraph' ? pane : null } as unknown as IViewsService);
 		await new CommandService(services).executeCommand('workbench.scm.action.graph.revealCurrentHistoryItem');
@@ -834,9 +839,10 @@ test('SCMHistoryViewPane loads another history page only on demand', async () =>
 		await import('../../browser/scm.contribution.js');
 		using historyConfiguration = new InMemoryConfigurationService();
 		using historyUiServices = createTestComponentServices(undefined, undefined, browser.window.document);
+		using contextViews = new ContextViewService(browser.window.document.body);
 		using historyQuickInput = new TestQuickInputService({ container: browser.window.document.body });
 		await historyConfiguration.updateValue('scm.graph.pageOnScroll', false);
-		using pane = createTestSCMHistoryViewPane(SCMHistoryViewPane, browser.window.document.body, { id: 'ash.gitGraph.pagination.test', title: 'Graph' }, history.viewService, menuService, { _serviceBrand: undefined } as IContextMenuService, contextKeyService, hoverService, testEditorService(), testResourceLabelService(), { _serviceBrand: undefined, show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } }, { _serviceBrand: undefined, container: browser.window.document.body, show: () => true, hide() { }, layout() { } }, testHistoryClipboard, testHistoryOpener, historyConfiguration, historyQuickInput, historyUiServices.get(IStorageService), history.scmService);
+		using pane = createTestSCMHistoryViewPane(SCMHistoryViewPane, browser.window.document.body, { id: 'ash.gitGraph.pagination.test', title: 'Graph' }, history.viewService, menuService, { _serviceBrand: undefined } as IContextMenuService, contextKeyService, hoverService, testEditorService(), testResourceLabelService(), { _serviceBrand: undefined, show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } }, contextViews, testHistoryClipboard, testHistoryOpener, historyConfiguration, historyQuickInput, historyUiServices.get(IStorageService), history.scmService);
 		pane.setVisible(true);
 		browser.window.document.body.append(pane.element);
 		await waitFor(() => pane.element.querySelector('.ash-scm-graph .ash-list') !== null);
@@ -935,6 +941,7 @@ test('SCM history refresh retains loaded identities and folder focus and bounds 
 		await configuration.updateValue('scm.graph.pageSize', 5);
 		await configuration.updateValue('scm.graph.pageOnScroll', false);
 		using uiServices = createTestComponentServices(undefined, undefined, browser.window.document);
+		using contextViews = new ContextViewService(browser.window.document.body);
 		using quickInput = new TestQuickInputService({ container: browser.window.document.body });
 		const hover: IHoverService = {
 			_serviceBrand: undefined,
@@ -945,7 +952,7 @@ test('SCM history refresh retains loaded identities and folder focus and bounds 
 			showAndFocusLastHover() { },
 			hideHover() { }
 		};
-		using pane = createTestSCMHistoryViewPane(SCMHistoryViewPane, browser.window.document.body, { id: 'retained-state', title: 'Graph' }, view, new MenuService(new CommandService(services), context), testContextMenuProvider as IContextMenuService, context, hover, testEditorService(), testResourceLabelService(), { _serviceBrand: undefined, show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } }, { _serviceBrand: undefined, container: browser.window.document.body, show: () => true, hide() { }, layout() { } }, testHistoryClipboard, testHistoryOpener, configuration, quickInput, uiServices.get(IStorageService), scm);
+		using pane = createTestSCMHistoryViewPane(SCMHistoryViewPane, browser.window.document.body, { id: 'retained-state', title: 'Graph' }, view, new MenuService(new CommandService(services), context), testContextMenuProvider as IContextMenuService, context, hover, testEditorService(), testResourceLabelService(), { _serviceBrand: undefined, show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } }, contextViews, testHistoryClipboard, testHistoryOpener, configuration, quickInput, uiServices.get(IStorageService), scm);
 		const initialQuery = pauseNextQuery = new DeferredPromise<void>();
 		pane.setVisible(true);
 		await waitFor(() => queries.length === 1);
@@ -1093,8 +1100,9 @@ test('SCMHistoryViewPane virtualizes loaded history rows', async () => {
 		await import('../../browser/scm.contribution.js');
 		using historyConfiguration = new InMemoryConfigurationService();
 		using historyUiServices = createTestComponentServices(undefined, undefined, browser.window.document);
+		using contextViews = new ContextViewService(browser.window.document.body);
 		using historyQuickInput = new TestQuickInputService({ container: browser.window.document.body });
-		using pane = createTestSCMHistoryViewPane(SCMHistoryViewPane, browser.window.document.body, { id: 'ash.gitGraph.virtualized.test', title: 'Graph' }, history.viewService, menuService, { _serviceBrand: undefined } as IContextMenuService, contextKeyService, hoverService, testEditorService(), testResourceLabelService(), { _serviceBrand: undefined, show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } }, { _serviceBrand: undefined, container: browser.window.document.body, show: () => true, hide() { }, layout() { } }, testHistoryClipboard, testHistoryOpener, historyConfiguration, historyQuickInput, historyUiServices.get(IStorageService), history.scmService);
+		using pane = createTestSCMHistoryViewPane(SCMHistoryViewPane, browser.window.document.body, { id: 'ash.gitGraph.virtualized.test', title: 'Graph' }, history.viewService, menuService, { _serviceBrand: undefined } as IContextMenuService, contextKeyService, hoverService, testEditorService(), testResourceLabelService(), { _serviceBrand: undefined, show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } }, contextViews, testHistoryClipboard, testHistoryOpener, historyConfiguration, historyQuickInput, historyUiServices.get(IStorageService), history.scmService);
 		pane.setVisible(true);
 		const graph = pane.element.querySelector<HTMLElement>('.ash-scm-graph');
 		assert.ok(graph);
@@ -1103,7 +1111,7 @@ test('SCMHistoryViewPane virtualizes loaded history rows', async () => {
 		await waitFor(() => pane.element.querySelectorAll('.ash-scm-graph-commit').length > 0);
 		const viewport = graph.querySelector<HTMLElement>('.ash-scrollbar-viewport')!;
 		const tree = graph.querySelector<HTMLElement>('.ash-scm-graph-tree')!;
-		const reveal = menuService.getMenuActions(MenuId.SCMHistoryTitle, { arg: pane }).flatMap(([, actions]) => actions).find(action => action.id === 'workbench.scm.action.graph.revealCurrentHistoryItem')!;
+		const reveal = menuService.getMenuActions(MenuId.SCMHistoryTitle, contextKeyService, { arg: pane }).flatMap(([, actions]) => actions).find(action => action.id === 'workbench.scm.action.graph.revealCurrentHistoryItem')!;
 		await reveal.run();
 		assert.equal(focusedHistoryRow(tree)?.querySelector('.ash-scm-graph-subject')?.textContent, 'Commit 90', 'Locating HEAD loads the page containing an initially unloaded commit');
 		viewport.scrollTop = 1100;
@@ -1245,8 +1253,9 @@ test('SCMHistoryViewPane expands commit files and opens a selected change in the
 		await import('../../browser/scm.contribution.js');
 		using historyConfiguration = new InMemoryConfigurationService();
 		using historyUiServices = createTestComponentServices(undefined, undefined, browser.window.document);
+		using contextViews = new ContextViewService(browser.window.document.body);
 		using historyQuickInput = new TestQuickInputService({ container: browser.window.document.body });
-		using pane = createTestSCMHistoryViewPane(SCMHistoryViewPane, browser.window.document.body, { id: 'ash.gitGraph.changes.test', title: 'Graph' }, history.viewService, menuService, contextMenuService, contextKeyService, hoverService, editorService, testResourceLabelService(), { _serviceBrand: undefined, show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } }, { _serviceBrand: undefined, container: browser.window.document.body, show: () => true, hide() { }, layout() { } }, testHistoryClipboard, testHistoryOpener, historyConfiguration, historyQuickInput, historyUiServices.get(IStorageService), history.scmService);
+		using pane = createTestSCMHistoryViewPane(SCMHistoryViewPane, browser.window.document.body, { id: 'ash.gitGraph.changes.test', title: 'Graph' }, history.viewService, menuService, contextMenuService, contextKeyService, hoverService, editorService, testResourceLabelService(), { _serviceBrand: undefined, show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } }, contextViews, testHistoryClipboard, testHistoryOpener, historyConfiguration, historyQuickInput, historyUiServices.get(IStorageService), history.scmService);
 		pane.setVisible(true);
 		browser.window.document.body.append(pane.element);
 		await waitFor(() => pane.element.querySelector('.ash-scm-graph-commit') !== null);
@@ -1319,7 +1328,7 @@ test('SCMHistoryViewPane expands commit files and opens a selected change in the
 		assert.deepEqual(opened[2].options, { pinned: false, preserveFocus: true });
 		pressHistoryKey(tree, 'Enter', { altKey: true });
 		assert.equal(opened.length, 3);
-		const openFile = menuService.getMenuActions(MenuId.SCMHistoryItemChangeContext, contextMenus[2].menuActionOptions, contextMenus[2].contextKeyService).flatMap(([, actions]) => actions).find(action => action.id === 'workbench.scm.action.graph.openFile')!;
+		const openFile = menuService.getMenuActions(MenuId.SCMHistoryItemChangeContext, contextMenus[2].contextKeyService, contextMenus[2].menuActionOptions).flatMap(([, actions]) => actions).find(action => action.id === 'workbench.scm.action.graph.openFile')!;
 		assert.equal(openFile.enabled, true);
 		const inlineOpenFile = change?.parentElement?.querySelector<HTMLButtonElement>('[data-action-id="workbench.scm.action.graph.openFile"] > button');
 		assert.ok(inlineOpenFile);
@@ -1383,7 +1392,7 @@ test('SCMHistoryViewPane expands commit files and opens a selected change in the
 		const sides = opened[6].input as IResourceEditorInput & { readonly modified: IResourceEditorInput; };
 		assert.deepEqual(sides.modified.initialBytes, new Uint8Array([0, 255]));
 		pressHistoryKey(tree, 'F10', { shiftKey: true });
-		const binaryOpen = menuService.getMenuActions(MenuId.SCMHistoryItemChangeContext, contextMenus[3].menuActionOptions, contextMenus[3].contextKeyService).flatMap(([, actions]) => actions).find(action => action.id === 'workbench.scm.action.graph.openFile')!;
+		const binaryOpen = menuService.getMenuActions(MenuId.SCMHistoryItemChangeContext, contextMenus[3].contextKeyService, contextMenus[3].menuActionOptions).flatMap(([, actions]) => actions).find(action => action.id === 'workbench.scm.action.graph.openFile')!;
 		await binaryOpen.run();
 		assert.equal(opened.length, 8);
 		assert.deepEqual(opened[7].input.initialBytes, new Uint8Array([0, 255]));
@@ -1480,8 +1489,9 @@ test('SCM history opens a commit multi-diff from its inline action and context m
 		await import('../../browser/scm.contribution.js');
 		using historyConfiguration = new InMemoryConfigurationService();
 		using historyUiServices = createTestComponentServices(undefined, undefined, browser.window.document);
+		using contextViews = new ContextViewService(browser.window.document.body);
 		using historyQuickInput = new TestQuickInputService({ container: browser.window.document.body });
-		using pane = createTestSCMHistoryViewPane(SCMHistoryViewPane, browser.window.document.body, { id: 'history-multidiff', title: 'Graph' }, history.viewService, menus, testContextMenuProvider as IContextMenuService, contextKeys, hover, testEditorService(opened), testResourceLabelService(), { _serviceBrand: undefined, show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } }, { _serviceBrand: undefined, container: browser.window.document.body, show: () => true, hide() { }, layout() { } }, testHistoryClipboard, testHistoryOpener, historyConfiguration, historyQuickInput, historyUiServices.get(IStorageService), history.scmService);
+		using pane = createTestSCMHistoryViewPane(SCMHistoryViewPane, browser.window.document.body, { id: 'history-multidiff', title: 'Graph' }, history.viewService, menus, testContextMenuProvider as IContextMenuService, contextKeys, hover, testEditorService(opened), testResourceLabelService(), { _serviceBrand: undefined, show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } }, contextViews, testHistoryClipboard, testHistoryOpener, historyConfiguration, historyQuickInput, historyUiServices.get(IStorageService), history.scmService);
 		pane.setVisible(true);
 		browser.window.document.body.append(pane.element);
 		await waitFor(() => pane.element.querySelector('.ash-scm-graph-actions button') !== null);
@@ -1512,7 +1522,7 @@ test('SCM history opens a commit multi-diff from its inline action and context m
 		assert.ok(requests.every(request => request.id === objectId && request.repository === 'repo-1'));
 		const historyItem = (await history.viewService.activeRepository!.provider.historyProvider!.provideHistoryItems({ limit: 1 }))![0];
 		const context = JSON.parse(JSON.stringify({ repository: { provider: { id: 'repo-1', providerId: 'git' } }, historyItemViewModel: { historyItem }, type: 'historyItemViewModel' }));
-		const action = menus.getMenuActions(MenuId.SCMHistoryItemContext, { arg: context }).flatMap(([, actions]) => actions).find(action => action.id === 'workbench.scm.action.graph.viewChanges')!;
+		const action = menus.getMenuActions(MenuId.SCMHistoryItemContext, contextKeys, { arg: context }).flatMap(([, actions]) => actions).find(action => action.id === 'workbench.scm.action.graph.viewChanges')!;
 		await action.run();
 		assert.equal(opened.length, 2);
 		assert.equal(opened[1].input.resource.toString(), input.resource.toString());
@@ -1609,15 +1619,15 @@ async function createResourceGroupMenuFixture(renderContextMenu = false, groupLa
 		services.registerInstance(IMenuService, menus);
 		let menu: IContextMenuDelegate | undefined;
 		let menuCount = 0;
-		let contextView: BrowserContextViewService | undefined;
-		let contextMenu: BrowserContextMenuService | undefined;
+		let contextView: ContextViewService | undefined;
+		let contextMenu: ContextMenuService | undefined;
 		if (renderContextMenu) {
 			// jsdom has no geometry; focus and menu events still use the production owners.
 			Object.defineProperties(browser.window.Element.prototype, {
 				getClientRects: { configurable: true, value: () => [{}] },
 				scrollTo: { configurable: true, value(): void { } },
 			});
-			contextView = resources.add(new BrowserContextViewService(browser.window.document.body));
+			contextView = resources.add(new ContextViewService(browser.window.document.body));
 			services.registerInstance(IContextViewService, contextView);
 		}
 		services.registerInstance(IContextMenuService, {
@@ -1626,7 +1636,7 @@ async function createResourceGroupMenuFixture(renderContextMenu = false, groupLa
 			onDidShowContextMenu: contextMenu?.onDidShowContextMenu ?? Event.None,
 			onDidHideContextMenu: contextMenu?.onDidHideContextMenu ?? Event.None,
 			showContextMenu: delegate => {
-				menu = transformContextMenuDelegate(delegate, menus, contextKeys);
+				menu = ContextMenuMenuDelegate.transform(delegate, menus, contextKeys);
 				menuCount++;
 				contextMenu?.showContextMenu(delegate);
 			},
@@ -1637,7 +1647,7 @@ async function createResourceGroupMenuFixture(renderContextMenu = false, groupLa
 		});
 		const { registerCodeEditorServices } = await import('../../../../../editor/test/browser/testCodeEditor.js');
 		registerCodeEditorServices(services);
-		if (renderContextMenu) contextMenu = resources.add(services.createInstance(BrowserContextMenuService));
+		if (renderContextMenu) contextMenu = resources.add(services.createInstance(ContextMenuService));
 		const pane = resources.add(services.createInstance(ScmViewPane, browser.window.document.body, { id: VIEW_PANE_ID, title: 'Changes' }));
 		pane.viewMode = 'tree';
 		const openedViews: string[] = [];

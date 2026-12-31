@@ -115,7 +115,7 @@ export class OverflowActionViewItem extends ActionViewItem {
 		this.menu = undefined;
 	}
 
-	private showMenu(autoSelectFirstItem: boolean): void {
+	private showMenu(autoSelectItem: boolean): void {
 		if (this.menu) return;
 		const actions = this.getActions();
 		if (!actions.length) return;
@@ -123,7 +123,7 @@ export class OverflowActionViewItem extends ActionViewItem {
 		this.provider.showContextMenu({
 			...menuButtonTarget(this.trigger),
 			dropdownTrigger: this.trigger,
-			autoSelectFirstItem,
+			autoSelectItem,
 			getActions: () => actions,
 			cancellationToken: menu.token,
 			onHide: () => {

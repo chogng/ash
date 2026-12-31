@@ -432,7 +432,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 		actions.contextMenuProvider.showContextMenu({
 			useNativeWindow: menu?.useNativeWindow,
 			getAnchor: () => anchor,
-			getActions: () => this.getTabActions?.(input) ?? getFlatContextMenuActions(actions.menuService.getMenuActions(menu?.menuId ?? MenuId.EditorTitleContext, { arg: context }, menuContext)),
+			getActions: () => this.getTabActions?.(input) ?? getFlatContextMenuActions(actions.menuService.getMenuActions(menu?.menuId ?? MenuId.EditorTitleContext, menuContext, { arg: context })),
 			getActionsContext: () => context,
 			onHide: didCancel => {
 				menuContext?.dispose();
@@ -488,7 +488,7 @@ export class EditorGroupView extends Disposable implements IEditorGroupView {
 
 	createEditorActions(disposables: DisposableStore, menuId = MenuId.EditorTitle): IActiveEditorActions {
 		const pane = this.activePane;
-		const menu = this.titleActions ? disposables.add(this.titleActions.menuService.createMenu(menuId, this.scopedContextKeyService)) : undefined;
+		const menu = this.titleActions ? disposables.add(this.titleActions.menuService.createMenu(menuId, this.scopedContextKeyService, { emitEventsForSubmenuChanges: true })) : undefined;
 		return {
 			get titleControl() { return pane instanceof EditorPane ? pane.getTitleControl() : undefined; },
 			get actions() {

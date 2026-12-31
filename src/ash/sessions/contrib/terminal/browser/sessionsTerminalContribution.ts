@@ -6,7 +6,7 @@ import { isNative } from '../../../../base/common/platform.js';
 import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -310,7 +310,7 @@ export function registerSessionsTerminalTitleActions(
 		[TerminalCommandId.CreateTerminalEditor, ContextKeyExpr.not(EditorGroupEditorsCountContext.key)],
 		[TerminalCommandId.CreateTerminalEditorSameGroup, ContextKeyExpr.has(EditorGroupEditorsCountContext.key)],
 	] as const) {
-		disposables.add(MenusRegistry.appendMenuItem(Menus.EditorAddTab, {
+		disposables.add(MenuRegistry.appendMenuItem(Menus.EditorAddTab, {
 			command: { id, title: addTabTitle, icon: Lxicon.terminalSession },
 			when: ContextKeyExpr.and(codeVisible, appServerAvailable, when),
 			group: 'navigation', order: 2,
@@ -332,11 +332,11 @@ export function registerSessionsTerminalTitleActions(
 			const instance = terminals.getInstanceFromInput(input);
 			if (instance) { await terminals.splitInstance(instance, { direction, preserveFocus }); }
 		}));
-		disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsTerminalSplit, {
+		disposables.add(MenuRegistry.appendMenuItem(Menus.SessionsTerminalSplit, {
 			command: { id, title, precondition: canSplit }, order,
 		}));
 	}
-	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
+	disposables.add(MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 		submenu: Menus.SessionsTerminalSplit, title: localize2('workbench.splitMenu', 'Split'), when: terminalInCode, group: '1_terminal', order: 0,
 	}));
 	disposables.add(CommandsRegistry.register('ash.sessions.clearTerminal', (accessor, ...args) => {
@@ -344,7 +344,7 @@ export function registerSessionsTerminalTitleActions(
 		const pane = editor.groups.find(group => group.id === source?.group.id)?.activePane;
 		if (pane instanceof TerminalEditor) pane.getControl()?.clearBuffer();
 	}));
-	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
+	disposables.add(MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 		command: { id: 'ash.sessions.clearTerminal', title: localize2('sessions.terminal.menu.clear', 'Clear'), precondition: liveShell },
 		when: terminalInCode, group: '1_terminal', order: 1,
 	}));
@@ -357,7 +357,7 @@ export function registerSessionsTerminalTitleActions(
 	disposables.add(toDisposable(() => cursorBlinking.reset()));
 	disposables.add(CommandsRegistry.register('ash.sessions.toggleTerminalCursorBlinking', () =>
 		configuration.updateValue(terminalCursorBlinkingSetting, !configuration.getValue<boolean>(terminalCursorBlinkingSetting))));
-	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
+	disposables.add(MenuRegistry.appendMenuItem(Menus.SessionsEditorTitle, {
 		command: {
 			id: 'ash.sessions.toggleTerminalCursorBlinking',
 			title: localize2('sessions.terminal.menu.cursorBlink', 'Cursor Blink'),

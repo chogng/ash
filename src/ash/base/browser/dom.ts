@@ -312,7 +312,7 @@ export class ModifierKeyEmitter extends Disposable {
 		this._register(addDisposableListener(targetWindow, 'keyup', (event: KeyboardEvent) => this.update(event), true));
 		this._register(addDisposableListener(targetWindow, 'mousedown', (event: MouseEvent) => this.update(event), true));
 		this._register(addDisposableListener(targetWindow, 'mouseup', (event: MouseEvent) => this.update(event), true));
-		this._register(addDisposableListener(targetWindow, 'blur', () => this.reset()));
+		this._register(addDisposableListener(targetWindow, 'blur', () => this.resetKeyStatus()));
 	}
 
 	static getInstance(targetWindow: Window): ModifierKeyEmitter {
@@ -322,6 +322,11 @@ export class ModifierKeyEmitter extends Disposable {
 			this.instances.set(targetWindow, instance);
 		}
 		return instance;
+	}
+
+	/** A temporary popup window may never have needed modifier listeners. */
+	static resetKeyStatus(targetWindow: Window): void {
+		this.instances.get(targetWindow)?.resetKeyStatus();
 	}
 
 	static disposeInstance(targetWindow: Window): void {
@@ -347,7 +352,7 @@ export class ModifierKeyEmitter extends Disposable {
 		this._onDidChange.fire(status);
 	}
 
-	private reset(): void {
+	resetKeyStatus(): void {
 		const status = emptyModifierKeyStatus();
 		if (sameModifierKeyStatus(this.status, status)) return;
 		this.status = status;

@@ -3,7 +3,7 @@ import { Lxicon } from '../../../base/common/lxicons.js';
 import type { IObservable } from '../../../base/common/observable.js';
 import { isRecord } from '../../../base/common/types.js';
 import { localize2 } from '../../../nls.js';
-import { MenusRegistry } from '../../../platform/actions/common/actions.js';
+import { MenuRegistry } from '../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../platform/commands/common/commands.js';
 import { ContextKeyExpr } from '../../../platform/contextkey/common/contextkey.js';
 import type { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
@@ -44,7 +44,7 @@ export function registerHideEditorToolAction(
 			if (editor.mainWindowGroups.every(group => !editor.isGroupVisible(group.id))) layout.hidePart('editor');
 		});
 	}));
-	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionsEditorHeaderLayout, {
+	disposables.add(MenuRegistry.appendMenuItem(Menus.SessionsEditorHeaderLayout, {
 		command: { id: hideToolId, title: localize2('sessions.layout.hideTool', 'Hide tool'), icon: Lxicon.closeLarge },
 		when: hideToolWhen, group: 'navigation', order: 3,
 	}));

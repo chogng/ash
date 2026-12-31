@@ -83,7 +83,7 @@ export class AuxiliaryBarPart extends PaneCompositePart {
 					using context = contextKeyService.createScoped(h(container.ownerDocument, 'div'));
 					context.setContext('viewContainer', id);
 					context.setContext('viewContainerLocation', ViewContainerLocation.AuxiliaryBar);
-					const groups = menuService.getMenuActions(MenuId.ViewContainerTitleContext, { arg: id }, context);
+					const groups = menuService.getMenuActions(MenuId.ViewContainerTitleContext, context, { arg: id });
 					return Separator.join([...actions], ...groups.map(([, items]) => [...items]));
 				},
 			});

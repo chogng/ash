@@ -5,7 +5,7 @@ import { autorun } from '../../../../base/common/observable.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
-import { MenusRegistry, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
+import { MenuRegistry, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
 import { parseArtifactKey } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { ContextKeyExpr, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
@@ -34,11 +34,11 @@ const cardCommands = {
 type CardTarget = Partial<Record<keyof typeof cardCommands, () => void | Promise<void>>> & { shareSource?: ArtifactCard['shareSource']; };
 
 export function registerArtifactCardActions(): void {
-	MenusRegistry.appendMenuItem(Menus.ChatArtifactCardToolbar, {
+	MenuRegistry.appendMenuItem(Menus.ChatArtifactCardToolbar, {
 		command: { id: SHARE_CREATED_ARTIFACT_COMMAND_ID, title: shareCommand.title, icon: shareCommand.icon },
 		group: 'navigation', order: 1,
 	});
-	MenusRegistry.appendMenuItem(Menus.ChatArtifactCardToolbar, {
+	MenuRegistry.appendMenuItem(Menus.ChatArtifactCardToolbar, {
 		command: { ...cardCommands.export, id: EXPORT_CREATED_ARTIFACT_COMMAND_ID },
 		group: 'navigation', order: 2,
 	});
@@ -53,15 +53,15 @@ export function registerArtifactCardActions(): void {
 			const run = (target as CardTarget | undefined)?.[key];
 			if (typeof run === 'function') return run();
 		});
-		MenusRegistry.appendMenuItem(Menus.ArtifactCardContext, {
+		MenuRegistry.appendMenuItem(Menus.ArtifactCardContext, {
 			command, group: key === 'delete' ? '4_manage' : '2_organize', order, menuShortcut,
 			when: ContextKeyExpr.has(`artifactCard.${key}`),
 		});
 	}
-	MenusRegistry.appendMenuItem(Menus.ArtifactCardContext, {
+	MenuRegistry.appendMenuItem(Menus.ArtifactCardContext, {
 		command: shareCommand, group: '2_organize', order: 5, when: ContextKeyExpr.has('artifactCard.shareSource'),
 	});
-	MenusRegistry.appendMenuItem(Menus.ArtifactCardContext, {
+	MenuRegistry.appendMenuItem(Menus.ArtifactCardContext, {
 		submenu: Menus.ArtifactCardMoveTo, title: localize2('sessions.artifacts.moveTo', 'Move to'),
 		icon: Lxicon.moveTo, group: '2_organize', order: 6,
 	});

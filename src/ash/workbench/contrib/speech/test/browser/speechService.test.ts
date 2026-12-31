@@ -2,7 +2,7 @@ import { ContextKeyService } from '../../../../../platform/contextkey/browser/co
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import '../../../../contrib/accessibility/browser/accessibilityConfiguration.js';
 import { registerChatSpeechToTextActions } from '../../../chat/browser/actions/chatSpeechToTextActions.js';
-import { MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { createHash } from 'node:crypto';
 import { ExtensionResourceLoaderService } from '../../../../../platform/extensionResourceLoader/browser/extensionResourceLoaderService.js';
 import { TestExtensionService } from '../../../../test/common/testExtensionServices.js';
@@ -185,7 +185,7 @@ suite('Workbench speech ownership', () => {
 		const contexts = owner.add(new ContextKeyService());
 		const speech = owner.add(new SpeechService(undefined, undefined, contexts));
 		const flags = () => ['hasSpeechProvider', 'speechToTextInProgress', 'textToSpeechInProgress'].map(key => contexts.getContext().getValue(key));
-		const cancel = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === 'workbench.action.chat.cancelSpeechToText');
+		const cancel = MenuRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === 'workbench.action.chat.cancelSpeechToText');
 		assert.ok(cancel && 'command' in cancel);
 		const canCancel = () => cancel.command.precondition!.evaluate(contexts.getContext());
 		assert.deepEqual(flags(), [false, false, false]); assert.equal(canCancel(), false);

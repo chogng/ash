@@ -1,3 +1,5 @@
+import { ITelemetryService } from '../../../../../platform/telemetry/common/telemetry.js';
+import { NullTelemetryService } from '../../../../../platform/telemetry/common/telemetryUtils.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { mock } from 'node:test';
@@ -17,7 +19,7 @@ import { InstantiationService } from '../../../../../platform/instantiation/comm
 import { IThemeService } from '../../../../../platform/theme/common/themeService.js';
 import { TestThemeService } from '../../../../../platform/theme/test/common/testThemeService.js';
 import { darkColorTheme } from '../../../../../platform/theme/common/colorTheme.js';
-import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
+import { InMemoryStorageService, IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
 import { BrowserStorageService } from '../../../storage/browser/storageService.js';
 import { registerTestComponentServices } from '../../../../test/common/testEditorServices.js';
 import { StatusbarPart, StatusbarService } from '../../../../browser/parts/statusbar/statusbarPart.js';
@@ -35,8 +37,8 @@ import { IClipboardService } from '../../../../../platform/clipboard/common/clip
 import { BrowserClipboardService } from '../../../../../platform/clipboard/browser/clipboardService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
-import { BrowserContextMenuService } from '../../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextMenuService } from '../../../../../platform/contextview/browser/contextMenuService.js';
 import { IMenuService, MenuId } from '../../../../../platform/actions/common/actions.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -702,7 +704,7 @@ class NotificationsFixture extends Disposable {
 /** Real window services with only the external clipboard and optional host popup controlled. */
 class NotificationsPresentation extends Disposable {
 	readonly services: InstantiationService;
-	readonly views: BrowserContextViewService;
+	readonly views: ContextViewService;
 	readonly menus: IContextMenuService;
 	readonly center: NotificationsCenter;
 	readonly writes: string[] = [];
@@ -723,6 +725,7 @@ class NotificationsPresentation extends Disposable {
 		Object.defineProperty(window.Element.prototype, 'scrollTo', { configurable: true, value: () => { } });
 		Object.defineProperty(window.Element.prototype, 'getClientRects', { configurable: true, value: () => [new window.DOMRect(0, 0, 100, 20)] });
 		this.services = this._register(new InstantiationService());
+		this.services.registerInstance(ITelemetryService, NullTelemetryService);
 		this.services.registerInstance(INotificationService, service);
 		this.services.registerInstance(IOpenerService, { open: async () => true } as unknown as IOpenerService);
 		const presentation = this;
@@ -744,8 +747,9 @@ class NotificationsPresentation extends Disposable {
 		this.services.registerInstance(IAccessibilityService, accessibility);
 		this.services.registerInstance(IClipboardService, this._register(new BrowserClipboardService({ writeText: text => this.writeText(text) } as Clipboard)));
 		this.services.registerInstance(ICommandService, this._register(new CommandService(this.services)));
+		this.services.registerSingleton(IStorageService, () => new InMemoryStorageService());
 		this.services.registerInstance(IMenuService, this.services.createInstance(MenuService));
-		this.views = this._register(new BrowserContextViewService(root));
+		this.views = this._register(new ContextViewService(root));
 		this.services.registerInstance(IContextViewService, this.views);
 		this.services.registerInstance(IKeybindingService, {
 			_serviceBrand: undefined,
@@ -765,7 +769,7 @@ class NotificationsPresentation extends Disposable {
 		}
 		this.services.registerInstance(IConfigurationService, this._register(new InMemoryConfigurationService(registry)));
 		this.services.registerInstance(ILayoutService, this._register(new BrowserLayoutService({ root })));
-		this.menus = this._register(systemMenu ? this.services.createInstance(ElectronContextMenuService, systemMenu, 'configuration') : this.services.createInstance(BrowserContextMenuService));
+		this.menus = this._register(systemMenu ? this.services.createInstance(ElectronContextMenuService, systemMenu, 'configuration') : this.services.createInstance(ContextMenuService));
 		this.services.registerInstance(IContextMenuService, this.menus);
 		this.center = this._register(this.services.createInstance(NotificationsCenter, root, service.model, toastContainer, runner, statusbar, undefined));
 		this.services.registerInstance(INotificationsCenter, this.center);

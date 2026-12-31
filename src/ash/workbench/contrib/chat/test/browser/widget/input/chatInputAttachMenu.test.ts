@@ -1,3 +1,4 @@
+import { NullTelemetryService } from '../../../../../../../platform/telemetry/common/telemetryUtils.js';
 import assert from 'node:assert/strict';
 import { suite, test } from 'mocha';
 import { JSDOM } from 'jsdom';
@@ -5,7 +6,7 @@ import { DisposableStore, toDisposable } from '../../../../../../../base/common/
 import { isMacintosh } from '../../../../../../../base/common/platform.js';
 import { DeferredPromise } from '../../../../../../../base/common/async.js';
 import { installEditorTestDom } from '../../../../../../../editor/test/browser/editorTestGlobals.js';
-import { BrowserContextViewService } from '../../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../../../platform/contextview/browser/contextViewService.js';
 import { InstantiationService } from '../../../../../../../platform/instantiation/common/instantiationService.js';
 import { ContextMenuHandler } from '../../../../../../../platform/contextview/browser/contextMenuHandler.js';
 import type { IKeybindingService } from '../../../../../../../platform/keybinding/common/keybinding.js';
@@ -33,10 +34,10 @@ function createFixture(listConnectors?: IConnectorService['list'], host?: ChatIn
 
 	const document = dom.window.document;
 	const container = document.getElementById('container')!;
-	const view = resources.add(new BrowserContextViewService(container));
+	const view = resources.add(new ContextViewService(container));
 	const handler = resources.add(new ContextMenuHandler(view, {
 		lookupKeybinding: () => undefined,
-	} as unknown as IKeybindingService, { error(error: unknown) { throw error; } } as unknown as INotificationService));
+	} as unknown as IKeybindingService, { error(error: unknown) { throw error; } } as unknown as INotificationService, NullTelemetryService));
 	services.registerInstance(IContextMenuService, handler as unknown as IContextMenuService);
 
 	const executedCommands: string[] = [];

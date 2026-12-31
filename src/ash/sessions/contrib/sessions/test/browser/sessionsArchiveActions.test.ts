@@ -30,7 +30,7 @@ import { resetNlsResolver } from '../../../../../nls.js';
 import { ChatSessionArchiveActionWordingSettingId } from '../../../../../platform/chat/common/sessionArchiveActions.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IProgressService } from '../../../../../platform/progress/common/progress.js';
-import { MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { ISessionDraftsService, SessionDraftsService } from '../../../../../workbench/contrib/sessions/browser/sessionDraftsService.js';
@@ -238,7 +238,7 @@ test('the existing New Chat action creates a draft without adding a peer to the 
 });
 
 test('Chat lifecycle actions belong to History and the Command Palette instead of the title menu', () => {
-	const lifecycleIds = (menu: MenuId) => MenusRegistry.getMenuItems(menu)
+	const lifecycleIds = (menu: MenuId) => MenuRegistry.getMenuItems(menu)
 		.flatMap(item => 'command' in item && ['agentSession.archive', 'agentSession.restore'].includes(item.command.id) ? [item.command.id] : []);
 	assert.deepEqual(lifecycleIds(MenuId.ChatTitle), []);
 	assert.deepEqual([...new Set(lifecycleIds(MenuId.CommandPalette))], ['agentSession.archive', 'agentSession.restore']);

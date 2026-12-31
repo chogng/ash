@@ -38,7 +38,7 @@ import { colorThemeSchemaId, registerColorThemeSchemas } from '../../../themes/c
 import '../../../../common/theme.js';
 import { DefaultSettings } from '../../../preferences/common/preferencesModels.js';
 import { ListConfiguration } from '../../../../../platform/list/browser/listService.js';
-import { MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 
 const jsonRegistry = Registry.as<IJSONContributionRegistry>(JSONExtensions.JSONContribution);
 

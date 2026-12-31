@@ -7,7 +7,7 @@ import { IInstantiationService, type ServicesAccessor } from '../../../../platfo
 import type { TerminalTaskSystem } from './terminalTaskSystem.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IPathService } from '../../../../platform/path/common/pathService.js';
-import { Action2, registerAction2, MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { Action2, registerAction2, MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
 import { PICK_WORKSPACE_FOLDER_COMMAND_ID } from '../../../browser/actions/workspaceCommands.js';
@@ -1008,7 +1008,7 @@ interface TaskRunQuickPickItem extends IQuickPickItem {
 	readonly run: ITaskRun;
 }
 
-MenusRegistry.appendMenuItem(MenuId.GlobalActivity, {
+MenuRegistry.appendMenuItem(MenuId.GlobalActivity, {
 	command: { id: RUN_TASK_COMMAND_ID, title: localize2({ bundle: 'ash', key: 'workbench.manageRunTask' }, 'Run Task...') },
 	group: '2_configuration',
 	order: 6, when: AppServerAvailableContext.isEqualTo(true),

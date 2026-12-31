@@ -5,7 +5,7 @@ import { Event } from '../../../../../base/common/event.js';
 import { DisposableStore, toDisposable } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { resetNlsResolver } from '../../../../../nls.js';
-import { MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { IQuickInputService, QuickInputType, type IQuickPick, type IQuickPickItem } from '../../../../../platform/quickinput/common/quickInput.js';
@@ -35,9 +35,9 @@ const template = {
 };
 
 test('New File from Template keeps its command palette and File menu registrations', () => {
-	const paletteItems = MenusRegistry.getMenuItems(MenuId.CommandPalette).filter(item => 'command' in item && item.command.id === commandId);
+	const paletteItems = MenuRegistry.getMenuItems(MenuId.CommandPalette).filter(item => 'command' in item && item.command.id === commandId);
 	assert.equal(paletteItems.length, 1);
-	const fileItems = MenusRegistry.getMenuItems(MenuId.MenubarFileMenu).filter(item => 'command' in item && item.command.id === commandId);
+	const fileItems = MenuRegistry.getMenuItems(MenuId.MenubarFileMenu).filter(item => 'command' in item && item.command.id === commandId);
 	assert.deepEqual(fileItems.map(item => ({ group: item.group, order: item.order })), [{ group: '1_file', order: 0 }]);
 });
 

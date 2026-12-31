@@ -1,3 +1,4 @@
+import { NullTelemetryService } from '../../../../../platform/telemetry/common/telemetryUtils.js';
 import { testSessionPanes } from '../../../../../sessions/test/browser/testSessionPanes.js';
 import { createSession } from '../../../../contrib/sessions/common/sessionModel.js';
 import { Orientation } from '../../../../../base/browser/ui/sash/sash.js';
@@ -46,8 +47,8 @@ import { IAppServerApi } from '../../../../../platform/agentHost/common/appServe
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { IAccessibilityService } from '../../../../../platform/accessibility/common/accessibility.js';
 import { AccessibilityService } from '../../../../../platform/accessibility/browser/accessibilityService.js';
-import { BrowserContextMenuService } from '../../../../../platform/contextview/browser/contextMenuService.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextMenuService } from '../../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { TestNotificationService } from '../../../../../../../test/fixtures/browser/notificationFixture.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
 import { CompositeBar } from '../../../../browser/parts/compositeBar.js';
@@ -371,10 +372,10 @@ if (new URLSearchParams(location.search).has('problems')) {
 	services.registerInstance(IWorkspaceContextService, resources.add(new TestWorkspaceService({ id: 'problems', uri: URI.file('/project') })));
 	services.registerInstance(IEditorService, { ...emptyEditorServiceState, openEditor: async () => { throw new Error('Editor opening is outside this title scenario'); }, focusActiveEditor() { } });
 	services.registerInstance(IClipboardService, { writeText: async (text: string) => { copiedProblems.push(text); } } as IClipboardService);
-	services.registerInstance(IContextMenuService, resources.add(new BrowserContextMenuService(
+	services.registerInstance(IContextMenuService, resources.add(new ContextMenuService(
 		services.get(IMenuService), contexts,
 		{ lookupKeybinding: () => undefined } as unknown as IKeybindingService,
-		resources.add(new BrowserContextViewService(document.body)), resources.add(new TestNotificationService()))));
+		resources.add(new ContextViewService(document.body)), resources.add(new TestNotificationService()), NullTelemetryService)));
 }
 const panel = resources.add(registerTestComponentServices(services).createInstance(PanelPart, document.body));
 const hostedParts = new Map<ViewContainerLocation, PanelPart | AuxiliaryBarPart>([[ViewContainerLocation.Panel, panel]]);
@@ -524,10 +525,10 @@ if (new URLSearchParams(location.search).has('editorTabs')) {
 		const commands = resources.add(new CommandService(chatServices));
 		const menus = new MenuService(commands, chatServices.get(IContextKeyService));
 		chatServices.registerInstance(IMenuService, menus);
-		const views = resources.add(new BrowserContextViewService(document.body));
+		const views = resources.add(new ContextViewService(document.body));
 		const notifications = resources.add(new TestNotificationService());
 		const menuKeybindings = { onDidUpdateKeybindings: Event.None, lookupKeybinding: () => undefined } as unknown as IKeybindingService;
-		chatServices.registerInstance(IContextMenuService, resources.add(new BrowserContextMenuService(menus, chatServices.get(IContextKeyService), menuKeybindings, views, notifications)));
+		chatServices.registerInstance(IContextMenuService, resources.add(new ContextMenuService(menus, chatServices.get(IContextKeyService), menuKeybindings, views, notifications, NullTelemetryService)));
 		chatServices.registerInstance(IChatService, { readThread: async (sessionId, threadId) => ({ thread: { sessionId, threadId } }) } as IChatService);
 		chatServices.registerInstance(IClipboardService, { writeText: async value => { copiedLinks.push(value); } } as IClipboardService);
 		chatServices.registerInstance(IAccessibilityService, resources.add(new AccessibilityService({ root: document.body, contextKeyService: chatServices.get(IContextKeyService), configurationService: chatServices.get(IConfigurationService) })));
@@ -535,7 +536,7 @@ if (new URLSearchParams(location.search).has('editorTabs')) {
 		chatServices.registerInstance(IMenuService, services.get(IMenuService));
 		chatServices.registerInstance(IContextMenuService, services.get(IContextMenuService));
 	}
-	const hoverViews = resources.add(new BrowserContextViewService(document.body));
+	const hoverViews = resources.add(new ContextViewService(document.body));
 	chatServices.registerInstance(IHoverService, resources.add(new HoverService(chatServices.get(IConfigurationService), hoverViews, chatServices.get(IContextMenuService))));
 	const chatPart = resources.add(chatServices.createInstance(ChatTabsPart, chatHost));
 	chatPart.domNode.style.cssText = 'box-sizing:border-box;width:100%;height:100%';
@@ -635,7 +636,7 @@ if (watermarkKeybindings) {
 	editorServices.registerInstance(ICommandService, resources.add(new CommandService(editorServices, watermarkRegistry)));
 }
 const editorMenu = new URLSearchParams(location.search).has('editorMenu');
-let editorTitleActions: { menuService: MenuService; contextMenuProvider: BrowserContextMenuService; } | undefined;
+let editorTitleActions: { menuService: MenuService; contextMenuProvider: ContextMenuService; } | undefined;
 if (editorMenu) {
 	await import('../../../../../base/browser/ui/styles.css');
 	await import('../../../../browser/media/style.css');
@@ -643,7 +644,7 @@ if (editorMenu) {
 	const commands = resources.add(new CommandService(editorServices));
 	editorServices.registerInstance(ICommandService, commands);
 	const menus = new MenuService(commands, editorServices.get(IContextKeyService));
-	const views = resources.add(new BrowserContextViewService(document.body));
+	const views = resources.add(new ContextViewService(document.body));
 	const notifications = resources.add(new TestNotificationService());
 	editorServices.registerInstance(INotificationService, notifications);
 	editorServices.registerInstance(IUserDataProfileService, new UserDataProfileService());
@@ -652,7 +653,7 @@ if (editorMenu) {
 		ownerDocument: document, commandService: commands, contextKeyService: editorServices.get(IContextKeyService), keyboardLayoutService: layouts,
 	}));
 	editorServices.registerInstance(IKeybindingService, keybindings);
-	const contextMenuProvider = resources.add(new BrowserContextMenuService(menus, editorServices.get(IContextKeyService), keybindings, views, notifications));
+	const contextMenuProvider = resources.add(new ContextMenuService(menus, editorServices.get(IContextKeyService), keybindings, views, notifications, NullTelemetryService));
 	editorServices.registerInstance(IMenuService, menus);
 	editorServices.registerInstance(IContextMenuService, contextMenuProvider);
 	editorTitleActions = { menuService: menus, contextMenuProvider };

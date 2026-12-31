@@ -2,7 +2,7 @@ import { DisposableStore, toDisposable, type IDisposable } from '../../../../bas
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { autorun, type IObservable } from '../../../../base/common/observable.js';
 import { localize2, type ILocalizedString } from '../../../../nls.js';
-import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import type { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { ContextKeyExpr, RawContextKey, type IContextKeyService } from '../../../../platform/contextkey/common/contextkey.js';
@@ -120,7 +120,7 @@ export function registerFilesEditorActions(
 	for (const [order, [position, title]] of positions.entries()) {
 		const id = `ash.sessions.detailsPosition.${position}`;
 		disposables.add(CommandsRegistry.register(id, () => run(() => configuration.updateValue(SessionsConfiguration.detailsPosition, position))));
-		disposables.add(MenusRegistry.appendMenuItem(Menus.DetailsPosition, {
+		disposables.add(MenuRegistry.appendMenuItem(Menus.DetailsPosition, {
 			command: { id, title, toggled: ContextKeyExpr.equals(`config.${SessionsConfiguration.detailsPosition}`, position) },
 			group: '2_organize',
 			order,
@@ -143,7 +143,7 @@ export function registerFilesEditorActions(
 	);
 	const detailsWhen = ContextKeyExpr.and(codeWhen, filesHeader);
 	disposables.add(
-		MenusRegistry.appendMenuItems([
+		MenuRegistry.appendMenuItems([
 			{
 				id: Menus.SessionsEditorTitle,
 				item: {
@@ -212,7 +212,7 @@ export function registerFilesEditorActions(
 		{ command: showEditor, when: editorHidden, order: 2 },
 	];
 	disposables.add(
-		MenusRegistry.appendMenuItems(
+		MenuRegistry.appendMenuItems(
 			codeLayoutCommands.flatMap(item =>
 				[MenuId.CommandPalette, MenuId.MenubarViewMenu].map(id => ({
 					id,

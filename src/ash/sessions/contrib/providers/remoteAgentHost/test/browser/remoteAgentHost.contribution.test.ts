@@ -13,7 +13,7 @@ import { IStorageService } from '../../../../../../platform/storage/common/stora
 import { BrowserStorageService } from '../../../../../../workbench/services/storage/browser/storageService.js';
 import { getWindows } from '../../../../../../base/browser/window.js';
 import { ILayoutService } from '../../../../../../platform/layout/browser/layoutService.js';
-import { MenuId, MenusRegistry, isMenuItem } from '../../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry, isIMenuItem } from '../../../../../../platform/actions/common/actions.js';
 import { Menus } from '../../../../../../workbench/contrib/sessions/browser/menus.js';
 import { registerTestWorkbenchHostServices } from '../../../../../../workbench/test/common/workbenchHostTestServices.js';
 import { IRemoteAgentHostService } from '../../../../../../platform/agentHost/common/remoteAgentHostService.js';
@@ -440,8 +440,8 @@ test('retiring the remote host contribution publishes one final provider invento
 
 test('Agents host command registers independent providers and routes equal backend IDs through their own domains', async () => {
 	using context = fixture();
-	const hasManageHosts = (menu: MenuId) => MenusRegistry.getMenuItems(menu)
-		.some(item => isMenuItem(item) && item.command.id === manageHosts);
+	const hasManageHosts = (menu: MenuId) => MenuRegistry.getMenuItems(menu)
+		.some(item => isIMenuItem(item) && item.command.id === manageHosts);
 	assert.equal(hasManageHosts(MenuId.CommandPalette), true);
 	assert.equal(hasManageHosts(Menus.SessionsViewFilter), false);
 	await context.connect('build-a');

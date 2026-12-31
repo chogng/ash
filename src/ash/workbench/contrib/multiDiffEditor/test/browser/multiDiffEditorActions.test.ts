@@ -132,7 +132,7 @@ test('MultiDiff Action2 contributions use active-editor context and route to the
 		assert.equal(toggle.tooltip, 'Expand All Diffs');
 		assert.equal(toggle.icon, new MultiDiffToggleCollapseAllAction().desc.icon);
 		const targetInput = { resource: URI.parse('file:///workspace/src/first.ts') };
-		const fileActions = menus.getMenuActions(MenuId.MultiDiffEditorFileToolbar, { arg: targetInput });
+		const fileActions = menus.getMenuActions(MenuId.MultiDiffEditorFileToolbar, contexts, { arg: targetInput });
 		assert.deepEqual(fileActions.map(([group, actions]) => [group, actions.map((action) => action.id)]), [
 			['navigation', [MultiDiffGoToFileCommandId]],
 		]);

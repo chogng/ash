@@ -10,7 +10,7 @@ import type { IDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import type { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
-import { Action2, IMenuService, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, IMenuService, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -37,7 +37,7 @@ registerAction2(class extends Action2 {
 	run(): void { }
 });
 
-MenusRegistry.appendMenuItems([
+MenuRegistry.appendMenuItems([
 	{
 		id: Menus.AccountMenu, item: {
 			group: 'navigation', order: 0, command: {
@@ -97,7 +97,7 @@ export class SessionsAccountMenu {
 	bind(anchor: HTMLButtonElement): DropdownMenu {
 		return new DropdownMenu(anchor, () => {
 			anchor.focus();
-			return getFlatContextMenuActions(this.menus.getMenuActions(Menus.AccountMenu, undefined, this.contextKeys.getContextKeyService(anchor)));
+			return getFlatContextMenuActions(this.menus.getMenuActions(Menus.AccountMenu, this.contextKeys.getContextKeyService(anchor)));
 		}, {
 			showContextMenu: delegate => {
 				const footer = anchor.closest('.ash-sessions-sidebar-footer > .ash-toolbar');

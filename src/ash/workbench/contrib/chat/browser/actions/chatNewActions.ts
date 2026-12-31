@@ -1,6 +1,6 @@
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { localize2 } from '../../../../../nls.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { ChatAIDisabledSettingId } from '../../../../../platform/chat/common/chatSettings.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -58,7 +58,7 @@ export function registerNewChatActions(): void {
 			await clearChatEditor(accessor, target as ChatEditorInput | undefined);
 		}
 	});
-	MenusRegistry.appendMenuItem(MenuId.ChatTitle, {
+	MenuRegistry.appendMenuItem(MenuId.ChatTitle, {
 		submenu: MenuId.ChatNewMenu,
 		title: localize2({ bundle: 'ash.sessions', key: 'command.NewChatAction' }, 'New Chat'),
 		isSplitButton: true,

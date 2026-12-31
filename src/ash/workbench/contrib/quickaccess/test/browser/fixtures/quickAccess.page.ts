@@ -355,8 +355,8 @@ if (parameters.has('shortcuts')) {
 	const { IKeyboardLayoutService } = await import('../../../../../../platform/keyboardLayout/common/keyboardLayout.js');
 	const { BrowserKeyboardLayoutService } = await import('../../../../../services/keybinding/browser/keyboardLayoutService.js');
 	const { WorkbenchKeybindingService } = await import('../../../../../services/keybinding/browser/keybindingService.js');
-	const { BrowserContextMenuService } = await import('../../../../../../platform/contextview/browser/contextMenuService.js');
-	const { BrowserContextViewService } = await import('../../../../../../platform/contextview/browser/contextViewService.js');
+	const { ContextMenuService } = await import('../../../../../../platform/contextview/browser/contextMenuService.js');
+	const { ContextViewService } = await import('../../../../../../platform/contextview/browser/contextViewService.js');
 	const { BrowserTextModelService } = await import('../../../../../services/textmodelResolver/browser/browserTextModelService.js');
 	const { IFileTextModelService } = await import('../../../../../services/textmodelResolver/common/textModelResourceService.js');
 	const { getBrowserTextResourceStore } = await import('../../../../codeEditor/browser/browserTextResourceStore.js');
@@ -400,8 +400,8 @@ if (parameters.has('shortcuts')) {
 	document.body.append(container);
 	const menus = services.get(IMenuService);
 	// Keep title menus in the modal's focus scope, as the product host does.
-	const views = resources.add(new BrowserContextViewService(container));
-	const contextMenus = resources.add(new BrowserContextMenuService(menus, contexts, keybindings, views, services.get(INotificationService)));
+	const views = resources.add(new ContextViewService(container));
+	const contextMenus = resources.add(new ContextMenuService(menus, contexts, keybindings, views, services.get(INotificationService), services.get(ITelemetryService)));
 	const editor = resources.add(editorServices.createInstance(EditorPart, container, {
 		registry, contextKeyService: contexts, keybindingService: keybindings, keyboardLayoutService: layout,
 		titleActions: { menuService: menus, contextMenuProvider: contextMenus },

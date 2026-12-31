@@ -4,7 +4,7 @@ import { setHoverDelegate } from '../../../../../base/browser/ui/hover/hoverDele
 import { Event } from '../../../../../base/common/event.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 import { InMemoryConfigurationService } from '../../../../configuration/common/inMemoryConfigurationService.js';
-import { BrowserContextViewService } from '../../../../contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../contextview/browser/contextViewService.js';
 import { HoverService } from '../../../browser/hoverService.js';
 import { HoverConfiguration } from '../../../common/hoverService.js';
 import { bindTestColorTheme } from '../../../../../../../test/fixtures/browser/themeFixture.js';
@@ -15,7 +15,7 @@ const resources = new DisposableStore();
 window.addEventListener('pagehide', () => resources.dispose(), { once: true });
 const configuration = resources.add(new InMemoryConfigurationService());
 await configuration.updateValue(HoverConfiguration.delay, 100);
-const views = resources.add(new BrowserContextViewService(document.body));
+const views = resources.add(new ContextViewService(document.body));
 const service = resources.add(new HoverService(configuration, views, {
 	_serviceBrand: undefined,
 	contextMenuStyle: 'custom',

@@ -3,7 +3,7 @@ import { IsNewChatSessionContext } from '../../common/contextkeys.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { registerSessionSwipeNavigation } from './sessionSwipeNavigation.js';
-import { MenusRegistry, MenuId } from '../../../../../platform/actions/common/actions.js';
+import { MenuRegistry, MenuId } from '../../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr, RawContextKey, type IContextKey } from '../../../../../platform/contextkey/common/contextkey.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
@@ -145,7 +145,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 			icon: Lxicon.railSession,
 			toggled: sessionInfoVisible.isEqualTo(true),
 		};
-		this._register(MenusRegistry.appendMenuItems([
+		this._register(MenuRegistry.appendMenuItems([
 			{
 				id: Menus.SessionTitleBar,
 				item: {
@@ -173,7 +173,7 @@ export class SessionsGridContent extends Disposable implements ISessionsPartCont
 		];
 		for (const { id, title, run } of splitCommands) {
 			this._register(CommandsRegistry.register(id, () => { if (this.splitActive.get()) run(); }));
-			this._register(MenusRegistry.appendMenuItem(MenuId.CommandPalette, {
+			this._register(MenuRegistry.appendMenuItem(MenuId.CommandPalette, {
 				command: { id, title },
 				when: ContextKeyExpr.has('sessions.splitActive'),
 			}));

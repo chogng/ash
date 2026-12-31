@@ -5,7 +5,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
-import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
@@ -37,7 +37,7 @@ export const showArtifactTitleMenu = new RawContextKey<boolean>('sessions.artifa
 
 export function registerArtifactTitleActions(): void {
 	CommandsRegistry.register(handoffArtifactToCodeCommand, handoffArtifactToCode);
-	MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
+	MenuRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
 		submenu: artifactTitleMenu, title: localize2('sessions.artifacts.titleActions', 'Artifact menu'), icon: Lxicon.toolBarMore,
 		group: 'navigation', order: -1, when: showArtifactTitleMenu.isEqualTo(true),
 	});

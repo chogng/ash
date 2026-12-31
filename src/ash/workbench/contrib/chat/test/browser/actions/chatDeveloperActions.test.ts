@@ -10,7 +10,7 @@ import { URI } from '../../../../../../base/common/uri.js';
 import { ensureNoDisposablesAreLeakedInTestSuite } from '../../../../../../base/test/common/utils.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../../nls.js';
 import { commandActionLabel } from '../../../../../../platform/action/common/action.js';
-import { MenuId, MenusRegistry } from '../../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../../platform/actions/common/actions.js';
 import { IAppServerApi } from '../../../../../../platform/agentHost/common/appServerApi.js';
 import { CommandsRegistry } from '../../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
@@ -81,18 +81,18 @@ function fixture(resources: DisposableStore, options: { readonly history?: IMess
 
 suite('Chat developer commands', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
-	suiteSetup(() => {
-		setNlsMessages('zh-CN', chineseCatalog.bundles);
-		try { registerChatDeveloperActions(); } finally { resetNlsResolver(); }
-	});
+	suiteSetup(() => registerChatDeveloperActions());
 
 	test('registration is explicit and command labels and input help are localized', () => {
 		assert.deepEqual(importedCommands, [undefined, undefined, undefined]);
-		const labels = MenusRegistry.getMenuItems(MenuId.CommandPalette).flatMap(item => 'command' in item && ids.includes(item.command.id) ? [commandActionLabel(item.command.title)] : []);
-		assert.deepEqual(labels, ['开发人员：记录聊天输入历史', '开发人员：记录聊天索引', '开发人员：检查聊天模型']);
 		setNlsMessages('zh-CN', chineseCatalog.bundles);
-		try { assert.match(getChatInputAccessibilityHelp('', false, false), /新的 JSON 编辑器.*保留草稿和当前聊天/u); }
-		finally { resetNlsResolver(); }
+		try {
+			const labels = MenuRegistry.getMenuItems(MenuId.CommandPalette).flatMap(item => 'command' in item && ids.includes(item.command.id) ? [commandActionLabel(item.command.title)] : []);
+			assert.deepEqual(labels, ['开发人员：记录聊天输入历史', '开发人员：记录聊天索引', '开发人员：检查聊天模型']);
+			assert.match(getChatInputAccessibilityHelp('', false, false), /新的 JSON 编辑器.*保留草稿和当前聊天/u);
+		} finally {
+			resetNlsResolver();
+		}
 	});
 
 	test('history pages retain submitted Chat records without changing history or logging terminal inputs', async () => {

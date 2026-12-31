@@ -73,6 +73,7 @@ test('registered menubar service publishes the controller menu through Main and 
 		services.registerInstance(IMenuService, {
 			_serviceBrand: undefined,
 			createMenu: id => ({
+				flushChanges: () => false,
 				onDidChange: Event.None,
 				getActions: () => id === MenuId.MenubarMainMenu ? [['navigation', [
 					new SubmenuAction('file', 'File', [action]),
@@ -82,6 +83,8 @@ test('registered menubar service publishes the controller menu through Main and 
 				[Symbol.dispose]() { },
 			}),
 			getMenuActions: () => [],
+			getMenuContexts: () => new Set<string>(),
+			resetHiddenStates() { },
 		});
 		using notifications = new TestNotificationService();
 		services.registerInstance(INotificationService, notifications);

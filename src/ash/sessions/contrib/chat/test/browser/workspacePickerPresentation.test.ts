@@ -13,7 +13,7 @@ import type { IActionListDelegate, IActionListItem } from '../../../../../platfo
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { WorkspacePicker } from '../../../../../workbench/contrib/sessions/browser/chat/sessionWorkspacePicker.js';
 
 function fixture(useRealWidget = false) {
@@ -44,7 +44,7 @@ function fixture(useRealWidget = false) {
 		updateItems: (choices: typeof items) => { items = choices; },
 		hide: dismiss,
 	} as unknown as IActionWidgetService;
-	services.registerInstance(IContextViewService, lifetime.add(new BrowserContextViewService(dom.window.document.body)));
+	services.registerInstance(IContextViewService, lifetime.add(new ContextViewService(dom.window.document.body)));
 	services.registerInstance(IConfigurationService, lifetime.add(new InMemoryConfigurationService()));
 	const actionWidget = useRealWidget ? lifetime.add(services.createInstance(ActionWidgetService)) : stubWidget;
 	services.registerInstance(INotificationService, { error: (error: unknown) => errors.push(error) } as unknown as INotificationService);

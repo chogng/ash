@@ -15,7 +15,7 @@ import { IConfigurationService } from '../../../../../platform/configuration/com
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import type { RemoteConnectionState } from '../../../../../platform/remote/common/remote.js';
 import { IQuickInputService } from '../../../../../platform/quickinput/common/quickInput.js';
@@ -96,7 +96,7 @@ class AgentsFixture extends DisposableStore {
 
 	create(): { setVisible(visible: boolean): void; dispose(): void; } {
 		const resources = this.add(new DisposableStore());
-		this.services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(this.root)));
+		this.services.registerInstance(IContextViewService, resources.add(new ContextViewService(this.root)));
 		this.services.registerInstance(IContextMenuService, { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } });
 		const section = getSettingsSections('sessions').find(section => section.id === AgentDefinitionsSettingsId);
 		assert.ok(section && 'model' in section);

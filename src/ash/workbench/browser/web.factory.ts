@@ -25,7 +25,7 @@ import {
 	workspaceFromIdentifier,
 } from '../../platform/workspace/common/workspace.js';
 import {
-	BrowserContextMenuService,
+	ContextMenuService,
 } from '../../platform/contextview/browser/contextMenuService.js';
 import {
 	createBrowserTitlebarPart,
@@ -110,7 +110,7 @@ export async function createWebWorkbench(
 			container: options.container,
 			createLifecycleService: services => services.createInstance(BrowserLifecycleService, { ownerWindow, onError: onUnexpectedError }),
 			workspace,
-			createContextMenuService: services => services.createInstance(BrowserContextMenuService),
+			createContextMenuService: services => services.createInstance(ContextMenuService),
 			createTitleService: (container, productName, groups, services) => services.createInstance(BrowserTitleService, container, productName, createBrowserTitlebarPart, groups),
 		});
 	} catch (error) {

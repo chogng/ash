@@ -3,7 +3,7 @@ import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { isRecord } from '../../../../../base/common/types.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { localize2 } from '../../../../../nls.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { ContextKeyExpr } from '../../../../../platform/contextkey/common/contextkey.js';
 import type { ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
@@ -26,7 +26,7 @@ export function registerAgentsChatPartActions(): void {
 	const visible = ContextKeyExpr.and(enabled, ChatPartVisibleContext.isEqualTo(true));
 	const right = { id: SPLIT_CHAT_RIGHT, title: localize2('agentsView.splitChatRight', 'Split Chat Right'), icon: Lxicon.splitHorizontal };
 	const down = { id: SPLIT_CHAT_DOWN, title: localize2('agentsView.splitChatDown', 'Split Chat Down'), icon: Lxicon.splitVertical };
-	MenusRegistry.appendMenuItem(Menus.AgentsChatGroup, { command: right, alt: down, group: 'navigation' });
+	MenuRegistry.appendMenuItem(Menus.AgentsChatGroup, { command: right, alt: down, group: 'navigation' });
 	for (const [{ id, title }, direction] of [[right, GroupDirection.RIGHT], [down, GroupDirection.DOWN]] as const) {
 		registerAction2(class extends Action2 {
 			constructor() {

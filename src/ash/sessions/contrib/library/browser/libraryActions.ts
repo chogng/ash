@@ -1,7 +1,7 @@
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { ICustomViewService } from '../../../../workbench/contrib/sessions/browser/customView.js';
 import { localize, localize2, type ILocalizedString } from '../../../../nls.js';
-import { Action2, MenusRegistry, registerAction2, type MenuId } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuRegistry, registerAction2, type MenuId } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
@@ -65,7 +65,7 @@ export function registerLibraryActions(): void {
 	for (const key of ['rename', 'delete'] as const) {
 		const command = folderCommands[key];
 		CommandsRegistry.register(command.id, (_accessor, target) => (target as LibraryFolderActions | undefined)?.[key]?.());
-		MenusRegistry.appendMenuItem(Menus.LibraryFolderContext, { command, group: key === 'rename' ? '1_edit' : '2_delete', order: 1 });
+		MenuRegistry.appendMenuItem(Menus.LibraryFolderContext, { command, group: key === 'rename' ? '1_edit' : '2_delete', order: 1 });
 	}
 
 	CommandsRegistry.register(showLibraryCommand, (accessor, source, section, target) => {
@@ -96,21 +96,21 @@ export function registerLibraryActions(): void {
 	for (const [key, order] of [['grid', 1], ['list', 2]] as const) {
 		const command = libraryLayoutCommands[key];
 		registerToolbarCommand(command.id, key);
-		MenusRegistry.appendMenuItem(Menus.LibraryCatalogLayout, { command, group: 'navigation', order });
+		MenuRegistry.appendMenuItem(Menus.LibraryCatalogLayout, { command, group: 'navigation', order });
 	}
 }
 
 export function registerLibraryToolbarActions(menu: MenuId, filterId: string, filterTitle: ILocalizedString, layoutTitle: ILocalizedString): void {
 	registerToolbarCommand(filterId, 'filter');
-	MenusRegistry.appendMenuItem(menu, { command: { id: filterId, title: filterTitle, icon: Lxicon.listFilter }, group: 'navigation', order: 1 });
-	MenusRegistry.appendMenuItem(menu, {
+	MenuRegistry.appendMenuItem(menu, { command: { id: filterId, title: filterTitle, icon: Lxicon.listFilter }, group: 'navigation', order: 1 });
+	MenuRegistry.appendMenuItem(menu, {
 		submenu: Menus.LibraryCatalogLayout, title: layoutTitle,
 		group: 'navigation', order: 3,
 	});
 }
 
 export function registerLibraryItemMenu(toolbar: MenuId, context: MenuId): void {
-	MenusRegistry.appendMenuItem(toolbar, {
+	MenuRegistry.appendMenuItem(toolbar, {
 		submenu: context, title: localize2('sessions.artifacts.moreActions', 'More actions'),
 		icon: Lxicon.toolBarMore, group: 'navigation', order: 1,
 	});

@@ -1,7 +1,7 @@
 import { localize2 } from '../../../../nls.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { newTerminalIcon, killTerminalIcon } from './terminalIcons.js';
-import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { ActiveEditorContext, AppServerAvailableContext, IsAuxiliaryWindowContext, SessionsCodeEditorContext } from '../../../common/contextkeys.js';
 import { TerminalEditorInput } from './terminalEditorInput.js';
@@ -10,7 +10,7 @@ import { TerminalCreatingContext, TerminalHasActiveInstanceContext, TerminalActi
 
 /** Registers terminal menus once for the renderer; enablement comes from each window's context. */
 export function setupTerminalMenus(): void {
-	MenusRegistry.appendMenuItem(MenuId.EditorTabsTrailing, {
+	MenuRegistry.appendMenuItem(MenuId.EditorTabsTrailing, {
 		command: {
 			id: TerminalCommandId.CreateTerminalEditorSameGroup,
 			title: localize2('terminal.title.new', 'New Terminal'),
@@ -29,7 +29,7 @@ export function setupTerminalMenus(): void {
 		[TerminalCommandId.CopySelection, localize2('terminal.context.copy', 'Copy'), 1],
 		[TerminalCommandId.Paste, localize2('terminal.context.paste', 'Paste'), 2],
 	] as const) {
-		MenusRegistry.appendMenuItem(MenuId.TerminalInstanceContext, {
+		MenuRegistry.appendMenuItem(MenuId.TerminalInstanceContext, {
 			command: { id, title }, group: '2_edit', order,
 		});
 	}
@@ -39,7 +39,7 @@ export function setupTerminalMenus(): void {
 		['workbench.action.tasks.runTask', localize2('terminal.runTask', 'Run Task...'), '4_tasks', 1],
 		['workbench.action.tasks.configureTaskRunner', localize2('terminal.configureTasks', 'Configure Tasks...'), '4_tasks', 2],
 	] as const) {
-		MenusRegistry.appendMenuItem(MenuId.TerminalNewDropdownContext, {
+		MenuRegistry.appendMenuItem(MenuId.TerminalNewDropdownContext, {
 			command: { id, title, precondition: id !== TerminalCommandId.ConfigureTerminalSettings ? AppServerAvailableContext.isEqualTo(true) : undefined },
 			group, order,
 		});
@@ -60,11 +60,11 @@ export function setupTerminalMenus(): void {
 		},
 		{ id: TerminalCommandId.Kill, title: localize2('terminal.context.kill', 'Kill Terminal') },
 	]) {
-		MenusRegistry.appendMenuItem(MenuId.TerminalInstanceContext, {
+		MenuRegistry.appendMenuItem(MenuId.TerminalInstanceContext, {
 			command: { id: item.id, title: item.title }, when: item.when, group: '1_terminal',
 		});
 	}
-	MenusRegistry.appendMenuItem(MenuId.TerminalTitle, {
+	MenuRegistry.appendMenuItem(MenuId.TerminalTitle, {
 		command: {
 			id: TerminalCommandId.Focus,
 			title: localize2('terminal.title.focusActive', 'Focus Active Terminal'),
@@ -75,7 +75,7 @@ export function setupTerminalMenus(): void {
 		group: 'navigation',
 		order: 0,
 	});
-	MenusRegistry.appendMenuItem(MenuId.TerminalTitle, {
+	MenuRegistry.appendMenuItem(MenuId.TerminalTitle, {
 		command: {
 			id: TerminalCommandId.New,
 			title: localize2('terminal.title.new', 'New Terminal'),
@@ -87,7 +87,7 @@ export function setupTerminalMenus(): void {
 		group: 'navigation',
 		order: 10,
 	});
-	MenusRegistry.appendMenuItem(MenuId.TerminalTitle, {
+	MenuRegistry.appendMenuItem(MenuId.TerminalTitle, {
 		command: {
 			id: TerminalCommandId.Split,
 			title: localize2('terminal.group.splitMenu', 'Split Terminal'),
@@ -97,7 +97,7 @@ export function setupTerminalMenus(): void {
 		when: TerminalViewInlineActionsContext.isEqualTo(true),
 		group: 'navigation', order: 20,
 	});
-	MenusRegistry.appendMenuItem(MenuId.TerminalTitle, {
+	MenuRegistry.appendMenuItem(MenuId.TerminalTitle, {
 		command: {
 			id: TerminalCommandId.Relaunch,
 			title: localize2('terminal.title.relaunch', 'Relaunch Terminal'),
@@ -111,7 +111,7 @@ export function setupTerminalMenus(): void {
 		group: '1_terminal',
 		order: 20,
 	});
-	MenusRegistry.appendMenuItem(MenuId.TerminalTitle, {
+	MenuRegistry.appendMenuItem(MenuId.TerminalTitle, {
 		command: {
 			id: TerminalCommandId.Kill,
 			title: localize2('terminal.title.kill', 'Kill Terminal'),
@@ -122,7 +122,7 @@ export function setupTerminalMenus(): void {
 		group: 'navigation',
 		order: 30,
 	});
-	MenusRegistry.appendMenuItem(MenuId.TerminalTitle, {
+	MenuRegistry.appendMenuItem(MenuId.TerminalTitle, {
 		command: {
 			id: TerminalCommandId.Clear,
 			title: localize2('terminal.title.clear', 'Clear Terminal'),
@@ -131,7 +131,7 @@ export function setupTerminalMenus(): void {
 		group: '1_terminal',
 		order: 10,
 	});
-	MenusRegistry.appendMenuItem(MenuId.TerminalTitle, {
+	MenuRegistry.appendMenuItem(MenuId.TerminalTitle, {
 		command: { id: TerminalCommandId.SelectDefaultProfile, title: localize2('terminal.title.selectDefaultProfile', 'Select Default Profile') },
 		group: '2_configuration', order: 10,
 	});

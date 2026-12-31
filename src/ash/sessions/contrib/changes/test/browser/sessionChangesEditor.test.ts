@@ -2,7 +2,7 @@ import { testSessionLookup } from '../../../../../workbench/contrib/sessions/tes
 import { testSessionPanes } from '../../../../test/browser/testSessionPanes.js';
 import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { IFileService, type IFileChangeEvent } from '../../../../../platform/files/common/files.js';
-import { IMenuService, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { IMenuService, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { createTestMenuToolbarServices } from '../../../../../platform/actions/test/browser/testMenuToolbarServices.js';
 import { IChangesViewService } from '../../../../../workbench/contrib/sessions/common/changesViewService.js';
 import { ChangesViewService } from '../../../../../workbench/contrib/sessionChanges/browser/changesViewService.js';
@@ -82,7 +82,7 @@ test('Changes action bar gives a menu contribution priority, supports keyboard d
 	const root = dom.window.document.querySelector('header')!;
 	let items: readonly IAction[] = [];
 	let calls = 0;
-	using contribution = MenusRegistry.appendMenuItem(Menus.ChangesOperationsDropdown, {
+	using contribution = MenuRegistry.appendMenuItem(Menus.ChangesOperationsDropdown, {
 		command: { id: 'test.changes.primary', title: 'Review' }, group: 'primary',
 	});
 	model.bindMenus(new MenuService(new CommandService(commands), context), context, {});
@@ -120,7 +120,7 @@ test('Changes empty state keeps contributed actions across scope changes and foc
 	state.show('branch');
 	assert.equal(state.accessibleContent, 'No differences\nThe working tree matches the common ancestor.');
 	assert.equal(state.focus(), false);
-	using action = MenusRegistry.appendMenuItem(Menus.EmptyChangesActions, {
+	using action = MenuRegistry.appendMenuItem(Menus.EmptyChangesActions, {
 		command: { id: 'test.changes.open', title: 'Open Files' }, group: 'navigation',
 	});
 	assert.equal(state.focus(), true);

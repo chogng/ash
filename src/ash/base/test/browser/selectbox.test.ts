@@ -40,6 +40,19 @@ test('SelectBox respects initial availability across option changes and popup di
 	assert.equal(select.value, 'local');
 });
 
+test('SelectBox displays a disabled current value without making it selectable', async () => {
+	const { SelectBox } = await import('../../browser/ui/selectbox/selectbox.js');
+	using select = new SelectBox(dom.window.document.body, {
+		options: [{ value: 'local', label: 'Local' }, { value: 'cloud', label: 'Cloud', disabled: true }],
+		selectedValue: 'cloud',
+	});
+	assert.equal(select.value, 'cloud');
+	assert.equal(select.element.querySelector('button')!.textContent, 'Cloud');
+	select.value = 'local';
+	assert.throws(() => { select.value = 'cloud'; }, /disabled/);
+	assert.equal(select.value, 'local');
+});
+
 test('SelectBox uses the compact dropdown indicator only when requested', async () => {
 	const { SelectBox } = await import('../../browser/ui/selectbox/selectbox.js');
 	for (const compactIndicator of [true, false]) {

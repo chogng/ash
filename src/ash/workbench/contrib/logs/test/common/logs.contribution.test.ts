@@ -1,4 +1,4 @@
-import { MenusRegistry, MenuId, isMenuItem } from '../../../../../platform/actions/common/actions.js';
+import { MenuRegistry, MenuId, isIMenuItem } from '../../../../../platform/actions/common/actions.js';
 import { productLanguagePackCatalogs } from '../../../../services/localization/common/localizationCatalogs.js';
 import { resetNlsResolver, setNlsMessages } from '../../../../../nls.js';
 import { ICommandService } from '../../../../../platform/commands/common/commands.js';
@@ -78,8 +78,8 @@ test('Show Window Log uses the installed Chinese translation in the command pale
 		services.registerInstance(ILoggerService, logger);
 		using contribution = WorkbenchContributionsRegistry.createHost(services, error => { throw error; }, ['workbench.contrib.logs']);
 		await contribution.advance(WorkbenchPhase.AfterRestored);
-		const item = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(item => isMenuItem(item) && item.command.id === showWindowLogActionId);
-		assert.ok(item && isMenuItem(item));
+		const item = MenuRegistry.getMenuItems(MenuId.CommandPalette).find(item => isIMenuItem(item) && item.command.id === showWindowLogActionId);
+		assert.ok(item && isIMenuItem(item));
 		assert.deepEqual(item.command.title, { original: 'Developer: Show Window Log', value: '开发人员: 显示窗口日志' });
 		assert.match(catalog.bundles.ash!['output.help.windowLog']!, /显示窗口日志/);
 	} finally { resetNlsResolver(); }

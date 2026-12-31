@@ -6,7 +6,7 @@ import { SubmenuAction } from '../../../../../base/common/actions.js';
 import { Disposable, type IDisposable } from '../../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { onDidChangeLanguage, localize, localize2 } from '../../../../../nls.js';
-import { MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { RawContextKey, type IContextKeyService } from '../../../../../platform/contextkey/common/contextkey.js';
 import type { IChatWidgetModel } from '../../../chat/browser/widget/chatWidget.js';
 import type { ChatInputPart } from '../../../chat/browser/widget/input/chatInputPart.js';
@@ -140,11 +140,11 @@ function getChatCreationPlaceholder(kind: ChatCreationKind): string {
 }
 
 export function registerChatCreationMenu(): void {
-	MenusRegistry.appendMenuItem(MenuId.ChatInput, {
+	MenuRegistry.appendMenuItem(MenuId.ChatInput, {
 		command: { id: removeId, title: localize2('sessions.artifacts.creationType', 'Artifact type') },
 		when: creationVisible.isEqualTo(true), group: 'navigation', order: 3,
 	});
-	MenusRegistry.appendMenuItem(MenuId.ChatInput, {
+	MenuRegistry.appendMenuItem(MenuId.ChatInput, {
 		command: { id: optionsId, title: localize2('sessions.artifacts.creationOptions', 'Artifact options') },
 		when: optionsVisible.isEqualTo(true), group: 'navigation', order: 3.1,
 	});

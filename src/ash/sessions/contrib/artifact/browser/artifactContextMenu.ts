@@ -57,7 +57,7 @@ export function getArtifactContextActions(
 	menus: IMenuService, scope: IContextKeyService, id: MenuId, owner: unknown, resolve: SubmenuResolver, commandArg?: unknown,
 ): IAction[] {
 	const groups: [string, IAction[]][] = [];
-	for (const [group, items] of menus.getMenuActions(id, { args: commandArg === undefined ? [owner] : [owner, commandArg], preserveEmptySubmenus: true }, scope)) {
+	for (const [group, items] of menus.getMenuActions(id, scope, { args: commandArg === undefined ? [owner] : [owner, commandArg], preserveEmptySubmenus: true })) {
 		const actions: IAction[] = [];
 		for (const item of items) {
 			if (item instanceof SubmenuItemAction) {
@@ -78,7 +78,7 @@ type ArtifactContextMenuRequest = {
 	readonly commandArg?: unknown;
 	readonly menuTarget?: IContextMenuDelegate['menuTarget'];
 	readonly anchor: ContextMenuAnchor;
-	readonly autoSelectFirstItem?: boolean;
+	readonly autoSelectItem?: IContextMenuDelegate['autoSelectItem'];
 	restoreFocus(): void;
 } & (
 		| { readonly actions?: readonly IAction[]; readonly resolveSubmenu?: never; }
@@ -115,7 +115,7 @@ export class ArtifactContextMenu extends Disposable {
 				getActions: () => request.actions ?? [],
 			},
 			getAnchor: () => request.anchor,
-			autoSelectFirstItem: request.autoSelectFirstItem,
+			autoSelectItem: request.autoSelectItem,
 			menuTarget: request.menuTarget,
 			getActionsContext: () => context,
 			...artifactMenuPresentation(this.options),

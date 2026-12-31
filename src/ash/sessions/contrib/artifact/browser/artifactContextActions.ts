@@ -1,7 +1,7 @@
 import { Keybinding, logicalKey, resolveKeybinding, type KeybindingChord, type ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
-import { type IAction2Options, type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { type IAction2Options, type MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import type { ContextKeyExpression } from '../../../../platform/contextkey/common/contextkey.js';
 
 interface ArtifactMenuTarget {
@@ -22,19 +22,19 @@ export function registerArtifactCommentActions(
 	{ menu, when, order = 0 }: ArtifactMenuTarget, action: IAction2Options, target: 'selection' | 'document' = 'selection',
 ): void {
 	const command: ArtifactContextCommand = target === 'selection' && !action.keybinding ? { ...action, nativeShortcut: commentKey } : action;
-	MenusRegistry.appendMenuItem(menu, { command, group: 'navigation', order, when });
+	MenuRegistry.appendMenuItem(menu, { command, group: 'navigation', order, when });
 }
 
 export function registerArtifactAskActions({ menu, when, order = 1 }: ArtifactMenuTarget, command: IAction2Options): void {
-	MenusRegistry.appendMenuItem(menu, { command, group: 'navigation', order, when });
+	MenuRegistry.appendMenuItem(menu, { command, group: 'navigation', order, when });
 }
 
 export function registerArtifactLinkActions(
 	{ menu, when, order = 0 }: ArtifactMenuTarget, command: IAction2Options, existing?: { submenu: MenuId; when: ContextKeyExpression | undefined; },
 ): void {
 	const group = '1_state';
-	MenusRegistry.appendMenuItem(menu, { command, group, order, when });
-	if (existing) MenusRegistry.appendMenuItem(menu, {
+	MenuRegistry.appendMenuItem(menu, { command, group, order, when });
+	if (existing) MenuRegistry.appendMenuItem(menu, {
 		...existing, title: localize({ bundle: 'ash.artifacts', key: 'sheetLink' }, 'Link'), icon: Lxicon.link, group, order,
 	});
 }
@@ -69,8 +69,8 @@ export function registerArtifactClipboardActions(
 			id, title, icon, precondition: menuPrecondition,
 			...keybinding ? { keybinding: keybinding(chord) } : { nativeShortcut: resolveKeybinding(Keybinding.single(chord)) },
 		};
-		MenusRegistry.appendMenuItem(menu, { command, group: '3_copy', order, when });
-		if (additionalMenu) MenusRegistry.appendMenuItem(additionalMenu.menu, {
+		MenuRegistry.appendMenuItem(menu, { command, group: '3_copy', order, when });
+		if (additionalMenu) MenuRegistry.appendMenuItem(additionalMenu.menu, {
 			command, group: '3_copy', order: additionalMenu.order ?? order, when: additionalMenu.when,
 		});
 		register({ ...command, precondition }, operation);

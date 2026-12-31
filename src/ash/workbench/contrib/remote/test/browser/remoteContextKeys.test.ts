@@ -3,7 +3,7 @@ import { strict as assert } from 'node:assert';
 import { test } from 'mocha';
 import { Emitter } from '../../../../../base/common/event.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
-import { isMenuItem, MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { isIMenuItem, MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import type { RemoteConnectionState } from '../../../../../platform/remote/common/remote.js';
 import type { RemoteAgentConnection } from '../../../../../platform/remote/common/remoteAgentApi.js';
 import { IRemoteConnectionApi, RemoteConnectionService } from '../../../../../platform/remote/common/remoteConnectionService.js';
@@ -30,8 +30,8 @@ test('Remote context keys track sanitized connection kind and lifecycle', () => 
 });
 
 test('Remote reconnect appears only for a disconnected SSH context', () => {
-	const item = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(candidate => isMenuItem(candidate) && candidate.command.id === ReconnectRemoteCommandId);
-	assert.ok(item && isMenuItem(item));
+	const item = MenuRegistry.getMenuItems(MenuId.CommandPalette).find(candidate => isIMenuItem(candidate) && candidate.command.id === ReconnectRemoteCommandId);
+	assert.ok(item && isIMenuItem(item));
 	using contextKeyService = new ContextKeyService();
 
 	contextKeyService.setContext(RemoteConnectionKindContext.key, 'ssh');
@@ -44,8 +44,8 @@ test('Remote reconnect appears only for a disconnected SSH context', () => {
 });
 
 test('Remote connection selection appears only when the renderer has a native connection host', () => {
-	const item = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(candidate => isMenuItem(candidate) && candidate.command.id === ConnectToRemoteCommandId);
-	assert.ok(item && isMenuItem(item));
+	const item = MenuRegistry.getMenuItems(MenuId.CommandPalette).find(candidate => isIMenuItem(candidate) && candidate.command.id === ConnectToRemoteCommandId);
+	assert.ok(item && isIMenuItem(item));
 	using contextKeyService = new ContextKeyService();
 
 	assert.equal(contextKeyService.contextMatchesRules(item.when), false);
@@ -54,8 +54,8 @@ test('Remote connection selection appears only when the renderer has a native co
 });
 
 test('Remote connection management appears only when the renderer has a native connection host', () => {
-	const item = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(candidate => isMenuItem(candidate) && candidate.command.id === ManageRemoteConnectionsCommandId);
-	assert.ok(item && isMenuItem(item));
+	const item = MenuRegistry.getMenuItems(MenuId.CommandPalette).find(candidate => isIMenuItem(candidate) && candidate.command.id === ManageRemoteConnectionsCommandId);
+	assert.ok(item && isIMenuItem(item));
 	using contextKeyService = new ContextKeyService();
 
 	assert.equal(contextKeyService.contextMatchesRules(item.when), false);
@@ -64,8 +64,8 @@ test('Remote connection management appears only when the renderer has a native c
 });
 
 test('Remote runtime rollback appears in the Command Palette only for SSH context', () => {
-	const item = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(candidate => isMenuItem(candidate) && candidate.command.id === RollbackRemoteRuntimeCommandId);
-	assert.ok(item && isMenuItem(item));
+	const item = MenuRegistry.getMenuItems(MenuId.CommandPalette).find(candidate => isIMenuItem(candidate) && candidate.command.id === RollbackRemoteRuntimeCommandId);
+	assert.ok(item && isIMenuItem(item));
 	using contextKeyService = new ContextKeyService();
 
 	assert.equal(contextKeyService.contextMatchesRules(item.when), false);

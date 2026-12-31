@@ -1,3 +1,5 @@
+import { ITelemetryService } from '../../../../../../../platform/telemetry/common/telemetry.js';
+import { NullTelemetryService } from '../../../../../../../platform/telemetry/common/telemetryUtils.js';
 import { IBrowserDownloadService, type BrowserDownload } from '../../../../../../../platform/browserView/common/browserDownloads.js';
 import { IHoverService, HoverService } from '../../../../../../../platform/hover/browser/hoverService.js';
 import { IAccessibleViewService } from '../../../../../../../platform/accessibility/browser/accessibleView.js';
@@ -17,8 +19,8 @@ import { ContextKeyService, IContextKeyService } from '../../../../../../../plat
 import { IConfigurationService, ConfigurationTarget } from '../../../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { IContextMenuService, IContextViewService } from '../../../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextMenuService } from '../../../../../../../platform/contextview/browser/contextMenuService.js';
-import { BrowserContextViewService } from '../../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextMenuService } from '../../../../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextViewService } from '../../../../../../../platform/contextview/browser/contextViewService.js';
 import { IDialogService } from '../../../../../../../platform/dialogs/common/dialogs.js';
 import { InstantiationService } from '../../../../../../../platform/instantiation/common/instantiationService.js';
 import { getSingletonServiceDescriptors } from '../../../../../../../platform/instantiation/common/extensions.js';
@@ -100,9 +102,10 @@ services.registerInstance(ICommandService, commands);
 services.registerInstance(IMenuService, new MenuService(commands, contexts));
 // The fixture has no product keybinding registry; menu activation uses the real menu's keyboard handling.
 services.registerInstance(IKeybindingService, { lookupKeybinding: () => undefined } as unknown as IKeybindingService);
+services.registerInstance(ITelemetryService, NullTelemetryService);
 services.registerInstance(INotificationService, resources.add(new TestNotificationService()));
-services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body)));
-services.registerInstance(IContextMenuService, resources.add(services.createInstance(BrowserContextMenuService)));
+services.registerInstance(IContextViewService, resources.add(new ContextViewService(document.body)));
+services.registerInstance(IContextMenuService, resources.add(services.createInstance(ContextMenuService)));
 services.registerInstance(IDialogsModel, { dialogs: [], onWillShowDialog: Event.None, onDidCloseDialog: Event.None } as unknown as IDialogsModel);
 services.registerInstance(IDialogService, { prompt: async () => { calls.push('share'); return {}; } } as unknown as IDialogService);
 services.registerInstance(IChatSessionNavigationService, { getConversations: () => [] } as unknown as IChatSessionNavigationService);

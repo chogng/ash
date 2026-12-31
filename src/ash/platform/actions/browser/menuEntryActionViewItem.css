@@ -1,0 +1,46 @@
+/* Menu entries use the shared button and icon controls, including in split actions. */
+.ash-menu-entry.icon > .ash-button-quiet {
+	--ash-icon-label-icon-slot-size: var(--ash-lxiconFontSize);
+}
+
+.ash-menu-entry.text-only > .ash-button {
+	color: var(--ash-description-foreground);
+	overflow: hidden;
+}
+
+.ash-menu-entry.text-only > .ash-button .ash-icon-label-icon {
+	display: none;
+}
+
+.ash-menu-entry.text-only.use-comma:not(:last-child) .ash-button-label::after {
+	content: ", ";
+}
+
+/* Keep the split button's checked state visible behind either trigger. */
+.ash-action-bar.highlight-toggled
+	> .ash-dropdown-with-default-action-view-item.checked:not(.separated),
+.ash-action-bar.highlight-toggled
+	> .ash-dropdown-with-default-action-view-item.checked.separated
+	> :is(.ash-split-action-primary, .ash-split-action-dropdown) {
+	background: var(
+		--ash-split-action-checked-background,
+		var(--ash-actionBar-toggledBackground)
+	);
+}
+
+.ash-action-bar.highlight-toggled
+	> .ash-dropdown-with-default-action-view-item.checked
+	> .ash-split-action-primary
+	> .ash-button-quiet.checked {
+	background: transparent;
+}
+
+.ash-dropdown-with-default-action-view-item
+	> :is(.ash-split-action-primary, .ash-split-action-dropdown)
+	> .ash-button-quiet:enabled:is(:hover, [aria-expanded="true"]),
+.ash-action-bar.highlight-toggled
+	> .ash-dropdown-with-default-action-view-item.checked
+	> .ash-split-action-primary
+	> .ash-button-quiet.checked:enabled:hover {
+	background: var(--ash-toolbar-hoverBackground);
+}

@@ -19,7 +19,7 @@ import { DeferredPromise } from '../../../../../base/common/async.js';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../base/common/uri.js';
-import { MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../../platform/commands/common/commands.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
@@ -46,7 +46,7 @@ test('Open User Tasks opens the profile file without a workspace and preserves e
 	services.registerInstance(IEditorService, { openEditor: async input => { opened.push(input.resource); } } as IEditorService);
 	services.registerSingleton(ICommandService, () => new CommandService(services));
 	const id = 'workbench.action.tasks.openUserTasks';
-	assert.ok(MenusRegistry.getMenuItems(MenuId.GlobalActivity).some(item => 'command' in item && item.command.id === id));
+	assert.ok(MenuRegistry.getMenuItems(MenuId.GlobalActivity).some(item => 'command' in item && item.command.id === id));
 	const open = () => services.get(ICommandService).executeCommand(id);
 	await open();
 	assert.deepEqual(JSON.parse((await files.readFile(tasksResource)).content), { version: '2.0.0', tasks: [] });

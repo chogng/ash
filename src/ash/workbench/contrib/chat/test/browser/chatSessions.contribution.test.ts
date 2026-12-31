@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'mocha';
 import { Lxicon } from '../../../../../base/common/lxicons.js';
 import { ChatAIDisabledSettingId } from '../../../../../platform/chat/common/chatSettings.js';
-import { MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
@@ -23,7 +23,7 @@ registerChatSessionsActions();
 
 test('The Chat title actions use the Chinese product catalog', () => {
 	const getTitle = (menu: MenuId, id: string) => {
-		const item = MenusRegistry.getMenuItems(menu).find(item => 'command' in item && item.command.id === id);
+		const item = MenuRegistry.getMenuItems(menu).find(item => 'command' in item && item.command.id === id);
 		const title = item && 'command' in item ? item.command.title : undefined;
 		return typeof title === 'string' ? title : title?.value;
 	};
@@ -48,7 +48,7 @@ test('The IDE title bar shares one right side bar button between Chat and the se
 
 	const chat = 'workbench.action.toggleChat';
 	const auxiliary = 'workbench.action.toggleAuxiliaryBar';
-	const titleBarActions = MenusRegistry.getMenuItems(MenuId.TitleBar).filter(item =>
+	const titleBarActions = MenuRegistry.getMenuItems(MenuId.TitleBar).filter(item =>
 		'command' in item && (item.command.id === chat || item.command.id === auxiliary));
 	const visible = () => titleBarActions.flatMap(item => 'command' in item && context.contextMatchesRules(item.when)
 		? [{ id: item.command.id, icon: item.command.icon }]

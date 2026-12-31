@@ -55,7 +55,7 @@ export class MenuActivityBar extends Disposable {
 				getAnchor: () => anchor,
 				menuId: options.contextMenuId,
 				contextKeyService,
-				autoSelectFirstItem: keyboard,
+				autoSelectItem: keyboard,
 			});
 		};
 		this._register(addDisposableListener(options.contextMenuTarget ?? this.element, 'contextmenu', showContextMenu));

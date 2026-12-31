@@ -21,6 +21,8 @@ test('Action presentations register per menu and window, propagate invalidation 
 	const factory = () => undefined;
 	const registration = first.register(MenuId.ChatExecute, MenuId.ChatExecuteQueue, factory, changed.event);
 	assert.equal(first.lookUp(MenuId.ChatExecute, MenuId.ChatExecuteQueue), factory);
+	assert.equal(first.lookUp(MenuId.ChatExecute, MenuId.ChatExecuteQueue.id), factory);
+	assert.throws(() => first.register(MenuId.ChatExecute, MenuId.ChatExecuteQueue.id, factory), /already registered/);
 	assert.equal(second.lookUp(MenuId.ChatExecute, MenuId.ChatExecuteQueue), undefined);
 	assert.throws(() => first.register(MenuId.ChatExecute, MenuId.ChatExecuteQueue, factory), /already registered/);
 	changed.fire();

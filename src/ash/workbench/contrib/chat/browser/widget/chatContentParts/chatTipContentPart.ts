@@ -63,7 +63,7 @@ export class ChatTipContentPart extends DomWidget {
 				menuActionOptions: { arg: actionContext },
 				contextKeyService: context,
 				getAnchor: () => anchor,
-				autoSelectFirstItem: !('clientX' in event),
+				autoSelectItem: !('clientX' in event),
 			});
 		};
 		this._register(addDisposableListener(this.domNode, 'contextmenu', showContextMenu));

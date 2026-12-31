@@ -1,7 +1,7 @@
 import { onActivate } from '../../../browser/editorFeatureRegistration.js';
 import { KeyCode, KeyMod } from '../../../../base/common/keyCodes.js';
 import { localize2, type ILocalizedString } from '../../../../nls.js';
-import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { type ContextKeyExpression } from '../../../../platform/contextkey/common/contextkey.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
 import { type ICodeEditor } from '../../../browser/editorBrowser.js';
@@ -48,7 +48,7 @@ class SymbolNavigationAction extends EditorAction {
 	}
 }
 
-onActivate(() => MenusRegistry.appendMenuItem(MenuId.EditorContext, {
+onActivate(() => MenuRegistry.appendMenuItem(MenuId.EditorContext, {
 	submenu: MenuId.EditorContextPeek,
 	title: localize2('peek.submenu', 'Peek'),
 	group: 'navigation',

@@ -79,6 +79,7 @@ import { Emitter, Event } from '../../../base/common/event.js';
 import { DisposableStore, toDisposable, Disposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { IChatSessionNavigationService } from '../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { type ICommandEvent, ICommandService } from '../../../platform/commands/common/commands.js';
+import { ContextViewService } from '../../../platform/contextview/browser/contextViewService.js';
 import { IContextMenuService, IContextViewService } from '../../../platform/contextview/browser/contextView.js';
 import { IAccessibleViewService } from '../../../platform/accessibility/browser/accessibleView.js';
 import { INotificationService } from '../../../platform/notification/common/notification.js';
@@ -398,13 +399,7 @@ test('SessionsParts connects and disposes retained Chat and Code content through
 		showContextMenu() { },
 		hideContextMenu() { },
 	};
-	const contextViewService: IContextViewService = {
-		_serviceBrand: undefined,
-		container: dom.window.document.body,
-		show() { return false; },
-		hide() { },
-		layout() { },
-	};
+	const contextViewService = resources.add(new ContextViewService(dom.window.document.body));
 	const commandEvents = resources.add(new Emitter<ICommandEvent>());
 	let workspaceChangesReads = 0;
 	const commandService: ICommandService = {

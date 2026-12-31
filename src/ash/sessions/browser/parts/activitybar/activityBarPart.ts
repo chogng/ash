@@ -18,7 +18,7 @@ import { MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolb
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { constObservable, observableValue } from '../../../../base/common/observable.js';
 import { status } from '../../../../base/browser/ui/aria/aria.js';
-import { IMenuService, MenuId, MenuItemAction, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { IMenuService, MenuId, MenuItemAction, MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
@@ -173,7 +173,7 @@ export class ActivityBar extends Disposable {
 		const action = this.restoreOrderAction;
 		return combinedDisposable(
 			CommandsRegistry.register(action.id, () => action.run()),
-			MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id: action.id, title: action.label } }),
+			MenuRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id: action.id, title: action.label } }),
 		);
 	}
 
@@ -222,7 +222,7 @@ export class ActivityBar extends Disposable {
 		const modeKey = AgentWindowModeContext.bindTo(context);
 		const selected = await showSidebarDialog(owner, this.mode, this.contextKeys, mode => {
 			modeKey.set(mode);
-			const { entries, defaults } = this.navigationItems(this.menus.getMenuActions(Menus.ActivityBar, { shouldForwardArgs: true }, context));
+			const { entries, defaults } = this.navigationItems(this.menus.getMenuActions(Menus.ActivityBar, context, { shouldForwardArgs: true }));
 			const layout = this.readLayout(mode);
 			const items = ordered(entries.filter(action => isCustomizable(action.id)), layout.order);
 			return {
@@ -258,7 +258,7 @@ export class ActivityBar extends Disposable {
 			menuTarget: item ? { element: item } : undefined,
 			iconPlacement: 'trailing',
 			getCheckedActionsRepresentation: action => isSidebarFooterToggle(action) ? 'checkbox' : 'radio',
-			autoSelectFirstItem: event.type === 'keydown',
+			autoSelectItem: event.type === 'keydown',
 		});
 	}
 
@@ -267,7 +267,7 @@ export class ActivityBar extends Disposable {
 		// Menu actions snapshot their conditions; a detached scope keeps the target out of window state.
 		using context = this.contextKeys.createScoped(h(this.domNode.ownerDocument, 'div'));
 		if (id) ActivityBarItemContext.bindTo(context).set(id);
-		const groups = this.menus.getMenuActions(Menus.ActivityBarContext, { renderShortTitle: true }, context);
+		const groups = this.menus.getMenuActions(Menus.ActivityBarContext, context, { renderShortTitle: true });
 		return Separator.join(
 			...groups.map(([, actions]) => [...actions]),
 			[...this.getUnpinActions(target)], [...this.getOrderActions(target)],
@@ -382,7 +382,7 @@ class ActivityActionViewItem extends CompositeActionViewItem {
 		updateBadge();
 		this._register(action.current.onDidChange(updateBadge));
 		this._register(bindSidebarShortcut(button, hint, action.id, this.keybindings, context, action.current.onDidChange, () => action.maturity?.description));
-		if (!this.menus.getMenuActions(Menus.ActivityBarItemToolbar, undefined, context).length) return;
+		if (!this.menus.getMenuActions(Menus.ActivityBarItemToolbar, context).length) return;
 		container.classList.add('ash-action-row');
 		const toolbar = this._register(this.instantiation.createInstance(MenuWorkbenchToolBar, container, Menus.ActivityBarItemToolbar, {
 			ariaLabel: this.action.label, contextKeyService: context, presentation: 'inline-action',

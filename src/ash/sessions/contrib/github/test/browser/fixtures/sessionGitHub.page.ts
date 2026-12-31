@@ -1,10 +1,11 @@
+import { NullTelemetryService } from '../../../../../../platform/telemetry/common/telemetryUtils.js';
 import { testSessionPanes } from '../../../../../test/browser/testSessionPanes.js';
 import { submitTestTurn, testRequestTarget } from '../../../../../test/browser/testSessionRequests.js';
 import { createSession } from '../../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { ChangesActionModel, ChangesActionsBar } from '../../../../../../workbench/contrib/sessionChanges/browser/changesActionBar.js';
 import type { IChangesPickerState } from '../../../../../../workbench/contrib/sessions/common/changesViewService.js';
 import { ChangesPullRequestService } from '../../../browser/changesPullRequestService.js';
-import { BrowserContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextMenuService } from '../../../../../../platform/contextview/browser/contextMenuService.js';
 import { ContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IKeybindingService } from '../../../../../../platform/keybinding/common/keybinding.js';
 import { TestConfigurationService } from '../../../../../../workbench/services/configuration/test/common/testServices.js';
@@ -15,7 +16,7 @@ import { IContextViewService } from '../../../../../../platform/contextview/brow
 import { ISessionContext } from '../../../../../../workbench/services/sessions/browser/sessionContext.js';
 import { SessionSectionOrderService } from '../../../../../../workbench/services/sessions/browser/sessionSectionOrderService.js';
 import { SessionsListModelService } from '../../../../../../workbench/contrib/sessions/browser/sessionsListModelService.js';
-import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { AppServerAutomationService } from '../../../../../../platform/automations/browser/appServerAutomationService.js';
 import type { Automation } from '../../../../../../platform/automations/common/automation.js';
 import { ChecksOperationService, IChecksOperationService } from '../../../../../../workbench/contrib/sessions/common/github/checksOperationService.js';
@@ -76,7 +77,7 @@ import '../../../../../../workbench/contrib/chat/browser/widget/media/chat.css';
 
 
 const listCustomViews = { showCustomView: (id: string) => { document.body.dataset.openedView = id; }, activeCustomView: observableValue('testCustomView', undefined) } as unknown as ICustomViewService;
-const listMenus = { createMenu: () => ({ getActions: () => [], onDidChange: Event.None, ...toDisposable(() => { }) }) } as unknown as IMenuService;
+const listMenus = { createMenu: () => ({ getActions: () => [], flushChanges: () => false, onDidChange: Event.None, ...toDisposable(() => { }) }) } as unknown as IMenuService;
 const listNotifications = { error: (error: unknown) => { throw error; } } as unknown as INotificationService;
 interface Request { readonly id: number; readonly method: string; readonly params: Record<string, unknown>; }
 type State = 'open' | 'draft' | 'closed' | 'merged';
@@ -316,7 +317,7 @@ toolbarServices.registerInstance(ISessionGitHubService, github);
 toolbarServices.registerInstance(INotificationService, notifications);
 toolbarServices.registerInstance(ISessionContext, toolbarModel);
 toolbarServices.registerInstance(IOpenerService, opener);
-toolbarServices.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body)));
+toolbarServices.registerInstance(IContextViewService, resources.add(new ContextViewService(document.body)));
 toolbarServices.registerInstance(IEditorService, { openEditor: async input => { opened.push(input.resource.toString()); } } as IEditorService);
 toolbarServices.registerInstance<IBrowserViewWorkbenchService | undefined>(IBrowserViewWorkbenchService, undefined);
 toolbarServices.registerInstance(IKeybindingService, {
@@ -331,7 +332,7 @@ main.append(actionHost);
 const actionModel = resources.add(new ChangesActionModel());
 actionModel.bindPullRequests(toolbarServices.createInstance(ChangesPullRequestService), URI.parse('ash-session-changes:/session?thread=thread'),
 	constObservable<IChangesPickerState>({ scope: 'all', label: 'Changes', repositories: [], pending: false, draft: false }));
-const actionMenus = resources.add(new BrowserContextMenuService(listMenus, resources.add(new ContextKeyService()), toolbarServices.get(IKeybindingService), toolbarServices.get(IContextViewService), notifications));
+const actionMenus = resources.add(new ContextMenuService(listMenus, resources.add(new ContextKeyService()), toolbarServices.get(IKeybindingService), toolbarServices.get(IContextViewService), notifications, NullTelemetryService));
 resources.add(new ChangesActionsBar(actionHost, actionModel, actionMenus, notifications)).setTabbable(true);
 const toolbar = resources.add(toolbarServices.createInstance(SessionChatInputToolbar, main, () => input.focus(), undefined));
 if (inputStack) {

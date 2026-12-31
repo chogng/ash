@@ -45,7 +45,7 @@ import { TestConfigurationService, TestWorkspaceService } from '../../../../serv
 import { TerminalContextKeys, TerminalHasActiveInstanceContext } from '../../common/terminalContextKey.js';
 import { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 import { IHoverService, HoverService } from '../../../../../platform/hover/browser/hoverService.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { registerTestComponentServices } from '../../../../test/common/testEditorServices.js';
 import { IWorkspaceContextService, WorkbenchState } from '../../../../../platform/workspace/common/workspace.js';
 
@@ -189,7 +189,7 @@ test('Terminal profile menu launches the selected shell profile', async () => {
 	registerTestComponentServices(registryOwner, ownerDocument);
 	using workspace = new TestWorkspaceService({ id: 'terminal-title-test', folders: [] });
 	registryOwner.registerInstance(IWorkspaceContextService, workspace);
-	using hoverContext = new BrowserContextViewService(ownerDocument.body);
+	using hoverContext = new ContextViewService(ownerDocument.body);
 	using hoverService = new HoverService(configuration, hoverContext, contextMenuService);
 	registryOwner.registerInstance(IHoverService, hoverService);
 	registryOwner.registerSingleton(IEnvironmentVariableService, () => registryOwner.createInstance(EnvironmentVariableService));
@@ -387,7 +387,7 @@ test('Terminal profile menu survives presentation refreshes and restores its dro
 	using configuration = new TestConfigurationService();
 	services.registerInstance(IConfigurationService, configuration);
 	registerTestComponentServices(services, ownerDocument);
-	using hoverContext = new BrowserContextViewService(ownerDocument.body);
+	using hoverContext = new ContextViewService(ownerDocument.body);
 	using hovers = new HoverService(configuration, hoverContext, contextMenuService);
 	services.registerInstance(IHoverService, hovers);
 	services.registerSingleton(IEnvironmentVariableService, () => services.createInstance(EnvironmentVariableService));
@@ -641,7 +641,7 @@ suite('Terminal context command lifecycle', () => {
 			using modifiers = ModifierKeyEmitter.getInstance(menuDom.window as unknown as Window);
 			const ready = new DeferredPromise<void>();
 			const action: IAction = { id: 'async', label: 'Async', tooltip: '', enabled: true, run: () => ready.p };
-			const menu = { ...Disposable.None, onDidChange: Event.None, getActions: () => [['terminal', [action]] as const] };
+			const menu = { ...Disposable.None, onDidChange: Event.None, flushChanges: () => false, getActions: () => [['terminal', [action]] as const] };
 			let delegate: import('../../../../../base/browser/contextmenu.js').IContextMenuDelegate | undefined;
 			const service: IContextMenuService = {
 				_serviceBrand: undefined,

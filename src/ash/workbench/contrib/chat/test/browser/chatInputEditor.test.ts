@@ -68,7 +68,7 @@ const { noFileIconTheme } = await import('../../../../../platform/theme/common/t
 const { Emitter, Event: AshEvent } = await import('../../../../../base/common/event.js');
 const { ModifierKeyEmitter } = await import('../../../../../base/browser/dom.js');
 const { InstantiationService } = await import('../../../../../platform/instantiation/common/instantiationService.js');
-const { MenuId, MenusRegistry } = await import('../../../../../platform/actions/common/actions.js');
+const { MenuId, MenuRegistry } = await import('../../../../../platform/actions/common/actions.js');
 const { ChatContextKeys } = await import('../../common/actions/chatContextKeys.js');
 const { IContextKeyService } = await import('../../../../../platform/contextkey/browser/contextKeyService.js');
 const { DocumentPasteTriggerKind } = await import('../../../../../editor/common/languages.js');
@@ -1578,7 +1578,7 @@ test('Session link detection uses its captured snapshot and leaves nested, malfo
 	const features = composer.services.get(ILanguageFeaturesService);
 	const provider = features.linkProvider.ordered(model).find(provider => provider instanceof ChatInputSessionLinkProvider)!;
 	assert.ok(provider);
-	const menu = MenusRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === 'editor.action.openLink')!;
+	const menu = MenuRegistry.getMenuItems(MenuId.CommandPalette).find(item => 'command' in item && item.command.id === 'editor.action.openLink')!;
 	const context = composer.services.get(IContextKeyService);
 	const enabled = ChatContextKeys.enabled.bindTo(context);
 	enabled.set(false);
@@ -1604,7 +1604,7 @@ test('Session link detection uses its captured snapshot and leaves nested, malfo
 	assert.ok(!features.linkProvider.ordered(file).includes(provider));
 	provider.dispose();
 	assert.ok(!features.linkProvider.ordered(model).includes(provider));
-	assert.ok(!MenusRegistry.getMenuItems(MenuId.CommandPalette).includes(menu));
+	assert.ok(!MenuRegistry.getMenuItems(MenuId.CommandPalette).includes(menu));
 });
 
 test('Chat input starts with two lines and grows and shrinks with content', async () => {

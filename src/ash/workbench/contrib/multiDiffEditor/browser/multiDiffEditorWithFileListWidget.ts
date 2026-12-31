@@ -202,7 +202,7 @@ export class MultiDiffEditorWithFileListWidget extends Disposable {
 			tree.domFocus();
 			const selection = tree.selection.includes(element) ? tree.selection : [element];
 			const items = selection.flatMap(row => row.type === 'file' ? [row.item] : []);
-			const actions = getFlatContextMenuActions(this.menus.getMenuActions(MultiDiffEditorFileListContextMenu, { arg: items }, context));
+			const actions = getFlatContextMenuActions(this.menus.getMenuActions(MultiDiffEditorFileListContextMenu, context, { arg: items }));
 			if (actions.length) this.contextMenus.showContextMenu({ getAnchor: () => anchor, getActions: () => actions });
 		}));
 	}

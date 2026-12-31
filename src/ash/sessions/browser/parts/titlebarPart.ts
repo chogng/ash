@@ -144,7 +144,7 @@ export class TitlebarPart extends SessionsTitlebarPart {
 				getAnchor: () => anchor,
 				menuId: Menus.TitleBarContext,
 				contextKeyService: contextKeys.getContextKeyService(event.target),
-				autoSelectFirstItem: event.type === 'keydown',
+				autoSelectItem: event.type === 'keydown',
 			});
 		};
 		this._register(addDisposableListener(this.domNode, 'contextmenu', showContextMenu));

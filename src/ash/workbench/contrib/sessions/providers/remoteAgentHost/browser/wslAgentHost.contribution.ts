@@ -2,7 +2,7 @@ import { CancellationTokenSource } from '../../../../../../base/common/cancellat
 import { isCancellationError } from '../../../../../../base/common/errors.js';
 import { Disposable, DisposableStore, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../../../nls.js';
-import { MenuId, MenusRegistry } from '../../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../../platform/actions/common/actions.js';
 import { CommandsRegistry } from '../../../../../../platform/commands/common/commands.js';
 import { INotificationService } from '../../../../../../platform/notification/common/notification.js';
 import { IQuickInputService } from '../../../../../../platform/quickinput/common/quickInput.js';
@@ -25,7 +25,7 @@ export class WSLAgentHostContribution extends Disposable {
 			return this.connect(distro);
 		}));
 		const command = { id, title: localize2('sessions.hosts.connectWSL', 'Agents: Connect to WSL…') };
-		this._register(MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command }));
+		this._register(MenuRegistry.appendMenuItem(MenuId.CommandPalette, { command }));
 	}
 
 	private async connect(selected?: string): Promise<RemoteAgentHostConnection | undefined> {

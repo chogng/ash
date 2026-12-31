@@ -838,7 +838,7 @@ export class ArkdownTableController extends Disposable {
 				const ids = kind === 'rows' ? ['insertRowAbove', 'insertRowBelow', 'deleteRows'] : ['insertColumnLeft', 'insertColumnRight', 'width', 'deleteColumns'];
 				return actions.filter(action => ids.some(id => action.id === `sessions.docs.table.${id}`));
 			}, getMenuClassName: () => 'ash-docs-format-menu ash-docs-table-menu', submenuClassName: 'ash-docs-format-menu ash-docs-table-menu',
-			iconPlacement: 'leading-with-trailing-check', autoSelectFirstItem: true,
+			iconPlacement: 'leading-with-trailing-check', autoSelectItem: true,
 			onHide: cancelled => {
 				this.menuVisible = false;
 				if (cancelled && this.selection?.kind === 'cells' && this.selection.row === this.selection.bottom && this.selection.column === this.selection.right) this.clearSelection();

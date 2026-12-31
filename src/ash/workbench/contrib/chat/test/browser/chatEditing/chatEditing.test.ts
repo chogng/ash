@@ -15,6 +15,11 @@ suite('chatEditing browser component', () => {
 		const next = toolbar.getByRole('button', { name: 'Next comment' });
 		await expect(next).toBeDisabled();
 		await expectFloatingToolbarLayout(toolbar);
+		const overlay = host.locator('[widgetid="agentEditorComments"]');
+		await expect(overlay).toHaveCSS('z-index', '10');
+		await add.focus();
+		await page.keyboard.press('Escape');
+		await expect(host.locator('.stanza-editor-input')).toBeFocused();
 		await add.click();
 		const composer = page.getByRole('textbox', { name: 'Comment for the agent' });
 		await composer.fill('Check this line');
@@ -43,6 +48,13 @@ suite('chatEditing browser component', () => {
 		const toolbar = host.getByRole('toolbar', { name: 'Review Agent changes' });
 		await expect(toolbar).toBeVisible();
 		await expectFloatingToolbarLayout(toolbar);
+		const overlay = host.locator('[widgetid="chat.edits.review"]');
+		await expect(overlay).toHaveCSS('z-index', '10');
+		await expect.poll(() => overlay.evaluate(element => {
+			const editor = element.closest('.stanza-editor')!.getBoundingClientRect();
+			const bounds = element.getBoundingClientRect();
+			return Math.abs(bounds.left + bounds.width / 2 - editor.left - editor.width / 2);
+		})).toBeLessThanOrEqual(1);
 		await host.evaluate(element => { element.style.width = '115px'; });
 		const more = toolbar.getByRole('button', { name: 'More Actions' });
 		await expect(more).toHaveCount(1);
@@ -52,6 +64,8 @@ suite('chatEditing browser component', () => {
 		await expect(reject).toBeVisible();
 		await page.keyboard.press('Escape');
 		await expect(more).toBeFocused();
+		await page.keyboard.press('Escape');
+		await expect(host.locator('.stanza-editor-input')).toBeFocused();
 		await more.click();
 		await reject.click();
 		await expect(host.locator('.ash-floating-toolbar')).toHaveCount(0);

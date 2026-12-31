@@ -13,7 +13,7 @@ import {
 	OPEN_CHAT_SETTINGS_COMMAND_ID,
 	SHOW_CHAT_HISTORY_COMMAND_ID,
 } from '../../common/chat.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../../platform/instantiation/common/instantiation.js';
 import { IMessageHistoryService } from '../../../../../platform/messageHistory/common/messageHistory.js';
 import { localize, localize2 } from '../../../../../nls.js';
@@ -105,7 +105,7 @@ export function registerChatActions(): void {
 			await accessor.get(IMessageHistoryService).clear();
 		}
 	});
-	MenusRegistry.appendMenuItem(MenuId.ChatTitle, {
+	MenuRegistry.appendMenuItem(MenuId.ChatTitle, {
 		submenu: MenuId.ChatSessionsLayout,
 		title: localize2('chat.sessions.presentation.title', 'Session display'),
 		group: 'layout',

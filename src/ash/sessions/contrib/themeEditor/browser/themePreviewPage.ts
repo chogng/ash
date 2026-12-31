@@ -9,7 +9,7 @@ import {
 import { themePreviewConfigurationKeys } from '../../../../workbench/contrib/themeEditor/browser/themePreview.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { InMemoryFileSystemProvider } from '../../../../platform/files/common/inMemoryFilesystemProvider.js';
-import { BrowserContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
 import { LogService } from '../../../../platform/log/common/logServiceImpl.js';
 import { ConsoleLogSink } from '../../../../platform/log/common/consoleLogSink.js';
 import {
@@ -64,7 +64,7 @@ const workbench = resources.add(
 		createUserDataFileSystemProvider: async () => new InMemoryFileSystemProvider(),
 		createLogService: () => new LogService({ sinks: [new ConsoleLogSink()] }),
 		createLifecycleService: host.createLifecycleService,
-		createContextMenuService: services => services.createInstance(BrowserContextMenuService),
+		createContextMenuService: services => services.createInstance(ContextMenuService),
 		createHostColorSchemeService: () => new BrowserHostColorSchemeService(window),
 		registerTitleService,
 		createFileDialogService: scope => {

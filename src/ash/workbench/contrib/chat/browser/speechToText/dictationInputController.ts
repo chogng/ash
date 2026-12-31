@@ -204,7 +204,7 @@ export class DictationInput extends Disposable {
 /** Toolbar actions stay bound to their input even when clicking the button moves focus. */
 class DictationInputAction extends MenuItemAction {
 	constructor(item: ICommandAction, contextKeys: IContextKeyService, commands: ICommandService, private readonly toggle: () => Promise<void>) {
-		super(item, undefined, undefined, contextKeys, commands);
+		super(item, undefined, undefined, undefined, undefined, contextKeys, commands);
 	}
 	public override run(): Promise<void> { return this.toggle(); }
 }

@@ -161,7 +161,7 @@ export class RecentChats extends Disposable {
 			const anchor = event ? { x: event.clientX, y: event.clientY, targetWindow: getWindow(item) } : open;
 			const actions = await this.getActions(row, view, CancellationToken.None);
 			if (actions.length) this.showMenu(item, open, {
-				getAnchor: () => anchor, getActions: () => actions, autoSelectFirstItem: !event,
+				getAnchor: () => anchor, getActions: () => actions, autoSelectItem: !event,
 			});
 		};
 		store.add(addDisposableListener(item, 'contextmenu', event => {

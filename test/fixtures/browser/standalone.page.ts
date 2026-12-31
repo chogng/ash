@@ -63,7 +63,7 @@ import * as stanza from '../../../src/ash/editor/editor.main.js';
 import { EditorOption } from '../../../src/ash/editor/common/config/editorOptions.js';
 import { ScrollType } from '../../../src/ash/editor/common/editorCommon.js';
 import { EditorExtensionsRegistry } from '../../../src/ash/editor/browser/editorExtensions.js';
-import { MenusRegistry, MenuId } from '../../../src/ash/platform/actions/common/actions.js';
+import { MenuRegistry, MenuId } from '../../../src/ash/platform/actions/common/actions.js';
 import { KeybindingsRegistry } from '../../../src/ash/platform/keybinding/common/keybindingsRegistry.js';
 import { Keybinding, logicalKey } from '../../../src/ash/base/common/keybindings.js';
 import { IKeybindingService } from '../../../src/ash/platform/keybinding/common/keybinding.js';
@@ -1304,7 +1304,7 @@ window.ashStandaloneIntegration = {
 	readDefinitionPosition: () => definitionPosition,
 	prepareStickyMenu: () => {
 		contributionProviders.add(CommandsRegistry.register('test.sticky.fail', () => { throw new Error('Sticky command failed'); }));
-		contributionProviders.add(MenusRegistry.appendMenuItem(MenuId.StickyScrollContext, {
+		contributionProviders.add(MenuRegistry.appendMenuItem(MenuId.StickyScrollContext, {
 			command: { id: 'test.sticky.fail', title: 'Fail sticky command' },
 		}));
 		contributionProviders.add(KeybindingsRegistry.registerKeybindingRule({
@@ -2127,7 +2127,7 @@ window.ashStandaloneIntegration = {
 	readStandaloneAction: () => ({
 		calls: [...standaloneActionCalls],
 		available: callerEditor.getAction('test.standalone.action') !== null,
-		menu: MenusRegistry.getMenuItems(MenuId.EditorContext).some(item => 'command' in item && item.command.id === 'test.standalone.action'),
+		menu: MenuRegistry.getMenuItems(MenuId.EditorContext).some(item => 'command' in item && item.command.id === 'test.standalone.action'),
 		registered: CommandsRegistry.hasCommand('test.standalone.action'),
 	}),
 	runStandaloneAction: async value => { await callerEditor.getAction('test.standalone.action')?.run(value); },
@@ -3336,7 +3336,7 @@ window.ashStandaloneIntegration = {
 		const commands = StandaloneServices.get(ICommandService);
 		const inputs = scrollGeometryResources.add(new TestQuickInputService({ container: document.body, contextKeyService: StandaloneServices.get(IContextKeyService) }));
 		scrollGeometryResources.add(CommandsRegistry.register('test.scrollGeometry.keepPosition', () => { scrollGeometryCommandExecutions += 1; recordScrollGeometry('command'); }));
-		scrollGeometryResources.add(MenusRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id: 'test.scrollGeometry.keepPosition', title: 'Keep editor position' } }));
+		scrollGeometryResources.add(MenuRegistry.appendMenuItem(MenuId.CommandPalette, { command: { id: 'test.scrollGeometry.keepPosition', title: 'Keep editor position' } }));
 		const picker = scrollGeometryResources.add(inputs.createQuickPick<IQuickPickItem>());
 		const dialogs = scrollGeometryResources.add(new DialogService());
 		const services = scrollGeometryResources.add(StandaloneServices.get(IInstantiationService).createChild());

@@ -33,7 +33,7 @@ import { DisposableStore } from '../../../../../../base/common/lifecycle.js';
 import { URI } from '../../../../../../base/common/uri.js';
 import { ICodeEditorService } from '../../../../../../editor/browser/services/codeEditorService.js';
 import { OpenerService } from '../../../../../../editor/browser/services/openerService.js';
-import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { HoverService, IHoverService } from '../../../../../../platform/hover/browser/hoverService.js';
 import { HoverConfiguration } from '../../../../../../platform/hover/common/hoverService.js';
 import { Link } from '../../../../../../platform/opener/browser/link.js';
@@ -92,7 +92,7 @@ const services = resources.add(editorServices.createChild());
 services.registerInstance(ICommandService, resources.add(new CommandService(services)));
 const configuration = services.get(IConfigurationService);
 await configuration.updateValue(HoverConfiguration.delay, 0);
-const contextViews = resources.add(new BrowserContextViewService(document.body));
+const contextViews = resources.add(new ContextViewService(document.body));
 // Menu presentation and editor display are boundaries outside this component scenario.
 const menus: IContextMenuService = {
 	_serviceBrand: undefined,

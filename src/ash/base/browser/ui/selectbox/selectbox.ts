@@ -120,8 +120,15 @@ export class SelectBox extends Disposable {
 
 		this.setOptions(options.options);
 		if (options.selectedValue !== undefined) {
-			this.value = options.selectedValue;
+			// A host can display a current value even when it cannot be chosen again.
+			this.applySelection(this.optionIndex(options.selectedValue));
 		}
+	}
+
+	get onDidChangeVisibility() { return this.dropdown.onDidChangeVisibility; }
+
+	setFocusable(focusable: boolean): void {
+		this.dropdown.button.tabIndex = focusable ? 0 : -1;
 	}
 
 	get options(): readonly SelectOption[] {
@@ -141,16 +148,17 @@ export class SelectBox extends Disposable {
 			this.applySelection(-1);
 			return;
 		}
-		const index = this.options.findIndex((option) =>
-			option.value === value
-		);
-		if (index < 0) {
-			throw new RangeError(`Unknown select option '${value}'`);
-		}
+		const index = this.optionIndex(value);
 		if (this.options[index]?.disabled) {
 			throw new RangeError(`Select option '${value}' is disabled`);
 		}
 		this.applySelection(index);
+	}
+
+	private optionIndex(value: string): number {
+		const index = this.options.findIndex(option => option.value === value);
+		if (index < 0) throw new RangeError(`Unknown select option '${value}'`);
+		return index;
 	}
 
 	get enabled(): boolean {

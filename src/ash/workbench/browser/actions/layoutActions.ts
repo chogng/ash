@@ -1,6 +1,6 @@
 import { Disposable, DisposableStore, toDisposable } from '../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../nls.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../platform/contextkey/common/contextkey.js';
@@ -174,8 +174,8 @@ for (const [location, title] of [
 		}
 	});
 }
-MenusRegistry.appendMenuItem(ActivityBarItemContextMenu, { submenu: moveViewContainerMenu, title: localize2('workbench.moveViewContainer', 'Move To'), group: '2_move' });
-MenusRegistry.appendMenuItem(MenuId.ViewContainerTitleContext, { submenu: moveViewContainerMenu, title: localize2('workbench.moveViewContainer', 'Move To'), group: '2_move' });
+MenuRegistry.appendMenuItem(ActivityBarItemContextMenu, { submenu: moveViewContainerMenu, title: localize2('workbench.moveViewContainer', 'Move To'), group: '2_move' });
+MenuRegistry.appendMenuItem(MenuId.ViewContainerTitleContext, { submenu: moveViewContainerMenu, title: localize2('workbench.moveViewContainer', 'Move To'), group: '2_move' });
 const activityBarSizeMenu = MenuId.for('ActivityBarSize');
 const locationKey = `config.${WorkbenchConfiguration.activityBarLocation}`;
 const compactKey = `config.${WorkbenchConfiguration.activityBarCompact}`;
@@ -223,7 +223,7 @@ for (const [position, suffix, shortTitle, title] of [
 			return accessor.get(IConfigurationService).updateValue(WorkbenchConfiguration.activityBarLocation, position);
 		}
 	});
-	MenusRegistry.appendMenuItem(MenuId.ActivityBarPositionMenu, { command: { ...desc, title: desc.shortTitle }, group: '1_position', order: positionOrder++ });
+	MenuRegistry.appendMenuItem(MenuId.ActivityBarPositionMenu, { command: { ...desc, title: desc.shortTitle }, group: '1_position', order: positionOrder++ });
 }
 
 for (const compact of [false, true]) {
@@ -242,7 +242,7 @@ for (const compact of [false, true]) {
 			return accessor.get(IConfigurationService).updateValue(WorkbenchConfiguration.activityBarCompact, compact);
 		}
 	});
-	MenusRegistry.appendMenuItem(activityBarSizeMenu, { command: { ...desc, title: desc.shortTitle }, group: '1_size', order: compact ? 1 : 0 });
+	MenuRegistry.appendMenuItem(activityBarSizeMenu, { command: { ...desc, title: desc.shortTitle }, group: '1_size', order: compact ? 1 : 0 });
 }
 
 for (const side of ['left', 'right'] as const) {
@@ -276,8 +276,8 @@ registerAction2(ToggleSidebarPositionAction);
 
 for (const id of [MenuId.ViewContainerTitleContext, ActivityBarContextMenu]) {
 	const sidebar = id === MenuId.ViewContainerTitleContext ? ContextKeyExpr.equals('viewContainerLocation', 'sidebar') : undefined;
-	MenusRegistry.appendMenuItem(id, { submenu: MenuId.ActivityBarPositionMenu, title: localize2('workbench.activityBarPosition', 'Activity Bar Position'), group: '3_layout', order: 2, when: sidebar });
-	MenusRegistry.appendMenuItem(id, { submenu: activityBarSizeMenu, title: localize2('workbench.activityBarSize', 'Activity Bar Size'), group: '3_layout', order: 3, when: ContextKeyExpr.and(sidebar, ContextKeyExpr.equals(locationKey, ActivityBarPosition.DEFAULT)) });
+	MenuRegistry.appendMenuItem(id, { submenu: MenuId.ActivityBarPositionMenu, title: localize2('workbench.activityBarPosition', 'Activity Bar Position'), group: '3_layout', order: 2, when: sidebar });
+	MenuRegistry.appendMenuItem(id, { submenu: activityBarSizeMenu, title: localize2('workbench.activityBarSize', 'Activity Bar Size'), group: '3_layout', order: 3, when: ContextKeyExpr.and(sidebar, ContextKeyExpr.equals(locationKey, ActivityBarPosition.DEFAULT)) });
 }
 
-MenusRegistry.appendMenuItem(ActivityBarContextMenu, { command: { id: ToggleSideBarCommandId, title: localize2({ bundle: 'ash.actions', key: 'hidePrimarySidebar' }, 'Hide Primary Side Bar') }, group: '3_layout', order: 5 });
+MenuRegistry.appendMenuItem(ActivityBarContextMenu, { command: { id: ToggleSideBarCommandId, title: localize2({ bundle: 'ash.actions', key: 'hidePrimarySidebar' }, 'Hide Primary Side Bar') }, group: '3_layout', order: 5 });

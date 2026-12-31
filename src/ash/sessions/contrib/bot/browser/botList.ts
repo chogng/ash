@@ -90,7 +90,7 @@ export class DiscussionTree extends Disposable {
 				instantiation.invokeFunction(services => showBotItemMenu(services, menuContext, bot, async action => {
 					if (!token.isCancellationRequested) await runItemAction(bot.id, action, restoreFocus);
 				}, {
-					getAnchor: () => anchor, autoSelectFirstItem: browserEvent.type === 'keydown', menuTarget: group ? { element: group } : undefined, cancellationToken: token,
+					getAnchor: () => anchor, autoSelectItem: browserEvent.type === 'keydown', menuTarget: group ? { element: group } : undefined, cancellationToken: token,
 					onHide: (cancelled, reason) => { if (cancelled && (reason === undefined || reason === ContextViewHideReason.Escape)) restoreFocus(); },
 				}));
 			}));

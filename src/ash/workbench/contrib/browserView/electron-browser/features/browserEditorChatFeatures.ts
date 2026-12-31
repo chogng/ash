@@ -174,7 +174,7 @@ class BrowserPageSelections extends Disposable {
 	}
 }
 
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../../platform/actions/common/actions.js';
 import { BrowserElementSelectionMode, BrowserViewCommandId } from '../../../../../platform/browserView/common/browserView.js';
 import { IEditorPart } from '../../../../browser/parts/editor/editorPart.js';
 import { BrowserViewEditorId } from '../../common/browserView.js';
@@ -255,7 +255,7 @@ for (const command of [
 	});
 }
 
-MenusRegistry.appendMenuItem(MenuId.BrowserActionsToolbar, {
+MenuRegistry.appendMenuItem(MenuId.BrowserActionsToolbar, {
 	submenu: MenuId.BrowserChatActionsMenu,
 	title: localize2({ bundle: 'ash.workbench', key: 'browser.chatActionsSubmenu' }, 'Add to Chat'),
 	icon: Lxicon.inspect,

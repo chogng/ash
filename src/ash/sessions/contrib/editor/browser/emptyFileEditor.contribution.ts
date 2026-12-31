@@ -2,7 +2,7 @@ import { Keybinding, logicalKey } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { Action2, MenuId, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuId, MenuRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { KeybindingWeight } from '../../../../platform/keybinding/common/keybindingsRegistry.js';
@@ -69,7 +69,7 @@ const newFile = {
 	group: 'navigation',
 	order: 0.5,
 };
-MenusRegistry.appendMenuItems([
+MenuRegistry.appendMenuItems([
 	{ id: Menus.EmptyFileEditorActions, item: newFile },
 	{ id: MenuId.CommandPalette, item: { ...newFile, when: IsSessionsWindowContext.isEqualTo(true) } },
 ]);

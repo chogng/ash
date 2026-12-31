@@ -189,7 +189,7 @@ export class DocsEditorPane extends EditorPane {
 				menuId: text ? Menus.DocsTextContext : Menus.DocsContext,
 				anchor: pointer ? { x: pointer.clientX, y: pointer.clientY, targetWindow: document.defaultView! }
 					: bounds ? { x: bounds.left, y: bounds.bottom, targetWindow: document.defaultView! } : widget.domNode,
-				autoSelectFirstItem: !pointer,
+				autoSelectItem: !pointer,
 				resolveSubmenu: item => this.docsToolbar.resolveContextSubmenu(item),
 				restoreFocus: () => widget.focus(),
 			});

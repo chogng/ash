@@ -11,7 +11,7 @@ import { promiseWithResolvers } from '../../../../../base/common/async.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
 import { IKeybindingService, type IUserFriendlyKeybinding } from '../../../../../platform/keybinding/common/keybinding.js';
 import { KeybindingsRegistry } from '../../../../../platform/keybinding/common/keybindingsRegistry.js';
-import { MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { ILogService, NullLoggerService } from '../../../../../platform/log/common/log.js';
 import { INotificationService } from '../../../../../platform/notification/common/notification.js';
@@ -329,7 +329,7 @@ suite('OpenAgentsWindowSystemWideKeybindingContribution', () => {
 
 	test('Sessions command forwards options without adding palette or default keybinding entries', async () => {
 		using fixture = new Fixture();
-		const menus = MenusRegistry.getMenuItems(MenuId.CommandPalette);
+		const menus = MenuRegistry.getMenuItems(MenuId.CommandPalette);
 		const keybindings = KeybindingsRegistry.getKeybindings();
 		using registration = registerOpenAgentsWindowCommand();
 		using commands = new CommandService(fixture.services);
@@ -337,6 +337,6 @@ suite('OpenAgentsWindowSystemWideKeybindingContribution', () => {
 		await commands.executeCommand(OPEN_AGENTS_WINDOW_COMMAND_ID, options);
 		await commands.executeCommand(OPEN_AGENTS_WINDOW_COMMAND_ID);
 		await assert.rejects(commands.executeCommand(OPEN_AGENTS_WINDOW_COMMAND_ID, { unexpected: true }), /Invalid Agents Window options/);
-		assert.deepEqual({ opened: fixture.opened, menus: MenusRegistry.getMenuItems(MenuId.CommandPalette), keybindings: KeybindingsRegistry.getKeybindings() }, { opened: [options, undefined], menus, keybindings });
+		assert.deepEqual({ opened: fixture.opened, menus: MenuRegistry.getMenuItems(MenuId.CommandPalette), keybindings: KeybindingsRegistry.getKeybindings() }, { opened: [options, undefined], menus, keybindings });
 	});
 });

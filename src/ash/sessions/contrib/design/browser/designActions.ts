@@ -1,7 +1,7 @@
 import { logicalKey, physicalKey } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
@@ -22,11 +22,11 @@ registerCanvasWorkspaceAction(DesignWorkspace, artifactPresentationAction({
 }), workspace => workspace.play());
 
 const design = canvasObjectWorkspace.isEqualTo(CanvasWorkspaceId.Design);
-MenusRegistry.appendMenuItem(Menus.CanvasContext, {
+MenuRegistry.appendMenuItem(Menus.CanvasContext, {
 	command: { id: 'sessions.design.addFrame', title: localize('sessions.design.addFrame', 'Add frame (F)') },
 	group: 'navigation', order: 0, when: design,
 });
-MenusRegistry.appendMenuItem(Menus.CanvasContext, {
+MenuRegistry.appendMenuItem(Menus.CanvasContext, {
 	submenu: Menus.DesignFramePresets, title: localize2('sessions.design.framePresets', 'Frame presets'),
 	group: 'navigation', order: 1, when: ContextKeyExpr.and(design, canvasHasContent.isEqualTo(true)),
 });

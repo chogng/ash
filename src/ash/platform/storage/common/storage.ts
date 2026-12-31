@@ -100,3 +100,37 @@ export abstract class AbstractStorageService extends Disposable implements IStor
 	abstract isNew(scope: StorageScope): boolean;
 	abstract flush(reason?: WillSaveStateReason): Promise<void>;
 }
+
+/** Scoped storage for standalone hosts and tests without a persistent backend. */
+export class InMemoryStorageService extends AbstractStorageService {
+	private readonly values = new Map<StorageScope, Map<string, { value: string; target: StorageTarget; }>>();
+
+	protected getValue(key: string, scope: StorageScope): string | undefined {
+		return this.values.get(scope)?.get(key)?.value;
+	}
+
+	store(key: string, value: StorageValue, scope: StorageScope, target: StorageTarget): void {
+		if (value === null || value === undefined) { this.remove(key, scope); return; }
+		let values = this.values.get(scope);
+		if (!values) this.values.set(scope, values = new Map());
+		const previous = values.get(key);
+		if (previous?.value === String(value) && previous.target === target) return;
+		values.set(key, { value: String(value), target });
+		this._onDidChangeValue.fire({ key, scope, target, external: false });
+	}
+
+	remove(key: string, scope: StorageScope): void {
+		const values = this.values.get(scope);
+		const previous = values?.get(key);
+		if (!previous) return;
+		values!.delete(key);
+		this._onDidChangeValue.fire({ key, scope, target: previous.target, external: false });
+	}
+
+	keys(scope: StorageScope, target: StorageTarget): readonly string[] {
+		return [...this.values.get(scope) ?? []].filter(([, value]) => value.target === target).map(([key]) => key);
+	}
+
+	isNew(_scope: StorageScope): boolean { return true; }
+	async flush(reason = WillSaveStateReason.PERIODIC): Promise<void> { this._onWillSaveState.fire({ reason }); }
+}

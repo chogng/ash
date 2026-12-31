@@ -377,7 +377,7 @@ export class StickyScrollController extends Disposable {
 		this.contextMenuService.showContextMenu({
 			menuId: MenuId.StickyScrollContext,
 			contextKeyService: this.contextKeyService,
-			autoSelectFirstItem: isNode(anchor),
+			autoSelectItem: isNode(anchor),
 			getAnchor: () => anchor,
 			onHide: () => {
 				this.menuOpen = false;

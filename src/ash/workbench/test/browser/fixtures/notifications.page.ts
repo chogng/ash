@@ -1,3 +1,5 @@
+import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
+import { NullTelemetryService } from '../../../../platform/telemetry/common/telemetryUtils.js';
 import { createTestMenuToolbarServices } from '../../../../platform/actions/test/browser/testMenuToolbarServices.js';
 import { languagePackCatalog as chineseCatalog } from '../../../../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
 import { AccessibleViewType } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -33,8 +35,8 @@ import { IExtensionApi } from '../../../../platform/extensions/common/extensionA
 import { OPEN_EXTENSIONS_COMMAND_ID } from '../../../../platform/extensionManagement/common/extensionManagementService.js';
 import { IContextKeyService, ContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
-import { BrowserContextViewService } from '../../../../platform/contextview/browser/contextViewService.js';
+import { ContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextViewService } from '../../../../platform/contextview/browser/contextViewService.js';
 import { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
 import { INotificationService, NotificationPriority, NotificationsFilter, Severity } from '../../../../platform/notification/common/notification.js';
@@ -98,6 +100,7 @@ services.registerInstance(IHostService, {
 	restart: async () => { throw new Error('Unexpected restart'); }, reload: async () => { throw new Error('Unexpected reload'); }, showToast: async () => ({ supported: false, clicked: false }), getScreenshot: async () => undefined,
 });
 const notifications = resources.add(services.createInstance(NotificationService));
+services.registerInstance(ITelemetryService, NullTelemetryService);
 services.registerInstance(INotificationService, notifications);
 services.registerInstance(IContextKeyService, resources.add(new ContextKeyService()));
 const openedLinks: string[] = [];
@@ -107,7 +110,7 @@ services.registerInstance(IAccessibilityService, resources.add(new Accessibility
 services.registerInstance(IClipboardService, new BrowserClipboardService(navigator.clipboard));
 services.registerInstance(ICommandService, resources.add(new CommandService(services)));
 services.registerInstance(IMenuService, services.createInstance(MenuService));
-services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(root)));
+services.registerInstance(IContextViewService, resources.add(new ContextViewService(root)));
 services.registerInstance(IKeybindingService, {
 	_serviceBrand: undefined,
 	inChordMode: false, onDidUpdateKeybindings: Event.None,
@@ -115,7 +118,7 @@ services.registerInstance(IKeybindingService, {
 	resolveKeybinding() { throw new Error('No keybinding in this fixture'); },
 	resolveUserBinding: () => undefined, lookupKeybindings: () => [], lookupKeybinding: () => undefined,
 });
-services.registerInstance(IContextMenuService, resources.add(services.createInstance(BrowserContextMenuService)));
+services.registerInstance(IContextMenuService, resources.add(services.createInstance(ContextMenuService)));
 const hover = resources.add(new HoverService(configuration, services.get(IContextViewService), services.get(IContextMenuService)));
 services.registerInstance(IHoverService, hover);
 resources.add(setHoverDelegate(hover));

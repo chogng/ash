@@ -1,4 +1,4 @@
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
 import { IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IAccessibleViewService } from '../../../../../platform/accessibility/browser/accessibleView.js';
@@ -296,7 +296,7 @@ function createService(services: ReturnType<typeof workbenchInstantiationService
 		configure: async () => { throw new Error('Configuration is outside this management fixture'); },
 		removeConfiguration: async () => { throw new Error('Configuration is outside this management fixture'); },
 	});
-	scope.registerInstance(IContextViewService, services.resources.add(new BrowserContextViewService(browserEnvironment.window.document.body)));
+	scope.registerInstance(IContextViewService, services.resources.add(new ContextViewService(browserEnvironment.window.document.body)));
 	scope.registerInstance(IAccessibleViewService, { _serviceBrand: undefined, ...Disposable.None, show: () => true, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp() { } });
 	return scope.createInstance(AppServerLanguageServerStatusService);
 }

@@ -4,7 +4,7 @@ import { ActionWidgetService, IActionWidgetService } from '../../../../../platfo
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../../../platform/configuration/common/inMemoryConfigurationService.js';
 import { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { defaultButtonStyles } from '../../../../../platform/theme/browser/defaultStyles.js';
 import { defineComponentFixture, defineThemedFixtureGroup } from '../fixtureUtils.js';
@@ -21,7 +21,7 @@ function fixture(searchable: boolean): ReturnType<typeof defineComponentFixture>
 			container.style.maxWidth = 'min(340px, 100%)';
 			container.style.height = '360px';
 			const services = disposableStore.add(new InstantiationService());
-			services.registerInstance(IContextViewService, disposableStore.add(new BrowserContextViewService(container)));
+			services.registerInstance(IContextViewService, disposableStore.add(new ContextViewService(container)));
 			services.registerInstance(IConfigurationService, disposableStore.add(new InMemoryConfigurationService()));
 			services.registerSingleton(IActionWidgetService, () => services.createInstance(ActionWidgetService));
 			const dropdown = disposableStore.add(services.createInstance(MultiSelectDropdown));

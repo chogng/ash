@@ -34,7 +34,7 @@ import { IChatSpeechToTextService, ChatSpeechToTextService } from '../../../src/
 import '../../../src/ash/workbench/contrib/terminal/browser/terminal.web.contribution.js';
 import { writeP } from '../../../src/ash/workbench/contrib/terminal/browser/terminalTestHelpers.js';
 import { IHoverService, HoverService } from '../../../src/ash/platform/hover/browser/hoverService.js';
-import { BrowserContextViewService } from '../../../src/ash/platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../src/ash/platform/contextview/browser/contextViewService.js';
 import { IEnvironmentVariableService } from '../../../src/ash/workbench/contrib/terminal/common/environmentVariable.js';
 import { EnvironmentVariableService } from '../../../src/ash/workbench/contrib/terminal/common/environmentVariableService.js';
 import '../../../src/ash/base/browser/ui/splitview/splitview.css';
@@ -191,7 +191,7 @@ function setupTerminalFixtureServices(services: import('../../../src/ash/platfor
 	if (!services.has(ITerminalQuickFixService)) services.registerInstance(ITerminalQuickFixService, lifetime.add(services.createInstance(TerminalQuickFixService)));
 	if (!services.has(ITerminalLinkProviderService)) services.registerSingleton(ITerminalLinkProviderService, () => services.createInstance(TerminalLinkProviderService));
 	if (!services.has(IEnvironmentVariableService)) services.registerSingleton(IEnvironmentVariableService, () => services.createInstance(EnvironmentVariableService));
-	if (!services.has(IHoverService)) services.registerInstance(IHoverService, lifetime.add(new HoverService(services.get(IConfigurationService), lifetime.add(new BrowserContextViewService(document.body)), { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } })));
+	if (!services.has(IHoverService)) services.registerInstance(IHoverService, lifetime.add(new HoverService(services.get(IConfigurationService), lifetime.add(new ContextViewService(document.body)), { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } })));
 	services.registerInstance(ITerminalContributionService, { _serviceBrand: undefined, terminalProfiles: [], onDidChangeTerminalProfiles: Event.None, ...Disposable.None });
 	services.registerInstance(IExtensionService, { getExtensionPointContributions: () => [], currentCatalog: { generation: 0, extensions: [], diagnostics: [] }, onDidChange: Event.None, activateByEvent: async () => { } } as unknown as IExtensionService);
 	const api = createDisconnectedRendererApi();
@@ -307,7 +307,7 @@ if (new URLSearchParams(location.search).has('find') || new URLSearchParams(loca
 widgetServices.registerInstance(IThemeService, themeService);
 widgetServices.registerInstance(ITerminalLogService, new NullLoggerService());
 widgetServices.registerInstance(ITerminalConfigurationService, store.add(widgetServices.createInstance(TerminalConfigurationService)));
-widgetServices.registerInstance(IHoverService, store.add(new HoverService(widgetServices.get(IConfigurationService), store.add(new BrowserContextViewService(document.body)), { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } })));
+widgetServices.registerInstance(IHoverService, store.add(new HoverService(widgetServices.get(IConfigurationService), store.add(new ContextViewService(document.body)), { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu: () => { }, hideContextMenu: () => { } })));
 instance.attachToElement(document.querySelector<HTMLElement>('#terminal')!);
 const widget = instance.xterm!;
 widget.setVisible(true);
@@ -707,7 +707,7 @@ if (new URLSearchParams(location.search).has('pane') || new URLSearchParams(loca
 			menuActions: () => {
 				using menuContext = context.createScoped(root.ownerDocument.createElement('div'));
 				TerminalActiveInstanceStateContext.bindTo(menuContext).set(terminals.activeInstance?.state ?? 'none');
-				return menu.getMenuActions(MenuId.TerminalInstanceContext, undefined, menuContext).flatMap(([, actions]) => actions.map(action => action.label));
+				return menu.getMenuActions(MenuId.TerminalInstanceContext, menuContext).flatMap(([, actions]) => actions.map(action => action.label));
 			},
 			ids: () => instances.map(instance => instance.instanceId),
 			activate: id => terminals.setActiveInstance(instances.find(instance => instance.instanceId === id)),

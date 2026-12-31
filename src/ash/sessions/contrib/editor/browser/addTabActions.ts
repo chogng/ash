@@ -4,7 +4,7 @@ import { autorun, type IObservable } from '../../../../base/common/observable.js
 import { URI } from '../../../../base/common/uri.js';
 import { localize2 } from '../../../../nls.js';
 import type { ICommandAction } from '../../../../platform/action/common/action.js';
-import { Action2, MenusRegistry, MenuId } from '../../../../platform/actions/common/actions.js';
+import { Action2, MenuRegistry, MenuId } from '../../../../platform/actions/common/actions.js';
 import { BrowserViewUri } from '../../../../platform/browserView/common/browserViewUri.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { ContextKeyExpr, RawContextKey, IContextKeyService, type ContextKeyExpression } from '../../../../platform/contextkey/common/contextkey.js';
@@ -41,10 +41,10 @@ function registerEditorAddTabAction(
 	registrations.add(CommandsRegistry.registerMany([{
 		id: command.id, handler: run, metadata: { description: command.title, title: command.title },
 	}]));
-	registrations.add(MenusRegistry.appendMenuItem(Menus.EditorAddTab, {
+	registrations.add(MenuRegistry.appendMenuItem(Menus.EditorAddTab, {
 		command: { ...command, title: addTabTitle }, when, group: 'navigation', order,
 	}));
-	registrations.add(MenusRegistry.appendMenuItems([MenuId.CommandPalette, MenuId.MenubarViewMenu].map(id => ({
+	registrations.add(MenuRegistry.appendMenuItems([MenuId.CommandPalette, MenuId.MenubarViewMenu].map(id => ({
 		id, item: { command: { ...command, category: SessionsCategories.Sessions }, when, order: order + 4, group: '2_code_layout' },
 	}))));
 	return registrations;
@@ -134,7 +134,7 @@ export function registerEditorTabActions(
 	}, localize2({ bundle: 'ash', key: 'sessions.layout.addTab.changes' }, 'Changes'), code, 1, openChanges));
 	const toggleChangesId = 'ash.sessions.toggleChanges';
 	disposables.add(CommandsRegistry.register(toggleChangesId, accessor => openChanges(accessor)));
-	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionActivityBar, {
+	disposables.add(MenuRegistry.appendMenuItem(Menus.SessionActivityBar, {
 		command: {
 			id: toggleChangesId, title: localize2({ bundle: 'ash', key: 'sessions.changes.title' }, 'Changes'),
 			icon: Lxicon.diffChanges, toggled: changesVisibleContext.isEqualTo(true),
@@ -142,7 +142,7 @@ export function registerEditorTabActions(
 		when: ContextKeyExpr.and(code, SessionActivityBarVisibleContext.isEqualTo(true)),
 		group: 'navigation', order: 4,
 	}));
-	disposables.add(MenusRegistry.appendMenuItem(Menus.SessionActivityBar, {
+	disposables.add(MenuRegistry.appendMenuItem(Menus.SessionActivityBar, {
 		command: {
 			id: 'ash.sessions.toggleFiles',
 			title: localize2({ bundle: 'ash', key: 'sessions.layout.toggleFiles' }, 'Toggle files'),
@@ -201,7 +201,7 @@ export function registerBrowserTabActions(
 		shortTitle: localize2({ bundle: 'ash.workbench', key: 'browser.title' }, 'Browser'),
 		icon: Lxicon.browserExplore,
 	};
-	disposables.add(MenusRegistry.appendMenuItems([
+	disposables.add(MenuRegistry.appendMenuItems([
 		{ id: MenuId.CommandPalette, item: browserTool },
 		{
 			id: Menus.EditorAddTab,

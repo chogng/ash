@@ -96,7 +96,7 @@ import type { IContextMenuService } from '../../../../../../platform/contextview
 
 
 const listCustomViews = { activeCustomView: observableValue('testCustomView', undefined) } as unknown as ICustomViewService;
-const listMenus = { createMenu: () => ({ getActions: () => [], onDidChange: Event.None, ...toDisposable(() => { }) }) } as unknown as IMenuService;
+const listMenus = { createMenu: () => ({ getActions: () => [], flushChanges: () => false, onDidChange: Event.None, ...toDisposable(() => { }) }) } as unknown as IMenuService;
 const listNotifications = { error: (error: unknown) => { throw error; } } as unknown as INotificationService;
 if (new URL(location.href).searchParams.get('locale') === 'zh-CN') setNlsMessages('zh-CN', productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!.bundles);
 class Transport implements AppServerTransport {

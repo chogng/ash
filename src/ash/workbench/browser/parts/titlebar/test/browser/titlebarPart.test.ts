@@ -49,7 +49,7 @@ for (const [name, value] of Object.entries({
 const { DisposableStore } = await import(
 	'../../../../../../base/common/lifecycle.js'
 );
-const { MenuId, MenusRegistry, IMenuService } = await import(
+const { MenuId, MenuRegistry, IMenuService } = await import(
 	'../../../../../../platform/actions/common/actions.js'
 );
 const { IContextMenuService: ContextMenuServiceId } = await import('../../../../../../platform/contextview/browser/contextView.js');
@@ -190,12 +190,12 @@ test('title service shares the resolved title with its registered part and relea
 	const part = titleService.getPart(ownerDocument.body);
 	assert.ok(part instanceof BrowserTitlebarPart);
 	const { IsAuxiliaryWindowContext } = await import('../../../../../common/contextkeys.js');
-	resources.add(MenusRegistry.appendMenuItem(MenuId.TitleBarAdjacentCenter, {
+	resources.add(MenuRegistry.appendMenuItem(MenuId.TitleBarAdjacentCenter, {
 		command: { id: 'test.titlebar.mainAdjacent', title: 'Main adjacent action' },
 		when: IsAuxiliaryWindowContext.isEqualTo(false),
 		group: 'navigation',
 	}));
-	resources.add(MenusRegistry.appendMenuItem(MenuId.TitleBarLeft, {
+	resources.add(MenuRegistry.appendMenuItem(MenuId.TitleBarLeft, {
 		command: { id: 'test.titlebar.mainSidebar', title: 'Main sidebar' },
 		when: IsAuxiliaryWindowContext.isEqualTo(false),
 		group: 'navigation',
@@ -345,7 +345,7 @@ test('titlebar owns a menu-driven actions container', async () => {
 	disposables.add(CommandsRegistry.register(commandId, () => {
 		runs += 1;
 	}));
-	disposables.add(MenusRegistry.appendMenuItem(MenuId.TitleBar, {
+	disposables.add(MenuRegistry.appendMenuItem(MenuId.TitleBar, {
 		command: {
 			id: commandId,
 			title: 'Title action',
@@ -398,7 +398,7 @@ test('titlebar owns a menu-driven actions container', async () => {
 	assert.equal(runs, 1);
 
 	const secondMenuRegistration = disposables.add(
-		MenusRegistry.appendMenuItem(MenuId.TitleBar, {
+		MenuRegistry.appendMenuItem(MenuId.TitleBar, {
 			command: {
 				id: commandId,
 				title: 'Second title action',
@@ -415,7 +415,7 @@ test('titlebar owns a menu-driven actions container', async () => {
 
 	secondMenuRegistration.dispose();
 	// Compact windows retain layout actions while suppressing global title bar actions.
-	disposables.add(MenusRegistry.appendMenuItem(MenuId.LayoutControlMenu, {
+	disposables.add(MenuRegistry.appendMenuItem(MenuId.LayoutControlMenu, {
 		command: { id: 'test.titlebar.layout', title: 'Layout action' },
 		group: 'navigation',
 	}));
@@ -450,19 +450,19 @@ test('titlebar renders its product icon, command center, and application menu', 
 		whenReady: Promise.resolve(),
 		translate: (_bundle, key, fallback) => key === 'searchCommands' ? commandCenterLabel : fallback,
 	};
-	disposables.add(MenusRegistry.appendMenuItem(MenuId.TitleBarLeft, {
+	disposables.add(MenuRegistry.appendMenuItem(MenuId.TitleBarLeft, {
 		command: {
 			id: 'test.titlebar.leftAction',
 			title: 'Left title action',
 		},
 		group: 'navigation',
 	}));
-	disposables.add(MenusRegistry.appendMenuItem(MenuId.CommandCenter, {
+	disposables.add(MenuRegistry.appendMenuItem(MenuId.CommandCenter, {
 		command: { id: 'test.titlebar.back', title: 'Go Back' },
 		group: 'navigation',
 		order: 1,
 	}));
-	disposables.add(MenusRegistry.appendMenuItem(MenuId.CommandCenter, {
+	disposables.add(MenuRegistry.appendMenuItem(MenuId.CommandCenter, {
 		command: { id: 'test.titlebar.forward', title: 'Go Forward' },
 		group: 'navigation',
 		order: 2,
@@ -530,22 +530,22 @@ test('browser titlebar hosts the application menu in an ActionBar', () => {
 	const menuService = new MenuService(commandService, contextKeyService);
 	const fileMenu = new MenuId('test.titlebar.file');
 	const emptyEditMenu = new MenuId('test.titlebar.edit');
-	disposables.add(MenusRegistry.appendMenuItem(fileMenu, {
+	disposables.add(MenuRegistry.appendMenuItem(fileMenu, {
 		command: { id: 'test.titlebar.newFile', title: 'New File' },
 	}));
-	disposables.add(MenusRegistry.appendMenuItem(MenuId.MenubarMainMenu, {
+	disposables.add(MenuRegistry.appendMenuItem(MenuId.MenubarMainMenu, {
 		title: 'File',
 		submenu: fileMenu,
 		group: 'navigation',
 		order: 1,
 	}));
-	disposables.add(MenusRegistry.appendMenuItem(MenuId.MenubarMainMenu, {
+	disposables.add(MenuRegistry.appendMenuItem(MenuId.MenubarMainMenu, {
 		title: 'Edit',
 		submenu: emptyEditMenu,
 		group: 'navigation',
 		order: 2,
 	}));
-	disposables.add(MenusRegistry.appendMenuItem(MenuId.TitleBarLeft, {
+	disposables.add(MenuRegistry.appendMenuItem(MenuId.TitleBarLeft, {
 		command: {
 			id: 'test.titlebar.toggleSidebar',
 			title: 'Toggle sidebar',
@@ -607,7 +607,7 @@ test('browser titlebar hosts the application menu in an ActionBar', () => {
 	}));
 	assert.equal(ownerDocument.activeElement, button);
 	assert.equal(button.getAttribute('aria-label'), 'Application menu');
-	const extraAction = disposables.add(MenusRegistry.appendMenuItem(MenuId.TitleBarLeft, {
+	const extraAction = disposables.add(MenuRegistry.appendMenuItem(MenuId.TitleBarLeft, {
 		command: { id: 'test.titlebar.extra', title: 'Extra action' },
 		group: 'navigation',
 		order: 20,

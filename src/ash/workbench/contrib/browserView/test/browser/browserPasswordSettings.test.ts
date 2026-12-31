@@ -14,7 +14,7 @@ import { DialogResult } from '../../../../../platform/dialogs/common/dialogs.js'
 import { DialogService } from '../../../../services/dialogs/common/dialogService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IContextMenuService, IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
@@ -43,7 +43,7 @@ suite('Saved website password settings', () => {
 		services.registerInstance(IDialogService, dialogs);
 		services.registerInstance(IConfigurationService, configuration);
 		services.registerInstance(IContextKeyService, store.add(new ContextKeyService()));
-		services.registerInstance(IContextViewService, store.add(new BrowserContextViewService(node)));
+		services.registerInstance(IContextViewService, store.add(new ContextViewService(node)));
 		services.registerInstance(IContextMenuService, {} as IContextMenuService);
 		services.registerInstance(IAccessibleViewService, { getOpenAriaHint: () => undefined } as unknown as IAccessibleViewService);
 		const section = getSettingsSections('workbench').find(section => section.id === 'browser.savedPasswords');

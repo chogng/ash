@@ -125,7 +125,7 @@ export class AgentSessionsPicker {
 				layer: 200,
 				getAnchor: () => button,
 				menuTarget: { element: button, getExpandedTrigger: () => button },
-				autoSelectFirstItem: event.fromKeyboard,
+				autoSelectItem: event.fromKeyboard,
 				getActions: () => this.actions(session).map(action => action instanceof Separator ? action : {
 					...action,
 					run: () => runOperation(() => action.run(), false, action.keepPickerOpen),

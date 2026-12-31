@@ -4,7 +4,7 @@ import { IWorkspaceContextService } from '../../../../../platform/workspace/comm
 import { TestWorkspaceService } from '../../../../services/configuration/test/common/testServices.js';
 import { registerTestComponentServices } from '../../../../test/common/testEditorServices.js';
 import { IHoverService, HoverService } from '../../../../../platform/hover/browser/hoverService.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { TestConfigurationService } from '../../../../services/configuration/test/common/testServices.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../../platform/storage/common/storage.js';
@@ -201,7 +201,7 @@ test('Terminal instance list sash resizes the right column within its bounds', (
 	registerTestComponentServices(services, dom.window.document);
 	using hoverConfiguration = new TestConfigurationService();
 	services.registerInstance(IConfigurationService, hoverConfiguration);
-	using hoverContext = new BrowserContextViewService(dom.window.document.body);
+	using hoverContext = new ContextViewService(dom.window.document.body);
 	using hoverService = new HoverService(hoverConfiguration, hoverContext, services.get(IContextMenuService));
 	services.registerInstance(IHoverService, hoverService);
 	services.registerInstance(IViewsService, { openView: async () => null } as unknown as IViewsService);

@@ -4,7 +4,7 @@ import type { IExtensionPointUser } from '../common/extensionsRegistry.js';
 import type { ExtensionManifest } from '../common/extensionManifest.js';
 import { localizeManifest } from '../../../../platform/extensionManagement/common/extensionNls.js';
 import { ILanguagePackService } from '../../../../platform/languagePacks/common/languagePacks.js';
-import { MenusRegistry, type ISubmenuItem } from '../../../../platform/actions/common/actions.js';
+import { MenuRegistry, type ISubmenuItem } from '../../../../platform/actions/common/actions.js';
 import { extensionMenuId } from '../../actions/common/menusExtensionPoint.js';
 import { ViewsRegistry } from '../../../common/views.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
@@ -626,7 +626,7 @@ export class AppServerExtensionService extends Disposable implements IExtensionS
 				runWithBufferedEvents(() => {
 					if (!startup) this.editorPaneRegistration.replace(editorPanes);
 					this.submenuRegistrations.clear();
-					for (const submenu of submenus) this.submenuRegistrations.add(MenusRegistry.appendMenuItem(extensionMenuId(submenu.menu), submenu.item));
+					for (const submenu of submenus) this.submenuRegistrations.add(MenuRegistry.appendMenuItem(extensionMenuId(submenu.menu), submenu.item));
 					this.welcomeRegistrations.clear();
 					for (const args of welcome) this.welcomeRegistrations.add(ViewsRegistry.registerViewWelcomeContent(...args));
 					this.replaceContributions(languages, languageConfigurations, themes, fileTemplates, debugAdapters, debugAdapterFactories, fileIconThemes, productIconThemes, themeContributions, { matchers: problemMatchers, patterns: problemPatterns }, configurations, configurationDefaults, startup);

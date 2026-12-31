@@ -2,7 +2,7 @@ import { combinedDisposable, toDisposable } from '../../../../base/common/lifecy
 import { autorun } from '../../../../base/common/observable.js';
 import { localize2 } from '../../../../nls.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
-import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
@@ -14,7 +14,7 @@ import { ITitlebarBreadcrumbsService, TitlebarBreadcrumbsService } from './title
 registerSingleton(ITitlebarBreadcrumbsService, TitlebarBreadcrumbsService, InstantiationType.Delayed);
 
 const id = 'sessions.titlebar.breadcrumbs';
-MenusRegistry.appendMenuItem(Menus.TitleBarCenterLeft, {
+MenuRegistry.appendMenuItem(Menus.TitleBarCenterLeft, {
 	command: { id, title: localize2({ bundle: 'ash.regions', key: 'titleBarCenterLeft' }, 'Title bar navigation') },
 	group: 'navigation', when: ContextKeyExpr.has(id),
 });

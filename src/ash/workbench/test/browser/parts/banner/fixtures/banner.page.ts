@@ -33,7 +33,7 @@ import { IAccessibleViewService, AccessibleViewType } from '../../../../../../pl
 import { ICommandService } from '../../../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../../../platform/configuration/common/configuration.js';
 import { IContextViewService, IContextMenuService } from '../../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../../platform/contextview/browser/contextViewService.js';
 import { IHoverService, HoverService } from '../../../../../../platform/hover/browser/hoverService.js';
 import { IContextKeyService } from '../../../../../../platform/contextkey/browser/contextKeyService.js';
 import { FileService } from '../../../../../../platform/files/common/fileService.js';
@@ -103,7 +103,7 @@ services.registerInstance(IOpenerService, resources.add(services.createInstance(
 services.registerInstance(IMarkdownRendererService, services.createInstance(MarkdownRendererService));
 const layout = resources.add(services.createInstance(WorkbenchLayout, root, { workbenchState: WorkbenchState.FOLDER, initialDimension: new Dimension(innerWidth, innerHeight), focus: () => draft.focus() }));
 services.registerInstance(IWorkbenchLayoutService, layout);
-const contextView = resources.add(new BrowserContextViewService(root, layout));
+const contextView = resources.add(new ContextViewService(root, layout));
 services.registerInstance(IContextViewService, contextView);
 const contextMenu = { _serviceBrand: undefined, contextMenuStyle: 'custom', onDidShowContextMenu: Event.None, onDidHideContextMenu: Event.None, showContextMenu() { }, hideContextMenu() { } } as const;
 services.registerInstance(IContextMenuService, contextMenu);

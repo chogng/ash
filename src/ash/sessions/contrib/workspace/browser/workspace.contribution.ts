@@ -11,7 +11,7 @@ import {
 	IAppServerApi,
 	type IAppServerConnectionRecovery,
 } from '../../../../platform/agentHost/common/appServerApi.js';
-import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { MenuRegistry } from '../../../../platform/actions/common/actions.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
@@ -79,7 +79,7 @@ class WorkspaceStatusContribution extends Disposable {
 				return;
 			}
 			const title = localize2('sessions.workspaceStatus.retryFolderTrust', 'Retry trust for {0}', retry.path);
-			this.folderTrustEntry.value = MenusRegistry.appendMenuItem(Menus.TitleBarRightLayout, {
+			this.folderTrustEntry.value = MenuRegistry.appendMenuItem(Menus.TitleBarRightLayout, {
 				group: 'navigation',
 				order: 0,
 				when: folderTrustRetryScope.isEqualTo(scope),
@@ -146,7 +146,7 @@ class WorkspaceStatusContribution extends Disposable {
 		] as const;
 		for (const [state, command, title, tooltip, icon] of recoveryActions) {
 			this._register(
-				MenusRegistry.appendMenuItem(Menus.TitleBarRightLayout, {
+				MenuRegistry.appendMenuItem(Menus.TitleBarRightLayout, {
 					group: 'navigation',
 					order: 0,
 					when: state === 'workspaceTrust'

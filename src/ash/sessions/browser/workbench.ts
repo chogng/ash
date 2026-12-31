@@ -154,7 +154,7 @@ import { ILanguageService } from '../../editor/common/languages/language.js';
 import { LanguageService } from '../../editor/common/services/languageService.js';
 import { localize } from '../../nls.js';
 import { IBrowserViewWorkbenchService } from '../../workbench/contrib/browserView/common/browserView.js';
-import { MenusRegistry, MenuId } from '../../platform/actions/common/actions.js';
+import { MenuRegistry, MenuId } from '../../platform/actions/common/actions.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId, IAccessibleViewService } from '../../platform/accessibility/browser/accessibleView.js';
 import { AccessibleViewRegistry } from '../../platform/accessibility/browser/accessibleViewRegistry.js';
 import { IConfigurationService } from '../../platform/configuration/common/configuration.js';
@@ -254,14 +254,13 @@ import { logSessionsInteraction } from '../../workbench/contrib/sessions/common/
 import '../../workbench/services/workspaces/browser/workspacesService.js';
 import type { Part } from '../../workbench/browser/part.js';
 import { IMenuService } from '../../platform/actions/common/actions.js';
-import { MenuService } from '../../platform/actions/common/menuService.js';
 import { CommandsRegistry, ICommandService } from '../../platform/commands/common/commands.js';
 import { IContextKeyService, ContextKeyService } from '../../platform/contextkey/browser/contextKeyService.js';
 import { IExtensionHostApi } from '../../platform/extensions/common/extensionHostApi.js';
 import { ITelemetryService, TelemetryLevel } from '../../platform/telemetry/common/telemetry.js';
 import { NullTelemetryService } from '../../platform/telemetry/common/telemetryUtils.js';
 import { IContextMenuService, IContextViewService } from '../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../platform/contextview/browser/contextViewService.js';
 import { setHoverDelegate } from '../../base/browser/ui/hover/hoverDelegate.js';
 import { HoverService, IHoverService } from '../../platform/hover/browser/hoverService.js';
 import { IKeybindingService } from '../../platform/keybinding/common/keybinding.js';
@@ -1010,9 +1009,7 @@ export abstract class Workbench extends Disposable {
 		services.registerInstance(IKeybindingService, keybindings);
 		const keybindingsReady = keybindings.initialize().catch(error => { notificationService.warn(localize({ bundle: 'ash', key: 'keybindings.invalid' }, 'Could not load keybindings.json: {0}', String(error))); });
 		services.registerInstance(IKeyboardShortcutTroubleshootingService, keybindings);
-		const menus = new MenuService(commandService, contextKeys, services.get(IStorageService));
-		services.registerInstance(IMenuService, menus);
-		const contextViews = this._register(new BrowserContextViewService(layout.activeContainer, layout, 'leading-with-trailing-check'));
+		const contextViews = this._register(new ContextViewService(layout.activeContainer, layout, 'leading-with-trailing-check'));
 		services.registerInstance(IContextViewService, contextViews);
 		const contextMenus = this._register(options.createContextMenuService(services));
 		services.registerInstance(IContextMenuService, contextMenus);
@@ -1070,7 +1067,7 @@ export abstract class Workbench extends Disposable {
 			if (sidebar.domNode.contains(activitybar.domNode) && !layout.isPartVisible('sidebar')) layout.showPart('sidebar');
 			activitybar.focus();
 		}));
-		this._register(MenusRegistry.appendMenuItem(MenuId.CommandPalette, {
+		this._register(MenuRegistry.appendMenuItem(MenuId.CommandPalette, {
 			command: { id: focusActivityBar, get title() { return localize('sessions.activity.focus', 'Focus Activity Bar'); } },
 		}));
 		const activityBarContext = this._register(contextKeys.createScoped(activitybar.domNode));

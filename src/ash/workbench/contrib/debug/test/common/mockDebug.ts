@@ -42,7 +42,7 @@ import { TestWorkspaceService } from '../../../../services/configuration/test/co
 import { IFileDialogService } from '../../../../../platform/dialogs/common/dialogs.js';
 import { IConfigurationService } from '../../../../../platform/configuration/common/configuration.js';
 import { IContextViewService } from '../../../../../platform/contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { ActionWidgetService, IActionWidgetService } from '../../../../../platform/actionWidget/browser/actionWidget.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { IStorageService } from '../../../../../platform/storage/common/storage.js';
@@ -421,7 +421,7 @@ export class DebugViewTestServices extends Disposable {
 		}
 		const providerServices = this._register(new InstantiationService(services));
 		if (!services.get(IConfigurationService)) services.set(IConfigurationService, configuration);
-		services.set(IContextViewService, this._register(new BrowserContextViewService(document.body)));
+		services.set(IContextViewService, this._register(new ContextViewService(document.body)));
 		services.set(IActionWidgetService, this._register(providerServices.createInstance(ActionWidgetService)));
 		services.set(ICommandService, this._register(new CommandService(providerServices)));
 		this._register(providerServices.createInstance(DebugContentProvider));

@@ -6,7 +6,7 @@ import { test, suiteTeardown } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { Selection } from '../../../../common/core/selection.js';
 import { TextModel } from '../../../../common/model/textModel.js';
-import { MenuId, MenusRegistry } from '../../../../../platform/actions/common/actions.js';
+import { MenuId, MenuRegistry } from '../../../../../platform/actions/common/actions.js';
 import { IClipboardService, type IClipboardService as IClipboardServiceContract } from '../../../../../platform/clipboard/common/clipboardService.js';
 import { ContextKeyService, IContextKeyService } from '../../../../../platform/contextkey/browser/contextKeyService.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
@@ -410,7 +410,7 @@ test('cut command keeps text when clipboard writing completes after selection or
 
 test('clipboard actions contribute the standard editor and simple-editor menu commands', () => {
 	for (const menuId of [MenuId.EditorContext, MenuId.SimpleEditorContext]) {
-		const commandIds = MenusRegistry.getMenuItems(menuId)
+		const commandIds = MenuRegistry.getMenuItems(menuId)
 			.filter(item => 'command' in item)
 			.map(item => item.command.id);
 		assert.equal(commandIds.includes(CutAction.id), true);

@@ -140,10 +140,12 @@ export class Separator implements IAction {
 	}
 
 	readonly id = Separator.ID;
-	readonly label = '';
 	readonly tooltip = '';
 	readonly enabled = false;
 	readonly checked = undefined;
+
+	/** Optional header for the group that follows this separator. */
+	constructor(readonly label = '') { }
 
 	run(): void { }
 }

@@ -1,10 +1,13 @@
+import { stripIcons } from '../../../../base/common/iconLabels.js';
+import { unmnemonicLabel } from '../../../../base/common/labels.js';
 import { isMacintosh } from '../../../../base/common/platform.js';
-import { BrowserContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextMenuMenuDelegate, ContextMenuService } from '../../../../platform/contextview/browser/contextMenuService.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { getActiveElement, isNode, ModifierKeyEmitter } from '../../../../base/browser/dom.js';
 import { isFocusable, restoreFocus } from '../../../../base/browser/focus.js';
 import { suspendWindowDrag } from '../../../../base/browser/window.js';
 import { Emitter } from '../../../../base/common/event.js';
+import { isCancellationError } from '../../../../base/common/errors.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import {
 	Disposable,
@@ -20,7 +23,9 @@ import {
 } from '../../../../base/common/actions.js';
 import { toElectronAccelerator } from '../../../../platform/keybinding/common/electronAccelerator.js';
 import { getKeybindingLabel } from '../../../../base/common/keybindingLabels.js';
-import { IMenuService } from '../../../../platform/actions/common/actions.js';
+import { getMenuActionGroupTitle, IMenuService } from '../../../../platform/actions/common/actions.js';
+import { logActionExecution } from '../../../../platform/actions/browser/actionbar.js';
+import { ITelemetryService } from '../../../../platform/telemetry/common/telemetry.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { hasSystemContextMenu, MenuSettings } from '../../../../platform/window/common/window.js';
 import {
@@ -33,12 +38,12 @@ import {
 	type NativeContextMenuItem,
 } from '../../../../base/parts/contextmenu/common/contextmenu.js';
 import {
+	getContextMenuAutoSelectItem,
 	showContextMenuTarget,
 	type ContextMenuAnchor,
 	type IContextMenuDelegate,
 } from '../../../../base/browser/contextmenu.js';
 import { AnchorAlignment, AnchorAxisAlignment, AnchorPosition, ContextViewHideReason } from '../../../../base/browser/ui/contextview/contextview.js';
-import { transformContextMenuDelegate } from '../../../../platform/contextview/browser/contextMenuService.js';
 import { IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import type {
 	IContextMenuMenuDelegate,
@@ -48,6 +53,7 @@ import { ContextMenuWindow } from './contextMenuWindow.js';
 
 interface ISystemMenuPopup {
 	readonly delegate: IContextMenuDelegate;
+	readonly modifiers: ModifierKeyEmitter | undefined;
 	readonly focused?: Element | null;
 	readonly actions: ReadonlyMap<string, IAction>;
 	closed: boolean;
@@ -77,6 +83,7 @@ export class NativeContextMenuService extends Disposable
 		@IContextKeyService private readonly contextKeyService: IContextKeyService,
 		@IKeybindingService keybindingService: IKeybindingService,
 		@INotificationService private readonly notificationService: INotificationService,
+		@ITelemetryService private readonly telemetryService: ITelemetryService,
 	) {
 		super();
 		this.api = api;
@@ -92,33 +99,34 @@ export class NativeContextMenuService extends Disposable
 			delegate.onHide?.(true);
 			return;
 		}
-		const resolved = transformContextMenuDelegate(
+		const resolved = ContextMenuMenuDelegate.transform(
 			delegate,
 			this.menuService,
 			this.contextKeyService,
 		);
 		const anchor = resolved.getAnchor();
 		const targetWindow = (isNode(anchor) ? anchor.ownerDocument?.defaultView : anchor.targetWindow) ?? globalThis.window;
-		const modifiers = targetWindow ? ModifierKeyEmitter.getInstance(targetWindow).keyStatus : {};
+		const modifiers = targetWindow ? ModifierKeyEmitter.getInstance(targetWindow) : undefined;
 		const actions = resolved.getActions();
-		const serialized = serializeActions(actions, modifiers, resolved.getKeyBinding ?? (action => this.keybindingService.lookupKeybinding(action.id)));
+		const selection = getContextMenuAutoSelectItem(resolved, actions);
+		const serialized = serializeActions(actions, modifiers?.keyStatus ?? {}, resolved.getKeyBinding ?? (action => this.keybindingService.lookupKeybinding(action.id)), selection);
 		if (serialized.items.length === 0 || this.activePopup || this.isDisposed || resolved.cancellationToken?.isCancellationRequested) {
 			resolved.onHide?.(true);
 			return;
 		}
 
-		const point = anchorPoint(resolved.getAnchor(), resolved);
+		const point = anchorPoint(anchor, resolved);
 		const request: INativeContextMenuRequest = {
 			items: serialized.items,
 			...point,
-			...(resolved.autoSelectFirstItem ? { positioningItem: 0 } : {}),
+			...(serialized.positioningItem === undefined ? {} : { positioningItem: serialized.positioningItem }),
 		};
 		if (this.activePopup || this.isDisposed || resolved.cancellationToken?.isCancellationRequested) {
 			resolved.onHide?.(true);
 			return;
 		}
 		const popup: ISystemMenuPopup = {
-			delegate: resolved, actions: serialized.actions, closed: false, wasShown: false,
+			delegate: resolved, modifiers, actions: serialized.actions, closed: false, wasShown: false,
 			focused: resolved.focusRestore && getActiveElement(resolved.focusRestore.ownerDocument),
 		};
 		this.activePopup = popup;
@@ -131,6 +139,7 @@ export class NativeContextMenuService extends Disposable
 		if (!popup.closed) {
 			popup.wasShown = true;
 			this._onDidShowContextMenu.fire();
+			if (!popup.closed) resolved.onShow?.();
 		}
 	}
 
@@ -188,6 +197,7 @@ export class NativeContextMenuService extends Disposable
 				getActiveElement(target.ownerDocument) === popup.focused) {
 				restoreFocus(target);
 			}
+			if (popup.wasShown) popup.modifiers?.resetKeyStatus();
 			popup.delegate.onHide?.(didCancel);
 		} finally {
 			if (popup.wasShown) { this._onDidHideContextMenu.fire(); }
@@ -197,20 +207,23 @@ export class NativeContextMenuService extends Disposable
 	private runAction(action: IAction, delegate: IContextMenuDelegate): void {
 		let operation: unknown;
 		try {
+			const context = delegate.getActionsContext?.();
+			if (!delegate.skipTelemetry) logActionExecution(this.telemetryService, action.id, 'contextMenu');
 			operation = delegate.actionRunner
-				? delegate.actionRunner.run(action, delegate.getActionsContext?.())
-				: action.run(delegate.getActionsContext?.());
+				? delegate.actionRunner.run(action, context)
+				: action.run(context);
 		} catch (error) {
-			if (!this.isDisposed) { this.notificationService.error(toErrorMessage(error)); }
+			if (!this.isDisposed && !isCancellationError(error)) { this.notificationService.error(toErrorMessage(error)); }
 			return;
 		}
 		Promise.resolve(operation).catch((error: unknown) => {
-			if (!this.isDisposed) { this.notificationService.error(toErrorMessage(error)); }
+			if (!this.isDisposed && !isCancellationError(error)) { this.notificationService.error(toErrorMessage(error)); }
 		});
 	}
 }
 
 interface ISerializedActions {
+	readonly positioningItem?: number;
 	readonly items: readonly NativeContextMenuItem[];
 	readonly actions: ReadonlyMap<string, IAction>;
 }
@@ -219,30 +232,46 @@ function serializeActions(
 	actions: readonly IAction[],
 	modifiers: { readonly altKey?: boolean; readonly shiftKey?: boolean; },
 	getKeybinding: NonNullable<IContextMenuDelegate['getKeyBinding']>,
+	selection: boolean | number,
 ): ISerializedActions {
+	let positioningItem: number | undefined;
 	const actionMap = new Map<string, IAction>();
 	let nextId = 1;
 
-	const serialize = (
-		source: readonly IAction[],
-	): readonly NativeContextMenuItem[] => {
+	const ancestors = new Set<string>();
+	const serialize = (source: readonly IAction[]): readonly NativeContextMenuItem[] => {
 		const items: NativeContextMenuItem[] = [];
-		for (const original of source) {
+		let separator: Separator | undefined;
+		for (const [index, original] of source.entries()) {
 			const action = getActionForAltMode(original, modifiers);
 			if (action instanceof Separator) {
-				items.push({ type: 'separator' });
+				separator = action;
 				continue;
 			}
+			let children: readonly NativeContextMenuItem[] | undefined;
 			if (action instanceof SubmenuAction) {
-				const children = serialize(action.actions);
-				if (children.length > 0) {
-					items.push({
-						type: 'submenu',
-						label: action.label,
-						enabled: action.enabled,
-						items: children,
-					});
+				if (ancestors.has(action.id)) continue;
+				ancestors.add(action.id);
+				children = serialize(action.actions);
+				ancestors.delete(action.id);
+				if (!children.length) continue;
+			}
+			// Wait for a visible item so that empty submenus never leave orphaned headers.
+			if (separator || !items.length) {
+				if (items.length) items.push({ type: 'separator' });
+				const title = separator?.label || getMenuActionGroupTitle(original);
+				if (title) {
+					const label = unmnemonicLabel(stripIcons(title)).trim();
+					if (label) items.push({ type: 'action', id: `header-${nextId++}`, label, enabled: false });
 				}
+				separator = undefined;
+			}
+			// A group title or a filtered submenu changes the native row index.
+			if (source === actions && (index === selection || (selection === true && positioningItem === undefined && action.enabled))) {
+				positioningItem = items.length;
+			}
+			if (children) {
+				items.push({ type: 'submenu', label: action.label, enabled: action.enabled, items: children });
 				continue;
 			}
 
@@ -263,30 +292,14 @@ function serializeActions(
 					: { checked: action.checked }),
 			});
 		}
-		return trimSerializedSeparators(items);
+		return items;
 	};
 
 	return {
 		items: serialize(actions),
+		positioningItem,
 		actions: actionMap,
 	};
-}
-
-function trimSerializedSeparators(
-	items: readonly NativeContextMenuItem[],
-): readonly NativeContextMenuItem[] {
-	const result: NativeContextMenuItem[] = [];
-	for (const item of items) {
-		if (
-			item.type === 'separator' &&
-			(result.length === 0 || result[result.length - 1]?.type === 'separator')
-		) {
-			continue;
-		}
-		result.push(item);
-	}
-	if (result[result.length - 1]?.type === 'separator') result.pop();
-	return result;
 }
 
 function anchorPoint(
@@ -327,7 +340,7 @@ export class ElectronContextMenuService extends Disposable implements IContextMe
 	private readonly _onDidShowContextMenu = this._register(new Emitter<void>());
 	private readonly _onDidHideContextMenu = this._register(new Emitter<void>());
 	private readonly systemMenu: NativeContextMenuService;
-	private readonly browserMenu: BrowserContextMenuService;
+	private readonly browserMenu: ContextMenuService;
 	private systemVisible = 0;
 	private browserVisible = 0;
 	private usesSystemMenu: boolean;
@@ -347,11 +360,12 @@ export class ElectronContextMenuService extends Disposable implements IContextMe
 		@IKeybindingService keybindingService: IKeybindingService,
 		@IContextViewService private readonly contextViews: IContextViewService,
 		@INotificationService private readonly windowNotifications: INotificationService,
+		@ITelemetryService telemetryService: ITelemetryService,
 	) {
 		super();
 		this.usesSystemMenu = menuStyle === 'configuration' && hasSystemContextMenu(configurationService);
-		this.systemMenu = this._register(new NativeContextMenuService(api, menuService, contextKeyService, keybindingService, this.windowNotifications));
-		this.browserMenu = this._register(new BrowserContextMenuService(menuService, contextKeyService, keybindingService, this.contextViews, this.windowNotifications));
+		this.systemMenu = this._register(new NativeContextMenuService(api, menuService, contextKeyService, keybindingService, this.windowNotifications, telemetryService));
+		this.browserMenu = this._register(new ContextMenuService(menuService, contextKeyService, keybindingService, this.contextViews, this.windowNotifications, telemetryService));
 		this._register(this.systemMenu.onDidShowContextMenu(() => this.setVisible('system', true)));
 		this._register(this.systemMenu.onDidHideContextMenu(() => this.setVisible('system', false)));
 		this._register(this.browserMenu.onDidShowContextMenu(() => this.setVisible('browser', true)));
@@ -397,7 +411,7 @@ export class ElectronContextMenuService extends Disposable implements IContextMe
 		// Electron Menu.popup cannot align its right edge with an element on the right side of the window.
 		const rightHandTrigger = isNode(anchor) && delegate.anchorAxisAlignment === AnchorAxisAlignment.Horizontal && delegate.anchorAlignment === AnchorAlignment.Left;
 		// Custom styles and layout options need the browser menu's DOM, including on macOS.
-		const styledMenu = !!(delegate.getMenuClassName?.() || delegate.submenuClassName ||
+		const styledMenu = !!(delegate.hostAsPopover || delegate.getMenuClassName?.() || delegate.submenuClassName ||
 			delegate.menuWidth === 'content' || (delegate.iconPlacement && delegate.iconPlacement !== 'leading') || delegate.submenuIconPlacement);
 		const menu = this.usesSystemMenu && !rightHandTrigger && !styledMenu ? this.systemMenu : this.browserMenu;
 		if (menu === this.browserMenu) this.systemMenu.hideContextMenu();
@@ -464,6 +478,8 @@ export class ElectronContextMenuService extends Disposable implements IContextMe
 				getAnchor: () => ({ x: 4, y: 0, targetWindow: host.window }),
 				domForShadowRoot: undefined,
 				contextViewContainer: host.container,
+				// The host window is destroyed as soon as onHide runs.
+				closeAnimation: undefined,
 				anchorAlignment: AnchorAlignment.Left,
 				anchorAxisAlignment: AnchorAxisAlignment.Vertical,
 				anchorPosition: AnchorPosition.Below,

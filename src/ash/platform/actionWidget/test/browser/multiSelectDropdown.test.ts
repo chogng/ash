@@ -12,7 +12,7 @@ import { AccessibleViewType } from '../../../accessibility/browser/accessibleVie
 import { IConfigurationService } from '../../../configuration/common/configuration.js';
 import { InMemoryConfigurationService } from '../../../configuration/common/inMemoryConfigurationService.js';
 import { IContextViewService } from '../../../contextview/browser/contextView.js';
-import { BrowserContextViewService } from '../../../contextview/browser/contextViewService.js';
+import { ContextViewService } from '../../../contextview/browser/contextViewService.js';
 import { InstantiationService } from '../../../instantiation/common/instantiationService.js';
 import { getSingletonServiceDescriptors } from '../../../instantiation/common/extensions.js';
 import { ServiceCollection } from '../../../instantiation/common/serviceCollection.js';
@@ -26,7 +26,7 @@ function setup(document: Document, resources: DisposableStore): InstantiationSer
 	const collection = new ServiceCollection();
 	for (const [id, descriptor] of getSingletonServiceDescriptors()) { collection.set(id, descriptor); }
 	const services = resources.add(new InstantiationService(collection));
-	services.registerInstance(IContextViewService, resources.add(new BrowserContextViewService(document.body)));
+	services.registerInstance(IContextViewService, resources.add(new ContextViewService(document.body)));
 	services.registerInstance(IConfigurationService, resources.add(new InMemoryConfigurationService()));
 	return services;
 }

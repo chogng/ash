@@ -1,3 +1,4 @@
+import { NullTelemetryService } from '../../../../../platform/telemetry/common/telemetryUtils.js';
 import { testSessionPanes } from '../../../../../sessions/test/browser/testSessionPanes.js';
 import { createDisconnectedRendererApi } from '../../../../browser/rendererApi.js';
 import { CustomViewService } from '../../../../../sessions/services/customView/browser/customViewService.js';
@@ -17,8 +18,8 @@ import { FileService } from '../../../../../platform/files/common/fileService.js
 import { IUriIdentityService } from '../../../../../platform/uriIdentity/common/uriIdentity.js';
 import { UriIdentityService } from '../../../../../platform/uriIdentity/common/uriIdentityService.js';
 import { IClipboardService } from '../../../../../platform/clipboard/common/clipboardService.js';
-import { BrowserContextMenuService } from '../../../../../platform/contextview/browser/contextMenuService.js';
-import { BrowserContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
+import { ContextMenuService } from '../../../../../platform/contextview/browser/contextMenuService.js';
+import { ContextViewService } from '../../../../../platform/contextview/browser/contextViewService.js';
 import { MenuService } from '../../../../../platform/actions/common/menuService.js';
 import type { IKeybindingService } from '../../../../../platform/keybinding/common/keybinding.js';
 import { TestWorkspaceService } from '../../../../services/configuration/test/common/testServices.js';
@@ -131,10 +132,10 @@ const editors: IEditorService = {
 const view = params.get('view');
 const workspace = resources.add(new TestWorkspaceService(params.has('emptyWorkspace') ? { id: 'empty' } : { id: 'fixture', uri: URI.file('/fixture') }));
 const menuService = new MenuService(services.get(ICommandService), contextKeys);
-const contextMenus = resources.add(new BrowserContextMenuService(
+const contextMenus = resources.add(new ContextMenuService(
 	menuService, contextKeys,
 	{ lookupKeybinding: () => undefined } as unknown as IKeybindingService,
-	resources.add(new BrowserContextViewService(root)), notifications));
+	resources.add(new ContextViewService(root)), notifications, NullTelemetryService));
 const copiedProblems: string[] = [];
 const clipboard = { writeText: async (text: string) => { copiedProblems.push(text); } } as IClipboardService;
 const markers = resources.add(new MarkerService());
@@ -162,7 +163,7 @@ let timelineService: TimelineService | undefined;
 function createTimelinePane(): TimelinePane {
 	void configuration.updateValue('timeline.pageSize', params.has('shortPages') ? 1 : 8);
 	const log = resources.add(new NullLoggerService());
-	const contextViews = resources.add(new BrowserContextViewService(root));
+	const contextViews = resources.add(new ContextViewService(root));
 	const scope = resources.add(services.createChild(new ServiceCollection(
 		[IConfigurationService, configuration], [IEditorService, editors],
 		[ISCMService, resources.add(new SCMService())], [IContextViewService, contextViews], [IClipboardService, clipboard],
