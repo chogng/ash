@@ -7945,6 +7945,13 @@ test('Design inserts a preset on an existing canvas and undoes an entire variant
 	await expect(layers).toHaveCount(2);
 	await canvas.press('ControlOrMeta+z');
 	await expect(layers).toHaveCount(1);
+	const choices = canvas.getByRole('group', { name: 'Choose a size for the first frame.' });
+	await expect(choices).toHaveCount(0);
+	await canvas.press('ControlOrMeta+z');
+	await expect(choices).toBeVisible();
+	await canvas.press('ControlOrMeta+Shift+z');
+	await expect(layers).toHaveCount(1);
+	await expect(choices).toHaveCount(0);
 });
 
 test('Sessions Design interaction preview scrolls with wheel, drag and keyboard, pins layers and animates Scroll to', async ({ page }, testInfo) => {

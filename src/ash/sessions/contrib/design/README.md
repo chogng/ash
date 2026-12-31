@@ -2,6 +2,8 @@
 
 [Design](browser/design.contribution.ts) registers the workspace, properties pane, interaction editor and restore command. [DesignWorkspace](browser/designWorkspace.ts) hosts the shared [Canvas Editor](../artifact/README.md#ownership-and-maintenance).
 
+An empty design shows [DesignEmptyView](browser/designEmptyView.ts). Choosing a size adds one editable frame to the current canvas. Deleting the last object or undoing its creation brings the choices back unless the canvas still has comments or a custom background.
+
 [InteractionEditor](browser/interactionEditor.ts) edits connections and starts previews. The [play button](browser/artboardPlayButton.ts) also works with properties collapsed. [InteractionCommands](common/interactionCommands.ts) updates the document. [InteractionPlayback](common/interactionPlayback.ts) owns navigation, overlays, scroll offsets and variables for the lifetime of a preview.
 
 **Play** in the top right (Cmd+Enter on macOS, Ctrl+Enter elsewhere) starts on the selected layer’s artboard. With no matching selection it tries a flow starting point, the first interactive artboard, then the first visible artboard. The menu groups prototypes and static artboards and can start either without changing the selection. Escape closes the top overlay or exits playback.
@@ -50,4 +52,4 @@ On an existing canvas, open **Design resources** → **Libraries** → **Add lib
 
 The [token reader](../canvas/common/model/canvasDesignTokens.ts) accepts version 1 JSON with ordered color themes, hex or comma-separated RGB colors, aliases in braces, text style groups, numeric spacing, radius and size tokens, shadow stacks and plain text usage notes. The first theme supplies missing values. Text sizes use pixels with a 16 px root for rem conversion. Unitless line heights multiply the font size. Use a pixel string for an absolute line height. Font stacks use installed fonts. Import skips scripts, stylesheets, font files and component bundles. Use Ash libraries for native components and media.
 
-A profile UUID identifies a saved system. A file URI identifies a direct document import. Theme IDs and token names identify definitions, so reordering is safe. A renamed token counts as a removal and addition. The [start picker](browser/designStartPicker.ts) shows up to four enabled systems with color or text samples. [Frame generation](common/designSystemFrame.ts) uses current document modes for both previews and insertion.
+A profile UUID identifies a saved system. A file URI identifies a direct document import. Theme IDs and token names identify definitions, so reordering is safe. A renamed token counts as a removal and addition. The empty view shows up to four enabled systems with color or text samples. [Frame generation](common/designSystemFrame.ts) uses current document modes for both previews and insertion.

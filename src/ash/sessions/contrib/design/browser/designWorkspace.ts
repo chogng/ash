@@ -1,5 +1,5 @@
-import './designWorkspace.css';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
+import { MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { localize, localize2 } from '../../../../nls.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
@@ -7,13 +7,13 @@ import { IKeybindingService } from '../../../../platform/keybinding/common/keybi
 import { ArtifactMenuSection } from '../../artifact/browser/artifactActionViewItems.js';
 import { ArtifactWorkspaceCanEdit, CanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { CanvasWorkspaceId } from '../../canvas/common/canvasKinds.js';
-import { CanvasEditorMode } from '../../canvasEditor/common/canvasEditorModes.js';
+import { CanvasEditorMode, CanvasTool } from '../../canvasEditor/common/canvasEditorModes.js';
 import type { CanvasShape } from '../../canvas/common/model/canvasDocument.js';
 import { canvasLinkFrames, isCanvasLinkFrame } from '../../canvas/common/model/canvasInteractions.js';
 import { NativeBoard } from '../../canvas/common/model/canvasNativeBoard.js';
 import { flattenCanvasShapes } from '../../canvas/common/model/canvasShapes.js';
 import { isInteractive, playbackStart } from './artboardPlayButton.js';
-import { DesignStartPicker, type DesignPreset } from './designStartPicker.js';
+import { DesignEmptyView, type DesignPreset } from './designEmptyView.js';
 import { InteractionEditor } from './interactionEditor.js';
 
 export const designPlayId = 'sessions.artifacts.design.play';
@@ -71,23 +71,39 @@ export class DesignWorkspace extends CanvasWorkspace {
 	}
 
 	protected override createModeContent(): void {
-		if (this.artifactKind === CanvasWorkspaceId.Design) {
-			this._register(new DesignStartPicker(this.editor, this.instantiation, framePresets, preset => {
-				if (!this.canRun(ArtifactWorkspaceCanEdit.isEqualTo(true))) return;
-				this.insertPreset(preset);
-				this.editor.focus();
-			}));
-		}
+		if (this.artifactKind !== CanvasWorkspaceId.Design) return;
+		const emptyView = this._register(new MutableDisposable<DesignEmptyView>());
+		const choose = (preset: DesignPreset) => {
+			if (!this.canRun(ArtifactWorkspaceCanEdit.isEqualTo(true))) return;
+			this.insertPreset(preset);
+			this.editor.focus();
+		};
+		const update = () => {
+			const { shapes, commentPins } = this.document.model.value;
+			if (shapes.length || commentPins?.length || this.editor.properties.background !== undefined) {
+				emptyView.clear();
+				return;
+			}
+			// Keep the same choices through a tool switch or a design system import.
+			const visible = !this.document.isBusy && this.editor.currentMode === CanvasEditorMode.Design
+				&& this.editor.currentTool === CanvasTool.Select;
+			if (visible && !emptyView.value) {
+				emptyView.value = new DesignEmptyView(this.editor, this.instantiation, framePresets, choose);
+			}
+			emptyView.value?.setVisible(visible);
+		};
+		this._register(this.editor.onDidChangeView(update));
+		update();
 	}
 
 	public insertPreset(preset: DesignPreset): void {
-		if ('frame' in preset) {
-			if (preset.install) this.editor.commands.resources.installDesignSystems([preset.install], preset.frame);
-			else this.editor.commands.insertShape(preset.frame);
-			this.editor.revealShape(preset.frame.id);
-		} else {
+		if ('width' in preset) {
 			this.addFrame(preset.width, preset.height);
+			return;
 		}
+		if (preset.install) this.editor.commands.resources.installDesignSystems([preset.install], preset.frame);
+		else this.editor.commands.insertShape(preset.frame);
+		this.editor.revealShape(preset.frame.id);
 	}
 
 	protected override revealInitialShape(id: string): void {

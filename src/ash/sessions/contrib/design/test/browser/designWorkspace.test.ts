@@ -377,6 +377,13 @@ suite('Design workspace', () => {
 		expect(placed.y).toBeGreaterThanOrEqual(narrow.y);
 		expect(placed.y + placed.height).toBeLessThan((await toolbar.boundingBox())!.y);
 		await canvas.screenshot({ path: info.outputPath('design-first-frame-created.png') });
+		await page.keyboard.press('Delete');
+		await expect(frame).toHaveCount(0);
+		await expect(choices.getByRole('button')).toHaveCount(6);
+		await desktop.click();
+		await expect(frame).toHaveAttribute('viewBox', '0 0 1440 1024');
+		await expect(choices).toHaveCount(0);
+		await expect(canvas).toBeFocused();
 	});
 
 	test('Design header plays the selected artboard and offers static artboards by name', async () => {

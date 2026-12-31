@@ -2810,21 +2810,21 @@ test('A legacy website resource resolves in Design without replacing its separat
 	}
 });
 
-test('Design creates a first frame in the existing canvas and undo restores its size choices', () => {
+test('Design creates a first frame in the existing canvas and undo restores the empty view', () => {
 	using fixture = new ArtifactFixture();
 	fixture.openMode(CanvasWorkspaceId.Design);
 	const editor = fixture.editors.activeEditor.get()!;
 	const model = editor.workingCopy.model;
 	const world = editor.domNode.querySelector('.ash-canvas-world')!;
-	const picker = editor.domNode.querySelector<HTMLElement>('.ash-design-start')!;
-	const buttons = [...picker.querySelectorAll<HTMLButtonElement>('.ash-design-frame-choices button')];
-	assert.equal(world.contains(picker), false);
+	const emptyView = () => editor.domNode.querySelector<HTMLElement>('.ash-design-start');
+	const buttons = () => [...emptyView()!.querySelectorAll<HTMLButtonElement>('.ash-design-frame-choices button')];
+	assert.equal(world.contains(emptyView()), false);
 	assert.equal(model.canUndo, false);
-	assert.deepEqual(buttons.map(button => button.querySelector('.ash-button-label')!.textContent), ['Desktop', 'Phone', 'Letter', 'Square', 'Portrait', 'Landscape']);
+	assert.deepEqual(buttons().map(button => button.querySelector('.ash-button-label')!.textContent), ['Desktop', 'Phone', 'Letter', 'Square', 'Portrait', 'Landscape']);
 	for (const [index, [width, height]] of [[1440, 1024], [390, 844], [816, 1056], [1080, 1080], [1080, 1920], [1200, 628]].entries()) {
-		assert.equal(picker.hidden, false);
-		buttons[index].click();
-		assert.equal(picker.hidden, true);
+		assert.equal(emptyView()?.hidden, false);
+		buttons()[index].click();
+		assert.equal(emptyView(), null);
 		assert.equal(editor.domNode.ownerDocument.activeElement, editor.domNode);
 		assert.equal(editor.domNode.querySelector('.ash-canvas-world'), world);
 		assert.equal(model.value.shapes.length, 1);
@@ -2834,17 +2834,38 @@ test('Design creates a first frame in the existing canvas and undo restores its 
 		assert.deepEqual([...editor.selection.ids], [frame.id]);
 		editor.undo();
 		assert.equal(model.value.shapes.length, 0);
-		assert.equal(picker.hidden, false);
+		assert.equal(emptyView()?.hidden, false);
 		editor.redo();
 		assert.equal(model.value.shapes[0].id, frame.id);
-		assert.equal(picker.hidden, true);
+		assert.equal(emptyView(), null);
 		editor.undo();
 	}
 	fixture.openMode(CanvasWorkspaceId.Whiteboard);
 	assert.equal(fixture.page.domNode.querySelector('.ash-design-start'), null);
 });
 
-test('Design leaves the canvas available for other tools and hides the picker for unframed content', () => {
+test('Design returns to the empty view only after the last frame is deleted and accepts another size', () => {
+	using fixture = new ArtifactFixture();
+	fixture.openMode(CanvasWorkspaceId.Design);
+	const editor = fixture.editors.activeEditor.get()!;
+	const model = editor.workingCopy.model;
+	const choices = () => editor.domNode.querySelectorAll<HTMLButtonElement>('.ash-design-frame-choices button');
+	choices()[0].click();
+	pressCanvas(editor, 'f');
+	assert.equal(model.value.shapes.length, 2);
+	pressCanvas(editor, 'Delete');
+	assert.equal(model.value.shapes.length, 1);
+	assert.equal(choices().length, 0);
+	editor.selectShape(model.value.shapes[0].id);
+	pressCanvas(editor, 'Delete');
+	assert.equal(model.value.shapes.length, 0);
+	assert.equal(choices().length, 6);
+	choices()[1].click();
+	assert.deepEqual(model.value.shapes.map(frame => [frame.width, frame.height]), [[390, 844]]);
+	assert.equal(choices().length, 0);
+});
+
+test('Design leaves the canvas available for other tools and hides the empty view for unframed content', () => {
 	using fixture = new ArtifactFixture();
 	fixture.openMode(CanvasWorkspaceId.Design);
 	const editor = fixture.editors.activeEditor.get()!;
@@ -2861,16 +2882,16 @@ test('Design leaves the canvas available for other tools and hides the picker fo
 	editor.setMode(CanvasEditorMode.Design);
 	assert.equal(picker.hidden, false);
 	pressCanvas(editor, 'r');
-	assert.equal(picker.hidden, true);
+	assert.equal(editor.domNode.querySelector('.ash-design-start'), null);
 	fixture.showHome();
 	fixture.openMode(CanvasWorkspaceId.Design);
-	assert.equal(picker.hidden, true);
+	assert.equal(editor.domNode.querySelector('.ash-design-start'), null);
 	pressCanvas(editor, 'Delete');
-	assert.equal(picker.hidden, false);
+	assert.equal(editor.domNode.querySelector<HTMLElement>('.ash-design-start')?.hidden, false);
 	editor.workingCopy.model.setBackground('#234567');
-	assert.equal(picker.hidden, true);
+	assert.equal(editor.domNode.querySelector('.ash-design-start'), null);
 	editor.undo();
-	assert.equal(picker.hidden, false);
+	assert.equal(editor.domNode.querySelector<HTMLElement>('.ash-design-start')?.hidden, false);
 });
 
 test('Design owns HTML preview and retires the independent Make entry', () => {
@@ -6126,7 +6147,7 @@ test('A blank Design artifact saves only the chosen frame and reopens without th
 	using reopened = new ArtifactFixture(fixture.child);
 	await reopened.runCommand('sessions.artifacts.openCanvasArtifact', id);
 	assert.deepEqual(reopened.editors.activeEditor.get()!.workingCopy.model.value.shapes, [frame]);
-	assert.equal(reopened.page.domNode.querySelector<HTMLElement>('.ash-design-start')!.hidden, true);
+	assert.equal(reopened.page.domNode.querySelector('.ash-design-start'), null);
 });
 
 test('Slides imports target the active placeholder and stop following it after a page change', async () => {

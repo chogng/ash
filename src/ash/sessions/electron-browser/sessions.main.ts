@@ -64,6 +64,7 @@ import { ISecretStorageService } from '../../platform/secrets/common/secrets.js'
 import { SecretStorageService } from '../../workbench/services/secrets/electron-browser/secretStorageService.js';
 import { IArtifactWriteService } from '../../platform/artifactCatalog/common/artifactWrites.js';
 import { AppServerArtifactWrites } from '../../platform/artifactCatalog/browser/appServerArtifactWrites.js';
+import { WebArtifactWrites } from '../../platform/artifactCatalog/browser/webArtifactWrites.js';
 import { ServiceCollection } from '../../platform/instantiation/common/serviceCollection.js';
 import { desktopStorageChannelName, type DesktopSessionFolder, IProfileStorageService, IProjectFolderService } from '../../platform/storage/common/profileStorageService.js';
 import { DesktopProfileStorageService } from '../../platform/storage/electron-browser/desktopProfileStorageService.js';
@@ -261,7 +262,11 @@ export async function main(
 		));
 		const playwrightService = profileServices.get(IPlaywrightService);
 		serviceCollection.set(IMainProcessService, mainProcessService);
-		serviceCollection.set(IArtifactWriteService, new AppServerArtifactWrites(localBrowserClient!, api.userDataHome, mainProcessService.getChannel(artifactFilesChannel)));
+		// UI-only development hosts start without an App Server. A reconnecting
+		// server still owns its client and keeps the normal generation checks.
+		serviceCollection.set(IArtifactWriteService, localBrowserClient
+			? new AppServerArtifactWrites(localBrowserClient, api.userDataHome, mainProcessService.getChannel(artifactFilesChannel))
+			: new WebArtifactWrites(mainWindow.navigator.locks));
 		serviceCollection.set(ISecretStorageService, sessions.add(profileServices.createInstance(SecretStorageService)));
 		serviceCollection.set(IWorkbenchEnvironmentService, environment);
 		serviceCollection.set(IPolicyService, sessions.add(new PolicyChannelClient(mainProcessService.getChannel('policy'))));
