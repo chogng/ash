@@ -1,4 +1,5 @@
-import { ArtifactTitleActions, type ArtifactTitleTarget } from './artifactTitleActions.js';
+import { ArtifactTitleActions, artifactTitleMenu, showArtifactTitleMenu, type ArtifactTitleTarget } from './artifactTitleActions.js';
+import { canShareArtifact, sharingArtifact } from './artifactToolbarActions.js';
 import { autorun, observableValue } from '../../../../base/common/observable.js';
 import { MenuEntryActionViewItem, SubmenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { IShareLinkService, type IShareSource, shareCommand } from '../../share/browser/share.js';
@@ -9,10 +10,10 @@ import type { DropdownMenuActions } from '../../../../base/browser/ui/dropdown/d
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { Disposable, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
-import { localize, localize2 } from '../../../../nls.js';
+import { localize } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
-import { MenuId, MenuItemAction, MenusRegistry, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
-import { RawContextKey, type IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { MenuItemAction, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
+import type { IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
@@ -27,7 +28,6 @@ import { artifactMenuPresentation } from './artifactContextMenu.js';
 import { artifactPresentationDropdown, type ArtifactPresentationMenu } from './artifactPresentationActions.js';
 import { isArtifactName } from '../common/artifactWorkspace.js';
 import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
-import './artifactComments.js';
 
 export interface ArtifactEditorToolbarOptions extends Pick<IMenuWorkbenchToolBarOptions, 'contextKeyService' | 'actionViewItemProvider' | 'responsiveBehavior'> {
 	readonly presentationMenu?: ArtifactPresentationMenu;
@@ -38,20 +38,6 @@ interface ArtifactToolbarContext {
 	readonly comments?: ArtifactComments;
 	readonly editorToolbarOptions?: ArtifactEditorToolbarOptions;
 }
-
-const hasShare = new RawContextKey<boolean>('sessions.artifacts.canShare', false);
-const sharing = new RawContextKey<boolean>('sessions.artifacts.sharing', false);
-MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
-	command: { ...shareCommand, precondition: sharing.isEqualTo(false) },
-	group: 'navigation', order: 80, when: hasShare.isEqualTo(true),
-});
-
-const titleMenu = new MenuId('sessions.artifacts.titleActions');
-const showTitle = new RawContextKey<boolean>('sessions.artifacts.showTitleMenu', false);
-const title = localize2('sessions.artifacts.titleActions', 'Artifact menu');
-MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
-	submenu: titleMenu, title, icon: Lxicon.toolBarMore, group: 'navigation', order: -1, when: showTitle.isEqualTo(true),
-});
 
 type RenameArtifact = (name: string) => Promise<void>;
 
@@ -105,15 +91,15 @@ export class ArtifactEditorToolbar extends Disposable {
 		this.domNode.append(actionsHost);
 		const scope = this.scope = toolbarOptions?.contextKeyService ?? this._register(contextKeys.createScoped(actionsHost));
 		if (!toolbarOptions?.contextKeyService) ArtifactKindContext.bindTo(scope).set(kind);
-		this.showTitle = showTitle.bindTo(scope);
-		const available = hasShare.bindTo(scope);
-		const busy = sharing.bindTo(scope);
+		this.showTitle = showArtifactTitleMenu.bindTo(scope);
+		const available = canShareArtifact.bindTo(scope);
+		const busy = sharingArtifact.bindTo(scope);
 		this._register(autorun(reader => {
 			const source = workspace?.shareSource ?? this.shareSource.read(reader);
 			available.set(!!source);
 			busy.set(!!source && shares.sharingResources.read(reader).has(source.resource.toString()));
 		}));
-		const isTitle = (action: IAction): action is SubmenuItemAction => action instanceof SubmenuItemAction && action.item.submenu === titleMenu;
+		const isTitle = (action: IAction): action is SubmenuItemAction => action instanceof SubmenuItemAction && action.item.submenu === artifactTitleMenu;
 		const contextMenuProvider: IMenuWorkbenchToolBarOptions['contextMenuProvider'] = {
 			showContextMenu: delegate => contextMenus.showContextMenu({ ...delegate, ...artifactMenuPresentation({}, delegate) }),
 		};
@@ -123,7 +109,7 @@ export class ArtifactEditorToolbar extends Disposable {
 				...responsiveBehavior,
 				overflowsLast: isTitle,
 				getOverflowAction: (action, getAnchor) => {
-					if (isTitle(action)) return new SubmenuAction(titleMenu.id, action.label, [], Lxicon.artifacts, async () => getTitleActions());
+					if (isTitle(action)) return new SubmenuAction(artifactTitleMenu.id, action.label, [], Lxicon.artifacts, async () => getTitleActions());
 					if (action.id === presentationMenu?.commandId) return artifactPresentationDropdown(action, presentationMenu);
 					return responsiveBehavior.getOverflowAction?.(action, getAnchor) ?? action;
 				},

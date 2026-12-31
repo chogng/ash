@@ -37,12 +37,6 @@
 	visibility: hidden;
 }
 
-.ash-docs-format-menu .ash-docs-menu-section {
-	padding: var(--ash-spacing-size80) var(--ash-spacing-size120);
-	color: var(--ash-muted-foreground);
-	font-size: var(--ash-fontSize-label2);
-}
-
 .ash-docs-format-menu .ash-docs-no-highlight .ash-menu-action-icon {
 	box-sizing: border-box;
 	width: 16px;

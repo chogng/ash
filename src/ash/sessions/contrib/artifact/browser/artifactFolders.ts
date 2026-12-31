@@ -1,4 +1,4 @@
-import { ArtifactMenuInput } from './artifactContextMenu.js';
+import { ArtifactMenuInput } from './artifactActionViewItems.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { generateUuid } from '../../../../base/common/uuid.js';

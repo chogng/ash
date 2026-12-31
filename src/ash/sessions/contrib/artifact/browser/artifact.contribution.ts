@@ -21,9 +21,11 @@ import { URI } from '../../../../base/common/uri.js';
 import { Action2, MenusRegistry, registerAction2 } from '../../../../platform/actions/common/actions.js';
 import { ICommandService, CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { parseArtifactLink } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
-import { handoffArtifactToCodeCommand, openArtifactCommands, openLinkedArtifactCommand } from '../common/artifactWorkspace.js';
+import { openArtifactCommands, openLinkedArtifactCommand } from '../common/artifactWorkspace.js';
 import { artifactChatInputCommand } from './artifactChatInput.js';
-import { handoffArtifactToCode } from './artifactTitleActions.js';
+import './artifactComments.js';
+import { registerArtifactTitleActions } from './artifactTitleActions.js';
+import { registerArtifactShareAction } from './artifactToolbarActions.js';
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -47,6 +49,8 @@ librarySectionRegistry.register({
 });
 registerArtifactCatalogActions();
 registerArtifactCardActions();
+registerArtifactTitleActions();
+registerArtifactShareAction();
 registerSingleton(ISessionArtifactActions, ArtifactSessionBindings, InstantiationType.Eager);
 registerWorkbenchContribution(ArtifactSessionBindings.ID, WorkbenchPhase.AfterRestored, accessor => {
 	accessor.get(ISessionArtifactActions);
@@ -56,7 +60,6 @@ registerSingleton(IArtifactHost, ArtifactHost, InstantiationType.Delayed);
 registerSingleton(IArtifactPinService, ArtifactPinService, InstantiationType.Eager);
 CommandsRegistry.register(CREATE_ARTIFACT_SESSION_COMMAND_ID, createArtifactSession);
 CommandsRegistry.register(artifactChatInputCommand.id, artifactChatInputCommand.handler);
-CommandsRegistry.register(handoffArtifactToCodeCommand, handoffArtifactToCode);
 for (const [command, action] of [[OPEN_CREATED_ARTIFACT_COMMAND_ID, 'open'], [SHARE_CREATED_ARTIFACT_COMMAND_ID, 'share']] as const) {
 	CommandsRegistry.register(command, (accessor, sessionId, threadId, id) => {
 		if (typeof sessionId === 'string' && typeof threadId === 'string' && typeof id === 'string') return runChatArtifactAction(accessor, action, sessionId, threadId, id);

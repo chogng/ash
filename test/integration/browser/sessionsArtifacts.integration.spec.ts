@@ -1260,7 +1260,9 @@ test('Docs selection toolbar preserves the selection across a shared dropdown an
 	await expect(selection).toBeHidden();
 	await body.press('ControlOrMeta+a');
 	await selection.getByRole('button', { name: 'Text color and highlight', exact: true }).click();
-	await expect(page.getByRole('menuitemcheckbox', { name: 'No highlight', exact: true })).toBeVisible();
+	const palette = page.locator('.ash-docs-palette-menu:visible');
+	await expect(palette.getByText('Highlight', { exact: true })).toHaveAttribute('role', 'presentation');
+	await expect(palette.getByRole('menuitemcheckbox', { name: 'No highlight', exact: true })).toHaveAccessibleDescription('Highlight');
 	await page.keyboard.press('Escape');
 });
 

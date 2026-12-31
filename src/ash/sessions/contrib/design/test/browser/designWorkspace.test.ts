@@ -392,9 +392,12 @@ suite('Design workspace', () => {
 		await expect(play).toBeEnabled();
 		await choose.click();
 		const menu = page.getByRole('menu');
-		await expect(menu).toContainText('Static artboards');
+		await expect(menu.getByText('Static artboards', { exact: true })).toHaveAttribute('role', 'presentation');
 		await page.screenshot({ path: info.outputPath('design-play-menu.png') });
-		await menu.getByRole('menuitem', { name: 'Phone' }).click();
+		await page.keyboard.press('Home');
+		const phone = menu.getByRole('menuitem', { name: 'Phone' });
+		await expect(phone).toBeFocused();
+		await phone.press('Enter');
 		const preview = page.getByRole('region', { name: 'Play preview' });
 		await expect(preview).toBeFocused();
 		await expect(preview).not.toHaveClass(/on-canvas/);

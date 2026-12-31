@@ -1,6 +1,6 @@
 import type { SheetEditorWidget } from './sheetEditorWidget.js';
 import { LRUCachedFunction } from '../../../../base/common/cache.js';
-import { ArtifactMenuInput } from '../../artifact/browser/artifactContextMenu.js';
+import { ArtifactMenuInput } from '../../artifact/browser/artifactActionViewItems.js';
 import { h } from '../../../../base/browser/dom.js';
 import type { InputBox } from '../../../../base/browser/ui/inputbox/inputbox.js';
 import type { SelectBox } from '../../../../base/browser/ui/selectbox/selectbox.js';

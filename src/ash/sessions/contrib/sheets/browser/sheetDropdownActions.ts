@@ -1,6 +1,7 @@
 import type { SheetEditorWidget } from './sheetEditorWidget.js';
 import { INotificationService } from '../../../../platform/notification/common/notification.js';
-import { ArtifactMenuInput, artifactMenuPresentation } from '../../artifact/browser/artifactContextMenu.js';
+import { ArtifactMenuInput } from '../../artifact/browser/artifactActionViewItems.js';
+import { artifactMenuPresentation } from '../../artifact/browser/artifactContextMenu.js';
 import { localize } from '../../../../nls.js';
 import { createDropdown, editDropdown, type DropdownOption, maxDropdownOptions, validOptionName, type SheetDropdown, type DropdownError, dropdownValues, joinDropdownValues, dropdownProblem } from '../common/sheetDropdowns.js';
 import { sheetAccentColors, pickSheetColor, sheetMenuOptions } from './sheetMenu.js';

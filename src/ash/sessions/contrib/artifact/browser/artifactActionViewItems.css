@@ -1,0 +1,12 @@
+.ash-artifact-menu-section {
+	padding: var(--ash-spacing-size80) var(--ash-spacing-size120);
+	color: var(--ash-muted-foreground);
+	font-size: var(--ash-fontSize-label2);
+}
+
+.ash-artifact-menu-input {
+	padding: 0 var(--ash-menu-content-inset) var(--ash-spacing-size60);
+	margin-bottom: var(--ash-spacing-size40);
+	border-bottom: var(--ash-strokeThickness) solid
+		var(--ash-menu-divider-color);
+}

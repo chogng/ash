@@ -5,13 +5,16 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
+import { MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { AppServerAvailableContext } from '../../../../workbench/common/contextkeys.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
 import { AgentWindowModeContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
@@ -29,7 +32,18 @@ export const artifactCommands = {
 	delete: { id: 'sessions.artifacts.delete', title: localize2('sessions.artifacts.deleteAction', 'Delete…'), icon: Lxicon.trash, destructive: true },
 } as const;
 
-export async function handoffArtifactToCode(accessor: ServicesAccessor, value: unknown): Promise<void> {
+export const artifactTitleMenu = new MenuId('sessions.artifacts.titleActions');
+export const showArtifactTitleMenu = new RawContextKey<boolean>('sessions.artifacts.showTitleMenu', false);
+
+export function registerArtifactTitleActions(): void {
+	CommandsRegistry.register(handoffArtifactToCodeCommand, handoffArtifactToCode);
+	MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
+		submenu: artifactTitleMenu, title: localize2('sessions.artifacts.titleActions', 'Artifact menu'), icon: Lxicon.toolBarMore,
+		group: 'navigation', order: -1, when: showArtifactTitleMenu.isEqualTo(true),
+	});
+}
+
+async function handoffArtifactToCode(accessor: ServicesAccessor, value: unknown): Promise<void> {
 	if (!isRecord(value) || typeof value.name !== 'string' || !value.name.trim() || typeof value.content !== 'string') {
 		throw new TypeError('Invalid artifact attachment');
 	}

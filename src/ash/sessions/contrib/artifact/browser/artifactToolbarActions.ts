@@ -5,8 +5,20 @@ import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/
 import type { IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { createActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
-import { SubmenuItemAction, type MenuId } from '../../../../platform/actions/common/actions.js';
+import { MenusRegistry, SubmenuItemAction, type MenuId } from '../../../../platform/actions/common/actions.js';
+import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { shareCommand } from '../../share/browser/share.js';
+
+export const canShareArtifact = new RawContextKey<boolean>('sessions.artifacts.canShare', false);
+export const sharingArtifact = new RawContextKey<boolean>('sessions.artifacts.sharing', false);
+
+export function registerArtifactShareAction(): void {
+	MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
+		command: { ...shareCommand, precondition: sharingArtifact.isEqualTo(false) },
+		group: 'navigation', order: 80, when: canShareArtifact.isEqualTo(true),
+	});
+}
 
 /** Contributed workspace commands precede the editor's tool groups. */
 export const artifactFloatingToolbarOptions = {

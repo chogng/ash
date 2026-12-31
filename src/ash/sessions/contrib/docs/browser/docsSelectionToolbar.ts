@@ -4,6 +4,7 @@ import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Separator } from '../../../../base/common/actions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
+import { ArtifactMenuSection, getArtifactMenuSectionItem } from '../../artifact/browser/artifactActionViewItems.js';
 import { textToolbarOptions } from '../../artifact/browser/artifactToolbarActions.js';
 import { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
@@ -11,7 +12,7 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { localize } from '../../../../nls.js';
 import type { ArkdownEditor } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditor.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { getDocsMenuActionViewItem, type DocsToolbar, type DocsSelectionAction } from './docsToolbar.js';
+import { getDocsMenuActionViewItem, type DocsToolbar } from './docsToolbar.js';
 
 /** Places shared toolbar controls beside the editor-owned selection without taking its focus. */
 export class DocsSelectionToolbar extends Disposable {
@@ -37,11 +38,11 @@ export class DocsSelectionToolbar extends Disposable {
 			showContextMenu: (delegate: Parameters<IContextMenuService['showContextMenu']>[0]) => {
 				contextMenus.showContextMenu({
 					...delegate,
-					getMenuClassName: () => delegate.getActions?.().some(action => (action as DocsSelectionAction).section)
+					getMenuClassName: () => delegate.getActions?.().some(action => action instanceof ArtifactMenuSection)
 						? 'ash-docs-format-menu ash-docs-palette-menu' : 'ash-docs-format-menu',
 					iconPlacement: 'leading-with-trailing-check',
 					getActionViewItem: (action, options) => {
-						return getDocsMenuActionViewItem(action, options) ?? delegate.getActionViewItem?.(action, options);
+						return getArtifactMenuSectionItem(action) ?? getDocsMenuActionViewItem(action, options) ?? delegate.getActionViewItem?.(action, options);
 					},
 					anchorPosition: AnchorPosition.Below,
 					gap: 8,

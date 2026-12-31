@@ -1,4 +1,4 @@
-import { ArtifactMenuInput } from '../../artifact/browser/artifactContextMenu.js';
+import { ArtifactMenuInput } from '../../artifact/browser/artifactActionViewItems.js';
 import { svg, h, addDisposableListener } from '../../../../base/browser/dom.js';
 import type { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { MenuActionViewItem, SubmenuMenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';

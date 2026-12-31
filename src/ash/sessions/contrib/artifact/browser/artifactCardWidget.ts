@@ -7,7 +7,7 @@ import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { ArtifactCardActions } from './artifactCardActions.js';
 import { artifactCardId, type ArtifactCatalog, type ArtifactCard } from './artifactCatalog.js';
 import { artifactDate } from './artifactCatalogFilter.js';
-import { getArtifactMenuInputItem } from './artifactContextMenu.js';
+import { getArtifactMenuInputItem } from './artifactActionViewItems.js';
 import './artifactCardWidget.css';
 
 export interface ArtifactCardWidgetOptions {

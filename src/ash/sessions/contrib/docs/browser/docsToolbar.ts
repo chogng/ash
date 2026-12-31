@@ -42,25 +42,15 @@ import type { ArkdownEditorPane } from '../../../../workbench/contrib/markdown/b
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
 import type { ArkdownEditor, ArkdownTextShortcut } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownEditor.js';
 import { docsFontOptions, docsTypographyLabel } from './docsPropertiesView.js';
-import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
+import type { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { ArtifactMenuSection } from '../../artifact/browser/artifactActionViewItems.js';
 import { MenuActionViewItem, type MenuActionViewItemOptions, SubmenuMenuActionViewItem } from '../../../../base/browser/ui/menu/menu.js';
 
-export interface DocsSelectionAction extends IToolBarAction {
-	readonly section?: boolean;
+interface DocsSelectionAction extends IToolBarAction {
 	readonly ariaDescription?: string;
 }
 
-class DocsMenuSectionView extends ActionViewItem {
-	constructor(action: IAction) { super(action); }
-	render(container: HTMLElement): void {
-		container.classList.add('ash-docs-menu-section');
-		container.setAttribute('role', 'presentation');
-		container.textContent = this.action.label;
-	}
-	setTabbable(): void { }
-}
-
-/** The document and selection menus share section labels and accessible group descriptions. */
+/** The document and selection menus share palette styling, shortcuts and group descriptions. */
 export function getDocsMenuActionViewItem(action: IAction, options: MenuActionViewItemOptions): ActionViewItem | undefined {
 	if (action instanceof ToolBarMenu && action.id === 'sessions.docs.colors') {
 		return new SubmenuMenuActionViewItem(action, {
@@ -73,7 +63,6 @@ export function getDocsMenuActionViewItem(action: IAction, options: MenuActionVi
 		return new MenuActionViewItem(action, { ...options, keybinding, getKeyBinding: () => keybinding });
 	}
 	const item = action as DocsSelectionAction;
-	if (item.section) return new DocsMenuSectionView(action);
 	if (item.ariaDescription) return new MenuActionViewItem(action, { ...options, ariaDescription: item.ariaDescription });
 	return undefined;
 }
@@ -429,9 +418,8 @@ export class DocsToolbar extends Disposable {
 			},
 		});
 		const enabled = !!widget && !this.editor.isReadonly;
-		const section = (id: string, label: string): DocsSelectionAction => ({ id, label, tooltip: label, enabled: false, section: true, run: () => undefined });
 		const palette: readonly DocsSelectionAction[] = [
-			section('sessions.docs.textSection', localize({ bundle: 'ash.docs', key: 'textSection' }, 'Text')),
+			new ArtifactMenuSection('sessions.docs.textSection', localize({ bundle: 'ash.docs', key: 'textSection' }, 'Text')),
 			format('defaultTextColor', localize({ bundle: 'ash.docs', key: 'defaultColor' }, 'Default'), Lxicon.primitiveSquareFilled, () => widget?.setTextColor(undefined), formatting?.textColor === undefined),
 			...arkdownTextColors.map(color => ({
 				...format(`color.${color}`, {
@@ -444,14 +432,17 @@ export class DocsToolbar extends Disposable {
 				iconColor: `var(${colorCssVariable(docsTextColorIds[color])})`,
 			})),
 			new Separator(),
-			section('sessions.docs.highlightSection', localize({ bundle: 'ash.docs', key: 'highlightSection' }, 'Highlight')),
+			new ArtifactMenuSection('sessions.docs.highlightSection', localize({ bundle: 'ash.docs', key: 'highlightSection' }, 'Highlight')),
 			{ ...format('noHighlight', localize({ bundle: 'ash.docs', key: 'noHighlight' }, 'No highlight'), Lxicon.primitiveSquare, () => widget?.setHighlight(false), !formatting?.highlight && !formatting?.mixedHighlight), class: 'ash-docs-no-highlight' },
 			{ ...format('yellowHighlight', localize({ bundle: 'ash.docs', key: 'yellow' }, 'Yellow'), Lxicon.primitiveSquareFilled, () => widget?.setHighlight(true), formatting?.highlight), iconColor: 'var(--ash-sessions-docs-highlightBackground)' },
 		];
 		let group = '';
 		const describedPalette = palette.map(action => {
-			if (action.section) group = action.label;
-			return action instanceof Separator || action.section ? action : { ...action, ariaDescription: group };
+			if (action instanceof ArtifactMenuSection) {
+				group = action.label;
+				return action;
+			}
+			return action instanceof Separator ? action : { ...action, ariaDescription: group };
 		});
 		return new ToolBarMenu('sessions.docs.colors', localize({ bundle: 'ash.docs', key: 'textAndHighlight' }, 'Text color and highlight'), describedPalette, Lxicon.symbolColor, { enabled });
 	}
@@ -472,7 +463,7 @@ export class DocsToolbar extends Disposable {
 		for (const part of ['headings', 'text'] as const) {
 			const label = docsTypographyLabel(part);
 			if (typographyMenu.length) typographyMenu.push(new Separator());
-			typographyMenu.push({ ...action(`typography.${part}`, label, undefined, () => undefined, false), section: true });
+			typographyMenu.push(new ArtifactMenuSection(`sessions.docs.typography.${part}`, label));
 			for (const { value: family, label: font } of docsFontOptions()) {
 				typographyMenu.push({ ...action(`typography.${part}.${family}`, font, undefined, () => widget?.setTypography(part, family), canStyle, current?.[part] === family), ariaDescription: label });
 			}

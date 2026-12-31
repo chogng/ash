@@ -1,9 +1,7 @@
-import { MenuActionViewItem, type MenuActionViewItemOptions } from '../../../../base/browser/ui/menu/menu.js';
-import type { IAction } from '../../../../base/common/actions.js';
 import { Keybinding, logicalKey, resolveKeybinding, type KeybindingChord, type ResolvedKeybinding } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
-import { type IAction2Options, type MenuId, MenuItemAction, MenusRegistry } from '../../../../platform/actions/common/actions.js';
+import { type IAction2Options, type MenuId, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import type { ContextKeyExpression } from '../../../../platform/contextkey/common/contextkey.js';
 
 interface ArtifactMenuTarget {
@@ -13,18 +11,12 @@ interface ArtifactMenuTarget {
 }
 
 // Clipboard events and editor-local key handlers must keep their native dispatch.
-interface ArtifactContextCommand extends IAction2Options {
+export interface ArtifactContextCommand extends IAction2Options {
 	readonly nativeShortcut?: ResolvedKeybinding;
 }
 
 export const commentChord = logicalKey('m', { primaryKey: true, altKey: true });
 export const commentKey = resolveKeybinding(Keybinding.single(commentChord));
-
-export function getArtifactShortcutItem(action: IAction, options: MenuActionViewItemOptions): MenuActionViewItem | undefined {
-	if (!(action instanceof MenuItemAction)) return undefined;
-	const { nativeShortcut }: ArtifactContextCommand = action.item;
-	return nativeShortcut ? new MenuActionViewItem(action, { ...options, getKeyBinding: () => nativeShortcut }) : undefined;
-}
 
 export function registerArtifactCommentActions(
 	{ menu, when, order = 0 }: ArtifactMenuTarget, action: IAction2Options, target: 'selection' | 'document' = 'selection',
