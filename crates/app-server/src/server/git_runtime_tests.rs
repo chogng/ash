@@ -2011,6 +2011,45 @@ async fn watcher_config_sources_and_rescans_refresh_refs() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn staged_preview_waits_for_watcher_publication_but_shares_the_summary_lease() {
+    let test_host = crate::host_runtime::HostRuntime::current().unwrap();
+    let repository = TestRepository::init();
+    repository.write("before.txt", "base\n");
+    repository.git(&["add", "."]);
+    repository.git(&["commit", "-m", "initial"]);
+    repository.git(&["mv", "before.txt", "after.txt"]);
+    let runtime = GitRuntime::new(
+        test_host.handle(),
+        mutation_authorization(repository.root()),
+        Arc::new(UpdateBroker::default()),
+    )
+    .await
+    .unwrap();
+    runtime.status().await.unwrap();
+    let owner = runtime.repository(None).await.unwrap();
+    let scan = owner.watcher_scan.write().await;
+    let _summary = owner.operation.read().await.unwrap();
+    let read = owner.change_file(
+        Path::new("after.txt"),
+        super::GitChangeFileComparisonDto::Staged,
+    );
+    tokio::pin!(read);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), &mut read)
+            .await
+            .is_err()
+    );
+    drop(scan);
+    let file = tokio::time::timeout(Duration::from_secs(3), read)
+        .await
+        .expect("staged preview queued behind the summary")
+        .unwrap();
+    assert!(
+        matches!(file.original, super::GitCommitFileContentDto::Text { text } if text == "base\n")
+    );
+}
+
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn staged_read_does_not_use_a_rename_mapping_waiting_for_background_publication() {
@@ -5331,7 +5370,7 @@ async fn concurrent_watcher_refreshes_union_paths_and_run_one_status_scan() {
         repository.write(&format!("file-{i}.txt"), "after\n");
     }
     {
-        let scan = owner.watcher_scan.lock().await;
+        let scan = owner.watcher_scan.write().await;
         let handles: Vec<_> = (0..8)
             .map(|i| {
                 let owner = Arc::clone(&owner);

@@ -163,15 +163,19 @@ export class ViewPartRows extends Disposable {
 	public readonly domNode: FastDomNode<HTMLDivElement>;
 	private rows = new Map<number, FastDomNode<HTMLDivElement>>();
 	private projected = new Map<number, HTMLElement>();
+	private detached: FastDomNode<HTMLDivElement>[] = [];
 
-	constructor(host: HTMLElement, className: string, private readonly rowClassName: string) {
+	constructor(host: HTMLElement, private readonly layer: 'view-overlays' | 'margin-view-overlays') {
 		super();
 		const element = h(host.ownerDocument, 'div');
 		this.domNode = new FastDomNode(element);
-		this.domNode.setClassName(`stanza-editor-row-layer ${className}`);
+		this.domNode.setClassName(`stanza-editor-row-layer ${layer}`);
 		element.setAttribute('role', 'presentation');
 		element.setAttribute('aria-hidden', 'true');
-		this._register(toDisposable(() => element.remove()));
+		this._register(toDisposable(() => {
+			this.detached.length = 0;
+			element.remove();
+		}));
 	}
 
 	public hasViewport(startLineNumber: number, endLineNumber: number): boolean {
@@ -197,8 +201,8 @@ export class ViewPartRows extends Disposable {
 		}
 		const next = new Map<number, FastDomNode<HTMLDivElement>>();
 		const projected = new Map<number, HTMLElement>();
-		// Only the ends of the ordered window can change. Move outgoing rows
-		// directly to the opposite edge, keeping the overlapping rows mounted.
+		// Margin labels can move directly to the other edge. A content row
+		// must leave the document before it can represent another line.
 		const parent = this.domNode.domNode;
 		const outgoing: FastDomNode<HTMLDivElement>[] = [];
 		let firstRetained: HTMLElement | null = null;
@@ -209,6 +213,7 @@ export class ViewPartRows extends Disposable {
 				firstRetained ??= row.domNode;
 			}
 		}
+		const reusable = this.layer === 'margin-view-overlays' ? outgoing : this.detached;
 		let used = 0;
 		let before = firstRetained;
 		for (let lineNumber = startLineNumber; lineNumber <= endLineNumber; lineNumber += 1) {
@@ -217,11 +222,13 @@ export class ViewPartRows extends Disposable {
 			if (row) {
 				before = null;
 			} else {
-				row = outgoing[used++];
+				row = reusable[used++];
 				if (!row) {
 					row = new FastDomNode(h(this.domNode.domNode.ownerDocument, 'div'));
-					row.setClassName(this.rowClassName);
+					row.setClassName('view-overlay-line');
 					row.setPosition('absolute');
+				}
+				if (!row.domNode.parentNode) {
 					parent.insertBefore(row.domNode, before);
 				} else if (firstRetained) {
 					if (parent.moveBefore) parent.moveBefore(row.domNode, before);
@@ -236,7 +243,14 @@ export class ViewPartRows extends Disposable {
 			next.set(lineIndex, row);
 			projected.set(lineIndex, row.domNode);
 		}
-		for (; used < outgoing.length; used++) outgoing[used]!.domNode.remove();
+		if (this.layer === 'view-overlays') {
+			// Only keep the previous batch, bounded by the new viewport size.
+			for (const row of outgoing) row.domNode.remove();
+			if (outgoing.length > next.size) outgoing.length = next.size;
+			this.detached = outgoing;
+		} else {
+			for (; used < outgoing.length; used++) outgoing[used]!.domNode.remove();
+		}
 		this.rows = next;
 		this.projected = projected;
 		return projected;
@@ -246,25 +260,19 @@ export class ViewPartRows extends Disposable {
 function reconcileChildren(parent: HTMLElement, ordered: readonly HTMLElement[]): void {
 	// Virtual rows retain their order across scrolls. Drop the old prefix
 	// before inserting new rows so a one-line scroll never moves retained DOM.
-	const first = ordered.find(row => row.parentNode === parent);
-	if (!first) {
+	const first = ordered.findIndex(row => row.parentNode === parent);
+	if (first < 0) {
 		parent.replaceChildren(...ordered);
 		return;
 	}
-	while (parent.firstChild !== first) parent.firstChild!.remove();
-	let next: ChildNode | null = first;
-	for (const child of ordered) {
-		if (child === next) {
-			next = next.nextSibling;
-		} else {
-			parent.insertBefore(child, next);
-		}
-	}
-	while (next) {
-		const stale = next;
-		next = next.nextSibling;
-		stale.remove();
-	}
+	// Both windows are contiguous. Only their edges can differ, so submit
+	// the incoming rows at each edge in one DOM operation.
+	let last = ordered.length - 1;
+	while (last > first && ordered[last]!.parentNode !== parent) last--;
+	while (parent.firstChild !== ordered[first]) parent.firstChild!.remove();
+	while (parent.lastChild !== ordered[last]) parent.lastChild!.remove();
+	if (first > 0) parent.prepend(...ordered.slice(0, first));
+	if (last + 1 < ordered.length) parent.append(...ordered.slice(last + 1));
 }
 
 export function renderViewPartRows(context: RestrictedRenderingContext, ownerDocument: Document, project: (rows: ReadonlyMap<number, HTMLElement>) => void): string[] {

@@ -34,9 +34,8 @@ impl LanguageConfiguration {
             }
         })?;
         let definition = definition(syntax_language);
-        let language = definition.language;
         parser
-            .set_language(&language)
+            .set_language(&definition.language)
             .map_err(|source| SyntaxError::Language {
                 language: syntax_language,
                 source,
@@ -58,19 +57,75 @@ impl LanguageConfiguration {
         if let Some(configuration) = cached.get(&key) {
             return Ok(Arc::clone(configuration));
         }
-        let highlights = query(
-            syntax_language,
-            &language,
-            "highlights",
-            definition.highlights,
-        )?;
-        let tags = query(syntax_language, &language, "tags", &(definition.tags)())?;
-        let editor_highlights = query(
-            syntax_language,
-            &language,
-            "editor highlights",
-            definition.editor_highlights,
-        )?;
+        let configuration = Arc::new(definition.compile(syntax_language)?);
+        cached.insert(key, Arc::clone(&configuration));
+        Ok(configuration)
+    }
+}
+
+struct LanguageDefinition {
+    language: Language,
+    highlights: &'static str,
+    // Resolve upstream bundle queries only when compiling an uncached configuration.
+    tags: fn() -> String,
+    editor_highlights: &'static str,
+    injections: &'static str,
+    folds: &'static str,
+}
+
+impl LanguageDefinition {
+    fn compile(
+        &self,
+        syntax_language: SyntaxLanguage,
+    ) -> Result<LanguageConfiguration, SyntaxError> {
+        let language = &self.language;
+        let snapshot_queries = || {
+            let highlights = query(syntax_language, language, "highlights", self.highlights)?;
+            let tags = query(syntax_language, language, "tags", &(self.tags)())?;
+            Ok::<_, SyntaxError>((highlights, tags))
+        };
+        // Tags alone can cost more than all editor queries for TypeScript. Use one
+        // helper on a cache miss and publish only a fully validated configuration.
+        std::thread::scope(|scope| {
+            let snapshot = std::thread::Builder::new().spawn_scoped(scope, snapshot_queries);
+            let editor_highlights = query(
+                syntax_language,
+                language,
+                "editor highlights",
+                self.editor_highlights,
+            )?;
+            let editor_brackets = self.bracket_query(syntax_language)?;
+            let injections = if self.injections.is_empty() {
+                None
+            } else {
+                Some(query(
+                    syntax_language,
+                    language,
+                    "injections",
+                    self.injections,
+                )?)
+            };
+            let folds = query(syntax_language, language, "folds", self.folds)?;
+            let (highlights, tags) = match snapshot {
+                Ok(worker) => worker
+                    .join()
+                    .unwrap_or_else(|error| std::panic::resume_unwind(error))?,
+                Err(_) => snapshot_queries()?,
+            };
+            Ok(LanguageConfiguration {
+                folding: ash_language::folding_rules(syntax_language.editor_id()),
+                highlights,
+                tags,
+                editor_highlights,
+                folds,
+                editor_brackets,
+                injections,
+            })
+        })
+    }
+
+    fn bracket_query(&self, syntax_language: SyntaxLanguage) -> Result<Query, SyntaxError> {
+        let language = &self.language;
         // Grammars expose different punctuation sets. Include only complete bracket pairs
         // actually present in this grammar; named string/comment nodes are never brackets.
         let mut brackets = Vec::new();
@@ -86,45 +141,13 @@ impl LanguageConfiguration {
         } else {
             format!("[{}] @bracket", brackets.join(" "))
         };
-        let editor_brackets = query(
+        query(
             syntax_language,
-            &language,
+            language,
             "editor brackets",
             &bracket_source,
-        )?;
-        let injection_source = definition.injections;
-        let injections = if injection_source.is_empty() {
-            None
-        } else {
-            Some(query(
-                syntax_language,
-                &language,
-                "injections",
-                injection_source,
-            )?)
-        };
-        let configuration = Arc::new(Self {
-            folding: ash_language::folding_rules(syntax_language.editor_id()),
-            highlights,
-            tags,
-            editor_highlights,
-            folds: query(syntax_language, &language, "folds", definition.folds)?,
-            editor_brackets,
-            injections,
-        });
-        cached.insert(key, Arc::clone(&configuration));
-        Ok(configuration)
+        )
     }
-}
-
-struct LanguageDefinition {
-    language: Language,
-    highlights: &'static str,
-    // Resolve upstream bundle queries only when compiling an uncached configuration.
-    tags: fn() -> String,
-    editor_highlights: &'static str,
-    injections: &'static str,
-    folds: &'static str,
 }
 
 fn query(

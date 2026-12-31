@@ -427,7 +427,12 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		const controller = this.controller = new CancellationTokenSource();
 		this.requestedRanges = viewport.ranges;
 		const version = this.model.version, started = performance.now();
-		const stale = () => this.measure?.({ operation: 'query', version, completed: false, incremental: this.parsedVersion !== -1, lines: lineCount, duration: performance.now() - started });
+		const stale = () => {
+			// Closing a diff can retire the model before its cancelled query settles.
+			// The host reads the live model's options when recording a sample.
+			if (this.isDisposed) return;
+			this.measure?.({ operation: 'query', version, completed: false, incremental: this.parsedVersion !== -1, lines: lineCount, duration: performance.now() - started });
+		};
 		this.pending = this.session.request('highlight', { ranges }, controller.token).then(result => {
 			if (controller.token.isCancellationRequested || this.isDisposed || result.revision !== this.model.version) { stale(); return; }
 			this.controller = undefined;

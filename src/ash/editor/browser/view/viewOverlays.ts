@@ -18,9 +18,9 @@ export class ViewOverlays extends ViewPart {
 	private readonly renderedContents = new WeakMap<HTMLElement, string>();
 	private _isFocused = false;
 
-	constructor(context: ViewContext, host: HTMLElement) {
+	constructor(context: ViewContext, host: HTMLElement, layer: 'view-overlays' | 'margin-view-overlays' = 'view-overlays') {
 		super(context);
-		this._visibleLines = this._register(new ViewPartRows(host, 'view-overlays', 'view-overlay-line'));
+		this._visibleLines = this._register(new ViewPartRows(host, layer));
 		this.domNode = this._visibleLines.domNode;
 		applyFontInfo(this.domNode, this._context.configuration.options.get(EditorOption.fontInfo));
 	}
@@ -146,10 +146,8 @@ export class MarginViewOverlays extends ViewOverlays {
 	private _contentLeft: number;
 
 	constructor(context: ViewContext, host: HTMLElement) {
-		super(context, host);
+		super(context, host, 'margin-view-overlays');
 		this._contentLeft = this._context.configuration.options.get(EditorOption.layoutInfo).contentLeft;
-		this.domNode.setClassName('stanza-editor-row-layer margin-view-overlays');
-		this.domNode.setAttribute('aria-hidden', 'true');
 		this.domNode.setWidth(1);
 	}
 

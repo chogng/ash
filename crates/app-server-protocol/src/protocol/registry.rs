@@ -1430,6 +1430,7 @@ use crate::protocol::git::GitBranchListResult;
 use crate::protocol::git::GitBranchSwitchParams;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::git::GitCatalogResult;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::git::GitChangeFileComparisonDto;
 use crate::protocol::git::GitChangeFileParams;
 #[cfg(any(test, feature = "export"))]
@@ -3862,12 +3863,9 @@ impl ClientMethodDefinition {
                 }
                 Some(ClientRequestSerializationScope::Repository {
                     repository_id: params.repository_id,
-                    // Staged reads retain ordering against earlier publication and later reads.
-                    // Unstaged rename/copy dependencies are additionally guarded by the owner.
-                    access: match params.comparison {
-                        GitChangeFileComparisonDto::Staged => SerializationAccess::Exclusive,
-                        GitChangeFileComparisonDto::Unstaged => SerializationAccess::SharedRead,
-                    },
+                    // The repository owner orders rename lookups against watcher publication.
+                    // Other observations (including diff statistics) can run concurrently.
+                    access: SerializationAccess::SharedRead,
                 })
             }
             SerializationScopeDefinition::RepositoryExclusive

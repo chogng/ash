@@ -4,7 +4,6 @@ import { localize, localize2 } from '../../../../nls.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IKeybindingService } from '../../../../platform/keybinding/common/keybinding.js';
-import { ArtifactMenuSection } from '../../artifact/browser/artifactContextMenu.js';
 import { ArtifactWorkspaceCanEdit, CanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { CanvasWorkspaceId, CanvasEditorMode } from '../../canvasEditor/common/canvasKinds.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
@@ -123,7 +122,7 @@ export class DesignWorkspace extends CanvasWorkspace {
 			});
 		}
 		const section = (id: string, label: string, items: IAction[]): IAction[] => items.length
-			? [new ArtifactMenuSection(designPlayId + '.section.' + id, label), ...items] : [];
+			? [{ id: designPlayId + '.section.' + id, label, tooltip: '', enabled: false, run: () => { } }, ...items] : [];
 		return Separator.join(
 			section('prototypes', localize('sessions.design.prototypes', 'Prototypes'), prototypes),
 			section('static', localize('sessions.design.staticArtboards', 'Static artboards'), others),

@@ -1133,19 +1133,16 @@ fn git_observations_share_admission_but_status_publication_and_writes_remain_exc
 }
 
 #[test]
-fn git_file_admission_keeps_staged_order_and_rejects_invalid_comparisons() {
+fn git_file_admission_shares_reads_and_rejects_invalid_comparisons() {
     let definition = super::client_method_definition("git/changeFile").unwrap();
-    for (comparison, access) in [
-        ("unstaged", SerializationAccess::SharedRead),
-        ("staged", SerializationAccess::Exclusive),
-    ] {
+    for comparison in ["unstaged", "staged"] {
         assert_eq!(
             definition
                 .serialization_scope(&serde_json::json!({"path":"a.txt", "comparison":comparison}))
                 .unwrap(),
             Some(ClientRequestSerializationScope::Repository {
                 repository_id: None,
-                access
+                access: SerializationAccess::SharedRead
             })
         );
     }

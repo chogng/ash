@@ -711,30 +711,33 @@ impl GitClient {
                 requirement: "must be non-zero",
             });
         }
-        let original = self
-            .read_file_at_revision(
-                repository,
-                original_path,
-                match comparison {
-                    GitChangeFileComparison::Staged => GitFileRevision::Head,
-                    GitChangeFileComparison::Unstaged => GitFileRevision::Index,
-                },
-                maximum_bytes,
-            )
-            .await?;
-        let modified = match comparison {
-            GitChangeFileComparison::Staged => {
+        let (original, modified) = match comparison {
+            // The first index read can start a batch process. Resolve HEAD afresh
+            // alongside it, keeping each side's own path, limit and missing result.
+            GitChangeFileComparison::Staged => tokio::try_join!(
+                self.read_file_at_revision(
+                    repository,
+                    original_path,
+                    GitFileRevision::Head,
+                    maximum_bytes,
+                ),
                 self.read_file_at_revision(
                     repository,
                     modified_path,
                     GitFileRevision::Index,
                     maximum_bytes,
+                ),
+            )?,
+            GitChangeFileComparison::Unstaged => (
+                self.read_file_at_revision(
+                    repository,
+                    original_path,
+                    GitFileRevision::Index,
+                    maximum_bytes,
                 )
-                .await?
-            }
-            GitChangeFileComparison::Unstaged => {
-                read_worktree_file(repository, modified_path, maximum_bytes)?
-            }
+                .await?,
+                read_worktree_file(repository, modified_path, maximum_bytes)?,
+            ),
         };
         Ok(GitChangeFile { original, modified })
     }

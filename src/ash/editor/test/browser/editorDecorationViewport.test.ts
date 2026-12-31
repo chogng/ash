@@ -120,6 +120,51 @@ test('Scrolling recycles overlay rows without carrying decorations or line numbe
 	}
 });
 
+test('Scroll batches keep overlapping rows attached and only reuse detached guide rows', () => {
+	const dom = new JSDOM('<!doctype html><body><main></main></body>');
+	try {
+		using model = new TextModel(Array.from({ length: 60 }, (_, i) => '        row ' + i).join('\n'));
+		using view = new View({
+			container: requiredElement(dom.window.document, 'main'), model, lineHeight: 20,
+			minimap: { enabled: false }, textMeasurer: new FixedTextMeasurer(),
+			guides: { indentation: true, highlightActiveIndentation: false, bracketPairs: false },
+		});
+		view.layout({ width: 300, height: 120 });
+		const root = view.domNode.domNode;
+		const text = requiredElement<HTMLElement>(root, '.view-lines');
+		const guides = requiredElement<HTMLElement>(root, '.view-overlays');
+		const observer = new dom.window.MutationObserver(() => { });
+		observer.observe(text, { childList: true });
+		const scroll = (top: number) => {
+			const before = new Map([...text.children].map(row => [row.getAttribute('data-line-index'), row]));
+			view.scrollTo({ left: 0, top });
+			view.render(true, false);
+			const inserts = observer.takeRecords().filter(m => m.addedNodes.length);
+			assert.equal(inserts.length, 1);
+			assert.ok(inserts[0]!.addedNodes.length > 1);
+			assert.equal(guides.children.length, text.children.length);
+			for (const [offset, row] of [...text.children].entries()) {
+				const index = row.getAttribute('data-line-index')!;
+				assert.equal(guides.children[offset]!.getAttribute('data-line-index'), index);
+				assert.equal(row.textContent, '        row ' + index);
+				if (before.has(index)) assert.equal(row, before.get(index));
+			}
+		};
+		scroll(200);
+		const leaving = [...guides.children].slice(0, 2);
+		const children = leaving.map(row => requiredElement(row, '.stanza-editor-indent-guide'));
+		scroll(240);
+		assert.ok(leaving.every(row => !row.isConnected));
+		scroll(200);
+		assert.ok(children.every(guide => guides.contains(guide)));
+		scroll(800);
+		scroll(0);
+		observer.disconnect();
+	} finally {
+		dom.window.close();
+	}
+});
+
 test('Viewport text rendering keeps decoration queries bounded after an update', () => {
 	const dom = new JSDOM('<!doctype html><body><main></main></body>');
 	try {

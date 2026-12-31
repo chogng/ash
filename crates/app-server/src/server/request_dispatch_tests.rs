@@ -1686,10 +1686,16 @@ async fn git_observations_overlap_but_do_not_overtake_a_queued_write() {
                 json!({"operationId":"ignore-after-stage","paths":["ignored.log"]}),
             )
             .await;
+            dispatch(
+                8,
+                "git/changeFile",
+                json!({"path":"fresh.txt","comparison":"staged"}),
+            )
+            .await;
         }
         let overtook_write = received.recv_timeout(Duration::from_millis(100)).is_ok();
         drop(held);
-        let completed = [(); 3].map(|_| received.recv_timeout(Duration::from_secs(3)));
+        let completed = [(); 4].map(|_| received.recv_timeout(Duration::from_secs(3)));
         requests.finish().await.unwrap();
         assert!(
             shared_completed,
@@ -1714,6 +1720,10 @@ async fn git_observations_overlap_but_do_not_overtake_a_queued_write() {
         );
         assert!(completed.iter().any(|response| response["id"] == 7
             && response["result"]["ignoredPaths"] == json!(["ignored.log"])));
+        assert!(
+            completed.iter().any(|response| response["id"] == 8
+                && response["result"]["modified"]["text"] == "fresh\n")
+        );
         let staged = std::process::Command::new("git")
             .args(["show", ":fresh.txt"])
             .current_dir(root.path())

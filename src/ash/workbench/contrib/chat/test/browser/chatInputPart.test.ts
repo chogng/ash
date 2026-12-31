@@ -5707,9 +5707,26 @@ suite('chatInput browser component', () => {
 			await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.workspaceChangesReads())).toBe(2);
 			await page.evaluate(() => window.ashChatInputIntegration.releaseWorkspaceChanges({ files: 2, additions: 3, deletions: 1 }));
 			await expect(changes).toHaveAccessibleName('Open Workspace Changes: 2 files, 3 lines added, 1 line removed');
-			await page.evaluate(() => window.ashChatInputIntegration.setVisible(false));
+			// Collapsing the sidebar leaves its selected tab active.
+			const composer = page.locator('.ash-chat-input-changes').locator('..');
+			await composer.evaluate(element => new Promise<void>(resolve => {
+				const observer = new IntersectionObserver(([entry]) => {
+					if (entry?.isIntersecting) return;
+					observer.disconnect();
+					resolve();
+				});
+				observer.observe(element);
+				element.style.display = 'none';
+			}));
 			await page.clock.runFor(15000);
 			expect(await page.evaluate(() => window.ashChatInputIntegration.workspaceChangesReads())).toBe(2);
+			await composer.evaluate(element => element.style.removeProperty('display'));
+			await expect.poll(() => page.evaluate(() => window.ashChatInputIntegration.workspaceChangesReads())).toBe(3);
+			await page.evaluate(() => window.ashChatInputIntegration.releaseWorkspaceChanges({ files: 3, additions: 4, deletions: 2 }));
+			await expect(changes).toHaveAccessibleName('Open Workspace Changes: 3 files, 4 lines added, 2 lines removed');
+			await page.evaluate(() => window.ashChatInputIntegration.setVisible(false));
+			await page.clock.runFor(15000);
+			expect(await page.evaluate(() => window.ashChatInputIntegration.workspaceChangesReads())).toBe(3);
 			await page.evaluate(() => { window.ashChatInputIntegration.setVisible(true); window.ashChatInputIntegration.setChangesScope('conversation'); window.ashChatInputIntegration.setChanges({ files: 0, additions: 0, deletions: 0 }); });
 			await expect(changes).toBeHidden();
 			await page.evaluate(() => window.ashChatInputIntegration.setChangesError('Changes are unavailable. Open Changes to retry.'));

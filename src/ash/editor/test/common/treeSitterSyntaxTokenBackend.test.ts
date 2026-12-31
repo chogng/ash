@@ -221,6 +221,25 @@ import { TreeSitterWorker } from '../../common/services/treeSitter/treeSitterWor
 import { getLanguageFoldingRules } from '../../../platform/language/common/languageFolding.generated.js';
 import { TreeSitterSyntaxTokenBackend } from '../../common/model/tokens/treeSitter/treeSitterSyntaxTokenBackend.js';
 
+test('late highlight completion does not measure a closed model', async () => {
+	using model = new TextModel('text');
+	let requests = 0;
+	let measurements = 0;
+	using backend = new TreeSitterSyntaxTokenBackend(model, {
+		update() { }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
+		async request() {
+			requests++;
+			return { revision: model.version, measures: [], rows: [] };
+		},
+	}, () => undefined, () => measurements++);
+	backend.setVisibleLines([{ startLineNumber: 1, endLineNumber: 1 }]);
+	await Promise.resolve();
+	assert.equal(requests, 1);
+	model.dispose();
+	await Promise.resolve();
+	assert.equal(measurements, 0);
+});
+
 test('whole-document bracket reads do not expand the syntax viewport', async () => {
 	using model = new TextModel('x\n'.repeat(100_000));
 	const requests: unknown[] = [];

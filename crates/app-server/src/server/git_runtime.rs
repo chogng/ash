@@ -215,7 +215,7 @@ struct GitRepositoryRuntime {
     ignore_cache: Mutex<IgnoreCache>,
     status_watchers: Mutex<Vec<(CancellationToken, Authorization)>>,
     watcher_refresh: Mutex<WatcherRefresh>,
-    watcher_scan: tokio::sync::Mutex<()>,
+    watcher_scan: tokio::sync::RwLock<()>,
     publication: tokio::sync::Mutex<()>,
     state: Mutex<GitRuntimeState>,
     graph_sessions: Mutex<HashMap<u64, Arc<tokio::sync::Mutex<Option<GraphSession>>>>>,
@@ -2301,7 +2301,7 @@ impl GitRepositoryRuntime {
             ignore_cache: Mutex::new(IgnoreCache::default()),
             status_watchers: Mutex::new(Vec::new()),
             watcher_refresh: Mutex::new(WatcherRefresh::default()),
-            watcher_scan: tokio::sync::Mutex::new(()),
+            watcher_scan: tokio::sync::RwLock::new(()),
             service,
             descriptor,
             stream_instance_id: new_stream_instance_id()?,
@@ -2673,22 +2673,26 @@ impl GitRepositoryRuntime {
         path: &Path,
         comparison: GitChangeFileComparisonDto,
     ) -> Result<GitChangeFileResult, GitRuntimeError> {
-        // A staged comparison can depend on a rename mapping that a watcher is
-        // about to replace. Wait for that publication before using HEAD paths.
+        // Take the gates in watcher order. HEAD paths must follow an in-flight
+        // rename publication, but a summary or another preview cannot publish.
+        let cancellation = crate::git_service::invocation_cancellation();
         if comparison == GitChangeFileComparisonDto::Staged {
-            let _operation = lock_current_operation(&self.operation)
+            let _scan = acquire_repository_lock(
+                async { Ok(self.watcher_scan.read().await) },
+                cancellation.as_ref(),
+            )
+            .await
+            .map_err(GitRuntimeError::Service)?;
+            let _operation = lock_repository_read(&self.operation, cancellation.as_ref())
                 .await
-                .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
+                .map_err(GitRuntimeError::Service)?;
             return self
                 .change_file_using_published_status(path, comparison)
                 .await;
         }
-        let operation = lock_repository_read(
-            &self.operation,
-            crate::git_service::invocation_cancellation().as_ref(),
-        )
-        .await
-        .map_err(|_| GitRuntimeError::Service(GitServiceError::Runtime))?;
+        let operation = lock_repository_read(&self.operation, cancellation.as_ref())
+            .await
+            .map_err(GitRuntimeError::Service)?;
         let renamed = {
             let state = self
                 .state
@@ -3390,7 +3394,7 @@ impl GitRepositoryRuntime {
         let _scan = tokio::select! {
             biased;
             _ = cancellation.cancelled() => return Err(GitRuntimeError::Service(GitServiceError::Cancelled)),
-            guard = self.watcher_scan.lock() => guard,
+            guard = self.watcher_scan.write() => guard,
         };
         let (through, event) = {
             let mut refresh = self
@@ -4820,7 +4824,7 @@ fn wire_path(path: &Path) -> Result<String, GitRuntimeError> {
 #[path = "git_runtime_tests.rs"]
 mod tests;
 
-// Watcher publication and worktree file-content observations use this lease.
+// Watcher publication and single-file observations use this lease.
 // Both disable optional index writes; explicit refreshes and mutations retain the exclusive lease,
 // so two independently captured status snapshots cannot publish out of order.
 async fn lock_repository_read<'a>(

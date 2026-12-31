@@ -1,9 +1,9 @@
-import { observeMutations } from '../../../../../../base/browser/observer.js';
+import { observeIntersection, observeMutations } from '../../../../../../base/browser/observer.js';
 import './media/chatInputChangesRow.css';
 import { h } from '../../../../../../base/browser/dom.js';
 import { Action } from '../../../../../../base/common/actions.js';
 import { RunOnceScheduler } from '../../../../../../base/common/async.js';
-import { Disposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
+import { Disposable, MutableDisposable, toDisposable } from '../../../../../../base/common/lifecycle.js';
 import { observableValue } from '../../../../../../base/common/observable.js';
 import { localize } from '../../../../../../nls.js';
 import { IInstantiationService } from '../../../../../../platform/instantiation/common/instantiation.js';
@@ -24,10 +24,11 @@ export class ChatInputChangesRow extends Disposable {
 	private enabled = false;
 	private visible = true;
 	private generation = 0;
+	private readonly workspaceVisibility = this._register(new MutableDisposable());
 	private readonly refresh = this._register(new RunOnceScheduler(() => void this.loadWorkspace(), 5000));
 
 	constructor(
-		container: HTMLElement,
+		private readonly container: HTMLElement,
 		openChanges: () => void,
 		private readonly focusInput: () => void,
 		private readonly readWorkspace: (() => Promise<ChatChangesStatistics | undefined>) | undefined,
@@ -53,22 +54,36 @@ export class ChatInputChangesRow extends Disposable {
 	setVisible(visible: boolean): void {
 		if (this.visible === visible) return;
 		this.visible = visible;
+		this.updateWorkspacePolling();
+	}
+
+	private updateWorkspacePolling(): void {
+		this.workspaceVisibility.clear();
 		this.generation++;
 		this.refresh.cancel();
-		if (visible && this.scope === 'workspace') this.refresh.schedule(0);
+		if (!this.visible || this.scope !== 'workspace' || !this.readWorkspace) return;
+		// A selected tab can stay mounted inside a collapsed sidebar. Observe
+		// the composer because the summary itself starts hidden until Git replies.
+		if (!this.container.ownerDocument.defaultView?.IntersectionObserver) {
+			this.refresh.schedule(0);
+			return;
+		}
+		this.workspaceVisibility.value = observeIntersection(this.container, entry => {
+			this.generation++;
+			if (entry.isIntersecting) this.refresh.schedule(0);
+			else this.refresh.cancel();
+		});
 	}
 
 	render(statistics: ChatChangesStatistics | undefined, enabled: boolean, scope: 'workspace' | 'conversation' = 'conversation', error?: string): void {
 		this.enabled = enabled;
 		if (scope !== this.scope) {
-			this.generation++;
 			this.scope = scope;
 			this.action.label = scope === 'workspace'
 				? localize('chat.changes.openWorkspace', 'Open Workspace Changes')
 				: localize('chat.changes.openConversation', 'Open Session Changes');
 			this.statistics.set(EMPTY_CHAT_CHANGES_STATS);
-			this.refresh.cancel();
-			if (scope === 'workspace' && this.visible) this.refresh.schedule(0);
+			this.updateWorkspacePolling();
 		}
 		if (scope === 'conversation') this.updateStatistics(error ? undefined : statistics);
 		else this.updateSummaryVisibility();
