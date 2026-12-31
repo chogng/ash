@@ -1,6 +1,7 @@
 import { isNonNegativeSafeInteger } from '../../../../../base/common/numbers.js';
 import { WeakCachedFunction } from '../../../../../base/common/cache.js';
-import { type CubicBezier as Cubic, flattenCubicBezier, cubicBezierPoint, projectToSegment, type CanvasPoint, splitCubicBezier, polygonWinding } from '../canvasGeometry.js';
+import { cubicBezierPoint } from '../canvasBezier.js';
+import { type CubicBezier as Cubic, flattenCubicBezier, projectToSegment, type CanvasPoint, splitCubicBezier, polygonWinding } from '../canvasGeometry.js';
 import { localize } from '../../../../../nls.js';
 import { isCanvasColor } from './canvasPaint.js';
 import { isRecord } from '../../../../../base/common/types.js';

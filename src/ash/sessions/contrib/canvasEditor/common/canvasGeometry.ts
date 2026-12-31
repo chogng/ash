@@ -67,8 +67,6 @@ export function splitCubicBezier(start: CanvasPoint, outgoing: CanvasPoint, inco
 	return [[start, a, d, anchor], [anchor, e, c, end]];
 }
 
-export { cubicBezierPoint } from './canvasBezier.js';
-
 export function projectToSegment(point: CanvasPoint, a: CanvasPoint, b: CanvasPoint): { t: number; distance: number; } {
 	const [t, distance] = canvasRuntime().projectSegment(point.x, point.y, a.x, a.y, b.x, b.y);
 	return { t, distance };

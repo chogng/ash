@@ -4,7 +4,7 @@ import { generateUuid } from '../../../../../base/common/uuid.js';
 import { DocumentCommands } from '../../common/commands/documentCommands.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
-import { cubicBezierPoint } from '../../common/canvasGeometry.js';
+import { cubicBezierPoint } from '../../common/canvasBezier.js';
 import { canvasPathContours, canvasShapeContours, moveCanvasPathNode, splitCanvasPathSegment, type CanvasPath } from '../../common/model/canvasVector.js';
 import { hitTestCanvasShapes } from '../../common/engine/wasmCanvasScene.js';
 

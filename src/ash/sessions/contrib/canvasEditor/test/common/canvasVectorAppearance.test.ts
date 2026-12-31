@@ -7,7 +7,7 @@ import { CanvasModel } from '../../common/model/canvasModel.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } from '../../common/model/canvasDocument.js';
 import { canvasPathFillContours, canvasPathStrokeContours, canvasShapeContours, fitCanvasPathBounds, type CanvasPath } from '../../common/model/canvasVector.js';
 import { connectCanvasNetwork, toCanvasVectorNetwork, withCanvasVectorNetwork } from '../../common/model/canvasVectorNetwork.js';
-import { cubicBezierPoint } from '../../common/canvasGeometry.js';
+import { cubicBezierPoint } from '../../common/canvasBezier.js';
 import { pathNode } from '../../common/model/canvasShapes.js';
 import { hitTestCanvasShapes } from '../../common/engine/wasmCanvasScene.js';
 

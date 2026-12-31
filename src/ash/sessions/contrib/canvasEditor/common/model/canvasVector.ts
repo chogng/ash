@@ -1,6 +1,7 @@
 import { samePathContours } from './canvasPathBuffer.js';
 import { WeakCachedFunction } from '../../../../../base/common/cache.js';
-import { canvasPointBounds, canvasPointFromCenter, splitCubicBezier, cubicBezierPoint, type CanvasPoint } from '../canvasGeometry.js';
+import { cubicBezierPoint } from '../canvasBezier.js';
+import { canvasPointBounds, canvasPointFromCenter, splitCubicBezier, type CanvasPoint } from '../canvasGeometry.js';
 import { canvasNetworkContours, canvasNetworkNodes, canvasNetworkFillContours, canvasNetworkStrokeContours } from './canvasVectorNetwork.js';
 import type { CanvasPathNode, CanvasShape } from './canvasDocument.js';
 

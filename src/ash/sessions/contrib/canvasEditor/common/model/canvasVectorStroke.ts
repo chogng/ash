@@ -1,6 +1,7 @@
 import { findFirstIdxMonotonousOrArrLen } from '../../../../../base/common/arraysFind.js';
 import { WeakCachedFunction } from '../../../../../base/common/cache.js';
-import { flattenCubicBezier, projectToSegment, type CanvasPoint, cubicBezierPoint } from '../canvasGeometry.js';
+import { cubicBezierPoint } from '../canvasBezier.js';
+import { flattenCubicBezier, projectToSegment, type CanvasPoint } from '../canvasGeometry.js';
 import { canvasPathStrokeContours, type CanvasPath, type CanvasPathContour, canvasPathContours, splitCanvasPathSegment } from './canvasVector.js';
 import { canvasNetworkAdjacency } from './canvasVectorNetwork.js';
 import { reverseCanvasNodes, type CanvasEndpoint } from './canvasShapes.js';

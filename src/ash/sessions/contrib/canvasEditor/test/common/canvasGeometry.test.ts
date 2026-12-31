@@ -1,7 +1,8 @@
 import { canvasPathGeometry } from '../../common/model/canvasVector.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import { canvasBounds, snapCanvasAngle, cubicBezierPoint, splitCubicBezier, polygonWinding, projectToSegment, resizeCanvasFrame, toCanvasLocal, CanvasViewport } from '../../common/canvasGeometry.js';
+import { cubicBezierPoint } from '../../common/canvasBezier.js';
+import { canvasBounds, snapCanvasAngle, splitCubicBezier, polygonWinding, projectToSegment, resizeCanvasFrame, toCanvasLocal, CanvasViewport } from '../../common/canvasGeometry.js';
 
 const close = (actual: number, expected: number): void => assert.ok(Math.abs(actual - expected) < 1e-10, `${actual} != ${expected}`);
 

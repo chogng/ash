@@ -6,7 +6,7 @@ import { CanvasModel } from '../../common/model/canvasModel.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument } from '../../common/model/canvasDocument.js';
 import { canvasPathContours, type CanvasPath } from '../../common/model/canvasVector.js';
 import { removeCanvasNetworkEdge, removeCanvasNetworkVertices, connectCanvasNetwork, canvasNetworkRegions, moveCanvasNetworkVertices, paintCanvasNetworkFromPath, splitCanvasNetworkEdge, toCanvasVectorNetwork, withCanvasVectorNetwork, type CanvasVectorNetwork, intersectCanvasNetwork, mergeCanvasNetworkVertices, simplifyCanvasNetwork } from '../../common/model/canvasVectorNetwork.js';
-import { cubicBezierPoint } from '../../common/canvasGeometry.js';
+import { cubicBezierPoint } from '../../common/canvasBezier.js';
 import { hitTestCanvasShapes } from '../../common/engine/wasmCanvasScene.js';
 
 const square = (): CanvasPath => ({ id: generateUuid(), kind: 'path', x: 0, y: 0, width: 200, height: 100, rotation: 0, fill: '#ff0000', strokeWidth: 2, closed: true, nodes: [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y]) => ({ x, y, incoming: { x, y }, outgoing: { x, y } })) });
