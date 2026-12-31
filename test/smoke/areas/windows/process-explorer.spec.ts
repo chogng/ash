@@ -23,6 +23,7 @@ for (const windowKind of ['Editor', 'Agents'] as const) {
 		await explorer.getByRole('button', { name: 'Refresh', exact: true }).click();
 		await expect(tree).toHaveAttribute('aria-busy', 'false');
 		await expect(explorer.getByRole('status')).not.toContainText('Could not');
+		await page.getByRole('tab', { name: 'Process Explorer', exact: true }).hover();
 		await page.getByRole('button', { name: 'Close Process Explorer', exact: true }).click();
 		await expect(explorer).toHaveCount(0);
 		await driver.quickaccess.runCommand('workbench.action.openProcessExplorer');

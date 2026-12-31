@@ -1,11 +1,15 @@
 import { readUserSettings } from './settings.js';
-import { expect, type Page, type ElectronApplication } from '@playwright/test';
+import { expect, type Page, type Locator, type ElectronApplication } from '@playwright/test';
 import { DEFAULT_MENU_STYLE, DEFAULT_TITLE_BAR_STYLE, parseMenuStyle, parseTitleBarStyle, resolveContextMenuStyle } from '../../src/ash/platform/window/common/window.js';
 import type { PlaywrightApplication } from './playwrightDriver.js';
 
 /** Exercises context menus through their real Browser or Main owner. */
 export class Menus {
 	constructor(private readonly page: Page) { }
+
+	get applicationMenuTrigger(): Locator {
+		return this.page.getByRole('menuitem', { name: 'Application menu', exact: true });
+	}
 
 	/** macOS application menus belong to the focused native window, rather than a titlebar popup. */
 	async inspectApplication(application: PlaywrightApplication, path: readonly string[] = []): Promise<readonly ElectronMenuItem[]> {
@@ -26,7 +30,7 @@ export class Menus {
 				return snapshot(menu);
 			}, path);
 		}
-		const trigger = this.page.getByRole('menuitem', { name: 'Application menu', exact: true });
+		const trigger = this.applicationMenuTrigger;
 		const items = await this.inspect(application, () => trigger.click(), path);
 		await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 		return items;
@@ -54,7 +58,7 @@ export class Menus {
 			}, path);
 			return;
 		}
-		const trigger = this.page.getByRole('menuitem', { name: 'Application menu', exact: true });
+		const trigger = this.applicationMenuTrigger;
 		await this.select(application, () => trigger.click(), path);
 		await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 	}

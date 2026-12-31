@@ -5,6 +5,12 @@
 	align-items: stretch;
 }
 
+/* Keep the menu's background and text on the same rectangular layer.
+   Chromium otherwise loses LCD text under the popup's rounded clip. */
+[data-os="windows"] .ash-menubar-popup {
+	transform: translateZ(0);
+}
+
 .ash-menubar[hidden] {
 	display: none;
 }

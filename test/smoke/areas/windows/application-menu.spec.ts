@@ -3,15 +3,16 @@ import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { expect, test } from '../../../automation/test.js';
 
-test.use({ openWorkspace: false });
+test.use({ openWorkspace: false, electronUserSettings: { 'workbench.startupEditor': 'welcomePage' } });
 
 test('File menu keeps close commands visible and closes single and all editors', async ({ target, application, workbench }) => {
 	const page = workbench.page;
 	const systemMenu = target.kind === 'electron' && process.platform === 'darwin';
 	const electron = application as ElectronApplication;
-	const closeLabels = ['Close All Tabs', 'Close'];
+	const closeAll = 'Close All';
+	const closeLabels = [closeAll, 'Close'];
 	const openFileMenu = async () => {
-		await page.getByRole('button', { name: 'Application menu' }).click();
+		await workbench.menus.applicationMenuTrigger.click();
 		await page.getByRole('menu').first().getByRole('menuitem', { name: 'File', exact: true }).click();
 		return page.getByRole('menu').last();
 	};
@@ -40,7 +41,7 @@ test('File menu keeps close commands visible and closes single and all editors',
 	const tabs = workbench.editors.element.getByRole('tab');
 	await expect(tabs).toHaveText(['Welcome']);
 	if (await tabs.count() > 0) {
-		await runMenuCommand('Close All Tabs');
+		await runMenuCommand(closeAll);
 	}
 	await expect(tabs).toHaveCount(0);
 	await expect.poll(readCloseItems).toEqual(closeLabels.map(label => ({ label, enabled: false })));
@@ -51,7 +52,7 @@ test('File menu keeps close commands visible and closes single and all editors',
 	await expect.poll(readCloseItems).toEqual(closeLabels.map(label => ({ label, enabled: true })));
 	await runMenuCommand('Close');
 	await expect(tabs).toHaveCount(1);
-	await runMenuCommand('Close All Tabs');
+	await runMenuCommand(closeAll);
 	await expect(tabs).toHaveCount(0);
 	await expect.poll(readCloseItems).toEqual(closeLabels.map(label => ({ label, enabled: false })));
 });
@@ -84,7 +85,7 @@ test.describe('File menu closes the workspace', () => {
 				await expect.poll(() => electron.evaluate(({ Menu }) => Menu.getApplicationMenu()?.items.find(item => item.label === 'File')?.submenu?.items.find(item => item.label === 'Close Folder')?.enabled)).toBe(true);
 				await electron.evaluate(({ Menu }) => Menu.getApplicationMenu()!.items.find(item => item.label === 'File')!.submenu!.items.find(item => item.label === 'Close Folder')!.click({ altKey: false }));
 			} else {
-				await page.getByRole('button', { name: 'Application menu' }).click();
+				await workbench.menus.applicationMenuTrigger.click();
 				await page.getByRole('menu').first().getByRole('menuitem', { name: 'File', exact: true }).click();
 				await page.getByRole('menu').last().getByRole('menuitem', { name: 'Close Folder', exact: true }).click();
 			}
@@ -127,7 +128,7 @@ test.describe('File menu closes the workspace', () => {
 				if (process.platform === 'darwin') {
 					await electron.evaluate(({ Menu }) => Menu.getApplicationMenu()!.items.find(item => item.label === 'File')!.submenu!.items.find(item => item.label === 'Close Folder')!.click({ altKey: false }));
 				} else {
-					await page.getByRole('button', { name: 'Application menu' }).click();
+					await workbench.menus.applicationMenuTrigger.click();
 					await page.getByRole('menu').first().getByRole('menuitem', { name: 'File', exact: true }).click();
 					await page.getByRole('menu').last().getByRole('menuitem', { name: 'Close Folder', exact: true }).click();
 				}
@@ -151,7 +152,7 @@ test('macOS system menu receives workbench commands', { tag: ['@electron-ui', '@
 
 test('macOS keeps the sidebar action and omits the duplicate application menu', { tag: ['@electron-ui', '@electron-app-server', '@darwin'] }, async ({ target, workbench }) => {
 	const toolbar = workbench.page.getByRole('toolbar', { name: 'Title bar left actions' });
-	await expect(toolbar.getByRole('button', { name: 'Application menu' })).toHaveCount(0);
+	await expect(workbench.menus.applicationMenuTrigger).toHaveCount(0);
 	const sidebarToggle = toolbar.locator('[data-action-id="workbench.action.toggleSideBar"] button');
 	await expect(sidebarToggle).toBeVisible();
 	await expect(toolbar.locator('.ash-action-view-item').first()).toHaveAttribute('data-action-id', 'workbench.action.toggleSideBar');
@@ -196,7 +197,7 @@ test('macOS menu style switches context menus without a titlebar menu button', {
 	try {
 		await search.click({ button: 'right' });
 		await expect.poll(() => electron.evaluate(() => (globalThis as typeof globalThis & { ashMenuStyleTest?: { count: number; }; }).ashMenuStyleTest?.count)).toBe(1);
-		await expect(page.getByRole('toolbar', { name: 'Title bar left actions' }).getByRole('button', { name: 'Application menu' })).toHaveCount(0);
+		await expect(workbench.menus.applicationMenuTrigger).toHaveCount(0);
 		await expect(page.locator('.ash-titlebar-left-actions [data-action-id="workbench.action.toggleSideBar"] button')).toBeVisible();
 	} finally {
 		await electron.evaluate(({ Menu }) => {
@@ -212,7 +213,7 @@ test('View menu reflects actual sidebar visibility', { tag: process.platform ===
 	if (await sidebarToggle.getAttribute('aria-label') === 'Show Primary Side Bar') await sidebarToggle.click();
 	const hideAuxiliary = page.getByRole('button', { name: 'Hide Secondary Side Bar', exact: true });
 	if (await hideAuxiliary.isVisible()) await hideAuxiliary.click();
-	await page.getByRole('button', { name: 'Application menu' }).click();
+	await workbench.menus.applicationMenuTrigger.click();
 	const view = page.getByRole('menu').first().getByRole('menuitem', { name: 'View' });
 	await view.hover();
 	await expect(view).toHaveAttribute('aria-expanded', 'true');
@@ -228,7 +229,7 @@ test('View menu reflects actual sidebar visibility', { tag: process.platform ===
 
 test('application menu opens real commands and updates Go when an editor opens', { tag: process.platform === 'darwin' ? ['@browser-ui', '@browser-app-server'] : ['@browser-ui', '@browser-app-server', '@electron-ui', '@electron-app-server'] }, async ({ target, workbench }) => {
 	const page = workbench.page;
-	const trigger = page.getByRole('button', { name: 'Application menu' });
+	const trigger = workbench.menus.applicationMenuTrigger;
 	const hoverMenuItem = async (item: Locator) => {
 		await item.hover();
 		const bounds = await item.boundingBox();
@@ -307,7 +308,7 @@ test('application menu opens real commands and updates Go when an editor opens',
 	await trigger.click();
 	await hoverMenuItem(mainMenu.getByRole('menuitem', { name: 'Terminal' }));
 	const focusTerminal = page.getByRole('menu').last().getByRole('menuitem', { name: 'Focus Terminal' });
-	if (target.appServerMode === 'required') {
+	if (target.kind === 'electron' || target.appServerMode === 'required') {
 		await expect(focusTerminal).toBeEnabled();
 		await focusTerminal.click();
 		await expect(page.locator('.ash-terminal-view')).toBeVisible();
@@ -423,7 +424,7 @@ test('Browser workspace files persist multiple authorized handles across save, c
 		Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: async () => directory });
 	}, { fixture, name });
 	const fileMenu = async (label: string) => {
-		await page.getByRole('button', { name: 'Application menu', exact: true }).click();
+		await workbench.menus.applicationMenuTrigger.click();
 		await page.getByRole('menu').first().getByRole('menuitem', { name: 'File', exact: true }).click();
 		await page.getByRole('menu').last().getByRole('menuitem', { name: label, exact: true }).click();
 	};

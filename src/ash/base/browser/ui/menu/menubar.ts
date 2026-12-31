@@ -252,6 +252,8 @@ export class MenuBar extends Disposable {
 			: getShadowRoot(this.element) ?? this.element.closest<HTMLElement>('dialog, [data-color-scheme]') ?? this.container.ownerDocument.body;
 		const view = lifetime.add(new ContextView(host));
 		const menu = lifetime.add(new Menu(view.element, actions, {
+			className: 'ash-menubar-popup',
+			submenuClassName: 'ash-menubar-popup',
 			buttonStyles: this.options.buttonStyles,
 			keybindingLabelStyles: this.options.keybindingLabelStyles,
 			contextViewContainer: host,

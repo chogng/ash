@@ -649,6 +649,23 @@ suite('Menu browser behavior', () => {
 		await expect(browser.page.getByRole('menuitem', { name: 'Save', exact: true })).toBeFocused();
 	});
 
+	test('isolates menubar text from the rounded popup clip only on Windows', async () => {
+		await open('compact');
+		await browser.page.evaluate(() => { document.body.dataset.os = 'windows'; });
+		await browser.page.getByRole('menuitem', { name: 'Application Menu', exact: true }).click();
+		await browser.page.getByRole('menuitem', { name: 'File', exact: true }).click();
+		await expect(browser.page.getByRole('menuitem', { name: 'Save', exact: true })).toBeVisible();
+
+		const menus = browser.page.getByRole('menu');
+		await expect(menus).toHaveCount(2);
+		await expect(menus.first()).not.toHaveCSS('transform', 'none');
+		await expect(menus.last()).not.toHaveCSS('transform', 'none');
+
+		await browser.page.evaluate(() => { document.body.dataset.os = 'linux'; });
+		await expect(menus.first()).toHaveCSS('transform', 'none');
+		await expect(menus.last()).toHaveCSS('transform', 'none');
+	});
+
 	test('refreshes compact and overflow categories and localizes the compact trigger', async () => {
 		await open('compact');
 		await browser.page.evaluate(() => window.ashMenuTest.locale('zh-cn'));
