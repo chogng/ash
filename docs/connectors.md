@@ -142,10 +142,7 @@ flowchart TD
 收到 `slow_down` 后将轮询间隔增加 5 秒。两种授权方式共用连接状态机，服务商适配器负责各自的协议。
 SecretStore 分开保管访问令牌与生命周期凭据。MCP 运行时只取得访问令牌，刷新和撤销所需的凭据仅供认证服务使用。
 
-GitHub 支持三种接入方式。推荐使用代理完成 PKCE 授权，客户端无需持有 GitHub App 密钥。
-直连时由宿主注入密钥。公共客户端可使用无需密钥的设备授权，GitHub 不支持该模式下的远程撤销，
-因此界面只提供本地断开操作。桌面端根据 `oauthMethods` 优先使用浏览器登录，其次使用设备授权。
-浏览器宿主和 TUI 也支持设备授权。用户码复制到剪贴板，不写入输入框或历史记录。
+The [GitHub authentication extension](../extensions/github-authentication/README.md#connector-authorization) implements brokered PKCE and device authorization for configured GitHub connectors. The connector service selects the configured flow and reports it as unavailable if the provider is missing or disabled.
 
 ## 4. 身份、凭据与 generation
 

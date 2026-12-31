@@ -95,29 +95,6 @@ fn github_url(url: &str, repository: &str) -> bool {
             .is_some_and(|name| name.eq_ignore_ascii_case(repository))
 }
 
-fn approved(reviews: &github::Page<github::PullRequestReview>, head: &str) -> bool {
-    if reviews.next_page.is_some() {
-        return false;
-    }
-    let mut approved = std::collections::BTreeSet::new();
-    for review in &reviews.items {
-        let Some(user) = &review.user else { continue };
-        let login = user.login.to_ascii_lowercase();
-        match review.state.as_str() {
-            "APPROVED"
-                if review.commit_id == head && !login.is_empty() && !login.ends_with("[bot]") =>
-            {
-                approved.insert(login);
-            }
-            "APPROVED" | "CHANGES_REQUESTED" | "DISMISSED" => {
-                approved.remove(&login);
-            }
-            _ => {}
-        }
-    }
-    !approved.is_empty()
-}
-
 struct MergeRequest {
     repository: github::Repository,
     number: u64,
@@ -347,20 +324,20 @@ impl AppServer {
         {
             return None;
         }
-        let pr = client.pull_request(repo, *number).await.ok()?;
-        if pr.auto_merge.is_some()
+        let pr = client.open_pull_request(repo, *number).await.ok()??;
+        if pr.auto_merge
             || pr.head.sha != head
             || pr.base.sha != a.base_sha
             || pr.draft
-            || pr.mergeable_state.as_deref() != Some("clean")
+            || pr.mergeability != github::Mergeability::Clean
         {
             return None;
         }
         let automatic = step.rule.actions.as_ref()?.merge == Merge::Automatic
-            && approved(
-                &client.pull_request_reviews(repo, *number, 1).await.ok()?,
-                head,
-            );
+            && client
+                .has_current_approval(repo, *number, head)
+                .await
+                .ok()?;
         let checks = self
             .workflow_ci_with_client(
                 client,
@@ -522,36 +499,6 @@ impl AppServer {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn automatic_merge_requires_current_non_bot_approval_and_complete_history() {
-        let review = |login: &str, state: &str, head: &str| github::PullRequestReview {
-            id: 1,
-            user: Some(github::ReviewAuthor {
-                login: login.into(),
-            }),
-            body: String::new(),
-            state: state.into(),
-            html_url: String::new(),
-            commit_id: head.into(),
-            submitted_at: None,
-        };
-        let mut reviews = github::Page {
-            items: vec![
-                review("ci[bot]", "APPROVED", "new"),
-                review("reader", "APPROVED", "old"),
-            ],
-            next_page: None,
-        };
-        assert!(!approved(&reviews, "new"));
-        reviews.items.push(review("Reader", "APPROVED", "new"));
-        assert!(approved(&reviews, "new"));
-        reviews.next_page = Some(2);
-        assert!(!approved(&reviews, "new"));
-        reviews.next_page = None;
-        reviews.items.push(review("reader", "DISMISSED", "new"));
-        assert!(!approved(&reviews, "new"));
-    }
 
     #[test]
     fn publication_requires_one_ci_owner_and_explicit_repair_permission() {

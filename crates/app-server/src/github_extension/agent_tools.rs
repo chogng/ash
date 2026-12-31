@@ -28,14 +28,14 @@ use github::GitHubCredentialProvider;
 use github::GitHubProvider;
 use github::GitHubRequest;
 use github::GitHubResponse;
-use github::Repository;
+use github::GitHubToolArguments as Arguments;
+use github::GitHubToolOperation as Operation;
+use github::MAX_TOOL_ID as MAX_ID;
 use serde::Deserialize;
 use serde_json::Value;
 use serde_json::json;
 
 const HOST: &str = "github.com";
-const MAX_ID: u64 = 9_007_199_254_740_991;
-const CHECK_TEXT_BYTES: usize = 8_192;
 
 pub(crate) fn install(
     builder: &mut ExtensionRegistryBuilder,
@@ -84,92 +84,39 @@ impl CapabilityToolContributor for GitHubTools {
 pub(crate) const TOOL_SET: &str = "core.github";
 pub(crate) const ISSUE_TOOL_SET: &str = "core.github.issues";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Operation {
-    PullRequest,
-    Checks,
-    CheckDetails,
-    Repository,
-    Issues,
-    Issue,
-    Comments,
-    Labels,
-    Assignees,
-    CreateIssue,
-    UpdateIssue,
-    CreateComment,
-    PullRequests,
-    Files,
-    Reviews,
-    CreatePullRequest,
+/// Bind a trusted catalog entry to the host's grant and exact argument shape.
+trait ToolBinding: Sized {
+    fn authority(self) -> ExtensionToolAuthority;
+    fn parse(self, value: &Value) -> github::Result<Arguments>;
+    #[cfg(test)]
+    fn definition(self) -> ToolDefinition;
 }
 
-impl Operation {
-    const ALL: [Self; 16] = [
-        Self::PullRequest,
-        Self::Checks,
-        Self::CheckDetails,
-        Self::Repository,
-        Self::Issues,
-        Self::Issue,
-        Self::Comments,
-        Self::Labels,
-        Self::Assignees,
-        Self::CreateIssue,
-        Self::UpdateIssue,
-        Self::CreateComment,
-        Self::PullRequests,
-        Self::Files,
-        Self::Reviews,
-        Self::CreatePullRequest,
-    ];
-
-    // The API adapter accepts only these wire argument names. The extension supplies
-    // descriptions, field schemas and group membership, never execution authority.
-    fn binding(self) -> (&'static str, &'static [&'static str]) {
-        match self {
-            Self::PullRequest => ("github_pr_read", &["number"]),
-            Self::Checks => ("github_pr_checks", &["head_sha", "page"]),
-            Self::CheckDetails => (
-                "github_pr_check_details",
-                &["number", "head_sha", "check_id", "page"],
-            ),
-            Self::Repository => ("github_repository_read", &[]),
-            Self::Issues => ("github_issue_list", &["state", "query", "page"]),
-            Self::Issue => ("github_issue_read", &["number"]),
-            Self::Comments => ("github_issue_comments", &["number", "page"]),
-            Self::Labels => ("github_issue_labels", &["page"]),
-            Self::Assignees => ("github_issue_assignees", &["page"]),
-            Self::CreateIssue => (
-                "github_issue_create",
-                &["title", "body", "labels", "assignees"],
-            ),
-            Self::UpdateIssue => (
-                "github_issue_update",
-                &["number", "title", "body", "state", "labels", "assignees"],
-            ),
-            Self::CreateComment => ("github_issue_comment", &["number", "body"]),
-            Self::PullRequests => ("github_pr_list", &["state", "head", "page"]),
-            Self::Files => ("github_pr_files", &["number", "page"]),
-            Self::Reviews => ("github_pr_reviews", &["number", "page"]),
-            Self::CreatePullRequest => (
-                "github_pr_create",
-                &["title", "body", "head", "base", "draft"],
-            ),
+impl ToolBinding for Operation {
+    fn parse(self, value: &Value) -> github::Result<Arguments> {
+        let fields = self.binding().1;
+        let Some(object) = value.as_object() else {
+            return Err(invalid("Expected a GitHub tool argument object"));
+        };
+        if object.keys().any(|key| {
+            !matches!(key.as_str(), "owner" | "repository" | "account_id")
+                && !fields.contains(&key.as_str())
+        }) {
+            return Err(invalid("Unexpected argument for this GitHub tool"));
         }
+        serde_json::from_value(value.clone()).map_err(|_| invalid("Invalid GitHub tool arguments"))
     }
 
-    fn writes(self) -> bool {
-        matches!(
-            self,
-            Self::CreateIssue | Self::UpdateIssue | Self::CreateComment | Self::CreatePullRequest
-        )
+    #[cfg(test)]
+    fn definition(self) -> ToolDefinition {
+        catalog::current()
+            .tools
+            .iter()
+            .find(|entry| entry.operation == self)
+            .unwrap()
+            .definition
+            .clone()
     }
-
-    fn requires_account(self) -> bool {
-        self.writes() || matches!(self, Self::Checks | Self::CheckDetails)
-    }
-
     fn authority(self) -> ExtensionToolAuthority {
         let service = HOST.to_owned();
         let network_scopes = vec!["https://api.github.com".to_owned()];
@@ -310,41 +257,19 @@ impl ToolExecutor for GitHubTool {
     }
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Arguments {
-    owner: String,
-    repository: String,
-    account_id: Option<String>,
-    number: Option<u64>,
-    head_sha: Option<String>,
-    page: Option<u32>,
-    check_id: Option<u64>,
-    title: Option<String>,
-    body: Option<String>,
-    state: Option<State>,
-    labels: Option<Vec<String>>,
-    assignees: Option<Vec<String>>,
-    query: Option<String>,
-    head: Option<String>,
-    base: Option<String>,
-    draft: Option<bool>,
-}
-
 impl GitHubTool {
     async fn invoke(
         &self,
         arguments: Arguments,
         cancellation: &CancellationToken,
     ) -> github::Result<Value> {
-        let request = self.operation.request(&arguments)?;
         cancellation.check().map_err(|_| github::Error::Cancelled)?;
         self.provider.check_available()?;
         let credentials = self.credentials.clone();
         let required = self.operation.requires_account();
-        let grant = match arguments.account_id {
+        let grant = match &arguments.account_id {
             Some(id) if !id.is_empty() && id.len() <= 512 => {
-                credentials.authorization_for(&id).await?
+                credentials.authorization_for(id).await?
             }
             Some(_) => {
                 return Err(github::Error::InvalidInput(
@@ -363,7 +288,10 @@ impl GitHubTool {
                 "Select a github.com account".into(),
             ));
         }
-        let account = grant.account_id.clone();
+        let request = GitHubRequest::AgentTool {
+            operation: self.operation,
+            arguments: Box::new(arguments),
+        };
         let response = self
             .provider
             .call(Some(grant), request, cancellation)
@@ -372,394 +300,20 @@ impl GitHubTool {
         if !self.operation.writes() {
             cancellation.check().map_err(|_| github::Error::Cancelled)?;
         }
-        let result = match (self.operation, response) {
-            (Operation::Repository, GitHubResponse::Repository(repo)) => {
-                json!({"account_id": account, "repository": repo})
+        match response {
+            GitHubResponse::AgentTool { operation, output } if operation == self.operation => {
+                Ok(output)
             }
-            (
-                Operation::Issues,
-                GitHubResponse::Issues(page) | GitHubResponse::SearchIssues(page),
-            ) => json!({
-                "account_id": account,
-                "next_page": page.next_page,
-                "notice": page.notice,
-                "issues": page.issues.into_iter().map(|item| json!({
-                    "number": item.number,
-                    "title": item.title,
-                    "state": item.state,
-                    "url": item.html_url,
-                    "updated_at": item.updated_at,
-                })).collect::<Vec<_>>(),
-            }),
-            (Operation::Issue, GitHubResponse::IssueMetadata(metadata)) => {
-                issue_result(&account, metadata.issue)
-            }
-            (Operation::CreateIssue, GitHubResponse::CreateIssue(issue))
-            | (Operation::UpdateIssue, GitHubResponse::UpdateIssue(issue)) => {
-                issue_result(&account, issue)
-            }
-            (Operation::Comments, GitHubResponse::Comments(mut page)) => {
-                for comment in &mut page.items {
-                    comment.body = bounded_text(&comment.body, 1_024);
-                }
-                json!({"account_id": account, "next_page": page.next_page, "comments": page.items})
-            }
-            (Operation::Labels, GitHubResponse::IssueLabels(labels)) => names_page(
-                &account,
-                arguments.page,
-                "labels",
-                labels.into_iter().map(|label| label.name),
-            ),
-            (Operation::Assignees, GitHubResponse::IssueAssignees(users)) => names_page(
-                &account,
-                arguments.page,
-                "assignees",
-                users.into_iter().map(|user| user.login),
-            ),
-            (Operation::CreateComment, GitHubResponse::CreateComment(comment)) => json!({
-                "account_id": account, "id": comment.id, "url": comment.html_url,
-            }),
-            (Operation::PullRequests, GitHubResponse::PullRequests(page)) => json!({
-                "account_id": account,
-                "next_page": page.next_page,
-                "pull_requests": page.pull_requests.into_iter().map(|pr| json!({
-                    "number": pr.number,
-                    "title": pr.title,
-                    "state": pr.state,
-                    "url": pr.html_url,
-                    "head_sha": pr.head.sha,
-                    "draft": pr.draft,
-                })).collect::<Vec<_>>(),
-            }),
-            (Operation::Files, GitHubResponse::PullRequestFiles(page)) => json!({
-                "account_id": account,
-                "next_page": page.next_page,
-                "limit_reached": page.limit_reached,
-                "files": page.files.into_iter().map(|file| json!({
-                    "path": file.filename,
-                    "previous_path": file.previous_filename,
-                    "status": file.status,
-                    "additions": file.additions,
-                    "deletions": file.deletions,
-                })).collect::<Vec<_>>(),
-            }),
-            (Operation::Reviews, GitHubResponse::PullRequestReviews(mut page)) => {
-                for review in &mut page.items {
-                    review.body = bounded_text(&review.body, 1_024);
-                }
-                json!({"account_id": account, "next_page": page.next_page, "reviews": page.items})
-            }
-            (Operation::CreatePullRequest, GitHubResponse::CreatePullRequest(pr))
-            | (Operation::PullRequest, GitHubResponse::PullRequest(pr)) => json!({
-                "account_id": account,
-                "number": pr.number,
-                "url": pr.html_url,
-                "title": pr.title,
-                "state": pr.state,
-                "draft": pr.draft,
-                "head_sha": pr.head.sha,
-                "body": pr.body.as_deref().map(|body| bounded_text(body, 4_096)),
-            }),
-            (Operation::Checks, GitHubResponse::Checks(checks)) => json!({
-                "account_id": account,
-                "head_sha": arguments.head_sha,
-                "checks": checks,
-            }),
-            (Operation::CheckDetails, GitHubResponse::CheckDetails(details)) => json!({
-                "account_id": account,
-                "head_sha": arguments.head_sha,
-                "check_id": arguments.check_id,
-                "title": details.title,
-                "summary": bounded_text(&details.summary, CHECK_TEXT_BYTES),
-                "text": bounded_text(&details.text, CHECK_TEXT_BYTES),
-                "annotations": details.annotations.into_iter().map(|annotation| json!({
-                    "path": annotation.path,
-                    "start_line": annotation.start_line,
-                    "end_line": annotation.end_line,
-                    "level": annotation.annotation_level,
-                    "message": bounded_text(&annotation.message, 512),
-                })).collect::<Vec<_>>(),
-                "next_page": details.next_page,
-            }),
-            _ if self.operation.writes() => return Err(github::Error::SubmissionUncertain),
-            _ => {
-                return Err(github::Error::InvalidResponse(
-                    "GitHub provider returned a different operation".into(),
-                ));
-            }
-        };
-        Ok(result)
-    }
-}
-
-impl Operation {
-    fn parse(self, value: &Value) -> github::Result<Arguments> {
-        let fields = self.binding().1;
-        let Some(object) = value.as_object() else {
-            return Err(invalid("Expected a GitHub tool argument object"));
-        };
-        if object.keys().any(|key| {
-            !matches!(key.as_str(), "owner" | "repository" | "account_id")
-                && !fields.contains(&key.as_str())
-        }) {
-            return Err(invalid("Unexpected argument for this GitHub tool"));
+            _ if self.operation.writes() => Err(github::Error::SubmissionUncertain),
+            _ => Err(github::Error::InvalidResponse(
+                "Unexpected GitHub tool response".into(),
+            )),
         }
-        serde_json::from_value(value.clone()).map_err(|_| invalid("Invalid GitHub tool arguments"))
-    }
-
-    fn request(self, arguments: &Arguments) -> github::Result<GitHubRequest> {
-        let repository = Repository::new(
-            HOST.into(),
-            arguments.owner.clone(),
-            arguments.repository.clone(),
-        )?;
-        let number = || positive_id(arguments.number, "Issue or pull request number");
-        let head_sha = || {
-            arguments
-                .head_sha
-                .as_deref()
-                .filter(|sha| sha.len() == 40 && sha.bytes().all(|byte| byte.is_ascii_hexdigit()))
-                .map(str::to_owned)
-                .ok_or_else(|| invalid("Use the complete head_sha returned by github_pr_read"))
-        };
-        let state = || {
-            arguments
-                .state
-                .map(State::domain)
-                .ok_or_else(|| invalid("Select open or closed"))
-        };
-        let page = || {
-            arguments
-                .page
-                .filter(|page| (1..=self.max_page()).contains(page))
-                .ok_or_else(|| invalid("Invalid GitHub page"))
-        };
-        let body = || {
-            arguments
-                .body
-                .clone()
-                .ok_or_else(|| invalid("Provide a body"))
-        };
-        let title = || {
-            arguments
-                .title
-                .clone()
-                .ok_or_else(|| invalid("Provide a title"))
-        };
-        let request = match self {
-            Self::Repository => GitHubRequest::Repository { repository },
-            Self::Issues => match &arguments.query {
-                Some(query) if !query.trim().is_empty() => GitHubRequest::SearchIssues {
-                    repository,
-                    query: query.clone(),
-                    state: state()?,
-                    page: page()?,
-                },
-                _ => GitHubRequest::Issues {
-                    repository,
-                    labels: Vec::new(),
-                    state: state()?,
-                    page: page()?,
-                },
-            },
-            Self::Issue => GitHubRequest::IssueMetadata {
-                repository,
-                number: number()?,
-            },
-            Self::Comments => GitHubRequest::Comments {
-                repository,
-                number: number()?,
-                page: page()?,
-            },
-            Self::Labels => {
-                page()?;
-                GitHubRequest::IssueLabels { repository }
-            }
-            Self::Assignees => {
-                page()?;
-                GitHubRequest::IssueAssignees { repository }
-            }
-            Self::CreateIssue => GitHubRequest::CreateIssue {
-                repository,
-                request: github::OwnedCreateIssue {
-                    title: title()?,
-                    body: body()?,
-                    labels: arguments
-                        .labels
-                        .clone()
-                        .ok_or_else(|| invalid("Provide labels"))?,
-                    assignees: arguments
-                        .assignees
-                        .clone()
-                        .ok_or_else(|| invalid("Provide assignees"))?,
-                },
-            },
-            Self::UpdateIssue => {
-                if arguments.title.is_none()
-                    && arguments.body.is_none()
-                    && arguments.state.is_none()
-                    && arguments.labels.is_none()
-                    && arguments.assignees.is_none()
-                {
-                    return Err(invalid("Issue update is empty"));
-                }
-                GitHubRequest::UpdateIssue {
-                    expected: None,
-                    repository,
-                    number: number()?,
-                    update: github::OwnedUpdateIssue {
-                        title: arguments.title.clone(),
-                        body: arguments.body.clone(),
-                        state: arguments.state.map(State::domain),
-                        labels: arguments.labels.clone(),
-                        assignees: arguments.assignees.clone(),
-                    },
-                }
-            }
-            Self::CreateComment => GitHubRequest::CreateComment {
-                repository,
-                number: number()?,
-                body: body()?,
-            },
-            Self::PullRequests => GitHubRequest::PullRequests {
-                repository,
-                state: state()?,
-                page: page()?,
-                head: arguments.head.clone(),
-            },
-            Self::Files => GitHubRequest::PullRequestFiles {
-                repository,
-                number: number()?,
-                page: page()?,
-            },
-            Self::Reviews => GitHubRequest::PullRequestReviews {
-                repository,
-                number: number()?,
-                page: page()?,
-            },
-            Self::CreatePullRequest => GitHubRequest::CreatePullRequest {
-                repository,
-                request: github::OwnedCreatePullRequest {
-                    title: title()?,
-                    body: body()?,
-                    head: arguments
-                        .head
-                        .clone()
-                        .ok_or_else(|| invalid("Provide the pushed head branch"))?,
-                    base: arguments
-                        .base
-                        .clone()
-                        .ok_or_else(|| invalid("Provide the base branch"))?,
-                    draft: arguments
-                        .draft
-                        .ok_or_else(|| invalid("Choose whether to open a draft"))?,
-                },
-            },
-            Self::PullRequest => GitHubRequest::PullRequest {
-                repository,
-                number: number()?,
-            },
-            Self::Checks => GitHubRequest::Checks {
-                repository,
-                commit: head_sha()?,
-                page: page()?,
-            },
-            Self::CheckDetails => GitHubRequest::CheckDetails {
-                repository,
-                number: number()?,
-                commit: head_sha()?,
-                check_id: positive_id(arguments.check_id, "check run ID")?,
-                page: page()?,
-            },
-        };
-        if request.is_write() != self.writes() {
-            return Err(invalid(
-                "GitHub operation does not match its reviewed authority",
-            ));
-        }
-        Ok(request)
-    }
-
-    fn max_page(self) -> u32 {
-        match self {
-            Self::Files => 30,
-            Self::Issues | Self::Comments | Self::PullRequests | Self::Reviews | Self::Checks => {
-                10_000
-            }
-            _ => 100,
-        }
-    }
-
-    #[cfg(test)]
-    fn definition(self) -> ToolDefinition {
-        catalog::current()
-            .tools
-            .iter()
-            .find(|entry| entry.operation == self)
-            .unwrap()
-            .definition
-            .clone()
     }
 }
 
 fn invalid(message: &str) -> github::Error {
     github::Error::InvalidInput(message.into())
-}
-
-fn issue_result(account: &str, issue: github::Issue) -> Value {
-    json!({
-        "account_id": account,
-        "number": issue.number,
-        "title": issue.title,
-        "url": issue.html_url,
-        "state": issue.state,
-        "state_reason": issue.state_reason,
-        "updated_at": issue.updated_at,
-        "body": issue.body.as_deref().map(|body| bounded_text(body, 16_384)),
-        "labels": issue.labels.into_iter().map(|label| label.name).collect::<Vec<_>>(),
-        "assignees": issue.assignees.into_iter().map(|user| user.login).collect::<Vec<_>>(),
-    })
-}
-
-// The provider owns GitHub pagination for these two catalogs. Bound the model-visible slice.
-fn names_page(
-    account: &str,
-    page: Option<u32>,
-    field: &str,
-    names: impl ExactSizeIterator<Item = String>,
-) -> Value {
-    let page = page.expect("page validated before dispatch");
-    let next = (names.len() > page as usize * 100).then_some(page + 1);
-    let items = names
-        .skip((page as usize - 1) * 100)
-        .take(100)
-        .collect::<Vec<_>>();
-    json!({"account_id": account, "next_page": next, (field): items})
-}
-
-#[derive(Clone, Copy, Deserialize)]
-#[serde(rename_all = "lowercase")]
-enum State {
-    Open,
-    Closed,
-}
-
-impl State {
-    fn domain(self) -> github::IssueState {
-        match self {
-            Self::Open => github::IssueState::Open,
-            Self::Closed => github::IssueState::Closed,
-        }
-    }
-}
-
-fn positive_id(id: Option<u64>, label: &str) -> github::Result<u64> {
-    id.filter(|id| (1..=MAX_ID).contains(id))
-        .ok_or_else(|| github::Error::InvalidInput(format!("Invalid {label}")))
-}
-
-fn bounded_text(text: &str, max_bytes: usize) -> String {
-    ash_utils_string::truncate_middle_with_marker(text, max_bytes, "\n[truncated]\n")
 }
 
 #[cfg(test)]

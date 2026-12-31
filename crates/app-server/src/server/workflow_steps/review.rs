@@ -39,13 +39,6 @@ pub(super) fn remember_reviewers(step: &mut WorkflowStep) {
     step.publication.review_request_head = None;
 }
 
-fn valid_recipient(name: &str) -> bool {
-    (1..=39).contains(&name.len())
-        && !name.starts_with('-')
-        && !name.ends_with('-')
-        && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
-}
-
 impl AppServer {
     // Return true to keep this claim out of the normal CI repair and merge paths.
     pub(super) async fn follow_reviews(
@@ -109,7 +102,6 @@ impl AppServer {
             || step.repair.report_id.is_none()
             || step.repair.failed_heads.contains(head)
             || missing.len() > 10
-            || !missing.iter().all(|n| valid_recipient(n))
         {
             self.intervene(catalog, main, step, Reason::ReviewRequired)
                 .await?;
@@ -161,6 +153,7 @@ impl AppServer {
                 .await?;
             return Ok(true);
         };
+        let head = head.clone();
         step.publication.review_request_head = Some(head.clone());
         step.publication.review_started_ms = Some(now);
         step.publication.requesting_review = true;
@@ -170,22 +163,20 @@ impl AppServer {
         }
         let response = timeout(
             DEADLINE,
-            client.change_reviewers(
-                &repo,
-                number,
-                github::ReviewerChange::Request,
-                &missing,
-                &[],
-            ),
+            client.request_review(&repo, number, &head, &missing),
         )
         .await;
         step.publication.requesting_review = false;
-        if matches!(response, Ok(Ok(ref reviewers)) if missing.iter().all(|name| reviewers.users.iter().any(|u|u.login.eq_ignore_ascii_case(name))))
-        {
-            self.save_publication(catalog, main, step).await?;
-        } else {
-            self.intervene(catalog, main, step, Reason::ReviewUnconfirmed)
-                .await?;
+        match response {
+            Ok(Ok(())) => self.save_publication(catalog, main, step).await?,
+            Ok(Err(github::Error::InvalidInput(_) | github::Error::Conflict(_))) => {
+                self.intervene(catalog, main, step, Reason::ReviewRequired)
+                    .await?
+            }
+            _ => {
+                self.intervene(catalog, main, step, Reason::ReviewUnconfirmed)
+                    .await?
+            }
         }
         Ok(true)
     }

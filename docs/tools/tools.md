@@ -50,14 +50,14 @@ App Server 负责把三层接起来。来源运行时实际访问文件、进程
 
 ### 4.1 工具如何进入注册表
 
-| 来源                 | 装配方式                                                                                    | 例子                                                                                                                                   |
-| -------------------- | ------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| 本地目录             | 同一来源共享策略。`with_service` 注册实际服务，`with_executor` 绑定执行器、环境和审核逻辑。 | [本地工具组合](../../crates/app-server/src/local_tools.rs)和 [`LocalToolSuite`](../../crates/app-server/src/local_tools/suite.rs)      |
-| 产品宿主             | `ToolSource::host` 绑定服务和策略。同一注册表内各宿主策略的版本标识必须唯一。               | [浏览器](../../crates/app-server/src/browser_tool.rs)、[Computer Use](../../crates/app-server/src/server/computer_use/mod.rs)          |
-| 应用操作             | `ToolSource::application` 接入 `AppToolService`，`AppToolsHost` 将操作转发给所属服务。      | [工作台、任务与会话](../../crates/ext/app-tools/src/tools/catalog_contract.rs)                                                         |
-| 执行环境             | `ToolSource::environment` 绑定当前可用的环境。                                              | [环境读写与命令](../../crates/app-server/src/execution_environments.rs)                                                                |
-| 扩展                 | `ToolSource::extension` 汇集只读贡献和显式声明所需能力的执行器。                            | [扩展装配](../../crates/app-server/src/extension_tools.rs)、[GitHub 查询](../../crates/app-server/src/github_extension/agent_tools.rs) |
-| MCP 与客户端动态工具 | 使用各自的适配器，保留原始来源与执行目标。                                                  | [MCP](#10-mcp-工具转换)、[动态工具](#11-动态工具)                                                                                      |
+| 来源                 | 装配方式                                                                                    | 例子                                                                                                                              |
+| -------------------- | ------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| 本地目录             | 同一来源共享策略。`with_service` 注册实际服务，`with_executor` 绑定执行器、环境和审核逻辑。 | [本地工具组合](../../crates/app-server/src/local_tools.rs)和 [`LocalToolSuite`](../../crates/app-server/src/local_tools/suite.rs) |
+| 产品宿主             | `ToolSource::host` 绑定服务和策略。同一注册表内各宿主策略的版本标识必须唯一。               | [浏览器](../../crates/app-server/src/browser_tool.rs)、[Computer Use](../../crates/app-server/src/server/computer_use/mod.rs)     |
+| 应用操作             | `ToolSource::application` 接入 `AppToolService`，`AppToolsHost` 将操作转发给所属服务。      | [工作台、任务与会话](../../crates/ext/app-tools/src/tools/catalog_contract.rs)                                                    |
+| 执行环境             | `ToolSource::environment` 绑定当前可用的环境。                                              | [环境读写与命令](../../crates/app-server/src/execution_environments.rs)                                                           |
+| 扩展                 | `ToolSource::extension` 汇集只读贡献和显式声明所需能力的执行器。                            | [扩展装配](../../crates/app-server/src/extension_tools.rs)、[GitHub 查询](../../extensions/github/src/agent_tools.rs)             |
+| MCP 与客户端动态工具 | 使用各自的适配器，保留原始来源与执行目标。                                                  | [MCP](#10-mcp-工具转换)、[动态工具](#11-动态工具)                                                                                 |
 
 ### 4.2 宿主、产品与能力归属
 

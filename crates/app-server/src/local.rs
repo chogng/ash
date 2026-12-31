@@ -1996,13 +1996,6 @@ async fn open_directory_server(
             }
         }
     }
-    if let Some(services) = product_services {
-        configure_product_connector_oauth(
-            &mut connector_runtime,
-            services.connector_oauth,
-            Arc::clone(&application_http),
-        )?;
-    }
     let dir_config = options.dir_config.map(|dir_config| {
         Arc::new(DirConfigTracker::new(
             DirConfigStore::open(
@@ -2259,6 +2252,13 @@ async fn open_directory_server(
     } else {
         None
     };
+    if let Some(services) = product_services {
+        configure_product_connector_oauth(
+            &mut connector_runtime,
+            services.connector_oauth,
+            github_oauth.as_ref(),
+        )?;
+    }
     let github_extension = if let Some(executable) = options.github_extension.take() {
         let runtime = if let Some(profile) = &profile_runtime {
             let mut shared = profile
@@ -4566,7 +4566,7 @@ impl ModelEventSink for CoreProviderStreamSink<'_> {
 fn configure_product_connector_oauth(
     runtime: &mut LocalConnectorRuntime,
     configurations: Vec<crate::product_services::ProductConnectorOAuthConfig>,
-    http: Arc<dyn ash_http_client::HttpClient>,
+    auth: Option<&Arc<GitHubAuthenticationProvider>>,
 ) -> Result<(), OpenAppServerError> {
     let mut browser = Vec::new();
     let mut device = Vec::new();
@@ -4576,9 +4576,15 @@ fn configure_product_connector_oauth(
                 connector_id,
                 config,
             } => {
-                let provider =
-                    connectors::GitHubBrokeredOAuthProvider::new(config, Arc::clone(&http))
-                        .map_err(|error| OpenAppServerError(error.to_string()))?;
+                if !github::connector::valid_broker(&config.broker_base_url)
+                    || !github::connector::valid_client(&config.client_id, &config.scopes)
+                {
+                    return Err(open_error("Invalid GitHub connector configuration"));
+                }
+                let provider = crate::github_connector::Connector {
+                    config,
+                    provider: auth.cloned(),
+                };
                 browser.push((
                     connector_id,
                     Arc::new(provider) as Arc<dyn connectors::ConnectorOAuthProvider>,
@@ -4588,9 +4594,13 @@ fn configure_product_connector_oauth(
                 connector_id,
                 config,
             } => {
-                let provider =
-                    connectors::GitHubDeviceOAuthProvider::new(config, Arc::clone(&http))
-                        .map_err(|error| OpenAppServerError(error.to_string()))?;
+                if !github::connector::valid_client(&config.client_id, &config.scopes) {
+                    return Err(open_error("Invalid GitHub connector configuration"));
+                }
+                let provider = crate::github_connector::Connector {
+                    config,
+                    provider: auth.cloned(),
+                };
                 device.push((
                     connector_id,
                     Arc::new(provider) as Arc<dyn connectors::ConnectorDeviceOAuthProvider>,

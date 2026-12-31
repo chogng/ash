@@ -317,3 +317,31 @@ async fn live_workflow_checks() {
         details.summary.len()
     );
 }
+
+#[test]
+fn rest_and_graphql_agree_on_check_and_status_conclusions() {
+    for (value, expected) in [
+        ("failure", PullRequestChecksStatus::Failure),
+        ("timed_out", PullRequestChecksStatus::Failure),
+        ("cancelled", PullRequestChecksStatus::Failure),
+        ("success", PullRequestChecksStatus::Success),
+        ("neutral", PullRequestChecksStatus::Success),
+        ("skipped", PullRequestChecksStatus::Success),
+    ] {
+        assert_eq!(super::check_status("completed", Some(value)), expected);
+        assert_eq!(
+            super::check_status("COMPLETED", Some(&value.to_ascii_uppercase())),
+            expected
+        );
+    }
+    assert_eq!(
+        super::check_status("completed", None),
+        PullRequestChecksStatus::Pending
+    );
+    for state in ["error", "failure", "expected", "pending", "success"] {
+        assert_eq!(
+            super::context_status(state),
+            super::context_status(&state.to_ascii_uppercase())
+        );
+    }
+}

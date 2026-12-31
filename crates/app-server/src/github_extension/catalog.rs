@@ -50,7 +50,11 @@ pub(super) struct Catalog {
     mcp_issue_tools: BTreeSet<String>,
 }
 
-impl Operation {
+/// Check catalog constraints against the wire contract before publication.
+trait CatalogSchema {
+    fn accepts_schema(self, field: &str, schema: &Value) -> bool;
+}
+impl CatalogSchema for Operation {
     // Match the typed request decoder. A bad resource must not replace working
     // definitions, even if it still describes syntactically valid JSON Schema.
     fn accepts_schema(self, field: &str, schema: &Value) -> bool {

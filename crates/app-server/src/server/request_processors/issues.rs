@@ -89,7 +89,6 @@ impl IssueRequestProcessor {
         let params: IssueListParams = decode(params)?;
         let repository = github_repository(&self.root).await?;
         let query = params.query.trim();
-        github::validate_issue_query(query, params.page).map_err(github_error)?;
         let github = client?;
         if !repository
             .host
@@ -101,8 +100,10 @@ impl IssueRequestProcessor {
             ));
         }
         let state = match params.state {
-            ash_app_server_protocol::protocol::issues::IssueState::Open => "open",
-            ash_app_server_protocol::protocol::issues::IssueState::Closed => "closed",
+            ash_app_server_protocol::protocol::issues::IssueState::Open => github::IssueState::Open,
+            ash_app_server_protocol::protocol::issues::IssueState::Closed => {
+                github::IssueState::Closed
+            }
         };
         let settings = config
             .ok_or_else(|| issue_error("Issue configuration is unavailable".into()))?
@@ -120,10 +121,21 @@ impl IssueRequestProcessor {
         let key = ash_state::IssueCacheKey {
             authorization: github.authorization(),
             repository: &repository,
-            state,
+            state: state.as_str(),
             query,
             page: params.page,
         };
+        if self.cache.is_some()
+            && matches!(
+                params.mode,
+                IssueListMode::ClearCache | IssueListMode::Auto | IssueListMode::Cached
+            )
+        {
+            github
+                .validate_issue_query(query, params.page)
+                .await
+                .map_err(github_error)?;
+        }
         if params.mode == IssueListMode::ClearCache {
             if params.page != 1 {
                 return Err(issue_error("Clear cache must start at page 1".into()));
@@ -147,16 +159,7 @@ impl IssueRequestProcessor {
             (entry.page, entry.fetched_at, true)
         } else {
             let page = github
-                .search_issues(
-                    &repository,
-                    if state == "open" {
-                        github::IssueState::Open
-                    } else {
-                        github::IssueState::Closed
-                    },
-                    query,
-                    params.page,
-                )
+                .search_issues(&repository, state, query, params.page)
                 .await
                 .map_err(github_error)?;
             let fetched_at = std::time::SystemTime::now()

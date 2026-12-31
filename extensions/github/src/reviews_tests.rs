@@ -334,3 +334,20 @@ async fn review_comment_edits_and_deletes_validate_parent_and_acknowledgement() 
     ));
     assert_eq!(http.requests.lock().unwrap().len(), 7);
 }
+
+#[test]
+fn only_complete_review_page_info_produces_a_continuation() {
+    for cursor in [None, Some(String::new()), Some("x".repeat(1025))] {
+        let mut page = github::PageInfo {
+            has_next_page: true,
+            end_cursor: cursor,
+        };
+        assert!(super::normalize_cursor(&mut page).is_err());
+    }
+    let mut page = github::PageInfo {
+        has_next_page: false,
+        end_cursor: Some("last".into()),
+    };
+    super::normalize_cursor(&mut page).unwrap();
+    assert_eq!(page.end_cursor, None);
+}

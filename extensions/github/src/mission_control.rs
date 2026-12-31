@@ -75,19 +75,25 @@ pub(super) async fn execute(
     }
     let path = environment_path(id)?;
     match action {
-        SandboxAction::Environment => {
+        SandboxAction::Environment | SandboxAction::Preview(_) => {
             let environment: Environment = client
                 .account_api(HttpMethod::Get, &format!("agents/environments/{id}"), None)
                 .await?;
             if environment.id != id {
                 return Err(Error::InvalidResponse("Unexpected sandbox identity".into()));
             }
-            Ok(SandboxResult::Environment(
-                environment
-                    .capabilities
-                    .map(|value| value.features)
-                    .unwrap_or_default(),
-            ))
+            let features = environment
+                .capabilities
+                .map(|value| value.features)
+                .unwrap_or_default();
+            if let SandboxAction::Preview(port) = action {
+                return Ok(SandboxResult::PreviewSupported(
+                    matches!(port, 6080 | 6081)
+                        && features.iter().any(|s| s == "desktop-preview")
+                        && (port == 6080 || features.iter().any(|s| s == "desktop-control")),
+                ));
+            }
+            Ok(SandboxResult::Environment(features))
         }
         SandboxAction::List => {
             let response: Listing = client

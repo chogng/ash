@@ -28,6 +28,8 @@ use std::time::Duration;
 #[derive(Default)]
 struct Http {
     calls: Mutex<Vec<String>>,
+    replies: Mutex<std::collections::VecDeque<(u16, serde_json::Value)>>,
+    bodies: Mutex<Vec<String>>,
 }
 impl HttpClient for Http {
     fn send_async<'a>(
@@ -43,6 +45,17 @@ impl HttpClient for Http {
                 ));
             }
             self.calls.lock().unwrap().push(request.url().into());
+            self.bodies
+                .lock()
+                .unwrap()
+                .push(String::from_utf8_lossy(request.body()).into_owned());
+            if let Some((status, body)) = self.replies.lock().unwrap().pop_front() {
+                return Ok(HttpResponse::new(
+                    status,
+                    Vec::new(),
+                    serde_json::to_vec(&body).unwrap(),
+                ));
+            }
             let body = if request.url().ends_with("/token") {
                 br#"{"access_token":"browser-token","refresh_token":"refresh-token","expires_in":28800,"token_type":"bearer"}"#.to_vec()
             } else {
@@ -445,4 +458,179 @@ async fn a_disabled_profile_does_not_start_the_real_provider_until_enabled() {
         .unwrap();
     control.reconcile_enablement().await.unwrap();
     assert!(control.is_running());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connector_grants_use_the_profile_process_without_changing_desktop_accounts() {
+    use github::connector::*;
+    use serde_json::json;
+    let (runtime, http) = runtime();
+    let provider = GitHubAuthenticationProvider::new(runtime);
+    let browser = |action| GitHubConnectorRequest::Browser {
+        config: GitHubBrokeredOAuthConfig {
+            broker_base_url: url::Url::parse("https://connector.example/").unwrap(),
+            client_id: "public-client".into(),
+            scopes: vec!["repo".into()],
+        },
+        action,
+    };
+    let redirect_uri = "http://127.0.0.1:49152/callback".to_string();
+    let GitHubConnectorResponse::AuthorizationUrl(url) = provider
+        .connector(browser(BrowserAction::Authorize {
+            redirect_uri: redirect_uri.clone(),
+            state: "state".into(),
+            challenge: "challenge".into(),
+        }))
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert!(url.starts_with("https://connector.example/v1/oauth/github/authorize?"));
+    assert!(url.contains("code_challenge=challenge") && url.contains("scope=repo"));
+    let token = |access| json!({"account_id":"42","account_display_name":"Octocat","access_token":access,"refresh_token":"refresh","token_type":"bearer","scope":"repo"});
+    http.replies.lock().unwrap().extend([
+        (200, token("first")),
+        (200, token("second")),
+        (404, json!({})),
+    ]);
+    let GitHubConnectorResponse::Connected(grant) = provider
+        .connector(browser(BrowserAction::Exchange {
+            redirect_uri,
+            code: b"one-shot-code".to_vec(),
+            verifier: "verifier".into(),
+        }))
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(grant.account_id, "42");
+    assert_eq!(grant.runtime_secret, b"first");
+    let GitHubConnectorResponse::Refreshed {
+        runtime_secret,
+        secret,
+    } = provider
+        .connector(browser(BrowserAction::Refresh(grant.secret)))
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(runtime_secret, b"second");
+    assert!(matches!(
+        provider
+            .connector(browser(BrowserAction::Revoke(secret)))
+            .await
+            .unwrap(),
+        GitHubConnectorResponse::Revoked
+    ));
+    assert!(
+        http.calls
+            .lock()
+            .unwrap()
+            .last()
+            .unwrap()
+            .ends_with("/v1/oauth/github/revoke")
+    );
+    assert!(http.bodies.lock().unwrap()[0].contains("code_verifier=verifier"));
+    assert!(http.bodies.lock().unwrap()[1].contains("refresh_token=refresh"));
+    let device = |action| GitHubConnectorRequest::Device {
+        config: GitHubDeviceOAuthConfig {
+            client_id: "public-client".into(),
+            scopes: vec!["repo".into()],
+        },
+        action,
+    };
+    http.replies.lock().unwrap().extend([
+        (200,json!({"device_code":"secret","user_code":"ABCD-EFGH","verification_uri":"https://github.com/login/device","expires_in":600,"interval":5})),
+        (200,json!({"error":"authorization_pending"})),
+        (200,json!({"error":"slow_down"})),
+        (200,json!({"access_token":"device-grant"})),
+        (200,json!({"id":7,"login":"octocat"})),
+    ]);
+    let GitHubConnectorResponse::Device {
+        device_code,
+        user_code,
+        ..
+    } = provider
+        .connector(device(DeviceAction::Start))
+        .await
+        .unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(user_code, "ABCD-EFGH");
+    let poll = || device(DeviceAction::Poll(device_code.clone()));
+    assert!(matches!(
+        provider.connector(poll()).await.unwrap(),
+        GitHubConnectorResponse::Pending
+    ));
+    assert!(matches!(
+        provider.connector(poll()).await.unwrap(),
+        GitHubConnectorResponse::SlowDown
+    ));
+    let GitHubConnectorResponse::Connected(grant) = provider.connector(poll()).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(grant.account_display_name, "octocat");
+    assert_eq!(grant.account_id, "7");
+    assert_eq!(grant.runtime_secret, b"device-grant");
+    assert!(
+        http.bodies
+            .lock()
+            .unwrap()
+            .iter()
+            .all(|body| !body.contains("client_secret"))
+    );
+    assert!(provider.accounts().await.unwrap().is_empty());
+    assert!(http.replies.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn connector_requests_reject_invalid_brokers_and_stop_when_disabled() {
+    use ash_core_plugins::EditorExtensionPolicyAction;
+    use ash_external_ext::BuiltInExtensionRuntime;
+    use github::connector::*;
+    let profile = tempfile::tempdir().unwrap();
+    let policy = Arc::new(
+        ash_core_plugins::EditorExtensionPolicy::open(profile.path().join("policy.json")).unwrap(),
+    );
+    let (runtime, http) = runtime_with_policy(policy.clone());
+    let provider = GitHubAuthenticationProvider::new(runtime.clone());
+    let request = |url: &str| GitHubConnectorRequest::Browser {
+        config: GitHubBrokeredOAuthConfig {
+            client_id: "public-client".into(),
+            broker_base_url: url::Url::parse(url).unwrap(),
+            scopes: vec!["repo".into()],
+        },
+        action: BrowserAction::Exchange {
+            redirect_uri: "http://127.0.0.1/callback".into(),
+            code: b"code".to_vec(),
+            verifier: "verifier".into(),
+        },
+    };
+    for url in [
+        "http://invalid.example/",
+        "https://user@invalid.example/",
+        "https://invalid.example/path",
+        "https://invalid.example/?query",
+    ] {
+        assert!(
+            matches!(provider.connector(request(url)).await,Err(error) if error.kind()==LoginErrorKind::InvalidInput)
+        );
+    }
+    policy
+        .set_built_in_enablement(host::EXTENSION_ID, EditorExtensionPolicyAction::Disable, 1)
+        .unwrap();
+    runtime.reconcile_enablement().await.unwrap();
+    assert!(
+        provider
+            .connector(request("https://broker.example/"))
+            .await
+            .is_err()
+    );
+    assert!(http.calls.lock().unwrap().is_empty());
+    assert!(!runtime.is_running());
 }

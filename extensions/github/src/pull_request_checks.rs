@@ -130,20 +130,11 @@ impl Check {
     }
 
     fn status(&self) -> PullRequestChecksStatus {
-        use PullRequestChecksStatus::*;
         match self {
             Self::CheckRun {
                 status, conclusion, ..
-            } => match (status.as_str(), conclusion.as_deref()) {
-                ("COMPLETED", Some("SUCCESS" | "NEUTRAL" | "SKIPPED")) => Success,
-                ("COMPLETED", Some(_)) => Failure,
-                _ => Pending,
-            },
-            Self::StatusContext { state, .. } => match state.as_str() {
-                "SUCCESS" => Success,
-                "PENDING" | "EXPECTED" => Pending,
-                _ => Failure,
-            },
+            } => check_status(status, conclusion.as_deref()),
+            Self::StatusContext { state, .. } => context_status(state),
         }
     }
 
@@ -383,6 +374,28 @@ impl GitHub {
         Err(Error::InvalidResponse(
             "GitHub branch rules exceeded the page limit".into(),
         ))
+    }
+}
+
+// REST returns lowercase values, GraphQL returns uppercase values.
+pub(super) fn check_status(status: &str, conclusion: Option<&str>) -> PullRequestChecksStatus {
+    use PullRequestChecksStatus::*;
+    match (status, conclusion) {
+        (
+            "completed" | "COMPLETED",
+            Some("success" | "neutral" | "skipped" | "SUCCESS" | "NEUTRAL" | "SKIPPED"),
+        ) => Success,
+        ("completed" | "COMPLETED", Some(_)) => Failure,
+        _ => Pending,
+    }
+}
+
+pub(super) fn context_status(state: &str) -> PullRequestChecksStatus {
+    use PullRequestChecksStatus::*;
+    match state {
+        "success" | "SUCCESS" => Success,
+        "pending" | "PENDING" | "expected" | "EXPECTED" => Pending,
+        _ => Failure,
     }
 }
 

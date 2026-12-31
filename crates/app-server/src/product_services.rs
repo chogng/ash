@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use connectors::ConnectorId;
-use connectors::GitHubBrokeredOAuthConfig;
-use connectors::GitHubDeviceOAuthConfig;
+use github::connector::GitHubBrokeredOAuthConfig;
+use github::connector::GitHubDeviceOAuthConfig;
 use serde::Deserialize;
 use sha2::Digest;
 use sha2::Sha256;

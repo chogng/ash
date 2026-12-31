@@ -1,0 +1,300 @@
+use ash_async_utils::CancellationSource;
+use ash_async_utils::CancellationToken;
+use ash_login::LoginError;
+use ash_secrets::SecretValue;
+use github::*;
+use std::sync::Arc;
+
+async fn observe(
+    client: &GitHub,
+    repo: &Repository,
+    number: u64,
+    purpose: PullRequestObservation,
+) -> Result<PullRequestFollowUp> {
+    match super::observe(client, repo, number, purpose).await? {
+        GitHubResponse::PullRequestObserved(result) => Ok(result),
+        _ => panic!("unexpected observation"),
+    }
+}
+
+struct Credentials;
+#[async_trait::async_trait]
+impl GitHubCredentialProvider for Credentials {
+    async fn authorization(&self) -> std::result::Result<GitHubAuthorization, LoginError> {
+        Ok(GitHubAuthorization {
+            host: "github.com".into(),
+            account_id: "42".into(),
+            grant_id: "grant".into(),
+        })
+    }
+    async fn token(&self, _: &GitHubAuthorization) -> std::result::Result<SecretValue, LoginError> {
+        Ok(SecretValue::new(b"token".to_vec()))
+    }
+}
+struct WrongReply;
+#[async_trait::async_trait]
+impl GitHubProvider for WrongReply {
+    async fn call(
+        &self,
+        _: Option<GitHubAuthorization>,
+        _: GitHubRequest,
+        _: &CancellationToken,
+    ) -> Result<GitHubResponse> {
+        panic!("unexpected grant")
+    }
+}
+struct FollowUpProvider {
+    calls: std::sync::atomic::AtomicUsize,
+    moving: bool,
+    pending: bool,
+    repeated_page: bool,
+    conclusion: &'static str,
+}
+
+#[async_trait::async_trait]
+impl GitHubProvider for FollowUpProvider {
+    async fn call(
+        &self,
+        authorization: Option<GitHubAuthorization>,
+        request: GitHubRequest,
+        _: &CancellationToken,
+    ) -> Result<GitHubResponse> {
+        assert_eq!(authorization.unwrap().account_id, "42");
+        match request {
+            GitHubRequest::PullRequest { .. } => {
+                let count = self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let sha = if self.moving && count > 0 { "b" } else { "a" }.repeat(40);
+                Ok(GitHubResponse::PullRequest(serde_json::from_value(serde_json::json!({
+                    "number":7,"node_id":"node","title":"PR","body":null,"html_url":"https://github.com/team/repo/pull/7",
+                    "state":"open","draft":false,"merged_at":null,"mergeable":true,
+                    "head":{"sha":sha,"ref":"topic","repo":null},
+                    "base":{"sha":"base","ref":"main","repo":null}
+                })).unwrap()))
+            }
+            GitHubRequest::Checks { page, .. } => Ok(GitHubResponse::Checks(CheckStatus {
+                state: "failure".into(),
+                statuses: vec![],
+                checks: vec![CheckRun {
+                    id: u64::from(page),
+                    name: format!("check-{page}"),
+                    status: if self.pending {
+                        "in_progress"
+                    } else {
+                        "completed"
+                    }
+                    .into(),
+                    conclusion: Some(self.conclusion.into()),
+                    details_url: None,
+                }],
+                next_page: if self.repeated_page {
+                    Some(1)
+                } else if page == 1 {
+                    Some(2)
+                } else {
+                    None
+                },
+            })),
+            GitHubRequest::CheckDetails { .. } => Ok(GitHubResponse::CheckDetails(CheckDetails {
+                title: "Build failed".into(),
+                summary: "Compiler diagnostics".into(),
+                text: "src/main.rs:3: missing value".into(),
+                annotations: vec![],
+                next_page: None,
+                app_slug: None,
+                actions_job: true,
+            })),
+            _ => panic!("unexpected follow-up operation"),
+        }
+    }
+}
+
+#[tokio::test]
+async fn cancelled_checks_do_not_request_automatic_repairs() {
+    let client = GitHub::for_account(
+        Arc::new(Credentials),
+        Arc::new(FollowUpProvider {
+            calls: Default::default(),
+            moving: false,
+            pending: false,
+            repeated_page: false,
+            conclusion: "cancelled",
+        }),
+        CancellationSource::new().token(),
+    )
+    .await
+    .unwrap();
+    let repo = Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
+    assert_eq!(
+        observe(&client, &repo, 7, PullRequestObservation::Checks)
+            .await
+            .unwrap(),
+        PullRequestFollowUp::Waiting
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn follow_up_requires_complete_settled_checks_at_one_head_and_an_exact_account() {
+    for (moving, pending, repeated_page) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (false, false, true),
+    ] {
+        let client = GitHub::for_selected_account(
+            Arc::new(Credentials),
+            Arc::new(FollowUpProvider {
+                calls: Default::default(),
+                moving,
+                pending,
+                repeated_page,
+                conclusion: "failure",
+            }),
+            CancellationSource::new().token(),
+            "42",
+        )
+        .await
+        .unwrap();
+        let repository =
+            Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
+        let result = observe(&client, &repository, 7, PullRequestObservation::Checks).await;
+        if repeated_page {
+            assert!(matches!(result, Err(Error::InvalidResponse(_))));
+        } else if moving || pending {
+            assert_eq!(result.unwrap(), PullRequestFollowUp::Waiting);
+        } else {
+            let PullRequestFollowUp::Failed { head, context } = result.unwrap() else {
+                panic!("missing failure");
+            };
+            assert_eq!(head, "a".repeat(40));
+            let context: serde_json::Value = serde_json::from_str(&context).unwrap();
+            assert!(
+                context["diagnostics"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("src/main.rs:3")
+            );
+            assert_eq!(
+                context["failedChecks"],
+                serde_json::json!(["check-1: ", "check-2: "])
+            );
+        }
+    }
+    assert!(
+        GitHub::for_selected_account(
+            Arc::new(Credentials),
+            Arc::new(WrongReply),
+            CancellationSource::new().token(),
+            "other-account"
+        )
+        .await
+        .is_err()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn agent_merge_checks_review_decisions_conflicts_and_the_captured_base() {
+    struct ReviewProvider {
+        conflicted: bool,
+        approved: bool,
+    }
+    #[async_trait::async_trait]
+    impl GitHubProvider for ReviewProvider {
+        async fn call(
+            &self,
+            _: Option<GitHubAuthorization>,
+            request: GitHubRequest,
+            _: &CancellationToken,
+        ) -> Result<GitHubResponse> {
+            use serde_json::json;
+            Ok(match request {
+                GitHubRequest::PullRequest { .. } => GitHubResponse::PullRequest(serde_json::from_value(json!({
+                    "number":7,"node_id":"node","title":"PR","html_url":"https://github.com/team/repo/pull/7","state":"open",
+                    "draft":false,"mergeable":!self.conflicted,"mergeable_state":if self.conflicted {"dirty"} else {"clean"},
+                    "head":{"sha":"a".repeat(40),"ref":"topic","repo":{"full_name":"team/repo"}},
+                    "base":{"sha":"b".repeat(40),"ref":"main","repo":{"full_name":"team/repo"}}
+                })).unwrap()),
+                GitHubRequest::PullRequestChecks { .. } => GitHubResponse::PullRequestChecks(PullRequestChecks {
+                    status:PullRequestChecksStatus::Success, base_sha: None, latest_check_at_unix_ms:None,unreported_required_checks:vec![],
+                }),
+                GitHubRequest::ReviewThreads { .. } => GitHubResponse::ReviewThreads(ReviewThreadPage {
+                    nodes:vec![],page_info:PageInfo{has_next_page:false,end_cursor:None},
+                }),
+                GitHubRequest::PullRequestReviews { page, .. } => {
+                    let state=if page == 1 {"CHANGES_REQUESTED"} else {"APPROVED"};
+                    GitHubResponse::PullRequestReviews(Page { items:vec![serde_json::from_value(json!({
+                        "id":page,"user":{"login":"reviewer"},"state":state,"body":"cover error recovery","html_url":"https://github.com/team/repo/pull/7#review","commit_id":"a".repeat(40)
+                    })).unwrap()],next_page:(self.approved && page==1).then_some(2) })
+                }
+                GitHubRequest::MergeOptions { .. } => GitHubResponse::MergeOptions(MergeOptions {allow_squash_merge:false,allow_merge_commit:false,allow_rebase_merge:true,allow_auto_merge:false}),
+                _ => panic!("Unexpected observation request"),
+            })
+        }
+    }
+    let repo = Repository::new("github.com".into(), "team".into(), "repo".into()).unwrap();
+    for (conflicted, approved) in [(false, false), (true, true), (false, true)] {
+        let client = GitHub::for_account(
+            Arc::new(Credentials),
+            Arc::new(ReviewProvider {
+                conflicted,
+                approved,
+            }),
+            CancellationSource::new().token(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            observe(
+                &client,
+                &repo,
+                7,
+                PullRequestObservation::Merge {
+                    head_repository: "team/repo".into(),
+                    head_branch: "topic".into(),
+                    base_branch: "release".into()
+                }
+            )
+            .await
+            .unwrap(),
+            PullRequestFollowUp::Closed
+        );
+        let feedback = observe(&client, &repo, 7, PullRequestObservation::Feedback)
+            .await
+            .unwrap();
+        if approved {
+            assert_eq!(feedback, PullRequestFollowUp::Waiting);
+        } else {
+            assert!(matches!(feedback, PullRequestFollowUp::Failed { .. }));
+        }
+        let outcome = observe(
+            &client,
+            &repo,
+            7,
+            PullRequestObservation::Merge {
+                head_repository: "team/repo".into(),
+                head_branch: "topic".into(),
+                base_branch: "main".into(),
+            },
+        )
+        .await
+        .unwrap();
+        if approved && !conflicted {
+            assert_eq!(
+                outcome,
+                PullRequestFollowUp::MergeReady {
+                    head: "a".repeat(40),
+                    method: MergeMethod::Rebase
+                }
+            );
+        } else {
+            let PullRequestFollowUp::Failed { context, .. } = outcome else {
+                panic!("{outcome:?}")
+            };
+            let context: serde_json::Value = serde_json::from_str(&context).unwrap();
+            assert_eq!(context["mergeConflicts"], conflicted);
+            assert_eq!(
+                context["changesRequested"].as_array().unwrap().is_empty(),
+                approved
+            );
+        }
+    }
+}

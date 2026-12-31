@@ -18,7 +18,47 @@ const COMMENT_FIELDS: &str =
 const THREAD_FIELDS: &str = "id path line diffSide isResolved isOutdated viewerCanResolve";
 const PAGE_FIELDS: &str = "pageInfo{hasNextPage endCursor}";
 
+fn valid_recipient(name: &str) -> bool {
+    (1..=39).contains(&name.len())
+        && !name.starts_with('-')
+        && !name.ends_with('-')
+        && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
+}
+
 impl GitHub {
+    /// Automatic re-requests may notify only human logins at the verified replacement head.
+    pub(super) async fn request_review(
+        &self,
+        repository: &Repository,
+        number: u64,
+        head: &str,
+        reviewers: &[String],
+    ) -> Result<()> {
+        validate_commit(head)?;
+        if reviewers.is_empty() || !reviewers.iter().all(|login| valid_recipient(login)) {
+            return Err(Error::InvalidInput("Invalid review recipient".into()));
+        }
+        let pr = self.pull_request(repository, number).await?;
+        if pr.head.sha != head || pr.state != "open" || pr.merged_at.is_some() || pr.draft {
+            return Err(Error::Conflict(
+                "Pull request changed before requesting review".into(),
+            ));
+        }
+        let result = self
+            .change_reviewers(repository, number, ReviewerChange::Request, reviewers, &[])
+            .await?;
+        if reviewers.iter().all(|name| {
+            result
+                .users
+                .iter()
+                .any(|u| u.login.eq_ignore_ascii_case(name))
+        }) {
+            Ok(())
+        } else {
+            Err(Error::SubmissionUncertain)
+        }
+    }
+
     pub async fn requested_reviewers(
         &self,
         repository: &Repository,
@@ -246,7 +286,13 @@ impl GitHub {
             "query($owner:String!,$name:String!,$number:Int!,$cursor:String){{repository(owner:$owner,name:$name){{pullRequest(number:$number){{reviewThreads(first:50,after:$cursor){{nodes{{{THREAD_FIELDS} comments(first:100){{nodes{{{COMMENT_FIELDS}}} {PAGE_FIELDS}}}}} {PAGE_FIELDS}}}}}}}}}"
         );
         let value = self.graphql(repository, &query, json!({"owner":repository.owner,"name":repository.name,"number":number,"cursor":cursor}), Operation::Read).await?;
-        decode(value.pointer("/data/repository/pullRequest/reviewThreads"))
+        let mut page: ReviewThreadPage =
+            decode(value.pointer("/data/repository/pullRequest/reviewThreads"))?;
+        normalize_cursor(&mut page.page_info)?;
+        for thread in &mut page.nodes {
+            normalize_cursor(&mut thread.comments.page_info)?;
+        }
+        Ok(page)
     }
 
     pub async fn thread_comments(
@@ -269,7 +315,9 @@ impl GitHub {
                 Operation::Read,
             )
             .await?;
-        decode(value.pointer("/data/node/comments"))
+        let mut comments: ThreadComments = decode(value.pointer("/data/node/comments"))?;
+        normalize_cursor(&mut comments.page_info)?;
+        Ok(comments)
     }
 
     pub async fn reply_review_thread(
@@ -406,6 +454,19 @@ fn validate_path(path: &str) -> Result<()> {
             .any(|part| part.is_empty() || matches!(part, "." | ".."))
     {
         return Err(Error::InvalidInput("Invalid repository file path".into()));
+    }
+    Ok(())
+}
+
+fn normalize_cursor(page: &mut PageInfo) -> Result<()> {
+    if !page.has_next_page {
+        page.end_cursor = None;
+    } else if page.end_cursor.as_deref().is_none_or(str::is_empty)
+        || validate_cursor(page.end_cursor.as_deref()).is_err()
+    {
+        return Err(Error::InvalidResponse(
+            "Missing or invalid review pagination cursor".into(),
+        ));
     }
     Ok(())
 }

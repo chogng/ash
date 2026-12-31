@@ -48,6 +48,10 @@ use github::GitHubAuthenticationResponse;
 use github::GitHubAuthorization;
 use github::GitHubBrowserConfig;
 use github::GitHubCredentialProvider;
+use github::connector::BrowserAction;
+use github::connector::DeviceAction;
+use github::connector::GitHubConnectorRequest;
+use github::connector::GitHubConnectorResponse;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::num::NonZeroU64;
@@ -232,6 +236,7 @@ impl GitHubAuthenticationRuntime {
                         let response = service(
                             request,
                             &allowed,
+                            None,
                             &background_http,
                             background_secrets.as_ref(),
                             &cancellation,
@@ -258,6 +263,10 @@ impl GitHubAuthenticationRuntime {
         request: GitHubAuthenticationRequest,
         cancellation: Option<&CancellationToken>,
     ) -> Result<GitHubAuthenticationResponse, LoginError> {
+        let connector = match &request {
+            GitHubAuthenticationRequest::Connector(request) => Some(request),
+            _ => None,
+        };
         let supervisor = self.start().await?;
         let deadline = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -268,7 +277,7 @@ impl GitHubAuthenticationRuntime {
             .begin_invoke(ExtensionInvocation {
                 registration_id: CHANNEL_ID.into(),
                 operation: "receiveData".into(),
-                payload: serde_json::to_value(request).map_err(|_| unavailable())?,
+                payload: serde_json::to_value(&request).map_err(|_| unavailable())?,
                 deadline_unix_millis: NonZeroU64::new(deadline).ok_or_else(unavailable)?,
             })
             .await
@@ -289,6 +298,7 @@ impl GitHubAuthenticationRuntime {
                     let response = service(
                         request,
                         &self.allowed_http,
+                        connector,
                         &self.http,
                         self.secrets.as_ref(),
                         &token,
@@ -394,6 +404,19 @@ impl GitHubAuthenticationProvider {
         })
     }
 
+    pub(crate) async fn connector(
+        &self,
+        request: GitHubConnectorRequest,
+    ) -> Result<GitHubConnectorResponse, LoginError> {
+        match self
+            .runtime
+            .call(GitHubAuthenticationRequest::Connector(request), None)
+            .await?
+        {
+            GitHubAuthenticationResponse::Connector(response) => Ok(response),
+            _ => Err(unavailable()),
+        }
+    }
     pub(crate) fn account_revision(&self) -> Arc<GitHubAccountRevision> {
         Arc::clone(&self.runtime.account_revision)
     }
@@ -746,14 +769,50 @@ impl GitHubAccountManager for GitHubAuthenticationProvider {
     }
 }
 
+// Authorize only the endpoints required by the exact connector operation. A connector
+// request cannot use the account provider's secret namespace or other configured issuers.
+fn connector_http(request: &GitHubConnectorRequest, method: CoreHttpMethod, url: &str) -> bool {
+    match request {
+        GitHubConnectorRequest::Device { action, .. } => match (action, method) {
+            (DeviceAction::Start, CoreHttpMethod::Post) => {
+                url == "https://github.com/login/device/code"
+            }
+            (DeviceAction::Poll(_), CoreHttpMethod::Post) => {
+                url == "https://github.com/login/oauth/access_token"
+            }
+            (DeviceAction::Poll(_), CoreHttpMethod::Get) => url == "https://api.github.com/user",
+            _ => false,
+        },
+        GitHubConnectorRequest::Browser { config, action } => {
+            let path = match action {
+                BrowserAction::Authorize { .. } => return false,
+                BrowserAction::Exchange { .. } | BrowserAction::Refresh(_) => {
+                    "v1/oauth/github/token"
+                }
+                BrowserAction::Revoke(_) => "v1/oauth/github/revoke",
+            };
+            method == CoreHttpMethod::Post
+                && github::connector::valid_broker(&config.broker_base_url)
+                && config
+                    .broker_base_url
+                    .join(path)
+                    .is_ok_and(|expected| expected.as_str() == url)
+        }
+    }
+}
+
 async fn service(
     request: CoreServiceRequest,
     allowed: &Mutex<BTreeSet<String>>,
+    connector: Option<&GitHubConnectorRequest>,
     http: &Arc<dyn HttpClient>,
     secrets: &dyn SecretStore,
     cancellation: &CancellationToken,
 ) -> Result<CoreServiceResponse, HostFailure> {
     cancellation.check().map_err(|_| denied())?;
+    if connector.is_some() && !matches!(&request, CoreServiceRequest::HttpExecute { .. }) {
+        return Err(denied());
+    }
     match request {
         CoreServiceRequest::CredentialGet { .. }
         | CoreServiceRequest::StorageGet { .. }
@@ -781,13 +840,16 @@ async fn service(
             headers,
             body,
         } => {
-            if !url.starts_with("https://") || !allowed.lock().map_err(|_| denied())?.contains(&url)
-            {
-                return Err(denied());
-            }
-            if !(method == CoreHttpMethod::Get && url.ends_with("/user")
-                || method == CoreHttpMethod::Post && url.ends_with("/v1/oauth/github/token"))
-            {
+            let permitted = if let Some(connector) = connector {
+                connector_http(connector, method, &url)
+            } else {
+                url.starts_with("https://")
+                    && allowed.lock().map_err(|_| denied())?.contains(&url)
+                    && (method == CoreHttpMethod::Get && url.ends_with("/user")
+                        || method == CoreHttpMethod::Post
+                            && url.ends_with("/v1/oauth/github/token"))
+            };
+            if !permitted {
                 return Err(denied());
             }
             let method = match method {

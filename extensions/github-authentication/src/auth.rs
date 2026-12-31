@@ -109,14 +109,7 @@ impl GitHubOAuth {
                     .client_id
                     .bytes()
                     .all(|byte| byte.is_ascii_alphanumeric())
-                || base.scheme() != "https"
-                || base.cannot_be_a_base()
-                || base.host_str().is_none()
-                || !base.username().is_empty()
-                || base.password().is_some()
-                || base.query().is_some()
-                || base.fragment().is_some()
-                || !base.path().ends_with('/')
+                || !github::connector::valid_broker(&base)
             {
                 return Err(error(
                     LoginErrorKind::InvalidInput,
@@ -328,6 +321,60 @@ impl GitHubOAuth {
         Ok(Some(credential))
     }
 
+    pub(super) fn authorization_url(
+        mut url: Url,
+        client_id: &str,
+        redirect_uri: &str,
+        state: &str,
+        challenge: &str,
+    ) -> Url {
+        url.query_pairs_mut()
+            .append_pair("client_id", client_id)
+            .append_pair("redirect_uri", redirect_uri)
+            .append_pair("state", state)
+            .append_pair("code_challenge", challenge)
+            .append_pair("code_challenge_method", "S256");
+        url
+    }
+
+    pub(super) async fn exchange_code(
+        &self,
+        url: &Url,
+        client_id: &str,
+        code: &str,
+        redirect_uri: &str,
+        verifier: &str,
+    ) -> Result<ash_http_client::HttpResponse, LoginError> {
+        self.post_form(
+            url.as_str(),
+            &[
+                ("client_id", client_id),
+                ("grant_type", "authorization_code"),
+                ("code", code),
+                ("redirect_uri", redirect_uri),
+                ("code_verifier", verifier),
+            ],
+        )
+        .await
+    }
+
+    pub(super) async fn refresh_grant(
+        &self,
+        url: &Url,
+        client_id: &str,
+        token: &str,
+    ) -> Result<ash_http_client::HttpResponse, LoginError> {
+        self.post_form(
+            url.as_str(),
+            &[
+                ("client_id", client_id),
+                ("grant_type", "refresh_token"),
+                ("refresh_token", token),
+            ],
+        )
+        .await
+    }
+
     fn authorize(&self, host: &str) -> Result<BrowserGrant, LoginError> {
         let browser = self.browsers.get(host).ok_or_else(|| {
             error(
@@ -354,14 +401,13 @@ impl GitHubOAuth {
             .port();
         let redirect_uri = format!("http://127.0.0.1:{port}{path}");
         let challenge = URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()));
-        let mut authorization_url = browser.authorize_url.clone();
-        authorization_url
-            .query_pairs_mut()
-            .append_pair("client_id", &browser.client_id)
-            .append_pair("redirect_uri", &redirect_uri)
-            .append_pair("state", &state)
-            .append_pair("code_challenge", &challenge)
-            .append_pair("code_challenge_method", "S256");
+        let authorization_url = Self::authorization_url(
+            browser.authorize_url.clone(),
+            &browser.client_id,
+            &redirect_uri,
+            &state,
+            &challenge,
+        );
         Ok(BrowserGrant {
             host: host.to_owned(),
             listener,
@@ -430,15 +476,12 @@ impl GitHubOAuth {
                         return Err(AuthorizationFailure::Cancelled);
                     }
                     let response = self
-                        .post_form(
-                            browser.token_url.as_str(),
-                            &[
-                                ("client_id", &browser.client_id),
-                                ("grant_type", "authorization_code"),
-                                ("code", &code),
-                                ("redirect_uri", &grant.redirect_uri),
-                                ("code_verifier", &grant.verifier),
-                            ],
+                        .exchange_code(
+                            &browser.token_url,
+                            &browser.client_id,
+                            &code,
+                            &grant.redirect_uri,
+                            &grant.verifier,
                         )
                         .await?;
                     let token: TokenResponse =
@@ -472,13 +515,10 @@ impl GitHubOAuth {
             )
         })?;
         let response = self
-            .post_form(
-                browser.token_url.as_str(),
-                &[
-                    ("client_id", &browser.client_id),
-                    ("grant_type", "refresh_token"),
-                    ("refresh_token", &credential.refresh_token),
-                ],
+            .refresh_grant(
+                &browser.token_url,
+                &browser.client_id,
+                &credential.refresh_token,
             )
             .await?;
         let token: TokenResponse = serde_json::from_slice(response.body()).map_err(|_| {
@@ -496,7 +536,11 @@ impl GitHubOAuth {
         token.into_token()
     }
 
-    async fn user(&self, host: &str, access_token: &str) -> Result<GitHubUser, LoginError> {
+    pub(super) async fn user(
+        &self,
+        host: &str,
+        access_token: &str,
+    ) -> Result<GitHubUser, LoginError> {
         let request = HttpRequest::new(
             HttpMethod::Get,
             if host == "github.com" {
@@ -541,7 +585,19 @@ impl GitHubOAuth {
         Ok(user)
     }
 
-    async fn post_form(
+    pub(super) async fn post_form(
+        &self,
+        url: &str,
+        fields: &[(&str, &str)],
+    ) -> Result<ash_http_client::HttpResponse, LoginError> {
+        let response = self.submit_form(url, fields).await?;
+        if !response.is_success() {
+            return Err(error(LoginErrorKind::Driver, "GitHub OAuth request failed"));
+        }
+        Ok(response)
+    }
+
+    pub(super) async fn submit_form(
         &self,
         url: &str,
         fields: &[(&str, &str)],
@@ -565,15 +621,10 @@ impl GitHubOAuth {
                 "GitHub OAuth request could not be constructed",
             )
         })?;
-        let response = self
-            .http
+        self.http
             .execute(&request)
             .await
-            .map_err(|_| error(LoginErrorKind::Unavailable, "GitHub is unavailable"))?;
-        if !response.is_success() {
-            return Err(error(LoginErrorKind::Driver, "GitHub OAuth request failed"));
-        }
-        Ok(response)
+            .map_err(|_| error(LoginErrorKind::Unavailable, "GitHub is unavailable"))
     }
 
     fn commit_login(
@@ -986,14 +1037,14 @@ impl Drop for BrowserGrant {
 }
 
 #[derive(Deserialize)]
-struct TokenResponse {
-    scope: Option<String>,
-    error: Option<String>,
-    access_token: Option<String>,
-    refresh_token: Option<String>,
+pub(super) struct TokenResponse {
+    pub(super) scope: Option<String>,
+    pub(super) error: Option<String>,
+    pub(super) access_token: Option<String>,
+    pub(super) refresh_token: Option<String>,
     expires_in: Option<u64>,
     refresh_token_expires_in: Option<u64>,
-    token_type: Option<String>,
+    pub(super) token_type: Option<String>,
 }
 
 impl TokenResponse {
@@ -1203,9 +1254,10 @@ impl Drop for Credential {
 }
 
 #[derive(Deserialize)]
-struct GitHubUser {
-    id: u64,
-    login: String,
+pub(super) struct GitHubUser {
+    pub(super) id: u64,
+    pub(super) login: String,
+    pub(super) name: Option<String>,
 }
 
 fn random_base64url() -> Result<String, LoginError> {

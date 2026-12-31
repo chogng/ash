@@ -76,6 +76,7 @@ mod time_context;
 mod task_delivery_host;
 
 mod github_authentication;
+mod github_connector;
 mod github_extension;
 
 /// Stateless diff protocol adapter supplied by the product composition boundary.

@@ -111,7 +111,7 @@ Ash 有 **147 个内置工具定义**，按用途分列。点击工具名可查�
 
 ## GitHub
 
-当前 ToolSet 为 `core.github`。[操作与授权](../../crates/app-server/src/github_extension/agent_tools.rs)、[说明](../../extensions/github/agent/tools.yaml)。GitHub 服务可用时按需加载。另有七个操作属于 Issue 角色的 `core.github.issues` 子集。写入及查询检查需要账号，写入结果不明时先查远端。
+See the [GitHub extension](../../extensions/github/README.md#agent-tools) for tool groups, account selection and write permissions.
 
 | 工具与参数                                                                  | 用途                     | 条件与结果                                |
 | --------------------------------------------------------------------------- | ------------------------ | ----------------------------------------- |

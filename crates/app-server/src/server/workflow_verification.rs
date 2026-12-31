@@ -211,50 +211,24 @@ async fn check_report(
     head: &str,
     check: &WorkflowReportCheck,
 ) -> Result<(u32, String), Check> {
-    let mut found = None;
-    let mut page = 1;
-    loop {
-        if page > 10 {
-            return Err(Check::Invalid);
-        }
-        let runs = client
-            .checks(repo, head, page)
-            .await
-            .map_err(|_| Check::Unavailable)?;
-        for run in runs.checks.into_iter().filter(|r| r.name == check.name) {
-            if found.replace(run).is_some() {
-                return Err(Check::Invalid);
-            }
-        }
-        let Some(next) = runs.next_page else { break };
-        if next != page + 1 {
-            return Err(Check::Invalid);
-        }
-        page = next;
-    }
-    let run = found.ok_or(Check::Pending)?;
-    if run.status != "completed" {
-        return Err(Check::Pending);
-    }
-    if run.conclusion.as_deref() != Some("success") {
-        return Err(Check::Invalid);
-    }
-    let details = client
-        .check_details(repo, number, head, run.id, 1)
+    let (id, summary) = match client
+        .check_run_report(repo, number, head, &check.name, &check.app_slug)
         .await
-        .map_err(|_| Check::Unavailable)?;
-    if details.app_slug.as_ref() != Some(&check.app_slug)
-        || details.summary.len() as u64 > MAX_REPORT
+        .map_err(|_| Check::Unavailable)?
     {
-        return Err(Check::Invalid);
-    }
-    let report: CheckReport = serde_json::from_str(&details.summary).map_err(|_| Check::Invalid)?;
+        github::CheckRunReport::Complete { id, summary } if summary.len() as u64 <= MAX_REPORT => {
+            (id, summary)
+        }
+        github::CheckRunReport::Pending => return Err(Check::Pending),
+        _ => return Err(Check::Invalid),
+    };
+    let report: CheckReport = serde_json::from_str(&summary).map_err(|_| Check::Invalid)?;
     if report.version != 1 || report.head_sha != head {
         return Err(Check::Invalid);
     }
     let mut digest = Sha256::new();
-    digest.update(run.id.to_be_bytes());
-    digest.update(details.summary.as_bytes());
+    digest.update(id.to_be_bytes());
+    digest.update(summary.as_bytes());
     Ok((report.p95_ms, format!("{:x}", digest.finalize())))
 }
 
@@ -336,12 +310,10 @@ impl AppServer {
                 return Err(Check::Unavailable);
             }
             let before = client
-                .pull_request(repo, *number)
+                .open_pull_request(repo, *number)
                 .await
-                .map_err(|_| Check::Unavailable)?;
-            if before.number != *number || before.state != "open" || before.merged_at.is_some() {
-                return Err(Check::Invalid);
-            }
+                .map_err(|_| Check::Unavailable)?
+                .ok_or(Check::Invalid)?;
             let head = before.head.sha.clone();
             if head.len() != 40 || !head.bytes().all(|c| c.is_ascii_hexdigit()) {
                 return Err(Check::Invalid);
@@ -371,14 +343,9 @@ impl AppServer {
             }
             if let Some(config) = actions {
                 let full_name = format!("{}/{}", repo.owner, repo.name);
-                let same_repo = [&before.head, &before.base].iter().all(|b| {
-                    b.repo
-                        .as_ref()
-                        .is_some_and(|r| r.full_name.eq_ignore_ascii_case(&full_name))
-                });
                 let mut evidence = ash_protocol::WorkflowActionsEvidence {
                     pr: if pr_gate {
-                        Some(pr::read(client, repo, &before, previous, state, same_repo).await?)
+                        Some(pr::read(client, repo, &before, previous, state).await?)
                     } else {
                         None
                     },
@@ -389,7 +356,7 @@ impl AppServer {
                     base_sha: before.base.sha.clone(),
                     writable: *attached
                         && artifact.is_some()
-                        && same_repo
+                        && before.same_repository
                         && repo.host.eq_ignore_ascii_case("github.com")
                         && before.head.name != before.base.name
                         && !before.head.name.is_empty(),
@@ -397,7 +364,7 @@ impl AppServer {
                     attempt: None,
                     artifact_id: None,
                 };
-                report = Some(if !same_repo {
+                report = Some(if !before.same_repository {
                     Err(Check::Invalid)
                 } else {
                     match client
@@ -456,21 +423,18 @@ impl AppServer {
                 run = Some(evidence);
             }
             let after = client
-                .pull_request(repo, *number)
+                .open_pull_request(repo, *number)
                 .await
-                .map_err(|_| Check::Unavailable)?;
+                .map_err(|_| Check::Unavailable)?
+                .ok_or(Check::Changed)?;
             if pr_gate
                 && (before.draft != after.draft
-                    || before.mergeable != after.mergeable
-                    || before.mergeable_state != after.mergeable_state
+                    || before.mergeability != after.mergeability
                     || before.auto_merge != after.auto_merge)
             {
                 return Err(Check::Unavailable);
             }
-            if after.number != *number
-                || after.head != before.head
-                || after.state != "open"
-                || after.merged_at.is_some()
+            if after.head != before.head
                 || before.base != after.base
                 || store
                     .list_pull_requests(root)

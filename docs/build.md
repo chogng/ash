@@ -118,7 +118,7 @@ Desktop 的 `pnpm dev` 或 `just ash` 首次启动会准备完整开发包。更
 
 ### 独立更新 GitHub 工具目录
 
-[Symphony 同步规则](../extensions/github/src/issue_sync.rs)和 [PR 写操作](../extensions/github/src/pull_requests.rs)复用同一条发布链路。首次接入要更新共享契约、宿主和扩展。此后只改上述实现，下一次请求就会选用新程序。修改 `crates/github` 中的共享类型仍会重编宿主。
+Changes to the [GitHub API extension](../extensions/github/README.md#api-and-automation) can ship independently once the host and extension support the same capabilities. Changes to the shared contract in `crates/github` require rebuilding the host and the affected providers together.
 
 Desktop 开发包也支持 `node build/python.ts -B build/desktop/develop.py --extension-only github`。开发监听器识别 [GitHub 工具目录](../extensions/github/agent/tools.yaml) 和 `extensions/github/src/` 下的 Rust 文件。首次切换到支持此功能的版本需要更新宿主、开发包和监听器。后续单独改动这些文件只发布 `ash-github-extension`。扩展清单、翻译和混合修改仍走完整构建。
 

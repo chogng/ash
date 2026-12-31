@@ -14,6 +14,18 @@ struct CheckRuns {
     total_count: u64,
 }
 
+pub(super) fn mergeability(pr: &PullRequest) -> github::Mergeability {
+    use github::Mergeability::*;
+    match (pr.mergeable, pr.mergeable_state.as_deref()) {
+        (Some(false), _) | (_, Some("dirty")) => Conflict,
+        (_, Some("behind")) => Behind,
+        (Some(true), Some("clean")) => Clean,
+        (Some(true), Some("has_hooks")) => HasHooks,
+        (None, _) | (_, None | Some("unknown")) => Pending,
+        _ => Blocked,
+    }
+}
+
 impl GitHub {
     pub async fn repository(&self, repository: &Repository) -> Result<RepositoryInfo> {
         self.api(
@@ -173,8 +185,7 @@ impl GitHub {
                     target.base_sha.as_ref().is_none_or(|base| {
                         *base == pr.base.sha
                             && pr.auto_merge.is_none()
-                            && pr.mergeable == Some(true)
-                            && pr.mergeable_state.as_deref() == Some("clean")
+                            && mergeability(&pr) == github::Mergeability::Clean
                     }) && pr.base.name == target.base_branch
                         && pr.base.repo.as_ref().is_some_and(|repo| {
                             repo.full_name.eq_ignore_ascii_case(&format!(

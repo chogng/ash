@@ -48,10 +48,8 @@ browser extension host. This directory holds packages, not the SDK or runtime im
 
 TS/JS packages use the selected extension runtime and public compatibility API. Independent Rust
 capabilities use the [`Rust SDK`](../sdk/rust/README.md), the same versioned host transport,
-and granted core services. [`github-authentication`](github-authentication/README.md) is the first
-profile-scoped Rust capability: it owns GitHub sessions for App without becoming a default TUI
-startup dependency. [`github`](github/README.md) separately owns the REST/GraphQL API capability,
-activated on demand under the same profile. See the [architecture decision](../docs/editor-extensions.md#0-确定的产品方向)
+and granted core services. The [GitHub providers](../docs/editor-extensions.md#02-github-providers)
+share this transport. See the [architecture decision](../docs/editor-extensions.md#0-确定的产品方向)
 for the two extension categories and current compatibility paths.
 
 ## Source and distribution boundary

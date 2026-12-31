@@ -11,8 +11,8 @@ use ash_symphony::SyncError;
 use ash_symphony::SyncInput;
 use ash_symphony::Tracker;
 use ash_symphony::Workflow;
-use github::IssueSyncData;
-use github::IssueSyncQuery;
+use github::IssueScan;
+use github::IssueScanResult;
 use std::collections::BTreeMap;
 
 /// Coordinates the existing owners needed by the symphony tracker adapter.
@@ -116,7 +116,10 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
             return Ok(None);
         };
         self.read_tracker(repo, cancellation, |reader, repository| async move {
-            refresh_issue(&reader, &repository, repo, id).await
+            let issue = reader
+                .refresh_issue(&repository, issue_number(repo, id)?)
+                .await?;
+            Ok(issue.map(|item| tracked_issue(repo, item)))
         })
         .await
     }
@@ -145,44 +148,6 @@ impl<'ctx, C: SymphonyTrackerRequestProcessorContext + ?Sized>
 
 const DAY_MS: u64 = 24 * 60 * 60 * 1000;
 
-fn sync_queries(
-    repo: &str,
-    workflow: &Workflow,
-    input: &SyncInput,
-    previous: Option<&SyncCheckpoint>,
-    started: u64,
-    full: bool,
-) -> github::Result<Vec<IssueSyncQuery>> {
-    let mut queries = Vec::new();
-    // After a long absence the open baseline plus checks of known jobs bounds
-    // the cost independently of how many unrelated issues have closed since.
-    if let Some(cursor) = previous
-        && (!full || started.saturating_sub(cursor.since_ms) < DAY_MS)
-    {
-        // A remote label filter would hide removals. Apply it locally.
-        queries.push(IssueSyncQuery::Changes {
-            since_ms: cursor.since_ms,
-            etag: cursor.etag.clone(),
-        });
-    }
-    if full {
-        if !workflow.published_only {
-            queries.push(IssueSyncQuery::Open {
-                labels: workflow.required_labels.clone(),
-            });
-        }
-        // Page boundaries can move. Confirm missing open jobs individually
-        // before closing anything, including jobs outside the label filter.
-        for id in input.tracked.union(&workflow.published_ids) {
-            queries.push(IssueSyncQuery::Tracked {
-                number: issue_number(repo, id)?,
-            });
-        }
-    }
-
-    Ok(queries)
-}
-
 async fn poll_issues(
     reader: &github::IssueReader,
     repository: &github::Repository,
@@ -198,7 +163,18 @@ async fn poll_issues(
         .as_ref()
         .filter(|c| c.account_id == account_id);
     let full = previous.is_none_or(|c| started.saturating_sub(c.last_full_ms) >= DAY_MS);
-    let queries = sync_queries(repo, workflow, input, previous, started, full)?;
+    let mut pending = Some(IssueScan::Start {
+        previous: previous.map(|c| github::IssueSyncCursor {
+            since_ms: c.since_ms,
+            etag: c.etag.clone(),
+        }),
+        reconcile: full,
+        labels: (!workflow.published_only).then(|| workflow.required_labels.clone()),
+        started_ms: started,
+    });
+    let mut tracked = input.tracked.union(&workflow.published_ids);
+    let mut first = true;
+    let mut listed = false;
     let mut checkpoint = SyncCheckpoint {
         account_id,
         since_ms: started,
@@ -209,68 +185,66 @@ async fn poll_issues(
     };
     let mut batch = IssueBatch::default();
     let mut issues = BTreeMap::<String, Issue>::new();
-    for (index, query) in queries.into_iter().enumerate() {
-        if let IssueSyncQuery::Tracked { number } = &query
-            && issues.contains_key(&format!("{repo}#{number}"))
-        {
-            continue;
+    loop {
+        let scan = if let Some(scan) = pending.take() {
+            scan
+        } else if full && let Some(id) = tracked.find(|id| !issues.contains_key(*id)) {
+            IssueScan::Confirm {
+                number: issue_number(repo, id)?,
+                listed,
+            }
+        } else {
+            break;
+        };
+        cancellation.check().map_err(|_| github::Error::Cancelled)?;
+        if batch.retry_at_ms > 0 {
+            return Ok(Err(limited(batch.retry_at_ms)));
         }
-        let mut page = 1;
-        loop {
-            cancellation.check().map_err(|_| github::Error::Cancelled)?;
-            if batch.retry_at_ms > 0 {
-                return Ok(Err(limited(batch.retry_at_ms)));
-            }
-            let result = reader.sync_issues(repository, query.clone(), page).await?;
-            cancellation.check().map_err(|_| github::Error::Cancelled)?;
-            batch.retry_at_ms = result.retry_at_ms.unwrap_or_default();
-            if index == 0 && page == 1 {
-                checkpoint.since_ms = result.cursor.since_ms;
-                checkpoint.etag = result.cursor.etag;
-            }
-            let rows = match result.data {
-                IssueSyncData::PageLimit => return Ok(Err("symphony.pullPageLimit".into())),
-                IssueSyncData::RateLimited => return Ok(Err(limited(batch.retry_at_ms))),
-                IssueSyncData::Unchanged => break,
-                IssueSyncData::Missing => {
-                    // An ID alone cannot distinguish an inaccessible repository
-                    // from a deleted issue. Require a successful list on this read.
-                    let IssueSyncQuery::Tracked { number } = query else {
-                        return Err(github::Error::NotFound);
-                    };
-                    if workflow.published_only || reader.authorization().is_none() {
-                        return Err(github::Error::NotFound);
-                    }
+        let result = reader.scan_issues(repository, scan).await?;
+        cancellation.check().map_err(|_| github::Error::Cancelled)?;
+        let rows = match result {
+            IssueScanResult::PageLimit => return Ok(Err("symphony.pullPageLimit".into())),
+            IssueScanResult::RateLimited(at) => return Ok(Err(limited(at))),
+            IssueScanResult::Page {
+                issues,
+                missing,
+                listed: completed_list,
+                cursor,
+                next,
+                retry_at_ms,
+            } => {
+                listed |= completed_list;
+                if first && let Some(cursor) = cursor {
+                    checkpoint.since_ms = cursor.since_ms;
+                    checkpoint.etag = cursor.etag;
+                    first = false;
+                }
+                if let Some(number) = missing {
                     batch.missing.insert(format!("{repo}#{number}"));
-                    break;
                 }
-                IssueSyncData::Page { issues, .. } => issues,
-            };
-            for row in rows {
-                let issue = tracked_issue(repo, row);
-                if !input.tracked.contains(&issue.id)
-                    && !input.retired.contains(&issue.id)
-                    && !workflow.published_ids.contains(&issue.id)
-                    && !workflow.active(&issue)
-                {
-                    continue;
-                }
-                if issues
-                    .get(&issue.id)
-                    .is_none_or(|old| old.updated_at_ms() <= issue.updated_at_ms())
-                {
-                    issues.insert(issue.id.clone(), issue);
-                }
+                pending = next;
+                batch.retry_at_ms = retry_at_ms.unwrap_or_default();
+                issues
             }
-            if issues.len() > 2000 {
-                return Ok(Err("symphony.pullIssueLimit".into()));
+        };
+        for row in rows {
+            let issue = tracked_issue(repo, row);
+            if !input.tracked.contains(&issue.id)
+                && !input.retired.contains(&issue.id)
+                && !workflow.published_ids.contains(&issue.id)
+                && !workflow.active(&issue)
+            {
+                continue;
             }
-            let Some(next) = result.next_page else { break };
-            // Treat invalid provider continuations as incomplete batches.
-            if next != page + 1 || next > 100 {
-                return Ok(Err("symphony.pullPageLimit".into()));
+            if issues
+                .get(&issue.id)
+                .is_none_or(|old| old.updated_at_ms() <= issue.updated_at_ms())
+            {
+                issues.insert(issue.id.clone(), issue);
             }
-            page = next;
+        }
+        if issues.len() > 2000 {
+            return Ok(Err("symphony.pullIssueLimit".into()));
         }
     }
     batch.issues = issues.into_values().collect();
@@ -278,7 +252,7 @@ async fn poll_issues(
     Ok(Ok(batch))
 }
 
-fn issue_number(repo: &str, id: &str) -> github::Result<u64> {
+pub(super) fn issue_number(repo: &str, id: &str) -> github::Result<u64> {
     id.strip_prefix(&format!("{repo}#"))
         .and_then(|number| number.parse().ok())
         .ok_or_else(|| github::Error::InvalidInput("Invalid GitHub issue ID".into()))
@@ -288,21 +262,6 @@ fn limited(retry_at_ms: u64) -> SyncError {
     SyncError {
         message: "symphony.pullRateLimited".into(),
         retry_at_ms,
-    }
-}
-
-async fn refresh_issue(
-    reader: &github::IssueReader,
-    repository: &github::Repository,
-    repo: &str,
-    id: &str,
-) -> github::Result<Option<Issue>> {
-    let number = issue_number(repo, id)?;
-    match reader.issue_metadata(repository, number).await {
-        Ok(metadata) => Ok(Some(tracked_issue(repo, metadata.issue))),
-        // A signed-out 404 may hide an entire private repository.
-        Err(github::Error::NotFound) if reader.authorization().is_some() => Ok(None),
-        Err(error) => Err(error),
     }
 }
 
@@ -347,39 +306,13 @@ pub(super) fn tracked_issue(repo: &str, issue: github::Issue) -> Issue {
         milestone,
         due_at,
         creator: issue.user.map(|user| user.login),
-        parent_issue_id: issue
-            .parent_issue_url
-            .as_deref()
-            .and_then(parent_identifier),
+        parent_issue_id: issue.parent_issue_id,
         branch_name: None,
         assignee_id: assignees.first().cloned(),
         assignees,
         blocked_by: BTreeMap::new(),
         local: false,
         dispatchable: issue.pull_request.is_none(),
-    }
-}
-
-/// Parents can be in another repository. Extract only the stable identifier,
-/// without following the URL or forwarding its query to the board.
-fn parent_identifier(value: &str) -> Option<String> {
-    let url = url::Url::parse(value).ok()?;
-    if !matches!(url.scheme(), "https" | "http") {
-        return None;
-    }
-    let mut parts = url.path_segments()?.rev();
-    let number = parts.next()?.parse::<u64>().ok()?;
-    if number == 0 || parts.next()? != "issues" {
-        return None;
-    }
-    let repo = parts.next()?;
-    let owner = parts.next()?;
-    match owner {
-        "repositories" if repo.parse::<u64>().is_ok() => Some(format!("{repo}#{number}")),
-        _ if parts.next()? == "repos" && !owner.is_empty() && !repo.is_empty() => {
-            Some(format!("{owner}/{repo}#{number}"))
-        }
-        _ => None,
     }
 }
 

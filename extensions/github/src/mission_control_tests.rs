@@ -67,3 +67,27 @@ async fn mission_control_uses_the_environment_authority_and_private_port_gateway
     assert_eq!(requests[3].method(), HttpMethod::Delete);
     assert_eq!(requests[3].url(), requests[2].url());
 }
+
+#[tokio::test]
+async fn preview_control_requires_both_features_and_a_supported_port() {
+    let http = std::sync::Arc::new(crate::tests::FakeHttp::default());
+    let client = crate::tests::github(http.clone()).await;
+    for (port, features, expected) in [
+        (6080, vec!["desktop-preview"], true),
+        (6081, vec!["desktop-preview"], false),
+        (6081, vec!["desktop-control"], false),
+        (6081, vec!["desktop-preview", "desktop-control"], true),
+        (3000, vec!["desktop-preview", "desktop-control"], false),
+    ] {
+        http.push(
+            200,
+            serde_json::json!({"id":"env","capabilities":{"features":features}}),
+        );
+        let result = execute(&client, "env", SandboxAction::Preview(port))
+            .await
+            .unwrap();
+        assert!(
+            matches!(result, SandboxResult::PreviewSupported(supported) if supported == expected)
+        );
+    }
+}

@@ -249,8 +249,57 @@ fn public_get(repository: &github::Repository, suffix: &str) -> github::Result<A
     )))
 }
 
+// Bind agent HTTP to the reviewed repository. The extension owns request bodies
+// and response semantics. Only the host can grant a mutation.
+struct ToolAccess {
+    path: String,
+    operation: github::GitHubToolOperation,
+    number: Option<u64>,
+    submitted: AtomicBool,
+}
+
+impl ToolAccess {
+    fn permits(&self, method: CoreHttpMethod, url: &url::Url, body: &[u8]) -> bool {
+        use github::GitHubToolOperation as Tool;
+        let path = url.path();
+        if method == CoreHttpMethod::Get && body.is_empty() {
+            if self.operation == Tool::Issues && path == "/search/issues" {
+                let Some(repo) = self.path.strip_prefix("/repos/") else {
+                    return false;
+                };
+                let mut queries = url.query_pairs().filter(|(key, _)| key == "q");
+                return queries
+                    .next()
+                    .is_some_and(|(_, query)| query.starts_with(&format!("repo:{repo} ")))
+                    && queries.next().is_none();
+            }
+            return path
+                .strip_prefix(&self.path)
+                .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with('/'));
+        }
+        let Some(suffix) = path.strip_prefix(&self.path) else {
+            return false;
+        };
+        if url.query().is_some() {
+            return false;
+        }
+        match (self.operation, method, self.number) {
+            (Tool::CreateIssue, CoreHttpMethod::Post, _) => suffix == "/issues",
+            (Tool::CreatePullRequest, CoreHttpMethod::Post, _) => suffix == "/pulls",
+            (Tool::CreateComment, CoreHttpMethod::Post, Some(number)) => {
+                suffix == format!("/issues/{number}/comments")
+            }
+            (Tool::UpdateIssue, CoreHttpMethod::Patch, Some(number)) => {
+                suffix == format!("/issues/{number}")
+            }
+            _ => false,
+        }
+    }
+}
+
 enum Access<'a> {
     Account(&'a GitHubAuthorization),
+    Tool(&'a GitHubAuthorization, ToolAccess),
     Retest(
         &'a GitHubAuthorization,
         String,
@@ -288,7 +337,12 @@ impl GitHubProvider for Provider {
         request: GitHubRequest,
         cancellation: &CancellationToken,
     ) -> github::Result<GitHubResponse> {
-        let reviewed = matches!(request, GitHubRequest::ApplyPullRequest { .. });
+        let reviewed = matches!(
+            request,
+            GitHubRequest::ApplyPullRequest { .. }
+                | GitHubRequest::ApplyIssueUpdate { .. }
+                | GitHubRequest::RequestReview { .. }
+        );
         let submitted = AtomicBool::new(false);
         let result = self
             .invoke(
@@ -337,6 +391,34 @@ impl Provider {
             self.validate_grant(grant).await?;
             if let Some(submitted) = submitted {
                 Access::Reviewed(grant, submitted)
+            } else if let GitHubRequest::AgentTool {
+                operation,
+                arguments,
+            } = &request
+            {
+                if grant.host != "github.com"
+                    || arguments
+                        .account_id
+                        .as_ref()
+                        .is_some_and(|id| id != &grant.account_id)
+                    || (operation.requires_account() && arguments.account_id.is_none())
+                {
+                    return Err(Error::AuthenticationRequired);
+                }
+                let repo = github::Repository::new(
+                    grant.host.clone(),
+                    arguments.owner.clone(),
+                    arguments.repository.clone(),
+                )?;
+                Access::Tool(
+                    grant,
+                    ToolAccess {
+                        path: format!("/repos/{}/{}", repo.owner, repo.name),
+                        operation: *operation,
+                        number: arguments.number,
+                        submitted: AtomicBool::new(false),
+                    },
+                )
             } else if let GitHubRequest::ActionsRetest { repository, .. } = &request {
                 if grant.host != "github.com" || !repository.host.eq_ignore_ascii_case(&grant.host)
                 {
@@ -349,7 +431,7 @@ impl Provider {
                 )
             } else if let GitHubRequest::Sandbox {
                 environment,
-                action: github::SandboxAction::Environment,
+                action: github::SandboxAction::Environment | github::SandboxAction::Preview(_),
             } = &request
             {
                 Access::Environment(
@@ -362,16 +444,27 @@ impl Provider {
         } else {
             match &request {
                 GitHubRequest::ReporterSearch { .. } => Access::PublicGet("/search/issues".into()),
-                GitHubRequest::ShareLink(_) => Access::Offline,
+                GitHubRequest::ShareLink(_) | GitHubRequest::ValidateIssueQuery { .. } => {
+                    Access::Offline
+                }
                 GitHubRequest::IssueLabels { repository } => public_get(repository, "labels")?,
-                GitHubRequest::Issues { repository, .. }
+                GitHubRequest::ScanIssues {
+                    repository,
+                    scan: github::IssueScan::Start { .. } | github::IssueScan::Continue { .. },
+                }
+                | GitHubRequest::Issues { repository, .. }
                 | GitHubRequest::SyncIssues {
                     repository,
                     query:
                         github::IssueSyncQuery::Open { .. } | github::IssueSyncQuery::Changes { .. },
                     ..
                 } => public_get(repository, "issues")?,
-                GitHubRequest::IssueMetadata { repository, number }
+                GitHubRequest::ScanIssues {
+                    repository,
+                    scan: github::IssueScan::Confirm { number, .. },
+                }
+                | GitHubRequest::RefreshIssue { repository, number }
+                | GitHubRequest::IssueMetadata { repository, number }
                 | GitHubRequest::SyncIssues {
                     repository,
                     query: github::IssueSyncQuery::Tracked { number },
@@ -380,6 +473,7 @@ impl Provider {
                 _ => return Err(Error::AuthenticationRequired),
             }
         };
+        let channel = request.channel();
         let write = request.is_write();
         let uncertain = || write && submitted.is_none_or(|flag| flag.load(Ordering::Acquire));
         let runtime = self.runtime.clone();
@@ -397,15 +491,19 @@ impl Provider {
 
         let (running, runtime_cancellation) = runtime.start().await?;
         token.check().map_err(|_| Error::Cancelled)?;
+        if !running
+            .supervisor
+            .snapshot()
+            .registrations
+            .iter()
+            .any(|registration| registration.registration_id == channel)
+        {
+            return Err(unavailable());
+        }
         let handle = running
             .supervisor
             .begin_invoke(ExtensionInvocation {
-                registration_id: if submitted.is_some() {
-                    "github.api.v3"
-                } else {
-                    "github.api.v2"
-                }
-                .into(),
+                registration_id: channel.into(),
                 operation: "receiveData".into(),
                 payload,
                 deadline_unix_millis: NonZeroU64::new(deadline).ok_or_else(unavailable)?,
@@ -507,6 +605,7 @@ impl Provider {
         }
         let grant = match access {
             Access::Account(grant)
+            | Access::Tool(grant, _)
             | Access::Retest(grant, _, _)
             | Access::Reviewed(grant, _)
             | Access::Environment(grant, _) => Some(*grant),
@@ -605,6 +704,7 @@ impl Provider {
                     || (host != "github.com"
                         && !(parsed.path().starts_with("/api/v3/")
                             || parsed.path() == "/api/graphql"))
+                    || matches!(access,Access::Tool(_,tool) if !tool.permits(method,&parsed,&body))
                     || matches!(access, Access::PublicGet(path)
                         if method != CoreHttpMethod::Get || parsed.path() != path || !body.is_empty())
                 {
@@ -645,7 +745,12 @@ impl Provider {
                 let request = HttpRequest::new(method, url, headers, body)
                     .map_err(|_| denied())?
                     .without_redirects();
-                if let Access::Reviewed(_, submitted) = access
+                let submission = match access {
+                    Access::Reviewed(_, submitted) => Some(*submitted),
+                    Access::Tool(_, tool) => Some(&tool.submitted),
+                    _ => None,
+                };
+                if let Some(submitted) = submission
                     && request.method() != HttpMethod::Get
                 {
                     cancellation.check().map_err(|_| denied())?;

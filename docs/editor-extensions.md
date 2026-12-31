@@ -535,38 +535,9 @@ V8 宿主保留 macOS Seatbelt 和 64 位 Windows AppContainer 的限制：读�
 
 媒体预览仍由 `extensions/media-preview` 声明资源匹配并选择产品编辑器；不执行脚本。`ImagePreviewEditorInput` 和 `MediaPlayerEditorInput` 拥有标签身份、分屏复制、资源替换和序列化恢复；编辑器组在打开和恢复资源请求时创建对应输入。每个 pane 独立管理图片解码或音视频播放、视图状态及资源释放。改名和 Save As 经输入的资源替换契约重新选择编辑器，文件扩展名变化可以切换到文本编辑器。
 
-### 0.2 GitHub 的具体分工
+### 0.2 GitHub providers
 
-`github-authentication` 提供 GitHub.com 与 Enterprise 认证 Provider。它拥有具体服务商登录策略，核心保留通用注册、授权、存储和网络机制；TS 认证作者 API 仍须沿该能力契约建设。
-
-| 职责                                                                                             | 目标 owner                                                                 |
-| ------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------- |
-| Provider 注册、发现、能力版本、调用与停用                                                        | 核心扩展基础设施                                                           |
-| 哪个扩展可访问哪个账号与 scope；最终授权与审计                                                   | 核心权限服务；App 呈现授权交互                                             |
-| 秘密加密存储、扩展命名空间与访问控制                                                             | 通用 SecretStore 与宿主服务                                                |
-| GitHub OAuth/设备码策略、scope 解释、Enterprise issuer、身份校验、令牌交换/刷新/撤销、会话有效性 | GitHub 认证扩展；TS/JS 或 Rust 实现二选一                                  |
-| PR/Issue 查询、分页、限流、Review 与合并语义                                                     | GitHub API 能力扩展，消费认证 Provider                                     |
-| 账号选择、浏览器打开/回调接入、列表、评论输入、文件和 Diff                                       | App 的通用 UI/编辑器服务与 TS 扩展贡献；TUI 有需求时提供自己的交互 adapter |
-| Git 执行原语、文件事务、进程与通用 HTTP                                                          | 相应共享服务；不依赖 GitHub 登录扩展                                       |
-
-认证 Provider 拥有会话权威状态；SecretStore 只保存凭据，broker 只保存 Provider registration 与消费者授权，不建立第二份会话或刷新任务。登录请求从客户端到认证 broker，经有效授权调用 Provider；Provider 使用公开浏览器/回调和秘密存储接口完成认证并发布会话变化。GitHub API Provider 经同一访问控制取得所需授权，客户端显示账号描述与结果。
-
-默认的 Ash 能力契约使用不透明会话/凭据引用，消费方请求受限操作；认证 Provider 在获准范围内可以读取自身令牌，否则无法完成交换和刷新。后续 `ash.authentication` 按此契约设计，不继续实现 VS Code `AuthenticationSession.accessToken` 兼容桥；不得暴露产品内部认证。
-
-TS 实现 `github-authentication` 时，应通过 `@ash/sdk` 接入相同 Provider 契约；`ash.authentication` 尚未提供，不能把已有 Node 宿主当作认证 API 已完成。现有独立 Rust 认证 Provider 继续拥有会话，未来 TS 接入也不能复制它的登录、存储和刷新逻辑。同一 Provider 身份只允许一个有效 owner。
-
-多窗口共享认证需要一个 profile-scoped Provider 实例；TS/JS 实现也必须把交互路由到发起客户端。当前标准 Node 包仍按窗口启动，这项共享 scope 尚需补齐，不能直接启动每窗口认证实现并声称已有唯一共享会话。会话变化带版本并通知已授权消费者；账号切换、登出或撤权使旧读取与缓存失效，迟到结果不得恢复旧账号。已向兼容扩展交付的 token 不会因 broker 撤权自动消失，须按 Provider 的远端撤销规则处理，不能承诺撤权回滚已完成的外部操作。
-
-App 可预装并按认证请求激活 GitHub 扩展；TUI 默认不加载、不提示 GitHub 登录，也不启动 Node。如果以后 TUI 的 GitHub API 工具需要认证，再显式启用同一能力并协商设备码或终端交互。模型账号登录、Git SSH/HTTPS 凭据和 GitHub API 登录保持各自身份与契约，不能因这个例子把 TUI 必需的认证机制移除。
-
-仓库已经有 [`IGitHubService`](../src/ash/platform/github/common/githubService.ts) 和
-[`AppServerGitHubService`](../src/ash/platform/github/browser/appServerGitHubService.ts)，
-后者通过生成协议调用 [`App Server GitHub processor`](../crates/app-server/src/server/request_processors/github.rs)
-和 [`crates/github`](../crates/github/src/lib.rs) 的领域消费者代理。认证由根 [`extensions/github-authentication`](../extensions/github-authentication/README.md) 的独立 Rust executable 拥有；REST／GraphQL API 已迁到 [`extensions/github`](../extensions/github/README.md) 的 `github.api.v2` 和 `github.api.v3` 能力，API processor 仅做产品协议转换。试点复用 `ash-external-ext-sdk` 的 typed DataChannel／核心 Services 和 `ExtensionHostSupervisor`，App 的领域接口隔离传输类型，托管设置快照随 v2 契约接入。profile runtime 为认证和 API 各持有一个监管器，API 按需启动；目录代理映射交互 ID，核心把完成通知送至发起连接，并同步脱敏账号视图。断连取消该连接的在途登录，保留 profile 共享账号。默认 TUI 组合没有此 Provider。
-
-产品打包包含独立 executable 和根扩展 manifest。产品 launcher 只接受安装目录中选定的 executable，不把受信任产品程序宣称为已受 OS 沙箱隔离的第三方包。通用第三方 Rust 安装／授权、TS 共享认证与公共账号／scope 授权仍未完成；旧 `AuthenticationSession.accessToken` 兼容桥已退出目标。
-
-迁移先固定认证与 API 能力契约、状态 scope 和凭据命名空间，再经一次明确切换转移唯一 owner。迁移既有账号需保留主机/issuer、账号、scope、撤销与历史数据语义；没有显式用户授权不能把旧产品凭据自动授予新第三方包。只有全部消费者、启动注册、数据读取和测试已转移，才从 App Server 组合根及打包依赖移除具体 GitHub 实现。TUI 启动链应验证不加载它。
+The [GitHub extension](../extensions/github/README.md#ownership) and [authentication extension](../extensions/github-authentication/README.md) run as separate profile-scoped Rust programs. The App Server supplies scoped services, authorizes requests and supervises both processes. The [consumer contract](../crates/github/src/lib.rs) keeps callers independent of the provider binaries.
 
 ### 0.3 权限必须在运行环境和服务端执行
 
@@ -1090,11 +1061,3 @@ Git 状态的 `historyChangeSilent` 随最后一次 `historyRevision` 保留，�
 可执行文件，后端包布局与签名包含它。Rust 源码、Cargo 输入和旧 TS 实现不进入资源包。
 禁用扩展会撤销该窗口的命令、SCM、终端环境和注释；通用编辑器、其他 SCM Provider、
 共享 Rust Git 与 Agent/TUI 保持各自生命周期。
-
-## GitHub 消费者与授权
-
-[GitHub 契约](../crates/github/src/provider.rs) 定义 `github.api.v2` 和 `github.api.v3` 的类型化请求与响应。消费者代理不持有令牌或执行 HTTP。
-[认证扩展](../extensions/github-authentication/README.md)提供验证过的不可变授权引用，
-[GitHub 扩展](../extensions/github/README.md)负责实际调用。`IssueReader` 可匿名读取公开 GitHub.com 仓库的标签、
-Issue 列表与详情，写入要求授权。取消时宿主通知扩展并等待在途请求结束，结果不明的写入不自动重放。
-默认 TUI 不加载该提供方，缺失或停用时不切换实现。

@@ -103,6 +103,11 @@ impl Extension for GitHubAuthenticationExtension {
                                         )
                                     })?;
                             Ok(match request {
+                                GitHubAuthenticationRequest::Connector(request) => {
+                                    GitHubAuthenticationResponse::Connector(
+                                        driver.connector(request).await?,
+                                    )
+                                }
                                 GitHubAuthenticationRequest::Authentication(request) => {
                                     GitHubAuthenticationResponse::Authentication(match request {
                                         AuthenticationRequest::ReadAccounts => {

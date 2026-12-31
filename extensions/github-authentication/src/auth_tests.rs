@@ -245,6 +245,7 @@ async fn access_upgrades_are_additive_and_bound_to_one_grant() {
         Credential::new(
             response.into_token().unwrap(),
             GitHubUser {
+                name: None,
                 id,
                 login: format!("user{id}"),
             },
@@ -552,6 +553,7 @@ async fn legacy_credential_migrates_once_and_a_connected_account_can_start_anoth
             refresh_expires_at: None,
         },
         GitHubUser {
+            name: None,
             id: 42,
             login: "alice".into(),
         },

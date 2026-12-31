@@ -37,8 +37,12 @@ pub struct Issue {
     pub user: Option<IssueAssignee>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub milestone: Option<IssueMilestone>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub parent_issue_url: Option<String>,
+    #[serde(
+        rename = "parentIdentifier",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub parent_issue_id: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub closed_at: Option<String>,
     pub number: u64,
@@ -82,6 +86,41 @@ pub struct IssuePage {
     pub next_page: Option<u32>,
     #[serde(default)]
     pub notice: String,
+}
+
+/// The scheduler requests a reconciliation and supplies its saved checkpoint.
+/// Only the API provider creates continuations. Each response fits one upstream page.
+#[derive(Clone, Debug, serde::Deserialize, Eq, PartialEq, serde::Serialize)]
+pub enum IssueScan {
+    Start {
+        previous: Option<IssueSyncCursor>,
+        reconcile: bool,
+        labels: Option<Vec<String>>,
+        started_ms: u64,
+    },
+    Continue {
+        query: IssueSyncQuery,
+        page: u32,
+        then_open: Option<Vec<String>>,
+    },
+    Confirm {
+        number: u64,
+        listed: bool,
+    },
+}
+
+#[derive(Debug, serde::Deserialize, serde::Serialize)]
+pub enum IssueScanResult {
+    Page {
+        issues: Vec<Issue>,
+        missing: Option<u64>,
+        listed: bool,
+        cursor: Option<IssueSyncCursor>,
+        next: Option<IssueScan>,
+        retry_at_ms: Option<u64>,
+    },
+    RateLimited(u64),
+    PageLimit,
 }
 
 /// Repository sync uses a separate query so a partial result can never be
@@ -307,6 +346,13 @@ impl OwnedCreateIssue {
             assignees: &self.assignees,
         }
     }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub struct IssueUpdateResult {
+    pub issue: Issue,
+    /// GitHub may accept a PATCH but ignore individual fields.
+    pub applied: bool,
 }
 
 pub struct UpdateIssue<'a> {
@@ -720,38 +766,6 @@ fn valid_component(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || b"-_.".contains(&byte))
-}
-
-/// Validates an issue-list boundary before cache reads, deletion, or GitHub IO.
-pub fn validate_issue_query(query: &str, page: u32) -> Result<()> {
-    let query = query.trim();
-    if query.len() > 256
-        || query
-            .chars()
-            .any(|c| c.is_control() || c == '"' || c == '\\')
-    {
-        return Err(Error::InvalidInput("Search accepts up to 256 bytes of keywords or #number; quotes and control characters are not supported".into()));
-    }
-    let maximum = if query.is_empty() { 10_000 } else { 10 };
-    if page == 0 || page > maximum {
-        return Err(Error::InvalidInput(format!(
-            "Issue page must be between 1 and {maximum}"
-        )));
-    }
-    if !query.is_empty() {
-        let number = query.strip_prefix('#').unwrap_or(query);
-        if query.starts_with('#') || number.bytes().all(|c| c.is_ascii_digit()) {
-            let number: u64 = number
-                .parse()
-                .map_err(|_| Error::InvalidInput("Use a positive issue number".into()))?;
-            if number == 0 || page != 1 {
-                return Err(Error::InvalidInput(
-                    "Exact issue lookup requires a positive number and page 1".into(),
-                ));
-            }
-        }
-    }
-    Ok(())
 }
 
 impl IssueState {

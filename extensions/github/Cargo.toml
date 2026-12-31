@@ -28,6 +28,7 @@ ash-http-client.workspace = true
 ash-async-utils = { workspace = true, features = ["wait"] }
 ash-login.workspace = true
 ash-secrets.workspace = true
+ash-utils-string.workspace = true
 
 zip.workspace = true
 sha2.workspace = true

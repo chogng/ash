@@ -10,7 +10,7 @@ pub trait GitHubProvider: Send + Sync {
         Ok(())
     }
 
-    /// Older providers only accept separately prepared v2 writes. Negotiate before dispatch,
+    /// Refuse reviewed writes on providers without preflight support. Negotiate before dispatch,
     /// never by retrying a failed mutation.
     async fn supports_reviewed_actions(&self) -> Result<bool> {
         Ok(false)
@@ -31,6 +31,15 @@ pub trait GitHubProvider: Send + Sync {
     deny_unknown_fields
 )]
 pub enum GitHubRequest {
+    AgentTool {
+        operation: GitHubToolOperation,
+        arguments: Box<GitHubToolArguments>,
+    },
+    ObservePullRequest {
+        repository: Repository,
+        number: u64,
+        purpose: PullRequestObservation,
+    },
     Sandbox {
         environment: String,
         action: SandboxAction,
@@ -62,6 +71,24 @@ pub enum GitHubRequest {
         state: IssueState,
         page: u32,
     },
+    ValidateIssueQuery {
+        query: String,
+        page: u32,
+    },
+    ScanIssues {
+        repository: Repository,
+        scan: IssueScan,
+    },
+    RefreshIssue {
+        repository: Repository,
+        number: u64,
+    },
+    RequestReview {
+        repository: Repository,
+        number: u64,
+        head: String,
+        reviewers: Vec<String>,
+    },
     SyncIssues {
         repository: Repository,
         query: IssueSyncQuery,
@@ -89,6 +116,11 @@ pub enum GitHubRequest {
     IssueAccess {
         repository: Repository,
         number: u64,
+    },
+    ApplyIssueUpdate {
+        repository: Repository,
+        expected: Box<IssueMetadata>,
+        update: OwnedUpdateIssue,
     },
     UpdateIssue {
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -376,9 +408,32 @@ pub enum GitHubRequest {
     },
 }
 impl GitHubRequest {
+    pub fn channel(&self) -> &'static str {
+        match self {
+            Self::ObservePullRequest { .. }
+            | Self::AgentTool { .. }
+            | Self::ValidateIssueQuery { .. }
+            | Self::ScanIssues { .. }
+            | Self::RefreshIssue { .. }
+            | Self::RequestReview { .. }
+            | Self::ApplyIssueUpdate { .. }
+            | Self::Sandbox {
+                action: SandboxAction::Preview(_),
+                ..
+            } => "github.api.v4",
+            Self::ApplyPullRequest { .. } => "github.api.v3",
+            _ => "github.api.v2",
+        }
+    }
     /// A lost invocation result after a possible mutation must never invite automatic retry.
     pub fn is_write(&self) -> bool {
         match self {
+            Self::AgentTool { operation, .. } => operation.writes(),
+            Self::ObservePullRequest { .. }
+            | Self::ValidateIssueQuery { .. }
+            | Self::ScanIssues { .. }
+            | Self::RefreshIssue { .. } => false,
+            Self::RequestReview { .. } | Self::ApplyIssueUpdate { .. } => true,
             Self::Sandbox {
                 action: SandboxAction::Forward(_) | SandboxAction::Stop(_),
                 ..
@@ -415,7 +470,7 @@ impl GitHubRequest {
             | Self::MarkNotificationsRead
             | Self::ReporterSubmit { .. } => true,
             Self::Sandbox {
-                action: SandboxAction::Environment | SandboxAction::List,
+                action: SandboxAction::Environment | SandboxAction::List | SandboxAction::Preview(_),
                 ..
             }
             | Self::SearchRepositories { .. }
@@ -469,6 +524,15 @@ impl GitHubRequest {
     deny_unknown_fields
 )]
 pub enum GitHubResponse {
+    AgentTool {
+        operation: GitHubToolOperation,
+        output: serde_json::Value,
+    },
+    PullRequestObserved(PullRequestFollowUp),
+    PullRequestSnapshot(Option<PullRequestSnapshot>),
+    ReviewEvidence(ReviewEvidence),
+    CurrentApproval(bool),
+    CheckRunReport(CheckRunReport),
     Sandbox(SandboxResult),
     SearchRepositories(Page<RemoteRepository>),
     CreateRepository(RemoteRepository),
@@ -477,6 +541,10 @@ pub enum GitHubResponse {
     ShareLink(String),
     Commit(Commit),
     Issues(IssuePage),
+    IssueQueryValid,
+    ScannedIssues(IssueScanResult),
+    RefreshedIssue(Option<Issue>),
+    ReviewRequested,
     SyncIssues(IssueSyncPage),
     SearchIssues(IssuePage),
     Issue(IssueSnapshot),
@@ -484,6 +552,7 @@ pub enum GitHubResponse {
     CreateIssue(Issue),
     IssueAccess(IssueAccess),
     UpdateIssue(Issue),
+    AppliedIssueUpdate(IssueUpdateResult),
     CreateComment(super::Comment),
     UpdateComment(super::Comment),
     DeleteComment(()),
@@ -552,6 +621,7 @@ pub struct GitHubInvocation {
 
 #[derive(Clone, Copy, Debug, serde::Serialize, serde::Deserialize)]
 pub enum SandboxAction {
+    Preview(u16),
     Environment,
     List,
     Forward(u16),
@@ -566,6 +636,7 @@ pub struct SandboxPort {
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
 pub enum SandboxResult {
+    PreviewSupported(bool),
     Environment(Vec<String>),
     Ports(Vec<SandboxPort>),
     Forwarded(SandboxPort),

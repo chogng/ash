@@ -30,7 +30,7 @@ fn review_threads_map_nullable_lines_and_reply_pagination_to_the_frontend_contra
         }], "pageInfo":{"hasNextPage":true,"endCursor":"next"}}
     }))
     .unwrap();
-    let dto = review_thread(thread).unwrap();
+    let dto = review_thread(thread);
     assert_eq!(dto.line, None);
     assert_eq!(dto.side, GitHubDiffSide::Left);
     assert!(dto.outdated);
@@ -43,12 +43,6 @@ fn review_threads_map_nullable_lines_and_reply_pagination_to_the_frontend_contra
     assert_eq!(
         dto.comments.comments[0].updated_at.as_deref(),
         Some("2026-10-06T11:00:00Z")
-    );
-    assert!(next_review_cursor(true, None).is_err());
-    assert!(next_review_cursor(true, Some(String::new())).is_err());
-    assert_eq!(
-        next_review_cursor(false, Some("last".into())).unwrap(),
-        None
     );
 }
 

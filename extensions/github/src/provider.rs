@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 /// API capability implementation. Production supplies invocation-scoped host services;
 /// domain tests can supply the same credential and HTTP contracts directly.
+#[derive(Clone)]
 pub struct ApiProvider {
     credentials: Arc<dyn GitHubCredentialProvider>,
     http: Arc<dyn HttpClient>,
@@ -19,6 +20,37 @@ impl ApiProvider {
             credentials,
             http,
             managed_settings: Arc::default(),
+        }
+    }
+
+    async fn selected(
+        &self,
+        grant: GitHubAuthorization,
+        cancellation: &CancellationToken,
+    ) -> Result<github::GitHub> {
+        github::GitHub::for_account(
+            Arc::new(SelectedCredentials {
+                credentials: self.credentials.clone(),
+                authorization: grant,
+            }),
+            Arc::new(self.clone()),
+            cancellation.clone(),
+        )
+        .await
+        .map_err(Error::from)
+    }
+
+    async fn reader(
+        &self,
+        grant: Option<GitHubAuthorization>,
+        cancellation: &CancellationToken,
+    ) -> Result<IssueReader> {
+        match grant {
+            Some(grant) => Ok(self.selected(grant, cancellation).await?.issue_reader()),
+            None => Ok(IssueReader::public(
+                Arc::new(self.clone()),
+                cancellation.clone(),
+            )),
         }
     }
 
@@ -47,6 +79,32 @@ impl GitHubProvider for ApiProvider {
         cancellation: &CancellationToken,
     ) -> Result<GitHubResponse> {
         match request {
+            GitHubRequest::ValidateIssueQuery { query, page } => {
+                cancellation.check().map_err(|_| Error::Cancelled)?;
+                crate::issues::issue_number(&query, page)?;
+                Ok(GitHubResponse::IssueQueryValid)
+            }
+            GitHubRequest::ScanIssues { repository, scan } => {
+                let reader = self.reader(authorization, cancellation).await?;
+                crate::issue_sync::scan(&reader, &repository, scan)
+                    .await
+                    .map(GitHubResponse::ScannedIssues)
+            }
+            GitHubRequest::RefreshIssue { repository, number } => {
+                let reader = self.reader(authorization, cancellation).await?;
+                crate::issue_sync::refresh(&reader, &repository, number)
+                    .await
+                    .map(GitHubResponse::RefreshedIssue)
+            }
+            GitHubRequest::ObservePullRequest {
+                repository,
+                number,
+                purpose,
+            } => {
+                let grant = authorization.ok_or(Error::AuthenticationRequired)?;
+                let client = self.selected(grant, cancellation).await?;
+                crate::observe(&client, &repository, number, purpose).await
+            }
             GitHubRequest::ShareLink(link) => {
                 cancellation.check().map_err(|_| Error::Cancelled)?;
                 crate::links::share_link(link).map(GitHubResponse::ShareLink)

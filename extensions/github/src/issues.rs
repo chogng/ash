@@ -9,6 +9,108 @@ use ash_http_client::HttpMethod;
 use github::*;
 use serde_json::json;
 
+/// Parse the same query for local cache admission and remote reads.
+pub(super) fn issue_number(query: &str, page: u32) -> Result<Option<u64>> {
+    let query = query.trim();
+    if query.len() > 256
+        || query
+            .chars()
+            .any(|c| c.is_control() || c == '"' || c == '\\')
+    {
+        return Err(Error::InvalidInput("Search accepts up to 256 bytes of keywords or #number; quotes and control characters are not supported".into()));
+    }
+    let maximum = if query.is_empty() { 10_000 } else { 10 };
+    if page == 0 || page > maximum {
+        return Err(Error::InvalidInput(format!(
+            "Issue page must be between 1 and {maximum}"
+        )));
+    }
+    if !query.is_empty() {
+        let number = query.strip_prefix('#').unwrap_or(query);
+        if query.starts_with('#') || number.bytes().all(|c| c.is_ascii_digit()) {
+            let number: u64 = number
+                .parse()
+                .map_err(|_| Error::InvalidInput("Use a positive issue number".into()))?;
+            if number == 0 || page != 1 {
+                return Err(Error::InvalidInput(
+                    "Exact issue lookup requires a positive number and page 1".into(),
+                ));
+            }
+            return Ok(Some(number));
+        }
+    }
+    Ok(None)
+}
+
+/// Parents can be in another repository. Extract only the stable identifier,
+/// without following the URL or forwarding its query to the board.
+fn parent_identifier(value: &str) -> Option<String> {
+    let url = url::Url::parse(value).ok()?;
+    if !matches!(url.scheme(), "https" | "http") {
+        return None;
+    }
+    let mut parts = url.path_segments()?.rev();
+    let number = parts.next()?.parse::<u64>().ok()?;
+    if number == 0 || parts.next()? != "issues" {
+        return None;
+    }
+    let repo = parts.next()?;
+    let owner = parts.next()?;
+    match owner {
+        "repositories" if repo.parse::<u64>().is_ok() => Some(format!("{repo}#{number}")),
+        _ if parts.next()? == "repos" && !owner.is_empty() && !repo.is_empty() => {
+            Some(format!("{owner}/{repo}#{number}"))
+        }
+        _ => None,
+    }
+}
+
+/// GitHub returns a URL for the parent. No raw parent link leaves the API adapter.
+#[derive(serde::Deserialize)]
+pub(super) struct RemoteIssue {
+    #[serde(flatten)]
+    issue: Issue,
+    parent_issue_url: Option<String>,
+    node_id: Option<String>,
+}
+
+impl RemoteIssue {
+    pub(super) fn into_issue(mut self) -> Issue {
+        self.issue.parent_issue_id = self.parent_issue_url.as_deref().and_then(parent_identifier);
+        self.issue
+    }
+}
+
+// Compare the returned state, including partial successes where GitHub ignored a field.
+pub(super) fn applied(issue: &Issue, update: UpdateIssue<'_>) -> bool {
+    fn same_names<'a>(expected: &[String], actual: impl Iterator<Item = &'a str>) -> bool {
+        let mut names: Vec<_> = expected
+            .iter()
+            .map(|name| name.to_ascii_lowercase())
+            .collect();
+        let mut saved: Vec<_> = actual.map(str::to_ascii_lowercase).collect();
+        names.sort_unstable();
+        saved.sort_unstable();
+        names == saved
+    }
+    update.title.is_none_or(|title| title.trim() == issue.title)
+        && update
+            .body
+            .is_none_or(|body| body == issue.body.as_deref().unwrap_or_default())
+        && update
+            .state
+            .is_none_or(|state| state.as_str() == issue.state)
+        && update.labels.is_none_or(|names| {
+            same_names(names, issue.labels.iter().map(|label| label.name.as_str()))
+        })
+        && update.assignees.is_none_or(|names| {
+            same_names(
+                names,
+                issue.assignees.iter().map(|user| user.login.as_str()),
+            )
+        })
+}
+
 impl GitHub {
     pub async fn comments(
         &self,
@@ -43,8 +145,9 @@ impl GitHub {
         validate_text(request.title, 256, "Issue title")?;
         validate_body(request.body)?;
         validate_names(request.labels, request.assignees)?;
-        let issue: Issue = self.api(repository, HttpMethod::Post, &crate::endpoint(repository, "issues"),
+        let issue: RemoteIssue = self.api(repository, HttpMethod::Post, &crate::endpoint(repository, "issues"),
             Some(json!({"title":request.title.trim(),"body":request.body,"labels":request.labels,"assignees":request.assignees}))).await?;
+        let issue = issue.into_issue();
         validate_created_issue(repository, &issue)?;
         Ok(issue)
     }
@@ -60,8 +163,11 @@ impl GitHub {
             json!({"id":metadata.node_id}),
             Operation::Read,
         ).await?;
-        let permissions = serde_json::from_value(response["data"]["node"].clone())
-            .map_err(|_| Error::InvalidResponse("Missing GitHub issue permissions".into()))?;
+        let mut permissions: IssuePermissions =
+            serde_json::from_value(response["data"]["node"].clone())
+                .map_err(|_| Error::InvalidResponse("Missing GitHub issue permissions".into()))?;
+        permissions.viewer_can_close &= metadata.issue.state == "open";
+        permissions.viewer_can_reopen &= metadata.issue.state == "closed";
         Ok(IssueAccess {
             metadata,
             permissions,
@@ -104,7 +210,7 @@ impl GitHub {
         if expected.is_some_and(|before| before != &current) {
             return Err(Error::Conflict("GitHub issue changed before saving".into()));
         }
-        let issue: Issue = self
+        let issue: RemoteIssue = self
             .api(
                 repository,
                 HttpMethod::Patch,
@@ -112,6 +218,7 @@ impl GitHub {
                 Some(body.into()),
             )
             .await?;
+        let issue = issue.into_issue();
         if issue.number != number {
             return Err(Error::SubmissionUncertain);
         }
@@ -639,12 +746,16 @@ pub(super) async fn issue_metadata<F>(
     fetch: impl Fn(String) -> F,
 ) -> Result<IssueMetadata>
 where
-    F: Future<Output = Result<IssueMetadata>> + Send,
+    F: Future<Output = Result<RemoteIssue>> + Send,
 {
     if number == 0 {
         return Err(Error::InvalidInput("Issue number must be positive".into()));
     }
-    let issue = fetch(crate::endpoint(repository, &format!("issues/{number}"))).await?;
+    let mut raw = fetch(crate::endpoint(repository, &format!("issues/{number}"))).await?;
+    let issue = IssueMetadata {
+        node_id: raw.node_id.take().unwrap_or_default(),
+        issue: raw.into_issue(),
+    };
     if issue.issue.number != number
         || issue.node_id.is_empty()
         || issue.issue.pull_request.is_some()

@@ -1,9 +1,13 @@
 //! GitHub API implementation, executed by the independently supervised Rust extension.
 mod actions_retest;
+mod agent_tools;
+mod follow_up;
+pub use follow_up::observe;
 mod api;
 mod checks;
 mod dispatch;
 mod error;
+mod evidence;
 mod forks;
 mod issue_sync;
 mod issues;
@@ -113,25 +117,11 @@ impl GitHub {
         page: u32,
     ) -> Result<IssuePage> {
         let query = query.trim();
-        validate_issue_query(query, page)?;
+        let number = issues::issue_number(query, page)?;
         if query.is_empty() {
             return self.issues(repository, &[], state, page).await;
         }
-        if page == 0 || page > 10 {
-            return Err(Error::InvalidInput(
-                "Search supports pages 1–10; narrow the query beyond 1000 matches".into(),
-            ));
-        }
-        let number = query.strip_prefix('#').unwrap_or(query);
-        if query.starts_with('#') || number.bytes().all(|c| c.is_ascii_digit()) {
-            let number: u64 = number
-                .parse()
-                .map_err(|_| Error::InvalidInput("Use a positive issue number".into()))?;
-            if number == 0 || page != 1 {
-                return Err(Error::InvalidInput(
-                    "Exact issue lookup requires a positive number and page 1".into(),
-                ));
-            }
+        if let Some(number) = number {
             let issue: Issue = self
                 .api(
                     repository,

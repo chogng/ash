@@ -275,3 +275,54 @@ async fn workflow_verification_grants_only_the_returned_artifact_url_and_never_f
             .is_err()
     );
 }
+
+#[test]
+fn native_tools_only_receive_the_reviewed_repository_and_write_target() {
+    use CoreHttpMethod::*;
+    use github::GitHubToolOperation as Tool;
+    let permits = |operation, method, path: &str| {
+        ToolAccess {
+            path: "/repos/team/repo".into(),
+            operation,
+            number: Some(7),
+            submitted: AtomicBool::new(false),
+        }
+        .permits(
+            method,
+            &url::Url::parse(&format!("https://api.github.com{path}")).unwrap(),
+            &[],
+        )
+    };
+    assert!(permits(
+        Tool::Issues,
+        Get,
+        "/search/issues?q=repo%3Ateam%2Frepo+is%3Aissue"
+    ));
+    assert!(!permits(
+        Tool::Issues,
+        Get,
+        "/search/issues?q=repo%3Ateam%2Fother+is%3Aissue"
+    ));
+    assert!(permits(Tool::PullRequest, Get, "/repos/team/repo/pulls/7"));
+    assert!(!permits(
+        Tool::PullRequest,
+        Get,
+        "/repos/team/repo2/pulls/7"
+    ));
+    assert!(!permits(Tool::PullRequest, Post, "/repos/team/repo/pulls"));
+    assert!(permits(
+        Tool::UpdateIssue,
+        Patch,
+        "/repos/team/repo/issues/7"
+    ));
+    assert!(!permits(
+        Tool::UpdateIssue,
+        Patch,
+        "/repos/team/repo/issues/8"
+    ));
+    assert!(!permits(
+        Tool::CreateComment,
+        Post,
+        "/repos/team/repo/issues"
+    ));
+}

@@ -265,16 +265,13 @@ pub(super) async fn execute(
         if !matches!(port, 6080 | 6081) || listed(6080).is_none() {
             return Ok(Reply::NotForwarded);
         }
-        let SandboxResult::Environment(features) = client
-            .sandbox(environment, SandboxAction::Environment)
-            .await
-            .map_err(github_error)?
-        else {
-            return Err(failed());
-        };
-        if !features.iter().any(|s| s == "desktop-preview")
-            || (port == 6081 && !features.iter().any(|s| s == "desktop-control"))
-        {
+        if !matches!(
+            client
+                .sandbox(environment, SandboxAction::Preview(port))
+                .await
+                .map_err(github_error)?,
+            SandboxResult::PreviewSupported(true)
+        ) {
             return Ok(Reply::Unsupported);
         }
         let credential = processor
@@ -315,6 +312,7 @@ pub(super) async fn execute(
         },
         SandboxResult::Forwarded(port) => Reply::Forwarded { item: item(port) },
         SandboxResult::Stopped => Reply::Done,
+        SandboxResult::PreviewSupported(_) => return Err(failed()),
     })
 }
 

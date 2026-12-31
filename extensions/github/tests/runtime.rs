@@ -1129,3 +1129,386 @@ async fn workflow_merge_refuses_a_moved_base_or_lost_mergeability_at_the_last_re
             .all(|r| r.method() == HttpMethod::Get)
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tools_and_observations_use_the_v4_process_and_the_selected_grant() {
+    use github::GitHubToolOperation as Tool;
+    use github::PullRequestFollowUp;
+    use github::PullRequestObservation;
+    let f = Fixture::new();
+    let tool = |operation, arguments| GitHubRequest::AgentTool {
+        operation,
+        arguments: Box::new(serde_json::from_value(arguments).unwrap()),
+    };
+    let read = |account| {
+        tool(
+            Tool::PullRequest,
+            serde_json::json!({"owner":"team","repository":"repo","number":7,"account_id":account}),
+        )
+    };
+    assert!(matches!(
+        f.request(read("other")).await,
+        Err(github::Error::AuthenticationRequired)
+    ));
+    let write = |id: Option<&str>| {
+        tool(
+            Tool::CreateComment,
+            serde_json::json!({"owner":"team","repository":"repo","number":7,"body":"reply","account_id":id}),
+        )
+    };
+    assert!(matches!(
+        f.request(write(None)).await,
+        Err(github::Error::AuthenticationRequired)
+    ));
+    assert!(f.http.requests.lock().unwrap().is_empty());
+    let mut closed = reviewed_pr();
+    closed["state"] = "closed".into();
+    f.http.responses.lock().unwrap().extend([
+        (200,reviewed_pr()),
+        (201,serde_json::json!({"id":9,"html_url":"https://github.com/team/repo/issues/7#issuecomment-9","body":"reply","updated_at":"now","user":{"login":"alice"}})),
+        (200,closed),
+    ]);
+    let GitHubResponse::AgentTool {
+        operation: Tool::PullRequest,
+        output,
+    } = f.request(read("42")).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(output["number"], 7);
+    assert_eq!(output["account_id"], "42");
+    assert_eq!(output["head_sha"], "a".repeat(40));
+    assert!(output.get("node_id").is_none());
+    let GitHubResponse::AgentTool {
+        operation: Tool::CreateComment,
+        output,
+    } = f.request(write(Some("42"))).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(output["id"], 9);
+    assert!(matches!(
+        f.request(GitHubRequest::ObservePullRequest {
+            repository: repository(),
+            number: 7,
+            purpose: PullRequestObservation::Checks
+        })
+        .await
+        .unwrap(),
+        GitHubResponse::PullRequestObserved(PullRequestFollowUp::Closed)
+    ));
+    assert_eq!(f.http.requests.lock().unwrap().len(), 3);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn open_pr_snapshots_normalize_merge_gates_and_reject_closed_targets() {
+    use github::Mergeability;
+    let f = Fixture::new();
+    let client = GitHub::for_account(
+        f.credentials.clone(),
+        f.provider.clone(),
+        CancellationSource::new().token(),
+    )
+    .await
+    .unwrap();
+    for (raw, expected) in [
+        ("clean", Mergeability::Clean),
+        ("dirty", Mergeability::Conflict),
+        ("behind", Mergeability::Behind),
+        ("has_hooks", Mergeability::HasHooks),
+        ("unknown", Mergeability::Pending),
+        ("unrecognized", Mergeability::Blocked),
+    ] {
+        let mut pr = reviewed_pr();
+        pr["mergeable"] = true.into();
+        pr["mergeable_state"] = raw.into();
+        f.http.responses.lock().unwrap().push_back((200, pr));
+        let snapshot = client
+            .open_pull_request(&repository(), 7)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(snapshot.mergeability, expected);
+        assert!(!snapshot.same_repository);
+    }
+    let mut pr = reviewed_pr();
+    pr["state"] = "closed".into();
+    f.http.responses.lock().unwrap().push_back((200, pr));
+    assert!(
+        client
+            .open_pull_request(&repository(), 7)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn review_evidence_crosses_the_process_without_review_bodies_and_is_bound_to_the_head() {
+    use serde_json::json;
+    let f = Fixture::new();
+    let head = "a".repeat(40);
+    let reviews = json!([
+        {"id":1,"user":{"login":"Reviewer"},"state":"CHANGES_REQUESTED","body":"untrusted","html_url":"","commit_id":head},
+        {"id":2,"user":{"login":"reviewer"},"state":"APPROVED","body":"untrusted","html_url":"","commit_id":head},
+        {"id":3,"user":{"login":"other"},"state":"CHANGES_REQUESTED","body":"untrusted","html_url":"","commit_id":"b".repeat(40)}
+    ]);
+    f.http.responses.lock().unwrap().extend([
+        (200,reviews.clone()),
+        (200,json!({"users":[{"login":"Another"}],"teams":[]})),
+        (200,json!({"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[],"pageInfo":{"hasNextPage":false,"endCursor":null}}}}}})),
+        (200,reviews.clone()),
+        (200,reviews),
+        (200,json!({"state":"success","statuses":[],"total_count":0})),
+        (200,json!({"check_runs":[],"total_count":0})),
+    ]);
+    let client = github::GitHub::for_account(
+        f.credentials.clone(),
+        f.provider.clone(),
+        CancellationSource::new().token(),
+    )
+    .await
+    .unwrap();
+    let evidence = client
+        .review_evidence(&repository(), 7, &head)
+        .await
+        .unwrap();
+    assert_eq!(evidence.approved_by, ["reviewer"]);
+    assert_eq!(evidence.requested, ["another"]);
+    assert_eq!(evidence.review_ids, ["3"]);
+    assert!(evidence.changes_by.is_empty());
+    assert!(
+        !serde_json::to_string(&evidence)
+            .unwrap()
+            .contains("untrusted")
+    );
+    assert!(
+        client
+            .has_current_approval(&repository(), 7, &head)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !client
+            .has_current_approval(&repository(), 7, &"b".repeat(40))
+            .await
+            .unwrap()
+    );
+    assert!(matches!(
+        client
+            .check_run_report(&repository(), 7, &head, "build", "bench")
+            .await
+            .unwrap(),
+        github::CheckRunReport::Pending
+    ));
+    assert!(f.http.responses.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn issue_cache_queries_and_scans_use_the_api_provider_without_broadening_public_reads() {
+    use github::{IssueScan, IssueScanResult, IssueSyncCursor};
+    use serde_json::json;
+    let f = Fixture::new();
+    let client = GitHub::for_account(
+        f.credentials.clone(),
+        f.provider.clone(),
+        CancellationSource::new().token(),
+    )
+    .await
+    .unwrap();
+    for (query, page) in [("#0", 1), ("#12", 2), ("keywords", 11), ("bad\"query", 1)] {
+        assert!(matches!(
+            client.validate_issue_query(query, page).await,
+            Err(Error::InvalidInput(_))
+        ));
+    }
+    client.validate_issue_query("#12", 1).await.unwrap();
+    assert!(f.http.requests.lock().unwrap().is_empty());
+    let reader = github::IssueReader::public(
+        f.runtime.provider(None, f.http.clone()),
+        CancellationSource::new().token(),
+    );
+    f.http.responses.lock().unwrap().extend([
+        (304,json!(null)),
+        (200,json!([{"number":7,"state":"open","title":"Card","updated_at":"now","html_url":"https://github.com/team/repo/issues/7","parent_issue_url":"https://api.github.com/repos/team/other/issues/5?tag=private"}])),
+        (404,json!({})),
+        (404,json!({})),
+        (404,json!({})),
+        (404,json!({})),
+    ]);
+    let cursor = IssueSyncCursor {
+        since_ms: 1_767_225_600_000,
+        etag: Some("\"old\"".into()),
+    };
+    let start = IssueScan::Start {
+        previous: Some(cursor.clone()),
+        reconcile: true,
+        labels: Some(vec!["fix".into()]),
+        started_ms: cursor.since_ms + 1,
+    };
+    let IssueScanResult::Page {
+        next: Some(next),
+        cursor: Some(saved),
+        ..
+    } = reader.scan_issues(&repository(), start).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(saved, cursor);
+    let IssueScanResult::Page {
+        issues,
+        next: None,
+        cursor: None,
+        ..
+    } = reader.scan_issues(&repository(), next).await.unwrap()
+    else {
+        panic!()
+    };
+    assert_eq!(issues[0].parent_issue_id.as_deref(), Some("team/other#5"));
+    assert!(!serde_json::to_string(&issues).unwrap().contains("private"));
+    let confirm = |listed| IssueScan::Confirm { number: 7, listed };
+    assert!(matches!(
+        reader.scan_issues(&repository(), confirm(true)).await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        reader.refresh_issue(&repository(), 7).await,
+        Err(Error::NotFound)
+    ));
+    let signed_in = client.issue_reader();
+    assert!(matches!(
+        signed_in.scan_issues(&repository(), confirm(false)).await,
+        Err(Error::NotFound)
+    ));
+    assert!(matches!(
+        signed_in
+            .scan_issues(&repository(), confirm(true))
+            .await
+            .unwrap(),
+        IssueScanResult::Page {
+            missing: Some(7),
+            ..
+        }
+    ));
+    assert!(f.http.responses.lock().unwrap().is_empty());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn automatic_reviews_pin_the_replacement_head_and_require_a_confirmed_recipient() {
+    use serde_json::json;
+    let f = Fixture::new();
+    let client = GitHub::for_account(
+        f.credentials.clone(),
+        f.provider.clone(),
+        CancellationSource::new().token(),
+    )
+    .await
+    .unwrap();
+    let repo = repository();
+    let head = "a".repeat(40);
+    let users = vec!["reader".to_owned()];
+    for invalid in ["bad-login-", "ci[bot]", "bad/name"] {
+        assert!(matches!(
+            client
+                .request_review(&repo, 7, &head, &[invalid.into()])
+                .await,
+            Err(Error::InvalidInput(_))
+        ));
+    }
+    assert!(f.http.requests.lock().unwrap().is_empty());
+    f.http.responses.lock().unwrap().extend([
+        (200, reviewed_pr()),
+        (200, reviewed_pr()),
+        (
+            200,
+            json!({"number":7,"requested_reviewers":[{"login":"Reader"}],"requested_teams":[]}),
+        ),
+        (200, reviewed_pr()),
+        (
+            200,
+            json!({"number":7,"requested_reviewers":[],"requested_teams":[]}),
+        ),
+    ]);
+    assert!(matches!(
+        client
+            .request_review(&repo, 7, &"b".repeat(40), &users)
+            .await,
+        Err(Error::Conflict(_))
+    ));
+    client
+        .request_review(&repo, 7, &head, &users)
+        .await
+        .unwrap();
+    assert!(matches!(
+        client.request_review(&repo, 7, &head, &users).await,
+        Err(Error::SubmissionUncertain)
+    ));
+    let calls = f.http.requests.lock().unwrap();
+    assert_eq!(calls.len(), 5);
+    assert!(calls[2].url().ends_with("/pulls/7/requested_reviewers"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn checked_issue_update_returns_the_actual_card_even_when_github_ignores_assignments() {
+    use serde_json::json;
+    let f = Fixture::new();
+    let client = GitHub::for_account(
+        f.credentials.clone(),
+        f.provider.clone(),
+        CancellationSource::new().token(),
+    )
+    .await
+    .unwrap();
+    let before = json!({
+        "number":7,"node_id":"issue7","state":"open","title":"Before","updated_at":"now",
+        "html_url":"https://github.com/team/repo/issues/7",
+        "parent_issue_url":"https://api.github.com/repositories/42/issues/3?private"
+    });
+    let mut saved = before.clone();
+    saved["title"] = json!("After");
+    let mut assigned = saved.clone();
+    assigned["assignees"] = json!([{"login":"Reader"}]);
+    f.http.responses.lock().unwrap().extend([
+        (200, before.clone()),
+        (200, before.clone()),
+        (200, saved.clone()),
+        (200, saved.clone()),
+        (200, saved),
+        (200, assigned),
+    ]);
+    let repo = repository();
+    let expected = client.issue_metadata(&repo, 7).await.unwrap();
+    assert_eq!(expected.issue.parent_issue_id.as_deref(), Some("42#3"));
+    let users = vec!["reader".into()];
+    let edit = || github::UpdateIssue {
+        title: Some(" After "),
+        body: None,
+        state: None,
+        assignees: Some(&users),
+        labels: None,
+    };
+    let result = client
+        .update_issue_checked(&repo, edit(), expected.clone())
+        .await
+        .unwrap();
+    assert!(!result.applied);
+    assert_eq!(result.issue.title, "After");
+    assert!(result.issue.assignees.is_empty());
+    assert!(matches!(
+        client.update_issue_checked(&repo, edit(), expected).await,
+        Err(Error::Conflict(_))
+    ));
+    let current = github::IssueMetadata {
+        issue: result.issue,
+        node_id: "issue7".into(),
+    };
+    assert!(
+        client
+            .update_issue_checked(&repo, edit(), current)
+            .await
+            .unwrap()
+            .applied
+    );
+    assert_eq!(f.http.requests.lock().unwrap().len(), 6);
+    assert!(f.http.responses.lock().unwrap().is_empty());
+}

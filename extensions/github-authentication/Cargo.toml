@@ -40,6 +40,5 @@ ash-install-context.workspace = true
 workspace = true
 
 [package.metadata.cargo-shear]
-# tests/runtime.rs includes the production App Server adapter by path, whose
-# host/protocol imports are invisible to cargo-shear's source-file discovery.
-ignored = ["ash-external-ext", "external-ext-protocol"]
+# The App Server adapter included by path in tests/runtime.rs imports this protocol.
+ignored = ["external-ext-protocol"]

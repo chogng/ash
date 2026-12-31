@@ -119,7 +119,8 @@
     "scope": "profile",
     "capabilities": [
       "github.api.v2",
-      "github.api.v3"
+      "github.api.v3",
+      "github.api.v4"
     ],
     "clients": [
       "app"

@@ -1115,15 +1115,8 @@ impl GitHubRequestProcessor {
                         .review_threads(&repository, p.number, p.cursor.as_deref())
                         .await?;
                     Ok::<_, github::Error>(GitHubReviewThreadsResult {
-                        next_cursor: next_review_cursor(
-                            page.page_info.has_next_page,
-                            page.page_info.end_cursor,
-                        )?,
-                        threads: page
-                            .nodes
-                            .into_iter()
-                            .map(review_thread)
-                            .collect::<github::Result<Vec<_>>>()?,
+                        next_cursor: page.page_info.end_cursor,
+                        threads: page.nodes.into_iter().map(review_thread).collect(),
                     })
                 })
             }
@@ -1132,7 +1125,7 @@ impl GitHubRequestProcessor {
                     let comments = client
                         .thread_comments(&repository, p.number, &p.thread_id, p.cursor.as_deref())
                         .await?;
-                    review_comments(comments)
+                    Ok::<_, github::Error>(review_comments(comments))
                 })
             }
             ClientMethod::GitHubReviewThreadReply => {
@@ -1597,14 +1590,6 @@ fn review_files(files: github::PullRequestFiles) -> GitHubPullRequestFilesResult
             .collect(),
     }
 }
-fn next_review_cursor(more: bool, cursor: Option<String>) -> github::Result<Option<String>> {
-    if more && cursor.as_deref().is_none_or(str::is_empty) {
-        return Err(github::Error::InvalidResponse(
-            "Missing review pagination cursor".into(),
-        ));
-    }
-    Ok(if more { cursor } else { None })
-}
 fn review_comment(comment: github::ReviewComment) -> GitHubReviewComment {
     GitHubReviewComment {
         id: comment.id,
@@ -1617,17 +1602,14 @@ fn review_comment(comment: github::ReviewComment) -> GitHubReviewComment {
         can_delete: comment.viewer_can_delete,
     }
 }
-fn review_comments(comments: github::ThreadComments) -> github::Result<GitHubReviewCommentsResult> {
-    Ok(GitHubReviewCommentsResult {
+fn review_comments(comments: github::ThreadComments) -> GitHubReviewCommentsResult {
+    GitHubReviewCommentsResult {
         comments: comments.nodes.into_iter().map(review_comment).collect(),
-        next_cursor: next_review_cursor(
-            comments.page_info.has_next_page,
-            comments.page_info.end_cursor,
-        )?,
-    })
+        next_cursor: comments.page_info.end_cursor,
+    }
 }
-fn review_thread(thread: github::ReviewThread) -> github::Result<GitHubReviewThread> {
-    Ok(GitHubReviewThread {
+fn review_thread(thread: github::ReviewThread) -> GitHubReviewThread {
+    GitHubReviewThread {
         id: thread.id,
         path: thread.path,
         line: thread.line,
@@ -1638,8 +1620,8 @@ fn review_thread(thread: github::ReviewThread) -> github::Result<GitHubReviewThr
         resolved: thread.is_resolved,
         outdated: thread.is_outdated,
         can_resolve: thread.viewer_can_resolve,
-        comments: review_comments(thread.comments)?,
-    })
+        comments: review_comments(thread.comments),
+    }
 }
 
 fn account(value: github::GitHubAccount) -> GitHubAccount {

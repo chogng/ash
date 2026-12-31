@@ -1,6 +1,7 @@
 //! Product GitHub authentication provider, hosted in an independent Rust process.
 
 mod auth;
+mod connector;
 mod runtime;
 mod services;
 

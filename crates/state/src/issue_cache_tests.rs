@@ -11,7 +11,7 @@ fn page(number: u64) -> IssuePage {
             assignees: Vec::new(),
             user: None,
             milestone: None,
-            parent_issue_url: None,
+            parent_issue_id: None,
             closed_at: None,
             number,
             title: format!("Issue {number}"),

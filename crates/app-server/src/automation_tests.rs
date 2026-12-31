@@ -760,8 +760,17 @@ impl github::GitHubAccountManager for FollowUpAccounts {
     }
 }
 
+#[derive(Default, Clone)]
+struct FollowUpApi(Arc<FollowUpState>);
+impl std::ops::Deref for FollowUpApi {
+    type Target = FollowUpState;
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
 #[derive(Default)]
-struct FollowUpApi {
+struct FollowUpState {
     requests_sent: std::sync::atomic::AtomicUsize,
     scenario: std::sync::Mutex<&'static str>,
     workflow_report: std::sync::Mutex<Option<String>>,
@@ -782,9 +791,23 @@ impl github::GitHubProvider for FollowUpApi {
         &self,
         authorization: Option<github::GitHubAuthorization>,
         request: github::GitHubRequest,
-        _: &ash_async_utils::CancellationToken,
+        token: &ash_async_utils::CancellationToken,
     ) -> github::Result<github::GitHubResponse> {
         assert_eq!(authorization.unwrap().account_id, "account");
+        if let github::GitHubRequest::ObservePullRequest {
+            repository,
+            number,
+            purpose,
+        } = request
+        {
+            let client = github::GitHub::for_account(
+                Arc::new(FollowUpAccounts::default()),
+                Arc::new(self.clone()),
+                token.clone(),
+            )
+            .await?;
+            return github_extension::observe(&client, &repository, number, purpose).await;
+        }
         let scenario = *self.scenario.lock().unwrap();
         let updated = self.head.load(std::sync::atomic::Ordering::SeqCst) > 0;
         let base = if matches!(scenario, "advance" | "rewrite" | "fixed") {
@@ -813,14 +836,14 @@ impl github::GitHubProvider for FollowUpApi {
                                     > 0)),
                 )))
             }
-            github::GitHubRequest::ChangeReviewers {
+            github::GitHubRequest::RequestReview {
                 number,
-                change: github::ReviewerChange::Request,
-                users,
-                teams,
+                head,
+                reviewers: users,
                 ..
             } => {
-                assert!(updated && teams.is_empty() && number == 7);
+                assert!(updated && number == 7);
+                assert_eq!(head, "b".repeat(40));
                 assert_eq!(users, ["reviewer"]);
                 assert_eq!(
                     self.requests_sent
@@ -830,7 +853,7 @@ impl github::GitHubProvider for FollowUpApi {
                 if scenario == "lost" {
                     return Err(github::Error::SubmissionUncertain);
                 }
-                Ok(github::GitHubResponse::ChangeReviewers(reviewers(true)))
+                Ok(github::GitHubResponse::ReviewRequested)
             }
             github::GitHubRequest::CommitDescendsFrom { base, head, .. } => {
                 if updated {

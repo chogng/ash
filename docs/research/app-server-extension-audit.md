@@ -1,6 +1,6 @@
 # App Server 扩展职责审计
 
-2026-12-26，Ash `5545a86496`。本次按日常业务编辑的重编范围、现有扩展的承接能力和迁移风险排序。下文记录审计时的基线与建议。P0 已接入七个扩展，使用方式和实测见[独立更新内置 Rust 编辑器扩展](../build.md#独立更新内置-rust-编辑器扩展)。P1.1 已迁移[GitHub 工具目录](../build.md#独立更新-github-工具目录)。P1.2 已接入[Rust 初始化配置和 TypeScript 入口](../build.md#独立更新语言服务配置)。P1.3 已迁移[Symphony 的 GitHub 同步和 PR 写操作](#p13-symphony-同步与-pr-写操作)。P2 已迁移[比较判决校验](../build.md#独立更新比较判决规则)、[连接器操作规则](../build.md#独立更新连接器操作规则)、[听写与语音会话规则](../build.md#独立更新听写和语音会话规则)、[账号用量规则](../build.md#独立更新账号用量规则)和[扩展推荐与离线插件清单](../build.md#独立更新扩展推荐和离线插件清单)。
+2026-12-26，Ash `5545a86496`。本次按日常业务编辑的重编范围、现有扩展的承接能力和迁移风险排序。下文记录审计时的基线与建议。P0 已接入七个扩展，使用方式和实测见[独立更新内置 Rust 编辑器扩展](../build.md#独立更新内置-rust-编辑器扩展)。P1.1 已迁移[GitHub 工具目录](../build.md#独立更新-github-工具目录)。P1.2 已接入[Rust 初始化配置和 TypeScript 入口](../build.md#独立更新语言服务配置)。P1.3 已迁移[Symphony 的 GitHub 同步和 PR 写操作](#p13-symphony-sync-and-pr-actions)。P2 已迁移[比较判决校验](../build.md#独立更新比较判决规则)、[连接器操作规则](../build.md#独立更新连接器操作规则)、[听写与语音会话规则](../build.md#独立更新听写和语音会话规则)、[账号用量规则](../build.md#独立更新账号用量规则)和[扩展推荐与离线插件清单](../build.md#独立更新扩展推荐和离线插件清单)。
 
 **首个编译试点选 Git，首个业务迁移选 GitHub 工具目录。** 审计时 Git 已有独立程序，仍有源码被编进 App Server。GitHub 已有 API 和认证两个 Provider，工具定义和部分服务规则分散在宿主。两项均复用现有扩展，无需新建 `ash-app-server-github`。
 
@@ -54,16 +54,9 @@
 
 ## P1 归还已有扩展的业务规则
 
-### P1.1 GitHub 工具目录和操作规则
+### P1.1 GitHub tools
 
-**现状。** 查看 PR 的 CI 结果时，[请求处理器](../../crates/app-server/src/server/request_processors/github.rs) 选择账号并解码参数，[共享契约](../../crates/github/src/provider.rs) 经 `github.api.v2` 调用 [GitHub 扩展](../../extensions/github/src/dispatch.rs)。检查列表、PR 检查、检查详情和日志都已有实现。[登录扩展](../../extensions/github-authentication) 管 OAuth。[宿主代理](../../crates/app-server/src/github_extension/runtime.rs) 已按实际程序计算摘要，可供 P0 参考。同名市场包提供 Skill 和 MCP 连接，无法接替这个受授权的原生通道。
-
-**已落地的目录迁移。** [GitHub 扩展](../../extensions/github/agent/tools.yaml) 维护 16 个工具的描述、参数模板、Issue 分组及 6 个远端名称。宿主仍检查已实现的操作、可接收的字段、分页上限和账号要求，按类型判断 4 个写操作。创建 Issue 不属于 7 个 Issue 角色工具。[MCP 曝光规则](../../crates/app-server/src/tool_composition/mcp_exposure.rs) 继续核验连接来源和代次。
-
-1. **目录。** [App 注册](../../crates/app-server/src/ash_apps.rs)、工具发现、权限页和[离线导出](../../crates/app-server/src/server/tool_catalog_export.rs) 共用同一解析器。开发监听、发布和切换方式见[独立更新 GitHub 工具目录](../build.md#独立更新-github-工具目录)。已移除宿主构建脚本和生产代码对 GitHub 清单与工具文件的编译依赖。
-2. **再迁纯业务逻辑。** 扩展处理分页参数、字段选择、文本裁剪和结果投影。先迁只读操作，写操作最后迁。继续用类型化请求限定操作、账号和目标，必要时协商新能力版本。宿主用已冻结的声明和操作类型验证请求，以 `GitHubRequest::is_write` 校验写权限，不能允许扩展用任意 JSON 自报“只读”。保留写操作和 CI 工具显式选账号的要求。
-3. **保留可信判断。** 同名 MCP 服务不能获得 GitHub 工具组资格。宿主核验真实传输来源、当前连接与目录版本、账号授权和允许访问的 HTTP 目标。附带账号的 [MCP 辅助程序](../../crates/app-server/src/github_extension/account_mcp.rs) 只用受信安装目录中的程序，工具集合受产品上限约束。[认证代理](../../crates/app-server/src/github_authentication.rs) 维持 profile 级共享实例、密钥隔离、登录交互归属与登出失效。关闭一个窗口只取消该窗口的交互。
-4. **保留消费者状态。** [Issue 面板](../../crates/app-server/src/server/request_processors/issues.rs) 检查授权工作区的 origin、拉取与推送身份一致性，按账号和仓库隔离缓存。问题报告的产品目标、会话引用、产物操作记录和 [Sandbox 转发连接](../../crates/app-server/src/server/request_processors/sandbox.rs) 仍由产品侧持有。禁用 GitHub 后，本地 Git 和默认未启用 GitHub 的 TUI 仍须可用。
+The [GitHub extension](../../extensions/github/README.md#agent-tools) owns the catalog and operation implementations. The host retains trusted discovery and authorization.
 
 ### P1.2 Rust 和 TypeScript 语言包
 
@@ -72,11 +65,9 @@
 - [包注册](../../crates/app-server/src/server/extension_packages_language_runtime.rs) 限制贡献来源、检查重复服务 ID 和产品能力归属。[宿主](../../crates/app-server/src/server/desktop_capabilities.rs) 保留能力与内置包的绑定、网络策略和安装授权。用户指定的可执行路径优先。发行包按产品索引校验下载内容并持有租约。
 - [开发更新](../../crates/app-server/src/server/language_development.rs) 只覆盖允许独立变化的字段，复用原有服务回收、配置重载和文档同步。启停、目录授权、进程监督、坐标转换、诊断与取消仍由通用 LSP 链路处理。JSON、Bash 和旧版 TypeScript PATH 回退逻辑未改动。
 
-### P1.3 Symphony 同步与 PR 写操作
+### P1.3 Symphony sync and PR actions
 
-- [同步实现](../../extensions/github/src/issue_sync.rs) 处理标签过滤、分页、限流和游标。[Symphony 跟踪器](../../crates/app-server/src/server/request_processors/symphony_tracker.rs) 决定哪些 Issue 可调度、是否复查已跟踪项和何时做 24 小时全量同步。宿主逐页授权，按账号隔离进度，每批最多保留 2,000 条，整批成功后才提交。匿名重读从头开始。
-- [PR 实现](../../extensions/github/src/pull_requests.rs) 读回目标，校验 head、适用的 base 和操作状态后写入。[手动操作](../../crates/app-server/src/server/request_processors/github.rs) 和 [Agent Merge](../../crates/app-server/src/server/automation_execution.rs) 共用[审核请求](../../crates/github/src/reviewed_actions.rs)。自动合并另行绑定源仓库、源分支和目标分支。是否允许合并、租约、产物归属和操作日志仍由宿主负责。
-- [宿主代理](../../crates/app-server/src/github_extension/runtime.rs) 在发送 HTTP 前重新检查授权，并记录是否已提交写请求。提交前读取失败可以结束失败记录。写入后丢失响应时保留未确认记录，禁止自动重试。版本协商与游标约定见 [GitHub 扩展](../../extensions/github/README.md)，[验证记录](../archive/build-measurements.md#2026-12-26-github-同步与-pr-写操作独立更新)包含发布与进程检查。
+See [GitHub API and automation](../../extensions/github/README.md#api-and-automation) for the provider and workflow boundary.
 
 ## P2 归还进程内扩展和共享库
 

@@ -758,7 +758,7 @@ class PackageTests(unittest.TestCase):
                 "ash-github-extension", github_manifest["ashRuntime"]["entrypoint"]
             )
             self.assertEqual(
-                ["github.api.v2", "github.api.v3"],
+                ["github.api.v2", "github.api.v3", "github.api.v4"],
                 github_manifest["ashRuntime"]["capabilities"],
             )
             self.assertEqual(

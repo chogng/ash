@@ -18,7 +18,7 @@ impl Extension for GitHubExtension {
     }
     fn activate(&mut self, context: &mut ExtensionContext) -> Result<(), ExtensionError> {
         let managed_settings = Arc::new(ManagedSettingsStore::default());
-        for channel in ["github.api.v2", "github.api.v3"] {
+        for channel in ["github.api.v2", "github.api.v3", "github.api.v4"] {
             let client = context.client.clone();
             let managed_settings = managed_settings.clone();
             context.data_channels.register_async(
@@ -28,6 +28,11 @@ impl Extension for GitHubExtension {
                     let managed_settings = managed_settings.clone();
                     async move {
                         token.check_cancelled()?;
+                        if invocation.request.channel() != channel {
+                            return Ok(Err(github::Error::Unavailable(
+                                "Unsupported GitHub operation for this channel".into(),
+                            )));
+                        }
                         let services = Arc::new(CoreServices {
                             client,
                             token: token.clone(),

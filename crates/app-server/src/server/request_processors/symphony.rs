@@ -239,12 +239,8 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             return Err(error(ash_symphony::Error::Conflict));
         }
         // The job owns the issue number. A request can never redirect a card to another issue.
-        let number = job
-            .issue
-            .id
-            .strip_prefix(&format!("{repo}#"))
-            .and_then(|n| n.parse().ok())
-            .ok_or_else(|| error(ash_symphony::Error::Conflict))?;
+        let number = super::symphony_tracker::issue_number(&repo, &job.issue.id)
+            .map_err(|_| error(ash_symphony::Error::Conflict))?;
         let repository = github::Repository::new(
             repository.host.clone(),
             repository.owner.clone(),
@@ -291,8 +287,8 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             labels: tracked.labels,
             assignees: tracked.assignees,
             can_edit: permissions.viewer_can_update,
-            can_close: state == IssueState::Open && permissions.viewer_can_close,
-            can_reopen: state == IssueState::Closed && permissions.viewer_can_reopen,
+            can_close: permissions.viewer_can_close,
+            can_reopen: permissions.viewer_can_reopen,
             can_label: permissions.viewer_can_label,
             can_assign: permissions.viewer_can_assign,
         };
@@ -370,33 +366,15 @@ impl<'ctx, C: SymphonyRequestProcessorContext + ?Sized> SymphonyRequestProcessor
             assignees: p.assignees.as_deref(),
         };
         let saved = client
-            .update_issue_checked(&repository, metadata.issue.number, update, Some(metadata))
+            .update_issue_checked(&repository, update, metadata)
             .await
             .map_err(github_error)?;
-        let saved = tracked_issue(&repo, saved);
-        // GitHub can silently ignore unsupported assignments or labels. Always keep its result.
-        let applied = p
-            .labels
-            .as_ref()
-            .is_none_or(|names| same_names(names, &saved.labels))
-            && p.assignees
-                .as_ref()
-                .is_none_or(|names| same_names(names, &saved.assignees))
-            && p.title
-                .as_ref()
-                .is_none_or(|title| title.trim() == saved.title)
-            && p.body
-                .as_ref()
-                .is_none_or(|body| body == &saved.description)
-            && p.state.is_none_or(|state| match state {
-                IssueState::Open => saved.state == "open",
-                IssueState::Closed => saved.state == "closed",
-            });
+        // A partially applied update still changes the board's authoritative snapshot.
         store
-            .sync_issue(&job, saved)
+            .sync_issue(&job, tracked_issue(&repo, saved.issue))
             .map_err(|_| github_error(github::Error::SubmissionUncertain))?;
         self.updates.publish_symphony_changed();
-        if !applied {
+        if !saved.applied {
             return Err(github_error(github::Error::SubmissionUncertain));
         }
         Ok(Value::Null)
@@ -639,13 +617,6 @@ struct IssueAccess {
     repository: github::Repository,
     repo: String,
     metadata: github::IssueMetadata,
-}
-
-fn same_names(expected: &[String], actual: &[String]) -> bool {
-    expected.len() == actual.len()
-        && expected
-            .iter()
-            .all(|name| actual.iter().any(|item| item.eq_ignore_ascii_case(name)))
 }
 
 fn set_thread_activity(conversation: &mut SymphonyConversation, thread: &core_api::ThreadView) {

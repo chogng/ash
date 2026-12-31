@@ -1,8 +1,11 @@
 use crate::api::Operation;
+use crate::issues::RemoteIssue;
 use ash_http_client::HttpResponse;
 use chrono::DateTime;
 use github::Error;
-use github::Issue;
+use github::IssueReader;
+use github::IssueScan;
+use github::IssueScanResult;
 use github::IssueSyncCursor;
 use github::IssueSyncData;
 use github::IssueSyncPage;
@@ -18,6 +21,127 @@ const MAX_PAGES: u32 = 100;
 // GitHub's since is exclusive with second precision. Replay the boundary
 // relative to the start of the first page, never the end of pagination.
 const OVERLAP_MS: u64 = 120_000;
+
+/// Return one page per invocation so a large repository never becomes one IPC message.
+/// A fresh open baseline supersedes a long delta. Recent deltas still catch label removals.
+pub(super) async fn scan(
+    reader: &IssueReader,
+    repository: &Repository,
+    scan: IssueScan,
+) -> Result<IssueScanResult> {
+    const MAX_DELTA_AGE_MS: u64 = 24 * 60 * 60 * 1000;
+    let first = !matches!(scan, IssueScan::Continue { .. });
+    let (query, page, then_open, allow_missing) = match scan {
+        IssueScan::Start {
+            previous,
+            reconcile,
+            labels,
+            started_ms,
+        } => {
+            let baseline = labels.filter(|_| reconcile);
+            if let Some(cursor) = previous
+                .filter(|c| !reconcile || started_ms.saturating_sub(c.since_ms) < MAX_DELTA_AGE_MS)
+            {
+                (
+                    IssueSyncQuery::Changes {
+                        since_ms: cursor.since_ms,
+                        etag: cursor.etag,
+                    },
+                    1,
+                    baseline,
+                    false,
+                )
+            } else if let Some(labels) = baseline {
+                (IssueSyncQuery::Open { labels }, 1, None, false)
+            } else {
+                return Ok(IssueScanResult::Page {
+                    issues: vec![],
+                    missing: None,
+                    listed: false,
+                    cursor: None,
+                    next: None,
+                    retry_at_ms: None,
+                });
+            }
+        }
+        IssueScan::Continue {
+            query,
+            page,
+            then_open,
+        } => {
+            if matches!(query, IssueSyncQuery::Tracked { .. }) {
+                return Err(Error::InvalidInput("Invalid list continuation".into()));
+            }
+            (query, page, then_open, false)
+        }
+        IssueScan::Confirm { number, listed } => (
+            IssueSyncQuery::Tracked { number },
+            1,
+            None,
+            listed && reader.authorization().is_some(),
+        ),
+    };
+    let result = reader.sync_issues(repository, query.clone(), page).await?;
+    let mut missing = None;
+    let issues = match result.data {
+        IssueSyncData::Page { issues, .. } => issues,
+        IssueSyncData::Unchanged => Vec::new(),
+        IssueSyncData::PageLimit => return Ok(IssueScanResult::PageLimit),
+        IssueSyncData::RateLimited => {
+            return Ok(IssueScanResult::RateLimited(
+                result.retry_at_ms.unwrap_or_default(),
+            ));
+        }
+        IssueSyncData::Missing => {
+            // A private repository can look like a missing issue to a signed-out reader.
+            let IssueSyncQuery::Tracked { number } = query else {
+                return Err(Error::NotFound);
+            };
+            if !allow_missing {
+                return Err(Error::NotFound);
+            }
+            missing = Some(number);
+            Vec::new()
+        }
+    };
+    let listed = matches!(query, IssueSyncQuery::Open { .. }) && result.next_page.is_none();
+    let next = if let Some(next) = result.next_page {
+        if next != page + 1 || next > MAX_PAGES {
+            return Ok(IssueScanResult::PageLimit);
+        }
+        Some(IssueScan::Continue {
+            query,
+            page: next,
+            then_open,
+        })
+    } else {
+        then_open.map(|labels| IssueScan::Continue {
+            query: IssueSyncQuery::Open { labels },
+            page: 1,
+            then_open: None,
+        })
+    };
+    Ok(IssueScanResult::Page {
+        issues,
+        missing,
+        listed,
+        next,
+        cursor: first.then_some(result.cursor),
+        retry_at_ms: result.retry_at_ms,
+    })
+}
+
+pub(super) async fn refresh(
+    reader: &IssueReader,
+    repository: &Repository,
+    number: u64,
+) -> Result<Option<github::Issue>> {
+    match reader.issue_metadata(repository, number).await {
+        Ok(metadata) => Ok(Some(metadata.issue)),
+        Err(Error::NotFound) if reader.authorization().is_some() => Ok(None),
+        Err(error) => Err(error),
+    }
+}
 
 pub(super) async fn read<F>(
     repository: &Repository,
@@ -136,7 +260,8 @@ fn decode(
         if matches!(response.status(), 404 | 410) {
             IssueSyncData::Missing
         } else {
-            let row: Issue = crate::api::decode_response(response, false, Operation::Read)?;
+            let row = crate::api::decode_response::<RemoteIssue>(response, false, Operation::Read)?
+                .into_issue();
             if row.number != *number || row.pull_request.is_some() {
                 return Err(Error::InvalidResponse(
                     "Expected a tracked GitHub issue".into(),
@@ -168,7 +293,7 @@ fn decode(
         let etag = header("etag")
             .filter(|v| v.len() <= 1024 && !v.chars().any(char::is_control))
             .map(str::to_owned);
-        let rows: Vec<Issue> = crate::api::decode_response(response, false, Operation::Read)?;
+        let rows: Vec<RemoteIssue> = crate::api::decode_response(response, false, Operation::Read)?;
         if rows.len() > 100 {
             return Err(Error::InvalidResponse("Unexpected issue page size".into()));
         }
@@ -187,6 +312,7 @@ fn decode(
         }
         let issues = rows
             .into_iter()
+            .map(RemoteIssue::into_issue)
             .filter(|issue| issue.pull_request.is_none())
             .collect();
         if more && page == MAX_PAGES {

@@ -54,13 +54,9 @@ impl GitHub {
         action: PullRequestAction,
     ) -> Result<GitHubResponse> {
         if !self.provider.supports_reviewed_actions().await? {
-            if matches!(&action,PullRequestAction::Merge{target:Some(target),..} if target.base_sha.is_some())
-            {
-                return Err(Error::Unavailable(
-                    "This provider cannot recheck the reviewed base".into(),
-                ));
-            }
-            return self.legacy_action(repository, number, commit, action).await;
+            return Err(Error::Unavailable(
+                "GitHub provider does not support reviewed writes".into(),
+            ));
         }
         match self
             .invoke(GitHubRequest::ApplyPullRequest {
@@ -74,53 +70,6 @@ impl GitHub {
             Ok(GitHubResponse::PreflightFailed(error)) => Err(error),
             response => response.map_err(write_failure),
         }
-    }
-
-    // Only for providers which did not advertise reviewed writes. Never enter
-    // this branch on an invocation error, even if the selected provider changed.
-    async fn legacy_action(
-        &self,
-        repository: &Repository,
-        number: u64,
-        commit: &str,
-        action: PullRequestAction,
-    ) -> Result<GitHubResponse> {
-        if let PullRequestAction::Merge { method, .. } = action {
-            return self
-                .merge_pull_request(repository, number, commit, method)
-                .await
-                .map(GitHubResponse::MergePullRequest)
-                .map_err(write_failure);
-        }
-        let pr = self.pull_request(repository, number).await?;
-        let base = match &action {
-            PullRequestAction::MarkReady { base_branch }
-            | PullRequestAction::DisableAutoMerge { base_branch } => Some(base_branch),
-            _ => None,
-        };
-        if !pr.head.sha.eq_ignore_ascii_case(commit)
-            || base.is_some_and(|base| &pr.base.name != base)
-        {
-            return Err(Error::Conflict(
-                "Pull request target changed since review".into(),
-            ));
-        }
-        match action {
-            PullRequestAction::MarkReady { .. } => self
-                .mark_ready(repository, &pr)
-                .await
-                .map(GitHubResponse::MarkReady),
-            PullRequestAction::DisableAutoMerge { .. } => self
-                .disable_auto_merge(repository, &pr)
-                .await
-                .map(GitHubResponse::DisableAutoMerge),
-            PullRequestAction::EnableAutoMerge { method } => self
-                .enable_auto_merge(repository, &pr, method)
-                .await
-                .map(GitHubResponse::EnableAutoMerge),
-            PullRequestAction::Merge { .. } => unreachable!(),
-        }
-        .map_err(write_failure)
     }
 }
 

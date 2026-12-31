@@ -111,7 +111,7 @@ async fn issue_rpc_reads_only_the_current_accounts_cache_and_rejects_revoked_cre
                                 assignees: vec![],
                                 user: None,
                                 milestone: None,
-                                parent_issue_url: None,
+                                parent_issue_id: None,
                                 closed_at: None,
                                 number,
                                 title: format!("Private issue {number}"),
@@ -135,6 +135,15 @@ async fn issue_rpc_reads_only_the_current_accounts_cache_and_rejects_revoked_cre
         let mut connection = server.connection();
         initialize(&server, &mut connection).await;
         let mut request = serde_json::json!({"jsonrpc":"2.0","id":2,"method":"issue/list","params":{"operationId":"issue-operation","state":"open","page":1,"query":"","mode":"cached"}});
+        // Reject an invalid query before the account's persisted pages can be deleted.
+        let mut invalid = request.clone();
+        invalid["id"] = serde_json::json!(9);
+        invalid["params"]["mode"] = serde_json::json!("clearCache");
+        invalid["params"]["query"] = serde_json::json!("#0");
+        invalid["params"]["operationId"] = serde_json::json!("invalid-clear");
+        let rejected = call(&server, &mut connection, invalid).await;
+        assert_eq!(rejected["error"]["code"], -32602, "{rejected}");
+        assert_eq!(rejected["error"]["data"]["kind"], "InvalidParams", "{rejected}");
         let initial = call(&server, &mut connection, request.clone()).await;
         assert_eq!(initial["result"]["issues"][0]["number"], 1);
         assert_eq!(initial["result"]["cached"], true);

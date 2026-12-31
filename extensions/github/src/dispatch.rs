@@ -2,6 +2,27 @@ use crate::*;
 /// Dispatches domain operations after the host has bound an exact credential grant.
 pub(crate) async fn dispatch(client: &GitHub, request: GitHubRequest) -> Result<GitHubResponse> {
     match request {
+        GitHubRequest::AgentTool {
+            operation,
+            arguments,
+        } => crate::agent_tools::execute(client, operation, *arguments).await,
+        GitHubRequest::RequestReview {
+            repository,
+            number,
+            head,
+            reviewers,
+        } => {
+            client
+                .request_review(&repository, number, &head, &reviewers)
+                .await?;
+            Ok(GitHubResponse::ReviewRequested)
+        }
+        GitHubRequest::ValidateIssueQuery { .. }
+        | GitHubRequest::ScanIssues { .. }
+        | GitHubRequest::RefreshIssue { .. }
+        | GitHubRequest::ObservePullRequest { .. } => Err(Error::InvalidInput(
+            "Observation requires a scoped API provider".into(),
+        )),
         GitHubRequest::Sandbox {
             environment,
             action,
@@ -98,6 +119,25 @@ pub(crate) async fn dispatch(client: &GitHub, request: GitHubRequest) -> Result<
             .issue_access(&repository, number)
             .await
             .map(GitHubResponse::IssueAccess),
+        GitHubRequest::ApplyIssueUpdate {
+            repository,
+            expected,
+            update,
+        } => {
+            let issue = client
+                .update_issue(
+                    &repository,
+                    expected.issue.number,
+                    update.as_borrowed(),
+                    Some(&expected),
+                )
+                .await?;
+            let applied = crate::issues::applied(&issue, update.as_borrowed());
+            Ok(GitHubResponse::AppliedIssueUpdate(IssueUpdateResult {
+                issue,
+                applied,
+            }))
+        }
         GitHubRequest::UpdateIssue {
             expected,
             repository,

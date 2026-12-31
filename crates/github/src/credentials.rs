@@ -77,6 +77,7 @@ pub struct GitHubBrowserConfig {
     deny_unknown_fields
 )]
 pub enum GitHubAuthenticationRequest {
+    Connector(crate::connector::GitHubConnectorRequest),
     Authentication(ash_login::extension::AuthenticationRequest),
     Accounts,
     ConnectToken { host: String, token: Vec<u8> },
@@ -91,6 +92,7 @@ pub enum GitHubAuthenticationRequest {
     deny_unknown_fields
 )]
 pub enum GitHubAuthenticationResponse {
+    Connector(crate::connector::GitHubConnectorResponse),
     Authentication(ash_login::extension::AuthenticationResponse),
     Accounts(Vec<GitHubAccount>),
     Connected(GitHubAccount),

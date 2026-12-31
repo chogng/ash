@@ -2,159 +2,58 @@
 //! Review bodies, inline code and comments never become workflow instructions.
 use super::*;
 use ash_protocol::{WorkflowPrEvidence, WorkflowPrState as State};
-use std::collections::{BTreeMap, BTreeSet};
-
-#[derive(Default)]
-struct Reviews {
-    requests: BTreeMap<String, (String, String)>,
-    approvals: BTreeMap<String, String>,
-    requested: BTreeSet<String>,
-    threads: u32,
-}
-
-impl Reviews {
-    fn record(&mut self, r: github::PullRequestReview) -> Result<(), Check> {
-        if !matches!(
-            r.state.as_str(),
-            "CHANGES_REQUESTED" | "APPROVED" | "DISMISSED"
-        ) {
-            return Ok(());
-        }
-        let login = r
-            .user
-            .filter(|u| !u.login.is_empty())
-            .ok_or(Check::Unavailable)?
-            .login
-            .to_ascii_lowercase();
-        self.approvals.remove(&login);
-        if r.state == "APPROVED" {
-            self.approvals.insert(login.clone(), r.commit_id.clone());
-        }
-        if r.state == "CHANGES_REQUESTED" {
-            self.requests.insert(login, (r.id.to_string(), r.commit_id));
+use github::Mergeability;
+fn classify(
+    reviews: &github::ReviewEvidence,
+    pr: &github::PullRequestSnapshot,
+    advanced: bool,
+    ci: Check,
+) -> State {
+    if pr.draft || pr.auto_merge {
+        return if pr.draft {
+            State::Draft
         } else {
-            self.requests.remove(&login);
-        }
-        Ok(())
+            State::Blocked
+        };
     }
-
-    fn classify(&self, pr: &github::PullRequest, advanced: bool, ci: Check) -> State {
-        if pr.draft || pr.auto_merge.is_some() {
-            return if pr.draft {
-                State::Draft
-            } else {
-                State::Blocked
-            };
-        }
-        if pr.mergeable == Some(false) || pr.mergeable_state.as_deref() == Some("dirty") {
-            return State::Conflict;
-        }
-        if advanced {
-            return State::BaseChanged;
-        }
-        if pr.mergeable_state.as_deref() == Some("behind") {
-            return State::Behind;
-        }
-        if self
-            .requests
-            .iter()
-            .any(|(login, (_, sha))| sha == &pr.head.sha && !login.ends_with("[bot]"))
-        {
-            return State::ChangesRequested;
-        }
-        if !self.requested.is_empty() {
-            return State::ReviewPending;
-        }
-        if !self.requests.is_empty() {
-            return State::AwaitingReview;
-        }
-        if self.threads > 0 {
-            return State::ReviewThreads;
-        }
-        if ci == Check::Passed {
-            match (pr.mergeable, pr.mergeable_state.as_deref()) {
-                (Some(true), Some("clean" | "has_hooks")) => State::Ready,
-                (None, _) | (_, None | Some("unknown")) => State::Pending,
-                _ => State::Blocked,
-            }
-        } else {
-            State::Pending
-        }
+    if pr.mergeability == Mergeability::Conflict {
+        return State::Conflict;
     }
-}
-
-async fn reviews(
-    client: &github::GitHub,
-    repo: &github::Repository,
-    number: u64,
-) -> Result<Reviews, Check> {
-    let mut result = Reviews::default();
-    let mut page = 1;
-    loop {
-        let items = client
-            .pull_request_reviews(repo, number, page)
-            .await
-            .map_err(|_| Check::Unavailable)?;
-        for review in items.items {
-            result.record(review)?;
-        }
-        let Some(next) = items.next_page else { break };
-        if next != page + 1 || next > 10 {
-            return Err(Check::Unavailable);
-        }
-        page = next;
+    if advanced {
+        return State::BaseChanged;
     }
-    let pending = client
-        .requested_reviewers(repo, number)
-        .await
-        .map_err(|_| Check::Unavailable)?;
-    result.requested.extend(
-        pending
-            .users
-            .into_iter()
-            .map(|u| u.login.to_ascii_lowercase()),
-    );
-    result.requested.extend(
-        pending
-            .teams
-            .into_iter()
-            .map(|team| format!("team/{}", team.slug)),
-    );
-    let mut cursor = None;
-    let mut seen = BTreeSet::new();
-    loop {
-        let threads = client
-            .review_threads(repo, number, cursor.as_deref())
-            .await
-            .map_err(|_| Check::Unavailable)?;
-        result.threads += threads
-            .nodes
-            .iter()
-            .filter(|t| !t.is_resolved && !t.is_outdated)
-            .count() as u32;
-        if !threads.page_info.has_next_page {
-            break;
-        }
-        let next = threads
-            .page_info
-            .end_cursor
-            .filter(|s| !s.is_empty())
-            .ok_or(Check::Unavailable)?;
-        if !seen.insert(next.clone()) || seen.len() >= 10 {
-            return Err(Check::Unavailable);
-        }
-        cursor = Some(next);
+    if pr.mergeability == Mergeability::Behind {
+        return State::Behind;
     }
-    Ok(result)
+    if !reviews.changes_by.is_empty() {
+        return State::ChangesRequested;
+    }
+    if !reviews.requested.is_empty() {
+        return State::ReviewPending;
+    }
+    if !reviews.review_ids.is_empty() {
+        return State::AwaitingReview;
+    }
+    if reviews.threads > 0 {
+        return State::ReviewThreads;
+    }
+    if ci == Check::Passed {
+        match pr.mergeability {
+            Mergeability::Clean | Mergeability::HasHooks => State::Ready,
+            Mergeability::Pending => State::Pending,
+            _ => State::Blocked,
+        }
+    } else {
+        State::Pending
+    }
 }
 
 pub(super) async fn read(
     client: &github::GitHub,
     repo: &github::Repository,
-    pr: &github::PullRequest,
+    pr: &github::PullRequestSnapshot,
     previous: Option<&WorkflowObservation>,
     ci: Check,
-    same_repo: bool,
 ) -> Result<WorkflowPrEvidence, Check> {
     let mut evidence = WorkflowPrEvidence {
         state: State::Unavailable,
@@ -166,7 +65,7 @@ pub(super) async fn read(
         previous_base: None,
         tested_merge: None,
     };
-    if !same_repo
+    if !pr.same_repository
         || !repo.host.eq_ignore_ascii_case("github.com")
         || pr.base.sha.len() != 40
         || !pr.base.sha.bytes().all(|c| c.is_ascii_hexdigit())
@@ -216,54 +115,14 @@ pub(super) async fn read(
             }
         }
     }
-    let Ok(reviews) = reviews(client, repo, pr.number).await else {
+    let Ok(reviews) = client.review_evidence(repo, pr.number, &pr.head.sha).await else {
         return Ok(evidence);
     };
-    evidence.state = reviews.classify(pr, evidence.previous_base.is_some(), ci);
+    evidence.state = classify(&reviews, pr, evidence.previous_base.is_some(), ci);
     evidence.threads = reviews.threads;
-    evidence.changes_by = reviews
-        .requests
-        .iter()
-        .filter(|(login, (_, head))| head == &pr.head.sha && !login.ends_with("[bot]"))
-        .map(|(login, _)| login.clone())
-        .collect();
-    evidence.approved_by = reviews
-        .approvals
-        .into_iter()
-        .filter(|(login, head)| head == &pr.head.sha && !login.ends_with("[bot]"))
-        .map(|(login, _)| login)
-        .collect();
-    evidence.requested = reviews.requested.into_iter().collect();
-    evidence.review_ids = reviews
-        .requests
-        .values()
-        .map(|(id, _)| id.clone())
-        .collect();
+    evidence.changes_by = reviews.changes_by;
+    evidence.approved_by = reviews.approved_by;
+    evidence.requested = reviews.requested;
+    evidence.review_ids = reviews.review_ids;
     Ok(evidence)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn review_decisions_replace_only_that_reviewers_active_request() {
-        let mut reviews = Reviews::default();
-        let review = |id, login: &str, state: &str| {
-            serde_json::from_value(serde_json::json!({
-            "id":id,"user":{"login":login},"commit_id":"a".repeat(40),"state":state,"body":"untrusted","html_url":""
-        })).unwrap()
-        };
-        for (id, login, state) in [
-            (1, "Alice", "CHANGES_REQUESTED"),
-            (2, "Bob", "CHANGES_REQUESTED"),
-            (3, "alice", "COMMENTED"),
-            (4, "BOB", "DISMISSED"),
-        ] {
-            reviews.record(review(id, login, state)).unwrap();
-        }
-        assert_eq!(reviews.requests.len(), 1);
-        assert_eq!(reviews.requests["alice"].0, "1");
-        reviews.record(review(5, "ALICE", "APPROVED")).unwrap();
-        assert!(reviews.requests.is_empty());
-    }
 }

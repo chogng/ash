@@ -33,7 +33,7 @@ Debug 子进程继承 stdout 或直接写 fd 1 不会进入协议解析器。V8 
 Supervisor 只验证并转交该次快照，不维护另一个配置或工作区更新 owner。`workspaceEvents` 是只读
 窗口观察注册，不借用 command、language、Tasks 或 Debug 执行 capability。
 
-GitHub 认证试点已复用本 Host 的独立进程监管与 Host RPC v1。`ProductExecutableLauncher` 绑定选定的产品 Rust executable，`AuthorizedProduct` 表示受信任产品程序，不宣称 OS 沙箱；第三方程序仍需其自身明确的授权与隔离策略。背景核心服务也可由 profile Provider 使用，宿主绑定命名空间／端点，窗口服务不自动向它开放。运行链与共享 scope 见 [认证扩展](../../extensions/github-authentication/README.md)。
+The host uses `ProductExecutableLauncher` to bind an executable to a product extension. `AuthorizedProduct` identifies a trusted product executable and provides no OS sandbox. Third-party programs require explicit authorization and isolation. Profile providers receive scoped background services for approved namespaces and endpoints. Window services require a separate grant.
 
 ## 1. Crate 边界
 

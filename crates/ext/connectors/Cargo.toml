@@ -24,7 +24,6 @@ serde_json = { workspace = true }
 sha2 = { workspace = true }
 url = { workspace = true }
 zeroize = { workspace = true }
-ash-http-client = { workspace = true }
 ash-core-plugins = { workspace = true }
 ash-plugin = { workspace = true }
 ash-secrets = { workspace = true }

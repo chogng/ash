@@ -1,9 +1,8 @@
 # `ash-external-ext-sdk`：Rust 作者 SDK 与能力扩展复用
 
 目标产品同时支持 Electron / Rust-V8 宿主中的 TS/JS 扩展与独立 Rust 程序中的能力扩展。Rust 扩展承接从共享核心拆出的可选业务，通过公开版本化契约供 App 和 TUI 按需使用，不需要 Node/V8，也不链接到核心进程。
-本 crate 的公共 `Extension`、typed DataChannels、activation-scoped Services 和 stdio runtime 已用于 [`GitHub authentication`](../../extensions/github-authentication/README.md) 的独立 Rust 试点。具体 Provider 不链接进 App Server；通用认证契约由 `ash-login::extension` 定义，GitHub 消费者契约保留在 `ash-github`。
-确定的职责、GitHub 示例和权限边界见
-[`扩展架构与编辑器接入`](../../docs/editor-extensions.md#0-确定的产品方向)。
+
+See the [GitHub providers](../../docs/editor-extensions.md#02-github-providers) for examples of typed data channels and scoped host services.
 
 Rust SDK 是[统一后端扩展接口](../../docs/editor-extensions.md#统一后端扩展接口规范)的 Rust 语言封装，与 TS/JS 的 [`@ash/sdk`](../typescript/README.md) 共用 Host RPC、能力契约、授权及生命周期。`ExtensionContext.client` 请求发起客户端的服务，`services` 请求获授权的后端服务，typed `data_channels` 承载领域 Provider 契约；它们是同一双向协议的端口，不是独立后端 API。Workbench 通过产品 adapter 消费同一契约，不直接链接 Rust SDK 或扩展实现。新增绑定遵循[SDK 能力开放原则](../../docs/editor-extensions.md#sdk-能力开放原则)，由现有扩展的具体需求驱动并经该消费者验证；当前 TS/Rust 覆盖差异本身不形成补齐任务。
 
@@ -61,9 +60,7 @@ SQLite 对最新数据执行单 key 事务，不让不同窗口的不同 key 更
 | `client.rs`                               | 绑定发起窗口的编辑器服务调用           | 按公开能力接口补验证；不开放 App Server 私有方法或完整后端连接              |
 | `ash-external-ext-protocol`               | 现有可执行 Host v1 的共享 wire 定义    | 按生产调用方清理；目标业务协议继续由 Rust owner 生成                        |
 
-包安装、授权记录和资源目录继续由共享基础设施拥有。GitHub 认证和 API 业务分别由现有 `github-authentication` 与 `github` 扩展提供；通用 Git、存储、SecretStore 和最终授权仍由共享服务拥有。静态目录实现属于
-[`ash-external-ext::packages`](../../crates/external-ext/src/packages/README.md)；现有进程 Host 的记录属于
-[`ash-external-ext`](../../crates/external-ext/README.md)。
+The host manages installation, grants and resource discovery. See [package discovery](../../crates/external-ext/src/packages/README.md) and [process supervision](../../crates/external-ext/README.md).
 
 ## 迁移与验证要求
 

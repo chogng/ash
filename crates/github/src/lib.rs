@@ -1,5 +1,6 @@
 //! GitHub consumer models, authorization contracts and capability client.
 //! OAuth and API implementations belong to the independently supervised extensions.
+pub mod connector;
 mod credentials;
 mod error;
 mod follow_up;
@@ -8,15 +9,22 @@ mod models;
 mod provider;
 mod reporter;
 mod reviewed_actions;
+mod tools;
 use ash_async_utils::CancellationToken;
 pub use credentials::*;
 pub use error::Error;
+pub use follow_up::CheckRunReport;
+pub use follow_up::Mergeability;
 pub use follow_up::PullRequestFollowUp;
+pub use follow_up::PullRequestObservation;
+pub use follow_up::PullRequestSnapshot;
+pub use follow_up::ReviewEvidence;
 pub use managed_settings::*;
 pub use models::*;
 pub use provider::*;
 pub use reporter::GitHubIssueReporter;
 use std::sync::Arc;
+pub use tools::*;
 pub type Result<T> = std::result::Result<T, Error>;
 /// A consumer bound to an exact account grant; it owns no GitHub IO or session state.
 pub struct GitHub {
@@ -77,6 +85,44 @@ impl IssueReader {
             )),
         }
     }
+    pub async fn scan_issues(
+        &self,
+        repository: &Repository,
+        scan: IssueScan,
+    ) -> Result<IssueScanResult> {
+        match self
+            .invoke(GitHubRequest::ScanIssues {
+                repository: repository.clone(),
+                scan,
+            })
+            .await?
+        {
+            GitHubResponse::ScannedIssues(page) => Ok(page),
+            _ => Err(Error::InvalidResponse(
+                "Unexpected issue scan response".into(),
+            )),
+        }
+    }
+
+    pub async fn refresh_issue(
+        &self,
+        repository: &Repository,
+        number: u64,
+    ) -> Result<Option<Issue>> {
+        match self
+            .invoke(GitHubRequest::RefreshIssue {
+                repository: repository.clone(),
+                number,
+            })
+            .await?
+        {
+            GitHubResponse::RefreshedIssue(issue) => Ok(issue),
+            _ => Err(Error::InvalidResponse(
+                "Unexpected issue refresh response".into(),
+            )),
+        }
+    }
+
     pub async fn sync_issues(
         &self,
         repository: &Repository,
@@ -139,9 +185,6 @@ impl GitHub {
     }
 
     pub async fn sandbox(&self, environment: &str, action: SandboxAction) -> Result<SandboxResult> {
-        if self.authorization.host != "github.com" {
-            return Err(Error::PermissionDenied);
-        }
         match self
             .invoke(GitHubRequest::Sandbox {
                 environment: environment.to_owned(),
@@ -338,6 +381,44 @@ impl GitHub {
             .issues(repository, labels, state, page)
             .await
     }
+    /// Ask the provider before a local cache operation that could bypass remote validation.
+    pub async fn validate_issue_query(&self, query: &str, page: u32) -> Result<()> {
+        let request = GitHubRequest::ValidateIssueQuery {
+            query: query.into(),
+            page,
+        };
+        match Self::invoke_provider(self.provider.clone(), None, request, &self.cancellation)
+            .await?
+        {
+            GitHubResponse::IssueQueryValid => Ok(()),
+            _ => Err(Error::InvalidResponse(
+                "Unexpected issue query response".into(),
+            )),
+        }
+    }
+
+    pub async fn request_review(
+        &self,
+        repository: &Repository,
+        number: u64,
+        head: &str,
+        reviewers: &[String],
+    ) -> Result<()> {
+        match self
+            .invoke(GitHubRequest::RequestReview {
+                repository: repository.clone(),
+                number,
+                head: head.into(),
+                reviewers: reviewers.to_vec(),
+            })
+            .await?
+        {
+            GitHubResponse::ReviewRequested => Ok(()),
+            GitHubResponse::PreflightFailed(error) => Err(error),
+            _ => Err(Error::SubmissionUncertain),
+        }
+    }
+
     pub async fn search_issues(
         &self,
         repository: &Repository,
@@ -416,8 +497,18 @@ impl GitHub {
         number: u64,
         update: UpdateIssue<'_>,
     ) -> Result<Issue> {
-        self.update_issue_checked(repository, number, update, None)
-            .await
+        match self
+            .invoke(GitHubRequest::UpdateIssue {
+                expected: None,
+                repository: repository.clone(),
+                number,
+                update: update.into(),
+            })
+            .await?
+        {
+            GitHubResponse::UpdateIssue(value) => Ok(value),
+            _ => Err(Error::SubmissionUncertain),
+        }
     }
 
     pub async fn issue_access(&self, repository: &Repository, number: u64) -> Result<IssueAccess> {
@@ -438,23 +529,23 @@ impl GitHub {
     pub async fn update_issue_checked(
         &self,
         repository: &Repository,
-        number: u64,
         update: UpdateIssue<'_>,
-        expected: Option<IssueMetadata>,
-    ) -> Result<Issue> {
+        expected: IssueMetadata,
+    ) -> Result<IssueUpdateResult> {
         match self
-            .invoke(GitHubRequest::UpdateIssue {
-                expected: expected.map(Box::new),
+            .invoke(GitHubRequest::ApplyIssueUpdate {
+                expected: Box::new(expected),
                 repository: repository.clone(),
-                number,
                 update: update.into(),
             })
             .await?
         {
-            GitHubResponse::UpdateIssue(value) => Ok(value),
+            GitHubResponse::AppliedIssueUpdate(value) => Ok(value),
+            GitHubResponse::PreflightFailed(error) => Err(error),
             _ => Err(Error::SubmissionUncertain),
         }
     }
+
     pub async fn create_comment(
         &self,
         repository: &Repository,

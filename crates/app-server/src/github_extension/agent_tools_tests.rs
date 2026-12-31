@@ -47,15 +47,10 @@ impl GitHubProvider for Provider {
         assert_eq!(authorization.unwrap().grant_id, "current-grant");
         assert!(!request.is_write());
         self.0.lock().unwrap().push(request);
-        Ok(GitHubResponse::CheckDetails(github::CheckDetails {
-            title: "Build failure".into(),
-            summary: "failed".into(),
-            text: "日志".repeat(CHECK_TEXT_BYTES),
-            annotations: vec![],
-            next_page: Some(2),
-            app_slug: None,
-            actions_job: true,
-        }))
+        Ok(GitHubResponse::AgentTool {
+            operation: Operation::CheckDetails,
+            output: json!({"account_id":"active-account","head_sha":HEAD_SHA,"next_page":2}),
+        })
     }
 }
 
@@ -295,7 +290,7 @@ async fn github_tool_permissions_apply_to_frozen_calls_and_catalogs() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn check_details_uses_the_exact_account_and_pr_head_and_bounds_output() {
+async fn check_details_uses_the_exact_account_and_pr_head_and_forwards_the_result() {
     let provider = Arc::new(Provider::default());
     let tool = GitHubTool {
         operation: Operation::CheckDetails,
@@ -324,12 +319,11 @@ async fn check_details_uses_the_exact_account_and_pr_head_and_bounds_output() {
     assert_eq!(output["account_id"], "active-account");
     assert_eq!(output["head_sha"], HEAD_SHA);
     assert_eq!(output["next_page"], 2);
-    assert!(output["text"].as_str().unwrap().len() <= CHECK_TEXT_BYTES);
     let requests = provider.0.lock().unwrap();
     assert!(matches!(
         requests.as_slice(),
-        [GitHubRequest::CheckDetails {repository, number: 12, commit, check_id: 34, page: 1}]
-            if repository.host == HOST && commit == HEAD_SHA
+        [GitHubRequest::AgentTool {operation: Operation::CheckDetails, arguments}]
+            if arguments.number == Some(12) && arguments.check_id == Some(34) && arguments.head_sha.as_deref() == Some(HEAD_SHA) && arguments.page == Some(1)
     ));
 }
 
@@ -437,16 +431,22 @@ impl GitHubProvider for IssueProvider {
     ) -> github::Result<GitHubResponse> {
         assert_eq!(grant.unwrap().account_id, "active-account");
         let response = match &request {
-            GitHubRequest::IssueMetadata { repository, number } => {
-                assert_eq!(repository.name, "app");
-                assert_eq!(*number, 12);
-                Ok(GitHubResponse::IssueMetadata(serde_json::from_value(json!({
-                    "number": 12, "title": "A task", "body": "details", "node_id":"node",
-                    "html_url":"https://github.com/ash/app/issues/12", "state":"open", "updated_at":"now",
-                    "assignees":[{"login":"contributor"}]
-                })).unwrap()))
+            GitHubRequest::AgentTool {
+                operation: Operation::Issue,
+                arguments,
+            } => {
+                assert_eq!(arguments.repository, "app");
+                assert_eq!(arguments.number, Some(12));
+                Ok(GitHubResponse::AgentTool {
+                    operation: Operation::Issue,
+                    output: json!({"account_id":"active-account","assignees":["contributor"]}),
+                })
             }
-            GitHubRequest::UpdateIssue { update, .. } => {
+            GitHubRequest::AgentTool {
+                operation: Operation::UpdateIssue,
+                arguments: update,
+            } => {
+                assert!(request.is_write());
                 assert_eq!(update.labels.as_deref(), Some([].as_slice()));
                 assert!(
                     update.assignees.is_none() && update.state.is_none() && update.title.is_none()
@@ -513,63 +513,4 @@ async fn github_issue_reads_bind_mutations_to_the_account_and_never_replay_uncer
         Err(github::Error::Cancelled)
     ));
     assert_eq!(provider.calls.lock().unwrap().len(), 2);
-}
-
-#[test]
-fn github_tool_signatures_dispatch_only_the_declared_provider_operations() {
-    let fields = json!({
-        "number": 12, "page": 1, "head_sha": HEAD_SHA, "check_id": 34,
-        "state": "open", "query": null, "title": "Title", "body": "Body",
-        "labels": ["bug"], "assignees": ["tester"], "head": "team:fix",
-        "base": "main", "draft": true,
-    });
-    for operation in Operation::ALL {
-        let (name, parameters) = operation.binding();
-        let mut input =
-            json!({"owner": "ash", "repository": "app", "account_id": "active-account"});
-        for &parameter in parameters {
-            input[parameter] = fields.get(parameter).unwrap().clone();
-        }
-        let dispatch = |input: &Value| {
-            let arguments = operation.parse(input).unwrap();
-            let request = operation.request(&arguments).unwrap();
-            assert_eq!(
-                request.is_write(),
-                matches!(
-                    operation.authority(),
-                    ExtensionToolAuthority::ExternalWrite { .. }
-                )
-            );
-            let value = serde_json::to_value(request).unwrap();
-            assert_eq!(
-                value["params"]["repository"],
-                json!({"host":"github.com","owner":"ash","name":"app"})
-            );
-            value["operation"].clone()
-        };
-        let expected = match name {
-            "github_repository_read" => "repository",
-            "github_issue_list" => "issues",
-            "github_issue_read" => "issueMetadata",
-            "github_issue_comments" => "comments",
-            "github_issue_labels" => "issueLabels",
-            "github_issue_assignees" => "issueAssignees",
-            "github_issue_create" => "createIssue",
-            "github_issue_update" => "updateIssue",
-            "github_issue_comment" => "createComment",
-            "github_pr_list" => "pullRequests",
-            "github_pr_read" => "pullRequest",
-            "github_pr_files" => "pullRequestFiles",
-            "github_pr_reviews" => "pullRequestReviews",
-            "github_pr_create" => "createPullRequest",
-            "github_pr_checks" => "checks",
-            "github_pr_check_details" => "checkDetails",
-            _ => panic!("unexpected GitHub tool {name}"),
-        };
-        assert_eq!(dispatch(&input), expected, "{name}");
-        if operation == Operation::Issues {
-            input["query"] = json!("login");
-            assert_eq!(dispatch(&input), "searchIssues");
-        }
-    }
 }
