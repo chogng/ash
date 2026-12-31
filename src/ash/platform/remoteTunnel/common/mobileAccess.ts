@@ -41,7 +41,7 @@ export function mobileInvitation(link: string, mode: 'chat' | 'code', target?: O
 	return url.href;
 }
 
-export function mobileDestination(location: Pick<Location, 'hash' | 'origin'>) {
+export function mobileDestination(location: Readonly<Pick<URL, 'hash' | 'origin'>>) {
 	const params = new URLSearchParams(location.hash.slice(1));
 	const mode = params.get('ash-mode');
 	if (!(params.get('ash-ticket') || params.get(hostedMobileKey)) || params.get('ash-endpoint') !== location.origin || mode !== 'chat' && mode !== 'code') return undefined;

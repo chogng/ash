@@ -19,6 +19,7 @@ interface AbortSignal {
 
 declare const AbortSignal: {
 	any(signals: AbortSignal[]): AbortSignal;
+	timeout(milliseconds: number): AbortSignal;
 };
 
 declare class AbortController {
@@ -30,7 +31,12 @@ interface ImportMeta {
 	readonly url: string;
 }
 
-declare function fetch(url: URL): Promise<{
+declare function fetch(url: URL, options?: {
+	readonly cache?: 'no-store';
+	readonly credentials?: 'omit';
+	readonly redirect?: 'error';
+	readonly signal?: AbortSignal;
+}): Promise<{
 	readonly ok: boolean;
 	readonly status: number;
 	json(): Promise<unknown>;
