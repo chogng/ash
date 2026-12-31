@@ -172,6 +172,8 @@ Rust classifies direct and nested scroll targets once per immutable frame.
 The interaction editor shares those choices across actions and branches.
 The Slides renderer sends sampled curves with each PowerPoint export so the
 worker can install its RPC listener without loading a second WASM instance.
+Slides supplies motion in pixels and normalized time. The Office extension
+converts those samples to slide-relative paths and DrawingML time units.
 
 The [on-demand geometry module](../crates/canvas-geometry/src/lib.rs)
 uses Kurbo and linesweeper for cubic offsets, outlines, clipping and Boolean
@@ -207,13 +209,13 @@ The host supplies the artifact kind and the persisted workspace mode separately.
 The kind controls available operations. It cannot be inferred from the mode
 alone. Shared edits preserve feature data even when the corresponding UI is absent.
 
-| Area       | Rust behavior                                                                                                       | Host behavior                                                                      |
-| ---------- | ------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
-| Shared     | Hierarchy, local transforms, order, grouping, copy ID remapping, vector networks, text, crops, comments and history | Selection controls, clipboard formats, text input, file pickers and comments panel |
-| Design     | Components, overrides, libraries, variables, styles, auto layout, interaction targets and prototype traversal       | Library approval, inspector and prototype presentation                             |
-| Whiteboard | Infinite board, ports, connector binding, routing and endpoint repair                                               | Connection affordances, navigation and shortcuts                                   |
-| Slides     | Frame scope, overflow, layout, notes, cover, cue order, transitions and lazy page reconciliation                    | PPTX I/O, page strip, presenter window, clock and navigation                       |
-| Motion     | Scene order, timing, keyframes, interpolation and motion adjustment on geometry edits                               | Timeline controls, media playback, scrub input and export orchestration            |
+| Area       | Rust behavior                                                                                                       | Host behavior                                                                                                       |
+| ---------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |
+| Shared     | Hierarchy, local transforms, order, grouping, copy ID remapping, vector networks, text, crops, comments and history | Selection controls, clipboard formats, text input, file pickers and comments panel                                  |
+| Design     | Components, overrides, libraries, variables, styles, auto layout, interaction targets and prototype traversal       | Library approval, inspector and prototype presentation                                                              |
+| Whiteboard | Infinite board, ports, connector binding, routing and endpoint repair                                               | Connection affordances, navigation and shortcuts                                                                    |
+| Slides     | Frame scope, overflow, layout, notes, cover, cue order, transitions and lazy page reconciliation                    | Canvas mapping for [PowerPoint](../extensions/office/README.md), page strip, presenter window, clock and navigation |
+| Motion     | Scene order, timing, keyframes, interpolation and motion adjustment on geometry edits                               | Timeline controls, media playback, scrub input and export orchestration                                             |
 
 Feature modules can add typed operations, constraints, scene projections and
 overlay descriptions. A contribution can request a scope or a time sample.

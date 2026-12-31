@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
-import type { IDisposable } from '../../../base/common/lifecycle.js';
-import { start, type StanzaWorkerPort } from '../../editor.worker.start.js';
+import type { IDisposable } from '../../common/lifecycle.js';
+import { start } from '../../common/worker/workerBootstrap.js';
+import type { WebWorkerPort } from '../../common/worker/webWorker.js';
 
-test('Stanza worker bootstrap owns one structured-clone port lifecycle', () => {
+test('Dedicated worker bootstrap owns one structured-clone port lifecycle', () => {
 	const port = new FakeWorkerPort();
 	let received: unknown;
 	let resources: { dispose(): void; } | undefined;
@@ -26,7 +27,7 @@ test('Stanza worker bootstrap owns one structured-clone port lifecycle', () => {
 	assert.doesNotThrow(() => start(context => context.resources.dispose(), () => new FakeWorkerPort()));
 });
 
-class FakeWorkerPort implements StanzaWorkerPort {
+class FakeWorkerPort implements WebWorkerPort {
 	private readonly listeners = new Set<(message: unknown) => void>();
 	readonly sent: unknown[] = [];
 	disposed = false;

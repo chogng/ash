@@ -1,0 +1,17 @@
+{
+  "name": "office",
+  "publisher": "ash",
+  "author": "Ash",
+  "version": "1.0.0",
+  "private": true,
+  "ashBuiltinFormats": true,
+  "type": "module",
+  "displayName": "Office formats",
+  "description": "Read and write Office files for Docs, Sheets and Slides.",
+  "engines": {
+    "ash": "*"
+  },
+  "ashUiTargets": [
+    "agents"
+  ]
+}

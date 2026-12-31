@@ -2,11 +2,12 @@ import { loadSheetRuntime } from '../../browser/sheetRuntime.js';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
 import { test } from 'mocha';
-import { excelWorksheet } from '../../common/excelWorksheet.js';
+import { translateFormula, SheetCalculation } from '../../common/sheetFormula.js';
+import { importExcelWorksheet } from '../../common/importExcelWorksheet.js';
 import { importExcel } from '../../browser/sheetImport.js';
 import { isWorkbook } from '../../common/worksheet.js';
-import { XlsImportWorker } from '../../browser/xlsImportWorker.js';
-import { excelFixture, xlsFixture, xlsmFixture } from './excelFixture.js';
+import { maxTableCells, maxImportSize } from '../../../../common/delimitedText.js';
+import { excelFixture, readBinaryFixture, xlsmFixture } from '../../../../../../../extensions/office/test/browser/excelFixture.js';
 
 async function read(bytes: Uint8Array, cancel = false) {
 	const dom = new JSDOM();
@@ -20,23 +21,16 @@ async function read(bytes: Uint8Array, cancel = false) {
 }
 
 test('XLS import reads a selected binary worksheet with Chinese labels, formats, literal text and merges', async () => {
-	const reader = new XlsImportWorker();
-	assert.deepEqual(reader.$open(xlsFixture(), await loadSheetRuntime()), ['目录', '销售明细']);
-	const result = reader.$worksheet('销售明细');
+	await loadSheetRuntime();
+	const { names, sheet } = readBinaryFixture(maxTableCells, maxImportSize);
+	assert.deepEqual(names, ['目录', '销售明细']);
+	const result = importExcelWorksheet(names[1], sheet);
 	assert.ok('sheet' in result);
 	assert.deepEqual(result.sheet.rows, [['城市', '销量', '增长率', '完成'], ['杭州', '32', '0.125', 'TRUE'], ['', '', '', ''], ['=A1', '', '', '']]);
 	assert.deepEqual(result.sheet.numberFormats?.C2, { kind: 'custom', pattern: '0.00%' });
 	assert.deepEqual(result.sheet.numberFormats?.A4, { kind: 'text' });
 	assert.deepEqual(result.sheet.merges, [{ top: 3, left: 0, bottom: 3, right: 1 }]);
 	assert.ok(isWorkbook({ sheets: [result.sheet], activeSheet: 0 }));
-});
-
-test('XLS import rejects renamed text and oversized sparse worksheets without importing a partial table', async () => {
-	const reader = new XlsImportWorker();
-	assert.deepEqual(reader.$open(new TextEncoder().encode('A,B\n1,2'), await loadSheetRuntime()), []);
-	reader.$open(xlsFixture(true), await loadSheetRuntime());
-	assert.deepEqual(reader.$worksheet('销售明细'), { error: 'size' });
-	assert.deepEqual(reader.$worksheet('unknown'), { error: 'invalid' });
 });
 
 test('Excel import follows relationships, preserves sparse cells, literal text, formats, formulas and merges', async () => {
@@ -46,7 +40,7 @@ test('Excel import follows relationships, preserves sparse cells, literal text, 
 	const result = await read(file);
 	assert.ok(result);
 	assert.equal(result.sheet.name, 'Budget');
-	assert.deepEqual(result.sheet.rows, [['Units', '', '=1+2', '', ''], ['', '', '', '', ''], ['7', '0.5', '=A3*B3', '19', 'TRUE']]);
+	assert.deepEqual(result.sheet.rows, [['Units', '', '=1+2', '', ''], ['', '', '', '', ''], ['7', '0.5', '=$A$3*B3', '19', 'TRUE']]);
 	assert.deepEqual(result.sheet.numberFormats?.C1, { kind: 'text' });
 	assert.deepEqual(result.sheet.numberFormats?.B3, { kind: 'percent', decimals: 2 });
 	assert.equal(result.frozen, 1);
@@ -62,8 +56,20 @@ test('Excel import converts dates from the 1904 calendar without shifting times 
 
 test('Excel import preserves supported calls and dollar signs inside text', async () => {
 	const result = await read(excelFixture('<row><c><v>3</v></c><c><f>IF($A$1,ROUND(A1,1),"$5")</f></c></row>'));
-	assert.deepEqual(result?.sheet.rows, [['3', '=IF(A1,ROUND(A1,1),"$5")']]);
+	assert.deepEqual(result?.sheet.rows, [['3', '=IF($A$1,ROUND(A1,1),"$5")']]);
 	assert.equal(result?.frozen, 0);
+});
+
+test('Excel references keep their anchors when calculated and filled in Sheets', async () => {
+	const result = await read(excelFixture('<row><c><v>3</v></c><c><f>$A$1+A1</f></c></row><row><c><v>10</v></c></row>'));
+	assert.ok(result);
+	const rows = result.sheet.rows;
+	assert.equal(rows[0][1], '=$A$1+A1');
+	rows[1][1] = translateFormula(rows[0][1], 1, 0);
+	assert.equal(rows[1][1], '=$A$1+A2');
+	using calculation = SheetCalculation.forSheet(result.sheet);
+	assert.equal(calculation.display(1, 1), '13');
+	assert.equal(translateFormula('=SUM($A1:B$2)+$C$3+"$A1"', 1, 1), '=SUM($A2:C$2)+$C$3+"$A1"');
 });
 
 test('Excel import rejects invalid files, expansion past the grid limit and unsupported formulas without saved values', async () => {
@@ -132,10 +138,26 @@ test('Excel reports only formatting used in a selected worksheet and bounds the 
 	assert.deepEqual(result?.examples, ['A1', 'B1', 'C1']);
 });
 
+test('Sheets collects skipped formats after reading cells without changing the Excel source', async () => {
+	await loadSheetRuntime();
+	const omitted = new Set<'fill'>();
+	function* cells() {
+		yield { row: 0, column: 0, value: '1', type: 'number', format: { kind: 'custom', pattern: '' } } as const;
+		omitted.add('fill');
+	}
+	const merges = [{ top: 0, left: 0, bottom: 0, right: 1 }];
+	const result = importExcelWorksheet('Budget', { cells: cells(), merges, omitted });
+	assert.ok('sheet' in result);
+	assert.deepEqual(result.omitted, ['fill', 'number']);
+	assert.deepEqual([...omitted], ['fill']);
+	assert.notEqual(result.sheet.merges, merges);
+});
+
 test('Custom Excel masks shift months in 1904 workbooks and preserve minutes and literal labels', () => {
-	const result = excelWorksheet('Calendar', true, ['mmmm', 'mm:ss', '[h]:mm', '0 "days"', 'yyyy-mm-dd'].map((pattern, column) => ({
+	const cells = ['mmmm', 'mm:ss', '[h]:mm', '0 "days"', 'yyyy-mm-dd'].map((pattern, column) => ({
 		row: 0, column, value: '1', type: 'number' as const, format: { kind: 'custom' as const, pattern },
-	})), []);
+	}));
+	const result = importExcelWorksheet('Calendar', { calendarSerial: value => value + 1462, cells, merges: [], omitted: new Set() });
 	assert.ok('sheet' in result);
 	assert.deepEqual(result.sheet.rows, [['1463', '1', '1', '1', '1463']]);
 });

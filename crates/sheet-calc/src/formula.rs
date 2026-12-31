@@ -82,6 +82,8 @@ pub(crate) fn parse(
 }
 
 fn address(token: &str) -> Option<(usize, usize)> {
+    // Anchors affect copying, not the coordinates read by the evaluator.
+    let token = token.strip_prefix('$').unwrap_or(token);
     let mut column = 0;
     let mut letters = 0;
     for byte in token.bytes().take_while(u8::is_ascii_uppercase) {
@@ -92,6 +94,7 @@ fn address(token: &str) -> Option<(usize, usize)> {
         letters += 1;
     }
     let digits = &token.as_bytes()[letters..];
+    let digits = digits.strip_prefix(b"$").unwrap_or(digits);
     if column == 0 || digits.is_empty() || digits.len() > 6 || digits[0] == b'0' {
         return None;
     }
@@ -129,7 +132,7 @@ impl<'a> Parser<'a> {
             .find(|c: char| {
                 if c.is_ascii() {
                     borrowed &= !c.is_ascii_lowercase();
-                    !c.is_ascii_alphanumeric() && !matches!(c, '_' | '.')
+                    !c.is_ascii_alphanumeric() && !matches!(c, '_' | '.' | '$')
                 } else {
                     borrowed = false;
                     c.is_whitespace()
@@ -327,7 +330,7 @@ impl<'a> Parser<'a> {
                 break;
             }
             if !name.starts_with(|c: char| c.is_alphabetic() || c == '_')
-                || name.contains('.')
+                || name.contains(['.', '$'])
                 || name.encode_utf16().count() > 100
                 || address(&name).is_some()
                 || matches!(name.as_str(), "TRUE" | "FALSE")

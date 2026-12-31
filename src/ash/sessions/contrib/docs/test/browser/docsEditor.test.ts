@@ -1,5 +1,5 @@
 import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
-import { DocsDocument } from '../../browser/docsDocument.js';
+import { openWordDocument } from '../../../../../../../extensions/office/browser/word/api.js';
 import { docx } from './docsFixture.js';
 import { IDocsService, DOCX_CONTENT_TYPE, DOCS_EDITOR_ID } from '../../common/docs.js';
 import { IDocumentControlService, DocumentControlService, documentConnectorAction } from '../../../documentControl/browser/documentControlService.js';
@@ -76,7 +76,7 @@ function draftPersistence(services: InstantiationService, previous: Partial<IFil
 }
 
 async function documentText(bytes: Uint8Array): Promise<string> {
-	return (await DocsDocument.open(bytes, browser.window.document, new AbortController().signal)).text;
+	return (await openWordDocument(bytes, browser.window.document, new AbortController().signal)).text;
 }
 
 test('Docs resource creation uses DOCX', () => {

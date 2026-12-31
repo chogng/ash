@@ -537,7 +537,7 @@ function guideAt(call: Call, endsHere: boolean): FormulaGuide | undefined {
 }
 
 // Incomplete identifiers and unclosed strings are normal while typing.
-const tokens = /"(?:[^"]|"")*"?|'(?:[^']|'')*'?|(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?|[\p{L}_][\p{L}\p{M}\p{N}_.]*|\S/giu;
+const tokens = /"(?:[^"]|"")*"?|'(?:[^']|'')*'?|(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?|[\p{L}_$][\p{L}\p{M}\p{N}_.$]*|\S/giu;
 
 export function formulaHelp(text: string, caret: number, names: readonly NamedRange[] = []) {
 	const references: FormulaReference[] = [];
@@ -563,10 +563,10 @@ export function formulaHelp(text: string, caret: number, names: readonly NamedRa
 			if (call) call.index++;
 		} else if (token.startsWith('"') || token.startsWith("'")) {
 			if (caret > at && (caret < at + token.length || caret === at + token.length && token.split(token[0]).length % 2 === 0)) quoted = true;
-		} else if (previous !== ':' && parts[i + 1]?.[0] !== '(' && /^[\p{L}_]/u.test(token)) {
+		} else if (previous !== ':' && parts[i + 1]?.[0] !== '(' && /^[\p{L}_$]/u.test(token)) {
 			const to = parts[i + 1]?.[0] === ':' ? parts[i + 2] : undefined;
-			const area = to && parseSheetRange(token + ':' + to[0]);
-			const range = area || ranges.get(token.toUpperCase()) || parseSheetRange(token);
+			const area = to && parseSheetRange((token + ':' + to[0]).replaceAll('$', ''));
+			const range = area || ranges.get(token.toUpperCase()) || parseSheetRange(token.replaceAll('$', ''));
 			if (range) {
 				const key = rangeLabel(range);
 				const color = colors.get(key) ?? colors.size;

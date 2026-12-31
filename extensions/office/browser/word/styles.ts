@@ -1,5 +1,4 @@
-import { attr, child, children } from './docsDocument.js';
-import { drawing, office, type DocxPackage } from './docsPackage.js';
+import { attr, child, children, drawing, office, type DocxPackage } from './docxPackage.js';
 
 /** Word page dimensions and paragraph distances use twentieths of a point. */
 export function twips(value: string | undefined, fallback = 0): number {
@@ -71,7 +70,7 @@ function paragraphStyle(target: HTMLElement, properties: Element): void {
 }
 
 /** Resolve defaults, inherited named styles and direct formatting in document order. */
-export class DocsStyles {
+export class WordStyles {
 	private readonly theme = new Map<string, string>();
 	private readonly colors = new Map<string, string>();
 	private readonly styles = new Map<string, Element>();

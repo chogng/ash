@@ -15,7 +15,7 @@ import { createDocsDraftFile, createDocsOpener, docsTitlePrefix } from './docume
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { h } from '../../../../base/browser/dom.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
-import { readDocxPackage, word } from './docsPackage.js';
+import { readWordExcerpt } from '../../../../../../extensions/office/browser/word/api.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IDocsService, DOCS_EDITOR_ID, DOCX_CONTENT_TYPE, DOCX_MAX_BYTES, isDocsResource, isLocalDocx } from '../common/docs.js';
 import { Event } from '../../../../base/common/event.js';
@@ -76,13 +76,9 @@ registerArtifactCatalogSource(accessor => {
 		if (!this.resource || !isDocsResource(this.resource)) return undefined;
 		const { bytes } = await files.readFileBytes(this.resource, { size: DOCX_MAX_BYTES });
 		if (signal.aborted) return undefined;
-		const { body } = await readDocxPackage(bytes, owner, signal);
+		const lines = await readWordExcerpt(bytes, owner, signal, 6);
 		const page = h(owner, 'span', { className: 'ash-artifacts-document' });
-		for (const paragraph of body.getElementsByTagNameNS(word, 'p')) {
-			const text = Array.from(paragraph.getElementsByTagNameNS(word, 't'), run => run.textContent).join('').trim();
-			if (text) page.append(h(owner, 'span', {}, text.slice(0, 240)));
-			if (page.childElementCount === 6) break;
-		}
+		for (const text of lines) page.append(h(owner, 'span', {}, text.slice(0, 240)));
 		return page.childElementCount ? page : undefined;
 	}
 	const generated = accessor.get(IArtifactCatalogService);

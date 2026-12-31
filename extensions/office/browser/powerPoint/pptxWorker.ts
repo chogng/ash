@@ -1,50 +1,45 @@
 import { captureNativeAnimationTemplate, convertPptToPptx, isLegacyPpt, parseOle2, PptxAnimationWriteService, PptxHandlerRuntime, Presentation, visitXmlObjects, type PptxElementAnimation, type XmlObject } from 'pptx-viewer-core';
-import type { SlideCurveTable } from './slideCurves.js';
-import type { CanvasMotionCue } from '../../canvasEditor/common/model/canvasDocument.js';
-import { Lazy } from '../../../../base/common/lazy.js';
+import { Lazy } from '../../../../sdk/builtin-editor/worker.js';
+import type { PptxAnimation, PptxCurves, PptxPage, PptxPresentation } from '../../common/powerPoint.js';
+import { emuPerPixel, readSlide } from './drawing.js';
 
 export interface PptxHost {
 	$readXml(path: string): Promise<string>;
 }
 
-type Slide = ReturnType<Presentation['addSlide']>;
-export type PptxLayer = {
-	[K in 'addText' | 'addImage' | 'addShape' | 'addFreeform']: { kind: K; args: Parameters<Slide[K]>; }
-}['addText' | 'addImage' | 'addShape' | 'addFreeform'];
+const timeUnits = 100000;
 
-export type PptxAnimation = Omit<PptxElementAnimation, 'elementId'> & { readonly layer: number; readonly transform?: { points: { tm: number; values: number[]; }[]; cover?: boolean; }; readonly travel?: number; readonly groupDelay?: number; readonly additiveMotion?: boolean; readonly offsets?: readonly number[]; readonly easing?: CanvasMotionCue['easing']; };
+function textStyle<T extends { letterSpacing?: number; }>({ letterSpacing, ...style }: T) {
+	return { ...style, characterSpacing: letterSpacing === undefined ? undefined : letterSpacing * 75 };
+}
 
-// PowerPoint's acceleration percentages collapse ease and ease-in-out into the same motion.
-function motionSamples(effect: PptxAnimation, curves: SlideCurveTable) {
-	const parts = effect.motionPath!.split(' ');
-	const { easing, offsets = [0, 1] } = effect;
+// PowerPoint distributes path time by length. The input supplies explicit times after easing.
+function motionSamples(effect: PptxAnimation, curves: PptxCurves) {
+	const { easing, motion } = effect;
+	if (!motion || motion.length < 2) return undefined;
 	const curve = easing && easing !== 'linear' ? curves.find(([key]) => key === easing)?.[1] : undefined;
-	if (!curve && !effect.offsets && !effect.additiveMotion || parts.length !== offsets.length * 3 + 1) return undefined;
-	const times = new Map(curve?.map(({ tm, progress }) => [tm, progress]));
-	// PowerPoint distributes path time by length. Slides interpolates between explicit offsets after easing.
+	if (!curve && motion.length === 2 && !effect.additiveMotion) return undefined;
+	const times = new Map(curve?.map(({ offset, progress }) => [Math.round(offset * timeUnits), progress]));
 	let i = 1;
-	for (const offset of offsets) {
-		let time = offset * 100000;
+	for (const { offset } of motion) {
+		let time = offset;
 		if (curve) {
 			while (curve[i].progress < offset) i++;
 			const a = curve[i - 1], b = curve[i];
-			time = a.tm + (b.tm - a.tm) * (offset - a.progress) / (b.progress - a.progress);
+			time = a.offset + (b.offset - a.offset) * (offset - a.progress) / (b.progress - a.progress);
 		}
-		times.set(Math.round(time), offset);
+		times.set(Math.round(time * timeUnits), offset);
 	}
 	let segment = 1;
 	return [...times].sort(([a], [b]) => a - b).map(([tm, progress]) => {
-		while (offsets[segment] < progress) segment++;
-		const t = (progress - offsets[segment - 1]) / (offsets[segment] - offsets[segment - 1]);
-		const values = [1, 2].map(axis => {
-			const end = segment * 3 + axis;
-			return Number(parts[end - 3]) * (1 - t) + Number(parts[end]) * t;
-		});
-		return { tm, values };
+		while (motion[segment].offset < progress) segment++;
+		const a = motion[segment - 1], b = motion[segment];
+		const t = (progress - a.offset) / (b.offset - a.offset);
+		return { offset: tm / timeUnits, values: [a.x * (1 - t) + b.x * t, a.y * (1 - t) + b.y * t] };
 	});
 }
 
-function applySlideTiming(timing: XmlObject, effects: readonly PptxAnimation[], curves: SlideCurveTable) {
+function applySlideTiming(timing: XmlObject, effects: readonly PptxAnimation[], curves: PptxCurves, width: number, height: number) {
 	let nextId = 0, effectIndex = 0;
 	visitXmlObjects(timing, (node, tag) => {
 		if (tag === 'p:cTn') nextId = Math.max(nextId, Number(node['@_id']));
@@ -65,7 +60,7 @@ function applySlideTiming(timing: XmlObject, effects: readonly PptxAnimation[], 
 		const motion = tracksNode['p:animMotion'] as XmlObject | undefined;
 		const spin = tracksNode['p:animRot'] as XmlObject | undefined;
 		const zoom = tracksNode['p:anim'] as XmlObject[] | undefined;
-		const points = effect.transform?.points ?? (motion && effect.motionPath ? motionSamples(effect, curves) : undefined);
+		const points = effect.transform?.points ?? (motion && effect.motion ? motionSamples(effect, curves) : undefined);
 		if (!points || !(motion || spin || zoom?.[0])) return;
 		// A second position track must add its displacement to the ancestor's current position.
 		const additive = effect.additiveMotion;
@@ -74,14 +69,14 @@ function applySlideTiming(timing: XmlObject, effects: readonly PptxAnimation[], 
 		const behavior = (motion ?? spin ?? zoom![0])['p:cBhvr'] as XmlObject;
 		for (const [axis, property] of properties.entries()) {
 			if (axis < 2 && !points.some(point => Math.abs(point.values[axis]) > 1e-12)) continue;
-			const value = (n: number) => axis < 2 ? (additive ? '0' : '#' + property) + (n >= 0 ? '+' : '-') + Math.abs(n).toFixed(9)
+			const value = (n: number) => axis < 2 ? (additive ? '0' : '#' + property) + (n >= 0 ? '+' : '-') + Math.abs(n / (axis ? height : width)).toFixed(9)
 				: spin ? n.toFixed(6) : n.toFixed(9) + '*#' + property;
 			tracks.push({
 				'@_calcmode': 'lin', '@_valueType': 'num',
 				'p:cBhvr': { ...behavior, '@_additive': axis < 2 && additive ? 'sum' : 'base', 'p:cTn': { ...behavior['p:cTn'] as XmlObject, '@_id': String(++nextId) }, 'p:attrNameLst': { 'p:attrName': property } },
 				'p:tavLst': {
-					'p:tav': points.map(({ tm, values }) => ({
-						'@_tm': String(tm), 'p:val': { 'p:strVal': { '@_val': value(values[axis]) } },
+					'p:tav': points.map(({ offset, values }) => ({
+						'@_tm': String(Math.round(offset * timeUnits)), 'p:val': { 'p:strVal': { '@_val': value(values[axis]) } },
 					}))
 				},
 			});
@@ -94,7 +89,7 @@ function applySlideTiming(timing: XmlObject, effects: readonly PptxAnimation[], 
 	});
 }
 
-/** Keep PowerPoint's native timing and visibility nodes but match the canvas endpoints and simultaneous fade. */
+/** Keep PowerPoint's native timing and visibility nodes but match the requested endpoints and simultaneous fade. */
 function animationTemplate(effect: PptxElementAnimation, travel?: number) {
 	const preset = effect.entrance ?? effect.exit;
 	if (!travel && preset !== 'zoomIn' && preset !== 'zoomOut') return undefined;
@@ -120,14 +115,6 @@ function animationTemplate(effect: PptxElementAnimation, travel?: number) {
 	}
 	template.children['p:animEffect'] = fade.children['p:animEffect'];
 	return template;
-}
-
-export interface PptxPage {
-	readonly name?: string;
-	readonly notes?: string;
-	readonly background: string;
-	readonly layers: PptxLayer[];
-	readonly animations: PptxAnimation[];
 }
 
 /** One read-only runtime per import. The host owns ZIP validation, decompression and media. */
@@ -160,8 +147,8 @@ export class PptxWorker {
 	constructor(private readonly host: PptxHost) { }
 
 	// Pass the sampled table once per export so worker startup never waits for WASM.
-	async $export(curves: SlideCurveTable, title: string, width: number, height: number, pages: readonly PptxPage[]): Promise<ArrayBuffer> {
-		const deck = await Presentation.create({ title, width, height });
+	async $export(curves: PptxCurves, title: string, width: number, height: number, pages: readonly PptxPage[]): Promise<ArrayBuffer> {
+		const deck = await Presentation.create({ title, width: Math.round(width * emuPerPixel), height: Math.round(height * emuPerPixel) });
 		try {
 			for (const page of pages) {
 				const slide = deck.addSlide('Blank');
@@ -170,26 +157,41 @@ export class PptxWorker {
 				if (page.notes) slide.setNotes(page.notes);
 				for (const layer of page.layers) {
 					switch (layer.kind) {
-						case 'addText': slide.addText(...layer.args); break;
-						case 'addShape': slide.addShape(...layer.args); break;
-						case 'addImage': slide.addImage(...layer.args); break;
-						case 'addFreeform': slide.addFreeform(...layer.args); break;
+						case 'text': {
+							const text = typeof layer.text === 'string' ? layer.text : layer.text.map(run => ({ text: run.text, style: textStyle(run.style) }));
+							slide.addText(text, { ...textStyle(layer.box), insets: { left: 0, top: 0, right: 0, bottom: 0 }, autoFit: 'none' });
+							break;
+						}
+						case 'shape': slide.addShape(layer.shape, { ...layer.box, stroke: { width: 0 } }); break;
+						case 'image': {
+							const { crop, ...box } = layer.box;
+							slide.addImage(layer.source, crop ? {
+								...box, cropLeft: crop.x, cropTop: crop.y, cropRight: 1 - crop.x - crop.width, cropBottom: 1 - crop.y - crop.height,
+							} : box);
+							break;
+						}
+						case 'path': slide.addFreeform(layer.path, layer.box); break;
 					}
 				}
 				// The builder's addAnimation always sets entrance, even for exit presets.
 				// Let the SDK write the complete timeline against the generated element IDs.
 				if (page.animations.length) {
 					const model = slide.build();
-					const customTiming = page.animations.some(a => a.transform || a.groupDelay || a.additiveMotion || a.motionPath && (a.offsets || a.easing && a.easing !== 'linear'));
+					const customTiming = page.animations.some(a => a.transform || a.groupDelay || a.additiveMotion || a.motion && (a.motion.length > 2 || a.easing && a.easing !== 'linear'));
 					if (customTiming) model.elements.forEach((element, i) => element.shapeId = String(i + 2));
-					const animations = page.animations.map(({ layer, travel, easing, offsets, groupDelay, additiveMotion, transform, ...effect }, order) => {
-						const animation = { ...effect, order, elementId: customTiming ? model.elements[layer].shapeId! : model.elements[layer].id };
-						if (effect.motionPath && (offsets || easing)) animation.timingCurve = 'linear';
-						return { ...animation, nativePaintTemplate: animationTemplate(animation, travel) };
+					const animations = page.animations.map(({ layer, travel, easing, motion, groupDelay, additiveMotion, transform, ...effect }, order) => {
+						const motionPath = motion?.map(({ x, y }, i) => (i ? 'L ' : 'M ') + x / width + ' ' + y / height).join(' ');
+						const animation: PptxElementAnimation = {
+							...effect, order, elementId: customTiming ? model.elements[layer].shapeId! : model.elements[layer].id,
+							motionPath: motionPath && motionPath + ' E',
+							timingCurve: transform || motion && (motion.length > 2 || easing) ? 'linear' : easing === 'ease-in-out' ? 'ease' : easing,
+						};
+						const horizontal = effect.direction === 'fromLeft' || effect.direction === 'fromRight';
+						return { ...animation, nativePaintTemplate: animationTemplate(animation, travel && travel / (horizontal ? width : height)) };
 					});
 					if (customTiming) {
 						model.rawTiming = new PptxAnimationWriteService().buildTimingXml(animations, undefined);
-						if (model.rawTiming) applySlideTiming(model.rawTiming, page.animations, curves);
+						if (model.rawTiming) applySlideTiming(model.rawTiming, page.animations, curves, width, height);
 					} else model.animations = animations;
 				}
 			}
@@ -205,13 +207,8 @@ export class PptxWorker {
 		return convertPptToPptx(compound);
 	}
 
-	async $parse(paths: readonly string[], indices?: readonly number[]) {
+	async $parse(paths: readonly string[], indices?: readonly number[]): Promise<PptxPresentation> {
 		const { width, height, slides } = await new PresentationReader(paths, this.host).read(indices);
-		return {
-			width, height,
-			slides: slides.map(({ id, elements, backgroundColor, backgroundImagePath, backgroundImageProperties, backgroundGradientFill, notes, nativeAnimations, transition }) => ({
-				id, elements, backgroundColor, backgroundImagePath, backgroundImageProperties, backgroundGradientFill, notes, nativeAnimations, transition,
-			})),
-		};
+		return { width, height, slides: slides.map(slide => readSlide(slide, { width, height })) };
 	}
 }

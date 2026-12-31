@@ -9,7 +9,8 @@
     "../../src/typings/css.d.ts",
     "../../src/typings/editContext.d.ts",
     "../../src/ash/**/common/**/*.ts",
-    "../../src/ash/**/browser/**/*.ts"
+    "../../src/ash/**/browser/**/*.ts",
+    "../../extensions/*/browser/*/api.ts"
   ],
   "exclude": ["../../src/ash/**/test/**", "../../src/ash/**/fixtures/**"]
 }

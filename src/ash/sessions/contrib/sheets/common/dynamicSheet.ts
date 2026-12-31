@@ -1,5 +1,6 @@
-import { containsCell, formulaReference, isNumeric, type CellAddress, type SheetRange, cellName, parseAddress, rangeLabel } from './sheetCells.js';
-import { replaceFormulaNames, SheetCalculation, type SheetValues, translateFormula } from './sheetFormula.js';
+import { containsCell, formulaReference, formulaAddress, isNumeric, type CellAddress, type SheetRange, cellName, parseAddress, rangeLabel } from './sheetCells.js';
+import { formulaCopies } from './sheetFill.js';
+import { replaceFormulaNames, SheetCalculation, type SheetValues } from './sheetFormula.js';
 import { createWorksheet, type Worksheet } from './worksheet.js';
 
 export function isResult(sheet: Worksheet, at: CellAddress): boolean {
@@ -29,8 +30,9 @@ export function dynamicSnapshot(source: Worksheet, area: SheetRange, focus: Cell
 			if (!isResult(source, at)) line.push(raw);
 			else {
 				const refs = Array.from(replaceFormulaNames(raw, names).matchAll(formulaReference));
-				const local = refs.every(([, start, end]) => (!start || inside(parseAddress(start)!)) && (!end || inside(parseAddress(end)!)));
-				line.push(local ? translateFormula(raw, -top, -left) : calculation.display(row, column));
+				const local = refs.every(([, start, end]) => (!start || inside(formulaAddress(start))) && (!end || inside(formulaAddress(end))));
+				// Rebase the coordinate system, including anchored cells. Retain the locks for later fills.
+				line.push(local ? formulaCopies(raw, 'rebase')?.(-top, -left) ?? raw : calculation.display(row, column));
 			}
 		}
 		sheet.rows.push(line);

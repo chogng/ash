@@ -1,4 +1,4 @@
-import { start } from '../../editor.worker.start.js';
+import { start } from '../../../base/common/worker/workerBootstrap.js';
 import { EditorWorker, editorWorkerWireCodec } from './editorWebWorker.js';
 import { WorkerTextModelSyncServer } from './textModelSync/textModelSync.impl.js';
 

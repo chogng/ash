@@ -9,7 +9,7 @@ import { detectTemplates, formulaCopies, isVolatile, type SheetOpening, type Tem
 export { supportsFormula } from './sheetRuntime.js';
 
 // Read whole identifiers so a reference like A1 inside 销售A1 is never moved separately.
-const formulaToken = /#REF!|<>|<=|>=|"(?:[^"]|"")*"|'[^']*'|(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?|[\p{L}_][\p{L}\p{M}\p{N}_.]*|\S/giu;
+const formulaToken = /#REF!|<>|<=|>=|"(?:[^"]|"")*"|'[^']*'|(?:\d+(?:\.\d*)?|\.\d+)(?:E[+-]?\d+)?|[\p{L}_$][\p{L}\p{M}\p{N}_.$]*|\S/giu;
 
 /** Preserve spacing, exponents and calls such as SUM(...) when a range is also named SUM. */
 export function replaceFormulaNames(value: string, replacements: ReadonlyMap<string, string>): string {

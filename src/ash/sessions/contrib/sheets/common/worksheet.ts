@@ -2,7 +2,7 @@ import { LengthEdit } from '../../../../editor/common/core/edits/lengthEdit.js';
 import { OffsetRange } from '../../../../editor/common/core/ranges/offsetRange.js';
 import { isCellFormat, isCellColors, validBorders, isColor, type CellColors, type CellBorders, validNumberFormat, validNumberSettings, type CellNumberFormat } from './sheetFormats.js';
 import { isUUID } from '../../../../base/common/uuid.js';
-import { cellName, cellRange, parseAddress, shiftSheetRange, isMultiCell, intersects, validMerges, validSheetRange, type SheetRange, formulaReference, isNumeric, type CellAddress, setTableCells, type SheetLineChange } from './sheetCells.js';
+import { cellName, cellRange, parseAddress, formulaAddress, formulaCellName, shiftSheetRange, isMultiCell, intersects, validMerges, validSheetRange, type SheetRange, formulaReference, isNumeric, type CellAddress, setTableCells, type SheetLineChange } from './sheetCells.js';
 import { readableCellLink } from './sheetLinks.js';
 import { isCommentThread, type ResourceCommentThread } from '../../../../platform/comments/common/comments.js';
 import { isRecord } from '../../../../base/common/types.js';
@@ -260,7 +260,7 @@ function shiftCellReferences(sheet: Worksheet, change: SheetLineChange): SheetLi
 	}
 	const shift = (address: CellAddress) => {
 		const position = edit.applyToOffsetOrUndefined(address[axis]);
-		return position === undefined ? undefined : cellName({ ...address, [axis]: position });
+		return position === undefined ? undefined : formulaCellName({ ...address, [axis]: position });
 	};
 	const shiftCells = <T>(cells: Record<string, T>): Record<string, T> => {
 		const result: Record<string, T> = {};
@@ -286,16 +286,16 @@ function shiftCellReferences(sheet: Worksheet, change: SheetLineChange): SheetLi
 			if (!value.startsWith('=') || sheet.numberFormats?.[cellName({ row: rowIndex, column })]?.kind === 'text') continue;
 			row[column] = value.replace(formulaReference, (token, first?: string, last?: string) => {
 				if (!first) return token;
-				const start = parseAddress(first)!;
+				const start = formulaAddress(first);
 				if (!last) return shift(start) ?? '#REF!';
-				const end = parseAddress(last)!;
+				const end = formulaAddress(last);
 				const range = shiftRange(cellRange(start, end));
 				if (!range) return '#REF!';
 				// The written reference may run backwards on either axis.
 				const low = axis === 'row' ? range.top : range.left;
 				const high = axis === 'row' ? range.bottom : range.right;
 				const forward = start[axis] <= end[axis];
-				return cellName({ ...start, [axis]: forward ? low : high }) + ':' + cellName({ ...end, [axis]: forward ? high : low });
+				return formulaCellName({ ...start, [axis]: forward ? low : high }) + ':' + formulaCellName({ ...end, [axis]: forward ? high : low });
 			});
 		}
 	}

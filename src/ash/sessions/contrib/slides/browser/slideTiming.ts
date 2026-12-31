@@ -1,5 +1,5 @@
 import { Lazy } from '../../../../base/common/lazy.js';
-import type { PptxAnimation, PptxLayer } from './pptxWorker.js';
+import type { PptxAnimation, PptxLayer } from '../../../../../../extensions/office/common/api.js';
 import { motionCue, type AnimatedShape } from '../common/slideAnimation.js';
 import type { CanvasMotionCue } from '../../canvasEditor/common/model/canvasDocument.js';
 import { sampleCurve, slideCurves } from './slideCurves.js';
@@ -30,10 +30,9 @@ function progressAt(item: LayerMotion, click: number, time: number) {
 	const easing = slideEasing(cue);
 	if (easing === 'linear') return fraction;
 	const samples = typeof easing === 'string' ? slideCurves.value.get(easing)! : defaultCurves.value.get(easing)!;
-	const tm = fraction * 100000;
-	const i = samples.findIndex((point, index) => index > 0 && point.tm >= tm);
+	const i = samples.findIndex((point, index) => index > 0 && point.offset >= fraction);
 	const a = samples[i - 1], b = samples[i];
-	return a.progress + (b.progress - a.progress) * (tm - a.tm) / (b.tm - a.tm);
+	return a.progress + (b.progress - a.progress) * (fraction - a.offset) / (b.offset - a.offset);
 }
 
 function layerTransform(item: LayerMotion, spin: boolean, p: number) {
@@ -57,9 +56,9 @@ function layerTransform(item: LayerMotion, spin: boolean, p: number) {
 }
 
 /** Apply child transforms before their ancestors, regardless of click or paint order. */
-export function composeGroupMotion(animations: PptxAnimation[], items: LayerMotion[], layer: PptxLayer, page: { width: number; height: number; }) {
-	const box = layer.args[1];
-	if (!box || !items.some(item => item.center)) return;
+export function composeGroupMotion(animations: PptxAnimation[], items: LayerMotion[], layer: PptxLayer) {
+	const { box } = layer;
+	if (!items.some(item => item.center)) return;
 	const x = (box.x ?? 0) + (box.width ?? 0) / 2;
 	const y = (box.y ?? 0) + (box.height ?? 0) / 2;
 	const end = (item: LayerMotion) => item.offset + item.shape.motion.duration;
@@ -93,12 +92,12 @@ export function composeGroupMotion(animations: PptxAnimation[], items: LayerMoti
 					[dx, dy] = [cos * dx - sin * dy, sin * dx + cos * dy];
 				}
 			}
-			return { tm: Math.round(i * 100000 / 64), values: [dx / page.width, dy / page.height, ...values] };
+			return { offset: i / 64, values: [dx, dy, ...values] };
 		});
 		const zoom = item.center && !spin;
 		animations[index] = {
 			...animations[index], ...(zoom ? motionCue(shape).exit ? { exit: 'zoomOut' } : { entrance: 'zoomIn' } : {}),
-			transform: { points, cover }, timingCurve: 'linear', additiveMotion: item !== items[0] || animations[index].additiveMotion,
+			transform: { points, cover }, additiveMotion: item !== items[0] || animations[index].additiveMotion,
 		};
 	}
 }

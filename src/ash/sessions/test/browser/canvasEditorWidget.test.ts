@@ -7418,7 +7418,7 @@ test('Connected Word documents use the live editor for bound tools and revoke ac
 	using fixture = new AutoSaveFixture();
 	const { IArtifactAutoSaveService } = await import('../../../workbench/services/sessions/common/artifactAutoSaveService.js');
 	const { ArtifactAutoSaveService } = await import('../../../workbench/services/sessions/browser/artifactAutoSaveService.js');
-	const { DocsDocument } = await import('../../contrib/docs/browser/docsDocument.js');
+	const { openWordDocument } = await import('../../../../../extensions/office/browser/word/api.js');
 	fixture.child.registerInstance(IArtifactCatalogService, createTestArtifactCatalogService());
 	using autoSave = fixture.child.createInstance(ArtifactAutoSaveService);
 	fixture.child.registerInstance(IArtifactAutoSaveService, autoSave);
@@ -7454,7 +7454,7 @@ test('Connected Word documents use the live editor for bound tools and revoke ac
 	assert.equal(copy.model.getValue(), 'Monday report');
 	assert.equal(copy.isDirty, false);
 	await assert.rejects(tools.execute(caller, { type: 'editBoundDocument', revision: first.revision, edits: [{ type: 'append', text: 'Stale' }] }, signal));
-	const diskText = async () => (await DocsDocument.open((await fixture.files.readFileBytes(resource)).bytes, browser.window.document, signal)).text;
+	const diskText = async () => (await openWordDocument((await fixture.files.readFileBytes(resource)).bytes, browser.window.document, signal)).text;
 	assert.ok(copies.isAutoSaveManaged(copy));
 	copy.model.undo();
 	assert.ok(copy.isDirty);
@@ -8467,7 +8467,7 @@ test('Docs card export reads unsaved content and cancels a choice when the card 
 	const { docx } = await import('../../contrib/docs/test/browser/docsFixture.js');
 	const { DocsWorkingCopy, readDocsSource, documentBytes } = await import('../../contrib/docs/browser/docsWorkingCopy.js');
 	const { exportDocsCard } = await import('../../contrib/docs/browser/docsExport.js');
-	const { DocsDocument } = await import('../../contrib/docs/browser/docsDocument.js');
+	const { openWordDocument } = await import('../../../../../extensions/office/browser/word/api.js');
 	const signal = new AbortController().signal;
 	const resource = URI.file('/unsaved.docx');
 	const owner = browser.window.document;
@@ -8477,7 +8477,7 @@ test('Docs card export reads unsaved content and cancels a choice when the card 
 	copy.model.applyOperations([{ range: copy.model.getRangeAt(0, 6), text: 'Sunday' }]);
 	assert.equal(await readDocsSource(fixture.child, resource, owner, signal), 'Sunday report');
 	const bytes = await documentBytes(fixture.child, resource, signal);
-	assert.equal((await DocsDocument.open(bytes, owner, signal)).text, 'Sunday report');
+	assert.equal((await openWordDocument(bytes, owner, signal)).text, 'Sunday report');
 	assert.ok(copy.isDirty);
 	let current = true;
 	fixture.child.registerInstance(IQuickInputService, {

@@ -10,7 +10,8 @@
     "../../src/ash/**/common/**/*.ts",
     "../../src/ash/**/worker/**/*.ts",
     "../../src/ash/**/*WorkerMain.ts",
-    "../../src/ash/editor/editor.worker.start.ts"
+    "../../extensions/*/common/api.ts",
+    "../../extensions/*/browser/**/*WorkerMain.ts"
   ],
   "exclude": ["../../src/ash/**/test/**", "../../src/ash/**/fixtures/**"]
 }

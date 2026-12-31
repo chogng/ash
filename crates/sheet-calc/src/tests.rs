@@ -749,11 +749,14 @@ fn template_layout_ignores_constants_and_detects_moved_reads() {
         |text| crate::formula::parse(text, &Default::default(), &Catalog::default()).unwrap();
     let original = parse("IF(A1,SUM(B1:C1)*2,0)");
     assert!(original.same_reference_layout(&parse("if(a1,sum(b1:c1)+5,3)")));
+    assert!(original.same_reference_layout(&parse("IF($A$1,SUM(B$1:$C1)*2,0)")));
     assert!(!original.same_reference_layout(&parse("IF(A2,SUM(B1:C1)*2,0)")));
     assert!(!original.same_reference_layout(&parse("IF(A1,SUM(B1:C2)*2,0)")));
     assert!(!original.same_reference_layout(&parse("IF(A1,SUM(B1:C1)*2,D1)")));
     assert!(matches!(parse("ZZZZ999999"), crate::formula::Expr::Read(_)));
-    for bad in ["AAAAA1", "A1000000", "A0", "A01", "A1B2", "A", "ß0"] {
+    for bad in [
+        "$$A1", "A$$1", "A1$", "$1", "AAAAA1", "A1000000", "A0", "A01", "A1B2", "A", "ß0",
+    ] {
         assert!(crate::formula::parse(bad, &Default::default(), &Catalog::default()).is_err());
     }
 }

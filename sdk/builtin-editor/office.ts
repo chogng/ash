@@ -1,0 +1,11 @@
+export { openZip, unzipFiles, type IZipEntry } from '../../src/ash/base/browser/zip.js';
+export { createZip } from '../../src/ash/base/common/zip.js';
+export { VSBuffer, decodeBase64, encodeBase64 } from '../../src/ash/base/common/buffer.js';
+export { hash } from '../../src/ash/base/common/hash.js';
+export { stringDiff } from '../../src/ash/base/common/diff/diff.js';
+export { subscribeCancellation } from '../../src/ash/base/common/cancellation.js';
+export { Disposable } from '../../src/ash/base/common/lifecycle.js';
+export { Lazy } from '../../src/ash/base/common/lazy.js';
+export { IdleWebWorkerClient, type IWebWorkerClient } from '../../src/ash/base/common/worker/webWorker.js';
+export { WebWorkerDescriptor } from '../../src/ash/platform/webWorker/browser/webWorkerDescriptor.js';
+export type { IWebWorkerService } from '../../src/ash/platform/webWorker/browser/webWorkerService.js';

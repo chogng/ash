@@ -10,7 +10,8 @@ import { URI } from '../../../../../base/common/uri.js';
 import { docx } from './docsFixture.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
 import { InMemoryFileSystemProvider } from '../../../../../platform/files/common/inMemoryFilesystemProvider.js';
-import { DocsDocument } from '../../browser/docsDocument.js';
+import { openWordDocument } from '../../../../../../../extensions/office/browser/word/api.js';
+import { documentEditRanges } from '../../browser/docsDocument.js';
 import { DocsWorkingCopy } from '../../browser/docsWorkingCopy.js';
 import { isLocalDocx } from '../../common/docs.js';
 
@@ -22,8 +23,8 @@ const formatted = '<w:p><w:r><w:rPr><w:b/></w:rPr><w:t>Friday</w:t></w:r><w:r><w
 
 test('DOCX patches run text and preserves opaque parts', async () => {
 	const bytes = docx(formatted + paragraph('中文🙂'));
-	const model = await DocsDocument.open(bytes, owner, signal);
-	model.apply([{ type: 'replace', old: 'Friday', text: 'Monday' }, { type: 'replace', old: '中文🙂', text: '中文编辑' }, { type: 'append', text: 'One\nTwo' }]);
+	const model = await openWordDocument(bytes, owner, signal);
+	model.apply(documentEditRanges(model.text, [{ type: 'replace', old: 'Friday', text: 'Monday' }, { type: 'replace', old: '中文🙂', text: '中文编辑' }, { type: 'append', text: 'One\nTwo' }]));
 	assert.equal(model.text, 'Monday report\n中文编辑\nOne\nTwo');
 	const parts = await unzipFiles(model.serialize(), signal);
 	for (const [name, original] of await unzipFiles(bytes, signal)) {
@@ -32,30 +33,54 @@ test('DOCX patches run text and preserves opaque parts', async () => {
 	const xml = new TextDecoder().decode(parts.get('word/document.xml'));
 	assert.match(xml, /<w:b\s*\/><\/w:rPr><w:t>Monday<\/w:t>/u);
 	assert.ok(xml.indexOf('Two') < xml.indexOf('<w:sectPr'));
-	assert.equal((await DocsDocument.open(model.serialize(), owner, signal)).text, model.text);
+	assert.equal((await openWordDocument(model.serialize(), owner, signal)).text, model.text);
 });
 
 test('DOCX refuses unsafe packages and never partly applies ambiguous, protected or overlapping edits', async () => {
 	assert.equal(isLocalDocx(resource), true);
 	assert.equal(isLocalDocx(URI.parse('https://example.com/a.docx')), false);
-	await assert.rejects(DocsDocument.open(docx('', { 'word/vbaProject.bin': 'x' }), owner, signal));
-	await assert.rejects(DocsDocument.open(docx('', { '_xmlsignatures/sig1.xml': 'signed' }), owner, signal));
-	await assert.rejects(DocsDocument.open(docx('', { 'word/document.xml': '<!DOCTYPE doc><doc/>' }), owner, signal));
-	const model = await DocsDocument.open(docx(paragraph('Same') + paragraph('Same') + '<w:p><w:hyperlink><w:r><w:t>Link</w:t></w:r></w:hyperlink></w:p>' + formatted), owner, signal);
+	await assert.rejects(openWordDocument(docx('', { 'word/vbaProject.bin': 'x' }), owner, signal));
+	await assert.rejects(openWordDocument(docx('', { '_xmlsignatures/sig1.xml': 'signed' }), owner, signal));
+	await assert.rejects(openWordDocument(docx('', { 'word/document.xml': '<!DOCTYPE doc><doc/>' }), owner, signal));
+	const model = await openWordDocument(docx(paragraph('Same') + paragraph('Same') + '<w:p><w:hyperlink><w:r><w:t>Link</w:t></w:r></w:hyperlink></w:p>' + formatted), owner, signal);
 	const before = model.text;
 	for (const old of ['Link', 'Same', 'missing', 'Same\nLink', 'day report']) {
-		assert.throws(() => model.apply([{ type: 'replace', old, text: 'New' }, { type: 'replace', old: 'Friday', text: 'Monday' }]));
+		assert.throws(() => model.apply(documentEditRanges(model.text, [{ type: 'replace', old, text: 'New' }, { type: 'replace', old: 'Friday', text: 'Monday' }])));
 		assert.equal(model.text, before);
 	}
 });
 
 test('a field spanning paragraphs protects even its plain-text results and leaves later text editable', async () => {
 	const marker = (type: string) => `<w:p><w:r><w:fldChar w:fldCharType="${type}"/></w:r></w:p>`;
-	const model = await DocsDocument.open(docx(marker('begin') + marker('separate') + paragraph('Contents') + marker('end') + paragraph('Body')), owner, signal);
-	assert.throws(() => model.apply([{ type: 'replace', old: 'Contents', text: 'Heading' }]));
-	assert.throws(() => model.replace(2, 0, 8, 'Heading'));
-	model.apply([{ type: 'replace', old: 'Body', text: 'New body' }]);
+	const model = await openWordDocument(docx(marker('begin') + marker('separate') + paragraph('Contents') + marker('end') + paragraph('Body')), owner, signal);
+	assert.throws(() => model.apply(documentEditRanges(model.text, [{ type: 'replace', old: 'Contents', text: 'Heading' }])));
+	assert.throws(() => model.apply([{ start: 2, end: 10, text: 'Heading' }]));
+	model.apply(documentEditRanges(model.text, [{ type: 'replace', old: 'Body', text: 'New body' }]));
 	assert.equal(model.text, '\n\nContents\n\nNew body');
+});
+
+test('separate connected edits keep untouched styled runs through save, undo and redo', async () => {
+	using files = new FileService();
+	using provider = new InMemoryFileSystemProvider();
+	using registration = files.registerProvider('file', provider);
+	await files.createDirectory(URI.file('/reports'));
+	await files.writeFileBytes(resource, docx('<w:p><w:r><w:t>Alpha</w:t></w:r><w:r><w:rPr><w:b/></w:rPr><w:t>Keep</w:t></w:r><w:r><w:t>Omega</w:t></w:r></w:p>'));
+	using copy = await DocsWorkingCopy.open(resource, files, owner, signal);
+	const check = async (expected: string) => {
+		const { bytes } = await files.readFileBytes(resource);
+		assert.equal((await openWordDocument(bytes, owner, signal)).text, expected);
+		const xml = new TextDecoder().decode((await unzipFiles(bytes, signal)).get('word/document.xml'));
+		assert.match(xml, /<w:b\s*\/><\/w:rPr><w:t>Keep<\/w:t>/u);
+	};
+	await copy.editFromChat(copy.editVersion, [{ type: 'replace', old: 'Alpha', text: 'One' }, { type: 'replace', old: 'Omega', text: 'Two' }], signal);
+	await check('OneKeepTwo');
+	copy.model.undo();
+	await copy.save(signal);
+	await check('AlphaKeepOmega');
+	copy.model.redo();
+	copy.model.applyOperations([{ range: copy.model.getRangeAt(0, 3), text: 'Next' }]);
+	await copy.save(signal);
+	await check('NextKeepTwo');
 });
 
 test('a connected DOCX shares manual and chat revisions, rejects stale writes and recovers dirty content', async () => {
@@ -71,7 +96,7 @@ test('a connected DOCX shares manual and chat revisions, rejects stale writes an
 	assert.equal(copy.model.getValue(), 'Monday report');
 	await copy.editFromChat(copy.editVersion, [{ type: 'append', text: 'Summary' }], signal);
 	assert.equal(copy.isDirty, false);
-	assert.equal((await DocsDocument.open((await files.readFileBytes(resource)).bytes, owner, signal)).text, 'Monday report\nSummary');
+	assert.equal((await openWordDocument((await files.readFileBytes(resource)).bytes, owner, signal)).text, 'Monday report\nSummary');
 	copy.model.undo();
 	const backup = copy.backup();
 	const changed = new Promise<void>(resolve => {
@@ -121,15 +146,15 @@ test('a clean connection follows external changes and input during a save stays 
 	await writing;
 	assert.equal(copy.model.getValue(), 'Second');
 	assert.equal(copy.isDirty, true);
-	assert.equal((await DocsDocument.open((await files.readFileBytes(resource)).bytes, owner, signal)).text, 'First');
+	assert.equal((await openWordDocument((await files.readFileBytes(resource)).bytes, owner, signal)).text, 'First');
 	await copy.save(signal);
 	assert.equal(copy.isDirty, false);
-	assert.equal((await DocsDocument.open((await files.readFileBytes(resource)).bytes, owner, signal)).text, 'Second');
+	assert.equal((await openWordDocument((await files.readFileBytes(resource)).bytes, owner, signal)).text, 'Second');
 });
 
 test('a broad unique anchor preserves unchanged run formatting and emoji pairs', async () => {
-	const model = await DocsDocument.open(docx(formatted + paragraph('🙂')), owner, signal);
-	model.apply([{ type: 'replace', old: 'Friday report', text: 'Friday summary' }, { type: 'replace', old: '🙂', text: '😀' }]);
+	const model = await openWordDocument(docx(formatted + paragraph('🙂')), owner, signal);
+	model.apply(documentEditRanges(model.text, [{ type: 'replace', old: 'Friday report', text: 'Friday summary' }, { type: 'replace', old: '🙂', text: '😀' }]));
 	assert.equal(model.text, 'Friday summary\n😀');
 	const xml = new TextDecoder().decode((await unzipFiles(model.serialize(), signal)).get('word/document.xml'));
 	assert.match(xml, /<w:b\s*\/><\/w:rPr><w:t>Friday<\/w:t>/u);
@@ -157,7 +182,7 @@ suite('Connected DOCX page layout', () => {
 		const parts = await unzipFiles(exported, signal);
 		assert.equal(parts.has('customXml/arkdown.xml'), false);
 		assert.match(new TextDecoder().decode(parts.get('word/document.xml')), /<w:b\s*\/>/u);
-		assert.equal((await DocsDocument.open(exported, owner, signal)).text, '标题\n正文');
+		assert.equal((await openWordDocument(exported, owner, signal)).text, '标题\n正文');
 	});
 	const open = async (bytes: Uint8Array) => {
 		const page = browser.page;
@@ -311,7 +336,7 @@ suite('Connected DOCX page layout', () => {
 		await expect(pages.first().locator('.ash-docx-body span').first()).toHaveCSS('font-weight', '700');
 		await page.evaluate(() => window.arkdownFixture.insertDocx('Friday report', ' 中文\nNext'));
 		const saved = await page.evaluate(() => window.arkdownFixture.saveDocx());
-		const reopened = await DocsDocument.open(new Uint8Array(saved), owner, signal);
+		const reopened = await openWordDocument(new Uint8Array(saved), owner, signal);
 		assert.equal(reopened.text, 'Friday report 中文\nNext\n第二页\nCell');
 	});
 

@@ -13,11 +13,13 @@ import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/
 import { FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
 import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
 import type { ArtifactDocumentEdit } from '../../../../platform/agentHost/common/appServerApi.js';
+import type { WordTextDocument } from '../../../../../../extensions/office/common/api.js';
 import { DOCX_CONTENT_TYPE, DOCX_MAX_BYTES as limit, DOCS_EDITOR_ID, isDocsResource, isLocalDocx } from '../common/docs.js';
+import { StringEdit } from '../../../../editor/common/core/edits/stringEdit.js';
 import { TextModel } from '../../../../editor/common/model/textModel.js';
-import { documentEditRanges, changedText, DocsDocument } from './docsDocument.js';
-import { exportDocsDocument, projectDocsPackage } from './docsImportExport.js';
-import { readDraftSource } from './docsWriter.js';
+import { openWordDocument, updateWordText } from '../../../../../../extensions/office/browser/word/api.js';
+import { docsSourcePart, documentEditRanges } from './docsDocument.js';
+import { exportDocsDocument, projectWordDocument } from './docsImportExport.js';
 
 export async function documentBytes(services: IInstantiationService, resource: URI, signal: AbortSignal, duplicate = false) {
 	const working = services.get(IWorkingCopyService).get(resource).find(copy => copy.isDirty);
@@ -50,13 +52,13 @@ interface WordInput {
 }
 
 export async function decodeDocsDocument(bytes: Uint8Array, managed: boolean, owner: Document, signal: AbortSignal): Promise<WordInput> {
-	const document = await DocsDocument.open(bytes, owner, signal);
+	const document = await openWordDocument(bytes, owner, signal);
 	signal.throwIfAborted();
 	if (managed) {
-		const draft = readDraftSource(document.pkg);
-		if (draft !== undefined) return { source: draft, protectedDocument: document.protectedDocument };
+		const draft = document.readSource(docsSourcePart);
+		if (draft?.matchesBody) return { source: draft.text, protectedDocument: document.protectedDocument };
 		try {
-			const source = await projectDocsPackage(document.pkg, owner, signal);
+			const source = await projectWordDocument(document, owner);
 			return { source, protectedDocument: document.protectedDocument };
 		} catch {
 			signal.throwIfAborted();
@@ -80,6 +82,8 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 
 	readonly model: TextModel;
 	private baseline: number;
+	// Compose against the original package so undo and redo can restore its untouched runs.
+	private wordEdits = StringEdit.empty;
 	private wasDirty = false;
 	private changed = false;
 	private generation = generateUuid();
@@ -99,7 +103,11 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 		super();
 		this.model = this._register(new TextModel(input.source));
 		this.baseline = this.model.getAlternativeVersionId();
-		this._register(this.model.onDidChangeContent(() => {
+		this._register(this.model.onDidChangeContent(event => {
+			if (this.input.original) {
+				const edits = event.changes.map(change => ({ pos: change.rangeOffset, len: change.rangeLength, txt: change.text }));
+				this.wordEdits = this.wordEdits.compose(StringEdit.fromJson(edits.sort((a, b) => a.pos - b.pos)));
+			}
 			this.updateDirty();
 			this.content.fire();
 		}));
@@ -174,6 +182,7 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 		this.revision = revision;
 		this.setExternal(false);
 		this.model.reset(input.source);
+		this.wordEdits = StringEdit.empty;
 		this.baseline = this.model.getAlternativeVersionId();
 		this.updateDirty();
 	}
@@ -202,19 +211,21 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 		if (this.isDisposed || this.changed || this.isReadonly || version !== this.editVersion) throw fileChanged();
 		const source = this.model.getValue();
 		const ranges = documentEditRanges(source, edits);
+		let document: WordTextDocument | undefined;
 		if (this.input.original) {
 			// Reject unsupported anchors before a chat batch enters the shared undo history.
-			const document = await DocsDocument.open(await this.serialize(signal), this.owner, signal);
+			document = await openWordDocument(await this.serialize(signal), this.owner, signal);
 			signal.throwIfAborted();
-			if (this.isDisposed || this.changed || version !== this.editVersion) throw fileChanged();
-			document.apply(edits);
+			if (this.isDisposed || this.changed || version !== this.editVersion || document.text !== source) throw fileChanged();
+			document.apply(ranges);
 		}
 		this.model.applyOperations(ranges.map(({ start, end, text }) => ({
 			range: this.model.getRangeAt(start, end - start),
-			text: start === end && source && text && !source.endsWith('\n') && !text.startsWith('\n') ? '\n' + text : text,
+			text,
 		})));
 		const result = this.model.getValue();
-		await this.save(signal);
+		// Persist the validated patch itself. A newer edit must serialize its own snapshot.
+		await this.persist(signal, document?.text === result ? { version: this.editVersion, document } : undefined);
 		return result;
 	}
 
@@ -238,38 +249,25 @@ export class DocsWorkingCopy extends Disposable implements IWorkingCopy {
 		const { original, source: initial } = this.input;
 		if (!original) return exportDocsDocument(source, 'docx', this.owner, signal, workingFile);
 		if (source === initial) return original;
-		const document = await DocsDocument.open(original, this.owner, signal);
-		const before = document.paragraphs;
-		const after = source.split('\n');
-		// A line break inside a paragraph must not overwrite the following Word paragraph.
-		if (after.length > before.length && !source.startsWith(initial + '\n')) {
-			const change = changedText(initial, source);
-			const prefix = initial.slice(0, change.start);
-			const index = prefix.split('\n').length - 1;
-			const start = prefix.length - 1 - prefix.lastIndexOf('\n');
-			if (index < before.length && change.end - change.start + start <= before[index].text.length) {
-				document.replace(index, start, start + change.end - change.start, change.text);
-				return document.serialize();
-			}
-		}
-		if (after.length < before.length) throw new Error(localize({ bundle: 'ash.docs', key: 'docxProtected' }, 'Choose plain text within one editable paragraph. Fields, drawings and revisions are preserved.'));
-		for (let index = 0; index < before.length; index++) {
-			if (before[index].text === after[index]) continue;
-			const { start, end, text } = changedText(before[index].text, after[index]);
-			document.replace(index, start, end, text);
-		}
-		if (after.length > before.length) document.apply([{ type: 'append', text: after.slice(before.length).join('\n') }]);
-		return document.serialize();
+		const edits = this.wordEdits.apply(initial) === source ? this.wordEdits.replacements.map(({ replaceRange, newText }) => ({
+			start: replaceRange.start, end: replaceRange.endExclusive, text: newText,
+		})) : undefined;
+		return updateWordText(original, source, this.owner, signal, edits);
 	}
 
-	async save(signal: AbortSignal): Promise<void> {
+	save(signal: AbortSignal): Promise<void> {
+		return this.persist(signal);
+	}
+
+	private async persist(signal: AbortSignal, prepared?: { version: string; document: WordTextDocument; }): Promise<void> {
 		while (this.pendingSave) await this.pendingSave;
 		signal.throwIfAborted();
 		if (!this.isDirty) return;
 		if (this.isDisposed || this.changed || this.isReadonly) throw fileChanged();
 		const version = this.model.getAlternativeVersionId();
 		const revision = this.revision;
-		const write = this.serialize(signal, true).then(async bytes => {
+		const encoded = prepared?.version === this.editVersion ? Promise.resolve(prepared.document.serialize()) : this.serialize(signal, true);
+		const write = encoded.then(async bytes => {
 			if (!revision) await this.files.createDirectory(dirname(this.resource));
 			signal.throwIfAborted();
 			if (this.isDisposed || this.changed || revision !== this.revision) throw fileChanged();

@@ -1,7 +1,8 @@
 import { builtinModules } from 'node:module';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import { readBuiltinFormatPackage } from '../builtin/extensionManifest.ts';
 
 const repositoryRoot = resolve(import.meta.dirname, '../..');
 const environments = new Set(['common', 'browser', 'worker', 'node', 'electron-browser', 'electron-main', 'electron-utility']);
@@ -40,7 +41,18 @@ function importedModule(node: ts.Node): ts.StringLiteralLike | undefined {
 	return undefined;
 }
 
-/** Checks explicit runtime imports and native IPC references, including aliases and inferred receivers. */
+function typeOnly(node: ts.Node): boolean {
+	return ts.isImportTypeNode(node)
+		|| ts.isImportDeclaration(node) && !!node.importClause?.isTypeOnly
+		|| ts.isExportDeclaration(node) && node.isTypeOnly;
+}
+
+function importsTypes(node: ts.Node): boolean {
+	const bindings = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : ts.isExportDeclaration(node) ? node.exportClause : undefined;
+	return typeOnly(node) || !!bindings && (ts.isNamedImports(bindings) || ts.isNamedExports(bindings)) && bindings.elements.some(element => element.isTypeOnly);
+}
+
+/** Checks module boundaries and native IPC references, including aliases and inferred receivers. */
 export function checkLayers(tsconfigPath: string, sourceRoot: string): readonly ILayerViolation[] {
 	const config = ts.getParsedCommandLineOfConfigFile(tsconfigPath, { noEmit: true }, {
 		...ts.sys,
@@ -49,6 +61,17 @@ export function checkLayers(tsconfigPath: string, sourceRoot: string): readonly 
 	if (!config || config.errors.length) throw new Error(config?.errors.map(error => ts.flattenDiagnosticMessageText(error.messageText, '\n')).join('\n') ?? `Cannot read ${tsconfigPath}`);
 	const files = ts.sys.readDirectory(sourceRoot, ['.ts', '.tsx', '.cts', '.mts'], ['**/test/**', '**/fixtures/**'], ['**/*']).sort();
 	if (files.length === 0) throw new Error(`No production TypeScript sources in ${sourceRoot}`);
+	const extensionsRoot = resolve(sourceRoot, '../../extensions');
+	const formatPackages = ts.sys.getDirectories(extensionsRoot).flatMap(name => {
+		const root = resolve(extensionsRoot, name);
+		const manifest = ts.sys.readFile(resolve(root, 'package.json'));
+		const pkg = manifest && readBuiltinFormatPackage(root, JSON.parse(manifest));
+		return pkg ? [pkg] : [];
+	});
+	// Include workers reached by URL and modules with no current consumers.
+	const formatFiles = formatPackages.flatMap(pkg => ts.sys.readDirectory(pkg.root, ['.ts', '.tsx'], ['**/test/**', '**/fixtures/**'], ['common/**/*', 'browser/**/*']));
+	const sdkRoot = resolve(sourceRoot, '../../sdk/builtin-editor');
+	const sdkFiles = ts.sys.readDirectory(sdkRoot, ['.ts'], undefined, ['**/*']);
 	const host = ts.createCompilerHost(config.options);
 	const key = (path: string): string => host.getCanonicalFileName(resolve(path));
 	const importers = new Map<string, Set<string>>();
@@ -67,7 +90,7 @@ export function checkLayers(tsconfigPath: string, sourceRoot: string): readonly 
 		}
 		return result;
 	});
-	const program = ts.createProgram(files, config.options, host);
+	const program = ts.createProgram([...files, ...formatFiles, ...sdkFiles], config.options, host);
 	const checker = program.getTypeChecker();
 	const contractPath = resolve(sourceRoot, 'platform/ipc/common/mainProcessService.ts');
 	const contract = program.getSourceFile(contractPath);
@@ -103,6 +126,76 @@ export function checkLayers(tsconfigPath: string, sourceRoot: string): readonly 
 	}
 	const nativeTypes = new Map<ts.Type, boolean>();
 	const violations: ILayerViolation[] = [];
+	const formatRoots = formatPackages.map(pkg => key(pkg.root) + sep);
+	const commonRoots = formatPackages.map(pkg => key(resolve(pkg.root, 'common')) + sep);
+	const typeEntries = new Set(formatPackages.map(pkg => key(pkg.typeEntry)));
+	const browserEntries = new Set(formatPackages.flatMap(pkg => pkg.browserEntries.map(key)));
+	const sdkPrefix = key(sdkRoot) + sep;
+
+	function report(node: ts.Node, message: string): void {
+		const source = node.getSourceFile();
+		const position = source.getLineAndCharacterOfPosition(node.getStart(source));
+		violations.push({ fileName: source.fileName, line: position.line + 1, character: position.character + 1, message });
+	}
+
+	// Check each public module even when no editor currently imports it.
+	for (const entry of browserEntries) {
+		const source = program.getSourceFile(entry);
+		const runtime = source && checker.getSymbolAtLocation(source);
+		if (!runtime) throw new Error('Missing built-in format module: ' + entry);
+		for (const symbol of checker.getExportsOfModule(runtime)) {
+			const declaration = symbol.declarations?.[0];
+			if (!declaration) continue;
+			const value = symbol.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(symbol) : symbol;
+			const typeExport = ts.isExportSpecifier(declaration) && (declaration.isTypeOnly || declaration.parent.parent.isTypeOnly);
+			if (typeExport || !(value.flags & ts.SymbolFlags.Value)) {
+				report(declaration, 'Format entries must export runtime values only. Expose types through common/api.');
+			}
+		}
+	}
+
+	// Resolve worker URLs in both directions, including direct references from editors.
+	const moduleReference = (node: ts.Node, source: ts.SourceFile): ts.StringLiteralLike | undefined => {
+		if (!ts.isNewExpression(node) || !ts.isIdentifier(node.expression) || node.expression.text !== 'URL'
+			|| node.arguments?.[1]?.getText(source) !== 'import.meta.url') return importedModule(node);
+		const url = node.arguments[0];
+		if (!ts.isStringLiteralLike(url)) return undefined;
+		const target = ts.resolveModuleName(url.text, source.fileName, config.options, host, cache).resolvedModule;
+		if (target) targets.set(url, target.resolvedFileName);
+		return url;
+	};
+
+	// Follow type references, SDK re-exports and lazy imports. Report the edge that
+	// crosses into the editor, even if several shared modules lead to that edge.
+	const formatDependencies = new Set(formatFiles.map(key));
+	for (const file of formatDependencies) {
+		const source = program.getSourceFile(file);
+		if (!source || program.isSourceFileFromExternalLibrary(source)) continue;
+		const common = commonRoots.find(prefix => file.startsWith(prefix));
+		if (common) {
+			for (const statement of source.statements) {
+				if (!ts.isInterfaceDeclaration(statement) && !ts.isTypeAliasDeclaration(statement) && !typeOnly(statement)) {
+					report(statement, 'Common format modules can only declare, import or export types.');
+				}
+			}
+		}
+		const visitDependency = (node: ts.Node): void => {
+			const specifier = moduleReference(node, source);
+			const target = specifier && targets.get(specifier);
+			if (target && specifier) {
+				const path = relative(sourceRoot, target).replaceAll('\\', '/');
+				if (/^(editor|sessions|workbench)\//u.test(path)) {
+					report(specifier, 'Built-in formats cannot depend on editor implementations: ' + path + '.');
+				} else if (common && !key(target).startsWith(common) && !key(target).startsWith(sdkPrefix)) {
+					report(specifier, 'Common format types may only reference other common types and the built-in editor SDK.');
+				} else {
+					formatDependencies.add(key(target));
+				}
+			}
+			ts.forEachChild(node, visitDependency);
+		};
+		visitDependency(source);
+	}
 
 	function isNativeType(type: ts.Type): boolean {
 		const cached = nativeTypes.get(type);
@@ -123,21 +216,30 @@ export function checkLayers(tsconfigPath: string, sourceRoot: string): readonly 
 
 	for (const source of program.getSourceFiles()) {
 		const path = relative(sourceRoot, source.fileName).replaceAll('\\', '/');
-		if (isAbsolute(path) || path === '..' || path.startsWith('../') || path.split('/').some(part => part === 'test' || part === 'fixtures')) continue;
+		const sdk = key(source.fileName).startsWith(sdkPrefix);
+		if (!sdk && (isAbsolute(path) || path === '..' || path.startsWith('../') || path.split('/').some(part => part === 'test' || part === 'fixtures'))) continue;
 		const environment = environmentFor(path);
 		const restrictNativeIPC = ['common', 'browser', 'worker'].includes(environment) && source !== contract;
 		const restrictHostGlobals = webEnvironments.has(environment) && !preloads.has(path);
 		const checkReceivers = restrictNativeIPC && (ambient || reachable.has(key(source.fileName)));
-		const report = (node: ts.Node, message: string): void => {
-			const position = source.getLineAndCharacterOfPosition(node.getStart(source));
-			violations.push({ fileName: source.fileName, line: position.line + 1, character: position.character + 1, message });
-		};
 		function visit(node: ts.Node): void {
-			const specifier = importedModule(node);
+			const specifier = moduleReference(node, source);
 			if (specifier) {
 				const name = specifier.text;
 				const target = targets.get(specifier);
 				const targetPath = target && relative(sourceRoot, target).replaceAll('\\', '/');
+				const resolved = target && key(target);
+				if (resolved && formatRoots.some(prefix => resolved.startsWith(prefix))) {
+					if (sdk) {
+						report(specifier, 'The built-in editor SDK cannot depend on built-in formats.');
+					} else if (typeEntries.has(resolved)) {
+						if (!typeOnly(node)) report(specifier, 'Use import type or export type for the common format API.');
+					} else if (!browserEntries.has(resolved) || ts.isNewExpression(node)) {
+						report(specifier, 'Use common/api for types and browser/<format>/api for runtime code.');
+					} else if (environment !== 'browser' && environment !== 'electron-browser' || importsTypes(node)) {
+						report(specifier, 'Format entries are for browser runtime code. Import types from common/api.');
+					}
+				}
 				if (webEnvironments.has(environment)) {
 					if (name.startsWith('node:') || nodeModules.has(name) || (name === 'electron' || name.startsWith('electron/')) && !preloads.has(path)) {
 						report(specifier, `Module '${name}' is unavailable in the ${environment} layer.`);

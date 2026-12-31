@@ -3,7 +3,7 @@ import { Worksheet } from '../../../../../../.build/sheet-calc/web/ash_sheet_cal
 import { promiseWithResolvers } from '../../../../base/common/async.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
 import { WebWorkerServer } from '../../../../base/common/worker/webWorker.js';
-import { start } from '../../../../editor/editor.worker.start.js';
+import { start } from '../../../../base/common/worker/workerBootstrap.js';
 import { SheetWasmWorker } from './sheetWasmWorker.js';
 
 const compiled = promiseWithResolvers<WebAssembly.Module | undefined>();

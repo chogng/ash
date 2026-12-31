@@ -93,6 +93,14 @@ repository can participate. These modules use the internal `sdk/builtin-editor` 
 compile with the Agent Window. The runtime catalog carries their declarations and labels.
 It cannot supply a module path. Removing the source package also removes its generated imports.
 
+Built-in format packages declare `ashBuiltinFormats: true` and expose types through `common/api.ts` and runtime values through
+`browser/<format>/api.ts`. Editors import these modules directly. The [source layout check](../../../../../build/builtin/extensionManifest.ts)
+validates the private Ash package and discovers its format entries independently of `ashUiTargets`.
+Packaging excludes their `common/` and `browser/` sources from extension resources. Localization
+includes both directories in the product catalog, and the layer checker enforces the public entry points.
+The application ships the format modules so they are available before draft restoration.
+See [Office formats](../../../../../extensions/office/README.md) for the editor boundaries.
+
 Workbench and Sessions create `WebWorkerExtensionHost` for built-in `browser` entries obtained from the same enabled Rust package catalog used by declarative loaders. It owns the window's extension Workers alongside the App Server executable-host transport.
 The Worker entry lives in `workbench/api/worker/extensionHostWorker.ts`; editor callback contracts
 live in `workbench/api/common/extHost.protocol.ts`. `platform/agentHost` owns the App Server

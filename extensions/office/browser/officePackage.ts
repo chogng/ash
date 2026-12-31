@@ -1,4 +1,4 @@
-import { openZip, unzipFiles, type IZipEntry } from './zip.js';
+import { openZip, unzipFiles, type IZipEntry } from '../../../sdk/builtin-editor/office.js';
 
 export const office = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
 const packageNamespace = 'http://schemas.openxmlformats.org/package/2006/relationships';

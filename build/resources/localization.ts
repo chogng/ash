@@ -9,7 +9,7 @@ import { ASH_LOCALIZATION_CATALOG_VERSION, validateLanguagePackCatalog } from '.
 import { watchRebuild } from '../lib/watchRebuild.ts';
 import { fingerprintPaths, PreparedInputs, readJsonCache, writeJsonCache } from '../lib/preparedInputs.ts';
 import { readBuiltinLanguages } from './languagePacks.ts';
-import { readExtensionUiTargets } from '../builtin/extensionManifest.ts';
+import { readBuiltinFormatPackage, readExtensionUiTargets } from '../builtin/extensionManifest.ts';
 
 const repository = resolve(import.meta.dirname, '../..');
 const localizationInputs = new PreparedInputs(resolve(repository, '.build/localization-inputs.json'));
@@ -288,9 +288,9 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 			if (error.code === 'ENOENT') return undefined;
 			throw error;
 		});
-		// Independent Browser extensions own their SDK l10n bundles; only product-compiled
-		// editor clients contribute messages to the host's language catalogs.
+		// Built-in editors and formats compile with the product and share the host language catalogs.
 		const descriptor = manifest && JSON.parse(manifest);
+		const formatPackage = readBuiltinFormatPackage(packageRoot, descriptor);
 		if (typeof descriptor?.browser === 'string') continue;
 		const entries = ['browser/editor.ts'];
 		if (descriptor?.ashRuntime?.kind === 'rust') entries.push('browser/renderer.ts');
@@ -298,7 +298,7 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 			if (error.code === 'ENOENT') return undefined;
 			throw error;
 		})));
-		if (clients.every(client => client === undefined)) continue;
+		if (clients.every(client => client === undefined) && !formatPackage) continue;
 		if (descriptor?.ashBuiltinEditor) {
 			editorLocales.push(resolve(packageRoot, 'browser/l10n'));
 		}

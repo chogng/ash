@@ -1,11 +1,12 @@
+import { type CellAddress, type SheetRange, getColumnName, parseAddress, parseCellRange } from '../../../../base/common/cellAddress.js';
 import type { LengthEdit } from '../../../../editor/common/core/edits/lengthEdit.js';
 import { OffsetRange } from '../../../../editor/common/core/ranges/offsetRange.js';
 import { WeakCachedFunction } from '../../../../base/common/cache.js';
 import { isRecord } from '../../../../base/common/types.js';
-import { getColumnName, maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
+import { maxTableCells as maxSheetCells } from '../../../common/delimitedText.js';
 import type { Worksheet } from './worksheet.js';
 
-export interface CellAddress { readonly row: number; readonly column: number; }
+export { type CellAddress, type SheetRange, parseAddress, cellRange } from '../../../../base/common/cellAddress.js';
 
 // Keep keys stable when the sheet grows. Even ZZZZ fits in this stride.
 const stride = 2 ** 20;
@@ -18,30 +19,8 @@ export function cellAddress(key: number): CellAddress {
 	return { row: Math.floor(key / stride), column: key % stride };
 }
 
-export interface SheetRange {
-	readonly top: number;
-	readonly left: number;
-	readonly bottom: number;
-	readonly right: number;
-}
-
 export function cellName({ row, column }: CellAddress): string {
 	return getColumnName(column) + (row + 1);
-}
-
-export function parseAddress(value: string): CellAddress | undefined {
-	const match = /^([A-Z]{1,4})([1-9]\d{0,5})$/u.exec(value.trim().toUpperCase());
-	if (!match) return undefined;
-	let col = 0;
-	for (const letter of match[1]) col = col * 26 + letter.charCodeAt(0) - 64;
-	return { row: Number(match[2]) - 1, column: col - 1 };
-}
-
-export function cellRange(start: CellAddress, end = start): SheetRange {
-	return {
-		top: Math.min(start.row, end.row), bottom: Math.max(start.row, end.row),
-		left: Math.min(start.column, end.column), right: Math.max(start.column, end.column),
-	};
 }
 
 export function containsCell(range: SheetRange, row: number, column: number): boolean {
@@ -49,11 +28,8 @@ export function containsCell(range: SheetRange, row: number, column: number): bo
 }
 
 export function parseSheetRange(input: string): SheetRange | undefined {
-	const parts = input.split(':');
-	const start = parseAddress(parts[0]);
-	const end = parts.length === 1 ? start : parseAddress(parts[1]);
-	if (parts.length > 2 || !start || !end) return undefined;
-	const range = cellRange(start, end);
+	const range = parseCellRange(input);
+	if (!range) return undefined;
 	return (range.bottom + 1) * (range.right + 1) <= maxSheetCells ? range : undefined;
 }
 
@@ -221,7 +197,22 @@ export class BlockChanges {
 export type InputChanges = readonly CellAddress[] | BlockChanges;
 
 // Match whole references and ranges, skipping quoted text, longer names and calls such as LOG10(...).
-export const formulaReference = /"(?:[^"]|"")*"|'(?:[^']|'')*'|(?<![\p{L}\p{M}\p{N}_.])([A-Za-z]{1,4}[1-9]\d{0,5})(?:\s*:\s*([A-Za-z]{1,4}[1-9]\d{0,5}))?(?![\p{L}\p{M}\p{N}_.]|\s*\()/gu;
+export const formulaReference = /"(?:[^"]|"")*"|'(?:[^']|'')*'|(?<![\p{L}\p{M}\p{N}_.$])(\$?[A-Za-z]{1,4}\$?[1-9]\d{0,5})(?:\s*:\s*(\$?[A-Za-z]{1,4}\$?[1-9]\d{0,5}))?(?![\p{L}\p{M}\p{N}_.$]|\s*\()/gu;
+
+export interface FormulaAddress extends CellAddress {
+	readonly fixedColumn?: boolean;
+	readonly fixedRow?: boolean;
+}
+
+/** Only formula tokens carry anchors. Grid addresses and stored cell keys stay canonical. */
+export function formulaAddress(token: string): FormulaAddress {
+	if (!token.includes('$')) return parseAddress(token)!;
+	return { ...parseAddress(token.replaceAll('$', ''))!, fixedColumn: token.startsWith('$'), fixedRow: token.includes('$', 1) };
+}
+
+export function formulaCellName(address: FormulaAddress, row = address.row, column = address.column): string {
+	return (address.fixedColumn ? '$' : '') + getColumnName(column) + (address.fixedRow ? '$' : '') + (row + 1);
+}
 
 const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu;
 export function parseCellNumber(text: string, allowPercent = false): number | undefined {

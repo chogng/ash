@@ -479,6 +479,7 @@ class PackageTests(unittest.TestCase):
         "markdown-math",
         "media-preview",
         "media-processing",
+        "office",
         "perl",
         "php",
         "powershell",
@@ -941,6 +942,9 @@ class PackageTests(unittest.TestCase):
             )
 
             self.assert_extension_resources(output / "ash-resources" / "extensions")
+            office = output / "ash-resources" / "extensions" / "office"
+            for directory in ("browser", "common", "test"):
+                self.assertFalse((office / directory).exists())
             metadata = json.loads(
                 (output / "ash-package.json").read_text(encoding="utf-8")
             )

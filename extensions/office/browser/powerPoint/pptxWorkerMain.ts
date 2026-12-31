@@ -1,5 +1,4 @@
-import { WebWorkerServer } from '../../../../base/common/worker/webWorker.js';
-import { start } from '../../../../editor/editor.worker.start.js';
+import { WebWorkerServer, start } from '../../../../sdk/builtin-editor/worker.js';
 import { PptxWorker, type PptxHost } from './pptxWorker.js';
 
 start(({ port, resources }) => {

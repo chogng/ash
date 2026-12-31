@@ -3,7 +3,7 @@ import { createJavaScriptRegexEngine } from 'shiki/engine/javascript';
 import { bundledLanguages, type BundledLanguage } from 'shiki/langs';
 import type { Grammar, LanguageInput, LanguageRegistration, RegexEngine } from 'shiki/types';
 import { WebWorkerServer, type WebWorkerRequestHandler } from '../../../../base/common/worker/webWorker.js';
-import { start } from '../../../../editor/editor.worker.start.js';
+import { start } from '../../../../base/common/worker/workerBootstrap.js';
 import { chatHighlightChannel, type HighlightCheckpoint, maximumChatHighlightLength } from './chatHighlightProtocol.js';
 
 const theme = { name: 'ash-token-scopes', type: 'dark' as const, settings: [] };

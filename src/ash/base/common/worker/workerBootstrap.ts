@@ -1,24 +1,18 @@
-import { type Event } from '../base/common/event.js';
-import { DisposableStore, toDisposable, type IDisposable } from '../base/common/lifecycle.js';
+import { DisposableStore, toDisposable } from '../lifecycle.js';
+import type { WebWorkerPort } from './webWorker.js';
 
-/** Structured-clone port owned by one dedicated editor worker runtime. */
-export interface StanzaWorkerPort extends IDisposable {
-	readonly onMessage: Event<unknown>;
-	send(message: unknown, transfer?: readonly ArrayBuffer[]): void;
-}
-
-/** Context supplied to one dedicated editor worker bootstrap. */
-export interface StanzaWorkerContext {
-	readonly port: StanzaWorkerPort;
+/** Context supplied to one dedicated worker bootstrap. */
+export interface WorkerBootstrapContext {
+	readonly port: WebWorkerPort;
 	readonly resources: DisposableStore;
 }
 
 let activeResources: DisposableStore | undefined;
 
-/** Starts one editor worker runtime over the canonical structured-clone port. */
-export function start(bootstrap: (context: StanzaWorkerContext) => void, portFactory: () => StanzaWorkerPort = createDedicatedWorkerPort): void {
-	if (typeof bootstrap !== 'function') throw new TypeError('Stanza worker bootstrap must be a function');
-	if (activeResources) throw new Error('Stanza worker has already started');
+/** Starts one dedicated worker runtime over the canonical structured-clone port. */
+export function start(bootstrap: (context: WorkerBootstrapContext) => void, portFactory: () => WebWorkerPort = createDedicatedWorkerPort): void {
+	if (typeof bootstrap !== 'function') throw new TypeError('Worker bootstrap must be a function');
+	if (activeResources) throw new Error('Worker has already started');
 	const resources = new DisposableStore();
 	activeResources = resources;
 	resources.add(toDisposable(() => {
@@ -33,10 +27,10 @@ export function start(bootstrap: (context: StanzaWorkerContext) => void, portFac
 	}
 }
 
-function createDedicatedWorkerPort(): StanzaWorkerPort {
+function createDedicatedWorkerPort(): WebWorkerPort {
 	const scope = globalThis as unknown as DedicatedWorkerScope;
 	if (typeof scope.postMessage !== 'function' || typeof scope.addEventListener !== 'function' || typeof scope.removeEventListener !== 'function') {
-		throw new ReferenceError('Stanza worker must run in a dedicated worker scope');
+		throw new ReferenceError('Worker must run in a dedicated worker scope');
 	}
 	let disposed = false;
 	const dispose = (): void => {
@@ -46,14 +40,14 @@ function createDedicatedWorkerPort(): StanzaWorkerPort {
 	};
 	return {
 		onMessage(listener) {
-			if (disposed) throw new ReferenceError('Stanza worker port is disposed');
-			if (typeof listener !== 'function') throw new TypeError('Stanza worker message listener must be a function');
+			if (disposed) throw new ReferenceError('Worker port is disposed');
+			if (typeof listener !== 'function') throw new TypeError('Worker message listener must be a function');
 			const handler = (event: { readonly data: unknown; }) => listener(event.data);
 			scope.addEventListener('message', handler);
 			return toDisposable(() => scope.removeEventListener('message', handler));
 		},
 		send(message, transfer) {
-			if (disposed) throw new ReferenceError('Stanza worker port is disposed');
+			if (disposed) throw new ReferenceError('Worker port is disposed');
 			scope.postMessage(message, transfer ? [...transfer] : []);
 		},
 		dispose,

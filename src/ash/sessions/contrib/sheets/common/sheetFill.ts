@@ -1,5 +1,5 @@
 import { indexTableText, maxImportSize, maxTableCells as maxSheetCells, parseTableText, tableField } from '../../../common/delimitedText.js';
-import { BlockChanges, cellName, parseAddress, formulaReference, growTable, type CellAddress, type SheetRange } from './sheetCells.js';
+import { BlockChanges, formulaCellName, formulaAddress, type FormulaAddress, formulaReference, growTable, type CellAddress, type SheetRange } from './sheetCells.js';
 
 const encoder = new TextEncoder();
 export const maxExpressionLength = 4096;
@@ -114,22 +114,23 @@ export function isVolatile(raw: string): boolean {
 	return (raw.length >= 16 || raw.includes('(')) && volatileCall.test(raw);
 }
 
-function moveAddress(address: CellAddress, rows: number, columns: number): string {
-	const row = address.row + rows, column = address.column + columns;
+function moveAddress(address: FormulaAddress, rows: number, columns: number, mode: 'fill' | 'rebase'): string {
+	const row = address.row + (mode === 'fill' && address.fixedRow ? 0 : rows);
+	const column = address.column + (mode === 'fill' && address.fixedColumn ? 0 : columns);
 	if (row < 0 || column < 0 || (row + 1) * (column + 1) > maxSheetCells) return '#REF!';
-	return cellName({ row, column });
+	return formulaCellName(address, row, column);
 }
 
 /** Parse the source addresses once for horizontal copies and formulas outside
  * the shared-column grammar. Each destination still has its own bounds check. */
-export function formulaCopies(value: string) {
-	const parts: { before: string; address: CellAddress; }[] = [];
+export function formulaCopies(value: string, mode: 'fill' | 'rebase' = 'fill') {
+	const parts: { before: string; address: FormulaAddress; }[] = [];
 	let start = 0;
 	if (value.startsWith('=')) {
 		for (const match of value.matchAll(formulaReference)) {
 			if (!match[1]) continue;
-			parts.push({ before: value.slice(start, match.index), address: parseAddress(match[1])! });
-			if (match[2]) parts.push({ before: ':', address: parseAddress(match[2])! });
+			parts.push({ before: value.slice(start, match.index), address: formulaAddress(match[1]) });
+			if (match[2]) parts.push({ before: ':', address: formulaAddress(match[2]) });
 			start = match.index + match[0].length;
 		}
 	}
@@ -137,7 +138,7 @@ export function formulaCopies(value: string) {
 	const tail = value.slice(start);
 	return (rows: number, columns: number) => {
 		let result = '';
-		for (const part of parts) result += part.before + moveAddress(part.address, rows, columns);
+		for (const part of parts) result += part.before + moveAddress(part.address, rows, columns, mode);
 		return result + tail;
 	};
 }

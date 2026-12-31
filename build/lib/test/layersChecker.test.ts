@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
 import test from 'node:test';
 import ts from 'typescript';
 import { checkLayers } from '../../checker/layersChecker.ts';
@@ -16,8 +17,9 @@ const repositoryRoot = resolve(import.meta.dirname, '../../..');
 const compiler = join(repositoryRoot, 'node_modules/bun', process.platform === 'win32' ? 'bun.exe' : 'bun');
 
 function fixture(t: test.TestContext) {
-	const directory = mkdtempSync(join(repositoryRoot, '.build/layer-checker-'));
+	const directory = mkdtempSync(join(tmpdir(), 'ash-layer-checker-'));
 	t.after(() => rmSync(directory, { recursive: true, force: true }));
+	symlinkSync(join(repositoryRoot, 'node_modules'), join(directory, 'node_modules'), 'junction');
 	const sourceRoot = join(directory, 'src/ash');
 	const write = (name: string, content: string): void => {
 		const path = join(sourceRoot, name);
@@ -29,6 +31,80 @@ function fixture(t: test.TestContext) {
 	writeFileSync(config, JSON.stringify({ compilerOptions: { strict: true, target: 'ES2022', module: 'NodeNext', moduleResolution: 'NodeNext', noLib: true, types: [] } }));
 	return { directory, sourceRoot, write, check: () => checkLayers(config, sourceRoot) };
 }
+
+function officeFixture(t: test.TestContext) {
+	const project = fixture(t);
+	project.write('../../extensions/office/package.json', JSON.stringify({ name: 'office', publisher: 'ash', private: true, ashBuiltinFormats: true, ashUiTargets: ['ide', 'agents'] }));
+	project.write('../../extensions/office/common/data.ts', 'export interface Page {}');
+	project.write('../../extensions/office/common/api.ts', "export type { Page } from './data.js';");
+	project.write('../../extensions/office/browser/reader/api.ts', 'export const read = () => ({});');
+	return project;
+}
+
+test('Office workers and SDK re-exports cannot depend on editors, and consumers must use the public entry', t => {
+	const project = officeFixture(t);
+	project.write('editor/common/internal.ts', 'export interface Model {}');
+	project.write('workbench/browser/view.ts', 'export const view = 1;');
+	project.write('../../sdk/builtin-editor/worker.ts', "export type { Model } from '../../src/ash/editor/common/internal.js';");
+	project.write('../../extensions/office/browser/workerMain.ts', "import type { Model } from '../../../sdk/builtin-editor/worker.js';");
+	project.write('../../extensions/office/browser/word/api.ts', "export const read = () => import('../../../../src/ash/workbench/browser/view.js');");
+	project.write('../../extensions/office/browser/sheets.ts', "new Worker(new URL('../../../src/ash/sessions/browser/editor.ts', import.meta.url));");
+	project.write('../../extensions/office/browser/reader.ts', "import type { Page } from '../common/data.js';");
+	project.write('sessions/browser/editor.ts', "import '../../../../extensions/office/browser/reader.js';");
+	const violations = project.check();
+	assert.deepEqual(violations.map(item => basename(item.fileName)).sort(), ['api.ts', 'editor.ts', 'sheets.ts', 'worker.ts']);
+	assert.equal(violations.filter(item => item.message.includes('Built-in formats')).length, 3);
+	assert.ok(violations.some(item => item.message.includes('browser/<format>/api')));
+});
+
+test('Office consumers use shared types in every environment and public format modules only in browsers', t => {
+	const project = officeFixture(t);
+	project.write('../../extensions/office/browser/writer/api.ts', 'export const write = () => {};');
+	project.write('../../extensions/office/browser/reader/parser.ts', 'export const parse = () => ({});');
+	const api = '../../../../extensions/office/common/api.js';
+	const runtime = '../../../../extensions/office/browser/reader/api.js';
+	project.write('sessions/common/types.ts', `import type { Page } from '${api}';`);
+	project.write('sessions/browser/view.ts', `export type { Page } from '${api}'; import { read } from '${runtime}';`);
+	project.write('sessions/browser/export.ts', "void import('../../../../extensions/office/browser/writer/api.js');");
+	project.write('sessions/worker/task.ts', `export type Data = import('${api}').Page;`);
+	assert.deepEqual(project.check(), []);
+
+	project.write('sessions/common/internal.ts', "import type { Page } from '../../../../extensions/office/common/data.js';");
+	project.write('../../extensions/office/browser/reader/detail/api.ts', 'export const internal = true;');
+	project.write('sessions/browser/nested.ts', "import '../../../../extensions/office/browser/reader/detail/api.js';");
+	project.write('sessions/browser/parser.ts', "void import('../../../../extensions/office/browser/reader/parser.js');");
+	project.write('sessions/browser/direct.ts', "new Worker(new URL('../../../../extensions/office/browser/reader/api.ts', import.meta.url));");
+	project.write('sessions/browser/value.ts', `import { Page } from '${api}';`);
+	project.write('sessions/browser/lazy.ts', `void import('${api}');`);
+	project.write('sessions/common/runtime.ts', `import { read } from '${runtime}';`);
+	project.write('sessions/worker/import.ts', `export type Reader = typeof import('${runtime}').read;`);
+	project.write('sessions/browser/mixed.ts', `import { read, type Page } from '${runtime}';`);
+	project.write('sessions/browser/type.ts', `import type { read } from '${runtime}';`);
+	project.write('sessions/worker/worker.ts', `void import('${runtime}');`);
+	project.write('../../sdk/builtin-editor/sdkRuntime.ts', "export { read } from '../../extensions/office/browser/reader/api.js';");
+	project.write('../../sdk/builtin-editor/forward.ts', "export type { Page } from '../../extensions/office/common/api.js';");
+	assert.deepEqual(project.check().map(item => basename(item.fileName)).sort(),
+		['direct.ts', 'forward.ts', 'import.ts', 'internal.ts', 'lazy.ts', 'mixed.ts', 'nested.ts', 'parser.ts', 'runtime.ts', 'sdkRuntime.ts', 'type.ts', 'value.ts', 'worker.ts']);
+});
+
+test('each public Office module exports values only, including entries with no consumers', t => {
+	const project = officeFixture(t);
+	project.write('../../extensions/office/browser/reader/api.ts', "export class Reader {}\nexport type { Page } from '../../common/api.js';");
+	project.write('../../extensions/office/browser/writer/api.ts', "export type { Reader } from '../reader/api.js';");
+	project.write('sessions/browser/view.ts', "import { Reader } from '../../../../extensions/office/browser/reader/api.js';");
+	const violations = project.check();
+	assert.deepEqual(violations.map(item => [basename(dirname(item.fileName)), item.line]), [['reader', 2], ['writer', 1]]);
+});
+
+test('Office common contracts reject executable code, parser types and editor dependencies', t => {
+	const project = officeFixture(t);
+	project.write('sessions/common/model.ts', 'export interface Model {}');
+	project.write('../../extensions/office/browser/reader/parser.ts', 'export interface Parsed {}');
+	project.write('../../extensions/office/common/api.ts', "export type { Parsed } from '../browser/reader/parser.js';");
+	project.write('../../extensions/office/common/data.ts', "export type { Model } from '../../../src/ash/sessions/common/model.js';");
+	project.write('../../extensions/office/common/value.ts', 'export const value = 1;');
+	assert.deepEqual(project.check().map(item => basename(item.fileName)).sort(), ['api.ts', 'data.ts', 'value.ts']);
+});
 
 test('runtime imports reject Node/Electron through every literal import form', t => {
 	const project = fixture(t);
@@ -207,7 +283,7 @@ test('the real environment configurations reject unavailable globals and accept 
 		const source = join(project.directory, `${item.name}.ts`);
 		const config = join(project.directory, `${item.name}.json`);
 		const base = 'config' in item ? item.config! : PROJECTS.find(project => project.name === item.name)!.config;
-		writeFileSync(config, JSON.stringify({ extends: join(repositoryRoot, base), compilerOptions: { noEmit: true, incremental: false }, files: [source], include: [], exclude: [] }));
+		writeFileSync(config, JSON.stringify({ extends: join(repositoryRoot, base), compilerOptions: { rootDir: project.directory, noEmit: true, incremental: false }, files: [source], include: [], exclude: [] }));
 		for (const [content, status] of [[item.valid, 0], [item.invalid, 1]] as const) {
 			writeFileSync(source, content);
 			const result = spawnSync(compiler, ['check', '-p', config, '--all'], { cwd: repositoryRoot, encoding: 'utf8', timeout: 30_000 });

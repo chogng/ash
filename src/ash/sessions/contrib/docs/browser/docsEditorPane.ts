@@ -30,8 +30,8 @@ import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { DocsWorkingCopy } from './docsWorkingCopy.js';
-import { DocsDocument } from './docsDocument.js';
-import { DocsLayout } from './docsLayout.js';
+import { openDocsPreview } from './docsDocument.js';
+import type { WordPreview } from '../../../../../../extensions/office/common/api.js';
 import './docsView.css';
 import type { IResourceEditorInput, ISaveOptions } from '../../../../workbench/common/editor.js';
 import { resourceFileName } from '../../../../workbench/browser/download.js';
@@ -62,7 +62,7 @@ export class DocsEditorPane extends EditorPane {
 	private root!: HTMLElement;
 	private body!: HTMLElement;
 	private main!: HTMLElement;
-	private preview!: ArtifactPreview<DocsDocument>;
+	private preview!: ArtifactPreview<WordPreview<HTMLElement>>;
 	private status!: HTMLElement;
 	private readonly assets = this._register(new MutableDisposable<ArtifactAssetMount>());
 	private readonly copyListeners = this._register(new MutableDisposable<DisposableStore>());
@@ -147,11 +147,11 @@ export class DocsEditorPane extends EditorPane {
 			className: 'ash-docx-scroll',
 			attributes: { role: 'region', 'aria-label': localize({ bundle: 'ash.docs', key: 'previewLayout' }, 'Preview Word layout'), tabindex: '0' },
 		});
-		this.preview = this._register(new ArtifactPreview<DocsDocument>(scroll, {
+		this.preview = this._register(new ArtifactPreview<WordPreview<HTMLElement>>(scroll, {
 			render: doc => {
 				const pages = h(document, 'div', { className: 'ash-docx-pages' });
 				scroll.replaceChildren(pages);
-				new DocsLayout(pages, doc).render();
+				doc.render(pages);
 			},
 			clear: () => scroll.replaceChildren(),
 			focusEditor: () => this.editor.focus(),
@@ -365,7 +365,7 @@ export class DocsEditorPane extends EditorPane {
 		if (this.preview.isOpen) { this.preview.close(); return; }
 		const version = copy.editVersion;
 		const signal = new AbortController().signal;
-		const document = await DocsDocument.open(await copy.serialize(signal), this.root.ownerDocument, signal);
+		const document = await openDocsPreview(await copy.serialize(signal), this.root.ownerDocument, signal);
 		if (this.isDisposed || !this.isVisible() || this.workingCopy !== copy || copy.editVersion !== version || this.preview.isOpen) return;
 		this.hideMenus();
 		this.chatInput.hide();

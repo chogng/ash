@@ -2,13 +2,7 @@ import { localize } from '../../nls.js';
 
 export const maxTableCells = 262_144;
 
-export function getColumnName(column: number): string {
-	let name = '';
-	for (let index = column + 1; index > 0; index = Math.floor((index - 1) / 26)) {
-		name = String.fromCharCode(65 + (index - 1) % 26) + name;
-	}
-	return name;
-}
+export { getColumnName } from '../../base/common/cellAddress.js';
 
 export function isTableRows(value: unknown): value is string[][] {
 	if (!Array.isArray(value) || !Array.isArray(value[0]) || value[0].length === 0) return false;

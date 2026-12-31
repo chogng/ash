@@ -1,5 +1,5 @@
 import { WebWorkerServer } from '../../../base/common/worker/webWorker.js';
-import { start } from '../../editor.worker.start.js';
+import { start } from '../../../base/common/worker/workerBootstrap.js';
 import { diffWorkerChannel } from '../../common/diff/diffComputationService.js';
 import { createDiffWorkerHandler } from '../../common/diff/diffWorker.js';
 

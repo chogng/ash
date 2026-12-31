@@ -2,20 +2,20 @@
 
 Chat 和 Code 共用 [Arkdown](ARKDOWN.md)。Chat 的 Docs 提供文档工具栏、评论和聊天协作，默认保存为 Word 文档（DOCX）。Code 编辑工作区的 Markdown 文件，支持源码和可视化编辑。Code 的普通 Markdown 文件不进入 Chat 作品目录。
 
-| 文件                                                                                | 职责                                                              |
-| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
-| [docs.contribution.ts](browser/docs.contribution.ts)                                | 编辑器、命令及生成文档打开入口                                    |
-| [docsEditorPane.ts](browser/docsEditorPane.ts)                                      | Chat 的 Arkdown 界面、标题栏、评论、导出和只读版式预览            |
-| [docsWorkingCopy.ts](browser/docsWorkingCopy.ts)                                    | 在 Arkdown 文本模型与 DOCX 文件之间转换，处理外部变更、保存和备份 |
-| [docsWriter.ts](browser/docsWriter.ts)                                              | 将聊天内容写入标准 Word 文档包                                    |
-| [docsLayout.ts](browser/docsLayout.ts)                                              | 根据 Word 文件生成只读分页预览                                    |
-| [docsToolbar.ts](browser/docsToolbar.ts)                                            | 向 Artifact 工具栏贡献字体、插入、更多、讨论和 Ask Ash 操作       |
-| [arkdownDropdown.ts](../../../workbench/contrib/markdown/common/arkdownDropdown.ts) | 文档下拉选择块的 Markdown 编码与持久化边界校验                    |
-| [docsImportExport.ts](browser/docsImportExport.ts)                                  | 导入导出、DOCX/PDF 转换、格式选择和文件保存                       |
-| [docsEditorInput.ts](browser/docsEditorInput.ts)                                    | Chat 的编辑器身份与文件格式                                       |
-| [docsBackupContribution.ts](browser/docsBackupContribution.ts)                      | Docs 备份追踪、关闭排空与未保存草稿恢复                           |
-| [documentActions.ts](browser/documentActions.ts)                                    | 创建、打开和 `sessions.docs.activeDocument` 恢复状态              |
-| [docsArtifactCatalog.ts](browser/docsArtifactCatalog.ts)                            | 从文档和生成文件投影 Artifacts 卡片，不复制文档状态               |
+| 文件                                                                                | 职责                                                                                                                                  |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| [docs.contribution.ts](browser/docs.contribution.ts)                                | 编辑器、命令及生成文档打开入口                                                                                                        |
+| [docsEditorPane.ts](browser/docsEditorPane.ts)                                      | Chat 的 Arkdown 界面、标题栏、评论、导出和只读版式预览                                                                                |
+| [docsWorkingCopy.ts](browser/docsWorkingCopy.ts)                                    | Coordinates the Arkdown text model, file revisions, persistence and recovery.                                                         |
+| [docsWriter.ts](browser/docsWriter.ts)                                              | Prepares sanitized content for the Word writer.                                                                                       |
+| [docsDocument.ts](browser/docsDocument.ts)                                          | Resolves edit anchors and supplies the image decoder for the [Word preview](../../../../../extensions/office/browser/word/layout.ts). |
+| [docsToolbar.ts](browser/docsToolbar.ts)                                            | 向 Artifact 工具栏贡献字体、插入、更多、讨论和 Ask Ash 操作                                                                           |
+| [arkdownDropdown.ts](../../../workbench/contrib/markdown/common/arkdownDropdown.ts) | 文档下拉选择块的 Markdown 编码与持久化边界校验                                                                                        |
+| [docsImportExport.ts](browser/docsImportExport.ts)                                  | 导入导出、DOCX/PDF 转换、格式选择和文件保存                                                                                           |
+| [docsEditorInput.ts](browser/docsEditorInput.ts)                                    | Chat 的编辑器身份与文件格式                                                                                                           |
+| [docsBackupContribution.ts](browser/docsBackupContribution.ts)                      | Docs 备份追踪、关闭排空与未保存草稿恢复                                                                                               |
+| [documentActions.ts](browser/documentActions.ts)                                    | 创建、打开和 `sessions.docs.activeDocument` 恢复状态                                                                                  |
+| [docsArtifactCatalog.ts](browser/docsArtifactCatalog.ts)                            | 从文档和生成文件投影 Artifacts 卡片，不复制文档状态                                                                                   |
 
 ## 连接外部文档应用
 
@@ -33,9 +33,8 @@ Chat 和 Code 共用 [Arkdown](ARKDOWN.md)。Chat 的 Docs 提供文档工具栏
 
 - Arkdown 的 `TextModel` 持有编辑内容和撤销历史。手动保存、自动保存与聊天工具都使用同一工作副本。文件被外部改写时，未编辑的文档重新加载，有未保存修改时保留当前内容并提示另存副本或重新加载。
 - 直接连接本地文件时，Arkdown 编辑正文文本。保存时在原始 Word 文档包中更新段落，保留其他部件。域、图片和修订等复杂结构受保护。预览根据当前版本排版，只供查看。
-- `DocsLayout` 和 `DocsStyles` 按节应用纸张尺寸、页边距、文档网格、样式和本机字体。支持等宽栏、指定栏宽、分栏符、分隔线和连续分节。正文和表格按实际行框换栏或换页，分页不修改底层 XML。
-- `docsMath.ts` 将 Office 数学公式转换成原生 MathML，支持分式、根式、上下标、求和、积分、矩阵及定界符。`DocsDrawings` 解析嵌入图片、常用自选图形和文本框，按页、页边距、栏或段落定位。保留图形的兼容分支，预览只绘制一次。
-- `DocsFootnotes` 按引用顺序编号，在引用所在页面预留脚注区。表格换页后重新检查脚注归属。`docsTable.ts` 处理单元格底纹、边框、内边距、行列合并、跨页表头和长行拆分。重复表头只用于预览。
+- The [Office extension](../../../../../extensions/office/README.md) owns Word sections, columns, page geometry, fonts, drawings, math, table splits and footnote placement. Docs mounts the preview and keeps it separate from the editable Arkdown model.
+- Docs resolves chat edits against one snapshot. The Word adapter validates ranges against editable paragraphs and patches the original package. The editor can restore private draft data only for managed files.
 - 预览最多 512 页。缺失字体、组合图形、精细轮廓环绕、特殊数学符号、脚注跨页续排和嵌套表格仍可能有显示差异。原文件中的签名、宏和嵌入对象不支持连接。
 - 工作副本注册到 `IArtifactAutoSaveService`。输入、撤销和重做在停顿 300 毫秒后自动保存，关闭前等待写入完成。AI 修改成功时立即保存整个工作副本，包括已有的手动修改。一批 AI 修改可一次撤销。Ctrl/Cmd+S 立即保存。
 

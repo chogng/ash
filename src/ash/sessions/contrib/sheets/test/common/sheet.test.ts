@@ -384,6 +384,13 @@ test('Sheet fill translates relative references and protects out-of-bounds refer
 	assert.equal(translateFormula('A1', 2, 3), 'A1');
 });
 
+test('Structural edits move anchored references without removing the locks', () => {
+	const table = new WorkbookModel('inputs', 'sheet', [['1', '=SUM($A$1:A$2)+$A2'], ['2', '']], undefined, () => { });
+	table.insertLine('row', 1);
+	table.insertLine('column', 0);
+	assert.equal(table.sheet.rows[0][2], '=SUM($B$1:B$3)+$B3');
+});
+
 test('Inserting a row and column moves formulas, formats, widths and ranges together', () => {
 	let saves = 0;
 	const table = new WorkbookModel('insert', 'sheet', [

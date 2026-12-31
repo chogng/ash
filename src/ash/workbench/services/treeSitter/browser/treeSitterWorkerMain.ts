@@ -1,7 +1,7 @@
 import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
 import { editorLanguageForSyntaxLanguage, syntaxLanguageForEditorLanguage } from '../../../../platform/syntax/common/syntaxApi.js';
 import { treeSitterChannel } from '../../../../editor/common/services/treeSitter/treeSitterLibraryService.js';
-import { start } from '../../../../editor/editor.worker.start.js';
+import { start } from '../../../../base/common/worker/workerBootstrap.js';
 import { WebWorkerServer } from '../../../../base/common/worker/webWorker.js';
 import { TreeSitterWorker } from '../../../../editor/common/services/treeSitter/treeSitterWorker.js';
 import { TreeSitterWasmLibrary } from './treeSitterWasmLibrary.js';

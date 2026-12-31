@@ -1139,10 +1139,33 @@ fn artifact_guidance_uses_the_submitted_kind_and_keeps_the_target_private() {
     assert!(content.contains("interaction"));
     assert!(!content.contains("scene edit"));
     assert!(!content.contains("shell-command"));
+    for kind in [
+        ArtifactKind::Docs,
+        ArtifactKind::Sheet,
+        ArtifactKind::Slides,
+    ] {
+        let (_, bound) = guidance(ArtifactIntent::Bound {
+            asset_grant: None,
+            kind,
+            binding_id: "opaque-id".into(),
+            origin: ArtifactOrigin::Chat,
+        });
+        assert!(bound.contains("Ash working copy is the edit target"));
+        assert!(bound.contains("as source material"));
+        assert!(!bound.contains("opaque-id"));
+    }
+    let (_, creation) = guidance(ArtifactIntent::Create {
+        design_system_grant: None,
+        asset_grant: None,
+        kind: ArtifactKind::Slides,
+    });
+    assert!(creation.contains("Ash working copy is the edit target"));
     let (_, content) = guidance(ArtifactIntent::External {
         binding_id: "opaque-id".into(),
     });
     assert!(!content.contains("create_artifact"));
+    assert!(!content.contains("Ash working copy"));
+    assert!(content.contains("confirmed external document"));
 }
 
 #[test]

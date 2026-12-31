@@ -9,7 +9,7 @@ import { build as bundleNode } from 'esbuild';
 import { gzipSync } from 'node:zlib';
 import { fingerprintPaths, PreparedInputs, readJsonCache, writeJsonCache } from '../lib/preparedInputs.ts';
 import { compileExtensionWebviews } from './extensionWebviews.ts';
-import { readExtensionUiTargets } from './extensionManifest.ts';
+import { readBuiltinFormatPackage, readExtensionUiTargets } from './extensionManifest.ts';
 
 const root = resolve(import.meta.dirname, '../..');
 export const browserExtensionRoots = [resolve(root, 'extensions'), ...String(process.env.ASH_WEB_EXTENSION_PATHS ?? '').split(delimiter).filter(Boolean).map(path => resolve(path))];
@@ -80,6 +80,7 @@ async function preparePackages(): Promise<boolean> {
 	const toolchain = await fingerprintPaths(toolchainFiles);
 	const packages: string[] = [];
 	const rustPackages = new Set<string>();
+	const formatPackages = new Set<string>();
 	for (const entry of (await readdir(browserExtensionRoots[0], { withFileTypes: true })).filter(entry => entry.isDirectory()).sort((a, b) => a.name.localeCompare(b.name))) {
 		const packageRoot = resolve(browserExtensionRoots[0], entry.name);
 		const files = await readdir(packageRoot);
@@ -92,6 +93,7 @@ async function preparePackages(): Promise<boolean> {
 			const manifestPath = resolve(packageRoot, 'package.json');
 			if ((await stat(manifestPath)).size > 4 * 1024 * 1024) throw new RangeError('Browser extension manifest exceeds its byte limit');
 			const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+			if (readBuiltinFormatPackage(packageRoot, manifest)) formatPackages.add(packageRoot);
 			if (manifest.ashDistribution !== undefined && manifest.ashDistribution !== 'marketplace') { throw new TypeError('Invalid extension distribution'); }
 			if (manifest.ashRuntime?.client || manifest.ashDistribution === 'marketplace') continue;
 		}
@@ -135,6 +137,8 @@ async function preparePackages(): Promise<boolean> {
 			}
 			homeEffectMounts.push({ name, key: JSON.stringify([id, mods[0].id]) });
 		}
+		if (index >= builtInCount && manifest.ashBuiltinFormats !== undefined) throw new TypeError('Only built-in packages can declare ashBuiltinFormats: ' + id);
+		const formatPackage = index < builtInCount && formatPackages.has(packageRoot);
 		if (manifest.ashBuiltinEditor !== undefined) {
 			const name = basename(packageRoot);
 			const editor = manifest.ashBuiltinEditor;
@@ -184,7 +188,8 @@ async function preparePackages(): Promise<boolean> {
 			for (const entry of (await readdir(resourceDirectory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name))) {
 				if (entry.name.startsWith('.') || ['node_modules', 'test'].includes(entry.name)) { continue; }
 				if (homeEffect && resourceDirectory === packageRoot && entry.name === 'mount') continue;
-				if (manifest.ashBuiltinEditor && resourceDirectory === packageRoot && entry.name === 'browser') continue;
+				if ((manifest.ashBuiltinEditor || formatPackage) && resourceDirectory === packageRoot && entry.name === 'browser') continue;
+				if (formatPackage && resourceDirectory === packageRoot && entry.name === 'common') continue;
 				if (rustPackage && entry.isFile() && entry.name.endsWith('.ts')) { continue; }
 				if (rustPackage && ['src', 'tests', 'browser', 'common', 'Cargo.toml', 'Cargo.lock', 'build.rs', 'BUILD.bazel'].includes(entry.name)) { continue; }
 				// The native package builder ships this catalog separately from browser resources.

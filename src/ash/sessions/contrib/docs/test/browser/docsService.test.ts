@@ -4,7 +4,7 @@ import { pathToFileURL } from 'node:url';
 import { JSDOM } from 'jsdom';
 import { IEditorPart } from '../../../../../workbench/browser/parts/editor/editorPart.js';
 import { DOCX_CONTENT_TYPE, IDocsService } from '../../common/docs.js';
-import { DocsDocument } from '../../browser/docsDocument.js';
+import { openWordDocument } from '../../../../../../../extensions/office/browser/word/api.js';
 import { observableValue } from '../../../../../base/common/observable.js';
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
@@ -46,7 +46,7 @@ class Fixture extends Disposable {
 	readonly browser = new JSDOM('<!doctype html><body></body>');
 	async text(resource: URI): Promise<string> {
 		const { bytes } = await this.files.readFileBytes(resource);
-		return (await DocsDocument.open(bytes, this.browser.window.document, new AbortController().signal)).text;
+		return (await openWordDocument(bytes, this.browser.window.document, new AbortController().signal)).text;
 	}
 	readonly files = this._register(new FileService());
 	readonly entries = new Map<string, ArtifactResource>();
@@ -156,9 +156,9 @@ test('generated DOCX is a real file and replay after restart preserves user edit
 	assert.equal(published.contentType, DOCX_CONTENT_TYPE);
 	assert.ok(published.resource.path.endsWith('.docx'));
 	const saved = await fixture.files.readFileBytes(published.resource);
-	const model = await DocsDocument.open(saved.bytes, fixture.browser.window.document, new AbortController().signal);
+	const model = await openWordDocument(saved.bytes, fixture.browser.window.document, new AbortController().signal);
 	assert.equal(model.text, 'Launch plan\nOriginal text');
-	model.replace(0, 0, 11, 'Edited plan');
+	model.apply([{ start: 0, end: 11, text: 'Edited plan' }]);
 	await fixture.files.writeFileBytes(published.resource, model.serialize(), { create: false, overwrite: true, expectedRevision: saved.revision });
 	service.dispose();
 	const restarted = fixture.create();
@@ -258,8 +258,8 @@ test('publication before catalogue reload never overwrites a previously imported
 	await first.docs.recoverImports();
 	const file = await first.docs.importMarkdown(source, '# Initial');
 	const { bytes } = await fixture.files.readFileBytes(file.resource);
-	const model = await DocsDocument.open(bytes, fixture.browser.window.document, new AbortController().signal);
-	model.replace(0, 0, 7, 'User changes');
+	const model = await openWordDocument(bytes, fixture.browser.window.document, new AbortController().signal);
+	model.apply([{ start: 0, end: 7, text: 'User changes' }]);
 	await fixture.files.writeFileBytes(file.resource, model.serialize(), { create: false, overwrite: true });
 	const second = fixture.create();
 	await second.docs.importMarkdown(source, '# Historical original');

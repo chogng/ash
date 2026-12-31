@@ -212,7 +212,7 @@ In compact mode, arrows change slides. Hovering over the marks opens a preview a
 
 Click the marks or focus them and press Enter to open the preview immediately. Escape closes it and prevents another hover preview until the pointer leaves the marks.
 
-[PowerPoint import and export](../slides/browser/slidesImportExport.ts) share one worker implementation. Export uses the same ordered steps as presentation playback. PowerPoint presets and motion paths carry the click groups, delays, durations and later exits. Expanded groups animate their exported layers together. Complex layers use pictures, and custom easing and clipped scrolling can look different in PowerPoint. PDF and PNG show the static slide.
+[Slides](../slides/browser/slidesImportExport.ts) maps canvas objects to and from the presentation data supplied by the [Office extension](../../../../../extensions/office/README.md). Export uses the same ordered steps as presentation playback. PowerPoint presets and motion paths carry the click groups, delays, durations and later exits. Expanded groups animate their exported layers together. Complex layers use pictures, and custom easing and clipped scrolling can look different in PowerPoint. PDF and PNG show the static slide.
 
 Import uses the asset ID for the editable deck. Reopening the same asset acquires the existing working copy first, preserving changes made after import. The original file stays in Assets.
 

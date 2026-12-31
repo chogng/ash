@@ -1,11 +1,20 @@
 import { utils, write } from '@e965/xlsx';
-import { office } from '../../../../../base/browser/officePackage.js';
-import { VSBuffer } from '../../../../../base/common/buffer.js';
-import { createZip } from '../../../../../base/common/zip.js';
+import { createZip, VSBuffer } from '../../../../sdk/builtin-editor/office.js';
+import { XlsImportWorker } from '../../browser/excel/xlsImportWorker.js';
+import { worksheet } from '../../browser/excel/worksheet.js';
+import { office } from '../../browser/officePackage.js';
 
 const ns = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const relationships = (body: string) => '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' + body + '</Relationships>';
 const rel = (id: string, type: string, path: string) => '<Relationship Id="' + id + '" Type="' + office + '/' + type + '" Target="' + path + '"/>';
+
+export function readBinaryFixture(maxCells: number, maxCharacters: number) {
+	const reader = new XlsImportWorker();
+	const names = reader.$open(xlsFixture());
+	const source = reader.$worksheet(names[1], maxCells, maxCharacters);
+	if ('error' in source) throw new Error(source.error);
+	return { names, sheet: worksheet(source) };
+}
 
 export function xlsFixture(large = false) {
 	const book = utils.book_new();

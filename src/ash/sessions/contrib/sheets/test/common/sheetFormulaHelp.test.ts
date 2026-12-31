@@ -30,6 +30,10 @@ test('Matching brackets and references exclude string contents and distinguish c
 	assert.deepEqual(refs.map(item => item.color), [0, 1, 0, 2]);
 	assert.deepEqual(refs[1].range, parseSheetRange('B4:B5'));
 	assert.equal(formulaHelp(text, 8).references.length, 2);
+	const anchored = '=SUM($A$1:B$2,$B2,"$A3")';
+	assert.deepEqual(formulaHelp(anchored, 8).references.map(ref => [anchored.slice(ref.start, ref.end), ref.range]), [
+		['$A$1:B$2', parseSheetRange('A1:B2')], ['$B2', parseSheetRange('B2')],
+	]);
 });
 
 test('Formula suggestions and pointing only activate at valid operand positions', () => {

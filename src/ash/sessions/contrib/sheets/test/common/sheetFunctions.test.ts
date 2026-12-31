@@ -169,6 +169,13 @@ test('Fill, snapshots and structural edits preserve function names and quoted ad
 	assert.equal(model.rows[1][2], '=IF(LOG10(B2)>1,"A1:C2","no")');
 });
 
+test('A local snapshot rebases anchored cells and preserves anchors for subsequent fills', () => {
+	const sheet = createWorksheet([['', '', ''], ['', '100', '=$B$2+B2']]);
+	const copy = dynamicSnapshot(sheet, parseSheetRange('B2:C2')!, { row: 1, column: 2 }, 'Copy');
+	assert.equal(copy.rows[0][1], '=$A$1+A1');
+	assert.equal(translateFormula(copy.rows[0][1], 1, 1), '=$A$1+B2');
+});
+
 test('All common functions are available locally, including nested and scoped LET expressions', () => {
 	assert.deepEqual(entries.filter(item => item.priority !== undefined && !canCalculate(item.name)), []);
 	assert.equal(evaluate('LET(x,2,y,x+3,x*y)'), '10');

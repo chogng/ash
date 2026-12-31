@@ -199,8 +199,14 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 		'localization/zh-CN/chat-transcript.json': JSON.stringify({ ash: { 'chat.markdown.preview': '预览' } }),
 		'extensions/document-client/package.json': JSON.stringify({ name: 'document-client', publisher: 'ash', version: '1.0.0' }),
 		'extensions/document-client/browser/editor.ts': 'export {};',
+		'extensions/office/package.json': JSON.stringify({ name: 'office', publisher: 'ash', version: '1.0.0', private: true, ashBuiltinFormats: true, ashUiTargets: ['ide', 'agents'] }),
+		'extensions/office/common/api.ts': 'export interface Page {}',
+		'extensions/office/browser/word/api.ts': "export { render } from './preview.js';",
+		'extensions/office/browser/word/preview.ts': "import { localize } from '../../../../sdk/builtin-editor/nls.js'; localize('wordPreview', 'Word preview');",
 		'extensions/document-client/common/paragraph.ts': "import { localize } from '../../../src/ash/nls.js';\nlocalize('packageClient', 'Package client');",
-		'extensions/independent/package.json': JSON.stringify({ name: 'independent', publisher: 'ash', version: '1.0.0', browser: './extension.ts', l10n: 'l10n' }),
+		'extensions/independent/package.json': JSON.stringify({ name: 'independent', publisher: 'ash', version: '1.0.0', private: true, ashUiTargets: ['agents'], browser: './extension.ts', l10n: 'l10n' }),
+		'extensions/independent/common/api.ts': 'export interface Page {}',
+		'extensions/independent/browser/word/api.ts': "import { localize } from '../../../../sdk/builtin-editor/nls.js'; localize('unrelatedPreview', 'Independent preview');",
 		'extensions/independent/browser/editor.ts': `import { localize } from '../common/nls.js'; localize('extensionOwned', 'Extension-owned view');`,
 		'extensions/independent/common/nls.ts': `export function localize(_key: string, message: string): string { return message; }`,
 	};
@@ -260,7 +266,8 @@ test('clean checkout validates sources and generates catalogs consumed by host a
 	assert.equal(packedCatalog.locale, 'zh-CN');
 	assert.equal(packedCatalog.bundles.ash.packageClient, '包内文档');
 	assert.match(await readFile(join(generated, 'localizationCatalog.en.json'), 'utf8'), /Package client/u);
-	assert.doesNotMatch(await readFile(join(generated, 'localizationCatalog.en.json'), 'utf8'), /extensionOwned|Extension-owned view/u);
+	assert.match(await readFile(join(generated, 'localizationCatalog.en.json'), 'utf8'), /Word preview/u);
+	assert.doesNotMatch(await readFile(join(generated, 'localizationCatalog.en.json'), 'utf8'), /extensionOwned|Extension-owned view|unrelatedPreview/u);
 	assert.equal(packedCatalog.bundles.ash.extensionOwned, undefined);
 	assert.equal(packedCatalog.bundles.ash.hello, '你好');
 	const frenchCatalog = JSON.parse(await readFile(join(extensionRoot, 'localization/package.json'), 'utf8'));

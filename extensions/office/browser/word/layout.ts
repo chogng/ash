@@ -1,11 +1,12 @@
-import { localize } from '../../../../nls.js';
-import { attr, child, children, type DocsDocument, type WordParagraph } from './docsDocument.js';
-import { office, word } from './docsPackage.js';
-import { DocsDrawings } from './docsDrawing.js';
-import { DocsFootnotes } from './docsFootnotes.js';
-import { equation, math } from './docsMath.js';
-import { renderTable, splitTable } from './docsTable.js';
-import { DocsStyles, enabled, relatedPart, twips } from './docsStyles.js';
+import { localize } from '../../../../sdk/builtin-editor/nls.js';
+import { equation, math } from './officeMath.js';
+import './layout.css';
+import type { DocxDocument, WordParagraph } from './docxDocument.js';
+import { attr, child, children, office, word } from './docxPackage.js';
+import { WordDrawings } from './drawing.js';
+import { WordFootnotes } from './footnotes.js';
+import { renderTable, splitTable } from './table.js';
+import { WordStyles, enabled, relatedPart, twips } from './styles.js';
 
 const compatibility = 'http://schemas.openxmlformats.org/markup-compatibility/2006';
 
@@ -125,11 +126,11 @@ function splitParagraph(block: HTMLElement, bottom: number): HTMLElement | undef
 }
 
 /** Page geometry is in CSS pixels at 96 dpi. Only trusted DOM nodes are painted, never package HTML. */
-export class DocsLayout {
+export class WordLayout {
 	private readonly owner: Document;
-	private readonly styles: DocsStyles;
-	private readonly drawings: DocsDrawings;
-	private readonly footnotes: DocsFootnotes;
+	private readonly styles: WordStyles;
+	private readonly drawings: WordDrawings;
+	private readonly footnotes: WordFootnotes;
 	private readonly indices = new Map<Element, number>();
 	private readonly paragraphs: WordParagraph[];
 	private readonly stories = new Map<string, Element>();
@@ -138,11 +139,11 @@ export class DocsLayout {
 	private approximate = false;
 	private linePitch = 0;
 
-	constructor(private readonly host: HTMLElement, private readonly model: DocsDocument) {
+	constructor(private readonly host: HTMLElement, private readonly model: DocxDocument) {
 		this.owner = host.ownerDocument;
-		this.styles = new DocsStyles(model.pkg);
-		this.drawings = new DocsDrawings(model, this.styles);
-		this.footnotes = new DocsFootnotes(model.pkg, node => this.blocks(node));
+		this.styles = new WordStyles(model.pkg);
+		this.drawings = new WordDrawings(model, this.styles);
+		this.footnotes = new WordFootnotes(model.pkg, node => this.blocks(node));
 		this.evenAndOdd = enabled(child(relatedPart(model.pkg, 'settings'), 'evenAndOddHeaders'));
 		this.paragraphs = model.paragraphs;
 		this.paragraphs.forEach((p, index) => this.indices.set(p.node, index));
@@ -178,14 +179,14 @@ export class DocsLayout {
 			}
 		}
 		const newPage = () => {
-			if (this.pages.length >= 512) throw new RangeError(localize({ bundle: 'ash.docs', key: 'docxPageLimit' }, 'This document exceeds the 512-page preview limit.'));
+			if (this.pages.length >= 512) throw new RangeError(localize({ bundle: 'ash.office', key: 'docxPageLimit' }, 'This document exceeds the 512-page preview limit.'));
 			const page = this.owner.createElement('section');
 			page.className = 'ash-docx-page';
 			Object.assign(page.style, { width: width + 'px', height: height + 'px', padding: [top, right, bottom, left].join('px ') + 'px' });
 			this.host.append(page);
 			const title = this.pages.length === first && enabled(child(section.properties, 'titlePg'));
 			this.pages.push(page);
-			page.setAttribute('aria-label', localize({ bundle: 'ash.docs', key: 'docxPage' }, 'Page {0}', this.pages.length));
+			page.setAttribute('aria-label', localize({ bundle: 'ash.office', key: 'docxPage' }, 'Page {0}', this.pages.length));
 			for (const kind of ['header', 'footer']) {
 				const story = this.stories.get(kind + (title ? 'first' : this.evenAndOdd && this.pages.length % 2 === 0 ? 'even' : 'default'));
 				if (!story) continue;

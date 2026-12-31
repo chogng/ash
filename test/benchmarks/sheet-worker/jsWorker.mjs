@@ -1,5 +1,5 @@
 import { WebWorkerServer } from '../../../src/ash/base/common/worker/webWorker.ts';
-import { start } from '../../../src/ash/editor/editor.worker.start.ts';
+import { start } from '../../../src/ash/base/common/worker/workerBootstrap.ts';
 import { SheetCalculationWorker } from '../../../src/ash/sessions/contrib/sheets/test/browser/sheetJsWorker.ts';
 import { loadSheetRuntime } from '../../../src/ash/sessions/contrib/sheets/common/sheetRuntime.ts';
 

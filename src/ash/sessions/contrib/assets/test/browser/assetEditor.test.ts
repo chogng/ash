@@ -1,7 +1,7 @@
 import { exportArtifactFormat } from '../../../../../../../test/automation/artifacts.js';
 import { expect, type Page } from '@playwright/test';
 import { suite, test } from 'mocha';
-import { PptxHandler } from 'pptx-viewer-core';
+import { inspectPowerPoint, legacyPowerPoint } from '../../../../../../../extensions/office/test/browser/powerPointFixture.js';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import { VSBuffer } from '../../../../../base/common/buffer.js';
 import { createZip } from '../../../../../base/common/zip.js';
@@ -179,7 +179,7 @@ suite('Library file editors', () => {
 
 		// No visit to the second slide before saving. The exporter must resolve the pending source page.
 		const bytes = await save('pptx');
-		const { slides, width, height } = await new PptxHandler().load(Uint8Array.from(bytes).buffer);
+		const { slides, width, height } = await inspectPowerPoint(Uint8Array.from(bytes).buffer);
 		expect([width, height]).toEqual([1280, 720]);
 		expect(slides).toHaveLength(2);
 		expect(slides[0].notes).toContain('Presenter only');
@@ -191,7 +191,7 @@ suite('Library file editors', () => {
 		expect(slides[1].elements).toContainEqual(expect.objectContaining({ type: 'text', text: 'Closing notes' }));
 		for (const [index, slide] of slides.entries()) {
 			const title = slide.elements.find(element => element.type === 'text' && element.text === ['Coastal route', 'Closing notes'][index]);
-			expect(slide.nativeAnimations).toEqual([expect.objectContaining({
+			expect(slide.effects).toEqual([expect.objectContaining({
 				targetId: title!.id, presetClass: 'entr', presetId: 10, durationMs: 125, startMode: 'onClick',
 			})]);
 		}
@@ -323,9 +323,7 @@ suite('Library file editors', () => {
 
 	test('uses embedded PowerPoint covers, renders legacy PPT and keeps damaged files accessible', async () => {
 		const { page } = browser;
-		const handler = new PptxHandler();
-		const { slides } = await handler.load(Uint8Array.from(presentation()).buffer);
-		const legacy = await handler.save(slides, { outputFormat: 'ppt' });
+		const legacy = await legacyPowerPoint(Uint8Array.from(presentation()).buffer);
 		await openSessionsPage(page, 'multiHost');
 		const library = await openLibrary(page);
 		const card = (title: string) => library.locator('.ash-asset-open').filter({ hasText: title });

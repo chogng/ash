@@ -4,8 +4,7 @@ import { URI } from '../../../src/ash/base/common/uri.js';
 import { FileService } from '../../../src/ash/platform/files/common/fileService.js';
 import { InMemoryFileSystemProvider } from '../../../src/ash/platform/files/common/inMemoryFilesystemProvider.js';
 import { DocsWorkingCopy } from '../../../src/ash/sessions/contrib/docs/browser/docsWorkingCopy.js';
-import { DocsLayout } from '../../../src/ash/sessions/contrib/docs/browser/docsLayout.js';
-import { DocsDocument } from '../../../src/ash/sessions/contrib/docs/browser/docsDocument.js';
+import { openDocsPreview } from '../../../src/ash/sessions/contrib/docs/browser/docsDocument.js';
 import '../../../src/ash/sessions/contrib/docs/browser/docsView.css';
 import { renderSharedDocument } from '../../../src/ash/sessions/contrib/docs/browser/docsShare.js';
 import { exportDocsDocument, getDocsExportFormats, importDocsText, importDocsDocx } from '../../../src/ash/sessions/contrib/docs/browser/docsImportExport.js';
@@ -120,7 +119,7 @@ const fixture = {
 		pages.className = 'ash-docx-pages';
 		host.append(pages);
 		docx = backgroundEditors.add(await DocsWorkingCopy.open(resource, files, document, new AbortController().signal));
-		new DocsLayout(pages, await DocsDocument.open(new Uint8Array(bytes), document, new AbortController().signal)).render();
+		(await openDocsPreview(new Uint8Array(bytes), document, new AbortController().signal)).render(pages);
 	},
 	get docxText() { return docx!.model.getValue(); },
 	insertDocx(anchor: string, text: string) {

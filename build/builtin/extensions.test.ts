@@ -4,7 +4,45 @@ import { copyFile, mkdir, mkdtemp, open, readFile, readdir, rm, stat, symlink, w
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import test from 'node:test';
-import { readExtensionUiTargets } from './extensionManifest.ts';
+import { readBuiltinFormatPackage, readExtensionUiTargets } from './extensionManifest.ts';
+
+test('built-in formats require a type API and at least one immediate browser API', async t => {
+	const directory = await mkdtemp(join(tmpdir(), 'ash-formats-'));
+	t.after(() => rm(directory, { recursive: true, force: true }));
+	const root = join(directory, 'sheet-tools');
+	const manifest = { publisher: 'ash', name: 'sheet-tools', private: true, ashBuiltinFormats: true, ashUiTargets: ['agents'] };
+	const browser = join(root, 'browser');
+	await mkdir(join(browser, 'spreadsheet', 'internal'), { recursive: true });
+	await writeFile(join(browser, 'spreadsheet/internal/api.ts'), 'export {};');
+	await writeFile(join(browser, 'officePackage.ts'), 'export {};');
+	await mkdir(join(browser, 'test'));
+	await writeFile(join(browser, 'test/api.ts'), 'export {};');
+	await mkdir(join(root, 'common'));
+	const typeEntry = join(root, 'common/api.ts');
+	await writeFile(typeEntry, 'export {};');
+	assert.throws(() => readBuiltinFormatPackage(root, manifest), /browser\/<format>\/api\.ts/u);
+	const entry = join(browser, 'spreadsheet/api.ts');
+	await writeFile(entry, 'export const read = () => {};');
+	assert.deepEqual(readBuiltinFormatPackage(root, manifest), { root, typeEntry, browserEntries: [entry] });
+	assert.equal(readBuiltinFormatPackage(root, { ...manifest, ashBuiltinFormats: undefined }), undefined);
+	assert.ok(readBuiltinFormatPackage(root, { ...manifest, ashUiTargets: ['ide', 'agents'] }));
+	for (const other of [{ publisher: 'other' }, { name: 'other' }, { private: false }, { ashBuiltinFormats: ['word'] }, { ashBuiltinFormats: false },
+	{ browser: './worker.js' }, { main: './main.js' }, { ashRuntime: { kind: 'rust' } }, { ashBuiltinEditor: {} }, { ashDistribution: 'marketplace' }]) {
+		assert.throws(() => readBuiltinFormatPackage(root, { ...manifest, ...other }), TypeError);
+	}
+	await rm(typeEntry);
+	assert.throws(() => readBuiltinFormatPackage(root, manifest), /common\/api\.ts/u);
+});
+
+test('Office follows the built-in format layout', async () => {
+	const root = resolve(import.meta.dirname, '../../extensions/office');
+	const manifest = JSON.parse(await readFile(join(root, 'package.json'), 'utf8'));
+	const layout = readBuiltinFormatPackage(root, manifest);
+	assert.ok(layout);
+	for (const format of ['word', 'excel', 'powerPoint']) {
+		assert.ok(layout.browserEntries.includes(join(root, 'browser', format, 'api.ts')), format);
+	}
+});
 
 test('shipped extensions declare their product windows and Ash packages credit their developer', async () => {
 	const root = resolve(import.meta.dirname, '../../extensions');
@@ -156,8 +194,31 @@ test('browser packaging excludes independent capabilities and rejects missing JS
 		assert.notEqual(invalidWrite.status, 0);
 		assert.match(invalidWrite.stderr, /Invalid writable project file extension/u);
 		await rm(editor, { recursive: true });
-		const removed = run();
+		const formats = join(directory, 'extensions/test-formats');
+		const externalFormats = join(directory, 'external-formats');
+		for (const [root, name] of [[formats, 'test-formats'], [externalFormats, 'external-formats']]) {
+			await mkdir(join(root, 'browser/example'), { recursive: true });
+			await mkdir(join(root, 'common'));
+			await writeFile(join(root, 'package.json'), JSON.stringify({
+				publisher: 'ash', name, version: '1.0.0', private: true, ashBuiltinFormats: root === formats ? true : undefined, ashUiTargets: ['ide', 'agents'],
+			}));
+			await writeFile(join(root, 'browser/example/api.ts'), 'export const example = true;');
+			await writeFile(join(root, 'common/api.ts'), "export type { Example } from './example.js';");
+			await writeFile(join(root, 'common/example.ts'), 'export interface Example {}');
+		}
+		const removed = run(externalFormats);
 		assert.equal(removed.status, 0, removed.stderr);
+		const entries = (await readdir(join(directory, '.build/builtin'))).filter(name => name.endsWith('.ts')).sort();
+		assert.deepEqual(entries, ['agentEditorMetadata.ts', 'agentEditors.ts', 'agentHomeEffects.ts']);
+		const formatsCatalog = JSON.parse(await readFile(join(directory, '.build/builtin/fixture.json'), 'utf8'));
+		assert.deepEqual(Object.keys(formatsCatalog.resources['ash.test-formats']), ['package.json']);
+		assert.deepEqual(Object.keys(formatsCatalog.resources['ash.external-formats']).sort(),
+			['browser/example/api.ts', 'common/api.ts', 'common/example.ts', 'package.json']);
+		const externalManifest = join(externalFormats, 'package.json');
+		await writeFile(externalManifest, JSON.stringify({ ...JSON.parse(await readFile(externalManifest, 'utf8')), ashBuiltinFormats: true }));
+		const invalidFormats = run(externalFormats);
+		assert.notEqual(invalidFormats.status, 0);
+		assert.match(invalidFormats.stderr, /Only built-in packages can declare ashBuiltinFormats/u);
 		assert.doesNotMatch(await readFile(registry, 'utf8'), /test-preview/u);
 		assert.doesNotMatch(await readFile(metadata, 'utf8'), /test-preview|\.test/u);
 		assert.doesNotMatch(await readFile(join(directory, '.build/builtin/extensionDeclarations.json'), 'utf8'), /ash.test-preview/u);

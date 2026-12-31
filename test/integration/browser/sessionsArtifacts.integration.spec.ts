@@ -4,7 +4,7 @@ import { exportArtifactFormat, openArtifactExport, startArtifactChat } from '../
 import { expectFloatingToolbarLayout } from '../../automation/floatingToolbar.js';
 import { expectLibraryFolderCover, expectLibraryItem } from '../../automation/library.js';
 import { expectInlineInput } from '../../automation/inlineEdit.js';
-import { excelFixture, xlsFixture, xlsmFixture } from '../../../src/ash/sessions/contrib/sheets/test/browser/excelFixture.js';
+import { excelFixture, xlsFixture, xlsmFixture } from '../../../extensions/office/test/browser/excelFixture.js';
 import { QuickAccess } from '../../automation/quickaccess.js';
 import { parseCanvasDocument } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.js';
 import { expect, test as base, type Page, type Locator } from '@playwright/test';
@@ -5704,7 +5704,7 @@ test('Excel import selects one worksheet and undoes the entire import', { tag: '
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.sheet').click();
 	const sheet = page.locator('.ash-sheets-editor:visible');
-	const file = excelFixture('<row><c t="s"><v>0</v></c></row><row><c><v>12</v></c><c><f>A2*5</f></c></row>');
+	const file = excelFixture('<row><c t="s"><v>0</v></c></row><row><c><v>12</v></c><c><f>$A$2+4*A2</f></c></row><row><c><v>3</v></c></row>');
 	await page.evaluate(bytes => window.ashSessionsIntegration.chooseSheetExcel(bytes), Array.from(file));
 	await sheet.getByRole('button', { name: 'Add sheet options' }).click();
 	await page.getByRole('menuitem', { name: 'Import from Excel' }).click();
@@ -5717,7 +5717,16 @@ test('Excel import selects one worksheet and undoes the entire import', { tag: '
 	await expect(sheet.getByRole('tab')).toHaveCount(2);
 	await expect(sheet.getByRole('tab', { name: 'Budget' })).toHaveAttribute('aria-selected', 'true');
 	await expect(sheet.getByRole('textbox', { name: 'Cell A1', exact: true })).toHaveValue('Units');
-	await expect(sheet.getByRole('textbox', { name: 'Cell B2', exact: true })).toHaveValue('60');
+	const formula = sheet.getByRole('textbox', { name: 'Cell B2', exact: true });
+	await expect(formula).toHaveValue('60');
+	await formula.click();
+	await expect(page.getByRole('textbox', { name: 'Formula bar' })).toHaveValue('=$A$2+4*A2');
+	await formula.press('Shift+ArrowDown');
+	await page.keyboard.press('ControlOrMeta+d');
+	const filled = sheet.getByRole('textbox', { name: 'Cell B3', exact: true });
+	await expect(filled).toHaveValue('24');
+	await activeSheetCell(page).press('ControlOrMeta+z');
+	await expect(filled).toHaveValue('');
 	await activeSheetCell(page).press('ControlOrMeta+z');
 	await expect(sheet.getByRole('tab')).toHaveCount(1);
 	await expect(sheet.getByRole('textbox', { name: 'Cell A1', exact: true })).toHaveValue('Item');

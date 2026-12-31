@@ -48,7 +48,9 @@ def prepare_builtin_fixture(root: Path) -> dict[str, Path]:
             continue
         snapshot = hashlib.sha256(package.name.encode()).hexdigest()
         destination = prepared / "packages" / snapshot
-        excluded = ["node_modules"]
+        excluded = ["node_modules", "test"]
+        if manifest.get("ashBuiltinFormats") is True:
+            excluded.extend(["browser", "common"])
         if manifest.get("ashRuntime", {}).get("kind") == "rust":
             excluded.extend(
                 [
