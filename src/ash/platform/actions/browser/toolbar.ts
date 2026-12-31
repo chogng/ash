@@ -16,6 +16,7 @@ import { addDisposableListener, getWindow, getWindowId, isElement } from '../../
 import type { IContextKeyService } from '../../contextkey/browser/contextKeyService.js';
 import { IContextMenuService } from '../../contextview/browser/contextView.js';
 import { IInstantiationService } from '../../instantiation/common/instantiation.js';
+import { trackActionExecution, type IActionTelemetryOptions } from './actionbar.js';
 import { IActionViewItemService } from './actionViewItemService.js';
 import { createActionViewItem, getActionBarActions } from './menuEntryActionViewItem.js';
 import { IMenuService, joinContextMenuGroups, MenuId, MenuItemAction, SubmenuItemAction, type MenuActionGroup, type IMenu, type IMenuActionOptions } from '../common/actions.js';
@@ -63,7 +64,7 @@ export const enum HiddenItemStrategy {
 	RenderInSecondaryGroup = 1,
 }
 
-export interface IWorkbenchToolBarOptions extends DropdownIndicatorOptions, Omit<ToolBarOptions, 'buttonStyles' | 'contextMenuProvider'> {
+export interface IWorkbenchToolBarOptions extends IActionTelemetryOptions, DropdownIndicatorOptions, Omit<ToolBarOptions, 'buttonStyles' | 'contextMenuProvider'> {
 	/** Default presentation of instance actions. Contributed commands keep their registered views. */
 	readonly iconOnly?: boolean;
 	/** Hosts opt in to personalization. Temporary and row toolbars keep their original actions. */
@@ -78,8 +79,6 @@ export interface IWorkbenchToolBarOptions extends DropdownIndicatorOptions, Omit
 	readonly menuService?: IMenuService;
 	readonly commandService?: ICommandService;
 	readonly overflowBehavior?: { readonly maxItems: number; readonly exempted?: readonly string[]; };
-	readonly telemetrySource?: string;
-	readonly telemetryService?: ITelemetryService;
 }
 
 /**
@@ -141,19 +140,7 @@ export class WorkbenchToolBar extends ToolBar {
 				if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) this.showContextMenu(event);
 			}, true));
 		}
-		const { telemetryService, telemetrySource } = options;
-		if (telemetryService && telemetrySource) {
-			this._register(this.actionBar.onWillRun(({ action }) => {
-				// Instance action IDs can contain resource names. Only report registered commands.
-				if (!CommandsRegistry.hasCommand(action.id)) return;
-				telemetryService.publicLog2<{ id: string; from: string; }, {
-					owner: 'ash';
-					comment: 'Registered commands invoked from a toolbar.';
-					id: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Command identifier.'; };
-					from: { classification: 'SystemMetaData'; purpose: 'FeatureInsight'; comment: 'Toolbar location.'; };
-				}>('workbenchActionExecuted', { id: action.id, from: telemetrySource });
-			}));
-		}
+		this._register(trackActionExecution(this.actionBar, options));
 	}
 
 	private readonly settings: IWorkbenchToolBarOptions;

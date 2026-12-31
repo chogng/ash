@@ -17,7 +17,6 @@
 	position: relative;
 	display: flex;
 	flex-direction: column;
-	justify-content: flex-end;
 	flex: 1 1 auto;
 	min-width: 0;
 	min-height: 0;
@@ -33,6 +32,21 @@
 .ash-sessions-design-stage > .ash-canvas-viewport {
 	position: absolute;
 	inset: 0;
+}
+
+/* A finite scene fits the space above its timeline and tools. */
+.ash-sessions-design-stage.ash-fixed-scene {
+	background: var(--ash-canvas-workspace-background);
+
+	> .ash-canvas-viewport {
+		position: relative;
+		inset: auto;
+		background: none;
+
+		&:not(.drawing-tool, .moving) {
+			cursor: default;
+		}
+	}
 }
 
 /* Keep selection and operation announcements available without a visible footer. */
@@ -58,7 +72,6 @@
 .ash-sessions-design-stage
 	> .ash-floating-toolbar.ash-canvas-selection-toolbar {
 	position: absolute;
-	margin: 0;
 	z-index: 1;
 }
 

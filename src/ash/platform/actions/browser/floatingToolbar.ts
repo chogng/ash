@@ -9,16 +9,26 @@ import { IInstantiationService } from '../../instantiation/common/instantiation.
 import { type MenuId, MenuItemAction, SubmenuItemAction } from '../common/actions.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from './toolbar.js';
 
+/** Navigation groups stay on the surface. Other groups go to More Actions. */
+export const floatingToolbarOptions = {
+	primaryGroup: (group: string) => group === 'navigation' || group.startsWith('navigation_'),
+	useSeparatorsInPrimaryActions: true,
+};
+
 export interface IFloatingToolbarOptions extends Omit<IMenuWorkbenchToolBarOptions, 'orientation' | 'responsiveBehavior'> {
 	readonly ariaLabel: string;
 	readonly menuId: MenuId;
-	/** Space reserved on each side of the host's content box. */
+	/** Mount at the bottom of a column or over the first grid cell. Omit for an independently anchored widget. */
+	readonly position?: 'bottom-center';
+	/** Extra space reserved on each side of an independently anchored widget. */
 	readonly horizontalInset?: number;
 	readonly responsiveBehavior?: Omit<IToolBarResponsiveBehaviorOptions, 'enabled' | 'observedElement'>;
 }
 
-/** A horizontal toolbar sized to a viewport. Its owner mounts and positions the element. */
+/** A menu-backed surface with optional viewport-relative placement. */
 export class FloatingToolbar extends Disposable {
+	/** Layout boundary for adjacent content such as speaker notes. */
+	readonly root: HTMLElement;
 	readonly element: HTMLElement;
 	readonly actions: MenuWorkbenchToolBar;
 
@@ -29,13 +39,22 @@ export class FloatingToolbar extends Disposable {
 		@IContextKeyService contextKeys: IContextKeyService,
 	) {
 		super();
-		const { menuId, horizontalInset = 0, responsiveBehavior, ...toolbarOptions } = options;
+		const { menuId, position, horizontalInset = 0, responsiveBehavior, ...toolbarOptions } = options;
 		const group = h(host.ownerDocument, 'div', { className: 'ash-floating-toolbar-group' });
 		this.element = h(host.ownerDocument, 'div', { className: 'ash-floating-toolbar' }, group);
-		this._register(toDisposable(() => this.element.remove()));
+		this.root = this.element;
+		if (position === 'bottom-center') {
+			this.root = h(host.ownerDocument, 'div', { className: 'ash-floating-toolbar-bottom' }, this.element);
+			host.classList.add('ash-floating-toolbar-host');
+			this._register(toDisposable(() => host.classList.remove('ash-floating-toolbar-host')));
+			host.append(this.root);
+		}
+		this._register(toDisposable(() => this.root.remove()));
+		const viewport = position ? this.root : host;
 
 		this.actions = this._register(instantiationService.createInstance(MenuWorkbenchToolBar, group, menuId, {
 			menuOptions: { shouldForwardArgs: true },
+			toolbarOptions: position ? floatingToolbarOptions : undefined,
 			iconOnly: true,
 			compactIndicator: true,
 			highlightToggledItems: true,
@@ -43,12 +62,12 @@ export class FloatingToolbar extends Disposable {
 			contextKeyService: options.contextKeyService ?? contextKeys,
 			responsiveBehavior: {
 				enabled: true,
-				observedElement: host,
+				observedElement: viewport,
 				...responsiveBehavior,
 				getAvailableWidth: () => {
-					const width = Math.max(0, (responsiveBehavior?.getAvailableWidth?.() ?? contentWidth(host)) - 2 * horizontalInset);
+					const width = Math.max(0, (responsiveBehavior?.getAvailableWidth?.() ?? contentWidth(viewport)) - 2 * horizontalInset);
 					// Overlay widgets need not be children of the viewport they fit inside.
-					if (width > 0 && this.element.style.maxWidth !== width + 'px') this.element.style.maxWidth = width + 'px';
+					if (!position && width > 0 && this.element.style.maxWidth !== width + 'px') this.element.style.maxWidth = width + 'px';
 					const chrome = this.element.offsetWidth - group.offsetWidth;
 					return Math.max(0, width - chrome);
 				},

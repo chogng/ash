@@ -7,7 +7,7 @@ import type { CanvasEditorWidget } from './widget/canvasEditorWidget.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { localize, type ILocalizedString } from '../../../../nls.js';
 import { getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
-import type { CanvasKind, CanvasEditorMode } from '../common/canvasKinds.js';
+import type { CanvasKind } from '../common/canvasKinds.js';
 import type { CanvasTextResolver } from '../common/commands/canvasEdits.js';
 import type { CanvasAsset, CanvasDocument, CanvasShape } from '../common/model/canvasDocument.js';
 import type { canvasObjectLink } from '../common/model/canvasInteractions.js';
@@ -29,7 +29,6 @@ export interface CanvasWorkspaceDescriptor {
 }
 
 export interface CanvasDocumentOptions {
-	/** Omitted when this kind uses the workspace of another mode, as Motion does with Design. */
 	readonly workspace?: CanvasWorkspaceDescriptor;
 	/** A page workspace owns its tools and edits one frame at a time. */
 	readonly pageView?: {
@@ -51,7 +50,6 @@ export interface CanvasDocumentOptions {
 	/** Return the paintable body when a compound object has a separate text label. */
 	labeledShapeBody?(shape: CanvasShape): CanvasShape | undefined;
 	readonly untitled?: ILocalizedString;
-	readonly initialMode?: CanvasEditorMode;
 	/** Opt into a public HTML snapshot independently of local export formats. */
 	readonly publicHtmlLayout?: CanvasHtmlLayout;
 	/** A sequence can project a film or cover without exposing the surrounding board. */

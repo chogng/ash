@@ -14,7 +14,6 @@ import type { ArkdownImage } from '../../../../workbench/contrib/markdown/browse
 import { isArtifactWebLink } from '../../artifact/common/artifactWebLink.js';
 import { registerArtifactLinkCommands, runArtifactLinkCommand, textLinkPlacement, type LinkOperation } from '../../artifact/browser/artifactLinkCommands.js';
 import { registerArtifactAskActions, registerArtifactClipboardActions, registerArtifactCommentActions } from '../../artifact/browser/artifactContextActions.js';
-import { artifactFloatingToolbarOptions } from '../../artifact/browser/artifactToolbarActions.js';
 import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -375,7 +374,6 @@ export class DocsToolbar extends Disposable {
 
 	toolbarOptions(provider: IContextMenuProvider): Partial<IFloatingToolbarOptions> {
 		return {
-			toolbarOptions: artifactFloatingToolbarOptions,
 			menuOptions: { shouldForwardArgs: true, preserveEmptySubmenus: true },
 			contextMenuProvider: provider,
 			responsiveBehavior: {

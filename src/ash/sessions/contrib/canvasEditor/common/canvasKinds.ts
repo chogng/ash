@@ -3,6 +3,7 @@ import { isUUID } from '../../../../base/common/uuid.js';
 
 export enum CanvasWorkspaceId {
 	Design = 'design',
+	Motion = 'motion',
 	Whiteboard = 'whiteboard',
 	Slides = 'slides',
 }
@@ -25,6 +26,7 @@ export enum CanvasEditorMode {
 	Draw = 'draw',
 	Design = 'design',
 	Motion = 'motion',
+	Scene = 'scene',
 	Code = 'code',
 }
 
@@ -33,7 +35,7 @@ export const canvasModes = {
 	slides: CanvasWorkspaceId.Slides,
 	design: CanvasWorkspaceId.Design,
 	whiteboard: CanvasWorkspaceId.Whiteboard,
-	motion: CanvasWorkspaceId.Design,
+	motion: CanvasWorkspaceId.Motion,
 } as const;
 
 export type CanvasKind = keyof typeof canvasModes;

@@ -8,7 +8,6 @@ import { dataShareSource } from './dataShare.js';
 import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.js';
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
 import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
-import { artifactFloatingToolbarOptions } from '../../artifact/browser/artifactToolbarActions.js';
 import './dataEditorWidget.css';
 import { ActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import type { ArtifactEditorToolbar } from '../../artifact/browser/artifactEditorToolbar.js';
@@ -187,17 +186,16 @@ export class DataEditorWidget extends Disposable {
 				return views.lookUp(Menus.ArtifactFloatingToolbar, item.item.submenu)?.(item, { ...options, actionContext: this }, scoped, getWindowId(getWindow(this.domNode)) ?? 0);
 			},
 		});
+		this.domNode.append(this.dashboard);
 		this.toolbar = this._register(scoped.createInstance(FloatingToolbar, this.domNode, {
 			menuId: Menus.ArtifactFloatingToolbar,
-			toolbarOptions: artifactFloatingToolbarOptions,
 			menuOptions: { shouldForwardArgs: true, preserveEmptySubmenus: true },
 			responsiveBehavior: { overflowsLast: item => item instanceof SubmenuItemAction },
-			horizontalInset: 16,
+			position: 'bottom-center',
 			actionContext: this,
 			ariaLabel: labels.visuals,
 			contextMenuProvider: this.dropdown,
 		} satisfies IFloatingToolbarOptions));
-		this.domNode.append(this.dashboard, this.toolbar.element);
 		this.comments = this._register(new ArtifactComments(this.domNode, {
 			title: () => this.domNode.getAttribute('aria-label') ?? '',
 			surface: () => this.preview.value?.domNode ?? this.dashboard,
@@ -446,7 +444,7 @@ export class DataEditorWidget extends Disposable {
 		this.dashboard.hidden = view === 'source';
 		if (view === 'source') {
 			this.source.selectedWidgetId = undefined;
-			this.toolbar.element.style.display = 'none';
+			this.toolbar.root.hidden = true;
 			this.content.clear();
 			this.dashboard.replaceChildren();
 			const preview = this.preview.value = new DataSourcePreview(this.doc, this.source,
@@ -586,7 +584,7 @@ export class DataEditorWidget extends Disposable {
 		const scrollTop = dashboard.scrollTop;
 		this.content.clear();
 		dashboard.replaceChildren();
-		this.toolbar.element.style.display = this.empty ? 'none' : '';
+		this.toolbar.root.hidden = this.empty;
 		if (this.empty) {
 			this.select(-1);
 			const welcome = h(doc, 'div', { className: 'ash-data-welcome' });

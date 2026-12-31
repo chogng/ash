@@ -210,8 +210,7 @@ flowchart TD
 - The [canvas document registration](../../src/ash/sessions/contrib/canvasEditor/browser/canvasDocumentOptions.ts)
   binds `provideExports` to the document kind. [Slides](../../src/ash/sessions/contrib/slides/browser/slidesActions.ts),
   Whiteboard, Design and Motion choose their own formats, order and availability.
-  Motion uses the Design workspace and keeps its own export list. Only the
-  editor supplies a current page. Slides resolves the cover for card exports.
+  Only the editor supplies a current page. Slides resolves the cover for card exports.
 - [Artifact source actions](../../src/ash/sessions/contrib/artifact/browser/artifactSource.ts)
   own the picker, file I/O and dispatch by kind.
   [Artifact archives](../../src/ash/sessions/contrib/artifact/browser/artifactArchive.ts)

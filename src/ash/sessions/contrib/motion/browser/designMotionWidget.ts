@@ -130,8 +130,10 @@ export class DesignMotionWidget extends Disposable {
 
 	private readonly tracks = this._register(new MutableDisposable<MotionTracks>());
 
+	protected get sceneRoots(): readonly CanvasShape[] { return this.context.workingCopy.model.value.shapes; }
+
 	private get motionTracks(): MotionTracks {
-		const roots = this.context.workingCopy.model.value.shapes;
+		const roots = this.sceneRoots;
 		if (this.tracks.value?.roots !== roots) {
 			this.tracks.value = new MotionTracks(roots, NativeBoard.get(roots) ? [] : undefined);
 		}

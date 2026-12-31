@@ -41,34 +41,32 @@ interface CanvasRenderState {
 
 /** The editor owns the viewport, shapes and selection overlays for one pane. */
 export class CanvasEditorView extends Disposable {
-	public readonly domNode: HTMLElement;
 	private readonly worldDomNode: HTMLElement;
 	private readonly boundsDomNode: SVGSVGElement;
 	private readonly selectionBoundsDomNodes: SVGRectElement[] = [];
 	private cursorVersion = 0;
 	private readonly shapesDomNode: SVGSVGElement;
 	private readonly selectionDomNode: SVGGElement;
-	public readonly overlayDomNode: SVGGElement;
 	private readonly board: CanvasBoard;
 	private drawingDomNode: SVGGraphicsElement | undefined;
 
 	constructor(
-		ownerDocument: Document,
+		private readonly domNode: HTMLElement,
+		overlayDomNode: SVGGElement,
 		scene: WasmCanvasScene,
 		@IConfigurationService private readonly configurationService: IConfigurationService,
 		@IThemeService private readonly themeService: IThemeService,
 	) {
 		super();
-		this.domNode = h(ownerDocument, 'div', { className: 'ash-canvas-viewport' });
+		const { ownerDocument } = domNode;
 		this.worldDomNode = h(ownerDocument, 'div', { className: 'ash-canvas-world' });
 		this.boundsDomNode = createSvg(ownerDocument, 'svg', { className: 'ash-canvas-selection', attributes: { 'aria-hidden': 'true' } });
 		this.selectionDomNode = createSvg(ownerDocument, 'g', { className: 'ash-sessions-design-selection', attributes: { 'aria-hidden': 'true' } });
-		this.overlayDomNode = createSvg(ownerDocument, 'g');
-		this.shapesDomNode = createSvg(ownerDocument, 'svg', { className: 'ash-sessions-design-shapes' }, this.selectionDomNode, this.overlayDomNode);
+		this.shapesDomNode = createSvg(ownerDocument, 'svg', { className: 'ash-sessions-design-shapes' }, this.selectionDomNode, overlayDomNode);
 		this.board = new CanvasBoard(this.shapesDomNode, scene);
 		this.worldDomNode.append(this.shapesDomNode, this.boundsDomNode);
-		this.domNode.append(this.worldDomNode);
-		this._register(toDisposable(() => this.domNode.remove()));
+		this.domNode.prepend(this.worldDomNode);
+		this._register(toDisposable(() => this.worldDomNode.remove()));
 		this._register(addDisposableListener(this.domNode, 'pointerdown', () => this.setFocused(false)));
 		this._register(toDisposable(() => this.cursorVersion++));
 		this._register(themeService.onDidColorThemeChange(() => { void this.updatePointerCursor(); }));

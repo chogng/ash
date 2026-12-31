@@ -20,9 +20,8 @@
 
 /* In full screen a frame uses the whole display behind the controls. */
 .ash-artifacts-frame-preview:fullscreen
-	> .ash-artifacts-preview-scene:first-child
-	~ .ash-artifact-presentation-toolbar {
+	> .ash-artifacts-preview-scene:first-child {
 	position: absolute;
-	inset-inline: var(--ash-spacing-size80);
-	inset-block-end: 0;
+	inset: 0;
+	height: 100%;
 }

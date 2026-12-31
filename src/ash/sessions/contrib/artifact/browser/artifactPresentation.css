@@ -13,10 +13,6 @@
 	background: var(--ash-editor-background);
 	color: var(--ash-foreground);
 }
-.ash-artifact-presentation > .ash-artifact-presentation-toolbar {
-	/* Reserve the toolbar's actual height so it cannot cover interactive content. */
-	margin: var(--ash-spacing-size120) auto;
-}
 .ash-artifact-presentation-toolbar > .ash-artifact-presentation-controls {
 	--ash-button-icon-size: var(--ash-toolbar-actionSize);
 	display: flex;

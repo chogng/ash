@@ -127,14 +127,6 @@ export class DocsEditorPane extends EditorPane {
 			this.preview.close(false);
 			this.comments.showAll();
 		}));
-		this.toolbar = this._register(scopedInstantiation.createInstance(FloatingToolbar, this.root, {
-			menuId: Menus.ArtifactFloatingToolbar,
-			...this.docsToolbar.toolbarOptions(artifactDropdownProvider(scopedInstantiation.get(IContextMenuService), menuOptions)),
-			horizontalInset: 16,
-			actionContext: this,
-			ariaLabel: localize({ bundle: 'ash.docs', key: 'actions' }, 'Docs actions'),
-			moreActionsPlacement: { beforeActionId: artifactChatInputCommand.id },
-		}));
 		const main = h(document, 'div', { className: 'ash-docs-workspace-main' }, this.body);
 		this.comments = this._register(scopedInstantiation.createInstance(DocsComments, this.root, this.body, getTitle, () => this.preview.close(false)));
 		this.comments.bindToolbar(this.artifactEditorToolbar);
@@ -157,12 +149,20 @@ export class DocsEditorPane extends EditorPane {
 			focusEditor: () => this.editor.focus(),
 		}));
 		this._register(this.preview.onDidChangeOpen(open => {
-			this.main.hidden = this.toolbar.element.hidden = open;
+			this.main.hidden = this.toolbar.root.hidden = open;
 			this.refreshActions();
 		}));
 		this.status = h(document, 'div', { className: 'ash-docx-status' });
 		this.status.hidden = true;
-		this.root.append(main, this.preview.domNode, this.status, this.toolbar.element);
+		this.root.append(main, this.preview.domNode, this.status);
+		this.toolbar = this._register(scopedInstantiation.createInstance(FloatingToolbar, this.root, {
+			menuId: Menus.ArtifactFloatingToolbar,
+			...this.docsToolbar.toolbarOptions(artifactDropdownProvider(scopedInstantiation.get(IContextMenuService), menuOptions)),
+			position: 'bottom-center',
+			actionContext: this,
+			ariaLabel: localize({ bundle: 'ash.docs', key: 'actions' }, 'Docs actions'),
+			moreActionsPlacement: { beforeActionId: artifactChatInputCommand.id },
+		}));
 		this.chatInput = this._register(scopedInstantiation.createInstance(ArtifactChatInput, {
 			toolbar: this.toolbar.element, scope: context, owner: this, focus: () => this.focus(),
 			selection: () => {

@@ -2,7 +2,7 @@ import type { IContextMenuProvider } from '../../../../base/browser/contextmenu.
 import { DropdownMenuActionViewItem } from '../../../../base/browser/ui/dropdown/dropdownMenuActionViewItem.js';
 import type { IAction } from '../../../../base/common/actions.js';
 import { DropdownWithPrimaryActionViewItem } from '../../../../platform/actions/browser/dropdownWithPrimaryActionViewItem.js';
-import type { IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
+import { floatingToolbarOptions, type IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
 import { createActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
 import { ToolBarMenu } from '../../../../platform/actions/browser/toolbar.js';
 import { MenusRegistry, SubmenuItemAction, type MenuId } from '../../../../platform/actions/common/actions.js';
@@ -20,12 +20,6 @@ export function registerArtifactShareAction(): void {
 	});
 }
 
-/** Contributed workspace commands precede the editor's tool groups. */
-export const artifactFloatingToolbarOptions = {
-	primaryGroup: (group: string) => group === 'navigation' || group.startsWith('navigation_'),
-	useSeparatorsInPrimaryActions: true,
-};
-
 /** Keep the full command menu in overflow even when the toolbar shows a split button or a custom picker. */
 export function textToolbarOptions(
 	provider: IContextMenuProvider, target: object,
@@ -33,7 +27,7 @@ export function textToolbarOptions(
 	customView?: IFloatingToolbarOptions['actionViewItemProvider'],
 ): Partial<IFloatingToolbarOptions> {
 	return {
-		toolbarOptions: artifactFloatingToolbarOptions,
+		toolbarOptions: floatingToolbarOptions,
 		actionContext: target,
 		menuOptions: { shouldForwardArgs: true, preserveEmptySubmenus: true },
 		contextMenuProvider: provider,

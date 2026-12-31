@@ -1,9 +1,9 @@
 import { h } from '../../../../base/browser/dom.js';
-import { ButtonActionViewItem } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
+import { ButtonBarAlignment } from '../../../../base/browser/ui/button/button.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
+import { MenuWorkbenchButtonBar } from '../../../../platform/actions/browser/buttonbar.js';
 import { MenusRegistry, type MenuId } from '../../../../platform/actions/common/actions.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -24,7 +24,7 @@ interface ISessionsEmptyStateActions {
 export class SessionsEmptyState extends Disposable {
 	private readonly container: HTMLElement;
 	private readonly message: HTMLElement;
-	private toolbar?: MenuWorkbenchToolBar;
+	private buttons?: MenuWorkbenchButtonBar;
 	private current?: ISessionsEmptyStateOptions;
 
 	constructor(
@@ -42,30 +42,28 @@ export class SessionsEmptyState extends Disposable {
 		parent.append(this.container);
 		if (actions) {
 			const { menuId, ariaLabel, contextKeyService } = actions;
-			const createToolbar = () => {
-				if (this.toolbar || !MenusRegistry.getMenuItems(menuId).length) { return; }
-				const host = h(parent.ownerDocument, 'div', { className: 'ash-session-empty-state-actions' });
+			const createButtons = () => {
+				if (this.buttons || !MenusRegistry.getMenuItems(menuId).length) { return; }
+				const host = h(parent.ownerDocument, 'div', {
+					className: 'ash-session-empty-state-actions', attributes: { role: 'group', 'aria-label': ariaLabel },
+				});
 				content.append(host);
-				const toolbar = this._register(instantiation.createInstance(MenuWorkbenchToolBar, host, menuId, {
-					ariaLabel, contextKeyService, orientation: 'vertical',
-					actionViewItemProvider: (action, options) => new ButtonActionViewItem(action, { ...options, iconOnly: false }),
-				} satisfies IMenuWorkbenchToolBarOptions));
-				this.toolbar = toolbar;
-				const update = () => { host.hidden = toolbar.getItemsLength() === 0; };
-				this._register(toolbar.onDidChangeMenuItems(update));
+				const bar = this.buttons = this._register(instantiation.createInstance(MenuWorkbenchButtonBar, host, menuId, {
+					contextKeyService, alignment: ButtonBarAlignment.Vertical,
+				}));
+				const update = () => { host.hidden = bar.buttons.length === 0; };
+				this._register(bar.onDidChange(update));
 				update();
 			};
 			this._register(MenusRegistry.onDidChangeMenu(event => {
-				if (event.has(menuId)) { createToolbar(); }
+				if (event.has(menuId)) { createButtons(); }
 			}));
-			createToolbar();
+			createButtons();
 		}
 	}
 
 	focus(): boolean {
-		if (!this.current || !this.toolbar?.getItemsLength()) { return false; }
-		this.toolbar.focus();
-		return this.toolbar.element.contains(this.container.ownerDocument.activeElement);
+		return !!this.current && !!this.buttons?.focus();
 	}
 
 	get accessibleContent(): string | undefined {

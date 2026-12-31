@@ -22,7 +22,7 @@ import { IChatSessionNavigationService } from '../../../../../workbench/services
 import { IEditorService } from '../../../../../workbench/services/editor/common/editorService.js';
 import { IAgentWindowService } from '../../../../../workbench/services/sessions/common/agentWindowService.js';
 import { getArtifactContextActions } from '../../../artifact/browser/artifactContextMenu.js';
-import { artifactFloatingToolbarOptions } from '../../../artifact/browser/artifactToolbarActions.js';
+import { floatingToolbarOptions } from '../../../../../platform/actions/browser/floatingToolbar.js';
 import { DocsToolbar } from '../../browser/docsToolbar.js';
 
 DocsToolbar.registerActions();
@@ -60,7 +60,7 @@ function fixture(options: { readonly readOnly?: boolean; readonly tableSelection
 	toolbar.update();
 	const contextActions = (menu = Menus.DocsContext) => getArtifactContextActions(menus, context, menu, { docsToolbar: toolbar }, item => toolbar.resolveContextSubmenu(item));
 	const read = () => getActionBarActions(menus.getMenuActions(Menus.ArtifactFloatingToolbar,
-		{ arg: { docsToolbar: toolbar }, preserveEmptySubmenus: true }), artifactFloatingToolbarOptions.primaryGroup);
+		{ arg: { docsToolbar: toolbar }, preserveEmptySubmenus: true }), floatingToolbarOptions.primaryGroup);
 	return {
 		toolbar, services, commands, widget: editor.getControl()!, dispose: () => store.dispose(),
 		get bold() { return bold; },

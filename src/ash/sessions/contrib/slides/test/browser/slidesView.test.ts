@@ -469,7 +469,7 @@ suite('Slides view', () => {
 		expect(pinned.width).toBeCloseTo(850 - sidebar.width - 48, 1);
 		expect(pinned.x).toBeCloseTo(sidebar.x + sidebar.width + 24, 1);
 		expect(pinned.y + pinned.height / 2).toBeCloseTo(compact.y + compact.height / 2, 1);
-		expect(center).toBeCloseTo(Math.round(pinned.x + pinned.width / 2), 1);
+		expect(center).toBeCloseTo(pinned.x + pinned.width / 2, 1);
 		expect(notes.x).toBeCloseTo(pinned.x, 1);
 		expect(notes.width).toBeCloseTo(pinned.width, 1);
 		expect(notes.y).toBeCloseTo(pinned.bottom + 4, 1);
@@ -477,8 +477,9 @@ suite('Slides view', () => {
 		await expect.poll(() => slide.boundingBox()).toEqual(compact);
 		await chooseSlidesView(page, 'Speaker notes');
 
-		// With height limiting the scale, only the horizontal center moves.
-		await page.setViewportSize({ width: page.viewportSize()!.width, height: 375 });
+		// Reserve a short fit area with room for the 200 px slide and its minimum 5% insets.
+		const viewport = page.viewportSize()!;
+		await page.setViewportSize({ width: viewport.width, height: Math.round(viewport.height - (await fit.boundingBox())!.height + 232) });
 		await expect.poll(async () => (await slide.boundingBox())!.height).toBeCloseTo(200, 1);
 		const short = (await slide.boundingBox())!;
 		await toggle();
@@ -502,8 +503,8 @@ suite('Slides view', () => {
 		await expect(thumbnails).toBeVisible();
 		const editor = (await canvas.boundingBox())!;
 		const pinned = await bounds();
-		expect(editor.y + editor.height - pinned.y - pinned.height).toBe(12);
-		expect(pinned.x + pinned.width / 2).toBeCloseTo(editor.x + Math.round((editor.width + 192) / 2), 1);
+		expect(editor.y + editor.height - pinned.y - pinned.height).toBe(16);
+		expect(pinned.x + pinned.width / 2).toBeCloseTo(editor.x + (editor.width + 192) / 2, 1);
 		await chooseSlidesView(page, 'Speaker notes');
 		await notes.fill('Discuss the figures');
 		expect(await bounds()).toEqual(pinned);
@@ -524,7 +525,7 @@ suite('Slides view', () => {
 		await expect.poll(bounds).toEqual(pinned);
 		await expect(notes).toHaveValue('Discuss the figures');
 
-		// The full toolbar still fits with the two 8 px side insets in a narrow stage.
+		// The full toolbar still fits with the shared side insets in a narrow stage.
 		await resize(435);
 		await expect(handle).toBeVisible();
 		await toggle();

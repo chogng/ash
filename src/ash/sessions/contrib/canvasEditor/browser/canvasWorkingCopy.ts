@@ -89,7 +89,6 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public get savedRevision(): string | undefined { return this.file?.revision; }
 	public get workspaceKey(): string | undefined { return this.artifact && `canvas:${this.artifact.id}`; }
 	public get artifactKind(): CanvasKind | undefined { return this.artifact?.kind; }
-	/** A Motion document retains its kind when opened in the Design workspace. */
 	public get kind(): CanvasKind { return this.artifactKind ?? this.mode; }
 	public get pageViewOptions() { return getCanvasDocumentOptions(this.kind)?.pageView; }
 	public get isPageBased(): boolean { return !!this.pageViewOptions; }

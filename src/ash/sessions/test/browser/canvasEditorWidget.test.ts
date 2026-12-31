@@ -1481,6 +1481,23 @@ test('Motion shares edits, isolates playheads and inserts assets into the displa
 	assert.doesNotMatch(first.domNode.querySelector('.ash-motion-picture')!.textContent!, /Orbits/u);
 	assert.match(second.domNode.querySelector('.ash-motion-picture')!.textContent!, /Orbits/u);
 	assert.doesNotMatch(other.domNode.querySelector('.ash-motion-strip')!.textContent!, /Orbits/u);
+	const editor = second.canvasEditor;
+	editor.setMode(CanvasEditorMode.Scene);
+	assert.equal(editor.isInfiniteCanvas, false);
+	editor.setMode(CanvasEditorMode.Design);
+	assert.equal(editor.currentMode, CanvasEditorMode.Scene);
+	assert.equal(editor.currentPage?.id, closing.id);
+	assert.deepEqual(editor.editableShapes, closing.children);
+	assert.equal(editor.canvasDomNode.querySelector('[data-shape-id="' + doc.model.value.shapes[0].id + '"]'), null);
+	const before = editor.viewport;
+	const position = [before.panX, before.panY, before.scale];
+	editor.zoomAtCenter(1);
+	editor.addFrame();
+	editor.setTool(CanvasTool.Hand);
+	assert.equal(editor.currentTool, CanvasTool.Select);
+	assert.equal(doc.model.value.shapes.length, 2);
+	assert.deepEqual([before.panX, before.panY, before.scale], position);
+	editor.setMode(CanvasEditorMode.Motion);
 	first.setVisible(false);
 	assert.equal(first.canvasEditor.presentedFrame?.id, undefined);
 	second.canvasEditor.undo();
@@ -1541,14 +1558,23 @@ test('Motion properties return the same keyframe controls to the timeline when c
 	samples.click();
 	await preferences.updateValue(AccessibilityConfiguration.reduceMotion, 'auto');
 	assert.equal(samples.getAttribute('aria-label'), 'Play samples');
-	const keyframe = canvas.domNode.querySelector('input[aria-label="Keyframe X"]')!;
-	assert.ok(keyframe);
+	assert.ok(canvas.domNode.querySelector('.ash-motion-editor .ash-floating-toolbar'));
+	assert.equal(canvas.domNode.querySelector('.ash-canvas-viewport'), null);
 	canvas.setVisible(true);
 	const editor = editors.activeEditor.get()!;
-	editor.setMode(CanvasEditorMode.Motion);
+	assert.equal(editor.canvasDomNode.querySelector('.ash-canvas-world'), null);
+	const { createMotionTemplate, motionTemplates } = await import('../../contrib/motion/common/motionTemplates.js');
+	editor.workingCopy.model.applyEdit(createMotionTemplate({ template: motionTemplates()[4], seconds: 5, ratio: '16:9' }));
+	editor.setMode(CanvasEditorMode.Scene);
+	assert.ok(editor.canvasDomNode.querySelector('.ash-canvas-world'));
+	const keyframe = canvas.domNode.querySelector('input[aria-label="Keyframe X"]')!;
+	assert.ok(keyframe);
+	const { MotionEditor } = await import('../../contrib/motion/browser/motionEditor.js');
+	const motion = editor.getContribution(MotionEditor)!;
+	motion.editSelectedKeyframes();
 	assert.ok(pane.element.contains(keyframe));
 	assert.match(pane.getPropertiesHelp(), /add keyframes/u);
-	editor.setMode(CanvasEditorMode.Design);
+	editor.setMode(CanvasEditorMode.Scene);
 	assert.ok(canvas.domNode.contains(keyframe));
 	assert.match(pane.getPropertiesHelp(), /^Motion properties\n/u);
 	assert.ok(pane.element.querySelector('.ash-design-page-properties'));
@@ -2293,14 +2319,15 @@ test('Whiteboard text formatting returns from a note label to the selected note'
 	assert.equal(editor.domNode.querySelector('.ash-canvas-text-toolbar'), null);
 });
 
-test('Motion offers text formatting in canvas editing and hides it on return to the timeline', async () => {
+test('Motion offers text formatting in scene editing and hides it on return to the timeline', async () => {
 	using fixture = new ArtifactFixture();
-	const doc = fixture.copies.createArtifactDocument('motion', []);
+	const { createMotionTemplate, motionTemplates } = await import('../../contrib/motion/common/motionTemplates.js');
+	const doc = fixture.copies.createArtifactDocument('motion', createMotionTemplate({ template: motionTemplates()[4], seconds: 5, ratio: '16:9' }));
 	fixture.showDocument(doc);
 	const editor = fixture.editors.activeEditor.get()!;
-	editor.setMode(CanvasEditorMode.Design);
-	const commands = new DocumentCommands(doc.model);
-	const id = commands.addShape('text', { x: 50, y: 50 }, 'Motion title');
+	editor.setMode(CanvasEditorMode.Scene);
+	const commands = editor.commands;
+	const id = commands.addShape('text', editor.viewportCenter(), 'Motion title');
 	editor.selectShape(id);
 	const bar = editor.getContribution(CanvasTextToolbar)!;
 	assert.equal(bar.shape?.id, id);
@@ -5152,7 +5179,7 @@ for (const kind of ['whiteboard', 'design', 'slides', 'motion'] as const) {
 		const { importArtifactSource } = await import('../../contrib/artifact/browser/artifactSource.js');
 		using fixture = new AutoSaveFixture();
 		using view = new ArtifactFixture(fixture.child);
-		const frame: CanvasShape = { id: generateUuid(), kind: 'frame', clip: true, children: [], fill: '#ffffff', x: 0, y: 0, width: 300, height: 180, rotation: 0 };
+		const frame: CanvasShape = { id: generateUuid(), kind: 'frame', clip: true, ...(kind === 'motion' && { scene: { duration: 2400 } }), children: [], fill: '#ffffff', x: 0, y: 0, width: 300, height: 180, rotation: 0 };
 		const original = view.copies.createArtifactDocument(kind, [frame], 'Sender');
 		assert.ok(await original.exportSource());
 		const { bytes } = await fixture.files.readFileBytes(fixture.copyResource);
@@ -5183,7 +5210,7 @@ for (const kind of ['whiteboard', 'design', 'slides', 'motion'] as const) {
 		fixture.child.registerInstance(IArtifactWriteService, new WebArtifactWrites(navigator.locks));
 		const id = generateUuid();
 		const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), kind, id);
-		const frame: CanvasShape = { id: generateUuid(), kind: 'frame', clip: true, children: [], fill: '#ffffff', x: 0, y: 0, width: 300, height: 180, rotation: 0 };
+		const frame: CanvasShape = { id: generateUuid(), kind: 'frame', clip: true, ...(kind === 'motion' && { scene: { duration: 2400 } }), children: [], fill: '#ffffff', x: 0, y: 0, width: 300, height: 180, rotation: 0 };
 		using owner = fixture.child.createInstance(CanvasWorkingCopy, { kind, id, resource, shapes: [frame] });
 		assert.equal(await owner.flushAutoSave(), true);
 		using scope = contextKeys.createScoped(browser.window.document.createElement('section'));
@@ -5457,7 +5484,7 @@ test('Reopening a PowerPoint asset keeps edits to its saved deck and shares the 
 	assert.deepEqual(view.copies.managedDocuments, [saved]);
 });
 
-test('Artifact export follows the document kind even when Motion uses the Design workspace', async () => {
+test('Artifact export follows the document kind for Design, Slides, Whiteboard and Motion', async () => {
 	const { artifactExportActions } = await import('../../contrib/artifact/browser/artifactExport.js');
 	const { canvasExportSource } = await import('../../contrib/canvasEditor/browser/controller/canvasFileActions.js');
 	const { createMotionTemplate, motionTemplates } = await import('../../contrib/motion/common/motionTemplates.js');
@@ -5910,7 +5937,7 @@ test('An unavailable Design directory does not prevent opening a Motion document
 	using reference = await copies.acquire(fixtureCanvasIds.motion);
 	const copy = reference?.object;
 	assert.equal(copy?.kind, 'motion');
-	assert.equal(copy?.mode, CanvasWorkspaceId.Design);
+	assert.equal(copy?.mode, CanvasWorkspaceId.Motion);
 });
 
 test('External writes recheck only the affected canvas manifest', async () => {
@@ -5988,7 +6015,7 @@ test('Canvas working copies resolve by resource and survive a page hide without 
 	const design = copies.createArtifactDocument('design', []);
 	const motion = copies.createArtifactDocument('motion', []);
 	const standalone = copies.getDocument(CanvasWorkspaceId.Design);
-	assert.equal(motion.mode, design.mode);
+	assert.equal(motion.mode, CanvasWorkspaceId.Motion);
 	assert.equal(motion.kind, 'motion');
 	assert.notEqual(motion, design);
 	assert.notEqual(standalone, design);

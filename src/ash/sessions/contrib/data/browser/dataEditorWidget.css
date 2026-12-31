@@ -23,15 +23,8 @@
 }
 
 .ash-data-dashboard,
-.ash-data-source-preview,
-.ash-data-workspace > .ash-floating-toolbar {
+.ash-data-source-preview {
 	grid-area: 1 / 1;
-}
-
-.ash-data-workspace > .ash-floating-toolbar {
-	z-index: 2;
-	place-self: end center;
-	margin-bottom: var(--ash-spacing-size120);
 }
 
 .ash-data-dashboard {

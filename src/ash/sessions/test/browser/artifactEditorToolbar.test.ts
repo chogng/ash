@@ -5,6 +5,32 @@ import { useBrowserTests } from '../../../../../test/unit/browser/context.js';
 
 suite('Canvas editor toolbar reuses shared action views', () => {
 	const browser = useBrowserTests();
+	test('centers the bottom surface and reserves its insets without editor styles', async () => {
+		const { page } = browser;
+		await page.goto('/artifactEditorToolbar.html');
+		const host = page.locator('main');
+		const toolbar = host.locator('.ash-floating-toolbar');
+		await expect(toolbar).toBeVisible();
+		for (const width of [900, 375, 180]) {
+			await host.evaluate((element, width) => {
+				element.style.width = width + 'px';
+				element.style.height = '320px';
+			}, width);
+			await expect.poll(() => toolbar.evaluate(element => {
+				const bounds = element.closest('main')!.getBoundingClientRect();
+				const tools = element.getBoundingClientRect();
+				return {
+					centered: Math.abs(bounds.left + bounds.right - tools.left - tools.right) < 1,
+					bottom: bounds.bottom - tools.bottom,
+					fits: tools.left >= bounds.left + 8 && element.scrollWidth <= element.clientWidth + 1,
+				};
+			})).toEqual({ centered: true, bottom: 16, fits: true });
+		}
+		await page.evaluate(() => window.ashArtifactEditorToolbarFixture.dispose());
+		await expect(host.locator('.ash-floating-toolbar-bottom')).toHaveCount(0);
+		await expect(host).not.toHaveClass(/ash-floating-toolbar-host/);
+	});
+
 	test('floating buttons follow the Agent Window toolbar size when it changes', async () => {
 		const { page } = browser;
 		await page.goto('/artifactEditorToolbar.html');
@@ -122,7 +148,8 @@ suite('Canvas editor toolbar reuses shared action views', () => {
 		await page.getByRole('menuitem', { name: 'Inspect artifact', exact: true }).click();
 		await expect(page.locator('output')).toHaveText('originating-artifact');
 
-		await resize(150);
+		// Leave room for one split button and More Actions after the shared side insets.
+		await resize(134);
 		await expect(toolbar.getByRole('button', { name: 'Shape tools' })).toHaveCount(0);
 		await expect(toolbar.getByRole('button', { name: 'Select (V)', exact: true })).toBeVisible();
 		await expect(more).toHaveCount(1);

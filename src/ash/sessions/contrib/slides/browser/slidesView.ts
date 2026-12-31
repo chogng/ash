@@ -113,7 +113,7 @@ export class SlidesView extends Disposable {
 		}));
 		this.text.inputElement.classList.add('ash-slide-notes');
 		this.text.inputElement.spellcheck = true;
-		editor.toolbar.element.before(this.notesArea);
+		editor.toolbar.root.before(this.notesArea);
 		const followNotes = this._register(new MutableDisposable());
 		this._register(this.text.onDidFocus(() => {
 			// Observe after page layout, only while editing. Move the zoomed page instead of scrolling its host.

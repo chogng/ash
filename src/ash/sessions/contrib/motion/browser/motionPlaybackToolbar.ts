@@ -6,9 +6,13 @@ import type { Icon } from '../../../../base/common/icon.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
+import { FloatingToolbar } from '../../../../platform/actions/browser/floatingToolbar.js';
+import { MenuId } from '../../../../platform/actions/common/actions.js';
+import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import { IContextMenuService } from '../../../../platform/contextview/browser/contextView.js';
-import { artifactDropdownProvider } from '../../artifact/browser/artifactContextMenu.js';
+
+const playbackMenu = new MenuId('MotionPlaybackToolbar');
 
 interface PlaybackActions {
 	togglePlay(): void;
@@ -28,8 +32,7 @@ export function motionClock(ms: number): string {
 
 /** Keep the playback clock and volume input mounted when the action bar overflows. */
 export class MotionPlaybackToolbar extends Disposable {
-	readonly element: HTMLElement;
-	private readonly tools: WorkbenchToolBar;
+	private readonly toolbar: FloatingToolbar;
 	private readonly elapsed: HTMLElement;
 	private readonly total: HTMLElement;
 	private readonly slider: HTMLInputElement;
@@ -45,8 +48,13 @@ export class MotionPlaybackToolbar extends Disposable {
 	private lastVolume = 0.7;
 	private presenting = false;
 
-	constructor(owner: Document, actions: PlaybackActions, @IContextMenuService menus: IContextMenuService) {
+	constructor(
+		host: HTMLElement, actions: PlaybackActions,
+		@IContextMenuService provider: IContextMenuService,
+		@IInstantiationService services: IInstantiationService,
+	) {
 		super();
+		const owner = host.ownerDocument;
 		const controls = h(owner, 'div');
 		this.elapsed = h(owner, 'span', {}, '0:00');
 		this.total = h(owner, 'span', {}, ' / 0:00');
@@ -55,8 +63,7 @@ export class MotionPlaybackToolbar extends Disposable {
 			className: 'ash-motion-volume', properties: { type: 'range', min: '0', max: '1', step: '0.01', value: '0' },
 			attributes: { 'aria-label': localize('sessions.motion.volume', 'Video volume') }
 		});
-		const tools = h(owner, 'div', { className: 'ash-motion-tools' }, this.slider);
-		this.element = h(owner, 'div', { className: 'ash-motion-transport' }, controls, time, tools);
+		const transport = h(owner, 'div', { className: 'ash-motion-controls' }, controls, time, this.slider);
 
 		const action = (id: string, label: string, icon: Icon, run?: () => void, iconOnly = true) => {
 			const item = this._register(new Action('sessions.motion.' + id, label, '', true, run));
@@ -68,7 +75,6 @@ export class MotionPlaybackToolbar extends Disposable {
 		this.restart = action('restart', localize('sessions.motion.restart', 'Restart'), Lxicon.history, actions.restart);
 		this.repeat = action('loop', localize('sessions.motion.loop', 'Loop film'), Lxicon.sync, () => this.repeat.checked = !this.repeat.checked);
 		this.repeat.checked = false;
-		const provider = artifactDropdownProvider(menus);
 		const playback = this._register(new WorkbenchToolBar(controls, provider, {
 			ariaLabel: localize('sessions.motion.transport', 'Playback controls'), highlightToggledItems: true,
 		}));
@@ -92,15 +98,14 @@ export class MotionPlaybackToolbar extends Disposable {
 		this.add = action('add', localize('sessions.motion.add', 'Add to film'), Lxicon.addLarge);
 
 		const children = (item: IAction) => item === this.add ? actions.addActions : undefined;
-		this.tools = this._register(new WorkbenchToolBar(tools, provider, {
-			ariaLabel: localize('sessions.motion.editor', 'Motion editor'), highlightToggledItems: true,
+		this.toolbar = this._register(services.createInstance(FloatingToolbar, host, {
+			position: 'bottom-center', menuId: playbackMenu,
+			ariaLabel: localize('sessions.motion.editor', 'Motion editor'),
 			actionViewItemProvider: (item, options) => {
 				const getActions = children(item);
 				return getActions && new DropdownMenuActionViewItem(item, getActions, provider, { ...options, iconOnly: true });
 			},
 			responsiveBehavior: {
-				enabled: true,
-				getAvailableWidth: () => tools.clientWidth - this.slider.offsetWidth,
 				overflowsLast: item => item === this.tweaks || item === this.present,
 				getOverflowAction: item => {
 					const getActions = children(item);
@@ -108,21 +113,22 @@ export class MotionPlaybackToolbar extends Disposable {
 				},
 			},
 		}));
+		this.toolbar.prependControl(transport);
 		this.renderTools();
 	}
 
 	private renderTools(): void {
 		const tools = [this.audio, this.present];
 		if (!this.presenting) tools.push(this.tweaks, this.comment, this.chat);
-		this.tools.setActions([...tools, this.add]);
+		this.toolbar.setActions([...tools, this.add]);
 	}
 
 	get volume(): number { return this.slider.valueAsNumber; }
 	get looping(): boolean { return !!this.repeat.checked; }
 	get canPlay(): boolean { return this.play.enabled; }
-	get commentAnchor(): HTMLElement { return this.tools.getActionAnchor(this.comment.id) ?? this.element; }
-	focusTweaks(): void { this.tools.getActionAnchor(this.tweaks.id)?.focus(); }
-	hideDropdown(): void { this.tools.hideDropdown(); }
+	get commentAnchor(): HTMLElement { return this.toolbar.actions.getActionAnchor(this.comment.id) ?? this.toolbar.element; }
+	focusTweaks(): void { this.toolbar.actions.getActionAnchor(this.tweaks.id)?.focus(); }
+	hideDropdown(): void { this.toolbar.actions.hideDropdown(); }
 	set tweaksVisible(value: boolean) { this.tweaks.checked = value; }
 	set duration(ms: number) { this.total.textContent = ' / ' + motionClock(ms); }
 
@@ -145,7 +151,7 @@ export class MotionPlaybackToolbar extends Disposable {
 
 	update(busy: boolean, hasFilm: boolean, hasVideo: boolean): void {
 		const enabled = !busy && hasFilm;
-		const refresh = this.tools.hasOverflow() && (this.present.enabled !== enabled || this.add.enabled !== !busy);
+		const refresh = this.toolbar.actions.hasOverflow() && (this.present.enabled !== enabled || this.add.enabled !== !busy);
 		for (const item of [this.play, this.restart, this.repeat, this.tweaks, this.comment, this.present, this.chat]) item.enabled = enabled;
 		this.add.enabled = !busy;
 		this.audio.enabled = !busy && hasVideo;

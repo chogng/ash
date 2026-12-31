@@ -152,9 +152,7 @@ export class CanvasWorkspace extends Disposable {
 			documentId = document.model.value.documentId;
 			this.assetPicker.restorePinnedCollection();
 		}));
-		if (document.artifactKind) { this.initialFrame = document.model.value.shapes[0]?.id; }
-		const editorMode = getCanvasDocumentOptions(document.kind)?.initialMode;
-		if (editorMode) { this.editor.setMode(editorMode); }
+		if (document.artifactKind && !this.editor.presentedFrame) { this.initialFrame = document.model.value.shapes[0]?.id; }
 		const updateModeContext = this.bindToolbarContext?.(scope);
 		const updateContext = () => scope.bufferChangeEvents(() => {
 			canEdit.set(!document.isBusy);

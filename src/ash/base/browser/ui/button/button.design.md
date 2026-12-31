@@ -32,6 +32,10 @@ Use a pressed state for a command that can stay on. An ordinary command has no p
 
 Set `busy` while a request is pending and clear it in `finally`. Both halves of a split button stop accepting actions and any open menu closes. The caller supplies progress and success feedback appropriate to the operation.
 
+## Button bars
+
+Use `ButtonBar` to group buttons with a shared lifetime and horizontal or vertical arrow navigation. [`WorkbenchButtonBar`](../../../../platform/actions/browser/buttonbar.ts) renders primary actions as buttons and secondary actions in **More Actions**. A submenu uses its first command as the default and the remaining commands as alternatives. Use `MenuWorkbenchButtonBar` when the actions come from a scoped menu. It updates the buttons as contributions and context keys change.
+
 ## Menu buttons and split buttons
 
 Choose the control by what a click on the main icon or label should do.

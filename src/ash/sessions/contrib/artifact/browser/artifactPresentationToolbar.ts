@@ -22,7 +22,7 @@ export class ArtifactPresentationToolbar extends Disposable {
 		const toolbar = this._register(instantiation.createInstance(FloatingToolbar, host, {
 			menuId: Menus.ArtifactPresentationToolbar,
 			ariaLabel: localize('sessions.artifacts.previewControls', 'Preview controls'),
-			horizontalInset: 8,
+			position: 'bottom-center',
 			responsiveBehavior: { overflowsLast: action => action === close },
 		}));
 		toolbar.element.classList.add('ash-artifact-presentation-toolbar');
@@ -44,6 +44,5 @@ export class ArtifactPresentationToolbar extends Disposable {
 			items.push(fullscreen);
 		}
 		toolbar.setActions([...items, close]);
-		host.append(toolbar.element);
 	}
 }

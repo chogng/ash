@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
+import { CanvasWorkspaceId } from '../../../canvasEditor/common/canvasKinds.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { canvasEdits } from '../../../canvasEditor/common/commands/canvasEdits.js';
 import { DocumentCommands } from '../../../canvasEditor/common/commands/documentCommands.js';
@@ -234,18 +235,12 @@ test('Motion splits a retimed shot without resetting its animation and restores 
 	assert.equal(timeline().shots[0].frame.id, right);
 });
 
-test('Motion converts a legacy composite only on request and keeps its design coordinates on undo', () => {
-	using model = new CanvasModel();
-	const commands = new MotionCommands(model, new DocumentCommands(model));
-	const source = documentFromShapes([shot().children[0], { ...shot().children[0], x: 420 }]);
-	model.replace(source);
-	assert.equal(new MotionTimeline(model.value.shapes).shots.length, 0);
-	commands.convert({ x: -20, y: 10, width: 540, height: 200 });
-	const first = new MotionTimeline(model.value.shapes).shots[0].frame;
-	assert.equal(first.children.length, 2);
-	assert.equal(first.children[0].motion?.keyframes[0].x, 20);
-	model.undo();
-	assert.equal(serializeCanvasDocument(model.value), serializeCanvasDocument(source));
+test('Motion saves and restores a film in its own workspace mode', () => {
+	const frame = shot();
+	const source = documentFromShapes([frame], { documentId: generateUuid(), artifactId: generateUuid(), mode: CanvasWorkspaceId.Motion });
+	const restored = parseCanvasDocument(serializeCanvasDocument(source));
+	assert.equal(restored.mode, CanvasWorkspaceId.Motion);
+	assert.deepEqual(new MotionTimeline(restored.shapes).shots.map(shot => shot.frame.id), [frame.id]);
 });
 
 test('Canvas tools create, retime and reorder only Motion root frames with valid intervals', () => {

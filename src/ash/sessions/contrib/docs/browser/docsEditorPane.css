@@ -74,7 +74,3 @@
 	--ash-comment-pin-size: 30px;
 	inset-inline-end: 2px;
 }
-
-.ash-docs-workspace > .ash-floating-toolbar {
-	margin: var(--ash-spacing-size160) auto;
-}

@@ -1343,6 +1343,15 @@ fn imported_actions_normalize_legacy_steps_and_reject_invalid_transitions() {
 }
 
 #[test]
+fn motion_is_a_distinct_document_mode() {
+    let header = json!({
+        "document": {"documentId": DOC, "schemaVersion": 2, "artifactOrder": [ART]},
+        "artifact": {"kind": "composition", "mode": "motion"}
+    });
+    assert_eq!(super::mode(&header), "motion");
+}
+
+#[test]
 fn document_metadata_retires_modes_and_checks_media_ownership() {
     let header = json!({"document":{"documentId":DOC,"schemaVersion":2,"artifactOrder":[ART]},"artifact":{"kind":"composition","mode":"sites"}});
     assert_eq!(super::mode(&header), "design");

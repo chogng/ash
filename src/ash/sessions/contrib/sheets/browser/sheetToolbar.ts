@@ -23,7 +23,6 @@ import { IInstantiationService } from '../../../../platform/instantiation/common
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { colorLabels, cellAlignments, cellFormatLabels, sheetMarkFlags, dropdownLabel, numberLabels } from './sheetLabels.js';
 import { updateTextMarks } from '../../artifact/browser/artifactTextActions.js';
-import { artifactFloatingToolbarOptions } from '../../artifact/browser/artifactToolbarActions.js';
 import { artifactDropdownProvider } from '../../artifact/browser/artifactContextMenu.js';
 import type { ConditionalFormat } from '../common/sheetConditions.js';
 import { innerBorders, CellFormat, type CellColors, decimalFormat } from '../common/sheetFormats.js';
@@ -62,7 +61,6 @@ export class SheetToolbar extends FloatingToolbar {
 		const dropdown = artifactDropdownProvider(menus, { ...sheetMenuOptions, getMenuActionViewItem: menuItem });
 		super(host, {
 			menuId: Menus.ArtifactFloatingToolbar,
-			toolbarOptions: artifactFloatingToolbarOptions,
 			menuOptions: { shouldForwardArgs: true, preserveEmptySubmenus: true },
 			moreActionsPlacement: { beforeActionId: artifactChatInputCommand.id },
 			responsiveBehavior: {
@@ -77,13 +75,13 @@ export class SheetToolbar extends FloatingToolbar {
 				if (item.id === artifactChatInputCommand.id) return artifactChatButton(item, options);
 				return item.id.startsWith('sheet.') ? createActionViewItem(item, dropdown, { ...options, iconOnly: true }) : undefined;
 			},
-			horizontalInset: 16,
+			position: 'bottom-center',
 			actionContext: editor,
 			ariaLabel: localize({ bundle: 'ash.artifacts', key: 'sheetActions' }, 'Sheet actions'),
 			contextMenuProvider: dropdown,
 		} satisfies IFloatingToolbarOptions, scoped, editor.scope);
 		this.dropdown = dropdown;
-		host.append(this.element);
+		this.root.classList.add('ash-sheet-tools');
 	}
 
 	createMenuItem(name: FormatMenu, options: MenuActionViewItemOptions) {

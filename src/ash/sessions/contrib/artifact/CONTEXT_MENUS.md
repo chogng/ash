@@ -81,7 +81,7 @@ The [link command group](LINKS.md) supplies the Link submenu, selection toolbar,
 
 ### Ask Ash
 
-Each workspace calls [registerCanvasAskActions](../canvasEditor/browser/controller/canvasAskActions.ts) with its document kind. The helper places `sessions.artifacts.<kind>.ask` on the applicable menus through `registerArtifactAskActions` and shares the command with both selection toolbars and Ctrl/Cmd+J. Comments and Ask Ash use orders 20 and 21 in `navigation`. The editor scopes the command to the working copy kind and the AI setting. Motion runs in a Design workspace, so the workspace ID alone cannot select the command.
+Each workspace calls [registerCanvasAskActions](../canvasEditor/browser/controller/canvasAskActions.ts) with its document kind. The helper places `sessions.artifacts.<kind>.ask` on the applicable menus through `registerArtifactAskActions` and shares the command with both selection toolbars and Ctrl/Cmd+J. Comments and Ask Ash use orders 20 and 21 in `navigation`. The editor scopes the command to the working copy kind and the AI setting.
 
 The [artifact composer](browser/artifactChatInput.ts) appends to the document’s draft and leaves sending to the user. A selection attachment records the document ID, layer IDs, kinds, labels and any selected character range. Standalone selections include a snapshot of visible artwork with geometry, fill, text and image asset references. A text range contributes only the selected characters.
 
@@ -99,7 +99,7 @@ The [artifact composer](browser/artifactChatInput.ts) appends to the document’
 | [Slides](../slides/browser/slidesActions.ts)             | Add or reorder slides, copy a slide link             | Fill a placeholder or copy the current slide link                               |
 | [Design](../design/browser/designWorkspace.ts)           | Add a frame or choose a preset on a populated canvas | Create size variants, create a component, detach an instance or add auto layout |
 | [Whiteboard](../whiteboard/browser/whiteboardActions.ts) | Add a note, fit the board or import video            | Edit a label or connect an eligible pair                                        |
-| [Motion](../motion/browser/motion.contribution.ts)       | Return to the film from the canvas                   | Edit keyframes for the selected artwork                                         |
+| [Motion](../motion/browser/motion.contribution.ts)       | Return to the film from the scene                    | Edit keyframes for the selected artwork                                         |
 
 ### Add a command
 

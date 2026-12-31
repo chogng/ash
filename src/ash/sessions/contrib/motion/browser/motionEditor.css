@@ -1,13 +1,3 @@
-.ash-motion-showing > .ash-sessions-design-stage > :not(.ash-motion-editor) {
-	display: none;
-}
-
-/* The film and its controls stay inside the viewport, clear of the canvas edge fades. */
-.ash-motion-showing > .ash-sessions-design-stage::before,
-.ash-motion-showing > .ash-sessions-design-stage::after {
-	content: none;
-}
-
 .ash-motion-editor,
 .ash-motion-main {
 	display: grid;

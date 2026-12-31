@@ -1,3 +1,34 @@
+/* Grid hosts layer tools over their viewport. Column hosts reserve the same
+   row below content. Only the controls intercept input over the viewport. */
+:where(.ash-floating-toolbar-host:not([hidden])) {
+	display: flex;
+	flex-direction: column;
+	justify-content: flex-end;
+}
+
+.ash-floating-toolbar-bottom {
+	grid-area: 1 / 1;
+	align-self: end;
+	display: flex;
+	flex: none;
+	flex-direction: column;
+	box-sizing: border-box;
+	width: 100%;
+	min-width: 0;
+	padding-inline: clamp(
+		var(--ash-spacing-size80),
+		2.5%,
+		var(--ash-spacing-size160)
+	);
+	z-index: 2;
+	pointer-events: none;
+}
+
+.ash-floating-toolbar-bottom > .ash-floating-toolbar {
+	margin: var(--ash-spacing-size160) auto;
+	pointer-events: auto;
+}
+
 .ash-floating-toolbar {
 	--ash-button-foreground: var(--ash-foreground);
 	--ash-actionBar-toggledBackground: color-mix(
@@ -39,6 +70,7 @@
 	font-size: var(--ash-fontSize-label1);
 }
 
+.ash-floating-toolbar-bottom[hidden],
 .ash-floating-toolbar[hidden],
 .ash-floating-toolbar:has(
 	> .ash-floating-toolbar-group:only-child > .ash-toolbar:empty

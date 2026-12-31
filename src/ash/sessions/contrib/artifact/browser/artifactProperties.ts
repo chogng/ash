@@ -25,7 +25,7 @@ import type { IEditorPane } from '../../../../workbench/common/editor.js';
 import { MenuWorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { artifactFloatingToolbarOptions } from './artifactToolbarActions.js';
+import { floatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
 
 export const toggleArtifactDetails = 'sessions.artifacts.toggleDetails';
 export const artifactDetailsWhen = ContextKeyExpr.and(
@@ -138,7 +138,7 @@ export class ArtifactLinkProperties extends Disposable {
 		container.append(this.address);
 		this._register(instantiation.createInstance(MenuWorkbenchToolBar, container, menu, {
 			ariaLabel, contextKeyService: scope, actionContext, menuOptions: { shouldForwardArgs: true },
-			toolbarOptions: artifactFloatingToolbarOptions,
+			toolbarOptions: floatingToolbarOptions,
 			responsiveBehavior: { enabled: true, stableActionWidths: true },
 		}));
 	}

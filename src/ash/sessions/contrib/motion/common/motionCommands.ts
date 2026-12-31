@@ -1,10 +1,9 @@
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import type { CanvasBounds } from '../../canvasEditor/common/canvasGeometry.js';
 import type { DocumentCommands } from '../../canvasEditor/common/commands/documentCommands.js';
-import { offsetCanvasShape, type CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
+import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import type { CanvasModel } from '../../canvasEditor/common/model/canvasModel.js';
-import { designMotionDuration, isMotionFrame, maxSceneDuration, minSceneDuration, motionSizes, splitScene, type MotionFrame, type MotionRatio } from './motion.js';
+import { isMotionFrame, maxSceneDuration, minSceneDuration, motionSizes, splitScene, type MotionFrame, type MotionRatio } from './motion.js';
 import { paletteChanges } from './motionPalette.js';
 import { canReframeMotion, reframeMotion } from './motionLayout.js';
 
@@ -18,22 +17,6 @@ export class MotionCommands {
 
 	private get nextX(): number {
 		return Math.max(0, ...this.model.value.shapes.map(shape => shape.x + shape.width + 40));
-	}
-
-	/** Explicit conversion preserves all the artwork in an older, simultaneous animation. */
-	convert(bounds: CanvasBounds): void {
-		const { shapes, background } = this.model.value;
-		if (!shapes.length || shapes.some(isMotionFrame)) return;
-		const scene = { duration: Math.min(maxSceneDuration, Math.round(designMotionDuration(shapes))) };
-		const first = shapes[0];
-		if (shapes.length === 1 && first.kind === 'frame' && !first.motion && !first.rotation && first.clip) {
-			this.model.applyEdit([{ ...first, scene }]);
-			return;
-		}
-		this.model.applyEdit([{
-			id: generateUuid(), kind: 'frame', ...bounds, rotation: 0, fill: background ?? '#ffffff', clip: true, scene,
-			children: shapes.map(shape => offsetCanvasShape(shape, -bounds.x, -bounds.y)),
-		}]);
 	}
 
 	add(after?: MotionFrame, size: { width: number; height: number; } = motionSizes['16:9']): string {

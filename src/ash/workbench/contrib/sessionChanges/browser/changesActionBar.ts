@@ -4,7 +4,7 @@ import type { URI } from '../../../../base/common/uri.js';
 import type { IChangesPickerState } from '../../sessions/common/changesViewService.js';
 import { ActionViewItem, type ActionViewItemOptions } from '../../../../base/browser/ui/actionbar/actionViewItems.js';
 import { Button, ButtonWithDropdown } from '../../../../base/browser/ui/button/button.js';
-import { createLoadingSpinner } from '../../../../base/browser/ui/loadingSpinner/loadingSpinner.js';
+import { WorkbenchButtonBar } from '../../../../platform/actions/browser/buttonbar.js';
 import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable, DisposableStore, MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
@@ -140,22 +140,27 @@ export class ChangesActionModel extends Disposable {
 }
 
 export class ChangesActionsBar extends Disposable {
-	private readonly control = this._register(new MutableDisposable<Button | ButtonWithDropdown>());
+	private readonly bar: WorkbenchButtonBar;
 	private tabbable = false;
 
 	constructor(container: HTMLElement, source: ChangesActionModel, menus: IContextMenuService, notifications: INotificationService) {
 		super();
 		container.classList.remove('icon');
 		container.classList.add('ash-changes-actions-bar');
+		this.bar = this._register(new WorkbenchButtonBar(container, {
+			small: true,
+			buttonConfigProvider: () => {
+				const { actions, busy } = source.state.get();
+				return { showIcon: true, showSpinner: busy, customLabel: actions[0].label, includePrimaryInDropdown: true };
+			},
+		}, menus));
 		this._register(toDisposable(() => container.classList.remove('ash-changes-actions-bar')));
 		this._register(autorun(reader => {
 			const { actions, busy } = source.state.read(reader);
 			const primary = actions[0];
-			const focused = container.contains(container.ownerDocument.activeElement);
-			this.control.clear();
 			container.hidden = !primary;
 			container.setAttribute('aria-busy', String(busy));
-			if (!primary) return;
+			if (!primary) { this.bar.clear(); return; }
 			const wrap = (action: ChangesBarAction): IAction => action instanceof Separator ? action : {
 				...action, label: action.opensDialog ? action.tooltip : action.label,
 				run: async () => {
@@ -168,40 +173,27 @@ export class ChangesActionsBar extends Disposable {
 				},
 			};
 			const entries = actions.map(wrap);
-			const options = {
-				label: primary.label, title: primary.tooltip, icon: busy ? undefined : primary.icon,
-				enabled: primary.enabled, size: 'small', presentation: 'primary',
-			} as const;
-			const control = this.control.value = entries.length > 1
-				? new ButtonWithDropdown(container, { ...options, contextMenuProvider: menus, actions: entries, addPrimaryActionToDropdown: false })
-				: new Button(container, options);
+			this.bar.update([new SubmenuAction(CHANGES_HEADER_ACTIONS_ID, primary.label, entries)]);
+			const control = this.bar.buttons[0];
 			const button = control instanceof Button ? control : control.primaryButton;
 			if (primary.opensDialog) {
 				button.element.setAttribute('aria-haspopup', 'dialog');
 				button.element.setAttribute('aria-label', primary.tooltip);
 			}
-			if (control instanceof ButtonWithDropdown) control.dropdownButton.enabled = !busy;
-			if (busy) button.element.prepend(createLoadingSpinner(container.ownerDocument));
-			control.onDidClick(() => void entries[0].run());
 			this.setTabbable(this.tabbable);
-			if (focused) this.focus();
 		}));
 	}
 
 	setTabbable(tabbable: boolean): void {
 		this.tabbable = tabbable;
-		const control = this.control.value;
+		const control = this.bar.buttons[0];
 		if (!control) return;
 		const primary = control instanceof Button ? control : control.primaryButton;
 		primary.element.tabIndex = tabbable && primary.enabled ? 0 : -1;
 		if (control instanceof ButtonWithDropdown) control.dropdownButton.element.tabIndex = tabbable && !primary.enabled && control.dropdownButton.enabled ? 0 : -1;
 	}
 
-	focus(): void {
-		const control = this.control.value;
-		if (control instanceof ButtonWithDropdown && !control.enabled) control.dropdownButton.focus();
-		else control?.focus();
-	}
+	focus(): void { this.bar.focus(); }
 }
 
 export class ChangesActionsBarActionViewItem extends ActionViewItem {

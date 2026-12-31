@@ -43,9 +43,11 @@ Scope compact sizing to the row or rail that needs it. Fixed rows use `--ash-ses
 
 ## Floating toolbars
 
-[`FloatingToolbar`](../../../../platform/actions/browser/floatingToolbar.ts) owns the surface and measures the available width. It always composes one [`MenuWorkbenchToolBar`](../../../../platform/actions/browser/toolbar.ts). The host positions the surface and supplies a `MenuId` for its commands. Give selection tools their own menu location so insertion commands stay in the document toolbar.
+[`FloatingToolbar`](../../../../platform/actions/browser/floatingToolbar.ts) composes a [`MenuWorkbenchToolBar`](../../../../platform/actions/browser/toolbar.ts) for the supplied `MenuId`. It owns the surface, spacing and available width.
 
-Host CSS controls placement and visibility. Keep button dimensions, spacing, hover and selection feedback in the shared controls. For a color preview, use `ColorPicker` with `swatchOnly: true`. Check the rendered toolbar in its host with [`expectFloatingToolbarLayout`](../../../../../../test/automation/floatingToolbar.ts).
+Pass the viewport or a footer row with `position: 'bottom-center'`. The widget mounts its own row, centers the controls and reserves the bottom and side insets. A grid host overlays the first cell. A column host keeps the row in flow. Insert adjacent content such as speaker notes before `root`. Use `prependControl` for persistent controls such as playback or navigation that must stay visible while commands move into overflow.
+
+For selection tools, omit `position` and mount `element` at the selection anchor. Give these tools a separate menu location so insertion commands stay in the document toolbar. For a color preview, use `ColorPicker` with `swatchOnly: true`. Check the rendered toolbar in its host with [`expectFloatingToolbarLayout`](../../../../../../test/automation/floatingToolbar.ts).
 
 Use `FloatingToolbar.setActions` for actions tied to the current selection or editor instance. It calls `setAdditionalActions` so registered commands and local actions share keyboard navigation and one overflow menu. A local refresh preserves registered commands.
 

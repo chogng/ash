@@ -135,8 +135,8 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		this.setTitle(title);
 		const tabRow = h(document, 'div', { className: 'ash-sheet-footer' });
 		const tabs = this._register(instantiation.createInstance(SheetTabs, tabRow, this));
-		const tools = h(document, 'div', { className: 'ash-sheet-tools' });
-		this.toolbar = this._register(scoped.createInstance(SheetToolbar, tools, this));
+		this.domNode.append(this.grid.element);
+		this.toolbar = this._register(scoped.createInstance(SheetToolbar, this.domNode, this));
 		const chatInput = this._register(scoped.createInstance(ArtifactChatInput, {
 			toolbar: this.toolbar.element, owner: this, scope, focus: () => this.focus(),
 			selection: () => {
@@ -151,7 +151,7 @@ export class SheetEditorWidget extends Disposable implements ArtifactDraftWidget
 		}));
 		this._register(toDisposable(() => this.imports.abort()));
 		this.dynamic = this._register(new DynamicSheetPanel(this));
-		this.domNode.append(this.grid.element, tools, this.formulaBar.names.element, this.dynamic.element);
+		this.domNode.append(this.formulaBar.names.element, this.dynamic.element);
 		this._register(new EditorFooterControl(this.domNode, tabRow));
 		for (const target of [this.dynamic.element, this.formulaBar.input, this.toolbar.element]) {
 			const targetScope = this._register(scope.createScoped(target));

@@ -884,7 +884,12 @@ for (const kind of ['docs', 'sheet', 'data', 'design', 'whiteboard', 'motion'] a
 	await toggle.click();
 	await expect(panel.getByRole('button', { name: 'Unpin from this artifact', exact: true })).toBeVisible();
 	await panel.getByRole('button', { name: 'Insert ' + text }).click();
-	if (kind === 'sheet') {
+	if (kind === 'motion') {
+		await expect(page.locator('.ash-motion-picture')).toContainText(text);
+		await page.getByRole('button', { name: /Scene options for/ }).click();
+		await page.getByRole('menuitem', { name: 'Edit scene', exact: true }).click();
+		await expect(page.locator('.ash-fixed-scene')).toContainText(text);
+	} else if (kind === 'sheet') {
 		await expect(page.getByRole('textbox', { name: 'Cell A1', exact: true })).toHaveValue(text);
 	} else {
 		const content = kind === 'docs' ? '.ash-docs-workspace:visible .stanza-arkdown-prose' : kind === 'data' ? '.ash-data-card.selected' : '.ash-sessions-design-shapes';
@@ -1461,7 +1466,7 @@ test('Docs keeps insertion actions and overflow in one toolbar menu', { tag: '@a
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-card.docs').click();
 	await startArtifactChat(page);
-	const toolbar = page.locator('.ash-docs-workspace:visible > .ash-floating-toolbar');
+	const toolbar = page.locator('.ash-docs-workspace:visible .ash-floating-toolbar-bottom > .ash-floating-toolbar');
 	const more = toolbar.getByRole('button', { name: 'More Actions', exact: true });
 	const comments = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Comment', exact: true });
 	await expect(toolbar.getByRole('button', { name: 'Comment', exact: true })).toHaveCount(0);
@@ -5545,7 +5550,8 @@ test('Sheets keeps the floating tools above the shared footer and exposes hidden
 	const bar = (await tools.boundingBox())!;
 	const bottom = (await footer.boundingBox())!;
 	const editor = (await sheet.boundingBox())!;
-	expect(bar.y + bar.height).toBeLessThanOrEqual(bottom.y);
+	expect(bottom.y - bar.y - bar.height).toBe(16);
+	expect(bar.x + bar.width / 2).toBeCloseTo(editor.x + editor.width / 2, 0);
 	expect(bottom.y + bottom.height).toBe(editor.y + editor.height);
 	await sheet.screenshot({ path: testInfo.outputPath('sheet-footer-narrow.png') });
 	await more.press('Enter');
@@ -6752,7 +6758,8 @@ test('Artifact details share the conversation and dock their views in the editor
 		const labels = kind === 'docs' ? ['Word document (.docx)', 'PDF document (.pdf)', 'Markdown file (.md)']
 			: kind === 'sheet' || kind === 'data' ? ['Export CSV']
 				: kind === 'design' ? ['SVG', 'Export website', 'Export code', 'Ash source file (.ash)']
-					: kind === 'whiteboard' ? ['PNG', 'SVG', 'Ash source file (.ash)'] : kind === 'slides' ? ['PPTX', 'PDF', 'PNG', 'Ash source file (.ash)'] : ['SVG', 'Ash source file (.ash)'];
+					: kind === 'whiteboard' ? ['PNG', 'SVG', 'Ash source file (.ash)'] : kind === 'slides' ? ['PPTX', 'PDF', 'PNG', 'Ash source file (.ash)']
+						: ['Export MP4', 'Export animated GIF', 'Export current frame as PNG', 'Current scene · Export MP4', 'Current scene · Export animated GIF', 'Export cover as PNG', 'SVG', 'Ash source file (.ash)'];
 		await expect(formats.locator('option')).toHaveText(labels);
 		if (kind === 'docs') {
 			const prose = editor.locator('.ash-docs-workspace:visible .stanza-arkdown-prose').first();
@@ -6786,6 +6793,8 @@ test('Artifact details share the conversation and dock their views in the editor
 			await expect(comments).toHaveAttribute('aria-pressed', 'true');
 			await page.keyboard.press('Escape');
 			await expect(comments).toBeFocused();
+			await editor.getByRole('button', { name: /Scene options for/ }).click();
+			await page.getByRole('menuitem', { name: 'Edit keyframes', exact: true }).click();
 			await expect(pane.getByRole('spinbutton', { name: 'Keyframe X' })).toBeVisible();
 			await toggle.click();
 			await expect(editor.locator('.ash-design-motion-widget:visible').getByRole('spinbutton', { name: 'Keyframe X' })).toBeVisible();
@@ -8859,7 +8868,8 @@ design('Sessions artifact toolbar stays centered at the bottom and clears the mo
 		const tools = (await toolbar.boundingBox())!;
 		expect(tools.x + tools.width / 2).toBeCloseTo(area.x + area.width / 2, 0);
 		expect(area.y + area.height - tools.y - tools.height).toBeCloseTo(16, 0);
-		expect(tools.width).toBeLessThanOrEqual(area.width - 32);
+		const inset = area.width >= 640 ? 16 : 8;
+		expect(tools.width).toBeLessThanOrEqual(area.width - 2 * inset);
 		expect(await viewport.boundingBox()).toEqual(area);
 	}
 	const more = toolbar.getByRole('button', { name: 'More Actions', exact: true });

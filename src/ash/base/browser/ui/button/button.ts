@@ -7,7 +7,7 @@ import { FastDomNode } from '../../fastDomNode.js';
 import { observeElementSize, observeResize } from '../../observer.js';
 import type { Icon } from '../../../common/icon.js';
 import type { Event } from '../../../common/event.js';
-import { Disposable, MutableDisposable, toDisposable, type IDisposable } from '../../../common/lifecycle.js';
+import { Disposable, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../common/lifecycle.js';
 import { setAriaAttribute } from '../aria/aria.js';
 import type { AnchorPosition } from '../contextview/contextview.js';
 import { getHoverDelegate, type IManagedHover } from '../hover/hoverDelegate.js';
@@ -60,6 +60,7 @@ export interface IButtonWithDropdownOptions extends IButtonOptions {
 	readonly contextMenuProvider: IContextMenuProvider;
 	readonly actions: readonly IAction[] | IActionProvider;
 	readonly actionRunner?: IActionRunner;
+	readonly actionContext?: unknown;
 	readonly addPrimaryActionToDropdown?: boolean;
 }
 
@@ -303,7 +304,7 @@ export class ButtonWithDropdown extends Disposable {
 			onClick: undefined,
 		}));
 		this.menu = this._register(new DropdownMenu(this.dropdownButton.element, () => this.getMenuActions(),
-			options.contextMenuProvider, () => ({ actionRunner: options.actionRunner })));
+			options.contextMenuProvider, () => ({ actionRunner: options.actionRunner, getActionsContext: () => options.actionContext })));
 		this._register(this.menu.onDidChangeVisibility(visible => this.element.classList.toggle('active', visible)));
 		// Follow the rendered border box, including larger fonts and host-specific button sizing.
 		this._register(observeElementSize(this.primaryButton.element, size => {
@@ -312,7 +313,7 @@ export class ButtonWithDropdown extends Disposable {
 			}
 		}));
 		this._register(addDisposableListener(this.element, 'keydown', event => {
-			if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && this.dropdownButton.enabled) {
+			if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && this.dropdownButton.enabled && !this.dropdownButton.busy) {
 				stopEvent(event);
 				this.menu.show(true);
 			} else if (event.key === 'ArrowRight' && event.target === this.primaryButton.element && this.dropdownButton.enabled) {
@@ -354,5 +355,77 @@ export class ButtonWithDropdown extends Disposable {
 			run: () => this.primaryButton.element.click(),
 		};
 		return this.options.addPrimaryActionToDropdown === false ? actions : [primary, new Separator(), ...actions];
+	}
+}
+
+export const enum ButtonBarAlignment {
+	Horizontal,
+	Vertical,
+}
+
+export interface IButtonBarOptions {
+	readonly alignment?: ButtonBarAlignment;
+}
+
+type ButtonBarItem = Button | ButtonWithDropdown;
+
+/** A group of native buttons. A split button handles navigation between its own halves first. */
+export class ButtonBar extends Disposable {
+	protected readonly buttonStore = this._register(new DisposableStore());
+	private readonly items: ButtonBarItem[] = [];
+	get buttons(): readonly ButtonBarItem[] { return this.items; }
+
+	constructor(readonly element: HTMLElement, options: IButtonBarOptions = {}) {
+		super();
+		const vertical = options.alignment === ButtonBarAlignment.Vertical;
+		element.classList.add('ash-button-bar');
+		element.classList.toggle('ash-button-bar-vertical', vertical);
+		this._register(toDisposable(() => {
+			element.classList.remove('ash-button-bar', 'ash-button-bar-vertical');
+			this.items.length = 0;
+		}));
+		this._register(addDisposableListener(element, 'keydown', event => {
+			if (this.items.length < 2 || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+			const step = event.key === (vertical ? 'ArrowDown' : 'ArrowRight') ? 1
+				: event.key === (vertical ? 'ArrowUp' : 'ArrowLeft') ? -1 : 0;
+			if (!step) return;
+			const index = this.items.findIndex(item => item.element.contains(event.target as Node));
+			if (index >= 0 && this.focus(index + step, step)) stopEvent(event);
+		}));
+	}
+
+	addButton(options: IButtonOptions): Button {
+		const button = this.buttonStore.add(new Button(this.element, options));
+		this.items.push(button);
+		return button;
+	}
+
+	addButtonWithDescription(options: IButtonOptions & { description: string; }): Button {
+		const button = this.addButton(options);
+		button.setLabel(options.label, options.description);
+		return button;
+	}
+
+	addButtonWithDropdown(options: IButtonWithDropdownOptions): ButtonWithDropdown {
+		const button = this.buttonStore.add(new ButtonWithDropdown(this.element, options));
+		this.items.push(button);
+		return button;
+	}
+
+	focus(index = 0, step: 1 | -1 = 1): boolean {
+		const count = this.items.length;
+		for (let i = 0; i < count; i++) {
+			const item = this.items[(index + i * step + count) % count];
+			const button = item instanceof Button ? item : item.primaryButton.enabled ? item.primaryButton : item.dropdownButton;
+			if (!button.enabled || button.element.closest('[hidden], [inert]')) continue;
+			button.focus();
+			return button.hasFocus();
+		}
+		return false;
+	}
+
+	clear(): void {
+		this.buttonStore.clear();
+		this.items.length = 0;
 	}
 }

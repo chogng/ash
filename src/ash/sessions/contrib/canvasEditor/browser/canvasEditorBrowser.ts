@@ -4,6 +4,7 @@ import type { CanvasComments } from './canvasComments.js';
 import type { CanvasTextEditor } from './widget/canvasTextEditor.js';
 import type { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import type { FloatingToolbar, IFloatingToolbarOptions } from '../../../../platform/actions/browser/floatingToolbar.js';
+import type { MenuId } from '../../../../platform/actions/common/actions.js';
 import type { CanvasTextShape } from '../common/model/canvasText.js';
 import type { Event } from '../../../../base/common/event.js';
 import type { IDisposable } from '../../../../base/common/lifecycle.js';
@@ -44,10 +45,20 @@ export interface CanvasRenderContext {
 	readonly blockedByAncestor: boolean;
 }
 
+/** A fixed scene exposes one editable frame and its tools. */
+export interface IFixedSceneEditor {
+	readonly playbackMode: CanvasEditorMode;
+	readonly sceneToolbarMenu: MenuId;
+	readonly sceneLabel: string;
+	readonly currentFrame: Extract<CanvasShape, { kind: 'frame'; }> | undefined;
+	readonly sceneRoots: readonly CanvasShape[];
+}
+
 /** Optional capabilities are owned by a single editor instance and released with it. */
 export interface ICanvasEditorContribution extends IDisposable {
+	readonly fixedScene?: IFixedSceneEditor;
 	/** A dedicated menu presentation replaces the shared canvas controls. */
-	readonly toolMenu?: Pick<IFloatingToolbarOptions, 'horizontalInset' | 'actionViewItemProvider'>;
+	readonly toolMenu?: Pick<IFloatingToolbarOptions, 'actionViewItemProvider'>;
 	createShape?(bounds: CanvasBounds, kind?: 'rectangle' | 'ellipse', drag?: CanvasShapeDrag): CanvasShape;
 	createText?(draft: CanvasTextShape): CanvasTextShape;
 	readonly layer?: HTMLElement;
@@ -59,6 +70,8 @@ export interface ICanvasEditorContribution extends IDisposable {
 	getScene?(): CanvasScene;
 	/** A presentation can anchor review to its current frame independently of the design selection. */
 	readonly presentedFrame?: {
+		/** A finite player replaces the board, including its tools, for the duration of playback. */
+		readonly view: HTMLElement;
 		readonly surface: HTMLElement;
 		readonly reviewArea?: Element;
 		pause(): void;

@@ -4,10 +4,12 @@ import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { registerCanvasAction, registerCanvasTextTool } from '../../canvasEditor/browser/controller/canvasActions.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
-import { CanvasEditorMode } from '../../canvasEditor/common/canvasKinds.js';
+import { CanvasEditorMode, CanvasTool, CanvasWorkspaceId } from '../../canvasEditor/common/canvasKinds.js';
 import { registerCanvasAskActions } from '../../canvasEditor/browser/controller/canvasAskActions.js';
-import { registerCanvasSource } from '../../canvasEditor/browser/canvasEditorCommands.js';
-import { registerCanvasDocumentOptions } from '../../canvasEditor/browser/canvasDocumentOptions.js';
+import { registerCanvasSource, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasEditorCommands.js';
+import { CanvasWorkspace } from '../../canvasEditor/browser/canvasWorkspace.js';
+import { canvasToolCommands, canEditCanvas } from '../../canvasEditor/browser/canvasEditorActions.js';
+import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { CanvasPropertiesViewPane, registerCanvasProperties } from '../../canvasEditor/browser/canvasPropertiesView.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { registerCanvasObjectAction } from '../../canvasEditor/browser/controller/canvasObjectActions.js';
@@ -15,7 +17,7 @@ import { canvasObjectType, canvasObjectWorkspace } from '../../canvasEditor/brow
 import { DesignMotionWidget } from './designMotionWidget.js';
 import { registerArtifactStarter } from '../../artifact/browser/artifactSessionEntry.js';
 import { MotionDraft } from './motionDraft.js';
-import { MotionEditor } from './motionEditor.js';
+import { MotionEditor, motionSceneMenu } from './motionEditor.js';
 import { motionExports } from './motionExport.js';
 import { renderMotionCover } from './motionRenderer.js';
 import { renderMotionSvg } from './motionSvgRenderer.js';
@@ -40,11 +42,19 @@ registerCanvasAskActions('motion', {
 		title: editor.getContribution(MotionEditor)?.describeSelection(selected),
 	}),
 });
+for (const [order, tool] of [CanvasTool.Select, CanvasTool.Rectangle, CanvasTool.Ellipse, CanvasTool.Pen, CanvasTool.Text].entries()) {
+	MenusRegistry.appendMenuItem(motionSceneMenu, {
+		command: canvasToolCommands.get(tool)!, group: 'navigation_1', order, when: canEditCanvas.isEqualTo(true),
+	});
+}
 registerCanvasAction({
-	id: 'sessions.motion.canvas.return', title: localize2('sessions.motion.return', 'Back to film'),
+	id: 'sessions.motion.scene.return', title: localize2('sessions.motion.return', 'Back to film'), icon: Lxicon.motionLarge,
 	precondition: canvasObjectWorkspace.isEqualTo('motion'),
-	menu: { id: Menus.CanvasContext, group: 'navigation', order: 0, when: canvasObjectWorkspace.isEqualTo('motion') },
-}, editor => editor.setMode(CanvasEditorMode.Motion));
+	menu: [
+		{ id: Menus.CanvasContext, group: 'navigation', order: 0, when: canvasObjectWorkspace.isEqualTo('motion') },
+		{ id: motionSceneMenu, group: 'navigation_2', order: 0 },
+	],
+}, editor => editor.getContribution(MotionEditor)?.returnToFilm(), 'editor');
 
 registerCanvasObjectAction({
 	id: 'sessions.motion.object.keyframes', title: localize2('sessions.motion.keyframes', 'Edit keyframes'), icon: Lxicon.motionLarge,
@@ -60,13 +70,14 @@ registerCanvasTextTool('motion', {
 });
 
 registerCanvasSource('motion');
-registerCanvasDocumentOptions('motion', {
+registerCanvasWorkspace(CanvasWorkspaceId.Motion, {
+	workspace: { ctor: CanvasWorkspace, help: localize('sessions.motion.sceneHelp', 'Choose a scene in the storyboard to edit its artwork or keyframes. Back to film returns to playback.') },
 	publicHtmlLayout: { animate: true },
 	assetDropTarget: 'editor',
 	toolView: motionToolView,
 	resolveTextChanges: resolveSceneCharts,
 	sequence: {
-		frames: document => document.shapes.some(isMotionFrame) ? new MotionTimeline(document.shapes).shots.map(shot => shot.frame) : undefined,
+		frames: document => new MotionTimeline(document.shapes).shots.map(shot => shot.frame),
 		preview: renderMotionCover,
 		render: renderMotionSvg,
 	},
@@ -80,7 +91,6 @@ registerCanvasDocumentOptions('motion', {
 		const separator = /\p{Script=Han}/u.test(title.text) ? '' : ' ';
 		return (second ? title.text + separator + line.text : title.text).replace(/\s+/g, ' ').trim().replace(/[.。]$/u, '').slice(0, 100);
 	},
-	initialMode: CanvasEditorMode.Motion,
 	toolsHelp: () => localize('sessions.motion.toolsHelp', 'Space plays or pauses the film. The left and right arrow keys step one frame at a time. Drag the playhead to scrub, drag the selected scene’s right edge to change its length, or Shift-drag a scene to reorder it. Tweaks edits the words, timing and colors. The scene menu includes keyframes, captions and export.'),
 	provideExports: (document, editor) => motionExports(document, editor?.currentMode === CanvasEditorMode.Motion ? editor.getContribution(MotionEditor) : undefined),
 });

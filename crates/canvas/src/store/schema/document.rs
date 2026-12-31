@@ -36,6 +36,7 @@ pub fn mode(header: &Value) -> &'static str {
         None => "design",
         Some(m) => match m.as_str() {
             Some("design" | "make" | "sites") => "design",
+            Some("motion") => "motion",
             Some("slides") => "slides",
             Some("whiteboard") => "whiteboard",
             _ => "mode",

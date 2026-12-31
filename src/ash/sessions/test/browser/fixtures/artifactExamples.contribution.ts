@@ -105,7 +105,7 @@ function createWhiteboard(): readonly CanvasShape[] {
 }
 
 function createMotion(): readonly CanvasShape[] {
-	return [frame(0, 660, 360, '#191e33', exampleText('exampleLaunch', 'Studio launch'), [
+	return [{ ...frame(0, 660, 360, '#191e33', exampleText('exampleLaunch', 'Studio launch'), [
 		text(44, 32, 530, exampleText('exampleLaunch', 'Studio launch'), 34, '#ffffff', 600),
 		{ ...geometry(44, 245, 560, 3, '#596484'), kind: 'rectangle' },
 		{
@@ -119,5 +119,5 @@ function createMotion(): readonly CanvasShape[] {
 				]
 			},
 		},
-	])];
+	]), scene: { duration: 2400 } }];
 }

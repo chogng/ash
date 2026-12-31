@@ -4,7 +4,6 @@ import { getFocusedCanvasEditor } from './canvasEditorService.js';
 import { Keybinding, logicalKey, type KeybindingChord } from '../../../../base/common/keybindings.js';
 import { canvasEditable } from './widget/canvasObjectContext.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
-import { artifactFloatingToolbarOptions } from '../../artifact/browser/artifactToolbarActions.js';
 import { ContextKeyExpr, RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Action2, type IAction2Options, MenuId, MenusRegistry, registerAction2, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
@@ -218,7 +217,6 @@ export class CanvasEditorActions {
 	toolbarOptions(menus: IContextMenuProvider): Partial<IFloatingToolbarOptions> {
 		return {
 			contextKeyService: this.context,
-			toolbarOptions: artifactFloatingToolbarOptions,
 			responsiveBehavior: {
 				overflowsLast: action => action.id.startsWith('sessions.design.') || this.isGroup(action),
 				getOverflowAction: action => this.isGroup(action) ? this.dropdown(action) : action,

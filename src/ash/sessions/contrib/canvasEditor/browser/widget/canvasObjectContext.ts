@@ -10,7 +10,7 @@ import { SubmenuItemAction } from '../../../../../platform/actions/common/action
 import { IContextMenuService } from '../../../../../platform/contextview/browser/contextView.js';
 import type { IInstantiationService } from '../../../../../platform/instantiation/common/instantiation.js';
 import { Menus } from '../../../../../workbench/contrib/sessions/browser/menus.js';
-import { artifactFloatingToolbarOptions } from '../../../artifact/browser/artifactToolbarActions.js';
+import { floatingToolbarOptions } from '../../../../../platform/actions/browser/floatingToolbar.js';
 import { ArtifactContextMenu, artifactDropdownProvider } from '../../../artifact/browser/artifactContextMenu.js';
 import { canvasBounds, type CanvasFrame, type CanvasPoint } from '../../common/canvasGeometry.js';
 import { CanvasTool } from '../../common/canvasKinds.js';
@@ -245,7 +245,7 @@ export class CanvasObjectContext extends Disposable {
 		return this._register(services.createInstance(CanvasSelectionToolbar, editor, {
 			menuId: Menus.CanvasObjectToolbar, actionContext: editor, className: 'ash-canvas-object-toolbar', gap: 10,
 			ariaLabel: localize('sessions.artifacts.canvas.shapeToolbar', 'Shape formatting'),
-			toolbarOptions: artifactFloatingToolbarOptions, horizontalInset: 8, contextMenuProvider: provider,
+			toolbarOptions: floatingToolbarOptions, horizontalInset: 8, contextMenuProvider: provider,
 			responsiveBehavior: { overflowsLast: action => action.id === canvasFillCommand },
 			actionViewItemProvider: (action, options) => {
 				if (action.id === canvasFillCommand) return new CanvasColorItem(action, picker);

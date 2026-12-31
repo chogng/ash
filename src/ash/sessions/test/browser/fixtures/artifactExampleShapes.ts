@@ -11,7 +11,7 @@ export function text(x: number, y: number, width: number, value: string, fontSiz
 	return { ...geometry(x, y, width, value.split('\n').length * fontSize * 1.3, fill), kind: 'text', text: value, fontSize, fontWeight };
 }
 
-export function frame(x: number, width: number, height: number, fill: string, name: string, children: readonly CanvasShape[]): CanvasShape {
+export function frame(x: number, width: number, height: number, fill: string, name: string, children: readonly CanvasShape[]): Extract<CanvasShape, { kind: 'frame' }> {
 	return { ...geometry(x, 0, width, height, fill), kind: 'frame', name, clip: true, children };
 }
 

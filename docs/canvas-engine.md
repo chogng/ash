@@ -204,10 +204,10 @@ adapter caches those pairs by scene identity and projects sampled poses into
 the destination tree. Changed content and unmatched layers dissolve.
 Playback clocks and frame scheduling live in the browser.
 
-The host supplies the artifact kind and the persisted workspace mode separately.
-[Motion uses Design mode](../src/ash/sessions/contrib/canvasEditor/common/canvasKinds.ts).
-The kind controls available operations. It cannot be inferred from the mode
-alone. Shared edits preserve feature data even when the corresponding UI is absent.
+The host supplies the artifact kind and the persisted [workspace mode](../src/ash/sessions/contrib/canvasEditor/common/canvasKinds.ts)
+separately. The kind controls available operations. Motion uses the `motion`
+mode and limits editing to the active scene. Shared edits preserve feature
+data even when the corresponding UI is absent.
 
 | Area       | Rust behavior                                                                                                       | Host behavior                                                                                                       |
 | ---------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- |

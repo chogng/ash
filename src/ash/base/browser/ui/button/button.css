@@ -222,3 +222,13 @@
 .ash-button-dropdown > .ash-button-primary {
 	border-color: var(--ash-contrastBorder, transparent);
 }
+
+:where(.ash-button-bar:not([hidden])) {
+	display: flex;
+	align-items: center;
+	gap: var(--ash-spacing-size80);
+}
+
+.ash-button-bar-vertical {
+	flex-direction: column;
+}

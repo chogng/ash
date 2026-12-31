@@ -408,7 +408,7 @@ export class CanvasEditorInputController extends Disposable {
 			this.gesture = { start: point, shapes, preview: shapes, scene };
 		}
 		this.editor.render();
-		return shape ? CanvasPointerAction.Move : page ? CanvasPointerAction.Handled : CanvasPointerAction.Pan;
+		return shape ? CanvasPointerAction.Move : this.editor.isInfiniteCanvas ? CanvasPointerAction.Pan : CanvasPointerAction.Handled;
 	}
 
 	/** Only the pen draft survives a pointer release. Every drawing commits at most once. */

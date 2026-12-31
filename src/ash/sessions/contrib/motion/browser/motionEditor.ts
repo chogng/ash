@@ -17,11 +17,12 @@ import { appendArtifactToChatDraft } from '../../artifact/browser/artifactChatIn
 import { ArtifactContextMenu } from '../../artifact/browser/artifactContextMenu.js';
 import { ArtifactPresentation } from '../../artifact/browser/artifactPresentation.js';
 import type { ICanvasEditor } from '../../canvasEditor/browser/canvasEditorBrowser.js';
-import { getCanvasRenderBounds } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
+import { MenuId } from '../../../../platform/actions/common/actions.js';
+import { WeakCachedFunction } from '../../../../base/common/cache.js';
 import { CanvasEditorMode } from '../../canvasEditor/common/canvasKinds.js';
 import { type CanvasShape, shapeCommentThread } from '../../canvasEditor/common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
-import { fillMotionScene, isMotionFrame, minSceneDuration, motionFps, MotionTimeline, motionVideos, scenePreviewProgress, visibleMotionLayers, type MotionFrame, type MotionShot } from '../common/motion.js';
+import { fillMotionScene, minSceneDuration, motionFps, MotionTimeline, motionVideos, scenePreviewProgress, visibleMotionLayers, type MotionFrame, type MotionShot } from '../common/motion.js';
 import { MotionCommands, sceneLabel } from '../common/motionCommands.js';
 import { DesignMotionWidget } from './designMotionWidget.js';
 import { MotionInspector } from './motionInspector.js';
@@ -32,9 +33,11 @@ import { MotionStarter } from './motionStarter.js';
 import { hasMotionDraft } from './motionDraft.js';
 import { createMotionTemplate } from '../common/motionTemplates.js';
 
-/** The canvas keeps its editing tools. This mode owns the finite playback clock and an inspector per pane. */
+export const motionSceneMenu = new MenuId('MotionSceneToolbar');
+
+/** Each editor displays a film or edits one scene at its own playhead. */
 export class MotionEditor extends DesignMotionWidget {
-	readonly overlay: HTMLElement;
+	private readonly player: HTMLElement;
 	private readonly stage: HTMLElement;
 	private commentPin?: ArtifactCommentPin;
 	private readonly stageContent: HTMLElement;
@@ -46,7 +49,6 @@ export class MotionEditor extends DesignMotionWidget {
 	private readonly edits: MotionCommands;
 	private readonly playback: MotionPlaybackToolbar;
 	private readonly presentation: ArtifactPresentation;
-	private readonly back: Button;
 	private readonly hoverTime: HTMLElement;
 	private film = new MotionTimeline([]);
 	private cursor = 0;
@@ -65,12 +67,12 @@ export class MotionEditor extends DesignMotionWidget {
 		super(context);
 		this.edits = new MotionCommands(workingCopy.model, commands);
 		this.contextMenu = this._register(services.createInstance(ArtifactContextMenu, { getActionsContext: () => this }));
-		this.overlay = h(owner, 'section', {
+		this.player = h(owner, 'section', {
 			className: 'ash-motion-editor', attributes: {
 				'aria-label': localize('sessions.motion.editor', 'Motion editor'), tabindex: '-1',
 			}
 		});
-		this.overlay.hidden = true;
+		this.player.hidden = true;
 		const main = h(owner, 'div', { className: 'ash-motion-main' });
 		this.stageContent = h(owner, 'div', { className: 'ash-motion-picture' });
 		this.stage = h(owner, 'div', {
@@ -83,7 +85,7 @@ export class MotionEditor extends DesignMotionWidget {
 		this.hoverTime.hidden = true;
 		this.stage.append(this.hoverTime);
 		this.presentation = this._register(new ArtifactPresentation(owner, {
-			host: this.overlay, focusTarget: this.stage, fullscreenOnOpen: true,
+			host: this.player, focusTarget: this.stage, fullscreenOnOpen: true,
 			focusEditor: () => this.focus(),
 		}));
 		this._register(addDisposableListener(this.stage, 'click', event => {
@@ -91,7 +93,8 @@ export class MotionEditor extends DesignMotionWidget {
 			this.stage.focus();
 			this.togglePlay();
 		}));
-		this.playback = this._register(services.createInstance(MotionPlaybackToolbar, owner, {
+		const transport = h(owner, 'div', { className: 'ash-motion-transport' });
+		this.playback = this._register(services.createInstance(MotionPlaybackToolbar, transport, {
 			togglePlay: () => this.togglePlay(),
 			restart: () => {
 				const resume = this.playing !== undefined;
@@ -131,7 +134,7 @@ export class MotionEditor extends DesignMotionWidget {
 			progressLabel.textContent = value === undefined ? '' : localize('sessions.motion.exporting', 'Exporting {0}%', Math.round(value * 100));
 		}));
 		main.append(this.stage);
-		const footer = this._register(new EditorFooterControl(main, output, this.playback.element));
+		const footer = this._register(new EditorFooterControl(main, output, transport));
 		this.filmstrip = this._register(new MotionStrip(footer.domNode, {
 			seek: time => this.seek(time),
 			preview: time => this.hover(time),
@@ -139,36 +142,33 @@ export class MotionEditor extends DesignMotionWidget {
 			resize: (frame, duration) => { if (this.canEdit(frame)) { this.pause(); this.edits.retime(frame, duration); } },
 			move: (frame, target, side) => { if (this.canEdit(frame)) { this.pause(); this.edits.move(frame, target, side); } },
 		}));
-		this.overlay.append(main, this.panel.element);
-		this.back = this._register(new Button(this.domNode, {
-			...defaultButtonStyles, presentation: 'secondary', size: 'small', icon: Lxicon.motionLarge,
-			label: localize('sessions.motion.return', 'Back to film'), onClick: () => this.returnToFilm(),
-		}));
-		this.domNode.prepend(this.back.element);
-		this._register(addDisposableListener(this.overlay, 'keydown', event => this.keyDown(event)));
+		this.player.append(main, this.panel.element);
+		this._register(addDisposableListener(this.player, 'keydown', event => this.keyDown(event)));
 		this._register(this.presentation.onDidChangeOpen(open => this.setPresenting(open)));
 		this._register(addDisposableListener(owner, 'visibilitychange', () => { if (owner.hidden) this.pause(); }));
 		this._register(workingCopy.model.onDidChange(kind => this.readDocument(kind === 'replace')));
 		this._register(workingCopy.onDidChange(event => { if (!event.autoSave) this.updateControls(); }));
-		this._register(toDisposable(() => {
-			this.cancelAnimation();
-			context.domNode.classList.remove('ash-motion-showing');
-		}));
+		this._register(toDisposable(() => this.cancelAnimation()));
 		this.readDocument(true);
 	}
 
 	private get current(): MotionShot | undefined { return this.film.at(this.cursor)?.shot; }
 	get currentFrame(): MotionFrame | undefined { return this.current?.frame; }
-	private get legacy(): boolean {
-		const { shapes } = this.context.workingCopy.model.value;
-		return shapes.length > 0 && !shapes.some(isMotionFrame);
+	readonly fixedScene = this;
+	readonly playbackMode = CanvasEditorMode.Motion;
+	readonly sceneToolbarMenu = motionSceneMenu;
+	get sceneLabel(): string { return localize('sessions.motion.sceneEditor', 'Motion scene'); }
+	private readonly roots = new WeakCachedFunction((frame: MotionFrame) => [frame.clip ? frame : { ...frame, clip: true }]);
+	override get sceneRoots(): readonly CanvasShape[] {
+		const frame = this.currentFrame;
+		return frame ? this.roots.get(frame) : [];
 	}
 
 	get presentedFrame() {
 		if (!this.active || this.editing) return undefined;
 		return {
 			id: this.current?.frame.id,
-			surface: this.stage,
+			view: this.player, surface: this.stage,
 			reviewArea: this.renderer.value?.element,
 			pause: () => this.pause(),
 			insertionPoint: (event?: DragEvent) => {
@@ -210,24 +210,22 @@ export class MotionEditor extends DesignMotionWidget {
 	private syncMode(): void {
 		const showing = this.active && !this.editing;
 		if (!showing || !this.film.duration) this.presentation.close(false);
-		this.context.domNode.classList.toggle('ash-motion-showing', showing);
-		this.overlay.hidden = !showing;
-		this.back.label = this.legacy ? localize('sessions.motion.convert', 'Make a film from this canvas') : localize('sessions.motion.return', 'Back to film');
+		this.player.hidden = !showing;
 		super.setActive(this.active && this.editing);
 		if (showing) this.renderFilm();
 	}
 
 	private readDocument(replace: boolean): void {
 		const { shapes } = this.context.workingCopy.model.value;
-		const wasLegacy = !this.film.shots.length && this.editing;
 		const previous = replace ? undefined : this.film.at(this.cursor);
 		this.pause();
 		this.film = new MotionTimeline(shapes);
 		this.stageContent.style.setProperty('--ash-motion-aspect-ratio', String(this.film.width / this.film.height));
 		this.cursor = this.film.restore(previous);
 		this.previewTime = undefined;
-		if (replace || this.legacy || wasLegacy || !shapes.length) this.editing = this.legacy;
+		if (replace || !this.film.shots.length) this.editing = false;
 		if (this.active) this.syncMode();
+		else if (!this.currentFrame && this.context.currentMode === CanvasEditorMode.Scene) this.context.setMode(this.playbackMode);
 	}
 
 	private renderFilm(): void {
@@ -238,7 +236,7 @@ export class MotionEditor extends DesignMotionWidget {
 		this.renderer.clear();
 		this.stageContent.replaceChildren();
 		if (this.commentPin) this.commentPin.hidden = true;
-		this.overlay.classList.toggle('empty', !this.film.duration);
+		this.player.classList.toggle('empty', !this.film.duration);
 		if (!this.film.duration) {
 			this.panel.hide();
 			this.playback.position = 0;
@@ -329,10 +327,10 @@ export class MotionEditor extends DesignMotionWidget {
 		if (this.playing !== undefined) { this.pause(); return; }
 		this.hover(undefined);
 		if (this.cursor >= this.film.duration) this.cursor = 0;
-		const win = getWindow(this.overlay);
+		const win = getWindow(this.player);
 		const start = win.performance.now() - this.cursor;
 		const tick = (now: number) => {
-			if (!this.active || this.isDisposed || !this.overlay.checkVisibility()) { this.pause(); return; }
+			if (!this.active || this.isDisposed || !this.player.checkVisibility()) { this.pause(); return; }
 			const elapsed = Math.max(0, now - start);
 			this.cursor = this.playback.looping ? elapsed % this.film.duration : Math.min(this.film.duration, elapsed);
 			this.paint();
@@ -345,7 +343,7 @@ export class MotionEditor extends DesignMotionWidget {
 	}
 
 	private cancelAnimation(): void {
-		if (this.playing !== undefined) getWindow(this.overlay).cancelAnimationFrame(this.playing);
+		if (this.playing !== undefined) getWindow(this.player).cancelAnimationFrame(this.playing);
 		this.playing = undefined;
 	}
 
@@ -374,7 +372,7 @@ export class MotionEditor extends DesignMotionWidget {
 	}
 
 	private setPresenting(value: boolean): void {
-		this.overlay.classList.toggle('presenting', value);
+		this.player.classList.toggle('presenting', value);
 		this.playback.setPresenting(value);
 		if (value) {
 			this.panel.hide();
@@ -463,7 +461,7 @@ export class MotionEditor extends DesignMotionWidget {
 		event.preventDefault();
 	}
 
-	/** Keep the selected artwork layer when entering the keyframe editor from the canvas. */
+	/** Keep the selected scene layer when opening the keyframe editor. */
 	editSelectedKeyframes(): void {
 		this.editing = true;
 		this.context.setMode(CanvasEditorMode.Motion);
@@ -474,31 +472,30 @@ export class MotionEditor extends DesignMotionWidget {
 		this.pause();
 		this.hover(undefined);
 		this.panel.hide();
+		this.context.selection.set([]);
 		if (keyframes) {
 			this.editing = true;
 			this.renderer.clear();
 			this.syncMode();
 		} else {
-			this.context.setMode(CanvasEditorMode.Design);
+			this.context.setMode(CanvasEditorMode.Scene);
 		}
-		this.context.revealShape(frame.id);
-		if (keyframes) this.context.selectShape(flattenCanvasShapes(frame.children).find(shape => shape.motion)?.id ?? frame.children[0]?.id ?? frame.id);
+		const layer = keyframes && (flattenCanvasShapes(frame.children).find(shape => shape.motion) ?? frame.children[0]);
+		if (layer) this.context.selectShape(layer.id);
+		else this.context.renderShapes();
 		this.context.focus();
 	}
 
-	private returnToFilm(): void {
-		if (!this.canEdit()) return;
-		if (this.legacy) {
-			const { shapes } = this.context.workingCopy.model.value;
-			this.edits.convert(getCanvasRenderBounds(shapes.flatMap(shape => [shape, ...(shape.motion?.keyframes.map(key => ({ ...shape, ...key })) ?? [])])));
-		}
+	returnToFilm(): void {
+		this.context.finishEditing();
+		this.context.selection.set([]);
 		this.editing = false;
-		this.syncMode();
+		this.context.setMode(CanvasEditorMode.Motion);
 		this.focus();
 	}
 
 	focus(): boolean {
-		if (this.overlay.hidden) return false;
+		if (this.player.hidden) return false;
 		this.stage.focus({ preventScroll: true });
 		return true;
 	}
@@ -548,7 +545,7 @@ export class MotionEditor extends DesignMotionWidget {
 			this.action('earlier', localize('sessions.motion.earlier', 'Move earlier'), () => this.edits.move(frame, previous.frame, 'before'), editable && !!previous, Lxicon.arrowLeft),
 			this.action('later', localize('sessions.motion.later', 'Move later'), () => this.edits.move(frame, next.frame, 'after'), editable && !!next, Lxicon.arrowRight),
 			new Separator(),
-			this.action('canvas', localize('sessions.motion.artwork', 'Edit on canvas'), () => this.editArtwork(frame, false), true, Lxicon.layout),
+			this.action('artwork', localize('sessions.motion.artwork', 'Edit scene'), () => this.editArtwork(frame, false), true, Lxicon.layout),
 			this.action('keyframes', localize('sessions.motion.keyframes', 'Edit keyframes'), () => this.editArtwork(frame, true), true, Lxicon.motionLarge),
 			this.action('comment', localize('sessions.motion.comment', 'Comment on scene'), () => this.context.comments.open(frame.id, anchor), true, Lxicon.comment),
 			this.action('chat', localize('sessions.motion.chat', 'Chat'), () => this.chat(), true, Lxicon.chat),
@@ -571,7 +568,7 @@ export class MotionEditor extends DesignMotionWidget {
 			this.action('photo', localize('sessions.motion.photo', 'Insert image'), () => this.insertMedia(frame, 'image'), editable, Lxicon.image),
 			this.action('video', localize('sessions.motion.video', 'Insert video'), () => this.insertMedia(frame, 'video'), editable, Lxicon.play),
 			new Separator(),
-			this.action('canvas', localize('sessions.motion.artwork', 'Edit on canvas'), () => this.editArtwork(frame, false), true, Lxicon.layout),
+			this.action('artwork', localize('sessions.motion.artwork', 'Edit scene'), () => this.editArtwork(frame, false), true, Lxicon.layout),
 			this.action('keyframes', localize('sessions.motion.keyframes', 'Edit keyframes'), () => this.editArtwork(frame, true), true, Lxicon.motionLarge),
 		);
 		actions.push(new Separator(), this.action('undo', localize('sessions.motion.undo', 'Undo'), () => model.undo(), model.canUndo),

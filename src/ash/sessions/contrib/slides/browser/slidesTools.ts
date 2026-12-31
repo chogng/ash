@@ -240,7 +240,6 @@ export class SlidesTools extends Disposable implements ICanvasEditorContribution
 
 function createSlidesToolMenu(context: ICanvasEditor, menus: IContextMenuService, views: IContextViewService): ICanvasEditorContribution['toolMenu'] {
 	return {
-		horizontalInset: 8,
 		actionViewItemProvider: (action, options) => {
 			if (action instanceof SubmenuItemAction) {
 				if (action.item.submenu === Menus.SlidesShapes) {

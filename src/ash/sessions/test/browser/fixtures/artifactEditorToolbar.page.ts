@@ -85,7 +85,7 @@ const contextMenuProvider = artifactDropdownProvider(services.get(IContextMenuSe
 const widget = resources.add(services.createInstance(FloatingToolbar, document.querySelector('main')!, {
 	menuId: Menus.ArtifactFloatingToolbar,
 	...editorActions.toolbarOptions(contextMenuProvider),
-	horizontalInset: 16,
+	position: 'bottom-center',
 	actionContext: origin,
 	ariaLabel: localize('sessions.artifacts.canvasTools', 'Canvas tools'),
 	contextMenuProvider,
@@ -107,7 +107,7 @@ if (query.has('contributions')) {
 	const surface = document.createElement('div');
 	surface.textContent = 'Artifact surface';
 	surface.tabIndex = 0;
-	document.querySelector('main')!.append(surface);
+	widget.root.before(surface);
 	resources.add(addDisposableListener(surface, 'contextmenu', event => {
 		event.preventDefault();
 		contextMenu.show({ anchor: { x: event.clientX, y: event.clientY, targetWindow: window }, actions: [], restoreFocus: () => surface.focus() });
@@ -125,7 +125,6 @@ if (query.has('navigation')) {
 	navigation.style.flex = '0 0 auto';
 	widget.prependControl(navigation);
 }
-document.querySelector('main')!.append(widget.element);
 update();
 window.ashArtifactEditorToolbarFixture = {
 	setBusy(value) { busy = value; update(); },

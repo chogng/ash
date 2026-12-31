@@ -12,12 +12,6 @@
 	height: var(--ash-spacing-size240);
 }
 
-/* Canvas tools float above the shared edge treatment. */
-.ash-artifact-surface > .ash-floating-toolbar {
-	margin: var(--ash-spacing-size160) auto;
-	z-index: 2;
-}
-
 .ash-artifact-draft-pane:has(> .ash-asset-picker:not([hidden])) {
 	display: flex;
 }

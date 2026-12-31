@@ -582,15 +582,6 @@
 				min-height: 0;
 			}
 		}
-
-		> .ash-floating-toolbar:not(.ash-canvas-selection-toolbar) {
-			margin-block: var(--ash-spacing-size80) var(--ash-spacing-size120);
-
-			/* The stage's right edge is fixed. Snap the center to a CSS pixel in the same layout as the page. */
-			&:has(.ash-artifact-ask) {
-				inset-inline-start: calc(50% + round(nearest, -50%, 1px));
-			}
-		}
 	}
 
 	.ash-sessions-design-shapes > svg[data-shape-id] > rect[data-design-fill] {

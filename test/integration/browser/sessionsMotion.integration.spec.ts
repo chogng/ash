@@ -106,9 +106,8 @@ test('Motion opens a local template as editable scenes and restores it from the 
 	await expect(card).toHaveCount(1);
 });
 
-test('Motion edits, scrubs and splits a legacy canvas without losing the original animation', async ({ page }, testInfo) => {
+test('Motion edits, scrubs and splits a scene without losing the original animation', async ({ page }, testInfo) => {
 	await page.locator('.ash-artifacts-card.motion').click();
-	await page.getByRole('button', { name: 'Make a film from this canvas' }).click();
 	const player = page.locator('.ash-motion-editor:visible');
 	const strip = player.locator('.ash-motion-strip');
 	await expect(strip.locator('.ash-motion-shot')).toHaveCount(1);
@@ -155,26 +154,40 @@ async function openCityFilm(page: Page) {
 	return player;
 }
 
-test('Motion canvas Ask Ash preserves the selected scene and follows the AI setting', async ({ page }) => {
+test('Motion scene Ask Ash preserves the selected scene and follows the AI setting', async ({ page }) => {
 	const player = await openCityFilm(page);
 	await player.locator('.ash-motion-shot').nth(1).click();
 	await player.getByRole('button', { name: 'Add to film' }).click();
-	await page.getByRole('menuitem', { name: 'Edit on canvas', exact: true }).click();
-	const canvas = page.getByRole('region', { name: 'Design canvas' });
+	await page.getByRole('menuitem', { name: 'Edit scene', exact: true }).click();
+	const scene = page.getByRole('region', { name: 'Motion scene' });
+	const viewport = scene.locator('.ash-fixed-scene .ash-canvas-viewport');
+	const frame = viewport.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
+	await expect(frame).toHaveCount(1);
+	await expect(viewport).toHaveCSS('background-image', 'none');
+	await expect(scene.getByRole('button', { name: /Move canvas|Add frame|Design|Code/ })).toHaveCount(0);
+	const world = viewport.locator('.ash-canvas-world');
+	const transform = await world.evaluate(node => node.style.transform);
+	await viewport.hover();
+	await page.mouse.wheel(120, 180);
+	await scene.press('h');
+	await scene.press('f');
+	await scene.press('ArrowRight');
+	await expect(frame).toHaveCount(1);
+	expect(await world.evaluate(node => node.style.transform)).toBe(transform);
 	const ask = page.getByRole('menuitem', { name: 'Ask Ash', exact: true });
-	await canvas.press('Shift+F10');
+	await scene.press('Shift+F10');
 	await ask.click();
 	await expect(page.locator('.ash-chat-input-editor:visible')).toContainText('Scene 2 “Q3 share”');
 	await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('chat.disableAIFeatures', true));
-	await canvas.press('Shift+F10');
+	await scene.press('Shift+F10');
 	await expect(ask).toBeDisabled();
 });
 
 test('Motion object toolbar opens keyframes for the selected artwork', async ({ page }) => {
 	const player = await openCityFilm(page);
 	await player.getByRole('button', { name: 'Add to film' }).click();
-	await page.getByRole('menuitem', { name: 'Edit on canvas', exact: true }).click();
-	const canvas = page.getByRole('region', { name: 'Design canvas' });
+	await page.getByRole('menuitem', { name: 'Edit scene', exact: true }).click();
+	const canvas = page.getByRole('region', { name: 'Motion scene' });
 	await canvas.press('Escape');
 	await canvas.press('Shift+F10');
 	await expect(page.getByRole('menuitem', { name: 'Back to film', exact: true })).toBeEnabled();
@@ -200,8 +213,8 @@ test('Motion shows the shared text toolbar only while editing artwork', async ({
 	const toolbar = page.getByRole('toolbar', { name: 'Text formatting' });
 	await expect(toolbar).toHaveCount(0);
 	await player.getByRole('button', { name: 'Add to film' }).click();
-	await page.getByRole('menuitem', { name: 'Edit on canvas', exact: true }).click();
-	const canvas = page.getByRole('region', { name: 'Design canvas' });
+	await page.getByRole('menuitem', { name: 'Edit scene', exact: true }).click();
+	const canvas = page.getByRole('region', { name: 'Motion scene' });
 	await canvas.press('t');
 	await canvas.locator('.ash-canvas-viewport').click();
 	const editor = canvas.getByRole('textbox', { name: 'Edit text' });
@@ -219,8 +232,11 @@ test('Motion shows the shared text toolbar only while editing artwork', async ({
 test('Motion footer keeps playback available and moves editing actions into a keyboard menu', async ({ page }, testInfo) => {
 	const player = await openCityFilm(page);
 	const footer = player.locator('.ash-editor-footer-control');
-	const playback = footer.getByRole('toolbar', { name: 'Playback controls' });
-	const tools = footer.getByRole('toolbar', { name: 'Motion editor' });
+	const floating = footer.locator('.ash-floating-toolbar');
+	await expect(floating).toHaveCount(1);
+	await expect(page.locator('.ash-sessions-design-view:visible .ash-canvas-viewport')).toHaveCount(0);
+	const playback = floating.getByRole('toolbar', { name: 'Playback controls' });
+	const tools = floating.getByRole('toolbar', { name: 'Motion editor' });
 	const add = tools.getByRole('button', { name: 'Add to film' });
 	const more = tools.getByRole('button', { name: 'More Actions' });
 	await expect(add).toBeVisible();
@@ -322,7 +338,7 @@ test('Motion fits the film above the bottom controls on the Slides workspace bac
 			const rect = (selector: string): DOMRectReadOnly => editor.querySelector(selector)!.getBoundingClientRect().toJSON();
 			return {
 				editor: editor.getBoundingClientRect().toJSON(), stage: rect('.ash-motion-stage'), picture: rect('.ash-motion-picture'),
-				frame: rect('.ash-motion-picture > canvas'), controls: rect('.ash-motion-transport'), strip: rect('.ash-motion-strip'),
+				frame: rect('.ash-motion-picture > canvas'), controls: rect('.ash-motion-transport'), toolbar: rect('.ash-floating-toolbar'), strip: rect('.ash-motion-strip'),
 				panel: rect('.ash-motion-inspector'),
 			};
 		});
@@ -339,6 +355,8 @@ test('Motion fits the film above the bottom controls on the Slides workspace bac
 			expect(stage.bottom).toBe(controls.top);
 		}
 		expect(controls.bottom).toBe(strip.top);
+		expect(strip.top - boxes.toolbar.bottom).toBe(16);
+		expect((boxes.toolbar.left + boxes.toolbar.right) / 2).toBeCloseTo((controls.left + controls.right) / 2, 0);
 		expect(strip.bottom).toBe(editor.bottom);
 		return boxes;
 	};
@@ -655,8 +673,14 @@ test.describe('Chinese Motion', () => {
 		for (const width of [1200, 1050, 960, 880, 780, 700]) {
 			await page.setViewportSize({ width, height: 710 });
 			await expect(player).toBeVisible();
-			const overflow = await player.locator('.ash-motion-transport').evaluate(element => element.scrollWidth - element.clientWidth);
-			expect(overflow, 'Transport overflow at ' + width).toBeLessThanOrEqual(1);
+			const tools = player.locator('.ash-motion-transport .ash-floating-toolbar');
+			await expect.poll(() => tools.evaluate(element => {
+				const bounds = element.getBoundingClientRect();
+				const host = element.closest('.ash-motion-transport')!.getBoundingClientRect();
+				return bounds.left >= host.left + 8 && bounds.right <= host.right - 8
+					&& element.scrollWidth <= element.clientWidth + 1
+					&& [...element.querySelectorAll('button')].every(button => button.getBoundingClientRect().right <= bounds.right);
+			}), { message: 'Transport fits at ' + width }).toBe(true);
 		}
 	});
 });
@@ -674,7 +698,6 @@ test('Motion preserves video audio through a split, a speed change and a silent 
 		&& (await AudioEncoder.isConfigSupported({ codec: 'mp4a.40.2', sampleRate: 48000, numberOfChannels: 2, bitrate: 128000 })).supported
 		&& MediaRecorder.isTypeSupported('video/webm;codecs=vp8,opus')), 'AAC encoding or WebM recording is unavailable');
 	await page.locator('.ash-artifacts-card.motion').click();
-	await page.getByRole('button', { name: 'Make a film from this canvas' }).click();
 	const player = page.locator('.ash-motion-editor:visible');
 	await player.getByRole('button', { name: 'Add to film' }).click();
 	await page.getByRole('menuitem', { name: 'Add scene', exact: true }).click();
