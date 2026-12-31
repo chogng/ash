@@ -3,8 +3,9 @@ import { CancellationTokenSource, type CancellationToken } from '../../../../bas
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { IAccountService, type AccountState } from '../../../../platform/accounts/common/accountService.js';
-import { GitHubNotificationFilter, type GitHubComment, type GitHubNotification, type GitHubCreateFork, type GitHubFork, GitHubDiffSide, GitHubError, GitHubErrorCode, GitHubIssueState, IGitHubService, type GitHubAccount, type GitHubRequestedReviewers, type GitHubReviewComment, GitHubReviewerChange, type GitHubChecks, type GitHubCreateIssue, type GitHubCreatePullRequest, type GitHubIssueDetails, type GitHubIssueSummary, type GitHubMergeMethod, type GitHubPullRequest, type GitHubPullRequestFile, type GitHubPullRequestReview, type GitHubRepository, type GitHubRepositoryInfo, type GitHubReviewCommentInput, type GitHubReviewEvent, type GitHubReviewThread, type GitHubReviewThreadState, type GitHubUpdateIssue, type GitHubUpdatePullRequest } from '../../../../platform/github/common/githubService.js';
+import { needsGitHubAccess, GitHubNotificationFilter, type GitHubComment, type GitHubNotification, type GitHubCreateFork, type GitHubFork, GitHubDiffSide, GitHubError, GitHubErrorCode, GitHubIssueState, IGitHubService, type GitHubAccount, type GitHubRequestedReviewers, type GitHubReviewComment, GitHubReviewerChange, type GitHubChecks, type GitHubCreateIssue, type GitHubCreatePullRequest, type GitHubIssueDetails, type GitHubIssueSummary, type GitHubMergeMethod, type GitHubPullRequest, type GitHubPullRequestFile, type GitHubPullRequestReview, type GitHubRepository, type GitHubRepositoryInfo, type GitHubReviewCommentInput, type GitHubReviewEvent, type GitHubReviewThread, type GitHubReviewThreadState, type GitHubUpdateIssue, type GitHubUpdatePullRequest } from '../../../../platform/github/common/githubService.js';
 import { createServiceIdentifier } from '../../../../platform/instantiation/common/instantiation.js';
+import type { GitHubAccessRequest, IGitHubConnectionService } from '../../../services/accounts/common/gitHubConnectionService.js';
 
 export interface ReviewDraft {
 	readonly commit: string;
@@ -40,6 +41,7 @@ export class GitHubReviewModel extends Disposable {
 	private accountIdentity: string | undefined;
 	private initialization: Promise<void> | undefined;
 	private catalogGeneration = 0;
+	private accountUpdate?: Promise<void>;
 	public accounts: readonly GitHubAccount[] = [];
 	public selectedAccount: GitHubAccount | undefined;
 	public requestedReviewers: GitHubRequestedReviewers = { users: [], teams: [] };
@@ -83,7 +85,7 @@ export class GitHubReviewModel extends Disposable {
 		super();
 		this._register(accountService.onDidChangeAccounts(state => {
 			this.accountChanged(state);
-			void this.refreshAccounts().catch(error => { this.error = error; this.change.fire(); });
+			this.accountUpdate = this.refreshAccounts().catch(error => { this.error = error; this.change.fire(); });
 		}));
 		this._register(toDisposable(() => { this.catalogGeneration++; this.operation.dispose(true); this.drafts.clear(); }));
 	}
@@ -103,6 +105,18 @@ export class GitHubReviewModel extends Disposable {
 		if (this.selectedAccount) { this.accountIdentity = `${this.selectedAccount.id}/${this.selectedAccount.credentialRevision}/${this.selectedAccount.status}`; }
 		this.change.fire();
 	}
+	/** Called only by user-initiated operations. Restoring an editor never opens a browser. */
+	public async requestAccess(connection: IGitHubConnectionService, access: GitHubAccessRequest['access']): Promise<boolean> {
+		const account = this.selectedAccount;
+		if (!account || account.status !== 'ready' || connection.isConnecting) return false;
+		if (!needsGitHubAccess(account, access)) return true;
+		await connection.connect({ type: 'gitHubAccess', accountId: account.id, access });
+		// The login notification also refreshes the catalog. Share that read and recheck the selection.
+		await this.accountUpdate;
+		const current = this.selectedAccount;
+		return !this.isDisposed && current?.id === account.id && current.status === 'ready' && !needsGitHubAccess(current, access);
+	}
+
 	public selectAccount(id: string): void {
 		const account = this.accounts.find(account => account.id === id);
 		if (!account || account.id === this.selectedAccount?.id) { return; }

@@ -42,7 +42,11 @@ async function authorize(url: URL, environment: Environment): Promise<Response> 
 	const state = await sign({ redirectUri, clientState, issuedAt: Math.floor(Date.now() / 1000), host: environment.GITHUB_HOST ?? 'github.com' }, environment.STATE_SIGNING_SECRET);
 	const github = new URL(`https://${environment.GITHUB_HOST ?? 'github.com'}/login/oauth/authorize`);
 	github.searchParams.set('client_id', clientId);
-	if (!clientId.startsWith('Iv')) github.searchParams.set('scope', 'read:user repo notifications');
+	const access = url.searchParams.getAll('access');
+	if (access.some(value => value !== 'repo' && value !== 'notifications')) return response(400, 'Invalid GitHub access request');
+	if (!clientId.startsWith('Iv')) {
+		github.searchParams.set('scope', ['read:user', ...new Set(access)].join(' '));
+	}
 	github.searchParams.set('redirect_uri', new URL(callbackPath, url.origin).href);
 	github.searchParams.set('state', state);
 	github.searchParams.set('code_challenge', challenge);
@@ -129,6 +133,7 @@ async function exchange(request: Request, url: URL, environment: Environment): P
 		expires_in: token.expires_in,
 		refresh_token_expires_in: token.refresh_token_expires_in,
 		token_type: token.token_type,
+		scope: typeof token.scope === 'string' ? token.scope : undefined,
 	}), { status: 200, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' } });
 }
 

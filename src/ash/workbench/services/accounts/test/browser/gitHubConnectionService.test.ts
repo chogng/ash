@@ -62,6 +62,19 @@ for (const host of ['github.com', 'ghe.example']) {
 			isConnecting: false,
 			announcements: ['GitHub account connected.'],
 		});
+		const access = { type: 'gitHubAccess', accountId: 'octocat', access: 'repository' } as const;
+		const declined = connection.connect(access);
+		completed.fire({ loginId: 'github-login', status: { type: 'cancelled' }, account: accountState });
+		await declined;
+		assert.deepEqual(methods.at(-1), access);
+		assert.equal(connection.isConnecting, false);
+		assert.deepEqual(announcements, ['GitHub account connected.']);
+		const waiting = connection.connect(access);
+		await new Promise<void>(resolve => setImmediate(resolve));
+		assert.equal(connection.isConnecting, true);
+		await connection.cancel();
+		await waiting;
+		assert.equal(connection.isConnecting, false);
 		assert.equal(dialogs.model.dialogs.length, 0);
 	});
 

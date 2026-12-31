@@ -270,7 +270,7 @@ fn unbundled_client_has_no_authentication_executable_fallback() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn cancellation_during_token_validation_does_not_save_an_account() {
-    struct WaitingHttp(mpsc::Sender<()>, Mutex<mpsc::Receiver<()>>);
+    struct WaitingHttp(mpsc::Sender<()>);
     impl HttpClient for WaitingHttp {
         fn send_async<'a>(
             &'a self,
@@ -285,38 +285,19 @@ async fn cancellation_during_token_validation_does_not_save_an_account() {
                     ));
                 }
                 self.0.send(()).unwrap();
-                loop {
-                    if cancellation.is_cancelled() {
-                        return Err(HttpClientError::Transport("cancelled".into()));
-                    }
-                    match self
-                        .1
-                        .lock()
-                        .unwrap()
-                        .recv_timeout(Duration::from_millis(10))
-                    {
-                        Ok(()) => {
-                            return Ok(HttpResponse::new(
-                                200,
-                                Vec::new(),
-                                br#"{"id":42,"login":"alice"}"#.to_vec(),
-                            ));
-                        }
-                        Err(mpsc::RecvTimeoutError::Timeout) => {}
-                        Err(mpsc::RecvTimeoutError::Disconnected) => {
-                            return Err(HttpClientError::Transport("test ended".into()));
-                        }
-                    }
-                }
+                // Yield to the supervisor so it can propagate caller cancellation to this request.
+                tokio::time::timeout(Duration::from_secs(5), cancellation.cancelled())
+                    .await
+                    .expect("the host must cancel the pending HTTP request");
+                Err(HttpClientError::Transport("cancelled".into()))
             })
         }
     }
     let (entered, entered_rx) = mpsc::channel();
-    let (_release, release_rx) = mpsc::channel();
     let runtime = GitHubAuthenticationRuntime::open(
         env!("CARGO_BIN_EXE_ash-github-authentication").into(),
         Vec::new(),
-        Arc::new(WaitingHttp(entered, Mutex::new(release_rx))),
+        Arc::new(WaitingHttp(entered)),
         Arc::new(MemorySecretStore::default()),
         policy(),
     )

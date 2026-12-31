@@ -2574,9 +2574,9 @@ class AccountSettings extends Disposable {
 				}
 			}
 			if (!this.isDisposed && this.visible) { await this.load(); }
-		} catch {
+		} catch (error) {
 			this.operations.delete(id);
-			if (!this.isDisposed) {
+			if (!this.isDisposed && !isCancellationError(error)) {
 				this.notifications.error(disconnect
 					? localize('sessions.account.disconnectFailed', 'Could not disconnect {0}. Try again.', entry.title)
 					: localize('sessions.account.connectFailed', 'Could not connect {0}. Try again.', entry.title));
@@ -2590,7 +2590,7 @@ class AccountSettings extends Disposable {
 
 	private completeLogin(id: string, completion: AccountLoginCompletion): void {
 		this.operations.delete(id);
-		if (completion.status.type === 'failed' && completion.status.failure.code !== 'cancelled') {
+		if (completion.status.type === 'failed') {
 			this.notifications.error(localize('sessions.account.connectFailed', 'Could not connect {0}. Try again.', this.entries.find(entry => entry.id === id)?.title ?? ''));
 		}
 		if (this.visible) { void this.load(completion.account); }

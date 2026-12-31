@@ -65,7 +65,12 @@ fn driver() -> (Arc<GitHubOAuth>, Arc<FakeHttp>, Arc<MemorySecretStore>) {
 async fn browser_authorization_uses_pkce_and_stores_only_the_account_projection() {
     let (driver, http, _) = driver();
     let grant = driver.authorize("github.com").unwrap();
-    let authorization_url = Url::parse(&grant.authorization_url).unwrap();
+    let authorization_url = &grant.authorization_url;
+    assert!(
+        !authorization_url
+            .query_pairs()
+            .any(|(key, _)| key == "access")
+    );
     assert_eq!(
         authorization_url.origin().ascii_serialization(),
         "https://broker.example"
@@ -121,6 +126,7 @@ async fn expired_access_token_refreshes_and_logout_removes_the_credential() {
         .store_credential(&Credential {
             host: "github.com".into(),
             client_id: driver.browsers.get("github.com").unwrap().client_id.clone(),
+            oauth_scopes: None,
             access_token: "expired-access".into(),
             refresh_token: "old-refresh".into(),
             expires_at: Some(now().saturating_sub(1)),
@@ -154,6 +160,7 @@ async fn repository_authorization_requires_a_live_ash_grant_and_does_not_survive
     let mut credential = Credential {
         host: "github.com".into(),
         client_id: driver.browsers.get("github.com").unwrap().client_id.clone(),
+        oauth_scopes: None,
         access_token: "first-access".into(),
         refresh_token: String::new(),
         expires_at: Some(now() + 3600),
@@ -193,6 +200,125 @@ async fn repository_authorization_requires_a_live_ash_grant_and_does_not_survive
         driver.token(&replacement).await.unwrap().expose(),
         b"second-access"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn browser_decline_is_distinct_from_provider_failure() {
+    let (driver, http, _) = driver();
+    for reason in ["access_denied", "server_error"] {
+        let grant = driver.authorize("github.com").unwrap();
+        let mut stream = TcpStream::connect(grant.listener.local_addr().unwrap()).unwrap();
+        stream
+            .write_all(
+                format!(
+                    "GET {}?state={}&error={reason} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n",
+                    grant.path, grant.state
+                )
+                .as_bytes(),
+            )
+            .unwrap();
+        let result = driver
+            .await_authorization(grant, &AtomicBool::new(false))
+            .await;
+        match reason {
+            "access_denied" => assert!(matches!(result, Err(AuthorizationFailure::Cancelled))),
+            _ => assert!(matches!(result, Err(AuthorizationFailure::Failed(_)))),
+        }
+    }
+    assert!(http.requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn access_upgrades_are_additive_and_bound_to_one_grant() {
+    let driver = GitHubOAuth::new(
+        "Ov23publicclient".into(),
+        Url::parse("https://broker.example/").unwrap(),
+        Arc::new(FakeHttp::default()),
+        Arc::new(MemorySecretStore::default()),
+    )
+    .unwrap();
+    let credential = |id, scopes: &str| {
+        let response: TokenResponse = serde_json::from_value(serde_json::json!({
+            "token_type":"bearer", "access_token":"test", "scope":scopes
+        }))
+        .unwrap();
+        Credential::new(
+            response.into_token().unwrap(),
+            GitHubUser {
+                id,
+                login: format!("user{id}"),
+            },
+            "Ov23publicclient".into(),
+        )
+    };
+    driver
+        .store_credential(&credential(42, "read:user,notifications"))
+        .unwrap();
+    driver
+        .store_credential(&credential(43, "read:user"))
+        .unwrap();
+    let service = LoginService::new(driver.clone()).await.unwrap();
+    let started = service
+        .begin(LoginMethod::GitHubAccess {
+            account_id: "42".into(),
+            access: ash_login::GitHubAccess::Repository,
+        })
+        .await
+        .unwrap();
+    let BeginLogin::Browser {
+        ref authorization_url,
+        ..
+    } = started
+    else {
+        panic!("expected browser authorization")
+    };
+    let url = Url::parse(authorization_url).unwrap();
+    let requested: Vec<_> = url
+        .query_pairs()
+        .filter(|(key, _)| key == "access")
+        .map(|(_, value)| value)
+        .collect();
+    assert_eq!(requested, ["notifications", "repo"]);
+    service.cancel(started.login_id()).await.unwrap();
+    let request = || driver.access_request("42", ash_login::GitHubAccess::Repository);
+    let upgrade = request().await.unwrap();
+    assert_eq!(upgrade.requested, ["notifications", "repo"]);
+    assert!(
+        driver
+            .commit_login(credential(43, "repo,notifications"), Some(upgrade))
+            .is_err()
+    );
+    assert!(
+        driver
+            .commit_login(
+                credential(42, "notifications"),
+                Some(request().await.unwrap())
+            )
+            .is_err()
+    );
+    let stale = request().await.unwrap();
+    driver
+        .commit_login(
+            credential(42, "read:user,repo,notifications"),
+            Some(request().await.unwrap()),
+        )
+        .unwrap();
+    assert!(
+        driver
+            .commit_login(credential(42, "repo,notifications"), Some(stale))
+            .is_err()
+    );
+    driver
+        .commit_login(credential(42, "read:user"), None)
+        .unwrap();
+    let accounts = driver.accounts().await.unwrap();
+    assert_eq!(accounts[0].id, "43");
+    assert_eq!(accounts[0].oauth_scopes, Some(vec![]));
+    assert_eq!(
+        accounts[1].oauth_scopes,
+        Some(vec!["repo".into(), "notifications".into()])
+    );
+    assert_eq!(accounts[1].credential_revision, 2);
 }
 
 #[test]
@@ -419,6 +545,7 @@ async fn legacy_credential_migrates_once_and_a_connected_account_can_start_anoth
     let (driver, http, secrets) = driver();
     let credential = Credential::new(
         Token {
+            scopes: None,
             access_token: "legacy-secret".into(),
             refresh_token: String::new(),
             expires_at: None,
@@ -598,6 +725,7 @@ async fn enterprise_browser_login_uses_host_broker_identity_and_refresh() {
     assert!(
         grant
             .authorization_url
+            .as_str()
             .starts_with("https://git-auth.example.com/v1/oauth/github/authorize?")
     );
     http.push(r#"{"access_token":"enterprise-access","refresh_token":"enterprise-refresh","expires_in":0,"refresh_token_expires_in":1000,"token_type":"bearer"}"#);

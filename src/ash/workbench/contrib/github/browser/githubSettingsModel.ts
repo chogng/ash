@@ -4,7 +4,7 @@ import { Disposable, MutableDisposable, toDisposable } from '../../../../base/co
 import { URI } from '../../../../base/common/uri.js';
 import { getNLSLanguage, localize } from '../../../../nls.js';
 import { IAccountService, type AccountState } from '../../../../platform/accounts/common/accountService.js';
-import { IGitHubService, GitHubErrorCode } from '../../../../platform/github/common/githubService.js';
+import { IGitHubService, GitHubErrorCode, needsGitHubAccess } from '../../../../platform/github/common/githubService.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IGitHubConnectionService } from '../../../services/accounts/common/gitHubConnectionService.js';
 import { IEditorService } from '../../../services/editor/common/editorService.js';
@@ -168,6 +168,10 @@ export class GitHubSettingsModel extends Disposable implements ManagementFormMod
 		const account = this.review.selectedAccount; const parts = this.repository.trim().split('/');
 		if (this.isBusy || !account || account.status !== 'ready' || parts.length !== 2 || parts.some(part => !/^[\w.-]+$/.test(part) || part === '.' || part === '..')) {
 			this.status = localize('github.settings.invalidRepository', 'Choose a ready GitHub account and enter a repository as owner/name.'); this.changed.fire(); return;
+		}
+		if (needsGitHubAccess(account, 'repository')) {
+			if (!await this.review.requestAccess(this.connection, 'repository') || this.isDisposed || !this.isVisible
+				|| this.repository.trim() !== parts.join('/') || this.isBusy) return;
 		}
 		this.invalidate(); const version = this.version;
 		const operation = new CancellationTokenSource(); this.readOperation.value = operation; this.isBusy = true; this.changed.fire();

@@ -820,6 +820,9 @@ pub struct GitHubAccount {
     pub login: String,
     pub status: crate::protocol::account::AccountStatusDto,
     pub credential_revision: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub oauth_scopes: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

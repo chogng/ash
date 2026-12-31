@@ -1647,7 +1647,7 @@ fn account(value: github::GitHubAccount) -> GitHubAccount {
             ash_login::AccountStatus::Ready => ash_app_server_protocol::protocol::account::AccountStatusDto::Ready,
             ash_login::AccountStatus::ReauthenticationRequired => ash_app_server_protocol::protocol::account::AccountStatusDto::ReauthenticationRequired,
             ash_login::AccountStatus::Unavailable => ash_app_server_protocol::protocol::account::AccountStatusDto::Unavailable,
-        }, credential_revision: value.credential_revision.to_string() }
+        }, credential_revision: value.credential_revision.to_string(), oauth_scopes: value.oauth_scopes }
 }
 
 fn requested_reviewers(value: github::RequestedReviewers) -> GitHubRequestedReviewers {

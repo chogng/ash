@@ -743,6 +743,7 @@ impl github::GitHubAccountManager for FollowUpAccounts {
             host: "github.com".into(),
             login: "fixture".into(),
             status: ash_login::AccountStatus::Ready,
+            oauth_scopes: None,
             credential_revision: 1 + self.revision.load(std::sync::atomic::Ordering::SeqCst),
         }])
     }

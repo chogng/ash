@@ -241,9 +241,17 @@ impl GitHubOAuth {
     }
 
     fn store_credential(&self, credential: &Credential) -> Result<(), LoginError> {
-        let mut catalog = self.load_credentials()?;
+        self.save_grant(&mut self.load_credentials()?, credential.clone(), true)
+            .map(|_| ())
+    }
+
+    fn save_grant(
+        &self,
+        catalog: &mut Credentials,
+        mut credential: Credential,
+        make_default: bool,
+    ) -> Result<AccountSnapshot, LoginError> {
         let id = credential.identity();
-        let mut credential = credential.clone();
         // Logout removes the revision counter. A fresh grant identity prevents
         // reconnecting with the same token from reviving an earlier operation.
         credential.grant_nonce = random_base64url()?;
@@ -251,11 +259,13 @@ impl GitHubOAuth {
             credential.credential_revision = previous.credential_revision.saturating_add(1);
         }
         // Cloud-only consumers use the cloud grant; connecting Enterprise does not replace it.
-        if credential.host == "github.com" || catalog.default_account.is_none() {
+        if (make_default && credential.host == "github.com") || catalog.default_account.is_none() {
             catalog.default_account = Some(id.clone());
         }
+        let snapshot = credential.snapshot();
         catalog.accounts.insert(id, credential);
-        self.save_credentials(&catalog)
+        self.save_credentials(catalog)?;
+        Ok(snapshot)
     }
 
     async fn current_credential(&self) -> Result<Option<Credential>, LoginError> {
@@ -359,7 +369,36 @@ impl GitHubOAuth {
             path,
             state,
             verifier,
-            authorization_url: authorization_url.into(),
+            authorization_url,
+        })
+    }
+
+    async fn access_request(
+        &self,
+        account_id: &str,
+        access: ash_login::GitHubAccess,
+    ) -> Result<AccessRequest, LoginError> {
+        let current = self
+            .credential_for(Some(account_id))
+            .await?
+            .ok_or_else(|| error(LoginErrorKind::NotFound, "GitHub account is unavailable"))?;
+        let Some(scopes) = &current.oauth_scopes else {
+            return Err(error(
+                LoginErrorKind::InvalidInput,
+                "GitHub account does not support incremental authorization",
+            ));
+        };
+        let scope = match access {
+            ash_login::GitHubAccess::Repository => "repo",
+            ash_login::GitHubAccess::Notifications => "notifications",
+        };
+        let mut requested = scopes.clone();
+        if !current.has_scope(scope) {
+            requested.push(scope.into());
+        }
+        Ok(AccessRequest {
+            previous: current.authorization(),
+            requested,
         })
     }
 
@@ -367,7 +406,7 @@ impl GitHubOAuth {
         &self,
         grant: BrowserGrant,
         cancelled: &AtomicBool,
-    ) -> Result<Credential, LoginError> {
+    ) -> Result<Credential, AuthorizationFailure> {
         let browser = self.browsers.get(&grant.host).ok_or_else(|| {
             error(
                 LoginErrorKind::Unavailable,
@@ -377,16 +416,10 @@ impl GitHubOAuth {
         let deadline = Instant::now() + LOGIN_TIMEOUT;
         loop {
             if cancelled.load(Ordering::Acquire) {
-                return Err(error(
-                    LoginErrorKind::Driver,
-                    "GitHub authorization was cancelled",
-                ));
+                return Err(AuthorizationFailure::Cancelled);
             }
             if Instant::now() >= deadline {
-                return Err(error(
-                    LoginErrorKind::Driver,
-                    "GitHub authorization expired",
-                ));
+                return Err(error(LoginErrorKind::Driver, "GitHub authorization expired").into());
             }
             match grant.listener.accept() {
                 Ok((mut stream, _)) => {
@@ -394,10 +427,7 @@ impl GitHubOAuth {
                         continue;
                     };
                     if cancelled.load(Ordering::Acquire) {
-                        return Err(error(
-                            LoginErrorKind::Driver,
-                            "GitHub authorization was cancelled",
-                        ));
+                        return Err(AuthorizationFailure::Cancelled);
                     }
                     let response = self
                         .post_form(
@@ -427,7 +457,9 @@ impl GitHubOAuth {
                 Err(failure) if failure.kind() == std::io::ErrorKind::WouldBlock => {
                     tokio::time::sleep(CANCELLATION_POLL_INTERVAL).await;
                 }
-                Err(_) => return Err(error(LoginErrorKind::Unavailable, "GitHub callback failed")),
+                Err(_) => {
+                    return Err(error(LoginErrorKind::Unavailable, "GitHub callback failed").into());
+                }
             }
         }
     }
@@ -544,7 +576,47 @@ impl GitHubOAuth {
         Ok(response)
     }
 
-    async fn finish_login(&self, login_id: LoginId, result: Result<Credential, LoginError>) {
+    fn commit_login(
+        &self,
+        credential: Credential,
+        access: Option<AccessRequest>,
+    ) -> Result<AccountSnapshot, LoginError> {
+        let id = credential.identity();
+        let mut catalog = self.load_credentials()?;
+        let previous = catalog.accounts.get(&id);
+        if let Some(access) = &access {
+            if previous.map(Credential::authorization).as_ref() != Some(&access.previous)
+                || !access
+                    .requested
+                    .iter()
+                    .all(|scope| credential.has_scope(scope))
+            {
+                return Err(error(
+                    LoginErrorKind::Conflict,
+                    "GitHub account or granted permissions changed",
+                ));
+            }
+        } else if let Some(previous) = previous
+            && previous.client_id == credential.client_id
+            && previous.is_ready()
+            && credential.oauth_scopes.is_some()
+            && previous
+                .oauth_scopes
+                .as_ref()
+                .is_none_or(|scopes| scopes.iter().any(|scope| !credential.has_scope(scope)))
+        {
+            // Signing in for identity alone must not replace an existing, broader grant.
+            return Ok(previous.snapshot());
+        }
+        self.save_grant(&mut catalog, credential, access.is_none())
+    }
+
+    async fn finish_login(
+        &self,
+        login_id: LoginId,
+        result: Result<Credential, AuthorizationFailure>,
+        access: Option<AccessRequest>,
+    ) {
         let _lock = self.credential_lock.lock().await;
         let mut active = self.active.lock().expect("GitHub login state lock");
         let Some(cancelled) = active.get(&login_id) else {
@@ -554,17 +626,17 @@ impl GitHubOAuth {
             active.remove(&login_id);
             return;
         }
-        let outcome = match result.and_then(|credential| {
-            self.store_credential(&credential)?;
-            let stored = self
-                .load_credentials()?
-                .accounts
-                .remove(&credential.identity())
-                .expect("stored GitHub account");
-            Ok(stored.snapshot())
-        }) {
+        let outcome = match result
+            .and_then(|credential| self.commit_login(credential, access).map_err(Into::into))
+        {
             Ok(account) => LoginCompletionOutcome::Succeeded { account },
-            Err(failure) => LoginCompletionOutcome::Failed {
+            Err(AuthorizationFailure::Cancelled) => LoginCompletionOutcome::Failed {
+                failure: LoginFailure {
+                    code: "cancelled".into(),
+                    message: "GitHub authorization cancelled".into(),
+                },
+            },
+            Err(AuthorizationFailure::Failed(failure)) => LoginCompletionOutcome::Failed {
                 failure: LoginFailure {
                     code: "github_login_failed".into(),
                     message: failure.to_string(),
@@ -617,7 +689,14 @@ impl InteractiveLoginDriver for GitHubOAuth {
     }
 
     async fn begin(&self, request: BeginLoginRequest) -> Result<BeginLogin, LoginError> {
+        let mut upgrade = None;
         let host = match &request.method {
+            LoginMethod::GitHubAccess { account_id, access } => {
+                let request = self.access_request(account_id, *access).await?;
+                let host = request.previous.host.clone();
+                upgrade = Some(request);
+                host
+            }
             LoginMethod::GitHubBrowser => "github.com".to_owned(),
             LoginMethod::GitHubEnterpriseBrowser { host } => {
                 let host = normalized_host(host)?;
@@ -644,7 +723,14 @@ impl InteractiveLoginDriver for GitHubOAuth {
             ));
         }
         let grant = self.authorize(&host)?;
-        let authorization_url = grant.authorization_url.clone();
+        let mut authorization_url = grant.authorization_url.clone();
+        if let Some(access) = &upgrade {
+            for scope in &access.requested {
+                authorization_url
+                    .query_pairs_mut()
+                    .append_pair("access", scope);
+            }
+        }
         let cancelled = Arc::new(AtomicBool::new(false));
         active.insert(request.login_id.clone(), Arc::clone(&cancelled));
         let weak = self.self_weak.clone();
@@ -652,12 +738,12 @@ impl InteractiveLoginDriver for GitHubOAuth {
         tokio::spawn(async move {
             if let Some(runtime) = weak.upgrade() {
                 let result = runtime.await_authorization(grant, &cancelled).await;
-                runtime.finish_login(login_id, result).await;
+                runtime.finish_login(login_id, result, upgrade).await;
             }
         });
         Ok(BeginLogin::Browser {
             login_id: request.login_id,
-            authorization_url,
+            authorization_url: authorization_url.into(),
         })
     }
 
@@ -775,6 +861,9 @@ impl GitHubAccountManager for GitHubOAuth {
         token: SecretValue,
         cancellation: &CancellationToken,
     ) -> Result<GitHubAccount, LoginError> {
+        cancellation
+            .check()
+            .map_err(|_| error(LoginErrorKind::Driver, "GitHub connection was cancelled"))?;
         let host = host.trim().to_ascii_lowercase();
         github::Repository::new(host.clone(), "account".into(), "identity".into())
             .map_err(|_| error(LoginErrorKind::InvalidInput, "GitHub host is invalid"))?;
@@ -827,11 +916,9 @@ impl GitHubAccountManager for GitHubOAuth {
                 "GitHub returned an incomplete account",
             ));
         }
-        cancellation
-            .check()
-            .map_err(|_| error(LoginErrorKind::Driver, "GitHub connection was cancelled"))?;
         let mut credential = Credential::new(
             Token {
+                scopes: None,
                 access_token: access_token.to_owned(),
                 refresh_token: String::new(),
                 expires_at: None,
@@ -843,6 +930,9 @@ impl GitHubAccountManager for GitHubOAuth {
         credential.host = host;
         {
             let _lock = self.credential_lock.lock().await;
+            cancellation
+                .check()
+                .map_err(|_| error(LoginErrorKind::Driver, "GitHub connection was cancelled"))?;
             self.store_credential(&credential)?;
         }
         let credential = self
@@ -862,6 +952,23 @@ impl GitHubAccountManager for GitHubOAuth {
     }
 }
 
+struct AccessRequest {
+    previous: GitHubAuthorization,
+    requested: Vec<String>,
+}
+
+#[derive(Debug)]
+enum AuthorizationFailure {
+    Cancelled,
+    Failed(LoginError),
+}
+
+impl From<LoginError> for AuthorizationFailure {
+    fn from(error: LoginError) -> Self {
+        Self::Failed(error)
+    }
+}
+
 struct BrowserGrant {
     host: String,
     listener: TcpListener,
@@ -869,7 +976,7 @@ struct BrowserGrant {
     path: String,
     state: String,
     verifier: String,
-    authorization_url: String,
+    authorization_url: Url,
 }
 
 impl Drop for BrowserGrant {
@@ -880,6 +987,7 @@ impl Drop for BrowserGrant {
 
 #[derive(Deserialize)]
 struct TokenResponse {
+    scope: Option<String>,
     error: Option<String>,
     access_token: Option<String>,
     refresh_token: Option<String>,
@@ -918,6 +1026,13 @@ impl TokenResponse {
             ));
         }
         Ok(Token {
+            scopes: self.scope.as_deref().map(|scope| {
+                scope
+                    .split([',', ' '])
+                    .filter(|value| matches!(*value, "repo" | "notifications"))
+                    .map(str::to_owned)
+                    .collect()
+            }),
             access_token,
             refresh_token,
             expires_at: self.expires_in.map(|seconds| now().saturating_add(seconds)),
@@ -936,6 +1051,7 @@ impl Drop for TokenResponse {
 }
 
 struct Token {
+    scopes: Option<Vec<String>>,
     access_token: String,
     refresh_token: String,
     expires_at: Option<u64>,
@@ -954,6 +1070,8 @@ fn cloud_host() -> String {
 
 #[derive(Clone, Deserialize, Serialize)]
 struct Credential {
+    #[serde(default)]
+    oauth_scopes: Option<Vec<String>>,
     #[serde(default = "cloud_host")]
     host: String,
     #[serde(default)]
@@ -984,6 +1102,7 @@ impl Credential {
             host: self.host.clone(),
             login: self.login.clone(),
             status: snapshot.status,
+            oauth_scopes: self.oauth_scopes.clone(),
             credential_revision: self.credential_revision,
         }
     }
@@ -1005,6 +1124,8 @@ impl Credential {
     fn new(token: Token, user: GitHubUser, client_id: String) -> Self {
         Self {
             host: cloud_host(),
+            oauth_scopes: (!client_id.is_empty() && !client_id.starts_with("Iv"))
+                .then(|| token.scopes.unwrap_or_default()),
             client_id,
             access_token: token.access_token,
             refresh_token: token.refresh_token,
@@ -1015,6 +1136,14 @@ impl Credential {
             credential_revision: 1,
             grant_nonce: String::new(),
         }
+    }
+
+    fn has_scope(&self, scope: &str) -> bool {
+        self.oauth_scopes.as_ref().is_some_and(|scopes| {
+            scopes
+                .iter()
+                .any(|value| value == scope || (scope == "notifications" && value == "repo"))
+        })
     }
 
     fn needs_refresh(&self) -> bool {
@@ -1036,6 +1165,9 @@ impl Credential {
     fn replace_token(&mut self, token: Token) {
         self.access_token.zeroize();
         self.refresh_token.zeroize();
+        if self.oauth_scopes.is_some() && token.scopes.is_some() {
+            self.oauth_scopes = token.scopes;
+        }
         self.access_token = token.access_token;
         self.refresh_token = token.refresh_token;
         self.expires_at = token.expires_at;
@@ -1091,7 +1223,7 @@ fn read_callback(
     stream: &mut TcpStream,
     path: &str,
     state: &str,
-) -> Result<Option<String>, LoginError> {
+) -> Result<Option<String>, AuthorizationFailure> {
     // Accepted sockets can inherit the listener's nonblocking mode on macOS.
     // The callback reader owns a bounded blocking read, unlike the accept loop.
     stream
@@ -1148,25 +1280,29 @@ fn read_callback(
         .iter()
         .filter(|(key, _)| key == "code")
         .collect::<Vec<_>>();
-    let denied = values.iter().any(|(key, _)| key == "error");
-    if matching_state.len() != 1 || matching_state[0].1 != state || codes.len() > 1 {
+    let errors = values
+        .iter()
+        .filter(|(key, _)| key == "error")
+        .collect::<Vec<_>>();
+    if matching_state.len() != 1 || matching_state[0].1 != state || codes.len() + errors.len() != 1
+    {
         let _ = stream.write_all(
             b"HTTP/1.1 400 Bad Request\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
         );
         return Ok(None);
     }
-    if denied {
-        let body = b"Authorization declined. You may close this window.";
+    if let Some((_, reason)) = errors.first() {
+        let body = b"Authorization ended. You may close this window.";
         let headers = format!(
             "HTTP/1.1 200 OK\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
             body.len()
         );
         let _ = stream.write_all(headers.as_bytes());
         let _ = stream.write_all(body);
-        return Err(error(
-            LoginErrorKind::Driver,
-            "GitHub authorization was declined",
-        ));
+        if reason == "access_denied" {
+            return Err(AuthorizationFailure::Cancelled);
+        }
+        return Err(error(LoginErrorKind::Driver, "GitHub authorization failed").into());
     }
     let Some(code) = codes
         .first()

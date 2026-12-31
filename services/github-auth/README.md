@@ -1,6 +1,6 @@
 # Ash GitHub authorization service
 
-This Cloudflare Worker is the public callback and token exchange service for Ash Desktop's GitHub browser authorization. `crates/github` owns the local loopback listener, PKCE verifier, token lifecycle, and profile secret storage. The Worker keeps the OAuth client's secret outside the desktop build and redirects the GitHub authorization code to the local listener using a signed, ten-minute state value.
+This Cloudflare Worker is the public callback and token exchange service for Ash Desktop's GitHub browser authorization. `extensions/github-authentication` owns the local loopback listener, PKCE verifier, token lifecycle, and profile secret storage. The Worker keeps the OAuth client's secret outside the desktop build and redirects the GitHub authorization code to the local listener using a signed, ten-minute state value.
 
 Desktop login already uses `account/login/start` with `gitHubBrowser`. The frontend opens the returned authorization URL; the Worker redirects to GitHub and returns the authorization code to Ash's local listener. The Rust backend exchanges that code through the Worker, reads the GitHub account identity, and stores the grant. Opening the authorization page alone does not complete login: the user must approve it in GitHub, and `account/read` must report the GitHub account as `ready`.
 
@@ -10,7 +10,9 @@ Credentials belong to the selected `ASH_HOME` (by default `~/.ash`) through `ash
 
 Use the existing [Ash Desktop OAuth App](https://github.com/settings/applications/3884506), whose public Client ID is `Ov23linTZCPimNOTyngv`. Its redirect URI must be `https://ash-github-auth.lanxiang0901.workers.dev/v1/oauth/github/callback`; the repository homepage is not an authorization callback. The public Client ID belongs in `resources/product-services/product-services.json`. Configure this same Client ID and the OAuth App's matching Client Secret in the Worker, with the secret kept outside the desktop build and source control.
 
-Browser authorization requests `read:user repo notifications`. The grant covers account identity, repository operations, the product issue reporter, and notification reads and changes, within the user's own repository access. OAuth `repo` access is broader than GitHub App repository selection. The report target remains the repository configured by `reportIssueUrl`. A permission refusal preserves the draft and reports a permission error; changing Worker settings does not grant the user access to a repository.
+Browser sign-in requests only `read:user`. An explicit repository load or authorization from the issue reporter can request `repo`. Loading notifications can request `notifications` when neither scope is present. OAuth `repo` access is broader than GitHub App repository selection. The report target remains the repository configured by `reportIssueUrl`. Declining authorization preserves the current grant and the report draft.
+
+Desktop requests additional access through `account/login/start` with `gitHubAccess`, an account ID and a feature. The extension sends one `access` query parameter per requested scope, including existing feature scopes. The Worker accepts only `repo` and `notifications` and returns GitHub's granted `scope` during token exchange. The extension validates the account, the previous grant and the returned permissions before replacing credentials. Deploy the updated Worker alongside the desktop change. Older Workers always request both scopes and omit the granted scope from the response.
 
 Changing the configured application identity requires users to sign in again. An existing GitHub App grant does not become an OAuth App grant and cannot read notifications. The backend checks the credential's Client ID against the current host configuration before using it. OAuth tokens without expiry or refresh fields are supported; expiring tokens use the existing refresh lifecycle.
 
@@ -26,7 +28,7 @@ Run `node --test worker.test.mjs` before deployment. After deployment, a request
 
 ## Enterprise browser authorization
 
-Deploy this broker separately for each Enterprise Server instance with `GITHUB_HOST=git.example.com`, the instance's `GITHUB_CLIENT_ID`, and its secret `GITHUB_CLIENT_SECRET`. Register its OAuth App callback as `https://git-auth.example.com/v1/oauth/github/callback`. The deployment must reach the instance over HTTPS; a private instance requires a broker deployed on its reachable network. The broker host is fixed by deployment configuration, never by request parameters. Signed callback state also binds the host. OAuth App authorization requests `read:user repo notifications`; GitHub App permissions are configured in the App itself.
+Deploy this broker separately for each Enterprise Server instance with `GITHUB_HOST=git.example.com`, the instance's `GITHUB_CLIENT_ID`, and its secret `GITHUB_CLIENT_SECRET`. Register its OAuth App callback as `https://git-auth.example.com/v1/oauth/github/callback`. The deployment must reach the instance over HTTPS; a private instance requires a broker deployed on its reachable network. The broker host is fixed by deployment configuration, never by request parameters. Signed callback state also binds the host. OAuth Apps use the same incremental authorization flow as GitHub.com. GitHub App permissions are configured in the App itself.
 
 Add the public settings to the product-services document:
 

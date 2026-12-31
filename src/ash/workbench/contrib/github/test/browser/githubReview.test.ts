@@ -19,6 +19,25 @@ suite('githubReview browser component', () => {
 		await expect(page.getByRole('textbox', { name: 'Modified file', exact: true })).toHaveAttribute('aria-readonly', 'true');
 	}
 
+	test('identity-only accounts request notification and repository access on explicit loads', async () => {
+		const { page } = browserTests;
+		await page.goto('/githubReview.html?identityOnly');
+		const mode = page.getByRole('combobox', { name: 'Resource type', exact: true });
+		await mode.click();
+		await page.getByRole('option', { name: 'Notifications', exact: true }).click();
+		expect(await page.evaluate(() => window.ashGitHubReview.accessRequests)).toEqual([]);
+		await page.getByRole('button', { name: 'Load repository', exact: true }).click();
+		await expect(page.getByRole('button', { name: 'Unread · team/repo · Review requested' })).toBeVisible();
+		expect(await page.evaluate(() => window.ashGitHubReview.accessRequests)).toEqual(['notifications']);
+		await mode.click();
+		await page.getByRole('option', { name: 'Pull requests', exact: true }).click();
+		await page.getByRole('textbox', { name: 'Owner', exact: true }).fill('team');
+		await page.getByRole('textbox', { name: 'Repository', exact: true }).fill('repo');
+		await page.getByRole('button', { name: 'Refresh notifications', exact: true }).click();
+		await expect(page.getByRole('button', { name: '#7 <img src=x onerror=alert(1)> Review change' })).toBeVisible();
+		expect(await page.evaluate(() => window.ashGitHubReview.accessRequests)).toEqual(['notifications', 'repository']);
+	});
+
 	test('PR review uses pinned renamed-file models, paginated checks and discussions, and confirms merge', async function () {
 		const { page } = browserTests;
 
@@ -213,7 +232,9 @@ suite('githubReview browser component', () => {
 		await page.getByRole('button', { name: '#7 <img src=x onerror=alert(1)> Review change', exact: true }).click();
 		const summary = page.getByRole('textbox', { name: '评审摘要', exact: true }); await expect(summary).toBeEnabled(); await summary.focus();
 		await expect(page.getByRole('button', { name: '打开第 1 行的评论', exact: true })).toBeVisible();
-		await page.evaluate(() => window.ashGitHubReview.theme('highContrast')); await expect(summary).toBeFocused(); expect(await summary.evaluate(element => getComputedStyle(element).outlineStyle)).not.toBe('none');
+		await page.evaluate(() => window.ashGitHubReview.theme('highContrast'));
+		await expect(summary).toBeFocused();
+		await expect(page.locator('.ash-input-box-form').filter({ has: summary })).toHaveCSS('outline-style', 'solid');
 		expect(await page.evaluate(() => window.ashGitHubReview.accessibleContent('view' as import('../../../../../platform/accessibility/browser/accessibleView.js').AccessibleViewType))).toContain('Please explain');
 		expect(await page.evaluate(() => window.ashGitHubReview.accessibleContent('help' as import('../../../../../platform/accessibility/browser/accessibleView.js').AccessibleViewType))).toContain('草稿仍保留');
 	});

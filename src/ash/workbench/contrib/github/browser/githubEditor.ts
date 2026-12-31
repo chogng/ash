@@ -27,7 +27,7 @@ import { WorkbenchToolBar } from '../../../../platform/actions/browser/toolbar.j
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IContextMenuService, IContextViewService } from '../../../../platform/contextview/browser/contextView.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { GitHubNotificationFilter, GitHubForkBranches, GitHubDiffSide, GitHubError, GitHubErrorCode, GitHubIssueState, GitHubMergeMethod, GitHubReviewEvent, GitHubReviewThreadState, GitHubReviewerChange, IGitHubService, type GitHubFileContent, type GitHubPullRequest, type GitHubPullRequestFile, type GitHubRepository, type GitHubReviewThread } from '../../../../platform/github/common/githubService.js';
+import { needsGitHubAccess, GitHubNotificationFilter, GitHubForkBranches, GitHubDiffSide, GitHubError, GitHubErrorCode, GitHubIssueState, GitHubMergeMethod, GitHubReviewEvent, GitHubReviewThreadState, GitHubReviewerChange, IGitHubService, type GitHubFileContent, type GitHubPullRequest, type GitHubPullRequestFile, type GitHubRepository, type GitHubReviewThread } from '../../../../platform/github/common/githubService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
@@ -766,7 +766,24 @@ export class GitHubEditor extends EditorPane implements IEditorPane {
 			await this.model.merge(method, auto);
 		}
 	}
-	private async load(): Promise<void> { if (this.mode.value === 'notifications') { await this.model.loadNotifications(this.notificationFilter.value as GitHubNotificationFilter); return; } await this.model.loadRepository(this.owner.value, this.repositoryName.value, this.mode.value === 'issues' ? 'issues' : 'pullRequests', this.filter.value === 'closed' ? GitHubIssueState.Closed : GitHubIssueState.Open); }
+	private async load(): Promise<void> {
+		const mode = this.mode.value;
+		const owner = this.owner.value;
+		const name = this.repositoryName.value;
+		const filter = this.filter.value;
+		const notificationFilter = this.notificationFilter.value as GitHubNotificationFilter;
+		const account = this.model.selectedAccount;
+		const access = mode === 'notifications' ? 'notifications' : 'repository';
+		// Only an explicit load may start browser authorization. Restoring an editor stays passive.
+		if (account?.status === 'ready' && needsGitHubAccess(account, access) && (mode === 'notifications' || (owner.trim() && name.trim()))) {
+			if (!await this.model.requestAccess(this.connection, access) || this.isDisposed || !this.root.isConnected) return;
+		}
+		if (mode === 'notifications') {
+			await this.model.loadNotifications(notificationFilter);
+		} else {
+			await this.model.loadRepository(owner, name, mode === 'issues' ? 'issues' : 'pullRequests', filter === 'closed' ? GitHubIssueState.Closed : GitHubIssueState.Open);
+		}
+	}
 	private async showForm(kind: 'new' | 'edit'): Promise<void> {
 		if (this.model.mode === 'notifications') { return; }
 		const repository = this.model.repositoryInfo;

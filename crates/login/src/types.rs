@@ -77,6 +77,13 @@ pub struct AccountState {
     pub accounts: Vec<AccountSnapshot>,
 }
 
+/// Additional access requested for an existing GitHub OAuth account.
+#[derive(serde::Serialize, serde::Deserialize, Clone, Copy, Debug, Eq, PartialEq)]
+pub enum GitHubAccess {
+    Repository,
+    Notifications,
+}
+
 /// Interactive login flow selected by a product client.
 #[derive(serde::Serialize, serde::Deserialize, Clone, Debug, Eq, PartialEq)]
 pub enum LoginMethod {
@@ -97,6 +104,10 @@ pub enum LoginMethod {
     BigModelStartPlanBrowser,
     ZaiStartPlanBrowser,
     GitHubBrowser,
+    GitHubAccess {
+        account_id: String,
+        access: GitHubAccess,
+    },
     GitHubEnterpriseBrowser {
         host: String,
     },
@@ -114,7 +125,9 @@ impl LoginMethod {
             Self::ZaiBrowser => "zai-coding-plan",
             Self::BigModelStartPlanBrowser => "bigmodel-start-plan",
             Self::ZaiStartPlanBrowser => "zai-start-plan",
-            Self::GitHubBrowser | Self::GitHubEnterpriseBrowser { .. } => "github",
+            Self::GitHubBrowser
+            | Self::GitHubAccess { .. }
+            | Self::GitHubEnterpriseBrowser { .. } => "github",
         }
     }
 }

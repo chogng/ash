@@ -42,6 +42,9 @@ pub struct GitHubAccount {
     pub login: String,
     pub status: AccountStatus,
     pub credential_revision: u64,
+    /// Known OAuth App scopes. Absent for tokens, GitHub Apps, and pre-scope credentials.
+    #[serde(default)]
+    pub oauth_scopes: Option<Vec<String>>,
 }
 
 /// Manages the provider-owned catalog and connects host-bound user tokens.

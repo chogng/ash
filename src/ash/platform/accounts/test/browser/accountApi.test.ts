@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
+import { isCancellationError } from '../../../../base/common/errors.js';
 import { createAppServerAccountApi, type BrowserAccountLoginHostServices } from '../../browser/accountApi.js';
 import type { IAccountApi } from '../../common/accountApi.js';
 import type { AppServerProtocolClient } from '../../../agentHost/browser/appServerProtocolClient.js';
 import type { AccountLoginStartResult } from '../../../../../../.build/protocol/typescript/index.js';
 import { decodeAppServerResponse } from '../../../../../../.build/protocol/typescript/AppServerProtocolDecoder.js';
 
-function fixture(started: AccountLoginStartResult, rejectOpen = false): { api: IAccountApi; calls: unknown[]; } {
+function fixture(started: AccountLoginStartResult, rejectOpen: boolean | 'declined' = false): { api: IAccountApi; calls: unknown[]; } {
 	const calls: unknown[] = [];
 	const connection = {
 		async request(definition: { method: string; }, params: unknown): Promise<AccountLoginStartResult | { status: string; }> {
@@ -15,7 +16,7 @@ function fixture(started: AccountLoginStartResult, rejectOpen = false): { api: I
 		},
 	} as unknown as AppServerProtocolClient;
 	const hosts = {
-		externalOpener: { async openExternal(url: string): Promise<boolean> { calls.push(['open', url]); if (rejectOpen) { throw new Error('browser unavailable'); } return true; } },
+		externalOpener: { async openExternal(url: string): Promise<boolean> { calls.push(['open', url]); if (rejectOpen === true) { throw new Error('browser unavailable'); } return rejectOpen !== 'declined'; } },
 		clipboardService: { async writeText(text: string): Promise<void> { calls.push(['copy', text]); } },
 	} as unknown as BrowserAccountLoginHostServices;
 	return { api: createAppServerAccountApi(connection, hosts), calls };
@@ -36,6 +37,13 @@ test('a first login opens the verification page and copies its device code', asy
 	const { api, calls } = fixture(started);
 	assert.deepEqual(await api.startLogin({ method: { type: 'openAiChatGptDeviceCode' } }), started);
 	assert.deepEqual(calls.slice(1), [['open', started.verificationUrl], ['copy', started.userCode]]);
+});
+
+test('declining a browser handoff cancels the pending authorization', async () => {
+	const started: AccountLoginStartResult = { type: 'browser', loginId: 'github', authorizationUrl: 'https://github.example/authorize' };
+	const { api, calls } = fixture(started, 'declined');
+	await assert.rejects(api.startLogin({ method: { type: 'gitHubAccess', accountId: '42', access: 'repository' } }), isCancellationError);
+	assert.deepEqual(calls.slice(1), [['open', started.authorizationUrl], ['account/login/cancel', { loginId: 'github' }]]);
 });
 
 test('a failed browser handoff cancels that login without changing the clipboard', async () => {

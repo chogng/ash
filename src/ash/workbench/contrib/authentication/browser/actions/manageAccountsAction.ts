@@ -1,4 +1,5 @@
 import { localize2, localize } from '../../../../../nls.js';
+import { isCancellationError } from '../../../../../base/common/errors.js';
 import { DisposableStore } from '../../../../../base/common/lifecycle.js';
 
 import { Action2 } from '../../../../../platform/actions/common/actions.js';
@@ -114,7 +115,8 @@ function showAddAccountActions(quickInput: IQuickInputService, accounts: IAccoun
 			void (github.isConnecting ? github.cancel() : github.connect());
 			return;
 		}
-		void accounts.startLogin(item.method).catch(() => {
+		void accounts.startLogin(item.method).catch(error => {
+			if (isCancellationError(error)) return;
 			notifications.error(localize({ bundle: 'ash', key: 'workbench.startAccountSignInFailed' }, 'Could not start {0} sign in.', item.providerName));
 		});
 

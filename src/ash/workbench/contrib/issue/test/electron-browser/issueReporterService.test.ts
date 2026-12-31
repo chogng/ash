@@ -240,6 +240,24 @@ suite('issueReporter browser component', () => {
 		await expect(page.getByRole('button', { name: 'Sign in to GitHub', exact: true })).toBeHidden();
 	});
 
+	test('repository authorization enables submission without changing the report draft', async () => {
+		const { page } = browserTests;
+		await page.getByRole('button', { name: 'Sign in to GitHub', exact: true }).click();
+		await page.evaluate(() => window.ashIssueReporterIntegration.setAccounts([
+			{ id: '42', host: 'github.com', login: 'Test account', status: 'ready', credentialRevision: '1', oauthScopes: [] },
+		]));
+		const title = page.getByRole('textbox', { name: 'Title', exact: true });
+		const description = page.getByRole('textbox', { name: 'Description', exact: true });
+		await title.fill('Editor loses focus');
+		await description.fill('Open the editor and press Tab.');
+		const submit = page.getByRole('button', { name: 'Submit to GitHub' });
+		await expect(submit).toBeDisabled();
+		await page.getByRole('button', { name: 'Authorize repository access' }).click();
+		await expect(submit).toBeEnabled();
+		await expect(title).toHaveValue('Editor loses focus');
+		await expect(description).toHaveValue('Open the editor and press Tab.');
+	});
+
 	test('the displayed sender follows the primary GitHub grant rather than the generic account ordering', async function () {
 		const { page } = browserTests;
 

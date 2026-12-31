@@ -3,6 +3,7 @@ import { test } from 'mocha';
 import { Emitter, Event } from '../../../../../base/common/event.js';
 import type { AccountState, IAccountService } from '../../../../../platform/accounts/common/accountService.js';
 import { GitHubNotificationFilter, GitHubForkBranches, type GitHubNotification, GitHubDiffSide, GitHubError, GitHubErrorCode, GitHubIssueState, GitHubReviewEvent, type GitHubPullRequest, type GitHubReviewThread, type IGitHubService } from '../../../../../platform/github/common/githubService.js';
+import type { IGitHubConnectionService } from '../../../../services/accounts/common/gitHubConnectionService.js';
 import { GitHubReviewModel, isReviewLine } from '../../browser/githubReviewModel.js';
 
 const pr: GitHubPullRequest = { number: 7, title: 'Review this', body: '', url: 'https://github.com/team/repo/pull/7', state: 'open', draft: false, mergedAt: null, headCommit: 'a'.repeat(40), headBranch: 'feature', headRepository: 'team/repo', baseBranch: 'main', mergeable: null, autoMerge: false };
@@ -28,6 +29,46 @@ function setup() {
 	const accountService: IAccountService = { _serviceBrand: undefined, readRateLimits: async () => { throw new Error('Unexpected subscription limit query'); }, onDidChangeAccounts: accounts.event, onDidCompleteLogin: Event.None, read: async () => account, startLogin: async () => { throw new Error('Not used'); }, cancelLogin: async () => { }, logout: async () => { } };
 	return { accounts, github, model: new GitHubReviewModel(github as IGitHubService, accountService), changeHead: () => { current = { ...pr, headCommit: 'c'.repeat(40) }; }, fail: () => { failSubmission = true; }, count: () => submissions };
 }
+
+test('only explicit requests extend OAuth access and reuse the account update', async () => {
+	const fixture = setup();
+	using model = fixture.model;
+	using accounts = fixture.accounts;
+	let reads = 0;
+	let oauthScopes: string[] = [];
+	fixture.github.listAccounts = async () => {
+		reads++;
+		return [
+			{ id: 'alice', host: 'github.com', login: 'alice', status: 'ready', credentialRevision: 1n, oauthScopes },
+			{ id: 'bob', host: 'github.com', login: 'bob', status: 'ready', credentialRevision: 1n },
+		];
+	};
+	const requests: unknown[] = [];
+	let switchAccount = false;
+	const connection: IGitHubConnectionService = {
+		_serviceBrand: undefined, isConnecting: false, cancel: async () => { },
+		connect: async target => {
+			requests.push(target);
+			if (switchAccount) model.selectAccount('bob');
+			accounts.fire({ revision: BigInt(reads + 1), accounts: ['alice', 'bob'].map(accountId => ({ provider: 'github', accountId, status: 'ready', credentialRevision: 1n })) });
+		},
+	};
+	await model.initialize();
+	assert.equal(reads, 1);
+	assert.equal(await model.requestAccess(connection, 'notifications'), false);
+	oauthScopes = ['notifications'];
+	assert.equal(await model.requestAccess(connection, 'notifications'), true);
+	assert.equal(await model.requestAccess(connection, 'notifications'), true);
+	assert.equal(reads, 3);
+	switchAccount = true;
+	oauthScopes = ['repo'];
+	assert.equal(await model.requestAccess(connection, 'repository'), false);
+	assert.equal(model.selectedAccount?.id, 'bob');
+	assert.equal(await model.requestAccess(connection, 'repository'), true);
+	model.selectAccount('alice');
+	assert.equal(await model.requestAccess(connection, 'notifications'), true);
+	assert.deepEqual(requests, ['notifications', 'notifications', 'repository'].map(access => ({ type: 'gitHubAccess', accountId: 'alice', access })));
+});
 
 test('review lines respect original and modified coordinates, hunk gaps and context', () => {
 	const patch = '@@ -3,3 +3,3 @@\n context\n-removed\n+added\n context\n@@ -20 +21 @@\n-last\n+next';

@@ -41,6 +41,8 @@ use crate::protocol::account::AccountUpdated;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::account::AccountXaiUsageDto;
 #[cfg(any(test, feature = "export"))]
+use crate::protocol::account::GitHubAccessDto;
+#[cfg(any(test, feature = "export"))]
 use crate::protocol::agent::AgentCapabilitiesReadResult;
 #[cfg(any(test, feature = "export"))]
 use crate::protocol::agent::AgentReadParams;
@@ -7382,6 +7384,7 @@ typescript_bindings! {
     AccountLoginCompletionStatusDto,
     AccountLoginFailureDto,
     AccountLoginMethodDto,
+    GitHubAccessDto,
     AccountLoginStartParams,
     AccountLoginStartResult,
     AccountLogoutResult,

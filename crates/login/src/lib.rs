@@ -23,6 +23,7 @@ pub use types::BeginLogin;
 pub use types::BeginLoginRequest;
 pub use types::CancelLoginOutcome;
 pub use types::CompleteLogin;
+pub use types::GitHubAccess;
 pub use types::LoginCompletion;
 pub use types::LoginCompletionOutcome;
 pub use types::LoginFailure;

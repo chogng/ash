@@ -143,6 +143,7 @@ impl InteractiveLoginDriver for FakeDriver {
             | LoginMethod::BigModelStartPlanBrowser
             | LoginMethod::ZaiStartPlanBrowser
             | LoginMethod::GitHubBrowser
+            | LoginMethod::GitHubAccess { .. }
             | LoginMethod::GitHubEnterpriseBrowser { .. }
             | LoginMethod::Provider { .. } => unreachable!(),
         })

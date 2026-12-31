@@ -130,9 +130,23 @@ pub enum AccountLoginMethodDto {
     BigModelStartPlanBrowser,
     ZaiStartPlanBrowser,
     GitHubBrowser,
+    GitHubAccess {
+        #[serde(rename = "accountId")]
+        #[ts(rename = "accountId")]
+        account_id: String,
+        access: GitHubAccessDto,
+    },
     GitHubEnterpriseBrowser {
         host: String,
     },
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(rename_all = "camelCase")]
+pub enum GitHubAccessDto {
+    Repository,
+    Notifications,
 }
 
 #[cfg(test)]

@@ -81,14 +81,27 @@ test('authorization signs callback state and forwards only the code to the local
 	}
 });
 
-test('GitHub.com OAuth authorization requests notification scopes and exchanges a non-expiring token', async () => {
+test('OAuth starts with identity and accepts only the requested GitHub permissions', async () => {
+	const oauth = { ...environment, GITHUB_CLIENT_ID: 'Ov23publicclient' };
+	for (const access of [[], ['repo'], ['notifications'], ['repo', 'notifications']]) {
+		const url = new URL(authorizationRequest({ client_id: oauth.GITHUB_CLIENT_ID }).url);
+		for (const value of access) url.searchParams.append('access', value);
+		const result = await worker.fetch(new Request(url), oauth);
+		assert.equal(new URL(result.headers.get('Location')).searchParams.get('scope'), ['read:user', ...access].join(' '));
+	}
+	assert.equal((await worker.fetch(authorizationRequest({ client_id: oauth.GITHUB_CLIENT_ID, access: 'repo workflow' }), oauth)).status, 400);
+	const app = await worker.fetch(authorizationRequest(), environment);
+	assert.equal(new URL(app.headers.get('Location')).searchParams.has('scope'), false);
+});
+
+test('GitHub.com OAuth authorization exchanges a non-expiring token', async () => {
 	const oauth = { ...environment, GITHUB_CLIENT_ID: 'Ov23publicclient' };
 	const authorization = await worker.fetch(authorizationRequest({ client_id: oauth.GITHUB_CLIENT_ID }), oauth);
 	assert.equal(authorization.status, 302);
 	const github = new URL(authorization.headers.get('Location'));
 	assert.equal(github.origin, 'https://github.com');
 	assert.equal(github.searchParams.get('client_id'), oauth.GITHUB_CLIENT_ID);
-	assert.equal(github.searchParams.get('scope'), 'read:user repo notifications');
+	assert.equal(github.searchParams.get('scope'), 'read:user');
 	assert.equal(github.searchParams.get('redirect_uri'), `${origin}/v1/oauth/github/callback`);
 	assert.equal((await worker.fetch(authorizationRequest(), oauth)).status, 400);
 	const originalFetch = globalThis.fetch;
@@ -100,11 +113,11 @@ test('GitHub.com OAuth authorization requests notification scopes and exchanges 
 			assert.equal(body.get('client_id'), oauth.GITHUB_CLIENT_ID);
 			assert.equal(body.get('client_secret'), oauth.GITHUB_CLIENT_SECRET);
 			assert.equal(body.get('redirect_uri'), `${origin}/v1/oauth/github/callback`);
-			return new Response(JSON.stringify({ access_token: 'oauth-user-token', token_type: 'bearer' }));
+			return new Response(JSON.stringify({ access_token: 'oauth-user-token', token_type: 'bearer', scope: 'read:user' }));
 		};
 		const form = new URLSearchParams({ client_id: oauth.GITHUB_CLIENT_ID, grant_type: 'authorization_code', code: 'oauth-code', code_verifier: 'D'.repeat(43), redirect_uri: redirectUri });
 		const response = await worker.fetch(new Request(`${origin}/v1/oauth/github/token`, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: form }), oauth);
-		assert.deepEqual(await response.json(), { access_token: 'oauth-user-token', token_type: 'bearer' });
+		assert.deepEqual(await response.json(), { access_token: 'oauth-user-token', token_type: 'bearer', scope: 'read:user' });
 	} finally {
 		globalThis.fetch = originalFetch;
 	}
@@ -170,7 +183,7 @@ test('Enterprise authorization and token exchange stay on the configured host', 
 	const authorization = await worker.fetch(authorizationRequest({ client_id: enterprise.GITHUB_CLIENT_ID }), enterprise);
 	const github = new URL(authorization.headers.get('Location'));
 	assert.equal(github.origin, 'https://git.example.com');
-	assert.equal(github.searchParams.get('scope'), 'read:user repo notifications');
+	assert.equal(github.searchParams.get('scope'), 'read:user');
 	const callback = new URL(github.searchParams.get('redirect_uri'));
 	callback.searchParams.set('state', github.searchParams.get('state'));
 	callback.searchParams.set('code', 'enterprise-code');

@@ -1,4 +1,5 @@
 import { CancellationToken } from '../../../base/common/cancellation.js';
+import { canceled } from '../../../base/common/errors.js';
 import { URI } from '../../../base/common/uri.js';
 import { APP_SERVER_METHODS, type AccountLoginStartResult } from '../../../../../.build/protocol/typescript/index.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
@@ -40,7 +41,8 @@ async function startLogin(connection: AppServerProtocolClient, params: Parameter
 	}
 	try {
 		const target = started.type === 'browser' ? started.authorizationUrl : started.verificationUrl;
-		await hostServices.externalOpener.openExternal(target, { sourceUri: URI.parse(target) }, CancellationToken.None);
+		const opened = await hostServices.externalOpener.openExternal(target, { sourceUri: URI.parse(target) }, CancellationToken.None);
+		if (!opened) throw canceled();
 		if (started.type === 'deviceCode') await hostServices.clipboardService.writeText(started.userCode);
 		return started;
 	} catch (error) {

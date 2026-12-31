@@ -36,7 +36,7 @@ import { SyncDescriptor } from '../../../../../../platform/instantiation/common/
 import '../../../browser/issue.contribution.js';
 
 interface Request { id: number; method: string; params: Record<string, unknown>; }
-interface AccountMetadata { id: string; host: string; login: string; status: 'ready'; credentialRevision: string; }
+interface AccountMetadata { id: string; host: string; login: string; status: 'ready'; credentialRevision: string; oauthScopes?: string[]; }
 class ReporterTransport implements AppServerTransport {
 	private readonly listeners = new Map<string, Set<(payload: unknown) => void>>();
 	readonly requests: Request[] = [];
@@ -111,7 +111,16 @@ services.registerInstance(IAccountService, {
 		return snapshot;
 	}, startLogin: async () => { throw new Error('Use GitHub connection'); }, cancelLogin: async () => { }, logout: async () => { transport.signedIn = false; accounts.fire(accountState()); }
 });
-services.registerInstance(IGitHubConnectionService, { _serviceBrand: undefined, isConnecting: false, connect: async () => { transport.signedIn = true; transport.accountCatalog = [{ id: '42', host: 'github.com', login: 'Test account', status: 'ready', credentialRevision: '1' }]; accounts.fire(accountState()); }, cancel: async () => { } });
+services.registerInstance(IGitHubConnectionService, { _serviceBrand: undefined, isConnecting: false, connect: async target => {
+	if (typeof target === 'object') {
+		if (target.accountId !== '42' || target.access !== 'repository') throw new Error('Unexpected access request');
+		transport.accountCatalog[0]!.oauthScopes = ['repo'];
+	} else {
+		transport.signedIn = true;
+		transport.accountCatalog = [{ id: '42', host: 'github.com', login: 'Test account', status: 'ready', credentialRevision: '1' }];
+	}
+	accounts.fire(accountState());
+}, cancel: async () => { } });
 services.registerInstance(IAccessibleViewService, { _serviceBrand: undefined, show: () => false, getOpenAriaHint: () => undefined, disableHint: async () => { }, showAccessibleViewHelp: () => { }, dispose() { }, [Symbol.dispose]() { } });
 const opened: string[] = [];
 services.registerInstance(IOpenerService, { open: async target => { opened.push(String(target)); return true; } } as IOpenerService);

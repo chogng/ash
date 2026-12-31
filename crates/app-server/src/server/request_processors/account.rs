@@ -21,6 +21,7 @@ use ash_app_server_protocol::protocol::account::AccountRateLimitsReadParams;
 use ash_app_server_protocol::protocol::account::AccountReadResult;
 use ash_app_server_protocol::protocol::account::AccountStatusDto;
 use ash_app_server_protocol::protocol::account::AccountUpdated;
+use ash_app_server_protocol::protocol::account::GitHubAccessDto;
 use ash_app_server_protocol::protocol::error::AppServerErrorName;
 use ash_login::AccountSnapshot;
 use ash_login::AccountState;
@@ -195,6 +196,15 @@ impl<'a> AccountRequestProcessor<'a> {
             }
             AccountLoginMethodDto::ZaiStartPlanBrowser => LoginMethod::ZaiStartPlanBrowser,
             AccountLoginMethodDto::GitHubBrowser => LoginMethod::GitHubBrowser,
+            AccountLoginMethodDto::GitHubAccess { account_id, access } => {
+                LoginMethod::GitHubAccess {
+                    account_id,
+                    access: match access {
+                        GitHubAccessDto::Repository => ash_login::GitHubAccess::Repository,
+                        GitHubAccessDto::Notifications => ash_login::GitHubAccess::Notifications,
+                    },
+                }
+            }
             AccountLoginMethodDto::GitHubEnterpriseBrowser { host } => {
                 LoginMethod::GitHubEnterpriseBrowser { host }
             }

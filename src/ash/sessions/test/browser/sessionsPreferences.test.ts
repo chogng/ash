@@ -1519,7 +1519,7 @@ test('Sessions preferences opens preferences and service controls in one localiz
 	finishCancellation = () => cancelled.p;
 	githubAction.click();
 	assert.equal(githubAction.textContent, 'Cancelling…');
-	loginCompleted.fire({ loginId: 'cancel-race', status: { type: 'failed', failure: { code: 'cancelled', message: 'cancelled' } }, account: accountState });
+	loginCompleted.fire({ loginId: 'cancel-race', status: { type: 'cancelled' }, account: accountState });
 	await new Promise<void>(resolve => setImmediate(resolve));
 	beginLogin = async () => ({ type: 'browser', loginId: 'new-login', authorizationUrl: 'https://example.invalid/auth' });
 	githubAction.click();

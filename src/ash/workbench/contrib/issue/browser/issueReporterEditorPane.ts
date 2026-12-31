@@ -11,7 +11,7 @@ import { DisposableStore, toDisposable } from '../../../../base/common/lifecycle
 import { localize } from '../../../../nls.js';
 import { IAccessibleViewService, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
 import { IAccountService } from '../../../../platform/accounts/common/accountService.js';
-import { IGitHubService } from '../../../../platform/github/common/githubService.js';
+import { IGitHubService, needsGitHubAccess } from '../../../../platform/github/common/githubService.js';
 import { IOpenerService } from '../../../../platform/opener/common/opener.js';
 import { IGitHubConnectionService } from '../../../services/accounts/common/gitHubConnectionService.js';
 import { EditorPane } from '../../../browser/parts/editor/editorPane.js';
@@ -42,6 +42,7 @@ export class IssueReporterEditorPane extends EditorPane implements IEditorPane {
 	private created!: HTMLAnchorElement;
 	private shownIssues: IssueReporterState['similarIssues'] | undefined;
 	private accountGeneration = 0;
+	private repositoryAccessAccount?: string;
 	private readonly resultListeners = this._register(new DisposableStore());
 
 	constructor(
@@ -130,7 +131,8 @@ export class IssueReporterEditorPane extends EditorPane implements IEditorPane {
 			label: localize('issue.signIn', 'Sign in to GitHub'),
 			onClick: () => {
 				this.signIn.enabled = false;
-				void this.github.connect().catch(() => { if (!this.isDisposed) { this.status.textContent = localize('issue.signInFailed', 'GitHub sign-in failed. Your report remains here.'); } }).finally(() => { if (!this.isDisposed) { this.signIn.enabled = true; } });
+				const accountId = this.repositoryAccessAccount;
+				void this.github.connect(accountId ? { type: 'gitHubAccess', accountId, access: 'repository' } : undefined).catch(() => { if (!this.isDisposed) { this.status.textContent = localize('issue.signInFailed', 'GitHub sign-in failed. Your report remains here.'); } }).finally(() => { if (!this.isDisposed) { this.signIn.enabled = true; } });
 			},
 		}));
 		this.submit = this._register(new Button(actions, {
@@ -185,7 +187,7 @@ export class IssueReporterEditorPane extends EditorPane implements IEditorPane {
 		if (data.context) { this.target.href = data.context.reportIssueUrl; }
 		this.search.enabled = !!data.context && !!data.issueTitle.trim() && !data.searching && !locked;
 		this.cancel.hidden = !data.searching;
-		this.submit.enabled = !!data.context && !!data.issueTitle.trim() && !!data.issueBody.trim() && !locked;
+		this.updateSubmit(data);
 		this.newReport.hidden = !data.createdIssue;
 		this.submit.label = data.submitting ? localize('issue.submitting', 'Submitting…') : localize('issue.submit', 'Submit to GitHub');
 		this.created.hidden = !data.createdIssue;
@@ -205,6 +207,11 @@ export class IssueReporterEditorPane extends EditorPane implements IEditorPane {
 		}
 	}
 
+	private updateSubmit(data: IssueReporterState): void {
+		this.submit.enabled = !this.repositoryAccessAccount && !!data.context && !!data.issueTitle.trim()
+			&& !!data.issueBody.trim() && !data.submitting && !data.createdIssue;
+	}
+
 	private async renderAccount(): Promise<void> {
 		const generation = ++this.accountGeneration;
 		try {
@@ -212,12 +219,20 @@ export class IssueReporterEditorPane extends EditorPane implements IEditorPane {
 			// the domain catalog. Generic login snapshots are sorted by identity.
 			const [account] = await this.repositories.listAccounts();
 			if (this.isDisposed || generation !== this.accountGeneration) { return; }
-			const ready = account?.host === 'github.com' && account.status === 'ready';
-			this.account.textContent = ready ? localize('issue.account', 'Submitting as {0}', account.login) : localize('issue.loginHint', 'You can search without signing in. Sign in to GitHub to submit.');
+			const connected = account?.host === 'github.com' && account.status === 'ready';
+			this.repositoryAccessAccount = connected && needsGitHubAccess(account, 'repository') ? account.id : undefined;
+			this.signIn.label = this.repositoryAccessAccount ? localize('issue.grantRepository', 'Authorize repository access') : localize('issue.signIn', 'Sign in to GitHub');
+			const ready = connected && !this.repositoryAccessAccount;
+			this.account.textContent = this.repositoryAccessAccount ? localize('issue.repositoryAccess', 'Authorize GitHub repository access to submit this report.') : ready ? localize('issue.account', 'Submitting as {0}', account.login) : localize('issue.loginHint', 'You can search without signing in. Sign in to GitHub to submit.');
 			this.signIn.hidden = ready;
 		} catch {
-			if (!this.isDisposed && generation === this.accountGeneration) { this.account.textContent = localize('issue.accountUnavailable', 'GitHub account information is unavailable.'); this.signIn.hidden = false; }
+			if (this.isDisposed || generation !== this.accountGeneration) return;
+			this.repositoryAccessAccount = undefined;
+			this.account.textContent = localize('issue.accountUnavailable', 'GitHub account information is unavailable.');
+			this.signIn.label = localize('issue.signIn', 'Sign in to GitHub');
+			this.signIn.hidden = false;
 		}
+		this.updateSubmit(this.form.state);
 	}
 
 	private label(container: HTMLElement, text: string): HTMLLabelElement {

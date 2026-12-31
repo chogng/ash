@@ -1,3 +1,5 @@
+import { DeferredPromise } from '../../../../base/common/async.js';
+import { isCancellationError } from '../../../../base/common/errors.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
 import { IAccountService, type AccountLoginCompletion } from '../../../../platform/accounts/common/accountService.js';
 import { AppServerRemoteError } from '../../../../platform/agentHost/common/appServerError.js';
@@ -5,7 +7,7 @@ import { IAccessibilityService } from '../../../../platform/accessibility/common
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
 import { ILogService } from '../../../../platform/log/common/log.js';
 import { ILocalizationService } from '../../localization/common/localizationService.js';
-import type { IGitHubConnectionService } from '../common/gitHubConnectionService.js';
+import type { GitHubAccessRequest, IGitHubConnectionService } from '../common/gitHubConnectionService.js';
 
 /** Coordinates one GitHub login across the Welcome editor and account menu. */
 export class GitHubConnectionService extends Disposable implements IGitHubConnectionService {
@@ -13,6 +15,7 @@ export class GitHubConnectionService extends Disposable implements IGitHubConnec
 	private isStarting = false;
 	private cancelRequested = false;
 	private loginId: string | undefined;
+	private accessCompletion: DeferredPromise<void> | undefined;
 	// A completion may arrive while the browser handoff still holds the start response.
 	private readonly completedWhileStarting = new Map<string, AccountLoginCompletion>();
 
@@ -31,18 +34,18 @@ export class GitHubConnectionService extends Disposable implements IGitHubConnec
 		return this.isStarting || this.loginId !== undefined;
 	}
 
-	async connect(host = 'github.com'): Promise<void> {
-		if (this.isConnecting) return;
+	async connect(target: string | GitHubAccessRequest = 'github.com'): Promise<void> {
+		if (this.isConnecting || this.isDisposed) return;
 		this.isStarting = true;
 		this.cancelRequested = false;
 		try {
-			const challenge = await this.accounts.startLogin(host === 'github.com' ? { type: 'gitHubBrowser' } : { type: 'gitHubEnterpriseBrowser', host });
+			const challenge = await this.accounts.startLogin(typeof target !== 'string' ? target
+				: target === 'github.com' ? { type: 'gitHubBrowser' } : { type: 'gitHubEnterpriseBrowser', host: target });
 			this.isStarting = false;
 			const completion = this.completedWhileStarting.get(challenge.loginId);
 			this.completedWhileStarting.clear();
-			if (this.cancelRequested) {
-				this.cancelRequested = false;
-				if (challenge.type !== 'connected') await this.accounts.cancelLogin(challenge.loginId);
+			if (this.cancelRequested || this.isDisposed) {
+				if (challenge.type !== 'connected') await this.accounts.cancelLogin(challenge.loginId).catch(this.logCancellationError);
 				return;
 			}
 			if (challenge.type === 'connected') {
@@ -55,14 +58,13 @@ export class GitHubConnectionService extends Disposable implements IGitHubConnec
 				this.complete(completion);
 				return;
 			}
+			const pending = this.accessCompletion = typeof target !== 'string' ? new DeferredPromise<void>() : undefined;
 			this.accessibility.status(this.label('account.githubAuthorizeInBrowser', 'Authorize Ash in your browser to connect GitHub.'));
+			await pending?.p;
 		} catch (error) {
 			this.isStarting = false;
 			this.completedWhileStarting.clear();
-			if (this.cancelRequested) {
-				this.cancelRequested = false;
-				return;
-			}
+			if (this.cancelRequested || this.isDisposed || isCancellationError(error)) return;
 			const message = error instanceof AppServerRemoteError && error.errorName === 'AccountUnavailable'
 				? this.label('account.githubUnavailable', 'GitHub connection is unavailable. Check this build’s GitHub configuration.')
 				: this.label('account.githubConnectionFailed', 'Could not connect GitHub. Try again.');
@@ -77,7 +79,8 @@ export class GitHubConnectionService extends Disposable implements IGitHubConnec
 		}
 		const loginId = this.loginId;
 		this.loginId = undefined;
-		if (loginId) await this.accounts.cancelLogin(loginId);
+		this.finishAccess();
+		if (loginId) await this.accounts.cancelLogin(loginId).catch(this.logCancellationError);
 	}
 
 	private complete(completion: AccountLoginCompletion): void {
@@ -86,6 +89,8 @@ export class GitHubConnectionService extends Disposable implements IGitHubConnec
 			return;
 		}
 		this.loginId = undefined;
+		this.finishAccess();
+		if (completion.status.type === 'cancelled') return;
 		if (completion.status.type === 'succeeded') {
 			this.accessibility.status(this.label('account.githubConnected', 'GitHub account connected.'));
 		} else {
@@ -93,6 +98,12 @@ export class GitHubConnectionService extends Disposable implements IGitHubConnec
 		}
 	}
 
+	private finishAccess(): void {
+		void this.accessCompletion?.complete();
+		this.accessCompletion = undefined;
+	}
+
+	private readonly logCancellationError = (error: unknown) => this.log.error('github', 'Could not cancel GitHub login', error);
 	private readonly logDialogError = (error: unknown) => this.log.error('github', 'Could not show GitHub connection dialog', error);
 
 	private label(key: string, fallback: string): string {
@@ -102,7 +113,8 @@ export class GitHubConnectionService extends Disposable implements IGitHubConnec
 	protected override disposeCore(): void {
 		const loginId = this.loginId;
 		this.loginId = undefined;
-		if (loginId) void this.accounts.cancelLogin(loginId).catch(error => this.log.error('github', 'Could not cancel GitHub login', error));
+		this.finishAccess();
+		if (loginId) void this.accounts.cancelLogin(loginId).catch(this.logCancellationError);
 		super.disposeCore();
 	}
 }

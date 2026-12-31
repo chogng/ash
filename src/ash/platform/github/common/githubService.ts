@@ -29,7 +29,14 @@ export class GitHubError extends Error {
 	}
 }
 
-export interface GitHubAccount { readonly id: string; readonly host: string; readonly login: string; readonly status: AccountStatus; readonly credentialRevision: bigint; }
+export interface GitHubAccount { readonly id: string; readonly host: string; readonly login: string; readonly status: AccountStatus; readonly credentialRevision: bigint; readonly oauthScopes?: readonly string[]; }
+
+/** Only known OAuth App grants can be extended by browser sign-in. */
+export function needsGitHubAccess(account: GitHubAccount, access: 'repository' | 'notifications'): boolean {
+	const scopes = account.oauthScopes;
+	// GitHub accepts repo for the notification endpoints as well.
+	return scopes !== undefined && !scopes.includes('repo') && (access === 'repository' || !scopes.includes('notifications'));
+}
 
 export enum GitHubManagedSettingsReadMode { Automatic = 'automatic', Retry = 'retry' }
 

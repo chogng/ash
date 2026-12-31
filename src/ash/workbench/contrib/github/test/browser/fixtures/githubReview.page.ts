@@ -69,7 +69,9 @@ class ReviewTransport implements AppServerTransport {
 	private managedSuccessAt: number | null = null;
 	private readonly listeners = new Map<string, Set<(payload: unknown) => void>>();
 	public readonly requests: Request[] = [];
-	public accountCatalog = [{ id: 'alice', host: 'github.com', login: 'Alice', status: 'ready', credentialRevision: '1' }, { id: 'ghe.example/42', host: 'ghe.example', login: 'EnterpriseAlice', status: 'ready', credentialRevision: '1' }];
+	public accountCatalog = [{ id: 'alice', host: 'github.com', login: 'Alice', status: 'ready', credentialRevision: '1',
+		...(location.search.includes('identityOnly') ? { oauthScopes: [] as string[] } : {}),
+	}, { id: 'ghe.example/42', host: 'ghe.example', login: 'EnterpriseAlice', status: 'ready', credentialRevision: '1' }];
 	public notificationRead = false;
 	public notificationReadAll = false;
 	public commentBody = comment.body;
@@ -182,10 +184,20 @@ services.registerInstance(IWorkingCopyFileService, uriIdentityServices.createIns
 const accounts = resources.add(new Emitter<AccountState>());
 const loggedOut: { provider: string; accountId?: string; }[] = [];
 const browserHosts: (string | undefined)[] = [];
+const accessRequests: string[] = [];
 const initialAccount: AccountState = { revision: 1n, accounts: [{ provider: 'github', accountId: 'alice', credentialRevision: 1n, status: 'ready' }, { provider: 'chatgpt-subscription', accountId: 'codex', displayName: 'Existing Codex account', credentialRevision: 1n, status: 'ready' }] };
 services.registerInstance(IAppServerRemoteAgentService, { _serviceBrand: undefined, connectionState: 'connected', connection: { kind: 'local', generation: 1 }, onDidChangeConnection: Event.None, onDidChangeConnectionState: Event.None, reconnect: async () => ({ kind: 'alreadyConnected' }), rollbackRuntime: async () => ({ kind: 'cancelled' }) });
 services.registerInstance(IAccountService, { _serviceBrand: undefined, readRateLimits: async () => { throw new Error('Unexpected subscription limit query'); }, onDidChangeAccounts: accounts.event, onDidCompleteLogin: Event.None, read: async () => initialAccount, startLogin: async () => { throw new Error('Not used'); }, cancelLogin: async () => { }, logout: async (provider, accountId) => { loggedOut.push({ provider, accountId }); transport.accountCatalog = transport.accountCatalog.filter(account => account.id !== accountId); accounts.fire({ revision: 2n, accounts: transport.accountCatalog.map(account => ({ provider: 'github', accountId: account.id, credentialRevision: BigInt(account.credentialRevision), status: 'ready' })) }); } });
-services.registerInstance(IGitHubConnectionService, { _serviceBrand: undefined, isConnecting: false, connect: async host => { browserHosts.push(host); }, cancel: async () => { } });
+services.registerInstance(IGitHubConnectionService, { _serviceBrand: undefined, isConnecting: false, connect: async target => {
+	if (typeof target !== 'object') { browserHosts.push(target); return; }
+	const account = transport.accountCatalog.find(account => account.id === target.accountId);
+	if (!account?.oauthScopes) throw new Error('Unexpected permission request');
+	accessRequests.push(target.access);
+	account.oauthScopes.push(target.access === 'repository' ? 'repo' : 'notifications');
+	account.credentialRevision = String(Number(account.credentialRevision) + 1);
+	const revision = BigInt(account.credentialRevision);
+	accounts.fire({ revision, accounts: [{ provider: 'github', accountId: account.id, credentialRevision: revision, status: 'ready' }] });
+}, cancel: async () => { } });
 services.registerInstance(ILogService, new NullLoggerService());
 const accountPolicies = resources.add(services.createInstance(AccountPolicyService));
 services.registerInstance(IAccountPolicyService, accountPolicies);
@@ -233,7 +245,7 @@ const commands = resources.add(new CommandService(services));
 window.ashGitHubReview = {
 	setCommentStyle: style => services.get(IConfigurationService).updateValue(COMMENTS_THREAD_EXPERIMENTAL_STYLE_SETTING, style),
 	managedFailure: kind => { transport.managedFailure = kind; },
-	external, settings: showSettings, requests: transport.requests, gitRequests, loggedOut, browserHosts, dirty: () => { dirty = true; }, open: () => commands.executeCommand('workbench.action.github.open'), close: () => { pane?.dispose(); pane = undefined; },
+	external, settings: showSettings, requests: transport.requests, gitRequests, loggedOut, browserHosts, accessRequests, dirty: () => { dirty = true; }, open: () => commands.executeCommand('workbench.action.github.open'), close: () => { pane?.dispose(); pane = undefined; },
 	changeHead: () => { transport.commit = 'c'.repeat(40); }, fail: () => { transport.failure = 'GitHubSubmissionUncertain'; },
 	hold: method => { transport.heldMethod = method; }, release: () => transport.release(),
 	replaceAccount: () => accounts.fire({ revision: 2n, accounts: [{ provider: 'github', accountId: 'bob', credentialRevision: 2n, status: 'ready' }] }),
@@ -246,4 +258,4 @@ window.ashGitHubReview = {
 };
 window.addEventListener('pagehide', () => { pane?.dispose(); resources.dispose(); }, { once: true });
 if (new URL(location.href).searchParams.has('settings')) { showSettings(); } else { await window.ashGitHubReview.open(); }
-declare global { interface Window { ashGitHubReview: { setCommentStyle(style: CommentThreadStyle): Promise<void>; managedFailure(kind: string | undefined): void; external: string[]; settings(): void; requests: Request[]; browserHosts: (string | undefined)[]; gitRequests: { method: string; params: Record<string, unknown>; }[]; loggedOut: { provider: string; accountId?: string; }[]; dirty(): void; open(): Promise<unknown>; close(): void; changeHead(): void; fail(): void; hold(method: string): void; release(): void; replaceAccount(): void; theme(name: 'light' | 'highContrast'): void; accessibleContent(type: AccessibleViewType): string; }; } }
+declare global { interface Window { ashGitHubReview: { setCommentStyle(style: CommentThreadStyle): Promise<void>; managedFailure(kind: string | undefined): void; external: string[]; settings(): void; requests: Request[]; browserHosts: (string | undefined)[]; accessRequests: string[]; gitRequests: { method: string; params: Record<string, unknown>; }[]; loggedOut: { provider: string; accountId?: string; }[]; dirty(): void; open(): Promise<unknown>; close(): void; changeHead(): void; fail(): void; hold(method: string): void; release(): void; replaceAccount(): void; theme(name: 'light' | 'highContrast'): void; accessibleContent(type: AccessibleViewType): string; }; } }

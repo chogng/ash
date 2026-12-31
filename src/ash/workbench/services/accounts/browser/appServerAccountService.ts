@@ -1,4 +1,5 @@
 import type { AccountDto, AccountLoginCompleted, AccountReadResult, AccountUpdated } from '../../../../../../.build/protocol/typescript/index.js';
+import { canceled } from '../../../../base/common/errors.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { Disposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import type { IAccountApi } from '../../../../platform/accounts/common/accountApi.js';
@@ -6,6 +7,7 @@ import type {
 	Account, AccountRateLimits, AccountLoginChallenge, AccountLoginCompletion,
 	AccountLoginMethod, AccountState, IAccountService,
 } from '../../../../platform/accounts/common/accountService.js';
+import { AppServerRemoteError } from '../../../../platform/agentHost/common/appServerError.js';
 import type { IServerEventApi } from '../../../../platform/agentHost/common/appServerApi.js';
 
 export class AppServerAccountService extends Disposable implements IAccountService {
@@ -51,7 +53,10 @@ export class AppServerAccountService extends Disposable implements IAccountServi
 	}
 
 	async startLogin(method: AccountLoginMethod): Promise<AccountLoginChallenge> {
-		const started = await this.api.startLogin({ method });
+		const started = await this.api.startLogin({ method }).catch(error => {
+			if (error instanceof AppServerRemoteError && error.errorName === 'RequestCancelled') throw canceled();
+			throw error;
+		});
 		if (started.type === 'connected') {
 			return { type: 'connected', loginId: started.loginId };
 		}
@@ -91,7 +96,9 @@ function accountLoginCompletion(value: AccountLoginCompleted): AccountLoginCompl
 		loginId: value.loginId,
 		status: value.status.type === 'succeeded'
 			? { type: 'succeeded' }
-			: { type: 'failed', failure: { ...value.status.failure } },
+			: value.status.failure.code === 'cancelled' || value.status.failure.code === 'github_login_cancelled'
+				? { type: 'cancelled' }
+				: { type: 'failed', failure: { ...value.status.failure } },
 		account: accountState(value.account),
 	};
 }

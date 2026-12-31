@@ -111,6 +111,7 @@ export type AccountLoginMethod =
 	| { readonly type: 'bigModelStartPlanBrowser'; }
 	| { readonly type: 'zaiStartPlanBrowser'; }
 	| { readonly type: 'gitHubBrowser'; }
+	| { readonly type: 'gitHubAccess'; readonly accountId: string; readonly access: 'repository' | 'notifications'; }
 	| { readonly type: 'gitHubEnterpriseBrowser'; readonly host: string; };
 
 export type AccountLoginChallenge =
@@ -120,6 +121,7 @@ export type AccountLoginChallenge =
 
 export type AccountLoginCompletionStatus =
 	| { readonly type: 'succeeded'; }
+	| { readonly type: 'cancelled'; }
 	| { readonly type: 'failed'; readonly failure: { readonly code: string; readonly message: string; }; };
 
 export interface AccountLoginCompletion {
