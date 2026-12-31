@@ -32,12 +32,26 @@ struct Point {
 
 // Keep the checked stream in its six-double representation. Only a JSON
 // request needs editor anchors. Scene queries and saves use the same bytes.
-#[derive(PartialEq)]
-struct Controls(Box<[[f64; 6]]>);
+struct Controls {
+    values: Arc<[[f64; 6]]>,
+    range: std::ops::Range<usize>,
+}
+
+impl Controls {
+    fn slice(&self) -> &[[f64; 6]] {
+        &self.values[self.range.clone()]
+    }
+}
+
+impl PartialEq for Controls {
+    fn eq(&self, other: &Self) -> bool {
+        self.slice() == other.slice()
+    }
+}
 
 impl Serialize for Controls {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        serializer.collect_seq(self.0.iter().map(|&[x, y, ix, iy, ox, oy]| Anchor {
+        serializer.collect_seq(self.slice().iter().map(|&[x, y, ix, iy, ox, oy]| Anchor {
             x: Coordinate(x),
             y: Coordinate(y),
             incoming: Point {
@@ -53,21 +67,39 @@ impl Serialize for Controls {
 }
 
 fn read_controls(count: u64, controls: &mut &[f64]) -> Result<(Controls, [f64; 2]), Error> {
+    let values = checked(count, controls)?;
+    Ok((
+        Controls {
+            values: values.as_chunks::<6>().0.into(),
+            range: 0..count as usize,
+        },
+        radius(values)?,
+    ))
+}
+
+fn checked<'a>(count: u64, controls: &mut &'a [f64]) -> Result<&'a [f64], Error> {
     if !(2..=10000).contains(&count) {
         return Err(invalid());
     }
-    let values = controls
-        .split_off(..count as usize * 6)
-        .ok_or_else(invalid)?;
+    controls.split_off(..count as usize * 6).ok_or_else(invalid)
+}
+
+fn radius(values: &[f64]) -> Result<[f64; 2], Error> {
     let mut radius = [0.0_f64; 2];
     for &[a, b] in values.as_chunks::<2>().0 {
         if !a.is_finite() || !b.is_finite() {
             return Err(invalid());
         }
-        radius[0] = radius[0].max((a - 0.5).abs());
-        radius[1] = radius[1].max((b - 0.5).abs());
+        let x = (a - 0.5).abs();
+        let y = (b - 0.5).abs();
+        if x > radius[0] {
+            radius[0] = x;
+        }
+        if y > radius[1] {
+            radius[1] = y;
+        }
     }
-    Ok((Controls(values.as_chunks::<6>().0.into()), radius))
+    Ok(radius)
 }
 
 // ASH4's canonical path order allows the reader to defer both the ordered
@@ -101,10 +133,73 @@ impl PartialEq for PackedPath {
 }
 
 #[derive(PartialEq)]
-pub(crate) struct Geometry {
-    pub(crate) radius: [f64; 2],
+struct ContourData {
     nodes: Controls,
     subpaths: Vec<PackedPath>,
+}
+
+// Keep one checked span per independent path. A cold path must not pin
+// other blocks from the same read after those blocks have been evicted.
+struct Span {
+    values: Arc<[[f64; 6]]>,
+    count: u64,
+    closed: bool,
+    subpaths: Vec<u64>,
+}
+
+pub(crate) struct Geometry {
+    pub(crate) radius: [f64; 2],
+    span: Option<Span>,
+    decoded: OnceLock<ContourData>,
+}
+
+impl Geometry {
+    fn ready(nodes: Controls, radius: [f64; 2], subpaths: Vec<PackedPath>) -> Self {
+        Self {
+            radius,
+            span: None,
+            decoded: OnceLock::from(ContourData { nodes, subpaths }),
+        }
+    }
+
+    pub(crate) fn deferred(&self) -> bool {
+        self.span.is_some()
+    }
+
+    fn decode(&self) -> &ContourData {
+        self.decoded.get_or_init(|| {
+            let span = self.span.as_ref().expect("checked geometry");
+            let mut offset = 0;
+            let mut take = |count: u64| {
+                let start = offset;
+                offset += count as usize;
+                Controls {
+                    values: Arc::clone(&span.values),
+                    range: start..offset,
+                }
+            };
+            let nodes = take(span.count);
+            let subpaths = span
+                .subpaths
+                .iter()
+                .map(|&count| {
+                    let nodes = take(count);
+                    let radius = radius(nodes.slice().as_flattened()).unwrap();
+                    PackedPath {
+                        fields: Fields::Contour(span.closed, OnceLock::new()),
+                        geometry: Arc::new(Geometry::ready(nodes, radius, Vec::new())),
+                    }
+                })
+                .collect();
+            ContourData { nodes, subpaths }
+        })
+    }
+}
+
+impl PartialEq for Geometry {
+    fn eq(&self, other: &Self) -> bool {
+        self.decode() == other.decode()
+    }
 }
 
 impl PackedPath {
@@ -134,7 +229,7 @@ impl PackedPath {
         match &self.fields {
             Fields::Rich(value) => value,
             Fields::Contour(closed, value) => value.get_or_init(
-                || serde_json::json!({"nodes":self.geometry.nodes.0.len(),"closed":closed}),
+                || serde_json::json!({"nodes":self.geometry.decode().nodes.slice().len(),"closed":closed}),
             ),
             Fields::Indexed(header, value) => value.get_or_init(|| {
                 let mut row = Value::Object(serde_json::Map::with_capacity(13));
@@ -171,11 +266,7 @@ impl Contours {
         let (nodes, radius) = read_controls(n, controls)?;
         Ok(Self {
             remaining: 10000 - n,
-            geometry: Geometry {
-                nodes,
-                radius,
-                subpaths: Vec::new(),
-            },
+            geometry: Geometry::ready(nodes, radius, Vec::new()),
         })
     }
 
@@ -188,19 +279,54 @@ impl Contours {
         for (total, part) in self.geometry.radius.iter_mut().zip(radius) {
             *total = total.max(part);
         }
-        self.geometry.subpaths.push(PackedPath {
-            fields,
-            geometry: Arc::new(Geometry {
-                nodes,
-                radius,
-                subpaths: Vec::new(),
-            }),
-        });
+        self.geometry
+            .decoded
+            .get_mut()
+            .unwrap()
+            .subpaths
+            .push(PackedPath {
+                fields,
+                geometry: Arc::new(Geometry::ready(nodes, radius, Vec::new())),
+            });
         Ok(())
     }
 }
 
 impl PackedPath {
+    pub(super) fn deferred(
+        mut header: Box<PathHeader>,
+        controls: &mut &[f64],
+    ) -> Result<Self, Error> {
+        let start = *controls;
+        let counts = header
+            .subpaths
+            .as_mut()
+            .map(std::mem::take)
+            .unwrap_or_default();
+        checked(header.count, controls)?;
+        for &n in &counts {
+            checked(n, controls)?;
+        }
+        let values = &start[..start.len() - controls.len()];
+        if values.len() > 10000 * 6 {
+            return Err(invalid());
+        }
+        let geometry = Arc::new(Geometry {
+            radius: radius(values)?,
+            span: Some(Span {
+                values: values.as_chunks::<6>().0.into(),
+                count: header.count,
+                closed: header.closed,
+                subpaths: counts,
+            }),
+            decoded: OnceLock::new(),
+        });
+        Ok(Self {
+            fields: Fields::Indexed(header, OnceLock::new()),
+            geometry,
+        })
+    }
+
     pub(super) fn indexed(
         mut header: Box<PathHeader>,
         controls: &mut &[f64],
@@ -243,18 +369,18 @@ impl PackedPath {
     }
 
     pub(super) fn subpaths(&self) -> &[Self] {
-        &self.geometry.subpaths
+        &self.geometry.decode().subpaths
     }
 
     pub(super) fn pack_controls(&self, controls: &mut Vec<u8>) {
         for path in std::iter::once(self).chain(self.subpaths()) {
             let offset = controls.len();
-            controls.resize(offset + path.geometry.nodes.0.len() * 48, 0);
+            controls.resize(offset + path.geometry.decode().nodes.slice().len() * 48, 0);
             for (bytes, n) in controls[offset..]
                 .as_chunks_mut::<8>()
                 .0
                 .iter_mut()
-                .zip(path.geometry.nodes.0.as_flattened())
+                .zip(path.geometry.decode().nodes.slice().as_flattened())
             {
                 *bytes = n.to_le_bytes();
             }
@@ -316,11 +442,12 @@ impl Geometry {
         closed: bool,
         [width, height]: [f64; 2],
     ) -> impl Iterator<Item = (bool, impl Iterator<Item = [f64; 2]>)> {
-        std::iter::once((closed, &self.nodes.0))
+        let data = self.decode();
+        std::iter::once((closed, data.nodes.slice()))
             .chain(
-                self.subpaths
+                data.subpaths
                     .iter()
-                    .map(|path| (path.closed(), &path.geometry.nodes.0)),
+                    .map(|path| (path.closed(), path.geometry.decode().nodes.slice())),
             )
             .map(move |(closed, nodes)| {
                 let first = [nodes[0][0] * width, nodes[0][1] * height];
@@ -345,11 +472,14 @@ impl Serialize for PackedPath {
         let mut map = serializer.serialize_map(Some(fields.len()))?;
         for (key, field) in fields {
             match key.as_str() {
-                "nodes" => map.serialize_entry(key, &self.geometry.nodes)?,
-                "subpaths" => map.serialize_entry(key, &self.geometry.subpaths)?,
+                "nodes" => map.serialize_entry(key, &self.geometry.decode().nodes)?,
+                "subpaths" => map.serialize_entry(key, &self.geometry.decode().subpaths)?,
                 _ => map.serialize_entry(key, field)?,
             }
         }
         map.end()
     }
 }
+
+#[cfg(test)]
+mod tests;

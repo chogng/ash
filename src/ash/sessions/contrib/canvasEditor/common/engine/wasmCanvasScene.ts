@@ -1,3 +1,4 @@
+import type { NativeSnapshot } from '../model/canvasPackage.js';
 import { NativeBoard, NativeLeaf } from '../model/canvasNativeBoard.js';
 import { canvasRuntime, type CanvasScene } from './canvasRuntime.js';
 import { Disposable } from '../../../../../base/common/lifecycle.js';
@@ -85,6 +86,20 @@ function regions(shape: CanvasShape, curves: number[], resolve?: Contours) {
 		return contours.length ? [region({ ...shape, kind: 'path', nodes: contours[0].nodes, closed: contours[0].closed, subpaths: contours.slice(1), strokeWidth: 0 }, curves)] : [];
 	}
 	return undefined;
+}
+
+/** Reuse the checkpoint's placements for mixed boards. Only connector
+ * outlines require the host stroke and endpoint contour builders. */
+export function checkpointScene(root: NativeSnapshot['root'], frames: CanvasFrameSet) {
+	if (NativeBoard.get(frames.shapes)) return root.scene();
+	const { flat, dependencies } = frames.slots;
+	const extras = [];
+	const curves: number[] = [];
+	for (const slot of dependencies) {
+		const shape = flat[slot];
+		if (shape.kind === 'path' && shape.connector) extras.push([slot, { regions: regions(shape, curves) }]);
+	}
+	return extras.length ? root.mixedScene(JSON.stringify(extras), Float64Array.from(curves)) : root.scene();
 }
 
 function properties(shape: CanvasShape, curves: number[], resolve?: Contours, sharedPath = false) {

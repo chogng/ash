@@ -261,6 +261,15 @@ impl CanvasCheckpoint {
         Ok(self.0.scene()?.map(super::CanvasScene))
     }
 
+    #[wasm_bindgen(js_name = mixedScene)]
+    pub fn mixed_scene(
+        &self,
+        extras: &str,
+        data: &[f64],
+    ) -> Result<Option<super::CanvasScene>, JsError> {
+        Ok(self.0.mixed_scene(extras, data)?.map(super::CanvasScene))
+    }
+
     pub fn duplicate(&self) -> Self {
         Self(self.0.clone())
     }

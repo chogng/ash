@@ -1,6 +1,6 @@
 import { placeCanvasFrame } from '../canvasGeometry.js';
 import { snapshotCanvasValue } from './canvasSnapshot.js';
-import type { CanvasDocument, CanvasShape } from './canvasDocument.js';
+import type { CanvasDocument, CanvasShape, CanvasShapeGeometry } from './canvasDocument.js';
 import { bufferedPath, nativeLeaves, CanvasPathReader } from './canvasPathBuffer.js';
 import type { ShapeEntry } from './canvasShapes.js';
 import type { CanvasPath } from './canvasVector.js';
@@ -62,17 +62,17 @@ export class NativeLeaf {
 	view(): CanvasShape {
 		const { id, kind } = this;
 		const { x, y, width, height, rotation } = this.frame;
-		const view = { id, x, y, width, height, rotation };
-		Object.defineProperty(view, 'fill', fillField);
+		const view: CanvasShapeGeometry & { kind?: typeof kind; fillRule?: CanvasPath['fillRule']; closed?: boolean; strokeWidth?: number; } = { id, x, y, width, height, rotation, fill: this.fill };
 		if (kind === 'path') {
-			if (this.fillRule) Object.defineProperty(view, 'fillRule', fillRuleField);
+			const rule = this.fillRule;
+			if (rule) view.fillRule = rule;
 			if (this.contours) Object.defineProperty(view, 'subpaths', subpathsField);
 		}
-		Object.assign(view, { kind });
+		view.kind = kind;
 		if (kind === 'path') {
 			Object.defineProperty(view, 'nodes', nodesField);
-			Object.defineProperty(view, 'closed', closedField);
-			Object.defineProperty(view, 'strokeWidth', strokeWidthField);
+			view.closed = this.closed;
+			view.strokeWidth = this.strokeWidth;
 		}
 		const shape = Object.freeze(view) as CanvasShape;
 		nativeLeaves.set(shape, this);
@@ -95,12 +95,8 @@ function field(read: (leaf: NativeLeaf) => unknown): PropertyDescriptor {
 	return { enumerable: true, get(this: CanvasShape) { return read(NativeLeaf.get(this)!); } };
 }
 
-const fillField = field(l => l.fill);
-const fillRuleField = field(l => l.fillRule);
 const subpathsField = field(l => (l.read() as CanvasPath).subpaths);
 const nodesField = field(l => (l.read() as CanvasPath).nodes);
-const closedField = field(l => l.closed);
-const strokeWidthField = field(l => l.strokeWidth);
 
 // Keep normal array semantics for export, tools and explicit tree operations.
 // A frozen accessor array also works with structured clone and Object.keys.

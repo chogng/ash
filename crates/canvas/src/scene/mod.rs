@@ -11,8 +11,6 @@ use std::sync::Arc;
 
 use rstar::AABB;
 use rstar::Envelope;
-use rstar::RTree;
-use rstar::RTreeObject;
 use serde::Deserialize;
 use thiserror::Error;
 
@@ -101,6 +99,7 @@ impl Frame {
         }
     }
 
+    #[inline(always)]
     fn resolve(self, parent: Option<(Frame, f64)>) -> (Frame, f64) {
         match parent {
             Some((world, scale)) => (self.placed(world, scale), scale),
@@ -109,8 +108,12 @@ impl Frame {
     }
 
     fn bounds(self) -> (Point, Point) {
+        self.rotated_bounds(sin_cos(self.rotation))
+    }
+
+    #[inline(always)]
+    fn rotated_bounds(self, (sin, cos): (f64, f64)) -> (Point, Point) {
         let (w, h) = (self.width / 2.0, self.height / 2.0);
-        let (sin, cos) = sin_cos(self.rotation);
         (
             [self.x + w, self.y + h],
             [w * cos.abs() + h * sin.abs(), w * sin.abs() + h * cos.abs()],
@@ -150,6 +153,7 @@ impl Frame {
         }
     }
 
+    #[inline(always)]
     pub fn placed(self, parent: Self, scale: f64) -> Self {
         let [x, y] = rotate(
             [
@@ -199,12 +203,14 @@ impl Node {
         Ok(())
     }
 
+    #[inline(always)]
     fn valid(&self) -> bool {
         self.frame.width > 0.0
             && self.frame.height > 0.0
             && (self.kind != Kind::Group || self.content_width.is_some_and(|w| w > 0.0))
     }
 
+    #[inline(always)]
     fn scale(&self) -> f64 {
         self.content_width
             .map_or(1.0, |width| self.frame.width / width)
@@ -226,21 +232,16 @@ struct Bounds {
     area: AABB<Point>,
 }
 
-impl RTreeObject for Bounds {
-    type Envelope = AABB<Point>;
-    fn envelope(&self) -> Self::Envelope {
-        self.area
-    }
-}
-
 #[derive(Clone, Copy)]
 pub(crate) struct Placement {
     world: Frame,
     scale: f64,
     bounds: Bounds,
+    loose: bool,
 }
 
 impl Placement {
+    #[inline(always)]
     fn new(slot: usize, node: &Node, parent: Option<(Self, f64)>) -> Result<Self, SceneError> {
         let (world, scale) = node
             .frame
@@ -249,10 +250,34 @@ impl Placement {
     }
 
     fn resolved(slot: usize, node: &Node, world: Frame, scale: f64) -> Result<Self, SceneError> {
+        Self::ink(slot, node, world, scale, false)
+    }
+
+    fn ink(
+        slot: usize,
+        node: &Node,
+        world: Frame,
+        scale: f64,
+        exact: bool,
+    ) -> Result<Self, SceneError> {
         let (w, h) = (world.width / 2.0, world.height / 2.0);
-        let (center, mut half) = world.bounds();
+        let (sin, cos) = sin_cos(world.rotation);
+        let (center, mut half) = world.rotated_bounds((sin, cos));
+        let mut loose = false;
         for region in node.regions.as_deref().unwrap_or_default() {
-            let (sin, cos) = sin_cos(world.rotation);
+            // Rotate the checked control envelope once, without walking its
+            // contours or transforming every corner of an offscreen path.
+            if !exact
+                && let Some(([x, y], pad)) =
+                    region.deferred_bounds([node.frame.width, node.frame.height])
+            {
+                if (x + pad) * scale > w || (y + pad) * scale > h {
+                    half[0] = half[0].max((x * cos.abs() + y * sin.abs() + pad) * scale);
+                    half[1] = half[1].max((x * sin.abs() + y * cos.abs() + pad) * scale);
+                    loose = true;
+                }
+                continue;
+            }
             region.bounds(|[x, y], pad| {
                 let (x, y) = (x * scale - w, y * scale - h);
                 let offset = [x * cos - y * sin, x * sin + y * cos];
@@ -267,7 +292,10 @@ impl Placement {
         }
         let min = [center[0] - half[0], center[1] - half[1]];
         let max = [center[0] + half[0], center[1] + half[1]];
-        if !min.into_iter().chain(max).all(f64::is_finite)
+        if !min[0].is_finite()
+            || !min[1].is_finite()
+            || !max[0].is_finite()
+            || !max[1].is_finite()
             || !world.rotation.is_finite()
             || scale <= 0.0
         {
@@ -276,6 +304,7 @@ impl Placement {
         Ok(Self {
             world,
             scale,
+            loose,
             bounds: Bounds {
                 slot,
                 area: AABB::from_corners(min, max),
@@ -304,21 +333,73 @@ struct SpatialIndex {
     nodes: Vec<Node>,
     placements: Vec<Placement>,
     ends: Vec<usize>,
-    index: RTree<Bounds>,
+    blocks: Vec<AABB<Point>>,
+    extent: AABB<Point>,
     // Text ink can extend beyond its layout frame until fonts settle.
     text: Vec<usize>,
+}
+
+// File order places nearby siblings together. Keep their bounding boxes
+// contiguous so rebuilding a sparse window needs no sorting or tree nodes.
+const BLOCK: usize = 16;
+
+fn envelope(areas: impl Iterator<Item = AABB<Point>>) -> AABB<Point> {
+    areas.fold(AABB::new_empty(), |mut total, area| {
+        total.merge(&area);
+        total
+    })
+}
+
+impl SpatialIndex {
+    fn refresh(&mut self, block: usize) {
+        let start = block * BLOCK;
+        let end = (start + BLOCK).min(self.placements.len());
+        self.blocks[block] = envelope(self.placements[start..end].iter().map(|p| p.bounds.area));
+    }
 }
 
 pub struct Scene {
     spatial: Arc<SpatialIndex>,
     paint_marks: Vec<bool>,
     drag: Option<Drag>,
-    // One leaf translation is local to a pane. Keep the shared R-tree intact
+    // One leaf translation is local to a pane. Keep the shared index intact
     // through press, repeated previews, commit and cancellation.
     translated: Option<(Frame, Placement)>,
 }
 
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Properties {
+    hidden: bool,
+    locked: bool,
+    clip: bool,
+    atomic: bool,
+    regions: Option<Arc<[Region]>>,
+}
+
+fn properties(extras: &str) -> Result<Vec<(usize, Properties)>, SceneError> {
+    serde_json::from_str(extras).map_err(|_| SceneError::InvalidScene)
+}
+
 impl Scene {
+    /// Attach editor-computed outlines only to paths that need them.
+    pub(crate) fn outlines(
+        extras: &str,
+        data: &[f64],
+    ) -> Result<Vec<(usize, Arc<[Region]>)>, SceneError> {
+        let mut curves = Curves::new(data);
+        let mut result = Vec::new();
+        for (slot, extra) in properties(extras)? {
+            let mut regions = extra.regions.ok_or(SceneError::InvalidScene)?;
+            for region in Arc::get_mut(&mut regions).ok_or(SceneError::InvalidScene)? {
+                region.bind(&mut curves)?;
+            }
+            result.push((slot, regions));
+        }
+        curves.finish()?;
+        Ok(result)
+    }
+
     pub fn fork(&self) -> Self {
         Self {
             spatial: Arc::clone(&self.spatial),
@@ -344,19 +425,7 @@ impl Scene {
 
     pub fn from_curves(frames: &FrameTree, extras: &str, data: &[f64]) -> Result<Self, SceneError> {
         let mut curves = Curves::new(data);
-        #[derive(Deserialize, Default)]
-        #[serde(default)]
-        struct Properties {
-            hidden: bool,
-            locked: bool,
-            clip: bool,
-            atomic: bool,
-            regions: Option<Arc<[Region]>>,
-        }
-
-        let extras: Vec<(usize, Properties)> =
-            serde_json::from_str(extras).map_err(|_| SceneError::InvalidScene)?;
-        let mut extras = extras.into_iter().peekable();
+        let mut extras = properties(extras)?.into_iter().peekable();
         let mut paths = frames.paths.iter().peekable();
         let mut nodes = Vec::with_capacity(frames.len());
         for (slot, frame) in frames.rows.iter().enumerate() {
@@ -414,7 +483,11 @@ impl Scene {
                 ends[slot] = slot + 1;
             }
         }
-        let index = RTree::bulk_load(placements.iter().map(|p| p.bounds).collect());
+        let blocks: Vec<_> = placements
+            .chunks(BLOCK)
+            .map(|chunk| envelope(chunk.iter().map(|p| p.bounds.area)))
+            .collect();
+        let extent = envelope(blocks.iter().copied());
         let text = nodes
             .iter()
             .enumerate()
@@ -426,7 +499,8 @@ impl Scene {
                 nodes,
                 placements,
                 ends,
-                index,
+                blocks,
+                extent,
             }),
             paint_marks: Vec::new(),
             drag: None,
@@ -483,9 +557,9 @@ impl Scene {
             let spatial = Arc::make_mut(&mut self.spatial);
             let slot = placed.bounds.slot;
             spatial.nodes[slot].frame = frame;
-            spatial.index.remove(&spatial.placements[slot].bounds);
-            spatial.index.insert(placed.bounds);
             spatial.placements[slot] = placed;
+            spatial.refresh(slot / BLOCK);
+            spatial.extent = envelope(spatial.blocks.iter().copied());
         }
     }
 
@@ -497,8 +571,14 @@ impl Scene {
         let mut out = Vec::with_capacity(count * 11);
         for i in 0..count {
             let slot = visible.as_ref().map_or(i, |slots| slots[i] as usize);
-            let p = self.placement(slot);
-            let frame = self.spatial.nodes[slot].frame;
+            let mut p = self.placement(slot);
+            let node = &self.spatial.nodes[slot];
+            // Decode tight contour bounds only for candidates returned by
+            // this camera. The coarse envelope still handles a later jump.
+            if p.loose {
+                p = Placement::ink(slot, node, p.world, p.scale, true).unwrap_or(p);
+            }
+            let frame = node.frame;
             let (sin, cos) = sin_cos(p.world.rotation);
             let [left, top] = p.bounds.area.lower();
             let [right, bottom] = p.bounds.area.upper();
@@ -617,15 +697,23 @@ impl Scene {
         for (slot, node) in edits {
             spatial.nodes[slot] = node;
         }
+        let mut dirty = None;
         for placement in pending {
             let slot = placement.bounds.slot;
-            let previous = &mut spatial.placements[slot];
-            if previous.bounds != placement.bounds {
-                spatial.index.remove(&previous.bounds);
-                spatial.index.insert(placement.bounds);
+            if spatial.placements[slot].bounds != placement.bounds {
+                let block = slot / BLOCK;
+                if let Some(old) = dirty.replace(block)
+                    && old != block
+                {
+                    spatial.refresh(old);
+                }
             }
-            *previous = placement;
+            spatial.placements[slot] = placement;
             changed(placement);
+        }
+        if let Some(last) = dirty {
+            spatial.refresh(last);
+            spatial.extent = envelope(spatial.blocks.iter().copied());
         }
         Ok(())
     }
@@ -634,7 +722,7 @@ impl Scene {
     /// transferring slots or submitting another draw.
     pub fn covered_by(&self, min: Point, max: Point) -> bool {
         let area = AABB::from_corners(min, max);
-        area.contains_envelope(&self.spatial.index.root().envelope())
+        area.contains_envelope(&self.spatial.extent)
             && self
                 .translated
                 .is_none_or(|(_, p)| area.contains_envelope(&p.bounds.area))
@@ -643,10 +731,15 @@ impl Scene {
     fn intersecting(&self, view: AABB<Point>) -> impl Iterator<Item = usize> + '_ {
         let moved = self.translated.map(|(_, p)| p.bounds);
         self.spatial
-            .index
-            .locate_in_envelope_intersecting(view)
-            .filter(move |item| moved.is_none_or(|b| b.slot != item.slot))
-            .map(|item| item.slot)
+            .blocks
+            .iter()
+            .zip(self.spatial.placements.chunks(BLOCK))
+            .filter(move |(area, _)| area.intersects(&view))
+            .flat_map(|(_, chunk)| chunk)
+            .filter(move |p| {
+                p.bounds.area.intersects(&view) && moved.is_none_or(|b| b.slot != p.bounds.slot)
+            })
+            .map(|p| p.bounds.slot)
             .chain(moved.filter(|b| view.intersects(&b.area)).map(|b| b.slot))
     }
 

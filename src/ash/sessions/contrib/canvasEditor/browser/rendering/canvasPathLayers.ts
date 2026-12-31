@@ -139,8 +139,10 @@ class PathLayer {
 		if (element.getAttribute('transform') !== transform) element.setAttribute('transform', transform);
 
 		let previous: Paint | undefined;
-		// The first backing store is transparent and already clips to its bounds.
-		if (!this.area) {
+		// A jump replaces the whole surface. The backing store already
+		// clips to its own bounds, so only local edits need a dirty clip.
+		if (this.area !== area) {
+			if (this.area) ctx.clearRect(0, 0, width, height);
 			this.area = area;
 			this.draws = draws;
 			ctx.save();
@@ -153,16 +155,11 @@ class PathLayer {
 			left = Math.min(left, draw.left); top = Math.min(top, draw.top);
 			right = Math.max(right, draw.right); bottom = Math.max(bottom, draw.bottom);
 		};
-		if (this.area !== area) {
-			left = top = 0; right = width; bottom = height;
-		} else {
-			for (let i = 0; i < Math.max(draws.length, this.draws.length); i++) {
-				if (this.draws[i] === draws[i]) continue;
-				if (this.draws[i]) include(this.draws[i]);
-				if (draws[i]) include(draws[i]);
-			}
+		for (let i = 0; i < Math.max(draws.length, this.draws.length); i++) {
+			if (this.draws[i] === draws[i]) continue;
+			if (this.draws[i]) include(this.draws[i]);
+			if (draws[i]) include(draws[i]);
 		}
-		this.area = area;
 		this.draws = draws;
 		if (right <= left || bottom <= top) return;
 

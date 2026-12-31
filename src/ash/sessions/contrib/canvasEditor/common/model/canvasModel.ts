@@ -1,3 +1,4 @@
+import { checkpointScene } from '../engine/wasmCanvasScene.js';
 import { resolveCanvasMode } from './canvasModes.js';
 import { NativeBoard } from './canvasNativeBoard.js';
 import { canvasBoardStart, isResolvedWindow, takeNativeRoot, type NativeSnapshot } from './canvasPackage.js';
@@ -280,7 +281,7 @@ export class CanvasModel extends Disposable {
 				? source.withLayers(canvasInput(changes)) : undefined;
 			const checkpoint = next.shapes === document.shapes ? source : adjusted;
 			if (checkpoint) {
-				const scene = cached?.scene?.fork() ?? checkpoint.scene();
+				const scene = cached?.scene?.fork() ?? checkpointScene(checkpoint, frames);
 				if (scene) {
 					frames.attach(scene);
 					this.store.restore(base, checkpoint, next);

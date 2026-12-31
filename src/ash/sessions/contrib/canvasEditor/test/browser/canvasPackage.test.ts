@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'mocha';
+import { DeferredPromise } from '../../../../../base/common/async.js';
 import { URI } from '../../../../../base/common/uri.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { FileService } from '../../../../../platform/files/common/fileService.js';
@@ -11,6 +12,7 @@ import { CanvasPackageMedia, readCanvasPackage, writeCanvasPackage } from '../..
 import { WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
 import { CanvasWorkspaceId } from '../../common/canvasKinds.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
+import { CanvasFrameSet } from '../../common/model/canvasShapes.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
 import { NativeBoard, NativeLeaf } from '../../common/model/canvasNativeBoard.js';
 import { bufferedPath } from '../../common/model/canvasPathBuffer.js';
@@ -443,7 +445,7 @@ test('Nested native rows preserve scale, ownership and controls through clipping
 
 test('Resolved variable gaps move connector ports without expanding unrelated native paths', async () => {
 	const box = (x: number) => ({ id: generateUuid(), kind: 'rectangle' as const, x, y: 0, width: 50, height: 50, rotation: 0, fill: '#123456' });
-	const a = box(0), b = box(90), other = path(10);
+	const a = box(0), b = box(90), other = { ...path(10), x: 500 };
 	const stack: CanvasShape = {
 		...box(0), kind: 'frame', clip: false, children: [a, b], autoLayout: {
 			direction: 'horizontal', gap: 40, align: 'start', justify: 'start', width: 'hug', height: 'hug', padding: { top: 0, bottom: 0, left: 0, right: 0 },
@@ -469,11 +471,13 @@ test('Resolved variable gaps move connector ports without expanding unrelated na
 	using model = new CanvasModel();
 	model.replace(document);
 	using pane = new WasmCanvasScene();
+	assert.ok(CanvasFrameSet.get(model.value.shapes)?.scene);
 	const width = () => {
 		pane.update(model.value.shapes, model.version);
 		const draw = pane.draw({ x: 0, y: 0, width: 400, height: 400 })!;
 		const link = pane.entry(line.id);
 		assert.equal(link.world.width, draw.rows[3 * 11 + 3]);
+		assert.equal(pane.hit({ x: 50 + link.world.width / 2, y: 25 }, true, true)?.id, line.id);
 		return link.world.width;
 	};
 	assert.equal(width(), 40);
@@ -618,6 +622,47 @@ test('A predicted window stays private until demand and shares its reads with an
 		assert.equal(calls.length, index.blocks.length);
 		assert.equal(model.canUndo, false);
 	}
+});
+
+test('A jump past an in-flight prediction paints and picks the new block before the unrelated read finishes', async () => {
+	const { children, files, file, calls, old, view, target, source } = await movingWindow();
+	using cache = new CanvasDocumentCache(false);
+	const release = new DeferredPromise<void>();
+	let delay = false;
+	const reader = {
+		async readFileBytes(resource: URI) {
+			const request = files.readFileBytes(resource);
+			if (delay) await release.p;
+			return request;
+		},
+	};
+	const { tiles, document } = await readCanvasPackage(reader, cache, file, signal, view);
+	assert.ok(tiles);
+	using model = new CanvasModel();
+	model.replace(document);
+	using pane = new WasmCanvasScene();
+	const saved = model.nativeSnapshot();
+	using root = saved.root;
+	const count = calls.length;
+	delay = true;
+	const pending = tiles.prefetch(old, view, 12, saved);
+	delay = false;
+	const far = children[150];
+	try {
+		await tiles.expand(far, next => model.replace(next, undefined, 'hydrate'), undefined, { saved, pins: () => new Set() });
+		assert.equal(calls.length, count + 2);
+		assert.ok(tiles.needs(target));
+		pane.update(model.value.shapes, model.version);
+		assert.ok(pane.draw(far)?.rows.length);
+		assert.equal(pane.hit({ x: far.x, y: far.y }, true, true)?.id, far.id);
+	} finally { void release.complete(); }
+	await pending;
+	assert.equal(model.getShapeEntry(children[66].id), undefined);
+	assert.ok(model.getShapeEntry(far.id));
+	const current = model.nativeSnapshot();
+	using checkpoint = current.root;
+	await tiles.expand(undefined, next => model.replace(next, undefined, 'hydrate'), undefined, { saved: current, pins: () => new Set() });
+	assert.equal(model.serialized, source);
 });
 
 test('A new selection can change the eviction victim after prefetch without rereading the new block', async () => {

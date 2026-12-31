@@ -96,12 +96,19 @@ even when no pointer ever hit them.
 [Checkpoint scene construction](../../crates/canvas/src/store/file.rs)
 uses the validated parent slots, local frames, kinds and flags directly.
 The [spatial index](../../crates/canvas/src/scene/mod.rs) shares placements,
-the R-tree and hit regions between the bounded file cache and panes with
-the same resolved roots. A camera query or drag start uses private state.
+block bounds and hit regions between the bounded file cache and panes with
+the same resolved roots. Each block covers 16 consecutive placements in
+paint order. Rebuilding a sparse window needs no spatial sort. A patch
+refreshes the affected blocks and merges their bounds to update the
+scene extent. Queries scan the block bounds and visit individual entries
+only in intersecting blocks. Scattered siblings can make this scan linear
+in the number of resident objects. A camera query or drag start uses
+private state.
+
 The path reader computes a normalized control radius during validation.
 When the padded hull fits inside the rotated frame, scene construction skips
-the second control scan. Larger hulls retain the per-control bounds check.
-Only an exact hit candidate needs sampled contours, shared by fill and stroke.
+the second control scan. Only an exact hit candidate needs sampled contours,
+shared by fill and stroke.
 
 ### Visible draw data and editing
 
@@ -143,9 +150,15 @@ A flat list or one plain frame can use the independent translation and
 range-loading path. Nested boards load the ownership graph and validate
 layout, resource, component and interaction records. They retain compact
 leaves alongside those records in a single pass. The layout pass uses local frames.
-Paint properties and contours retain accessors into the verified fields. The [editing index](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasShapes.ts)
+The immutable view stores scalar paint fields directly and keeps the nodes
+and subpaths behind shared accessors. The [editing index](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasShapes.ts)
 resolves only a requested slot and its ancestors. A connector looks up its
 two ports and its parent. Unchanged routes preserve child identity.
+When a connector needs editor stroke or arrow outlines, the host sends
+its slot and local curves. Rust combines those curves with the checkpoint
+placements and packed paths. Unsupported groups and custom strokes can
+still use the pane builder.
+
 Rust pins containers, the first child of each container, direct inputs
 to automatic layout, connector endpoints, rich records and the contents
 of components, instances and boolean groups. Free descendants of a group
@@ -166,6 +179,16 @@ unchanged. A container selection or a change to a layout input requests
 the remaining data. Independent leaf edits preserve unloaded references.
 Hydration merges new siblings into each surviving parent in the live and
 history roots, including when a user edit arrives during the read.
+
+On a jump or a prediction miss, the [sparse reader](../../crates/canvas/src/store/path.rs)
+checks every incoming coordinate and contour length before publishing
+the window. Each packed path owns a single checked control span. Its
+rotated envelope includes stroke padding and handles outside the frame.
+Rust resolves the individual contours for camera candidates that need
+tighter ink bounds. Picking and serialization can also request them.
+The resulting contours share the original controls and survive a return
+pan while the leaf remains resident. A whole-surface camera change clears
+the previous ink once. Local edits still clip and replay overlapping paths.
 
 Two successive camera positions give Rust a velocity in world units per
 millisecond. It intersects the times of entry and exit on both axes for
@@ -899,6 +922,103 @@ bytes with `gzip -9n` (+1.0%). The separate `--board --smoke` check
 found no channel difference above 128 in any of 23 comparisons and
 confirmed detached surface reuse.
 
+### Stage 14 measurements
+
+Stage 13 (`5809d747ca`) and stage 14 used the same board fixtures,
+browser driver and unmodified timing boundaries on Apple M5, macOS and
+Chromium 149.0.7827.55. Both used their own release WASM. The command
+was `node test/benchmarks/canvas/run.mjs` with one of `--package`,
+`--complex`, `--bindings`, `--ranges` or `--prefetch`. After a smoke
+warmup the pairs alternated AB, BA, AB, BA, AB. Stage 11 (`fda7ecf4c7`)
+also ran the same `--ranges` driver after each pair with its own WASM.
+Times in milliseconds are medians of five run medians, nine samples per
+run. Arrows show stage 13 → stage 14.
+
+The unpredicted jump moves 3,450 world units. It includes reads from
+the in-memory file service, digest checks, model and scene replacement,
+drawing and forced SVG layout. Manifest I/O and disk latency are outside
+the measurement. Stage 11 had the entire file resident and read zero
+bytes during the jump. The byte counts below are identical for stages
+13 and 14.
+
+| Layout     | Warm open              | Jump                   | Stage 11 jump | First bytes | Jump bytes | Total bytes |
+| ---------- | ---------------------- | ---------------------- | ------------- | ----------- | ---------- | ----------- |
+| Nested     | 0.990 → 0.790 (-20.2%) | 0.625 → 0.435 (-30.4%) | 0.440         | 126,856     | 98,392     | 520,424     |
+| Linked     | 1.080 → 0.850 (-21.3%) | 0.615 → 0.430 (-30.1%) | 0.435         | 127,800     | 98,392     | 521,368     |
+| Bound grid | 1.280 → 1.070 (-16.4%) | 0.745 → 0.500 (-32.9%) | 0.710         | 143,976     | 161,960    | 537,544     |
+
+The nested and linked jumps were within 0.005 ms of the resident
+control. Their five run medians ranged from 0.415 to 0.490 ms and
+0.425 to 0.455 ms, respectively. Both ranges overlap stage 11, so
+these results support parity. The grid fell from 0.710 ms resident
+to 0.500 ms with demand reads. Stage 11 read 518,272, 519,088 and
+535,264 bytes on open, respectively. Stage 14 read about a quarter
+of those bytes up front. A slower file service can increase the cost
+of a miss.
+
+On a fresh page the first nested draw took 2.450 → 2.215 ms and
+open through that draw took 5.865 → 5.385 ms. These figures use only
+the first nested sample in each of the five processes per revision.
+
+With a 170-unit move over 12 ms followed by a 1,700-unit pan,
+`--prefetch` waits for the prediction to complete. Both revisions
+fetched all 98,392 additional bytes in advance for each layout and
+read zero on demand. The combined interval includes speculative work.
+Both range cases check for duplicate reads on return and compare full
+serialization after hydration.
+
+| Layout     | Advance       | Demand        | Combined      |
+| ---------- | ------------- | ------------- | ------------- |
+| Nested     | 0.300 → 0.240 | 0.325 → 0.215 | 0.635 → 0.455 |
+| Linked     | 0.275 → 0.220 | 0.355 → 0.205 | 0.625 → 0.430 |
+| Bound grid | 0.270 → 0.215 | 0.325 → 0.210 | 0.595 → 0.435 |
+
+Complete opens exercise the same selection, twelve pans and bound mode
+switch. The mode switch took 0.195 → 0.210 ms, with
+connector routing and undo checked outside the timing interval.
+
+| Layout     | Decode        | Model         | Draw          | Open          | Select        | 12 pans       |
+| ---------- | ------------- | ------------- | ------------- | ------------- | ------------- | ------------- |
+| Nested     | 1.420 → 1.215 | 0.600 → 0.300 | 0.240 → 0.160 | 2.290 → 1.740 | 0.170 → 0.170 | 0.610 → 0.570 |
+| Linked     | 1.415 → 1.220 | 0.655 → 0.295 | 0.235 → 0.200 | 2.320 → 1.700 | 0.145 → 0.145 | 0.590 → 0.555 |
+| Bound grid | 1.845 → 1.685 | 0.745 → 0.380 | 0.245 → 0.265 | 2.880 → 2.320 | 0.160 → 0.165 | 0.555 → 0.530 |
+
+The OPFS package cases include media decoding and read back every save.
+
+| Fixture | View   | First ready   | Memory ready  | Restart ready |
+| ------- | ------ | ------------- | ------------- | ------------- |
+| Paths   | Center | 1.920 → 1.755 | 0.580 → 0.525 | 1.915 → 1.700 |
+| Paths   | Fit    | 3.445 → 2.970 | 0.590 → 0.520 | 3.375 → 2.915 |
+| Media   | Center | 4.770 → 4.965 | 1.955 → 2.065 | 4.800 → 4.850 |
+| Media   | Fit    | 7.435 → 7.315 | 1.850 → 1.955 | 7.420 → 7.255 |
+
+| View   | Exact hit     | First drag    | Further samples | Commit        | Undo          |
+| ------ | ------------- | ------------- | --------------- | ------------- | ------------- |
+| Center | 0.110 → 0.110 | 0.055 → 0.055 | 0.025 → 0.023   | 0.060 → 0.055 | 0.030 → 0.025 |
+| Fit    | 0.105 → 0.105 | 0.070 → 0.075 | 0.041 → 0.040   | 0.075 → 0.075 | 0.040 → 0.040 |
+
+| Save             | Time          | Bytes written | Block writes |
+| ---------------- | ------------- | ------------- | ------------ |
+| First            | 3.135 → 3.065 | 518,839       | 9            |
+| Incremental      | 0.830 → 0.825 | 1,231         | 0            |
+| Next incremental | 0.790 → 0.795 | 1,231         | 0            |
+
+The 23-move sweep took 59.250 → 56.410 ms and the return took
+2.600 → 2.465 ms. Both builds read 1,525,632 bytes and
+peaked at 256 resident leaves and 196,608 control bytes.
+
+Media reopens from memory took 0.105–0.110 ms longer. The center
+media first open added 0.195 ms. The mode edit added 0.015 ms,
+with overlapping run ranges of 0.185–0.250 and 0.170–0.210 ms.
+The bound grid full draw added 0.020 ms even as full open fell by
+0.560 ms. These substeps include browser scheduling.
+
+The size-optimized build uses a 28-unit LTO inlining threshold for
+canvas. Release WASM shrank from 635,201 to 624,434 bytes (-1.7%) and
+from 235,774 to 233,171 bytes with `gzip -9n` (-1.1%). The separate
+`--board --smoke` run found no channel difference above 128 across
+23 comparisons and confirmed reuse of a detached surface.
+
 ## Earlier v3 package reads
 
 The previous cache sped up repeat parsing but the file service still read and
@@ -1093,7 +1213,7 @@ corruption recovery, incremental drawing and screenshots against SVG.
 
 ## Earlier editor results
 
-The editor now queries the [pane's rstar index](../../crates/canvas/src/scene/mod.rs)
+At this stage the editor queried the [pane's spatial index](../../crates/canvas/src/scene/mod.rs)
 for paint slots. The full tree stays available to commands, picking, history
 and export. A query returns visible slots and their ancestors in document
 order. The scene reuses its visit marks and clears only the slots it visited.
@@ -1312,10 +1432,9 @@ ownership, offsets or finite coordinates.
   consider subtrees as well. [Canvist's scene reader](https://github.com/canvist/canvist/blob/v0.3.1/crates/canvist_scene/src/json.rs)
   expects its own schema. The [existing integration study](canvist.md)
   covers the differences in IDs, history and gesture cancellation.
-- Ash already uses [rstar](https://docs.rs/rstar/latest/rstar/struct.RTree.html#method.locate_in_envelope_intersecting)
-  in the [Rust scene](../../crates/canvas/src/scene/mod.rs). The original linear scan
-  predicted the value of culling. The paired editor benchmark above includes
-  the R-tree query and ancestor reconstruction.
+- The earlier paired editor benchmark included the [rstar](https://docs.rs/rstar/latest/rstar/struct.RTree.html#method.locate_in_envelope_intersecting)
+  query and ancestor reconstruction. The [Rust scene](../../crates/canvas/src/scene/mod.rs)
+  now groups bounds in paint order and uses rstar envelopes for intersection.
 - [kurbo](https://docs.rs/kurbo/latest/kurbo/struct.BezPath.html) and
   [Vello](https://docs.rs/vello/latest/vello/struct.Scene.html) are useful
   for a Rust drawing backend. The editor keeps its current overlay and

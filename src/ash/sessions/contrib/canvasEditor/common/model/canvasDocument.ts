@@ -5,7 +5,7 @@ import { canvasInput, canvasRuntime } from '../engine/canvasRuntime.js';
 import { isFiniteNumber, isPositiveSafeInteger } from '../../../../../base/common/numbers.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
 import { isCanvasColor, canvasBlendModes, parseCanvasPaints, type CanvasBlendMode, type CanvasPaint } from './canvasPaint.js';
-import { isCanvasOption, isCanvasPoint, isCanvasVertex, type CanvasVertex, flattenCanvasShapes, mapCanvasShapes } from './canvasShapes.js';
+import { isCanvasOption, isCanvasPoint, isCanvasVertex, type CanvasVertex, CanvasFrameSet, flattenCanvasShapes, mapCanvasShapes } from './canvasShapes.js';
 import { resolveCanvasConnectors, type CanvasConnector, type CanvasRouteChanges } from './canvasConnectors.js';
 import type { CanvasEffects } from './canvasEffects.js';
 import { parseCanvasVectorNetwork, canvasNetworkStrokeContours, type CanvasVectorNetwork } from './canvasVectorNetwork.js';
@@ -407,7 +407,7 @@ export function readCanvasHeader(value: unknown, controls?: Float64Array | reado
 export function readCanvasWindow(saved: CanvasDocument, plan: Uint32Array, parents: Uint32Array,
 	rows: readonly unknown[], controls: readonly Float64Array[], length: number) {
 	const reader = new CanvasPathReader(controls);
-	const prior = flattenCanvasShapes(saved.shapes);
+	const prior = CanvasFrameSet.get(saved.shapes)?.slots.flat ?? flattenCanvasShapes(saved.shapes);
 	const ordered: CanvasShape[] = [];
 	let cursor = 0;
 	const ids = new Set<string>();
@@ -429,10 +429,10 @@ export function readCanvasWindow(saved: CanvasDocument, plan: Uint32Array, paren
 		}
 	}
 	if (ordered.length !== parents.length || cursor !== rows.length || reader.length !== length) throw new TypeError('Invalid canvas range');
-	const children = new Map<number, CanvasShape[]>();
+	const children: (CanvasShape[] | undefined)[] = [];
 	for (let i = ordered.length - 1; i >= 0; i--) {
 		let shape = ordered[i];
-		const group = children.get(i + 1);
+		const group = children[i + 1];
 		if (group) {
 			if (shape.kind !== 'frame' && shape.kind !== 'group') throw new TypeError('Invalid canvas parent');
 			group.reverse();
@@ -440,11 +440,11 @@ export function readCanvasWindow(saved: CanvasDocument, plan: Uint32Array, paren
 			if (group.length !== old.length || group.some((child, j) => child !== old[j])) shape = { ...shape, children: group };
 		}
 		const owner = parents[i];
-		const siblings = children.get(owner);
-		if (siblings) siblings.push(shape);
-		else children.set(owner, [shape]);
+		(children[owner] ??= []).push(shape);
 	}
-	const document = snapshotDocument(children.get(0)?.reverse() ?? [], saved, saved.assets);
+	// Retained shapes are immutable and fresh independent leaves are
+	// already prepared. Only the changed ownership arrays need a snapshot.
+	const document = snapshotCanvasValue({ ...saved, shapes: children[0]?.reverse() ?? [] });
 	return { document, header: undefined, reader, routed: false, cacheable: true };
 }
 

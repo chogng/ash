@@ -271,6 +271,7 @@ impl<'a> Reader<'a, '_> {
         }
     }
 
+    #[inline(always)]
     fn name(&mut self) -> Result<(&'a str, u32), Error> {
         match self.count()? {
             0 => {
@@ -282,19 +283,42 @@ impl<'a> Reader<'a, '_> {
         }
     }
 
+    #[inline(always)]
     fn key(&mut self, expected: &str) -> Option<()> {
         (self.name().ok()?.0 == expected).then_some(())
     }
 
     fn number(&mut self, name: &str) -> Option<Number> {
         self.key(name)?;
-        if !matches!(self.bytes.first(), Some(3..=5)) {
-            return None;
-        }
-        let Value::Number(number) = self.value(1).ok()? else {
-            return None;
-        };
-        Some(number)
+        let tag = self.take::<1>().ok()?[0];
+        let pos = self.fields.len();
+        self.fields.push(u32::from(tag) << 28);
+        self.scalar(tag, pos).ok()
+    }
+
+    #[inline(always)]
+    fn scalar(&mut self, tag: u8, pos: usize) -> Result<Number, Error> {
+        let offset = self.offset();
+        Ok(match tag {
+            3 => {
+                let n = u64::from_le_bytes(self.take()?);
+                self.fields[pos] = if n < LIMIT as u64 {
+                    (3 << 28) | n as u32
+                } else {
+                    (9 << 28) | offset
+                };
+                Number::from(n)
+            }
+            4 => {
+                self.fields[pos] |= offset;
+                Number::from(i64::from_le_bytes(self.take()?))
+            }
+            5 => {
+                self.fields[pos] |= offset;
+                Number::from_f64(f64::from_le_bytes(self.take()?)).ok_or_else(invalid)?
+            }
+            _ => return Err(invalid()),
+        })
     }
 
     fn string(&mut self) -> Option<&'a str> {
@@ -306,6 +330,7 @@ impl<'a> Reader<'a, '_> {
         Some(s)
     }
 
+    #[inline(always)]
     fn path_closed(&mut self) -> Option<bool> {
         self.key("closed")?;
         match self.take::<1>().ok()? {
@@ -472,28 +497,7 @@ impl<'a> Reader<'a, '_> {
             0 => Value::Null,
             1 => Value::Bool(false),
             2 => Value::Bool(true),
-            3 => {
-                let offset = self.offset();
-                let n = u64::from_le_bytes(self.take()?);
-                if n < LIMIT as u64 {
-                    self.fields[pos] |= n as u32;
-                } else {
-                    self.fields[pos] = (9 << 28) | offset;
-                }
-                Value::from(n)
-            }
-            4 => {
-                self.fields[pos] |= self.offset();
-                Value::from(i64::from_le_bytes(self.take()?))
-            }
-            5 => {
-                self.fields[pos] |= self.offset();
-                let v = f64::from_le_bytes(self.take()?);
-                if !v.is_finite() {
-                    return Err(invalid());
-                }
-                Value::from(v)
-            }
+            3..=5 => Value::Number(self.scalar(tag, pos)?),
             6 => {
                 let (s, field) = self.text()?;
                 self.fields[pos] = field;
@@ -1006,7 +1010,11 @@ impl Archive {
             index.register(row.id()?, None)?;
             let fresh = incremental.is_some() && !matches!(row, Row::Ready(_));
             let shape = match row {
-                Row::Path(header) => Arc::new(Layer::Path(PackedPath::indexed(header, &mut data)?)),
+                Row::Path(header) => Arc::new(Layer::Path(if sparse {
+                    PackedPath::deferred(header, &mut data)?
+                } else {
+                    PackedPath::indexed(header, &mut data)?
+                })),
                 Row::Ready(layer) => layer,
                 Row::Record(row) => {
                     validate_shape(&row, assets)?;

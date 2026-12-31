@@ -218,10 +218,22 @@ impl super::Checkpoint {
     /// Construct in ownership order without a host frame table. Boolean
     /// operands and paths needing host stroke outlines use the pane builder.
     pub fn scene(&self) -> Result<Option<Scene>, SceneError> {
+        self.scene_with_outlines(Vec::new())
+    }
+
+    pub fn mixed_scene(&self, extras: &str, data: &[f64]) -> Result<Option<Scene>, SceneError> {
+        self.scene_with_outlines(Scene::outlines(extras, data)?)
+    }
+
+    fn scene_with_outlines(
+        &self,
+        outlines: Vec<(usize, Arc<[Region]>)>,
+    ) -> Result<Option<Scene>, SceneError> {
+        let mut outlines = outlines.into_iter().peekable();
         let root = &self.0;
         let mut nodes = Vec::with_capacity(root.layers.len());
         for (slot, layer) in root.layers.iter().enumerate() {
-            let fields = layer.record().unwrap_or(&Value::Null);
+            let fields = layer.record();
             let frame = layer.frame().map_err(|_| SceneError::InvalidScene)?;
             let kind = match layer.kind() {
                 "rectangle" => Kind::Rectangle,
@@ -229,11 +241,17 @@ impl super::Checkpoint {
                 "image" => Kind::Image,
                 "text" => Kind::Text,
                 "frame" => Kind::Frame,
-                "group" if fields.get("booleanOperation").is_none() => Kind::Group,
+                "group" if fields.is_none_or(|v| v.get("booleanOperation").is_none()) => {
+                    Kind::Group
+                }
                 "path" => Kind::Path,
                 _ => return Ok(None),
             };
-            let regions = if kind == Kind::Path {
+            let regions = if let Some((_, regions)) =
+                outlines.next_if(|(i, _)| *i == slot && kind == Kind::Path)
+            {
+                Some(regions)
+            } else if kind == Kind::Path {
                 let Layer::Path(path) = layer.as_ref() else {
                     return Ok(None);
                 };
@@ -249,18 +267,23 @@ impl super::Checkpoint {
                 frame,
                 parent: root.index.parents[slot],
                 content_width: if kind == Kind::Group {
-                    fields["contentWidth"].as_f64()
+                    fields.and_then(|v| v["contentWidth"].as_f64())
                 } else {
                     None
                 },
-                hidden: fields["visible"] == false,
-                locked: fields["locked"] == true,
-                clip: kind == Kind::Frame && fields["clip"] == true,
+                hidden: fields.is_some_and(|v| v["visible"] == false),
+                locked: fields.is_some_and(|v| v["locked"] == true),
+                clip: kind == Kind::Frame && fields.is_some_and(|v| v["clip"] == true),
                 atomic: kind == Kind::Frame
-                    && (fields.get("instance").is_some() || fields["component"]["kind"] == "main"),
+                    && fields.is_some_and(|v| {
+                        v.get("instance").is_some() || v["component"]["kind"] == "main"
+                    }),
                 regions,
                 reuse_regions: false,
             });
+        }
+        if outlines.next().is_some() {
+            return Err(SceneError::InvalidScene);
         }
         Scene::build(nodes, None).map(Some)
     }

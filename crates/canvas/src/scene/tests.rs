@@ -439,3 +439,26 @@ fn connector_hits_curved_sides_and_respects_the_label_below_a_symbol() {
     assert!((85.0..87.5).contains(&points[0]));
     assert!(super::connector_route(&shape[..15], &right, &[]).is_err());
 }
+
+#[test]
+fn updates_refresh_each_paint_block_and_shrink_the_combined_extent() {
+    let mut nodes: Vec<_> = (0..71).map(|i| node("rectangle", 100 * i, None)).collect();
+    let mut pane = scene(&nodes);
+    let edits: Vec<_> = [0, 1, 15, 16, 17, 35, 70]
+        .iter()
+        .map(|&i| {
+            nodes[i] = node("rectangle", 250, None);
+            json!([i, nodes[i]])
+        })
+        .collect();
+    pane.patch(&json!(edits).to_string()).unwrap();
+    let mut rebuilt = scene(&nodes);
+    assert!(pane.covered_by([150., -1.], [6950., 50.]));
+    for x in [0., 250., 500., 1500., 1700., 3500., 7000.] {
+        let min = [x, 0.];
+        let max = [x + 40., 40.];
+        assert_eq!(pane.viewport(min, max), rebuilt.viewport(min, max));
+        assert_eq!(pane.hit(min, true, true), rebuilt.hit(min, true, true));
+    }
+    assert_eq!(pane.hit([260., 25.], true, true), Some(70));
+}

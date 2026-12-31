@@ -319,6 +319,26 @@ impl Region {
         }
     }
 
+    /// Half extents about the local frame center, plus the hit/stroke margin.
+    pub(super) fn deferred_bounds(&self, frame: Point) -> Option<(Point, f64)> {
+        if let Self::Packed {
+            geometry,
+            size,
+            stroke,
+            ..
+        } = self
+            && geometry.deferred()
+            && *size == frame
+        {
+            let [rx, ry] = geometry.radius;
+            return Some((
+                [rx * size[0], ry * size[1]],
+                stroke_padding(*stroke / 2.0 + 3.0),
+            ));
+        }
+        None
+    }
+
     pub(super) fn bounds(&self, mut include: impl FnMut(Point, f64)) {
         match self {
             Self::Outline(outline) => outline.bounds(include),
