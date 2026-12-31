@@ -51,7 +51,7 @@ export class MotionStarter extends Disposable {
 		this.element.append(heading, fan, dots);
 		this.cards = this.templates.map((template, index) => {
 			const frame = createMotionCover(template);
-			const art = this._register(new MotionRenderer(doc, frame, frame, new Map()));
+			const art = this._register(new MotionRenderer(doc, frame, frame, new Map(), 480));
 			const label = h(doc, 'span');
 			const badge = h(doc, 'b', { attributes: { 'aria-hidden': 'true' } });
 			appendIcon(Lxicon.check, badge);

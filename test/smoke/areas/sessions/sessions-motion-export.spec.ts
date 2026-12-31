@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { exportArtifactFormat } from '../../../automation/artifacts.js';
+import { expectMotionFrame, exportArtifactFormat } from '../../../automation/artifacts.js';
 import { expect, test } from '../../../automation/test.js';
 
 test('Motion exports desktop files through the native extension without a Chromium renderer', { tag: ['@electron-app-server'] }, async ({ target, workbench, application, testWorkspace }) => {
@@ -47,6 +47,7 @@ test('Motion exports desktop files through the native extension without a Chromi
 			await expect(button).toBeEnabled({ timeout: 75000 });
 			const offset = extension === 'mp4' ? 4 : 0;
 			const bytes = await readFile(path);
+			if (extension === 'png') await expectMotionFrame(page, bytes.toString('base64'));
 			expect(bytes.subarray(offset, offset + 4).toString('hex')).toBe(magic);
 			if (extension === 'mp4') {
 				expect(bytes.includes(Buffer.from('avc1'))).toBe(true);

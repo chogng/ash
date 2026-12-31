@@ -14,8 +14,8 @@ incarnation. A disabled or restarted provider stops the job. The editor never
 starts a browser renderer as a fallback.
 
 1. [Snapshot preparation](../../src/ash/sessions/contrib/motion/electron-browser/motionScene.ts)
-   projects the selected shapes into local drawing coordinates and resolves editable
-   vector networks to cubic paths. The document stays open for editing and preview.
+   adds cut timing and media identities to the same [drawing snapshot](../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasScene.ts)
+   used by the player. The document stays open for editing and preview.
 2. [Job management](src/native.rs) allocates an opaque ID and private temporary
    directory. The client appends the scene and each distinct media payload in
    order. Each request carries at most 256 KiB of binary data before Base64 encoding,
@@ -25,8 +25,8 @@ starts a browser renderer as a fallback.
    evaluates cuts with [ash-canvas](../../crates/canvas/src/motion.rs), opens
    sequential video decoders for the active shot, retains only its still images
    and supplies decoded frames to
-   [ash-canvas-render](../../crates/canvas-render/README.md). The canvas draws the
-   scene, applies keyframes and writes still PNGs. When a cut or the playhead
+   [ash-canvas-render](../../crates/canvas-render/README.md). Each shot retains one
+   canvas surface. The plugin encodes PNG from its pixels. When a cut or the playhead
    falls beyond the end of a short clip, its last frame remains visible.
 4. [FFmpeg](src/ffmpeg.rs) reads composited RGBA frames on a private pipe.
    MP4 uses H.264 with optional stereo AAC at 48 kHz. Trimming, source rate,
@@ -49,9 +49,12 @@ the serving package's codec even during development reloads. See the
 ## Web export
 
 The [web adapter](../../src/ash/sessions/contrib/motion/browser/webMotionExportService.ts)
-loads the [browser renderer](browser/renderer.ts) on demand. It uses SVG, Canvas,
-Web Audio and WebCodecs. The Rust [planner](src/motion.rs) and [MP4 layout](src/mp4.rs)
-compile to WebAssembly. The [browser assembler](../../src/ash/platform/media/browser/mp4.ts)
+loads the [browser renderer](browser/renderer.ts) on demand. It decodes active
+stills and seeks the selected video clips, then supplies pixels to the same
+[WASM surface](../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasRenderer.ts)
+as the player. A cut releases the previous surface and decoders. Web Audio and
+WebCodecs handle audio and MP4 encoding. The Rust [planner](src/motion.rs) and
+[MP4 layout](src/mp4.rs) compile to WebAssembly. The [browser assembler](../../src/ash/platform/media/browser/mp4.ts)
 interleaves the header, encoded tracks and sample tables without collecting the
 entire movie. Codec support, browser storage and available memory vary by device.
 

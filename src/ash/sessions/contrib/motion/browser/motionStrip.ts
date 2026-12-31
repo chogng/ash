@@ -1,7 +1,7 @@
 import { addDisposableListener, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { structuralEquals } from '../../../../base/common/equals.js';
-import { Disposable } from '../../../../base/common/lifecycle.js';
+import { Disposable, MutableDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize } from '../../../../nls.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -92,7 +92,8 @@ export class MotionStrip extends Disposable {
 		button.classList.add('ash-motion-shot');
 		button.append(h(owner, 'span', { className: 'ash-motion-shot-info' }, title, duration));
 		let current: MotionShot;
-		let thumbnail: SVGSVGElement | undefined;
+		let thumbnail: HTMLCanvasElement | undefined;
+		const pending = store.add(new MutableDisposable<MotionRenderer>());
 		const menu = store.add(new Button(element, {
 			...defaultButtonStyles, label: '', icon: Lxicon.ellipsis, iconOnly: true, size: 'small', presentation: 'quiet',
 			onClick: () => this.actions.menu(current, menu.element),
@@ -122,11 +123,14 @@ export class MotionStrip extends Disposable {
 
 				// Edits to other scenes must not recreate this preview or move keyboard focus.
 				if (previous?.outputKey === outputKey && structuralEquals(previous.shot.frame, frame)) return;
-				using renderer = new MotionRenderer(owner, frame, timeline, images);
+				const renderer = pending.value = new MotionRenderer(owner, frame, timeline, images, 160);
 				renderer.sample((frame.scene.sourceStart ?? 0) + (frame.scene.sourceDuration ?? frame.scene.duration) * scenePreviewProgress);
 				if (thumbnail) thumbnail.replaceWith(renderer.element);
 				else button.prepend(renderer.element);
 				thumbnail = renderer.element;
+				// The bitmap survives after the one-shot scene and its buffers are freed.
+				const release = () => { if (pending.value === renderer) pending.clear(); };
+				void renderer.ready.then(release, release);
 			}
 		};
 	}

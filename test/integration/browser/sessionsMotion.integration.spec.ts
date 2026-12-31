@@ -1,7 +1,6 @@
-import { exportArtifactFormat, openArtifactExport } from '../../automation/artifacts.js';
-import { expect, test as base, type Page } from '@playwright/test';
+import { expectMotionFrame, exportArtifactFormat, openArtifactExport, startArtifactChat } from '../../automation/artifacts.js';
+import { expect, test as base, type Locator, type Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
-import { startArtifactChat } from '../../automation/artifacts.js';
 
 const test = base.extend({
 	page: async ({ page }, use) => {
@@ -17,6 +16,18 @@ const test = base.extend({
 		expect(await page.evaluate(() => [...window.ashSessionsIntegration.errors])).toEqual([]);
 	},
 });
+
+async function expectPreviewColor(player: Locator, rgb: number, leftHalf = false): Promise<void> {
+	await expect.poll(() => player.locator('.ash-motion-picture > canvas').evaluate((element, { rgb, leftHalf }) => {
+		const canvas = element as HTMLCanvasElement;
+		const pixels = canvas.getContext('2d')!.getImageData(0, 0, leftHalf ? canvas.width / 2 : canvas.width, canvas.height).data;
+		let count = 0;
+		for (let i = 0; i < pixels.length; i += 4) {
+			if (pixels[i + 3] === 255 && (pixels[i] << 16 | pixels[i + 1] << 8 | pixels[i + 2]) === rgb) count++;
+		}
+		return count;
+	}, { rgb, leftHalf })).toBeGreaterThan(100);
+}
 
 async function expectMediaStorageReleased(page: Page): Promise<void> {
 	expect(await page.evaluate(async () => {
@@ -311,7 +322,7 @@ test('Motion fits the film above the bottom controls on the Slides workspace bac
 			const rect = (selector: string): DOMRectReadOnly => editor.querySelector(selector)!.getBoundingClientRect().toJSON();
 			return {
 				editor: editor.getBoundingClientRect().toJSON(), stage: rect('.ash-motion-stage'), picture: rect('.ash-motion-picture'),
-				frame: rect('.ash-motion-picture > svg'), controls: rect('.ash-motion-transport'), strip: rect('.ash-motion-strip'),
+				frame: rect('.ash-motion-picture > canvas'), controls: rect('.ash-motion-transport'), strip: rect('.ash-motion-strip'),
 				panel: rect('.ash-motion-inspector'),
 			};
 		});
@@ -445,16 +456,16 @@ test('Motion edits and presents the five-scene city explainer', async ({ page },
 	await expect(player.getByText('Scene colors')).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('motion-city-style.png') });
 	await player.getByRole('button', { name: 'Pacific', exact: true }).click();
-	await expect(player.locator('.ash-motion-picture [fill="#1974ce"]').first()).toBeAttached();
+	await expectPreviewColor(player, 0x1974ce);
 	await player.locator('.ash-motion-stage').press('ControlOrMeta+z');
-	await expect(player.locator('.ash-motion-picture [fill="#f16538"]').first()).toBeAttached();
+	await expectPreviewColor(player, 0xf16538);
 	await player.getByRole('button', { name: 'Next scene', exact: true }).click();
 	await player.locator('.ash-motion-inspector-head').getByText('Tweaks', { exact: true }).click();
 	const headline = player.getByRole('textbox', { name: 'Text 1', exact: true });
 	await expect(headline).toHaveValue('18%');
 	await headline.fill('24%');
 	await expect(player.locator('.ash-motion-picture')).toContainText('24%');
-	await expect(player.locator('.ash-motion-picture [fill="#ffbe49"]').filter({ hasText: '24%' }).first()).toHaveAttribute('opacity', '1');
+	await expectPreviewColor(player, 0xffbe49, true);
 	await page.screenshot({ path: testInfo.outputPath('motion-city-chart.png') });
 	await player.getByRole('button', { name: 'Next scene', exact: true }).click();
 	await expect(headline).toHaveValue('24 in');
@@ -474,7 +485,7 @@ test('Motion stacks the artwork for portrait output and exports a single scene',
 	const panel = player.locator('.ash-motion-inspector');
 	await panel.getByText('Style', { exact: true }).click();
 	await panel.getByText('9:16', { exact: true }).click();
-	await expect(player.locator('.ash-motion-picture > svg')).toHaveAttribute('viewBox', '0 0 720 1280');
+	await expect(player.locator('.ash-motion-picture > canvas[width="720"][height="1280"]')).toBeVisible();
 	await expect(page.locator('.ash-motion-draft-card')).toContainText('9:16');
 	await panel.getByRole('button', { name: 'Close settings' }).click();
 	for (const index of [0, 1, 2, 3, 4]) {
@@ -504,10 +515,10 @@ test('Motion stacks the artwork for portrait output and exports a single scene',
 	await player.getByRole('button', { name: 'Tweaks', exact: true }).click();
 	await panel.getByText('Style', { exact: true }).click();
 	await panel.getByText('1:1', { exact: true }).click();
-	await expect(player.locator('.ash-motion-picture > svg')).toHaveAttribute('viewBox', '0 0 1080 1080');
+	await expect(player.locator('.ash-motion-picture > canvas[width="1080"][height="1080"]')).toBeVisible();
 	await page.screenshot({ path: testInfo.outputPath('motion-square.png') });
 	await panel.getByText('16:9', { exact: true }).click();
-	await expect(player.locator('.ash-motion-picture > svg')).toHaveAttribute('viewBox', '0 0 1280 720');
+	await expect(player.locator('.ash-motion-picture > canvas[width="1280"][height="720"]')).toBeVisible();
 	await expect(player.locator('.ash-motion-picture')).toContainText('18%');
 });
 
@@ -721,7 +732,8 @@ test('Motion preserves video audio through a split, a speed change and a silent 
 	await expect(player.getByRole('button', { name: 'Unmute video' })).toBeEnabled();
 	await player.locator('.ash-motion-stage').press('ArrowRight');
 	const video = player.locator('.ash-motion-picture video');
-	await expect(video).toBeVisible();
+	await expect(video).toBeAttached();
+	await expect(player.locator('.ash-motion-picture > canvas')).toBeVisible();
 	await expect.poll(() => video.evaluate(node => (node as HTMLVideoElement).duration)).toBeGreaterThan(0.7);
 	const duration = await video.evaluate(node => (node as HTMLVideoElement).duration);
 	await player.getByRole('button', { name: 'Tweaks', exact: true }).click();
@@ -814,6 +826,7 @@ test('Motion exports a decodable frame and finite animated files from the workin
 			}
 		}, extension);
 		await writeFile(testInfo.outputPath('motion.' + extension), Buffer.from(result.data, 'base64'));
+		if (extension === 'png') await expectMotionFrame(page, result.data);
 		expect(result.size).toEqual([width, height]);
 		expect(result.colors, extension).toBeGreaterThan(5);
 		if (extension === 'mp4') expect(result.duration).toBeCloseTo(15, 2);
@@ -831,7 +844,8 @@ test('Motion exports a decodable frame and finite animated files from the workin
 	await expect(player.getByRole('button', { name: 'Unmute video' })).toBeEnabled();
 	await player.locator('.ash-motion-stage').press('ArrowRight');
 	const video = player.locator('.ash-motion-picture video');
-	await expect(video).toBeVisible();
+	await expect(video).toBeAttached();
+	await expect(player.locator('.ash-motion-picture > canvas')).toBeVisible();
 	await expect.poll(() => video.evaluate(node => (node as HTMLVideoElement).duration)).toBeCloseTo(15, 2);
 	await player.getByRole('button', { name: 'Unmute video' }).click();
 	await expect(video).toHaveJSProperty('muted', false);
@@ -853,6 +867,11 @@ test('Motion exports a decodable frame and finite animated files from the workin
 	await expect(player.locator('.ash-motion-time')).toHaveText('0:30 / 0:30');
 	await expect.poll(() => video.evaluate(node => (node as HTMLVideoElement).currentTime)).toBeCloseTo(15 - 1 / 30, 2);
 	await expect(video).toHaveJSProperty('seeking', false);
+	// The decoded closing shot has a green background. The saved poster is cream.
+	await expect.poll(() => player.locator('.ash-motion-picture > canvas').evaluate(node => {
+		const pixel = (node as HTMLCanvasElement).getContext('2d')!.getImageData(8, 8, 1, 1).data;
+		return Math.max(...[0x11, 0x39, 0x2f, 255].map((value, i) => Math.abs(pixel[i] - value)));
+	})).toBeLessThan(10);
 	await page.screenshot({ path: testInfo.outputPath('motion-video.png') });
 	await player.locator('.ash-motion-stage').press('ControlOrMeta+z');
 	await expect(video).toHaveCount(0);

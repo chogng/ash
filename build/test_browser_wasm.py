@@ -28,6 +28,8 @@ class ArkdownBuildTests(unittest.TestCase):
             "scripts/uv.lock",
             ".cargo/config.toml",
             f"{self.module.source_root}/{self.module.name}/Cargo.toml",
+            "crates/canvas/Cargo.toml",
+            "resources/fonts/runtime/AshSans-Regular.ttf",
             "crates/collab-text/Cargo.toml",
             "crates/collab-text/src/lib.rs",
             "crates/utils/markdown-math/Cargo.toml",
@@ -183,6 +185,20 @@ class GeometryBuildTests(ArkdownBuildTests):
         wasm.common_runtime(self.module, self.output)
         runtime = (self.output / "ash_canvas_geometry_runtime.js").read_text()
         self.assertIn("from './ash_canvas_geometry.js'", runtime)
+
+
+class CanvasRenderBuildTests(ArkdownBuildTests):
+    module = wasm.CANVAS_RENDER
+
+    def test_canvas_model_and_font_inputs(self) -> None:
+        for name in (
+            "crates/canvas/Cargo.toml",
+            "resources/fonts/runtime/AshSans-Regular.ttf",
+        ):
+            with self.subTest(name=name):
+                digest = wasm.input_digest(self.root, self.module)
+                (self.root / name).write_text("changed")
+                self.assertNotEqual(digest, wasm.input_digest(self.root, self.module))
 
 
 class MediaProcessingBuildTests(ArkdownBuildTests):

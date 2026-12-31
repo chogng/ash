@@ -40,6 +40,7 @@ class BrowserModule:
 
 ARKDOWN = BrowserModule("arkdown", "dev-small", ("collab-text", "utils/markdown-math"))
 CANVAS = BrowserModule("canvas", "canvas-wasm", runtime_export="class CanvasStore ")
+CANVAS_RENDER = BrowserModule("canvas-render", "release", ("canvas",))
 CANVAS_GEOMETRY = BrowserModule(
     "canvas-geometry", "canvas-wasm", runtime_export="function contours("
 )
@@ -143,6 +144,8 @@ def input_digest(root: Path, module: BrowserModule) -> str:
                 root / "scripts/uv.lock",
             ]
         )
+    if module == CANVAS_RENDER:
+        files += sorted((root / "resources/fonts").glob("*/*.ttf"))
     for crate in (module.name, *module.dependencies):
         directory = root / module.source_root / crate
         files += sorted(directory.rglob("*.rs"))
@@ -254,7 +257,7 @@ def prepare(module: BrowserModule, root: Path = ROOT) -> Path:
                 "--out-dir",
                 temporary,
             ]
-            if module in (CANVAS, CANVAS_GEOMETRY, SHEET_CALC):
+            if module in (CANVAS, CANVAS_GEOMETRY, CANVAS_RENDER, SHEET_CALC):
                 # Keep Rust names in the Cargo artifact for profiling.
                 bindings.append("--remove-name-section")
             subprocess.run(bindings, cwd=root, check=True)
@@ -296,6 +299,7 @@ if __name__ == "__main__":
         ARKDOWN,
         CANVAS,
         CANVAS_GEOMETRY,
+        CANVAS_RENDER,
         DIFF,
         EDITOR_VIEW,
         SYNTAX_VIEWPORT,

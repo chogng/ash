@@ -56,7 +56,8 @@ export interface CanvasDocumentOptions {
 	/** A sequence can project a film or cover without exposing the surrounding board. */
 	readonly sequence?: {
 		frames(document: CanvasDocument): readonly CanvasShape[] | undefined;
-		render(frames: readonly CanvasShape[], images: ReadonlyMap<string, CanvasImageSource>, animate: boolean): string;
+		preview(owner: Document, frames: readonly CanvasShape[], images: ReadonlyMap<string, CanvasImageSource>, signal: AbortSignal): Promise<string | undefined>;
+		render(frames: readonly CanvasShape[], images: ReadonlyMap<string, CanvasImageSource>): string;
 	};
 	toolView?(document: CanvasDocument): { format: string; inspect(objectId?: string): string; } | undefined;
 	provideExports(document: CanvasWorkingCopy, editor?: CanvasEditorWidget): readonly ArtifactExportFormat[];

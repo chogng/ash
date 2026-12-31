@@ -87,18 +87,6 @@ pub(super) struct Clip<'a> {
     pub(super) speed: f64,
 }
 
-/// tiny-skia composites premultiplied pixels. FFmpeg and image supply straight alpha.
-pub(super) fn premultiply(pixels: &mut [u8]) {
-    for pixel in pixels.chunks_exact_mut(4) {
-        let alpha = u16::from(pixel[3]);
-        if alpha != 255 {
-            for channel in &mut pixel[..3] {
-                *channel = ((u16::from(*channel) * alpha + 127) / 255) as u8;
-            }
-        }
-    }
-}
-
 fn surface(width: u32, height: u32) -> Result<Pixmap> {
     ensure!(
         width > 0
@@ -118,7 +106,7 @@ fn load_image(root: &Path, hash: &str) -> Result<Pixmap> {
     let decoded = reader.decode()?.into_rgba8();
     let (width, height) = decoded.dimensions();
     let mut pixels = decoded.into_raw();
-    premultiply(&mut pixels);
+    ash_canvas_render::premultiply(&mut pixels);
     let size = ash_canvas_render::IntSize::from_wh(width, height).context("Invalid image size")?;
     Pixmap::from_vec(pixels, size).context("Invalid image pixels")
 }
@@ -171,7 +159,7 @@ pub(super) async fn run(directory: Arc<TempDir>, progress: Arc<AtomicU32>) -> Re
         .context("Invalid Motion scene")?;
     let rows = film.timeline()?;
     let plan = motion::plan(film.settings).context("Invalid Motion render settings")?;
-    let mut target = surface(plan.width, plan.height)?;
+
     let mut encoder = if plan.format == Format::Png {
         None
     } else {
@@ -215,7 +203,11 @@ pub(super) async fn run(directory: Arc<TempDir>, progress: Arc<AtomicU32>) -> Re
                     images.insert(version, load_image(root, hash)?);
                 }
             }
-            current = Some(scene);
+            current = Some(ash_canvas_render::Renderer::new(
+                scene,
+                plan.width,
+                plan.height,
+            )?);
             let speed = rows[index][3] / rows[index][1];
             for video in &shot.videos {
                 let (w, h) = (video.width, video.height);
@@ -237,8 +229,8 @@ pub(super) async fn run(directory: Arc<TempDir>, progress: Arc<AtomicU32>) -> Re
         let background = encoder
             .as_ref()
             .map(|_| film.background.as_deref().unwrap_or("#ffffff"));
-        current.as_ref().context("Missing frame")?.render(
-            &mut target,
+        let renderer = current.as_mut().context("Missing frame")?;
+        renderer.render(
             &Frame {
                 time,
                 images: &images,
@@ -247,9 +239,9 @@ pub(super) async fn run(directory: Arc<TempDir>, progress: Arc<AtomicU32>) -> Re
             background,
         )?;
         if let Some(writer) = &mut encoder {
-            writer.write(&target).await?;
+            writer.write(renderer.target()).await?;
         } else {
-            target.save_png(root.join("output"))?;
+            renderer.target().save_png(root.join("output"))?;
         }
         progress.store(
             ((u64::from(i) + 1) * 9900 / u64::from(plan.frames)) as u32,

@@ -148,7 +148,7 @@ impl Decoder {
             .read_exact(&mut data[1..])
             .await
             .context("Incomplete video frame")?;
-        super::render::premultiply(data);
+        ash_canvas_render::premultiply(data);
         Ok(true)
     }
 }

@@ -18,8 +18,9 @@ export async function createCanvasPreview(document: CanvasWorkingCopy, owner: Do
 	const scene = canvasPreviewScene(frames ? { ...snapshot, shapes: frames } : snapshot);
 	if (!scene.shapes.length) return undefined;
 	const images = document.getEmbeddedImageSources(scene);
-	const svg = frames && sequence ? sequence.render(scene.shapes.map(visibleShape), images, false) : exportCanvasSvg(scene, images);
-	const src = await renderCanvasThumbnail(owner, svg, signal);
+	const src = frames && sequence
+		? await sequence.preview(owner, scene.shapes, images, signal)
+		: await renderCanvasThumbnail(owner, exportCanvasSvg(scene, images), signal);
 	if (!src) return undefined;
 	const preview = owner.createElement('img');
 	preview.alt = '';
@@ -52,7 +53,7 @@ export function createCanvasShareSource(document: CanvasWorkingCopy, active: () 
 			if (frames && sequence) {
 				if (!frames.length) return [];
 				const shapes = frames.map(visibleShape);
-				const svg = sequence.render(shapes, document.getEmbeddedImageSources({ ...snapshot, shapes }), true);
+				const svg = sequence.render(shapes, document.getEmbeddedImageSources({ ...snapshot, shapes }));
 				return [renderCanvasPage(snapshot, '', `<section>${svg}</section>`)];
 			}
 			return renderCanvasPages(snapshot, document.getEmbeddedImageSources(snapshot), layout);

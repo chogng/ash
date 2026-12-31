@@ -133,18 +133,24 @@ Artifacts owns the actions, destination and progress. The
 [export service](../../src/ash/sessions/contrib/motion/common/motionRender.ts)
 selects the execution environment at startup.
 
+The player, thumbnails and both exporters use [one canvas renderer](../../crates/canvas-render/README.md).
+Each shot supplies resolved artwork, source time and decoded media. Keyframes,
+text layout, bundled fonts, clipping and compositing are shared. To compare a
+preview with a PNG, use the same source time and pixel dimensions. Video
+decoding, scaling and lossy encoding can change pixels.
+
 - [Desktop](../../src/ash/sessions/contrib/motion/electron-browser/nativeMotionExportService.ts)
   activates the built-in [Media Processing extension](../../extensions/media-processing/README.md)
   for MP4, GIF and Motion PNG. The Rust plugin samples the timeline, draws
-  frames with [ash-canvas-render](../../crates/canvas-render/README.md) and
-  uses packaged FFmpeg for video decoding, audio mixing and movie encoding.
+  frames natively and uses packaged FFmpeg for video decoding, audio mixing
+  and movie encoding.
   PNG comes directly from the native canvas. No browser encoder or hidden
   Chromium window is required. If the extension stops, the export fails
   without retrying in the editor.
 - [Web](../../src/ash/sessions/contrib/motion/browser/webMotionExportService.ts)
-  loads a browser renderer and WebAssembly on demand. MP4 requires WebCodecs.
-  Original sound requires AAC support and can require decoding the entire
-  source clip into memory.
+  uses the player's WebAssembly renderer and browser media decoders. MP4
+  requires WebCodecs. Original sound requires AAC support and can require
+  decoding the entire source clip into memory.
 
 Canvas SVG and editable `.ash` files use the existing canvas and source
 exporters. They remain available when Media Processing is disabled.
@@ -153,7 +159,6 @@ The file service streams the result to the selected destination. Cancelling
 or changing the source before publication discards the staged output. MP4 and
 GIF have no fixed 256 MiB output limit. Desktop needs temporary disk space for
 the selected media and result. Web uses private storage when available.
-Fonts, text wrapping and advanced canvas effects can differ between engines.
 
 ### Shared actions
 

@@ -17,7 +17,8 @@ import { registerArtifactStarter } from '../../artifact/browser/artifactSessionE
 import { MotionDraft } from './motionDraft.js';
 import { MotionEditor } from './motionEditor.js';
 import { motionExports } from './motionExport.js';
-import { renderMotionSvg } from './motionRenderer.js';
+import { renderMotionCover } from './motionRenderer.js';
+import { renderMotionSvg } from './motionSvgRenderer.js';
 import { isMotionFrame, MotionTimeline, visibleMotionLayers } from '../common/motion.js';
 import { motionToolView } from '../common/motionToolView.js';
 import { resolveSceneCharts } from '../common/motionChart.js';
@@ -66,6 +67,7 @@ registerCanvasDocumentOptions('motion', {
 	resolveTextChanges: resolveSceneCharts,
 	sequence: {
 		frames: document => document.shapes.some(isMotionFrame) ? new MotionTimeline(document.shapes).shots.map(shot => shot.frame) : undefined,
+		preview: renderMotionCover,
 		render: renderMotionSvg,
 	},
 	untitled: localize2({ bundle: 'ash.artifacts', key: 'untitledMotion' }, 'Untitled motion'),

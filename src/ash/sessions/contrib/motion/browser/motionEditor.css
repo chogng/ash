@@ -64,7 +64,7 @@
 	user-select: none;
 }
 
-.ash-motion-picture > svg {
+.ash-motion-picture > canvas {
 	width: min(100%, calc(100cqh * var(--ash-motion-aspect-ratio)));
 	height: auto;
 	display: block;
@@ -159,7 +159,7 @@
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 }
 
-.ash-motion-shot > svg {
+.ash-motion-shot > canvas {
 	width: min(45%, 72px);
 	max-height: 42px;
 	height: auto;

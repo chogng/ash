@@ -94,7 +94,7 @@
 	transform: translate(-50%, 26%) scale(0.7);
 }
 
-.ash-motion-template > svg {
+.ash-motion-template > canvas {
 	display: block;
 	width: 100%;
 	height: auto;

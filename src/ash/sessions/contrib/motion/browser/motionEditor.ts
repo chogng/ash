@@ -175,10 +175,9 @@ export class MotionEditor extends DesignMotionWidget {
 				const frame = this.current?.frame;
 				if (!frame || frame.locked || frame.instance || frame.component?.kind === 'set' || !this.canEdit(frame)) return undefined;
 				if (!event) return { x: frame.x + frame.width / 2, y: frame.y + frame.height / 2 };
-				const matrix = this.renderer.value?.element.querySelector<SVGSVGElement>('svg[data-shape-id]')?.getScreenCTM();
-				if (!matrix || this.previewTime !== undefined || !this.stage.contains(event.target as Node)) return undefined;
-				const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-				if (point.x >= 0 && point.y >= 0 && point.x <= frame.width && point.y <= frame.height) {
+				if (this.previewTime !== undefined || !this.stage.contains(event.target as Node)) return undefined;
+				const point = this.renderer.value?.localPoint({ x: event.clientX, y: event.clientY });
+				if (point && point.x >= 0 && point.y >= 0 && point.x <= frame.width && point.y <= frame.height) {
 					return { x: frame.x + point.x, y: frame.y + point.y };
 				}
 				return undefined;
@@ -289,8 +288,8 @@ export class MotionEditor extends DesignMotionWidget {
 				if (renderer === this.renderer.value && renderer.hasVideo) this.paint();
 			}, error => { if (!renderer.isDisposed) onUnexpectedError(error); });
 		}
-		this.renderer.value.sample(sourceTime);
 		this.renderer.value.syncVideos(sourceTime, this.playing !== undefined, this.playback.volume);
+		this.renderer.value.sample(sourceTime);
 		this.hoverTime.hidden = this.previewTime === undefined;
 		if (this.previewTime !== undefined) {
 			this.hoverTime.textContent = motionClock(this.previewTime);

@@ -27,12 +27,18 @@ For a timed film, `read_bound_artifact` with `object_id` set to null returns a c
 
 `sourceStart` defaults to zero and `sourceDuration` defaults to the shot length. Retiming preserves the source interval. Splitting partitions that interval at the playhead, preserving fractional offsets. The right side resumes the same animation and media. Cloned layers receive new IDs, including references in layout anchors and linked charts. The underlying media versions are shared.
 
+## Preview
+
+The [player](browser/motionRenderer.ts) owns the playhead sample, video elements, monitor volume and drop coordinates. The editor keeps controls and review overlays in the DOM. Changing shots disposes the previous surface and its decoders. A seek during loading updates the time used for the first paint.
+
+The [canvas adapter](../canvasEditor/browser/rendering/canvasScene.ts) resolves each shot once for preview and export. The [browser surface](../canvasEditor/browser/rendering/canvasRenderer.ts) passes decoded pixels to [ash-canvas-render](../../../../../crates/canvas-render/README.md) and presents only the changed rectangle. The stage caps its long edge at 1920 pixels. The strip, template previews and library covers use caps of 160, 480 and 640 pixels respectively. Thumbnails use persisted video posters.
+
 ## Output
 
 [Export](browser/motionExport.ts) selects the shots, playhead and media versions for Artifacts actions in Properties and on cards. The [service contract](common/motionRender.ts) separates editing and preview from offline rendering.
 
 - [Desktop](electron-browser/nativeMotionExportService.ts) delegates MP4, GIF and Motion PNG to [Media Processing](../../../../../extensions/media-processing/README.md). The plugin samples the timeline, draws through [ash-canvas-render](../../../../../crates/canvas-render/README.md) and runs the packaged FFmpeg executable. The editor sends the selected snapshot and media and streams back the finished file.
-- [Web](browser/webMotionExportService.ts) loads the rendering code and WebAssembly on demand in the browser.
+- [Web](browser/webMotionExportService.ts) reuses the preview surface implementation with an independent clock and output size. Each shot keeps its compiled scene across frames.
 
 The working copy checks the source and cancellation through the final streamed write. See [Motion exports](../../../../../docs/design/export.md#motion-exports) for the available formats and resource constraints.
 
@@ -42,10 +48,11 @@ The working copy checks the source and cancellation through the final streamed w
 | GIF    | Animated at 12 fps with a maximum edge of 512 pixels.                                                                                                                                                                                                                                                                                       |
 | PNG    | Current frame or cover, maximum edge of 4096 pixels.                                                                                                                                                                                                                                                                                        |
 
-[Sharing](../canvasEditor/browser/canvasShare.ts) publishes a finite, script-free SVG sequence through the existing Share flow. A still from the opening shot is used for reduced motion. Embedded videos appear as posters. The public preview excludes source video, audio, editor controls, comments and loose artwork.
+[Sharing](../canvasEditor/browser/canvasShare.ts) publishes a finite, script-free [SVG sequence](browser/motionSvgRenderer.ts) with CSS animation through the existing Share flow. A still from the opening shot is used for reduced motion. Embedded videos appear as posters. The public preview excludes source video, audio, editor controls, comments and loose artwork.
 
 ## Verification
 
+- The [render benchmark](../../../../../crates/canvas-render/README.md#verification) measures 60 Explainer frames per resolution. Browser and desktop export scenarios compare the decoded PNG to the preview pixel by pixel.
 - [Timing and model tests](test/browser/motion.test.ts) exercise all templates, saving and reopening, cuts, layout changes, charts, history, legacy conversion and tool validation.
 - [Desktop adapter tests](test/electron-browser/nativeMotionExportService.test.ts) cover media selection, bounded transfer and cancellation. The [desktop scenario](../../../../../test/smoke/areas/sessions/sessions-motion-export.spec.ts) exports files with browser encoders disabled.
 - [Browser scenarios](../../../../../test/integration/browser/sessionsMotion.integration.spec.ts) cover creation, editing, keyboard and pointer input, Chinese, narrow layouts, contrast, media, cancellation and decoding exports. The audio test uses an in-memory test pulse.

@@ -1,0 +1,9 @@
+filegroup(
+    name = "canvas-fonts",
+    srcs = glob([
+        "runtime/*.ttf",
+        "reference/AshMono-Regular.ttf",
+        "reference/AshSerif-*.ttf",
+    ]),
+    visibility = ["//crates/canvas-render:__pkg__"],
+)

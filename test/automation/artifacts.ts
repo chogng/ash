@@ -27,3 +27,25 @@ export async function exportArtifactFormat(page: Page, label: string) {
 	await button.click();
 	return button;
 }
+
+/** Compare the two device buffers before CSS scaling or lossy movie encoding. */
+export async function expectMotionFrame(page: Page, base64: string): Promise<void> {
+	const preview = page.locator('.ash-motion-editor:visible .ash-motion-picture > canvas');
+	const match = await preview.evaluate(async (node, data) => {
+		const surface = node as HTMLCanvasElement;
+		const image = document.createElement('img');
+		image.src = 'data:image/png;base64,' + data;
+		await image.decode();
+		const { width, height } = surface;
+		if (width !== image.naturalWidth || height !== image.naturalHeight) return false;
+		const copy = document.createElement('canvas');
+		copy.width = width;
+		copy.height = height;
+		const context = copy.getContext('2d')!;
+		context.drawImage(image, 0, 0);
+		const expected = surface.getContext('2d')!.getImageData(0, 0, width, height).data;
+		const actual = context.getImageData(0, 0, width, height).data;
+		return actual.every((byte, index) => byte === expected[index]);
+	}, base64);
+	expect(match, 'The exported PNG must match the Motion preview pixel for pixel').toBe(true);
+}

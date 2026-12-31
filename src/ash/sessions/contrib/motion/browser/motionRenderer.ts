@@ -1,115 +1,104 @@
-import { svg } from '../../../../base/browser/dom.js';
-import { mainWindow } from '../../../../base/browser/window.js';
+import { addDisposableListener, getWindow } from '../../../../base/browser/dom.js';
+import { onUnexpectedError } from '../../../../base/common/errors.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
+import { localize } from '../../../../nls.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
 import { type CanvasImageSource, attachCanvasVideo } from '../../canvasEditor/browser/rendering/canvasMedia.js';
-import { canvasAnimation, renderCanvasShape, serializeCanvasSvg } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
+import { CanvasRenderer } from '../../canvasEditor/browser/rendering/canvasRenderer.js';
+import { toCanvasLocal, type CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
-import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
-import { MotionTimeline, motionVideos, MotionTracks, scenePreviewProgress, type MotionFrame, type MotionShot } from '../common/motion.js';
+import { MotionTimeline, motionVideos, sampleDesignMotion, scenePreviewProgress, visibleMotionLayers, type MotionFrame } from '../common/motion.js';
 
-/** Build the artwork once per shot. Playback, thumbnail sampling and export move only the animated layers. */
+/** A preview owns its surface and clock position, even while WASM or media is loading. */
 export class MotionRenderer extends Disposable {
-	readonly element: SVGSVGElement;
-	private readonly tracks: MotionTracks | undefined;
-	private readonly moving: { shape: CanvasShape; element: SVGGraphicsElement; }[] = [];
-	private readonly videos: { video: HTMLVideoElement; image: SVGImageElement; }[] = [];
+	readonly element: HTMLCanvasElement;
+	readonly ready: Promise<void>;
+	private renderer?: CanvasRenderer;
+	private time = 0;
+	private readonly videos: { id: string; video: HTMLVideoElement; }[] = [];
 
-	constructor(owner: Document, readonly frame: MotionFrame, output: Pick<MotionTimeline, 'width' | 'height'>, images: ReadonlyMap<string, CanvasImageSource>) {
+	constructor(
+		owner: Document,
+		readonly frame: MotionFrame,
+		private readonly output: Pick<MotionTimeline, 'width' | 'height'>,
+		images: ReadonlyMap<string, CanvasImageSource>,
+		maxEdge = 1920,
+	) {
 		super();
-		const { width, height } = output;
-		const scale = Math.min(width / frame.width, height / frame.height);
-		const content = svg(owner, 'g', {
-			attributes: {
-				transform: `translate(${(width - frame.width * scale) / 2} ${(height - frame.height * scale) / 2}) scale(${scale}) translate(${-frame.x} ${-frame.y})`,
-			}
-		});
-		this.element = svg(owner, 'svg', {
-			attributes: { viewBox: `0 0 ${width} ${height}`, width: String(width), height: String(height), overflow: 'hidden', 'aria-hidden': 'true' },
-		});
-		if (scale * frame.width !== width || scale * frame.height !== height) {
-			this.element.append(svg(owner, 'rect', { attributes: { width: '100%', height: '100%', fill: frame.fill } }));
-		}
-		this.element.append(content);
-		content.append(renderCanvasShape({ ...frame, clip: true }, undefined, images));
-		for (const guide of content.querySelectorAll('[data-layout-guide]')) guide.remove();
-		const animated = new Map(flattenCanvasShapes([frame]).filter(shape => shape.motion).map(shape => [shape.id, shape]));
-		for (const element of content.querySelectorAll<SVGGraphicsElement>('[data-shape-id]')) {
-			const shape = animated.get(element.dataset.shapeId!);
-			if (shape) this.moving.push({ element, shape });
-		}
-		if (this.moving.length) this.tracks = this._register(new MotionTracks([frame], this.moving.map(item => item.shape)));
-		if (frame.scene.caption?.trim()) this.addCaption(frame.scene.caption.trim(), width, height);
+		const scale = Math.min(1, maxEdge / Math.max(output.width, output.height));
+		this.element = owner.createElement('canvas');
+		this.element.width = Math.max(1, Math.round(output.width * scale));
+		this.element.height = Math.max(1, Math.round(output.height * scale));
+		const layers = visibleMotionLayers(frame.children);
+		const text = layers.flatMap(layer => layer.kind === 'text' ? [layer.text] : []);
+		if (frame.scene.caption) text.push(frame.scene.caption);
+		this.element.textContent = text.join('\n');
+		this.element.setAttribute('role', 'img');
+		this.element.setAttribute('aria-label', text.join('\n') || frame.name || localize('sessions.motion.preview', 'Motion preview'));
+		this.ready = this.initialize(layers, images);
+		void this.ready.catch(error => { if (!this.isDisposed) onUnexpectedError(error); });
 	}
 
-	private addCaption(caption: string, width: number, height: number): void {
-		const doc = this.element.ownerDocument;
-		const size = Math.min(width / 23, height / 18);
-		const length = Math.min(1, (width * 0.85) / (size * caption.length));
-		const y = height * 0.9;
-		const text = svg(doc, 'text', {
-			attributes: {
-				x: String(width / 2), y: String(y), 'text-anchor': 'middle', 'font-size': String(size * length),
-				'font-weight': '600', 'font-family': 'sans-serif', fill: '#ffffff', 'paint-order': 'stroke',
-				stroke: '#000000', 'stroke-opacity': '0.65', 'stroke-width': String(size * 0.12), 'stroke-linejoin': 'round',
-			}
-		}, caption);
-		this.element.append(text);
+	private async initialize(layers: readonly CanvasShape[], images: ReadonlyMap<string, CanvasImageSource>): Promise<void> {
+		if (!getWindow(this.element).CanvasRenderingContext2D) return;
+		const context = this.element.getContext('2d');
+		if (!context) throw new Error(localize('sessions.motion.noCanvas', 'Unable to render a video frame.'));
+		const renderer = await CanvasRenderer.create(context, this.frame, this.output, this.frame.scene.caption);
+		if (this.isDisposed) { renderer.dispose(); return; }
+		this._register(renderer);
+		const versions = new Set(layers.flatMap(layer => layer.kind === 'image' ? [layer.assetVersionId] : []));
+		for (const version of versions) {
+			const source = images.get(version);
+			if (!source) throw new Error('Missing canvas media');
+			const image = this.element.ownerDocument.createElement('img');
+			image.src = source.url;
+			await image.decode();
+			if (this.isDisposed) return;
+			renderer.setImage(version, image);
+		}
+		this.renderer = renderer;
+		this.sample(this.time);
 	}
 
 	sample(sourceTime: number): void {
-		if (!this.tracks) return;
-		const poses = this.tracks.sample(sourceTime);
-		let i = 0;
-		for (const { element, shape } of this.moving) {
-			const x = poses[i++], y = poses[i++], rotation = poses[i++], opacity = poses[i++];
-			element.setAttribute('transform', `translate(${x - shape.x} ${y - shape.y}) rotate(${rotation} ${shape.x + shape.width / 2} ${shape.y + shape.height / 2})`);
-			element.setAttribute('opacity', String(opacity));
+		this.time = sourceTime;
+		if (!this.renderer || this.isDisposed) return;
+		for (const { id, video } of this.videos) {
+			if (video.readyState >= 2 && !video.seeking) this.renderer.setVideo(id, video);
 		}
+		this.renderer.render(sourceTime);
 	}
 
-	/** CSS runs on the film clock. A negative delay resumes a split layer at its original offset. */
-	animate(shot: MotionShot, rules: string[]): void {
-		const { duration, sourceStart = 0, sourceDuration = duration } = shot.frame.scene;
-		const scale = duration / sourceDuration;
-		for (const { shape, element } of this.moving) {
-			const motion = shape.motion!;
-			const name = 'layer-' + rules.length;
-			element.classList.add(name);
-			const animation = canvasAnimation(shape, name, rules);
-			const iterations = (sourceStart + sourceDuration) / motion.duration;
-			rules.push(`.${name}{transform-origin:${shape.x + shape.width / 2}px ${shape.y + shape.height / 2}px;animation:${animation};animation-duration:${motion.duration * scale}ms;animation-delay:${shot.start - sourceStart * scale}ms;animation-iteration-count:${motion.loop ? iterations : Math.min(1, iterations)}}`);
-		}
+	/** Map drops through the same contain fit and root pose as the scene. */
+	localPoint(client: CanvasPoint): CanvasPoint | undefined {
+		const { frame, output } = this;
+		const box = this.element.getBoundingClientRect();
+		if (!box.width || !box.height) return undefined;
+		const fit = Math.min(output.width / frame.width, output.height / frame.height);
+		const pose = sampleDesignMotion(frame, this.time);
+		return toCanvasLocal({ ...frame, ...pose }, {
+			x: frame.x + frame.width / 2 + ((client.x - box.left) / box.width - 0.5) * output.width / fit,
+			y: frame.y + frame.height / 2 + ((client.y - box.top) / box.height - 0.5) * output.height / fit,
+		});
 	}
 
-	/** Only the current scene allocates decoders. The strip uses the persisted posters. */
+	/** The current shot owns decoders. The strip and library use persisted posters. */
 	async attachVideos(copy: CanvasWorkingCopy): Promise<void> {
-		const doc = this.element.ownerDocument;
-		for (const { shape, version, source } of motionVideos(this.frame, copy.model.value.assets)) {
+		for (const { shape, source } of motionVideos(this.frame, copy.model.value.assets)) {
 			const bytes = await copy.loadVideo(source);
 			if (this.isDisposed) return;
-			const attached = this.attachVideo(shape.id, bytes, source.mediaType);
-			if (!attached) continue;
-			const { video, image } = attached;
-			this.videos.push(attached);
-			const foreign = svg(doc, 'foreignObject', { attributes: { width: String(version.width), height: String(version.height) } });
-			video.width = version.width;
-			video.height = version.height;
-			foreign.append(video);
-			image.after(foreign);
+			const video = this.element.ownerDocument.createElement('video');
+			video.muted = true;
+			video.playsInline = true;
+			video.preload = 'auto';
+			video.preservesPitch = false;
+			this._register(attachCanvasVideo(video, bytes, source.mediaType));
+			this.videos.push({ id: shape.id, video });
+			for (const event of ['loadeddata', 'seeked']) {
+				this._register(addDisposableListener(video, event, () => this.sample(this.time)));
+			}
+			this.element.append(video);
 		}
-	}
-
-	attachVideo(shapeId: string, bytes: Uint8Array | Blob, type: 'video/mp4' | 'video/webm') {
-		const image = this.element.querySelector<SVGImageElement>(`[data-shape-id="${shapeId}"] > image`);
-		if (!image) return undefined;
-		const video = this.element.ownerDocument.createElement('video');
-		video.muted = true;
-		video.playsInline = true;
-		video.preload = 'auto';
-		video.preservesPitch = false;
-		this._register(attachCanvasVideo(video, bytes, type));
-		return { video, image };
 	}
 
 	get hasVideo(): boolean { return this.videos.length > 0; }
@@ -132,29 +121,14 @@ export class MotionRenderer extends Disposable {
 	}
 }
 
-/** One script-free SVG. The poster remains visible with reduced motion or CSS disabled. */
-export function renderMotionSvg(frames: readonly CanvasShape[], images: ReadonlyMap<string, CanvasImageSource>, animate: boolean): string {
+export async function renderMotionCover(owner: Document, frames: readonly CanvasShape[], images: ReadonlyMap<string, CanvasImageSource>, signal: AbortSignal): Promise<string | undefined> {
+	signal.throwIfAborted();
 	const film = new MotionTimeline(frames);
-	const owner = mainWindow.document;
-	const output = svg(owner, 'svg', {
-		attributes: {
-			viewBox: `0 0 ${film.width} ${film.height}`, width: String(film.width), height: String(film.height),
-		}
-	});
-	const rules: string[] = ['@keyframes scene{from,to{opacity:1}}'];
-	for (const shot of film.shots) {
-		const { frame, index, start, end } = shot;
-		using renderer = new MotionRenderer(owner, frame, film, images);
-		renderer.sample(film.at(start + frame.scene.duration * scenePreviewProgress)!.sourceTime);
-		output.append(renderer.element);
-		if (!animate) break;
-		const name = 'scene-' + index;
-		renderer.element.classList.add(name);
-		if (index) renderer.element.setAttribute('opacity', '0');
-		const fill = end === film.duration ? 'forwards' : 'none';
-		rules.push(`.${name}{opacity:0;animation:scene ${end - start}ms linear ${start}ms 1 ${fill}}`);
-		renderer.animate(shot, rules);
-	}
-	if (animate) output.prepend(svg(owner, 'style', {}, `@media (prefers-reduced-motion: no-preference){${rules.join('\n')}}`));
-	return serializeCanvasSvg(output);
+	const first = film.shots[0];
+	if (!first) return undefined;
+	using renderer = new MotionRenderer(owner, first.frame, film, images, 640);
+	renderer.sample(film.at(first.frame.scene.duration * scenePreviewProgress)!.sourceTime);
+	await renderer.ready;
+	signal.throwIfAborted();
+	return renderer.element.toDataURL();
 }
