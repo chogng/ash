@@ -17,8 +17,8 @@ function appearance(shape: CanvasShape) {
 	return { kind, name, fill, fills, blendMode, opacity, effects, bindings, styleBindings, autoLayout: kind === 'frame' ? !!shape.autoLayout || undefined : undefined };
 }
 
-export function wrapLayers(children: readonly CanvasShape[], type: 'layout' | 'component' | 'group', operation?: CanvasBooleanOperation, label?: string) {
-	const input = { type, id: generateUuid(), operation, label, frames: children.map(frame), first: appearance(children[0]), last: appearance(children.at(-1)!) };
+export function wrapLayers(children: readonly CanvasShape[], type: 'layout' | 'component' | 'group' | 'componentSet', operation?: CanvasBooleanOperation, label?: string, property?: string) {
+	const input = { type, id: generateUuid(), operation, label, property, frames: children.map(frame), first: appearance(children[0]), last: appearance(children.at(-1)!) };
 	const { existing, fields, positions } = JSON.parse(canvasRuntime().layerCommand(canvasInput(input))) as {
 		existing: boolean; fields: Partial<CanvasShape>; positions: [number, number][];
 	};
@@ -33,7 +33,7 @@ export function wrapSelection(model: CanvasModel, ids: ReadonlySet<string>, type
 	const children = plan.editable.map(slot => entries[slot].shape);
 	const { existing, layer } = wrapLayers(children, type, undefined, label);
 	if (existing) model.replaceShape(layer);
-	else model.editOrder(children.map(shape => shape.id), { type: 'wrap' }, () => [layer]);
+	else model.editOrder(plan.editable, { type: 'wrap' }, () => [layer]);
 	return layer.id;
 }
 

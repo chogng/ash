@@ -1,12 +1,11 @@
 import { WeakCachedFunction } from '../../../../../base/common/cache.js';
 import { canvasRuntime } from '../engine/canvasRuntime.js';
-import { wrapSelection } from './layerCommands.js';
+import { wrapLayers, wrapSelection } from './layerCommands.js';
 import { NativeBoard } from '../model/canvasNativeBoard.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { localize } from '../../../../../nls.js';
-import { canvasBounds } from '../canvasGeometry.js';
 import { offsetCanvasShape, type CanvasOverride, type CanvasShape } from '../model/canvasDocument.js';
-import { CanvasFrameSet, CanvasShapeIndex, canvasSlots, flattenCanvasShapes, mapCanvasShapes } from '../model/canvasShapes.js';
+import { CanvasShapeIndex, canvasSlots, flattenCanvasShapes, mapCanvasShapes } from '../model/canvasShapes.js';
 import type { CanvasModel } from '../model/canvasModel.js';
 import { canvasComponentLinkChecks, cloneCanvasVariant, pushCanvasOverrides, restoreCanvasMain, detachCanvasInstance, remapCanvasInstance, resetCanvasOverrides } from '../model/components.js';
 import { getCanvasLibraryShapes } from '../model/canvasResources.js';
@@ -19,12 +18,8 @@ function isInstance(shape: CanvasShape): shape is Frame {
 
 const libraryIndex = new WeakCachedFunction((shapes: readonly CanvasShape[]) => new CanvasShapeIndex(canvasSlots(shapes)));
 const mainFrames = new WeakCachedFunction((shapes: readonly CanvasShape[]) =>
-	(CanvasFrameSet.get(shapes)?.slots.flat ?? flattenCanvasShapes(shapes))
+	flattenCanvasShapes(shapes)
 		.filter((shape): shape is Frame => shape.kind === 'frame' && shape.component?.kind === 'main'));
-
-function validVariants(set: Frame['component'], mains: readonly Frame['component'][]): boolean {
-	return canvasRuntime().validCanvasRecord('variants', JSON.stringify({ set, mains }));
-}
 
 /** Component operations share the document model's single commit, inheritance and undo boundary. */
 export class ComponentCommands {
@@ -137,7 +132,7 @@ export class ComponentCommands {
 		const entries = this.model.shapeEntries;
 		const mains = editable.map(slot => entries[slot].shape as Frame);
 		const set = makeSet(mains);
-		this.model.editOrder(mains.map(main => main.id), { type: 'wrap' }, () => [set]);
+		this.model.editOrder(editable, { type: 'wrap' }, () => [set]);
 		return set.id;
 	}
 	public addVariant(id: string): string | undefined {
@@ -147,19 +142,11 @@ export class ComponentCommands {
 		if (main?.kind !== 'frame' || main.component?.kind !== 'main') { return undefined; }
 		let copy = cloneCanvasVariant(main);
 		if (set?.component?.kind === 'set') {
-			const property = set.component.properties[0];
-			const names = new Set<string>();
-			let right = 0;
-			for (const child of set.children) {
-				right = Math.max(right, child.x + child.width);
-				const value = child.kind === 'frame' && child.component?.kind === 'main' && child.component.variant?.[property];
-				if (value) names.add(value);
-			}
-			let suffix = set.children.length;
-			let name: string;
-			do { name = localize('sessions.design.variantNumber', 'Variant {0}', ++suffix); } while (names.has(name));
-			copy = { ...copy, x: right + 24, y: 24, component: { kind: 'main', variant: { ...main.component.variant, [property]: name } } };
-			this.model.replaceShape({ ...set, width: copy.x + copy.width + 24, height: Math.max(set.height, copy.height + 48), children: [...set.children, copy] });
+			const placement = this.model.planVariant(set.id, { type: 'append', source: main.id, label: localize('sessions.design.variantNumber', 'Variant {0}', '{0}') });
+			if (!placement) return;
+			const { x, y, width, height, name } = placement;
+			copy = { ...copy, x, y, component: { kind: 'main', variant: { ...main.component.variant, [set.component.properties[0]]: name } } };
+			this.model.replaceShape({ ...set, width, height, children: [...set.children, copy] });
 		} else {
 			copy = offsetCanvasShape(copy, main.width + 24, 0);
 			const container = makeSet([main, copy]);
@@ -171,22 +158,17 @@ export class ComponentCommands {
 	public setProperties(id: string, properties: readonly string[], renamed?: readonly [string, string]): boolean {
 		const set = this.getSet(id);
 		if (set?.component?.kind !== 'set') return false;
-		const children = set.children.map(child => {
-			const main = child as Frame;
-			const values = main.component?.kind === 'main' ? main.component.variant ?? {} : {};
-			return { ...main, component: { kind: 'main' as const, variant: Object.fromEntries(properties.map(property => [property, values[renamed?.[1] === property ? renamed[0] : property] ?? localize('sessions.design.defaultVariantValue', 'Default')])) } };
-		});
-		const component = { kind: 'set' as const, properties };
-		if (!validVariants(component, children.map(child => child.component))) return false;
-		this.model.replaceShape({ ...set, component, children });
+		const plan = this.model.planVariant(set.id, { type: 'properties', properties, renamed, default: localize('sessions.design.defaultVariantValue', 'Default') });
+		if (!plan) return false;
+		const children = set.children.map((child, i) => ({ ...child as Frame, component: plan.mains[i] }));
+		this.model.replaceShape({ ...set, component: plan.set, children });
 		return true;
 	}
 	public setVariantValue(id: string, property: string, value: string): boolean {
 		const main = this.find(id); const set = this.getSet(id);
 		if (main?.kind !== 'frame' || main.component?.kind !== 'main' || set?.component?.kind !== 'set') return false;
-		const component = { kind: 'main' as const, variant: { ...main.component.variant, [property]: value } };
-		const mains = set.children.map(child => child.id === id ? component : (child as Frame).component);
-		if (!validVariants(set.component, mains)) return false;
+		const component = this.model.planVariant(set.id, { type: 'value', source: id, property, value });
+		if (!component) return false;
 		this.model.replaceShape({ ...main, component });
 		return true;
 	}
@@ -202,7 +184,12 @@ export class ComponentCommands {
 }
 
 function makeSet(components: readonly Frame[]): Frame {
-	const bounds = canvasBounds(components);
 	const property = localize('sessions.design.variantProperty', 'State');
-	return { ...bounds, id: generateUuid(), name: components[0].name || localize('sessions.design.componentSet', 'Component set'), kind: 'frame', rotation: 0, fill: '#ffffff00', clip: false, width: bounds.width + 48, height: bounds.height + 48, component: { kind: 'set', properties: [property] }, children: components.map((main, index) => ({ ...offsetCanvasShape(main, 24 - bounds.x, 24 - bounds.y), component: { kind: 'main', variant: { [property]: localize('sessions.design.variantNumber', 'Variant {0}', index + 1) } } })) };
+	const name = components[0].name || localize('sessions.design.componentSet', 'Component set');
+	const { layer } = wrapLayers(components, 'componentSet', undefined, name, property);
+	const set = layer as Frame;
+	const children = set.children.map((main, i) => ({
+		...main as Frame, component: { kind: 'main' as const, variant: { [property]: localize('sessions.design.variantNumber', 'Variant {0}', i + 1) } },
+	}));
+	return { ...set, children };
 }

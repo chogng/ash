@@ -6,6 +6,8 @@ use std::collections::HashSet;
 
 use serde::Deserialize;
 use serde::Serialize;
+use serde_json::Value;
+use serde_json::json;
 
 use super::Root;
 use crate::Error;
@@ -21,6 +23,9 @@ enum Edit {
     },
     Sizes {
         sizes: Vec<[f64; 2]>,
+    },
+    Component {
+        change: VariantChange,
     },
     Front,
     Back,
@@ -39,6 +44,25 @@ enum Edit {
     Arrange {
         axis: Axis,
         alignment: Option<Alignment>,
+    },
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", tag = "type", deny_unknown_fields)]
+enum VariantChange {
+    Append {
+        source: String,
+        label: String,
+    },
+    Properties {
+        properties: Vec<String>,
+        renamed: Option<[String; 2]>,
+        default: String,
+    },
+    Value {
+        source: String,
+        property: String,
+        value: String,
     },
 }
 
@@ -64,6 +88,7 @@ enum Plan<'a> {
     Positions(Vec<f64>),
     Parent(Option<&'a str>),
     Variants(Vec<[f64; 5]>),
+    Component(Value),
 }
 
 impl<T> Store<T> {
@@ -105,15 +130,14 @@ impl<T> Store<T> {
 
     /// Null entries in a sibling order insert the next prepared set of layers.
     /// Positions are in document order, even for distribution by visual bounds.
-    pub fn plan_edit(&self, base: &str, ids: &str, command: &str) -> Result<String, Error> {
+    pub fn plan_edit(&self, base: &str, slots: &[u32], command: &str) -> Result<String, Error> {
         self.check(base)?;
         let root = &self.current.root;
-        let ids: Vec<&str> = serde_json::from_str(ids).map_err(|_| Error::InvalidBatch)?;
         let command = serde_json::from_str(command).map_err(|_| Error::InvalidBatch)?;
-        let slots = ids
-            .iter()
-            .map(|id| root.index.slots.get(*id).copied().ok_or(Error::InvalidId))
-            .collect::<Result<Vec<_>, _>>()?;
+        let slots: Vec<_> = slots.iter().map(|&slot| slot as usize).collect();
+        if slots.iter().any(|&slot| slot >= root.layers.len()) {
+            return Err(Error::InvalidId);
+        }
         let plan = root.plan(&slots, command)?;
         serde_json::to_string(&plan).map_err(|_| Error::InvalidBatch)
     }
@@ -212,6 +236,112 @@ impl Root {
         Ok(result)
     }
 
+    /// Use committed component metadata. A property edit never needs child geometry,
+    /// rich layer contents or another serialized copy of the variant table.
+    fn variant_edit(&self, slot: usize, change: &VariantChange) -> Result<Value, Error> {
+        let layer = &self.layers[slot];
+        let set = &layer.record().ok_or(Error::InvalidBatch)?["component"];
+        if set["kind"] != "set" {
+            return Err(Error::InvalidBatch);
+        }
+        let children = (slot + 1..self.layers.len())
+            .take_while(|&i| self.index.parents[i].is_some_and(|p| p >= slot))
+            .filter(|&i| self.index.parents[i] == Some(slot))
+            .map(|i| &self.layers[i]);
+        if let VariantChange::Append { source, label } = change {
+            let property = set["properties"][0].as_str().ok_or(Error::InvalidBatch)?;
+            let mut names = HashSet::new();
+            let mut right = 0_f64;
+            let mut size = None;
+            let mut suffix = 1;
+            for child in children {
+                let [x, _, w, h, _] = child.frame()?.values();
+                right = right.max(x + w);
+                if child.id() == source {
+                    size = Some((w, h));
+                }
+                let main = child.record().ok_or(Error::InvalidBatch)?;
+                names.insert(
+                    main["component"]["variant"][property]
+                        .as_str()
+                        .ok_or(Error::InvalidBatch)?,
+                );
+                suffix += 1;
+            }
+            let (width, height) = size.ok_or(Error::InvalidId)?;
+            if !label.contains("{0}") {
+                return Err(Error::InvalidBatch);
+            }
+            let name = loop {
+                let name = label.replace("{0}", &suffix.to_string());
+                if !names.contains(name.as_str()) {
+                    break name;
+                }
+                suffix += 1;
+            };
+            let height = layer.frame()?.values()[3].max(height + 48.);
+            return Ok(
+                json!({"x":right+24., "y":24., "width":right+width+48., "height":height, "name":name}),
+            );
+        }
+
+        let mut mains = Vec::new();
+        let mut changed = None;
+        for child in children {
+            let main = &child.record().ok_or(Error::InvalidBatch)?["component"];
+            let mut values = json!({});
+            match change {
+                VariantChange::Properties {
+                    properties,
+                    renamed,
+                    default,
+                } => {
+                    for property in properties {
+                        let key = renamed
+                            .as_ref()
+                            .filter(|pair| pair[1] == *property)
+                            .map_or(property, |pair| &pair[0]);
+                        values[property] = main["variant"]
+                            .get(key)
+                            .cloned()
+                            .unwrap_or_else(|| Value::from(default.as_str()));
+                    }
+                }
+                VariantChange::Value {
+                    source,
+                    property,
+                    value,
+                } => {
+                    if child.id() != source {
+                        mains.push(main.clone());
+                        continue;
+                    }
+                    changed = Some(mains.len());
+                    values = main["variant"].clone();
+                    values[property] = Value::from(value.as_str());
+                }
+                VariantChange::Append { .. } => unreachable!(),
+            }
+            mains.push(json!({"kind":"main", "variant":values}));
+        }
+        let component = match change {
+            VariantChange::Properties { properties, .. } => {
+                json!({"kind":"set","properties":properties})
+            }
+            _ => set.clone(),
+        };
+        let mut proposal = json!({"set":component, "mains":mains});
+        if !crate::components::valid_variants(&proposal) {
+            return Ok(Value::Null);
+        }
+        match change {
+            VariantChange::Value { .. } => {
+                Ok(proposal["mains"][changed.ok_or(Error::InvalidId)?].take())
+            }
+            _ => Ok(proposal),
+        }
+    }
+
     fn plan(&self, slots: &[usize], edit: Edit) -> Result<Plan<'_>, Error> {
         let selected: HashSet<_> = slots.iter().copied().collect();
         if selected.len() != slots.len() {
@@ -245,6 +375,12 @@ impl Root {
                 return self
                     .insertion_parent(*center, target.as_deref())
                     .map(Plan::Parent);
+            }
+            Edit::Component { change } => {
+                let &[slot] = slots else {
+                    return Err(Error::InvalidBatch);
+                };
+                return self.variant_edit(slot, change).map(Plan::Component);
             }
             Edit::Sizes { sizes } => {
                 let &[slot] = slots else {
@@ -390,7 +526,10 @@ impl Root {
                         }
                     }
                 }
-                Edit::Arrange { .. } | Edit::Insert { .. } | Edit::Sizes { .. } => unreachable!(),
+                Edit::Arrange { .. }
+                | Edit::Insert { .. }
+                | Edit::Sizes { .. }
+                | Edit::Component { .. } => unreachable!(),
             }
             if order.len() != siblings.len()
                 || order.iter().copied().ne((0..siblings.len()).map(Some))

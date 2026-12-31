@@ -12,10 +12,12 @@ import { isArtifactWebLink } from '../../../artifact/common/artifactWebLink.js';
 import { mainWindow } from '../../../../../base/browser/window.js';
 import { localize } from '../../../../../nls.js';
 import type { CanvasDocument, CanvasShape } from '../../common/model/canvasDocument.js';
-import { flattenCanvasShapes } from '../../common/model/canvasShapes.js';
+import { canvasTreeSome, flattenCanvasShapes } from '../../common/model/canvasShapes.js';
 import { canvasBounds, canvasPointBounds, canvasPointFromCenter, placeCanvasFrame } from '../../common/canvasGeometry.js';
 
 import type { CanvasImageSource } from './canvasMedia.js';
+
+const hasBackdrop = canvasTreeSome(shape => !!shape.effects && canvasEffects(shape).some(effect => effect.visible !== false && effect.type === 'background-blur'));
 
 function renderStrokePadding(shape: CanvasShape): number {
 	// Outside miters can extend up to four stroke widths beyond the editable bounds.
@@ -140,7 +142,7 @@ function renderShape(shape: CanvasShape, previous: SVGGraphicsElement | undefine
 				path.setAttribute('fill', shape.fill); path.setAttribute('fill-rule', 'nonzero');
 				children.push(path);
 			} else {
-				const needsBackdrop = !layers && flattenCanvasShapes(shape.children).some(child => canvasEffects(child).some(effect => effect.visible !== false && effect.type === 'background-blur'));
+				const needsBackdrop = !layers && hasBackdrop(shape.children);
 				const behind = needsBackdrop ? canvasChildBackdrop(shape, backdrop, element.ownerDocument) : [];
 				if (needsBackdrop && shape.kind === 'frame') {
 					const background = createSvg(mainWindow.document, 'rect');

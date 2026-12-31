@@ -279,7 +279,11 @@ test('Interaction writes and modes update bindings and aliases across navigation
 	const a = screen('Home', [{ ...box('Size'), bindings: { width: resources.variables[1].id } }]), b = screen('Other', a.children.map(child => ({ ...child, id: generateUuid() })));
 	const doc = documentFromShapes([a, b], { documentId: generateUuid(), artifactId: generateUuid(), resources }), saved = serializeCanvasDocument(doc), player = new InteractionPlayback(doc.shapes, a.id, resources), snapshot = player.snapshot();
 	const change = (action: InteractionStep): void => { execute(player, { ...interaction('back'), actions: [action] }); };
-	assert.equal(player.activeFrame.children[0].width, 1);
+	const initial = player.activeFrame;
+	assert.equal(initial.children[0].width, 1);
+	assert.equal(player.activeFrame, initial);
+	assert.equal(player.hotspots, player.hotspots);
+	assert.equal(player.scrollRegions, player.scrollRegions);
 	change({ action: 'setMode', collectionId: collection.id, modeId: collection.modes[1].id, transition: defaultInteractionTransition }); assert.equal(player.activeFrame.children[0].width, 20);
 	change({ action: 'setVariable', variableId: variable.id, value: parse('count + 2', resources.variables), transition: defaultInteractionTransition }); assert.equal(player.activeFrame.children[0].width, 22);
 	change(interaction('navigate', b.id).actions[0]); assert.equal(player.activeFrame.children[0].width, 22); change(interaction('back').actions[0]); assert.equal(player.activeFrame.children[0].width, 22);

@@ -1,6 +1,6 @@
 import { WeakCachedFunction } from '../../../../base/common/cache.js';
 import { canvasRuntime } from '../../canvasEditor/common/engine/canvasRuntime.js';
-import { interactionVariants, interactionComponent, interactionFrames, type InteractionFrame, type CanvasInteraction, type InteractionTransition, type InteractionStep, type InteractionSpring, type InteractionValue } from '../../canvasEditor/common/model/canvasInteractions.js';
+import { interactionVariantSet, isCanvasLinkFrame, interactionComponent, interactionFrames, type InteractionFrame, type CanvasInteraction, type InteractionTransition, type InteractionStep, type InteractionSpring, type InteractionValue } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { canvasSlots, flattenCanvasShapes, mapCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
 import type { CanvasTextMeasurer } from '../../canvasEditor/common/model/canvasText.js';
 import { applyInteractionScroll, interactionScrollBy, interactionScrollFrames, interactionScrollOffset, rememberInteractionScroll, interactionScrollTo, interactionVisibleShapes, type InteractionScrollPositions } from './interactionScroll.js';
@@ -8,7 +8,7 @@ import type { CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
 import { resolveCanvasLayout } from '../../canvasEditor/common/model/layout.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { remapCanvasInstance, resolveCanvasComponents } from '../../canvasEditor/common/model/components.js';
-import { emptyCanvasResources, getCanvasResourceCatalog, resolveCanvasVariable, getCanvasLibraryShapes, resolveCanvasResources, type CanvasResources } from '../../canvasEditor/common/model/canvasResources.js';
+import { emptyCanvasResources, getCanvasResourceCatalog, createCanvasVariableResolver, getCanvasLibraryShapes, resolveCanvasResources, type CanvasResources } from '../../canvasEditor/common/model/canvasResources.js';
 
 interface OverlayState { readonly frame: InteractionFrame; readonly settings: NonNullable<InteractionStep['overlay']>; }
 interface InteractionState { readonly frame: InteractionFrame; readonly overlays: readonly OverlayState[]; }
@@ -22,24 +22,36 @@ export class InteractionPlayback {
 	private values: Readonly<Record<string, InteractionValue>> = {};
 	private modes: Readonly<Record<string, string>> = {};
 	private scroll: InteractionScrollPositions = {};
-	private readonly sources: readonly CanvasShape[];
+	private readonly screens: ReadonlyMap<string, { frame: InteractionFrame; number: number; }>;
+	private readonly variables;
+	private readonly collections;
+	private sources?: readonly CanvasShape[];
+	private bindings?: ReturnType<InteractionPlayback['prepareBindings']>;
+	private readonly views = new WeakMap<InteractionFrame, ReturnType<InteractionPlayback['project']>>();
 	constructor(private readonly shapes: readonly CanvasShape[], start: string, private readonly resources: CanvasResources = emptyCanvasResources, private readonly measureText?: CanvasTextMeasurer) {
-		this.sources = resolveCanvasResources([...shapes, ...getCanvasLibraryShapes(resources)], resources);
+		const catalog = getCanvasResourceCatalog(resources);
+		this.variables = new Map(catalog.variables.map(variable => [variable.id, variable.type]));
+		this.collections = new Map(catalog.collections.map(collection => [collection.id, collection.modes]));
 		const frames = interactionFrames(shapes);
-		this.state = { frame: frames.find(frame => frame.id === start) ?? frames[0], overlays: [] };
+		this.screens = new Map(frames.map((frame, i) => [frame.id, { frame, number: i + 1 }]));
+		this.state = { frame: this.screens.get(start)?.frame ?? frames[0], overlays: [] };
 	}
 	public get activeFrame(): InteractionFrame { return this.materialize(this.state.overlays.at(-1)?.frame ?? this.state.frame); }
+	public get screenNumber(): number { return this.screens.get(this.activeFrame.id)!.number; }
+	public hasLinkTarget(id: string): boolean {
+		const screen = this.screens.get(id);
+		return !!screen && isCanvasLinkFrame(screen.frame);
+	}
 	public get canBack(): boolean { return this.history.length > 0; }
 	public snapshot(): InteractionSnapshot { return { state: this.state, history: this.history, scroll: this.scroll, values: this.values, modes: this.modes }; }
 	public restore(snapshot: InteractionSnapshot): void { this.state = snapshot.state; this.history = snapshot.history; this.scroll = snapshot.scroll; this.values = snapshot.values; this.modes = snapshot.modes; }
 	/** Pausing at each yield lets the browser finish one animation before evaluating the next action. */
 	public *run(interaction: CanvasInteraction, sourceId?: string): Generator<InteractionEffect> {
-		const componentId = sourceId ? interactionComponent([this.activeFrame], sourceId)?.id : undefined;
-		const catalog = getCanvasResourceCatalog(this.resources);
+		const origin = sourceId ? this.activeFrame : undefined;
 		const host = {
-			read: (id: string) => JSON.stringify(this.variable(id)),
-			variableType: (id: string) => catalog.variables.find(variable => variable.id === id)?.type,
-			hasMode: (id: string, mode: string) => !!catalog.collections.find(collection => collection.id === id)?.modes.some(item => item.id === mode),
+			read: (id: string) => JSON.stringify(this.currentBindings.read(id)),
+			variableType: (id: string) => this.variables.get(id),
+			hasMode: (id: string, mode: string) => !!this.collections.get(id)?.some(item => item.id === mode),
 		};
 		using actions = new (canvasRuntime().CanvasActions)(JSON.stringify(interaction.actions));
 		for (let row = actions.resume(host); row; row = actions.resume(host)) {
@@ -60,16 +72,32 @@ export class InteractionPlayback {
 				continue;
 			}
 			if (action.action === 'url') { if (action.url) { yield { from, transition: action.transition, url: action.url }; } continue; }
-			if (this.execute(action, sourceId && interactionComponent([this.activeFrame], sourceId) ? sourceId : componentId ?? sourceId)) { yield { from, transition: action.transition }; }
+			const changed = action.action === 'changeTo'
+				? sourceId && this.changeVariant(sourceId, action.destination!, origin!)
+				: this.execute(action);
+			if (changed) yield { from, transition: action.transition };
 		}
 	}
-	private variable(id: string): InteractionValue | undefined { return resolveCanvasVariable(this.resources, id, { ...this.resources.modes, ...this.modes }, undefined, this.values); }
-	private materialize(frame: InteractionFrame): InteractionFrame { return resolveCanvasLayout(resolveCanvasResources([frame], { ...this.resources, modes: { ...this.resources.modes, ...this.modes } }, this.values), [frame], this.measureText)[0] as InteractionFrame; }
-	private execute(interaction: InteractionStep, sourceId?: string): boolean {
+	// Actions and restore replace these immutable maps. Scrolling reuses the same layout.
+	private prepareBindings() {
+		const { modes, values } = this;
+		const scope = {
+			modes: { ...this.resources.modes, ...modes },
+			resolve: createCanvasVariableResolver(getCanvasResourceCatalog(this.resources), values),
+		};
+		const frames = new WeakCachedFunction((frame: InteractionFrame) =>
+			resolveCanvasLayout(resolveCanvasResources([frame], this.resources, scope), [frame], this.measureText)[0] as InteractionFrame);
+		return { modes, values, frames, read: (id: string) => scope.resolve(id, scope.modes) };
+	}
+	private get currentBindings() {
+		if (this.bindings?.modes !== this.modes || this.bindings.values !== this.values) this.bindings = this.prepareBindings();
+		return this.bindings;
+	}
+	private materialize(frame: InteractionFrame): InteractionFrame { return this.currentBindings.frames.get(frame); }
+	private execute(interaction: InteractionStep): boolean {
 		const { action } = interaction;
-		if (action === 'changeTo') { return sourceId ? this.changeVariant(sourceId, interaction.destination!) : false; }
 		const { frame, overlays } = this.state;
-		const destination = interaction.destination && interactionFrames(this.shapes).find(frame => frame.id === interaction.destination);
+		const destination = interaction.destination && this.screens.get(interaction.destination)?.frame;
 		const change = canvasRuntime().navigation(action, [frame.id, ...overlays.map(item => item.frame.id)], destination ? destination.id : undefined, this.canBack, !!interaction.resetScroll);
 		if (!change) return false;
 		if (change === 'back') {
@@ -88,15 +116,22 @@ export class InteractionPlayback {
 		}
 		return true;
 	}
-	private changeVariant(sourceId: string, destination: string): boolean {
+	private changeVariant(sourceId: string, destination: string, origin: InteractionFrame): boolean {
 		const active = this.state.overlays.at(-1)?.frame ?? this.state.frame;
-		const trees = [active, ...this.sources];
-		const instance = interactionComponent([active], sourceId);
-		const target = interactionVariants(trees, sourceId).find(frame => frame.id === destination);
-		if (!instance?.instance || !target) { return false; }
-		const previous = flattenCanvasShapes(this.sources).find(shape => shape.id === instance.instance!.componentId) as InteractionFrame | undefined;
+		let instance = interactionComponent([active], sourceId);
+		if (!instance) {
+			const original = interactionComponent([origin], sourceId);
+			if (original) instance = interactionComponent([active], original.id);
+		}
+		if (!instance?.instance) return false;
+		const sources = this.sources ??= resolveCanvasResources([...this.shapes, ...getCanvasLibraryShapes(this.resources)], this.resources);
+		const mainId = instance.instance.componentId;
+		const set = interactionVariantSet(sources, mainId);
+		const target = set?.children.find(shape => shape.id === destination);
+		if (target?.kind !== 'frame' || target.component?.kind !== 'main' || target.id === mainId) return false;
+		const previous = set?.children.find((shape): shape is InteractionFrame => shape.kind === 'frame' && shape.id === mainId);
 		const remapped = remapCanvasInstance(instance, target, previous, true);
-		const resolved = resolveCanvasResources(resolveCanvasComponents([remapped], this.sources), this.resources)[0];
+		const resolved = resolveCanvasComponents([remapped], sources)[0];
 		const update = (frame: InteractionFrame) => resolveCanvasResources(mapCanvasShapes([frame], shape => shape.id === instance.id ? resolved : shape), this.resources)[0] as InteractionFrame;
 		if (this.state.overlays.length) { this.state = { ...this.state, overlays: this.state.overlays.map((overlay, index) => index === this.state.overlays.length - 1 ? { ...overlay, frame: update(overlay.frame) } : overlay) }; }
 		else { this.state = { ...this.state, frame: update(this.state.frame) }; }
@@ -104,9 +139,32 @@ export class InteractionPlayback {
 	}
 
 	/** Offsets are session state, including remembered screens, and never become authored geometry. */
-	public get scrollRegions(): readonly InteractionFrame[] { return interactionVisibleShapes(applyInteractionScroll(this.activeFrame, this.scroll)).filter((shape): shape is InteractionFrame => shape.kind === 'frame' && !!shape.overflowDirection && shape.overflowDirection !== 'none'); }
-	public get scrollFrames(): readonly InteractionFrame[] { return interactionScrollFrames([this.activeFrame]); }
-	public scrollOffset(id: string): CanvasPoint { const frame = this.scrollFrames.find(frame => frame.id === id); return frame ? interactionScrollOffset(frame, this.scroll) : { x: 0, y: 0 }; }
+	private project(frame: InteractionFrame, positions: InteractionScrollPositions) {
+		const projected = applyInteractionScroll(frame, positions);
+		let visible: readonly CanvasShape[] | undefined;
+		let regions: readonly InteractionFrame[] | undefined;
+		let hotspots: readonly CanvasShape[] | undefined;
+		return {
+			positions, projected,
+			get visible() { return visible ??= interactionVisibleShapes(projected); },
+			get regions() { return regions ??= this.visible.filter((shape): shape is InteractionFrame => shape.kind === 'frame' && !!shape.overflowDirection && shape.overflowDirection !== 'none'); },
+			get hotspots() { return hotspots ??= this.visible.filter(shape => shape.interactions?.length); },
+		};
+	}
+	private view(frame: InteractionFrame, positions = this.scroll) {
+		const cached = this.views.get(frame);
+		if (cached?.positions === positions) return cached;
+		const view = this.project(frame, positions);
+		this.views.set(frame, view);
+		return view;
+	}
+	public get hotspots(): readonly CanvasShape[] { return this.view(this.activeFrame).hotspots; }
+	public get scrollRegions(): readonly InteractionFrame[] { return this.view(this.activeFrame).regions; }
+	public get scrollFrames() { return interactionScrollFrames(this.activeFrame); }
+	public scrollOffset(id: string): CanvasPoint {
+		const frame = this.scrollFrames.get(id);
+		return frame ? interactionScrollOffset(frame, this.scroll) : { x: 0, y: 0 };
+	}
 	public scrollBy(id: string, delta: CanvasPoint, edge?: boolean): boolean {
 		const before = this.scroll;
 		this.scroll = interactionScrollBy(this.activeFrame, id, before, delta, edge);
@@ -116,14 +174,11 @@ export class InteractionPlayback {
 	private rememberScroll(destination: InteractionFrame, reset: boolean): void {
 		this.scroll = rememberInteractionScroll(this.activeFrame, destination, this.scroll, reset);
 	}
-	public sceneAtScroll(positions: InteractionScrollPositions): InteractionFrame { return interactionScene({ frame: applyInteractionScroll(this.materialize(this.state.frame), positions), overlays: this.state.overlays.map(overlay => ({ ...overlay, frame: applyInteractionScroll(this.materialize(overlay.frame), positions) })) }); }
+	public sceneAtScroll(positions: InteractionScrollPositions): InteractionFrame { return interactionScene({ frame: this.view(this.materialize(this.state.frame), positions).projected, overlays: this.state.overlays.map(overlay => ({ ...overlay, frame: this.view(this.materialize(overlay.frame), positions).projected })) }); }
 	public get scene(): InteractionFrame { return this.sceneAtScroll(this.scroll); }
 	/** Delay clocks belong to the screen, even when the trigger layer is outside its viewport. */
 	public get delayHotspots(): readonly CanvasShape[] {
 		return interactionVisibleShapes(this.activeFrame, false).filter(shape => shape.interactions?.some(item => item.trigger === 'delay'));
-	}
-	public get hotspots(): readonly CanvasShape[] {
-		return interactionVisibleShapes(applyInteractionScroll(this.activeFrame, this.scroll)).filter(shape => shape.interactions?.length);
 	}
 }
 

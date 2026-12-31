@@ -6,7 +6,7 @@ import { canvasInput, canvasRuntime } from '../engine/canvasRuntime.js';
 import { isFiniteNumber } from '../../../../../base/common/numbers.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
 import { isCanvasColor, type CanvasBlendMode, type CanvasPaint } from './canvasPaint.js';
-import { isCanvasOption, isCanvasPoint, isCanvasVertex, type CanvasVertex, CanvasFrameSet, flattenCanvasShapes, mapCanvasShapes } from './canvasShapes.js';
+import { isCanvasOption, isCanvasPoint, isCanvasVertex, type CanvasVertex, flattenCanvasShapes, mapCanvasShapes } from './canvasShapes.js';
 import { resolveCanvasConnectors, type CanvasConnector, type CanvasRouteChanges } from './canvasConnectors.js';
 import type { CanvasEffects } from './canvasEffects.js';
 import { parseCanvasVectorNetwork, canvasNetworkStrokeContours, type CanvasVectorNetwork } from './canvasVectorNetwork.js';
@@ -353,7 +353,7 @@ export function readCanvasPlan(plan: unknown, current?: CanvasDocument): CanvasD
 	if (current && isRecord(plan) && Array.isArray(plan.removed)) {
 		const removed = new Set(plan.removed);
 		const shapes = mapCanvasShapes(current.shapes, shape => removed.has(shape.id) ? null : shape);
-		return documentFromShapes(shapes, current, current.assets);
+		return { ...current, shapes };
 	}
 	if (!Array.isArray(plan) || !current) return readDocument(plan, true);
 	const ids = new Set<string>();
@@ -362,7 +362,7 @@ export function readCanvasPlan(plan: unknown, current?: CanvasDocument): CanvasD
 		return [shape.id, shape];
 	}));
 	const shapes = mapCanvasShapes(current.shapes, shape => changes.get(shape.id) ?? shape);
-	return documentFromShapes(shapes, current, current.assets);
+	return { ...current, shapes };
 }
 
 /** Read an owned manifest or a compact cache header through the same validator.
@@ -394,7 +394,7 @@ export function readCanvasHeader(value: unknown, controls?: Float64Array | reado
 export function readCanvasWindow(saved: CanvasDocument, plan: Uint32Array, parents: Uint32Array,
 	rows: readonly unknown[], controls: readonly Float64Array[], length: number) {
 	const reader = new CanvasPathReader(controls);
-	const prior = CanvasFrameSet.get(saved.shapes)?.slots.flat ?? flattenCanvasShapes(saved.shapes);
+	const prior = flattenCanvasShapes(saved.shapes);
 	const ordered: CanvasShape[] = [];
 	let cursor = 0;
 	const ids = new Set<string>();

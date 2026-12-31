@@ -1,6 +1,7 @@
 import { WeakCachedFunction } from '../../../../../base/common/cache.js';
+import { structuralEquals } from '../../../../../base/common/equals.js';
 import { snapshots } from './canvasSnapshot.js';
-import { mapCanvasSiblings } from './canvasShapes.js';
+import { canvasTreeSome, mapCanvasShapes } from './canvasShapes.js';
 import { canvasRuntime } from '../engine/canvasRuntime.js';
 import { canvasPaints, withCanvasPaintColor, type CanvasPaint } from './canvasPaint.js';
 import type { CanvasEffects } from './canvasEffects.js';
@@ -171,23 +172,29 @@ function variableGraph(catalog: VariableCatalog) {
 	return { ids, literals, rows: new Int32Array(rows) };
 }
 
+const graphs = new WeakCachedFunction(variableGraph);
+
+export function affectedCanvasVariables(catalog: VariableCatalog, removed: ReadonlySet<string>): ReadonlySet<string> {
+	const graph = graphs.get(catalog);
+	const slots = Uint32Array.from(removed, id => graph.ids.get(id)!);
+	const affected = canvasRuntime().affectedVariables(graph.rows, slots);
+	return new Set(Array.from(affected, i => catalog.variables[i].id));
+}
+
 /** Resolve once per inherited mode selection. Referencing a deleted variable
  * leaves the property's last published appearance intact. */
-export function createCanvasVariableResolver(catalog: VariableCatalog, overrides: Readonly<Record<string, ResolvedValue>> = {}, active = new Set<string>()) {
+export function createCanvasVariableResolver(catalog: VariableCatalog, overrides?: Readonly<Record<string, ResolvedValue>>) {
 	const defaults: ModeSelection = {};
 	const cache = new WeakMap<ModeSelection, Int32Array>();
 	const prepare = () => {
-		const graph = variableGraph(catalog);
+		const graph = graphs.get(catalog);
+		const literals = overrides ? graph.literals.slice() : graph.literals;
 		const fixed = new Int32Array(catalog.variables.length);
-		for (const [id, value] of Object.entries(overrides)) {
+		for (const [id, value] of Object.entries(overrides ?? {})) {
 			const index = graph.ids.get(id);
-			if (index !== undefined) fixed[index] = graph.literals.push(value);
+			if (index !== undefined) fixed[index] = literals.push(value);
 		}
-		for (const id of active) {
-			const index = graph.ids.get(id);
-			if (index !== undefined) fixed[index] = -1;
-		}
-		return { ...graph, fixed };
+		return { ...graph, literals, fixed };
 	};
 	let graph: ReturnType<typeof prepare> | undefined;
 	return (id: string, modes: ModeSelection = defaults): ResolvedValue | undefined => {
@@ -206,52 +213,55 @@ export function createCanvasVariableResolver(catalog: VariableCatalog, overrides
 	};
 }
 
-export function resolveCanvasVariable(resources: CanvasResources, id: string, modes?: ModeSelection, active?: Set<string>, overrides?: Readonly<Record<string, ResolvedValue>>): ResolvedValue | undefined {
-	return createCanvasVariableResolver(getCanvasResourceCatalog(resources), overrides, active)(id, modes);
-}
-export function resolveCanvasResources(shapes: readonly CanvasShape[], resources: CanvasResources = emptyCanvasResources, overrides?: Readonly<Record<string, string | number | boolean>>): readonly CanvasShape[] {
+type VariableResolver = ReturnType<typeof createCanvasVariableResolver>;
+const hasLimits = canvasTreeSome(shape => !!shape.sizeLimits);
+
+export function resolveCanvasResources(shapes: readonly CanvasShape[], resources: CanvasResources = emptyCanvasResources, scope?: { modes: ModeSelection; resolve: VariableResolver; }): readonly CanvasShape[] {
 	const catalog = getCanvasResourceCatalog(resources);
-	if (!catalog.styles.length && !catalog.variables.length) {
-		const hasLimits = (shape: CanvasShape): boolean => !!shape.sizeLimits || ((shape.kind === 'frame' || shape.kind === 'group') && shape.children.some(hasLimits));
-		if (!shapes.some(hasLimits)) return shapes;
-	}
-	const apply = canvasBindingResolver(resources, catalog, overrides);
-	const defaults = resources.modes ?? {};
-	const visit = (shape: CanvasShape, inherited: ModeSelection): CanvasShape => {
-		if (!shape.bindings && !shape.styleBindings && !shape.sizeLimits && shape.kind !== 'frame' && shape.kind !== 'group' && shape.kind !== 'text') return shape;
-		const modes = shape.variableModes ? { ...inherited, ...shape.variableModes } : inherited;
-		const next = apply(shape, modes);
-		if (next.kind !== 'frame' && next.kind !== 'group') return next;
-		const children = mapCanvasSiblings(next.children, child => visit(child, modes));
-		return children === next.children ? next : { ...next, children };
+	if (!catalog.styles.length && !catalog.variables.length && !hasLimits(shapes)) return shapes;
+	const batch = canvasBindingResolver(resources, catalog, scope?.resolve);
+	const visit = (shapes: readonly CanvasShape[], inherited: ModeSelection) => {
+		for (const shape of shapes) {
+			const modes = shape.variableModes ? { ...inherited, ...shape.variableModes } : inherited;
+			batch.add(shape, modes);
+			if ('children' in shape) visit(shape.children, modes);
+		}
 	};
-	return mapCanvasSiblings(shapes, shape => visit(shape, defaults));
+	visit(shapes, scope?.modes ?? resources.modes ?? {});
+	const updates = new Map<CanvasShape, CanvasShape>();
+	batch.apply((shape, next) => updates.set(shape, next));
+	return updates.size ? mapCanvasShapes(shapes, shape => updates.get(shape) ?? shape) : shapes;
 }
 
 // A mode changes the selection, never the catalog. Hold one compiled graph
 // per immutable snapshot and isolate callers supplying temporary overrides.
-const resolvers = new WeakMap<CanvasResources, ReturnType<typeof createCanvasVariableResolver>>();
+type Catalog = ReturnType<typeof getCanvasResourceCatalog>;
+const bindingIndex = new WeakCachedFunction((catalog: Catalog) => ({
+	styles: new Map(catalog.styles.map(style => [style.id, style])),
+	defaults: new Map(catalog.collections.map(collection => [collection.id, collection.defaultMode])),
+	resolve: createCanvasVariableResolver(catalog),
+}));
 
 /** A mode change reuses the checked catalog. Compare resolved values, since an
  * alias can select a different collection and a local mode can mask the edit. */
-export function canvasBindingResolver(resources: CanvasResources, catalog: ReturnType<typeof getCanvasResourceCatalog>, overrides?: Readonly<Record<string, ResolvedValue>>) {
-	const reusable = !overrides && snapshots.has(resources);
-	const resolve = (reusable && resolvers.get(resources)) || createCanvasVariableResolver(catalog, overrides);
-	if (reusable) resolvers.set(resources, resolve);
-	const styles = new Map(catalog.styles.map(style => [style.id, style]));
-	const defaults = new Map(catalog.collections.map(collection => [collection.id, collection.defaultMode]));
+export function canvasBindingResolver(resources: CanvasResources, catalog: Catalog, resolver?: VariableResolver) {
+	const { styles, defaults, resolve: shared } = bindingIndex.get(catalog);
+	const resolve = resolver ?? (snapshots.has(resources) ? shared : createCanvasVariableResolver(catalog));
 	type Values = Record<string, ResolvedValue>;
 	interface Plan { styles: { index: number; copy: string[]; mode?: string; set: Values; }[]; set: Values; }
 	const assign = (shape: CanvasShape, set: Values) => {
 		for (const [property, value] of Object.entries(set)) shape = setCanvasProperty(shape, property as CanvasBindableProperty, value);
 		return shape;
 	};
-	return (shape: CanvasShape, modes: ModeSelection, before?: ModeSelection): CanvasShape => {
+	interface Source { style: CanvasStyle; expected: string; run?: number; }
+	const pending: { shape: CanvasShape; original: CanvasShape; sources: Source[]; }[] = [];
+	const inputs: object[] = [];
+	const add = (shape: CanvasShape, modes: ModeSelection, before?: ModeSelection, original = shape): void => {
 		const runs = shape.kind === 'text' ? shape.textRuns : undefined;
-		if (!shape.bindings && !shape.styleBindings && !shape.sizeLimits && !runs?.some(run => run.styleId)) return shape;
+		if (!shape.bindings && !shape.styleBindings && !shape.sizeLimits && !runs?.some(run => run.styleId)) return;
 		const pairs = (bindings?: CanvasBindings) => bindings && Object.fromEntries(Object.entries(bindings).map(([key, id]) =>
 			[key, before ? [resolve(id, modes), resolve(id, before)] : [resolve(id, modes)]]));
-		const sources: { style: CanvasStyle; expected: string; run?: number; }[] = [];
+		const sources: Source[] = [];
 		for (const [expected, id] of Object.entries(shape.styleBindings ?? {})) {
 			const style = styles.get(id);
 			if (style) sources.push({ style, expected });
@@ -260,7 +270,8 @@ export function canvasBindingResolver(resources: CanvasResources, catalog: Retur
 			const style = styleId && styles.get(styleId);
 			if (style) sources.push({ style, expected: 'text', run });
 		});
-		const plan: Plan | null = JSON.parse(canvasRuntime().projectBindings(JSON.stringify({
+		pending.push({ shape, original, sources });
+		inputs.push({
 			kind: shape.kind, layout: shape.kind === 'frame' && !!shape.autoLayout, compare: !!before, limits: shape.sizeLimits, bindings: pairs(shape.bindings),
 			styles: sources.map(({ style, expected, run }) => {
 				const collection = style.modeEffects?.collectionId;
@@ -270,8 +281,10 @@ export function canvasBindingResolver(resources: CanvasResources, catalog: Retur
 					...(collection && { modes: Object.keys(style.modeEffects!.values), mode: modes[collection], previous: before?.[collection], fallback: defaults.get(collection) }),
 				};
 			})
-		})));
-		if (!plan) return shape;
+		});
+	};
+	const project = (shape: CanvasShape, sources: Source[], plan: Plan): CanvasShape => {
+		const runs = shape.kind === 'text' ? shape.textRuns : undefined;
 		let next = shape;
 		let updated: CanvasTextRun[] | undefined;
 		for (const { index, copy, mode, set } of plan.styles) {
@@ -292,6 +305,17 @@ export function canvasBindingResolver(resources: CanvasResources, catalog: Retur
 		next = assign(next, plan.set);
 		return updated && next.kind === 'text' ? { ...next, textRuns: updated } : next;
 	};
+	const apply = (accept: (shape: CanvasShape, next: CanvasShape) => void) => {
+		if (!inputs.length) return;
+		const plans: (Plan | null)[] = JSON.parse(canvasRuntime().projectBindingBatch(JSON.stringify(inputs)));
+		plans.forEach((plan, i) => {
+			if (!plan) return;
+			const { shape, original, sources } = pending[i];
+			const next = project(shape, sources, plan);
+			if (next !== shape && !structuralEquals(shape, next)) accept(original, next);
+		});
+	};
+	return { add, apply };
 }
 
 export function parseCanvasResources(value: unknown, readLibraryDocument: (value: unknown) => CanvasDocument, shapes: readonly CanvasShape[] = []): CanvasResources {

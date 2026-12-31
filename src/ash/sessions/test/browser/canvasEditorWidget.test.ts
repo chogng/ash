@@ -6766,6 +6766,27 @@ test('Design autosave preserves an externally changed package instead of overwri
 	assert.equal(fixture.confirmations, 0);
 });
 
+test('Cancelling a generated canvas export clears progress, writes nothing and releases the file operation', async () => {
+	using fixture = new AutoSaveFixture();
+	const document = fixture.createDocument();
+	const progress: (number | undefined)[] = [];
+	using listener = document.onDidChangeExportProgress(value => progress.push(value));
+	await document.exportDocument({
+		title: 'Export', filename: 'sample.bin', extension: 'bin',
+		async generate(signal, report) {
+			report(0.5);
+			document.cancelExport();
+			signal.throwIfAborted();
+			return new Uint8Array([1]);
+		},
+	});
+	assert.deepEqual(progress, [0, 0.5, undefined]);
+	assert.equal(document.isFileBusy, false);
+	await assert.rejects(fixture.files.readFile(fixture.copyResource), FileNotFoundError);
+	await document.exportDocument({ title: 'Export', filename: 'sample.svg', extension: 'svg', content: '<svg />' });
+	assert.equal((await fixture.files.readFile(fixture.copyResource)).content, '<svg />');
+});
+
 test('Design source export writes a single file and keeps the automatically saved document active', async () => {
 	const { artifactExportActions } = await import('../../contrib/artifact/browser/artifactExport.js');
 	const { canvasExportSource } = await import('../../contrib/canvasEditor/browser/controller/canvasFileActions.js');

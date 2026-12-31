@@ -11,6 +11,7 @@ import { createCanvasAssetVersion, renderCanvasSnapshot, videoPoster } from './r
 import { mainWindow } from '../../../../base/browser/window.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { IAssetService, type AssetVersion } from '../../../../platform/assets/common/assetService.js';
+import { mergeCanvasAssets } from '../common/commands/resourceCommands.js';
 import { DocumentCommands } from '../common/commands/documentCommands.js';
 import { exportCanvasSvg } from './rendering/canvasSvgRenderer.js';
 
@@ -98,11 +99,8 @@ export class CanvasMediaImports {
 	private insertMedia(assetId: string, name: string, version: CanvasAssetVersion, bytes: Uint8Array, target: MediaTarget, versionToken: string, video?: Uint8Array, seconds?: number): string | undefined {
 		if (this.copy.isDisposed || target.isCurrent?.() === false) { return undefined; }
 		if (this.copy.model.version !== versionToken) { throw new Error(localize('sessions.design.importChanged', 'The design changed while importing. Import again at the current location.')); }
-		const existing = this.copy.model.value.assets.find(asset => asset.id === assetId);
-		const versions = existing ? [...existing.versions] : [];
-		if (!versions.some(saved => saved.id === version.id)) { versions.push(version); }
-		const asset = { id: assetId, name, versions };
-		const assets = [...this.copy.model.value.assets.filter(saved => saved.id !== asset.id), asset];
+		const asset = { id: assetId, name, versions: [version] };
+		const assets = mergeCanvasAssets(this.copy.model.value.assets, [asset]);
 		const image = { kind: 'image' as const, assetId: asset.id, assetVersionId: version.id, crop: { x: 0, y: 0, width: 1, height: 1 }, fill: '#ffffff' };
 		const commands = new DocumentCommands(this.copy.model, () => 'frameId' in target ? target.frameId : undefined);
 		let shape: CanvasShape;

@@ -8,7 +8,7 @@ import { LRUCachedFunction } from '../../../../../base/common/cache.js';
 import type { ArtifactCanvasEdit } from '../../../../../platform/agentHost/common/appServerApi.js';
 import { canvasEdits, type CanvasTextResolver } from '../commands/canvasEdits.js';
 import { canvasInput, canvasRuntime, type CanvasScene, type CanvasSelectionState, type CanvasStore, type CanvasWrite } from '../engine/canvasRuntime.js';
-import { CanvasFrameSet, canvasSlotIndex, flattenCanvasShapes, CanvasShapeIndex, canvasSlots, mapCanvasShapes, mapCanvasSiblings, type ShapeEntry } from './canvasShapes.js';
+import { canvasTreeSome, canvasSelectionSlots, CanvasFrameSet, canvasSlotIndex, flattenCanvasShapes, CanvasShapeIndex, canvasSlots, mapCanvasShapes, mapCanvasSiblings, type ShapeEntry } from './canvasShapes.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
 import { isPagedCanvasMode, CanvasWorkspaceId, type CanvasKind } from '../canvasKinds.js';
 import { Emitter } from '../../../../../base/common/event.js';
@@ -20,9 +20,21 @@ import { emptyCanvasResources, getCanvasLibraryShapes, resolveCanvasResources, t
 import { reconcileInteractionLinks } from './canvasInteractions.js';
 import { resolveCanvasEditLayout, resolveCanvasLayout } from './layout.js';
 
+type Component = NonNullable<Extract<CanvasShape, { kind: 'frame'; }>['component']>;
+type VariantPlans = {
+	append: { x: number; y: number; width: number; height: number; name: string; };
+	properties: { set: Component; mains: Component[]; };
+	value: Component;
+};
+type VariantEdit = { type: 'append'; source: string; label: string; }
+	| { type: 'properties'; properties: readonly string[]; renamed?: readonly [string, string]; default: string; }
+	| { type: 'value'; source: string; property: string; value: string; };
+
 type OrderEdit = { type: 'front' | 'back' | 'forward' | 'backward' | 'wrap' | 'duplicate'; }
 	| { type: 'place'; target: string; after: boolean; copy: boolean; }
 	| { type: 'replace'; parent?: string; };
+
+const hasInstance = canvasTreeSome(shape => shape.kind === 'frame' && !!shape.instance);
 
 /** A stable tree only needs new records for changed nodes. Rust retains the ownership edges. */
 function changedLayers(before: readonly CanvasShape[], after: readonly CanvasShape[], result: object[]): boolean {
@@ -207,7 +219,8 @@ export class CanvasModel extends Disposable {
 	}
 
 	public selectionPlan(ids: ReadonlySet<string>): SelectionPlan {
-		return JSON.parse(this.store.selectionPlan(this.version, JSON.stringify([...ids])));
+		const slots = canvasSelectionSlots(this.shapeIndex.get(this.document.shapes), ids);
+		return JSON.parse(this.store.selectionPlan(this.version, slots));
 	}
 
 	public retainSelection(selection: CanvasSelectionState): boolean {
@@ -524,23 +537,29 @@ export class CanvasModel extends Disposable {
 
 	public insertionFrame(shape: CanvasShape, target?: string): ShapeEntry | undefined {
 		const center = [shape.x + shape.width / 2, shape.y + shape.height / 2];
-		const id: string | null = JSON.parse(this.store.planEdit(this.version, '[]', canvasInput({ type: 'insert', center, target })));
+		const id: string | null = JSON.parse(this.store.planEdit(this.version, new Uint32Array(), canvasInput({ type: 'insert', center, target })));
 		return id ? this.getShapeEntry(id) : undefined;
 	}
 
-	public variantFrames(id: string, sizes: readonly { width: number; height: number; }[]): readonly [number, number, number, number, number][] {
-		const input = { type: 'sizes', sizes: sizes.map(({ width, height }) => [width, height]) };
-		return JSON.parse(this.store.planEdit(this.version, canvasInput([id]), canvasInput(input)));
+	public planVariant<T extends VariantEdit>(id: string, change: T): VariantPlans[T['type']] | undefined | null {
+		const slot = this.getShapeSlot(id);
+		if (slot === undefined || this.isLocked(id)) return;
+		return JSON.parse(this.store.planEdit(this.version, Uint32Array.of(slot), canvasInput({ type: 'component', change })));
 	}
 
-	public arrange(ids: readonly string[], axis: 'horizontal' | 'vertical', alignment?: 'start' | 'center' | 'end'): readonly number[] {
-		return JSON.parse(this.store.planEdit(this.version, canvasInput(ids), canvasInput({ type: 'arrange', axis, alignment })));
+	public variantFrames(slot: number, sizes: readonly { width: number; height: number; }[]): readonly [number, number, number, number, number][] {
+		const input = { type: 'sizes', sizes: sizes.map(({ width, height }) => [width, height]) };
+		return JSON.parse(this.store.planEdit(this.version, Uint32Array.of(slot), canvasInput(input)));
+	}
+
+	public arrange(slots: readonly number[], axis: 'horizontal' | 'vertical', alignment?: 'start' | 'center' | 'end'): readonly number[] {
+		return JSON.parse(this.store.planEdit(this.version, Uint32Array.from(slots), canvasInput({ type: 'arrange', axis, alignment })));
 	}
 
 	/** The store returns only changed sibling orders. Slots reuse the exact
 	 * projection, including path buffers and untouched descendant lists. */
-	public editOrder(ids: readonly string[], edit: OrderEdit, insert?: (previous: CanvasShape | undefined) => readonly CanvasShape[]): boolean {
-		const orders = new Map<string | null, (number | null)[]>(JSON.parse(this.store.planEdit(this.version, canvasInput(ids), canvasInput(edit))));
+	public editOrder(slots: readonly number[], edit: OrderEdit, insert?: (previous: CanvasShape | undefined) => readonly CanvasShape[]): boolean {
+		const orders = new Map<string | null, (number | null)[]>(JSON.parse(this.store.planEdit(this.version, Uint32Array.from(slots), canvasInput(edit))));
 		if (!orders.size) return false;
 		const project = (parent: string | null, siblings: readonly CanvasShape[]) => {
 			const order = orders.get(parent);
@@ -587,9 +606,7 @@ export class CanvasModel extends Disposable {
 	private resolveComponents(shapes: readonly CanvasShape[], resources = emptyCanvasResources, previous?: readonly CanvasShape[]): readonly CanvasShape[] {
 		// Inputs already have their resources resolved. Only inherited fields need
 		// another binding and layout pass after component expansion.
-		const hasInstance = (shape: CanvasShape): boolean => (shape.kind === 'frame' || shape.kind === 'group')
-			&& (shape.kind === 'frame' && !!shape.instance || shape.children.some(hasInstance));
-		if (!shapes.some(hasInstance)) {
+		if (!hasInstance(shapes)) {
 			return previous ? resolveCanvasEditLayout(shapes, previous, this.measureText) : resolveCanvasLayout(shapes, shapes, this.measureText);
 		}
 		if (previous) shapes = resolveCanvasLayout(shapes, previous, this.measureText);
@@ -658,7 +675,7 @@ export class CanvasModel extends Disposable {
 		}) ?? shapes;
 		const source = resolveCanvasResources(this.recordEdits(layers), resources);
 		// Removing a wire target is derived cleanup, not an explicit instance override.
-		const resolved = reconcileInteractionLinks(this.resolveComponents(source, resources, this.document.shapes), this.store);
+		const resolved = reconcileInteractionLinks(this.resolveComponents(source, resources, this.document.shapes), this.document.shapes, this.store);
 		const { coverFrameId, resources: _previousResources, ...identity } = this.document;
 		const next = documentFromShapes(resolved, {
 			...identity,

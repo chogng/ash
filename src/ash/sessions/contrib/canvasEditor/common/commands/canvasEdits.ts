@@ -25,8 +25,9 @@ export function canvasEdits(kind: CanvasKind, source: string | { writer: CanvasS
 	// Validate feature payloads with the same reader as a reopen, before any host I/O.
 	const next = readCanvasPlan(JSON.parse(result), typeof source === 'string' ? undefined : source.writer.projection(0));
 	// Live edits use the previous model projection. A new draft only has its initial batch.
+	if (typeof source !== 'string') return next;
 	let shapes = next.shapes;
-	if (typeof source === 'string' && resolveTextChanges) {
+	if (resolveTextChanges) {
 		const changed = new Set(edits.flatMap(edit => edit.type === 'update' && edit.fields.text != null ? [edit.id] : []));
 		if (changed.size) shapes = resolveTextChanges(shapes, shape => changed.has(shape.id));
 	}

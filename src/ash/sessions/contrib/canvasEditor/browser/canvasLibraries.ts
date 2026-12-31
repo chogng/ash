@@ -1,3 +1,4 @@
+import { WeakCachedFunction } from '../../../../base/common/cache.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { assetFiles } from './canvasSource.js';
 import { decodeCanvasMedia } from './canvasPackageFiles.js';
@@ -60,9 +61,13 @@ export class CanvasLibraries {
 		return true;
 	}
 
-	public getImageSources(library: CanvasLibrary): ReadonlyMap<string, CanvasImageSource> {
+	private readonly images = new WeakCachedFunction((library: CanvasLibrary) => {
 		const pending = this.libraryUpdates.get(library.id);
-		return this.copy.getEmbeddedImageSources(library.document, pending?.library.version === library.version ? pending.media : undefined);
+		return this.copy.getEmbeddedImageSources(library.document, pending?.library === library ? pending.media : undefined);
+	});
+
+	public getImageSources(library: CanvasLibrary): ReadonlyMap<string, CanvasImageSource> {
+		return this.images.get(library);
 	}
 
 	public async publish(): Promise<void> {

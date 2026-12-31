@@ -984,17 +984,21 @@ fn structural_plans_are_versioned_and_cannot_cross_ownership_or_lock_boundaries(
         .unwrap()
         .push(item);
     input["shapes"][0]["children"][1]["id"] = json!(other);
-    let selected = json!([ITEM]).to_string();
+    let selected = [1];
     let front = r#"{"type":"front"}"#;
     let mut store = Store::open(&input.to_string(), 12).unwrap();
     let version = store.version();
+    assert_eq!(
+        store.plan_edit(&version, &[u32::MAX], front),
+        Err(Error::InvalidId)
+    );
     let plan = store.plan_edit(&version, &selected, front).unwrap();
     assert_eq!(
         serde_json::from_str::<Value>(&plan).unwrap(),
         json!([[FRAME, [1, 0]]])
     );
     assert_eq!(
-        store.plan_edit(&version, &json!([FRAME, ITEM]).to_string(), front),
+        store.plan_edit(&version, &[0, 1], front),
         Err(Error::InvalidBatch)
     );
     let position = store
@@ -1080,7 +1084,7 @@ fn insertion_and_position_plans_observe_world_placement_and_current_dependencies
         store
             .plan_edit(
                 &store.version(),
-                "[]",
+                &[],
                 r#"{"type":"insert","center":[120,-15]}"#,
             )
             .unwrap()
@@ -1089,7 +1093,7 @@ fn insertion_and_position_plans_observe_world_placement_and_current_dependencies
     let positions = store
         .plan_edit(
             &store.version(),
-            &json!([FRAME]).to_string(),
+            &[0],
             r#"{"type":"sizes","sizes":[[100,100],[240,180]]}"#,
         )
         .unwrap();
@@ -1145,19 +1149,19 @@ fn mode_plans_follow_subscribers_but_respect_pinned_instance_modes() {
     copy["overrides"] = json!(["variableModes:theme"]);
     children.push(copy);
     let store = Store::open(&input.to_string(), ()).unwrap();
-    let plan = |ids: Value| -> Value {
+    let plan = |slots: &[u32]| -> Value {
         let result = store
-            .mode_plan(&store.version(), &ids.to_string(), &[2, 3], "theme", "dark")
+            .mode_plan(&store.version(), slots, &[2, 3], "theme", "dark")
             .unwrap();
         serde_json::from_str(&result).unwrap()
     };
-    let inherited = plan(json!([ITEM]));
+    let inherited = plan(&[1, u32::MAX]);
     assert_eq!(inherited["edits"], json!([[1, false], [2, false]]));
     assert_eq!(inherited["active"], json!([1, 0, 2]));
-    assert_eq!(plan(json!([other]))["edits"], json!([[2, true]]));
-    assert_eq!(plan(json!([pinned]))["edits"], json!([[3, false]]));
+    assert_eq!(plan(&[2])["edits"], json!([[2, true]]));
+    assert_eq!(plan(&[3])["edits"], json!([[3, false]]));
     assert_eq!(
-        store.mode_plan(&store.version(), "[]", &[99], "theme", "dark"),
+        store.mode_plan(&store.version(), &[], &[99], "theme", "dark"),
         Err(Error::InvalidOwnership)
     );
 }
@@ -1206,10 +1210,50 @@ fn text_layer_respects_relative_distances_and_tracks_only_scaled_overrides() {
 }
 
 #[test]
+fn component_sets_plan_local_positions_and_validate_variant_edits() {
+    let set = super::command(&json!({
+        "type":"componentSet","id":FRAME,"label":"Buttons","property":"State",
+        "frames":[[20,0,12,12,0],[68,0,12,12,0]]
+    }))
+    .unwrap();
+    assert_eq!(set["positions"], json!([[24., 24.], [72., 24.]]));
+    assert_eq!(set["fields"]["width"], 108.);
+    let mut input = projection(30);
+    let frame = &mut input["shapes"][0];
+    frame["component"] = set["fields"]["component"].clone();
+    let other = "11223344-1234-4888-9555-123456789011";
+    let main = |id: &str, x: i32, name: &str| json!({"kind":"frame","id":id,"x":x,"y":24,"width":12,"height":12,"rotation":0,"fill":"#ffffff","clip":false,"children":[],"component":{"kind":"main","variant":{"State":name}}});
+    frame["children"] = json!([main(ITEM, 24, "Off"), main(other, 72, "Variant 3")]);
+    let store = Store::open(&input.to_string(), ()).unwrap();
+    let plan = |change: Value| {
+        let command = json!({"type":"component","change":change});
+        let result = store
+            .plan_edit(&store.version(), &[0], &command.to_string())
+            .unwrap();
+        serde_json::from_str::<Value>(&result).unwrap()
+    };
+    let added = plan(json!({"type":"append","source":ITEM,"label":"Variant {0}"}));
+    assert_eq!(added["name"], "Variant 4");
+    assert_eq!(added["x"], 108.);
+    assert_eq!(
+        plan(json!({"type":"value","source":ITEM,"property":"State","value":"Variant 3"})),
+        Value::Null
+    );
+    let renamed = plan(
+        json!({"type":"properties","properties":["Status","Size"],"renamed":["State","Status"],"default":"Small"}),
+    );
+    assert_eq!(
+        renamed["mains"][0]["variant"],
+        json!({"Status":"Off","Size":"Small"})
+    );
+    assert!(!store.can_undo());
+}
+
+#[test]
 fn selection_uses_committed_owners_and_rejects_a_stale_plan() {
     let mut editor = Store::open(&projection(30).to_string(), 0).unwrap();
     let base = editor.version();
-    let selection = json!([ITEM, FRAME]).to_string();
+    let selection = [1, 0];
     let plan: Value =
         serde_json::from_str(&editor.selection_plan(&base, &selection).unwrap()).unwrap();
     assert_eq!(plan["editable"], json!([0]));

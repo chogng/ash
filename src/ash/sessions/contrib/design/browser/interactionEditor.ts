@@ -265,7 +265,24 @@ export class InteractionEditor extends Disposable implements ICanvasEditorContri
 		if (this.preview.isOpen) { return this.preview.getAccessibleContent(); }
 		const doc = this.context.workingCopy.model.value;
 		const variables = getCanvasResourceCatalog(doc.resources).variables;
-		return flattenCanvasShapes(doc.shapes).flatMap(shape => [shape.flowStart ? localize('sessions.design.interactions.flowDescription', 'Flow: {0}', shape.flowStart) : '', ...(shape.interactions ?? []).map(item => localize('sessions.design.interactions.connectionDescription', '{0}: {1}, {2}, {3}', shape.name || localize('sessions.design.interactions.hotspot', 'Hotspot'), triggerLabels()[item.trigger], flattenInteractionActions(item.actions).map(action => actionLabels()[action.action]).join(' → '), flattenInteractionActions(item.actions).map(action => action.value ? formatInteractionExpression(action.value, variables) : action.branches ? action.branches.map(branch => branch.condition ? formatInteractionExpression(branch.condition, variables) : localize('sessions.design.interactions.else', 'Else')).join(', ') : interactionFrames(doc.shapes).find(frame => frame.id === action.destination)?.name || transitionLabels()[action.transition.type]).join(', ')))]).filter(Boolean).join('\n');
+		const destinations = new Map(interactionFrames(doc.shapes).map(frame => [frame.id, frame.name]));
+		const triggers = triggerLabels(), actions = actionLabels(), transitions = transitionLabels();
+		const describe = (action: InteractionStep) => {
+			if (action.value) return formatInteractionExpression(action.value, variables);
+			if (action.branches) return action.branches.map(branch => branch.condition ? formatInteractionExpression(branch.condition, variables) : localize('sessions.design.interactions.else', 'Else')).join(', ');
+			return action.destination && destinations.get(action.destination) || transitions[action.transition.type];
+		};
+		const lines: string[] = [];
+		for (const shape of flattenCanvasShapes(doc.shapes)) {
+			if (shape.flowStart) lines.push(localize('sessions.design.interactions.flowDescription', 'Flow: {0}', shape.flowStart));
+			for (const item of shape.interactions ?? []) {
+				const steps = flattenInteractionActions(item.actions);
+				lines.push(localize('sessions.design.interactions.connectionDescription', '{0}: {1}, {2}, {3}',
+					shape.name || localize('sessions.design.interactions.hotspot', 'Hotspot'), triggers[item.trigger],
+					steps.map(action => actions[action.action]).join(' → '), steps.map(describe).join(', ')));
+			}
+		}
+		return lines.join('\n');
 	}
 	private button(key: string, label: string, run: () => void, enabled = true): void {
 		const button = this.controls.add(new Button(this.parent ?? this.fields, {

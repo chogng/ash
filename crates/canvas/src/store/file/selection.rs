@@ -11,34 +11,39 @@ use crate::Error;
 use crate::store::Store;
 
 impl<T> Store<T> {
-    pub fn selection_plan(&self, base: &str, ids: &str) -> Result<String, Error> {
+    pub fn selection_plan(&self, base: &str, slots: &[u32]) -> Result<String, Error> {
         self.check(base)?;
-        let selected: Vec<&str> = serde_json::from_str(ids).map_err(|_| Error::InvalidBatch)?;
-        Ok(self
-            .current
-            .root
-            .plan_selection(&selected, true)
-            .to_string())
+        let root = &self.current.root;
+        // Keep missing IDs in the requested count for exact selection checks.
+        let selected = slots
+            .iter()
+            .map(|&i| i as usize)
+            .filter(|&i| i < root.layers.len());
+        Ok(root.plan_selection(selected, slots.len(), true).to_string())
     }
 
     /// A pane only needs the flags. Keep IDs and command slot lists in Rust.
     pub fn selection_capabilities(&self, selection: &crate::scene::Selection) -> String {
-        self.current
-            .root
-            .plan_selection(selection.ids(), false)
-            .to_string()
+        let root = &self.current.root;
+        let ids = selection.ids();
+        let selected = ids
+            .iter()
+            .filter_map(|id| root.index.slots.get(id.as_str()).copied());
+        root.plan_selection(selected, ids.len(), false).to_string()
     }
 }
 
 impl Root {
-    fn plan_selection(&self, selected: &[impl AsRef<str>], commands: bool) -> Value {
-        let mut slots: Vec<_> = selected
-            .iter()
-            .filter_map(|id| self.index.slots.get(id.as_ref()).copied())
-            .collect();
+    fn plan_selection(
+        &self,
+        selected: impl Iterator<Item = usize>,
+        count: usize,
+        commands: bool,
+    ) -> Value {
+        let mut slots: Vec<_> = selected.collect();
         slots.sort_unstable();
         slots.dedup();
-        self.selection(&slots, selected.len(), commands)
+        self.selection(&slots, count, commands)
     }
 
     fn is_set(&self, i: usize) -> bool {

@@ -920,7 +920,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 			if (shape.kind === 'text') { content += `\n${shape.text}`; }
 			if (shape.kind === 'path' && shape.network) { content += '\n' + localize('sessions.design.networkDescription', '{0} shared nodes; {1} segments; {2} filled regions.', shape.network.vertices.length, shape.network.edges.length, canvasNetworkRegions(shape.network).filter(region => region.filled).length); }
 			else if (shape.kind === 'path') { content += '\n' + localize('sessions.design.pathDescription', '{0} nodes; closed: {1}', bufferedPath(shape)?.counts[0] ?? shape.nodes.length, shape.closed ? localize('sessions.design.yes', 'Yes') : localize('sessions.design.no', 'No')); }
-			if (shape.kind === 'image') { content += '\n' + this.workingCopy.model.value.assets.find(asset => asset.id === shape.assetId)!.name; }
+			if (shape.kind === 'image') { content += '\n' + getCanvasImage(this.workingCopy.model.value, shape)!.asset.name; }
 			if (shape.kind === 'group' || shape.kind === 'frame') { content += '\n' + shape.children.map(describe).join('\n'); }
 			if (canvasEffects(shape).length) { content += '\n' + localize('sessions.design.effectsReview', 'Effects: {0}', canvasEffects(shape).map(describeCanvasEffect).join('; ')); }
 			for (const feature of this.contributions) {

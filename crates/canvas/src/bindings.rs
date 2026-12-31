@@ -42,6 +42,32 @@ fn target(reference: i32, count: usize) -> Result<usize, Error> {
     Ok(index)
 }
 
+/// A removed variable invalidates subscribers through aliases in any mode.
+pub fn affected(input: &[i32], removed: &[u32]) -> Result<Vec<u32>, Error> {
+    let rows = variables(input)?;
+    let mut users = vec![Vec::new(); rows.len()];
+    for (index, row) in rows.iter().enumerate() {
+        for &edge in row.values {
+            if edge < 0 {
+                users[target(edge, rows.len())?].push(index as u32);
+            }
+        }
+    }
+    let mut seen = vec![false; rows.len()];
+    let mut stack = removed.to_vec();
+    let mut affected = Vec::new();
+    while let Some(slot) = stack.pop() {
+        let index = slot as usize;
+        let visited = seen.get_mut(index).ok_or(InvalidDocument)?;
+        if !*visited {
+            *visited = true;
+            affected.push(slot);
+            stack.extend_from_slice(&users[index]);
+        }
+    }
+    Ok(affected)
+}
+
 /// Reject cycles across *all* modes at import, including inactive branches.
 /// Use an explicit stack so long token chains don't exhaust the caller's stack.
 pub fn validate_aliases(input: &[i32]) -> Result<(), Error> {

@@ -4,7 +4,7 @@ import { canvasRuntime, type CanvasStore } from '../engine/canvasRuntime.js';
 import { bufferedPath } from './canvasPathBuffer.js';
 import type { CanvasShape } from './canvasDocument.js';
 import { canvasPathGeometry, type CanvasPath } from './canvasVector.js';
-import { CanvasShapeIndex, canvasSlots } from './canvasShapes.js';
+import { canvasTreeSome, CanvasShapeIndex, canvasSlots } from './canvasShapes.js';
 
 export interface CanvasConnector {
 	readonly from: string;
@@ -81,10 +81,11 @@ function changedSlots(shapes: readonly CanvasShape[], { index: previous, base, s
 	return { entries: new CanvasShapeIndex({ ...slots, flat }, byId), affected: new Set(Array.from(affected, slot => flat[slot])) };
 }
 
+const hasConnector = canvasTreeSome(isCanvasConnector);
+
 /** Materialize the same path for drag previews, history, hit testing and export. */
 export function resolveCanvasConnectors(shapes: readonly CanvasShape[], changes?: CanvasRouteChanges): readonly CanvasShape[] {
-	const hasConnector = (shape: CanvasShape): boolean => isCanvasConnector(shape) || ((shape.kind === 'group' || shape.kind === 'frame') && shape.children.some(hasConnector));
-	if (changes ? !changes.connectors.length : !shapes.some(hasConnector)) return shapes;
+	if (changes ? !changes.connectors.length : !hasConnector(shapes)) return shapes;
 	const { entries, affected } = changes ? changedSlots(shapes, changes) : { entries: new CanvasShapeIndex(canvasSlots(shapes)), affected: undefined };
 	if (affected && !affected.size) return shapes;
 	const siblings = (items: readonly CanvasShape[]): readonly CanvasShape[] => {

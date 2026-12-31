@@ -9,6 +9,7 @@ import type { CanvasOverride, CanvasShape } from '../../canvasEditor/common/mode
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
 import { getCanvasResourceCatalog, type CanvasResources, type CanvasBindableProperty, canvasPropertyTypes, supportsCanvasProperty, getCanvasProperty, type CanvasLibrary, type CanvasStyleKind, type CanvasVariableType } from '../../canvasEditor/common/model/canvasResources.js';
 import { restoreFocus } from '../../../../base/browser/focus.js';
+import { WeakCachedFunction } from '../../../../base/common/cache.js';
 import { structuralEquals } from '../../../../base/common/equals.js';
 import { Color } from '../../../../base/common/color.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -175,11 +176,19 @@ export class DesignResourceProperties extends Disposable implements ICanvasEdito
 			const update = workingCopy.libraries.getUpdate(library);
 			if (update) {
 				libraries.append(h(this.editor.ownerDocument, 'p', { attributes: { role: 'status' } }, localize('sessions.design.libraryUpdateAvailable', 'Review the published changes before updating {0}.', library.name)));
-				const before = libraryEntries(library); const after = libraryEntries(update);
-				for (const id of new Set([...before.keys(), ...after.keys()])) {
-					const old = before.get(id); const next = after.get(id); if (structuralEquals(old, next)) { continue; }
+				for (const { id, old, next } of libraryChanges.get(library).get(update)) {
 					const change = h(this.editor.ownerDocument, 'details', { className: 'ash-design-resource-change', attributes: { 'data-resource-section': `change:${id}` }, properties: { open: open.has(`change:${id}`) } }, h(this.editor.ownerDocument, 'summary', {}, localize('sessions.design.libraryChange', '{0}: {1}', next?.name ?? old?.name ?? id, !old ? localize('sessions.design.added', 'Added') : !next ? localize('sessions.design.removed', 'Removed') : localize('sessions.design.changed', 'Changed'))), h(this.editor.ownerDocument, 'pre', {}, localize('sessions.design.libraryBeforeAfter', 'Before:\n{0}\n\nAfter:\n{1}', old?.description ?? localize('sessions.design.noResource', 'Not present'), next?.description ?? localize('sessions.design.noResource', 'Not present'))));
-					if (old?.shape || next?.shape) { const previews = h(this.editor.ownerDocument, 'div', { className: 'ash-design-library-previews' }); if (old?.shape) { previews.append(this.preview(old.shape, library, localize('sessions.design.before', 'Before'))); } if (next?.shape) { previews.append(this.preview(next.shape, update, localize('sessions.design.after', 'After'))); } change.append(previews); }
+					if (old?.shape || next?.shape) {
+						const show = () => {
+							if (!change.open || change.querySelector('.ash-design-library-previews')) return;
+							const previews = h(this.editor.ownerDocument, 'div', { className: 'ash-design-library-previews' });
+							if (old?.shape) previews.append(this.preview(old.shape, library, localize('sessions.design.before', 'Before')));
+							if (next?.shape) previews.append(this.preview(next.shape, update, localize('sessions.design.after', 'After')));
+							change.append(previews);
+						};
+						this.controls.add(addDisposableListener(change, 'toggle', show));
+						show();
+					}
 					libraries.append(change);
 				}
 				this.button(libraries, `accept:${library.id}`, localize('sessions.design.acceptLibraryUpdate', 'Accept update: {0}', library.name), () => workingCopy.libraries.acceptUpdate(library.id));
@@ -370,14 +379,27 @@ function canvasPropertyLabel(property: CanvasBindableProperty): string {
 		fill: localize('sessions.design.fill', 'Fill'), width: localize('sessions.design.width', 'Width'), height: localize('sessions.design.height', 'Height'), opacity: localize('sessions.design.opacity', 'Opacity'), visible: localize('sessions.design.visibility', 'Visibility'), text: localize('sessions.design.text', 'Text'), fontFamily: localize('sessions.design.fontFamily', 'Font family'), fontSize: localize('sessions.design.fontSize', 'Font size'), fontWeight: localize('sessions.design.fontWeight', 'Font weight'), lineHeight: localize('sessions.design.lineHeight', 'Line height'), letterSpacing: localize('sessions.design.letterSpacing', 'Letter spacing'), strokeWidth: localize('sessions.design.strokeWidth', 'Stroke width'), minWidth: localize('sessions.design.minWidth', 'Min width'), maxWidth: localize('sessions.design.maxWidth', 'Max width'), minHeight: localize('sessions.design.minHeight', 'Min height'), maxHeight: localize('sessions.design.maxHeight', 'Max height'), gap: localize('sessions.design.gap', 'Gap'), crossGap: localize('sessions.design.lineGap', 'Line gap'), paddingTop: localize('sessions.design.paddingTop', 'Padding top'), paddingRight: localize('sessions.design.paddingRight', 'Padding right'), paddingBottom: localize('sessions.design.paddingBottom', 'Padding bottom'), paddingLeft: localize('sessions.design.paddingLeft', 'Padding left'),
 	}; return labels[property];
 }
+const libraryChanges = new WeakCachedFunction((current: CanvasLibrary) => new WeakCachedFunction((update: CanvasLibrary) => {
+	const before = libraryEntries(current), after = libraryEntries(update);
+	const changes = [];
+	for (const id of new Set([...before.keys(), ...after.keys()])) {
+		const old = before.get(id), next = after.get(id);
+		if (!structuralEquals(old, next)) changes.push({ id, old, next });
+	}
+	return changes;
+}));
+
 function libraryEntries({ document, guidance }: CanvasLibrary): Map<string, { readonly name: string; readonly value: unknown; readonly description: string; readonly shape?: CanvasShape; }> {
 	const result = new Map<string, { name: string; value: unknown; description: string; shape?: CanvasShape; }>();
 	if (guidance) result.set('guidance', { name: localize('sessions.design.usageNotes', 'Usage notes'), value: guidance, description: guidance });
 	const catalog = getCanvasResourceCatalog(document.resources);
-	const variableName = (id: string): string => catalog.variables.find(variable => variable.id === id)?.name ?? localize('sessions.design.unavailableResource', 'Unavailable resource (last value retained)');
+	const variables = new Map(catalog.variables.map(item => [item.id, item.name]));
+	const collections = new Map(catalog.collections.map(item => [item.id, item]));
+	const styles = new Map(catalog.styles.map(item => [item.id, item.name]));
+	const variableName = (id: string): string => variables.get(id) ?? localize('sessions.design.unavailableResource', 'Unavailable resource (last value retained)');
 	for (const collection of catalog.collections) { result.set(collection.id, { name: collection.name, value: collection, description: localize('sessions.design.collectionReview', 'Modes: {0}\nDefault: {1}', collection.modes.map(mode => mode.name).join(', '), collection.modes.find(mode => mode.id === collection.defaultMode)!.name) }); }
 	for (const variable of catalog.variables) {
-		const collection = catalog.collections.find(collection => collection.id === variable.collectionId)!;
+		const collection = collections.get(variable.collectionId)!;
 		const modes = collection.modes.map(mode => {
 			const value = variable.values[mode.id];
 			return mode.name + ': ' + (typeof value === 'object' ? variableName(value.alias) : value);
@@ -395,7 +417,7 @@ function libraryEntries({ document, guidance }: CanvasLibrary): Map<string, { re
 		'  '.repeat(depth) + localize('sessions.design.componentLayerReview', '{0}: {1} × {2}, fill {3}', shape.name || localize('sessions.design.layer', 'Layer'), shape.width, shape.height, shape.fill),
 		...Object.keys(canvasPropertyTypes).filter(key => !['width', 'height', 'fill'].includes(key) && getCanvasProperty(shape, key as CanvasBindableProperty) !== undefined).map(key => `${canvasPropertyLabel(key as CanvasBindableProperty)}: ${getCanvasProperty(shape, key as CanvasBindableProperty)}`),
 		...Object.entries(shape.bindings ?? {}).map(([key, id]) => `${canvasPropertyLabel(key as CanvasBindableProperty)}: ${variableName(id)}`),
-		...Object.entries(shape.styleBindings ?? {}).map(([kind, id]) => `${styleLabels()[kind as CanvasStyleKind]}: ${catalog.styles.find(style => style.id === id)?.name ?? localize('sessions.design.unavailableResource', 'Unavailable resource (last value retained)')}`),
+		...Object.entries(shape.styleBindings ?? {}).map(([kind, id]) => `${styleLabels()[kind as CanvasStyleKind]}: ${styles.get(id) ?? localize('sessions.design.unavailableResource', 'Unavailable resource (last value retained)')}`),
 		...(shape.kind === 'frame' && shape.component?.kind === 'main' && shape.component.variant ? Object.entries(shape.component.variant).map(([key, value]) => `${key}: ${value}`) : []),
 		...(shape.kind === 'frame' || shape.kind === 'group' ? shape.children.map(child => describe(child, depth + 1)) : []),
 	].join('\n');

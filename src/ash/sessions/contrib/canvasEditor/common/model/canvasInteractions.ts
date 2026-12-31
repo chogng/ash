@@ -1,5 +1,5 @@
 import { canvasInput, canvasRuntime, type CanvasStore } from '../engine/canvasRuntime.js';
-import { canvasSlots, getCanvasShapePath, mapCanvasShapes } from './canvasShapes.js';
+import { canvasTreeSome, canvasSlots, getCanvasShapePath, mapCanvasShapes } from './canvasShapes.js';
 import { isUUID } from '../../../../../base/common/uuid.js';
 import { isArtifactWebLink } from '../../../artifact/common/artifactWebLink.js';
 import type { CanvasShape, CanvasShapeGeometry } from './canvasDocument.js';
@@ -59,12 +59,17 @@ export function interactionComponent(shapes: readonly CanvasShape[], id: string)
 	return findLast(getCanvasShapePath(shapes, id), (shape): shape is InteractionFrame => shape.kind === 'frame' && (!!shape.instance || shape.component?.kind === 'main'));
 }
 
+export function interactionVariantSet(shapes: readonly CanvasShape[], mainId: string, library?: readonly CanvasShape[]): InteractionFrame | undefined {
+	const set = getCanvasShapePath(shapes, mainId).at(-2) ?? (library && getCanvasShapePath(library, mainId).at(-2));
+	return set?.kind === 'frame' && set.component?.kind === 'set' ? set : undefined;
+}
+
 export function interactionVariants(shapes: readonly CanvasShape[], id: string, library?: readonly CanvasShape[]): readonly InteractionFrame[] {
 	const component = interactionComponent(shapes, id);
 	const mainId = component?.instance?.componentId ?? component?.id;
 	if (!mainId) return [];
-	const set = getCanvasShapePath(shapes, mainId).at(-2) ?? (library && getCanvasShapePath(library, mainId).at(-2));
-	return set?.kind === 'frame' && set.component?.kind === 'set' ? set.children.filter((shape): shape is InteractionFrame => shape.kind === 'frame' && shape.component?.kind === 'main' && shape.id !== mainId) : [];
+	const set = interactionVariantSet(shapes, mainId, library);
+	return set?.children.filter((shape): shape is InteractionFrame => shape.kind === 'frame' && shape.component?.kind === 'main' && shape.id !== mainId) ?? [];
 }
 
 /** Scroll actions stay within one screen, or within their reusable component definition. */
@@ -182,14 +187,29 @@ export function validateCanvasInteractions(shapes: readonly CanvasShape[], varia
 	if (canvasRuntime().invalidLinks(canvasInput(linkLayers(shapes, false)), JSON.stringify(types))) invalid();
 }
 
+const hasLinks = canvasTreeSome(shape => !!shape.interactions || !!shape.flowStart
+	|| shape.kind === 'text' && !!shape.textRuns?.some(run => run.style.textLink));
+
+// Keep this projection in sync with linkLayers. Reparenting or changing
+// component ownership can invalidate a scroll target without deleting its ID.
+function sameLinkInputs(shapes: readonly CanvasShape[], previous: readonly CanvasShape[]): boolean {
+	if (shapes === previous) return true;
+	if (shapes.length !== previous.length) return false;
+	for (let i = 0; i < shapes.length; i++) {
+		const shape = shapes[i], old = previous[i];
+		if (shape === old) continue;
+		if (shape.id !== old.id || shape.kind !== old.kind || shape.sourceId !== old.sourceId
+			|| shape.interactions !== old.interactions || shape.flowStart !== old.flowStart) return false;
+		if (shape.kind === 'text' && old.kind === 'text' && shape.textRuns !== old.textRuns) return false;
+		if (shape.kind === 'frame' && old.kind === 'frame' && (shape.component?.kind !== old.component?.kind || !!shape.instance !== !!old.instance)) return false;
+		if ('children' in shape && 'children' in old && !sameLinkInputs(shape.children, old.children)) return false;
+	}
+	return true;
+}
+
 /** Deleting a target removes its wires in the same undo entry. Missing library targets stay inert. */
-export function reconcileInteractionLinks(shapes: readonly CanvasShape[], store: CanvasStore): readonly CanvasShape[] {
-	// Only surviving links and flow starts can require cleanup. Avoid building
-	// both ID sets on each edit of a drawing without any references.
-	const hasLinks = (shape: CanvasShape): boolean => !!shape.interactions || !!shape.flowStart
-		|| (shape.kind === 'text' && !!shape.textRuns?.some(run => run.style.textLink))
-		|| ((shape.kind === 'frame' || shape.kind === 'group') && shape.children.some(hasLinks));
-	if (!shapes.some(hasLinks)) return shapes;
+export function reconcileInteractionLinks(shapes: readonly CanvasShape[], previous: readonly CanvasShape[], store: CanvasStore): readonly CanvasShape[] {
+	if (sameLinkInputs(shapes, previous) || !hasLinks(shapes)) return shapes;
 	const layers = linkLayers(shapes, true);
 	const changes = new Map<string, { flowStart?: string | null; interactions?: readonly CanvasInteraction[]; textRuns?: Extract<CanvasShape, { kind: 'text'; }>['textRuns']; }>(
 		JSON.parse(store.reconcileLinks(canvasInput(layers))));

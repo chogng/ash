@@ -27,7 +27,6 @@ fn digest(v: &Value) -> bool {
 
 pub fn valid_record(kind: &str, input: &Value) -> bool {
     match kind {
-        "variants" => crate::components::valid_variants(input),
         "catalog" => catalog::catalog(input).is_some(),
         "style" => valid_style(input),
         "text" => typography::valid_text(input),

@@ -2,7 +2,7 @@ import { structuralEquals } from '../../../../../base/common/equals.js';
 import type { CanvasStore } from '../engine/canvasRuntime.js';
 import { documentFromShapes, type CanvasDocument, type CanvasOverride, type CanvasShape } from './canvasDocument.js';
 import { canvasBindingResolver, getCanvasResourceCatalog, type CanvasResources } from './canvasResources.js';
-import { mapCanvasSiblings, type CanvasShapeIndex } from './canvasShapes.js';
+import { canvasSelectionSlots, mapCanvasShapes, type CanvasShapeIndex } from './canvasShapes.js';
 import type { CanvasTextMeasurer } from './canvasText.js';
 import { resolveCanvasEditLayout } from './layout.js';
 
@@ -25,7 +25,7 @@ export function resolveCanvasMode(store: CanvasStore, base: string, document: Ca
 	};
 	const { flat, dependencies } = index.slots;
 	const plan: { active: number[]; edits: [number, boolean][]; connectors: number[]; layout: string[]; } = JSON.parse(
-		store.modePlan(base, JSON.stringify([...ids]), Uint32Array.from(dependencies), collectionId, modeId));
+		store.modePlan(base, canvasSelectionSlots(index, ids), Uint32Array.from(dependencies), collectionId, modeId));
 	const active = new Map(plan.active.map(slot => [flat[slot], slot]));
 	const field: CanvasOverride = `variableModes:${collectionId}`;
 	const edits = new Map<CanvasShape, CanvasShape>();
@@ -39,28 +39,26 @@ export function resolveCanvasMode(store: CanvasStore, base: string, document: Ca
 	if (ids.size ? !edits.size : (resources.modes?.[collectionId] ?? '') === modeId) return;
 
 	const next = ids.size ? resources : { ...resources, modes: update(resources.modes) };
-	const apply = canvasBindingResolver(resources, catalog);
+	const batch = canvasBindingResolver(resources, catalog);
 	const changed: number[] = [];
 	const scopes = (shape: CanvasShape, inherited: Modes) => shape.variableModes ? { ...inherited, ...shape.variableModes } : inherited;
-	const visit = (shape: CanvasShape, before: Modes, after: Modes): CanvasShape => {
-		if (!active.has(shape)) return shape;
-		let result = edits.get(shape) ?? shape;
+	const visit = (shape: CanvasShape, before: Modes, after: Modes): void => {
+		if (!active.has(shape)) return;
+		const result = edits.get(shape) ?? shape;
 		const oldModes = scopes(shape, before), modes = scopes(result, after);
 		if ((oldModes[collectionId] ?? collection.defaultMode) !== (modes[collectionId] ?? collection.defaultMode)) {
-			const resolved = apply(result, modes, oldModes);
-			if (resolved !== result && !structuralEquals(result, resolved)) {
-				if (plan.layout.some(key => !structuralEquals(Reflect.get(result, key), Reflect.get(resolved, key)))) changed.push(active.get(shape)!);
-				result = resolved;
-			}
+			batch.add(result, modes, oldModes, shape);
 		}
-		if (result.kind === 'frame' || result.kind === 'group') {
-			const children = mapCanvasSiblings(result.children, child => visit(child, oldModes, modes));
-			if (children !== result.children) result = { ...result, children };
-		}
-		return result;
+		if ('children' in shape) for (const child of shape.children) visit(child, oldModes, modes);
 	};
 	const before = resources.modes ?? {}, after = next.modes ?? {};
-	const bound = mapCanvasSiblings(document.shapes, shape => visit(shape, before, after));
+	for (const shape of document.shapes) visit(shape, before, after);
+	batch.apply((shape, resolved) => {
+		const result = edits.get(shape) ?? shape;
+		if (plan.layout.some(key => !structuralEquals(Reflect.get(result, key), Reflect.get(resolved, key)))) changed.push(active.get(shape)!);
+		edits.set(shape, resolved);
+	});
+	const bound = edits.size ? mapCanvasShapes(document.shapes, shape => active.has(shape) ? edits.get(shape) ?? shape : undefined) : document.shapes;
 	const dirty = new Set(changed.length ? Array.from(store.modeLayout(base, Uint32Array.from(changed)), slot => flat[slot].id) : []);
 	const shapes = dirty.size ? resolveCanvasEditLayout(bound, document.shapes, measureText, dirty) : bound;
 	return documentFromShapes(shapes, { ...document, resources: next }, document.assets, { index, store, base, connectors: dirty.size ? plan.connectors : [] });

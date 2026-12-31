@@ -54,7 +54,14 @@ fn container(input: &Value) -> Result<Value, Error> {
     if !existing {
         fields = json!({"x":x,"y":y,"width":w,"height":h,"id":input["id"],"kind":"frame","rotation":0,"fill":"#ffffff00","clip":false});
     }
+    let inset = if op == "componentSet" { 24. } else { 0. };
     match op {
+        "componentSet" if frames.len() > 1 => {
+            fields["width"] = Value::from(w + 2. * inset);
+            fields["height"] = Value::from(h + 2. * inset);
+            fields["component"] = json!({"kind":"set","properties":[input["property"]]});
+            fields["name"] = input["label"].clone();
+        }
         "component" => {
             if !existing {
                 fields["name"] = input["first"]["name"]
@@ -113,7 +120,7 @@ fn container(input: &Value) -> Result<Value, Error> {
         _ => return Err(Error::InvalidBatch),
     }
     Ok(
-        json!({"existing":existing,"fields":fields,"positions":frames.iter().map(|f|[f[0]-x,f[1]-y]).collect::<Vec<_>>()}),
+        json!({"existing":existing,"fields":fields,"positions":frames.iter().map(|f|[f[0]-x+inset,f[1]-y+inset]).collect::<Vec<_>>()}),
     )
 }
 
@@ -174,7 +181,7 @@ pub fn command(input: &Value) -> Result<Value, Error> {
         Some("create") => create(input),
         Some("link") => super::schema::edit_link(input).ok_or(Error::InvalidBatch),
         Some("edit") => Ok(crate::components::literal_edit(input)),
-        Some("layout" | "component" | "group") => container(input),
+        Some("layout" | "component" | "componentSet" | "group") => container(input),
         _ => Err(Error::InvalidBatch),
     }
 }

@@ -116,13 +116,18 @@ selection directly and returns capability flags. Toolbars and property
 panels share those flags until the version or selection changes. Each pane
 also caches the selected world frames, locks and ancestor state for its
 current scene. A drag preview invalidates that cache even if the committed
-version stays the same. Commands ask the planner for ordered slots before
-applying edits.
+version stays the same. Commands translate the requested IDs into a typed
+slot array once. Alignment, distribution, duplication, ordering and wrapping
+reuse the ordered slots returned by the planner. Missing IDs still contribute
+to the requested count for commands that require an exact selection.
 [Layer commands](../crates/canvas/src/store/command.rs)
 build new layers and containers. Scaling and reparenting pass frames,
 keyframes and stroke weights together in one numeric buffer.
 The component picker checks nested swap candidates in one Rust traversal,
 sharing the result of each dependency check across all candidates.
+The [edit planner](../crates/canvas/src/store/file/edit.rs) reads the committed
+component set to plan property renames, value changes and variant placement.
+The browser supplies localized labels and allocates identities for copies.
 
 [Contour edits](../crates/canvas/src/scene/contour.rs) choose join direction
 in design pixels and plan slices for cuts. [Network edits](../crates/canvas/src/scene/vector/edit.rs)
@@ -142,7 +147,12 @@ links and the shared application validators for comment threads and titles.
 The [layout scheduler](../crates/canvas/src/layout/tree.rs) resolves the
 constraint and flow tree in one call. The host supplies browser font metrics
 when an allocation changes text wrapping. [Binding projection](../crates/canvas/src/bindings/project.rs)
-orders style and property writes and protects local text overrides.
+orders style and property writes and protects local text overrides. Each
+pass batches its subscribers into one call. Variable deletion follows reverse
+alias edges across all modes and detaches affected references while retaining
+the appearance of each layer. Library updates and media imports compare
+immutable versions by field values, including video metadata. Reordering
+object keys preserves the existing version.
 [Mode plans](../crates/canvas/src/store/file/modes.rs) walk the committed
 parent index to propagate layout changes and identify affected connectors.
 [Rich text](../crates/canvas/src/store/text.rs) uses UTF-16 offsets and
@@ -155,6 +165,9 @@ The [action cursor](../crates/canvas/src/prototype/actions.rs) advances one
 effect at a time so the host can finish an animation before the next read.
 [Scroll geometry](../crates/canvas/src/scene/scroll.rs) handles nested
 viewports, sticky and fixed layers, clipping and propagation of wheel input.
+A preview shares one layout per frame and runtime variable and mode snapshot.
+Scroll updates replace the visible projection shared by the renderer, hotspot
+queries and accessibility output. Delayed actions still use the full screen.
 Rust classifies direct and nested scroll targets once per immutable frame.
 The interaction editor shares those choices across actions and branches.
 The Slides renderer sends sampled curves with each PowerPoint export so the
@@ -631,7 +644,8 @@ acquired by tools and secondary panes share the same working copy and store.
    when Rust confirms the base contains only independent primitives and
    plain frames and the patch changes only leaf coordinates. The candidate
    is still private.
-   For stable topology the adapter sends changed records in preorder.
+   Edits that preserve link fields, target identities and ownership skip
+   link reconciliation. For stable topology the adapter sends changed records in preorder.
    A null children field tells Rust to retain the existing child order.
    Structural, asset and metadata edits submit the complete projection.
 3. Rust stages a private root, checks identity, ownership and media references,
@@ -644,6 +658,9 @@ acquired by tools and secondary panes share the same working copy and store.
    and restoration use the same v2 encoder. The host owns file revisions,
    media verification, grants and version archives. A captured restore checks
    the live revision even when undo has returned to identical content.
+   The [exporter](../src/ash/sessions/contrib/canvasEditor/browser/canvasExport.ts)
+   owns progress and cancellation within the same file operation guard.
+   It checks the selected output and document snapshot before writing.
 
 ### Verification and recovery
 

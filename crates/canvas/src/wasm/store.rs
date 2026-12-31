@@ -91,8 +91,8 @@ impl CanvasStore {
     }
 
     #[wasm_bindgen(js_name = selectionPlan)]
-    pub fn selection_plan(&self, base: &str, ids: &str) -> Result<String, JsError> {
-        Ok(self.0.selection_plan(base, ids)?)
+    pub fn selection_plan(&self, base: &str, slots: &[u32]) -> Result<String, JsError> {
+        Ok(self.0.selection_plan(base, slots)?)
     }
 
     #[wasm_bindgen(js_name = modeLayout)]
@@ -114,17 +114,19 @@ impl CanvasStore {
     pub fn mode_plan(
         &self,
         base: &str,
-        ids: &str,
+        slots: &[u32],
         subscribers: &[u32],
         collection: &str,
         mode: &str,
     ) -> Result<String, JsError> {
-        Ok(self.0.mode_plan(base, ids, subscribers, collection, mode)?)
+        Ok(self
+            .0
+            .mode_plan(base, slots, subscribers, collection, mode)?)
     }
 
     #[wasm_bindgen(js_name = planEdit)]
-    pub fn plan_edit(&self, base: &str, ids: &str, command: &str) -> Result<String, JsError> {
-        Ok(self.0.plan_edit(base, ids, command)?)
+    pub fn plan_edit(&self, base: &str, slots: &[u32], command: &str) -> Result<String, JsError> {
+        Ok(self.0.plan_edit(base, slots, command)?)
     }
 
     #[wasm_bindgen(js_name = planTools)]

@@ -7,7 +7,7 @@ import { canvasPathGeometry } from '../../common/model/canvasVector.js';
 import { CanvasModel } from '../../common/model/canvasModel.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../common/model/canvasShapes.js';
-import { createCanvasVariableResolver, getCanvasResourceCatalog, resolveCanvasVariable, type CanvasLibrary } from '../../common/model/canvasResources.js';
+import { createCanvasVariableResolver, getCanvasResourceCatalog, type CanvasLibrary } from '../../common/model/canvasResources.js';
 import { hitTestCanvasShapes } from '../../common/engine/wasmCanvasScene.js';
 
 type Frame = Extract<CanvasShape, { kind: 'frame'; }>;
@@ -18,6 +18,56 @@ function text(): Text { return { ...rectangle(), kind: 'text', text: 'Label', fo
 function find<T extends CanvasShape = CanvasShape>(model: CanvasModel, id: string): T { return flattenCanvasShapes(model.value.shapes).find(shape => shape.id === id) as T; }
 function roundTrip(model: CanvasModel): void { assert.deepEqual(parseCanvasDocument(serializeCanvasDocument(model.value)), model.value); }
 function library(model: CanvasModel, version = 'a'.repeat(64)): CanvasLibrary { return { id: model.value.documentId, name: 'UI', uri: 'file:///ui.ash-design-library', version, enabled: true, document: model.value }; }
+
+test('Library version identity ignores property order and rejects changed metadata atomically', () => {
+	using model = new CanvasModel();
+	const resources = new DocumentCommands(model).resources;
+	const sha256 = 'a'.repeat(64), path = 'assets/' + sha256, id = generateUuid();
+	const mediaType = 'image/png' as const;
+	const asset = { id: generateUuid(), name: 'Picture', versions: [{ id, sha256, path, mediaType, width: 8, height: 8 }] };
+	const source = documentFromShapes([], undefined, [asset]);
+	const publication = (width: number, version: string): CanvasLibrary => ({
+		id: source.documentId, name: 'UI', uri: 'file:///ui.ash-design-library', enabled: true, version: version.repeat(64),
+		document: documentFromShapes([], source, [{ ...asset, versions: [{ id, width, height: 8, mediaType, sha256, path }] }]),
+	});
+	resources.acceptLibrary({ ...publication(8, 'a'), document: source });
+	resources.acceptLibrary(publication(8, 'b'));
+	assert.equal(resources.value.libraries[0].version, 'b'.repeat(64));
+	assert.deepEqual(model.value.assets, [asset]);
+	const accepted = model.value;
+	assert.throws(() => resources.acceptLibrary(publication(9, 'c')), /conflicting resource identities/);
+	assert.equal(model.value, accepted);
+	model.undo();
+	assert.equal(resources.value.libraries[0].version, 'a'.repeat(64));
+});
+
+test('Removing alias dependencies and styles preserves unrelated layer identities', () => {
+	using model = new CanvasModel();
+	const resources = new DocumentCommands(model).resources;
+	const a = rectangle(), b = rectangle();
+	model.applyEdit([a, b]);
+	const collection = resources.addCollection('Theme');
+	const mode = resources.value.collections[0].defaultMode;
+	const source = resources.addVariable(collection, 'Source', 'color');
+	const alias = resources.addVariable(collection, 'Alias', 'color');
+	resources.setVariableValue(alias, mode, { alias: source });
+	resources.bind(new Set([a.id]), 'fill', alias);
+	const style = resources.createStyle(find(model, a.id), 'fill', 'Paint');
+	const independent = resources.addVariable(resources.addCollection('Separate'), 'Accent', 'color');
+	resources.bind(new Set([b.id]), 'fill', independent);
+	const second = resources.createStyle(find(model, b.id), 'fill', 'Independent paint');
+	const untouched = find(model, b.id);
+	resources.deleteVariable(source);
+	assert.equal(find(model, b.id), untouched);
+	model.undo();
+	assert.equal(find(model, a.id).styleBindings?.fill, style);
+	resources.deleteStyle(style);
+	assert.equal(find(model, b.id), untouched);
+	resources.deleteCollection(collection);
+	assert.equal(find(model, b.id), untouched);
+	assert.equal(resources.value.styles.find(item => item.id === second)?.bindings?.fill, independent);
+	roundTrip(model);
+});
 
 test('Layer validation rejects unknown bindings and properties outside their supported layer kind', () => {
 	const id = generateUuid();
@@ -90,9 +140,9 @@ test('Design deleting modes and collections preserves materialized values and re
 	const collection = resources.addCollection('Base'); const mode = resources.value.collections[0].defaultMode; const dark = resources.addMode(collection, 'Dark');
 	const number = resources.addVariable(collection, 'Number', 'number'); resources.setVariableValue(number, mode, 42); resources.setVariableValue(number, dark, 84);
 	const semantic = resources.addCollection('Semantic'); const semanticMode = resources.value.collections[1].defaultMode; const alias = resources.addVariable(semantic, 'Alias', 'number'); resources.setVariableValue(alias, semanticMode, { alias: number });
-	resources.setMode(new Set(), collection, dark); assert.equal(resolveCanvasVariable(resources.value, alias, resources.value.modes), 84);
-	resources.deleteMode(collection, dark); assert.equal(resources.value.modes?.[collection], undefined); assert.equal(resolveCanvasVariable(resources.value, alias), 42);
-	resources.deleteCollection(collection); assert.equal(resolveCanvasVariable(resources.value, alias), 42); assert.equal(resources.value.variables.length, 1); roundTrip(model);
+	resources.setMode(new Set(), collection, dark); assert.equal(createCanvasVariableResolver(getCanvasResourceCatalog(resources.value))(alias, resources.value.modes), 84);
+	resources.deleteMode(collection, dark); assert.equal(resources.value.modes?.[collection], undefined); assert.equal(createCanvasVariableResolver(getCanvasResourceCatalog(resources.value))(alias), 42);
+	resources.deleteCollection(collection); assert.equal(createCanvasVariableResolver(getCanvasResourceCatalog(resources.value))(alias), 42); assert.equal(resources.value.variables.length, 1); roundTrip(model);
 });
 
 test('Design paint, text, effect and guide styles update references atomically and detach without visual changes', () => {
@@ -190,7 +240,7 @@ test('Design deleting a variable used inside a style preserves each layer mode a
 	const alias = resources.addVariable(collection, 'Alias', 'color'); resources.setVariableValue(alias, light, { alias: color }); resources.setVariableValue(alias, dark, { alias: color });
 	resources.bind(new Set([a.id]), 'fill', alias); const style = resources.createStyle(find(model, a.id), 'fill', 'Surface'); resources.applyStyle(new Set([b.id]), 'fill', style); resources.setMode(new Set([b.id]), collection, dark);
 	resources.deleteVariable(color); assert.equal(find(model, a.id).fill, '#ffffff'); assert.equal(find(model, b.id).fill, '#000000'); assert.equal(find(model, b.id).styleBindings?.fill, undefined);
-	assert.equal(resolveCanvasVariable(resources.value, alias, { [collection]: dark }), '#000000'); roundTrip(model); model.undo(); assert.equal(find(model, b.id).styleBindings?.fill, style);
+	assert.equal(createCanvasVariableResolver(getCanvasResourceCatalog(resources.value))(alias, { [collection]: dark }), '#000000'); roundTrip(model); model.undo(); assert.equal(find(model, b.id).styleBindings?.fill, style);
 });
 
 test('Bindings distinguish absent aliases, false overrides and cycles in the selected mode', () => {
@@ -208,7 +258,7 @@ test('Bindings distinguish absent aliases, false overrides and cycles in the sel
 	assert.throws(() => read('show', { theme: 'b' }));
 	assert.equal(read('removed', { theme: 'b' }), false);
 	assert.equal(createCanvasVariableResolver(catalog, { source: false })('show'), false);
-	assert.throws(() => createCanvasVariableResolver(catalog, {}, new Set(['source']))('show'));
+	assert.equal(read('show'), true);
 });
 
 test('Mode switches measure only affected branches and route through moved ancestors', () => {

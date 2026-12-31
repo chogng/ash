@@ -29,18 +29,20 @@ impl<T> Store<T> {
     pub fn mode_plan(
         &self,
         base: &str,
-        ids: &str,
+        slots: &[u32],
         subscribers: &[u32],
         collection: &str,
         mode: &str,
     ) -> Result<String, Error> {
         self.check(base)?;
         let root = &self.current.root;
-        let ids: Vec<&str> = serde_json::from_str(ids).map_err(|_| Error::InvalidBatch)?;
-        let selected: HashSet<_> = ids
+        let mut pending: Vec<_> = slots
             .iter()
-            .filter_map(|id| root.index.slots.get(*id).copied())
+            .rev()
+            .map(|&i| i as usize)
+            .filter(|&slot| slot < root.layers.len())
             .collect();
+        let selected: HashSet<_> = pending.iter().copied().collect();
         let mut copies: HashMap<&str, Vec<usize>> = HashMap::new();
         let mut active = Vec::new();
         let mut included = vec![false; root.layers.len()];
@@ -82,11 +84,6 @@ impl<T> Store<T> {
         let field = format!("variableModes:{collection}");
         let mut edits = Vec::new();
         let mut seen = HashSet::new();
-        let mut pending: Vec<_> = ids
-            .iter()
-            .rev()
-            .filter_map(|id| root.index.slots.get(*id).copied())
-            .collect();
         while let Some(slot) = pending.pop() {
             if !seen.insert(slot) {
                 continue;

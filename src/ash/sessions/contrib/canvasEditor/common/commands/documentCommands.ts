@@ -142,17 +142,13 @@ export class DocumentCommands {
 	}
 
 	/** Size variants are independent root frames, separate from component variants. */
-	private sizeVariantFrame(ids: ReadonlySet<string>): Extract<CanvasShape, { kind: 'frame'; }> | undefined {
+	public createSizeVariants(ids: ReadonlySet<string>, sizes: readonly Pick<CanvasFrame, 'width' | 'height'>[]): readonly string[] {
+		if (!sizes.length) return [];
 		const plan = this.model.selectionPlan(ids);
 		const frame = plan.sizes && this.model.shapeEntries[plan.editable[0]].shape;
-		return frame && frame.kind === 'frame' ? frame : undefined;
-	}
-
-	public createSizeVariants(ids: ReadonlySet<string>, sizes: readonly Pick<CanvasFrame, 'width' | 'height'>[]): readonly string[] {
-		const frame = this.sizeVariantFrame(ids);
-		if (!frame || !sizes.length) return [];
+		if (!frame || frame.kind !== 'frame') return [];
 		const { shapes } = this.model.value;
-		const placements = this.model.variantFrames(frame.id, sizes);
+		const placements = this.model.variantFrames(plan.editable[0], sizes);
 		const variants: CanvasShape[] = [];
 		for (const [index, { width, height }] of sizes.entries()) {
 			const [dx, x, y, contentWidth, contentHeight] = placements[index];
@@ -174,20 +170,17 @@ export class DocumentCommands {
 		if (!sources.length || (parentId && (this.model.isLocked(parentId) || this.components.getInstance(parentId))) || replace.some(shape => this.model.isLocked(shape.id) || this.components.isInstanceChild(shape.id))) return [];
 		const clone = this.createObjectCloner(sources, offset);
 		const copies = sources.map(source => ({ ...clone(source), locked: undefined }));
-		this.model.editOrder(replace.map(shape => shape.id), { type: 'replace', parent: parentId }, () => copies);
+		this.model.editOrder(replace.map(shape => this.model.getShapeSlot(shape.id) ?? -1), { type: 'replace', parent: parentId }, () => copies);
 		return copies.map(copy => copy.id);
 	}
 
 	/** Place a root frame in one history step, leaving unrelated layers in their slots. */
 	public placeFrame(id: string, targetId: string, side: 'before' | 'after', copy = false): string | undefined {
-		const { shapes } = this.model.value;
-		const frames = shapes.filter(shape => shape.kind === 'frame');
-		const source = frames.findIndex(frame => frame.id === id);
-		const target = frames.findIndex(frame => frame.id === targetId);
-		if (source < 0 || target < 0 || this.model.isLocked(id)) return;
-		const frame = frames[source];
+		const source = this.model.getShapeEntry(id), target = this.model.getShapeEntry(targetId);
+		if (source?.shape.kind !== 'frame' || source.parent || target?.shape.kind !== 'frame' || target.parent || this.model.isLocked(id)) return;
+		const frame = source.shape;
 		const clone = copy && this.createObjectCloner([frame], { x: 20, y: 20 })(frame);
-		const changed = this.model.editOrder([id], { type: 'place', target: targetId, after: side === 'after', copy }, () => clone ? [clone] : []);
+		const changed = this.model.editOrder([this.model.getShapeSlot(id)!], { type: 'place', target: targetId, after: side === 'after', copy }, () => clone ? [clone] : []);
 		return changed ? clone ? clone.id : id : undefined;
 	}
 
@@ -200,7 +193,7 @@ export class DocumentCommands {
 		const sources = this.shapesAt(slots);
 		const copies: string[] = [];
 		const clone = this.createObjectCloner(sources, { x: 20, y: 20 });
-		this.model.editOrder(sources.map(shape => shape.id), { type: 'duplicate' }, original => {
+		this.model.editOrder(slots, { type: 'duplicate' }, original => {
 			const copy = clone(original!);
 			copies.push(copy.id);
 			return [copy];
@@ -210,29 +203,28 @@ export class DocumentCommands {
 
 	public reorder(ids: ReadonlySet<string>, order: 'front' | 'back' | 'forward' | 'backward'): void {
 		const { editable } = this.model.selectionPlan(ids);
-		this.model.editOrder(editable.map(slot => this.model.shapeEntries[slot].shape.id), { type: order });
+		this.model.editOrder(editable, { type: order });
 	}
 
 	public align(ids: ReadonlySet<string>, axis: 'horizontal' | 'vertical', alignment: 'start' | 'center' | 'end'): void {
 		const { align, editable, grid } = this.model.selectionPlan(ids);
 		if (!align) return;
-		const shapes = this.shapesAt(editable);
 		if (grid) {
-			this.updateShapes(shapes.map(shape => ({ ...shape, gridCell: { ...shape.gridCell, [axis]: alignment } })));
+			this.updateShapes(this.shapesAt(editable).map(shape => ({ ...shape, gridCell: { ...shape.gridCell, [axis]: alignment } })));
 			return;
 		}
-		this.arrange(shapes, axis, alignment);
+		this.arrange(editable, axis, alignment);
 	}
 
 	public distribute(ids: ReadonlySet<string>, axis: 'horizontal' | 'vertical'): void {
 		const { distribute, editable } = this.model.selectionPlan(ids);
-		if (distribute) this.arrange(this.shapesAt(editable), axis);
+		if (distribute) this.arrange(editable, axis);
 	}
 
-	private arrange(shapes: readonly CanvasShape[], axis: 'horizontal' | 'vertical', alignment?: 'start' | 'center' | 'end'): void {
-		const positions = this.model.arrange(shapes.map(shape => shape.id), axis, alignment);
+	private arrange(slots: readonly number[], axis: 'horizontal' | 'vertical', alignment?: 'start' | 'center' | 'end'): void {
+		const positions = this.model.arrange(slots, axis, alignment);
 		const position = axis === 'horizontal' ? 'x' : 'y';
-		this.updateShapes(shapes.map((shape, i) => ({ ...shape, [position]: positions[i] })));
+		this.updateShapes(this.shapesAt(slots).map((shape, i) => ({ ...shape, [position]: positions[i] })));
 	}
 
 	public addAutoLayout(ids: ReadonlySet<string>): string | undefined {
@@ -262,7 +254,7 @@ export class DocumentCommands {
 		const paths = contours?.(group);
 		if (paths && !paths.length) { return undefined; }
 		const combined = paths ? flattenCanvasVector(group, paths) : group;
-		this.model.editOrder(children.map(shape => shape.id), { type: 'wrap' }, () => [combined]);
+		this.model.editOrder(plan.editable, { type: 'wrap' }, () => [combined]);
 		return group.id;
 	}
 
@@ -276,7 +268,7 @@ export class DocumentCommands {
 		const group = entry?.shape;
 		if (group?.kind !== 'group' || !this.model.selectionPlan(new Set([id])).ungroup) return [];
 		const children = transformLayers(group.children, group.width / group.contentWidth, undefined, group);
-		this.model.editOrder([id], { type: 'replace', parent: entry!.parent?.id }, () => children);
+		this.model.editOrder([this.model.getShapeSlot(id)!], { type: 'replace', parent: entry!.parent?.id }, () => children);
 		return children.map(child => child.id);
 	}
 

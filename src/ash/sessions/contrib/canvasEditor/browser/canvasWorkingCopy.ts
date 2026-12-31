@@ -1,4 +1,5 @@
-import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
+import { renderCanvasPng } from './rendering/canvasMedia.js';
+import { exportCanvasSvg } from './rendering/canvasSvgRenderer.js';
 import { byteSource, type IByteSource } from '../../../../base/common/byteStream.js';
 import { fileByteSource } from '../../../../platform/files/common/io.js';
 import { pickArtifactSource, saveArtifactSource } from '../../artifact/browser/artifactSource.js';
@@ -36,12 +37,12 @@ import { FileNotFoundError, FileRevisionConflictError, IFileService } from '../.
 import { IWorkspaceContextService } from '../../../../platform/workspace/common/workspace.js';
 import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasAsset, type CanvasAssetVersion, type CanvasVideoSource, type CanvasDocument, type CanvasShape } from '../common/model/canvasDocument.js';
 import type { CanvasBounds, CanvasPoint } from '../common/canvasGeometry.js';
-import { CanvasMediaPreview, type CanvasImageSource, renderCanvasPng } from './rendering/canvasMedia.js';
+import { CanvasMediaPreview, type CanvasImageSource } from './rendering/canvasMedia.js';
 import type { CanvasWrite } from '../common/engine/canvasRuntime.js';
 import { CanvasModel } from '../common/model/canvasModel.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import type { CanvasResources } from '../common/model/canvasResources.js';
-import { exportCanvasSvg } from './rendering/canvasSvgRenderer.js';
+import { CanvasExporter, type CanvasExport } from './canvasExport.js';
 import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
 import { updateCreatedArtifactTitle } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { IStorageService, StorageScope, StorageTarget } from '../../../../platform/storage/common/storage.js';
@@ -50,12 +51,6 @@ import { IUserDataProfileService } from '../../../../workbench/services/userData
 export interface CanvasExportStream extends IByteSource {
 	dispose(): Promise<void>;
 }
-
-type CanvasExport = { title: string; filename: string; extension: string; } & (
-	| { content: string; }
-	| { render(document: CanvasDocument): Promise<string | Uint8Array>; }
-	| { readonly pageId?: string; generate(signal: AbortSignal, report: (progress: number) => void, services: IInstantiationService): Promise<Uint8Array | CanvasExportStream>; isCurrent?(): boolean; }
-);
 
 export interface CanvasInput {
 	readonly cache?: CanvasDocumentCache;
@@ -125,11 +120,13 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public readonly model: CanvasModel;
 	private readonly changeEmitter = this._register(new Emitter<{ readonly message?: string; readonly autoSave?: boolean; }>());
 	public readonly onDidChange = this.changeEmitter.event;
-	private readonly exportEmitter = this._register(new Emitter<number | undefined>());
-	readonly onDidChangeExportProgress = this.exportEmitter.event;
-	private exporting: AbortController | undefined;
+	private exporter?: CanvasExporter;
+	private get exports(): CanvasExporter {
+		return this.exporter ??= this._register(this.services.createInstance(CanvasExporter, this, this.lifetime.signal));
+	}
+	get onDidChangeExportProgress() { return this.exports.onDidChangeProgress; }
+	cancelExport(): void { this.exporter?.cancel(); }
 
-	cancelExport(): void { this.exporting?.abort(); }
 	private readonly labelChange = this._register(new Emitter<void>());
 	public readonly onDidChangeLabel = this.labelChange.event;
 	private readonly dirtyChange = this._register(new Emitter<void>());
@@ -578,10 +575,14 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 
 	public report(message: string): void { this.changeEmitter.fire({ message }); }
 
-	public async runFileEdit<T>(failure: string, edit: (version: string) => Promise<T>): Promise<T | undefined> {
+	public runFileEdit<T>(failure: string, edit: (version: string) => Promise<T>): Promise<T | undefined> {
+		return this.runFileOperation(failure, () => !this.isBusy, edit);
+	}
+
+	private async runFileOperation<T>(failure: string, canStart: () => boolean, edit: (version: string) => Promise<T>): Promise<T | undefined> {
 		await this.ready;
 		await this.autoSavePromise;
-		if (this.isDisposed || this.isBusy) { return undefined; }
+		if (this.isDisposed || !canStart()) return undefined;
 		this.isFileOperationRunning = true;
 		this.changeEmitter.fire({});
 		try {
@@ -631,73 +632,10 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public async exportDocument(output: CanvasExport): Promise<void> {
 		const id = this.model.value.documentId;
 		const currentDocument = () => !this.isDisposed && this.model.value.documentId === id;
-		await this.ready;
-		await this.autoSavePromise;
-		if (this.isFileOperationRunning || !currentDocument()) return;
-		const generate = 'generate' in output ? output : undefined;
-		if (generate?.isCurrent?.() === false) return;
-		this.isFileOperationRunning = true;
-		this.changeEmitter.fire({});
-		try {
-			if (generate?.pageId) {
-				if (!await this.loadPage(generate.pageId)) return;
-			} else {
-				await this.loadAllPages();
-			}
-			if (!currentDocument()) return;
-			const document = this.model.value;
-			const resource = await this.fileDialogs.showSaveDialog({ title: output.title, defaultUri: this.workspace.getWorkspace().folders[0]?.uri.joinPathSegment(output.filename), filters: [{ name: output.extension.toUpperCase(), extensions: [output.extension] }] });
-			if (!resource || !currentDocument()) return;
-			if ('generate' in output) {
-				const controller = this.exporting = new AbortController();
-				const signal = AbortSignal.any([controller.signal, this.lifetime.signal]);
-				const current = () => !signal.aborted && this.model.value === document && generate?.isCurrent?.() !== false;
-				if (!current()) return;
-				this.exportEmitter.fire(0);
-				const bytes = await output.generate(signal, progress => {
-					if (!current()) controller.abort();
-					else this.exportEmitter.fire(progress);
-				}, this.services);
-				if (bytes instanceof Uint8Array) {
-					if (!current()) return;
-					this.exporting = undefined;
-					this.exportEmitter.fire(undefined);
-					await this.files.writeFileBytes(resource, bytes, { create: true, overwrite: true });
-				} else {
-					try {
-						if (!current()) return;
-						using cancellation = CancellationTokenSource.fromAbortSignal(signal);
-						async function* chunks(source: IByteSource) {
-							for await (const chunk of source.stream()) {
-								if (!current()) controller.abort();
-								signal.throwIfAborted();
-								yield chunk;
-							}
-							if (!current()) controller.abort();
-							signal.throwIfAborted();
-						}
-						await this.files.writeFileStream(resource, chunks(bytes), cancellation.token, { sizeBytes: bytes.size, overwrite: true });
-					} finally {
-						await bytes.dispose();
-					}
-				}
-			} else {
-				const content = 'render' in output ? await output.render(document) : output.content;
-				if (!currentDocument()) return;
-				if (typeof content === 'string') await this.files.writeFile({ resource, content });
-				else await this.files.writeFileBytes(resource, content, { create: true, overwrite: true });
-			}
-			if (!this.isDisposed) { this.changeEmitter.fire({ message: localize('sessions.design.exported', 'Exported {0}', basename(resource)) }); }
-		} catch (error) {
-			if (!this.isDisposed && !this.exporting?.signal.aborted) await this.dialogs.error(localize('sessions.design.exportFailed', 'Could not export the design.'), String(error));
-		} finally {
-			if (this.exporting) {
-				this.exporting = undefined;
-				this.exportEmitter.fire(undefined);
-			}
-			this.isFileOperationRunning = false;
-			if (!this.isDisposed) { this.changeEmitter.fire({}); }
-		}
+		const request = 'generate' in output ? output : undefined;
+		await this.runFileOperation(localize('sessions.design.exportFailed', 'Could not export the design.'),
+			() => !this.isFileOperationRunning && currentDocument() && request?.isCurrent?.() !== false,
+			() => this.exports.save(output, currentDocument));
 	}
 
 	// Both the editor and the working copy service can veto the same shutdown.

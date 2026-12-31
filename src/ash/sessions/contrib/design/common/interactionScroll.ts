@@ -1,15 +1,11 @@
 import { WeakCachedFunction } from '../../../../base/common/cache.js';
 import { canvasRuntime } from '../../canvasEditor/common/engine/canvasRuntime.js';
-import { canvasSlotIndex, canvasSlots, flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
+import { canvasSlotIndex, canvasSlots } from '../../canvasEditor/common/model/canvasShapes.js';
 import type { CanvasPoint } from '../../canvasEditor/common/canvasGeometry.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { interactionScrollScope, type InteractionFrame } from '../../canvasEditor/common/model/canvasInteractions.js';
 
 export type InteractionScrollPositions = Readonly<Record<string, CanvasPoint>>;
-
-export function interactionScrollFrames(shapes: readonly CanvasShape[]): readonly InteractionFrame[] {
-	return flattenCanvasShapes(shapes).filter((shape): shape is InteractionFrame => shape.kind === 'frame' && !!shape.overflowDirection && shape.overflowDirection !== 'none');
-}
 
 const axes = { none: 0, horizontal: 1, vertical: 2, both: 3 };
 const position = { scroll: 0, fixed: 4, sticky: 8 };
@@ -30,13 +26,19 @@ const frames = new WeakCachedFunction((root: InteractionFrame) => {
 		shape.kind === 'group' ? shape.contentHeight : height, flags], i * stride);
 	}
 	let kinds: Uint8Array | undefined;
+	let regions: ReadonlyMap<string, InteractionFrame> | undefined;
 	let slots: ReadonlyMap<string, number> | undefined;
 	return {
 		flat, parents, rows, scrolling,
+		get regions() { return regions ??= new Map(scrolling.map(i => [flat[i].id, flat[i] as InteractionFrame])); },
 		get targets() { return kinds ??= canvasRuntime().scrollTargetKinds(rows); },
 		slot: (id: string) => (slots ??= canvasSlotIndex(flat)).get(id) ?? -1,
 	};
 });
+
+export function interactionScrollFrames(frame: InteractionFrame): ReadonlyMap<string, InteractionFrame> {
+	return frames.get(frame).regions;
+}
 
 function input(root: InteractionFrame, positions: InteractionScrollPositions) {
 	const { flat, parents, rows, scrolling, slot } = frames.get(root);
@@ -109,7 +111,8 @@ export function applyInteractionScroll(frame: InteractionFrame, positions: Inter
 	let root: InteractionFrame | undefined;
 	for (let i = 0; i < poses.length; i += 3) {
 		const slot = poses[i], source = flat[slot], parent = parents[slot];
-		const pose = { ...source, x: poses[i + 1], y: poses[i + 2] };
+		const x = poses[i + 1], y = poses[i + 2];
+		const pose = source.x === x && source.y === y ? source : { ...source, x, y };
 		const layer = 'children' in pose ? { ...pose, children: groups[slot] ??= [] } : pose;
 		if (parent === undefined) root = layer as InteractionFrame;
 		else (groups[parent] ??= []).push(layer);

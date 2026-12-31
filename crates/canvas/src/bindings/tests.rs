@@ -1,6 +1,15 @@
+use super::affected;
 use super::normalize;
 use super::resolve;
 use super::validate_aliases;
+
+#[test]
+fn removal_reaches_indirect_aliases_across_inactive_modes_once() {
+    let graph = [0, 0, 2, 1, -2, 0, 0, 2, -3, -3, 1, 0, 1, 2, 1, 0, 1, 3];
+    assert_eq!(affected(&graph, &[2, 2]).unwrap(), [2, 1, 0]);
+    assert!(affected(&graph, &[4]).is_err());
+    assert!(affected(&[0, 0, 1, -2], &[0]).is_err());
+}
 
 #[test]
 fn aliases_follow_the_target_collection_with_local_overrides_and_fallback() {

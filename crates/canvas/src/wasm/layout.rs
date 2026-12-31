@@ -42,6 +42,11 @@ pub fn grid_cells(input: &[f64]) -> Result<Vec<u32>, JsError> {
     Ok(layout::grid_cells(input)?)
 }
 
+#[wasm_bindgen(js_name = affectedVariables)]
+pub fn affected_variables(input: &[i32], removed: &[u32]) -> Result<Vec<u32>, JsError> {
+    Ok(crate::bindings::affected(input, removed)?)
+}
+
 #[wasm_bindgen(js_name = resolveVariables)]
 pub fn resolve_variables(
     input: &[i32],
@@ -61,7 +66,11 @@ pub fn supports_binding(kind: &str, layout: bool, property: &str) -> bool {
     crate::bindings::supports(kind, layout, property)
 }
 
-#[wasm_bindgen(js_name = projectBindings)]
-pub fn project_bindings(input: &str) -> Result<String, JsError> {
-    Ok(crate::bindings::project(&serde_json::from_str(input)?).to_string())
+#[wasm_bindgen(js_name = projectBindingBatch)]
+pub fn project_binding_batch(input: &str) -> Result<String, JsError> {
+    let mut rows: Vec<serde_json::Value> = serde_json::from_str(input)?;
+    for row in &mut rows {
+        *row = crate::bindings::project(row);
+    }
+    Ok(serde_json::to_string(&rows)?)
 }

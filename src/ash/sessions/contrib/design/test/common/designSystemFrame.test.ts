@@ -4,7 +4,7 @@ import { DocumentCommands } from '../../../canvasEditor/common/commands/document
 import { parseCanvasDesignTokens, withDesignSystems, designVariableReader } from '../../../canvasEditor/common/model/canvasDesignTokens.js';
 import { parseCanvasDocument, serializeCanvasDocument } from '../../../canvasEditor/common/model/canvasDocument.js';
 import { CanvasModel } from '../../../canvasEditor/common/model/canvasModel.js';
-import { createCanvasVariableResolver, getCanvasResourceCatalog, resolveCanvasResources, resolveCanvasVariable, type CanvasLibrary } from '../../../canvasEditor/common/model/canvasResources.js';
+import { createCanvasVariableResolver, getCanvasResourceCatalog, resolveCanvasResources, type CanvasLibrary } from '../../../canvasEditor/common/model/canvasResources.js';
 import { createDesignSystemFrame } from '../../common/designSystemFrame.js';
 
 function system(source = 'file:///Studio/tokens.json', accent = '#30a'): CanvasLibrary {
@@ -62,7 +62,7 @@ test('Design system starters keep theme aliases and typography through edit, und
 	assert.equal(current().children[0].fill, '#ffffff');
 	assert.equal(current().children[3].fill, '#aaeeff');
 	assert.equal(current().children[5].fill, '#11223380');
-	assert.equal(resolveCanvasVariable(value, resources.variables[5].id), 8);
+	assert.equal(createCanvasVariableResolver(getCanvasResourceCatalog(value))(resources.variables[5].id), 8);
 	model.undo();
 	assert.deepEqual(current(), frame);
 	const saved = serializeCanvasDocument(model.value);

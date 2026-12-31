@@ -1,3 +1,4 @@
+import { canvasTreeSome } from '../../common/model/canvasShapes.js';
 import { NativeBoard } from '../../common/model/canvasNativeBoard.js';
 import { canvasEndpointContours, canvasStrokeLayers, canvasVariableStrokeContours } from '../../common/model/canvasVectorStroke.js';
 import { intersectCanvasNetwork, paintCanvasNetworkFromPath, toCanvasVectorNetwork, canvasNetworkContours, canvasNetworkRegions, networkRows, type CanvasVectorNetwork, type CanvasVectorIntersection } from '../../common/model/canvasVectorNetwork.js';
@@ -18,13 +19,10 @@ export function loadCanvasVectorGeometry(): Promise<void> {
 }
 export function isCanvasVectorGeometryReady(): boolean { return !!engine; }
 
-function needsGeometry(shape: CanvasShape): boolean {
-	return shape.kind === 'group' && !!shape.booleanOperation
-		|| (shape.kind === 'frame' || shape.kind === 'group') && shape.children.some(needsGeometry);
-}
+const needsGeometry = canvasTreeSome(shape => shape.kind === 'group' && !!shape.booleanOperation);
 
 export function ensureCanvasVectorGeometry(shapes: readonly CanvasShape[]): Promise<void> | undefined {
-	if (!engine && !NativeBoard.get(shapes) && shapes.some(needsGeometry)) return loadCanvasVectorGeometry();
+	if (!engine && !NativeBoard.get(shapes) && needsGeometry(shapes)) return loadCanvasVectorGeometry();
 	return undefined;
 }
 

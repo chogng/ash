@@ -1,4 +1,5 @@
 import { WeakCachedFunction } from '../../../../../base/common/cache.js';
+import { snapshots } from './canvasSnapshot.js';
 import { NativeBoard, lazyEntries, selectedEntries } from './canvasNativeBoard.js';
 import { bufferedPath } from './canvasPathBuffer.js';
 import { canvasRuntime, type CanvasFrames, type CanvasScene } from '../engine/canvasRuntime.js';
@@ -7,7 +8,7 @@ import { isRecord } from '../../../../../base/common/types.js';
 import { localize, localize2 } from '../../../../../nls.js';
 import { generateUuid } from '../../../../../base/common/uuid.js';
 import { placeCanvasFrame, rotateCanvasDelta, type CanvasBounds, type CanvasFrame, type CanvasPoint } from '../canvasGeometry.js';
-import type { CanvasDocument, CanvasPathNode, CanvasShape } from './canvasDocument.js';
+import type { CanvasAsset, CanvasDocument, CanvasPathNode, CanvasShape } from './canvasDocument.js';
 import type { CanvasPathContour } from './canvasVector.js';
 
 const canvasEndpointStyles = ['butt', 'round', 'square', 'line-arrow', 'triangle-arrow', 'reverse-triangle', 'diamond-arrow', 'circle-arrow'] as const;
@@ -148,6 +149,17 @@ export class CanvasShapeIndex {
 	}
 }
 
+/** Keep an absent ID in the selection count. Rust ignores its out-of-range slot. */
+export function canvasSelectionSlots(index: { readonly byId: ReadonlyMap<string, number>; }, ids: ReadonlySet<string>): Uint32Array {
+	const slots = new Uint32Array(ids.size);
+	if (ids.size) {
+		const { byId } = index;
+		let i = 0;
+		for (const id of ids) slots[i++] = byId.get(id) ?? -1;
+	}
+	return slots;
+}
+
 export function canvasSlotIndex(flat: readonly CanvasShape[]): ReadonlyMap<string, number> {
 	const slots = new Map<string, number>();
 	for (let i = 0; i < flat.length; i++) slots.set(flat[i].id, i);
@@ -240,7 +252,21 @@ export function getCanvasShapeEntries(shapes: readonly CanvasShape[]): readonly 
 
 /** Containers retain the only copy of their children; consumers derive identity lookup from this tree. */
 export function flattenCanvasShapes(shapes: readonly CanvasShape[]): readonly CanvasShape[] {
-	return preorder(shapes);
+	return CanvasFrameSet.get(shapes)?.slots.flat ?? preorder(shapes);
+}
+
+/** Skip unchanged branches without allocating a flattened document. Only
+ * owned snapshots can be reused across calls from mutable import code. */
+export function canvasTreeSome(match: (shape: CanvasShape) => boolean) {
+	const cache = new WeakMap<readonly CanvasShape[], boolean>();
+	const visit = (shapes: readonly CanvasShape[]): boolean => {
+		const cached = cache.get(shapes);
+		if (cached !== undefined) return cached;
+		const found = shapes.some(shape => match(shape) || 'children' in shape && visit(shape.children));
+		if (snapshots.has(shapes)) cache.set(shapes, found);
+		return found;
+	};
+	return visit;
 }
 
 /** Place a child and its motion in the parent coordinate space of a uniformly scaled group. */
@@ -301,11 +327,14 @@ export function getCanvasShapePath(shapes: readonly CanvasShape[], id: string): 
 	return [];
 }
 
+const assetsById = new WeakCachedFunction((assets: readonly CanvasAsset[]) => new Map(assets.map(asset => [asset.id, asset])));
+const versionsById = new WeakCachedFunction((asset: CanvasAsset) => new Map(asset.versions.map(version => [version.id, version])));
+
 /** Resolve the version pinned by the shape, including versions older than the library head. */
 export function getCanvasImage(document: CanvasDocument, shape: CanvasShape) {
 	if (shape.kind !== 'image') return undefined;
-	const asset = document.assets.find(item => item.id === shape.assetId);
-	const version = asset?.versions.find(item => item.id === shape.assetVersionId);
+	const asset = assetsById.get(document.assets).get(shape.assetId);
+	const version = asset && versionsById.get(asset).get(shape.assetVersionId);
 	return asset && version ? { asset, version } : undefined;
 }
 

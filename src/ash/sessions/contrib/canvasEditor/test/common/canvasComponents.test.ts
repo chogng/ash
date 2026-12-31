@@ -178,6 +178,26 @@ test('Design component variants preserve matching overrides and stable IDs acros
 	roundTrip(model); model.undo(); roundTrip(model);
 });
 
+test('Appending a component variant skips used names and expands the set around the new child', () => {
+	using model = new CanvasModel();
+	const { components } = new DocumentCommands(model);
+	const source = main();
+	model.applyEdit([source]);
+	const second = components.addVariant(source.id)!;
+	assert.equal(components.setVariantValue(second, 'State', 'Variant 3'), true);
+	const set = components.getSet(second)!;
+	const right = Math.max(...set.children.map(child => child.x + child.width));
+	const third = components.addVariant(second)!;
+	const appended = find(model, third);
+	assert.equal(appended.x, right + 24);
+	assert.equal(appended.y, 24);
+	assert.deepEqual(appended.component, { kind: 'main', variant: { State: 'Variant 4' } });
+	assert.equal(find(model, set.id).width, appended.x + appended.width + 24);
+	roundTrip(model);
+	model.undo();
+	assert.equal(components.getSet(second)?.children.length, 2);
+});
+
 test('Design swaps drop overrides from unmatched layers and reject recursive component dependencies', () => {
 	using model = new CanvasModel(); const commands = new DocumentCommands(model); const first = main(); const second = main([text('Other')]);
 	model.applyEdit([first, second]); const id = commands.components.createInstance(first.id)!;
