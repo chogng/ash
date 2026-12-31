@@ -12,11 +12,8 @@ import { Disposable, MutableDisposable, toDisposable } from '../../../../base/co
 import { localize, localize2 } from '../../../../nls.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { MenuId, MenuItemAction, MenusRegistry, SubmenuItemAction } from '../../../../platform/actions/common/actions.js';
-import { ContextKeyExpr, RawContextKey, type IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
-import { AgentWindowModeContext, ArtifactKindContext, SessionsEditorPageCanStartChatContext, SessionsPartHiddenContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
-import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
-import { ChatAIDisabledSettingId } from '../../../../platform/chat/common/chatSettings.js';
+import { RawContextKey, type IContextKey } from '../../../../platform/contextkey/common/contextkey.js';
+import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { MenuWorkbenchToolBar, type IMenuWorkbenchToolBarOptions } from '../../../../platform/actions/browser/toolbar.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
@@ -40,16 +37,6 @@ interface ArtifactToolbarContext {
 }
 
 const hasShare = new RawContextKey<boolean>('sessions.artifacts.canShare', false);
-const startChat = 'sessions.artifacts.startChat';
-const canStartChat = ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('chat'), SessionsEditorPageCanStartChatContext.isEqualTo(true),
-	SessionsPartHiddenContext.isEqualTo(true), ContextKeyExpr.not('config.' + ChatAIDisabledSettingId));
-CommandsRegistry.register(startChat, accessor => {
-	if (accessor.get(IContextKeyService).contextMatchesRules(canStartChat)) return accessor.get(IAgentWindowService).setConversationVisible(true);
-});
-MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
-	command: { id: startChat, title: localize2('sessions.artifacts.startChat', 'Show chat'), icon: Lxicon.chat },
-	group: 'navigation', order: 110, when: canStartChat,
-});
 const sharing = new RawContextKey<boolean>('sessions.artifacts.sharing', false);
 MenusRegistry.appendMenuItem(Menus.ArtifactEditorToolbar, {
 	command: { ...shareCommand, precondition: sharing.isEqualTo(false) },
@@ -140,9 +127,6 @@ export class ArtifactEditorToolbar extends Disposable {
 			contextMenuProvider,
 			menuOptions: { shouldForwardArgs: true, preserveEmptySubmenus: true },
 			actionViewItemProvider: (action, options) => {
-				if (action instanceof MenuItemAction && action.id === startChat) {
-					return new MenuEntryActionViewItem(action, { ...options, iconOnly: false, buttonPresentation: 'quiet' });
-				}
 				if (action instanceof MenuItemAction && action.id === shareCommand.id) {
 					return new MenuEntryActionViewItem(action, { ...options, iconOnly: false, buttonPresentation: 'primary' });
 				}

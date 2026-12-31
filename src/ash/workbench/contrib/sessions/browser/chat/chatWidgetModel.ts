@@ -60,7 +60,7 @@ import { AgentWindowModeContext } from '../../common/sessionContextKeys.js';
 import { readChatRequestVersions } from './chatRequestVersions.js';
 import { isNative } from '../../../../../base/common/platform.js';
 import { getChatCreationContext, isChatArtifactInstruction } from '../../common/chatCreation.js';
-import { getActiveArtifactBinding, EXTERNAL_DOCUMENT_SCHEME, prepareArtifactSessionBinding, recordCodeArtifactThread } from '../../common/artifactSessionBinding.js';
+import { getActiveArtifactBinding, EXTERNAL_DOCUMENT_SCHEME, prepareArtifactSessionBinding } from '../../common/artifactSessionBinding.js';
 import type { ArtifactIntent } from '../../../../../platform/agentHost/common/agent.js';
 import { readPendingCreationKind, readPendingTaskCommand, writePendingCreationKind, writePendingTaskCommand } from '../../common/newChatDraftState.js';
 import { SessionArtifactType } from '../../../../../platform/agentHost/common/sessionArtifacts.js';
@@ -1225,7 +1225,7 @@ export class ChatWidgetModel extends Disposable {
 			const local = (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID;
 			if (local && draft && creationKind && starter?.resource) {
 				const sessionId = active.session.sessionId, threadId = active.threadId;
-				provisional = prepareArtifactSessionBinding(this.storage, { sessionId, threadId, kind: creationKind, resource: starter.resource, owner: 'chat' });
+				provisional = prepareArtifactSessionBinding(this.storage, { sessionId, threadId, kind: creationKind, resource: starter.resource });
 				if (!provisional) throw canceled();
 				await this.awaitOperationPreparation(provisional.ready, operation);
 				if (getActiveArtifactBinding(this.storage, sessionId, threadId)?.bindingId !== provisional.bindingId) throw canceled();
@@ -1290,16 +1290,10 @@ export class ChatWidgetModel extends Disposable {
 				...(!taskCommand && interpretation && { commandInterpretation: interpretation }),
 				skills,
 			};
-			const startsCodeThread = thread.turns.length === 0 && this.isCodeConversation && !boundArtifact
-				&& (active.session.providerId ?? LOCAL_AGENT_HOST_PROVIDER_ID) === LOCAL_AGENT_HOST_PROVIDER_ID;
-			const accepted = () => {
-				provisional = undefined;
-				if (startsCodeThread) recordCodeArtifactThread(this.storage, active.session.sessionId, active.threadId);
-			};
 			if (draft) {
 				if (pending) writePendingCreationKind(this.storage, active, pending);
 				await sendNewSessionRequest(this.sessionService, backgroundDraftId ?? draft.untitledSessionId, active, request, {
-					accepted,
+					accepted: () => { provisional = undefined; },
 					foreground: backgroundDraftId ? undefined : this.commitHooks(draft, operation.generation),
 					clearPending: () => {
 						if (!pending || getActiveArtifactBinding(this.storage, active.session.sessionId, active.threadId)) writePendingCreationKind(this.storage, active, undefined);
@@ -1329,7 +1323,6 @@ export class ChatWidgetModel extends Disposable {
 			} else {
 				if (pending) writePendingCreationKind(this.storage, active, pending);
 				await this.sessionService.sendRequest(active.session, chat, request);
-				accepted();
 				if (!pending && thread.turns.length === 0 && readPendingCreationKind(this.storage, active)) {
 					writePendingCreationKind(this.storage, active, undefined);
 				}

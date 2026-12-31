@@ -1,4 +1,5 @@
 import { shell } from 'electron';
+import { rendererCaptureRoute } from '../../call/electron-main/rendererCapture.js';
 import type { IAuxiliaryWindowsMainService } from '../../auxiliaryWindow/electron-main/auxiliaryWindows.js';
 import { collectElectronMemory } from '../../memory/electron-main/electronMemoryCollector.js';
 import { URI } from '../../../base/common/uri.js';
@@ -151,6 +152,7 @@ export function rendererSystemHostRoutes(
 			() => (!window.isMinimized() && window.isFocused()) || auxiliaryWindows.getWindows().some(candidate =>
 				candidate.parentId === window.id && !candidate.win.isMinimized() && candidate.win.isFocused()),
 		),
+		rendererCaptureRoute(window.webContents, onRendererReset),
 		{ channel: 'ash:memory:collect', validate: value => { if (value !== undefined) { throw new Error('Unexpected memory collection arguments'); } }, invoke: () => collectElectronMemory(window) },
 		{ channel: 'ash:host:openExternal', validate: text, invoke: value => opener.openExternal(value as string) },
 		{

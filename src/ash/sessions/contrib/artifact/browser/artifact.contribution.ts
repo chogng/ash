@@ -5,6 +5,10 @@ import { AccessibleViewRegistry } from '../../../../platform/accessibility/brows
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
 import { ArtifactDraftService } from './artifactDraftService.js';
 import { IArtifactDraftService } from '../common/artifactDraftService.js';
+import { registerWorkbenchContribution, WorkbenchPhase } from '../../../../workbench/common/contributions.js';
+import { ISessionArtifactActions } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
+import { Disposable } from '../../../../base/common/lifecycle.js';
+import { ArtifactSessionBindings } from './artifactSessionBindings.js';
 import { ArtifactHost } from './artifactHost.js';
 import { IArtifactHost } from '../../../services/artifact/common/artifactHost.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
@@ -41,6 +45,11 @@ librarySectionRegistry.register({
 });
 registerArtifactCatalogActions();
 registerArtifactCardActions();
+registerSingleton(ISessionArtifactActions, ArtifactSessionBindings, InstantiationType.Eager);
+registerWorkbenchContribution(ArtifactSessionBindings.ID, WorkbenchPhase.AfterRestored, accessor => {
+	accessor.get(ISessionArtifactActions);
+	return Disposable.None;
+});
 registerSingleton(IArtifactHost, ArtifactHost, InstantiationType.Delayed);
 registerSingleton(IArtifactPinService, ArtifactPinService, InstantiationType.Eager);
 CommandsRegistry.register(CREATE_ARTIFACT_SESSION_COMMAND_ID, createArtifactSession);

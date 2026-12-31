@@ -657,3 +657,29 @@ async fn screen_state_follows_stop_capture_failure_and_reconnect_without_restart
     );
     call.leave().await;
 }
+
+#[tokio::test]
+async fn overlapping_leave_requests_get_the_same_terminal_status_after_cleanup() {
+    let call = RunningCall::start();
+    // Queue both requests without yielding. The second arrives after shutdown
+    // was requested but before room/device cleanup can publish the final state.
+    let (first, first_reply) = oneshot::channel();
+    let (second, second_reply) = oneshot::channel();
+    let (mute, mute_reply) = oneshot::channel();
+    call.commands.try_send((None, first)).unwrap();
+    call.commands.try_send((None, second)).unwrap();
+    call.commands
+        .try_send((Some(CallControl::Mute), mute))
+        .unwrap();
+    let status = first_reply.await.unwrap().unwrap();
+    let other = second_reply.await.unwrap().unwrap();
+    assert_eq!(status.connection, CallConnection::Ended);
+    assert_eq!(other.connection, CallConnection::Ended);
+    assert_eq!(status.sequence, other.sequence);
+    assert!(mute_reply.await.unwrap().is_err());
+    call.worker.await.unwrap();
+    assert_eq!(
+        &*call.log.lock().unwrap(),
+        &["media-closed", "devices-closed"]
+    );
+}

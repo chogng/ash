@@ -1,9 +1,9 @@
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { Emitter } from '../../../../base/common/event.js';
 import { combinedDisposable } from '../../../../base/common/lifecycle.js';
-import { ResourceSet } from '../../../../base/common/map.js';
+import { ResourceMap } from '../../../../base/common/map.js';
 import { derived, observableSignalFromEvent, type IObservable } from '../../../../base/common/observable.js';
-import { isUntitledArtifact, onDidResolveUntitledArtifact, rememberArtifact, selectedArtifact } from './untitledArtifact.js';
+import { forgetArtifactSelection, isUntitledArtifact, onDidResolveUntitledArtifact, rememberArtifact, selectedArtifact } from './untitledArtifact.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { URI } from '../../../../base/common/uri.js';
 import { isRecord } from '../../../../base/common/types.js';
@@ -18,7 +18,6 @@ export interface ArtifactSessionBinding {
 	readonly kind: ChatCreationKind;
 	readonly sessionId: string;
 	readonly threadId: string;
-	readonly owner?: 'chat' | 'code';
 	readonly creation?: { readonly id: string; readonly title: string; readonly turnId: string; };
 	readonly bindingId?: string;
 }
@@ -40,14 +39,15 @@ onDidResolveUntitledArtifact(({ storage, resource, saved }) => {
 });
 
 /** Workspace-local associations. The editor owners retain all content and history. */
-export function readArtifactSessionBindings(storage: IStorageService): readonly ArtifactSessionBinding[] {
+export function readArtifactSessionBindings(storage: IStorageService, sessionId?: string): readonly ArtifactSessionBinding[] {
+	const prefix = sessionId === undefined ? artifactSessionBindingKeyPrefix : artifactSessionBindingKeyPrefix + '[' + JSON.stringify(sessionId) + ',';
 	return [...new Set([...storage.keys(StorageScope.WORKSPACE, StorageTarget.MACHINE), ...temporary.get(storage)?.keys() ?? []])]
-		.filter(key => key.startsWith(artifactSessionBindingKeyPrefix))
+		.filter(key => key.startsWith(prefix))
 		.flatMap(key => readThreadBindings(storage, key));
 }
 
 /** Share the lookup across tab switches while a standalone editor is active. */
-export function observeBoundArtifactResources(storage: IStorageService): IObservable<ReadonlySet<URI>> {
+export function observeArtifactSessionBindings(storage: IStorageService): IObservable<ReadonlyMap<URI, readonly ArtifactSessionBinding[]>> {
 	const changed = observableSignalFromEvent(storage, listener => combinedDisposable(
 		storage.onDidChangeValue(event => {
 			if (event.scope === StorageScope.WORKSPACE && event.key.startsWith(artifactSessionBindingKeyPrefix)) listener(undefined);
@@ -58,8 +58,12 @@ export function observeBoundArtifactResources(storage: IStorageService): IObserv
 	));
 	return derived(reader => {
 		changed.read(reader);
-		const resources = new ResourceSet(resource => extUri.getComparisonKey(resource));
-		for (const binding of readArtifactSessionBindings(storage)) resources.add(binding.resource);
+		const resources = new ResourceMap<ArtifactSessionBinding[]>(resource => extUri.getComparisonKey(resource));
+		for (const binding of readArtifactSessionBindings(storage)) {
+			const bindings = resources.get(binding.resource);
+			if (bindings) bindings.push(binding);
+			else resources.set(binding.resource, [binding]);
+		}
 		return resources;
 	});
 }
@@ -70,19 +74,6 @@ export function artifactBindingKey(sessionId: string, threadId: string): string 
 
 export function artifactSelectionKey(sessionId: string, threadId: string): string {
 	return 'sessions.artifacts.activeResource.' + JSON.stringify([sessionId, threadId]);
-}
-
-function codeThreadPrefix(sessionId: string): string {
-	return 'sessions.artifacts.codeThread.' + JSON.stringify(sessionId) + '.';
-}
-
-/** Only an accepted first Code turn establishes origin. Access and the visible mode can be identical for both composers. */
-export function recordCodeArtifactThread(storage: IStorageService, sessionId: string, threadId: string): void {
-	storage.store(codeThreadPrefix(sessionId) + threadId, 'code', StorageScope.WORKSPACE, StorageTarget.MACHINE);
-}
-
-export function isCodeArtifactThread(storage: IStorageService, sessionId: string, threadId: string): boolean {
-	return storage.get(codeThreadPrefix(sessionId) + threadId, StorageScope.WORKSPACE) === 'code';
 }
 
 export function getThreadArtifactBindings(storage: IStorageService, sessionId: string, threadId: string): readonly StoredArtifactBinding[] {
@@ -131,7 +122,6 @@ function parseBinding(binding: unknown, key: string): ArtifactSessionBinding | u
 			...(isRecord(creation) && typeof creation.id === 'string' && typeof creation.title === 'string' && typeof creation.turnId === 'string'
 				&& { creation: { id: creation.id, title: creation.title, turnId: creation.turnId } }),
 			resource, kind: binding.kind, sessionId: binding.sessionId, threadId: binding.threadId,
-			...((binding.owner === 'chat' || binding.owner === 'code') && { owner: binding.owner }),
 			...(typeof binding.bindingId === 'string' && /^[a-zA-Z0-9-]{1,128}$/u.test(binding.bindingId) && { bindingId: binding.bindingId }),
 		};
 	} catch { return undefined; }
@@ -191,12 +181,24 @@ export function updateCreatedArtifactTitle(storage: IStorageService, resource: U
 	}
 }
 
-/** Old windows stored one object per thread, before the session/thread pair became the key. */
+/** Migrate single-thread records and retire obsolete Chat/Code ownership markers. */
 export function migrateArtifactSessionBindings(storage: IStorageService): void {
 	for (const key of storage.keys(StorageScope.WORKSPACE, StorageTarget.MACHINE)) {
-		if (!key.startsWith(artifactSessionBindingKeyPrefix) || key.startsWith(artifactSessionBindingKeyPrefix + '[')) continue;
+		if (key.startsWith('sessions.artifacts.codeThread.')) {
+			storage.remove(key, StorageScope.WORKSPACE);
+			continue;
+		}
+		if (!key.startsWith(artifactSessionBindingKeyPrefix)) continue;
 		let value: unknown;
 		try { value = JSON.parse(storage.get(key, StorageScope.WORKSPACE, '')); } catch { continue; }
+		if (Array.isArray(value)) {
+			// Retire the old mode field without rewriting unrelated binding data.
+			if (value.some(item => isRecord(item) && 'owner' in item)) {
+				for (const item of value) if (isRecord(item)) delete item.owner;
+				storage.store(key, JSON.stringify(value), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+			}
+			continue;
+		}
 		if (!isRecord(value) || typeof value.sessionId !== 'string' || typeof value.threadId !== 'string'
 			|| key !== artifactSessionBindingKeyPrefix + value.threadId) continue;
 		const current = artifactBindingKey(value.sessionId, value.threadId);
@@ -208,22 +210,14 @@ export function migrateArtifactSessionBindings(storage: IStorageService): void {
 	}
 }
 
-/** Deletion retires every association. Archive removes only the documents actually deleted. */
 export function removeArtifactSessionBindings(storage: IStorageService, sessionId: string, removed?: ReadonlySet<string>): void {
-	if (!removed) {
-		const prefix = codeThreadPrefix(sessionId);
-		for (const key of storage.keys(StorageScope.WORKSPACE, StorageTarget.MACHINE)) {
-			if (key.startsWith(prefix)) storage.remove(key, StorageScope.WORKSPACE);
-		}
-	}
-	const bindings = readArtifactSessionBindings(storage).filter(item => item.sessionId === sessionId);
+	const bindings = readArtifactSessionBindings(storage, sessionId);
 	for (const threadId of new Set(bindings.map(binding => binding.threadId))) {
 		const key = artifactBindingKey(sessionId, threadId);
 		const current = readThreadBindings(storage, key);
 		const keep = removed ? current.filter(item => !removed.has(item.resource.toString())) : [];
 		if (keep.length === current.length) continue;
 		storeBindings(storage, key, keep);
-		const active = artifactSelectionKey(sessionId, threadId);
-		if (!keep.some(item => item.resource.toString() === storage.get(active, StorageScope.WORKSPACE))) storage.remove(active, StorageScope.WORKSPACE);
+		forgetArtifactSelection(storage, artifactSelectionKey(sessionId, threadId), removed);
 	}
 }

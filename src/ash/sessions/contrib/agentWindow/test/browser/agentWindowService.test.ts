@@ -1,5 +1,5 @@
 import { testSessionPanes } from '../../../../test/browser/testSessionPanes.js';
-import { createSession } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
+import { createSession, SessionModel } from '../../../../../workbench/contrib/sessions/common/sessionModel.js';
 import { IActionViewItemService } from '../../../../../platform/actions/browser/actionViewItemService.js';
 import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
 import { BaseLayoutController } from '../../../layout/browser/baseSessionLayoutController.js';
@@ -670,7 +670,7 @@ suite('AgentWindowService lifecycle and focus', () => {
 		}
 	});
 
-	test('a bound standalone editor hides Show chat and can still restore its own thread', async () => {
+	test('a bound standalone editor offers layout actions and restores its own thread when the panel is hidden', async () => {
 		const chatSelection = observableValue('chatSelection', { kind: 'thread' as const, sessionId: 'session', threadId: 'previous' });
 		using fixture = new EntryFixture(undefined, undefined, { chatSelection });
 		const requests: unknown[] = [];
@@ -687,17 +687,53 @@ suite('AgentWindowService lifecycle and focus', () => {
 		});
 		assert.equal(fixture.service.activeArtifactOwner, undefined);
 		assert.equal(fixture.contextKeys.getValue(SessionsEditorPageCanStartChatContext.key), false);
-		assert.equal(fixture.contextKeys.getValue(SessionsEditorPageHasConversationContext.key), false);
+		assert.equal(fixture.contextKeys.getValue(SessionsEditorPageHasConversationContext.key), true);
 		assert.deepEqual(requests, []);
 		assert.equal(fixture.visible.get('sessions'), false);
-		await fixture.service.setConversationVisible(true);
+		await fixture.commands.executeCommand(TOGGLE_SIDE_PANEL_COMMAND_ID);
 		assert.deepEqual(requests, [CHAT_WORKSPACE_ENTRY_REQUEST]);
 		assert.deepEqual(fixture.service.activeArtifactOwner, { kind: 'session', sessionId: 'session', threadId: 'bound' });
 		assert.equal(fixture.visible.get('sessions'), true);
+		assert.equal(fixture.visible.get('editor'), false);
 		assert.equal(fixture.chatSource.at(-1), ASH_CHAT_SOURCE);
+		await fixture.commands.executeCommand(TOGGLE_SIDE_PANEL_COMMAND_ID);
+		assert.equal(fixture.visible.get('editor'), true);
+		assert.equal(fixture.activeInput?.resource, resource);
+		assert.equal(requests.length, 1);
 	});
 
-	test('Show chat tracks a provisional binding and rollback before the first save', async () => {
+	test('standalone title actions follow archive, restore and removal of the last available thread', async () => {
+		const model = (status: 'active' | 'archived', threads: string[]) => ({
+			sessionId: 'session', title: 'Session', status, nextApprovalMode: 'manual' as const,
+			chats: threads.map(threadId => ({ threadId, status: threadId === 'archived' ? 'archived' as const : 'active' as const, origin: { type: 'root' as const } })),
+		});
+		const session = new SessionModel(model('active', ['archived', 'live']));
+		using fixture = new EntryFixture(undefined, undefined, undefined, { getSession: () => session });
+		const resource = URI.file('/restored.docx');
+		for (const threadId of ['archived', 'live']) {
+			await saveArtifactSessionBinding(fixture.storage, { resource, kind: 'docs', sessionId: 'session', threadId });
+		}
+		await fixture.service.openEntry({
+			...chatEntry, id: 'docs', content: 'editor', editorTool: 'artifacts', sessionsVisibility: 'optional',
+			editorInput: { resource }, openDocumentConversation: async () => assert.fail('Observing a document must not navigate'),
+		});
+		const check = (bound: boolean) => {
+			assert.equal(fixture.contextKeys.getValue(SessionsEditorPageCanStartChatContext.key), !bound);
+			assert.equal(fixture.contextKeys.getValue(SessionsEditorPageHasConversationContext.key), bound);
+			assert.equal(fixture.visible.get('sessions'), false);
+		};
+		check(true);
+		session.update(createSession(model('archived', ['live'])));
+		check(false);
+		session.update(createSession(model('active', ['live'])));
+		check(true);
+		session.update(createSession(model('active', ['archived', 'unrelated'])));
+		check(false);
+		session.update(createSession(model('active', ['live'])));
+		check(true);
+	});
+
+	test('Chat and layout actions track a provisional binding and rollback before the first save', async () => {
 		using fixture = new EntryFixture();
 		const resource = URI.file('/new.docx');
 		registerUntitledArtifact(fixture.storage, resource, () => true);
@@ -705,13 +741,20 @@ suite('AgentWindowService lifecycle and focus', () => {
 			...chatEntry, id: 'docs', content: 'editor', editorTool: 'artifacts', sessionsVisibility: 'optional',
 			editorInput: { resource }, openDocumentConversation: async () => { },
 		});
-		const canStart = () => fixture.contextKeys.getValue(SessionsEditorPageCanStartChatContext.key);
-		assert.equal(canStart(), true);
+		const actions = () => ({
+			chat: fixture.contextKeys.getValue(SessionsEditorPageCanStartChatContext.key),
+			layout: fixture.contextKeys.getValue(SessionsEditorPageHasConversationContext.key),
+		});
+		assert.deepEqual(actions(), { chat: true, layout: false });
 		const binding = prepareArtifactSessionBinding(fixture.storage, { resource, kind: 'docs', sessionId: 'session', threadId: 'thread' })!;
 		await binding.ready;
-		assert.equal(canStart(), false);
+		assert.deepEqual(actions(), { chat: false, layout: true });
+		const toggle = fixture.commands.executeCommand(TOGGLE_SIDE_PANEL_COMMAND_ID);
 		binding.rollback();
-		assert.equal(canStart(), true);
+		await toggle;
+		assert.deepEqual(actions(), { chat: true, layout: false });
+		assert.equal(fixture.visible.get('editor'), true);
+		assert.equal(fixture.visible.get('sessions'), false);
 		resolveUntitledArtifact(fixture.storage, resource, false);
 	});
 
@@ -1572,7 +1615,7 @@ class EntryFixture extends Disposable {
 		this.editorChanged.fire({ kind: 'groupChanged', groupId: this.activeGroupId, event: { kind: 'activeEditorChanged', editor: undefined } });
 	}
 
-	constructor(savedVisibility?: unknown, startupKind?: StartupKind, sessions?: Partial<ISessionsService>) {
+	constructor(savedVisibility?: unknown, startupKind?: StartupKind, sessions?: Partial<ISessionsService>, management?: Partial<ISessionsManagementService>) {
 		super();
 		this.lifecycle = this._register(new TestLifecycle(startupKind, new NullLoggerService(), this.storage));
 		this._register(toDisposable(() => this.dom.window.close()));
@@ -1710,7 +1753,11 @@ class EntryFixture extends Disposable {
 			focusActiveEditor: focusEditor,
 		} as unknown as IEditorService);
 		this.services.registerInstance(ISessionsService, { chatSelection: constObservable(undefined), setChatSource: (content: string | undefined) => { this.chatSource.push(content); }, onDidChange: Event.None, recordEntryNavigation: (id: string, open: () => Promise<void>) => { this.visits.push({ id, open }); }, ...testSessionPanes({ code: () => (undefined), grid: () => ({ activeSelection: undefined, visibleSelections: [] }) }), ...sessions } as unknown as ISessionsService);
-		this.services.registerInstance(ISessionsManagementService, { onDidChange: Event.None, onDidReplaceSession: Event.None, getSessionReplacement: () => undefined, getReplacedDraft: () => undefined, state: 'loading' } as unknown as ISessionsManagementService);
+		this.services.registerInstance(ISessionsManagementService, {
+			onDidChange: Event.None, onDidChangeSessions: Event.None, onDidReplaceSession: Event.None,
+			getSessionReplacement: () => undefined, getReplacedDraft: () => undefined, getSession: () => undefined,
+			state: 'loading', ...management,
+		} as unknown as ISessionsManagementService);
 		this.services.registerInstance(ISessionChangesService, {} as ISessionChangesService);
 		this.services.registerInstance(INotificationService, { error: (message: string) => { this.errors.push(message); } } as unknown as INotificationService);
 		this.services.registerInstance(ILogService, new NullLoggerService());

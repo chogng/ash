@@ -2,6 +2,7 @@ import { svg } from '../../../../../base/browser/dom.js';
 import type { CanvasBounds } from '../../common/canvasGeometry.js';
 import type { WasmCanvasScene } from '../../common/engine/wasmCanvasScene.js';
 import type { CanvasShape } from '../../common/model/canvasDocument.js';
+import { bufferedPath, pathGeometryKey } from '../../common/model/canvasPathBuffer.js';
 import { canvasPathStrokeContours, needsCanvasPathGroup, sameCanvasPathGeometry, type CanvasPath } from '../../common/model/canvasVector.js';
 
 export interface PaintArea extends CanvasBounds {
@@ -11,7 +12,7 @@ export interface PaintArea extends CanvasBounds {
 
 function eligible(shape: CanvasShape): shape is CanvasPath {
 	return shape.kind === 'path' && shape.visible !== false && (shape.opacity ?? 1) === 1
-		&& !shape.fills && !shape.effects && !shape.blendMode && !needsCanvasPathGroup(shape);
+		&& !shape.fills && !shape.effects && !shape.blendMode && (bufferedPath(shape) ? !shape.strokeAlignment || shape.strokeAlignment === 'center' : !needsCanvasPathGroup(shape));
 }
 
 // Keep the controls local. Moving, rotating or recoloring a layer never
@@ -20,6 +21,24 @@ function compile(shape: CanvasPath) {
 	const path = new Path2D();
 	const { width, height } = shape;
 	let rx = width / 2, ry = height / 2;
+	const block = bufferedPath(shape);
+	if (block) {
+		let start = 0;
+		for (const count of block.counts) {
+			path.moveTo(block.at(start) * width, block.at(start + 1) * height);
+			for (let i = 0; i < count; i++) {
+				const a = start + i * 6, b = start + ((i + 1) % count) * 6;
+				rx = Math.max(rx, width * Math.max(Math.abs(block.at(a) - .5), Math.abs(block.at(a + 2) - .5), Math.abs(block.at(a + 4) - .5)));
+				ry = Math.max(ry, height * Math.max(Math.abs(block.at(a + 1) - .5), Math.abs(block.at(a + 3) - .5), Math.abs(block.at(a + 5) - .5)));
+				if (shape.closed || i + 1 < count) {
+					path.bezierCurveTo(block.at(a + 4) * width, block.at(a + 5) * height, block.at(b + 2) * width, block.at(b + 3) * height, block.at(b) * width, block.at(b + 1) * height);
+				}
+			}
+			if (shape.closed) path.closePath();
+			start += count * 6;
+		}
+		return { shape, path, rx, ry };
+	}
 	for (const { nodes, closed } of canvasPathStrokeContours(shape)) {
 		if (!nodes.length) continue;
 		path.moveTo(nodes[0].x * width, nodes[0].y * height);
@@ -39,7 +58,8 @@ function compile(shape: CanvasPath) {
 type Geometry = ReturnType<typeof compile>;
 
 function place(geometry: Geometry, shape: CanvasPath, scene: WasmCanvasScene, area: PaintArea) {
-	const { world, parentScale } = scene.entry(shape.id);
+	const entry = scene.entry(shape.id);
+	const { parentScale } = entry, world = entry.worldFrame ?? entry.world;
 	const radians = world.rotation * Math.PI / 180, scale = area.pixels * parentScale;
 	const a = scale * Math.cos(radians), b = scale * Math.sin(radians);
 	const x = (world.x + world.width / 2 - area.x) * area.pixels;
@@ -143,7 +163,7 @@ class PathLayer {
 
 /** Keep only active surfaces and weakly cache geometry across viewport changes. */
 export class CanvasPathLayers {
-	private readonly geometry = new WeakMap<CanvasPath['nodes'], Geometry>();
+	private readonly geometry = new WeakMap<object, Geometry>();
 	private readonly layers: PathLayer[] = [];
 	private used = 0;
 	private area?: PaintArea;
@@ -168,15 +188,19 @@ export class CanvasPathLayers {
 		for (let i = start; i < shapes.length; i++) {
 			const shape = shapes[i];
 			const previous = layer?.previous(i - start, area);
-			if (previous && previous.shape === shape && previous.world === scene.entry(shape.id).world) {
-				draws.push(previous);
-				continue;
+			if (previous && previous.shape === shape) {
+				const entry = scene.entry(shape.id);
+				if (previous.world === (entry.worldFrame ?? entry.world)) {
+					draws.push(previous);
+					continue;
+				}
 			}
 			if (!eligible(shape)) break;
-			let geometry = this.geometry.get(shape.nodes);
-			if (!geometry || !sameCanvasPathGeometry(geometry.shape, shape)) {
+			const key = pathGeometryKey(shape);
+			let geometry = this.geometry.get(key);
+			if (!geometry || geometry.shape !== shape && !sameCanvasPathGeometry(geometry.shape, shape)) {
 				geometry = compile(shape);
-				this.geometry.set(shape.nodes, geometry);
+				this.geometry.set(key, geometry);
 			}
 			draws.push(place(geometry, shape, scene, area));
 		}

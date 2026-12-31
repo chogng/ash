@@ -6,17 +6,31 @@ import { WasmCanvasScene } from '../../../src/ash/sessions/contrib/canvasEditor/
 import { parseCanvasDocument } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts';
 import { DocumentCommands } from '../../../src/ash/sessions/contrib/canvasEditor/common/commands/documentCommands.ts';
 import { renderCanvasShape, exportCanvasSvg } from '../../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasSvgRenderer.ts';
+import { URI } from '../../../src/ash/base/common/uri.ts';
+import { artifactDigest } from '../../../src/ash/sessions/contrib/artifact/common/artifactStorage.ts';
+import { CanvasMediaPreview, createCanvasAssetVersion } from '../../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasMedia.ts';
+import { serializeCanvasDocument } from '../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.ts';
 import { featureInput } from './workloads.mjs';
 
+const codec = HAS_PACKAGE ? await import('../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasPackage.ts') : undefined;
+const storage = HAS_PACKAGE ? await import('../../../src/ash/sessions/contrib/canvasEditor/browser/canvasPackageFiles.ts') : undefined;
+const Cache = HAS_CACHE ? (await import('../../../src/ash/sessions/contrib/canvasEditor/browser/canvasDocumentCache.ts')).CanvasDocumentCache : undefined;
+const buffers = HAS_CACHE ? await import('../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasPathBuffer.ts') : undefined;
 const Board = HAS_BOARD ? (await import('../../../src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasBoard.ts')).CanvasBoard : undefined;
 const width = 1280, height = 720;
 const text = featureInput('paths', 500, parseCanvasDocument(JSON.stringify(fixture)));
 document.body.style.cssText = 'margin:0;overflow:hidden;background:#ddd';
 
-function open(fit, legacy = false) {
+const file = { resource: 'test://canvas/manifest.json', content: text, revision: 'initial' };
+async function open(fit, legacy = false, shared, packageFile) {
+	const cache = shared ?? (!legacy && Cache ? new Cache(false) : undefined);
 	const start = performance.now();
 	const model = new CanvasModel();
-	model.replace(parseCanvasDocument(text));
+	const loaded = packageFile && await packageFile.load(cache);
+	const parsed = loaded ? loaded.document : cache ? await cache.read(file) : parseCanvasDocument(text);
+	const read = performance.now();
+	model.replace(parsed);
+	const replaced = performance.now();
 	const scene = new WasmCanvasScene();
 	const roots = model.value.shapes, [frame] = roots;
 	const entries = model.shapeEntries;
@@ -27,7 +41,7 @@ function open(fit, legacy = false) {
 	const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
 	svg.style.cssText = 'position:absolute;width:1px;height:1px;overflow:visible;transform-origin:0 0';
 	const board = Board && !legacy ? new Board(svg, scene) : undefined;
-	const images = new Map(), retained = new WeakMap();
+	const images = loaded ? loaded.preview.sources.get(parsed) : new Map(), retained = new WeakMap();
 	function render(shapes) {
 		svg.style.transform = `translate(${-view.x * zoom}px,${-view.y * zoom}px) scale(${zoom})`;
 		if (board) board.render(shapes, images, view, zoom);
@@ -50,9 +64,9 @@ function open(fit, legacy = false) {
 		render(shapes);
 		svg.getBBox();
 	};
-	const counts = { model: ready - start, draw: built - ready, layout: end - built, open: end - start };
+	const counts = { read: read - start, replace: replaced - read, model: ready - start, draw: built - ready, layout: end - built, open: end - start };
 	return {
-		counts, svg, scene, model, roots, view, zoom, target,
+		counts, svg, scene, model, roots, view, zoom, target, loaded, start,
 		pan(dx, dy) { view.x += dx / zoom; view.y += dy / zoom; refresh(roots); },
 		preview() {
 			if (!scene.beginDrag(version, [target.shape])) throw new Error('Invalid drag');
@@ -65,34 +79,57 @@ function open(fit, legacy = false) {
 		},
 		commit(moved) { new DocumentCommands(model).updateShapes([moved]); refresh(model.value.shapes); return model.serialized; },
 		undo() { model.undo(); refresh(model.value.shapes); return model.serialized; },
-		dispose() { svg.remove(); model.dispose(); scene.dispose(); },
+		dispose() { loaded?.preview.dispose(); svg.remove(); model.dispose(); scene.dispose(); if (!shared) cache?.dispose(); },
 	};
 }
 
-export function compareBoard(rounds) {
+export async function compareBoard(rounds) {
 	const rows = [];
 	for (const fit of [false, true]) {
-		const timings = [];
+		const samples = { first: [], memory: [], disk: [] };
 		for (let i = 0; i <= rounds; i++) {
-			const run = open(fit);
-			try {
-				const start = performance.now();
-				run.pan(8, 0);
-				const small = performance.now();
-				run.pan(0, 96);
-				const large = performance.now();
-				const moved = run.preview();
-				const preview = performance.now();
-				const edited = run.commit(moved);
-				const commit = performance.now();
-				const undone = run.undo();
-				const undo = performance.now();
-				if (edited === text || undone !== text) throw new Error('Edit round trip failed');
-				if (i) timings.push({ ...run.counts, pan8: small - start, pan96: large - small, preview: preview - large, commit: commit - preview, undo: undo - commit });
-			} finally { run.dispose(); }
+			let cache = Cache && new Cache();
+			await cache?.forget(file.resource);
+			for (const [phase, timings] of Object.entries(samples)) {
+				let connect = 0;
+				if (phase === 'disk' && cache) {
+					cache.dispose();
+					cache = new Cache();
+					const start = performance.now();
+					await cache.connect();
+					connect = performance.now() - start;
+				}
+				const run = await open(fit, false, cache);
+				if (buffers && phase !== 'memory' && run.roots[0].children.some(shape => buffers.bufferedPath(shape)?.materialized !== false)) throw new Error('Eager path allocation');
+				try {
+					if (run.model.canUndo || run.model.canRedo) throw new Error('Inherited writer history');
+					const start = performance.now();
+					run.pan(8, 0);
+					const small = performance.now();
+					run.pan(0, 96);
+					const large = performance.now();
+					const moved = run.preview();
+					const preview = performance.now();
+					const edited = run.commit(moved);
+					const commit = performance.now();
+					const undone = run.undo();
+					const undo = performance.now();
+					if (edited === text || undone !== text) throw new Error('Edit round trip failed');
+					let write = 0;
+					if (phase === 'first' && cache) {
+						const writing = performance.now();
+						await cache.flush();
+						write = performance.now() - writing;
+					}
+					if (i) timings.push({ ...run.counts, connect, write, pan8: small - start, pan96: large - small, preview: preview - large, commit: commit - preview, undo: undo - commit });
+				} finally { run.dispose(); }
+			}
+			cache?.dispose();
 		}
-		const median = key => +timings.map(t => t[key]).sort((a, b) => a - b)[Math.floor(rounds / 2)].toFixed(3);
-		rows.push({ renderer: Board ? 'board' : 'svg', fit, ...Object.fromEntries(Object.keys(timings[0]).map(k => [k, median(k)])) });
+		for (const [phase, timings] of Object.entries(samples)) {
+			const median = key => +timings.map(t => t[key]).sort((a, b) => a - b)[Math.floor(rounds / 2)].toFixed(3);
+			rows.push({ phase, fit, ...Object.fromEntries(Object.keys(timings[0]).map(k => [k, median(k)])) });
+		}
 	}
 	return rows;
 }
@@ -100,10 +137,10 @@ export function compareBoard(rounds) {
 // Run outside timed samples. Screenshots cover the real HTML/SVG compositor,
 // including the rotated parent clip. SVG serialization omits canvas pixels.
 let active, moved;
-export function showBoard(fit, legacy, action) {
+export async function showBoard(fit, legacy, action) {
 	if (action === 'open') {
 		active?.dispose();
-		active = open(fit, legacy);
+		active = await open(fit, legacy);
 		const { scene, roots, view, model } = active;
 		const count = scene.paintShapes?.(view)[0].children.length ?? 500;
 		if (fit && count !== 500 || Board && !fit && count >= 500) throw new Error('Wrong culling result ' + count);
@@ -143,7 +180,7 @@ export async function difference([a, b]) {
 	return { ink, other, mean, large };
 }
 
-export function verifyIncremental() {
+export async function verifyIncremental() {
 	const constructor = window.Path2D, context = CanvasRenderingContext2D.prototype, original = context.fill;
 	let builds = 0, fills = 0, run;
 	try {
@@ -151,7 +188,7 @@ export function verifyIncremental() {
 			constructor(...args) { super(...args); builds++; }
 		};
 		context.fill = function (...args) { fills++; return original.apply(this, args); };
-		run = open(true);
+		run = await open(true);
 		if (builds !== 500 || fills !== 500) throw new Error('Unexpected initial batch');
 		builds = fills = 0;
 		run.pan(8, 0);
@@ -193,4 +230,206 @@ export function showMixed(legacy) {
 	document.body.append(svg);
 	scene.dispose();
 	active = { dispose: () => svg.remove() };
+}
+
+// The page has its own origin and a single fixture. Verify the durable hit,
+// revision mismatch and corrupt-data fallback outside the measured samples.
+export async function verifyDocumentCache() {
+	if (!Cache) return;
+	using first = new Cache();
+	await first.forget(file.resource);
+	await first.read(file);
+	await first.flush();
+	const db = await new Promise((resolve, reject) => {
+		const request = indexedDB.open('ash-canvas-cache');
+		request.onsuccess = () => resolve(request.result);
+		request.onerror = () => reject(request.error);
+	});
+	try {
+		const table = db.transaction('documents').objectStore('documents');
+		const [record] = await new Promise((resolve, reject) => {
+			const request = table.getAll();
+			request.onsuccess = () => resolve(request.result);
+			request.onerror = () => reject(request.error);
+		});
+		if (!record?.bytes.length) throw new Error('No binary snapshot');
+		using reopened = new Cache();
+		await reopened.connect();
+		const parse = JSON.parse;
+		let reads = 0;
+		try {
+			JSON.parse = function (source, ...rest) {
+				if (source === text) reads++;
+				return parse(source, ...rest);
+			};
+			using model = new CanvasModel();
+			model.replace(await reopened.read(file));
+			if (model.serialized !== text || reads) throw new Error('Persistent cache missed or changed the file');
+		} finally { JSON.parse = parse; }
+		const changed = { ...file, revision: 'changed', content: text.replace('#000000', '#cc1188') };
+		if (changed.content === text || (await reopened.read(changed)).shapes[0].children[0].fill !== '#cc1188') throw new Error('Stale revision');
+		reopened.dispose();
+		await new Promise((resolve, reject) => {
+			const tx = db.transaction('documents', 'readwrite');
+			tx.oncomplete = resolve;
+			tx.onabort = () => reject(tx.error);
+			const request = tx.objectStore('documents').openCursor();
+			request.onsuccess = () => {
+				record.bytes[record.bytes.length - 1] ^= 1;
+				request.result.update(record);
+			};
+		});
+		using repaired = new Cache();
+		await repaired.connect();
+		using writer = new CanvasModel();
+		writer.replace(await repaired.read(file));
+		if (writer.serialized !== text) throw new Error('Failed to recover from a damaged cache');
+		return { sourceBytes: text.length, binaryBytes: record.bytes.length };
+	} finally { db.close(); }
+}
+
+// Both revisions use real OPFS reads and identical files for media. The
+// digest models the file service's exact-content revision. Fixture creation,
+// media encoding, cache flushing and correctness checks are outside timing.
+async function packageFixture(withMedia) {
+	const folder = await navigator.storage.getDirectory();
+	const root = URI.file(withMedia ? '/media.ash-design' : '/paths.ash-design');
+	const directory = await folder.getDirectoryHandle(root.path.slice(1), { create: true });
+	const blocks = await directory.getDirectoryHandle('blocks', { create: true });
+	const assets = await directory.getDirectoryHandle('assets', { create: true });
+	const manifest = root.joinPathSegment('manifest.json');
+	const save = async (parent, name, data) => {
+		const writer = await (await parent.getFileHandle(name, { create: true })).createWritable();
+		await writer.write(data);
+		await writer.close();
+	};
+	let content = text, movie;
+	if (withMedia) {
+		const doc = parseCanvasDocument(text);
+		const [frame] = doc.shapes;
+		const children = [...frame.children];
+		const entries = [];
+		const bytes = new Uint8Array(await (await fetch('/fixture.webm')).arrayBuffer());
+		const url = URL.createObjectURL(new Blob([bytes], { type: 'video/webm' }));
+		const video = document.createElement('video');
+		video.muted = true;
+		video.src = url;
+		await new Promise((resolve, reject) => { video.onloadeddata = resolve; video.onerror = reject; });
+		for (let n = 0; n < 2; n++) {
+			const canvas = new OffscreenCanvas(640, 360);
+			const context = canvas.getContext('2d');
+			context.drawImage(video, 0, 0, canvas.width, canvas.height);
+			if (!n) {
+				context.fillStyle = 'orange';
+				context.fillRect(100, 100, 120, 80);
+			}
+			const png = new Uint8Array(await (await canvas.convertToBlob()).arrayBuffer());
+			const id = '11111111-1111-4111-8111-11111111111' + n;
+			const version = await createCanvasAssetVersion({ id: '21111111-1111-4111-8111-11111111111' + n, width: 640, height: 360, mediaType: 'image/png' }, png, n ? { bytes, mediaType: 'video/webm' } : undefined);
+			await save(assets, version.sha256, png);
+			if (version.video) { movie = version.video; await save(assets, movie.sha256, bytes); }
+			entries.push({ id, name: n ? 'clip.webm' : 'picture.png', versions: [version] });
+			children.push({
+				id: '31111111-1111-4111-8111-11111111111' + n, kind: 'image', assetId: id, assetVersionId: version.id,
+				x: 1100 + 260 * n, y: 4900, width: 240, height: 135, rotation: 0, fill: '#ffffff', crop: { x: 0, y: 0, width: 1, height: 1 }
+			});
+		}
+		video.removeAttribute('src');
+		video.load();
+		URL.revokeObjectURL(url);
+		content = serializeCanvasDocument(parseCanvasDocument(serializeCanvasDocument({ ...doc, shapes: [{ ...frame, children }], assets: entries })));
+	}
+	const encoded = await codec?.encodeCanvasPackage(content, 'Fixture');
+	for (const [hash, data] of encoded?.blocks ?? []) await save(blocks, hash, data);
+	await save(directory, 'manifest.json', encoded?.manifest ?? content);
+	let size, videoReads;
+	const files = {
+		async readFileBytes(resource) {
+			const parts = resource.path.split('/');
+			const parent = parts.at(-2) === 'assets' ? assets : parts.at(-2) === 'blocks' ? blocks : directory;
+			if (parts.at(-1) === movie?.sha256) videoReads++;
+			const file = await (await parent.getFileHandle(parts.at(-1))).getFile();
+			const bytes = new Uint8Array(await file.arrayBuffer());
+			size += bytes.length;
+			return { resource, bytes, revision: await artifactDigest(bytes) };
+		},
+	};
+	const signal = new AbortController().signal;
+	return {
+		manifest, content,
+		async load(cache) {
+			size = videoReads = 0;
+			const file = await files.readFileBytes(manifest);
+			const read = { ...file, content: new TextDecoder('utf-8', { fatal: true }).decode(file.bytes) };
+			const document = storage ? (await storage.readCanvasPackage(files, cache, read, signal)).document : await cache.read(read);
+			const media = storage && new storage.CanvasPackageMedia(files, root, signal);
+			const map = media?.bytes ?? new Map();
+			if (media) await media.open(document);
+			else {
+				// The baseline working copy reads and verifies each distinct file in batches of four.
+				const hashes = [...new Set(document.assets.flatMap(asset => asset.versions.flatMap(v => v.video ? [v.sha256, v.video.sha256] : [v.sha256])))];
+				for (let i = 0; i < hashes.length; i += 4) await Promise.all(hashes.slice(i, i + 4).map(async hash => {
+					const { bytes } = await files.readFileBytes(URI.joinPath(root, 'assets', hash));
+					if (await artifactDigest(bytes) !== hash) throw new Error('Invalid fixture');
+					map.set(hash, bytes);
+				}));
+			}
+			return {
+				document, size, preview: new CanvasMediaPreview(version => map.get(version.sha256)),
+				async verify() {
+					if (!movie) return;
+					if (videoReads !== (storage ? 0 : 1)) throw new Error('Unexpected initial video reads');
+					const data = media ? await media.video(movie) : map.get(movie.sha256);
+					if (videoReads !== 1 || await artifactDigest(data) !== movie.sha256) throw new Error('Movie mismatch');
+				},
+			};
+		},
+	};
+}
+
+export async function comparePackages(rounds) {
+	const rows = [];
+	for (const media of [false, true]) {
+		const fixture = await packageFixture(media);
+		for (const fit of [false, true]) {
+			const samples = { first: [], memory: [], restart: [] };
+			for (let i = 0; i <= rounds; i++) {
+				let cache = new Cache();
+				await cache.forget(fixture.manifest.toString());
+				try {
+					for (const [phase, list] of Object.entries(samples)) {
+						if (phase === 'restart') {
+							cache.dispose();
+							cache = new Cache();
+							await cache.connect();
+						}
+						// Give the preceding draw and disposal their own frame on both
+						// revisions. An IndexedDB flush may otherwise do this for only one.
+						await new Promise(requestAnimationFrame);
+						const run = await open(fit, false, cache, fixture);
+						try {
+							const start = performance.now();
+							const images = [...run.svg.querySelectorAll('image')];
+							if (media && images.length !== 2) throw new Error('Missing image or poster');
+							await Promise.all(images.map(async node => {
+								const image = new Image();
+								image.src = node.href.baseVal;
+								await image.decode();
+							}));
+							const end = performance.now(), decode = end - start;
+							if (run.model.canUndo || run.model.serialized !== fixture.content) throw new Error('Package mismatch');
+							if (i) list.push({ ...run.counts, decode, ready: end - run.start, bytes: run.loaded.size });
+							await run.loaded.verify();
+							if (phase === 'first') await cache.flush();
+						} finally { run.dispose(); }
+					}
+				} finally { cache.dispose(); }
+			}
+			for (const [phase, list] of Object.entries(samples)) {
+				const median = key => +list.map(s => s[key]).sort((a, b) => a - b)[Math.floor(rounds / 2)].toFixed(3);
+				rows.push({ media, fit, phase, ...Object.fromEntries(Object.keys(list[0]).map(key => [key, median(key)])) });
+			}
+		}
+	}
+	return rows;
 }

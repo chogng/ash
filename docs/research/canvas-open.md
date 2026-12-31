@@ -1,6 +1,198 @@
 # Canvas open, path data and visible drawing
 
-## Editor results
+## Native package reads
+
+The previous cache sped up repeat parsing but the file service still read and
+hashed the full JSON source and every movie on every open. That cost dominated
+the first screen even with all 500 paths visible. The new
+[package codec](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasPackage.ts)
+stores the geometry the reader needs. The catalog reads only a small v3
+directory. A model open verifies its blocks, reconstructs the object table,
+and passes the aligned numeric controls to the existing Rust writer. Contiguous
+controls use one typed view up to the WASM boundary. The transfer into WASM
+and construction of the picking index still take place.
+
+### File contract
+
+- `manifest.json` names immutable `blocks/<sha256>` by digest and length.
+  The [file adapter](../../src/ash/sessions/contrib/canvasEditor/browser/canvasPackageFiles.ts)
+  writes the blocks and media before conditionally replacing the directory
+  against its exact disk revision. A failed save leaves the previous revision
+  readable. Superseded blocks remain on disk. The writer still encodes from
+  a pinned v2 snapshot, so these measurements do not cover save performance.
+- A body starts with `ASH3`, then three little-endian 32-bit lengths for
+  UTF-8 metadata bytes, object count and number of control doubles. The v2
+  object table omits frame coordinates and packed anchors. Eight-byte aligned
+  little-endian doubles store x, y, width, height and rotation in table order.
+  Ordinary path controls occupy separate blocks of up to 512 KiB in tree order.
+  The reader checks hashes, sizes, schema and geometry before model construction.
+  The directory is limited to 128 Ki characters and its blocks to 256 MiB total.
+- Independent decks of at least 64 Ki characters and 2–129 frames retain
+  the first slide, cover and editable frame metadata in the root. Selecting
+  another slide requests just its body. Resolving children across undo roots
+  preserves edits to the frame. Linked decks, shared resources and a single
+  continuous board load their full graph for validation and synchronous
+  picking. Viewport culling limits drawing on a board, not its initial reads.
+- Images and video posters load for the first screen. Original movies load
+  with digest verification on demand for playback, copying, saving or export.
+  File import is independent of reopening a saved package. Existing v1 JSON
+  imports and v2 packages open without migration writes. New saves use v3.
+  Portable snapshots and tool input retain the JSON contract.
+
+### Matched file-to-board runs
+
+Run `node test/benchmarks/canvas/run.mjs --package` with FFmpeg and libvpx.
+Copy the same [harness](../../test/benchmarks/canvas/board.mjs) and other
+benchmark modules into a clean tree at `36e1aca97d`. Each tree builds its own
+WASM. The runs used an Apple M5 and Chromium 149.0.7827.55. After a smoke run
+in each tree, five pairs alternated which revision ran first. Each run used
+a fresh browser with one warmup and nine timed iterations per view. The table
+shows the median of the five run medians, in milliseconds, before → after.
+
+The center view contains 32 paths before overscan. Fit shows all 500. Media
+adds a PNG and a three-second 1280×720 WebM with a PNG poster in both views.
+Each iteration creates a model, scene and board. First clears the document
+cache, memory reuses it, and restart recreates the cache and reconnects to
+IndexedDB in the same browser. This allows the old persistent cache to hit.
+The test does not restart Chromium or flush OS disk caches.
+
+Read includes real origin-private filesystem reads, content revisions,
+validation and media transfers. Replace measures model replacement. Ready
+includes both, scene indexing, board draw, forced SVG layout and decoding
+both displayed image URLs. Timings exclude fixture preparation, startup,
+desktop IPC, compositor presentation, idle writes and video playback. After
+timing, each sample checks the exact Rust snapshot, empty undo history,
+initial video read count and the digest of the requested movie.
+
+| Fixture | View   | Cache   | Read          | Replace       | Ready          | Ready reduction |
+| ------- | ------ | ------- | ------------- | ------------- | -------------- | --------------- |
+| paths   | center | first   | 5.495 → 2.480 | 1.665 → 1.615 | 8.105 → 5.015  | 38.1%           |
+| paths   | center | memory  | 2.010 → 0.405 | 0.375 → 0.315 | 3.230 → 1.485  | 54.0%           |
+| paths   | center | restart | 3.930 → 2.355 | 1.645 → 1.590 | 6.405 → 4.870  | 24.0%           |
+| paths   | fit    | first   | 5.100 → 2.220 | 1.585 → 1.525 | 7.945 → 5.020  | 36.8%           |
+| paths   | fit    | memory  | 2.025 → 0.390 | 0.365 → 0.275 | 3.695 → 1.890  | 48.8%           |
+| paths   | fit    | restart | 3.560 → 2.235 | 1.580 → 1.525 | 6.315 → 5.030  | 20.3%           |
+| media   | center | first   | 8.140 → 2.765 | 1.770 → 1.600 | 13.700 → 8.145 | 40.5%           |
+| media   | center | memory  | 3.465 → 0.795 | 0.390 → 0.315 | 7.595 → 4.580  | 39.7%           |
+| media   | center | restart | 5.345 → 2.745 | 1.655 → 1.610 | 10.815 → 8.045 | 25.6%           |
+| media   | fit    | first   | 8.005 → 2.625 | 1.695 → 1.595 | 15.230 → 9.720 | 36.2%           |
+| media   | fit    | memory  | 3.390 → 0.780 | 0.385 → 0.340 | 9.230 → 6.465  | 30.0%           |
+| media   | fit    | restart | 5.360 → 2.710 | 1.615 → 1.590 | 12.410 → 9.770 | 21.3%           |
+
+First and restart read 1,878,702 → 532,797 bytes for paths and
+3,020,205 → 546,434 for media. Memory reopens read 301 and 12,322 bytes
+respectively, down from the same baseline totals. In the full media view,
+first read saved 5.380 ms and model replacement saved 0.100 ms. The remaining
+cost includes about 4 ms to decode the image and poster. WASM size was
+unchanged at 606,843 bytes, or 235,500 bytes with gzip -9.
+
+## Earlier JSON first open and reopen
+
+The [catalog](../../src/ash/sessions/contrib/canvasEditor/browser/canvasWorkingCopyService.ts)
+and [working copy](../../src/ash/sessions/contrib/canvasEditor/browser/canvasWorkingCopy.ts)
+used to parse the same revision independently. On each open the model then
+copied the anchors back into numbers for Rust. Placing a nested path copied
+the entire shape even when drawing only needed its frame. An instrumented
+first open of the 500-path fixture put about 2.0 ms in JSON parsing, 1.4 ms
+in validation and collecting controls, 1.1 ms in the Rust writer and 0.2 ms
+in resolving resources and layout. These diagnostic timings preceded the
+final placement change. The paired measurements below use uninstrumented
+production code.
+
+The [file reader](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasPathBuffer.ts)
+validates ordinary anchors into six doubles each. Rust and Path2D consume
+the numeric controls directly. Accessing a contour creates its immutable
+editing objects once. Drawing a nested path can use its world frame without
+expanding that contour. Paths with special vertices or individual contour
+fills still go through the general parser. A first open still parses the
+entire JSON string, validates the document and builds the full picking index.
+
+The [cache](../../src/ash/sessions/contrib/canvasEditor/browser/canvasDocumentCache.ts)
+uses the manifest URI and the exact content revision returned by the file
+service. Each open still reads the source. The service keeps up to four v2
+documents in memory. When layout resolves to the same shape tree, a new
+[writer](../../crates/canvas/src/store/mod.rs) shares the immutable Rust
+root with independent history, version and pending edits. Eviction releases
+the cached checkpoint. A changed revision requires a fresh read, including
+after a save.
+
+For managed manifests with packed paths and 64 Ki to 8 Mi characters,
+an idle task stores a versioned header and aligned Float64 controls in
+IndexedDB. There are 16 slots with an 8 MiB payload limit each. The fixture
+uses 540,224 bytes of binary payload for 1,878,702 bytes of source (28.8%).
+The reader checks the key, revision, digest, schema, lengths and finite
+coordinates. A collision, invalid record or unavailable store falls back
+to the v2 manifest. The package and export formats stay unchanged.
+
+Importing a new asset is a separate action. Opening a package still reads
+and verifies its media, including video sources and posters. The working
+copy now verifies each distinct digest once per open in batches of four.
+The path fixture has no media, so the timings below say nothing about
+image or video latency.
+
+### Matched board runs
+
+Run the [board benchmark](../../test/benchmarks/canvas/board.mjs) with
+the same harness in both trees. For the baseline, copy the current
+`test/benchmarks/canvas/*.mjs` into a checkout of `1005a5406e`. Each
+checkout builds its own release WASM.
+
+```sh
+node test/benchmarks/canvas/run.mjs --board
+node test/benchmarks/canvas/run.mjs --board --timing-only
+```
+
+On Apple M5, macOS, Chromium 149.0.7827.55, five pairs of fresh browsers
+alternated which version ran first. Each browser ran one warmup and nine
+measured iterations per view. Values are medians of five run medians in ms.
+The same rotated frame at 1280 × 720 shows 32 of 500 paths at center before
+overscan and all 500 at fit.
+
+Each iteration opens the source with an empty cache, reopens in memory,
+then reopens with a fresh cache instance and a ready IndexedDB connection.
+All three create a new model, scene and board. The baseline reparses in
+each position. Timers start with the manifest string already available and
+end at synchronous SVG bounds after drawing commands and DOM attachment.
+They exclude source I/O, media, module startup, the surrounding editor,
+asynchronous rasterization and presentation.
+
+| View   | Open      | Before | After | Time saved | Read after | Replace after | Model ready after | Draw after |
+| ------ | --------- | -----: | ----: | ---------: | ---------: | ------------: | ----------------: | ---------: |
+| Center | First     |  6.525 | 6.105 |       6.4% |      3.455 |         1.650 |             5.360 |      0.465 |
+| Center | Memory    |  6.550 | 1.095 |      83.3% |      0.040 |         0.325 |             0.575 |      0.445 |
+| Center | IndexedDB |  6.080 | 4.390 |      27.8% |      1.875 |         1.625 |             3.885 |      0.425 |
+| Fit    | First     |  7.390 | 5.940 |      19.6% |      3.255 |         1.555 |             5.045 |      0.865 |
+| Fit    | Memory    |  7.855 | 1.515 |      80.7% |      0.040 |         0.305 |             0.555 |      0.895 |
+| Fit    | IndexedDB |  7.510 | 4.375 |      41.7% |      1.680 |         1.550 |             3.455 |      0.840 |
+
+Read includes model construction and parsing or cache lookup. Model ready
+includes read, replacement, entries and scene indexing. Each total is
+measured directly. At center, first-open run medians overlap (6.095–6.700
+before and 6.025–6.480 after). At fit, drawing fell from 1.890 to 0.865 ms
+even with no culling. Memory reuse cuts both parsing and Rust replacement.
+IndexedDB avoids parsing the full source but rebuilds the writer.
+
+Connection and slot discovery took 1.955 ms at center and 3.170 ms at fit.
+Waiting for these in series would consume the measured IndexedDB savings.
+The service starts the connection alongside discovery or file access and
+uses the source if the connection is still pending. A new process therefore
+has no guaranteed cache hit. Forcing the idle write to finish after undo
+cost 3.720 and 4.860 ms respectively, outside the open timer.
+
+| First-open interaction | Center before | Center after | Fit before | Fit after |
+| ---------------------- | ------------: | -----------: | ---------: | --------: |
+| Drag preview           |         0.075 |        0.090 |      0.090 |     0.110 |
+| Commit                 |         3.440 |        3.460 |      3.460 |     3.440 |
+| Undo                   |         0.505 |        0.490 |      0.505 |     0.510 |
+
+The first drag now pays for materializing the edited path. Preview rose
+by 0.015–0.020 ms. Release WASM grew from 605,263 to 606,843 bytes (+0.26%)
+and from 234,965 to 235,500 bytes with gzip level 9 (+0.23%). The benchmark
+checks byte-exact undo, independent history and lazy paths. Untimed checks
+verify a persistent hit without parsing the source, changed revisions,
+corruption recovery, incremental drawing and screenshots against SVG.
+
+## Earlier editor results
 
 The editor now queries the [pane's rstar index](../../crates/canvas/src/scene/mod.rs)
 for paint slots. The full tree stays available to commands, picking, history
@@ -164,7 +356,7 @@ rasterization and presentation. These timings end before first paint.
   and 384,000 bytes of controls. The cached model opens in 4.085 ms at scale 1.
   Converting from v2 first costs 2.410 ms in that run group, more than the
   1.640 ms of model time saved. These numbers assume a cache hit with no disk
-  read or revision check. No cache was added to the product.
+  read or revision check. The experiment used an in-memory prototype.
 - Warm projection starts with a previously validated immutable document. It
   still opens a new model and scene. It is an optimistic reuse case. A second
   pane in Ash already shares its working copy and should keep doing so.
@@ -231,11 +423,9 @@ ownership, offsets or finite coordinates.
   uses browser Path2D. A Rust GPU backend remains unmeasured.
 - [Grida's file design](https://github.com/gridaco/grida/issues/378) uses
   a FlatBuffers document in a package. Consider [FlatBuffers](https://docs.rs/flatbuffers/latest/flatbuffers/fn.root.html)
-  for a versioned cross-language schema. For an internal geometry cache,
-  compare a versioned typed buffer with checked rkyv or postcard. Key it
-  by the exact manifest revision and codec version. Reject stale, truncated
-  or inconsistent records and reopen the canonical v2 file on a miss.
-  Measure rebuild time and resident memory before adopting it.
+  for a versioned cross-language schema. The internal cache above uses a
+  typed buffer with existing JS and WASM readers. The binary payload size
+  excludes live JS objects, browser storage overhead and Rust allocations.
 
 A separate Electron trace would be needed to measure open-to-present time,
 main-thread CPU and p50/p95 pan and drag frame times at different visible

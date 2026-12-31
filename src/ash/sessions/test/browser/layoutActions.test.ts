@@ -42,6 +42,7 @@ import { IEditorPartsService } from '../../../workbench/browser/parts/editor/edi
 import { registerSessionsTerminalContribution } from '../../contrib/terminal/browser/sessionsTerminalContribution.js';
 import { DesktopWorkbenchLayout } from '../../browser/desktopWorkbench.js';
 import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
+import { IAgentWindowService } from '../../../workbench/services/sessions/common/agentWindowService.js';
 import { CanGoBackContext, CanGoForwardContext, IsNewChatSessionContext } from '../../../workbench/contrib/sessions/common/contextkeys.js';
 import { SessionsEditorPageHasConversationContext, AgentWindowModeContext, CodeConversationPageContext } from '../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { AppServerAvailableContext, EditorAreaVisibleContext, EditorPartModalVisibleContext, IsSessionsWindowContext, PanelMaximizedContext, PanelPositionContext, SessionsCodeEditorContext } from '../../../workbench/common/contextkeys.js';
@@ -164,6 +165,12 @@ test('Sessions layout commands resolve the current window and release its contex
 	services.registerInstance(IContextKeyService, contextKeys);
 	services.registerInstance(IAgentWorkbenchLayoutService, layout);
 	services.registerInstance(IEditorPartsService, hosts.editor);
+	services.registerInstance(IAgentWindowService, {
+		async setConversationVisible(visible: boolean, options?: { hideEditor?: boolean; }) {
+			layout.setPartAvailable('sessions', visible);
+			if (options?.hideEditor) layout.hidePart('editor');
+		},
+	} as IAgentWindowService);
 	let historyIndex = 1;
 	let activeSelection: ReturnType<ISessionsService['codeHost']['selection']['get']>;
 	const editingDraftId = observableValue<string | undefined>('Visible draft', undefined);
@@ -309,7 +316,7 @@ test('Sessions layout commands resolve the current window and release its contex
 		assert.equal(layout.isPartAvailable('sessions'), false);
 		SessionsEditorPageHasConversationContext.bindTo(contextKeys).set(true);
 		assert.deepEqual(partActions().map(action => [action.id, action.label, action.tooltip, action.icon]), [
-			['sessions.toggleSessionPart', 'Restore split view', 'Show chat', Lxicon.minimize],
+			['sessions.toggleSessionPart', 'Restore split view', 'Collapse', Lxicon.minimize],
 			[TOGGLE_SIDE_PANEL_COMMAND_ID, 'Toggle Side Panel', 'Toggle Side Panel', Lxicon.layoutSidebarRight],
 		]);
 		await commands.executeCommand('sessions.closeEditorPart');

@@ -1,7 +1,5 @@
 import { SESSIONS_DRAFTS_ENABLED_SETTING } from '../../../../workbench/contrib/sessions/common/sessionConfig.js';
 import { BlockedSessionsIndicatorModel } from './blockedSessionsIndicatorModel.js';
-import { ISessionArtifactLifecycle } from '../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
-import { SessionArtifactLifecycle } from './sessionArtifactLifecycle.js';
 import { ISessionGitActionsService, SessionGitActionsService } from '../../../../workbench/contrib/sessions/browser/sessionGitActionsService.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
 import { InstantiationType, registerSingleton } from '../../../../platform/instantiation/common/extensions.js';
@@ -17,7 +15,6 @@ import { AutomationSessionsListingContribution } from './automationSessionsListi
 import { ConfigurationScope, Extensions, type IConfigurationRegistry } from '../../../../platform/configuration/common/configurationRegistry.js';
 import { Registry } from '../../../../platform/registry/common/platform.js';
 import { localize } from '../../../../nls.js';
-import { Disposable } from '../../../../base/common/lifecycle.js';
 import { isRecord } from '../../../../base/common/types.js';
 import { IAccessibilityService } from '../../../../platform/accessibility/common/accessibility.js';
 import { IClipboardService } from '../../../../platform/clipboard/common/clipboardService.js';
@@ -31,12 +28,6 @@ CommandsRegistry.register('sessions.copyWorkingDirectory', async (accessor, targ
 	if (!workspace) throw new Error(localize('sessions.copy.directoryUnavailable', 'This session has no working directory.'));
 	await accessor.get(IClipboardService).writeText(workspace.root);
 	accessor.get(IAccessibilityService).status(localize('sessions.copy.directoryCopied', 'Working directory copied.'));
-});
-
-registerSingleton(ISessionArtifactLifecycle, SessionArtifactLifecycle, InstantiationType.Eager);
-registerWorkbenchContribution('sessions.artifactLifecycle', WorkbenchPhase.AfterRestored, accessor => {
-	accessor.get(ISessionArtifactLifecycle);
-	return Disposable.None;
 });
 
 registerSingleton(IBlockedSessionsIndicatorService, BlockedSessionsIndicatorModel, InstantiationType.Delayed);

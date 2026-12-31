@@ -131,7 +131,7 @@ export interface IAgentWindowService extends IDisposable {
 	readonly newSessionCommand?: string;
 	/** Only a tab strip opened alongside Chat has a conversation owner. */
 	readonly activeArtifactOwner?: IConversationWorkingSet['thread'] | { readonly untitledSessionId: string; };
-	setConversationVisible(visible: boolean, options?: { readonly preserveFocus?: boolean; }): Promise<void>;
+	setConversationVisible(visible: boolean, options?: { readonly preserveFocus?: boolean; readonly hideEditor?: boolean; }): Promise<void>;
 	/** Initialize retained content after its editor is created and when history revisits the entry. Restoration preserves any covering Custom View and its focus. */
 	openEntry(entry: IAgentWindowEntry, initialize?: () => IAgentWindowEntry, options?: IAgentWindowEntryOpenOptions): Promise<void>;
 	/** Wait for a covering page's editor and sidebar to finish opening or returning. */

@@ -1,3 +1,4 @@
+import { bufferedPath } from './canvasPathBuffer.js';
 import { canvasRuntime, type CanvasFrames } from '../engine/canvasRuntime.js';
 import { isFiniteNumber } from '../../../../../base/common/numbers.js';
 import { isRecord } from '../../../../../base/common/types.js';
@@ -39,6 +40,8 @@ export interface ShapeEntry {
 	readonly ancestors: readonly string[];
 	readonly shape: CanvasShape;
 	readonly world: CanvasShape;
+	/** Path painting needs only the placed frame, even inside large groups. */
+	readonly worldFrame?: CanvasFrame;
 	readonly parent: Container | undefined;
 	readonly parentScale: number;
 }
@@ -83,6 +86,20 @@ function preorder(shapes: readonly CanvasShape[], parents?: (number | undefined)
 	return flat;
 }
 
+/** Keep the full transformed path lazy. Most paths only reach the
+ * numeric painter. Selection and editing still receive a complete shape. */
+class PlacedPath implements ShapeEntry {
+	#placed?: CanvasShape;
+	constructor(
+		readonly shape: CanvasShape,
+		readonly worldFrame: CanvasFrame,
+		readonly parentScale: number,
+		readonly parent: Container,
+		readonly ancestors: readonly string[],
+	) { }
+	get world(): CanvasShape { return this.#placed ??= { ...this.shape, ...this.worldFrame }; }
+}
+
 /** A Rust patch lists changed frames in parent-before-child order. */
 export function canvasShapeEntries({ flat, parents }: ReturnType<typeof canvasSlots>, geometry: Float64Array, previous?: readonly ShapeEntry[]): ShapeEntry[] {
 	const next = previous?.slice() ?? [];
@@ -90,14 +107,25 @@ export function canvasShapeEntries({ flat, parents }: ReturnType<typeof canvasSl
 		const i = geometry[offset], shape = flat[i], parentIndex = parents[i];
 		const parent = parentIndex === undefined ? undefined : next[parentIndex];
 		const parentScale = geometry[offset + 6];
-		const world = !parent ? shape : placeCanvasShape(parent.world, shape, parentScale, {
+		const frame = parent && {
 			x: geometry[offset + 1], y: geometry[offset + 2], width: geometry[offset + 3], height: geometry[offset + 4], rotation: geometry[offset + 5],
-		});
-		next[i] = { shape, world, parentScale, parent: parent?.shape as Container | undefined, ancestors: parent ? [...parent.ancestors, parent.shape.id] : [] };
+		};
+		const ancestors = parent ? [...parent.ancestors, parent.shape.id] : [];
+		if (parent && frame && shape.kind === 'path' && bufferedPath(shape)) {
+			next[i] = new PlacedPath(shape, frame, parentScale, parent.shape as Container, ancestors);
+		} else {
+			const world = parent ? placeCanvasShape(parent.world, shape, parentScale, frame) : shape;
+			next[i] = { shape, world, parentScale, parent: parent?.shape as Container | undefined, ancestors };
+		}
 	}
 	if (previous) for (let i = 0; i < parents.length; i++) {
 		const parent = parents[i];
-		if (parent !== undefined && next[i].parent !== flat[parent]) next[i] = { ...next[i], parent: flat[parent] as Container };
+		const entry = next[i];
+		if (parent !== undefined && entry.parent !== flat[parent]) {
+			next[i] = entry instanceof PlacedPath
+				? new PlacedPath(entry.shape, entry.worldFrame, entry.parentScale, flat[parent] as Container, entry.ancestors)
+				: { ...entry, parent: flat[parent] as Container };
+		}
 	}
 	return next;
 }

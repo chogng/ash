@@ -1,3 +1,4 @@
+import { type RendererCapture, RendererShare, rendererSource } from './rendererShare.js';
 import { ScreenChannel } from './screenChannel.js';
 import { supportsDirectVideo } from './screenVideo.js';
 import { Emitter } from '../../../base/common/event.js';
@@ -22,6 +23,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 	private readonly screenPoll = this._register(new RunOnceScheduler(() => { void this.readScreens(); }, screenInterval));
 	private readonly frames = new Map<string, ScreenFrame>();
 	private channel: ScreenChannel | undefined;
+	private publishing: RendererShare | undefined;
 	private activeTracks = new Set<string>();
 	private readingScreens = false;
 	private nextScreenPoll = 0;
@@ -37,7 +39,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 	private readonly device = generateUuid();
 	public get state(): CallState | undefined { return this.current; }
 
-	constructor(private readonly client: AppServerProtocolClient, public readonly canStart = true, private readonly localBinary = false) {
+	constructor(private readonly client: AppServerProtocolClient, public readonly canStart = true, private readonly localBinary = false, private readonly ownSource?: RendererCapture) {
 		super();
 		this._register(client.onNotification(notification => {
 			if (notification.method === 'call/changed') { this.accept(notification.params); }
@@ -73,9 +75,44 @@ export class AppServerCallService extends Disposable implements ICallService {
 	public selectDevice(): Promise<void> { return this.control({ type: 'selectDevice', operationId: generateUuid(), revision: this.revision }); }
 	public async screenSources(): Promise<readonly ScreenSource[]> {
 		const result = await this.client.request(APP_SERVER_METHODS['call/screenSources'], { resourceId: this.requireResource() });
-		return result.sources.map(source => ({ target: { type: source.target.type, id: source.target.id }, title: source.title, width: source.width, height: source.height }));
+		const sources: ScreenSource[] = result.sources.filter(source => source.target.type !== 'renderer');
+		if (this.ownSource && this.channel) {
+			const own = rendererSource(window.innerWidth * window.devicePixelRatio, window.innerHeight * window.devicePixelRatio);
+			if (own) { sources.unshift(own); }
+		}
+		return sources;
 	}
-	public shareScreen(target: ScreenTarget, fps?: number): Promise<void> { return this.control({ type: 'shareScreen', target, fps }); }
+	public async shareScreen(target: ScreenTarget, fps?: number): Promise<void> {
+		if (target.type !== 'renderer') {
+			await this.control({ type: 'shareScreen', target, fps });
+			this.releaseRenderer();
+			return;
+		}
+		const channel = this.channel;
+		if (!this.ownSource || !channel) { throw new Error('Local screen sharing unavailable.'); }
+		await this.control({ type: 'shareScreen', target, fps: fps ?? 60 });
+		if (this.isDisposed || this.channel !== channel || !this.current?.screenSharing) { return; }
+		this.releaseRenderer();
+		const publisher: RendererShare = new RendererShare(channel, () => {
+			if (this.publishing !== publisher) { return; }
+			this.releaseRenderer();
+			void this.stopScreenShare().catch(() => {});
+		});
+		this.publishing = publisher;
+		try {
+			await publisher.start(this.ownSource, target.id, fps ?? 60);
+		} catch (error) {
+			if (this.publishing === publisher) {
+				this.releaseRenderer();
+				await this.stopScreenShare().catch(() => {});
+			}
+			throw error;
+		}
+	}
+	private releaseRenderer(): void {
+		this.publishing?.dispose();
+		this.publishing = undefined;
+	}
 	public stopScreenShare(): Promise<void> { return this.control({ type: 'stopScreenShare' }); }
 	public async invite(): Promise<CallInvitation> {
 		return this.client.request(APP_SERVER_METHODS['call/invite'], { resourceId: this.requireResource(), operationId: generateUuid(), revision: this.revision, role: 'speaker' });
@@ -111,6 +148,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 		this.revision = status.call.revision;
 		if (this.mediaEpoch !== status.call.mediaEpoch || status.connection !== 'connected') { this.clearScreens(); }
 		this.mediaEpoch = status.call.mediaEpoch;
+		if (!status.screenSharing) { this.releaseRenderer(); }
 		const role = status.call.members.find(member => member.id === status.memberId)?.role;
 		this.current = {
 			channelId: status.call.channelId ?? undefined,
@@ -144,6 +182,7 @@ export class AppServerCallService extends Disposable implements ICallService {
 	}
 
 	private closeChannel(): void {
+		this.releaseRenderer();
 		this.channel?.dispose();
 		this.channel = undefined;
 		this.activeTracks.clear();

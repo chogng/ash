@@ -6,6 +6,9 @@ import { ISessionProviderScopeService } from '../../../../../workbench/contrib/s
 import { IStorageService, StorageScope } from '../../../../../platform/storage/common/storage.js';
 import { IProfileStorageService } from '../../../../../platform/storage/common/profileStorageService.js';
 import type { IActionPromptOptions } from '../../../../../platform/dialogs/common/dialogs.js';
+import { ILogService, NullLoggerService } from '../../../../../platform/log/common/log.js';
+import { getActiveArtifactBinding, saveArtifactSessionBinding } from '../../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
+import { ArtifactSessionBindings } from '../../../artifact/browser/artifactSessionBindings.js';
 import { reviewSessionDeletion } from '../../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsActions.js';
 import { BrowserStorageService } from '../../../../../workbench/services/storage/browser/storageService.js';
 import { readNewChatDraftState, writeNewChatDraftState } from '../../../../../workbench/contrib/sessions/common/newChatDraftState.js';
@@ -33,7 +36,7 @@ import { INotificationService } from '../../../../../platform/notification/commo
 import { URI } from '../../../../../base/common/uri.js';
 import { createDisconnectedRendererApi } from '../../../../../workbench/browser/rendererApi.js';
 import { IDialogService, type IConfirmationDialogResult, type IInputDialogOptions } from '../../../../../platform/dialogs/common/dialogs.js';
-import { IAgentSessionActionsService, IAgentSessionsService, ISessionArtifactLifecycle } from '../../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
+import { IAgentSessionActionsService, IAgentSessionsService, ISessionArtifactActions } from '../../../../../workbench/contrib/chat/browser/agentSessions/agentSessionsService.js';
 import { getSingletonServiceDescriptors } from '../../../../../platform/instantiation/common/extensions.js';
 import { InstantiationService } from '../../../../../platform/instantiation/common/instantiationService.js';
 import { BrowserLayoutService, ILayoutService } from '../../../../../platform/layout/browser/layoutService.js';
@@ -146,7 +149,7 @@ async function fixture(wording: 'archive' | 'done', archived = false, catalog?: 
 	return Object.assign(resources, { provider, sessions, services, commands, quickInput, opened, configuration, storage, notices, errors, document: dom.window.document });
 }
 
-test('bulk deletion previews only local folders and preserves the artifact choice', async () => {
+test('bulk deletion previews only local folders and forwards the artifact checkbox', async () => {
 	const requests: string[][] = [];
 	const storage = {
 		readRetainedDirectories: async (ids: readonly string[]) => {
@@ -157,13 +160,13 @@ test('bulk deletion previews only local folders and preserves the artifact choic
 	const dialogs = {
 		confirm: async () => ({ confirmed: false }),
 		prompt: async (options: IActionPromptOptions<boolean>) => {
-			assert.equal(options.checkbox?.label, 'Include artifacts');
+			assert.equal(options.checkbox?.checked, false);
 			assert.equal(options.buttons![1].label, 'Delete sessions');
 			assert.match(options.detail ?? '', /shared/iu);
-			return { result: await options.buttons![1].run({ checkboxChecked: true }), checkboxChecked: true };
+			return { result: await options.buttons![1].run({}), checkboxChecked: true };
 		},
 	} as unknown as IDialogService;
-	const options = { message: 'Delete sessions?', checkbox: { label: 'Include artifacts' } };
+	const options = { message: 'Delete sessions?', checkbox: { label: 'Delete linked artifacts', checked: false } };
 	const remote = 'ash-session:remote/first';
 	assert.deepEqual(await reviewSessionDeletion(dialogs, options, storage, [remote]), { confirmed: false });
 	assert.deepEqual(requests, []);
@@ -816,39 +819,81 @@ test('cancelling unsent-item organization leaves its identity and draft untouche
 	assert.equal(current.sessions.activeUntitledSession, draft);
 });
 
-for (const operation of ['archive', 'delete'] as const) {
-	test(`Session artifact ${operation} applies the checkbox only to the confirmed target`, async () => {
-		using current = await fixture('archive');
-		const actions: string[] = [];
-		let confirmed = false;
-		current.services.registerInstance(ISessionArtifactLifecycle, {
-			_serviceBrand: undefined,
-			prepare: async (ids, action) => {
-				assert.deepEqual(ids, ['first']);
-				assert.equal(action, operation);
-				return {
-					checkbox: { label: 'Also remove artifacts', checked: false },
-					detail: 'Shared files are kept.',
-					run: async (id, checked, run) => {
-						const result = await run();
-						actions.push(id + ':' + checked);
-						return result;
-					},
-				};
+test('Archiving and restoring keep artifact links and only successful deletion detaches them', async () => {
+	using current = await fixture('archive');
+	const { services, commands, storage, provider } = current;
+	services.registerInstance(ILogService, new NullLoggerService());
+	using bindings = services.createInstance(ArtifactSessionBindings);
+	const target = { sessionId: 'first', threadId: 'first-root', kind: 'docs' as const, resource: URI.file('/project/report.docx') };
+	await saveArtifactSessionBinding(storage, target);
+	const active = () => getActiveArtifactBinding(storage, target.sessionId, target.threadId);
+	const original = active();
+	assert.ok(original);
+	let confirmed = true;
+	services.registerInstance(IDialogService, {
+		confirm: async (options: { checkbox?: unknown; }) => {
+			assert.equal(options.checkbox, undefined);
+			return { confirmed };
+		},
+	} as unknown as IDialogService);
+	await commands.executeCommand('agentSession.archive', 'first');
+	assert.deepEqual(active(), original);
+	await commands.executeCommand('agentSession.restore', 'first');
+	assert.deepEqual(active(), original);
+	await commands.executeCommand('workbench.action.chat.archiveAllAgentSessions');
+	assert.deepEqual(active(), original);
+	confirmed = false;
+	await commands.executeCommand('agentSession.delete', 'first');
+	assert.deepEqual(active(), original);
+	confirmed = true;
+	const remove = provider.deleteSession;
+	provider.deleteSession = async () => { throw new Error('Deletion failed'); };
+	await assert.rejects(commands.executeCommand('agentSession.delete', 'first'), /Deletion failed/u);
+	assert.deepEqual(active(), original);
+	provider.deleteSession = remove;
+	await commands.executeCommand('agentSession.delete', 'first');
+	assert.equal(active(), undefined);
+});
+
+test('Only the current confirmed checkbox applies to each successfully completed session', async () => {
+	using current = await fixture('archive');
+	const { services, commands, provider } = current;
+	const applied: string[] = [];
+	let checked = true;
+	let confirmed = false;
+	services.registerInstance(ISessionArtifactActions, {
+		_serviceBrand: undefined,
+		prepare: async (ids, operation) => ({
+			checkbox: { checked: false, label: operation },
+			apply: async id => {
+				assert.ok(ids.includes(id));
+				const session = provider.items.find(item => item.sessionId === id);
+				assert.equal(operation === 'archive' ? session?.isArchived.get() : !session, true);
+				applied.push(operation + ' ' + id);
 			},
-		});
-		current.services.registerInstance(IDialogService, {
-			confirm: async (options: { checkbox?: { label: string; checked: boolean; }; detail: string; }) => {
-				assert.deepEqual(options.checkbox, { label: 'Also remove artifacts', checked: false });
-				assert.match(options.detail, /Shared files are kept/u);
-				return { confirmed, checkboxChecked: true };
-			},
-		} as unknown as IDialogService);
-		const command = 'agentSession.' + operation;
-		await current.commands.executeCommand(command, 'first');
-		assert.deepEqual(actions, []);
-		confirmed = true;
-		await current.commands.executeCommand(command, 'first');
-		assert.deepEqual(actions, ['first:true']);
+		}),
 	});
-}
+	services.registerInstance(IDialogService, {
+		confirm: async (options: { checkbox?: { checked: boolean; }; }) => {
+			assert.equal(options.checkbox?.checked, false);
+			return { confirmed, checkboxChecked: checked };
+		},
+	} as unknown as IDialogService);
+	await commands.executeCommand('agentSession.archive', 'first');
+	assert.deepEqual(applied, []);
+	confirmed = true;
+	await commands.executeCommand('agentSession.archive', 'first');
+	assert.deepEqual(applied, ['archive first']);
+	checked = false;
+	await commands.executeCommand('agentSession.delete', 'first');
+	assert.deepEqual(applied, ['archive first']);
+	checked = true;
+	await commands.executeCommand('workbench.action.chat.archiveAllAgentSessions');
+	const remove = provider.deleteSession;
+	provider.deleteSession = async () => { throw new Error('Deletion failed'); };
+	await assert.rejects(commands.executeCommand('agentSession.delete', 'second'), /Deletion failed/u);
+	assert.deepEqual(applied, ['archive first', 'archive second']);
+	provider.deleteSession = remove;
+	await commands.executeCommand('agentSession.delete', 'second');
+	assert.deepEqual(applied, ['archive first', 'archive second', 'delete second']);
+});

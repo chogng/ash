@@ -1,13 +1,13 @@
-import '../../../automation/canvas.js';
+import { readSavedCanvas } from '../../../automation/canvas.js';
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import { expect, test } from '../../../automation/test.js';
 import { URI } from '../../../../src/ash/base/common/uri.js';
 import { artifactFilesRoot } from '../../../../src/ash/platform/artifactCatalog/common/artifactFiles.js';
 import { canvasModes, type CanvasKind } from '../../../../src/ash/sessions/contrib/canvasEditor/common/canvasKinds.js';
-import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type CanvasShape } from '../../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.js';
+import { documentFromShapes, serializeCanvasDocument, type CanvasShape } from '../../../../src/ash/sessions/contrib/canvasEditor/common/model/canvasDocument.js';
 import { createSlides } from '../../../../src/ash/sessions/test/browser/fixtures/artifactExampleShapes.js';
 
 test.use({ electronWindowMode: process.env.ASH_TEST_VISIBLE_WINDOWS === '1' ? 'inactive' : 'hidden' });
@@ -75,7 +75,7 @@ for (const kind of ['whiteboard', 'design', 'slides', 'motion'] as const) {
 		const source = documentFromShapes(shapes, { documentId: id, artifactId: randomUUID(), mode: canvasModes[kind], title: 'Shared canvas' });
 		await mkdir(directory, { recursive: true });
 		await writeFile(manifest, serializeCanvasDocument(source));
-		const read = async () => parseCanvasDocument(await readFile(manifest, 'utf8'));
+		const read = () => readSavedCanvas(manifest);
 		const first = await workbench.openAgentsWindow('electron');
 		await openPackage(first, id);
 		const opening = application.waitForEvent('window');

@@ -10,7 +10,7 @@ import { SessionNotificationRenderer, SessionsTreeDelegate } from '../../../work
 import { SessionsListStateStorage } from '../../../workbench/contrib/sessions/browser/views/sessionsListStateStorage.js';
 import { testSessionLookup } from '../../../workbench/contrib/sessions/test/browser/testSessionLookup.js';
 import { testSessionPanes } from './testSessionPanes.js';
-import { copyChat, createSession, copySession } from '../../../workbench/contrib/sessions/common/sessionModel.js';
+import { copyChat, createSession, copySession, SessionModel } from '../../../workbench/contrib/sessions/common/sessionModel.js';
 import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { removeArtifactSessionBindings, saveArtifactSessionBinding } from '../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import '../../contrib/projects/browser/projects.contribution.js';
@@ -1383,7 +1383,7 @@ test('Chat groups revisions into their original conversation and only shows expl
 	using storage = new BrowserStorageService({ ownerWindow: dom.window as unknown as Window, workspaceId: 'chat-versions', flushInterval: 0 });
 	using context = new ContextKeyService();
 	context.setContext(ASH_CHAT_SELECTED_CONTEXT, true);
-	const session = createSession({
+	const session = new SessionModel({
 		sessionId: 'chat', windowMode: 'chat', title: 'Original', status: 'active', nextApprovalMode: 'manual',
 		chats: [
 			{ threadId: 'chat', origin: { type: 'root' }, status: 'active' },
@@ -1414,8 +1414,14 @@ test('Chat groups revisions into their original conversation and only shows expl
 	assert.equal(entries.length, 1);
 	assert.equal(root.rootThreadId, 'chat');
 	assert.equal(root.forkTarget?.threadId, 'retry');
-	assert.equal(root.status?.state, 'idle');
-	assert.equal(forkEntries[0].status?.state, 'working');
+	assert.equal(root.readStatus?.(undefined)?.state, 'idle');
+	assert.equal(forkEntries[0].readStatus?.(undefined)?.state, 'working');
+	session.update(copySession(session, {
+		chats: session.chats.get().map(chat => chat.threadId === 'fork-edit'
+			? copyChat(chat, { management: { status: 'failed', statusChangedAtUnixMs: 11 } }) : chat),
+	}));
+	assert.equal(root.readStatus?.(undefined)?.state, 'idle');
+	assert.equal(forkEntries[0].readStatus?.(undefined)?.state, 'failed');
 	assert.equal(root.selected, true);
 	assert.deepEqual(forkEntries.map(row => row.forkTarget?.threadId), ['fork-edit', 'saved']);
 	const [fork, saved] = forkEntries;

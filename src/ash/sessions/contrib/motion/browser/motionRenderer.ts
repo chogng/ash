@@ -79,17 +79,19 @@ export class MotionRenderer extends Disposable {
 	}
 
 	/** Only the current scene allocates decoders. The strip uses the persisted posters. */
-	attachVideos(copy: CanvasWorkingCopy, mode: 'preview' | 'export'): void {
+	async attachVideos(copy: CanvasWorkingCopy, mode: 'preview' | 'export'): Promise<void> {
 		const doc = this.element.ownerDocument;
 		for (const { shape, version, source } of motionVideos(this.frame, copy.model.value.assets)) {
 			const image = this.element.querySelector<SVGImageElement>(`[data-shape-id="${shape.id}"] > image`);
 			if (!image) continue;
+			const bytes = await copy.loadVideo(source);
+			if (this.isDisposed) return;
 			const video = doc.createElement('video');
 			video.muted = true;
 			video.playsInline = true;
 			video.preload = 'auto';
 			video.preservesPitch = false;
-			this._register(attachCanvasVideo(video, copy.readMedia(source), source.mediaType));
+			this._register(attachCanvasVideo(video, bytes, source.mediaType));
 			this.videos.push({ video, image });
 			if (mode === 'preview') {
 				const foreign = svg(doc, 'foreignObject', { attributes: { width: String(version.width), height: String(version.height) } });

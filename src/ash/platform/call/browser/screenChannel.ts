@@ -46,6 +46,20 @@ export class ScreenChannel {
 		};
 	}
 
+	/** Bound outstanding uploads. A rejected chunk requires a new key frame. */
+	public sendChunk(header: Uint8Array, chunk: EncodedVideoChunk): boolean {
+		if (this.socket.readyState === WebSocket.CONNECTING) { return false; }
+		if (this.socket.readyState !== WebSocket.OPEN) { throw new Error('Screen channel closed.'); }
+		if (this.socket.bufferedAmount > 512 * 1024 || chunk.byteLength > 2 * 1024 * 1024) { return false; }
+		// Preserve Chromium's media clock even when several frames arrive together.
+		const packet = new Uint8Array(header.byteLength + 4 + chunk.byteLength);
+		packet.set(header);
+		new DataView(packet.buffer).setUint32(header.byteLength, chunk.timestamp);
+		chunk.copyTo(packet.subarray(header.byteLength + 4));
+		this.socket.send(packet);
+		return true;
+	}
+
 	public matches(endpoint: CallScreenChannel): boolean {
 		return this.endpoint.port === endpoint.port && this.endpoint.ticket === endpoint.ticket;
 	}

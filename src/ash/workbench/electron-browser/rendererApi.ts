@@ -38,6 +38,7 @@ import { AppServerSymphonyService } from '../../platform/symphony/browser/appSer
 import { REQUEST_MICROPHONE_ACCESS_CHANNEL } from '../../platform/native/common/native.js';
 import { AppServerBackupService } from '../../platform/backup/browser/appServerBackupService.js';
 import { AppServerCallService } from '../../platform/call/browser/appServerCallService.js';
+import { supportsWorkbenchFrames } from '../../platform/call/browser/workbenchFrames.js';
 import { AppServerAgentVoiceService } from '../../platform/agentHost/browser/appServerAgentService.js';
 import { createAppServerVoiceCodeTranscriptionBackend } from '../../platform/dictation/browser/appServerVoiceCodeTranscriptionBackend.js';
 import { AppServerMemoriesService } from '../../platform/memories/browser/appServerMemoriesService.js';
@@ -331,7 +332,13 @@ export async function createElectronRendererApi(contributions: readonly Electron
 			if (client.capabilities?.contracts.memoryDiagnostics?.version === 1) { backend = { ...backend, memoryDiagnostics: resources.add(new AppServerMemoryDiagnosticsService(client, 'electron', () => invoke<MemoryObservation[]>('ash:memory:collect'))) }; }
 			// Device ownership stays on this computer when the workspace connection is remote.
 			if (localClient.capabilities?.contracts.channels?.version === 1) { backend = { ...backend, channels: resources.add(new AppServerChannelService(localClient)) }; }
-			if (localClient.capabilities?.contracts.calls?.version === 1) { backend = { ...backend, calls: resources.add(new AppServerCallService(localClient, true, true)) }; }
+			if (localClient.capabilities?.contracts.calls?.version === 1) {
+				const ownSource = (sandboxProcess.platform === 'darwin' || sandboxProcess.platform === 'win32')
+					&& (sandboxProcess.isOffscreen || supportsWorkbenchFrames())
+					? (session: string, fps: number) => invoke<'workbench' | 'texture' | undefined>('ash:call:ownWebContents', { session, fps })
+					: undefined;
+				backend = { ...backend, calls: resources.add(new AppServerCallService(localClient, true, true, ownSource)) };
+			}
 			if (remoteConnection.kind === 'local' && AppServerAgentVoiceService.isSupported(client)) {
 				backend = { ...backend, agentVoice: resources.add(new AppServerAgentVoiceService(client, () => invoke<boolean>(REQUEST_MICROPHONE_ACCESS_CHANNEL))) };
 			}

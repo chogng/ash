@@ -98,18 +98,22 @@ impl<'a> CallRequestProcessor<'a> {
                         .await
                         .map_err(|error| failure(error.to_string()))?
                         .into_iter()
-                        .map(|source| CallScreenSource {
-                            target: match source.target {
-                                livekit_client::ScreenTarget::Display(id) => {
-                                    call::ScreenTarget::Display(id)
-                                }
-                                livekit_client::ScreenTarget::Window(id) => {
-                                    call::ScreenTarget::Window(id)
-                                }
-                            },
-                            title: source.title,
-                            width: source.width,
-                            height: source.height,
+                        .filter_map(|source| {
+                            Some(CallScreenSource {
+                                target: match source.target {
+                                    livekit_client::ScreenTarget::Display(id) => {
+                                        call::ScreenTarget::Display(id)
+                                    }
+                                    livekit_client::ScreenTarget::Window(id) => {
+                                        call::ScreenTarget::Window(id)
+                                    }
+                                    // Renderer capture is offered only by the owning desktop client.
+                                    livekit_client::ScreenTarget::Renderer { .. } => return None,
+                                },
+                                title: source.title,
+                                width: source.width,
+                                height: source.height,
+                            })
                         })
                         .collect();
                     result(&CallScreenSources { sources })
@@ -119,12 +123,13 @@ impl<'a> CallRequestProcessor<'a> {
                             .lock()
                             .map_err(|_| failure("Screen state unavailable".into()))?;
                         let (tracks, frames) = screens.take();
-                        let channel = screens.channel.as_ref().filter(|_| !tracks.is_empty()).map(
-                            |endpoint| ash_app_server_protocol::protocol::call::CallScreenChannel {
+                        // The local renderer can also publish before any remote screen exists.
+                        let channel = screens.channel.as_ref().map(|endpoint| {
+                            ash_app_server_protocol::protocol::call::CallScreenChannel {
                                 port: endpoint.port,
                                 ticket: endpoint.ticket.clone(),
-                            },
-                        );
+                            }
+                        });
                         (tracks, frames, channel)
                     };
                     let frames = frames

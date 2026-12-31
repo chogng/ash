@@ -7,14 +7,19 @@ import { createServer } from 'node:net';
 import { join, resolve } from 'node:path';
 import type { Page } from '@playwright/test';
 import { developmentAshPackagePath } from '../../../../build/desktop/runtimeStore.ts';
+import { readEditorScrollPosition } from '../../../automation/editor.js';
+import { Editors } from '../../../automation/editors.js';
 import { launchElectron } from '../../../automation/playwrightElectron.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { expect, test } from '../../../automation/test.js';
 
-const screenWindow = process.env.ASH_TEST_CALL_SCREEN_WINDOW;
-test.use({ openWorkspace: false, electronWindowMode: screenWindow ? 'active' : undefined });
+const texture = process.env.ASH_TEST_CALL_RENDERER === 'texture';
+const interactive = process.env.ASH_TEST_CALL_RENDERER === 'interaction';
+const ownWindow = texture || interactive || process.env.ASH_TEST_CALL_RENDERER === '1';
+const screenWindow = ownWindow ? 'This Ash window' : process.env.ASH_TEST_CALL_SCREEN_WINDOW;
+test.use({ openWorkspace: false, electronArgs: texture ? ['--ash-offscreen-workbench'] : [], electronWindowMode: screenWindow ? 'active' : undefined });
 
-test('Channel calls connect two Desktop profiles and apply live membership changes', { tag: ['@electron-app-server'] }, async ({ workbench, testWorkspace }, testInfo) => {
+test('Channel calls connect two Desktop profiles and apply live membership changes', { tag: ['@electron-app-server'] }, async ({ application, workbench, testWorkspace }, testInfo) => {
 	test.skip(!process.env.ASH_TEST_LIVEKIT_SERVER, 'Requires the pinned LiveKit server executable and physical audio devices.');
 	test.setTimeout(180_000);
 	const children: ChildProcess[] = [];
@@ -62,6 +67,7 @@ test('Channel calls connect two Desktop profiles and apply live membership chang
 		const alice = workbench.page;
 		const bob = peer.driver.workbench.page;
 		await peer.application.context().tracing.start({ screenshots: true, snapshots: true, sources: true });
+		const counts = observeScreenChannels(alice, bob);
 		await joinChannel(alice, url, ownerKey);
 		await expect(alice.locator('.ash-call').getByRole('status')).toHaveText('Connected · Microphone off', { timeout: 30_000 });
 		await joinChannel(bob, url, peerKey);
@@ -76,7 +82,41 @@ test('Channel calls connect two Desktop profiles and apply live membership chang
 			await expect(call.getByRole('list', { name: 'People in this call' }).getByRole('listitem')).toHaveCount(1);
 		}
 		if (screenWindow) {
-			await measureScreenShare(alice, bob, screenWindow);
+			let exercise: (() => Promise<void>) | undefined;
+			if (ownWindow) {
+				if (!('windows' in application)) { throw new Error('Electron required'); }
+				const win = await application.browserWindow(alice);
+				expect(await win.evaluate(window => window.webContents.isOffscreen())).toBe(texture);
+				const scale = await alice.evaluate(() => devicePixelRatio);
+				const resize = async (width: number, height: number) => {
+					await win.evaluate((window, size) => window.setContentSize(size.w, size.h), { w: Math.round(width / scale), h: Math.round(height / scale) });
+					await expect.poll(() => alice.evaluate(() => innerWidth)).toBe(Math.round(width / scale));
+				};
+				await resize(1920, 1080);
+				await observeEncoder(alice, !interactive);
+				if (interactive) {
+					exercise = async () => {
+						await exerciseWorkbench(alice, bob, () => resize(1640, 1280), counts);
+						await resize(1920, 1080);
+					};
+				}
+			}
+			await measureScreenShare(alice, bob, screenWindow, counts, exercise);
+			if (interactive) {
+				await expect(alice.locator('body > #app')).toHaveCount(1);
+				const editor = workbench.editors.groupAt(0).editor;
+				await editor.element.click();
+				await editor.waitForTypeInEditor('restored');
+				await command(alice, 'ash.call.open');
+				await selectScreen(alice, screenWindow, 60);
+				await ownerCall.getByRole('button', { name: 'Start sharing', exact: true }).click();
+				await expect(bob.locator('.call-screen canvas')).toHaveJSProperty('width', 1920, { timeout: 15_000 });
+				// Simulate a lost canvas without crashing the machine's GPU process.
+				await alice.locator('body > canvas[content=drawable]').dispatchEvent('contextlost');
+				await expect(alice.locator('body > #app')).toHaveCount(1);
+				await expect(bob.locator('.call-screen canvas')).toHaveCount(0);
+				await expect(ownerCall.getByRole('button', { name: 'Share screen', exact: true })).toBeVisible();
+			}
 			await ownerCall.getByRole('button', { name: 'End for everyone', exact: true }).click();
 			await expect(ownerCall.getByRole('status')).toHaveText('Call ended · Microphone off');
 			return;
@@ -145,26 +185,166 @@ test('Channel calls connect two Desktop profiles and apply live membership chang
 	}
 });
 
-// Only opt in with the unique title of a synthetic 1920 × 1080 window.
-// Leave both microphones muted and use the product's GPU-enabled compositor.
-async function measureScreenShare(alice: Page, bob: Page, title: string): Promise<void> {
-	const fps = Number(process.env.ASH_TEST_SCREEN_FPS ?? 60);
-	let binaryFrames = 0;
+// Inspect encoder inputs on the isolated sender. Only the throughput test
+// draws a frame counter. The interaction test shares the unmodified editor.
+async function observeEncoder(page: Page, animate: boolean): Promise<void> {
+	await page.evaluate(animate => {
+		const metrics = { start: 0, frames: 0, input: 0 };
+		Object.assign(window, { ashCaptureMetrics: metrics });
+		const encode = VideoEncoder.prototype.encode;
+		VideoEncoder.prototype.encode = function (frame, options) {
+			if (!metrics.start) { metrics.start = performance.now(); metrics.frames = 0; }
+			metrics.input++;
+			const formats = document.documentElement.dataset;
+			formats.ashTestFrameFormat ??= String(frame.format);
+			if (formats.ashTestFrameFormat !== String(frame.format)) { formats.ashTestFrameFormat = 'mixed'; }
+			encode.call(this, frame, options);
+		};
+		if (!animate) { return; }
+		const marker = document.createElement('canvas');
+		marker.width = 384;
+		marker.height = 32;
+		marker.style.cssText = 'position:fixed;top:0;left:0;z-index:2147483647;pointer-events:none;width:20vw;height:3vh;';
+		document.getElementById('app')!.append(marker);
+		const context = marker.getContext('2d')!;
+		let id = 0;
+		const draw = () => {
+			metrics.frames++;
+			const code = 0xa50000 | (++id & 0xffff);
+			for (let bit = 0; bit < 24; bit++) {
+				context.fillStyle = code & (1 << bit) ? '#fff' : '#000';
+				context.fillRect(bit * 16, 0, 16, 32);
+			}
+			requestAnimationFrame(draw);
+		};
+		draw();
+	}, animate);
+}
+
+function observeScreenChannels(alice: Page, bob: Page) {
+	const counts = { binaryFrames: 0, uploads: 0, gaps: 0 };
+	const sequences = new Map<string, number>();
 	bob.on('websocket', socket => {
 		if (/^ws:\/\/127\.0\.0\.1:\d+\/screen$/.test(socket.url())) {
 			socket.on('framereceived', ({ payload }) => {
-				if (Buffer.isBuffer(payload) && payload[0] === 1 && payload[1] !== 0) { binaryFrames++; }
+				if (Buffer.isBuffer(payload) && payload[0] === 1 && payload[1] !== 0) {
+					counts.binaryFrames++;
+					const track = payload.toString('utf8', 12, 12 + payload.readUInt16BE(8));
+					const previous = sequences.get(track);
+					const sequence = payload.readUInt32BE(4);
+					if (previous !== undefined && sequence !== (previous + 1 >>> 0)) {
+						counts.gaps++;
+						if (counts.gaps < 5) { console.log('Sequence discontinuity', previous, sequence); }
+					}
+					sequences.set(track, sequence);
+				}
 			});
 		}
 	});
-	const media = await bob.context().newCDPSession(bob);
-	const properties = new Map<string, string>();
-	media.on('Media.playerPropertiesChanged', event => {
-		for (const property of event.properties) {
-			if (/decoder|platform|hardware/i.test(property.name)) { properties.set(property.name, property.value); }
+	alice.on('websocket', socket => {
+		if (/^ws:\/\/127\.0\.0\.1:\d+\/screen$/.test(socket.url())) {
+			socket.on('framesent', ({ payload }) => {
+				if (Buffer.isBuffer(payload) && payload[0] === 2) { counts.uploads++; }
+			});
 		}
 	});
-	await media.send('Media.enable');
+	return counts;
+}
+
+// Compare the real, composited sender window with decoded video. Weight changed
+// pixels separately so an unchanged toolbar cannot mask a frozen editor.
+async function exerciseWorkbench(alice: Page, bob: Page, resize: () => Promise<void>, counts: ReturnType<typeof observeScreenChannels>): Promise<void> {
+	await alice.bringToFront();
+	const video = bob.locator('.call-screen canvas');
+	const editor = new Editors(alice).groupAt(0).editor;
+	let previous: Uint8Array<ArrayBuffer> | undefined;
+	const check = async (step: string) => {
+		const screenshot = new Uint8Array(await alice.screenshot());
+		await expect.poll(async () => {
+			const result = await video.evaluate(async (canvas: HTMLCanvasElement, { screenshot, previous }) => {
+				const sample = document.createElement('canvas');
+				sample.width = 480;
+				sample.height = 270;
+				const ctx = sample.getContext('2d', { willReadFrequently: true, alpha: false })!;
+				const read = (source: HTMLCanvasElement | ImageBitmap) => {
+					const scale = Math.min(sample.width / source.width, sample.height / source.height);
+					const w = source.width * scale, h = source.height * scale;
+					ctx.clearRect(0, 0, sample.width, sample.height);
+					ctx.drawImage(source, (sample.width - w) / 2, (sample.height - h) / 2, w, h);
+					return ctx.getImageData(0, 0, sample.width, sample.height).data;
+				};
+				const decode = async (data: Uint8Array<ArrayBuffer>) => {
+					const image = await createImageBitmap(new Blob([data], { type: 'image/png' }));
+					try { return read(image); } finally { image.close(); }
+				};
+				const now = await decode(screenshot);
+				const before = previous && await decode(previous);
+				const received = read(canvas);
+				let changed = 0, difference = 0, error = 0;
+				for (let i = 0; i < now.length; i++) {
+					if (i % 4 === 3) { continue; }
+					const delta = Math.abs(received[i] - now[i]);
+					error += delta;
+					if (before && Math.abs(now[i] - before[i]) > 25) { changed++; difference += delta; }
+				}
+				return { changed, mae: error / (sample.width * sample.height * 3), changedMae: difference / Math.max(1, changed) };
+			}, { screenshot, previous });
+			console.log('Screen comparison', step, result);
+			return (!previous || result.changed > 100) && result.mae < 6 && result.changedMae < 20;
+		}, { message: 'Remote workbench matches ' + step, timeout: 4000 }).toBe(true);
+		previous = screenshot;
+	};
+	await check('call');
+	await command(alice, 'workbench.action.files.newUntitledFile');
+	await editor.waitForEditorFocus();
+	const code = Array.from({ length: 100 }, (_, index) => [
+		`function formatPrice${index}(amount) {`,
+		`    const rate = ${index + 1} / 100;`,
+		'    return (amount * rate).toFixed(2);',
+		'}',
+	].join('\n')).join('\n');
+	await alice.keyboard.insertText(code);
+	await editor.waitForEditorContents(text => text.includes('formatPrice99'));
+	await check('paste');
+	await editor.element.hover();
+	const before = (await readEditorScrollPosition(editor.element)).top;
+	const start = performance.now();
+	const baseline = counts.binaryFrames;
+	for (let i = 0; i < 90; i++) { await alice.mouse.wheel(0, -43); }
+	await expect.poll(async () => (await readEditorScrollPosition(editor.element)).top).toBeLessThan(before - 1000);
+	console.log('Scroll delivery', { frames: counts.binaryFrames - baseline, ms: performance.now() - start });
+	await alice.waitForTimeout(300);
+	await check('wheel');
+	// Keep a native-resolution receiver frame in the smoke report so fine
+	// text and compression artifacts can also be checked at 1:1 scale.
+	const decoded = await video.evaluate(async (canvas: HTMLCanvasElement) => {
+		const png = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve));
+		if (!png) { throw new Error('Failed to read decoded editor'); }
+		return new Uint8Array(await png.arrayBuffer());
+	});
+	await writeFile(test.info().outputPath('received-editor.png'), decoded);
+	await resize();
+	await alice.waitForTimeout(300);
+	await check('resize');
+	const picker = new QuickAccess(alice);
+	await picker.open('>workbench');
+	await check('command palette');
+	await picker.close();
+	await check('dismiss palette');
+	const idle = counts.binaryFrames;
+	await alice.waitForTimeout(5500);
+	expect(counts.binaryFrames).toBeGreaterThan(idle);
+	await editor.element.click();
+	await alice.keyboard.press('Enter');
+	await alice.keyboard.type('// resumed after idle', { delay: 45 });
+	await editor.waitForEditorContents(text => text.includes('resumed after idle'));
+	await check('resume');
+	console.log('Interactive call', counts);
+	expect(counts.gaps).toBe(0);
+	await command(alice, 'ash.call.open');
+}
+
+async function selectScreen(alice: Page, title: string, fps: number): Promise<void> {
 	const owner = alice.locator('.ash-call');
 	await alice.bringToFront();
 	await owner.getByRole('button', { name: 'Share screen', exact: true }).click();
@@ -175,6 +355,28 @@ async function measureScreenShare(alice: Page, bob: Page, title: string): Promis
 	await expect(match).toHaveText('Window: ' + title + ' (1920 × 1080)');
 	await picker.selectOption(await match.getAttribute('value') as string);
 	await owner.getByRole('combobox', { name: 'Maximum frame rate' }).selectOption(String(fps));
+}
+
+async function measureScreenShare(alice: Page, bob: Page, title: string, counts: ReturnType<typeof observeScreenChannels>, exercise?: () => Promise<void>): Promise<void> {
+	const fps = Number(process.env.ASH_TEST_SCREEN_FPS ?? 60);
+	const media = await bob.context().newCDPSession(bob);
+	const properties = new Map<string, string>();
+	media.on('Media.playerPropertiesChanged', event => {
+		for (const property of event.properties) {
+			if (/decoder|platform|hardware/i.test(property.name)) { properties.set(property.name, property.value); }
+		}
+	});
+	await media.send('Media.enable');
+	const owner = alice.locator('.ash-call');
+	await selectScreen(alice, title, fps);
+	const trace = ownWindow ? await alice.context().newCDPSession(alice) : undefined;
+	const events = new Map<string, number>();
+	trace?.on('Tracing.dataCollected', ({ value }) => {
+		for (const event of value) {
+			if (/::(PrepareGpuFrame|PrepareCpuFrame|BitstreamBufferReady)$/.test(event.name)) { events.set(event.name, (events.get(event.name) ?? 0) + 1); }
+		}
+	});
+	await trace?.send('Tracing.start', { categories: 'media', transferMode: 'ReportEvents' });
 	await owner.getByRole('button', { name: 'Start sharing', exact: true }).click();
 	await bob.bringToFront();
 	const canvas = bob.locator('.call-screen canvas');
@@ -183,7 +385,35 @@ async function measureScreenShare(alice: Page, bob: Page, title: string): Promis
 		await expect(canvas).toHaveJSProperty('height', 1080);
 		await expect(canvas).toBeVisible();
 		await expect(bob.locator('.call-screen img')).toBeHidden();
-		const result = await canvas.evaluate(async (element: HTMLCanvasElement) => {
+		// Trace the entire interactive run, including scaling after resize.
+		await exercise?.();
+		// Stop the trace before timing. Media tracing can perturb the sender.
+		if (trace) {
+			const finished = new Promise<void>(resolve => trace.once('Tracing.tracingComplete', () => resolve()));
+			await trace.send('Tracing.end');
+			await finished;
+			const format = await alice.evaluate(() => document.documentElement.dataset.ashTestFrameFormat);
+			const gpu = events.get('VideoEncodeAcceleratorAdapter::PrepareGpuFrame') ?? 0;
+			const cpu = events.get('VideoEncodeAcceleratorAdapter::PrepareCpuFrame') ?? 0;
+			const encoded = events.get('MojoVideoEncodeAcceleratorService::BitstreamBufferReady') ?? 0;
+			console.log(exercise ? 'Interactive sender' : 'Sender warmup', { offscreen: texture, format, gpu, cpu, encoded });
+			expect(encoded).toBeGreaterThan(0);
+			expect(['BGRA', 'RGBA', 'BGRX', 'RGBX']).toContain(format);
+			expect(gpu).toBeGreaterThan(0);
+			expect(cpu).toBe(0);
+		}
+		if (exercise) {
+			console.log('Interactive decoder', Object.fromEntries(properties));
+			expect(properties.get('kIsPlatformVideoDecoder')).toBe('true');
+			return;
+		}
+		const result = await canvas.evaluate(async (element: HTMLCanvasElement, checkMarkers) => {
+			const strip = document.createElement('canvas');
+			strip.width = 384;
+			strip.height = 1;
+			const probe = strip.getContext('2d', { willReadFrequently: true })!;
+			const ids = new Set<number>();
+			let verify = false;
 			const context = element.getContext('2d')!;
 			const original = context.drawImage;
 			let drawn = 0;
@@ -201,7 +431,18 @@ async function measureScreenShare(alice: Page, bob: Page, title: string): Promis
 			context.drawImage = new Proxy(original, {
 				apply(target, receiver, args) {
 					const result = Reflect.apply(target, receiver, args);
-					if (args[0] instanceof VideoFrame) { drawn++; }
+					if (args[0] instanceof VideoFrame) {
+						drawn++;
+						if (verify) {
+							probe.drawImage(args[0], 0, 16, 384, 1, 0, 0, 384, 1);
+							const row = probe.getImageData(0, 0, 384, 1).data;
+							let code = 0;
+							for (let bit = 0; bit < 24; bit++) {
+								if (row[4 * (bit * 16 + 8)] > 127) { code |= 1 << bit; }
+							}
+							if ((code >>> 16) === 0xa5) { ids.add(code & 0xffff); }
+						}
+					}
 					return result;
 				},
 			});
@@ -219,6 +460,7 @@ async function measureScreenShare(alice: Page, bob: Page, title: string): Promis
 				await video.play();
 				await new Promise(resolve => setTimeout(resolve, 1000));
 				const start = performance.now();
+				verify = checkMarkers;
 				const baseline = drawn;
 				const initialRefreshes = refreshes;
 				const initialDraws = presentedDraws;
@@ -228,6 +470,7 @@ async function measureScreenShare(alice: Page, bob: Page, title: string): Promis
 				return {
 					width: video.videoWidth, height: video.videoHeight,
 					drawnFPS: (drawn - baseline) / seconds,
+					uniqueFPS: ids.size / seconds,
 					refreshHz: (refreshes - initialRefreshes) / seconds,
 					updatedFPS: (presentedDraws - initialDraws) / seconds,
 					presentedFPS: (presented - first) / seconds,
@@ -239,21 +482,33 @@ async function measureScreenShare(alice: Page, bob: Page, title: string): Promis
 				stream.getTracks().forEach(track => track.stop());
 				video.srcObject = null;
 			}
-		});
-		console.log('Desktop screen playback', { fps, binaryFrames, ...result }, Object.fromEntries(properties));
+		}, ownWindow);
+		if (ownWindow) {
+			console.log('Sender rates', await alice.evaluate(() => {
+				const { start, frames, input } = (window as Window & typeof globalThis & { ashCaptureMetrics: { start: number; frames: number; input: number; } }).ashCaptureMetrics;
+				const elapsed = (performance.now() - start) / 1000;
+				return { sourceFPS: frames / elapsed, encoderFPS: input / elapsed };
+			}));
+		}
+		console.log('Desktop screen playback', { fps, ...counts, ...result }, Object.fromEntries(properties));
 		if (process.platform === 'darwin') {
 			expect(properties.get('kVideoDecoderName')).toBe('VideoToolboxVideoDecoder');
 		}
 		if (process.platform === 'darwin' || process.platform === 'win32') {
 			expect(properties.get('kIsPlatformVideoDecoder')).toBe('true');
 		}
-		expect(binaryFrames).toBeGreaterThan(0);
+		expect(counts.binaryFrames).toBeGreaterThan(0);
+		if (ownWindow) {
+			expect(counts.uploads).toBeGreaterThan(0);
+			expect(result.uniqueFPS).toBeGreaterThanOrEqual(fps * 0.9);
+		}
 		expect(result.drawnFPS).toBeGreaterThanOrEqual(fps * 0.9);
 		expect(result.updatedFPS).toBeGreaterThanOrEqual(Math.min(result.refreshHz, fps) * 0.9);
 	} finally {
+		await trace?.detach();
 		await media.detach();
 		await alice.bringToFront();
-		await owner.getByRole('button', { name: 'Stop sharing', exact: true }).click();
+		await owner.getByRole('button', { name: 'Stop sharing', exact: true }).click({ timeout: 5000 });
 		await expect(canvas).toHaveCount(0);
 	}
 }

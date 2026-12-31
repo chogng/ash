@@ -286,7 +286,7 @@
     "sessions.artifacts.slides.present": "演示",
     "sessions.artifacts.slides.title": "幻灯片",
     "sessions.artifacts.describeChange": "描述想要的修改",
-    "sessions.artifacts.startChat": "显示聊天",
+    "sessions.artifacts.startChat": "聊天",
     "sessions.artifacts.slides.partialImport": "部分对象或效果可能有差异或缺失。原始 PowerPoint 文件保留在素材中。",
     "sessions.artifacts.slides.sourceMissing": "素材中找不到原始 PowerPoint 文件。",
     "sessions.artifacts.slides.unavailable": "无法打开演示文稿并保存其余幻灯片。",

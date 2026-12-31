@@ -127,6 +127,11 @@ pub enum CallControl {
 pub enum ScreenTarget {
     Display(String),
     Window(String),
+    Renderer {
+        session: String,
+        width: u32,
+        height: u32,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, JsonSchema, PartialEq, Serialize, TS)]

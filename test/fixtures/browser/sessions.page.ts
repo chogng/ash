@@ -35,6 +35,7 @@ import { constObservable, derived, observableValue } from '../../../src/ash/base
 import { Lxicon } from '../../../src/ash/base/common/lxicons.js';
 import { URI } from '../../../src/ash/base/common/uri.js';
 import type { Project, ProjectScope } from '../../../src/ash/platform/projects/common/projectService.js';
+import type { SymphonyConversation } from '../../../src/ash/platform/symphony/common/symphonyService.js';
 import type { ChatListSnapshot, ChatListSource } from '../../../src/ash/workbench/contrib/sessions/browser/chat/chatListModel.js';
 import { IUpdateService, type UpdateCheckResult, type UpdateReadyResult, type UpdateState } from '../../../src/ash/platform/update/common/updateService.js';
 import { DeferredPromise } from '../../../src/ash/base/common/async.js';
@@ -198,7 +199,7 @@ type DesignTool = DesignSystemOperation | Extract<ArtifactHostOperation, { type:
 let designSystemTool: (operation: DesignTool, turnId?: string, useChoice?: boolean) => Promise<unknown>;
 let designSystemReview: AbortController | undefined;
 let chooseExportFile: (extension: 'pptx' | 'pdf' | 'mp4' | 'gif' | 'png' | 'zip') => Promise<void>;
-let bindChatSheet: (bound: boolean) => Promise<void>;
+let bindChatSheet: (bound: boolean, host?: 'Host A' | 'Host B') => Promise<void>;
 let setArtifactSheetCell: (row: number, column: number, value: string) => void;
 registerWorkbenchServiceContribution({
 	service: createServiceIdentifier<BrandedService>('test.artifactCatalog'),
@@ -331,10 +332,10 @@ registerWorkbenchServiceContribution({
 				return [resource];
 			};
 		};
-		bindChatSheet = async bound => {
+		bindChatSheet = async (bound, host = 'Host A') => {
 			const { saveArtifactSessionBinding, removeArtifactSessionBindings } = await import('../../../src/ash/workbench/contrib/sessions/common/artifactSessionBinding.js');
 			const storage = context.container.get(IStorageService);
-			const target = multiHost ? sessionIdentity('Host A', 'same', 'local-agent-host') : undefined;
+			const target = multiHost ? sessionIdentity(host, 'same', 'local-agent-host') : undefined;
 			if (!bound) return removeArtifactSessionBindings(storage, target ?? 'layout');
 			const drafts = context.container.get(IArtifactDraftService);
 			const draft = [...drafts.forKind('sheet').drafts.get().values()].find(value => value.kind === 'sheet')!;
@@ -765,14 +766,21 @@ if (new URL(location.href).searchParams.has('projectCreation')) {
 		};
 	}
 	const scheduled = new Set<string>(projectThreads ? ['code-project'] : []);
+	const completed = {
+		status: 'completed', workflowId: 'fixture', labels: [], issueUrl: undefined, issueState: undefined, priority: undefined,
+		sessionId: undefined, threadId: undefined, tokens: 0, tokensComplete: true, durationMs: 0, error: undefined,
+	} as const;
+	const issues: SymphonyConversation[] = projectThreads ? [
+		{ ...completed, id: 'task', projectId: 'code-project', title: 'Verify release notes', identifier: 'DEV-1', stage: 'inReview' },
+		{ ...completed, id: 'foreign', projectId: 'second', title: 'Unrelated issue', identifier: 'DEV-2', stage: 'done' },
+	] : [];
 	globalThis.ashWebWorkbenchHost = { api: {
 		...globalThis.ashWebWorkbenchHost.api,
 		...((catalogCreation || projectThreads) && { symphony: {
+			isAvailable: true,
 			onDidChange: projectChanges.event,
-			read: async () => ({ workflows: [], conversations: projectThreads ? [
-				{ id: 'task', projectId: 'code-project', title: 'Verify release notes', identifier: 'DEV-1', stage: 'inReview', status: 'completed', labels: [] },
-				{ id: 'foreign', projectId: 'second', title: 'Unrelated issue', identifier: 'DEV-2', stage: 'done', status: 'completed', labels: [] },
-			] : [] }),
+			read: async () => ({ workflows: [], conversations: issues }),
+			messages: async (id: string) => ({ conversation: issues.find(issue => issue.id === id), description: '', messages: [] }),
 			projects: {
 				list: async () => [...projects.values()].filter(project => scheduled.has(project.id)).map(project => ({
 					...project, createdAtMs: 1, updatedAtMs: 1, sourceFolders: [], repositoryUrls: project.repositoryUrls ?? [],
@@ -1375,7 +1383,7 @@ declare global {
 			chooseSheetCsv(content: string): Promise<void>;
 			chooseDataCsv(content: string): Promise<void>;
 			chooseSheetExcel(bytes: number[], extension?: 'xls' | 'xlsx' | 'xlsm'): Promise<void>;
-			bindChatSheet(bound: boolean): Promise<void>;
+			bindChatSheet(bound: boolean, host?: 'Host A' | 'Host B'): Promise<void>;
 			setArtifactSheetCell(row: number, column: number, value: string): void;
 			recordModelUsage(): void;
 			getUsageReads(): readonly number[];
@@ -1441,7 +1449,7 @@ window.ashSessionsIntegration = {
 	chooseSheetCsv: content => chooseImportFile(content, 'csv', ['csv']),
 	chooseDataCsv: content => chooseImportFile(content, 'csv', ['csv', 'tsv']),
 	chooseSheetExcel: (bytes, extension = 'xlsx') => chooseImportFile(bytes, extension, ['xlsx', 'xlsm', 'xls']),
-	bindChatSheet: bound => bindChatSheet(bound),
+	bindChatSheet: (bound, host) => bindChatSheet(bound, host),
 	setArtifactSheetCell: (row, column, value) => setArtifactSheetCell(row, column, value),
 	getUsageReads: () => usageReads,
 	recordModelUsage: () => {

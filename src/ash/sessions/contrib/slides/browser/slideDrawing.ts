@@ -7,7 +7,8 @@ import { canvasGroupChildGeometry, flattenCanvasShapes, mapCanvasShapes, pathNod
 import type { CanvasTextRun, CanvasTextStyle } from '../../canvasEditor/common/model/canvasText.js';
 import { motionCue, presetMotion, scheduleSlide, slideSteps, type AnimatedShape } from '../common/slideAnimation.js';
 import type { PptxAnimation, PptxLayer } from './pptxWorker.js';
-import { composeGroupMotion, slideCurves, type LayerMotion } from './slideTiming.js';
+import { slideCurves } from './slideCurves.js';
+import { composeGroupMotion, type LayerMotion } from './slideTiming.js';
 
 export const emuPerPixel = 9525;
 export type SlideBounds = Pick<CanvasShape, 'x' | 'y' | 'width' | 'height' | 'rotation'>;

@@ -168,7 +168,7 @@ VS Code 的图片、音频和视频查看来自内置 `media-preview` 扩展，�
 
 ### 文档结构与身份
 
-新文档格式使用 `schemaVersion: 2`。格式版本表示如何解析文件，不表示用户编辑了多少次，也不作为生成候选或磁盘写入的冲突依据。
+The editable snapshot uses `schemaVersion: 2`. The v3 package directory describes the disk format. Neither version tracks edits or resolves write conflicts.
 
 | 内容     | 保存字段与含义                                                          | 约束                                                                                 |
 | -------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -200,19 +200,19 @@ VS Code 的图片、音频和视频查看来自内置 `media-preview` 扩展，�
 
 ### 文件包与保存
 
-可编辑成果使用目录形式的 `.ash-design` 包：`manifest.json` 保存版本 2 结构，`assets/` 保存原始媒体，媒体文件按内容摘要命名。文件内仅保存包内相对路径，移动整个包后引用继续成立；不把图片写成大段 Base64，不把用户导入位置或 Thread 产物位置作为永久引用。压缩交付属于导出，编辑器直接读写目录包。
+The [native package](../../../../../docs/research/canvas-open.md#file-contract) contains a small v3 directory, binary bodies and original media. Relative paths allow moving the whole package without relying on the locations of imported files.
 
 未命名文档已导入的媒体由 Design 工作副本保留，并与结构化内容一起进入恢复备份。保存前拥有可解析的素材，不依赖仅存在于某个 Widget 的对象 URL；预览 URL 和解码资源由各编辑器实例按需创建与释放。尚未命名文档的素材保留能力需要随第一阶段实现，不能把关闭恢复只做成保存一段 JSON。
 
-当前实现支持一个排版成果，运行时以不可变对象树持有内容，版本 2 清单用对象表及有序身份引用表达层级。解析先检查完整清单，再读取并校验素材字节。当前图片导入支持 PNG、JPEG 和 WebP；恢复备份包含原始字节，预览 URL 由 Widget 释放。这些边界不限制后续成果类型，新增字段和行为仍须完成对应解析、编辑与保存验证。
+The immutable runtime tree projects the ordered v2 object table. Opening verifies loaded bodies, images and posters. Each deferred slide or video is verified on first use. Editors own and dispose preview URLs.
 
-保存顺序是固定当前文档快照，写入它需要的全部不可变素材，最后用已读取的磁盘版本条件写入 `manifest.json`。清单是保存完成的判据；素材写入失败不能提交引用它们的清单。清单写入失败时，旧清单和原有素材继续有效，当前文档仍未保存；新增但未被清单引用的文件不被视为作品已保存。
+Saving pins the current snapshot and writes immutable blocks and media before the conditional write of `manifest.json`. Only a successful manifest write advances the saved revision. An interrupted write can leave unreferenced files but preserves the previous revision.
 
 保存期间继续编辑时，成功写入的快照成为保存基准，后续修改继续保持脏状态。脏状态比较文档内容与保存基准，不比较编辑次数；撤销到已保存内容时应恢复为未修改状态。保存不清空撤销历史，也不把选区、视口、拖动预览或播放位置写入文件。
 
 现有 [文件服务](../../../platform/files/common/files.ts) 已有二进制读写、目录操作和条件文本写入。Design 的文件控制器组合这些能力，素材包读写仍经过文件服务；不在 Widget、Agent adapter 或 Main 内新增直接文件访问。文件服务的写入冲突与文件变化通知仍是磁盘变化依据，包内媒体损坏或丢失必须明确指出对应素材，不能替换成空白图片再保存。
 
-版本 1 的 `.ash-design.json` 作为导入来源：完整解析后转换成一个排版成果，保留对象身份、顺序、分组、几何、文字、路径和已有动画，不凭空推断画板。第一次保存由用户选定版本 2 包位置；不改写原版本 1 文件，不双写两种格式。不能识别的格式版本在打开边界说明问题，保留当前文档。
+Opening a v1 `.ash-design.json` imports its objects in order and leaves the original file intact. A new save writes a v3 package. Opening a v2 package preserves it until save. Unknown versions fail before replacing the current document.
 
 ### 编辑提交与异步候选
 

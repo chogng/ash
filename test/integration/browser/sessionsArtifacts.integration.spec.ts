@@ -1492,6 +1492,82 @@ test('Docs keeps insertion actions and overflow in one toolbar menu', { tag: '@a
 	await expect(composer).toBeHidden();
 });
 
+test('Library title bar restores the bound chat from either layout action', async ({ page }) => {
+	await page.goto('/sessions.html?artifacts&artifactExamples&multiHost&sessionMode=chat');
+	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+	const sidebar = page.locator('[data-part="sidebar"]');
+	const controls = page.locator('.ash-sessions-titlebar-side-pane');
+	const panel = controls.getByRole('button', { name: 'Toggle Side Panel', exact: true });
+	const sheet = page.locator('.ash-sheets-editor:visible');
+	const conversation = page.locator('[data-part="sessions"]');
+	for (const action of ['Restore split view', 'Toggle Side Panel']) {
+		await sidebar.getByRole('button', { name: 'Task from Host B', exact: true }).click();
+		await sidebar.getByRole('button', { name: 'Your library', exact: true }).click();
+		const card = page.locator('.ash-library-home .ash-artifacts-card.sheet');
+		await expect(card).toBeVisible();
+		await page.evaluate(() => window.ashSessionsIntegration.bindChatSheet(true));
+		await card.click();
+		await expect(sheet).toBeVisible();
+		await expect(conversation).toBeHidden();
+		await controls.getByRole('button', { name: action, exact: true }).press('Enter');
+		await expect(conversation.getByRole('region', { name: 'Task from Host A', exact: true })).toBeVisible();
+		if (action === 'Toggle Side Panel') {
+			await expect(sheet).toBeHidden();
+			await expect(panel).toHaveAttribute('aria-pressed', 'false');
+			await panel.click();
+		}
+		await expect(sheet).toBeVisible();
+		await expect(panel).toHaveAttribute('aria-pressed', 'true');
+		await expect(controls.getByRole('button', { name: 'Maximize editor', exact: true })).toBeVisible();
+	}
+});
+
+test('Duplicating a linked artifact leaves its conversation on the original', async ({ page }) => {
+	await page.goto('/sessions.html?artifacts&artifactExamples&multiHost&sessionMode=chat');
+	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+	const library = page.locator('[data-part="sidebar"]').getByRole('button', { name: 'Your library', exact: true });
+	await library.click();
+	const cards = page.locator('.ash-library-home .ash-artifacts-card.sheet');
+	await expect(cards).toHaveCount(1);
+	await page.evaluate(() => window.ashSessionsIntegration.bindChatSheet(true));
+	await cards.press('Shift+F10');
+	await page.locator('.ash-library-card-menu').getByRole('menuitem', { name: 'Duplicate' }).click();
+	await cards.filter({ hasText: 'Copy of Sheets example' }).click();
+	await startArtifactChat(page);
+	await expect(page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor')).toBeVisible();
+	await library.click();
+	await cards.filter({ hasNotText: 'Copy of' }).click();
+	await page.locator('.ash-sessions-titlebar-side-pane').getByRole('button', { name: 'Restore split view' }).click();
+	await expect(page.locator('[data-part="sessions"]').getByRole('region', { name: 'Task from Host A', exact: true })).toBeVisible();
+});
+
+test('An archived chat leaves the sheet available for a new draft until another bound chat can resume', async ({ page }) => {
+	await page.goto('/sessions.html?artifacts&artifactExamples&multiHost&sessionMode=chat&searchArchived');
+	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
+	const sidebar = page.locator('[data-part="sidebar"]');
+	const controls = page.locator('.ash-sessions-titlebar-side-pane');
+	const library = sidebar.getByRole('button', { name: 'Your library', exact: true });
+	const card = page.locator('.ash-library-home .ash-artifacts-card.sheet');
+	await library.click();
+	await expect(card).toBeVisible();
+	await page.evaluate(() => window.ashSessionsIntegration.bindChatSheet(true, 'Host B'));
+	await card.click();
+	await expect(controls.getByRole('button')).toHaveCount(1);
+	await startArtifactChat(page);
+	const editor = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor');
+	await editor.click();
+	await page.keyboard.insertText('Keep my draft');
+	await library.click();
+	await card.click();
+	await startArtifactChat(page);
+	await expect(editor).toContainText('Keep my draft');
+	await library.click();
+	await card.click();
+	await page.evaluate(() => window.ashSessionsIntegration.bindChatSheet(true, 'Host A'));
+	await controls.getByRole('button', { name: 'Restore split view' }).click();
+	await expect(page.locator('[data-part="sessions"]').getByRole('region', { name: 'Task from Host A', exact: true })).toBeVisible();
+});
+
 test('Library tabs stay independent of bound chats and new sheets autosave separately', async ({ page }, testInfo) => {
 	await page.goto('/sessions.html?artifacts&artifactExamples&multiHost&sessionMode=chat');
 	await expect(page.locator('body')).toHaveAttribute('data-ready', 'true');
@@ -1502,7 +1578,13 @@ test('Library tabs stay independent of bound chats and new sheets autosave separ
 	const strip = page.locator('[data-part="titlebar"] .ash-editor-tab-strip-hosted');
 	const tabs = strip.getByRole('tab');
 	const chat = page.locator('[data-part="sessions"]');
-	const showChat = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Show chat', exact: true });
+	const controls = page.locator('.ash-sessions-titlebar-side-pane');
+	const expectActions = async (bound: boolean) => {
+		const names = bound ? ['Restore split view', 'Toggle Side Panel'] : ['Chat'];
+		await expect(controls.getByRole('button')).toHaveCount(names.length);
+		for (const [index, name] of names.entries()) await expect(controls.getByRole('button').nth(index)).toHaveAccessibleName(name);
+		await expect(page.locator('.ash-artifact-editor-header:visible [data-action-id="sessions.artifacts.startChat"]')).toHaveCount(0);
+	};
 	await session('A').click();
 	await library.click();
 	await expect(cards).toHaveCount(1);
@@ -1510,20 +1592,24 @@ test('Library tabs stay independent of bound chats and new sheets autosave separ
 	await cards.click();
 	await expect(chat).toBeHidden();
 	await expect(tabs).toHaveText(['Sheets example']);
-	await expect(showChat).toHaveCount(0);
+	await expectActions(true);
 	await page.evaluate(() => window.ashSessionsIntegration.bindChatSheet(false));
-	await expect(showChat).toBeVisible();
-	await page.evaluate(() => window.ashSessionsIntegration.bindChatSheet(true));
-	await expect(showChat).toHaveCount(0);
+	await expectActions(false);
+	// Ask Ash should prefer the current linked thread on Host A even when B was bound first.
+	await page.evaluate(async () => {
+		await window.ashSessionsIntegration.bindChatSheet(true, 'Host B');
+		await window.ashSessionsIntegration.bindChatSheet(true, 'Host A');
+	});
+	await expectActions(true);
 	await strip.getByRole('button', { name: 'Add Tab', exact: true }).click();
 	await page.getByRole('menuitem', { name: 'Sheets', exact: true }).click();
 	await expect(tabs).toHaveCount(2);
 	await expect(chat).toBeHidden();
-	await expect(showChat).toBeVisible();
+	await expectActions(false);
 	await tabs.first().click();
-	await expect(showChat).toHaveCount(0);
+	await expectActions(true);
 	await tabs.last().click();
-	await expect(showChat).toBeVisible();
+	await expectActions(false);
 	const cell = page.locator('.ash-sheets-editor:visible').getByRole('textbox', { name: 'Cell A1', exact: true });
 	await cell.click();
 	await page.keyboard.type('Independent');
@@ -1532,7 +1618,7 @@ test('Library tabs stay independent of bound chats and new sheets autosave separ
 	await expect(cards).toHaveCount(2);
 	await cards.filter({ hasText: 'Sheets example' }).click();
 	await expect(chat).toBeHidden();
-	await expect(showChat).toHaveCount(0);
+	await expectActions(true);
 	await cell.click();
 	await cell.press('Shift+ArrowRight');
 	const ask = page.locator('.ash-sheets-editor:visible').getByRole('button', { name: 'Ask Ash', exact: true });

@@ -214,7 +214,7 @@ fn start_room(mut room: MediaRoom, screen: Option<ScreenSender>) -> Arc<Room> {
                     }
                     let result = tokio::select! {
                         _ = cancelled(&job.token) => Err(MediaError::Timeout),
-                        result = room_operation(&mut room, job.request) => result,
+                        result = room_operation(&mut room, screen.as_ref(), job.request) => result,
                     };
                     let _ = job.reply.send(result);
                 }
@@ -239,7 +239,11 @@ fn start_room(mut room: MediaRoom, screen: Option<ScreenSender>) -> Arc<Room> {
     })
 }
 
-async fn room_operation(room: &mut MediaRoom, request: Request) -> Result<Response, MediaError> {
+async fn room_operation(
+    room: &mut MediaRoom,
+    screen: Option<&ScreenSender>,
+    request: Request,
+) -> Result<Response, MediaError> {
     match request {
         Request::SendAudio { samples } => room.send_audio(&samples).await?,
         Request::Mute { muted } => {
@@ -257,6 +261,17 @@ async fn room_operation(room: &mut MediaRoom, request: Request) -> Result<Respon
             let source = match target {
                 ScreenTarget::Display(id) => screen_capture::create_display_source(&id),
                 ScreenTarget::Window(id) => screen_capture::create_window_source(&id),
+                ScreenTarget::Renderer {
+                    session,
+                    width,
+                    height,
+                } => {
+                    let input = screen
+                        .and_then(|s| s.renderer(session))
+                        .ok_or(MediaError::Protocol)?;
+                    room.start_renderer_share(input, width, height, fps).await?;
+                    return Ok(Response::Done);
+                }
             }
             .map_err(|error| MediaError::Capture(error.to_string()))?;
             room.start_screen_share(source.as_ref(), fps).await?;

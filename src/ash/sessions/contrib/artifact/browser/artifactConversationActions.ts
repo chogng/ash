@@ -1,7 +1,11 @@
 import type { IConversationHost } from '../../../browser/windowContributions.js';
 import { AppServerAvailableContext } from '../../../../workbench/common/contextkeys.js';
 import type { DisposableStore } from '../../../../base/common/lifecycle.js';
-import { localize } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
+import { Lxicon } from '../../../../base/common/lxicons.js';
+import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
+import { MenuEntryActionViewItem } from '../../../../platform/actions/browser/menuEntryActionViewItem.js';
+import { MenuItemAction, MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { IConfigurationService } from '../../../../platform/configuration/common/configuration.js';
 import { IChatSessionNavigationService } from '../../../../workbench/services/chat/common/chatSessionNavigationService.js';
 import { IChatWidgetService, type IChatWidget } from '../../../../workbench/contrib/chat/browser/chat.js';
@@ -10,6 +14,9 @@ import type { ServicesAccessor } from '../../../../platform/instantiation/common
 import type { InstantiationService } from '../../../../platform/instantiation/common/instantiationService.js';
 import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
+import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
+import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
+import { AgentWindowModeContext, SessionsEditorPageCanStartChatContext, SessionsPartHiddenContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { ISessionsManagementService } from '../../../../workbench/contrib/sessions/common/sessionsManagement.js';
 import { IAgentWindowService } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { isRecord } from '../../../../base/common/types.js';
@@ -59,6 +66,18 @@ export async function appendArtifactToChatDraft(accessor: ServicesAccessor, text
 }
 
 export function registerConversationCommands(services: InstantiationService, lifetime: DisposableStore, host: IConversationHost): void {
+	const startChat = 'sessions.artifacts.startChat';
+	const canStartChat = ContextKeyExpr.and(AgentWindowModeContext.isEqualTo('chat'), SessionsEditorPageCanStartChatContext.isEqualTo(true),
+		SessionsPartHiddenContext.isEqualTo(true), ContextKeyExpr.not('config.' + ChatAIDisabledSettingId));
+	lifetime.add(CommandsRegistry.register(startChat, accessor => {
+		if (accessor.get(IContextKeyService).contextMatchesRules(canStartChat)) return accessor.get(IAgentWindowService).setConversationVisible(true);
+	}));
+	lifetime.add(services.get(IActionViewItemService).register(Menus.TitleBarSidePane, startChat, (action, options) =>
+		action instanceof MenuItemAction ? new MenuEntryActionViewItem(action, { ...options, iconOnly: false, buttonPresentation: 'quiet' }) : undefined));
+	lifetime.add(MenusRegistry.appendMenuItem(Menus.TitleBarSidePane, {
+		command: { id: startChat, title: localize2('sessions.artifacts.startChat', 'Chat'), icon: Lxicon.chat },
+		group: 'navigation', order: 1, when: canStartChat,
+	}));
 	lifetime.add(CommandsRegistry.register(handoffArtifactToCodeCommand, async (accessor, value) => {
 		if (!isRecord(value) || typeof value.name !== 'string' || !value.name.trim() || typeof value.content !== 'string') {
 			throw new TypeError('Invalid artifact attachment');

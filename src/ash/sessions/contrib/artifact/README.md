@@ -8,7 +8,9 @@ Artifacts 用于继续编辑作品。[资源库素材分区](../assets/browser/a
 
 The seven creation shortcuts select a type in a new chat. Removing the type keeps the message and attachments. Questions and clarifications leave the document uncreated. The model submits a title and initial content with `create_artifact`. An explicitly requested blank document can have empty content. Saving binds the artifact to the conversation. The active conversation opens its editor, while background conversations retain an artifact card. Generated DOCX cards return to the source chat, which can open the file in Ash Docs.
 
-Library opens an artifact in the standalone editor, even when the artifact has a bound thread. **Show chat** is available only for unbound artifacts and opens a draft for the document. Sending from **Ask Ash** continues the bound conversation when one exists. The first accepted turn binds a managed document to its thread. Failed submissions leave it unbound.
+Opening an artifact from the Library keeps the current conversation unchanged. The title bar offers **Expand** or **Collapse** and **Toggle Side Panel** for a linked conversation. Restoring the split, hiding the editor and using **Ask Ash** all prefer the current linked thread, then the most recently viewed available thread. Archived or missing sessions and threads are skipped. A session outside the loaded catalog page is checked by ID.
+
+Adding a tab in an existing conversation links the new artifact to that thread. Standalone tabs, imported documents and independent copies can start without a conversation. If no link is usable, the title bar offers **Chat**. Both **Chat** and **Ask Ash** reuse the document’s draft or open one on demand. The first accepted turn binds the managed document to its thread. A failed submission rolls back the provisional link. A failed catalog lookup alone never starts a draft.
 
 The Library hides the editor tab strip and supports filtering by artifact type. Its catalog comes from generated files, document editors, canvas documents, workbooks and data dashboards without persisting a second index.
 
@@ -26,11 +28,18 @@ Chat 中的七类作品共用工作区的文件读取、PDF 读取、文件查�
 
 Agent Window 的 Chat 和 Code 在输入框上方使用共享的 [`SessionArtifacts`](../../../workbench/contrib/sessions/browser/chat/sessionArtifacts.ts)。列表按当前 Session 和 Thread 读取提供方登记的产物。同一资源在列表中只出现一次，每条发布过它的回复保留文件入口。Code 的工作区改动由变更视图管理，只有明确发布的文件才进入产物列表。Agent Window Chat 的活动栏可以打开资源库。作品目录可以收录同一个生成文件，卡片链接到来源对话。
 
-## 会话与作品的生命周期
+## Session and artifact lifetimes
 
-Chat 创作入口记录作品归属。Code 的首条消息被接受后记录来源线程，后续切换模式不改变归属。归档默认保留作品和绑定。永久删除会话时解除绑定，清理 Chat 的空白草稿和 Code 的会话专属产物。Chat 的归档和删除确认框允许额外选择永久删除关联作品。撤销归档只恢复会话。
+Chat and Code use the same [session bindings](browser/artifactSessionBindings.ts). The [binding migration](../../../workbench/contrib/sessions/common/artifactSessionBinding.ts) removes legacy mode and thread markers while preserving document links.
 
-清理仅处理应用管理的草稿和本机发布文档。外部文件、项目文件和仍由其他会话引用的作品保留。空白判断依据编辑器的初始内容和版本历史，保留有未保存修改或恢复备份的作品。启动时逐条查询缺失的来源会话，分页列表、离线和查询失败均不能证明会话已删除。
+An archive or delete confirmation shows an unchecked box only for eligible saved artifacts. Each choice applies to that operation alone. The candidates are managed library items and locally published documents. External files, project files, artifacts with active share links and items referenced by another session are excluded.
+
+- **Archive linked artifacts** hides the linked cards and sidebar pins. Undoing the archive or restoring the session brings them back. Files, folders and version history stay intact.
+- **Permanently delete linked artifacts** uses the library's card actions after session deletion succeeds. Each card is checked again for other bindings, sharing, pending edits and recovery data. Deleting a session without selecting this option returns its archived cards to the library.
+
+A confirmed deletion clears the session's bindings and selections. A session missing from a catalog page needs an exact lookup before detaching. An offline provider or failed lookup leaves the bindings intact.
+
+Only an unmodified, untitled draft with no remaining bindings can be discarded automatically. The editor checks its own draft state. Pins, version history, recovery backups and unsaved or external changes protect the draft.
 
 ## 作品页的承载关系
 
@@ -291,13 +300,13 @@ Shift+A 为所选画板添加横向自动布局，或将同级选区包入新画
 
 ## 文件与导出
 
-可编辑文件使用目录形式的 `.ash-design` 包，`manifest.json` 保存严格的 `schemaVersion: 2` 结构，`assets/<sha256>` 保存原始图片字节。当前一个文档包含一个排版成果；清单保存文档与成果身份、根对象顺序、按身份索引的对象表和素材版本。运行时只保留一个不可变对象树，解析和序列化负责对象表与树的转换，不维护两份可变内容。解析拒绝重复归属、包含环、未归属对象、缺失素材版本及包外路径。打开先验证完整结构和媒体摘要，再替换当前模型；失败保留当前内容。
+Editable canvases use a directory package ending in `.ash-design`. Its v3 `manifest.json` lists verified binary bodies under `blocks/<sha256>`. Media stays under `assets/<sha256>`. The editor also opens v1 JSON files and v2 manifests. See the [file contract](../../../../../docs/research/canvas-open.md#file-contract) for byte layout, deferred pages and migration behavior.
 
 `fill` 使用 sRGB 六位 `#RRGGBB` 或带不透明度的八位 `#RRGGBBAA`。纯色仍保存六位值，透明色保存八位值，画布、SVG 和 HTML 导出读取同一填色值。颜色输入格式是编辑器显示方式，不改变保存格式。
 
-A save captures a snapshot, writes the immutable media, then writes the manifest with the expected revision. Only the successful manifest write advances the saved baseline. Later edits remain dirty. Saving a copy creates a new document identity and keeps object identities intact. Moving the entire package preserves its identity and relative media paths.
+A save captures a snapshot, writes immutable media and blocks, then writes the manifest with the expected revision. Only the successful manifest write advances the saved baseline. Later edits remain dirty. Saving a copy creates a new document identity and keeps object identities intact. Moving the entire package preserves its identity and relative media paths.
 
-File notifications match the physical manifest or an ancestor. Unscoped notifications recheck every saved copy. A burst schedules one read per affected copy. A newer notification or a change to the saved baseline invalidates any pending result. Backups include the manifest and media bytes. Undo history can still refer to removed images, so the working copy keeps the media until disposal.
+File notifications match the physical manifest or an ancestor. Unscoped notifications recheck every saved copy. A burst schedules one read per affected copy. A newer notification or a change to the saved baseline invalidates any pending result. Backups include a JSON snapshot and media bytes. An unloaded movie may reference the exact saved revision. Portable attachments include the movie bytes. Undo history can still refer to removed images, so the working copy keeps the media until disposal.
 
 Design 仍可导入版本 1 的 `.ash-design.json`，保留原对象、分组、文字、路径和动画；首次保存选择版本 2 包，不改写旧文件。配置和 UI 存储各自保存偏好，不承接文档内容。对象可携带 `motion`，包含毫秒时长、循环标记及从 0 到 1 严格递增的关键帧；每帧保存父坐标系中的位置、旋转和透明度。所有关键帧编辑经过同一个撤销历史。格式版本、模型编辑令牌和磁盘读取版本分别表示文件结构、当前编辑状态和文件写入依据。
 

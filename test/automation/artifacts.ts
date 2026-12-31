@@ -1,9 +1,10 @@
 import { expect, type Page } from '@playwright/test';
 
-export async function startArtifactChat(page: Page, name = 'Show chat'): Promise<void> {
+export async function startArtifactChat(page: Page, name = 'Chat'): Promise<void> {
 	const conversation = page.locator('[data-part="sessions"]');
-	const chat = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name, exact: true });
+	const chat = page.locator('.ash-sessions-titlebar-side-pane').getByRole('button', { name, exact: true });
 	await expect(chat).toBeVisible();
+	await expect(chat.getByText(name, { exact: true })).toBeVisible();
 	await expect(conversation).toBeHidden();
 	await chat.click();
 	await expect(conversation).toBeVisible();

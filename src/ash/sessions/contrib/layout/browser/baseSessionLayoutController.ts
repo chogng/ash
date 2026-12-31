@@ -34,7 +34,7 @@ import { SessionsConfiguration, type SessionsLayoutScope } from '../../../../wor
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { EditorParts } from '../../../browser/parts/editorParts.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
-import { ChatConversationPageContext, SessionsSidePaneAvailable } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
+import { ChatConversationPageContext, SessionsEditorPageHasConversationContext, SessionsSidePaneAvailable } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { projectContextId, projectThreadsId } from '../../../../workbench/contrib/sessions/browser/projects/projectsView.js';
 import { AGENT_WINDOW_ENTRY_VISIBILITY_KEY, IAgentWindowService, type IPageWorkingSet } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { LEGACY_CODE_BROWSER_STATE_KEY, artifactWorkingSetKey, isArtifactWorkingSet, conversationWorkingSetKey, isConversationWorkingSet, isProjectWorkingSet, projectWorkingSetKey, type ISessionEditorWorkingSetHost, type ISessionEditorWorkingSetRestoreState, type ISessionEditorWorkingSetService } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
@@ -113,20 +113,28 @@ export abstract class BaseLayoutController extends Disposable implements ISessio
 				});
 			}
 
-			override run(accessor: ServicesAccessor): Promise<void> | undefined {
+			override async run(accessor: ServicesAccessor): Promise<void> {
 				const contextKeys = accessor.get(IContextKeyService);
 				if (!contextKeys.contextMatchesRules(SessionsSidePaneAvailable)) return;
 				const layout = accessor.get(IAgentWorkbenchLayoutService);
+				const window = accessor.get(IAgentWindowService);
+				const announce = (visible: boolean) => status(visible
+					? localize('sessions.layout.sidePaneShown', 'Side panel shown')
+					: localize('sessions.layout.sidePaneHidden', 'Side panel hidden'));
+				// A standalone document must select its own thread before the editor gives way to Chat.
+				if (contextKeys.getValue(SessionsEditorPageHasConversationContext.key) && layout.isPartVisible('editor') && !layout.isPartAvailable('sessions')) {
+					await window.setConversationVisible(true, { hideEditor: true });
+					if (!layout.isPartVisible('editor')) announce(false);
+					return;
+				}
 				const editor = accessor.get(IEditorPart) as EditorParts;
-				return accessor.get(IAgentWindowService).runForCurrentEntry(async () => {
+				return window.runForCurrentEntry(async () => {
 					if (!contextKeys.contextMatchesRules(SessionsSidePaneAvailable)) return;
 					const visible = await layout.toggleSidePane();
 					if (visible && (contextKeys.getValue(SessionsCodeEditorContext.key) || contextKeys.getValue(ChatConversationPageContext.key)) && !editor.mainPart.hasContent) {
 						editor.showEmptyGroup();
 					}
-					status(visible
-						? localize('sessions.layout.sidePaneShown', 'Side panel shown')
-						: localize('sessions.layout.sidePaneHidden', 'Side panel hidden'));
+					announce(visible);
 				});
 			}
 		});

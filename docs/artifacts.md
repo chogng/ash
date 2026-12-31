@@ -1,7 +1,8 @@
 # Artifact storage and recovery
 
 [Using the library](https://chogng.github.io/ash-docs/docs/creator/artifacts.html) covers moving files, restoring
-versions and the consequences of deleting a chat. The [artifact contribution](../src/ash/sessions/contrib/artifact/README.md)
+versions and keeping artifacts when a session is archived or deleted.
+The [artifact contribution](../src/ash/sessions/contrib/artifact/README.md)
 owns the editors and tool bindings. A workspace determines where a task runs.
 The profile determines which library and catalog it can access.
 The [Ash Canvas engine](canvas-engine.md) compares Rust transactions with
@@ -53,11 +54,17 @@ the profile. The following paths are relative to the artifact root.
 
 ## Retention and recovery
 
-[Session cleanup](../src/ash/sessions/contrib/sessions/browser/sessionArtifactLifecycle.ts)
-uses the recorded owner even after a mode switch. See the [lifecycle rules](../src/ash/sessions/contrib/artifact/README.md#会话与作品的生命周期)
-for default retention and explicit deletion. Catalog removal verifies exclusive
-ownership by session and document ID. A partial page, an offline provider or a
-failed read cannot prove that a session was deleted.
+[Session bindings](../src/ash/sessions/contrib/artifact/browser/artifactSessionBindings.ts)
+follow the same [retention rules](../src/ash/sessions/contrib/artifact/README.md#session-and-artifact-lifetimes)
+in Chat and Code. Archive and delete confirmations keep saved artifacts by
+default. The workspace records which resources were archived with each session.
+Restoring the session or deleting it without selecting artifact deletion
+makes those resources visible again.
+
+[Session actions](../src/ash/workbench/contrib/chat/browser/agentSessions/agentSessionsActions.ts)
+apply the choice only after the session operation succeeds. In a batch, each
+session must succeed independently. Removing a published document checks the
+source session and document ID to protect shared files.
 
 Bound tool edits record before and after versions. Restoring a version checks
 the current revision, saves the current state and appends a new entry. Canvas
@@ -67,7 +74,10 @@ keep distinct identities even when titles match.
 ## Regression coverage
 
 [Catalog tests](../crates/app-server/src/server/request_processors/artifact_catalog_tests.rs)
-exercise access and registration. Check [import replay](../src/ash/sessions/contrib/docs/test/browser/docsImport.test.ts),
+exercise access and registration. [Session action tests](../src/ash/sessions/contrib/sessions/test/browser/sessionsArchiveActions.test.ts)
+cover confirmation, cancellation and partial failures. [Artifact tests](../src/ash/sessions/test/browser/canvasEditorWidget.test.ts)
+cover library visibility, restoration and deletion safeguards.
+Check [import replay](../src/ash/sessions/contrib/docs/test/browser/docsImport.test.ts),
 [storage changes](../src/ash/sessions/test/browser/artifactStorageSettings.test.ts),
 [session outputs](../src/ash/sessions/test/browser/chatWidgetModel.test.ts)
 and [desktop document recovery](../test/smoke/areas/sessions/document-artifacts.spec.ts)

@@ -1,5 +1,5 @@
 import { IActionViewItemService } from '../../../../platform/actions/browser/actionViewItemService.js';
-import { getThreadArtifactBindings, observeBoundArtifactResources, selectArtifactBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
+import { getThreadArtifactBindings, selectArtifactBinding } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
 import { discardUntitledArtifact, isUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { OpenChatDebugCommandId } from '../../../../workbench/contrib/chat/common/chatDebug.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -39,6 +39,7 @@ import { ChatConversationPageContext, ChatNavigationSelectedContext, CodeConvers
 import { ISessionEditorWorkingSetService, isConversationWorkingSet } from '../../../services/editorWorkingSet/common/sessionEditorWorkingSetService.js';
 import { refreshDockedEditors, registerHideEditorToolAction, showDocumentEditor } from '../../../browser/parts/editorPartActions.js';
 import type { IEditorGroupView } from '../../../../workbench/browser/parts/editor/editor.js';
+import { observeArtifactChats } from '../../artifact/browser/artifactChatResolver.js';
 import { registerFilesEditorActions } from '../../files/browser/filesEditorActions.js';
 import { retargetSessionChangesEditors } from '../../../../workbench/contrib/sessionChanges/browser/sessionChangesEditorInput.js';
 import { referenceForSelection, referenceKey, type SessionsViewReference } from '../../../../workbench/services/sessions/browser/visibleSessions.js';
@@ -64,7 +65,7 @@ interface EntryVisibility {
 interface ApplyEntryOptions extends IAgentWindowEntryOpenOptions {
 	readonly fromTab?: boolean;
 	readonly besideChat?: boolean;
-	readonly revealArtifactChat?: boolean;
+	readonly revealArtifactChat?: 'split' | 'conversation';
 }
 
 type ActiveEntry = IAgentWindowEntry & {
@@ -404,7 +405,7 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		const chatConversation = ChatConversationPageContext.bindTo(this.contextKeys);
 		const editorPageHasConversation = SessionsEditorPageHasConversationContext.bindTo(this.contextKeys);
 		const editorPageCanStartChat = SessionsEditorPageCanStartChatContext.bindTo(this.contextKeys);
-		const boundArtifacts = observeBoundArtifactResources(storage);
+		const hasArtifactChat = observeArtifactChats(instantiation);
 		this._register(toDisposable(() => {
 			codeEditor.reset();
 			chatConversation.reset();
@@ -417,14 +418,14 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 			const entry = this.activeEntry.read(reader);
 			const customView = this.customViews.activeCustomView.read(reader);
 			const editor = !customView && entry?.content === 'editor';
-			// A Library tab can have a bound thread without hosting its conversation.
+			// A standalone tab can restore its bound thread without selecting it on open.
 			const standalone = editor && entry.sessionsVisibility === 'optional' && !!entry.openDocumentConversation;
-			const canStart = standalone && !!entry.editorInput && !boundArtifacts.read(reader).has(entry.editorInput.resource);
+			const bound = standalone && !!entry.editorInput && hasArtifactChat(entry.editorInput.resource, reader);
 			this.contextKeys.bufferChangeEvents(() => {
 				codeEditor.set(code);
 				chatConversation.set(chat);
-				editorPageHasConversation.set(editor && entry.sessionsVisibility !== undefined && !standalone);
-				editorPageCanStartChat.set(canStart);
+				editorPageHasConversation.set(editor && entry.sessionsVisibility !== undefined && (!standalone || bound));
+				editorPageCanStartChat.set(standalone && !!entry.editorInput && !bound);
 			});
 		}));
 		const runOperation = (operation: () => Promise<void>) => this.runOperation(operation);
@@ -949,7 +950,9 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					if (!keepingSidebarFile) this.layout.setPartAvailable('sessions', !productEditor || entry.sessionsVisibility === 'visible');
 					if (!entry.pageWorkingSet) this.layout.setAuxiliaryBarDocked(documents ? 'files' : productEditor ? editorDock(entry) : undefined);
 					if (productEditor) { this.layout.setPrimaryPart('editor'); }
-					this.setVisible('editor', productEditor || (showSidePane && (documents || chatConversation || this.hasConversationEditors)));
+					this.setVisible('editor', productEditor
+						? options?.revealArtifactChat !== 'conversation'
+						: showSidePane && (documents || chatConversation || this.hasConversationEditors));
 					if (showSidePane && (documents || chatConversation) && !(this.editor as EditorParts).mainPart.hasContent) {
 						(this.editor as EditorParts).showEmptyGroup();
 					}
@@ -1100,16 +1103,20 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 		finally { this._store.delete(cancel); }
 	}
 
-	public setConversationVisible(visible: boolean, options?: { readonly preserveFocus?: boolean; }): Promise<void> {
+	public setConversationVisible(visible: boolean, options?: { readonly preserveFocus?: boolean; readonly hideEditor?: boolean; }): Promise<void> {
 		const entry = this.activeEntry.get();
 		const input = entry?.editorInput;
 		if (visible && entry?.editorTool === 'artifacts' && input && entry.sessionsVisibility === 'optional' && entry.openDocumentConversation) {
-			return this.applyEntry(entry, undefined, { ...options, revealArtifactChat: true }, () =>
+			const bound = this.contextKeys.getValue(SessionsEditorPageHasConversationContext.key);
+			return this.applyEntry(entry, undefined, {
+				preserveFocus: options?.preserveFocus, revealArtifactChat: options?.hideEditor ? 'conversation' : 'split',
+			}, () =>
 				this.activeEntry.get() === entry && !this.customViews.activeCustomView.get()
+				&& this.contextKeys.getValue(SessionsEditorPageHasConversationContext.key) === bound
 				&& extUri.isEqual(this.editors.activeEditor?.resource, input.resource));
 		}
 		return this.runOperation(async () => {
-			if (entry !== this.activeEntry.get()) return;
+			if (entry !== this.activeEntry.get() || (options?.hideEditor && this.customViews.activeCustomView.get())) return;
 			if (!entry?.sessionsVisibility && !this.isDocumentContent && !this.chatConversation.get() && !this.hasConversationEditors) {
 				throw new Error('The active entry does not support a conversation beside its editor.');
 			}
@@ -1122,7 +1129,10 @@ export class AgentWindowService extends Disposable implements IAgentWindowServic
 					this.activeEntry.set({ ...entry, sessionsVisibility: 'visible', openDocumentConversation: undefined }, undefined);
 				}
 			}
-			this.layout.updateParts(() => this.layout.setPartAvailable('sessions', visible));
+			this.layout.updateParts(() => {
+				this.layout.setPartAvailable('sessions', visible);
+				if (visible && options?.hideEditor) this.layout.hidePart('editor');
+			});
 			if (options?.preserveFocus) return;
 			if (visible) { this.layout.focus(); }
 			else { this.editors.focusActiveEditor(); }

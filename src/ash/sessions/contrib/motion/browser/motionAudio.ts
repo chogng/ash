@@ -60,7 +60,7 @@ export async function encodeMotionAudio(copy: CanvasWorkingCopy, shots: readonly
 				const { source } = clip;
 				if (!cache.has(source.sha256)) {
 					// decodeAudioData takes ownership. Never detach the working copy's media.
-					const bytes = copy.readMedia(source).slice();
+					const bytes = (await copy.loadVideo(source)).slice();
 					try {
 						cache.set(source.sha256, await context.decodeAudioData(bytes.buffer));
 					} catch (reason) {

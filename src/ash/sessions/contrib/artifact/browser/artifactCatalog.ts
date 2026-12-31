@@ -2,7 +2,9 @@ import { RunOnceScheduler, TaskQueue } from '../../../../base/common/async.js';
 import { Disposable, DisposableMap, toDisposable } from '../../../../base/common/lifecycle.js';
 import { LRUCache } from '../../../../base/common/map.js';
 import { structuralEquals } from '../../../../base/common/equals.js';
-import { autorun, constObservable, observableValue, type IReader, type IObservable } from '../../../../base/common/observable.js';
+import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
+import { archivedArtifactsPrefix, archivedArtifactResources } from '../common/artifactStorage.js';
+import { autorun, constObservable, observableFromEvent, observableValue, type IReader, type IObservable } from '../../../../base/common/observable.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
 import type { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ArtifactIdentity } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
@@ -42,6 +44,7 @@ export interface ArtifactCard {
 }
 
 export interface ArtifactCatalogSource {
+	readonly ready?: Promise<unknown>;
 	readonly cards: IObservable<readonly ArtifactCard[]>;
 	readonly activeWorkspaceKey?: IObservable<string | undefined>;
 	readonly isRestoring?: IObservable<boolean>;
@@ -57,6 +60,27 @@ export function registerArtifactCatalogSource(create: CreateCatalogSource, type?
 
 /** Pins need only the requested identities. Standalone workspaces have no pin identity. */
 export function createArtifactCatalogSources(instantiation: IInstantiationService, selection?: readonly ArtifactIdentity[]): readonly ArtifactCatalogSource[] {
+	const storage = instantiation.get(IStorageService);
+	const archived = observableFromEvent(storage, listener => storage.onDidChangeValue(event => {
+		if (event.scope === StorageScope.WORKSPACE && event.key.startsWith(archivedArtifactsPrefix)) listener(undefined);
+	}), () => archivedArtifactResources(storage));
+	return catalogSources(instantiation, selection).map(source => ({
+		...source,
+		cards: source.cards.map((cards, reader) => {
+			const hidden = archived.read(reader);
+			return hidden.size ? cards.filter(card => !hidden.has((card.editorResource ?? card.resource)?.toString() ?? '')) : cards;
+		}),
+	}));
+}
+
+/** Session deletion also needs cards hidden by a previous archive. */
+export async function resolveArtifactCards(instantiation: IInstantiationService, selection: readonly ArtifactIdentity[]): Promise<readonly ArtifactCard[]> {
+	const sources = catalogSources(instantiation, selection);
+	await Promise.all(sources.map(source => source.ready));
+	return sources.flatMap(source => source.cards.get());
+}
+
+function catalogSources(instantiation: IInstantiationService, selection?: readonly ArtifactIdentity[]): readonly ArtifactCatalogSource[] {
 	return artifactCatalogSources.flatMap(({ create, type }) => {
 		const ids = selection?.filter(item => item.type === type).map(item => item.id);
 		return ids?.length === 0 ? [] : [instantiation.invokeFunction(create, ids)];

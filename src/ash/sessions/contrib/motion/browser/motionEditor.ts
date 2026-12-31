@@ -53,6 +53,7 @@ export class MotionEditor extends DesignMotionWidget {
 	private playing: number | undefined;
 	private lastShot: MotionShot | undefined;
 	private previewTime: number | undefined;
+	private videosRequested = false;
 	private viewGeneration = 0;
 
 	constructor(context: ICanvasEditor, @IInstantiationService private readonly services: IInstantiationService) {
@@ -268,8 +269,16 @@ export class MotionEditor extends DesignMotionWidget {
 		const { shot, sourceTime } = pos;
 		if (this.renderer.value?.frame !== shot.frame) {
 			const renderer = this.renderer.value = new MotionRenderer(this.context.ownerDocument, shot.frame, this.film, this.context.imageSources);
-			if (this.previewTime === undefined) renderer.attachVideos(this.context.workingCopy, 'preview');
+			this.videosRequested = false;
 			this.stageContent.replaceChildren(renderer.element);
+		}
+		// The initial paused frame can use the poster until playback or a seek.
+		if (!this.videosRequested && this.previewTime === undefined && (this.playing !== undefined || sourceTime > 0)) {
+			this.videosRequested = true;
+			const renderer = this.renderer.value;
+			void renderer.attachVideos(this.context.workingCopy, 'preview').then(() => {
+				if (renderer === this.renderer.value && renderer.hasVideo) this.paint();
+			}, error => { if (!renderer.isDisposed) onUnexpectedError(error); });
 		}
 		this.renderer.value.sample(sourceTime);
 		this.renderer.value.syncVideos(sourceTime, this.playing !== undefined, this.playback.volume);

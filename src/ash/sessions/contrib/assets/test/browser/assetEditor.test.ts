@@ -92,7 +92,7 @@ suite('Library file editors', () => {
 		await expect(canvas).toContainText('Coastal route');
 		await expect(canvas).toContainText('Itinerary');
 		await expect(canvas.locator('image').first()).toBeVisible();
-		const chat = page.locator('.ash-artifact-editor-header').getByRole('button', { name: 'Show chat', exact: true });
+		const chat = page.locator('.ash-sessions-titlebar-side-pane').getByRole('button', { name: 'Chat', exact: true });
 		const editor = page.locator('.ash-sessions-chat-slot.active .ash-chat-input-editor .stanza-editor');
 		await expect(chat).toBeVisible();
 		await expect(editor).toBeHidden();
