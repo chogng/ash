@@ -432,7 +432,7 @@ function assertLineIndex(lineIndex: number): void {
 /** Lazily styles one model token index and invalidates its cached lines with that index. */
 export class StyledTokenSource extends Disposable implements SemanticTokenSource {
 	private readonly lineTokens = new Map<number, readonly ResolvedSemanticToken[]>();
-	private readonly denseLines = new WeakMap<readonly LanguageToken[], { language: string; tokens: readonly ResolvedSemanticToken[]; }>();
+	private readonly styledLines = new WeakMap<readonly LanguageToken[], { language: string; tokens: readonly ResolvedSemanticToken[]; }>();
 	private cachedModelVersion = -1;
 	private readonly changeEmitter = this._register(new Emitter<void>());
 	public readonly onDidChange = this.changeEmitter.event;
@@ -468,11 +468,14 @@ export class StyledTokenSource extends Disposable implements SemanticTokenSource
 		if (!tokens) {
 			const input = this.source.getLineTokens(lineIndex);
 			const language = this.source.textModel.getLanguageId();
-			const cached = this.denseLines.get(input);
+			// After an edit the backend can retain immutable snapshots of the
+			// unaffected lines. Preserve their identities all the way to the GPU
+			// even for short rows. Line numbers alone cannot establish reuse.
+			const cached = this.styledLines.get(input);
 			if (cached?.language === language) tokens = cached.tokens;
 			else {
 				tokens = resolveLineTokens(input, this.kind, language);
-				if (input.length >= 64 && Object.isFrozen(input)) this.denseLines.set(input, { language, tokens });
+				if (input.length && Object.isFrozen(input)) this.styledLines.set(input, { language, tokens });
 			}
 			this.lineTokens.set(lineIndex, tokens);
 		}

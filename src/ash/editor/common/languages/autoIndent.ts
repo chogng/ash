@@ -187,20 +187,19 @@ export function getIndentActionForType(
 	if (autoIndent < EditorAutoIndentStrategy.Full) {
 		return null;
 	}
-	const languageIsDifferentFromLineStart = isLanguageDifferentFromLineStart(model, range.getStartPosition());
-	if (languageIsDifferentFromLineStart) {
-		// this line has mixed languages and indentation rules will not work
-		return null;
-	}
-
-	const languageId = model.getLanguageIdAtPosition(range.startLineNumber, range.startColumn);
+	// The caret is validated by the cursor. Resolve its language and the
+	// indentation context from one token snapshot before applying the edit.
+	model.tokenization.forceTokenization(range.startLineNumber);
+	const tokens = model.tokenization.getLineTokens(range.startLineNumber);
+	const languageId = tokens.getLanguageId(tokens.findTokenIndexAtOffset(range.startColumn - 1));
+	if (tokens.getLanguageId(0) !== languageId) return null;
 	const indentRulesSupport = languageConfigurationService.getLanguageConfiguration(languageId).indentRulesSupport;
 	if (!indentRulesSupport) {
 		return null;
 	}
 
 	const indentationContextProcessor = new IndentationContextProcessor(model, languageConfigurationService);
-	const { before: beforeRangeText, after: afterRangeText } = indentationContextProcessor.getProcessedTextAroundRange(range);
+	const { before: beforeRangeText, after: afterRangeText } = indentationContextProcessor.getProcessedTextAroundRange(range, tokens);
 	const textAroundRange = beforeRangeText + afterRangeText;
 	const textAroundRangeWithCharacter = beforeRangeText + ch + afterRangeText;
 
@@ -223,7 +222,9 @@ export function getIndentActionForType(
 	}
 
 	const previousLineNumber = range.startLineNumber - 1;
-	if (previousLineNumber > 0) {
+	// Only the first non-whitespace character of an opening pair can
+	// remove a temporary indent. Other input needs no preceding line read.
+	if (previousLineNumber > 0 && cursorConfig.autoClosingPairs.autoClosingPairsOpenByEnd.get(ch)?.length && /^\s*$/.test(textAroundRange)) {
 		const previousLine = model.getLineContent(previousLineNumber);
 		if (indentRulesSupport.shouldIndentNextLine(previousLine) && indentRulesSupport.shouldIncrease(textAroundRangeWithCharacter)) {
 			const inheritedIndentationData = getInheritedIndent(model, range.startLineNumber, languageConfigurationService, 'type');
@@ -234,11 +235,7 @@ export function getIndentActionForType(
 				const inferredCurrentIndentation = indentConverter.shiftIndent(inheritedIndentation);
 				// If the inferred current indentation is not equal to the actual current indentation, then the indentation has been intentionally changed, in that case keep it
 				const inferredIndentationEqualsActual = inferredCurrentIndentation === actualCurrentIndentation;
-				const textAroundRangeContainsOnlyWhitespace = /^\s*$/.test(textAroundRange);
-				const autoClosingPairs = cursorConfig.autoClosingPairs.autoClosingPairsOpenByEnd.get(ch);
-				const autoClosingPairExists = autoClosingPairs && autoClosingPairs.length > 0;
-				const isChFirstNonWhitespaceCharacterAndInAutoClosingPair = autoClosingPairExists && textAroundRangeContainsOnlyWhitespace;
-				if (inferredIndentationEqualsActual && isChFirstNonWhitespaceCharacterAndInAutoClosingPair) {
+				if (inferredIndentationEqualsActual) {
 					return inheritedIndentation;
 				}
 			}

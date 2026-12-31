@@ -32,10 +32,8 @@ export class IndentationContextProcessor {
 	}
 
 	/** Skip token slicing for ordinary text at a single caret. */
-	getProcessedTextAroundRange(range: Range): { before: string; after: string; } {
+	getProcessedTextAroundRange(range: Range, tokens: LineTokens): { before: string; after: string; } {
 		if (range.isEmpty()) {
-			this.model.tokenization.forceTokenization(range.startLineNumber);
-			const tokens = this.model.tokenization.getLineTokens(range.startLineNumber);
 			const language = tokens.getLanguageId(0);
 			let i = 0;
 			while (i < tokens.getCount() && tokens.getStandardTokenType(i) === StandardTokenType.Other && tokens.getLanguageId(i) === language) i++;

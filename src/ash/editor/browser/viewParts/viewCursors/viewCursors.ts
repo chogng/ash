@@ -43,8 +43,6 @@ export class ViewCursors extends ViewPart {
 	private editorHasFocus = false;
 	private readonly startCursorBlinkAnimation: TimeoutTimer;
 	private readonly cursorFlatBlinkInterval: WindowIntervalTimer;
-	private pauseMovementAnimation = true;
-	private movementRenderGeneration = 0;
 	private renderData: IViewCursorRenderData[] = [];
 
 	constructor(context: ViewContext, options: ViewCursorsOptions, model: TextModel, viewModel: IViewModel) {
@@ -98,15 +96,6 @@ export class ViewCursors extends ViewPart {
 
 	public getLastRenderData(): IViewCursorRenderData[] {
 		return this.renderData;
-	}
-
-	private resetMovementAnimation(): void {
-		// Blinking is restarted by updateBlinking on the child cursors. Reading
-		// layer animations here forces style resolution before the text pass.
-		const generation = ++this.movementRenderGeneration;
-		queueMicrotask(() => {
-			if (generation === this.movementRenderGeneration) this.pauseMovementAnimation = true;
-		});
 	}
 
 	private reconcileCursors(selections: readonly Selection[], pauseMovementAnimation: boolean): void {
@@ -167,11 +156,9 @@ export class ViewCursors extends ViewPart {
 	}
 
 	public override onCursorStateChanged(event: viewEvents.ViewCursorStateChangedEvent): boolean {
-		this.pauseMovementAnimation = !this.shouldAnimateMovement(event.reason, event.selections.length);
-		this.reconcileCursors(event.selections, this.pauseMovementAnimation);
+		this.reconcileCursors(event.selections, !this.shouldAnimateMovement(event.reason, event.selections.length));
 		this.selectionIsEmpty = event.selections[0]?.isEmpty() ?? true;
 		this.updateBlinking();
-		this.resetMovementAnimation();
 		return true;
 	}
 

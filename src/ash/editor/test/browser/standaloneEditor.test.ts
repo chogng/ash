@@ -2051,6 +2051,28 @@ suite('standalone browser component', () => {
 			});
 		}
 
+		test('sticky scroll cancels stale symbols immediately and requests one outline after typing settles', async function () {
+			const { page } = browserTests;
+			await page.clock.install({ time: new Date('2025-01-01T00:00:00Z') });
+			await page.goto('/standalone.html');
+			await page.clock.pauseAt(new Date('2025-01-01T00:01:00Z'));
+			const requests = () => page.evaluate(() => window.ashStandaloneIntegration.readLanguageRequests());
+			await page.evaluate(() => window.ashStandaloneIntegration.prepareStickySymbols());
+			await page.clock.runFor(100);
+			expect(await requests()).toHaveLength(1);
+			for (let i = 0; i < 4; i++) {
+				await page.evaluate(() => window.ashStandaloneIntegration.changeContributionState('edit'));
+				expect((await requests())[0]!.aborted).toBe(true);
+				await page.clock.runFor(80);
+				expect(await requests()).toHaveLength(1);
+			}
+			await page.clock.runFor(300);
+			expect(await requests()).toHaveLength(2);
+			await page.evaluate(() => window.ashStandaloneIntegration.finishLanguageRequest(1));
+			await page.clock.runFor(100);
+			expect(await page.evaluate(() => window.ashStandaloneIntegration.readStickyState().ends)).toEqual([85, 84]);
+		});
+
 		test('sticky scroll selects the widest outline and preserves its source until removal', async function () {
 			const { page } = browserTests;
 

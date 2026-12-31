@@ -265,6 +265,7 @@ impl SyntaxRequestProcessor {
         };
         let mut response = SyntaxQueryResult {
             revision: params.revision,
+            highlight_base_revision: None,
             rows: Vec::new(),
             facts: None,
             brackets: Vec::new(),
@@ -282,10 +283,17 @@ impl SyntaxRequestProcessor {
                     .viewport_document(&cancelled)
                     .map_err(syntax_error)?;
                 started = Instant::now();
-                let (rows, brackets) = document
-                    .editor_viewport(&ranges, params.tab_size, &cancelled)
+                let highlights = document
+                    .editor_viewport_since(
+                        &ranges,
+                        params.tab_size,
+                        params.highlight_base_revision.map(DocumentRevision::new),
+                        &cancelled,
+                    )
                     .map_err(syntax_error)?;
-                response.rows = project_rows(rows);
+                response.highlight_base_revision =
+                    highlights.base_revision.map(DocumentRevision::value);
+                response.rows = project_rows(highlights.rows);
                 let range = |value: &SyntaxRange| SyntaxRangeDto {
                     start: SyntaxPositionDto {
                         line_index: value.start.row,
@@ -296,7 +304,8 @@ impl SyntaxRequestProcessor {
                         column_index: session.utf16_column(value.end),
                     },
                 };
-                response.brackets = brackets
+                response.brackets = highlights
+                    .brackets
                     .into_iter()
                     .map(|bracket| SyntaxBracketDto {
                         range: range(&bracket.range),

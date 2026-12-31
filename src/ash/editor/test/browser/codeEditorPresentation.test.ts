@@ -619,6 +619,39 @@ suite('textModel browser component', () => {
 		}
 	}
 
+	test('an inline edit clears only its minimap strip and preserves neighboring rows', async function () {
+		const { page } = browserTests;
+		await openEditor(page);
+		await page.evaluate(() => {
+			const editor = window.ashTextModelIntegration.getControl();
+			editor.getModel()!.setLanguage('plaintext');
+			editor.updateOptions({ wordWrap: 'off', padding: { top: 0, bottom: 0 }, minimap: { enabled: true, size: 'proportional', scale: 2 } });
+			editor.setValue('WWW\nWWW\nWWW');
+		});
+		const canvas = page.locator('.minimap canvas');
+		const opaqueRows = () => canvas.evaluate(element => {
+			const raster = element as HTMLCanvasElement;
+			const height = window.ashTextModelIntegration.getControl().getLayoutInfo().minimap.minimapLineHeight;
+			return [0, 1, 2].map(i => raster.getContext('2d')!.getImageData(0, i * height, raster.width, height).data
+				.some((value, index) => index % 4 === 3 && value > 0));
+		});
+		await expect.poll(opaqueRows).toEqual([true, true, true]);
+		await canvas.evaluate(element => {
+			const raster = element as HTMLCanvasElement;
+			const painter = raster.getContext('2d')!;
+			const put = painter.putImageData;
+			painter.putImageData = function (data, x, y) {
+				if (data.height < raster.height && y > 0) raster.dataset.patched = 'true';
+				Reflect.apply(put, this, [data, x, y]);
+			};
+			window.ashTextModelIntegration.getControl().executeEdits('minimap', [
+				{ range: { startLineNumber: 2, startColumn: 1, endLineNumber: 2, endColumn: 4 }, text: ' ' },
+			]);
+		});
+		await expect.poll(opaqueRows).toEqual([true, false, true]);
+		await expect(canvas).toHaveAttribute('data-patched', 'true');
+	});
+
 	test('large-file minimap samples one source row per raster row and isolates long text', async function () {
 		const { page } = browserTests;
 
@@ -633,12 +666,14 @@ suite('textModel browser component', () => {
 			const minimap = root.querySelector<HTMLElement>('.minimap')!;
 			const canvas = minimap.querySelector('canvas')!;
 			const painter = canvas.getContext('2d')!;
-			const clear = painter.clearRect;
+			const create = painter.createImageData;
 			const put = painter.putImageData;
 			const readsPerPaint: number[] = [];
 			let reads = 0;
 			model.tokenization.getLineTokens = function (lineNumber) { reads++; return original.call(this, lineNumber); };
-			painter.clearRect = function (...args) { reads = 0; clear.apply(this, args); };
+			// putImageData replaces the entire dirty rectangle, including
+			// transparent pixels. Its allocation starts the sampling pass.
+			painter.createImageData = function (...args: unknown[]) { reads = 0; return Reflect.apply(create, this, args); };
 			painter.putImageData = function (data, x, y) { readsPerPaint.push(reads); Reflect.apply(put, this, [data, x, y]); };
 			try {
 				editor.setValue(Array.from({ length: 20_000 }, (_, index) => `${index} ${'long text '.repeat(50)}`).join('\n'));
@@ -646,7 +681,7 @@ suite('textModel browser component', () => {
 				return { readsPerPaint, height: canvas.height, minimapBackground: getComputedStyle(minimap).backgroundColor, editorBackground: getComputedStyle(root).backgroundColor, overflow: getComputedStyle(minimap).overflow };
 			} finally {
 				model.tokenization.getLineTokens = original;
-				painter.clearRect = clear;
+				painter.createImageData = create;
 				painter.putImageData = put;
 			}
 		});

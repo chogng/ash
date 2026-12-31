@@ -131,6 +131,7 @@ export interface SyntaxCloseParams {
 /** Viewport queries and bulk facts share the already synchronized parser document. */
 export interface SyntaxQueryParams extends SyntaxAnalyzeParams {
 	readonly kind: 'highlight' | 'facts' | 'preview';
+	readonly highlightBaseRevision?: number;
 	readonly factsRevision?: number;
 	readonly factsTabSize?: number;
 	readonly ranges: readonly { startLineIndex: number; endLineIndex: number; }[];
@@ -150,8 +151,9 @@ export interface SyntaxQueryTiming {
 
 export interface SyntaxQueryResult {
 	readonly timing?: SyntaxQueryTiming;
+	readonly highlightBaseRevision?: number;
 	readonly revision: number;
-	readonly rows: readonly { row: number; tokens: readonly { start: number; end: number; name: string; languageId?: string | null; stableIdentifier?: boolean; }[]; }[];
+	readonly rows: readonly { row: number; tokens: readonly { start: number; end: number; name: string; languageId?: string; stableIdentifier?: boolean; }[]; }[];
 	readonly facts: SyntaxFactsDelta | null;
 	readonly brackets: readonly { range: SyntaxRange; opening: SyntaxRange; closing: SyntaxRange | null; text: string; closeText: string | null; level: number; equalLevel: number; minIndent: number; }[];
 	readonly parseMs: number;

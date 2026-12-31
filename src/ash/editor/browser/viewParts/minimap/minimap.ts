@@ -55,12 +55,15 @@ export class Minimap extends ViewPart {
 	private sliderTop = 0;
 	private rasterKey: string | undefined;
 	private rasterDirty = true;
+	private dirtyFrom = Infinity;
+	private dirtyTo = 0;
+	private canPatchRows = false;
 	private rasterVersion: number | undefined;
 	private projectionRevision: number | undefined;
 	private repaintDue = false;
 	private readonly repaint = this._register(new RunOnceScheduler(() => {
 		this.repaintDue = true;
-		this.invalidateRaster();
+		this.setShouldRender();
 		this.source.requestRender();
 	}, 16));
 	private readonly scrolling = this._register(new RunOnceScheduler(() => {
@@ -113,7 +116,11 @@ export class Minimap extends ViewPart {
 	}
 
 	public override onFlushed(): boolean { return this.invalidateRaster(); }
-	public override onLinesChanged(): boolean { return this.invalidateRaster(); }
+	public override onLinesChanged(event: viewEvents.ViewLinesChangedEvent): boolean {
+		return this.invalidateRows(event.fromLineNumber, event.fromLineNumber + event.count - 1);
+	}
+	public override onLinesInserted(): boolean { return this.invalidateRaster(); }
+	public override onLinesDeleted(): boolean { return this.invalidateRaster(); }
 	public override onScrollChanged(event: viewEvents.ViewScrollChangedEvent): boolean {
 		if (event.scrollTopChanged && this._context.configuration.options.get(EditorOption.minimap).autohide === 'scroll') {
 			this.domNode.classList.add('stanza-editor-minimap-scrolling');
@@ -122,7 +129,11 @@ export class Minimap extends ViewPart {
 		return event.scrollTopChanged || event.scrollLeftChanged || event.scrollHeightChanged || event.scrollWidthChanged;
 	}
 	public override onLineMappingChanged(): boolean { return this.invalidateRaster(); }
-	public override onTokensChanged(): boolean { return this.invalidateRaster(); }
+	public override onTokensChanged(event?: viewEvents.ViewTokensChangedEvent): boolean {
+		if (!event) return this.invalidateRaster();
+		for (const range of event.ranges) this.invalidateRows(range.fromLineNumber, range.toLineNumber);
+		return event.ranges.length > 0;
+	}
 	public override onTokensColorsChanged(): boolean { return this.invalidateRaster(); }
 	public override onThemeChanged(): boolean { return this.invalidateRaster(); }
 	public override onDecorationsChanged(event: viewEvents.ViewDecorationsChangedEvent): boolean {
@@ -195,17 +206,25 @@ export class Minimap extends ViewPart {
 			if (!this.repaint.isScheduled()) this.repaint.schedule();
 			return;
 		}
-		if (this.rasterDirty || this.rasterKey !== rasterKey || this.projectionRevision !== revision || this.rasterVersion !== version) {
+		if (this.rasterDirty || this.dirtyTo || this.rasterKey !== rasterKey || this.projectionRevision !== revision || this.rasterVersion !== version) {
 			this.repaint.cancel();
 			this.repaintDue = false;
 			if (this.canvas.width !== width) this.canvas.width = width;
 			if (this.canvas.height !== height) this.canvas.height = height;
-			this.paint(geometry, scaleY, rasterOffset);
+			this.paint(geometry, scaleY, rasterOffset, !this.rasterDirty && this.rasterKey === rasterKey && this.dirtyTo > 0);
+			this.dirtyFrom = Infinity;
+			this.dirtyTo = 0;
 			this.rasterKey = rasterKey;
 			this.rasterVersion = version;
 			this.projectionRevision = revision;
 			this.rasterDirty = false;
 		}
+	}
+
+	private invalidateRows(first: number, last: number): boolean {
+		this.dirtyFrom = Math.min(this.dirtyFrom, first);
+		this.dirtyTo = Math.max(this.dirtyTo, last);
+		return true;
 	}
 
 	private invalidateRaster(): boolean {
@@ -214,14 +233,13 @@ export class Minimap extends ViewPart {
 		return true;
 	}
 
-	private paint(geometry: EditorMinimapLayoutInfo, scaleY: number, rasterOffset: number): void {
+	private paint(geometry: EditorMinimapLayoutInfo, scaleY: number, rasterOffset: number, rowsOnly: boolean): void {
 		const painter = this.canvas.getContext('2d');
 		if (!painter) return;
 		const padding = this._context.configuration.options.get(EditorOption.padding);
 		const tabSize = this.source.model.getOptions().tabSize;
 		const width = this.canvas.width;
 		const height = this.canvas.height;
-		painter.clearRect(0, 0, width, height);
 		const projection = this.source.readVisualProjection();
 		const lineHeight = Math.max(1, this.source.readLayout().lineHeight);
 		const paddingRows = padding.top / lineHeight;
@@ -237,21 +255,34 @@ export class Minimap extends ViewPart {
 		const foregroundColor = this._context.theme.getColor(editorForeground)!.rgba;
 		const background = new RGBA8(backgroundColor.r, backgroundColor.g, backgroundColor.b, Math.round(backgroundColor.a * 255));
 		const foreground = new RGBA8(foregroundColor.r, foregroundColor.g, foregroundColor.b, Math.round(foregroundColor.a * 255));
-		const image = painter.createImageData(width, height);
+		const fullRange = new Range(1, 1, this._context.viewModel.getLineCount(), this._context.viewModel.getLineMaxColumn(this._context.viewModel.getLineCount()));
+		const decorations = this._context.viewModel.getMinimapDecorationsInRange(fullRange);
+		// Sampling can share pixels between lines. Markers and section headers
+		// can cross row boundaries. Both the old and new raster must be plain.
+		const plain = projection.isIdentity && scaleY >= glyphHeight && !decorations.length;
+		const patch = rowsOnly && this.canPatchRows && plain;
+		this.canPatchRows = plain;
 		// A raster row can represent many source rows. Sample before reading text
 		// and tokens, so large files neither overpaint rows nor block text rendering.
 		const startLine = Math.max(0, Math.floor(rasterOffset / scaleY - paddingRows));
 		const endLine = Math.min(projection.visualLineCount, Math.ceil((rasterOffset + height) / scaleY - paddingRows));
-		const lineCount = endLine - startLine;
+		const firstLine = patch ? Math.max(startLine, this.dirtyFrom - 1) : startLine;
+		const lastLine = patch ? Math.min(endLine, this.dirtyTo) : endLine;
+		if (patch && firstLine >= lastLine) return;
+		const top = patch ? Math.max(0, Math.floor((firstLine + paddingRows) * scaleY - rasterOffset)) : 0;
+		const bottom = patch ? Math.min(height, Math.floor((lastLine + paddingRows) * scaleY - rasterOffset)) : height;
+		if (bottom <= top) return;
+		const image = painter.createImageData(width, bottom - top);
+		const lineCount = lastLine - firstLine;
 		const sampleCount = Math.min(lineCount, Math.ceil(lineCount * scaleY));
 		for (let sample = 0; sample < sampleCount; sample++) {
-			const line = projection.lineAt(startLine + Math.floor(sample * lineCount / sampleCount))!;
-			const text = this.source.model.getLineContent(line.logicalLineIndex + 1).slice(line.startColumn, line.endColumn);
-			const y = Math.floor((line.visualLineIndex + paddingRows) * scaleY - rasterOffset) + innerLinePadding;
-			if (y < 0 || y + glyphHeight > height) {
+			const line = projection.lineAt(firstLine + Math.floor(sample * lineCount / sampleCount))!;
+			const y = Math.floor((line.visualLineIndex + paddingRows) * scaleY - rasterOffset) + innerLinePadding - top;
+			if (y < 0 || y + glyphHeight > image.height) {
 				continue;
 			}
 			const tokens = this.source.model.tokenization.getLineTokens(line.logicalLineIndex + 1);
+			const text = tokens.getLineContent().slice(line.startColumn, line.endColumn);
 			const renderedTokens = this.source.semanticTokenSource?.getLineTokens(line.logicalLineIndex) ?? [];
 			const tokenColors = renderedTokens.map(token => {
 				const presentation = resolveSemanticTokenPresentation(token, this._context.theme.value, this.source.semanticHighlightingEnabled(this._context.theme.value));
@@ -292,10 +323,7 @@ export class Minimap extends ViewPart {
 				}
 			}
 		}
-		painter.putImageData(image, 0, 0);
-
-		const fullRange = new Range(1, 1, this._context.viewModel.getLineCount(), this._context.viewModel.getLineMaxColumn(this._context.viewModel.getLineCount()));
-		const decorations = this._context.viewModel.getMinimapDecorationsInRange(fullRange);
+		painter.putImageData(image, 0, top);
 		// Ranges are already in visual coordinates, including wrapping and folding.
 		// Paint gutter markers last so an inline diagnostic cannot cover a Git marker.
 		for (const position of [MinimapPosition.Inline, MinimapPosition.Gutter]) {

@@ -48,7 +48,22 @@ export class StickyLineCandidateProvider extends Disposable implements IStickyLi
 		this.modelProvider = this._register(instantiationService.createInstance(StickyModelProvider, editor, folding, onError));
 		this._register(toDisposable(() => this.request?.dispose(true)));
 		this._register(folding.onDidChange(() => this.schedule()));
-		this._register(editor.onDidChangeModelContent(() => this.schedule()));
+		this._register(editor.onDidChangeModelContent(() => {
+			if (this.options.defaultModel !== 'outlineModel') {
+				this.schedule();
+				return;
+			}
+			// Retire stale headers immediately. Asking for document symbols on
+			// each short pause restarts a full structure query during typing.
+			this.scheduler.cancel();
+			this.invalidate();
+		}));
+		this._register(folding.model.onDidChangeContentSettled(() => {
+			if (this.options.enabled && this.options.defaultModel === 'outlineModel'
+				&& !this.request && this.model?.version !== folding.model.getVersionId()) {
+				void this.update();
+			}
+		}));
 		this._register(folding.model.onDidChangeLanguage(() => this.schedule(true)));
 		this._register(languageFeaturesService.documentSymbolProvider.onDidChange(() => this.schedule(true)));
 		this._register(editor.onDidChangeConfiguration(event => {
@@ -121,12 +136,17 @@ export class StickyLineCandidateProvider extends Disposable implements IStickyLi
 	}
 
 	private schedule(clear = false): void {
+		this.invalidate(clear);
+		if (this.options.enabled) this.scheduler.schedule();
+		else this.scheduler.cancel();
+	}
+
+	private invalidate(clear = false): void {
 		this.request?.dispose(true);
+		this.request = undefined;
 		if (this.model && (clear || !this.options.enabled || this.model.version !== this.editor.getModel()?.getVersionId())) {
 			this.model = null;
 			this.changeEmitter.fire();
 		}
-		if (this.options.enabled) this.scheduler.schedule();
-		else this.scheduler.cancel();
 	}
 }

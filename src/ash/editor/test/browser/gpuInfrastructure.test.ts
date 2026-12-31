@@ -13,7 +13,7 @@ import { RectangleRenderer } from '../../browser/gpu/rectangleRenderer.js';
 import { DecorationStyleCache, type IDecorationStyleSet } from '../../browser/gpu/css/decorationStyleCache.js';
 import { type ViewContext } from '../../common/viewModel/viewContext.js';
 import { type ViewGpuContext } from '../../browser/gpu/viewGpuContext.js';
-import { ViewTokensChangedEvent } from '../../common/viewEvents.js';
+import { ViewScrollChangedEvent, ViewTokensChangedEvent } from '../../common/viewEvents.js';
 import { ViewLineRenderingData } from '../../common/viewModel.js';
 import { TextDirection } from '../../common/model.js';
 import { ColorId, StandardTokenType, type ITokenPresentation } from '../../common/encodedTokenAttributes.js';
@@ -424,6 +424,17 @@ test('GPU initialization and canvas resizing request a fresh host frame and stop
 			{ requests, dirty: view.shouldRender(), handlers: handlers.size },
 			{ requests: 2, dirty: true, handlers: 1 },
 		);
+		view.onDidRender();
+		const scroll = {
+			oldWidth: 400, oldHeight: 300, oldScrollWidth: 480, oldScrollHeight: 300, oldScrollLeft: 0, oldScrollTop: 0,
+			scrollWidth: 500, scrollHeight: 300, scrollLeft: 0, scrollTop: 0, width: 400, height: 300,
+			scrollWidthChanged: true, scrollHeightChanged: false, scrollLeftChanged: false, scrollTopChanged: false,
+			widthChanged: false, heightChanged: false, inSmoothScrolling: false,
+		};
+		view.handleEvents([new ViewScrollChangedEvent(scroll)]);
+		assert.equal(view.shouldRender(), false, 'publishing text width does not redraw the same GPU frame');
+		view.handleEvents([new ViewScrollChangedEvent({ ...scroll, scrollLeft: 20, scrollLeftChanged: true })]);
+		assert.equal(view.shouldRender(), true);
 		view.onDidRender();
 		view.handleEvents([new ViewTokensChangedEvent([{ fromLineNumber: 1, toLineNumber: 96 }])]);
 		assert.equal(view.shouldRender(), true);

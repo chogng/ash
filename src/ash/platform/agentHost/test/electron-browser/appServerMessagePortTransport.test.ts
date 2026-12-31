@@ -7,7 +7,7 @@ import { DisposableTracker, installDisposableTracker } from '../../../../base/co
 import type { ISandboxGlobals } from '../../../../base/parts/sandbox/electron-browser/sandboxTypes.js';
 import { VSBuffer } from '../../../../base/common/buffer.js';
 import { SocketCloseEventType } from '../../../../base/parts/ipc/common/ipc.net.js';
-import { deferAppServerRead } from '../../common/appServerTransport.js';
+import { AppServerWriteAcks, deferAppServerRead } from '../../common/appServerTransport.js';
 import { DeferredPromise, TimeoutTimer } from '../../../../base/common/async.js';
 
 suite('App Server MessagePort transport', () => {
@@ -181,6 +181,31 @@ suite('App Server MessagePort transport', () => {
 		} finally { channel.port1.close(); channel.port2.close(); }
 	});
 
+	test('write credits accompany replies, have a fixed deadline and expire with the lease', () => {
+		mock.timers.enable({ apis: ['setTimeout'] });
+		try {
+			const sent: number[] = [];
+			const credits = new AppServerWriteAcks(count => sent.push(count));
+			credits.completed(100);
+			credits.completed(200);
+			assert.equal(credits.take(), 2);
+			mock.timers.tick(4);
+			assert.deepEqual(sent, []);
+			credits.completed(100);
+			mock.timers.tick(1);
+			credits.completed(200);
+			mock.timers.tick(1);
+			assert.deepEqual(sent, [2]);
+			credits.completed(8192);
+			for (let i = 0; i < 16; i++) credits.completed(1);
+			assert.deepEqual(sent, [2, 1, 16]);
+			credits.completed(1);
+			credits.dispose();
+			mock.timers.tick(4);
+			assert.deepEqual(sent, [2, 1, 16]);
+		} finally { mock.timers.reset(); }
+	});
+
 	test('byte writes drain only after peer acknowledgements and retirement rejects pending drains', async () => {
 		using transport = new Transport(() => { });
 		const ready = transport.acquire();
@@ -196,13 +221,21 @@ suite('App Server MessagePort transport', () => {
 			const socket = transport.socket;
 			const received = new Promise<unknown>(resolve => channel.port2.once('message', resolve));
 			socket.write(VSBuffer.fromString('你好\n'));
-			assert.deepEqual(await received, { data: new TextEncoder().encode('你好\n') });
+			assert.deepEqual(await received, { data: new TextEncoder().encode('你好\n'), batchAcks: true });
 			let drained = false;
 			const drain = socket.drain().then(() => { drained = true; });
 			await Promise.resolve();
 			assert.equal(drained, false);
 			channel.port2.postMessage({ ack: true });
 			await drain;
+			socket.write(VSBuffer.fromString('update\n'));
+			socket.write(VSBuffer.fromString('query\n'));
+			let response = '';
+			using subscription = socket.onData(data => { response += data.toString(); });
+			const both = socket.drain();
+			channel.port2.postMessage({ writeAcks: 2, data: new TextEncoder().encode('result\n') });
+			await both;
+			assert.equal(response, 'result\n');
 			socket.write(VSBuffer.fromString('{}\n'));
 			const rejected = assert.rejects(socket.drain(), /socket is closed/);
 			transport.dispose();
@@ -212,6 +245,25 @@ suite('App Server MessagePort transport', () => {
 			channel.port1.close();
 			channel.port2.close();
 		}
+	});
+
+	test('extra write credits fail the connection without completing a pending drain', async () => {
+		using transport = new Transport(() => { });
+		const ready = transport.acquire();
+		const channel = new MessageChannel();
+		try {
+			requests[0].resolve({ enabled: true, byteStream: true });
+			dom.window.dispatchEvent(new dom.window.MessageEvent('message', {
+				source: dom.window as unknown as Window, data: { nonce: requests[0].nonce },
+				ports: [channel.port1 as unknown as MessagePort],
+			}));
+			await ready;
+			const socket = transport.socket;
+			socket.write(VSBuffer.fromString('request\n'));
+			const rejected = assert.rejects(socket.drain(), /Unexpected transport write acknowledgement/);
+			channel.port2.postMessage({ writeAcks: 2 });
+			await rejected;
+		} finally { channel.port1.close(); channel.port2.close(); }
 	});
 
 	for (const shared of [false, true]) {

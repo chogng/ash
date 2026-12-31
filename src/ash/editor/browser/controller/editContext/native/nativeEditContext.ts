@@ -11,7 +11,7 @@ import { type Position } from '../../../../common/core/position.js';
 import { normalizeTextLineEndings } from '../../../../common/core/textChange.js';
 import { type IEditorAriaOptions } from '../../../editorBrowser.js';
 import { isHighSurrogate, isLowSurrogate } from '../../../../../base/common/strings.js';
-import { editContextAddDisposableListener, FocusTracker, MAX_CHARACTER_BOUNDS_REQUEST_LENGTH, clampOffset, createNativeTextWindow, isFiniteOffset, isNativeTextUpdateEvent, isValidOffset } from './nativeEditContextUtils.js';
+import { editContextAddDisposableListener, FocusTracker, MAX_CHARACTER_BOUNDS_REQUEST_LENGTH, clampOffset, createNativeSelectionWindow, isFiniteOffset, isNativeTextUpdateEvent, isValidOffset } from './nativeEditContextUtils.js';
 import { NativeEditContextRegistry } from './nativeEditContextRegistry.js';
 import { ScreenReaderSupport } from './screenReaderSupport.js';
 import { EditContext } from './editContextFactory.js';
@@ -489,7 +489,7 @@ export class NativeEditContext extends AbstractEditContext {
 		// A single model revision can emit line, mapping and cursor events. The
 		// native window still represents this selection until the browser edits it.
 		if (this.shadowModelVersion !== version || selectionStart !== this.shadowOffset + this.shadowSelectionStart || selectionEnd !== this.shadowOffset + this.shadowSelectionEnd) {
-			const window = createNativeTextWindow(model.getTextBuffer(), selectionStart, selectionEnd);
+			const window = createNativeSelectionWindow(model.getTextBuffer(), selection, selectionStart, selectionEnd);
 			this.shadowText = window.text;
 			this.shadowOffset = window.startOffset;
 			this.shadowSelectionStart = selectionStart - window.startOffset;

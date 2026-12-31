@@ -1,4 +1,5 @@
 import type { VSBuffer } from '../../../base/common/buffer.js';
+import { TimeoutTimer } from '../../../base/common/async.js';
 import type { IDisposable } from '../../../base/common/lifecycle.js';
 
 /** Opaque, flow-controlled JSONL bytes. Protocol ownership stays in the renderer. */
@@ -10,6 +11,29 @@ export interface IAppServerByteTransport extends IDisposable {
 	resume(): void;
 	diagnostics(): string;
 	close(): Promise<void>;
+}
+
+/** Return small write credits with the next read so a pipelined update and
+ * query do not queue two extra renderer tasks in front of the response.
+ * Only completed writes are counted. A one-way stream still drains promptly. */
+export class AppServerWriteAcks extends TimeoutTimer {
+	private count = 0;
+
+	constructor(private readonly send: (count: number) => void) { super(); }
+
+	completed(bytes: number): void {
+		if (++this.count >= 16 || bytes >= 8 * 1024) this.flush();
+		else this.setIfNotSet(this.flush, 2);
+	}
+
+	take(): number {
+		this.cancel();
+		const count = this.count;
+		this.count = 0;
+		return count;
+	}
+
+	private readonly flush = (): void => this.send(this.take());
 }
 
 /** Batch partial pipe reads before crossing the Desktop MessagePort. A complete

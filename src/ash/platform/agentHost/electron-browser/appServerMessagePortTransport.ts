@@ -157,19 +157,22 @@ class MessagePortSocket extends Disposable implements ISocket {
 				}).catch(() => { /* Main owns the bounded wait and may already have closed the port. */ });
 				return;
 			}
-			if (value.ack === true) {
-				if (!this.pending.length) {
+			// Older relays acknowledge one write per message. New relays can
+			// also attach a count to a read without changing its consumption.
+			if (value.ack === true || value.writeAcks !== undefined) {
+				const count = value.ack === true ? 1 : value.writeAcks;
+				if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > this.pending.length) {
 					this.finish(new Error('Unexpected transport write acknowledgement'));
 					return;
 				}
-				this.pendingBytes -= this.pending.shift()!;
+				for (let i = 0; i < count; i++) this.pendingBytes -= this.pending.shift()!;
 				if (!this.pending.length) {
 					for (const waiter of this.drainWaiters) {
 						waiter.resolve();
 					}
 					this.drainWaiters.clear();
 				}
-				return;
+				if (value.data === undefined) return;
 			}
 			if (value.data instanceof Uint8Array && value.data.byteLength <= 320 * 1024 * 1024) {
 				// Ordinary MessagePort storage is already owned; only shared storage
@@ -207,7 +210,7 @@ class MessagePortSocket extends Disposable implements ISocket {
 		this.pending.push(buffer.byteLength);
 		this.pendingBytes += buffer.byteLength;
 		try {
-			this.port.postMessage({ data: buffer.buffer });
+			this.port.postMessage({ data: buffer.buffer, batchAcks: true });
 		} catch (error) {
 			this.finish(error instanceof Error ? error : new Error('App Server byte write failed'));
 			throw error;

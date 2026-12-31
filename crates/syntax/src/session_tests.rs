@@ -732,6 +732,75 @@ fn coalesced_inverse_identifier_edits_publish_no_spurious_fact_shift() {
 }
 
 #[test]
+fn checked_highlight_patches_require_the_exact_predecessor_and_preserve_brackets() {
+    let rev = DocumentRevision::new;
+    let js = SyntaxLanguage::Javascript;
+    let mut text =
+        String::from("// 🦀\r\nfunction compute(x) {\r\n  return obj.price + abs(x);\r\n}");
+    let mut session =
+        ScheduledSyntaxSession::new(SyntaxSession::open_shared(js, rev(1), &text).unwrap());
+    let range = 0..4;
+    let ranges = std::slice::from_ref(&range);
+    let mut prior = session.query_viewport(ranges, 4, &|| false).unwrap().0;
+    for version in 2..=5 {
+        let offset = text.find(");").unwrap();
+        text.insert(offset, 'x');
+        session
+            .update(rev(version), &[SyntaxEdit::insert(offset, "x")])
+            .unwrap();
+        let doc = session.viewport_document(&|| false).unwrap();
+        let base = Some(rev(version - 1));
+        let patch = doc
+            .editor_viewport_since(ranges, 4, base, &|| false)
+            .unwrap();
+        assert_eq!(patch.base_revision, base);
+        assert_eq!(patch.rows.len(), 1);
+        assert_eq!(patch.rows[0].row, 2);
+        prior[2] = patch.rows[0].clone();
+        let full = SyntaxDocument::open(js, rev(version), &text)
+            .unwrap()
+            .editor_viewport(ranges, 4, &|| false)
+            .unwrap();
+        assert_eq!((&prior, patch.brackets), (&full.0, full.1));
+        for other in [None, Some(rev(version)), Some(rev(version - 2))] {
+            let result = doc
+                .editor_viewport_since(ranges, 4, other, &|| false)
+                .unwrap();
+            assert_eq!(result.base_revision, None);
+            assert_eq!(result.rows, prior);
+        }
+        let split = doc
+            .editor_viewport_since(&[0..2, 2..4], 4, base, &|| false)
+            .unwrap();
+        assert_eq!(split.base_revision, None);
+        assert_eq!(split.rows, prior);
+    }
+    // An intervening revision with no proof cannot witness the next one.
+    let at = text.find(");").unwrap();
+    for version in 6..=7 {
+        session
+            .update(rev(version), &[SyntaxEdit::insert(at, "x")])
+            .unwrap();
+    }
+    let full = session
+        .viewport_document(&|| false)
+        .unwrap()
+        .editor_viewport_since(ranges, 4, Some(rev(6)), &|| false)
+        .unwrap();
+    assert_eq!(full.base_revision, None);
+    assert_eq!(full.rows.len(), 4);
+    session
+        .update(rev(8), &[SyntaxEdit::insert(at, "\n")])
+        .unwrap();
+    let full = session
+        .viewport_document(&|| false)
+        .unwrap()
+        .editor_viewport_since(ranges, 4, Some(rev(7)), &|| false)
+        .unwrap();
+    assert_eq!(full.base_revision, None);
+}
+
+#[test]
 fn only_complete_text_invariant_js_captures_allow_interior_edits() {
     let rev = DocumentRevision::new;
     let language = SyntaxLanguage::Javascript;

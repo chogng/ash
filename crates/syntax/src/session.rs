@@ -249,6 +249,8 @@ pub struct ScheduledSyntaxSession {
     changes: Vec<Change>,
     // Only the current revision may reuse a successful statement proof.
     checked: Option<SyntaxDocument>,
+    // A delta must start from a parsed or previously proven revision.
+    highlight_base: Option<DocumentRevision>,
     // While present, the internal tree supplies positions outside these units.
     // prepare() materializes a single tree before exposing a SyntaxSession.
     units: Vec<StatementUnit>,
@@ -268,6 +270,7 @@ impl ScheduledSyntaxSession {
             parsed,
             changes: Vec::new(),
             checked: None,
+            highlight_base: None,
             units: Vec::new(),
         }
     }
@@ -288,6 +291,7 @@ impl ScheduledSyntaxSession {
             text: self.text.clone(),
             changes: self.changes.clone(),
             checked: None,
+            highlight_base: None,
             units: self
                 .units
                 .iter()
@@ -360,6 +364,9 @@ impl ScheduledSyntaxSession {
             {
                 self.commit_changes(&|| false)?;
             }
+            self.highlight_base = (edits.len() == 1
+                && (self.changes.is_empty() || self.checked.is_some()))
+            .then_some(self.revision);
             for edit in edits {
                 self.stage(edit);
             }
@@ -507,9 +514,25 @@ impl ScheduledSyntaxSession {
         cancelled: &impl Fn() -> bool,
     ) -> Result<ViewportDocument<'_>, SyntaxError> {
         self.prepare_editor(cancelled)?;
+        // The checked tree has identical node shapes and no injections.
+        // JavaScript capture predicates only inspect the captured identifier.
+        // A structure reparse, skipped proof or changed line break rules out a patch.
+        let changed_row = match (&self.checked, self.highlight_base, self.changes.as_slice()) {
+            (Some(document), Some(base), [change])
+                if document.language() == SyntaxLanguage::Javascript
+                    && self.text.byte_to_line(change.current.start)
+                        == self.text.byte_to_line(change.current.end)
+                    && self.parsed.document.text().byte_to_line(change.base.start)
+                        == self.parsed.document.text().byte_to_line(change.base.end) =>
+            {
+                Some((base, self.text.byte_to_line(change.current.start)))
+            }
+            _ => None,
+        };
         Ok(ViewportDocument {
             document: self.checked.as_ref().unwrap_or(&self.parsed.document),
             units: &self.units,
+            changed_row,
         })
     }
 
@@ -614,9 +637,43 @@ impl ScheduledSyntaxSession {
 pub struct ViewportDocument<'a> {
     document: &'a SyntaxDocument,
     units: &'a [StatementUnit],
+    changed_row: Option<(DocumentRevision, usize)>,
+}
+
+/// Visible captures, optionally relative to a predecessor, and complete bracket guides.
+pub struct ViewportHighlights {
+    pub base_revision: Option<DocumentRevision>,
+    pub rows: Vec<crate::EditorRow>,
+    pub brackets: Vec<crate::EditorBracket>,
 }
 
 impl ViewportDocument<'_> {
+    pub fn editor_viewport_since(
+        &self,
+        ranges: &[Range<usize>],
+        tab_size: usize,
+        base: Option<DocumentRevision>,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<ViewportHighlights, SyntaxError> {
+        if let Some((previous, row)) = self.changed_row
+            && base == Some(previous)
+            && let [range] = ranges
+            && range.contains(&row)
+        {
+            return Ok(ViewportHighlights {
+                base_revision: base,
+                rows: self.document.editor_highlight(row..row + 1, cancelled)?,
+                brackets: self.document.editor_brackets(ranges, tab_size, cancelled)?,
+            });
+        }
+        let (rows, brackets) = self.editor_viewport(ranges, tab_size, cancelled)?;
+        Ok(ViewportHighlights {
+            base_revision: None,
+            rows,
+            brackets,
+        })
+    }
+
     pub fn editor_viewport(
         &self,
         ranges: &[Range<usize>],

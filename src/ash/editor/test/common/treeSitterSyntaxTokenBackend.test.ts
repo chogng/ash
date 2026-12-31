@@ -11,6 +11,7 @@ import { resolve } from 'node:path';
 import { before, after, test } from 'mocha';
 import * as treeSitterNamespace from '@vscode/tree-sitter-wasm';
 import { TextModel } from '../../common/model/textModel.js';
+import { StyledTokenSource } from '../../common/tokens/languageTokenLineIndex.js';
 import { Range } from '../../common/core/range.js';
 import { TreeSitterTree, type TreeSitterTokenizationRuntime } from '../../common/services/treeSitter/treeSitterTree.js';
 
@@ -221,6 +222,42 @@ import { TreeSitterWorker } from '../../common/services/treeSitter/treeSitterWor
 import { getLanguageFoldingRules } from '../../../platform/language/common/languageFolding.generated.js';
 import { TreeSitterSyntaxTokenBackend } from '../../common/model/tokens/treeSitter/treeSitterSyntaxTokenBackend.js';
 
+test('only a matching native patch can certify untouched viewport rows', async () => {
+	for (const variant of ['valid', 'wrong base', 'wrong row', 'empty', 'full']) {
+		using model = new TextModel('first\nsecond\nthird');
+		const bases: (number | undefined)[] = [];
+		using backend = new TreeSitterSyntaxTokenBackend(model, {
+			execution: 'rust', update() { }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
+			async request(_operation, data) {
+				const { highlightBaseRevision } = data as { highlightBaseRevision?: number; };
+				bases.push(highlightBaseRevision);
+				const revision = model.version;
+				const rows = [0, 1, 2].map(row => ({
+					row, tokens: [{ start: 0, end: model.getLineLength(row + 1), name: 'variable' }],
+				}));
+				if (highlightBaseRevision === undefined || variant === 'full') return { revision, measures: [], rows };
+				return {
+					revision, measures: [], highlightBaseRevision: variant === 'wrong base' ? 0 : highlightBaseRevision,
+					rows: variant === 'empty' ? [] : [rows[variant === 'wrong row' ? 2 : 1]!],
+				};
+			},
+		}, () => undefined);
+		backend.setVisibleLines([{ startLineNumber: 1, endLineNumber: 3 }]);
+		await backend.whenReady(CancellationToken.None);
+		const first = backend.getTokenCaptures(1);
+		model.applyOperations([{ range: new Range(2, 7, 2, 7), text: 'x' }]);
+		assert.equal(backend.hasAccurateTokensForLine(1), false);
+		await backend.whenReady(CancellationToken.None);
+		assert.deepEqual(bases, variant === 'valid' || variant === 'full' ? [undefined, 1] : [undefined, 1, undefined], variant);
+		assert.equal(backend.getTokenCaptures(1), first);
+		assert.equal(backend.getTokenCaptures(2)[0]?.end, 7);
+		assert.ok(backend.hasAccurateTokensForLine(3));
+		model.applyOperations([{ range: new Range(2, 2, 2, 2), text: '\n' }]);
+		await backend.whenReady(CancellationToken.None);
+		assert.equal(bases.at(-1), undefined);
+	}
+});
+
 test('late highlight completion does not measure a closed model', async () => {
 	using model = new TextModel('text');
 	let requests = 0;
@@ -261,6 +298,45 @@ test('whole-document bracket reads do not expand the syntax viewport', async () 
 	backend.refreshRange(50, 50);
 	await backend.whenReady(CancellationToken.None);
 	assert.deepEqual(requests[1], { ranges: [{ startLineNumber: 50, endLineNumber: 50 }] });
+});
+
+test('native viewport refresh retains styled neighbors and replaces changed captures of the same length', async () => {
+	using model = new TextModel('abc\ndef');
+	using backend = new TreeSitterSyntaxTokenBackend(model, {
+		execution: 'rust', update() { }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
+		async request() {
+			return {
+				revision: model.version, measures: [], rows: [
+					{ row: 0, tokens: [{ start: 0, end: 3, name: model.version === 1 ? 'variable' : 'keyword' }] },
+					{ row: 1, tokens: [{ start: 0, end: 3, name: 'variable' }] },
+				]
+			};
+		},
+	}, tokenType => ({ tokenType, foreground: '#ff0000' }));
+	backend.setVisibleLines([{ startLineNumber: 1, endLineNumber: 2 }]);
+	await backend.whenReady(CancellationToken.None);
+	using source = new StyledTokenSource({
+		textModel: model,
+		onDidChange: listener => backend.onDidChangeTokens(listener),
+		get lines() { return backend.lines; },
+		getLineTokens: line => backend.getLanguageTokens(line + 1),
+	});
+	const edited = source.getLineTokens(0);
+	const retained = source.getLineTokens(1);
+	assert.equal(retained.length, 1);
+	const neighbor = backend.getLanguageTokens(2);
+	assert.equal(backend.getLanguageTokens(1)[0]?.tokenType, 'variable');
+	model.applyOperations([{ range: new Range(1, 1, 1, 4), text: 'let' }]);
+	assert.equal(backend.hasAccurateTokensForLine(2), false);
+	assert.equal(source.getLineTokens(1), retained);
+	await backend.whenReady(CancellationToken.None);
+	assert.equal(source.getLineTokens(1), retained);
+	assert.notEqual(source.getLineTokens(0), edited);
+	assert.equal(backend.getLanguageTokens(1)[0]?.tokenType, 'keyword');
+	assert.equal(backend.getLanguageTokens(2), neighbor);
+	assert.equal(backend.hasAccurateTokensForLine(2), true);
+	backend.resetStyles();
+	assert.notEqual(source.getLineTokens(1), retained);
 });
 
 test('native snapshots keep a bounded syntax window ahead of scrolling and discard obsolete jumps', async () => {
@@ -760,6 +836,85 @@ test('Rust session fails a replaced connection without replaying the old documen
 	session.dispose();
 	await new Promise(resolve => setTimeout(resolve, 0));
 	assert.equal(closed, 0, 'an old session cannot close a new connection document');
+});
+
+test('a native viewport miss sends the UTF-16 update and query together and retains the acknowledgement barrier', async () => {
+	using model = new TextModel('a🦀b');
+	const calls: string[] = [];
+	const ack = new DeferredPromise<void>();
+	const rows = [{ row: 0, tokens: [{ start: 0, end: 1, name: 'variable' }] }];
+	const api: ISyntaxApi = {
+		_serviceBrand: undefined, isAvailable: true, onDidChangeConnection: Event.None, generation: 1,
+		async open() { },
+		async update(params) {
+			calls.push(`update-${params.revision}`);
+			if (params.revision === 2) {
+				assert.deepEqual(params.edits, [{ startOffset: 1, endOffset: 3, text: 'x' }]);
+				await ack.p;
+			}
+		},
+		async query(params) {
+			calls.push(`query-${params.revision}`);
+			return { revision: params.revision, rows, facts: null, brackets: [], parseMs: 0, queryMs: 0, incremental: true };
+		},
+		async analyze() { throw new Error('unused'); }, async selectionRanges() { throw new Error('unused'); }, async close() { },
+	};
+	using session = createAppServerTreeSitterSession(api, model, 'visible');
+	using listener = model.onDidChangeContent(change => session.update(change, 'viewport'));
+	await session.request('highlight', {}, CancellationToken.None);
+	model.applyOperations([{ range: new Range(1, 2, 1, 4), text: 'x' }]);
+	assert.deepEqual(calls, ['query-1', 'update-2']);
+	const current = session.request('highlight', {}, CancellationToken.None);
+	assert.deepEqual(calls, ['query-1', 'update-2', 'query-2']);
+	assert.equal((await current).rows, rows);
+	assert.equal(session.getSharedDocumentId?.(2), undefined);
+	model.applyOperations([{ range: new Range(1, 3, 1, 3), text: 'y' }]);
+	const next = session.request('highlight', {}, CancellationToken.None);
+	await Promise.resolve();
+	assert.equal(calls.length, 3);
+	await ack.complete();
+	assert.equal((await next).revision, 3);
+	assert.deepEqual(calls.slice(3), ['update-3', 'query-3']);
+});
+
+test('a viewport miss can follow one unacknowledged background sync without exposing uncommitted facts', async () => {
+	using model = new TextModel('abc');
+	const sent = new DeferredPromise<void>();
+	const ack = new DeferredPromise<void>();
+	const calls: string[] = [];
+	const api: ISyntaxApi = {
+		_serviceBrand: undefined, isAvailable: true, onDidChangeConnection: Event.None, generation: 1,
+		async open() { },
+		async update(params) {
+			calls.push(`update-${params.previousRevision}-${params.revision}`);
+			if (params.revision === 2) {
+				await sent.complete();
+				await ack.p;
+			}
+		},
+		async query(params) {
+			calls.push(`${params.kind}-${params.revision}`);
+			return { revision: params.revision, rows: [], facts: null, brackets: [], parseMs: 0, queryMs: 0, incremental: true };
+		},
+		async analyze() { throw new Error('unused'); }, async selectionRanges() { throw new Error('unused'); }, async close() { },
+	};
+	using session = createAppServerTreeSitterSession(api, model, 'foreground');
+	using listener = model.onDidChangeContent(change => session.update(change, change.version === 2 ? undefined : 'viewport'));
+	await session.request('highlight', {}, CancellationToken.None);
+	model.applyOperations([{ range: new Range(1, 2, 1, 2), text: 'x' }]);
+	await sent.p;
+	model.applyOperations([{ range: new Range(1, 3, 1, 3), text: '+' }]);
+	const highlight = session.request('highlight', {}, CancellationToken.None);
+	assert.deepEqual(calls, ['highlight-1', 'update-1-2', 'update-2-3', 'highlight-3']);
+	assert.equal((await highlight).revision, 3);
+	const facts = session.request('facts', {}, CancellationToken.None);
+	await Promise.resolve();
+	assert.equal(session.getSharedDocumentId?.(3), undefined);
+	assert.equal(calls.length, 4);
+	await ack.complete();
+	assert.equal((await facts).revision, 3);
+	assert.equal(calls.at(-1), 'facts-3');
+	assert.equal(session.getSharedDocumentId?.(3), 'foreground');
 });
 
 test('Rust session composes an input burst and pipelines highlighting without waiting for an acknowledgement', async () => {

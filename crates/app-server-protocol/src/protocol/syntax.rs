@@ -219,6 +219,10 @@ pub struct SyntaxQueryParams {
     #[ts(type = "number")]
     pub revision: u64,
     pub kind: SyntaxQueryKindDto,
+    /// Request a patch only when all requested rows are held at this revision.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub highlight_base_revision: Option<u64>,
     /// Last facts revision actually accepted by this consumer; None requests a full result.
     #[ts(type = "number | null")]
     pub facts_revision: Option<u64>,
@@ -294,6 +298,10 @@ pub struct SyntaxQueryTimingDto {
 pub struct SyntaxQueryResult {
     #[ts(type = "number")]
     pub revision: u64,
+    /// Omitted rows retain their captures from this revision. Brackets are complete.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub highlight_base_revision: Option<u64>,
     pub rows: Vec<SyntaxRowDto>,
     pub facts: Option<SyntaxFactsDeltaDto>,
     pub brackets: Vec<SyntaxBracketDto>,

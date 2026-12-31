@@ -5,7 +5,7 @@ import { Event } from '../../base/common/event.js';
 import { addDisposableListener, getClientArea, h } from '../../base/browser/dom.js';
 import { FastDomNode } from '../../base/browser/fastDomNode.js';
 import { PixelRatio, type IPixelRatioMonitor } from '../../base/browser/pixelRatio.js';
-import { runAtThisOrScheduleAtNextAnimationFrame } from '../../base/browser/scheduler.js';
+import { disposableWindowTimeout, runAtThisOrScheduleAtNextAnimationFrame } from '../../base/browser/scheduler.js';
 import { DisposableMap, DisposableStore, MutableDisposable, markAsSingleton, toDisposable, type IDisposable } from '../../base/common/lifecycle.js';
 import { onUnexpectedError } from '../../base/common/errors.js';
 import { type ISize } from '../../base/common/layout.js';
@@ -155,7 +155,7 @@ export class View extends ViewEventHandler {
 	private readonly contentElement: HTMLDivElement;
 	private readonly contentNode: FastDomNode<HTMLDivElement>;
 	private readonly textMetricsElement: HTMLSpanElement;
-	private readonly accessibilityStatusElement: HTMLDivElement;
+	private readonly accessibilityStatus: Text;
 	private readonly viewContext: ViewContext;
 	private readonly viewParts: ViewPart[] = [];
 	private readonly featureScopes = new DisposableMap<string, DisposableStore & { readonly feature: TextViewFeature; }>();
@@ -187,6 +187,7 @@ export class View extends ViewEventHandler {
 	private changingLayout = false;
 	private projectionRevision = 0;
 	private inputRenderQueued = false;
+	private pendingInputFrame: { version: number; started: number; } | undefined;
 	private readonly pendingRender = this._register(new MutableDisposable<IDisposable>());
 	private renderedLayout: EditorViewportLayout | undefined;
 	private glyphMarginLanesDirty = true;
@@ -227,7 +228,9 @@ export class View extends ViewEventHandler {
 		this.contentElement = h(ownerDocument, 'div');
 		this.contentNode = new FastDomNode(this.contentElement);
 		this.textMetricsElement = h(ownerDocument, 'span');
-		this.accessibilityStatusElement = h(ownerDocument, 'div');
+		const accessibilityStatusElement = h(ownerDocument, 'div');
+		this.accessibilityStatus = ownerDocument.createTextNode('');
+		accessibilityStatusElement.append(this.accessibilityStatus);
 		this.presentation = options.presentation ?? 'document';
 		this.focusOutlineOwner = options.focusOutlineOwner ?? 'editor';
 		this.editorConfiguration = options.configuration;
@@ -254,10 +257,10 @@ export class View extends ViewEventHandler {
 		this.textMetricsElement.className =
 			'stanza-editor-text-metrics';
 		this.textMetricsElement.setAttribute('aria-hidden', 'true');
-		this.accessibilityStatusElement.className = 'stanza-editor-accessibility-status';
-		this.accessibilityStatusElement.setAttribute('aria-live', 'polite');
-		this.accessibilityStatusElement.setAttribute('aria-atomic', 'true');
-		this.domNode.domNode.append(this.contentElement, this.textMetricsElement, this.accessibilityStatusElement);
+		accessibilityStatusElement.className = 'stanza-editor-accessibility-status';
+		accessibilityStatusElement.setAttribute('aria-live', 'polite');
+		accessibilityStatusElement.setAttribute('aria-atomic', 'true');
+		this.domNode.domNode.append(this.contentElement, this.textMetricsElement, accessibilityStatusElement);
 		if (options.rootDomNode) {
 			this._register(toDisposable(() => {
 				this.domNode.domNode.replaceChildren();
@@ -690,6 +693,7 @@ export class View extends ViewEventHandler {
 			for (const viewPart of this.viewParts) viewPart.forceShouldRender();
 		}
 		if (now) {
+			this.pendingInputFrame = undefined;
 			this.pendingRender.clear();
 			editorRenderingCoordinator.render([() => this.prepareRenderPass()]);
 		} else {
@@ -712,7 +716,7 @@ export class View extends ViewEventHandler {
 		if (typeof message !== 'string' || message.trim().length === 0) {
 			throw new TypeError('Stanza accessibility status must be a non-empty string');
 		}
-		this.accessibilityStatusElement.textContent = message.trim();
+		this.accessibilityStatus.data = message.trim();
 	}
 
 	refreshFontMetrics(force = false): EditorViewportLayout {
@@ -1121,7 +1125,17 @@ export class View extends ViewEventHandler {
 		queueMicrotask(() => {
 			this.inputRenderQueued = false;
 			if (this.isDisposed || !this.pendingRender.value || this.model.version === version) return;
-			if (this.viewLinesGpu || this.marginOnly || this.renderedLayout !== this.viewport.layout || !this.viewLines.shouldRender()) {
+			// GPU rows and their hit-test geometry are published together. Leave
+			// the coordinated frame in place so edits, tokens and reveals share
+			// one submission instead of flushing every Part on the input stack.
+			if (this.viewGpuContext && !this.viewGpuContext.isDisposed) {
+				const tree = this.model.tokenization.syntaxTree;
+				if (tree?.execution === 'rust' && tree.modelVersion === version && this.model.version === version + 1) {
+					this.pendingInputFrame = { version: this.model.version, started: performance.now() };
+				}
+				return;
+			}
+			if (this.marginOnly || this.renderedLayout !== this.viewport.layout || !this.viewLines.shouldRender()) {
 				this.render(true, false);
 				return;
 			}
@@ -1137,14 +1151,32 @@ export class View extends ViewEventHandler {
 
 	private scheduleProjection(): void {
 		if (this.isDisposed || this.pendingRender.value) return;
-		this.pendingRender.value = editorRenderingCoordinator.schedule(this.domNode.domNode.ownerDocument.defaultView!, () => {
+		const targetWindow = this.domNode.domNode.ownerDocument.defaultView!;
+		this.pendingRender.value = editorRenderingCoordinator.schedule(targetWindow, () => {
 			this.pendingRender.clear();
+			const input = this.pendingInputFrame;
+			this.pendingInputFrame = undefined;
+			if (input && this.model.version === input.version && this.model.tokenization.modelVersion !== input.version
+				&& performance.now() - input.started < 2) {
+				// An early frame can occupy the renderer for longer than the
+				// in-flight viewport request. Give the reply a turn before
+				// encoding old colors. Flush directly on either outcome, without
+				// waiting another frame or extending the timeout on more input.
+				const wait = this.pendingRender.value = new DisposableStore();
+				const flush = () => {
+					if (this.pendingRender.value === wait) this.render(true, false);
+				};
+				wait.add(disposableWindowTimeout(targetWindow, flush, 2));
+				wait.add(this.model.onDidChangeTokens(() => {
+					if (this.model.tokenization.modelVersion === this.model.version) queueMicrotask(flush);
+				}));
+				return undefined;
+			}
 			return this.prepareRenderPass();
 		});
 	}
 
-	private updateAccessibilityStatus(): void {
-		const selectionSet = this.viewModel.getCursorStates().map(state => state.modelState.selection);
+	private updateAccessibilityStatus(selectionSet = this.viewModel.getCursorStates().map(state => state.modelState.selection)): void {
 		const selection = selectionSet[0]!;
 		if (!selection) return;
 		const position = selection.getPosition();
@@ -1232,9 +1264,9 @@ export class View extends ViewEventHandler {
 		return false;
 	}
 
-	public override onCursorStateChanged(): boolean {
+	public override onCursorStateChanged(event: viewEvents.ViewCursorStateChangedEvent): boolean {
 		// A pending cursor event must not replace help announced by a focused overflow widget.
-		if (this.isFocused()) this.updateAccessibilityStatus();
+		if (this.isFocused()) this.updateAccessibilityStatus(event.modelSelections);
 		return true;
 	}
 
@@ -1400,6 +1432,7 @@ class BrowserTextMeasurer implements TextMeasurer {
 	}
 
 	measureLineWidth(text: string): number {
+		if (!text.includes('\t')) return this.measureSegment(text);
 		const tabStopWidth = Math.max(1, this.metrics.spaceWidth * this.metrics.tabSize);
 		let width = 0;
 		const segments = text.split('\t');

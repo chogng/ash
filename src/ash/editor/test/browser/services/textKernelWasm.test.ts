@@ -19,6 +19,54 @@ const kernel = (async (): Promise<TextKernelFactory> => {
 suite('Editor text transactions in Wasm', () => {
 	ensureNoDisposablesAreLeakedInTestSuite();
 
+	test('nearby viewport reads share line starts through inline edits and invalidate on replay', async () => {
+		const create = await kernel;
+		let requests = 0;
+		const initial = Array.from({ length: 420 }, (_, i) => 'line' + i + '😀').join('\n');
+		using rust = new TextModel(initial, {
+			textKernel: () => {
+				const store = create();
+				const starts = store.starts.bind(store);
+				store.starts = (first, count) => { requests++; return starts(first, count); };
+				return store;
+			}
+		});
+		using ts = new TextModel(initial);
+		const check = () => {
+			for (const line of [150, 188, 151, 187, 150, 188]) {
+				assert.equal(rust.getLineContent(line), ts.getLineContent(line));
+				const position = { lineNumber: line, column: ts.getLineMaxColumn(line) };
+				const offset = ts.getOffsetAt(position);
+				assert.equal(rust.getOffsetAt(position), offset);
+				assert.deepEqual(rust.getPositionAt(offset), ts.getPositionAt(offset));
+			}
+		};
+		for (const line of [150, 1, 188, 419]) {
+			const edits = [{ range: new Range(line, 2, line, 2), text: 'x😀' }];
+			rust.applyOperations(edits);
+			ts.applyOperations(edits);
+			check();
+			const previous = requests;
+			check();
+			assert.equal(requests, previous);
+		}
+		rust.undo();
+		ts.undo();
+		check();
+		rust.redo();
+		ts.redo();
+		check();
+		for (const eol of ['\n', '\r\n'] as const) {
+			const text = 'a' + eol + '🦀' + eol;
+			using buffer = new PieceTreeTextBuffer(text, eol, '', true, create);
+			using reference = new PieceTreeTextBuffer(text, eol);
+			buffer.getLineLength(1);
+			for (let offset = 0; offset <= buffer.getLength(); offset++) {
+				assert.deepEqual(buffer.getPositionAt(offset), reference.getPositionAt(offset));
+			}
+		}
+	});
+
 	test('line windows, snapshots and inverse edits survive compaction and disposal', async () => {
 		const initial = '行😀\r\n'.repeat(300);
 		const buffer = new PieceTreeTextBuffer(initial, '\r\n', '', true, await kernel);

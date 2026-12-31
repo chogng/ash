@@ -28,7 +28,23 @@ fn rejects_ambiguous_or_unbounded_rows() {
         "let a=π;",
         "let a=();",
         "let a=1;let b=2;",
-        "var a=b/x;",
+        "var a=/x/;",
+        "return typeof /x/g;",
+        "return a / /x/;",
+        "return a//x;",
+        "return a/*x*/b;",
+        "return a/=b;",
+        "return a/**/;",
+        "return a***b;",
+        "return a**=b;",
+        "return a>>=b;",
+        "return a>>>>b;",
+        "return a>>>;",
+        "return a&&&b;",
+        "return a=>b;",
+        "return a!==;",
+        "return a<!--b;",
+        "return a||b??c;",
         "let x=1.;",
         "stray item=ctx.x;",
         "var a=x+;",
@@ -51,6 +67,109 @@ fn rejects_ambiguous_or_unbounded_rows() {
         classify(&format!("let a={}0;", "a".repeat(1024))),
         Statement::Unsupported
     );
+}
+
+#[test]
+fn binary_operators_keep_their_complete_capture_span() {
+    for operator in [
+        "<<", ">>", ">>>", "<", ">", "<=", ">=", "==", "!=", "===", "!==", "&", "|", "^", "&&",
+        "||",
+    ] {
+        let source = format!("return obj.x{operator}item;");
+        let parsed = super::parse_statement(&source);
+        assert_eq!(parsed[0], Statement::Return as u16, "{source}");
+        let mut operators = parsed[1..]
+            .chunks_exact(3)
+            .filter(|span| span[0] == super::Capture::Operator as u16)
+            .map(|span| &source[usize::from(span[1])..usize::from(span[2])]);
+        assert_eq!(operators.next(), Some(operator), "{source}");
+        assert_eq!(operators.next(), None, "{source}");
+    }
+}
+
+#[test]
+fn arithmetic_requires_complete_operands_on_both_sides() {
+    let source = "return cart.price / count ** 2 / rate;";
+    let parsed = super::parse_statement(source);
+    assert_eq!(parsed[0], Statement::Return as u16);
+    let operators: Vec<_> = parsed[1..]
+        .chunks_exact(3)
+        .filter(|span| span[0] == super::Capture::Operator as u16)
+        .map(|span| &source[usize::from(span[1])..usize::from(span[2])])
+        .collect();
+    assert_eq!(operators, ["/", "**", "/"]);
+    assert_eq!(classify("var a=b/x;"), Statement::Declaration);
+    assert_eq!(classify("let q=12/3;"), Statement::Declaration);
+}
+
+#[test]
+fn coalescing_is_a_complete_operator_and_cannot_mix_with_logical_chains() {
+    let source = "return item.price??fallback + count??0;";
+    let parsed = super::parse_statement(source);
+    assert_eq!(parsed[0], Statement::Return as u16);
+    let operators: Vec<_> = parsed[1..]
+        .chunks_exact(3)
+        .filter(|span| span[0] == super::Capture::Operator as u16)
+        .map(|span| &source[usize::from(span[1])..usize::from(span[2])])
+        .collect();
+    assert_eq!(operators, ["??", "+", "??"]);
+    for expr in [
+        "a ?? b && c",
+        "a || b + c ?? d",
+        "a ?? b ?? c || d",
+        "a && b ?? c",
+        "a ??= b",
+        "a ??",
+        "a ??? b",
+        "a ? b : c",
+    ] {
+        assert_eq!(
+            classify(&format!("return {expr};")),
+            Statement::Unsupported,
+            "{expr}"
+        );
+    }
+}
+
+#[test]
+fn optional_members_and_prefixes_preserve_query_boundaries() {
+    let source = "return !!item?.info.enabled&&!~flags;";
+    let parsed = super::parse_statement(source);
+    assert_eq!(parsed[0], Statement::Return as u16);
+    let spans: Vec<_> = parsed[1..]
+        .chunks_exact(3)
+        .map(|span| &source[usize::from(span[1])..usize::from(span[2])])
+        .collect();
+    assert_eq!(
+        spans,
+        [
+            "return", "!!", "item", "?.", "info", ".", "enabled", "&&!~", "flags", ";"
+        ]
+    );
+    assert_eq!(classify("let x=a?.b?.c ?? !d;"), Statement::Declaration);
+    assert_eq!(classify("return a ** ~b;"), Statement::Return);
+    for expr in [
+        "a?.",
+        "a?.3",
+        "a?.[i]",
+        "a?.()",
+        "a?..x",
+        "a? .x",
+        "a?.x()",
+        "a?.x ?? b && c",
+        "!a ** b",
+        "a + ~b ** c",
+        "a!",
+        "a && !",
+        "a != !",
+        "!!!!!!!!!a",
+    ] {
+        assert_eq!(
+            classify(&format!("return {expr};")),
+            Statement::Unsupported,
+            "{expr}"
+        );
+    }
 }
 
 #[test]

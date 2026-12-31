@@ -176,9 +176,25 @@ impl Store {
         sum(&self.root).len
     }
     pub fn starts(&self, first: u32, count: u32) -> Vec<u32> {
-        (first..first.saturating_add(count).min(self.line_count()))
-            .map(|line| select(&self.root, line, &self.lines))
-            .collect()
+        let count = count.min(self.line_count().saturating_sub(first)) as usize;
+        let mut starts = Vec::with_capacity(count);
+        if first == 0 && count > 0 {
+            starts.push(0);
+        }
+        // A viewport usually spans only a few pieces. Locate each piece once
+        // and project its consecutive source line ends into document offsets.
+        while starts.len() < count {
+            let line = first + starts.len() as u32;
+            let (offset, piece, index) = select_piece(&self.root, line).expect("indexed line");
+            let from = (piece.first_line + index - 1) as usize;
+            let take = (count - starts.len()).min((piece.part.lines - index + 1) as usize);
+            starts.extend(
+                self.lines.0[from..from + take]
+                    .iter()
+                    .map(|end| offset + (end - piece.start)),
+            );
+        }
+        starts
     }
     /// Scalar alternative to allocating a two-word array on both sides of
     /// Wasm. Read located_column immediately after this synchronous query.
@@ -374,14 +390,20 @@ fn position(t: &Root, mut at: u32, lines: &Lines) -> Measure {
         return m;
     }
 }
-fn select(t: &Root, mut line: u32, lines: &Lines) -> u32 {
+fn select(t: &Root, line: u32, lines: &Lines) -> u32 {
     if line == 0 {
         return 0;
     }
+    select_piece(t, line).map_or(0, |(offset, piece, index)| {
+        offset + (lines.end(piece.first_line + index) - piece.start)
+    })
+}
+
+// Locate the one-based line break, retaining its index within the piece.
+fn select_piece(t: &Root, mut line: u32) -> Option<(u32, &Span, u32)> {
+    debug_assert!(line > 0);
     let mut offset = 0;
-    let Some(mut node) = t.as_deref() else {
-        return 0;
-    };
+    let mut node = t.as_deref()?;
     'walk: loop {
         match &node.body {
             Body::Branch(v) => {
@@ -397,15 +419,14 @@ fn select(t: &Root, mut line: u32, lines: &Lines) -> u32 {
             Body::Leaf(v) => {
                 for p in v {
                     if line <= p.part.lines {
-                        let n = p.first_line + line;
-                        return offset + (lines.end(n) - p.start);
+                        return Some((offset, p, line));
                     }
                     line -= p.part.lines;
                     offset += p.part.len;
                 }
             }
         }
-        return 0;
+        return None;
     }
 }
 fn spans(t: &Root, a: u32, b: u32, out: &mut Vec<u32>) {
@@ -688,6 +709,29 @@ mod tests {
         assert_eq!(s.position(6), [2, 1]);
         assert!(s.reset(0, &[]));
         assert!(!s.restore_root(false, 6));
+    }
+
+    #[test]
+    fn windows_match_document_offsets_across_many_discontiguous_pieces() {
+        let mut store = Store::new();
+        let original: Vec<u32> = (1..=400).map(|n| 3 * n).collect();
+        assert!(store.reset(1200, &original));
+        let edits: Vec<_> = (0..100).flat_map(|i| [12 * i, 12 * i + 1, 2]).collect();
+        let ends: Vec<_> = (1..=100).map(|n| 1200 + 2 * n).collect();
+        assert!(store.commit(&edits, &ends));
+        let expected: Vec<_> = std::iter::once(0)
+            .chain((0..100).flat_map(|i| [2, 4, 7, 10, 13].map(|x| i * 13 + x)))
+            .collect();
+        for first in 0..=expected.len() {
+            for count in [0, 1, 2, 39, 128, u32::MAX] {
+                let length = (count as usize).min(expected.len() - first);
+                assert_eq!(
+                    store.starts(first as u32, count),
+                    expected[first..first + length]
+                );
+            }
+        }
+        assert!(store.starts(u32::MAX, 1).is_empty());
     }
 
     #[test]

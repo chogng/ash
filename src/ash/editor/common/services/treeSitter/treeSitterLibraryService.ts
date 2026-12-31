@@ -21,7 +21,8 @@ export interface TreeSitterSyntaxSession extends IDisposable {
 	parseLocal?(change: TextModelChange, previous: readonly RelativeToken[],
 		previousLine?: (lineNumber: number) => readonly RelativeToken[] | undefined,
 	): { tokens: readonly RelativeToken[]; parser: 'rust' | 'tree-sitter'; } | undefined;
-	update(change: TextModelChange): void;
+	/** A visible miss will query this revision on the same input stack. */
+	update(change: TextModelChange, priority?: 'viewport'): void;
 	setTabSize(tabSize: number): void;
 	request(operation: 'highlight' | 'facts' | 'selection' | 'preview', data: object, token: CancellationToken): Promise<TreeSitterSyntaxResult>;
 }
@@ -48,6 +49,8 @@ export interface TreeSitterTokenizationMeasure {
 	readonly receivedAt?: number;
 	readonly appliedAt?: number;
 	readonly server?: import('../../../../platform/syntax/common/syntaxApi.js').SyntaxQueryTiming;
+	readonly highlightBaseRevision?: number;
+	readonly returnedRows?: number;
 	readonly cancellation?: 'superseded' | 'viewport';
 	/** Renderer request to dispatch, excluding transport and server queueing. */
 	readonly queueMs?: number;
@@ -84,6 +87,8 @@ export interface TreeSitterBracket {
 	readonly minIndent: number;
 }
 export interface TreeSitterSyntaxResult {
+	/** When present, only changed rows are sent. Brackets still cover the entire request. */
+	readonly highlightBaseRevision?: number;
 	readonly brackets?: readonly TreeSitterBracket[];
 	readonly revision: number;
 	readonly rows?: readonly { row: number; tokens: readonly RelativeToken[]; }[];

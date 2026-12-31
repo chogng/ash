@@ -9,9 +9,16 @@ export const keys = Number(process.argv[3] ?? 9);
 export const scenario = process.argv[4] ?? 'toggle';
 assert.ok(Number.isSafeInteger(rounds) && rounds > 0 && Number.isSafeInteger(keys) && keys > 0);
 const commentEdit = ['comment', 'commentCode', 'commentBody', 'commentFar', 'commentLong'].includes(scenario);
-assert.ok(commentEdit || ['toggle', 'prefix', 'identifier', 'function', 'append', 'expression', 'literal'].includes(scenario));
+export const expressionOperator = new Map([['expression', '*'], ['divide', '/'], ['shift', '>>'], ['nullish', '??'], ['optional', '??'], ['call', '+']]).get(scenario);
+const operandPrefix = scenario === 'call' ? 'abs(' : '';
+const operandSuffix = scenario === 'call' ? ')' : '';
+function expression(n, typed) {
+	return '  return input' + (scenario === 'optional' ? '?.' : '.') + 'price ' + expressionOperator + ' '
+		+ operandPrefix + 'count' + typed + operandSuffix + ' + ' + n + ';';
+}
+assert.ok(commentEdit || expressionOperator || ['toggle', 'prefix', 'identifier', 'function', 'append', 'literal'].includes(scenario));
 export const memberEdit = scenario === 'function' || scenario === 'append';
-export const editedLine = memberEdit || scenario === 'literal' || scenario === 'expression' || scenario === 'commentBody' ? 2 : 1;
+export const editedLine = memberEdit || scenario === 'literal' || expressionOperator || scenario === 'commentBody' ? 2 : 1;
 export const sizes = [6343, 201040];
 export const visibleLines = 24;
 
@@ -19,7 +26,7 @@ export function fixtures(workspace) {
 	for (const n of sizes) {
 		const lines = Array.from({ length: n }, (_, i) => 'const value' + i + ' = ' + (i || n) + ';');
 		if (memberEdit) lines.splice(0, 3, 'function compute(input) {', '  return input.value0 + ' + n + ';', '}');
-		if (scenario === 'expression') lines.splice(0, 3, 'function compute(input, count) {', '  return input.price * count + ' + n + ';', '}');
+		if (expressionOperator) lines.splice(0, 3, 'function compute(input, count) {', expression(n, ''), '}');
 		if (scenario === 'literal') lines[1] = "const value1 = 'hello';";
 		if (scenario === 'commentBody') lines.splice(0, 3, '/* 说明🦀', ' * 内容', 'end */ const n = 1;');
 		else if (scenario === 'commentFar') lines.splice(0, 17, '/* note', ...Array(15).fill(' * text'), 'end */');
@@ -32,10 +39,10 @@ export function fixtures(workspace) {
 
 export async function position(page, n) {
 	await page.keyboard.press('Home');
-	if (memberEdit || scenario === 'expression') {
+	if (memberEdit || expressionOperator) {
 		await page.keyboard.press('ArrowDown');
 		await page.keyboard.press('End');
-		for (const _ of ' + ' + n + ';') await page.keyboard.press('ArrowLeft');
+		for (const _ of operandSuffix + ' + ' + n + ';') await page.keyboard.press('ArrowLeft');
 		if (scenario === 'function') await page.keyboard.press('ArrowLeft');
 	} else if (scenario === 'literal') {
 		await page.keyboard.press('ArrowDown');
@@ -61,7 +68,7 @@ export async function burst(page, signal, n, round, version, check) {
 		await page.keyboard.press(insert ? 'x' : 'Backspace');
 		const member = scenario === 'append' ? 'value0' + 'x'.repeat(step + 1) : 'value' + 'x'.repeat(step + 1) + '0';
 		const expected = scenario === 'literal' ? "const value1 = 'hello" + 'x'.repeat(step + 1) + "';"
-			: scenario === 'expression' ? '  return input.price * count' + 'x'.repeat(step + 1) + ' + ' + n + ';'
+			: expressionOperator ? expression(n, 'x'.repeat(step + 1))
 			: commentEdit ? (scenario === 'commentBody' ? ' * 内容' : '/* note') + 'x'.repeat(step + 1)
 			: memberEdit ? '  return input.' + member + ' + ' + n + ';' : prefix + '0 = ' + n + ';';
 		await page.waitForFunction(check, [++version, expected, editedLine]);

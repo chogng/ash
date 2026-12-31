@@ -5,8 +5,9 @@ import { join } from 'node:path';
 
 const args = process.argv.slice(2);
 const [directory = '.build/editor-perf/syntax-crate', factsDirectory] = args.filter(arg => !arg.startsWith('--'));
-const selected = args.filter(arg => arg.startsWith('--')).map(arg => arg.slice(2));
-assert.ok(selected.every(s => ['function', 'prefix', 'expression', 'literal', 'comment', 'commentCode', 'commentBody', 'commentFar', 'commentLong', 'toggle', 'identifier', 'append'].includes(s)));
+const pair = args.includes('--textmate-pair');
+const selected = args.filter(arg => arg.startsWith('--') && arg !== '--textmate-pair').map(arg => arg.slice(2));
+assert.ok(selected.every(s => ['function', 'prefix', 'expression', 'divide', 'shift', 'nullish', 'optional', 'call', 'literal', 'comment', 'commentCode', 'commentBody', 'commentFar', 'commentLong', 'toggle', 'identifier', 'append'].includes(s)));
 const scenarios = selected.length ? selected : ['toggle', 'identifier'];
 function rows(product, scenario, source = directory) {
 	const file = join(source, product + '-' + scenario + '.jsonl');
@@ -23,29 +24,45 @@ function p95(samples, value) {
 
 console.log('## Interactive Recovery · model tokens only · P95 (ms)\n');
 console.log('Keydown to current-version token accuracy. Brackets, input response and paint are not observed.\n');
-console.log('| Scenario | Lines | Buffer | VS Code 24 microtask | Ash 24 microtask | Ash 24 event | Ash visible | Reused | Local | WASM parse | RPC | Queue | Native parse | Query | Apply |');
-console.log('|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|');
+const headers = pair ? ['VS Code JS + Oniguruma WASM', 'VS Code TextMate WASM'] : ['VS Code 24 microtask'];
+console.log('| Scenario | Lines | Buffer | ' + headers.join(' | ') + ' | Ash 24 microtask | Ash 24 event | Ash visible | Reused | Local | WASM parse | RPC | Queue | Native parse | Query | Apply |');
+console.log('|---|---:|---|' + '---:|'.repeat(headers.length + 11));
+let build;
 for (const scenario of scenarios) {
-	const vs = rows('vscode', scenario);
+	const vs = (pair ? ['js', 'wasm'] : ['']).map(engine => {
+		const data = rows('vscode', scenario, join(directory, engine));
+		build ??= data[0].build;
+		assert.ok(build && data.every(r => r.build === build), 'Mismatched VS Code builds');
+		assert.ok(data.every(r => r.textMate === (engine || data[0].textMate)), 'Mismatched TextMate implementations');
+		return data;
+	});
 	const ash = rows('ash', scenario);
-	assert.equal(new Set(vs.map(r => r.build)).size, 1);
 	for (const n of [6343, 201040]) {
-		const reference = vs.filter(r => r.n === n);
+		const references = vs.map(data => data.filter(r => r.n === n));
+		const { rounds, keys } = references[0].at(-1);
+		assert.ok(rounds >= 20 && keys > 0);
+		const times = references.map(reference => {
+			assert.equal(reference.at(-1).rounds, rounds);
+			assert.equal(reference.at(-1).keys, keys);
+			assert.equal(reference.length, rounds + 1);
+			const samples = reference.slice(0, rounds);
+			for (const [i, r] of samples.entries()) {
+				assert.equal(r.round, i);
+				assert.equal(r.version, 3 + (i + 1) * keys);
+				assert.ok(r.tokens > 1);
+			}
+			return p95(samples, r => r.recoveryMs);
+		});
 		for (const backend of ['typescript', 'rust']) {
 			const run = ash.filter(r => r.n === n && r.backend === backend);
-			const { rounds, keys } = reference.at(-1);
-			assert.ok(rounds >= 20 && keys > 0);
 			assert.equal(run.at(-1).rounds, rounds);
 			assert.equal(run.at(-1).keys, keys);
 			assert.equal(run.length, rounds + 1);
-			assert.equal(reference.length, rounds + 1);
 			const samples = run.slice(0, rounds);
 			for (const [i, r] of samples.entries()) {
 				assert.equal(r.round, i);
-				assert.equal(reference[i].round, i);
-				assert.equal(reference[i].version, 3 + (i + 1) * keys);
-				assert.equal(r.version, reference[i].version);
-				assert.ok(reference[i].tokens > 1);
+				assert.equal(r.version, 3 + (i + 1) * keys);
+				if (pair) assert.ok(Number.isFinite(r.microtaskMs), 'Paired runs require Ash --microtask');
 				assert.equal([r.local, r.reuse, r.query].filter(Boolean).length, 1);
 				const source = r.local ?? r.reuse ?? r.query;
 				assert.equal(source.version, r.version);
@@ -60,7 +77,7 @@ for (const scenario of scenarios) {
 				local.length, local.length ? p95(local, r => r.local.duration) : '—', rpc.length,
 				...[r => r.query.queueMs, r => r.parseMs, r => r.query.duration, r => r.query.applyMs]
 					.map(value => rpc.length ? p95(rpc, value) : '—')];
-			console.log('| ' + [scenario, n, backend, p95(reference.slice(0, rounds), r => r.recoveryMs), ...metrics].join(' | ') + ' |');
+			console.log('| ' + [scenario, n, backend, ...times, ...metrics].join(' | ') + ' |');
 		}
 	}
 }
@@ -85,7 +102,7 @@ if (factsDirectory) {
 				assert.equal(row.facts.model, (row.local ?? row.reuse ?? row.query).model);
 				assert.ok(row.facts.completed && row.facts.execution === 'rust');
 				assert.ok(row.structureMs >= row.recoveryMs);
-				if (scenario === 'function' || scenario === 'append' || scenario === 'expression') {
+				if (['function', 'append', 'expression', 'divide', 'shift', 'nullish', 'optional', 'call'].includes(scenario)) {
 					assert.equal(row.symbols, 1);
 					assert.equal(row.folds, 1);
 					assert.equal(row.diagnostics, 0);

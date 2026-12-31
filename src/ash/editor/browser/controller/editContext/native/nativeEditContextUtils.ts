@@ -3,6 +3,7 @@ import { Disposable, toDisposable, type IDisposable } from '../../../../../base/
 import { isLowSurrogate } from '../../../../../base/common/strings.js';
 import { type ILogService } from '../../../../../platform/log/common/log.js';
 import type { ITextBuffer } from '../../../../common/model.js';
+import type { IRange } from '../../../../common/core/range.js';
 
 interface EditorEditContextEventMap extends EditContextEventHandlersEventMap {
 	readonly compositionupdate: Event;
@@ -108,6 +109,24 @@ export function isNativeTextUpdateEvent(event: {
 		isFiniteOffset(event.updateRangeStart as number) &&
 		isFiniteOffset(event.updateRangeEnd as number),
 	);
+}
+
+/** Keep the browser buffer anchored to complete lines during typing. The
+ * adjacent lines allow deletion and IME replacement across a line boundary.
+ * Long lines and large selections retain the bounded UTF-16 fallback. */
+export function createNativeSelectionWindow(
+	buffer: ITextBuffer, selection: IRange, selectionStart: number, selectionEnd: number,
+): { readonly startOffset: number; readonly text: string; } {
+	const length = buffer.getLength();
+	if (length > NATIVE_TEXT_WINDOW_LENGTH && selectionEnd - selectionStart < NATIVE_TEXT_WINDOW_LENGTH) {
+		const startOffset = buffer.getOffsetAt(Math.max(1, selection.startLineNumber - 1), 1);
+		const after = selection.endLineNumber + 2;
+		const endOffset = after <= buffer.getLineCount() ? buffer.getOffsetAt(after, 1) : length;
+		if (endOffset - startOffset <= NATIVE_TEXT_WINDOW_LENGTH) {
+			return { startOffset, text: buffer.getTextBetweenOffsets(startOffset, endOffset) };
+		}
+	}
+	return createNativeTextWindow(buffer, selectionStart, selectionEnd);
 }
 
 export function createNativeTextWindow(

@@ -108,7 +108,7 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 				? this.session.parseLocal(change, this.rows.get(row - 1) ?? [], this.previousLine) : undefined;
 			const parsedAt = local && this.measure ? performance.now() : undefined;
 			this.invalidateQueries(reused || !!local);
-			this.session.update(change);
+			this.session.update(change, contiguous && !reused && !local && this.visible.length ? 'viewport' : undefined);
 			if (reused || local) {
 				if (local) {
 					this.applyRows([{ row: row! - 1, tokens: local.tokens }]);
@@ -132,11 +132,16 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 				})) : [{ fromLineNumber: row!, toLineNumber: row! }]);
 				return;
 			}
+			const edit = localCandidate ? change.changes[0] : undefined;
+			const patchLine = edit && !this.snapshot && edit.range.startLineNumber === edit.range.endLineNumber
+				&& !/[\r\n]/.test(edit.text) && this.canPatchViewport(edit.range.startLineNumber) ? edit.range.startLineNumber : undefined;
 			this.accurate.clear();
 			// Old paint data remains available while current-version syntax is prepared.
 			// Shift it for line insertions, but never certify it as current syntax.
-			for (const edit of [...change.changes].sort((a, b) => b.rangeOffset - a.rangeOffset)) {
+			const edits = change.changes.length === 1 ? change.changes : [...change.changes].sort((a, b) => b.rangeOffset - a.rangeOffset);
+			for (const edit of edits) {
 				const first = edit.range.startLineNumber - 1, last = edit.range.endLineNumber - 1;
+				if (first === last && !edit.text.includes('\n')) continue;
 				const delta = edit.text.split('\n').length - 1 - (last - first);
 				if (delta !== 0) {
 					const rows = [...this.rows]; this.rows.clear();
@@ -145,7 +150,7 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 			}
 			// Send the first visible query while the remaining synchronous model
 			// listeners run. Subsequent edits in a burst still coalesce.
-			this.queueRefresh(contiguous);
+			this.queueRefresh(contiguous, patchLine);
 		}));
 		this.queueRefresh();
 	}
@@ -390,9 +395,17 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		}
 		return this.visible.every(range => covered.some(requested => requested.containsRange(range)));
 	}
-	private queueRefresh(immediate = false): void {
+	private canPatchViewport(line: number): boolean {
+		const range = this.visible[0];
+		if (!range || this.visible.length !== 1 || !range.contains(line) || range.length > 256) return false;
+		for (let i = range.startLineNumber - 1; i < range.endLineNumberExclusive - 1; i++) {
+			if (!this.accurate.has(i) || !this.rows.has(i)) return false;
+		}
+		return true;
+	}
+	private queueRefresh(immediate = false, patchLine?: number): void {
 		if (this.isDisposed || this.coversCurrentViewport()) return;
-		if (immediate) { this.refresh(); return; }
+		if (immediate) { this.refresh(patchLine); return; }
 		if (this.queued) return;
 		this.queued = true;
 		queueMicrotask(() => {
@@ -400,7 +413,7 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 			if (!this.isDisposed && !this.coversCurrentViewport()) this.refresh();
 		});
 	}
-	private refresh(): void {
+	private refresh(patchLine?: number): void {
 		this.cancelBackground();
 		const lineCount = this.model.getLineCount();
 		const viewport = new LineRangeSet();
@@ -433,15 +446,32 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 			if (this.isDisposed) return;
 			this.measure?.({ operation: 'query', version, completed: false, incremental: this.parsedVersion !== -1, lines: lineCount, duration: performance.now() - started });
 		};
-		this.pending = this.session.request('highlight', { ranges }, controller.token).then(result => {
+		const highlightBaseRevision = patchLine === undefined ? undefined : this.parsedVersion;
+		const request = highlightBaseRevision === undefined ? { ranges } : { ranges, highlightBaseRevision };
+		this.pending = this.session.request('highlight', request, controller.token).then(result => {
 			if (controller.token.isCancellationRequested || this.isDisposed || result.revision !== this.model.version) { stale(); return; }
 			this.controller = undefined;
 			const applyStart = performance.now();
+			if (result.highlightBaseRevision !== undefined) {
+				if (patchLine === undefined || result.highlightBaseRevision !== highlightBaseRevision
+					|| result.rows?.length !== 1 || result.rows[0]!.row !== patchLine - 1) {
+					if (patchLine !== undefined) { this.refresh(); return; }
+					this.failure = new Error('Unexpected syntax highlight patch');
+					this.errorEmitter.fire(this.failure);
+					return;
+				}
+				// The original rows stayed available for paint, but were not
+				// accurate for this version until the server proved the patch.
+				const range = requested[0]!;
+				for (let i = range.startLineNumber - 1; i < range.endLineNumberExclusive - 1; i++) this.accurate.add(i);
+			}
 			this.applyRows(result.rows);
 			this.parsedVersion = result.revision;
 			this.applyBracketCoverage(viewport, result.brackets ?? []);
 			const appliedAt = performance.now(), applyMs = appliedAt - applyStart;
-			for (const sample of result.measures) this.measure?.(sample.operation === 'query' ? { ...sample, applyMs, appliedAt, version } : sample);
+			for (const sample of result.measures) this.measure?.(sample.operation === 'query' ? {
+				...sample, applyMs, appliedAt, version, returnedRows: result.rows?.length, highlightBaseRevision: result.highlightBaseRevision,
+			} : sample);
 			if (!batch && this.execution === 'rust') this.prefetch.schedule();
 			this.changeEmitter.fire(ranges.map(range => ({ fromLineNumber: range.startLineNumber, toLineNumber: range.endLineNumber })));
 		}, error => {
@@ -454,7 +484,9 @@ export class TreeSitterSyntaxTokenBackend extends Disposable {
 		for (const row of rows ?? []) {
 			const previous = this.rows.get(row.row);
 			this.count += row.tokens.length - (previous?.length ?? 0);
-			if (!previous || previous.length < 64 || previous.length !== row.tokens.length || !previous.every((token, i) => {
+			// Native queries cover the viewport. Preserve the token identity used
+			// by styledRows for unchanged neighbors, including short code lines.
+			if (!previous || previous.length !== row.tokens.length || !previous.every((token, i) => {
 				const next = row.tokens[i]!;
 				return token.start === next.start && token.end === next.end && token.name === next.name && token.languageId === next.languageId && token.stableIdentifier === next.stableIdentifier;
 			})) this.rows.set(row.row, row.tokens);

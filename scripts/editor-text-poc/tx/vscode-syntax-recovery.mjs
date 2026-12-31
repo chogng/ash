@@ -1,7 +1,7 @@
-// macOS comparison for syntax-recovery.mjs. Only the isolated test window is instrumented.
+// Desktop comparison for syntax-recovery.mjs. Only the isolated test window is instrumented.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -9,7 +9,19 @@ import { chromium } from 'playwright-core';
 
 import { burst, editedLine, fixtures, keys, position, rounds, scenario, sizes, visibleLines } from './syntax-workload.mjs';
 
-const app = '/Applications/Visual Studio Code.app/Contents';
+const requested = process.argv.slice(5).filter(arg => arg.startsWith('--textmate='));
+assert.ok(requested.length <= 1 && requested.every(arg => ['--textmate=js', '--textmate=wasm'].includes(arg)));
+const engine = requested[0]?.slice('--textmate='.length);
+const windows = process.platform === 'win32';
+const install = process.env.VSCODE_INSTALL_DIR ?? (windows
+	? join(process.env.LOCALAPPDATA, 'Programs', 'Microsoft VS Code')
+	: '/Applications/Visual Studio Code.app/Contents');
+const executable = join(install, windows ? 'Code.exe' : 'MacOS/Code');
+// Recent Windows packages keep the workbench under a commit-specific directory.
+const candidates = windows ? [install, ...readdirSync(install).filter(name => /^[a-f0-9]{10}$/i.test(name)).map(name => join(install, name))] : [install];
+const roots = candidates.filter(dir => existsSync(join(dir, 'Resources/app/product.json')));
+assert.equal(roots.length, 1, 'Expected one VS Code workbench in ' + install);
+const app = roots[0];
 const build = JSON.parse(readFileSync(join(app, 'Resources/app/product.json'), 'utf8')).commit;
 const root = mkdtempSync(join(tmpdir(), 'vscode-syntax-'));
 const profile = join(root, 'profile'), workspace = join(root, 'workspace');
@@ -30,20 +42,21 @@ try {
 	mkdirSync(join(profile, 'User'), { recursive: true });
 	mkdirSync(workspace);
 	writeFileSync(join(profile, 'User/settings.json'), JSON.stringify({
+		'editor.textMateWebAssembly': engine === undefined ? undefined : engine === 'wasm',
 		'editor.fontFamily': 'Menlo', 'editor.fontSize': 14, 'editor.lineHeight': 20, 'editor.wordWrap': 'off',
 		'editor.experimentalGpuAcceleration': 'on', 'workbench.startupEditor': 'none', 'update.mode': 'none',
 		'telemetry.telemetryLevel': 'off', 'files.autoSave': 'off', 'workbench.secondarySideBar.defaultVisibility': 'hidden',
 	}));
 	fixtures(workspace);
-	host = spawn(join(app, 'MacOS/Code'), ['--user-data-dir=' + profile, '--extensions-dir=' + join(root, 'extensions'),
+	host = spawn(executable, ['--user-data-dir=' + profile, '--extensions-dir=' + join(root, 'extensions'),
 		'--disable-extensions', '--disable-updates', '--skip-welcome', '--skip-release-notes', '--new-window',
-		'--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', workspace], { stdio: 'ignore' });
+		'--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1', workspace], { stdio: 'ignore', windowsHide: true });
 	const portFile = join(profile, 'DevToolsActivePort');
 	const port = await until(() => existsSync(portFile) && readFileSync(portFile, 'utf8').split('\n')[0]);
 	browser = await chromium.connectOverCDP('http://127.0.0.1:' + port);
 	const page = await until(() => browser.contexts()[0].pages().find(p => p.url().includes('workbench')));
 	await page.bringToFront();
-	await page.keyboard.press('Meta+Shift+e');
+	await page.keyboard.press(process.platform === 'darwin' ? 'Meta+Shift+e' : 'Control+Shift+e');
 	await page.locator('.explorer-viewlet .monaco-list-row').first().waitFor();
 	const cdp = await page.context().newCDPSession(page);
 	await cdp.send('Emulation.setDeviceMetricsOverride', { width: 1440, height: 903, deviceScaleFactor: 0, mobile: false });
@@ -86,6 +99,17 @@ try {
 			window.stopWatch = () => { removeEventListener('keydown', input, true); watchers.forEach(w => w.dispose()); };
 		}, visibleLines);
 		await page.waitForFunction(() => window.accurate() && syntaxModel.tokenization.getLineTokens(1).getCount() > 1);
+		// Check the active foreground grammar outside the timed loop. A setting
+		// alone cannot distinguish a loaded implementation from a fallback.
+		const textMate = await page.evaluate(() => {
+			const support = syntaxModel.tokenization.tokens.get()._tokenizer?.tokenizationSupport;
+			const grammar = (support?._actual ?? support)?._grammar;
+			if (typeof grammar?.tokenizeLine2 !== 'function') return 'unknown';
+			if (typeof grammar._handle === 'function' && grammar._h != null) return 'wasm';
+			if (grammar._onigLib && typeof grammar.createOnigScanner === 'function') return 'js';
+			return 'unknown';
+		});
+		if (engine) assert.equal(textMate, engine, 'Unexpected active VS Code TextMate implementation');
 		let version = await page.evaluate(() => syntaxModel.getVersionId());
 		const samples = [];
 		for (let round = 0; round < rounds; round++) {
@@ -94,11 +118,11 @@ try {
 			await page.waitForFunction(v => window.sample?.version === v && sample.ready !== undefined && window.accurate(), version);
 			const row = await page.evaluate(line => ({ firstLineMs: sample.firstLine, recoveryMs: sample.ready, tokens: syntaxModel.tokenization.getLineTokens(line).getCount() }), editedLine);
 			assert.ok(row.tokens > 1 && row.firstLineMs <= row.recoveryMs);
-			console.log(JSON.stringify({ build, scenario, n, round, version, ...row }));
+			console.log(JSON.stringify({ build, textMate, scenario, n, round, version, ...row }));
 			samples.push(row.recoveryMs);
 		}
 		samples.sort((a, b) => a - b);
-		console.log(JSON.stringify({ build, scenario, n, rounds, keys, p95: samples[Math.ceil(rounds * 0.95) - 1] }));
+		console.log(JSON.stringify({ build, textMate, scenario, n, rounds, keys, p95: samples[Math.ceil(rounds * 0.95) - 1] }));
 	}
 } finally {
 	await browser?.close().catch(() => undefined);
@@ -108,5 +132,5 @@ try {
 		await Promise.race([exited, delay(4000)]);
 		if (host.exitCode === null && !host.signalCode) { host.kill('SIGKILL'); await exited; }
 	}
-	rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+	rmSync(root, { recursive: true, force: true, maxRetries: 12 });
 }

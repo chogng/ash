@@ -3,6 +3,7 @@ import { ValidAnnotatedEditOperation, type IIdentifiedSingleEditOperation } from
 import { Range } from '../../core/range.js';
 import type { HistoryStore } from '../editStack.js';
 import { AppendText } from './appendText.js';
+import { lowerBound } from './pieceTreeBase.js';
 import { Position } from '../../core/position.js';
 
 // Keep browser-only WebAssembly initialization types out of the common model.
@@ -69,12 +70,20 @@ export class RustTextBuffer {
 		this.window = undefined;
 	}
 
-	private invalidate(): void {
+	private invalidate(insertion?: { line: number; length: number; }): void {
 		this.pristine = false;
 		this.caretOffset = -1;
 		this.captured = undefined;
 		this.window = undefined;
-		this.first = -1;
+		if (!insertion) {
+			this.first = -1;
+		} else if (this.first >= 0) {
+			// Inline insertions preserve every line boundary. Only starts after
+			// the insertion move, including the exclusive end of the window.
+			for (let i = Math.max(0, insertion.line - this.first); i < this.starts.length; i++) {
+				this.starts[i] = this.starts[i]! + insertion.length;
+			}
+		}
 	}
 
 	snapshot() {
@@ -197,7 +206,7 @@ export class RustTextBuffer {
 		this.length += text.length;
 		this.pieceCount = this.store.pieces();
 		this.nodeCount = nodes;
-		this.invalidate();
+		this.invalidate({ line: range.startLineNumber, length: text.length });
 		const column = range.startColumn + text.length;
 		if (!isHighSurrogate(text.charCodeAt(text.length - 1))) {
 			this.caretOffset = at + text.length;
@@ -257,14 +266,18 @@ export class RustTextBuffer {
 		return result;
 	}
 
-	// Tokenization typically reads consecutive lines. Fetch a block of boundaries
-	// and source spans once, without materializing a large single-line document.
+	// Keep sparse probes cheap. Once two reads are close, cover both ends
+	// of the viewport, even when geometry reads them in alternating order.
 	lineStart(line: number): number {
 		if (this.first < 0 || line < this.first || line >= this.limit) {
-			const sequential = this.first >= 0 && line === this.limit;
-			this.first = line;
-			this.limit = Math.min(this.lineCount, line + (sequential ? 128 : this.pristine ? 32 : 1));
-			this.starts = this.store.starts(line, this.limit - line + 1);
+			// Whole-document ranges often ask for the final column between
+			// two viewport reads. The last line has no following boundary.
+			if (line + 1 === this.lineCount) return this.store.checked_line_start(line, 0)!;
+			const sequential = this.first >= 0 && line === this.limit && this.limit - this.first > 1;
+			const nearby = this.first >= 0 && Math.abs(line - this.first) < 64;
+			this.first = nearby && !sequential ? Math.max(0, Math.min(line, this.first) - 32) : line;
+			this.limit = Math.min(this.lineCount, this.first + (sequential || nearby ? 128 : this.pristine ? 32 : 1));
+			this.starts = this.store.starts(this.first, this.limit - this.first + 1);
 			this.window = undefined;
 		}
 		return this.starts[line - this.first]!;
@@ -272,12 +285,18 @@ export class RustTextBuffer {
 
 	lineEnd(line: number, eol: string): number {
 		if (line + 1 === this.lineCount) return this.length;
-		this.lineStart(line);
+		if (this.first < 0 || line < this.first || line >= this.limit) this.lineStart(line);
 		return this.starts[line - this.first + 1]! - eol.length;
 	}
 
 	position(offset: number, eol: string): Position {
 		if (offset === this.caretOffset) return new Position(this.caretLine, this.caretColumn);
+		if (this.first >= 0 && offset >= this.starts[0]! && (this.limit === this.lineCount || offset < this.starts[this.limit - this.first]!)) {
+			const index = lowerBound(this.starts, offset + 1) - 1;
+			const line = this.first + index;
+			const at = eol.length === 2 ? Math.min(offset, this.lineEnd(line, eol)) : offset;
+			return new Position(line + 1, at - this.starts[index]! + 1);
+		}
 		const line = this.store.locate(offset);
 		return new Position(line + 1, this.store.located_column() + 1 - Number(eol.length === 2 && offset > this.lineEnd(line, eol)));
 	}

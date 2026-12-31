@@ -1,17 +1,19 @@
-// Arguments: burst count, keys per burst, scenario, optional --facts, --cpu, --timeline, --audit, --overlap, --paint, --microtask, --require-local, --oracle, --large-only.
+// Arguments: burst count, keys per burst, scenario, optional --facts, --cpu, --timeline, --audit, --overlap, --paint, --microtask, --require-local, --native-only, --oracle, --large-only, --rust-first.
 // Keep the on-demand structure measurement separate from the typing baseline.
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { build } from 'esbuild';
 
-import { burst, fixtures, keys, editedLine, memberEdit, position, rounds, scenario, sizes as fixtureSizes, visibleLines } from './syntax-workload.mjs';
+import { burst, fixtures, keys, editedLine, expressionOperator, memberEdit, position, rounds, scenario, sizes as fixtureSizes, visibleLines } from './syntax-workload.mjs';
 
 // Keep the same workspace and key sequence, but let the large file own the first edit.
 const sizes = process.argv.includes('--large-only') ? fixtureSizes.slice(-1) : fixtureSizes;
 const requireLocal = process.argv.includes('--require-local');
+const nativeOnly = process.argv.includes('--native-only');
+assert.ok(!nativeOnly || (expressionOperator && !requireLocal), '--native-only requires an expression fixture without --require-local');
 const oracle = process.argv.includes('--oracle');
 const withFacts = process.argv.includes('--facts');
 const timeline = process.argv.includes('--timeline');
@@ -20,7 +22,10 @@ const audit = process.argv.includes('--audit');
 const probeOverlap = process.argv.includes('--overlap');
 const tracePaint = process.argv.includes('--paint');
 const compareMicrotask = process.argv.includes('--microtask');
-const chunk = readdirSync('.build/desktop/renderer/ash/assets').find(name => /^textModel-.*\.js$/.test(name));
+// Optimized builds can fold TextModel into a shared chunk and shorten its export name.
+const assets = '.build/desktop/renderer/ash/assets';
+const chunk = readdirSync(assets).find(name => name.endsWith('.js') &&
+	readFileSync(join(assets, name), 'utf8').includes('View model is already registered'));
 assert.ok(chunk, 'Build the Desktop renderer first');
 
 const root = mkdtempSync(join(tmpdir(), 'ash-syntax-recovery-'));
@@ -158,7 +163,9 @@ async function check(launchElectron, backend) {
 	});
 	await driver.workbench.openExplorer();
 	await page.evaluate(async ({ chunk, visibleLines, traceCpu, tracePaint, compareMicrotask }) => {
-		const prototype = (await import(new URL('../../assets/' + chunk, location.href))).TextModel.prototype;
+		const exports = await import(new URL('../../assets/' + chunk, location.href));
+		const prototype = Object.values(exports).find(value => typeof value?.prototype?.registerViewModel === 'function')?.prototype;
+		if (!prototype) throw new Error('Missing TextModel export in ' + chunk);
 		const register = prototype.registerViewModel;
 		prototype.registerViewModel = function (...args) {
 			if (this.uri.path.endsWith('/' + window.fixture) && window.model !== this) {
@@ -236,6 +243,13 @@ async function check(launchElectron, backend) {
 			throw error;
 		}
 		await position(page, n);
+		if (nativeOnly) await page.evaluate(() => {
+			// Simulate an unavailable optional parser in this test document.
+			// Keep the normal update, request, scheduling and paint paths live.
+			const session = model.tokenization.syntaxTree.session;
+			if (session.execution !== 'rust') throw new Error('Missing native syntax session');
+			session.parseLocal = undefined;
+		});
 		if (tracePaint) await page.evaluate(row => {
 			// Both fixtures can have the same function signature. The previous
 			// tab can still own DOM nodes when the next model becomes active.
@@ -298,9 +312,9 @@ async function check(launchElectron, backend) {
 					try { return parseLocal.call(this, change, tokens, previousLine); }
 					finally { performance.mark('ash.syntaxProbe.localEnd.' + change.version); }
 				};
-				session.update = function (change) {
+				session.update = function (change, priority) {
 					performance.mark('ash.syntaxProbe.update.' + change.version);
-					return update.call(this, change);
+					return update.call(this, change, priority);
 				};
 				session.request = function (...args) {
 					const version = model.version;
@@ -373,7 +387,7 @@ async function check(launchElectron, backend) {
 					throw error;
 				}
 			}
-			const row = await page.evaluate(({ previous, scenario, memberEdit }) => {
+			const row = await page.evaluate(({ previous, scenario, memberEdit, expressionOperator }) => {
 				const tree = model.tokenization.syntaxTree;
 				if (tree.modelVersion !== model.version) throw new Error('Obsolete viewport');
 				if (memberEdit) {
@@ -382,11 +396,14 @@ async function check(launchElectron, backend) {
 					if (properties.length !== 1 || line.slice(properties[0].start, properties[0].end) !== line.split('.')[1].split(' ')[0]) {
 						throw new Error('The edited member capture does not match the new text');
 					}
-				} else if (scenario === 'expression') {
+				} else if (expressionOperator) {
 					const line = model.getLineContent(2);
 					const captures = tree.getTokenCaptures(2).map(t => [t.name, line.slice(t.start, t.end)]);
-					const expected = [['keyword', 'return'], ['variable', 'input'], ['punctuation.delimiter', '.'], ['property', 'price'],
-						['operator', '*'], ['variable', line.split(' * ')[1].split(' + ')[0]], ['operator', '+'],
+					const variable = ['variable', line.match(/\bcountx+\b/)?.[0]];
+					const operand = scenario === 'call'
+						? [['function', 'abs'], ['punctuation.bracket', '('], variable, ['punctuation.bracket', ')']] : [variable];
+					const expected = [['keyword', 'return'], ['variable', 'input'], ['punctuation.delimiter', scenario === 'optional' ? '?.' : '.'], ['property', 'price'],
+						['operator', expressionOperator], ...operand, ['operator', '+'],
 						['number', String(model.getLineCount())], ['punctuation.delimiter', ';']];
 					if (JSON.stringify(captures) !== JSON.stringify(expected)) throw new Error('Incorrect expression ' + JSON.stringify(captures));
 				} else if (scenario === 'literal' || scenario.startsWith('comment')) {
@@ -428,7 +445,7 @@ async function check(launchElectron, backend) {
 					visibleAt: window.start + window.recovery, local, reuse, factsAttempts,
 					commonMs: window.commonReady, microtaskMs: window.microtaskReady, firstLineMs, parseMs, version: model.version, rust: !!model.getTextBuffer().rust, recoveryMs: window.recovery,
 					cancelledOrStale: events.filter(e => !e.completed).length, query };
-			}, { previous, scenario, memberEdit });
+			}, { previous, scenario, memberEdit, expressionOperator });
 			if (withFacts) {
 				const observed = await page.evaluate(async () => {
 					const output = await window.structure;
@@ -443,7 +460,7 @@ async function check(launchElectron, backend) {
 				// and its repair. A reply for the preceding edit has the opposite state.
 				const malformed = scenario === 'prefix' || (scenario === 'toggle' && ((round + 1) * keys) % 2 === 1);
 				assert.equal(observed.diagnostics, malformed ? 1 : 0);
-				if (memberEdit || scenario === 'expression') {
+				if (memberEdit || expressionOperator) {
 					assert.equal(observed.symbols, 1);
 					assert.equal(observed.folds, 1);
 				}
@@ -468,6 +485,14 @@ async function check(launchElectron, backend) {
 				assert.ok(row.local, 'Expected a local parse inside the verified block comment at version ' + version);
 			}
 			if (requireLocal) assert.ok(row.local, 'Expected a fresh in-process parse for ' + backend + ' version ' + version);
+			if (nativeOnly) {
+				assert.ok(!row.reuse && !row.local && row.query?.completed && row.query.version === version && row.query.server);
+				row.nativeOnly = true;
+			}
+			if (row.query?.highlightBaseRevision !== undefined) {
+				assert.equal(row.query.highlightBaseRevision, version - 1);
+				assert.equal(row.query.returnedRows, 1);
+			}
 			if (traceCpu && row.query) assert.ok(measured.renderer.phases.request && measured.renderer.phases.reply);
 			assert.ok(row.inputAt <= row.observedAt && row.inputAt <= row.contentEventAt);
 			const { requestedAt, dispatchedAt, receivedAt, appliedAt, server } = row.local ?? row.reuse ?? row.query;
@@ -551,7 +576,8 @@ try {
 	symlinkSync(join(process.cwd(), 'node_modules'), join(root, 'node_modules'), 'junction');
 	await build({ entryPoints: ['test/automation/playwrightElectron.ts'], platform: 'node', format: 'esm', bundle: true, packages: 'external', outfile });
 	const { launchElectron } = await import(pathToFileURL(outfile).href);
-	for (const backend of ['typescript', 'rust']) {
+	const backends = process.argv.includes('--rust-first') ? ['rust', 'typescript'] : ['typescript', 'rust'];
+	for (const backend of backends) {
 		abort.signal.throwIfAborted();
 		try {
 			await check(launchElectron, backend);
@@ -561,5 +587,5 @@ try {
 		}
 	}
 } finally {
-	rmSync(root, { recursive: true, force: true, maxRetries: 5 });
+	rmSync(root, { recursive: true, force: true, maxRetries: 12 });
 }

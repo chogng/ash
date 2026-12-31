@@ -15,7 +15,7 @@ import { type ViewContext } from '../../../common/viewModel/viewContext.js';
 import { Position } from '../../../common/core/position.js';
 import { Range } from '../../../common/core/range.js';
 import { HorizontalPosition, HorizontalRange, type IViewLines, LineVisibleRanges } from '../../view/renderingContext.js';
-import { type ViewRevealRangeRequestEvent, type ViewTokensChangedEvent } from '../../../common/viewEvents.js';
+import { type ViewRevealRangeRequestEvent, type ViewScrollChangedEvent, type ViewTokensChangedEvent } from '../../../common/viewEvents.js';
 import { EditorOption } from '../../../common/config/editorOptions.js';
 import { type ViewportData } from '../../../common/viewLayout/viewLinesViewportData.js';
 import { ViewLineOptions } from '../viewLines/viewLineOptions.js';
@@ -88,7 +88,11 @@ export class ViewLinesGpu extends ViewPart implements IViewLines {
 	public override onLinesInserted(): boolean { return true; }
 	public override onLineMappingChanged(): boolean { return true; }
 	public override onRevealRangeRequest(_event: ViewRevealRangeRequestEvent): boolean { return true; }
-	public override onScrollChanged(): boolean { return true; }
+	public override onScrollChanged(event: ViewScrollChangedEvent): boolean {
+		// Measuring a wider line can grow the scroll range during rendering.
+		// The canvas observes its own dimensions and only needs new offsets here.
+		return event.scrollLeftChanged || event.scrollTopChanged;
+	}
 	// A prefix highlight can arrive after the first text frame without a
 	// content edit or a scroll. Invalidate GPU text just like the DOM rows.
 	public override onTokensChanged(event: ViewTokensChangedEvent): boolean {

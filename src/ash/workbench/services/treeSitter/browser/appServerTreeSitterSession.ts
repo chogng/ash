@@ -13,7 +13,7 @@ import { StringEdit, StringReplacement } from '../../../../editor/common/core/ed
 import { OffsetRange } from '../../../../editor/common/core/ranges/offsetRange.js';
 import { TextModelChangeReason } from '../../../../editor/common/core/textChange.js';
 import type { TextModel } from '../../../../editor/common/model/textModel.js';
-import type { ISyntaxApi, SyntaxQueryResult, SyntaxRange, SyntaxFactsDelta, SyntaxFactsSplice, SyntaxPosition } from '../../../../platform/syntax/common/syntaxApi.js';
+import type { ISyntaxApi, SyntaxQueryResult, SyntaxRange, SyntaxFactsDelta, SyntaxFactsSplice, SyntaxPosition, SyntaxUpdateParams } from '../../../../platform/syntax/common/syntaxApi.js';
 
 /** The editor owns text; this handle owns the full Rust document and a short-lived first-paint preview. */
 export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextModel, documentId: string): TreeSitterSyntaxSession {
@@ -29,7 +29,12 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 	const revision = model.version;
 	const language = syntaxLanguageForEditorLanguage(model.getLanguageId())!;
 	let text = model.getValue();
-	const prefixController = length >= 1024 * 1024 && model.getLineCount() > 96 ? new AbortController() : undefined;
+	let prefixController = length >= 1024 * 1024 && model.getLineCount() > 96 ? new AbortController() : undefined;
+	function stopPreview(): void {
+		const controller = prefixController;
+		prefixController = undefined;
+		controller?.abort();
+	}
 	// Parse a bounded prefix in an isolated document. A cut through a multiline
 	// construct can change captures, so never reuse its tree for real queries.
 	async function paintPrefix(signal: AbortSignal) {
@@ -71,7 +76,7 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 	}
 	const opened = (initialPaint ? startAfterPreview(initialPaint) : openDocument()).then(() => {
 		ready = true;
-	}).finally(() => prefixController?.abort());
+	}).finally(stopPreview);
 	// Once open, post flushed updates and queries in call order. The backend's
 	// document resource serializes execution; waiting for each acknowledgement here
 	// would put a second scheduling barrier behind synchronous input listeners.
@@ -92,8 +97,8 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 	}
 	// A slow parse can span many input tasks. Compose later edits while the
 	// server is busy, but still pipeline the query for the update just sent.
-	let updating: Promise<void> | undefined;
-	function flush(): void {
+	let updating: { acknowledged: Promise<void>; background: boolean; } | undefined;
+	function flush(background = false): void {
 		if (queued !== undefined) {
 			clearTimeout(queued);
 			queued = undefined;
@@ -103,9 +108,17 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 		pending = undefined;
 		if (!batch || disposed) return;
 		const edits = batch.edit.replacements.map(edit => ({ startOffset: edit.replaceRange.start, endOffset: edit.replaceRange.endExclusive, text: edit.newText }));
-		const sent = updating = send(() => api.update({ documentId, previousRevision: batch.previousRevision, revision: batch.revision, edits }))
+		sendUpdate({ documentId, previousRevision: batch.previousRevision, revision: batch.revision, edits }, background);
+	}
+	function sendUpdate(params: SyntaxUpdateParams, background = false): void {
+		const previous = updating;
+		const current = send(() => api.update(params))
 			.catch(error => { failure = error; });
-		void sent.then(() => {
+		// The per-document FIFO orders the writes. Sharing a document and
+		// independent structure queries still need both acknowledgements.
+		const acknowledged = previous ? Promise.all([previous.acknowledged, current]).then(() => undefined) : current;
+		const sent = updating = { acknowledged, background };
+		void acknowledged.then(() => {
 			if (updating !== sent) return;
 			updating = undefined;
 			flush();
@@ -119,15 +132,26 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 		initialPaint,
 		[Symbol.dispose]() { this.dispose(); },
 		setTabSize: value => { tabSize = value; },
-		update: change => {
+		update: (change, priority) => {
 			if (disposed) return;
-			prefixController?.abort();
+			if (prefixController) stopPreview();
+			// Reserve one extra FIFO slot for a viewport miss behind a
+			// background text sync. Never stack multiple viewport updates.
+			if (priority === 'viewport' && ready && !pending && (!updating || updating.background) && !change.isEolChange && change.changes.length === 1) {
+				const { rangeOffset, rangeLength, text } = change.changes[0]!;
+				length = model.getValueLength();
+				sendUpdate({
+					documentId, previousRevision: change.version - 1, revision: change.version,
+					edits: [{ startOffset: rangeOffset, endOffset: rangeOffset + rangeLength, text }]
+				});
+				return;
+			}
 			const edit = change.isEolChange
 				? StringEdit.replace(new OffsetRange(0, length), model.getValue())
 				: new StringEdit(change.changes.map(edit => new StringReplacement(OffsetRange.ofStartAndLength(edit.rangeOffset, edit.rangeLength), edit.text)));
 			let combined = pending ? pending.edit.compose(edit) : edit;
 			// Collapse only the affected span if a multi-cursor batch exceeds the
-			// wire limit. Never bypass the single outstanding update barrier.
+			// wire limit. Pending edits keep their original revision boundary.
 			if (combined.replacements.length > 1024) {
 				const start = combined.replacements[0]!.replaceRange.start;
 				const end = combined.replacements.at(-1)!.replaceRange.endExclusive;
@@ -144,15 +168,15 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 			}
 			// Local highlights already cover the edit. Move transport off the
 			// input task. A real query or undo flushes the pending batch first.
-			if (!updating && queued === undefined) queued = setTimeout(flush, 0);
+			if (!updating && queued === undefined) queued = setTimeout(() => flush(true), 0);
 		},
 		request: async (operation, data, token): Promise<TreeSitterSyntaxResult> => {
 			const revision = model.version, queuedAt = performance.now();
-			// A fresh viewport can use the same document FIFO as its update.
-			// Let other requests and already outstanding edits coalesce first.
-			if (operation !== 'highlight' || !ready || !pending || updating) await Promise.resolve();
+			// Pipeline the viewport behind its queued or just-sent update.
+			// An older in-flight update still blocks flushing a newer batch.
+			if (operation !== 'highlight' || !ready || (!pending && !updating)) await Promise.resolve();
 			if (pending && updating && revision === model.version) {
-				await raceCancellationError(updating, token, 'Syntax update superseded');
+				await raceCancellationError(updating.acknowledged, token, 'Syntax update superseded');
 			}
 			throwIfCancelled(token);
 			if (revision !== model.version) throw new CancellationError('Obsolete syntax query');
@@ -160,7 +184,7 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 			// Only facts use a separate server FIFO. Wait for the corresponding
 			// text acknowledgement there, keeping highlights pipelined.
 			if (operation === 'facts' && updating) {
-				await raceCancellationError(updating, token, 'Syntax update superseded');
+				await raceCancellationError(updating.acknowledged, token, 'Syntax update superseded');
 				throwIfCancelled(token);
 				if (revision !== model.version) throw new CancellationError('Obsolete syntax facts');
 			}
@@ -170,7 +194,7 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 				if (disposed || generation !== api.generation || revision !== model.version || result.revision !== revision) throw new CancellationError('Obsolete syntax selection');
 				return { revision: result.revision, selections: result.ranges.map(value => fromSyntaxRange(value.range)), measures: [] };
 			}
-			const values = data as { ranges?: readonly { startLineNumber: number; endLineNumber: number; }[]; line?: number; lines?: readonly string[]; };
+			const values = data as { ranges?: readonly { startLineNumber: number; endLineNumber: number; }[]; line?: number; lines?: readonly string[]; highlightBaseRevision?: number; };
 			const base = facts, requestedTabSize = tabSize;
 			let dispatchedAt = queuedAt;
 			const result = await raceCancellationError(send(() => {
@@ -178,6 +202,7 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 				dispatchedAt = performance.now();
 				return withAbortSignal(token, signal => api.query({
 					documentId, revision, kind: operation, tabSize: requestedTabSize, factsRevision: base?.revision, factsTabSize: base?.tabSize,
+					highlightBaseRevision: values.highlightBaseRevision,
 					ranges: values.ranges?.map(range => ({ startLineIndex: range.startLineNumber - 1, endLineIndex: range.endLineNumber })) ?? [],
 					lineIndex: values.line === undefined ? undefined : values.line - 1,
 					lines: values.lines ?? [],
@@ -207,7 +232,7 @@ export function createAppServerTreeSitterSession(api: ISyntaxApi, model: TextMod
 			if (disposed) return;
 			disposed = true;
 			if (queued !== undefined) clearTimeout(queued);
-			prefixController?.abort();
+			stopPreview();
 			pending = undefined;
 			facts = undefined;
 			void opened.then(() => { if (api.generation === generation) return api.close({ documentId }); }).catch(() => undefined);
@@ -232,7 +257,9 @@ function editorResult(result: SyntaxQueryResult, operation: 'highlight' | 'facts
 	}
 	if (operation === 'highlight') {
 		return {
-			...common, rows: result.rows.map(row => ({ ...row, tokens: row.tokens.map(token => ({ ...token, languageId: token.languageId ?? undefined })) })), brackets: result.brackets.map(pair => ({
+			// SyntaxCaptureDto omits the language for document tokens. Its
+			// immutable rows can be consumed directly by the editor.
+			...common, highlightBaseRevision: result.highlightBaseRevision, rows: result.rows, brackets: result.brackets.map(pair => ({
 				...pair,
 				range: fromSyntaxRange(pair.range), opening: fromSyntaxRange(pair.opening),
 				closing: pair.closing ? fromSyntaxRange(pair.closing) : undefined,

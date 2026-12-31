@@ -72,6 +72,7 @@ interface DomCaretGeometry {
 export class ViewCursor {
 	private readonly fastDomNode: FastDomNode<HTMLDivElement>;
 	private isVisible = true;
+	private animationPaused = false;
 	private position = new Position((0) + 1, (0) + 1);
 	private plurality = CursorPlurality.Single;
 	private style: TextEditorCursorStyle;
@@ -150,7 +151,10 @@ export class ViewCursor {
 	}
 
 	public onCursorPositionChanged(position: Position, pauseAnimation: boolean): boolean {
-		this.fastDomNode.domNode.style.transitionProperty = pauseAnimation ? 'none' : '';
+		if (this.animationPaused !== pauseAnimation) {
+			this.fastDomNode.domNode.style.transitionProperty = pauseAnimation ? 'none' : '';
+			this.animationPaused = pauseAnimation;
+		}
 		this.position = position;
 		return true;
 	}

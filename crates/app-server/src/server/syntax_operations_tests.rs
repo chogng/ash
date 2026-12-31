@@ -277,6 +277,58 @@ async fn parser_sessions_reuse_one_document_per_connection_and_release_on_close(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn syntax_operations_only_patch_a_known_highlight_revision() {
+    let server = AppServer::new(
+        Arc::new(ThreadController::with_store(Arc::new(
+            InMemoryThreadStore::default(),
+        ))),
+        Arc::new(crate::local::ProviderModelService::new(Arc::new(EchoModel))),
+        ash_app_server_diff::compute,
+    )
+    .await
+    .unwrap();
+    let connection = server.connection();
+    let source = ash_async_utils::CancellationSource::new();
+    let token = source.token();
+    let processor = &server.syntax_processor;
+    let text = "function cost(n) {\n  return item.price + abs(n);\n}";
+    processor
+        .syntax_open_shared(
+            &connection,
+            &json!({
+                "documentId":"item", "language":"javascript", "revision":1, "text":text
+            }),
+        )
+        .unwrap();
+    let offset = text.find(");").unwrap();
+    processor
+        .syntax_update(
+            &connection,
+            &json!({
+                "documentId":"item", "previousRevision":1, "revision":2,
+                "edits":[{"startOffset":offset,"endOffset":offset,"text":"x"}]
+            }),
+        )
+        .unwrap();
+    let query = |base| {
+        processor.syntax_query(&connection, &json!({
+        "documentId":"item", "operationId":"highlight", "revision":2, "kind":"highlight",
+        "highlightBaseRevision":base, "tabSize":4, "lines":[],
+        "ranges":[{"startLineIndex":0,"endLineIndex":3}]
+    }), &token).unwrap()
+    };
+    let patch = query(1);
+    let full = query(0);
+    assert_eq!(patch["highlightBaseRevision"], 1);
+    assert!(full.get("highlightBaseRevision").is_none());
+    assert_eq!(full["rows"].as_array().unwrap().len(), 3);
+    assert_eq!(patch["rows"], json!([full["rows"][1]]));
+    assert_eq!(patch["brackets"], full["brackets"]);
+    assert!(!patch["brackets"].as_array().unwrap().is_empty());
+    server.close_connection(connection).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn shared_syntax_queries_use_one_rust_tree_and_release_with_the_connection() {
     let server = AppServer::new(
         Arc::new(ThreadController::with_store(Arc::new(

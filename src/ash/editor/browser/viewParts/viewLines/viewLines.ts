@@ -2,6 +2,7 @@ import './viewLines.css';
 import { isHTMLElement, runWhenWindowIdle } from '../../../../base/browser/dom.js';
 import { FastDomNode } from '../../../../base/browser/fastDomNode.js';
 import { CharCode } from '../../../../base/common/charCode.js';
+import { disposableTimeout } from '../../../../base/common/async.js';
 import { Emitter, type Event } from '../../../../base/common/event.js';
 import { Disposable, MutableDisposable, type IDisposable } from '../../../../base/common/lifecycle.js';
 import { resolveSemanticTokenPresentation } from '../../../common/services/semanticTokensStyling.js';
@@ -78,13 +79,26 @@ export class ViewLines extends ViewPart implements IViewLines {
 		if (!Number.isSafeInteger(options.tabSize) || options.tabSize < 1) throw new RangeError('Stanza view-line tab size must be a positive safe integer');
 		this.viewGpuContext = options.viewGpuContext;
 		this.textMeasurer = options.textMeasurer;
+		const ownerWindow = options.host.ownerDocument.defaultView!;
+		let nextWidthScan = 0;
 		this.lineWidths = this._register(new LineWidthIndex(this.model, this.textMeasurer, {
 			initialMeasurement: {
 				// A comparison can open two large models at once. Refine their horizontal
 				// extent as rows enter the viewport instead of scanning both during scroll.
 				...(this.model.largeFile.tooLargeForTokenization || options.configuration.options.get(EditorOption.inDiffEditor)
 					? { maximumMeasuredLineCount: 2_048 } : {}),
-				schedule: callback => runWhenWindowIdle(options.host.ownerDocument.defaultView!, callback, 250),
+				schedule: callback => {
+					// Keep the initial offscreen scan out of consecutive input
+					// tasks. Delay each slice at most once so typing cannot starve
+					// it. Newly visible and edited rows are measured directly.
+					const delay = nextWidthScan - performance.now();
+					if (delay <= 0) return runWhenWindowIdle(ownerWindow, callback, 250);
+					const pending = new MutableDisposable<IDisposable>();
+					pending.value = disposableTimeout(() => {
+						pending.value = runWhenWindowIdle(ownerWindow, callback, 250);
+					}, delay);
+					return pending;
+				},
 			},
 		}));
 		this._register(this.lineWidths.onDidChange(() => {
@@ -92,7 +106,10 @@ export class ViewLines extends ViewPart implements IViewLines {
 			// rendered widths. Publishing twice also invalidates the viewport.
 			if (!options.isInputPending()) this.publishLineWidth();
 		}));
-		this._register(this.model.onDidChangeContent(change => this.lineWidths.applyModelChange(change)));
+		this._register(this.model.onDidChangeContent(change => {
+			if (!this.lineWidths.complete) nextWidthScan = performance.now() + 100;
+			this.lineWidths.applyModelChange(change);
+		}));
 		this._visibleLines = this._register(new ViewLayer<ViewLine>({
 			host: options.host,
 			readVisualProjection: options.readVisualProjection,

@@ -1,4 +1,4 @@
-import { appServerConnectionChannel, AppServerReadBuffer, AppServerReadWindow, type IAppServerByteTransport, type AppServerConnectionTarget } from '../common/appServerTransport.js';
+import { appServerConnectionChannel, AppServerReadBuffer, AppServerReadWindow, AppServerWriteAcks, type IAppServerByteTransport, type AppServerConnectionTarget } from '../common/appServerTransport.js';
 import { AppServerProtocolIncompatibleError } from '../common/appServerProtocolCompatibility.js';
 import { MessageChannelMain } from 'electron/main';
 import type { WebContents } from 'electron/main';
@@ -242,6 +242,7 @@ export class AppServerConnectionRelay extends Disposable {
 		const { port1, port2 } = new MessageChannelMain();
 		this.setState('initializing');
 		const readWindow = new AppServerReadWindow(DEFAULT_MAX_JSONL_FRAME_BYTES);
+		const writeAcks = new AppServerWriteAcks(count => port1.postMessage({ writeAcks: count }));
 		let writes = 0;
 		let writeBytes = 0;
 		let closed = false;
@@ -262,6 +263,7 @@ export class AppServerConnectionRelay extends Disposable {
 		const close = (): void => {
 			if (closed) { return; }
 			closed = true;
+			writeAcks.dispose();
 			if (this.drainRenderer === drain) this.drainRenderer = undefined;
 			void drained?.complete();
 			data.dispose();
@@ -294,7 +296,8 @@ export class AppServerConnectionRelay extends Disposable {
 			if (!chunk) return;
 			const action = readWindow.sent(chunk);
 			if (action === 'close') { close(); return; }
-			port1.postMessage({ data: chunk });
+			const credits = writeAcks.take();
+			port1.postMessage(credits ? { data: chunk, writeAcks: credits } : { data: chunk });
 			if (action === 'pause') transport.pause();
 		});
 		const ended = transport.onClose(error => {
@@ -324,7 +327,12 @@ export class AppServerConnectionRelay extends Disposable {
 			if (firstWrite) { firstWrite = false; this.trace('first-write', nonce); }
 			writeBytes += size;
 			writes++;
-			void transport.sendBytes(value.data).then(() => { if (!closed) { port1.postMessage({ ack: true }); } }, close).finally(() => { writes--; writeBytes -= size; });
+			const batch = value.batchAcks === true;
+			void transport.sendBytes(value.data).then(() => {
+				if (closed) return;
+				if (batch) writeAcks.completed(size);
+				else port1.postMessage({ ack: true });
+			}, close).finally(() => { writes--; writeBytes -= size; });
 		});
 		port1.on('close', close);
 		port1.start();

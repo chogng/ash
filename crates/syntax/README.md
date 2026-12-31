@@ -310,8 +310,11 @@ Desktop 在 Rust Native App Server 维护内置语言的文档树与结构，扩
 实际语法通道看 `execution` 和 `operation`，缓冲区看回放记录的 `rust`。
 
 当版本连续、视口已准确、没有查询在途且行尾未变时，先尝试下面两种复用，再尝试同步局部解析。
-所有路径都向 Native 同步编辑、取消旧版结构请求并按新版本获取结构。无法证明局部正确性时，
-原生会话按顺序发出更新和高亮查询，与后续输入监听器并行。已有更新在途时合并后续编辑。
+Every edit still reaches the native document and invalidates obsolete structure requests.
+On a viewport miss the session sends the edit and highlight query in document FIFO order
+while the remaining input listeners run. A single viewport update may follow an outstanding
+background sync without waiting for its reply. Later changes coalesce. Independent structure
+requests and shared document handles wait for both acknowledgements.
 
 - `reuseKind=identifier` 依赖原生 `stableIdentifier` 标记，仅适用于无语法错误、无注入的内置 JavaScript。
   单行修改只允许 ASCII 标识符字符。变量声明名必须保留原首尾字符，以排除关键字和名称谓词变化。
@@ -330,8 +333,14 @@ Desktop 内置 JavaScript 的单行编辑。Rust 模块 `ash-syntax-viewport` �
 每次查询结束即释放临时树。解析器未就绪时，输入不等待初始化。
 
 - `localParser=tree-sitter` 使用内置 Tree-sitter WASM 语法包及扩展查询，捕获合并与 Web Worker 共用。
-- `localParser=rust` 从当前行源码生成捕获类型和 UTF-16 区间。表达式支持普通名称、成员访问、
-  十进制数和无转义字符串，允许用 `+`、`-`、`*`、`%` 连接至多 16 个操作数，每个操作数最多访问 16 层属性。
+- `localParser=rust` emits capture kinds and UTF-16 ranges for names, member access,
+  decimal numbers and unescaped strings. An expression can join up to 16 operands with
+  arithmetic, shift, bitwise, comparison, equality, `&&`, `||` and `??` operators, with up to
+  16 property accesses per operand. Division requires an unambiguous left operand.
+  Regular expressions, comment delimiters and incomplete operators fall back to
+  the document parser. Nullish chains cannot mix with logical AND or OR without
+  grouping. The bounded parser accepts neither groups nor mixed chains.
+  A change of operator requires fresh shape validation.
   首次接管时，若 Rust 对旧行的解析逐项复现了原生查询的所有捕获，且新旧形态一致，就直接采用新行的解析结果。
   形态变化或错误恢复仍需本地 Tree-sitter 验证。仅紧邻版本、同一行且语句类型、捕获序列、
   关键字、运算符和引号等一致时可直接采用重新解析的结果。内置名称等仍走查询。
@@ -387,7 +396,9 @@ RPC 的收发时间差与 Rust 工作可能重叠，扣除 Rust 耗时后的剩�
 `--paint` 单独关闭 GPU 加速，检查当前版本实际行文本出现在 DOM 的时刻及之后一次动画帧回调。
 单键回放的 `dom` 汇总按键盘事件时间戳到目标行文本与模型版本一致计时，使用最近秩法计算 P95。
 `firstMs` 记录首键，`first13P95` 覆盖前 13 键，`allP95` 包含全部按键，`steadyP95` 跳过前两键。
-稳定视口先在微任务中更新文本行，帧内合并宽度、横向滚动、光标和覆盖层更新。
+On a stable DOM viewport, a microtask projects text rows before the frame measures
+widths, scrolls and updates the caret and overlays. GPU views submit glyphs and
+hit-test geometry together in the scheduled frame. Neither path waits for syntax.
 两项计时均不能证明屏幕已经显示该帧。配合 `--audit` 在计时结束后检查光标位置与可见性。
 `--microtask` 按 VS Code 对照脚本的时机在内容或令牌事件之后的微任务中检查前 24 行，
 另存为 `microtaskMs`。同步事件时的前 24 行和整个视口仍分别记录为 `commonMs` 和 `recoveryMs`。
@@ -454,6 +465,67 @@ node scripts/editor-text-poc/tx/vscode-syntax-recovery.mjs 20 9 function > "$out
 node scripts/editor-text-poc/tx/syntax-recovery.mjs 20 9 function --facts > "$out/with-facts/ash-function.jsonl"
 node scripts/editor-text-poc/tx/syntax-compare.mjs "$out" "$out/with-facts" --function
 ```
+
+#### Comparing the two VS Code TextMate implementations
+
+Use a single VS Code installation and separate temporary profiles. Set
+`VSCODE_INSTALL_DIR` to the directory containing `Code.exe` on Windows or
+the app's `Contents` directory on macOS to override the default path.
+`--textmate=js` selects JavaScript TextMate with Oniguruma WASM.
+`--textmate=wasm` selects the Rust TextMate WASM implementation. The driver
+sets `editor.textMateWebAssembly` in the test profile and checks the active
+grammar before timing either mode. Omitting the flag preserves the default.
+Ash runs the TypeScript buffer first by default. Pass `--rust-first` to
+`syntax-recovery.mjs` on alternate launches to vary the buffer order.
+
+```sh
+out=.build/editor-perf/syntax-crate/textmate
+mkdir -p "$out/js" "$out/wasm"
+for scenario in function expression divide shift nullish optional call; do
+  rounds=40 keys=1
+  if [ "$scenario" = function ]; then rounds=20 keys=9; fi
+  node scripts/editor-text-poc/tx/syntax-recovery.mjs "$rounds" "$keys" "$scenario" --microtask --audit > "$out/ash-$scenario.jsonl"
+  for engine in js wasm; do
+    node scripts/editor-text-poc/tx/vscode-syntax-recovery.mjs "$rounds" "$keys" "$scenario" --textmate="$engine" > "$out/$engine/vscode-$scenario.jsonl"
+  done
+done
+node scripts/editor-text-poc/tx/syntax-compare.mjs "$out" --textmate-pair --function --expression --divide --shift --nullish --optional --call
+```
+
+Compare the first microtask reporting accurate tokens for lines 1–24
+after the final keydown. The Ash buffer column identifies text storage.
+Check the reuse, local WASM and native query counts to identify how syntax
+was recovered. The expression fixtures edit `count` after `*`, `/`, `>>`
+and `??` respectively. The `optional` case uses `input?.price ?? count`.
+The `call` case edits `count` in `abs(count)` with the normal fallback policy.
+These timings include input handling and exclude paint.
+Run a separate native control on the same fixture to distinguish a change in
+local coverage from the time needed for a real request. The test driver
+disables the optional statement parser on that document and requires a
+completed app-server query at every sampled revision.
+
+```sh
+node scripts/editor-text-poc/tx/syntax-recovery.mjs 40 1 nullish --native-only --microtask --audit > "$out/ash-native.jsonl"
+```
+
+The bounded JavaScript recognizer also accepts optional named members and
+logical or bitwise negation. Calls, computed members and unparenthesized
+unary bases of exponentiation still fall back. Adjacent operators share the
+same capture boundaries as the editor query.
+
+On a native miss, a renderer holding every requested row of one contiguous
+viewport can supply `highlightBaseRevision` to `syntax/query`. The Rust session
+can echo that revision and return just the edited row after a shape-preserving
+JavaScript edit. The response always includes all viewport bracket pairs.
+An unknown base, a structural edit or a missing proof produces a full result.
+The client keeps previous colors available for painting and marks them
+inaccurate until a matching reply arrives. Inspect `returnedRows` and
+`highlightBaseRevision` on query samples to distinguish these responses.
+
+If an early GPU frame would paint the previous revision during an outstanding
+native edit, the view gives the reply a short scheduling opportunity. It
+flushes on current tokens or a two-millisecond timer. Explicit rendering
+and disposal cancel the pending wait. Browser timers can run late under load.
 
 ### Tree-sitter 原生工作量
 

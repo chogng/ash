@@ -10,6 +10,8 @@ import { FastDomNode } from '../../../../base/browser/fastDomNode.js';
 import { StandardKeyboardEvent, type IKeyboardEvent } from '../../../../base/browser/keyboardEvent.js';
 import { StandardMouseEvent } from '../../../../base/browser/mouseEvent.js';
 import { Event as EditorEvent } from '../../../../base/common/event.js';
+import { DeferredPromise } from '../../../../base/common/async.js';
+import { CancellationToken } from '../../../../base/common/cancellation.js';
 import { toDisposable } from '../../../../base/common/lifecycle.js';
 import { MouseTargetType, type ICodeEditor, type IMouseTarget } from '../../../browser/editorBrowser.js';
 import { NavigationCommandRevealType } from '../../../browser/coreCommands.js';
@@ -19,6 +21,8 @@ import { Position } from '../../../common/core/position.js';
 import { Range } from '../../../common/core/range.js';
 import { Selection } from '../../../common/core/selection.js';
 import { TextModel } from '../../../common/model/textModel.js';
+import { createTextModelFeatures } from '../../../common/model/modelFeatures.js';
+import { registerTextModelFeatures } from '../../../common/model/textModelFeatures.js';
 import { ScrollType } from '../../../common/editorCommon.js';
 import { EditorLineWrapping, EditorOption } from '../../../common/config/editorOptions.js';
 import { ViewEventHandler } from '../../../common/viewEventHandler.js';
@@ -152,6 +156,55 @@ test('typing projects the changed row before the frame and preserves it during h
 	editor.updateOptions({ scrollBeyondLastColumn: 4 });
 	editor.view.render(true, false);
 	assert.equal(editor.getContentWidth(), expanded);
+});
+
+test('GPU input flushes on current tokens or a deadline, and explicit renders cancel the wait', async () => {
+	using features = registerTextModelFeatures(createTextModelFeatures);
+	for (const outcome of ['tokens', 'timeout', 'explicit', 'dispose']) {
+		const dom = new JSDOM('<!doctype html><body><main></main></body>');
+		dom.window.HTMLCanvasElement.prototype.getContext = () => null;
+		const frames: FrameRequestCallback[] = [];
+		dom.window.requestAnimationFrame = callback => frames.push(callback);
+		const ready = new DeferredPromise<void>();
+		using model = new TextModel('abc', {
+			tokenization: {
+				createSyntaxSession: textModel => ({
+					resolveStyle: () => undefined,
+					session: {
+						execution: 'rust', update() { }, setTabSize() { }, dispose() { }, [Symbol.dispose]() { },
+						async request() {
+							const revision = textModel.version;
+							if (revision > 1) await ready.p;
+							return { revision, rows: [{ row: 0, tokens: [] }], measures: [] };
+						},
+					},
+				}),
+			}
+		});
+		using editor = createTestCodeEditor({ container: requiredElement(dom.window.document, 'main'), model, lineHeight: 20 });
+		editor.layout({ width: 320, height: 80 });
+		await model.tokenization.whenReady(CancellationToken.None);
+		assert.equal(model.tokenization.syntaxTree?.modelVersion, model.version);
+		editor.view.render(true, false);
+		// Exercise coordinated GPU scheduling with the DOM layer as an observable text sink.
+		Object.defineProperty(editor.view, 'viewGpuContext', { value: { isDisposed: false } });
+		const line = () => editor.getDomNode().querySelector('.view-line .stanza-editor-line-text')?.textContent;
+		editor.controller.type('x');
+		await Promise.resolve();
+		for (const callback of frames.splice(0)) callback(performance.now());
+		assert.equal(line(), 'abc', outcome);
+		assert.equal(model.tokenization.hasAccurateTokensForLine(1), false);
+		if (outcome === 'explicit') editor.view.render(true, false);
+		if (outcome === 'dispose') editor.dispose();
+		if (outcome === 'tokens') {
+			await ready.complete();
+			await model.tokenization.whenReady(CancellationToken.None);
+		}
+		if (outcome === 'timeout') await delay(dom.window, 10);
+		if (outcome !== 'dispose') assert.equal(line(), 'xabc', outcome);
+		await ready.complete();
+		await model.tokenization.whenReady(CancellationToken.None);
+	}
 });
 
 test('keyboard edits reveal the cursor after adding rows beyond the viewport', () => {
@@ -571,6 +624,43 @@ test('native input reuses the selected text across view notifications for the sa
 		model.undo();
 		editor.setSelection(model.getFullModelRange());
 		assert.equal(native.nativeContext.text, original);
+	} finally {
+		dom.window.close();
+	}
+});
+
+test('native input anchors a large document to the selection lines and maps browser edits across CRLF', () => {
+	const dom = new JSDOM('<main></main>');
+	dom.window.HTMLCanvasElement.prototype.getContext = () => null;
+	const TestEditContext = installTestNativeEditContext(dom);
+	try {
+		const prefix = 'padding\r\n'.repeat(4096);
+		using model = new TextModel(prefix + 'before\r\na😀b\r\nafter\r\ntail');
+		using services = new InstantiationService();
+		services.registerInstance(ILogService, new NullLoggerService());
+		using editor = createTestCodeEditor({ container: requiredElement(dom.window.document, 'main'), model, instantiationService: services });
+		const native = editor.controller.editContext;
+		assert.ok(native instanceof NativeEditContext);
+		const context = native.nativeContext as InstanceType<typeof TestEditContext>;
+		editor.focus();
+		editor.setPosition(new Position(4098, 4));
+		assert.equal(native.textWindow.startOffset, prefix.length);
+		assert.equal(context.text, 'before\r\na😀b\r\nafter\r\n');
+		assert.equal(context.selectionStart, 'before\r\na😀'.length);
+		const start = context.selectionStart;
+		context.updateText(start, start, '\u6587');
+		context.updateSelection(start + 1, start + 1);
+		context.dispatchEvent(Object.assign(new dom.window.Event('textupdate'), {
+			text: '\u6587', updateRangeStart: start, updateRangeEnd: start, selectionStart: start + 1, selectionEnd: start + 1,
+		}));
+		assert.equal(model.getLineContent(4098), 'a😀\u6587b');
+		assert.equal(native.textWindow.startOffset, prefix.length);
+		editor.setPosition(new Position(4098, 1));
+		editor.controller.deleteBackward();
+		assert.equal(model.getLineContent(4097), 'beforea😀\u6587b');
+		model.undo();
+		assert.equal(model.getLineContent(4098), 'a😀\u6587b');
+		assert.equal(context.text, 'before\r\na😀\u6587b\r\nafter\r\n');
 	} finally {
 		dom.window.close();
 	}

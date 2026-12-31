@@ -110,6 +110,16 @@ impl<'a> Parser<'a> {
     fn emit(&mut self, start: u16, kind: Capture) {
         let end = self.offset();
         if let Some(tokens) = self.tokens.as_mut() {
+            // The editor's capture sweep merges adjacent equal styles, e.g.
+            // the operators in "x&&!y" or the prefix in "!!ready".
+            if matches!(kind, Capture::Operator)
+                && let [.., tag, _, previous_end] = tokens.as_mut_slice()
+                && *tag == Capture::Operator as u16
+                && *previous_end == start
+            {
+                *previous_end = end;
+                return;
+            }
             tokens.extend_from_slice(&[kind as u16, start, end]);
         }
     }
@@ -174,16 +184,17 @@ impl<'a> Parser<'a> {
         self.rest.is_empty().then_some(kind)
     }
 
-    fn variable(&mut self, start: u16, word: &[u8]) -> Option<()> {
+    fn variable(&mut self, start: u16, word: &[u8]) -> Option<bool> {
         // A standalone query lacks the enclosing async/generator context.
         if matches!(word, b"await" | b"yield") {
             return None;
         }
-        if self.tokens.is_some() && !ordinary(word) {
+        let ordinary = ordinary(word);
+        if !ordinary {
             self.tokens = None;
         }
         self.emit(start, Capture::Variable);
-        Some(())
+        Some(ordinary)
     }
 
     fn punctuation(&mut self, byte: u8, kind: Capture) -> Option<()> {
@@ -194,10 +205,22 @@ impl<'a> Parser<'a> {
     }
 
     fn expression(&mut self) -> Option<()> {
-        // No unary operators, calls, regexps or groups. Bound both the
-        // number of operands and member accesses per operand.
+        // No calls, regexps or groups. Limit prefixes and member accesses
+        // independently of the number of operands.
+        let mut logical = false;
+        let mut nullish = false;
         for _ in 0..16 {
+            let mut unary = false;
+            for _ in 0..8 {
+                let Some(prefix @ (b'!' | b'~')) = self.rest.first().copied() else {
+                    break;
+                };
+                self.punctuation(prefix, Capture::Operator)?;
+                self.space();
+                unary = true;
+            }
             let start = self.offset();
+            let mut can_divide = true;
             match *self.rest.first()? {
                 b'0'..=b'9' => self.number()?,
                 quote @ (b'"' | b'\'') => {
@@ -216,12 +239,16 @@ impl<'a> Parser<'a> {
                 }
                 _ => {
                     let name = self.identifier()?;
-                    self.variable(start, name)?;
+                    // A keyword such as "typeof" can precede a regexp. Only
+                    // accept a slash after an unambiguous value operand.
+                    can_divide = self.variable(start, name)?;
                     for _ in 0..16 {
-                        if self.rest.first() != Some(&b'.') {
-                            break;
+                        let separator = self.offset();
+                        match self.rest {
+                            [b'.', rest @ ..] | [b'?', b'.', rest @ ..] => self.rest = rest,
+                            _ => break,
                         }
-                        self.punctuation(b'.', Capture::Delimiter)?;
+                        self.emit(separator, Capture::Delimiter);
                         let property = self.offset();
                         self.identifier()?;
                         self.emit(property, Capture::Property);
@@ -229,10 +256,38 @@ impl<'a> Parser<'a> {
                 }
             }
             self.space();
-            let Some(&operator @ (b'+' | b'-' | b'*' | b'%')) = self.rest.first() else {
-                return Some(());
-            };
-            self.punctuation(operator, Capture::Operator)?;
+            let start = self.offset();
+            match self.rest {
+                // A unary expression cannot be the unparenthesized base.
+                [b'*', b'*', ..] if unary => return None,
+                // Consume the longest binary operator. Assignment suffixes,
+                // unary prefixes and incomplete right operands fail on the
+                // next iteration. ECMAScript requires parentheses to mix
+                // nullish coalescing with logical AND or OR in either order.
+                [b'?', b'?', rest @ ..] if !logical => {
+                    nullish = true;
+                    self.rest = rest;
+                }
+                [b'&', b'&', rest @ ..] | [b'|', b'|', rest @ ..] if !nullish => {
+                    logical = true;
+                    self.rest = rest;
+                }
+                [b'>', b'>', b'>', rest @ ..]
+                | [b'=' | b'!', b'=', b'=', rest @ ..]
+                | [b'=' | b'!' | b'<' | b'>', b'=', rest @ ..]
+                | [b'<', b'<', rest @ ..]
+                | [b'>', b'>', rest @ ..]
+                | [b'*', b'*', rest @ ..]
+                | [
+                    b'+' | b'-' | b'*' | b'%' | b'<' | b'>' | b'&' | b'|' | b'^',
+                    rest @ ..,
+                ] => {
+                    self.rest = rest;
+                }
+                [b'/', rest @ ..] if can_divide => self.rest = rest,
+                _ => return Some(()),
+            }
+            self.emit(start, Capture::Operator);
             self.space();
         }
         None
