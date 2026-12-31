@@ -1,5 +1,4 @@
 import { ArkdownHeadings, headingContent } from '../../../../workbench/contrib/markdown/browser/arkdown/arkdownHeadings.js';
-import { isArtifactWebLink } from '../../artifact/common/artifactWebLink.js';
 import { convertHtmlToMarkdown } from '../../../../base/browser/htmlToMarkdown.js';
 import { escapeMarkdownSyntaxTokens } from '../../../../base/common/htmlContent.js';
 import { basename, extUri } from '../../../../base/common/resources.js';
@@ -393,21 +392,8 @@ export async function projectDocsPackage({ files, body, rels, parse }: DocxPacka
 	return convertHtmlToMarkdown(output.innerHTML, owner);
 }
 
-export async function renderSharedDocument(source: string, owner: Document, signal: AbortSignal): Promise<HTMLElement> {
-	const typography = readDocsTypography(source)?.value ?? defaultDocsTypography;
-	const content = await createDocsExportContent(source, typography, owner, signal, true);
-	const targets = new Set([...content.querySelectorAll('h1[id],h2[id],h3[id],h4[id],h5[id],h6[id]')].map(heading => '#' + heading.id));
-	for (const link of content.querySelectorAll('a[href]')) {
-		const href = link.getAttribute('href')!;
-		if (targets.has(href)) continue;
-		if (!isArtifactWebLink(href)) link.removeAttribute('href');
-		else link.setAttribute('rel', 'noopener noreferrer');
-	}
-	return content;
-}
-
 /** A detached snapshot shared by document exports and public pages. */
-async function createDocsExportContent(source: string, typography: DocsTypography, owner: Document, signal: AbortSignal, embeddedImagesOnly: boolean): Promise<HTMLElement> {
+export async function createDocsExportContent(source: string, typography: DocsTypography, owner: Document, signal: AbortSignal, embeddedImagesOnly: boolean): Promise<HTMLElement> {
 	const { loadArkdown } = await import('../../../../workbench/contrib/markdown/browser/arkdown/arkdownRuntime.js');
 	const runtime = await loadArkdown();
 	signal.throwIfAborted();

@@ -24,6 +24,7 @@ use super::source::BuiltInEditorExtensions;
 const PROGRAMS: &[(&str, &str)] = &[
     ("git", "ash-git-extension"),
     ("markdown-math", "ash-markdown-math"),
+    ("media-processing", "ash-media-processing"),
     (
         "markdown-language-features",
         "ash-markdown-language-features",

@@ -30,7 +30,7 @@ test('Sessions Share offers the built-in provider alongside other providers with
 	services.registerInstance(IDialogService, { error: async (message: string) => assert.fail(message) } as unknown as IDialogService);
 	services.registerInstance(IQuickInputService, {
 		pick: async (items: IQuickPickItem[]) => {
-			assert.deepEqual(items.map(item => item.label), ['Share snapshot or export', 'Copy reference']);
+			assert.deepEqual(items.map(item => item.label), ['Share snapshot', 'Copy reference']);
 			return choose ? items[1] : undefined;
 		},
 	} as unknown as IQuickInputService);

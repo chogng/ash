@@ -7,6 +7,7 @@ import { documentFromShapes, parseCanvasDocument, serializeCanvasDocument, type 
 import { flattenCanvasShapes } from '../../../canvasEditor/common/model/canvasShapes.js';
 import { CanvasModel } from '../../../canvasEditor/common/model/canvasModel.js';
 import { isMotionFrame, motionSizes, MotionTimeline, MotionTracks, sampleDesignMotion, type MotionFrame } from '../../common/motion.js';
+import { mediaStream, parseMotionPlan } from '../../browser/motionRender.js';
 import { MotionCommands } from '../../common/motionCommands.js';
 import { filmPalettes } from '../../common/motionPalette.js';
 import { createMotionTemplate, motionTemplates } from '../../common/motionTemplates.js';
@@ -254,4 +255,35 @@ test('Canvas tools create, retime and reorder only Motion root frames with valid
 		const doc = documentFromShapes([{ ...second, scene: { ...second.scene, ...invalid } } as MotionFrame]);
 		assert.throws(() => parseCanvasDocument(serializeCanvasDocument(doc)));
 	}
+});
+
+test('Motion rejects a render plan that changes the requested format or sound', () => {
+	const settings = { width: 1280, height: 720, duration: 5000, sound: false, format: 'png' } as const;
+	const request = { settings, scenes: [], images: [] };
+	const plan = { width: 1280, height: 720, format: 'png', sound: false, frameRate: 1, frames: 1 };
+	assert.deepEqual(parseMotionPlan(plan, request), plan);
+	for (const override of [{ frames: 2 }, { sound: true }, { format: 'mp4' }, { width: 0 }, { frameRate: NaN }]) {
+		assert.throws(() => parseMotionPlan({ ...plan, ...override }, request), /Invalid Motion render plan/);
+	}
+});
+
+test('Motion streams pinned assets only on demand and stops the producer on cancellation', async () => {
+	const controller = new AbortController();
+	let reads = 0;
+	let closed = false;
+	const source = {
+		size: 2,
+		async *stream() {
+			try {
+				while (reads < 2) yield Uint8Array.of(++reads);
+			} finally { closed = true; }
+		},
+	};
+	const reader = mediaStream(source, controller.signal).getReader();
+	assert.equal(reads, 0);
+	assert.deepEqual((await reader.read()).value, Uint8Array.of(1));
+	controller.abort();
+	await assert.rejects(reader.read(), { name: 'AbortError' });
+	assert.equal(reads, 1);
+	assert.equal(closed, true);
 });

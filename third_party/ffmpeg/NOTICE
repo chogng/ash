@@ -1,0 +1,16 @@
+FFmpeg
+Copyright (c) the FFmpeg developers
+https://ffmpeg.org/
+
+Ash uses an independent FFmpeg executable. The package includes GPL-enabled
+builds with libx264. See COPYING.GPLv2 and COPYING.GPLv3. The exact build
+configuration and license are available with ffmpeg -version and ffmpeg -L.
+
+Upstream sources and build references
+https://ffmpeg.org/releases/
+https://code.videolan.org/videolan/x264
+https://github.com/imageio/imageio-ffmpeg/blob/v0.8.2/tools/ffmpeg-sources.json
+https://github.com/imageio/imageio-ffmpeg/tree/v0.6.0
+
+The target-specific archive names and SHA-256 digests are recorded in
+third_party/ffmpeg/runtime-lock.json in the Ash source distribution.

@@ -457,3 +457,8 @@ reason = "0.1 follows cipher 0.4 for platform credentials; lopdf uses 0.2 throug
 name = "weezl"
 versions = ["0.1.12", "0.2.1"]
 reason = "0.1 serves image GIF and TIFF decoders; lopdf uses 0.2 for PDF LZW streams."
+
+[[multiple_versions]]
+name = "roxmltree"
+versions = ["0.20.0", "0.21.1"]
+reason = "Native canvas text uses fontdb's fontconfig-parser on Linux with 0.20. usvg uses 0.21 to parse SVG."

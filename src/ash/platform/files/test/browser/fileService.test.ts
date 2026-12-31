@@ -283,6 +283,43 @@ test('AgentHostFileSystemProvider maps wire entries back to resource URIs', asyn
 	});
 });
 
+test('a seekable workspace reader pins one transfer snapshot for ranges past 256 MiB', async () => {
+	using workspace = new TestWorkspaceService({ id: 'project', uri: URI.file('/project') });
+	const size = 300 * 1024 * 1024;
+	let opens = 0, releases = 0;
+	using provider = new AgentHostFileSystemProvider({
+		directories: () => workspace.getWorkspace().folders.map(folder => ({ uri: folder.uri, target: { type: 'environment', dirId: folder.id } })),
+		api: {
+			...unavailableFileApi(),
+			readBinaryFile: async options => {
+				assert.equal(options.transfer, true);
+				opens++;
+				return { resource: { resourceId: 'movie', mimeType: 'application/octet-stream', size, sha256: 'sha256:movie' }, revision: 'one' };
+			},
+		},
+		resourceApi: {
+			...unavailableResourceApi(),
+			read: async ({ resourceId, offset, maxBytes }) => {
+				assert.equal(maxBytes, 1);
+				return { resourceId, offset, dataBase64: 'CA==', decodedLength: 1, eof: offset + 1 === size };
+			},
+			release: async () => { releases++; },
+		},
+	});
+	using files = new FileService();
+	using registration = files.registerProvider('file', provider);
+	const signal = new AbortController().signal;
+	using reader = await files.openFileReader(URI.file('/project/movie.ash'), signal);
+	assert.equal(reader.size, size);
+	assert.deepEqual(await reader.read(size - 1, 1, signal), Uint8Array.of(8));
+	assert.deepEqual(await reader.read(0, 1, signal), Uint8Array.of(8));
+	assert.equal(opens, 1);
+	await assert.rejects(reader.read(size, 1, signal), /range/u);
+	reader.dispose();
+	assert.equal(releases, 1);
+	await assert.rejects(reader.read(0, 1, signal));
+});
+
 test('workspace stream cancellation releases a snapshot allocated after the caller stops', async () => {
 	using workspace = new TestWorkspaceService({ id: 'project', uri: URI.file('/project') });
 	using cancellation = new CancellationTokenSource();

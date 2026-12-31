@@ -2,8 +2,9 @@ import './motionEditor.css';
 import { addDisposableListener, getWindow, h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { ProgressBar } from '../../../../base/browser/ui/progressbar/progressbar.js';
-import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
+import { Separator, type IAction } from '../../../../base/common/actions.js';
 import { onUnexpectedError } from '../../../../base/common/errors.js';
+import { Emitter } from '../../../../base/common/event.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { MutableDisposable, toDisposable } from '../../../../base/common/lifecycle.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -23,7 +24,6 @@ import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShape
 import { isMotionFrame, motionFps, MotionTimeline, motionVideos, scenePreviewProgress, visibleMotionLayers, type MotionFrame, type MotionShot } from '../common/motion.js';
 import { MotionCommands, sceneLabel } from '../common/motionCommands.js';
 import { DesignMotionWidget } from './designMotionWidget.js';
-import { motionExportActions } from './motionExport.js';
 import { MotionInspector } from './motionInspector.js';
 import { MotionPlaybackToolbar, motionClock } from './motionPlaybackToolbar.js';
 import { MotionRenderer } from './motionRenderer.js';
@@ -54,6 +54,8 @@ export class MotionEditor extends DesignMotionWidget {
 	private editing = false;
 	private playing: number | undefined;
 	private lastShot: MotionShot | undefined;
+	private readonly shotChanged = this._register(new Emitter<void>());
+	readonly onDidChangeShot = this.shotChanged.event;
 	private previewTime: number | undefined;
 	private videosRequested = false;
 	private viewGeneration = 0;
@@ -108,7 +110,6 @@ export class MotionEditor extends DesignMotionWidget {
 			},
 			chat: () => this.chat(),
 			addActions: () => this.addActions(),
-			exportActions: () => this.exportActions(),
 		}));
 		this.panel = this._register(new MotionInspector(context, services, this.edits, {
 			close: () => { this.togglePanel(); this.playback.focusTweaks(); },
@@ -157,6 +158,7 @@ export class MotionEditor extends DesignMotionWidget {
 	}
 
 	private get current(): MotionShot | undefined { return this.film.at(this.cursor)?.shot; }
+	get currentFrame(): MotionFrame | undefined { return this.current?.frame; }
 	private get legacy(): boolean {
 		const { shapes } = this.context.workingCopy.model.value;
 		return shapes.length > 0 && !shapes.some(isMotionFrame);
@@ -283,7 +285,7 @@ export class MotionEditor extends DesignMotionWidget {
 		if (!this.videosRequested && this.previewTime === undefined && (this.playing !== undefined || sourceTime > 0)) {
 			this.videosRequested = true;
 			const renderer = this.renderer.value;
-			void renderer.attachVideos(this.context.workingCopy, 'preview').then(() => {
+			void renderer.attachVideos(this.context.workingCopy).then(() => {
 				if (renderer === this.renderer.value && renderer.hasVideo) this.paint();
 			}, error => { if (!renderer.isDisposed) onUnexpectedError(error); });
 		}
@@ -296,6 +298,7 @@ export class MotionEditor extends DesignMotionWidget {
 		}
 		if (this.lastShot !== shot) {
 			this.lastShot = shot;
+			this.shotChanged.fire();
 			const thread = shapeCommentThread(shot.frame);
 			if (thread && !thread.resolved) {
 				if (!this.commentPin) {
@@ -550,7 +553,6 @@ export class MotionEditor extends DesignMotionWidget {
 			this.action('keyframes', localize('sessions.motion.keyframes', 'Edit keyframes'), () => this.editArtwork(frame, true), true, Lxicon.motionLarge),
 			this.action('comment', localize('sessions.motion.comment', 'Comment on scene'), () => this.context.comments.open(frame.id, anchor), true, Lxicon.comment),
 			this.action('chat', localize('sessions.motion.chat', 'Chat'), () => this.chat(), true, Lxicon.chat),
-			new SubmenuAction('sessions.motion.exportScene', localize('sessions.motion.exportScene', 'Export scene'), this.exports(frame), Lxicon.download),
 			new Separator(),
 			this.action('undo', localize('sessions.motion.undo', 'Undo'), () => model.undo(), model.canUndo),
 			this.action('redo', localize('sessions.motion.redo', 'Redo'), () => model.redo(), model.canRedo),
@@ -586,22 +588,16 @@ export class MotionEditor extends DesignMotionWidget {
 		}, kind);
 	}
 
-	private exports(frame?: MotionFrame): readonly IAction[] {
-		const generation = this.viewGeneration;
-		const snapshot = this.context.workingCopy.model.value;
-		const valid = () => !this.isDisposed && this.active && generation === this.viewGeneration && snapshot === this.context.workingCopy.model.value;
-		return motionExportActions(this.context.workingCopy, { frameId: frame?.id, time: this.cursor, isCurrent: valid });
-	}
-
-	private exportActions(): readonly IAction[] {
+	/** Capture the playhead on submission, not when the user first opens Properties. */
+	public captureExport() {
 		this.pause();
 		this.hover(undefined);
 		const frame = this.current?.frame;
-		if (!frame) return [];
-		return [
-			...this.exports(),
-			new Separator(),
-			new SubmenuAction('sessions.motion.exportScene', localize('sessions.motion.exportScene', 'Export scene'), this.exports(frame)),
-		];
+		if (!frame || !this.active) return undefined;
+		const generation = this.viewGeneration;
+		return {
+			frameId: frame.id, time: this.cursor,
+			isCurrent: () => !this.isDisposed && this.active && generation === this.viewGeneration,
+		};
 	}
 }

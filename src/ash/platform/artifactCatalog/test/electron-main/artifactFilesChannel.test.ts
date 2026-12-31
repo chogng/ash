@@ -3,6 +3,9 @@ import { mkdir, mkdtemp, readFile, rename, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'mocha';
+import { CancellationToken } from '../../../../base/common/cancellation.js';
+import { byteSource, collectBytes } from '../../../../base/common/byteStream.js';
+import { fileByteSource } from '../../../files/common/io.js';
 import { DeferredPromise } from '../../../../base/common/async.js';
 import { DisposableStore } from '../../../../base/common/lifecycle.js';
 import { Schemas } from '../../../../base/common/network.js';
@@ -48,9 +51,10 @@ test('Artifact storage keeps profile URIs and routes pending saves across reloca
 			return { channel, client: lifetime.add(new FileUserDataProvider(disk, profile, { folder: artifactFolder, provider })) };
 		};
 		const { channel, client } = connect();
-		const resource = URI.from({ scheme: Schemas.vscodeUserData, path: '/user/Artifacts/design/a.ash-design/assets/image.png' });
-		const source = join(directory, 'Artifacts', 'design', 'a.ash-design', 'assets', 'image.png');
-		const target = join(parent, 'Artifacts', 'design', 'a.ash-design', 'assets', 'image.png');
+		const id = generateUuid();
+		const resource = URI.from({ scheme: Schemas.vscodeUserData, path: '/user/Artifacts/design/' + id + '/assets/image.png' });
+		const source = join(directory, 'Artifacts', 'design', id, 'assets', 'image.png');
+		const target = join(parent, 'Artifacts', 'design', id, 'assets', 'image.png');
 		const saved = await client.writeFile(resource, Uint8Array.of(1), { create: true, overwrite: false });
 		assert.deepEqual([...await readFile(source)], [1]);
 		await assert.rejects(channel.call('other', 'relocate'));
@@ -94,7 +98,7 @@ test('The artifact mount fences writes, deletes and delayed releases by IPC owne
 		const configuration = lifetime.add(new ConfigurationService(URI.joinPath(profile, 'settings.json'), files, new NullPolicyService(), new NullLoggerService()));
 		await configuration.initialize();
 		const channel = lifetime.add(new ArtifactFilesChannel(profile, () => true, async () => undefined, configuration));
-		const root = URI.joinPath(profile, artifactFolder, 'design', 'a.ash-design');
+		const root = URI.joinPath(profile, artifactFolder, 'design', generateUuid());
 		const resource = root.joinPathSegment('manifest.json');
 		const acquire = async (owner: string, generation: string) => {
 			const ready = new DeferredPromise<boolean>();
@@ -109,6 +113,19 @@ test('The artifact mount fences writes, deletes and delayed releases by IPC owne
 		assert.ok(first);
 		assert.equal(await acquire('second', generateUuid()), undefined);
 		const saved = await write('first', generation);
+		const streamClient = lifetime.add(new DiskFileSystemProviderClient({
+			call: (command, value, token) => channel.call('first', command, value, token),
+			listen: (event, value) => channel.listen('first', event, value),
+		}));
+		const streamed = lifetime.add(new FileService());
+		lifetime.add(streamed.registerProvider('file', streamClient));
+		const video = root.joinPathSegment('movie');
+		const bytes = Uint8Array.of(1, 2, 3);
+		await streamed.writeFileStream(video, byteSource(bytes).stream(), CancellationToken.None, { sizeBytes: bytes.length, overwrite: false, writeGeneration: generation });
+		const videoSource = await fileByteSource(streamed, video, new AbortController().signal);
+		assert.deepEqual(await collectBytes(videoSource), bytes);
+		await assert.rejects(streamed.writeFileStream(video, byteSource(Uint8Array.of(0)).stream(), CancellationToken.None, { sizeBytes: 1, overwrite: true }), { name: 'FileRevisionConflictError' });
+		assert.deepEqual(await collectBytes(videoSource), bytes);
 		await assert.rejects(write('second', generation, saved.revision), { name: 'FileRevisionConflictError' });
 		await assert.rejects(write('first', undefined, saved.revision), { name: 'FileRevisionConflictError' });
 		await assert.rejects(channel.call('second', 'delete', { resource: root.toString(), missing: 'ignore', mode: 'recursive' }));

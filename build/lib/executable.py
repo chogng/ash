@@ -37,6 +37,17 @@ class LockedArtifact:
     url: str
 
 
+def resolve_ffmpeg(spec: TargetSpec, root: Path) -> ExecutableResolution:
+    """Resolve the private encoder shipped next to the Media Processing executable."""
+    return resolve_executable(
+        spec,
+        root / "third_party/ffmpeg/runtime-lock.json",
+        root / "third_party/.cache/ffmpeg",
+        runtime="ffmpeg",
+        executable_name="ffmpeg" + spec.executable_suffix,
+    )
+
+
 def resolve_github_mcp(spec: TargetSpec, root: Path) -> ExecutableResolution:
     """Only the pinned product executable can receive an Ash GitHub grant."""
     return resolve_executable(

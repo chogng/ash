@@ -1,8 +1,9 @@
 import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { ResourceMap } from '../../../../base/common/map.js';
-import { docsCardShareSource, documentBytes } from './docsShare.js';
-import type { IShareSource } from '../../share/browser/share.js';
+import { documentBytes } from './docsWorkingCopy.js';
+import { exportDocsCard } from './docsExport.js';
+import { docsCardShareSource } from './docsShare.js';
 import { isUntitledArtifact, onDidResolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { isUUID } from '../../../../base/common/uuid.js';
 import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
@@ -97,6 +98,10 @@ registerArtifactCatalogSource(accessor => {
 		storage.store(docsTitlePrefix + resource.toString(), title, StorageScope.WORKSPACE, StorageTarget.MACHINE);
 		updateCreatedArtifactTitle(storage, resource, title);
 	}
+	async function exportDocument(this: ArtifactCard) {
+		const resource = this.resource!;
+		await exportDocsCard(services, resource, this.title, () => cardsByResource.has(resource));
+	}
 	async function duplicate(this: ArtifactCard, title: string) {
 		const resource = this.resource!;
 		const bytes = await documentBytes(services, resource, new AbortController().signal, true);
@@ -119,22 +124,23 @@ registerArtifactCatalogSource(accessor => {
 		storage.remove(docsTitlePrefix + resource.toString(), StorageScope.WORKSPACE);
 		await new ArtifactVersionHistory(files, home, resource).remove();
 	}
-	// A refresh can deserialize the same URI again. Keep its share actions until the title changes.
-	let shares = new ResourceMap<IShareSource>();
-	function documentCard(card: ArtifactCard, next: ResourceMap<IShareSource>): ArtifactCard {
+	// A refresh can deserialize the same URI again. Keep the resource and actions stable across refreshes.
+	let cardsByResource = new ResourceMap<ArtifactCard>();
+	function documentCard(card: ArtifactCard, next: ResourceMap<ArtifactCard>): ArtifactCard {
 		const resource = card.resource!;
 		const id = basename(dirname(resource));
 		const title = storage.get(docsTitlePrefix + resource.toString(), StorageScope.WORKSPACE) ?? card.title;
 		const draft = isUUID(id) && extUri.isEqual(dirname(dirname(resource)), draftHome);
-		const previous = shares.get(resource);
-		const shareSource = previous?.title === title ? previous : docsCardShareSource(services, resource, title);
-		next.set(resource, shareSource);
-		return {
+		const previous = cardsByResource.get(resource);
+		const result: ArtifactCard = {
 			...card, previewLayout: 'page', watchPreviewResource: true, createPreview, rename, duplicate,
-			title, resource: shareSource.resource, shareSource,
+			title, resource: previous?.resource ?? resource, export: exportDocument,
+			shareSource: previous?.title === title ? previous.shareSource : docsCardShareSource(services, resource, title),
 			workspaceKey: draft ? `docs:${id}` : card.workspaceKey,
 			delete: draft ? remove : card.delete,
 		};
+		next.set(resource, result);
+		return result;
 	}
 	const bindingsChanged: Event<void> = listener => storage.onDidChangeValue(event => {
 		if (event.scope === StorageScope.WORKSPACE && (event.key.startsWith(artifactSessionBindingKeyPrefix) || event.key.startsWith(docsTitlePrefix))) listener();
@@ -187,9 +193,9 @@ registerArtifactCatalogSource(accessor => {
 					command: { id: OPEN_DOCS_ARTIFACT_COMMAND_ID, args: [identity] },
 				});
 			}
-			const next = new ResourceMap<IShareSource>();
+			const next = new ResourceMap<ArtifactCard>();
 			const result = cards.map(card => documentCard(card, next));
-			shares = next;
+			cardsByResource = next;
 			return result;
 		}),
 	};

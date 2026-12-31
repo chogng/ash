@@ -355,8 +355,6 @@
     "sessions.design.interactions.slideOut": "滑出",
     "sessions.design.play": "播放",
     "sessions.design.chooseArtboard": "选择要播放的画板",
-    "sessions.design.prototypes": "交互原型",
-    "sessions.design.staticArtboards": "静态画板",
     "sessions.design.interactions.playFrame": "在画布上播放“{0}”",
     "sessions.design.interactions.stop": "停止播放",
     "sessions.design.interactions.preview": "播放预览",
@@ -742,7 +740,6 @@
     "sessions.design.saving": "正在保存…",
     "sessions.design.allSaved": "所有更改已保存",
     "sessions.design.saveCopy": "保存副本",
-    "sessions.design.retrySave": "重试保存",
-    "sessions.design.copySameLocation": "请为副本选择其他保存位置。"
+    "sessions.design.retrySave": "重试保存"
   }
 }

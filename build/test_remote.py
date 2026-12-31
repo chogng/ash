@@ -166,6 +166,7 @@ class RemotePackageTests(unittest.TestCase):
                     "ash-code-mode-host",
                     "ash-git-extension",
                     "ash-markdown-math",
+                    "ash-media-processing",
                     "ash-markdown-language-features",
                     "ash-github-authentication",
                     "ash-github-extension",
@@ -212,6 +213,7 @@ class RemotePackageTests(unittest.TestCase):
                     "resolve_livekit",
                     return_value=executable("livekit-server"),
                 ) as hosting_build,
+                patch.object(app_server, "resolve_ffmpeg", return_value=tool("ffmpeg")),
                 patch.object(app_server, "resolve_ripgrep", return_value=tool("rg")),
                 patch.object(
                     app_server,

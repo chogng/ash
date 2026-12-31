@@ -7,7 +7,6 @@ import { DisposableMap, DisposableStore, toDisposable } from '../../../base/comm
 import { dirname } from '../../../base/common/resources.js';
 import { isRecord } from '../../../base/common/types.js';
 import { isUUID } from '../../../base/common/uuid.js';
-import { FILE_DOWNLOAD_CHUNK_BYTES } from '../common/diskFileSystemProviderClient.js';
 import { AbstractDiskFileSystemProviderChannel } from '../node/diskFileSystemProviderServer.js';
 import { DiskFileSystemProvider } from '../node/diskFileSystemProvider.js';
 
@@ -93,22 +92,9 @@ export class DiskFileSystemProviderChannel extends AbstractDiskFileSystemProvide
 				await download.completion;
 				return undefined as T;
 			}
-			const bytes = value.bytes;
-			if (typeof bytes !== 'string' || bytes.length > Math.ceil(FILE_DOWNLOAD_CHUNK_BYTES / 3) * 4 || bytes.length % 4 !== 0
-				|| !/^[A-Za-z0-9+/]*={0,2}$/u.test(bytes)) throw new TypeError('Invalid download chunk');
-			const chunk = Buffer.from(bytes, 'base64');
-			if (chunk.byteLength > FILE_DOWNLOAD_CHUNK_BYTES) throw new TypeError('Invalid download chunk');
 			download.writing = true;
 			try {
-				await new Promise<void>((resolve, reject) => {
-					const closed = (): void => reject(canceled());
-					download.input.once('close', closed);
-					download.input.write(chunk, error => {
-						download.input.off('close', closed);
-						if (error) reject(error);
-						else resolve();
-					});
-				});
+				await this.writeChunk(download.input, value.bytes);
 			} finally {
 				download.writing = false;
 			}

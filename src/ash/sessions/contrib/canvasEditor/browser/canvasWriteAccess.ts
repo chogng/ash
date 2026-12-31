@@ -8,7 +8,7 @@ export function canvasWriteConflict(): Error {
 	return new Error(localize('sessions.canvas.writeConflict', 'This canvas is open for editing in another window. Close it there to edit it here.'));
 }
 
-/** Keep the previous package reserved until a load or Save As has succeeded. */
+/** Retain the write lease while the canvas owns its internal directory. */
 export class CanvasWriteAccess extends Disposable {
 	private readonly lifetime = this._register(new MutableDisposable<DisposableStore>());
 	private active?: { readonly root: URI; readonly lease?: ArtifactWriteLease; };
@@ -56,13 +56,8 @@ export class CanvasWriteAccess extends Disposable {
 	}
 
 	suspend(): void {
-		this.clear();
-		this.blocked = true;
-	}
-
-	clear(): void {
 		this.active = undefined;
-		this.blocked = false;
+		this.blocked = true;
 		this.lifetime.clear();
 	}
 }

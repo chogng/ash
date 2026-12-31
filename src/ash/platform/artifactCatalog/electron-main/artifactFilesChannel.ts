@@ -14,7 +14,7 @@ import { IConfigurationService, ConfigurationTarget } from '../../configuration/
 import { DiskFileSystemProvider } from '../../files/node/diskFileSystemProvider.js';
 import { AbstractDiskFileSystemProviderChannel } from '../../files/node/diskFileSystemProviderServer.js';
 import { FileUserDataProvider } from '../../userData/common/fileUserDataProvider.js';
-import { artifactFilesLocation, artifactFilesRoot, artifactFolder } from '../common/artifactFiles.js';
+import { artifactFilesLocation, artifactFilesRoot, artifactFolder, isArtifactDirectory } from '../common/artifactFiles.js';
 
 class ArtifactDiskChannel extends AbstractDiskFileSystemProviderChannel<string> { }
 
@@ -64,6 +64,7 @@ export class ArtifactFilesChannel extends Disposable implements IServerChannel<s
 
 	listen<T>(context: string, event: string, value?: unknown): Event<T> {
 		if (!this.accepts(context)) throw new Error('Unavailable artifact storage');
+		if (event === 'readFileStream' || event === 'writeFileStream') return this.disk.listen<T>(context, event, value);
 		if (event === 'fileChange') return this.changes.event as Event<T>;
 		if (event === 'writeFence') {
 			const { root, generation } = this.fenceRequest(value);
@@ -104,8 +105,7 @@ export class ArtifactFilesChannel extends Disposable implements IServerChannel<s
 			throw new TypeError('Invalid write generation');
 		}
 		const root = URI.parse(value.resource, true);
-		if (root.query || root.fragment || !root.path.endsWith('.ash-design') || !extUriBiasedIgnorePathCase.isEqualOrParent(root, this.logicalRoot)
-			|| root.path.split('/').some(segment => segment === '..' || segment === '.' || segment.includes('\\'))) {
+		if (!isArtifactDirectory(root, this.logicalRoot)) {
 			throw new TypeError('Invalid artifact package');
 		}
 		return { root, generation: value.generation };
@@ -147,7 +147,7 @@ export class ArtifactFilesChannel extends Disposable implements IServerChannel<s
 		}
 		if (isRecord(value) && typeof value.resource === 'string') {
 			const resource = URI.parse(value.resource);
-			if (command === 'writeFile') {
+			if (command === 'writeFile' || command === 'finishFileStream') {
 				const generation = isRecord(value.options) ? value.options.writeGeneration : undefined;
 				const fence = this.overlap(resource);
 				if (generation !== fence?.generation || fence && fence.context !== context) throw new FileRevisionConflictError(resource);

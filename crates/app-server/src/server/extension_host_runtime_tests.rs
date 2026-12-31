@@ -218,7 +218,7 @@ async fn declared_capability_calls_activate_the_exact_real_provider_and_obey_can
 mod windows;
 
 #[test]
-fn markdown_product_registration_owns_views_and_obeys_profile_policy() {
+fn product_registration_owns_views_and_obeys_profile_policy() {
     struct Disabled;
     impl crate::ExtensionsEditorExtensionAdmission for Disabled {
         fn generation(&self) -> u64 {
@@ -304,7 +304,28 @@ fn markdown_product_registration_owns_views_and_obeys_profile_policy() {
     ));
     assert!(math.backend_channels.is_empty());
     assert!(!math.authority.authorizes());
+    let media = deployments
+        .iter()
+        .find(|entry| entry.id == "ash.media-processing")
+        .unwrap();
+    assert_eq!(
+        media.params.capabilities,
+        [ash_external_ext::ExtensionCapability::DataChannel]
+    );
+    let plan = media.activation.as_ref().unwrap();
+    assert!(plan.matches(&super::source::ActivationEvent::Capability(
+        "media.motion.v1".into()
+    )));
+    assert!(!plan.matches(&super::source::ActivationEvent::Capability(
+        "media.mp4.v1".into()
+    )));
+    assert!(!plan.matches(&super::source::ActivationEvent::Capability(
+        "math.render.v2".into()
+    )));
+    assert!(media.backend_channels.is_empty());
+    assert!(!media.authority.authorizes());
     for (deployment, name) in [
+        (media, "media-processing"),
         (markdown, "markdown-language-features"),
         (math, "markdown-math"),
     ] {

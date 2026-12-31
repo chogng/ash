@@ -59,7 +59,7 @@ export class ShareLinkService extends Disposable implements IShareLinkService {
 		const key = resource.toString();
 		if (this.pending.get().has(key) || item.isCurrent?.() === false) return;
 		const server = this.server;
-		// Only the built-in provider can resolve this request to a preview, transcript or export command.
+		// Only the built-in provider can resolve this request to a preview or transcript.
 		const request: IShareableItem = { resourceUri: resource };
 		const isCurrent = () => !this.isDisposed && this.sessions.has(request) && this.server === server && item.isCurrent?.() !== false;
 		const session: IShareSession = {

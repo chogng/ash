@@ -168,7 +168,7 @@ VS Code 的图片、音频和视频查看来自内置 `media-preview` 扩展，�
 
 ### 文档结构与身份
 
-The editable snapshot uses `schemaVersion: 2`. The v4 package directory describes the disk format. Neither version tracks edits or resolves write conflicts.
+The editable snapshot uses `schemaVersion: 2`. The v4 manifest describes the on-disk blocks. Neither version tracks edits or resolves write conflicts.
 
 | 内容     | 保存字段与含义                                                          | 约束                                                                                 |
 | -------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
@@ -200,7 +200,7 @@ The editable snapshot uses `schemaVersion: 2`. The v4 package directory describe
 
 ### 文件包与保存
 
-The [native package](../../../../../docs/research/canvas-open.md#file-contract) contains a small v4 directory, indexed binary ranges and original media. Relative paths allow moving the whole package without relying on the locations of imported files.
+The [internal directory](../../../../../docs/research/canvas-open.md#file-contract) uses the work ID as its name. Artifacts exports a self-contained [`.ash` ZIP](../../../../../docs/design/export.md#editable-ash-files) with the native blocks and original media. The receiving contributor creates an independent work on import.
 
 未命名文档已导入的媒体由 Design 工作副本保留，并与结构化内容一起进入恢复备份。保存前拥有可解析的素材，不依赖仅存在于某个 Widget 的对象 URL；预览 URL 和解码资源由各编辑器实例按需创建与释放。尚未命名文档的素材保留能力需要随第一阶段实现，不能把关闭恢复只做成保存一段 JSON。
 
@@ -212,7 +212,7 @@ Saving pins the current snapshot and writes immutable blocks and media before th
 
 现有 [文件服务](../../../platform/files/common/files.ts) 已有二进制读写、目录操作和条件文本写入。Design 的文件控制器组合这些能力，素材包读写仍经过文件服务；不在 Widget、Agent adapter 或 Main 内新增直接文件访问。文件服务的写入冲突与文件变化通知仍是磁盘变化依据，包内媒体损坏或丢失必须明确指出对应素材，不能替换成空白图片再保存。
 
-Opening a v1 `.ash-design.json` imports its objects in order and leaves the original file intact. A new save writes a v4 package. Opening a v2 or v3 package preserves it until save. Unknown versions fail before replacing the current document.
+Opening a v1 `.ash.json` imports its objects in order and leaves the original file intact. A new save writes a v4 package. Opening a v2 or v3 package preserves it until save. Unknown versions fail before replacing the current document.
 
 ### 编辑提交与异步候选
 

@@ -1,9 +1,9 @@
 import { addDisposableListener } from '../../../base/browser/dom.js';
 import { IndexedDB } from '../../../base/browser/indexedDB.js';
-import { raceCancellationError } from '../../../base/common/async.js';
-import { CancellationToken, CancellationTokenSource } from '../../../base/common/cancellation.js';
+import { readBlobStream } from './blobFileStream.js';
+import { CancellationToken } from '../../../base/common/cancellation.js';
 import { canceled } from '../../../base/common/errors.js';
-import { newWriteableStream, type ReadableStreamEvents } from '../../../base/common/stream.js';
+import type { ReadableStreamEvents } from '../../../base/common/stream.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { parse, type ParsedPattern } from '../../../base/common/glob.js';
 import { Disposable, DisposableMap, DisposableStore, MutableDisposable, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
@@ -30,6 +30,7 @@ import {
 	type IFileSystemProviderWithFileReadStreamCapability,
 	type IFileReadStreamOptions,
 	type IFileStat,
+	type IFileStreamWriteOptions,
 	type IFileWriteOptions,
 	type IFileWriteResult,
 	type IWatchOptions,
@@ -153,38 +154,7 @@ export class HTMLFileSystemProvider extends Disposable implements IFileSystemPro
 
 	public readFileStream(resource: URI, options: IFileReadStreamOptions, token: CancellationToken): ReadableStreamEvents<Uint8Array> {
 		this.assertNotDisposed();
-		const stream = newWriteableStream<Uint8Array>(null, { highWaterMark: 1 });
-		const lifetime = new DisposableStore();
-		this.reads.set(lifetime, lifetime);
-		const cancellation = new CancellationTokenSource(token);
-		lifetime.add(toDisposable(() => cancellation.dispose(true)));
-		const destroy = stream.destroy;
-		stream.destroy = (): void => { this.reads.deleteAndDispose(lifetime); destroy(); };
-		void (async () => {
-			let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
-			try {
-				const file = await raceCancellationError(this.file(resource), cancellation.token);
-				assertFileReadSize(file.size, options.limits);
-				const start = options.position ?? 0;
-				reader = file.slice(start, options.length === undefined ? undefined : start + options.length).stream().getReader();
-				const activeReader = reader;
-				lifetime.add(toDisposable(() => { void activeReader.cancel().catch(() => undefined); }));
-				while (true) {
-					if (cancellation.token.isCancellationRequested) { throw canceled(); }
-					const chunk = await raceCancellationError(reader.read(), cancellation.token);
-					if (chunk.done) { break; }
-					await raceCancellationError(Promise.resolve(stream.write(chunk.value)), cancellation.token);
-				}
-			} catch (error) {
-				const failure = fileError(error, resource);
-				stream.error(failure instanceof Error ? failure : new Error(String(failure)));
-			} finally {
-				this.reads.deleteAndDispose(lifetime);
-				reader?.releaseLock();
-				stream.end();
-			}
-		})();
-		return stream;
+		return readBlobStream(this.file(resource), options, token, this.reads, error => fileError(error, resource));
 	}
 
 	public watch(resource: URI, options: IWatchOptions): IDisposable {
@@ -333,7 +303,11 @@ export class HTMLFileSystemProvider extends Disposable implements IFileSystemPro
 	}
 
 	public async importFile(resource: URI, contents: AsyncIterable<Uint8Array>, sizeBytes: number, token: CancellationToken): Promise<void> {
-		await this.writeContents(resource, { create: true, overwrite: false }, async writable => {
+		return this.writeFileStream(resource, contents, token, { sizeBytes, overwrite: false });
+	}
+
+	public async writeFileStream(resource: URI, contents: AsyncIterable<Uint8Array>, token: CancellationToken, { overwrite, sizeBytes }: IFileStreamWriteOptions): Promise<void> {
+		await this.writeContents(resource, { create: true, overwrite }, async writable => {
 			let written = 0;
 			for await (const chunk of contents) {
 				if (token.isCancellationRequested) throw canceled();

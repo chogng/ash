@@ -64,6 +64,7 @@ export class DocsPropertiesViewPane extends ArtifactPropertiesViewPane {
 		store.add(docs.workingCopy.onDidChangeContent(updateFonts));
 		updateState();
 		updateFonts();
+		this.renderExport(docs.getExportSource(), store);
 	}
 }
 

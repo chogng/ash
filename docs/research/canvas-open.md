@@ -7,9 +7,10 @@
 The [v4 package](../../src/ash/sessions/contrib/canvasEditor/common/model/canvasPackage.ts)
 keeps the catalog projection and atomic commit point in `manifest.json`.
 The directory lists lengths and digests for immutable `blocks/<sha256>`.
-Original media stays in `assets/<sha256>`. The reader accepts v1 JSON imports,
-v2 manifests and v3 binary packages. Saving writes v4. No migration runs on open.
-Tool payloads, portable snapshots and recovery backups keep their JSON contract.
+Original media stays in `assets/<sha256>`. This layout supports incremental
+autosave in an ID directory. [Ash source export](../design/export.md#file-layout-and-validation)
+writes a full v4 snapshot and its media into one ZIP file. Tool payloads
+and recovery backups keep their JSON contract.
 
 The [Rust codec](../../crates/canvas/src/store/file/binary.rs) writes the
 pinned writer root directly. Each ASH4 record group has a 16-byte prefix

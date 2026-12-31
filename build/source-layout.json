@@ -53,6 +53,7 @@
     "github": "ash-github-extension",
     "git": "ash-git-extension",
     "markdown-math": "ash-markdown-math",
+    "media-processing": "ash-media-processing",
     "markdown-language-features": "ash-markdown-language-features",
     "remote-ssh": "ash-remote-ssh-extension",
     "debug-javascript": "ash-debug-javascript",

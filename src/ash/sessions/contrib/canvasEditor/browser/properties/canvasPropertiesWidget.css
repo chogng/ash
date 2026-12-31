@@ -207,15 +207,6 @@
 	border-radius: var(--ash-cornerRadius-medium);
 }
 
-.ash-design-export-row {
-	display: flex;
-	gap: var(--ash-spacing-size80);
-}
-
-.ash-design-export-row > .ash-button {
-	flex-shrink: 0;
-}
-
 .ash-design-properties-heading:focus-visible {
 	outline: var(--ash-strokeThickness) solid var(--ash-focusBorder);
 	outline-offset: -1px;
@@ -315,10 +306,6 @@
 	.ash-design-text-properties:has(> .ash-canvas-property-row) {
 		grid-template-columns: minmax(0, 1fr);
 		gap: 0;
-	}
-
-	.ash-design-export-row {
-		padding-bottom: var(--ash-spacing-size120);
 	}
 
 	> .ash-design-property-section > .ash-design-text-properties,

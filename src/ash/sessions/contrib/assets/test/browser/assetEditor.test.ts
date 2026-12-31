@@ -1,3 +1,4 @@
+import { exportArtifactFormat } from '../../../../../../../test/automation/artifacts.js';
 import { expect, type Page } from '@playwright/test';
 import { suite, test } from 'mocha';
 import { PptxHandler } from 'pptx-viewer-core';
@@ -167,9 +168,7 @@ suite('Library file editors', () => {
 
 		const save = async (extension: 'pptx' | 'pdf' | 'png') => {
 			await page.evaluate(ext => window.ashSessionsIntegration.chooseExportFile(ext), extension);
-			await header.getByRole('button', { name: 'Artifact menu' }).click();
-			await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
-			await page.getByRole('menuitem', { name: 'Export ' + extension.toUpperCase(), exact: true }).click();
+			await exportArtifactFormat(page, extension.toUpperCase());
 			await expect(page.locator('.ash-sessions-design-message')).toHaveText('Exported export.' + extension);
 			return Buffer.from(await page.evaluate(async ext => {
 				const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('inputs');
@@ -203,7 +202,6 @@ suite('Library file editors', () => {
 
 		await canvas.locator('.ash-slide-thumbnail').nth(1).click();
 		await expect(canvas.locator('.ash-sessions-design-shapes')).toContainText('Closing notes');
-		await header.getByRole('button', { name: 'Show Canvas Properties' }).click();
 		await page.getByRole('button', { name: 'Slide background', exact: true }).click();
 		const color = page.getByRole('textbox', { name: 'Slide background color', exact: true });
 		await color.fill('aadaff');

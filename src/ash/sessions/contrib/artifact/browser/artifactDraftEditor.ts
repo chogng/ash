@@ -16,6 +16,7 @@ import { IThemeService } from '../../../../platform/theme/common/themeService.js
 import { IEditorPartsService } from '../../../../workbench/browser/parts/editor/editorParts.js';
 import { EditorPane } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import type { IResourceEditorInput } from '../../../../workbench/common/editor.js';
+import { draftExportSource } from './artifactDraftExport.js';
 import { type ArtifactEditorToolbarOptions, ArtifactEditorToolbar } from './artifactEditorToolbar.js';
 import { assetDocumentId } from '../../assets/browser/assetLibraryService.js';
 import type { IAssetPickerTarget } from '../../assets/browser/assetPickerWidget.js';
@@ -63,6 +64,10 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 	private readonly titleObserver = this._register(new MutableDisposable());
 	private source: W['source'] | undefined;
 	public get editorWidget(): W | undefined { return this.widget.value; }
+	public getExportSource(widget: W) {
+		return draftExportSource(this.instantiation, widget.source, () => this.widget.value === widget && this.isVisible());
+	}
+
 	public createLinkProperties(container: HTMLElement, menu: MenuId, label: string, widget: W): ArtifactLinkProperties {
 		return this.instantiation.createInstance(ArtifactLinkProperties, container, menu, label, widget.scope, widget);
 	}
@@ -102,7 +107,6 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 			if (!source) return undefined;
 			return {
 				title: this.getDocumentTitle(source), identity: { type: source.kind, id: source.id }, shareResource: this.store.resource(source),
-				exportActions: this.widget.value?.shareSource.exportActions,
 				documentActions: this.widget.value?.documentActions,
 				showVersions: () => this.showVersions(source),
 				getCodeAttachment: () => ({ name: `${this.getDocumentTitle(source)}.${draftCodec(source.kind).exportFormat.extension}`, content: source.exportText() }),

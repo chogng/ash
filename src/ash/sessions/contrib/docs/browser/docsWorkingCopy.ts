@@ -7,7 +7,10 @@ import { isRecord } from '../../../../base/common/types.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { generateUuid } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import { FileNotFoundError, type IFileService } from '../../../../platform/files/common/files.js';
+import type { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
+import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
+import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
+import { FileNotFoundError, IFileService } from '../../../../platform/files/common/files.js';
 import type { IWorkingCopy } from '../../../../workbench/services/workingCopy/common/workingCopy.js';
 import type { ArtifactDocumentEdit } from '../../../../platform/agentHost/common/appServerApi.js';
 import { DOCX_CONTENT_TYPE, DOCX_MAX_BYTES as limit, DOCS_EDITOR_ID, isDocsResource, isLocalDocx } from '../common/docs.js';
@@ -15,6 +18,25 @@ import { TextModel } from '../../../../editor/common/model/textModel.js';
 import { documentEditRanges, changedText, DocsDocument } from './docsDocument.js';
 import { exportDocsDocument, projectDocsPackage } from './docsImportExport.js';
 import { readDraftSource } from './docsWriter.js';
+
+export async function documentBytes(services: IInstantiationService, resource: URI, signal: AbortSignal, duplicate = false) {
+	const working = services.get(IWorkingCopyService).get(resource).find(copy => copy.isDirty);
+	return working instanceof DocsWorkingCopy ? working.serialize(signal, duplicate)
+		: working?.backupKind === 'text' ? new TextEncoder().encode(working.backup())
+			: (await services.get(IFileService).readFileBytes(resource, { size: limit })).bytes;
+}
+
+/** Resolve a card without opening an editor. Unsaved text takes precedence over the file. */
+export async function readDocsSource(services: IInstantiationService, resource: URI, owner: Document, signal: AbortSignal): Promise<string> {
+	const working = services.get(IWorkingCopyService).get(resource).find(copy => copy.isDirty);
+	if (working instanceof DocsWorkingCopy) return working.model.getValue();
+	if (working?.backupKind === 'text') return working.backup();
+	const files = services.get(IFileService);
+	if (!isDocsResource(resource)) return (await files.readFile(resource)).content;
+	const profile = services.get(IUserDataProfileService).currentProfile.location;
+	const { bytes } = await files.readFileBytes(resource, { size: limit });
+	return (await decodeDocsDocument(bytes, extUri.isEqualOrParent(resource, profile), owner, signal)).source;
+}
 
 function fileChanged(): Error {
 	return new Error(localize({ bundle: 'ash.docs', key: 'docxChanged' }, 'The file changed outside Ash. Reload it or save a separate copy.'));

@@ -11,7 +11,7 @@ import type { CanvasWorkingCopy } from '../canvasWorkingCopy.js';
 import { canvasTextKind, canvasTextSelection, CanvasTextToolbar, canvasSingleLink, canvasTextRange } from '../widget/canvasTextToolbar.js';
 import { CommandsRegistry, ICommandService } from '../../../../../platform/commands/common/commands.js';
 import { commentChord, registerArtifactCommentActions, registerArtifactClipboardActions } from '../../../artifact/browser/artifactContextActions.js';
-import { canvasCanComment, canvasObjectSelection, canvasCanLink, canvasObjectLinked, canvasCanModify, canvasCanReplace, canvasCopied, canvasEditable, canvasHasSelection, canvasObjectType, canvasPropertiesCopied, canvasCanRedo, canvasCanRetrySave, canvasCanSelectAll, canvasCanUndo, canvasHasContent, canvasStandalone, type CanvasMenuTarget } from '../widget/canvasObjectContext.js';
+import { canvasCanComment, canvasObjectSelection, canvasCanLink, canvasObjectLinked, canvasCanModify, canvasCanReplace, canvasCopied, canvasEditable, canvasHasSelection, canvasObjectType, canvasPropertiesCopied, canvasCanRedo, canvasCanRetrySave, canvasCanSelectAll, canvasCanUndo, canvasStandalone, type CanvasMenuTarget } from '../widget/canvasObjectContext.js';
 import { canvasShortcut } from '../canvasEditorActions.js';
 import { registerArtifactLinkCommands, runArtifactLinkCommand, textLinkPlacement } from '../../../artifact/browser/artifactLinkCommands.js';
 import { canvasLinkTargets } from '../canvasFrameNavigator.js';
@@ -98,18 +98,9 @@ registerCanvasAction({
 	})),
 }, editor => editor.runFileOperation(() => editor.workingCopy.openDocument()));
 
-const fileMenu = { id: Menus.CanvasContext, group: '4_manage' };
-registerCanvasAction({
-	id: 'sessions.design.saveCopy', title: localize2('sessions.design.saveCopy', 'Save a copy'),
-	menu: { ...fileMenu, order: 1, when: ContextKeyExpr.or(ContextKeyExpr.not('sessionsCanvasPageBased'), canvasHasContent.isEqualTo(true)) },
-}, editor => editor.runFileOperation(async () => { await editor.workingCopy.saveCopy(); }));
-registerCanvasAction({
-	id: 'sessions.design.export', title: localize2('sessions.design.export', 'Export SVG'),
-	precondition: canvasHasContent.isEqualTo(true), menu: { ...fileMenu, order: 2, when: ContextKeyExpr.not('sessionsCanvasPageBased') },
-}, editor => editor.runFileOperation(() => editor.workingCopy.exportDocument()));
 registerCanvasAction({
 	id: 'sessions.design.open', title: localize2('sessions.design.open', 'Open design'),
-	precondition: canvasStandalone.isEqualTo(true), menu: { ...fileMenu, order: 0, when: canvasStandalone.isEqualTo(true) },
+	precondition: canvasStandalone.isEqualTo(true), menu: { id: Menus.CanvasContext, group: '4_manage', order: 0, when: canvasStandalone.isEqualTo(true) },
 }, editor => editor.runFileOperation(() => editor.workingCopy.openDocument()));
 registerCanvasAction({
 	id: 'sessions.design.retrySave', title: localize2('sessions.design.retrySave', 'Retry saving'),

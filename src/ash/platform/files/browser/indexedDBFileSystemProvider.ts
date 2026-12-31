@@ -1,6 +1,8 @@
 import { BroadcastDataChannel } from '../../../base/browser/broadcast.js';
 import { IndexedDB } from '../../../base/browser/indexedDB.js';
-import { Disposable, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
+import { readBlobStream } from './blobFileStream.js';
+import { throwIfCancelled, type CancellationToken } from '../../../base/common/cancellation.js';
+import { Disposable, DisposableMap, type DisposableStore, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { URI } from '../../../base/common/uri.js';
 import {
@@ -10,7 +12,9 @@ import {
 	FileNotFoundError,
 	FileRevisionConflictError,
 	FileSystemProviderCapabilities,
-	type IFileSystemProvider,
+	type IFileReadStreamOptions,
+	type IFileStreamWriteOptions,
+	type IFileSystemProviderWithFileReadStreamCapability,
 	type IFileStat,
 	type IFileEntry,
 	type IFileBytes,
@@ -25,14 +29,15 @@ import {
 
 interface Entry {
 	readonly kind: FileKind.File | FileKind.Directory;
-	readonly bytes: Uint8Array;
+	readonly bytes: Uint8Array | Blob;
 	readonly revision: string;
 	readonly modifiedAtMillis: number;
 }
 
 /** Browser files with atomic revision checks shared by every window on the same origin. */
-export class IndexedDBFileSystemProvider extends Disposable implements IFileSystemProvider {
-	public readonly capabilities = FileSystemProviderCapabilities.FileReadWrite | FileSystemProviderCapabilities.FileFolderCopy | FileSystemProviderCapabilities.PathCaseSensitive;
+export class IndexedDBFileSystemProvider extends Disposable implements IFileSystemProviderWithFileReadStreamCapability {
+	private readonly reads = this._register(new DisposableMap<object, DisposableStore>());
+	public readonly capabilities = FileSystemProviderCapabilities.FileReadStream | FileSystemProviderCapabilities.FileReadWrite | FileSystemProviderCapabilities.FileFolderCopy | FileSystemProviderCapabilities.PathCaseSensitive;
 	public readonly onDidChangeCapabilities = Event.None;
 	private readonly changes = this._register(new Emitter<IFileChangeEvent>());
 	public readonly onDidChangeFiles = this.changes.event;
@@ -81,12 +86,23 @@ export class IndexedDBFileSystemProvider extends Disposable implements IFileSyst
 	}
 
 	public async readFile(resource: URI): Promise<IFileBytes> {
+		const { bytes, revision } = await this.file(resource);
+		return { resource, bytes: ArrayBuffer.isView(bytes) ? bytes : new Uint8Array(await bytes.arrayBuffer()), revision };
+	}
+
+	public readFileStream(resource: URI, options: IFileReadStreamOptions, token: CancellationToken) {
+		this.assertNotDisposed();
+		const blob = this.file(resource).then(({ bytes }) => ArrayBuffer.isView(bytes) ? new Blob([Uint8Array.from(bytes)]) : bytes);
+		return readBlobStream(blob, options, token, this.reads);
+	}
+
+	private file(resource: URI): Promise<Entry> {
 		return this.access(false, entries => {
 			const entry = this.entry(entries, resource);
 			if (entry.kind !== FileKind.File) {
 				throw createFileSystemProviderError('Expected a file', FileSystemProviderErrorCode.FileIsADirectory);
 			}
-			return { resource, bytes: entry.bytes, revision: entry.revision };
+			return entry;
 		}, resource);
 	}
 
@@ -153,8 +169,22 @@ export class IndexedDBFileSystemProvider extends Disposable implements IFileSyst
 		});
 	}
 
-	public async writeFile(resource: URI, bytes: Uint8Array, options: IFileWriteOptions): Promise<IFileWriteResult> {
+	public async writeFileStream(resource: URI, contents: AsyncIterable<Uint8Array>, token: CancellationToken, options: IFileStreamWriteOptions): Promise<void> {
+		// Keep payloads in browser-managed Blob storage. Open the transaction only for publication.
+		const parts: Blob[] = [];
+		for await (const chunk of contents) {
+			throwIfCancelled(token);
+			parts.push(new Blob([Uint8Array.from(chunk)]));
+		}
+		throwIfCancelled(token);
+		const file = new Blob(parts);
+		if (file.size !== options.sizeBytes) throw new Error('File size changed during transfer');
+		await this.writeFile(resource, file, { create: true, overwrite: options.overwrite }, token);
+	}
+
+	public async writeFile(resource: URI, bytes: Entry['bytes'], options: IFileWriteOptions, token?: CancellationToken | AbortSignal): Promise<IFileWriteResult> {
 		return this.access(true, entries => {
+			if (token) throwIfCancelled(token);
 			const key = this.key(resource);
 			const current = entries.get(key);
 			if (current && !options.overwrite) throw createFileSystemProviderError('File already exists', FileSystemProviderErrorCode.FileExists);
@@ -311,11 +341,11 @@ export class IndexedDBFileSystemProvider extends Disposable implements IFileSyst
 		}
 	}
 
-	private newEntry(kind: Entry['kind'], bytes: Uint8Array): Entry {
+	private newEntry(kind: Entry['kind'], bytes: Entry['bytes']): Entry {
 		return { kind, bytes, revision: crypto.randomUUID(), modifiedAtMillis: Date.now() };
 	}
 
 	private fileStat(resource: URI, entry: Entry): IFileStat {
-		return { resource, kind: entry.kind, sizeBytes: entry.bytes.byteLength, readonly: false, modifiedAtMillis: entry.modifiedAtMillis };
+		return { resource, kind: entry.kind, sizeBytes: ArrayBuffer.isView(entry.bytes) ? entry.bytes.byteLength : entry.bytes.size, readonly: false, modifiedAtMillis: entry.modifiedAtMillis };
 	}
 }

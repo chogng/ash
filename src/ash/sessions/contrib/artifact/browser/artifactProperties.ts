@@ -16,6 +16,8 @@ import { SessionsViewRegistry } from '../../../common/views.js';
 import { chatCreationKinds, type ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 import { artifactPropertiesContainerId } from '../common/artifactWorkspace.js';
 import './artifactProperties.css';
+import { ArtifactExportSection } from './artifactExportSection.js';
+import type { ArtifactExportSource } from './artifactExport.js';
 import { type DisposableStore, toDisposable, Disposable } from '../../../../base/common/lifecycle.js';
 import { autorunWithStore, observableFromEvent, observableSignalFromEvent } from '../../../../base/common/observable.js';
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
@@ -104,6 +106,13 @@ export abstract class ArtifactPropertiesViewPane extends ViewPane {
 		const section = h(this.contentElement.ownerDocument, 'div', {}, label);
 		this.contentElement.append(section);
 		return section;
+	}
+
+	protected renderExport(source: ArtifactExportSource | undefined, store: DisposableStore): void {
+		if (!source) return;
+		const section = store.add(new ArtifactExportSection(this.contentElement.ownerDocument));
+		section.update(source);
+		this.contentElement.append(section.element);
 	}
 
 	protected field(label: string): HTMLElement {

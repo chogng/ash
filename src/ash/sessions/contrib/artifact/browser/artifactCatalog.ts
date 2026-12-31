@@ -15,6 +15,7 @@ import type { ChatCreationKind } from '../../../../workbench/services/sessions/c
 /** Catalog sources supply content and commands for the shared ArtifactCardWidget. */
 export interface ArtifactCard {
 	readonly shareSource?: ShareTarget;
+	readonly export?: () => Promise<void>;
 	readonly title: string;
 	readonly kind: ChatCreationKind;
 	readonly detail: string;

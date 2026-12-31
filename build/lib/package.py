@@ -91,6 +91,7 @@ def build_package_directory(
     symbols_dir: Optional[Path] = None,
     git_extension_binary: Optional[Path] = None,
     markdown_math_binary: Optional[Path] = None,
+    media_processing_binary: Optional[Path] = None,
     markdown_extension_binary: Optional[Path] = None,
     github_authentication_binary: Optional[Path] = None,
     github_extension_binary: Optional[Path] = None,
@@ -103,6 +104,7 @@ def build_package_directory(
     *,
     pdf_worker_binary: Path,
     internal_programs: Mapping[str, Path],
+    ffmpeg_binary: Path,
     github_mcp_binary: Path,
     bundle_agent_tools: bool = False,
     cloud_device_binary: Optional[Path] = None,
@@ -111,6 +113,10 @@ def build_package_directory(
         raise RuntimeError("Git extension executable is required in product packages")
     if markdown_math_binary is None:
         raise RuntimeError("Math extension executable is required in product packages")
+    if media_processing_binary is None:
+        raise RuntimeError(
+            "Media processing executable is required in product packages"
+        )
     if markdown_extension_binary is None:
         raise RuntimeError(
             "Markdown extension executable is required in product packages"
@@ -175,9 +181,11 @@ def build_package_directory(
             "codeModeHost": str(code_mode_host_binary),
             "gitExtension": str(git_extension_binary),
             "markdownMath": str(markdown_math_binary),
+            "mediaProcessing": str(media_processing_binary),
             "markdownExtension": str(markdown_extension_binary),
             "githubAuthentication": str(github_authentication_binary),
             "githubExtension": str(github_extension_binary),
+            "ffmpeg": str(ffmpeg_binary),
             "githubMcp": str(github_mcp_binary),
             "remoteSshExtension": str(remote_ssh_extension_binary),
             "collaborationServer": str(collaboration_server_binary),
@@ -429,7 +437,7 @@ def assemble_package(staging: Path, inputs: dict) -> None:
             raise RuntimeError("Companion symbols require the release profile")
         store = SymbolStore(Path(inputs["symbolsDir"]), source_root)
         for component, relative in binary_paths.items():
-            if component not in {"livekit", "githubMcp"}:
+            if component not in {"livekit", "githubMcp", "ffmpeg"}:
                 store.collect(Path(executables[component]), staging / relative, target)
 
     components = {
@@ -838,12 +846,16 @@ def system_signing_artifacts(package: Path, spec: TargetSpec) -> Dict[str, Path]
             "markdownMath": package
             / "bin"
             / ("ash-markdown-math" + spec.executable_suffix),
+            "mediaProcessing": package
+            / "bin"
+            / ("ash-media-processing" + spec.executable_suffix),
             "markdownExtension": package
             / "bin"
             / ("ash-markdown-language-features" + spec.executable_suffix),
             "githubAuthentication": package
             / "bin"
             / ("ash-github-authentication" + spec.executable_suffix),
+            "ffmpeg": package / "bin" / ("ffmpeg" + spec.executable_suffix),
             "githubMcp": package
             / "bin"
             / ("github-mcp-server" + spec.executable_suffix),
@@ -934,9 +946,11 @@ def record_system_signing(
             "jsExtensionHost",
             "gitExtension",
             "markdownMath",
+            "mediaProcessing",
             "markdownExtension",
             "githubAuthentication",
             "githubExtension",
+            "ffmpeg",
             "githubMcp",
             "remoteSshExtension",
             "devContainerProvider",

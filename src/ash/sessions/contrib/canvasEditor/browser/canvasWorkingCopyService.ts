@@ -1,3 +1,4 @@
+import type { CanvasSource } from './canvasSource.js';
 import { artifactFilesRoot } from '../../../../platform/artifactCatalog/common/artifactFiles.js';
 import { extUri } from '../../../../base/common/resources.js';
 import { FileWorkingCopyManager } from '../../../../workbench/services/workingCopy/common/fileWorkingCopyManager.js';
@@ -7,7 +8,7 @@ import { CanvasDocumentCache } from './canvasDocumentCache.js';
 import type { CanvasShape } from '../common/model/canvasDocument.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { registerUntitledArtifact, resolveUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
-import { managedArtifactResource, readArtifactState } from '../../artifact/common/artifactStorage.js';
+import { managedArtifactResource } from '../../artifact/common/artifactStorage.js';
 import { addDisposableListener } from '../../../../base/browser/dom.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { throwIfCancelled } from '../../../../base/common/cancellation.js';
@@ -22,7 +23,7 @@ import { ILogService } from '../../../../platform/log/common/log.js';
 import { IUserDataProfileService } from '../../../../workbench/services/userDataProfile/common/userDataProfile.js';
 import { IWorkingCopyService } from '../../../../workbench/services/workingCopy/common/workingCopyService.js';
 import { ILifecycleService } from '../../../../workbench/services/lifecycle/common/lifecycle.js';
-import { canvasActiveDocumentKey, CanvasWorkingCopy, type CanvasInput } from './canvasWorkingCopy.js';
+import { canvasActiveDocumentKey, CanvasWorkingCopy, readActiveCanvasDocument, type CanvasInput } from './canvasWorkingCopy.js';
 import { CanvasWorkspaceId, canvasKinds, canvasModes, legacySitesResource, parseCanvasResource, type CanvasKind } from '../common/canvasKinds.js';
 
 /** The Library and tab labels only need this projection. It must never retain a model or its media. */
@@ -52,6 +53,7 @@ export interface ICanvasWorkingCopyService {
 	observeDocument(mode: CanvasWorkspaceId): IObservable<CanvasWorkingCopy | undefined>;
 	getDocument(mode: CanvasWorkspaceId | typeof legacySitesResource): CanvasWorkingCopy;
 	createArtifactDocument(kind: CanvasKind, shapes: readonly CanvasShape[], title?: string, options?: CanvasCreationOptions): CanvasWorkingCopy;
+	importArtifactDocument(kind: CanvasKind, source: CanvasSource, signal?: AbortSignal): Promise<CanvasWorkingCopy>;
 	deleteArtifactDocument(document: CanvasWorkingCopy): Promise<void>;
 }
 
@@ -116,7 +118,7 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 	}
 
 	private packageResource(kind: CanvasKind, id: string): URI {
-		return this.draftHome.joinPathSegment(kind).joinPathSegment(`${id}.ash-design`);
+		return this.draftHome.joinPathSegment(kind).joinPathSegment(id);
 	}
 
 	/** Legacy commands and pins carry only an ID. Probe its possible locations without listing a directory. */
@@ -259,8 +261,8 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 				});
 				for (const entry of entries) {
 					if (this.isDisposed) return;
-					const id = entry.name.slice(0, -'.ash-design'.length);
-					if (entry.kind !== FileKind.Directory || !entry.name.endsWith('.ash-design') || !isUUID(id)) continue;
+					const id = entry.name;
+					if (entry.kind !== FileKind.Directory || !isUUID(id)) continue;
 					await this.pending.queue(id, async () => {
 						const artifact = await this.readArtifact(kind, id);
 						if (artifact && !this.artifacts.get().has(id)) this.staged.set(id, artifact);
@@ -304,6 +306,38 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 			}, () => canDiscard() && !document.model.canUndo && !document.model.canRedo && !document.model.value.title);
 		}
 		return document;
+	}
+
+	/** Publish only after the new ID has its own durable manifest and media. */
+	public async importArtifactDocument(kind: CanvasKind, source: CanvasSource, signal?: AbortSignal): Promise<CanvasWorkingCopy> {
+		const id = generateUuid();
+		return this.pending.queue(id, async () => {
+			using pending = new DisposableStore();
+			const resource = this.packageResource(kind, id);
+			try {
+				await this.files.stat(resource);
+				throw new Error('Canvas directory already exists');
+			} catch (error) {
+				if (!(error instanceof FileNotFoundError)) throw error;
+			}
+			signal?.throwIfAborted();
+			let document: CanvasWorkingCopy;
+			try {
+				document = pending.add(this.instantiation.createInstance(CanvasWorkingCopy, {
+					cache: this.cache, kind, id, resource, source,
+				}));
+				if (!await document.flushAutoSave() || !document.savedRevision) throw new Error('Could not save imported artifact');
+				signal?.throwIfAborted();
+				if (this.isDisposed) throw new Error('Artifact workspace closed');
+			} catch (error) {
+				pending.dispose();
+				await this.files.delete(resource, 'ignore', 'recursive');
+				throw error;
+			}
+			this.addArtifactDocument(id, document, true);
+			pending.delete(document);
+			return document;
+		});
 	}
 
 	private addArtifactDocument(id: string, document: CanvasWorkingCopy, created: boolean): void {
@@ -359,7 +393,7 @@ export class CanvasWorkingCopyService extends Disposable implements ICanvasWorki
 
 	/** A Library visit may restore an existing standalone file, but cannot create a blank workspace. */
 	public observeDocument(mode: CanvasWorkspaceId): IObservable<CanvasWorkingCopy | undefined> {
-		if (!this.documents.get().has(mode) && readArtifactState(this.storage, canvasActiveDocumentKey(mode))) {
+		if (!this.documents.get().has(mode) && readActiveCanvasDocument(this.storage, canvasActiveDocumentKey(mode), this.draftHome)) {
 			this.releaseIdleWriter(mode, this.getDocument(mode));
 		}
 		return this.documents.map(documents => documents.get(mode));

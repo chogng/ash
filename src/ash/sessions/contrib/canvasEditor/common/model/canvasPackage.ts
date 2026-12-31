@@ -34,6 +34,7 @@ export interface CanvasDirectory {
 const magic = 0x33485341; // ASH3
 const blockSize = 512 * 1024;
 const maxSize = 256 * 1024 * 1024;
+export const canvasManifestLimit = 128 * 1024;
 const axes = ['x', 'y', 'width', 'height', 'rotation'] as const;
 const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1;
 
@@ -43,7 +44,7 @@ function check(ok: unknown): asserts ok {
 
 export function canvasDirectory(content: string): CanvasDirectory | undefined {
 	// Older manifests may be many megabytes. Avoid parsing their graph twice.
-	if (content.length > 128 * 1024) return undefined;
+	if (content.length > canvasManifestLimit) return undefined;
 	const index = JSON.parse(content);
 	if (index?.schemaVersion !== 3 && index?.schemaVersion !== 4) return undefined;
 	check(typeof index.documentId === 'string' && isUUID(index.documentId) && Object.values(CanvasWorkspaceId).includes(index.mode)

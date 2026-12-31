@@ -21,9 +21,6 @@ export const pickerId = 'sessions.artifacts.whiteboard.shapes';
 export class WhiteboardTools extends Disposable implements ICanvasEditorContribution {
 	private readonly connections: WhiteboardConnections;
 	private readonly videos: CanvasVideos;
-	public readonly exportFormats = new Map([
-		['png', () => this.context.runFileOperation(() => this.context.workingCopy.exportDocument('png'))],
-	]);
 	private shape: WhiteboardShape = 'rectangle';
 	private pickerOpen = false;
 

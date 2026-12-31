@@ -14,14 +14,14 @@ import { IDesignSystemTools } from '../../../services/artifact/common/artifactHo
 import { DesignSystemTools } from './designSystemTools.js';
 import { DesignSystemSettings } from './designSystemSettings.js';
 import { IDesignSystemService } from '../../canvasEditor/browser/designSystemService.js';
-import { generateStandaloneWebsite, isVisibleFrame } from '../../canvasEditor/browser/canvasShare.js';
+import { designExports } from './designExport.js';
 import { registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { InteractionEditor } from './interactionEditor.js';
 import { registerCanvasFrameLinks } from '../../canvasEditor/browser/canvasFrameNavigator.js';
 import { registerCanvasAskActions } from '../../canvasEditor/browser/controller/canvasAskActions.js';
 import { DesignWorkspace } from './designWorkspace.js';
 import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
-import { openCanvasDocument, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasEditorCommands.js';
+import { openCanvasDocument, registerCanvasSource, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasEditorCommands.js';
 
 registerSingleton(IDesignSystemTools, DesignSystemTools, InstantiationType.Delayed);
 CommandsRegistry.register('sessions.design.extractSystem', accessor => extractDesignSystem(accessor.get(IInstantiationService)));
@@ -37,27 +37,17 @@ registerCanvasFrameLinks('design', localize('sessions.artifacts.links.artboards'
 	const number = localize('sessions.artifacts.links.artboard', 'Artboard {0}', index + 1);
 	return { label: frame.name || number, description: frame.name ? number : undefined };
 });
+registerCanvasSource(CanvasWorkspaceId.Design);
 registerCanvasWorkspace(CanvasWorkspaceId.Design, {
 	workspace: {
 		ctor: DesignWorkspace,
-		help: localize('sessions.artifacts.design.help', 'Choose a frame size or import a design system from tokens.json or an Ash library. Select a preview to insert editable layers. Use Design resources to switch modes and review library updates. Use Frame presets in the canvas context menu to add another. Select a frame and choose Create size variants to make square, portrait and landscape copies in one undo step. Interactions connect layers to screens. Use Play in the top right to preview the selection or choose an artboard from its menu. Play above an interactive frame starts a preview in place. Escape dismisses an overlay or stops playback. The canvas context menu offers Add frame, Import image, Open design, Save a copy and Export SVG. Use the Artifacts navigation item to return home. Draw, Motion and Code are editing tools within this workspace.'),
+		help: localize('sessions.artifacts.design.help', 'Choose a frame size or import a design system from tokens.json or an Ash library. Select a preview to insert editable layers. Use Design resources to switch modes and review library updates. Use Frame presets in the canvas context menu to add another. Select a frame and choose Create size variants to make square, portrait and landscape copies in one undo step. Interactions connect layers to screens. Use Play in the top right to preview the selection or choose an artboard from its menu. Play above an interactive frame starts a preview in place. Escape dismisses an overlay or stops playback. The canvas context menu offers Add frame and Import image. In Properties, choose Export to save an Ash source file, SVG, code or a website. Use the Artifacts navigation item to return home. Draw, Motion and Code are editing tools within this workspace.'),
 		detail: document => document.saveStatus,
 	},
 	objectLinks: 'objects',
 	share: 'pages', textStyles: true,
-	exportActions: (document, defaults) => [...defaults, {
-		id: 'sessions.artifacts.design.exportWebsite', label: localize('sessions.design.exportWebsite', 'Export website'), tooltip: '',
-		get enabled() { return !document.isBusy && document.model.value.shapes.some(isVisibleFrame); },
-		async run() {
-			const snapshot = document.model.value;
-			const content = generateStandaloneWebsite(snapshot, document.getEmbeddedImageSources(snapshot));
-			if (content) await document.exportDocument({ title: this.label, filename: 'site.html', extension: 'html', content });
-		},
-	}],
-	standaloneFileAction: 'saveCopy',
+	provideExports: designExports,
 	untitled: localize2('sessions.design.untitled', 'Untitled design'),
-	openTitle: localize2('sessions.design.open', 'Open design'),
-	saveTitle: localize2('sessions.design.save', 'Save design'),
 });
 
 registerCanvasEditorContribution(DesignResourceProperties, { kind: 'design' });
@@ -75,7 +65,7 @@ export class DesignPropertiesViewPane extends CanvasPropertiesViewPane {
 		const sections = editor.getContribution(DesignResourceProperties)!;
 		sections.update();
 		properties.domNode.append(properties.page, sections.components, sections.resources, ...properties.shapeSections);
-		properties.domNode.append(properties.layoutGuide, properties.getExportSection(localize('sessions.design.exportArtifactCanvas', 'Export design')));
+		properties.domNode.append(properties.layoutGuide);
 		properties.domNode.append(...editor.propertySections);
 	}
 

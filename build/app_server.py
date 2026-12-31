@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from build.lib.targets import TARGETS, default_target
 
 from build.lib.bubblewrap import resolve_bubblewrap
-from build.lib.executable import resolve_github_mcp
+from build.lib.executable import resolve_ffmpeg, resolve_github_mcp
 from build.lib.package_binaries import (
     INTERNAL_PROGRAMS,
     build_binaries,
@@ -140,6 +140,11 @@ def parse_arguments(
     )
     parser.add_argument(
         "--markdown-math-bin", type=Path, help="Prebuilt Rust math extension."
+    )
+    parser.add_argument(
+        "--media-processing-bin",
+        type=Path,
+        help="Prebuilt Rust media processing extension.",
     )
     parser.add_argument(
         "--markdown-extension-bin",
@@ -344,6 +349,7 @@ def build_package(args: argparse.Namespace) -> int:
         "ash-code-mode-host": args.code_mode_host_bin,
         "ash-git-extension": args.git_extension_bin,
         "ash-markdown-math": args.markdown_math_bin,
+        "ash-media-processing": args.media_processing_bin,
         "ash-markdown-language-features": args.markdown_extension_bin,
         "ash-github-authentication": args.github_authentication_bin,
         "ash-github-extension": args.github_extension_bin,
@@ -400,6 +406,7 @@ def build_package(args: argparse.Namespace) -> int:
         raise ValueError(
             "--electron-version requires --javascript-runtime host-provided-node"
         )
+    ffmpeg = resolve_ffmpeg(spec, REPOSITORY_ROOT)
     github_mcp = resolve_github_mcp(spec, REPOSITORY_ROOT)
     tgrep = resolve_tgrep(
         spec, args.tgrep_lock, args.tgrep_cache_root, args.tgrep_bin, cargo=args.cargo
@@ -490,9 +497,11 @@ def build_package(args: argparse.Namespace) -> int:
         media_package=media_package,
         git_extension_binary=binaries["ash-git-extension"],
         markdown_math_binary=binaries["ash-markdown-math"],
+        media_processing_binary=binaries["ash-media-processing"],
         markdown_extension_binary=binaries["ash-markdown-language-features"],
         github_authentication_binary=binaries["ash-github-authentication"],
         github_extension_binary=binaries["ash-github-extension"],
+        ffmpeg_binary=ffmpeg.executable,
         github_mcp_binary=github_mcp.executable,
         remote_ssh_extension_binary=binaries["ash-remote-ssh-extension"],
         dev_container_provider_binary=binaries["ash-dev-container-provider"],

@@ -22,6 +22,7 @@ class BrowserModule:
     profile: str
     dependencies: tuple[str, ...] = ()
     runtime_export: str | None = None
+    source_root: str = "crates"
 
     @property
     def stem(self) -> str:
@@ -49,6 +50,9 @@ TEXT = BrowserModule("text", "release")
 FOLDING = BrowserModule("folding", "release")
 SHEET_CALC = BrowserModule(
     "sheet-calc", "sheet-wasm", runtime_export="class Worksheet "
+)
+MEDIA_PROCESSING = BrowserModule(
+    "media-processing", "release", source_root="extensions"
 )
 
 
@@ -140,7 +144,7 @@ def input_digest(root: Path, module: BrowserModule) -> str:
             ]
         )
     for crate in (module.name, *module.dependencies):
-        directory = root / "crates" / crate
+        directory = root / module.source_root / crate
         files += sorted(directory.rglob("*.rs"))
         files.append(directory / "Cargo.toml")
     digest = hashlib.sha256()
@@ -298,5 +302,6 @@ if __name__ == "__main__":
         TEXT,
         FOLDING,
         SHEET_CALC,
+        MEDIA_PROCESSING,
     ):
         print(f"Prepared {module.name}: {prepare(module)}")

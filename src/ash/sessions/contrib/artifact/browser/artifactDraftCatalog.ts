@@ -4,9 +4,9 @@ import { registerEditorPane } from '../../../../workbench/browser/editor.js';
 import { EditorPaneMatch } from '../../../../workbench/browser/parts/editor/editorPane.js';
 import { isResourceDiffEditorInput } from '../../../../workbench/common/editor.js';
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
+import { draftExportSource } from './artifactDraftExport.js';
+import { exportArtifact } from './artifactExport.js';
 import { ArtifactDraftEditor } from './artifactDraftEditor.js';
-import { IFileDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import { IFileService } from '../../../../platform/files/common/files.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { type IShareSource, shareCommand } from '../../share/browser/share.js';
 import { rememberArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
@@ -19,7 +19,6 @@ import { IInstantiationService, type ServicesAccessor } from '../../../../platfo
 import { creationIcons, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { URI } from '../../../../base/common/uri.js';
-import { extUri } from '../../../../base/common/resources.js';
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
 import { catalogEntries, registerArtifactCatalogSource } from './artifactCatalog.js';
 import { registerArtifactEditorRestorer } from '../../../common/artifactEditors.js';
@@ -42,6 +41,12 @@ export function registerStoredDraft<K extends DraftKind>(kind: K, codec: DraftCo
 	readonly withContent: ArtifactDraftProvider['withContent'];
 }): StoredDraft<K> {
 	const { share, initialContent, withContent } = options;
+	async function resolveCardDraft(services: IInstantiationService, resource: URI, isCurrent: () => boolean) {
+		const draft = await resolveDraft(services.get(IArtifactDraftService), kind, resource.toString());
+		if (!draft || !isCurrent()) throw artifactUnavailable();
+		return draft;
+	}
+
 	registerArtifactDraftProvider(kind, {
 		codec, withContent,
 		async create(accessor, content, title) {
@@ -50,10 +55,14 @@ export function registerStoredDraft<K extends DraftKind>(kind: K, codec: DraftCo
 			return { resource: store.resource(draft), discard: () => store.delete(draft) };
 		},
 		open: (commands, resource, _title, source) => commands.executeCommand(openArtifactCommands[kind], resource.toString(), source),
+		async export(accessor, resource, _title, isCurrent) {
+			const services = accessor.get(IInstantiationService);
+			const draft = await resolveCardDraft(services, resource, isCurrent);
+			await exportArtifact(services, draftExportSource(services, draft, isCurrent));
+		},
 		async share(accessor, resource, _title, isCurrent) {
 			const services = accessor.get(IInstantiationService);
-			const draft = await resolveDraft(accessor.get(IArtifactDraftService), kind, resource.toString());
-			if (!draft || !isCurrent()) throw artifactUnavailable();
+			const draft = await resolveCardDraft(services, resource, isCurrent);
 			await services.get(ICommandService).executeCommand(shareCommand.id, share(services, draft, isCurrent));
 		},
 	});
@@ -65,24 +74,12 @@ export function draftShareSource<T extends ArtifactDraft>(render: (draft: T, tit
 		const store = services.get(IArtifactDraftService);
 		const resource = store.resource(draft);
 		const isCurrent = () => (active?.() ?? true) && store.forKind(draft.kind).drafts.get().get(draft.id) === draft;
-		const { exportFormat: format, editorId } = draftCodec(draft.kind);
 		return {
 			resource, isCurrent, icon: creationIcons[draft.kind],
 			get title() { return draft.title.get() ?? getDraftTitle(draft.kind); },
 			get description() { return getArtifactTitle(draft.kind); },
 			canRender: () => !draft.isBlank,
 			render() { return render(draft, this.title, mainWindow.document); },
-			exportActions: [{
-				id: editorId + '.export', label: format.label, tooltip: '', enabled: true,
-				async run() {
-					const target = await services.get(IFileDialogService).showSaveDialog({
-						title: format.label, filters: [{ name: format.name, extensions: [format.extension] }],
-					});
-					if (!target || !isCurrent()) return;
-					if (extUri.isEqual(target, resource)) throw new Error(localize('document.output.sourceTarget', 'Choose a separate output file to preserve the open document.'));
-					await services.get(IFileService).writeFile({ resource: target, content: draft.exportText() });
-				},
-			}],
 		};
 	};
 }
@@ -130,6 +127,7 @@ export function registerArtifactDraftEditor<K extends DraftKind>(
 				return {
 					kind, title: draft.title.read(reader) ?? getDraftTitle(kind), detail: getArtifactTitle(kind), owner: 'you' as const, resource, createdAt: draft.createdAt,
 					shareSource: share(services, draft),
+					export: () => exportArtifact(services, draftExportSource(services, draft)),
 					workspaceKey: `${kind}:${draft.id}`,
 					rename: (title: string) => store.rename(draft, title),
 					duplicate: async (title: string) => { await store.create(kind, structuredClone(draft.content), title); },

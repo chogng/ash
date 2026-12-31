@@ -7,7 +7,7 @@ import { showShareDialog } from './shareDialog.js';
 
 export class ShareProvider implements IShareProvider {
 	readonly id = 'sessions.share';
-	readonly label = localize('sessions.share.provider', 'Share snapshot or export');
+	readonly label = localize('sessions.share.provider', 'Share snapshot');
 	readonly priority = 0;
 	readonly selector = '*';
 

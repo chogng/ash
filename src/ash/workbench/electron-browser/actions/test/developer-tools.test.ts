@@ -148,7 +148,7 @@ test('native host routes validate folder picking and developer tools', async () 
 	assert.throws(() => pickFile.validate({ properties: ['openFile'], filters: [{ name: 'Text', extensions: ['../txt'] }] }), /Invalid file filter/);
 	const openOptions = { properties: ['openFile', 'multiSelections'], filters: [{ name: 'Text', extensions: ['txt'] }] };
 	assert.deepEqual(await pickFile.invoke(pickFile.validate(openOptions)), { canceled: false, filePaths: ['C:\\project\\paper.md'] });
-	const packageFilters = [{ name: 'Design', extensions: ['ash-design', 'ash-design.json'] }];
+	const packageFilters = [{ name: 'Archives', extensions: ['ash', 'tar.gz'] }];
 	assert.deepEqual(pickFile.validate({ ...openOptions, properties: ['openFile', 'openDirectory', 'multiSelections'], filters: packageFilters }), { ...openOptions, properties: ['openFile', 'openDirectory', 'multiSelections'], filters: packageFilters });
 	assert.deepEqual(saveFile.validate({ filters: packageFilters }), { filters: packageFilters });
 	for (const extension of ['.json', 'ash/design', 'ash\\design', 'ash..json', '*.json']) {

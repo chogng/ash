@@ -3,13 +3,14 @@ import { CanvasWorkspaceId } from '../../canvasEditor/common/canvasKinds.js';
 import { registerCanvasAskActions } from '../../canvasEditor/browser/controller/canvasAskActions.js';
 import { registerCanvasEditorContribution } from '../../canvasEditor/browser/canvasEditorBrowser.js';
 import { CanvasPropertiesViewPane, registerCanvasProperties } from '../../canvasEditor/browser/canvasPropertiesView.js';
-import { registerCanvasWorkspace } from '../../canvasEditor/browser/canvasEditorCommands.js';
+import { registerCanvasSource, registerCanvasWorkspace } from '../../canvasEditor/browser/canvasEditorCommands.js';
 import { whiteboardLabel } from './whiteboardShapes.js';
 import { WhiteboardTools } from './whiteboardTools.js';
 import { WhiteboardWorkspace } from './whiteboardWorkspace.js';
-import './whiteboardActions.js';
+import { whiteboardExports } from './whiteboardActions.js';
 
 registerCanvasAskActions('whiteboard', { label: shape => whiteboardLabel(shape)?.text });
+registerCanvasSource(CanvasWorkspaceId.Whiteboard);
 registerCanvasWorkspace(CanvasWorkspaceId.Whiteboard, {
 	workspace: {
 		ctor: WhiteboardWorkspace,
@@ -18,10 +19,7 @@ registerCanvasWorkspace(CanvasWorkspaceId.Whiteboard, {
 	objectLinks: 'images',
 	share: 'board',
 	labeledShapeBody: shape => shape.kind === 'group' && whiteboardLabel(shape) ? shape.children[0] : undefined,
-	exportActions: (document, defaults) => [{
-		id: 'sessions.artifacts.whiteboard.exportPng', label: localize('sessions.design.exportPng', 'Export PNG'), tooltip: '',
-		get enabled() { return !document.isBusy; }, run: () => document.exportDocument('png'),
-	}, ...defaults],
+	provideExports: whiteboardExports,
 });
 
 export class WhiteboardPropertiesViewPane extends CanvasPropertiesViewPane {

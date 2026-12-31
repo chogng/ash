@@ -44,6 +44,7 @@ export interface ArtifactDraftProvider {
 	withContent(accessor: ServicesAccessor, context: ArtifactEditContext, run: (content: ArtifactContent | undefined) => Promise<ArtifactHostResult>): Promise<ArtifactHostResult>;
 	create(accessor: ServicesAccessor, content: CreateArtifactOperation['content'], title?: string, caller?: ArtifactCaller): Promise<{ resource: URI; discard(): Promise<void>; }>;
 	open(commands: ICommandService, resource: URI, title: string, source?: 'chat'): Promise<unknown>;
+	export(accessor: ServicesAccessor, resource: URI, title: string, isCurrent: () => boolean): Promise<void>;
 	share(accessor: ServicesAccessor, resource: URI, title: string, isCurrent: () => boolean): Promise<void>;
 }
 

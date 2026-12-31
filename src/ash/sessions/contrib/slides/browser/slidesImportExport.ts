@@ -17,7 +17,6 @@ import { resourceFileName } from '../../../../workbench/browser/download.js';
 import { isArtifactWebLink } from '../../artifact/common/artifactWebLink.js';
 import { IAssetLibraryService, readAssetImage, type SavedFile } from '../../assets/browser/assetLibraryService.js';
 import { openCanvasDocument } from '../../canvasEditor/browser/canvasEditorCommands.js';
-import { visibleShape } from '../../canvasEditor/browser/canvasShare.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
 import { ICanvasWorkingCopyService } from '../../canvasEditor/browser/canvasWorkingCopyService.js';
 import { createCanvasAssetVersion, CanvasMediaPreview, renderCanvasPng, renderCanvasSnapshot, renderCanvasThumbnail, videoPoster } from '../../canvasEditor/browser/rendering/canvasMedia.js';
@@ -26,7 +25,7 @@ import { ensureCanvasVectorGeometry } from '../../canvasEditor/browser/rendering
 import { documentFromShapes, type CanvasAsset, type CanvasDocument, type CanvasShape, type CanvasVideoSource } from '../../canvasEditor/common/model/canvasDocument.js';
 import { canvasObjectLink, canvasLinkFrames, resolveCanvasPage } from '../../canvasEditor/common/model/canvasInteractions.js';
 import { toCanvasLocal } from '../../canvasEditor/common/canvasGeometry.js';
-import { getCanvasShapePath } from '../../canvasEditor/common/model/canvasShapes.js';
+import { getCanvasShapePath, visibleShape } from '../../canvasEditor/common/model/canvasShapes.js';
 import { canvasTextSegments, type CanvasTextShape, type CanvasTextStyle } from '../../canvasEditor/common/model/canvasText.js';
 import { canvasPathData, canvasPathStrokeContours } from '../../canvasEditor/common/model/canvasVector.js';
 import { canvasEndpointContours } from '../../canvasEditor/common/model/canvasVectorStroke.js';
@@ -305,7 +304,7 @@ export async function exportPresentation(copy: CanvasWorkingCopy, extension: Sli
 	if (!frames.length || copy.isDisposed) return;
 	const pageId = extension === 'png' ? currentPage ?? frames.find(frame => frame.id === coverFrameId)?.id ?? frames[0].id : undefined;
 	if (pageId && !frames.some(frame => frame.id === pageId)) return;
-	const name = resourceFileName(copy.name, '').replace(/\.(?:ash-design|pptx|pdf|png)$/iu, '');
+	const name = resourceFileName(copy.name, '').replace(/\.(?:ash|pptx|pdf|png)$/iu, '');
 	await copy.exportDocument({
 		title, extension, filename: `${name}.${extension}`, pageId,
 		isCurrent: () => copy.model.value.documentId === documentId,

@@ -2,7 +2,7 @@ import type { ArtifactEditorToolbarOptions } from '../../artifact/browser/artifa
 import type { ArtifactPresentation } from '../../artifact/browser/artifactPresentation.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
 import { createCanvasShareSource } from './canvasShare.js';
-import { getCanvasDocumentOptions, offersCanvasCopy } from './canvasDocumentOptions.js';
+import { getCanvasDocumentOptions } from './canvasDocumentOptions.js';
 import type { IAssetPickerTarget } from '../../assets/browser/assetPickerWidget.js';
 import { ArtifactAssetMount } from '../../artifact/browser/artifactAssets.js';
 import './canvasWorkspace.css';
@@ -16,6 +16,7 @@ import { RawContextKey, type ContextKeyExpression, type IContextKey } from '../.
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { Constructor } from '../../../../platform/instantiation/common/descriptors.js';
 import { ServiceCollection } from '../../../../platform/instantiation/common/serviceCollection.js';
+import type { MenuId } from '../../../../platform/actions/common/actions.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import type { CanvasShape } from '../common/model/canvasDocument.js';
 import { CanvasEditorMode, CanvasWorkspaceId } from '../common/canvasKinds.js';
@@ -63,10 +64,10 @@ export class CanvasWorkspace extends Disposable {
 	public domNode!: HTMLElement;
 	protected editor!: CanvasEditorWidget;
 	protected assetPicker!: ArtifactAssetMount;
-	protected readonly openDocumentMenu = Menus.ArtifactFloatingToolbar;
+	protected readonly openDocumentMenu: MenuId | undefined = Menus.ArtifactFloatingToolbar;
 	public get canvasEditor(): CanvasEditorWidget { return this.editor; }
 	public get shareSource() {
-		return createCanvasShareSource(this.document, () => !this.isDisposed && this.workspaceVisible && !this.activePresentation, () => this.editor.currentPage?.id);
+		return createCanvasShareSource(this.document, () => !this.isDisposed && this.workspaceVisible && !this.activePresentation);
 	}
 	public get comments() { return this.editor.comments.view; }
 	protected contentDomNode!: HTMLElement;
@@ -136,7 +137,7 @@ export class CanvasWorkspace extends Disposable {
 		this._register(addDisposableListener(this.editor.domNode, 'focusin', () => {
 			if (this.activeWorkspace?.get()) { this.canvasEditors.setActiveEditor(this.editor); }
 		}));
-		CanvasOpenDocumentMenu.bindTo(scope).set(offersCanvasCopy(document) ? undefined : this.openDocumentMenu.id);
+		CanvasOpenDocumentMenu.bindTo(scope).set(document.artifactKind ? undefined : this.openDocumentMenu?.id);
 		this._register(this.registerTarget(this.domNode));
 		this.createModeContent(scopedInstantiation);
 		this.assetPicker = this._register(scopedInstantiation.createInstance(ArtifactAssetMount, this, this.contentDomNode, {

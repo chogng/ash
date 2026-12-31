@@ -1,4 +1,4 @@
-import { Separator, SubmenuAction, type IAction } from '../../../../base/common/actions.js';
+import { Separator, type IAction } from '../../../../base/common/actions.js';
 import type { URI } from '../../../../base/common/uri.js';
 import { Event } from '../../../../base/common/event.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
@@ -74,7 +74,6 @@ export interface ArtifactTitleTarget {
 	readonly title: string;
 	readonly identity?: ArtifactIdentity;
 	readonly shareResource?: URI;
-	readonly exportActions?: readonly IAction[];
 	readonly getCodeAttachment?: () => { readonly name: string; readonly content: string; } | Promise<{ readonly name: string; readonly content: string; }>;
 	readonly showVersions?: () => Promise<void>;
 	readonly popOut?: () => Promise<void>;
@@ -109,9 +108,6 @@ export class ArtifactTitleActions {
 		const { identity, getCodeAttachment, popOut, delete: deleteArtifact } = target;
 		const openActions: IAction[] = [];
 		const editActions: IAction[] = [];
-		if (target.exportActions?.length) {
-			openActions.push(new SubmenuAction('sessions.artifacts.export', localize('sessions.artifacts.export', 'Export'), target.exportActions, Lxicon.downloadTray));
-		}
 		if (target.showVersions) {
 			openActions.push({
 				id: 'sessions.artifacts.versions', label: localize({ bundle: 'ash.sessions', key: 'sessions.artifacts.versions.title' }, 'Version history'), tooltip: '',

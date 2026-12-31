@@ -1,5 +1,4 @@
 import { CanvasWorkspace, canvasVersions } from './canvasWorkspace.js';
-import { getCanvasExportActions } from './canvasDocumentOptions.js';
 import { showArtifactVersions } from '../../artifact/browser/artifactVersionDialog.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
@@ -132,7 +131,6 @@ export class CanvasWorkspaceHost extends Disposable {
 		this.artifactEditorToolbar.setTitleActions(() => {
 			return {
 				title: document.name, identity, shareResource: workspace.shareSource?.resource,
-				exportActions: getCanvasExportActions(document, () => workspace.canvasEditor.currentPage?.id),
 				showVersions: document.artifactKind ? async () => {
 					await document.loadAllPages();
 					await this.instantiation.invokeFunction(showArtifactVersions, document.name, canvasVersions(document));
@@ -140,7 +138,7 @@ export class CanvasWorkspaceHost extends Disposable {
 				getCodeAttachment: async () => {
 					await document.loadAllPages();
 					await document.loadVideoSources();
-					return { name: `${document.name}.ash-design.json`, content: document.backup() };
+					return { name: `${document.name}.ash.json`, content: document.backup() };
 				},
 				popOut: () => this.popOut(workspace),
 				delete: editable() ? async () => {

@@ -261,8 +261,10 @@ def create_runtime_package(
         remote_ssh_extension_binary=executable("ash-remote-ssh-extension"),
         git_extension_binary=executable("ash-git-extension"),
         markdown_math_binary=executable("ash-markdown-math"),
+        media_processing_binary=executable("ash-media-processing"),
         markdown_extension_binary=executable("ash-markdown-language-features"),
         github_authentication_binary=executable("ash-github-authentication"),
+        ffmpeg_binary=executable("ffmpeg"),
         github_mcp_binary=executable("github-mcp-server"),
         github_extension_binary=executable("ash-github-extension"),
         windows_sandbox_binary=executable("ash-windows-sandbox")

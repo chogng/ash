@@ -108,7 +108,13 @@ link semantics. Its private `pulldown-cmark` parser has no separate package or p
 `markdown-math` is a separate Rust extension owning formula conversion through `katex-rs`;
 Markdown consumes its declared channel and retains source when that capability is unavailable.
 Static JavaScript and CSS implement the sandboxed view; `markdown-basics` owns the grammar
-and queries used by the shared Tree-sitter service. `media-preview`
+and queries used by the shared Tree-sitter service.
+
+[Media Processing](media-processing/README.md) renders Motion films, scenes and stills.
+Desktop uses the native Rust canvas renderer and packaged FFmpeg through
+`media.motion.v1`. Web loads browser codecs and WebAssembly locally.
+
+`media-preview`
 declares the image (PNG/JPEG/WebP), audio (MP3/WAV/OGG/OGA), and video (MP4/WebM) editors.
 TS packages and loads its metadata and resources in both Web and Electron. Its `customEditors` declarations select product-owned TS
 renderers, so it has no executable extension entry. File selectors and optional MIME types

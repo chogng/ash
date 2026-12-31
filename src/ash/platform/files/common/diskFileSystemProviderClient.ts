@@ -1,3 +1,4 @@
+import { byteChunkSize } from '../../../base/common/byteStream.js';
 import { isLinux } from '../../../base/common/platform.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { decodeBase64, encodeBase64, VSBuffer } from '../../../base/common/buffer.js';
@@ -28,13 +29,14 @@ import {
 	type IFileSystemProviderWithFileReadStreamCapability,
 	type IFileReadStreamOptions,
 	type IFileStat,
+	type IFileStreamWriteOptions,
 	type IFileWriteOptions,
 	type IFileWriteResult,
 	type IWatchOptions,
 } from './files.js';
 
 export const LOCAL_FILE_SYSTEM_CHANNEL_NAME = 'localFilesystem';
-export const FILE_DOWNLOAD_CHUNK_BYTES = 256 * 1024;
+export const FILE_DOWNLOAD_CHUNK_BYTES = byteChunkSize;
 
 export interface ILocalFileDownload {
 	readonly token: CancellationToken;
@@ -107,7 +109,7 @@ export class DiskFileSystemProviderClient extends Disposable implements IFileSys
 	private readonly changes = this._register(new Emitter<IFileChangeEvent>());
 	public readonly onDidChangeFiles = this.changes.event;
 	private readonly reads = this._register(new DisposableMap<object, DisposableStore>());
-	private readonly watches = this._register(new DisposableStore());
+	private readonly subscriptions = this._register(new DisposableStore());
 
 	constructor(private readonly channel: IChannel, private readonly scheme = 'file') {
 		super();
@@ -173,9 +175,34 @@ export class DiskFileSystemProviderClient extends Disposable implements IFileSys
 		this.assertNotDisposed();
 		if (resource.scheme !== this.scheme || resource.query || resource.fragment) throw new TypeError('Unexpected file resource scheme');
 		// The subscription owns the Main-side watch; notifications use the shared fileChange event.
-		const watch = this.watches.add(this.channel.listen<void>('watch', { resource: resource.toString(), options })(() => { }));
-		return toDisposable(() => { this.watches.delete(watch); watch.dispose(); });
+		const watch = this.subscriptions.add(this.channel.listen<void>('watch', { resource: resource.toString(), options })(() => { }));
+		return toDisposable(() => { this.subscriptions.delete(watch); watch.dispose(); });
 	}
+	/** The subscription owns the staged file. Each acknowledgement applies backpressure to the producer. */
+	public async writeFileStream(resource: URI, contents: AsyncIterable<Uint8Array>, token: CancellationToken, options: IFileStreamWriteOptions): Promise<void> {
+		this.assertNotDisposed();
+		throwIfCancelled(token);
+		const id = generateUuid();
+		const ready = new DeferredPromise<void>();
+		using lifetime = new DisposableStore();
+		this.subscriptions.add(lifetime);
+		lifetime.add(toDisposable(() => this.subscriptions.delete(lifetime)));
+		using cancellation = new CancellationTokenSource(token);
+		lifetime.add(toDisposable(() => cancellation.cancel()));
+		lifetime.add(this.channel.listen<void>('writeFileStream', { id, resource: resource.toString(), options })(() => { void ready.complete(); }));
+		using cancel = cancellation.token.onCancellationRequested(() => lifetime.dispose());
+		await raceCancellationError(ready.p, cancellation.token);
+		for await (const chunk of contents) {
+			for (let i = 0; i < chunk.length; i += byteChunkSize) {
+				throwIfCancelled(cancellation.token);
+				const bytes = encodeBase64(VSBuffer.wrap(chunk.subarray(i, i + byteChunkSize)));
+				await this.call('fileStreamChunk', resource, { id, bytes });
+			}
+		}
+		throwIfCancelled(cancellation.token);
+		await this.call('finishFileStream', resource, { id, options });
+	}
+
 	public async writeFile(resource: URI, bytes: Uint8Array, options: IFileWriteOptions): Promise<IFileWriteResult> {
 		const result = await this.call<IFileWriteResult>('writeFile', resource, { bytes: encodeBase64(VSBuffer.wrap(Uint8Array.from(bytes))), options });
 		return { ...result, stat: { ...result.stat, resource } };

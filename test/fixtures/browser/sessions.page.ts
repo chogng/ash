@@ -194,12 +194,12 @@ let updateArtifactResource: (itemId: string, markdown: string) => Promise<number
 let searchArtifactAssets: (text: string, scope?: 'pinnedSlides' | 'docs', selection?: string) => Promise<{ title: string; preview?: string; text?: string }[]>;
 let readSavedDraft: (kind: 'data' | 'sheet') => Promise<string>;
 let editSelectedSlideExit: (edit: Omit<Extract<ArtifactCanvasEdit, { type: 'slideExit' }>, 'id' | 'type'>) => Promise<string>;
-let chooseImportFile: (content: string | number[] | undefined, extension: 'csv' | 'xls' | 'xlsx' | 'xlsm' | 'mp4' | 'webm' | 'json' | 'css' | 'zip', expected: readonly string[], name?: string) => Promise<void>;
+let chooseImportFile: (content: string | number[] | undefined, extension: 'ash' | 'csv' | 'xls' | 'xlsx' | 'xlsm' | 'mp4' | 'webm' | 'json' | 'css' | 'zip', expected: readonly string[], name?: string) => Promise<void>;
 type DesignTool = DesignSystemOperation | Extract<ArtifactHostOperation, { type: 'createArtifact' | 'readBoundArtifact' | 'editBoundCanvas' }>;
 let designSystemTool: (operation: DesignTool, turnId?: string, useChoice?: boolean) => Promise<unknown>;
 let openCanvasArtifact: (documentId: string) => Promise<boolean>;
 let designSystemReview: AbortController | undefined;
-let chooseExportFile: (extension: 'pptx' | 'pdf' | 'mp4' | 'gif' | 'png' | 'zip') => Promise<void>;
+let chooseExportFile: (extension: 'pptx' | 'pdf' | 'mp4' | 'gif' | 'png' | 'svg' | 'html' | 'ash' | 'zip') => Promise<void>;
 let bindChatSheet: (bound: boolean, host?: 'Host A' | 'Host B') => Promise<void>;
 let setArtifactSheetCell: (row: number, column: number, value: string) => void;
 registerWorkbenchServiceContribution({
@@ -1381,7 +1381,7 @@ declare global {
 			chooseExportedVideo(): Promise<void>;
 			chooseMotionVideo(bytes: number[]): Promise<void>;
 			chooseDesignTokens(name: string, content: string, global?: boolean): Promise<void>;
-			chooseDesignFile(content: string): Promise<void>;
+			chooseAshFile(content?: number[]): Promise<void>;
 			chooseExportedDesignSystem(): Promise<void>;
 			chooseDesignSource(content: string): Promise<void>;
 			designSystemTool: typeof designSystemTool;
@@ -1449,7 +1449,7 @@ window.ashSessionsIntegration = {
 	chooseExportedVideo: () => chooseImportFile(undefined, 'mp4', ['mp4', 'webm']),
 	chooseMotionVideo: bytes => chooseImportFile(bytes, 'webm', ['mp4', 'webm']),
 	chooseDesignTokens: (name, content, global) => chooseImportFile(content, 'json', global ? ['json', 'zip'] : ['ash-design-library', 'json'], name),
-	chooseDesignFile: content => chooseImportFile(content, 'json', ['ash-design', 'json']),
+	chooseAshFile: content => chooseImportFile(content, 'ash', ['ash']),
 	chooseExportedDesignSystem: () => chooseImportFile(undefined, 'zip', ['json', 'zip']),
 	chooseDesignSource: content => chooseImportFile(content, 'css', ['css', 'scss', 'sass', 'less', 'json', 'ts', 'tsx', 'js', 'jsx', 'vue', 'svelte', 'html', 'md', 'yaml', 'yml'], 'theme'),
 	designSystemTool: (operation, turnId, useChoice) => designSystemTool(operation, turnId, useChoice),

@@ -27,11 +27,11 @@ class ArkdownBuildTests(unittest.TestCase):
             "scripts/cargo.py",
             "scripts/uv.lock",
             ".cargo/config.toml",
-            f"crates/{self.module.name}/Cargo.toml",
+            f"{self.module.source_root}/{self.module.name}/Cargo.toml",
             "crates/collab-text/Cargo.toml",
             "crates/collab-text/src/lib.rs",
             "crates/utils/markdown-math/Cargo.toml",
-            f"crates/{self.module.name}/src/lib.rs",
+            f"{self.module.source_root}/{self.module.name}/src/lib.rs",
         ):
             path = self.root / name
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -100,7 +100,7 @@ class ArkdownBuildTests(unittest.TestCase):
                     (self.output / self.module.outputs[0]).write_text("corrupt")
                 else:
                     name = {
-                        "source": f"crates/{self.module.name}/src/lib.rs",
+                        "source": f"{self.module.source_root}/{self.module.name}/src/lib.rs",
                         "lock": "Cargo.lock",
                         "wrapper": "scripts/cargo.py",
                         "config": ".cargo/config.toml",
@@ -183,6 +183,10 @@ class GeometryBuildTests(ArkdownBuildTests):
         wasm.common_runtime(self.module, self.output)
         runtime = (self.output / "ash_canvas_geometry_runtime.js").read_text()
         self.assertIn("from './ash_canvas_geometry.js'", runtime)
+
+
+class MediaProcessingBuildTests(ArkdownBuildTests):
+    module = wasm.MEDIA_PROCESSING
 
 
 class DiffBuildTests(ArkdownBuildTests):

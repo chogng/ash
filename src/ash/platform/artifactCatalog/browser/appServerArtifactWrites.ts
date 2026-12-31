@@ -7,7 +7,7 @@ import { URI } from '../../../base/common/uri.js';
 import type { IChannel } from '../../../base/parts/ipc/common/ipc.js';
 import type { AppServerProtocolClient } from '../../agentHost/browser/appServerProtocolClient.js';
 import { appServerRequest } from '../../agentHost/browser/appServerRequest.js';
-import { artifactFilesRoot } from '../common/artifactFiles.js';
+import { artifactFilesRoot, isArtifactDirectory } from '../common/artifactFiles.js';
 import type { ArtifactWriteLease, IArtifactWriteService } from '../common/artifactWrites.js';
 
 /** The local connection owns claims even when the active workspace is remote. */
@@ -22,7 +22,7 @@ export class AppServerArtifactWrites implements IArtifactWriteService {
 	async acquire(target: URI): Promise<ArtifactWriteLease | undefined> {
 		const logical = paths.normalizePath(target);
 		const root = artifactFilesRoot(this.profile);
-		const mounted = paths.isEqualOrParent(logical, root) && logical.path.endsWith('.ash-design');
+		const mounted = isArtifactDirectory(logical, root);
 		const packageRoot = mounted ? URI.joinPath(artifactFilesRoot(this.home), logical.path.slice(root.path.length + 1)) : logical;
 		const resource = paths.getComparisonKey(packageRoot);
 		const client = this.client;

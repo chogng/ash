@@ -11,10 +11,13 @@ import { IRemoteAuthorityResolverService } from '../platform/remote/common/remot
 import { RemoteAuthorityResolverService } from '../platform/remote/browser/remoteAuthorityResolverService.js';
 import { SyncDescriptor } from '../platform/instantiation/common/descriptors.js';
 import { ChatListCatalog, IChatListCatalog } from '../workbench/contrib/sessions/browser/chat/chatListModel.js';
+import { IMotionExportService } from './contrib/motion/common/motionRender.js';
+import { WebMotionExportService } from './contrib/motion/browser/webMotionExportService.js';
 import './sessions.common.main.js';
 import './browser/parts/menubar.contribution.js';
 import './browser/web.main.js';
 
+registerSingleton(IMotionExportService, WebMotionExportService, InstantiationType.Delayed);
 registerSingleton(IElevatedFileService, BrowserElevatedFileService, InstantiationType.Delayed);
 registerSingleton(IUpdateService, BrowserUpdateService, InstantiationType.Delayed);
 registerSingleton(IRemoteAuthorityResolverService, RemoteAuthorityResolverService, InstantiationType.Delayed);

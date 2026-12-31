@@ -18,7 +18,7 @@ import { NativeBoard, NativeLeaf } from '../../common/model/canvasNativeBoard.js
 import { bufferedPath } from '../../common/model/canvasPathBuffer.js';
 import { canPatchTiles, canvasDirectory, decodeCanvasPackage, encodeNativePackage } from '../../common/model/canvasPackage.js';
 
-const root = URI.file('/saved.ash-design');
+const root = URI.file('/bc063fdb-13df-43ad-b417-7e6bccc6bf46');
 const signal = new AbortController().signal;
 function path(n: number): CanvasShape {
 	const nodes = Array.from({ length: n }, (_, i) => {

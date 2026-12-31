@@ -19,7 +19,6 @@ interface PlaybackActions {
 	comment(anchor: HTMLElement): void;
 	chat(): void;
 	addActions(): readonly IAction[];
-	exportActions(): readonly IAction[];
 }
 
 export function motionClock(ms: number): string {
@@ -38,7 +37,6 @@ export class MotionPlaybackToolbar extends Disposable {
 	private readonly restart: Action;
 	private readonly repeat: Action;
 	private readonly audio: Action;
-	private readonly download: Action;
 	private readonly present: Action;
 	private readonly tweaks: Action;
 	private readonly comment: Action;
@@ -87,15 +85,13 @@ export class MotionPlaybackToolbar extends Disposable {
 			updateVolume();
 		});
 		this._register(addDisposableListener(this.slider, 'input', updateVolume));
-		this.download = action('export', localize('sessions.motion.export', 'Export motion'), Lxicon.download);
 		this.present = action('present', localize('sessions.motion.present', 'Present'), Lxicon.screenFull, actions.present);
 		this.tweaks = action('tweaks', localize('sessions.motion.tweaks', 'Tweaks'), Lxicon.settings, actions.tweaks, false);
 		this.comment = action('comment', localize('sessions.motion.comment', 'Comment on scene'), Lxicon.comment, () => actions.comment(this.commentAnchor));
 		this.chat = action('chat', localize('sessions.motion.chat', 'Chat'), Lxicon.chat, actions.chat, false);
 		this.add = action('add', localize('sessions.motion.add', 'Add to film'), Lxicon.addLarge);
 
-		// Resolve the current scene and export time only when the menu opens.
-		const children = (item: IAction) => item === this.download ? actions.exportActions : item === this.add ? actions.addActions : undefined;
+		const children = (item: IAction) => item === this.add ? actions.addActions : undefined;
 		this.tools = this._register(new WorkbenchToolBar(tools, provider, {
 			ariaLabel: localize('sessions.motion.editor', 'Motion editor'), highlightToggledItems: true,
 			actionViewItemProvider: (item, options) => {
@@ -105,7 +101,7 @@ export class MotionPlaybackToolbar extends Disposable {
 			responsiveBehavior: {
 				enabled: true,
 				getAvailableWidth: () => tools.clientWidth - this.slider.offsetWidth,
-				overflowsLast: item => item === this.tweaks || item === this.present || item === this.download,
+				overflowsLast: item => item === this.tweaks || item === this.present,
 				getOverflowAction: item => {
 					const getActions = children(item);
 					return getActions ? new SubmenuAction(item.id, item.label, [], item.icon, async () => getActions(), item.enabled) : item;
@@ -116,7 +112,7 @@ export class MotionPlaybackToolbar extends Disposable {
 	}
 
 	private renderTools(): void {
-		const tools = [this.audio, this.download, this.present];
+		const tools = [this.audio, this.present];
 		if (!this.presenting) tools.push(this.tweaks, this.comment, this.chat);
 		this.tools.setActions([...tools, this.add]);
 	}
@@ -149,8 +145,8 @@ export class MotionPlaybackToolbar extends Disposable {
 
 	update(busy: boolean, hasFilm: boolean, hasVideo: boolean): void {
 		const enabled = !busy && hasFilm;
-		const refresh = this.tools.hasOverflow() && (this.download.enabled !== enabled || this.add.enabled !== !busy);
-		for (const item of [this.play, this.restart, this.repeat, this.tweaks, this.comment, this.download, this.present, this.chat]) item.enabled = enabled;
+		const refresh = this.tools.hasOverflow() && (this.present.enabled !== enabled || this.add.enabled !== !busy);
+		for (const item of [this.play, this.restart, this.repeat, this.tweaks, this.comment, this.present, this.chat]) item.enabled = enabled;
 		this.add.enabled = !busy;
 		this.audio.enabled = !busy && hasVideo;
 		this.slider.disabled = !this.audio.enabled;

@@ -6,7 +6,7 @@
 
 **Play** in the top right (Cmd+Enter on macOS, Ctrl+Enter elsewhere) starts on the selected layer’s artboard. With no matching selection it tries a flow starting point, the first interactive artboard, then the first visible artboard. The menu groups prototypes and static artboards and can start either without changing the selection. Escape closes the top overlay or exits playback.
 
-Try [Window Garden](../../../../../examples/design-prototypes/WindowGarden.ash-design/manifest.json) from the canvas context menu with **Open design**. Play **Sweet basil**, choose **Add to cart** to open an overlay, then **Keep browsing** to dismiss it or **Confirm pickup** to navigate to another artboard. The example uses local interactions only. Select a button layer in the editor and expand **Interactions** to inspect its trigger, action and destination.
+Try [Window Garden](../../../../../examples/design-prototypes/WindowGarden.ash) using **Your library → New → Import Ash file…**. Play **Sweet basil**, choose **Add to cart** to open an overlay, then **Keep browsing** to dismiss it or **Confirm pickup** to navigate to another artboard. The example uses local interactions only. Select a button layer in the editor and expand **Interactions** to inspect its trigger, action and destination.
 
 **[Code](browser/designCode.contribution.ts) → Preview HTML** renders the [generated HTML, CSS and SVG](browser/designCodeGenerator.ts) beside the source. It shows layout and CSS animations. The code view releases the preview when hidden.
 

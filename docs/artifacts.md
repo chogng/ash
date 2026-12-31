@@ -44,13 +44,16 @@ directly selects a root on restart without copying data.
 Catalog identity and the client ID (`artifact-catalog/client-id`) stay with
 the profile. The following paths are relative to the artifact root.
 
-| Path                                                      | Owner or contents                                               |
-| --------------------------------------------------------- | --------------------------------------------------------------- |
-| `documents/<source digest>.docx` and `documents/imports/` | Published replies and pending registration receipts             |
-| `docs/<id>/`                                              | New and imported documents                                      |
-| `tables/<id>.json`                                        | Sheets and data artifacts                                       |
-| `history/<resource digest>/`                              | Revisions keyed by logical resource                             |
-| `<kind>/<id>.ash-design/` or `<id>.ash-design/`           | Managed or standalone canvas package, including versioned media |
+| Path                                                      | Owner or contents                                                 |
+| --------------------------------------------------------- | ----------------------------------------------------------------- |
+| `documents/<source digest>.docx` and `documents/imports/` | Published replies and pending registration receipts               |
+| `docs/<id>/`                                              | New and imported documents                                        |
+| `tables/<id>.json`                                        | Sheets and data artifacts                                         |
+| `history/<resource digest>/`                              | Revisions keyed by logical resource                               |
+| `<kind>/<id>/` or `<id>/`                                 | Managed or standalone canvas directory, including versioned media |
+
+The final directory name is the work ID. [Editable Ash files](design/export.md#editable-ash-files)
+are portable ZIP snapshots. Each import gets its own directory and saved revision.
 
 ## Retention and recovery
 

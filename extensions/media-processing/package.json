@@ -1,0 +1,30 @@
+{
+  "name": "media-processing",
+  "ashUiTargets": [
+    "agents"
+  ],
+  "publisher": "ash",
+  "author": "Ash",
+  "version": "1.0.0",
+  "private": true,
+  "displayName": "%displayName%",
+  "description": "%description%",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    }
+  },
+  "engines": {
+    "ash": "*"
+  },
+  "ashRuntime": {
+    "kind": "rust",
+    "entrypoint": "ash-media-processing",
+    "capabilities": [
+      "media.motion.v1"
+    ]
+  },
+  "activationEvents": [
+    "onCapability:media.motion.v1"
+  ]
+}

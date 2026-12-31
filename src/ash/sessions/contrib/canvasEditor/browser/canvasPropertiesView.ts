@@ -49,13 +49,20 @@ export abstract class CanvasPropertiesViewPane extends ViewPane {
 			properties.setAttribute('aria-label', localize(contribution.localizationKey, contribution.title));
 			this.renderProperties(editor, store);
 			this.contentElement.append(properties);
-			store.add(toDisposable(() => properties.remove()));
+			const exports = editor.properties.getExportSection();
+			store.add(toDisposable(() => {
+				properties.remove();
+				exports.remove();
+			}));
 			const docked = store.add(new MutableDisposable());
 			const refresh = (): void => {
 				const mode = this.getModeProperties(editor);
 				if (mode) docked.value ??= mode.dockProperties(this.contentElement);
 				else docked.clear();
-				empty.hidden = editor.hasProperties || !!mode;
+				// Code and playback replace the editable inspector. Export remains available in the same pane.
+				const parent = editor.hasProperties ? properties : this.contentElement;
+				if (exports.parentElement !== parent) parent.append(exports);
+				empty.hidden = editor.hasProperties || !!mode || !exports.hidden;
 			};
 			store.add(editor.onDidChangeView(refresh));
 			refresh();
@@ -63,7 +70,7 @@ export abstract class CanvasPropertiesViewPane extends ViewPane {
 	}
 
 	protected renderProperties({ properties }: CanvasEditorWidget, _store: DisposableStore): void {
-		properties.domNode.append(properties.page, ...properties.shapeSections, properties.getExportSection());
+		properties.domNode.append(properties.page, ...properties.shapeSections);
 	}
 
 	protected getModeProperties(_editor: CanvasEditorWidget): ICanvasModeProperties | undefined { return undefined; }

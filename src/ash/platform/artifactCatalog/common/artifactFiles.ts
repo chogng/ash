@@ -1,3 +1,5 @@
+import { isUUID } from '../../../base/common/uuid.js';
+import { extUriBiasedIgnorePathCase } from '../../../base/common/resources.js';
 import { isWindows } from '../../../base/common/platform.js';
 import { win32, posix } from '../../../base/common/path.js';
 import { URI } from '../../../base/common/uri.js';
@@ -7,6 +9,13 @@ import { Registry } from '../../registry/common/platform.js';
 export const artifactFilesChannel = 'artifactFiles';
 export const artifactFilesLocation = 'sessions.artifacts.storageLocation';
 export const artifactFolder = 'Artifacts';
+
+/** A workspace draft lives directly under Artifacts. Library entries also have a kind segment. */
+export function isArtifactDirectory(resource: URI, root: URI): boolean {
+	if (resource.query || resource.fragment || !extUriBiasedIgnorePathCase.isEqualOrParent(resource, root)) return false;
+	const parts = resource.path.slice(root.path.length + 1).split('/');
+	return (parts.length === 1 || parts.length === 2 && /^[a-z][a-z0-9-]*$/u.test(parts[0])) && isUUID(parts[parts.length - 1]);
+}
 
 Registry.as<IConfigurationRegistry>(Extensions.Configuration).registerConfiguration<string>({
 	key: artifactFilesLocation,

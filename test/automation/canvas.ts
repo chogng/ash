@@ -22,8 +22,23 @@ export async function readSavedCanvas(manifest: string, web?: { page: Page; fold
 		}, { path: path.replaceAll('\\', '/'), folder: web.folder });
 		return Buffer.from(data);
 	};
+	if (manifest.endsWith('.ash')) return (await readCanvasSource(await read(manifest))).document;
 	const text = (await read(manifest)).toString('utf8');
 	const directory = canvasDirectory(text);
 	if (!directory) return parseCanvasDocument(text);
 	return (await decodeCanvasPackage(directory, hash => read(join(dirname(manifest), 'blocks', hash)))).document;
+}
+
+export async function readCanvasSource(bytes: Uint8Array) {
+	const { openArtifactArchive } = await import('../../src/ash/sessions/contrib/artifact/browser/artifactArchive.js');
+	const { decodeCanvasSource } = await import('../../src/ash/sessions/contrib/canvasEditor/browser/canvasSource.js');
+	const { canvasKinds } = await import('../../src/ash/sessions/contrib/canvasEditor/common/canvasKinds.js');
+	const archive = await openArtifactArchive(bytes, new AbortController().signal);
+	const kind = canvasKinds.find(item => item === archive.kind);
+	if (!kind) throw new TypeError('Unexpected canvas kind');
+	const { collectBytes } = await import('../../src/ash/base/common/byteStream.js');
+	const { document, media } = await decodeCanvasSource(kind, archive.entries);
+	const images = new Map<string, Uint8Array>();
+	for (const [hash, source] of media) images.set(hash, await collectBytes(source));
+	return { document, media: images };
 }

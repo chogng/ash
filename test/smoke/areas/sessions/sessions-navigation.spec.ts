@@ -2,7 +2,7 @@ import { customizeSidebar, openSidebarItem } from '../../../automation/sidebar.j
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { openArtifactExportMenu } from '../../../automation/artifacts.js';
+import { exportArtifactFormat } from '../../../automation/artifacts.js';
 import { expect, test } from '../../../automation/test.js';
 import { sessionsSettingsCloseButton, sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { Menus } from '../../../automation/menus.js';
@@ -654,8 +654,7 @@ test('Artifacts restores Sheet edits and Data dashboard notes after reopening', 
 			await application.evaluate(({ dialog }, filePath) => {
 				dialog.showSaveDialog = async () => ({ canceled: false, filePath });
 			}, output);
-			await openArtifactExportMenu(page);
-			await page.getByRole('menuitem', { name: 'Export CSV', exact: true }).click();
+			await exportArtifactFormat(page, 'Export CSV');
 			await expect.poll(() => readFile(output, 'utf8').catch(() => '')).toBe('"Quarterly budget","","",""\r\n"Quarterly budget details","","",""');
 		}
 	}

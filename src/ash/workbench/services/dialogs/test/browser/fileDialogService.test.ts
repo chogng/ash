@@ -380,7 +380,7 @@ test('browser Save As applies the chosen filter and custom dialog labels', async
 
 test('browser document open chooses an authorized folder without replacing the workspace', async () => {
 	const root = URI.file('/@browser/chosen');
-	const paper = root.joinPathSegment('design.ash-design.json');
+	const paper = root.joinPathSegment('design.ash');
 	const handle = { name: 'chosen' } as FileSystemDirectoryHandle;
 	const provider = {
 		registerDirectoryHandle: async () => root,
@@ -388,7 +388,7 @@ test('browser document open chooses an authorized folder without replacing the w
 	} as unknown as HTMLFileSystemProvider;
 	const files = {
 		stat: async (resource: URI) => ({ resource, kind: resource.toString() === paper.toString() ? FileKind.File : FileKind.Directory }),
-		readDirectory: async () => [{ resource: paper, name: 'design.ash-design.json', kind: FileKind.File }],
+		readDirectory: async () => [{ resource: paper, name: 'design.ash', kind: FileKind.File }],
 	} as unknown as IFileService;
 	const quickInput = {
 		createQuickPick() {
@@ -404,8 +404,8 @@ test('browser document open chooses an authorized folder without replacing the w
 		},
 	} as unknown as IQuickInputService;
 	const service = createFileDialogService({ kind: 'local', provider, pickDirectory: async () => handle, quickInput: () => quickInput, fileService: () => files, workspaceRoot: () => undefined }, () => { throw new Error('Unexpected message'); });
-	assert.deepEqual(await service.showOpenDialog({ canSelectFiles: true, filters: [{ name: 'Ash design', extensions: ['ash-design.json'] }] }), [paper]);
-	assert.deepEqual(await service.showOpenDialog({ canSelectFiles: true, defaultUri: paper, filters: [{ name: 'Ash design', extensions: ['json'] }] }), [paper]);
+	assert.deepEqual(await service.showOpenDialog({ canSelectFiles: true, filters: [{ name: 'Ash source file', extensions: ['ash'] }] }), [paper]);
+	assert.deepEqual(await service.showOpenDialog({ canSelectFiles: true, defaultUri: paper, filters: [{ name: 'Ash source file', extensions: ['ash'] }] }), [paper]);
 });
 
 test('server Save As preserves a POSIX basename and trailing spaces', async () => {

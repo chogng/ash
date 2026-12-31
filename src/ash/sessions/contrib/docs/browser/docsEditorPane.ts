@@ -1,6 +1,7 @@
 import { ArtifactChatInput, artifactChatInputCommand, artifactSelection } from '../../artifact/browser/artifactChatInput.js';
 import { artifactDraftHome } from '../../artifact/common/artifactStorage.js';
-import { docsExportActions, docsShareSource } from './docsShare.js';
+import { docsExportSource } from './docsExport.js';
+import { docsShareSource } from './docsShare.js';
 import '../../../../base/browser/ui/edgeFade.css';
 import { showArtifactVersions } from '../../artifact/browser/artifactVersionDialog.js';
 import { DocsVersions, markdownVersions } from './docsVersions.js';
@@ -68,7 +69,6 @@ export class DocsEditorPane extends EditorPane {
 	public shareSource?: ReturnType<typeof docsShareSource>;
 	private documentInput: IResourceEditorInput | undefined;
 	private readonly autoSaveScope = this._register(new MutableDisposable());
-	private exportActions: readonly IAction[] = [];
 	private toolbar!: FloatingToolbar;
 	private chatInput!: ArtifactChatInput;
 	docsToolbar!: DocsToolbar;
@@ -109,7 +109,6 @@ export class DocsEditorPane extends EditorPane {
 			return {
 				title,
 				documentActions: [...this.docsToolbar.getDocumentActions(), ...this.getDocumentMenuActions()],
-				exportActions: this.exportActions,
 				showVersions: this.versionAction(title),
 				getCodeAttachment: () => ({ name: resourceFileName(basename(input.resource).replace(/\.docx$/iu, '.md'), 'text/markdown'), content: this.editor.getControl()?.getText() ?? '' }),
 			};
@@ -201,7 +200,6 @@ export class DocsEditorPane extends EditorPane {
 		}));
 		super.create(this.root);
 		this.createEditorToolbar(this.artifactEditorToolbar.domNode, parent, this.root);
-		this.exportActions = docsExportActions(format => this.exportFile(format));
 		this.refreshActions();
 	}
 
@@ -236,7 +234,7 @@ export class DocsEditorPane extends EditorPane {
 		this.updateStatus();
 		this.documentInput = input;
 		this.shareSource = docsShareSource(input.resource, () => input.label ?? basename(input.resource),
-			() => this.exportText('markdown'), this.exportActions, () => this.documentInput === input && this.isVisible() && !this.isDisposed);
+			() => this.exportText('markdown'), () => this.documentInput === input && this.isVisible() && !this.isDisposed);
 		this.artifactEditorToolbar.setShareSource(this.shareSource);
 		this.artifactEditorToolbar.toolbar.context = this;
 		this.assets.value = this.instantiation.createInstance(ArtifactAssetMount, this, this.main, {
@@ -331,7 +329,7 @@ export class DocsEditorPane extends EditorPane {
 	}
 
 	private refreshActions(): void {
-		if (!this.exportActions.length) return;
+		if (!this.docsToolbar) return;
 		this.docsToolbar.update();
 		this.selectionToolbar?.update();
 	}
@@ -380,6 +378,13 @@ export class DocsEditorPane extends EditorPane {
 		this.contextMenu?.hide();
 		this.selectionToolbar?.close();
 	}
+	public getExportSource() {
+		const input = this.documentInput;
+		if (!input) return undefined;
+		return docsExportSource(input.label ?? basename(input.resource),
+			() => !this.isDisposed && this.documentInput === input && this.isVisible(), format => this.exportFile(format));
+	}
+
 	private async exportFile(format: string): Promise<void> {
 		const input = this.documentInput;
 		if (!input || !this.editor.getControl()) return;

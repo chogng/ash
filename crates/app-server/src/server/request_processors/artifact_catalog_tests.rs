@@ -590,7 +590,7 @@ async fn artifact_catalog_write_claims_follow_the_connection_and_ignore_stale_re
     for connection in [&mut first, &mut second, &mut denied] {
         crate::tests::initialize(&server, connection).await;
     }
-    let resource = "profile/Artifacts/design/document.ash-design";
+    let resource = "profile/Artifacts/design/2d384212-7cc4-41cc-9821-3eb4af74dbe0";
     let request = |id| json!({"jsonrpc":"2.0","id":id,"method":"artifactCatalog/claimWrite","params":{"resource":resource}});
     let release = |id, generation: &Value| json!({"jsonrpc":"2.0","id":id,"method":"artifactCatalog/releaseWrite","params":{"resource":resource,"generation":generation}});
     let denied_result = crate::tests::call(&server, &mut denied, request(2)).await;

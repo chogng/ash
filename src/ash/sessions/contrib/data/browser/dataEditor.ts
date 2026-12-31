@@ -61,6 +61,7 @@ export class DataPropertiesViewPane extends ArtifactPropertiesViewPane {
 		const title = localize({ bundle: 'ash.artifacts', key: 'sheetLink' }, 'Link');
 		const links = store.add(pane.createLinkProperties(this.section(title), dataLinkProperties, title, widget));
 		const fields = this.field(labels.fields);
+		this.renderExport(pane.getExportSource(widget), store);
 		store.add(autorun(reader => {
 			links.update(widget.linkLabel.read(reader));
 			source.version.read(reader);

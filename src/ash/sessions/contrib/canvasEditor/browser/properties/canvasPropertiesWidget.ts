@@ -1,3 +1,5 @@
+import { ArtifactExportSection } from '../../../artifact/browser/artifactExportSection.js';
+import { canvasExportSource } from '../controller/canvasFileActions.js';
 import { ArtifactLinkProperties } from '../../../artifact/browser/artifactProperties.js';
 import { canvasLinkTargets } from '../canvasFrameNavigator.js';
 import { canvasTextSelection, CanvasTextToolbar } from '../widget/canvasTextToolbar.js';
@@ -54,7 +56,9 @@ export class CanvasPropertiesWidget extends Disposable {
 	private readonly fillColors: ColorPicker[] = [];
 	private readonly fillDomNode: HTMLElement;
 	private guide?: HTMLElement;
-	private exportSection?: { element: HTMLElement; button: Button; format: HTMLSelectElement; };
+	private exportSection?: ArtifactExportSection;
+	private exportVersion?: string;
+	private exportMode?: CanvasEditorWidget['currentMode'];
 	private isCommittingColor = false;
 	private colorPreview: CanvasShape | undefined;
 	private readonly textSection: HTMLElement;
@@ -63,7 +67,6 @@ export class CanvasPropertiesWidget extends Disposable {
 
 	constructor(
 		private readonly editor: CanvasEditorWidget,
-		private readonly exportFormats: ReadonlyMap<string, () => Promise<void>>,
 		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		super();
@@ -326,31 +329,26 @@ export class CanvasPropertiesWidget extends Disposable {
 		return this.guide ??= h(ownerDocument, 'section', { className: 'ash-design-property-section', attributes: { 'aria-label': localize('sessions.design.layoutGuide', 'Layout guide') } }, h(ownerDocument, 'h3', {}, localize('sessions.design.layoutGuide', 'Layout guide')), h(ownerDocument, 'div', { className: 'ash-design-guide-row' }, localize('sessions.design.gridSize', 'Grid · {0} px', 12)));
 	}
 
-	public getExportSection(label = localize('sessions.artifacts.export', 'Export')): HTMLElement {
-		if (this.exportSection) return this.exportSection.element;
-		const ownerDocument = this.domNode.ownerDocument;
-		const format = h(ownerDocument, 'select', { attributes: { 'aria-label': localize('sessions.design.exportFormat', 'Export format') } });
-		for (const value of this.exportFormats.keys()) {
-			format.append(h(ownerDocument, 'option', { properties: { value } }, value.toUpperCase()));
+	public getExportSection(): HTMLElement {
+		if (!this.exportSection) {
+			this.exportSection = this._register(new ArtifactExportSection(this.domNode.ownerDocument,
+				action => this.editor.runFileOperation(async () => action.run())));
 		}
-		const exportRow = h(ownerDocument, 'div', { className: 'ash-design-export-row' }, format);
-		const button = this._register(new Button(exportRow, {
-			...defaultButtonStyles,
-			presentation: 'secondary',
-			label,
-			onClick: () => { void this.exportFormats.get(format.value)?.(); },
-		}));
-		const element = h(ownerDocument, 'section', { className: 'ash-design-property-section', attributes: { 'aria-label': localize('sessions.design.exportSection', 'Export') } }, h(ownerDocument, 'h3', {}, localize('sessions.design.exportSection', 'Export')), exportRow);
-		this.exportSection = { element, button, format };
 		this.updateExport();
-		return element;
+		return this.exportSection.element;
 	}
 
 	private updateExport(): void {
 		if (!this.exportSection) return;
-		const { button, format } = this.exportSection;
-		button.enabled = !this.editor.workingCopy.isBusy && this.editor.workingCopy.model.value.shapes.length > 0;
-		format.disabled = !button.enabled;
+		const editor = this.editor;
+		const copy = editor.workingCopy;
+		if (this.exportVersion === copy.model.version && this.exportMode === editor.currentMode) {
+			this.exportSection.refresh();
+			return;
+		}
+		this.exportVersion = copy.model.version;
+		this.exportMode = editor.currentMode;
+		this.exportSection.update(canvasExportSource(copy, { editor }));
 	}
 
 	public get background(): string | undefined { return this.pageColorPreview ?? this.editor.workingCopy.model.value.background; }

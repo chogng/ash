@@ -56,6 +56,7 @@ export class SheetPropertiesViewPane extends ArtifactPropertiesViewPane {
 		const title = localize({ bundle: 'ash.artifacts', key: 'sheetLink' }, 'Link');
 		const container = this.section(title);
 		const links = store.add(pane.createLinkProperties(container, sheetLinkProperties, title, widget));
+		this.renderExport(pane.getExportSource(widget), store);
 		store.add(autorun(reader => {
 			container.hidden = !!widget.viewCell.read(reader);
 			links.update(widget.linkLabel.read(reader));

@@ -1,9 +1,13 @@
 import { Event } from '../../../../base/common/event.js';
 import { observableFromEvent } from '../../../../base/common/observable.js';
 import { openArtifactCommands, artifactDetailEntry, artifactPropertiesContainerId } from '../../artifact/common/artifactWorkspace.js';
-import { type CanvasWorkspaceId, parseCanvasResource } from '../common/canvasKinds.js';
+import { registerArtifactImporter } from '../../artifact/browser/artifactSource.js';
+import { decodeCanvasSource } from './canvasSource.js';
+import { type CanvasKind, type CanvasWorkspaceId, parseCanvasResource } from '../common/canvasKinds.js';
 import { getArtifactTitle, creationIcons } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
+import { exportArtifact } from '../../artifact/browser/artifactExport.js';
 import { createCanvasPreview, createCanvasShareSource } from './canvasShare.js';
+import { canvasExportSource } from './controller/canvasFileActions.js';
 import { getCanvasDocumentOptions, registerCanvasDocumentOptions, type CanvasDocumentOptions, type CanvasWorkspaceDescriptor } from './canvasDocumentOptions.js';
 import { artifactUnavailable } from '../../artifact/common/artifactDraftService.js';
 import { catalogEntries, registerArtifactCatalogSource, type ArtifactCard } from '../../artifact/browser/artifactCatalog.js';
@@ -34,6 +38,15 @@ export function openCanvasDraft(accessor: ServicesAccessor, document: CanvasWork
 		...canvasEntry(accessor, document), ...draftArtifactSessionEntry(accessor),
 		sessionsVisibility: 'visible', openDocumentConversation: undefined,
 	}, undefined, { preserveFocus: true });
+}
+
+export function registerCanvasSource(kind: CanvasKind): void {
+	registerArtifactImporter(kind, async (services, entries, signal) => {
+		const source = await decodeCanvasSource(kind, entries);
+		signal.throwIfAborted();
+		const document = await services.get(ICanvasWorkingCopyService).importArtifactDocument(kind, source, signal);
+		if (!signal.aborted) await services.invokeFunction(openCanvasDocument, document);
+	});
 }
 
 export function openCanvasDocument(accessor: ServicesAccessor, source: CanvasWorkspaceId | CanvasWorkingCopy, options?: IAgentWindowEntryOpenOptions, fromChat = false): Promise<void> {
@@ -95,17 +108,23 @@ async function duplicateCanvas(canvases: ICanvasWorkingCopyService, document: Ca
 	}
 }
 
-function workspaceCards(canvases: ICanvasWorkingCopyService, mode: CanvasWorkspaceId, document: CanvasWorkingCopy, detail: (document: CanvasWorkingCopy) => string) {
+function workspaceCards(services: IInstantiationService, mode: CanvasWorkspaceId, document: CanvasWorkingCopy, detail: (document: CanvasWorkingCopy) => string) {
+	const canvases = services.get(ICanvasWorkingCopyService);
 	const previewVersion = observableFromEvent(document, document.onDidChangeContent, () => document.model.version);
 	const changed = Event.any(document.onDidChangeContent, document.onDidChangeLabel, document.onDidChange);
 	return {
-		cards: observableFromEvent(document, changed, (): ArtifactCard[] => document.model.value.shapes.length === 0 ? [] : [{
-			title: document.name, kind: mode, detail: detail(document), owner: 'you', resource: document.savedResource, createdAt: document.model.value.createdAt,
-			previewVersion, createPreview: (owner, signal) => createCanvasPreview(document, owner, signal),
-			shareSource: createCanvasShareSource(document),
-			duplicate: title => duplicateCanvas(canvases, document, title),
-			command: { id: 'sessions.artifacts.openMode', args: [mode] },
-		}]),
+		cards: observableFromEvent(document, changed, (): ArtifactCard[] => {
+			const { documentId, shapes } = document.model.value;
+			if (!shapes.length) return [];
+			return [{
+				title: document.name, kind: mode, detail: detail(document), owner: 'you', resource: document.savedResource, createdAt: document.model.value.createdAt,
+				previewVersion, createPreview: (owner, signal) => createCanvasPreview(document, owner, signal),
+				shareSource: createCanvasShareSource(document),
+				export: () => exportArtifact(services, canvasExportSource(document, { isCurrent: () => document.model.value.documentId === documentId })),
+				duplicate: title => duplicateCanvas(canvases, document, title),
+				command: { id: 'sessions.artifacts.openMode', args: [mode] },
+			}];
+		}),
 		isRestoring: observableFromEvent(document, document.onDidChange, () => document.isRestoring),
 	};
 }
@@ -115,7 +134,8 @@ export function registerCanvasWorkspace(id: CanvasWorkspaceId, options: CanvasDo
 	const detail = options.workspace.detail ?? (() => getArtifactTitle(id));
 	registerArtifactCatalogSource(accessor => {
 		const canvases = accessor.get(ICanvasWorkingCopyService);
-		const source = canvases.observeDocument(id).map(document => document && workspaceCards(canvases, id, document, detail));
+		const services = accessor.get(IInstantiationService);
+		const source = canvases.observeDocument(id).map(document => document && workspaceCards(services, id, document, detail));
 		return {
 			cards: source.map((value, reader) => value?.cards.read(reader) ?? []),
 			isRestoring: source.map((value, reader) => value?.isRestoring.read(reader) ?? false),
@@ -139,7 +159,8 @@ function isCanvasWorkspace(value: unknown): value is CanvasWorkspaceId {
 	return typeof value === 'string' && !!getCanvasDocumentOptions(value as CanvasWorkspaceId)?.workspace;
 }
 
-function canvasCard(canvases: ICanvasWorkingCopyService, entry: CanvasArtifact): ArtifactCard {
+function canvasCard(services: IInstantiationService, entry: CanvasArtifact): ArtifactCard {
+	const canvases = services.get(ICanvasWorkingCopyService);
 	const { id, kind, resource } = entry;
 	async function withDocument<T>(run: (document: CanvasWorkingCopy) => Promise<T>, signal?: AbortSignal): Promise<T> {
 		using reference = await canvases.acquire(resource, signal);
@@ -157,6 +178,7 @@ function canvasCard(canvases: ICanvasWorkingCopyService, entry: CanvasArtifact):
 				return run(source);
 			}),
 		} : undefined,
+		export: () => withDocument(document => exportArtifact(services, canvasExportSource(document))),
 		rename: title => withDocument(document => document.rename(title)),
 		duplicate: title => withDocument(document => duplicateCanvas(canvases, document, title)),
 		delete: () => withDocument(document => canvases.deleteArtifactDocument(document)),
@@ -168,12 +190,13 @@ function canvasCard(canvases: ICanvasWorkingCopyService, entry: CanvasArtifact):
 
 export function registerCanvasEditorCommands(): void {
 	registerArtifactCatalogSource((accessor, ids) => {
+		const services = accessor.get(IInstantiationService);
 		const canvases = accessor.get(ICanvasWorkingCopyService);
 		return {
 			ready: ids ? Promise.all(ids.map(id => canvases.resolveArtifact(id))) : canvases.listArtifacts(),
 			activeWorkspaceKey: ids ? undefined : accessor.get(ICanvasEditorService).activeEditor.map(editor => editor?.workingCopy.workspaceKey),
 			isRestoring: canvases.isRestoring,
-			cards: canvases.artifacts.map(entries => catalogEntries(entries, ids).filter(entry => entry.savedResource).map(entry => canvasCard(canvases, entry))),
+			cards: canvases.artifacts.map(entries => catalogEntries(entries, ids).filter(entry => entry.savedResource).map(entry => canvasCard(services, entry))),
 		};
 	}, 'canvas');
 

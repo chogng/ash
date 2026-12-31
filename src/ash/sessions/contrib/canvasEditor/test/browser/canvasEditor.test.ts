@@ -63,5 +63,5 @@ test('A standalone canvas offers SVG export without Code, Motion or interaction 
 	assert.equal(editor.hasProperties, true);
 	assert.deepEqual(editor.propertySections, []);
 	const formats = editor.properties.getExportSection().querySelectorAll('option');
-	assert.deepEqual(Array.from(formats, option => option.value), ['svg']);
+	assert.deepEqual(Array.from(formats, option => option.value), ['svg', 'ash']);
 });

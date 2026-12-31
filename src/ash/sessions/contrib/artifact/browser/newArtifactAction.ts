@@ -28,7 +28,7 @@ export async function createArtifactSession(accessor: ServicesAccessor, kind: un
 	await openChatDraftWith(accessor, { creationKind: kind }, libraryDraftTarget(accessor));
 }
 
-export async function runChatArtifactAction(accessor: ServicesAccessor, action: 'open' | 'share', sessionId: string, threadId: string, id: string): Promise<unknown> {
+export async function runChatArtifactAction(accessor: ServicesAccessor, action: 'open' | 'export' | 'share', sessionId: string, threadId: string, id: string): Promise<unknown> {
 	const storage = accessor.get(IStorageService);
 	const lookup = () => getThreadArtifactBindings(storage, sessionId, threadId).find(item => item.creation?.id === id);
 	const binding = lookup();
@@ -36,7 +36,7 @@ export async function runChatArtifactAction(accessor: ServicesAccessor, action: 
 	const provider = artifactDraftProvider(binding.kind);
 	const { resource, creation } = binding;
 	if (action === 'open') return provider.open(accessor.get(ICommandService), resource, creation.title, 'chat');
-	return provider.share(accessor, resource, creation.title, () => {
+	return provider[action](accessor, resource, creation.title, () => {
 		const current = lookup();
 		return current?.bindingId === binding.bindingId && current.kind === binding.kind && extUri.isEqual(current.resource, resource);
 	});

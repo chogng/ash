@@ -21,13 +21,14 @@ suite('Design workspace', () => {
 		await source('#133044');
 		await page.getByRole('button', { name: 'Import file', exact: true }).click();
 		await page.getByRole('button', { name: 'Save design system' }).click();
+		const more = page.getByRole('button', { name: 'More actions for Palette' });
+		await expect(more).toBeEnabled();
 		const search = page.getByPlaceholder('Search design systems');
 		await search.fill('noise');
 		await expect(page.getByText('No matching design systems.')).toBeVisible();
 		await search.fill('PALet');
 		const pin = page.getByRole('button', { name: 'Set as default' });
 		await pin.click();
-		const more = page.getByRole('button', { name: 'More actions for Palette' });
 		await source('#5a90d1');
 		await more.click();
 		await page.getByRole('menuitem', { name: 'Replace from file' }).click();
@@ -393,6 +394,7 @@ suite('Design workspace', () => {
 		await choose.click();
 		const menu = page.getByRole('menu');
 		await expect(menu.getByText('Static artboards', { exact: true })).toHaveAttribute('role', 'presentation');
+		await expect(menu.getByRole('menuitem')).toHaveCount(1);
 		await page.screenshot({ path: info.outputPath('design-play-menu.png') });
 		await page.keyboard.press('Home');
 		const phone = menu.getByRole('menuitem', { name: 'Phone' });
@@ -532,8 +534,8 @@ suite('Design workspace', () => {
 		await openSessionsPage(page, 'multiHost');
 		await new QuickAccess(page).runCommand('sessions.artifacts.open.design');
 		const canvas = page.getByRole('region', { name: 'Design canvas' });
-		const source = await readFile('examples/design-prototypes/WindowGarden.ash-design/manifest.json', 'utf8');
-		await page.evaluate(content => window.ashSessionsIntegration.chooseDesignFile(content), source);
+		const source = await readFile('examples/design-prototypes/WindowGarden.ash');
+		await page.evaluate(content => window.ashSessionsIntegration.chooseAshFile(content), Array.from(source));
 		await canvas.press('Shift+F10');
 		await page.getByRole('menuitem', { name: 'Open design' }).click();
 		const header = page.locator('.ash-artifact-title-actions[data-toolbar-kind="design"]');
@@ -541,8 +543,8 @@ suite('Design workspace', () => {
 		await expect(play).toBeEnabled();
 		await play.press('ArrowDown');
 		const menu = page.getByRole('menu');
-		await expect(menu).toContainText('Prototypes');
-		await expect(menu).toContainText('Static artboards');
+		await expect(menu.getByRole('menuitem', { name: 'Sweet basil' })).toBeVisible();
+		await expect(menu.getByRole('menuitem', { name: 'Care guide' })).toBeVisible();
 		await page.screenshot({ path: info.outputPath('design-prototype-menu.png') });
 		await menu.getByRole('menuitem', { name: 'Care guide' }).click();
 		const preview = page.getByRole('region', { name: 'Play preview' });
@@ -587,7 +589,8 @@ suite('Design workspace', () => {
 		await expect(choices).toBeHidden();
 		await expect(canvas.locator('.ash-canvas-world svg[data-shape-id]')).toHaveAttribute('viewBox', '0 0 1080 1080');
 		await page.getByRole('button', { name: '选择要播放的画板' }).click();
-		await expect(page.getByRole('menu')).toContainText('静态画板');
-		await expect(page.getByRole('menuitem', { name: '正方形' })).toBeVisible();
+		const menu = page.getByRole('menu');
+		await expect(menu.getByRole('menuitem')).toHaveCount(1);
+		await expect(menu.getByRole('menuitem', { name: '正方形' })).toBeVisible();
 	});
 });

@@ -3,6 +3,8 @@ import { Disposable, type IDisposable } from '../../../base/common/lifecycle.js'
 import { Emitter, type Event } from '../../../base/common/event.js';
 import { URI } from '../../../base/common/uri.js';
 import { Schemas } from '../../../base/common/network.js';
+import type { CancellationToken } from '../../../base/common/cancellation.js';
+import { bufferFileImport, hasFileReadStreamCapability, FileOperationNotSupportedError, type IFileReadStreamOptions, type IFileStreamWriteOptions } from '../../files/common/files.js';
 import type { IFileSystemProvider, IFileStat, IFileEntry, IFileBytes, IFileWriteOptions, IFileWriteResult, IFileChangeEvent, IWatchOptions, FileSystemProviderCapabilities, FileExistingTargetBehavior, FileMissingTargetBehavior, FileDeleteMode } from '../../files/common/files.js';
 
 /** Maps the UI profile scheme to the host's granted user-data directory. */
@@ -51,6 +53,20 @@ export class FileUserDataProvider extends Disposable implements IFileSystemProvi
 
 	public async readFile(resource: URI): Promise<IFileBytes> {
 		return { ...await this.provider(resource).readFile(this.toFile(resource)), resource };
+	}
+
+	public readFileStream(resource: URI, options: IFileReadStreamOptions, token: CancellationToken) {
+		const provider = this.provider(resource);
+		if (!hasFileReadStreamCapability(provider)) throw new FileOperationNotSupportedError(resource, 'readFileStream');
+		return provider.readFileStream(this.toFile(resource), options, token);
+	}
+
+	public async writeFileStream(resource: URI, contents: AsyncIterable<Uint8Array>, token: CancellationToken, options: IFileStreamWriteOptions): Promise<void> {
+		const provider = this.provider(resource);
+		const file = this.toFile(resource);
+		if (provider.writeFileStream) return provider.writeFileStream(file, contents, token, options);
+		const bytes = await bufferFileImport(contents, options.sizeBytes, token);
+		await provider.writeFile(file, bytes, { ...options, create: true });
 	}
 
 	public watch(resource: URI, options: IWatchOptions): IDisposable {

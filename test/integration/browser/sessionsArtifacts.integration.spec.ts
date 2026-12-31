@@ -1,5 +1,6 @@
 import { languagePackCatalog as chineseCatalog } from '../../../.build/desktop/localization/localizationCatalog.zh-CN.js';
-import { startArtifactChat } from '../../automation/artifacts.js';
+import { readSavedCanvas } from '../../automation/canvas.js';
+import { exportArtifactFormat, openArtifactExport, startArtifactChat } from '../../automation/artifacts.js';
 import { expectFloatingToolbarLayout } from '../../automation/floatingToolbar.js';
 import { expectLibraryFolderCover, expectLibraryItem } from '../../automation/library.js';
 import { expectInlineInput } from '../../automation/inlineEdit.js';
@@ -2250,7 +2251,7 @@ test('Artifact tabs reuse the dock and restore their own property controls and s
 			await expect(width).toBeFocused();
 			await width.fill('1024');
 			await width.press('Tab');
-			await expect(pane(kind).getByRole('combobox', { name: 'Export format' }).locator('option')).toHaveText(['PPTX', 'PDF', 'PNG']);
+			await expect(pane(kind).getByRole('combobox', { name: 'Export format' }).locator('option')).toHaveText(['PPTX', 'PDF', 'PNG', 'Ash source file (.ash)']);
 			await expect(pane(kind).locator('summary').filter({ hasText: /^(Vector tools|Bézier path|Auto layout|Constraints)$/u })).toHaveCount(0);
 			await expect(pane(kind).getByText('Add auto layout', { exact: true })).toHaveCount(0);
 			await page.screenshot({ path: testInfo.outputPath('slides-properties.png') });
@@ -6731,21 +6732,19 @@ test('Artifact details share the conversation and dock their views in the editor
 		await expect(sidePanel).toHaveAttribute('aria-pressed', 'true');
 		await expect(header.getByRole('button', { name: 'Export', exact: true })).toHaveCount(0);
 		await header.getByRole('button', { name: 'Artifact menu' }).click();
-		await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
-		const format = kind === 'docs' ? 'Word document (.docx)' : kind === 'sheet' || kind === 'data' ? 'Export CSV' : kind === 'slides' ? 'Export PPTX' : 'Export SVG';
-		await expect(page.getByRole('menuitem', { name: format, exact: true })).toBeVisible();
-		if (kind === 'design') {
-			await expect(page.getByRole('menuitem', { name: 'Save a copy', exact: true })).toBeVisible();
-			await expect(page.getByRole('menuitem', { name: 'Export website', exact: true })).toBeVisible();
-			await page.screenshot({ path: testInfo.outputPath('design-export-menu.png') });
-		}
-		await page.keyboard.press('Escape');
+		await expect(page.getByRole('menuitem', { name: 'Export', exact: true })).toHaveCount(0);
 		await page.keyboard.press('Escape');
 		const toggle = header.getByRole('button', { name: /^(Show|Hide) (Canvas )?Properties$/u });
 		if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click();
 		const pane = dock.locator(`[data-view-id="workbench.sessions.auxiliaryBar.${kind}Properties.view"]`);
 		await expect(pane).toBeVisible();
 		await expect(dock.locator('.ash-view-pane:visible')).toHaveCount(1);
+		const formats = pane.getByRole('combobox', { name: 'Export format' });
+		const labels = kind === 'docs' ? ['Word document (.docx)', 'PDF document (.pdf)', 'Markdown file (.md)']
+			: kind === 'sheet' || kind === 'data' ? ['Export CSV']
+				: kind === 'design' ? ['SVG', 'Export website', 'Export code', 'Ash source file (.ash)']
+					: kind === 'whiteboard' ? ['PNG', 'SVG', 'Ash source file (.ash)'] : kind === 'slides' ? ['PPTX', 'PDF', 'PNG', 'Ash source file (.ash)'] : ['SVG', 'Ash source file (.ash)'];
+		await expect(formats.locator('option')).toHaveText(labels);
 		if (kind === 'docs') {
 			const prose = editor.locator('.ash-docs-workspace:visible .stanza-arkdown-prose').first();
 			await expect(prose).toBeVisible();
@@ -6891,7 +6890,7 @@ test('Chat links share the current conversation and keep standalone asset tabs s
 	await expect(chat).toBeHidden();
 });
 
-test('Artifact titlebar exports, maximizes and toggles the editor beside the sidebar', { tag: ['@artifact-examples', '@zh-CN'] }, async ({ page }, testInfo) => {
+test('Artifact titlebar opens Properties for export, maximizes and toggles the editor beside the sidebar', { tag: ['@artifact-examples', '@zh-CN'] }, async ({ page }, testInfo) => {
 	const navigation = page.locator('[data-part="sidebar"]');
 	const conversation = page.locator('[data-part="sessions"]');
 	const editor = page.locator('[data-part="editor"]');
@@ -6920,8 +6919,8 @@ test('Artifact titlebar exports, maximizes and toggles the editor beside the sid
 	await expect(title.locator('.ash-dropdown-menu-indicator')).toBeHidden();
 	await title.press('Shift+F10');
 	const actions = page.getByRole('menu').getByRole('menuitem');
-	await expect(actions).toHaveCount(6);
-	for (const [index, name] of ['导出', '版本历史', '在新窗口中打开', '固定到侧栏', '重命名', '删除…'].entries()) {
+	await expect(actions).toHaveCount(5);
+	for (const [index, name] of ['版本历史', '在新窗口中打开', '固定到侧栏', '重命名', '删除…'].entries()) {
 		await expect(actions.nth(index)).toHaveAccessibleName(name);
 		const icon = actions.nth(index).locator('.ash-menu-leading-slot .ash-menu-action-icon');
 		await expect(icon).toBeVisible();
@@ -6931,16 +6930,13 @@ test('Artifact titlebar exports, maximizes and toggles the editor beside the sid
 	}
 	await expect(title).toHaveAttribute('aria-expanded', 'true');
 	await page.screenshot({ path: testInfo.outputPath('artifact-title-menu-zh-CN.png') });
-	const exportMenu = page.getByRole('menuitem', { name: '导出', exact: true });
-	await exportMenu.press('ArrowRight');
-	await expect(page.getByRole('menuitem', { name: '导出 PPTX' })).toBeFocused();
-	await expect(page.getByRole('menuitem', { name: '导出 PDF' })).toBeVisible();
-	await expect(page.getByRole('menuitem', { name: '导出 PNG' })).toBeVisible();
-	await page.keyboard.press('ArrowLeft');
-	await expect(exportMenu).toBeFocused();
+	await expect(page.getByRole('menuitem', { name: '导出', exact: true })).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await expect(title).toBeFocused();
 	await expect(title).toHaveAttribute('aria-expanded', 'false');
+	await header.getByRole('button', { name: '显示画布属性' }).click();
+	await expect(page.getByRole('combobox', { name: '导出格式' }).locator('option')).toHaveText(['PPTX', 'PDF', 'PNG', 'Ash 源文件 (.ash)']);
+	await header.getByRole('button', { name: '隐藏画布属性' }).click();
 	await expect(conversation).toBeVisible();
 	const sidebar = (await navigation.boundingBox())!;
 	const split = (await conversation.boundingBox())!;
@@ -7104,6 +7100,7 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 		await library.click();
 		const card = page.locator(`.ash-artifacts-work-grid .ash-artifacts-card.${kind}`);
 		await card.click({ button: 'right' });
+		await expect(page.getByRole('menuitem', { name: 'Export', exact: true })).toBeVisible();
 		await expect(page.getByRole('menuitem', { name: 'Copy link', exact: true })).toHaveCount(0);
 		await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
 		const canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
@@ -7111,18 +7108,7 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 		const dialog = page.getByRole('dialog', { name: 'Share', exact: true });
 		await expect(dialog).toContainText('No public link yet');
 		await expect(dialog.getByRole('button', { name: '7 days' })).toBeVisible();
-		const checkExports = async () => {
-			await dialog.getByRole('button', { name: 'Export', exact: true }).click();
-			const formats = kind === 'docs' ? ['Word document (.docx)', 'Markdown file (.md)', 'PDF document (.pdf)']
-				: kind === 'sheet' || kind === 'data' ? ['Export CSV']
-					: kind === 'design' ? ['Export SVG', 'Export website']
-						: kind === 'whiteboard' ? ['Export PNG', 'Export SVG']
-							: kind === 'slides' ? ['Export PPTX', 'Export PDF', 'Export PNG'] : ['Export SVG'];
-			for (const name of formats) await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
-			await page.keyboard.press('Escape');
-			await expect(dialog).toBeVisible();
-		};
-		await checkExports();
+		await expect(dialog.getByRole('button', { name: 'Export', exact: true })).toHaveCount(0);
 		expect(operations).toEqual([]);
 		await dialog.getByRole('button', { name: 'Create and copy link' }).click();
 		await expect(dialog).toContainText('Share link copied to clipboard.');
@@ -7164,11 +7150,17 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 		for (const name of ['Publish', 'Publish update', 'Manage website']) await expect(action(name)).toHaveCount(0);
 		await action('Artifact menu').click();
 		await expect(page.getByRole('menuitem', { name: 'Copy link', exact: true })).toHaveCount(0);
+		await expect(page.getByRole('menuitem', { name: 'Export', exact: true })).toHaveCount(0);
 		await page.keyboard.press('Escape');
+		const section = await openArtifactExport(page);
+		const label = kind === 'docs' ? 'Word document (.docx)' : kind === 'sheet' || kind === 'data' ? 'Export CSV'
+			: kind === 'slides' ? 'PPTX' : kind === 'whiteboard' ? 'PNG' : 'SVG';
+		await expect(section.locator('option')).toContainText([label]);
+		await action('Hide ' + (['docs', 'sheet', 'data'].includes(kind) ? '' : 'Canvas ') + 'Properties').click();
 		await action('Share').click();
 		await expect(dialog).toContainText(url);
 		expect(operations).toEqual(['PUT']);
-		await checkExports();
+		await expect(dialog.getByRole('button', { name: 'Export', exact: true })).toHaveCount(0);
 		await dialog.getByRole('button', { name: 'Copy link', exact: true }).click();
 		await expect(dialog).toContainText('Share link copied to clipboard.');
 		await dialog.getByRole('button', { name: /^Expires / }).click();
@@ -7252,7 +7244,7 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 	});
 }
 
-test('Design uses the common Share panel for export and only enables creation with visible content', async ({ page }) => {
+test('Design keeps export in Properties and only enables sharing with visible content', async ({ page }) => {
 	const requests: string[] = [];
 	await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('ashCloud.serverUrl', 'https://ash-cloud.example.test'));
 	await page.route('https://*/v1/shares/**', route => {
@@ -7266,10 +7258,14 @@ test('Design uses the common Share panel for export and only enables creation wi
 	const create = dialog.getByRole('button', { name: 'Create and copy link' });
 	await share.click();
 	await expect(create).toBeDisabled();
-	await dialog.getByRole('button', { name: 'Export', exact: true }).click();
-	await expect(page.getByRole('menuitem', { name: 'Export SVG', exact: true })).toBeVisible();
+	await expect(dialog.getByRole('button', { name: 'Export', exact: true })).toHaveCount(0);
 	await page.keyboard.press('Escape');
+	await header.getByRole('button', { name: 'Artifact menu', exact: true }).click();
+	await expect(page.getByRole('menuitem', { name: 'Export', exact: true })).toHaveCount(0);
 	await page.keyboard.press('Escape');
+	const section = await openArtifactExport(page);
+	await expect(section.locator('option')).toHaveText(['SVG', 'Export website', 'Export code', 'Ash source file (.ash)']);
+	await expect(section.getByRole('button', { name: 'Export' })).toBeDisabled();
 	await expect(dialog).toHaveCount(0);
 	await page.locator('.ash-design-start').getByRole('button', { name: 'Square', exact: true }).click();
 	await share.click();
@@ -7278,7 +7274,60 @@ test('Design uses the common Share panel for export and only enables creation wi
 	expect(requests).toEqual([]);
 });
 
-test('Share exports the selected Docs draft from the library without creating a link', { tag: '@artifact-examples' }, async ({ page }) => {
+test('Design exports independent Ash files from the card and Properties and imports through the Library', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	const card = page.locator('.ash-artifacts-work-grid .ash-artifacts-card.design').first();
+	const format = 'Ash source file (.ash)';
+	const read = () => readSavedCanvas('export.ash', { page, folder: 'inputs' });
+	await card.click({ button: 'right' });
+	await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
+	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('ash'));
+	await page.getByText(format, { exact: true }).click();
+	await expect.poll(() => read().then(copy => copy.shapes.length, () => 0)).toBeGreaterThan(0);
+	const fromCard = await read();
+	await card.click();
+	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('ash'));
+	const button = await exportArtifactFormat(page, format);
+	await expect(button).toBeEnabled();
+	const fromEditor = await read();
+	expect(fromEditor.documentId).toBe(fromCard.documentId);
+	expect(fromEditor.shapes).toEqual(fromCard.shapes);
+
+	const library = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
+	await library.click();
+	const cards = page.locator('.ash-artifacts-work-grid .ash-artifacts-card.design');
+	await expect(cards.first()).toBeVisible();
+	const before = await cards.count();
+	await page.evaluate(() => window.ashSessionsIntegration.chooseAshFile());
+	await page.locator('.ash-library-home').getByRole('button', { name: 'New', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Import Ash file…' }).click();
+	await expect(page.getByRole('region', { name: 'Design canvas', exact: true })).toBeVisible();
+	await library.click();
+	await expect(cards).toHaveCount(before + 1);
+	const ids = await cards.evaluateAll(items => items.map(item => item.getAttribute('data-artifact-workspace')));
+	expect(new Set(ids).size).toBe(ids.length);
+	expect(await read()).toEqual(fromCard);
+});
+
+test('Design keeps export in Properties while previewing code', { tag: '@artifact-examples' }, async ({ page }) => {
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await page.locator('.ash-artifacts-work-grid .ash-artifacts-card.design').first().click();
+	const canvas = page.getByRole('region', { name: 'Design canvas', exact: true });
+	await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Code', exact: true }).click();
+	await expect(canvas.getByRole('button', { name: 'Export code', exact: true })).toHaveCount(0);
+	const source = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue();
+	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('html'));
+	const button = await exportArtifactFormat(page, 'Export code');
+	await expect(button).toBeEnabled();
+	const html = await page.evaluate(async () => {
+		const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('inputs');
+		return (await (await dir.getFileHandle('export.html')).getFile()).text();
+	});
+	expect(html).toContain('ash-design-document');
+	expect(html).toBe(source);
+});
+
+test('Library exports the selected Docs draft without opening Share or creating a link', { tag: '@artifact-examples' }, async ({ page }) => {
 	const requests: string[] = [];
 	await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('ashCloud.serverUrl', 'https://ash-cloud.example.test'));
 	await page.route('https://*/v1/shares/**', route => {
@@ -7287,17 +7336,24 @@ test('Share exports the selected Docs draft from the library without creating a 
 	});
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
 	await page.locator('.ash-artifacts-work-grid .ash-artifacts-card.docs').click({ button: 'right' });
-	await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
+	await page.getByRole('menuitem', { name: 'Export', exact: true }).click();
 	const dialog = page.getByRole('dialog', { name: 'Share', exact: true });
-	await dialog.getByRole('button', { name: 'Export', exact: true }).click();
-	const download = page.waitForEvent('download');
-	await page.getByRole('menuitem', { name: 'Markdown file (.md)', exact: true }).click();
-	const file = await download;
-	expect(file.suggestedFilename()).toMatch(/\.md$/u);
-	const stream = await file.createReadStream();
-	let markdown = '';
-	for await (const chunk of stream) markdown += chunk.toString();
+	await expect(dialog).toHaveCount(0);
+	const downloadMarkdown = async (trigger: () => Promise<unknown>) => {
+		const download = page.waitForEvent('download');
+		await trigger();
+		const file = await download;
+		expect(file.suggestedFilename()).toMatch(/\.md$/u);
+		const stream = await file.createReadStream();
+		let markdown = '';
+		for await (const chunk of stream) markdown += chunk.toString();
+		return markdown;
+	};
+	const format = 'Markdown file (.md)';
+	const markdown = await downloadMarkdown(() => page.getByText(format, { exact: true }).click());
 	expect(markdown).toContain('# Studio launch brief');
+	await page.locator('.ash-artifacts-work-grid .ash-artifacts-card.docs').click();
+	expect(await downloadMarkdown(() => exportArtifactFormat(page, format))).toBe(markdown);
 	await expect(dialog).toHaveCount(0);
 	expect(requests).toEqual([]);
 });
@@ -8293,7 +8349,7 @@ design('Sessions Design canvas context menu edits the pointed object and preserv
 	await expect(item('Copy')).toHaveCount(0);
 	await expect(item('Create component')).toHaveCount(0);
 	await expect(item('Select all')).toBeDisabled();
-	await expect(item('Export SVG')).toBeDisabled();
+	await expect(item('Export SVG')).toHaveCount(0);
 	await expect(item('Open design')).toBeEnabled();
 	await expect(item('Save design')).toHaveCount(0);
 	await page.keyboard.press('Escape');
@@ -8330,7 +8386,7 @@ design('Sessions Design canvas context menu edits the pointed object and preserv
 	await viewport.click({ button: 'right', position: { x: 20, y: 20 } });
 	await expect(canvas.locator('.ash-canvas-selection.visible rect')).toHaveCount(0);
 	await expect(item('Delete')).toHaveCount(0);
-	await expect(item('Export SVG')).toBeEnabled();
+	await expect(item('Export SVG')).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await expect(canvas).toBeFocused();
 	await canvas.press('Alt+F1');
@@ -8563,17 +8619,31 @@ design('Sessions Design color picker preserves formats, previews gestures and ex
 	await page.keyboard.press('Escape');
 });
 
+// The live viewport can rasterize paths. Inspect the exported vector geometry after each edit.
+async function exportedDesignPath(page: Page) {
+	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('svg'));
+	const button = await exportArtifactFormat(page, 'SVG');
+	await expect(button).toBeEnabled();
+	return page.evaluate(async () => {
+		const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('inputs');
+		const svg = await (await (await dir.getFileHandle('export.svg')).getFile()).text();
+		const document = new DOMParser().parseFromString(svg, 'image/svg+xml');
+		const path = document.querySelector('path[stroke-width]')!;
+		return { d: path.getAttribute('d'), width: path.getAttribute('stroke-width'), shapes: document.documentElement.childElementCount };
+	});
+}
+
 design('Sessions Design property pane groups fields, collapses with the keyboard and edits path strokes', async ({ page }) => {
 	const canvas = page.getByRole('region', { name: 'Design canvas' });
 	const pane = page.locator('[data-part="auxiliarybar"]');
 	await expect(pane.getByRole('heading', { name: 'Page', exact: true })).toBeVisible();
 	await expect(pane.locator('details:visible > summary')).toHaveText(['Design resources', 'Interactions']);
 	await expect(pane.getByRole('region', { name: 'Layout guide', exact: true })).toContainText('Grid · 12 px');
-	await expect(pane.getByRole('button', { name: 'Export design', exact: true })).toBeDisabled();
+	await expect(pane.getByRole('button', { name: 'Export', exact: true })).toBeDisabled();
 	await canvas.press('r');
 	await expect(pane.getByRole('heading', { name: 'Rectangle', exact: true })).toBeVisible();
 	await expect(pane.locator('details:visible > summary')).toHaveText(['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Vector tools', 'Link', 'Interactions']);
-	await expect(pane.getByRole('button', { name: 'Export design', exact: true })).toBeEnabled();
+	await expect(pane.getByRole('button', { name: 'Export', exact: true })).toBeEnabled();
 	const opacity = pane.getByRole('spinbutton', { name: 'Fill opacity (%)', exact: true });
 	await opacity.fill('50'); await opacity.press('Tab');
 	await expect(canvas.locator('rect[data-shape-id]')).toHaveAttribute('fill', '#80808080');
@@ -8595,13 +8665,12 @@ design('Sessions Design property pane groups fields, collapses with the keyboard
 	await expect(x).toBeFocused();
 	await drawBezierPath(canvas);
 	await expect(pane.locator('details:visible > summary')).toHaveText(['Components', 'Design resources', 'Layer', 'Arrange', 'Position', 'Layout', 'Appearance', 'Effects', 'Bézier path', 'Vector tools', 'Link', 'Interactions']);
-	const path = canvas.locator('path[data-shape-id]');
-	const originalWidth = await path.getAttribute('stroke-width');
+	const originalWidth = (await exportedDesignPath(page)).width;
 	const stroke = pane.getByRole('spinbutton', { name: 'Stroke width', exact: true });
 	await stroke.fill('6.5'); await stroke.press('Tab');
-	await expect(path).toHaveAttribute('stroke-width', '6.5');
+	expect((await exportedDesignPath(page)).width).toBe('6.5');
 	await canvas.press('ControlOrMeta+z');
-	await expect(path).toHaveAttribute('stroke-width', originalWidth!);
+	expect((await exportedDesignPath(page)).width).toBe(originalWidth);
 	await canvas.press('t');
 	await canvas.locator('.ash-canvas-viewport').click({ position: { x: 120, y: 80 } });
 	await page.keyboard.insertText('Text');
@@ -8634,7 +8703,7 @@ design('Sessions Design property pane groups fields, collapses with the keyboard
 	await canvas.press('Escape');
 	await expect(pane.getByRole('heading', { name: 'Page', exact: true })).toBeVisible();
 	await expect(pane.getByRole('textbox', { name: 'Page background color', exact: true })).toBeVisible();
-	await expect(pane.getByRole('combobox', { name: 'Export format', exact: true }).locator('option')).toHaveText(['SVG', 'HTML']);
+	await expect(pane.getByRole('combobox', { name: 'Export format', exact: true }).locator('option')).toHaveText(['SVG', 'Export website', 'Export code', 'Ash source file (.ash)']);
 });
 
 design('Sessions Design frames keep child geometry, nested selection and whole-gesture undo', async ({ page }) => {
@@ -8691,13 +8760,12 @@ design('Sessions Design edits text and Bézier handles and transforms groups wit
 	await expect(canvas.locator('script')).toHaveCount(0);
 	await canvas.focus();
 	await drawBezierPath(canvas);
-	const path = canvas.locator('path[data-shape-id]');
-	const initial = await path.getAttribute('d');
+	const initial = (await exportedDesignPath(page)).d;
 	const outgoing = page.locator('[data-part="auxiliarybar"]').getByRole('spinbutton', { name: 'Outgoing handle X', exact: true });
 	await outgoing.fill('48');
 	await outgoing.press('Tab');
-	await expect(path).not.toHaveAttribute('d', initial!);
-	const edited = await path.getAttribute('d');
+	const edited = (await exportedDesignPath(page)).d;
+	expect(edited).not.toBe(initial);
 	const handle = canvas.locator('.ash-sessions-design-path-handle[data-path-node="0"][data-path-point="outgoing"]');
 	const box = await handle.boundingBox();
 	expect(box).not.toBeNull();
@@ -8705,14 +8773,14 @@ design('Sessions Design edits text and Bézier handles and transforms groups wit
 	await page.mouse.down();
 	await page.mouse.move(box!.x + box!.width / 2 + 24, box!.y + box!.height / 2 + 12, { steps: 3 });
 	await page.mouse.up();
-	await expect(path).not.toHaveAttribute('d', edited!);
+	expect((await exportedDesignPath(page)).d).not.toBe(edited);
 	await page.keyboard.press('ControlOrMeta+z');
-	await expect(path).toHaveAttribute('d', edited!);
+	expect((await exportedDesignPath(page)).d).toBe(edited);
 	await clickCanvasMenu(canvas, 'Add node');
 	await expect(page.locator('[data-part="auxiliarybar"]').getByRole('combobox', { name: 'Path node', exact: true }).locator('option')).toHaveCount(3);
 	await clickCanvasMenu(canvas, 'Remove node');
 	await page.locator('[data-part="auxiliarybar"]').getByRole('checkbox', { name: 'Closed path', exact: true }).check();
-	await expect(path).toHaveAttribute('d', / Z$/u);
+	expect((await exportedDesignPath(page)).d).toMatch(/ Z$/u);
 	await canvas.focus();
 	await page.keyboard.press('n');
 	await page.keyboard.press('g');
@@ -8730,7 +8798,7 @@ design('Sessions Design edits text and Bézier handles and transforms groups wit
 	await rotation.press('Tab');
 	await canvas.focus();
 	await page.keyboard.press('u');
-	await expect(canvas.locator('.ash-sessions-design-shapes > [data-shape-id]')).toHaveCount(2);
+	expect((await exportedDesignPath(page)).shapes).toBe(2);
 	await expect(canvas.locator('[data-artifact-canvas-text]')).toHaveCSS('font-size', '48px');
 	await page.keyboard.press('ControlOrMeta+z');
 	await expect(group).toHaveCount(1);
@@ -8739,7 +8807,7 @@ design('Sessions Design edits text and Bézier handles and transforms groups wit
 	await expect(page.locator('.ash-accessible-view-content')).toHaveValue(/Group[\s\S]*Text[\s\S]*中文[\s\S]*Bézier path/u);
 	await page.keyboard.press('Escape');
 	await expect(canvas).toBeFocused();
-	expect((await inspectCanvasMenu(canvas, true)).find(item => item.label === 'Export SVG')!.enabled).toBe(true);
+	expect((await inspectCanvasMenu(canvas, true)).some(item => /^(Export|Save a copy)/u.test(item.label))).toBe(false);
 	{ await page.setViewportSize({ width: 600, height: 600 }); }
 	await canvas.focus();
 	await drawBezierPath(canvas);

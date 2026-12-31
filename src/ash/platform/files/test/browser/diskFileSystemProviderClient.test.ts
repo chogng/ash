@@ -3,6 +3,9 @@ import { mkdtemp, readFile, readdir, rm, writeFile, symlink } from 'node:fs/prom
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { suite, test } from 'mocha';
+import { FileService } from '../../common/fileService.js';
+import { fileByteSource } from '../../common/io.js';
+import { byteChunkSize, byteSource, collectBytes } from '../../../../base/common/byteStream.js';
 import { URI } from '../../../../base/common/uri.js';
 import { extUriBiasedIgnorePathCase } from '../../../../base/common/resources.js';
 import { DiskFileSystemProviderClient, LOCAL_FILE_SYSTEM_CHANNEL_NAME } from '../../common/diskFileSystemProviderClient.js';
@@ -313,4 +316,45 @@ test('desktop file events retain exact resources and reject malformed transport 
 	assert.throws(() => notify(['https://example.test/file']), /Invalid file-change/u);
 	client.dispose();
 	assert.equal(listeners.size, 0);
+});
+
+test('desktop stream writes publish only verified content and range reads preserve bytes', async () => {
+	const directory = await mkdtemp(join(tmpdir(), 'ash-local-files-'));
+	using provider = new DiskFileSystemProvider([URI.file(directory)]);
+	using incoming = new Emitter<VSBuffer>();
+	using outgoing = new Emitter<VSBuffer>();
+	using server = new IPCClient({ onMessage: incoming.event, send: value => outgoing.fire(value) }, 'window:1');
+	using peer = new IPCClient({ onMessage: outgoing.event, send: value => incoming.fire(value) }, 'window:1');
+	using channel = new DiskFileSystemProviderChannel(provider, URI.file(directory), URI.file(tmpdir()));
+	server.registerChannel(LOCAL_FILE_SYSTEM_CHANNEL_NAME, channel);
+	using client = new DiskFileSystemProviderClient(peer.getChannel(LOCAL_FILE_SYSTEM_CHANNEL_NAME));
+	try {
+		using service = new FileService();
+		using registration = service.registerProvider('file', client);
+		const resource = URI.file(join(directory, 'file.ash'));
+		const bytes = new Uint8Array(byteChunkSize + 3).fill(17);
+		bytes[byteChunkSize] = 91;
+		const source = byteSource(bytes);
+		const options = { overwrite: true, sizeBytes: bytes.length };
+		await service.writeFileStream(resource, source.stream(), CancellationToken.None, options);
+		const saved = await fileByteSource(service, resource, new AbortController().signal);
+		assert.deepEqual(await collectBytes(saved), bytes);
+		const cancel = new CancellationTokenSource();
+		try {
+			async function* aborted() {
+				yield Uint8Array.of(0);
+				cancel.cancel();
+			}
+			await assert.rejects(service.writeFileStream(resource, aborted(), cancel.token, { overwrite: true, sizeBytes: 1 }));
+		} finally { cancel.dispose(); }
+		async function* invalid() {
+			yield Uint8Array.of(1);
+			throw new Error('Invalid digest');
+		}
+		await assert.rejects(service.writeFileStream(resource, invalid(), CancellationToken.None, { overwrite: true, sizeBytes: 1 }), /digest/u);
+		await assert.rejects(service.importFile(resource, source.stream(), source.size, CancellationToken.None));
+		assert.deepEqual(await readFile(resource.fsPath), Buffer.from(bytes));
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
 });

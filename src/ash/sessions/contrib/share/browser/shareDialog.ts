@@ -3,7 +3,6 @@ import { Button } from '../../../../base/browser/ui/button/button.js';
 import { Dialog } from '../../../../base/browser/ui/dialog/dialog.js';
 import { appendDropdownIndicator, DropdownMenu } from '../../../../base/browser/ui/dropdown/dropdown.js';
 import { appendIcon } from '../../../../base/browser/ui/lxicons/lxicon.js';
-import type { IAction } from '../../../../base/common/actions.js';
 import type { CancellationToken } from '../../../../base/common/cancellation.js';
 import { toErrorMessage } from '../../../../base/common/errorMessage.js';
 import { isCancellationError } from '../../../../base/common/errors.js';
@@ -40,7 +39,7 @@ function durations() {
 	]);
 }
 
-/** Inspecting the draft and exporting files never create or update a public copy. */
+/** Inspecting the draft never creates or updates a public copy. */
 export async function showShareDialog(accessor: ServicesAccessor, links: IShareSession, token: CancellationToken): Promise<void> {
 	const { source } = links;
 	const commands = accessor.get(ICommandService);
@@ -144,19 +143,6 @@ export async function showShareDialog(accessor: ServicesAccessor, links: IShareS
 	const feedback = h(document, 'div', { className: 'ash-share-feedback', attributes: { role: 'status' } });
 	const controls = h(document, 'div', { className: 'ash-share-controls' }, access, previewText, expiry, url, manage, feedback);
 	const footer = h(document, 'div', { className: 'ash-share-actions' });
-	const actions = source.exportActions;
-	if (actions?.length) {
-		const download = button(footer, localize('sessions.share.export', 'Export'), Lxicon.downloadTray);
-		appendDropdownIndicator(download.element, { compactIndicator: true });
-		resources.add(new DropdownMenu(download.element, () => actions.map((action): IAction => ({
-			id: action.id, label: action.label, tooltip: action.tooltip, icon: action.icon, enabled: action.enabled,
-			run: async () => {
-				if (busy || !current() || !action.enabled) return;
-				await dialog.requestClose();
-				if (current()) await action.run();
-			},
-		})), menus));
-	}
 	const create = links.configured ? localize('sessions.share.create', 'Create and copy link') : localize('sessions.cloud.connect', 'Connect to Ash Cloud');
 	const primary = button(footer, create, Lxicon.link, async () => {
 		if (!links.configured) {
@@ -187,7 +173,6 @@ export async function showShareDialog(accessor: ServicesAccessor, links: IShareS
 		renderFooter: element => element.append(footer),
 	}, host)));
 
-	// Keep local exports available while recovering a previous upload or checking an expired link.
 	async function loadLink() {
 		primary.hidden = true;
 		expiry.hidden = url.hidden = manage.hidden = true;

@@ -1,7 +1,7 @@
 import { readSavedCanvas } from '../../../automation/canvas.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { createServer } from 'node:http';
-import { openArtifactExportMenu } from '../../../automation/artifacts.js';
+import { exportArtifactFormat, openArtifactExport } from '../../../automation/artifacts.js';
 import { clickCanvasBackgroundMenu, openDesignWithProperties, inspectCanvasMenu, paintColor, paintPixel } from '../../../automation/design.js';
 import { mkdir, readFile, readdir, realpath, writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
@@ -591,9 +591,10 @@ test('Sessions Artifacts uses Chinese mode names, actions and keyboard help', as
 	await canvas.press('r');
 	await canvas.press('Escape');
 	await canvas.press('Shift+F10');
-	for (const label of ['添加画板 (F)', '导入图片', '保存副本', '导出 SVG']) {
+	for (const label of ['添加画板 (F)', '导入图片']) {
 		await expect(page.getByRole('menu').getByRole('menuitem', { name: label, exact: true })).toBeEnabled();
 	}
+	await expect(page.getByRole('menu').getByRole('menuitem', { name: /^(保存副本|导出)/u })).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await artifacts.press('Enter');
 	await expect(home).toBeVisible();
@@ -660,7 +661,7 @@ test('Sessions Design vector booleans keep editable operands, holes, history and
 	await canvas.press('ControlOrMeta+z'); await expect(anchor).toHaveValue(String(before));
 	await page.screenshot({ path: testInfo.outputPath('design-vector-booleans.png') });
 	if (target.kind === 'browser') {
-		await reopenOutlinedDesign(page, 'vectors.ash-design');
+		await reopenOutlinedDesign(page, 'vectors.ash');
 		await canvas.press('Tab'); await expect(properties.getByRole('combobox', { name: 'Contour', exact: true }).locator('option')).toHaveCount(2);
 	}
 	await canvas.getByRole('button', { name: 'Code', exact: true }).click();
@@ -698,7 +699,7 @@ test('Sessions Design edits four gradient types, canvas stops and paint stacks t
 	await properties.getByRole('button', { name: 'Duplicate fill', exact: true }).click(); await field('Paint opacity (%)', '35'); await properties.getByRole('combobox', { name: 'Fill blend mode', exact: true }).selectOption('screen');
 	await properties.getByRole('button', { name: 'Move fill down', exact: true }).click(); await expect(properties.getByRole('combobox', { name: 'Fill layer', exact: true }).locator('option')).toHaveCount(2);
 	await properties.getByRole('checkbox', { name: 'Fill visible', exact: true }).uncheck(); await expect(canvas.locator('[data-paint-id]')).toHaveCount(1); await properties.getByRole('checkbox', { name: 'Fill visible', exact: true }).check();
-	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'gradients.ash-design'); await canvas.press('Tab'); }
+	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'gradients.ash'); await canvas.press('Tab'); }
 	await expect(type).toHaveValue('diamond'); await expect(stops.locator('option')).toHaveCount(3); await expect(canvas.locator('[data-paint-id]')).toHaveCount(2);
 	const paintedBox = await canvas.locator('.ash-sessions-design-shapes > [data-shape-id]').boundingBox(); expect(paintedBox).toBeTruthy();
 	const corner = await paintPixel(page, paintedBox!.x + 12, paintedBox!.y + 12); expect(corner.slice(0, 3)).toEqual([255, 255, 255]);
@@ -738,7 +739,7 @@ test('Sessions Design smooths corners and preserves aligned strokes around holes
 	await properties.getByRole('button', { name: 'Outline stroke', exact: true }).click();
 	expect(await inside(-5, 50)).toBe(false); expect(await inside(5, 50)).toBe(true); expect(await inside(45, 50)).toBe(true); expect(await inside(55, 50)).toBe(false); expect(await inside(100, 50)).toBe(false);
 	await canvas.press('ControlOrMeta+z'); await alignment.selectOption('outside'); await expect(canvas.locator('path[mask]')).toHaveCount(1);
-	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'aligned.ash-design'); await canvas.press('Tab'); }
+	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'aligned.ash'); await canvas.press('Tab'); }
 	await expect(alignment).toHaveValue('outside');
 	await page.screenshot({ path: testInfo.outputPath('design-stroke-alignment.png') });
 	await properties.getByRole('button', { name: 'Outline stroke', exact: true }).click();
@@ -778,7 +779,7 @@ test('Sessions Design edits independent arrow endpoints, preserves network endpo
 	await canvas.press('ControlOrMeta+z'); await expect(tips).toHaveAttribute('d', geometry!); await canvas.press('Escape');
 	await end.selectOption('diamond-arrow'); await properties.getByRole('combobox', { name: 'Width profile', exact: true }).selectOption('both');
 	await expect(end).toHaveValue('butt'); await end.selectOption('line-arrow'); await expect(properties.getByRole('combobox', { name: 'Width profile', exact: true })).toHaveValue('uniform');
-	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'arrows.ash-design'); await canvas.press('Tab'); }
+	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'arrows.ash'); await canvas.press('Tab'); }
 	await expect(end).toHaveValue('line-arrow');
 	await properties.getByRole('button', { name: 'Convert to vector network', exact: true }).click();
 	const node = properties.getByRole('combobox', { name: 'Path node', exact: true }); await node.selectOption({ value: '1' });
@@ -829,7 +830,7 @@ test('Sessions Design rounds editable nodes and previews signed offsets with hol
 	expect(await inside(100, 50)).toBe(false); expect(await inside(-3, 50)).toBe(true);
 	await properties.getByRole('combobox', { name: 'Offset join', exact: true }).selectOption('round');
 	await properties.getByRole('button', { name: 'Apply offset', exact: true }).click();
-	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'offsets.ash-design'); }
+	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'offsets.ash'); }
 	expect(await inside(100, 50)).toBe(false);
 	await page.screenshot({ path: testInfo.outputPath('design-vector-offset.png') });
 });
@@ -864,7 +865,7 @@ test('Sessions Design variable width supports canvas points, numeric editing, ou
 	await expect(ribbon).not.toHaveAttribute('d', wide!); await canvas.press('ControlOrMeta+z'); await expect(ribbon).toHaveAttribute('d', wide!);
 	await viewport.click({ position: { x: 160, y: 180 }, modifiers: ['Control'] }); await expect(points.locator('option')).toHaveCount(4);
 	await canvas.press('Delete'); await expect(points.locator('option')).toHaveCount(3); await canvas.press('ControlOrMeta+z'); await expect(points.locator('option')).toHaveCount(4);
-	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'widths.ash-design'); await canvas.press('Tab'); }
+	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'widths.ash'); await canvas.press('Tab'); }
 	await expect(points.locator('option')).toHaveCount(4);
 	const ribbonBounds = await ribbon.evaluate(path => { const b = (path as SVGGraphicsElement).getBBox(); return { x: b.x, y: b.y, width: b.width, height: b.height }; });
 	await properties.getByRole('button', { name: 'Outline stroke', exact: true }).click();
@@ -904,7 +905,7 @@ test('Sessions Design branches shared vector nodes and paints network regions', 
 	await expect(canvas.locator('[data-network-edge="0"][data-path-point="outgoing"]')).toHaveCount(1);
 	const regionColor = properties.getByRole('textbox', { name: 'Region color', exact: true }); await regionColor.fill('#2266cc'); await regionColor.press('Tab');
 	await expect(canvas.locator('.ash-sessions-design-shapes > g[data-shape-id] > path[fill="#2266cc"]')).toHaveCount(1);
-	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'network.ash-design'); await canvas.press('Tab'); await expect(nodes.locator('option')).toHaveCount(5); await expect(regionColor).toHaveValue('2266CC'); }
+	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'network.ash'); await canvas.press('Tab'); await expect(nodes.locator('option')).toHaveCount(5); await expect(regionColor).toHaveValue('2266CC'); }
 	await page.screenshot({ path: testInfo.outputPath('design-vector-network.png') });
 	await canvas.getByRole('button', { name: 'Code', exact: true }).click(); const code = await canvas.getByRole('textbox', { name: 'Generated code', exact: true }).inputValue(); expect(code).toContain('"network"'); expect(code).toContain('fill="#2266cc"');
 });
@@ -953,7 +954,7 @@ test('Sessions Design connects crossings, merges anchors and previews simplifica
 	await nodes.selectOption({ value: '2' }); await canvas.press('Shift+Delete'); await expect(nodes.locator('option')).toHaveCount(4);
 	await canvas.press('ControlOrMeta+z'); await expect(nodes.locator('option')).toHaveCount(5);
 	await properties.getByRole('button', { name: 'Simplify vector', exact: true }).click(); await properties.getByRole('button', { name: 'Apply simplification', exact: true }).click();
-	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'topology.ash-design'); }
+	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'topology.ash'); }
 	await page.screenshot({ path: testInfo.outputPath('design-vector-topology.png') });
 });
 
@@ -998,7 +999,7 @@ test('Sessions Design resolves overlapping lines, self-crossing cubics and tange
 	await canvas.press('ControlOrMeta+z'); await expect(nodes.locator('option')).toHaveCount(4);
 	await field('Segment start handle Y', '400'); await field('Segment end handle Y', '400');
 	await properties.getByRole('button', { name: 'Add intersection nodes', exact: true }).click(); await expect(nodes.locator('option')).toHaveCount(6); await expect(segments.locator('option')).toHaveCount(8);
-	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'curve-intersections.ash-design'); await canvas.press('Tab'); await expect(nodes.locator('option')).toHaveCount(6); await expect(segments.locator('option')).toHaveCount(8); }
+	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'curve-intersections.ash'); await canvas.press('Tab'); await expect(nodes.locator('option')).toHaveCount(6); await expect(segments.locator('option')).toHaveCount(8); }
 });
 
 test('Sessions Design converts shaped variable-font text to editable outlines and restores text with undo', async ({ target, workbench }, testInfo) => {
@@ -1049,7 +1050,7 @@ test('Sessions Design converts shaped variable-font text to editable outlines an
 	await canvas.press('ControlOrMeta+z'); await features.fill('aalt=2'); await features.press('Tab'); await properties.getByRole('button', { name: 'Flatten selection', exact: true }).click();
 	await expect(path).not.toHaveAttribute('d', firstAlternate!);
 	await page.evaluate(() => document.fonts.clear());
-	if (target.kind === 'browser') { const before = await path.getAttribute('d'); await reopenOutlinedDesign(page, 'alternate-outlines.ash-design'); await expect(path).toHaveAttribute('d', before!); }
+	if (target.kind === 'browser') { const before = await path.getAttribute('d'); await reopenOutlinedDesign(page, 'alternate-outlines.ash'); await expect(path).toHaveAttribute('d', before!); }
 	await page.screenshot({ path: testInfo.outputPath('design-text-outlines.png') });
 });
 
@@ -1065,16 +1066,17 @@ async function reopenOutlinedDesign(page: Page, name: string, application?: Play
 	} else {
 		await page.evaluate(async () => { const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(`ash-outline-${crypto.randomUUID()}`, { create: true }); Object.defineProperty(window, 'showDirectoryPicker', { configurable: true, value: async () => folder }); });
 	}
-	await clickCanvasBackgroundMenu(canvas, 'Save a copy');
+	await exportArtifactFormat(page, 'Ash source file (.ash)');
 	if (!application || !('windows' in application)) {
-		const dialog = page.getByRole('dialog', { name: 'Save a copy', exact: true });
+		const dialog = page.getByRole('dialog', { name: 'Ash source file (.ash)', exact: true });
 		await dialog.getByRole('textbox').fill(name);
 		await dialog.getByRole('button', { name: 'OK', exact: true }).click();
 	}
 	await expect(canvas.locator('.ash-sessions-design-message')).toHaveText(`Saved ${name}`);
+	const previousCanvas = await canvas.elementHandle();
 	await clickCanvasBackgroundMenu(canvas, 'Open design');
 	if (!application || !('windows' in application)) await page.locator('.ash-quick-pick-row-label').filter({ hasText: name }).click();
-	await expect(canvas.locator('.ash-sessions-design-message')).toHaveText(`Opened ${name}`);
+	await previousCanvas!.waitForElementState('hidden');
 }
 
 test('Sessions Design keeps rich outline colors, truncation and font failures atomic across save and reopen', async ({ target, workbench }, testInfo) => {
@@ -1098,7 +1100,7 @@ test('Sessions Design keeps rich outline colors, truncation and font failures at
 	await properties.getByRole('button', { name: 'Flatten selection', exact: true }).click();
 	await expect(canvas.locator('.ash-sessions-design-shapes > g[data-shape-id] > path[fill="#cc2200"]')).toHaveCount(1);
 	await expect(canvas.locator('.ash-sessions-design-shapes > g[data-shape-id] > path[fill="#808080"]')).toHaveCount(1);
-	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'outlined-text.ash-design'); await expect(canvas.locator('.ash-sessions-design-shapes > g[data-shape-id] > path[fill="#cc2200"]')).toHaveCount(1); }
+	if (target.kind === 'browser') { await reopenOutlinedDesign(page, 'outlined-text.ash'); await expect(canvas.locator('.ash-sessions-design-shapes > g[data-shape-id] > path[fill="#cc2200"]')).toHaveCount(1); }
 	await canvas.press('Escape'); await canvas.press('t'); await canvas.locator('.ash-canvas-viewport').click({ position: { x: 160, y: 260 } }); await page.keyboard.press('Escape');
 	await content.fill('office office office office'); await content.press('Tab'); await family.fill('Noto Sans'); await family.press('Tab');
 	await properties.getByRole('combobox', { name: 'Text resizing', exact: true }).selectOption('none');
@@ -1154,7 +1156,7 @@ test('Sessions Design stacks shadow and blur effects with cutouts, spread, undo 
 	await action('Add effect'); await properties.getByRole('combobox', { name: 'Effect type', exact: true }).selectOption('background-blur');
 	await action('Add effect');
 	await expect(properties.getByRole('combobox', { name: 'Effect', exact: true }).locator('option')).toHaveCount(4);
-	await reopenOutlinedDesign(page, 'Effects stack.ash-design', application, join(await realpath(testWorkspace.directory), 'Effects stack.ash-design'));
+	await reopenOutlinedDesign(page, 'Effects stack.ash', application, join(await realpath(testWorkspace.directory), 'Effects stack.ash'));
 	await canvas.press('ControlOrMeta+a');
 	await expect(properties.getByRole('combobox', { name: 'Effect', exact: true }).locator('option')).toHaveCount(4);
 	await page.screenshot({ path: testInfo.outputPath('design-effects-stack.png') });
@@ -1230,7 +1232,7 @@ for (const type of ['layer-blur', 'background-blur'] as const) {
 		await canvas.press('ControlOrMeta+z');
 		await canvas.press('Escape'); await expect(end).toHaveCount(0);
 		await field('Blur start X (%)', '-50'); await field('Blur end X (%)', '-50');
-		await reopenOutlinedDesign(page, `Progressive ${type}.ash-design`, application, join(await realpath(testWorkspace.directory), `Progressive ${type}.ash-design`));
+		await reopenOutlinedDesign(page, `Progressive ${type}.ash`, application, join(await realpath(testWorkspace.directory), `Progressive ${type}.ash`));
 		await new QuickAccess(page).runCommand('workbench.sessions.sidebar.designLayers');
 		await page.getByRole('tree', { name: 'Layers', exact: true }).getByText('Progressive blur', { exact: true }).click();
 		await expect(properties.getByRole('combobox', { name: 'Blur mode', exact: true })).toHaveValue('progressive');
@@ -1243,7 +1245,7 @@ for (const type of ['layer-blur', 'background-blur'] as const) {
 		}
 		const exportPath = join(await realpath(testWorkspace.directory), 'progressive.svg');
 		if ('windows' in application) await application.evaluate(({ dialog }, path) => { dialog.showSaveDialog = async () => ({ canceled: false, filePath: path }); }, exportPath);
-		await clickCanvasBackgroundMenu(canvas, 'Export SVG');
+		await exportArtifactFormat(page, 'SVG');
 		if (!('windows' in application)) {
 			const exportDialog = page.getByRole('dialog', { name: 'Export SVG', exact: true });
 			await exportDialog.getByRole('textbox').fill('progressive.svg');
@@ -1296,11 +1298,11 @@ const restartTest = test.extend({ electronUserSettings: { 'window.reuseAgentWind
 restartTest('Sessions Slides autosaves a saved artifact and exports an independent copy', { tag: ['@electron-app-server'] }, async ({ target, workbench, application, testWorkspace }) => {
 	if (!('windows' in application)) throw new Error('Expected Electron application');
 	const workspaceRoot = await realpath(testWorkspace.directory);
-	const path = join(workspaceRoot, 'slides.ash-design');
+	const path = join(workspaceRoot, 'slides.ash');
 	const workspaceId = getSingleFolderWorkspaceIdentifier(URI.file(workspaceRoot)).id;
 	const profile = await application.evaluate(() => process.env.ASH_HOME!);
 	const id = randomUUID();
-	const deckDirectory = join(artifactFilesRoot(URI.file(profile)).fsPath, 'slides', `${id}.ash-design`);
+	const deckDirectory = join(artifactFilesRoot(URI.file(profile)).fsPath, 'slides', id);
 	await mkdir(deckDirectory, { recursive: true });
 	const deck = documentFromShapes(createSlides(), { documentId: id, artifactId: randomUUID(), mode: CanvasWorkspaceId.Slides });
 	await writeFile(join(deckDirectory, 'manifest.json'), serializeCanvasDocument(deck));
@@ -1342,7 +1344,7 @@ restartTest('Sessions Slides autosaves a saved artifact and exports an independe
 		await openDeck();
 		await artifactTitle.press('Enter');
 		await actions.getByText('Handoff to Ash Code', { exact: true }).click();
-		await expect(draft.getByText('Studio launch.ash-design.json', { exact: true })).toBeVisible();
+		await expect(draft.getByText('Studio launch.ash.json', { exact: true })).toBeVisible();
 		await expect(draft).not.toHaveAttribute('data-untitled-session-id', draftId);
 		await codePage.locator('[data-action-id="sessions.search"] button').click();
 		await codePage.getByRole('dialog', { name: 'Search', exact: true }).locator(`[role="option"][data-list-id="draft:${draftId}"]`).click();
@@ -1359,15 +1361,12 @@ restartTest('Sessions Slides autosaves a saved artifact and exports an independe
 		await expect(popup.getByRole('heading', { name: 'Studio launch' })).toBeVisible();
 		await popup.getByRole('button', { name: 'Return to main window' }).click();
 		await expect(pages).toHaveCount(2);
-		await openArtifactExportMenu(page);
-		await expect(page.getByRole('menuitem', { name: 'Save document', exact: true })).toHaveCount(0);
-		await expect(page.getByRole('menuitem', { name: 'Open document', exact: true })).toHaveCount(0);
-		await expect(page.getByRole('menuitem', { name: 'Export PPTX', exact: true })).toBeVisible();
-		await page.keyboard.press('Escape');
-		await page.keyboard.press('Escape');
-		await clickCanvasBackgroundMenu(workspace.getByRole('region', { name: 'Design canvas' }), 'Save a copy');
-		await expect(workspace.locator('.ash-sessions-design-message')).toHaveText('Saved slides.ash-design');
-		const exported = () => readSavedCanvas(join(path, 'manifest.json'));
+		const section = await openArtifactExport(page);
+		await expect(section.locator('option')).toHaveText(['PPTX', 'PDF', 'PNG', 'Ash source file (.ash)']);
+		await exportArtifactFormat(page, 'Ash source file (.ash)');
+		await expect(workspace.locator('.ash-sessions-design-message')).toHaveText('Saved slides.ash');
+		await page.getByRole('button', { name: 'Hide Canvas Properties' }).click();
+		const exported = () => readSavedCanvas(path);
 		const snapshot = await exported();
 		expect(snapshot.shapes).toHaveLength(2);
 
@@ -1441,7 +1440,7 @@ test('Sessions Design automatically retains an untitled draft across window reop
 	await canvas.press('ControlOrMeta+s');
 	await expect(page.getByRole('dialog')).toHaveCount(0);
 	const menu = await inspectCanvasMenu(canvas, true);
-	expect(menu).toEqual(expect.arrayContaining([expect.objectContaining({ label: 'Save a copy', enabled: true }), expect.objectContaining({ label: 'Export SVG', enabled: true })]));
+	expect(menu.some(item => /^(Save a copy|Export)/u.test(item.label))).toBe(false);
 	await page.screenshot({ path: testInfo.outputPath('design-autosaved-draft.png') });
 	page = await workbench.reopenAgentsWindow(application, page);
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();

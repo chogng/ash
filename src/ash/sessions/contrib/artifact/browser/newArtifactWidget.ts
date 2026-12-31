@@ -1,3 +1,4 @@
+import { importArtifactCommand } from './artifactSource.js';
 import { h } from '../../../../base/browser/dom.js';
 import { Button } from '../../../../base/browser/ui/button/button.js';
 import { AnchorAlignment } from '../../../../base/browser/ui/contextview/contextview.js';
@@ -54,11 +55,14 @@ export class NewArtifactWidget extends Disposable {
 		const pager = this._register(new ScrollPager(row));
 		const trigger = this._register(createLibraryMenuButton(toolbar, localize('sessions.library.new', 'New')));
 		let creating = false;
-		const create = async (kind: ChatCreationKind) => {
+		const create = async (kind?: ChatCreationKind) => {
 			if (creating) return;
 			creating = true;
 			this.domNode.setAttribute('aria-busy', 'true');
-			try { await commands.executeCommand(CREATE_ARTIFACT_SESSION_COMMAND_ID, kind); }
+			try {
+				if (kind) await commands.executeCommand(CREATE_ARTIFACT_SESSION_COMMAND_ID, kind);
+				else await commands.executeCommand(importArtifactCommand.id);
+			}
 			catch (error) { notifications.error(error instanceof Error ? error : String(error)); }
 			finally {
 				creating = false;
@@ -76,6 +80,8 @@ export class NewArtifactWidget extends Disposable {
 			const actions: IAction[] = [
 				...primary.map(draft),
 				new SubmenuAction('sessions.library.moreTypes', localize('sessions.library.moreTypes', 'More types'), more, Lxicon.ellipsisLarge),
+				new Separator(),
+				{ id: importArtifactCommand.id, label: importArtifactCommand.title.value, icon: Lxicon.upload, tooltip: '', enabled: !creating, run: () => create() },
 			];
 			if (!folders.currentId) actions.push(new Separator(), folders.createAction());
 			if (!this.filtered) {

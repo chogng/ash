@@ -15,11 +15,9 @@ import { generateDesignCode } from './designCodeGenerator.js';
 /** Shows source from the same document snapshot used by file export. */
 class DesignCodeWidget extends Disposable {
 	public readonly layer: HTMLElement;
-	public readonly exportFormats = new Map([['html', () => this.exportCode()]]);
 	private readonly source: InputBox<true>;
 	private readonly preview: ArtifactPreview<string>;
 	private readonly previewButton: Button;
-	private readonly exportButton: Button;
 	private document: CanvasDocument | undefined;
 	private active = false;
 
@@ -41,12 +39,6 @@ class DesignCodeWidget extends Disposable {
 			},
 		}));
 		this.previewButton.hidden = context.workingCopy.kind !== 'design';
-		this.exportButton = this._register(new Button(actions, {
-			...defaultButtonStyles,
-			presentation: 'secondary',
-			label: localize('sessions.design.exportCode', 'Export code'),
-			onClick: () => this.exportCode(),
-		}));
 		const content = h(ownerDocument, 'div', { className: 'ash-design-code-content' });
 		this.layer.append(header, content);
 		this.source = this._register(new InputBox(content, {
@@ -72,9 +64,8 @@ class DesignCodeWidget extends Disposable {
 	}
 
 	public updateSelection(): void {
-		const { model, isBusy } = this.context.workingCopy;
+		const { model } = this.context.workingCopy;
 		const document = model.value;
-		this.exportButton.enabled = !isBusy && document.shapes.length > 0;
 		if (this.active && this.document !== document) {
 			this.source.value = generateDesignCode(document, this.context.workingCopy.getEmbeddedImageSources(document));
 			this.document = document;
@@ -88,16 +79,6 @@ class DesignCodeWidget extends Disposable {
 	}
 
 	public getAccessibleContent(): string | undefined { return this.active ? this.source.value : undefined; }
-
-	public exportCode(): Promise<void> {
-		const { workingCopy } = this.context;
-		return this.context.runFileOperation(() => workingCopy.exportDocument({
-			title: localize('sessions.design.exportCode', 'Export code'),
-			filename: 'design.html',
-			extension: 'html',
-			content: generateDesignCode(workingCopy.model.value, workingCopy.getEmbeddedImageSources()),
-		}));
-	}
 }
 
 registerCanvasEditorContribution(DesignCodeWidget, {

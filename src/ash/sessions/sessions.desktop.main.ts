@@ -62,10 +62,13 @@ import { IHostService } from '../workbench/services/host/browser/host.js';
 import { NativeHostService } from '../workbench/services/host/electron-browser/nativeHostService.js';
 import { ILanguagePackStore } from '../platform/languagePacks/common/languagePackStore.js';
 import { BrowserLanguagePackStore } from '../platform/languagePacks/browser/languagePackStore.js';
+import { IMotionExportService } from './contrib/motion/common/motionRender.js';
+import { NativeMotionExportService } from './contrib/motion/electron-browser/nativeMotionExportService.js';
 import { InstantiationType, registerSingleton } from '../platform/instantiation/common/extensions.js';
 import { IRemoteAuthorityResolverService } from '../platform/remote/common/remoteAuthorityResolver.js';
 import { RemoteAuthorityResolverService } from '../platform/remote/electron-browser/remoteAuthorityResolverService.js';
 
+registerSingleton(IMotionExportService, NativeMotionExportService, InstantiationType.Delayed);
 registerSingleton(IHostService, NativeHostService, InstantiationType.Delayed);
 registerSingleton(ILanguagePackStore, BrowserLanguagePackStore, InstantiationType.Delayed);
 registerSingleton(IRemoteAuthorityResolverService, RemoteAuthorityResolverService, InstantiationType.Delayed);

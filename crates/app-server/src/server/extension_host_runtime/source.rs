@@ -134,6 +134,12 @@ pub(super) fn built_in_deployments(
             "git" => product_git_deployment(product),
             "remote-ssh" => product_ssh_deployment(product),
             "markdown-math" => product_markdown_math_deployment(product),
+            "media-processing" => product_data_channel_deployment(
+                product,
+                "ash.media-processing",
+                "ash-media-processing",
+                &["media.motion.v1"],
+            ),
             "markdown-language-features" => product_markdown_deployment(product),
             "debug-lldb" => product_lldb_deployment(product),
             "debug-javascript" | "debug-server-ready" => {
@@ -392,22 +398,51 @@ fn product_ssh_deployment(
 pub(super) fn product_markdown_math_deployment(
     product: &super::product::Product,
 ) -> Result<EditorExtensionDeployment, ExtensionHostRuntimeError> {
+    product_data_channel_deployment(
+        product,
+        "ash.markdown-math",
+        "ash-markdown-math",
+        &["math.render.v2"],
+    )
+}
+
+fn product_data_channel_deployment(
+    product: &super::product::Product,
+    id: &str,
+    program: &str,
+    channels: &[&str],
+) -> Result<EditorExtensionDeployment, ExtensionHostRuntimeError> {
     let directory = &product.directory;
     let digest = product.digest.clone();
     let manifest = &product.manifest;
     let version = product.version.as_str();
-    let id = "ash.markdown-math".to_owned();
+    let events: Vec<_> = channels
+        .iter()
+        .map(|channel| format!("onCapability:{channel}"))
+        .collect();
     Ok(EditorExtensionDeployment {
         scope: EditorExtensionScope::Product,
         workspace_trust: WorkspaceTrustRequirement::from_manifest(manifest),
-        id: id.clone(),
+        id: id.into(),
         version: version.into(),
         package_digest: digest.clone(),
         command: ExtensionLaunchCommand::new(
-            directory.join(format!("ash-markdown-math{}", std::env::consts::EXE_SUFFIX)),
+            directory.join(format!("{program}{}", std::env::consts::EXE_SUFFIX)),
             std::iter::empty::<String>(),
             directory,
-            BTreeMap::new(),
+            if id == "ash.media-processing" {
+                // A hot-reloaded extension still uses the serving package's signed codec.
+                BTreeMap::from([(
+                    "ASH_MEDIA_FFMPEG".into(),
+                    product
+                        .runtime
+                        .join("bin")
+                        .join(format!("ffmpeg{}", std::env::consts::EXE_SUFFIX))
+                        .into_os_string(),
+                )])
+            } else {
+                BTreeMap::new()
+            },
         )
         .map_err(ExtensionHostRuntimeError::Host)?,
         workspace_read: WorkspaceReadAccess::Denied,
@@ -416,19 +451,19 @@ pub(super) fn product_markdown_math_deployment(
         protocol_limits: None,
         params: ActivateParams {
             initialization: None,
-            extension_id: id,
+            extension_id: id.into(),
             package: PackageBinding {
-                package_id: format!("ash.markdown-math@{version}"),
+                package_id: format!("{id}@{version}"),
                 package_digest: digest,
-                entrypoint: "ash-markdown-math".into(),
+                entrypoint: program.into(),
             },
             runtime_api_version: 1,
-            activation_events: vec!["onCapability:math.render.v2".into()],
+            activation_events: events.clone(),
             capabilities: vec![ExtensionCapability::DataChannel],
         },
         authority: Arc::new(ProductAuthority),
         activation: Some(ActivationPlan {
-            events: vec!["onCapability:math.render.v2".into()],
+            events,
             commands: Vec::new(),
         }),
         activation_failure: None,

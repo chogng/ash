@@ -53,6 +53,7 @@ ash_rust_crate(
         "//extensions/git:package.json",
         "//extensions/markdown-language-features:package.json",
         "//extensions/markdown-math:package.json",
+        "//extensions/media-processing:package.json",
         "//extensions/remote-ssh:package.json",
     ],
     extra_aliases = {

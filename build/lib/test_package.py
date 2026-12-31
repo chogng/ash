@@ -178,6 +178,7 @@ class PackageTests(unittest.TestCase):
                 "ash-code-mode-host",
                 "ash-git-extension",
                 "ash-markdown-math",
+                "ash-media-processing",
                 "ash-markdown-language-features",
                 "ash-github-authentication",
                 "ash-github-extension",
@@ -217,6 +218,10 @@ class PackageTests(unittest.TestCase):
                 patch("build.app_server.REPOSITORY_ROOT", self.package_sources),
                 patch(
                     "build.app_server.resolve_tgrep",
+                    return_value=test_tgrep_resolution(root),
+                ),
+                patch(
+                    "build.app_server.resolve_ffmpeg",
                     return_value=test_tgrep_resolution(root),
                 ),
                 patch(
@@ -473,6 +478,7 @@ class PackageTests(unittest.TestCase):
         "markdown-language-features",
         "markdown-math",
         "media-preview",
+        "media-processing",
         "perl",
         "php",
         "powershell",
@@ -538,6 +544,17 @@ class PackageTests(unittest.TestCase):
             artifact = lock["artifacts"][artifact_key]
             self.assertEqual(64, len(artifact["sha256"]))
             self.assertIn(artifact["format"], ("tar.gz", "zip"))
+
+        media_lock = executable.load_lock(
+            REPOSITORY_ROOT / "third_party/ffmpeg/runtime-lock.json", "ffmpeg"
+        )
+        self.assertEqual(set(TARGETS), set(media_lock["packageTargets"]))
+        for target, spec in TARGETS.items():
+            media = executable.artifact_for_target(media_lock, target)
+            self.assertTrue(
+                media.executable_member.startswith("imageio_ffmpeg/binaries/ffmpeg-")
+            )
+            self.assertEqual(spec.is_windows, media.executable_member.endswith(".exe"))
 
         github_lock = executable.load_lock(
             REPOSITORY_ROOT / "third_party/github-mcp-server/runtime-lock.json",
@@ -622,6 +639,9 @@ class PackageTests(unittest.TestCase):
                     name: executable_file(root / name, name.encode())
                     for name in INTERNAL_PROGRAMS
                 },
+                media_processing_binary=executable_file(
+                    root / "media-processing", b"media-extension"
+                ),
                 markdown_math_binary=executable_file(
                     root / "math-extension", b"math-extension"
                 ),
@@ -640,6 +660,7 @@ class PackageTests(unittest.TestCase):
                 github_authentication_binary=executable_file(
                     root / "github-authentication", b"github-authentication"
                 ),
+                ffmpeg_binary=executable_file(root / "ffmpeg", b"ffmpeg"),
                 github_mcp_binary=executable_file(
                     root / "github-mcp-server", b"github-mcp"
                 ),
@@ -672,7 +693,13 @@ class PackageTests(unittest.TestCase):
             )
             build_code_package(runtime_output, output, cli_binary, "11" * 32)
             self.assertTrue(
-                {"voiceHost", "collaborationServer", "livekit"}
+                {
+                    "voiceHost",
+                    "collaborationServer",
+                    "livekit",
+                    "mediaProcessing",
+                    "ffmpeg",
+                }
                 <= set(system_signing_artifacts(output, spec))
             )
 
@@ -687,6 +714,7 @@ class PackageTests(unittest.TestCase):
                 b"ash-code-mode-host",
                 (output / "bin" / "ash-code-mode-host").read_bytes(),
             )
+            self.assertEqual(b"ffmpeg", (output / "bin" / "ffmpeg").read_bytes())
             self.assertEqual(b"ash-cli", (output / "bin" / "ash").read_bytes())
             self.assertEqual(b"ripgrep", (output / "ash-path" / "rg").read_bytes())
             for item in LAYOUT["licenses"]:
@@ -828,6 +856,18 @@ class PackageTests(unittest.TestCase):
                 json.loads(
                     (lldb / "package.nls.zh-CN.json").read_text(encoding="utf-8")
                 ),
+            )
+            media = output / "ash-resources/extensions/media-processing"
+            self.assertEqual(
+                "ash-media-processing",
+                json.loads((media / "package.json").read_text())["ashRuntime"][
+                    "entrypoint"
+                ],
+            )
+            self.assertFalse((media / "src").exists())
+            self.assertEqual(
+                b"media-extension",
+                (output / "bin" / "ash-media-processing").read_bytes(),
             )
             math = output / "ash-resources/extensions/markdown-math"
             self.assertEqual(
@@ -999,6 +1039,9 @@ class PackageTests(unittest.TestCase):
                     name: executable_file(root / name, name.encode())
                     for name in INTERNAL_PROGRAMS
                 },
+                media_processing_binary=executable_file(
+                    root / "media-processing", b"media-extension"
+                ),
                 markdown_math_binary=executable_file(
                     root / "math-extension", b"math-extension"
                 ),
@@ -1014,6 +1057,7 @@ class PackageTests(unittest.TestCase):
                 github_authentication_binary=executable_file(
                     root / "github-authentication", b"github-authentication"
                 ),
+                ffmpeg_binary=executable_file(root / "ffmpeg", b"ffmpeg"),
                 github_mcp_binary=executable_file(
                     root / "github-mcp-server", b"github-mcp"
                 ),
@@ -1335,6 +1379,9 @@ class PackageTests(unittest.TestCase):
                     name: executable_file(root / name, name.encode())
                     for name in INTERNAL_PROGRAMS
                 },
+                media_processing_binary=executable_file(
+                    root / "media-processing", b"media-extension"
+                ),
                 markdown_math_binary=executable_file(
                     root / "math-extension", b"math-extension"
                 ),
@@ -1350,6 +1397,7 @@ class PackageTests(unittest.TestCase):
                 github_authentication_binary=executable_file(
                     root / "github-authentication", b"github-authentication"
                 ),
+                ffmpeg_binary=executable_file(root / "ffmpeg", b"ffmpeg"),
                 github_mcp_binary=executable_file(
                     root / "github-mcp-server", b"github-mcp"
                 ),
@@ -1441,6 +1489,9 @@ class PackageTests(unittest.TestCase):
                     name: executable_file(root / name, name.encode())
                     for name in INTERNAL_PROGRAMS
                 },
+                media_processing_binary=executable_file(
+                    root / "media-processing", b"media-extension"
+                ),
                 markdown_math_binary=executable_file(
                     root / "math-extension", b"math-extension"
                 ),
@@ -1456,6 +1507,7 @@ class PackageTests(unittest.TestCase):
                 github_authentication_binary=executable_file(
                     root / "github-authentication", b"github-authentication"
                 ),
+                ffmpeg_binary=executable_file(root / "ffmpeg", b"ffmpeg"),
                 github_mcp_binary=executable_file(
                     root / "github-mcp-server", b"github-mcp"
                 ),

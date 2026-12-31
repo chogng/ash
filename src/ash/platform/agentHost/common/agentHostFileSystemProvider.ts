@@ -23,6 +23,7 @@ import {
 	type FileExistingTargetBehavior,
 	type FileMissingTargetBehavior,
 	type IFileBytes,
+	type IFileReader,
 	type IFileReadSnapshot,
 	type IFileContent,
 	type IFilePathIdentity,
@@ -34,6 +35,7 @@ import {
 	type IFileSystemProviderWithFileReadStreamCapability,
 	type IFileReadStreamOptions,
 	type IFileStat,
+	type IFileStreamWriteOptions,
 	type IFileWriteOptions,
 	type IFileWriteResult,
 	type IWatchOptions,
@@ -555,6 +557,55 @@ export class AgentHostFileSystemProvider extends Disposable implements IFileSyst
 		return this.readFileOnConnection(resource, undefined, limits);
 	}
 
+	/** Pin one transfer snapshot for every range of the same read, including the trailing directory. */
+	async openFileReader(resource: URI, signal: AbortSignal): Promise<IFileReader | undefined> {
+		const route = this.connectionRoute(resource);
+		if (route) return this.onRoute(route, provider => provider.openFileReader(resource, signal));
+		if (this.isConfiguration(resource)) return undefined;
+		const generation = this.resourceApi.connectionGeneration;
+		const epoch = this.connectionEpoch;
+		using cancellation = CancellationTokenSource.fromAbortSignal(signal);
+		const target = await this.fileTarget(resource);
+		signal.throwIfAborted();
+		this.assertResourceConnection(generation, epoch);
+		const { resource: snapshot } = await this.api.readBinaryFile({ ...target, transfer: true }, cancellation.token);
+		const lifetime = new DisposableStore();
+		this.reads.set(lifetime, lifetime);
+		lifetime.add(toDisposable(() => {
+			this.reads.deleteAndDispose(lifetime);
+			if (this.isCurrentResourceConnection(generation, epoch)) void this.resourceApi.release({ resourceId: snapshot.resourceId }).catch(() => undefined);
+		}));
+		const check = () => {
+			signal.throwIfAborted();
+			this.assertResourceConnection(generation, epoch);
+			if (lifetime.isDisposed || this.connectionRoute(resource)) throw canceled();
+		};
+		try {
+			check();
+			const size = snapshot.size;
+			if (!Number.isSafeInteger(size) || size < 0) throw new Error('Workspace binary resource size is invalid');
+			return Object.assign(lifetime, {
+				size,
+				read: async (position: number, length: number, abort: AbortSignal) => {
+					check();
+					if (!Number.isSafeInteger(position) || !Number.isSafeInteger(length) || position < 0 || length < 0 || position > size - length) throw new RangeError('Invalid file range');
+					using pending = CancellationTokenSource.fromAbortSignal(abort);
+					const bytes = new Uint8Array(length);
+					let offset = 0;
+					for await (const chunk of this.resourceChunks(snapshot, { position, length }, pending.token, generation, epoch)) {
+						check();
+						bytes.set(chunk, offset);
+						offset += chunk.byteLength;
+					}
+					return bytes;
+				},
+			});
+		} catch (error) {
+			lifetime.dispose();
+			throw error;
+		}
+	}
+
 	async openReadSnapshot(resource: URI, owner: IResourceApi, signal: AbortSignal): Promise<IFileReadSnapshot | undefined> {
 		if (this.resourceApi !== owner || this.isConfiguration(resource) || this.connectionRoute(resource)) { return undefined; }
 		const generation = owner.connectionGeneration;
@@ -738,6 +789,20 @@ export class AgentHostFileSystemProvider extends Disposable implements IFileSyst
 		const route = this.connectionRoute(resource);
 		if (route) { return this.onRoute(route, provider => provider.writeFile(resource, content, options, signal)); }
 		return this.writeContents(resource, content, undefined, options, signal);
+	}
+
+	async writeFileStream(resource: URI, contents: AsyncIterable<Uint8Array>, token: CancellationToken, { sizeBytes, overwrite }: IFileStreamWriteOptions): Promise<void> {
+		if (!overwrite) return this.importFile(resource, contents, sizeBytes, token);
+		// Upload only creates new files. Keep staging, publication and cleanup on the same connection.
+		using scope = this.acquireCopyScope(resource);
+		const temporary = URI.joinPath(dirname(resource), '.ash-upload-' + generateUuid());
+		await scope.importFile!(temporary, contents, sizeBytes, token);
+		try {
+			await scope.rename(temporary, resource, 'overwrite', token);
+		} catch (error) {
+			await scope.delete(temporary, 'ignore', 'fileOrEmptyDirectory').catch(() => undefined);
+			throw error;
+		}
 	}
 
 	async importFile(resource: URI, contents: AsyncIterable<Uint8Array>, sizeBytes: number, token: CancellationToken): Promise<void> {
@@ -1028,7 +1093,7 @@ export class AgentHostFileSystemProvider extends Disposable implements IFileSyst
 	}
 
 	private async *resourceChunks(resource: ResourceMetadataResult, options: IFileReadStreamOptions, token: CancellationToken, generation: number, epoch: number): AsyncIterable<Uint8Array> {
-		if (!Number.isSafeInteger(resource.size) || resource.size < 0 || resource.size > MAX_FILE_READ_BYTES) {
+		if (!Number.isSafeInteger(resource.size) || resource.size < 0) {
 			throw new Error('Workspace binary resource size is invalid');
 		}
 		if (options.limits?.size !== undefined && resource.size > options.limits.size) { throw new Error('File exceeds the read size limit'); }

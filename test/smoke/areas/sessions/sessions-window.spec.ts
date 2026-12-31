@@ -1,5 +1,6 @@
 import { expandChatModelList } from './chatModelPicker.js';
 import { openCodePermissionMenu } from './permissionMode.js';
+import { exportArtifactFormat } from '../../../automation/artifacts.js';
 import { readUserSettings, writeUserSettings } from '../../../automation/settings.js';
 import { sessionsSettingsCloseButton, sessionsSettingsNavigation } from '../../../automation/sessionsSettings.js';
 import { waitForElectronWindowState } from '../../../automation/electronDriver.js';
@@ -7,7 +8,7 @@ import { Menus } from '../../../automation/menus.js';
 import { expect, test } from '../../../automation/test.js';
 import type { PlaywrightApplication } from '../../../automation/playwrightDriver.js';
 import type { Locator, Page } from '@playwright/test';
-import { mkdtemp, mkdir, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdtemp, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
 import { launchElectron } from '../../../automation/playwrightElectron.js';
@@ -22,7 +23,7 @@ import {
 	drawImageAnnotation,
 	rightClickCanvasShape,
 } from '../../../automation/design.js';
-import { readSavedCanvas } from '../../../automation/canvas.js';
+import { readCanvasSource, readSavedCanvas } from '../../../automation/canvas.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 import { captureElectronMenu } from '../../../automation/menus.js';
 import type { IKeyboardLayoutDefinition } from '../../../../src/ash/platform/keyboardLayout/common/keyboardLayout.js';
@@ -688,8 +689,6 @@ test(
 			{ label: 'Select all', enabled: false },
 			{ label: 'Paste', enabled: false },
 			{ label: 'Open design', enabled: true },
-			{ label: 'Save a copy', enabled: true },
-			{ label: 'Export SVG', enabled: false },
 		]);
 		await expect(canvas).toBeFocused();
 		await canvas.press('r');
@@ -738,7 +737,7 @@ test(
 			}
 			await application.evaluate(({ dialog }, folder) => {
 				dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [`${folder}/product.png`] });
-				dialog.showSaveDialog = async () => ({ canceled: false, filePath: `${folder}/design.ash-design` });
+				dialog.showSaveDialog = async () => ({ canceled: false, filePath: `${folder}/design.ash` });
 			}, directory);
 		}
 		await openDesignWithProperties(page);
@@ -775,19 +774,19 @@ test(
 		await page.keyboard.press('ControlOrMeta+Shift+z');
 		await expect(images.last()).toHaveAttribute('viewBox', '0 0 50 80');
 		await canvas.focus();
-		await clickCanvasBackgroundMenu(canvas, 'Save a copy');
+		await exportArtifactFormat(page, 'Ash source file (.ash)');
 		if (target.kind === 'browser') {
-			const dialog = page.getByRole('dialog', { name: 'Save a copy', exact: true });
-			await dialog.getByRole('textbox').fill('design.ash-design');
+			const dialog = page.getByRole('dialog', { name: 'Ash source file (.ash)', exact: true });
+			await dialog.getByRole('textbox').fill('design.ash');
 			await dialog.getByRole('button', { name: 'OK', exact: true }).click();
 		}
-		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Saved design.ash-design');
+		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Saved design.ash');
 		await expect(canvas).not.toHaveClass(/\bdirty\b/u);
-		const canvasDocument = await readSavedCanvas(join(directory, 'design.ash-design/manifest.json'));
+		const { document: canvasDocument, media } = await readCanvasSource(await readFile(join(directory, 'design.ash')));
 		expect(canvasDocument.assets).toHaveLength(1);
 		const asset = canvasDocument.assets[0];
 		expect(asset.versions).toHaveLength(1);
-		const originalBytes = await readFile(join(directory, 'design.ash-design', asset.versions[0].path));
+		const originalBytes = Buffer.from(media.get(asset.versions[0].sha256)!);
 		expect(originalBytes).toEqual(Buffer.from(encoded, 'base64'));
 		if (target.kind === 'browser') {
 			const committed = await page.evaluate(
@@ -815,23 +814,24 @@ test(
 			/href="data:image\/png;base64,/u,
 		);
 		await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Design', exact: true }).click();
-		await rename(join(directory, 'design.ash-design'), join(directory, 'moved.ash-design'));
+		await rename(join(directory, 'design.ash'), join(directory, 'moved.ash'));
 		if (target.kind === 'electron') {
 			if (!('windows' in application)) {
 				throw new Error('Expected Electron application');
 			}
 			await application.evaluate(({ dialog }, folder) => {
-				dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [`${folder}/moved.ash-design`] });
+				dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [`${folder}/moved.ash`] });
 			}, directory);
 		}
+		const previousCanvas = await canvas.elementHandle();
 		await clickCanvasBackgroundMenu(canvas, 'Open design');
 		if (target.kind === 'browser') {
 			await page
 				.locator('.ash-quick-pick-row-label')
-				.filter({ hasText: /^moved\.ash-design$/u })
+				.filter({ hasText: /^moved\.ash$/u })
 				.click();
 		}
-		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Opened moved.ash-design');
+		await previousCanvas!.waitForElementState('hidden');
 		await expect(images).toHaveCount(2);
 		await expect(images.last()).toHaveAttribute('viewBox', '0 0 50 80');
 		await expect(canvas).not.toHaveClass(/\bdirty\b/u);
@@ -845,8 +845,9 @@ test(
 		if (!('windows' in application)) {
 			throw new Error('Expected Electron application');
 		}
-		const packagePath = join(await realpath(testWorkspace.directory), 'design.ash-design');
-		const filePath = join(packagePath, 'manifest.json');
+		const packagePath = join(await realpath(testWorkspace.directory), 'design.ash');
+		const profile = await application.evaluate(() => process.env.ASH_HOME!);
+		const library = join(profile, 'Artifacts', 'design');
 		// Only replace the OS picker; the renderer, IPC and authorized file service stay in the workflow.
 		await application.evaluate(({ dialog }, path) => {
 			dialog.showSaveDialog = async () => ({ canceled: false, filePath: path });
@@ -868,20 +869,25 @@ test(
 		await colors.getByRole('textbox', { name: 'Color value' }).press('Enter');
 		await colors.getByRole('button', { name: 'Close', exact: true }).click();
 		await canvas.focus();
-		await clickCanvasBackgroundMenu(canvas, 'Save a copy');
-		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Saved design.ash-design');
-		const saved = JSON.parse(await readFile(filePath, 'utf8'));
-		expect(saved.schemaVersion).toBe(4);
-		expect((await readSavedCanvas(filePath)).shapes).toMatchObject([
+		await exportArtifactFormat(page, 'Ash source file (.ash)');
+		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Saved design.ash');
+		const exported = await readFile(packagePath);
+		expect((await readSavedCanvas(packagePath)).shapes).toMatchObject([
 			{ kind: 'rectangle', width: 120.5, fill: '#2670ee80' },
 		]);
 		await expect(canvas).not.toHaveClass(/\bdirty\b/u);
 		await canvas.focus();
 		await page.keyboard.press('e');
 		await page.keyboard.press('ControlOrMeta+z');
+		const previousCanvas = await canvas.elementHandle();
 		await clickCanvasBackgroundMenu(canvas, 'Open design');
-		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Opened design.ash-design');
+		await previousCanvas!.waitForElementState('hidden');
 		await expect(canvas.locator('rect[data-shape-id]')).toHaveAttribute('width', '120.5');
+		const [id] = await readdir(library);
+		const filePath = join(library, id, 'manifest.json');
+		const saved = JSON.parse(await readFile(filePath, 'utf8'));
+		expect(saved.documentId).toBe(id);
+		expect(saved.documentId).not.toBe((await readSavedCanvas(packagePath)).documentId);
 		await expect(canvas.locator('rect[data-shape-id]')).toHaveAttribute('fill', '#2670ee80');
 		await expect(canvas.locator('ellipse[data-shape-id]')).toHaveCount(0);
 		await canvas.focus();
@@ -892,6 +898,7 @@ test(
 		await page.keyboard.press('ControlOrMeta+s');
 		await expect(canvas).not.toHaveClass(/\bdirty\b/u);
 		expect((await readSavedCanvas(filePath)).shapes[0].width).toBe(240.5);
+		expect(await readFile(packagePath)).toEqual(exported);
 		await writeFile(filePath, JSON.stringify(saved));
 		await width.fill('360.5');
 		await width.press('Tab');
@@ -909,7 +916,7 @@ test(
 		await savePrompt.getByRole('button', { name: 'Cancel', exact: true }).click();
 		await expect(savePrompt).toHaveCount(0);
 		await expect(canvas.locator('rect[data-shape-id]')).toHaveAttribute('width', '360.5');
-		const recovery = join(await realpath(testWorkspace.directory), 'recovery.ash-design');
+		const recovery = join(await realpath(testWorkspace.directory), 'recovery.ash');
 		await application.evaluate(({ dialog }, path) => {
 			dialog.showSaveDialog = async () => ({ canceled: false, filePath: path });
 		}, recovery);
@@ -917,13 +924,13 @@ test(
 		await closeSessions();
 		await savePrompt.getByRole('button', { name: 'Save a copy', exact: true }).click();
 		await closed;
-		expect((await readSavedCanvas(join(recovery, 'manifest.json'))).shapes[0].width).toBe(360.5);
+		expect((await readSavedCanvas(recovery)).shapes[0].width).toBe(360.5);
 		expect(JSON.parse(await readFile(filePath, 'utf8'))).toEqual(saved);
 	},
 );
 
 test(
-	'Sessions Design saves and opens a browser folder without replacing the workspace',
+	'Sessions Design imports an exported browser file as a new artifact',
 	{ tag: ['@browser-ui'] },
 	async ({ application, target, workbench }) => {
 		const page = workbench.page;
@@ -939,82 +946,27 @@ test(
 		await canvas.focus();
 		await page.keyboard.press('e');
 		await canvas.focus();
-		await clickCanvasBackgroundMenu(canvas, 'Save a copy');
-		const dialog = page.getByRole('dialog', { name: 'Save a copy', exact: true });
-		await dialog.getByRole('textbox').fill('design.ash-design');
+		await exportArtifactFormat(page, 'Ash source file (.ash)');
+		const dialog = page.getByRole('dialog', { name: 'Ash source file (.ash)', exact: true });
+		await dialog.getByRole('textbox').fill('design.ash');
 		await dialog.getByRole('button', { name: 'OK', exact: true }).click();
-		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Saved design.ash-design');
-		const saved = await page.evaluate(async name => {
-			const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(name);
-			const design = await folder.getDirectoryHandle('design.ash-design');
-			return JSON.parse(await (await (await design.getFileHandle('manifest.json')).getFile()).text());
-		}, folderName);
-		expect(saved.schemaVersion).toBe(4);
-		expect((await readSavedCanvas('design.ash-design/manifest.json', { page, folder: folderName })).shapes).toMatchObject([
+		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Saved design.ash');
+		expect((await readSavedCanvas('design.ash', { page, folder: folderName })).shapes).toMatchObject([
 			{ kind: 'ellipse', width: 120, height: 80 },
 		]);
 		await canvas.focus();
 		await page.keyboard.press('r');
 		await page.keyboard.press('ControlOrMeta+z');
 		await expect(canvas).not.toHaveClass(/\bdirty\b/u);
+		const previousCanvas = await canvas.elementHandle();
 		await clickCanvasBackgroundMenu(canvas, 'Open design');
-		const file = page.locator('.ash-quick-pick-row-label').filter({ hasText: /^design\.ash-design$/u });
+		const file = page.locator('.ash-quick-pick-row-label').filter({ hasText: /^design\.ash$/u });
 		await expect(file).toBeVisible();
 		await file.click();
-		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Opened design.ash-design');
+		await previousCanvas!.waitForElementState('hidden');
 		await expect(canvas.locator('ellipse[data-shape-id]')).toHaveCount(1);
 		await expect(canvas.locator('rect[data-shape-id]')).toHaveCount(0);
 		await expect(canvas).not.toHaveClass(/\bdirty\b/u);
-		const legacy = await page.evaluate(async name => {
-			const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(name);
-			const content = JSON.stringify({
-				version: 1,
-				shapes: [
-					{
-						id: crypto.randomUUID(),
-						kind: 'rectangle',
-						x: 10,
-						y: 20,
-						width: 239.5,
-						height: 80,
-						rotation: 0,
-						fill: '#808080',
-					},
-				],
-			});
-			const file = await folder.getFileHandle('legacy.ash-design.json', { create: true });
-			const writer = await file.createWritable();
-			await writer.write(content);
-			await writer.close();
-			return content;
-		}, folderName);
-		await clickCanvasBackgroundMenu(canvas, 'Open design');
-		await page
-			.locator('.ash-quick-pick-row-label')
-			.filter({ hasText: /^legacy\.ash-design\.json$/u })
-			.click();
-		await expect(canvas.locator('rect[data-shape-id]')).toHaveAttribute('width', '239.5');
-		await expect(canvas.locator('rect[data-shape-id]')).toHaveAttribute(
-			'data-shape-id',
-			JSON.parse(legacy).shapes[0].id,
-		);
-		await expect(canvas.locator('ellipse[data-shape-id]')).toHaveCount(0);
-		await canvas.focus();
-		await clickCanvasBackgroundMenu(canvas, 'Save a copy');
-		await dialog.getByRole('textbox').fill('migrated.ash-design');
-		await dialog.getByRole('button', { name: 'OK', exact: true }).click();
-		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Saved migrated.ash-design');
-		const migrated = await page.evaluate(async name => {
-			const folder = await (await navigator.storage.getDirectory()).getDirectoryHandle(name);
-			const design = await folder.getDirectoryHandle('migrated.ash-design');
-			return {
-				manifest: await (await (await design.getFileHandle('manifest.json')).getFile()).text(),
-				legacy: await (await (await folder.getFileHandle('legacy.ash-design.json')).getFile()).text(),
-			};
-		}, folderName);
-		expect(migrated.legacy).toBe(legacy);
-		expect(JSON.parse(migrated.manifest).schemaVersion).toBe(4);
-		expect((await readSavedCanvas('migrated.ash-design/manifest.json', { page, folder: folderName })).shapes).toEqual(JSON.parse(legacy).shapes);
 	},
 );
 
@@ -1039,8 +991,8 @@ test(
 				throw new Error('Expected Electron application');
 			}
 			await application.evaluate(({ dialog }, folder) => {
-				dialog.showSaveDialog = async () => ({ canceled: false, filePath: `${folder}/design.ash-design` });
-				dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [`${folder}/design.ash-design`] });
+				dialog.showSaveDialog = async () => ({ canceled: false, filePath: `${folder}/design.ash` });
+				dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [`${folder}/design.ash`] });
 			}, directory);
 		}
 		await openDesignWithProperties(page);
@@ -1059,25 +1011,24 @@ test(
 		await clickCanvasBackgroundMenu(canvas, 'Select all');
 		await clickCanvasMenu(canvas, 'Group');
 		await canvas.focus();
-		await clickCanvasBackgroundMenu(canvas, 'Save a copy');
+		await exportArtifactFormat(page, 'Ash source file (.ash)');
 		if (target.kind === 'browser') {
-			const dialog = page.getByRole('dialog', { name: 'Save a copy', exact: true });
-			await dialog.getByRole('textbox').fill('design.ash-design');
+			const dialog = page.getByRole('dialog', { name: 'Ash source file (.ash)', exact: true });
+			await dialog.getByRole('textbox').fill('design.ash');
 			await dialog.getByRole('button', { name: 'OK', exact: true }).click();
 		}
-		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Saved design.ash-design');
+		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Saved design.ash');
 		const group = canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]');
 		const x = Number(await group.getAttribute('x'));
-		await canvas.focus();
-		await page.keyboard.press('Tab');
-		await page.keyboard.press('ArrowRight');
+		// Export preserves the group selection. Tab would select its first child.
+		await canvas.press('ArrowRight');
 		await expect(group).toHaveAttribute('x', String(x + 1));
 		if (target.kind === 'electron' && 'windows' in application) {
 			await application.evaluate(({ dialog }, folder) => {
 				dialog.showSaveDialog = async () => ({ canceled: false, filePath: `${folder}/design.svg` });
 			}, directory);
 		}
-		await clickCanvasBackgroundMenu(canvas, 'Export SVG');
+		await exportArtifactFormat(page, 'SVG');
 		if (target.kind === 'browser') {
 			const dialog = page.getByRole('dialog', { name: 'Export SVG', exact: true });
 			await dialog.getByRole('textbox').fill('design.svg');
@@ -1100,7 +1051,7 @@ test(
 					{ folderName, filename },
 				);
 		const svg = await read('design.svg');
-		const saved = await readSavedCanvas(target.kind === 'electron' ? join(directory, 'design.ash-design/manifest.json') : 'design.ash-design/manifest.json', target.kind === 'electron' ? undefined : { page, folder: folderName });
+		const saved = await readSavedCanvas(target.kind === 'electron' ? join(directory, 'design.ash') : 'design.ash', target.kind === 'electron' ? undefined : { page, folder: folderName });
 		expect(saved.shapes[0]).toMatchObject({
 			kind: 'group',
 			children: [{ kind: 'text', text: '中文 <script>' }, { kind: 'path' }],
@@ -1124,7 +1075,8 @@ test(
 				dialog.showSaveDialog = async () => ({ canceled: false, filePath: `${folder}/design.html` });
 			}, directory);
 		}
-		await canvas.getByRole('button', { name: 'Export code', exact: true }).click();
+		await expect(canvas.getByRole('button', { name: 'Export code', exact: true })).toHaveCount(0);
+		await exportArtifactFormat(page, 'Export code');
 		if (target.kind === 'browser') {
 			const dialog = page.getByRole('dialog', { name: 'Export code', exact: true });
 			await dialog.getByRole('textbox').fill('design.html');
@@ -1136,14 +1088,15 @@ test(
 		await canvas.locator('.ash-floating-toolbar').getByRole('button', { name: 'Design', exact: true }).click();
 		await canvas.focus();
 		await page.keyboard.press('ControlOrMeta+z');
+		const previousCanvas = await canvas.elementHandle();
 		await clickCanvasBackgroundMenu(canvas, 'Open design');
 		if (target.kind === 'browser') {
 			await page
 				.locator('.ash-quick-pick-row-label')
-				.filter({ hasText: /^design\.ash-design$/u })
+				.filter({ hasText: /^design\.ash$/u })
 				.click();
 		}
-		await expect(canvas.locator('.ash-sessions-design-message')).toHaveText('Opened design.ash-design');
+		await previousCanvas!.waitForElementState('hidden');
 		await expect(canvas.locator('.ash-sessions-design-shapes > svg[data-shape-id]')).toHaveCount(1);
 		await expect(canvas.locator('[data-artifact-canvas-text]')).toContainText('中文 <script>');
 		const layer = group.locator('foreignObject > canvas');

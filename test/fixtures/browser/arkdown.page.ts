@@ -7,7 +7,8 @@ import { DocsWorkingCopy } from '../../../src/ash/sessions/contrib/docs/browser/
 import { DocsLayout } from '../../../src/ash/sessions/contrib/docs/browser/docsLayout.js';
 import { DocsDocument } from '../../../src/ash/sessions/contrib/docs/browser/docsDocument.js';
 import '../../../src/ash/sessions/contrib/docs/browser/docsView.css';
-import { exportDocsDocument, renderSharedDocument, getDocsExportFormats, importDocsText, importDocsDocx } from '../../../src/ash/sessions/contrib/docs/browser/docsImportExport.js';
+import { renderSharedDocument } from '../../../src/ash/sessions/contrib/docs/browser/docsShare.js';
+import { exportDocsDocument, getDocsExportFormats, importDocsText, importDocsDocx } from '../../../src/ash/sessions/contrib/docs/browser/docsImportExport.js';
 import './chatFixtureLocalization.js';
 import '../../../src/ash/sessions/browser/media/style.css';
 import '../../../src/ash/platform/theme/common/sizes/baseSizes.js';

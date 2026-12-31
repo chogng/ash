@@ -292,11 +292,13 @@ async function generate(check: boolean, reportMissing = false): Promise<boolean>
 		// editor clients contribute messages to the host's language catalogs.
 		const descriptor = manifest && JSON.parse(manifest);
 		if (typeof descriptor?.browser === 'string') continue;
-		const client = await readFile(resolve(packageRoot, 'browser/editor.ts'), 'utf8').catch(error => {
+		const entries = ['browser/editor.ts'];
+		if (descriptor?.ashRuntime?.kind === 'rust') entries.push('browser/renderer.ts');
+		const clients = await Promise.all(entries.map(entry => readFile(resolve(packageRoot, entry), 'utf8').catch(error => {
 			if (error.code === 'ENOENT') return undefined;
 			throw error;
-		});
-		if (client === undefined) continue;
+		})));
+		if (clients.every(client => client === undefined)) continue;
 		if (descriptor?.ashBuiltinEditor) {
 			editorLocales.push(resolve(packageRoot, 'browser/l10n'));
 		}

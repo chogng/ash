@@ -1,4 +1,3 @@
-import type { IAction } from '../../../../base/common/actions.js';
 import type { Icon } from '../../../../base/common/icon.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import type { IObservable } from '../../../../base/common/observable.js';
@@ -10,10 +9,10 @@ import type { IShareableItem } from '../../../../workbench/contrib/share/common/
 
 export const shareCommand = {
 	id: 'sessions.share', title: localize2('sessions.titlebar.share', 'Share'), icon: Lxicon.share,
-	tooltip: localize2('sessions.share.detail', 'Share or export. New links expire after {0} days by default.', shareDefaultDays),
+	tooltip: localize2('sessions.share.detail', 'Share a snapshot. New links expire after {0} days by default.', shareDefaultDays),
 };
 
-/** The caller owns previews and local export commands. */
+/** The caller owns the preview and the content of the snapshot. */
 export interface IShareSource {
 	readonly immutable?: boolean;
 	readonly privateOrigin?: string;
@@ -23,7 +22,6 @@ export interface IShareSource {
 	readonly previewText?: string;
 	readonly accessDetail?: string;
 	readonly icon?: Icon;
-	readonly exportActions?: readonly IAction[];
 	isCurrent?(): boolean;
 	canRender?(): boolean;
 	render(): ShareContent | Promise<ShareContent>;

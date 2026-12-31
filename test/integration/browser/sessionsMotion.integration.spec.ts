@@ -1,3 +1,4 @@
+import { exportArtifactFormat, openArtifactExport } from '../../automation/artifacts.js';
 import { expect, test as base, type Page } from '@playwright/test';
 import { writeFile } from 'node:fs/promises';
 import { startArtifactChat } from '../../automation/artifacts.js';
@@ -16,6 +17,17 @@ const test = base.extend({
 		expect(await page.evaluate(() => [...window.ashSessionsIntegration.errors])).toEqual([]);
 	},
 });
+
+async function expectMediaStorageReleased(page: Page): Promise<void> {
+	expect(await page.evaluate(async () => {
+		const directory = await navigator.storage.getDirectory();
+		const files = [];
+		for await (const name of directory.keys()) {
+			if (name.startsWith('ash-export-')) files.push(name);
+		}
+		return files;
+	})).toEqual([]);
+}
 
 test.use({ viewport: { width: 1400, height: 840 } });
 
@@ -473,9 +485,10 @@ test('Motion stacks the artwork for portrait output and exports a single scene',
 	await player.locator('.ash-motion-shot').nth(1).click();
 	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('gif'));
 	await player.getByRole('button', { name: 'Scene options for Q3 share' }).click();
-	await page.getByRole('menuitem', { name: 'Export scene', exact: true }).press('ArrowRight');
-	await page.getByRole('menuitem', { name: 'Export animated GIF', exact: true }).click();
-	await expect(player.getByRole('button', { name: 'Export motion' })).toBeEnabled();
+	await expect(page.getByRole('menuitem', { name: 'Export scene', exact: true })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await exportArtifactFormat(page, 'Current scene · Export animated GIF');
+	await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled();
 	const data = await page.evaluate(async () => {
 		const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('inputs');
 		const file = await (await dir.getFileHandle('export.gif')).getFile();
@@ -585,19 +598,20 @@ test('Motion adds a scene to a chat draft, accepts a comment and cancels an expo
 	await page.keyboard.press('Escape');
 	await page.getByRole('button', { name: 'Comment', exact: true }).click();
 	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('gif'));
-	await player.getByRole('button', { name: 'Export motion' }).click();
-	await page.getByRole('menuitem', { name: 'Export animated GIF', exact: true }).click();
+	await expect(player.getByRole('button', { name: 'Export motion' })).toHaveCount(0);
+	await exportArtifactFormat(page, 'Export animated GIF');
 	const progress = player.locator('.ash-editor-footer-control').getByRole('progressbar', { name: 'Export motion' });
 	await expect(progress).toBeInViewport({ ratio: 1 });
 	await expect(progress).toHaveClass(/\bash-progress-bar\b/u);
 	await expect(progress).toHaveAttribute('value', /\d/);
 	await player.getByRole('button', { name: 'Cancel export' }).click();
 	await expect(progress).toBeHidden();
-	await expect(player.getByRole('button', { name: 'Export motion' })).toBeEnabled();
+	await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled();
 	expect(await page.evaluate(async () => {
 		const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('inputs');
 		return dir.getFileHandle('export.gif').then(() => 'exported', error => error.name);
 	})).toBe('NotFoundError');
+	await expectMediaStorageReleased(page);
 });
 
 test.describe('Chinese Motion', () => {
@@ -719,10 +733,15 @@ test('Motion preserves video audio through a split, a speed change and a silent 
 	await page.getByRole('menuitem', { name: 'Split at playhead' }).click();
 	await expect(player.locator('.ash-motion-shot')).toHaveCount(3);
 	await page.evaluate(() => window.ashSessionsIntegration.chooseExportFile('mp4'));
-	await player.getByRole('button', { name: 'Export motion' }).click();
-	await expect(page.getByRole('menuitem', { name: 'Export MP4 without audio' })).toBeVisible();
-	await page.getByRole('menuitem', { name: 'Export MP4 with original audio' }).click();
-	await expect(player.getByRole('button', { name: 'Export motion' })).toBeEnabled({ timeout: 30000 });
+	const section = await openArtifactExport(page);
+	await expect(section.locator('option')).toContainText(['Export MP4 without audio']);
+	const sceneAudio = section.locator('option').filter({ hasText: 'Current scene · Export MP4 with original audio' });
+	await player.locator('.ash-motion-shot').first().click();
+	await expect(sceneAudio).toBeDisabled();
+	await second.locator('.ash-motion-shot').click();
+	await expect(sceneAudio).toBeEnabled();
+	await exportArtifactFormat(page, 'Export MP4 with original audio');
+	await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled({ timeout: 30000 });
 	const result = await page.evaluate(async () => {
 		const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('inputs');
 		const file = await (await dir.getFileHandle('export.mp4')).getFile();
@@ -754,9 +773,8 @@ test('Motion exports a decodable frame and finite animated files from the workin
 	for (const [extension, name, width, height] of formats) {
 		if (extension === 'mp4' && !await supportsMotionMp4(page)) return;
 		await page.evaluate(ext => window.ashSessionsIntegration.chooseExportFile(ext), extension);
-		await player.getByRole('button', { name: 'Export motion' }).click();
-		await page.getByRole('menuitem', { name, exact: true }).click();
-		await expect(player.getByRole('button', { name: 'Export motion' })).toBeEnabled({ timeout: 45000 });
+		await exportArtifactFormat(page, name);
+		await expect(page.getByRole('button', { name: 'Export', exact: true })).toBeEnabled({ timeout: 45000 });
 		const result = await page.evaluate(async ext => {
 			const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('inputs');
 			const file = await (await dir.getFileHandle('export.' + ext)).getFile();
@@ -799,7 +817,9 @@ test('Motion exports a decodable frame and finite animated files from the workin
 		expect(result.size).toEqual([width, height]);
 		expect(result.colors, extension).toBeGreaterThan(5);
 		if (extension === 'mp4') expect(result.duration).toBeCloseTo(15, 2);
+		await expectMediaStorageReleased(page);
 	}
+	await page.getByRole('button', { name: 'Hide Canvas Properties' }).click();
 	await player.locator('.ash-motion-stage').press('End');
 	await player.getByRole('button', { name: 'Add to film' }).click();
 	await page.getByRole('menuitem', { name: 'Add scene', exact: true }).click();

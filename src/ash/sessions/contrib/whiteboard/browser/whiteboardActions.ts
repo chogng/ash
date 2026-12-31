@@ -1,6 +1,9 @@
+import type { ArtifactExportFormat } from '../../artifact/browser/artifactExport.js';
+import { canvasSvgExport } from '../../canvasEditor/browser/controller/canvasFileActions.js';
+import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
 import { physicalKey } from '../../../../base/common/keybindings.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
-import { localize2 } from '../../../../nls.js';
+import { localize, localize2 } from '../../../../nls.js';
 import { MenusRegistry } from '../../../../platform/actions/common/actions.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
@@ -9,7 +12,7 @@ import { CanvasWorkspaceId, CanvasTool } from '../../canvasEditor/common/canvasK
 import { canEditCanvas, canSelectTool, canvasBoardShortcut, canvasModeMenu, canvasToolCommands, currentTool } from '../../canvasEditor/browser/canvasEditorActions.js';
 import { ActiveArtifactWorkspace, ArtifactWorkspaceCanEdit, registerCanvasWorkspaceAction } from '../../canvasEditor/browser/canvasWorkspace.js';
 import { registerCanvasObjectAction } from '../../canvasEditor/browser/controller/canvasObjectActions.js';
-import { canvasHasContent, canvasObjectSelection, canvasObjectType, canvasObjectWorkspace } from '../../canvasEditor/browser/widget/canvasObjectContext.js';
+import { canvasObjectSelection, canvasObjectType, canvasObjectWorkspace } from '../../canvasEditor/browser/widget/canvasObjectContext.js';
 import { whiteboardLabel } from './whiteboardShapes.js';
 import { registerCanvasTextTool } from '../../canvasEditor/browser/controller/canvasActions.js';
 import { canvasLabelEditing } from '../../canvasEditor/browser/widget/canvasTextToolbar.js';
@@ -86,8 +89,11 @@ registerCanvasWorkspaceAction(WhiteboardWorkspace, {
 	menu: { id: media, order: 1 }, precondition: canEditCanvas.isEqualTo(true),
 }, workspace => workspace.tools.importVideo());
 
-registerCanvasWorkspaceAction(WhiteboardWorkspace, {
-	id: 'sessions.artifacts.whiteboard.exportPng', title: localize2('sessions.design.exportPng', 'Export PNG'),
-	menu: { id: Menus.CanvasContext, group: '4_manage', order: 3, when: whiteboard },
-	precondition: ContextKeyExpr.and(editable, canvasHasContent.isEqualTo(true)),
-}, ({ canvasEditor }) => canvasEditor.runFileOperation(() => canvasEditor.workingCopy.exportDocument('png')));
+export function whiteboardExports(document: CanvasWorkingCopy): readonly ArtifactExportFormat[] {
+	return [{
+		id: 'sessions.artifacts.whiteboard.exportPng', label: localize('sessions.design.exportPng', 'Export PNG'),
+		property: { value: 'png', label: 'PNG' },
+		get enabled() { return !document.isDisposed && !document.isBusy; },
+		run: () => document.exportImage('png'),
+	}, canvasSvgExport(document)];
+}

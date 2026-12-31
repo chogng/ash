@@ -1,23 +1,12 @@
-import { timeout } from '../../../../base/common/async.js';
-import { localize } from '../../../../nls.js';
-import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
-import { motionFps, motionVideos, type MotionShot } from '../common/motion.js';
+import { localize } from '../../../sdk/builtin-editor/nls.js';
+import { timeout, type AacTrack, type MediaBuffer, type MotionShot, type MotionRenderRequest, type MotionRenderPlan } from '../../../sdk/builtin-editor/media.js';
 
 const sampleRate = 48000;
 const packetLength = 1024;
 const bitrate = 128000;
 
-export interface MotionAudioTrack {
-	readonly samples: readonly Uint8Array[];
-	readonly description: Uint8Array;
-	readonly sampleRate: number;
-	readonly packetLength: number;
-	readonly bitrate: number;
-	readonly priming: number;
-}
-
 /** Render only imported video sound. A bounded mix window keeps long silent stretches inexpensive. */
-export async function encodeMotionAudio(copy: CanvasWorkingCopy, shots: readonly MotionShot[], frames: number, signal: AbortSignal, report: (progress: number) => void): Promise<MotionAudioTrack> {
+export async function encodeMotionAudio(request: MotionRenderRequest, shots: readonly MotionShot[], plan: MotionRenderPlan, load: (hash: string) => Promise<Blob>, output: MediaBuffer, signal: AbortSignal, report: (progress: number) => void): Promise<AacTrack> {
 	const config: AudioEncoderConfig = { codec: 'mp4a.40.2', sampleRate, numberOfChannels: 2, bitrate };
 	if (typeof AudioEncoder === 'undefined' || !(await AudioEncoder.isConfigSupported(config)).supported) {
 		throw new Error(localize('sessions.motion.noAudioEncoder', 'AAC encoding is unavailable. Export the MP4 without audio.'));
@@ -25,11 +14,11 @@ export async function encodeMotionAudio(copy: CanvasWorkingCopy, shots: readonly
 	const clips = shots.flatMap(shot => {
 		const { duration, sourceStart = 0, sourceDuration = duration } = shot.frame.scene;
 		const start = (shot.start - shots[0].start) / 1000;
-		return motionVideos(shot.frame, copy.model.value.assets).map(({ source }) => ({
+		return request.scenes[shot.index].videos.map(source => ({
 			source, start, end: start + duration / 1000, offset: sourceStart / 1000, rate: sourceDuration / duration,
 		}));
 	});
-	const samples: Uint8Array[] = [];
+	const sizes: number[] = [];
 	let description: Uint8Array | undefined;
 	let error: Error | undefined;
 	const encoder = new AudioEncoder({
@@ -38,11 +27,12 @@ export async function encodeMotionAudio(copy: CanvasWorkingCopy, shots: readonly
 			if (buffer) description = ArrayBuffer.isView(buffer) ? new Uint8Array(buffer.buffer, buffer.byteOffset, buffer.byteLength).slice() : new Uint8Array(buffer).slice();
 			const data = new Uint8Array(chunk.byteLength);
 			chunk.copyTo(data);
-			samples.push(data);
+			output.push(data);
+			sizes.push(data.length);
 		},
 		error: reason => { error = reason; },
 	});
-	const total = frames * sampleRate / motionFps;
+	const total = plan.frames * sampleRate / plan.frameRate;
 	const packets = Math.ceil(total / packetLength);
 	const windowSize = packetLength * 192;
 	const cache = new Map<string, AudioBuffer | null>();
@@ -59,10 +49,10 @@ export async function encodeMotionAudio(copy: CanvasWorkingCopy, shots: readonly
 			for (const clip of active) {
 				const { source } = clip;
 				if (!cache.has(source.sha256)) {
-					// decodeAudioData takes ownership. Never detach the working copy's media.
-					const bytes = (await copy.loadVideo(source)).slice();
+					// decodeAudioData takes ownership of its input.
+					const bytes = await (await load(source.sha256)).arrayBuffer();
 					try {
-						cache.set(source.sha256, await context.decodeAudioData(bytes.buffer));
+						cache.set(source.sha256, await context.decodeAudioData(bytes));
 					} catch (reason) {
 						if (!(reason instanceof DOMException && reason.name === 'EncodingError')) throw reason;
 						cache.set(source.sha256, null); // A video can have no audio stream.
@@ -102,6 +92,7 @@ export async function encodeMotionAudio(copy: CanvasWorkingCopy, shots: readonly
 					await timeout(1);
 				}
 			}
+			await output.drain();
 			report((base + length) / total);
 		}
 		if (!hasSound) throw new Error(localize('sessions.motion.noVideoSound', 'No readable audio was found in these videos. Export the MP4 without audio.'));
@@ -109,11 +100,8 @@ export async function encodeMotionAudio(copy: CanvasWorkingCopy, shots: readonly
 		await encoder.flush();
 		signal.throwIfAborted();
 		if (error) throw error;
-		if (!description || samples.length < packets) throw new Error(localize('sessions.motion.incomplete', 'The encoder did not return all frames in order.'));
-		// AudioToolbox emits three extra AAC-LC packets, including 2112 leading samples.
-		// Encoders that already trim their delay emit no extra packets.
-		const priming = samples.length - packets === 3 ? 2112 : (samples.length - packets) * packetLength;
-		return { samples, description, sampleRate, packetLength, bitrate, priming };
+		if (!description || sizes.length < packets) throw new Error(localize('sessions.motion.incomplete', 'The encoder did not return all frames in order.'));
+		return { data: await output.finish(), sizes, description, sampleRate, packetLength, bitrate };
 	} finally {
 		if (encoder.state !== 'closed') encoder.close();
 	}

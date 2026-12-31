@@ -1,6 +1,7 @@
-import { VSBuffer } from '../../../base/common/buffer.js';
+import { byteChunkSize, type IByteReader, type IByteSource } from '../../../base/common/byteStream.js';
+import { streamToBuffer, VSBuffer } from '../../../base/common/buffer.js';
 import { raceCancellationError } from '../../../base/common/async.js';
-import { CancellationToken } from '../../../base/common/cancellation.js';
+import { CancellationToken, CancellationTokenSource } from '../../../base/common/cancellation.js';
 import { canceled } from '../../../base/common/errors.js';
 import type { IDataTransformer, IErrorTransformer, WriteableStream } from '../../../base/common/stream.js';
 import type { URI } from '../../../base/common/uri.js';
@@ -8,6 +9,7 @@ import {
 	createFileSystemProviderError,
 	FileSystemProviderErrorCode,
 	type IFileReadStreamOptions,
+	type IFileService,
 	type IFileSystemProviderWithOpenReadWriteCloseCapability,
 } from './files.js';
 
@@ -55,4 +57,28 @@ export async function readFileIntoStream<T>(provider: IFileSystemProviderWithOpe
 		if (failure) { target.error(options.errorTransformer?.(failure) ?? failure); }
 		target.end();
 	}
+}
+
+/** Expose seekable ranges without holding an open stream between reads or queuing an entire IPC response. */
+export async function fileByteSource(files: IFileService, resource: URI, signal: AbortSignal): Promise<IByteReader & IByteSource> {
+	signal.throwIfAborted();
+	const { sizeBytes: size } = await files.stat(resource);
+	async function read(position: number, length: number, cancellation: AbortSignal): Promise<Uint8Array> {
+		using source = CancellationTokenSource.fromAbortSignal(cancellation);
+		const { value, sizeBytes } = await files.readFileStream(resource, { position, length }, source.token);
+		try {
+			if (sizeBytes !== size) throw new Error('File size changed during transfer');
+			const bytes = await raceCancellationError(streamToBuffer(value), source.token);
+			if (bytes.byteLength !== length) throw new Error('Truncated file');
+			return bytes.buffer;
+		} finally {
+			value.destroy();
+		}
+	}
+	return {
+		size, read,
+		async *stream() {
+			for (let i = 0; i < size; i += byteChunkSize) yield await read(i, Math.min(byteChunkSize, size - i), signal);
+		},
+	};
 }

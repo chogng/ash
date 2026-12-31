@@ -1,3 +1,4 @@
+import type { IByteReader } from '../../../base/common/byteStream.js';
 import type { Event } from '../../../base/common/event.js';
 import type { IDisposable } from '../../../base/common/lifecycle.js';
 import type { URI } from '../../../base/common/uri.js';
@@ -87,6 +88,13 @@ export enum FileSystemProviderCapabilities {
 	FileWriteUnlock = 1 << 6,
 	PathCaseSensitive = 1 << 10,
 	Readonly = 1 << 11,
+}
+
+/** A staged writer publishes exactly this many bytes under the specified generation. */
+export interface IFileStreamWriteOptions {
+	readonly sizeBytes: number;
+	readonly overwrite: boolean;
+	readonly writeGeneration?: string;
 }
 
 /** Selects creation or replacement and optionally checks the stored content revision. */
@@ -254,6 +262,8 @@ export interface IFileReadSnapshot extends IDisposable {
 	complete(): void;
 }
 
+export interface IFileReader extends IByteReader, IDisposable { }
+
 /** Storage operations implemented by a runtime or virtual resource provider. */
 export interface IFileSystemProvider {
 	readonly capabilities: FileSystemProviderCapabilities;
@@ -265,10 +275,12 @@ export interface IFileSystemProvider {
 	/** Reads exact stored bytes; the revision continues to identify those bytes across text decoding. */
 	readFile(resource: URI, limits?: IFileReadLimits): Promise<IFileBytes>;
 	openReadSnapshot?(resource: URI, owner: IResourceApi, signal: AbortSignal): Promise<IFileReadSnapshot | undefined>;
+	openFileReader?(resource: URI, signal: AbortSignal): Promise<IFileReader | undefined>;
 	/** Text codecs are provider-owned; absence limits this provider to UTF-8. */
 	readTextFile?(resource: URI, encoding: string, options?: IFileReadOptions): Promise<IFileContent>;
 	writeTextFile?(resource: URI, content: string, encoding: string, options: IFileWriteOptions, signal?: AbortSignal): Promise<IFileWriteResult>;
 	writeFile(resource: URI, content: Uint8Array, options: IFileWriteOptions, signal?: AbortSignal): Promise<IFileWriteResult>;
+	writeFileStream?(resource: URI, contents: AsyncIterable<Uint8Array>, token: CancellationToken, options: IFileStreamWriteOptions): Promise<void>;
 	/** Publishes a new file after consuming exactly the declared bytes. */
 	importFile?(resource: URI, contents: AsyncIterable<Uint8Array>, sizeBytes: number, token: CancellationToken): Promise<void>;
 	createFile(resource: URI, existing: FileExistingTargetBehavior): Promise<IFileStat>;
@@ -329,10 +341,14 @@ export interface IFileService {
 	readFile(resource: URI, encoding?: string, options?: IFileReadOptions): Promise<IFileContent>;
 	readFileBytes(resource: URI, limits?: IFileReadLimits): Promise<IFileBytes>;
 	openReadSnapshot?(resource: URI, owner: IResourceApi, signal: AbortSignal): Promise<IFileReadSnapshot | undefined>;
+	/** A seekable reader may own a remote snapshot until disposed. */
+	openFileReader(resource: URI, signal: AbortSignal): Promise<IFileReader>;
 	readFileStream(resource: URI, options?: IReadFileStreamOptions, token?: CancellationToken): Promise<IFileStreamContent>;
 	writeFile(request: IFileWriteRequest, options?: IFileWriteOptions, signal?: AbortSignal): Promise<IFileWriteResult>;
 	/** Writes exact bytes; default import options reject existing files, including empty ones. */
 	writeFileBytes(resource: URI, bytes: Uint8Array, options?: IFileWriteOptions, signal?: AbortSignal): Promise<IFileWriteResult>;
+	/** Replace or create only after the producer finishes successfully. */
+	writeFileStream(resource: URI, contents: AsyncIterable<Uint8Array>, token: CancellationToken, options: IFileStreamWriteOptions): Promise<void>;
 	importFile(resource: URI, contents: AsyncIterable<Uint8Array>, sizeBytes: number, token: CancellationToken): Promise<void>;
 	createFile(resource: URI, existing: FileExistingTargetBehavior): Promise<IFileStat>;
 	createDirectory(resource: URI): Promise<IFileStat>;

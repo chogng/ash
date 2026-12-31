@@ -49,7 +49,7 @@ export class SlidesPropertiesViewPane extends CanvasPropertiesViewPane {
 			animation.remove();
 		}));
 		this.renderLayers(layers, editor, store);
-		domNode.append(properties.page, ...properties.shapeSections, properties.getExportSection());
+		domNode.append(properties.page, ...properties.shapeSections);
 		const inspector = store.add(new MutableDisposable<SlideAnimationInspector>());
 
 		const prefix = generateUuid();

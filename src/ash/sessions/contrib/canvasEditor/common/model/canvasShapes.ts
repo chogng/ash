@@ -24,6 +24,21 @@ export function isCanvasOption<T extends string>(value: unknown, choices: readon
 	return choices.some(choice => choice === value);
 }
 
+export function isVisible(shape: CanvasShape): boolean {
+	return shape.visible !== false && shape.opacity !== 0;
+}
+
+export function isVisibleFrame(shape: CanvasShape): boolean {
+	return shape.kind === 'frame' && isVisible(shape);
+}
+
+// The editing renderer keeps hidden descendants in the SVG. Exclude them before embedding any media.
+export function visibleShape<T extends CanvasShape>(shape: T): T {
+	if (shape.kind !== 'frame' && shape.kind !== 'group') return shape;
+	const children = shape.children.filter(isVisible).map(visibleShape);
+	return { ...shape, children };
+}
+
 export function isCanvasPoint(value: unknown): value is CanvasPoint {
 	return isRecord(value) && isFiniteNumber(value.x) && isFiniteNumber(value.y) && Object.keys(value).length === 2;
 }

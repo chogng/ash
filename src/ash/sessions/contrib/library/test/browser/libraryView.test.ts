@@ -103,7 +103,7 @@ suite('Library view', () => {
 		await expect(indicator).toHaveCSS('font-size', '12px');
 		await trigger.press('Enter');
 		await expect(popup.getByRole('menuitem', { name: 'Docs' })).toBeFocused();
-		await expect(popup.locator('.ash-button-label')).toHaveText(['Docs', 'Slides', 'Sheets', 'Design', 'More types', 'New folder', 'Hide creation shortcuts']);
+		await expect(popup.locator('.ash-button-label')).toHaveText(['Docs', 'Slides', 'Sheets', 'Design', 'More types', 'Import Ash file…', 'New folder', 'Hide creation shortcuts']);
 		await expect(popup.locator('.ash-submenu-indicator > .ash-icon-chevron-right')).toHaveCSS('font-size', '16px');
 		await expect(trigger).toHaveAttribute('aria-expanded', 'true');
 		await home.screenshot({ path: info.outputPath('library-new.png') });

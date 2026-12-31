@@ -1,6 +1,6 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { openArtifactExportMenu } from '../../../automation/artifacts.js';
+import { exportArtifactFormat, openArtifactExport } from '../../../automation/artifacts.js';
 import { expect, test } from '../../../automation/test.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 
@@ -157,16 +157,14 @@ for (const locale of ['en', 'zh-CN'] as const) {
 				dialog.showSaveDialog = async () => ({ canceled: false, filePath });
 			}, copy);
 			const draftTitle = await activeTab.textContent();
-			await openArtifactExportMenu(page);
-			await page.getByRole('menuitem', { name: 'Markdown file (.md)', exact: true }).click();
+			await exportArtifactFormat(page, 'Markdown file (.md)');
 			await expect.poll(() => readFile(copy, 'utf8').catch(() => '')).toContain('Retained Docs draft');
 			await expect(activeTab).toHaveText(draftTitle!);
 			const output = join(workspace, 'retained-docs.docx');
 			await application.evaluate(({ dialog }, filePath) => {
 				dialog.showSaveDialog = async () => ({ canceled: false, filePath });
 			}, output);
-			await openArtifactExportMenu(page);
-			await page.getByRole('menuitem', { name: 'Word document (.docx)', exact: true }).click();
+			await exportArtifactFormat(page, 'Word document (.docx)');
 			await expect.poll(() => readFile(output).then(data => data.subarray(0, 2).toString()).catch(() => '')).toBe('PK');
 			await expect(activeTab).toHaveText(draftTitle!);
 		}
@@ -174,25 +172,20 @@ for (const locale of ['en', 'zh-CN'] as const) {
 	});
 }
 
-test('Docs exports DOCX, PDF and Markdown files from its title menu', { tag: ['@browser-ui'] }, async ({ target, workbench }, testInfo) => {
+test('Docs exports DOCX, PDF and Markdown files from Properties', { tag: ['@browser-ui'] }, async ({ target, workbench }, testInfo) => {
 	const page = await workbench.openAgentsWindow(target.kind);
 	await new QuickAccess(page).runCommand('workbench.action.document.new');
 	const docs = page.locator('.ash-docs-workspace:visible');
 	const body = docs.locator('.stanza-arkdown-prose').first();
 	await body.click();
 	await page.keyboard.insertText('Export sample 中文');
-	await openArtifactExportMenu(page);
+	const section = await openArtifactExport(page);
 	const names = ['Word document (.docx)', 'PDF document (.pdf)', 'Markdown file (.md)'];
-	for (const name of names) await expect(page.getByRole('menuitem', { name, exact: true })).toBeVisible();
-	await page.screenshot({ path: testInfo.outputPath('docs-export-menu.png') });
-	await page.keyboard.press('Escape');
-	await page.keyboard.press('Escape');
+	await expect(section.locator('option')).toHaveText(names);
+	await page.screenshot({ path: testInfo.outputPath('docs-export-properties.png') });
 	for (const [index, extension] of ['docx', 'pdf', 'md'].entries()) {
-		await openArtifactExportMenu(page);
-		const item = page.getByRole('menuitem', { name: names[index], exact: true });
-		await item.focus();
 		const downloading = page.waitForEvent('download');
-		await item.press('Enter');
+		await exportArtifactFormat(page, names[index]);
 		const download = await downloading;
 		expect(download.suggestedFilename()).toMatch(new RegExp(`\\.${extension}$`));
 		const bytes = await readFile((await download.path())!);

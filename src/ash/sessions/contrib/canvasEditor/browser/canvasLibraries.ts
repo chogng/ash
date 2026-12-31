@@ -1,5 +1,6 @@
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
-import { assetFiles, decodeCanvasMedia } from './canvasPackageFiles.js';
+import { assetFiles } from './canvasSource.js';
+import { decodeCanvasMedia } from './canvasPackageFiles.js';
 import { artifactDigest } from '../../artifact/common/artifactStorage.js';
 import { localize } from '../../../../nls.js';
 import { basename } from '../../../../base/common/resources.js';

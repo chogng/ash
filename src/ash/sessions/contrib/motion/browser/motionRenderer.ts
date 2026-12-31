@@ -1,9 +1,8 @@
 import { svg } from '../../../../base/browser/dom.js';
 import { mainWindow } from '../../../../base/browser/window.js';
 import { Disposable } from '../../../../base/common/lifecycle.js';
-import { localize } from '../../../../nls.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
-import { type CanvasImageSource, attachCanvasVideo, waitForVideo } from '../../canvasEditor/browser/rendering/canvasMedia.js';
+import { type CanvasImageSource, attachCanvasVideo } from '../../canvasEditor/browser/rendering/canvasMedia.js';
 import { canvasAnimation, renderCanvasShape, serializeCanvasSvg } from '../../canvasEditor/browser/rendering/canvasSvgRenderer.js';
 import type { CanvasShape } from '../../canvasEditor/common/model/canvasDocument.js';
 import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
@@ -84,28 +83,33 @@ export class MotionRenderer extends Disposable {
 	}
 
 	/** Only the current scene allocates decoders. The strip uses the persisted posters. */
-	async attachVideos(copy: CanvasWorkingCopy, mode: 'preview' | 'export'): Promise<void> {
+	async attachVideos(copy: CanvasWorkingCopy): Promise<void> {
 		const doc = this.element.ownerDocument;
 		for (const { shape, version, source } of motionVideos(this.frame, copy.model.value.assets)) {
-			const image = this.element.querySelector<SVGImageElement>(`[data-shape-id="${shape.id}"] > image`);
-			if (!image) continue;
 			const bytes = await copy.loadVideo(source);
 			if (this.isDisposed) return;
-			const video = doc.createElement('video');
-			video.muted = true;
-			video.playsInline = true;
-			video.preload = 'auto';
-			video.preservesPitch = false;
-			this._register(attachCanvasVideo(video, bytes, source.mediaType));
-			this.videos.push({ video, image });
-			if (mode === 'preview') {
-				const foreign = svg(doc, 'foreignObject', { attributes: { width: String(version.width), height: String(version.height) } });
-				video.width = version.width;
-				video.height = version.height;
-				foreign.append(video);
-				image.after(foreign);
-			}
+			const attached = this.attachVideo(shape.id, bytes, source.mediaType);
+			if (!attached) continue;
+			const { video, image } = attached;
+			this.videos.push(attached);
+			const foreign = svg(doc, 'foreignObject', { attributes: { width: String(version.width), height: String(version.height) } });
+			video.width = version.width;
+			video.height = version.height;
+			foreign.append(video);
+			image.after(foreign);
 		}
+	}
+
+	attachVideo(shapeId: string, bytes: Uint8Array | Blob, type: 'video/mp4' | 'video/webm') {
+		const image = this.element.querySelector<SVGImageElement>(`[data-shape-id="${shapeId}"] > image`);
+		if (!image) return undefined;
+		const video = this.element.ownerDocument.createElement('video');
+		video.muted = true;
+		video.playsInline = true;
+		video.preload = 'auto';
+		video.preservesPitch = false;
+		this._register(attachCanvasVideo(video, bytes, type));
+		return { video, image };
 	}
 
 	get hasVideo(): boolean { return this.videos.length > 0; }
@@ -124,25 +128,6 @@ export class MotionRenderer extends Disposable {
 				video.playbackRate = speed;
 				void video.play().catch(() => { /* Scrubbing remains available if playback is blocked. */ });
 			}
-		}
-	}
-
-	/** Replace only the image payload, preserving crop, vector layers, clip and transforms. */
-	async captureVideoFrames(sourceTime: number, signal: AbortSignal): Promise<void> {
-		for (const { video, image } of this.videos) {
-			if (video.readyState < 2) await waitForVideo(video, 'loadeddata', signal);
-			const time = Math.max(0, Math.min(sourceTime / 1000, video.duration - 0.001));
-			if (Math.abs(time - video.currentTime) > 0.0001) {
-				video.currentTime = time;
-				await waitForVideo(video, 'seeked', signal);
-			}
-			const canvas = this.element.ownerDocument.createElement('canvas');
-			canvas.width = image.width.baseVal.value;
-			canvas.height = image.height.baseVal.value;
-			const context = canvas.getContext('2d');
-			if (!context) throw new Error(localize('sessions.motion.noCanvas', 'Unable to render a video frame.'));
-			context.drawImage(video, 0, 0, canvas.width, canvas.height);
-			image.setAttribute('href', canvas.toDataURL('image/jpeg', 0.96));
 		}
 	}
 }

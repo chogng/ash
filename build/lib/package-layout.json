@@ -20,8 +20,10 @@
     "codeModeHost": "bin/ash-code-mode-host{exe}",
     "gitExtension": "bin/ash-git-extension{exe}",
     "markdownMath": "bin/ash-markdown-math{exe}",
+    "mediaProcessing": "bin/ash-media-processing{exe}",
     "markdownExtension": "bin/ash-markdown-language-features{exe}",
     "githubAuthentication": "bin/ash-github-authentication{exe}",
+    "ffmpeg": "bin/ffmpeg{exe}",
     "githubMcp": "bin/github-mcp-server{exe}",
     "githubExtension": "bin/ash-github-extension{exe}",
     "remoteSshExtension": "bin/ash-remote-ssh-extension{exe}",
@@ -43,6 +45,18 @@
     "computerUse": "bin/ash-computer-use{exe}"
   },
   "licenses": [
+    {
+      "source": "third_party/ffmpeg/NOTICE",
+      "destination": "ash-resources/licenses/ffmpeg/NOTICE"
+    },
+    {
+      "source": "third_party/ffmpeg/COPYING.GPLv2",
+      "destination": "ash-resources/licenses/ffmpeg/COPYING.GPLv2"
+    },
+    {
+      "source": "third_party/ffmpeg/COPYING.GPLv3",
+      "destination": "ash-resources/licenses/ffmpeg/COPYING.GPLv3"
+    },
     {
       "source": "third_party/github-mcp-server/LICENSE",
       "destination": "ash-resources/licenses/github-mcp-server/LICENSE"

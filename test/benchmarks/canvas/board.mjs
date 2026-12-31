@@ -379,7 +379,7 @@ export async function verifyDocumentCache() {
 // media encoding, cache flushing and correctness checks are outside timing.
 async function packageFixture(withMedia, count = 500) {
 	const folder = await navigator.storage.getDirectory();
-	const root = URI.file(withMedia ? '/media.ash-design' : '/paths.ash-design');
+	const root = URI.file(withMedia ? '/a4b05dfc-7543-47d2-86a9-221747e82ea9' : '/33001337-2941-41a9-8911-57b0f1c8b249');
 	const directory = await folder.getDirectoryHandle(root.path.slice(1), { create: true });
 	const blocks = await directory.getDirectoryHandle('blocks', { create: true });
 	const assets = await directory.getDirectoryHandle('assets', { create: true });

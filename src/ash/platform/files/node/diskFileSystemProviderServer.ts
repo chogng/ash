@@ -1,3 +1,6 @@
+import { PassThrough } from 'node:stream';
+import { byteChunkSize, exactBytes } from '../../../base/common/byteStream.js';
+import { isUUID } from '../../../base/common/uuid.js';
 import { CancellationToken, CancellationTokenSource } from '../../../base/common/cancellation.js';
 import { decodeBase64 } from '../../../base/common/buffer.js';
 import { canceled } from '../../../base/common/errors.js';
@@ -20,13 +23,21 @@ import {
 /** Owns file operation validation and serialization independently of the IPC host. */
 export abstract class AbstractDiskFileSystemProviderChannel<TContext> extends Disposable implements IServerChannel<TContext> {
 	private readonly streams = this._register(new DisposableMap<object, DisposableStore>());
+	private readonly writes = new Map<string, {
+		context: TContext;
+		resource: string;
+		generation?: string;
+		input: PassThrough;
+		completion: Promise<void>;
+		busy: boolean;
+	}>();
 	private readonly watches = this._register(new DisposableMap<symbol>());
 
 	constructor(private readonly provider: IFileSystemProvider) {
 		super();
 	}
 
-	public listen<T>(_context: TContext, event: string, value?: unknown): Event<T> {
+	public listen<T>(context: TContext, event: string, value?: unknown): Event<T> {
 		this.assertNotDisposed();
 		if (event === 'watch') {
 			if (!isRecord(value) || !isRecord(value.options) || typeof value.options.recursive !== 'boolean'
@@ -43,6 +54,37 @@ export abstract class AbstractDiskFileSystemProviderChannel<TContext> extends Di
 				const subscription = toDisposable(() => this.watches.deleteAndDispose(id));
 				if (Array.isArray(disposables)) { disposables.push(subscription); } else { disposables?.add(subscription); }
 				return subscription;
+			};
+		}
+		if (event === 'writeFileStream') {
+			if (!isRecord(value) || typeof value.id !== 'string' || !isUUID(value.id) || !isRecord(value.options)
+				|| typeof value.options.overwrite !== 'boolean' || typeof value.options.sizeBytes !== 'number' || !Number.isSafeInteger(value.options.sizeBytes)
+				|| value.options.sizeBytes < 0 || value.options.writeGeneration !== undefined && typeof value.options.writeGeneration !== 'string'
+				|| !this.provider.writeFileStream) throw new TypeError('Invalid file stream request');
+			const id = value.id;
+			const resource = this.resource(value.resource);
+			const options = { sizeBytes: value.options.sizeBytes, overwrite: value.options.overwrite, writeGeneration: value.options.writeGeneration };
+			return (listener, thisArgs, disposables) => {
+				this.assertNotDisposed();
+				if (this.writes.has(id)) throw new Error('Duplicate file stream');
+				const lifetime = new DisposableStore();
+				this.streams.set(lifetime, lifetime);
+				const input = new PassThrough();
+				const cancellation = new CancellationTokenSource();
+				const completion = this.provider.writeFileStream!(resource, exactBytes(input, options.sizeBytes), cancellation.token, options);
+				// Report early failures to the next write or finish call, even if the producer is idle.
+				void completion.catch(() => input.destroy());
+				this.writes.set(id, { context, resource: resource.toString(), generation: options.writeGeneration, input, completion, busy: false });
+				lifetime.add(toDisposable(() => {
+					this.writes.delete(id);
+					this.streams.deleteAndDispose(lifetime);
+					cancellation.dispose(true);
+					input.destroy();
+				}));
+				if (Array.isArray(disposables)) disposables.push(lifetime);
+				else disposables?.add(lifetime);
+				queueMicrotask(() => { if (!lifetime.isDisposed) listener.call(thisArgs, undefined as T); });
+				return lifetime;
 			};
 		}
 		if (event === 'readFileStream') {
@@ -84,12 +126,12 @@ export abstract class AbstractDiskFileSystemProviderChannel<TContext> extends Di
 		return Event.map(this.provider.onDidChangeFiles, change => change.resources?.map(resource => resource.toString())) as Event<T>;
 	}
 
-	public async call<T>(_context: TContext, command: string, value?: unknown, token: CancellationToken = CancellationToken.None): Promise<T> {
+	public async call<T>(context: TContext, command: string, value?: unknown, token: CancellationToken = CancellationToken.None): Promise<T> {
 		this.assertNotDisposed();
 		if (token.isCancellationRequested) {
 			throw canceled();
 		}
-		if (!['stat', 'readdir', 'readFile', 'writeFile', 'createFile', 'mkdir', 'copy', 'rename', 'delete'].includes(command)
+		if (!['stat', 'readdir', 'readFile', 'writeFile', 'fileStreamChunk', 'finishFileStream', 'createFile', 'mkdir', 'copy', 'rename', 'delete'].includes(command)
 			|| !isRecord(value) || typeof value.resource !== 'string' || value.resource.length > 8192) {
 			throw new TypeError('Invalid file operation or resource');
 		}
@@ -102,6 +144,23 @@ export abstract class AbstractDiskFileSystemProviderChannel<TContext> extends Di
 				const limits = value.options === undefined ? undefined : this.readOptions(value.options).limits;
 				const content = await this.provider.readFile(resource, limits);
 				result = { resource: resource.toString(), bytes: Buffer.from(content.bytes).toString('base64'), revision: content.revision };
+				break;
+			}
+			case 'fileStreamChunk':
+			case 'finishFileStream': {
+				const write = typeof value.id === 'string' && this.writes.get(value.id);
+				if (!write || write.context !== context || write.resource !== resource.toString() || write.busy || write.input.writableEnded) throw new Error('File stream is unavailable');
+				if (write.input.destroyed) { await write.completion; throw canceled(); }
+				if (command === 'finishFileStream') {
+					if (!isRecord(value.options) || value.options.writeGeneration !== write.generation) throw new TypeError('File generation changed');
+					write.input.end();
+					await write.completion;
+					break;
+				}
+				write.busy = true;
+				try {
+					await this.writeChunk(write.input, value.bytes);
+				} finally { write.busy = false; }
 				break;
 			}
 			case 'writeFile': {
@@ -133,6 +192,23 @@ export abstract class AbstractDiskFileSystemProviderChannel<TContext> extends Di
 			}
 		}
 		return result as T;
+	}
+
+	/** Acknowledge a chunk only when the destination has room for the next one. */
+	protected async writeChunk(input: PassThrough, encoded: unknown): Promise<void> {
+		if (typeof encoded !== 'string' || encoded.length > Math.ceil(byteChunkSize / 3) * 4 || encoded.length % 4 !== 0
+			|| !/^[A-Za-z0-9+/]*={0,2}$/u.test(encoded)) throw new TypeError('Invalid file chunk');
+		const chunk = Buffer.from(encoded, 'base64');
+		if (chunk.byteLength > byteChunkSize) throw new TypeError('Invalid file chunk');
+		await new Promise<void>((resolve, reject) => {
+			const closed = () => reject(canceled());
+			input.once('close', closed);
+			input.write(chunk, error => {
+				input.off('close', closed);
+				if (error) reject(error);
+				else resolve();
+			});
+		});
 	}
 
 	private resource(value: unknown): URI {

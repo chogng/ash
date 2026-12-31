@@ -1,20 +1,23 @@
+import { newWriteableStream } from '../../../base/common/stream.js';
+import { throwIfCancelled, type CancellationToken } from '../../../base/common/cancellation.js';
 import { Emitter, Event } from '../../../base/common/event.js';
 import { Disposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { basename, dirname, extUri } from '../../../base/common/resources.js';
 import { URI } from '../../../base/common/uri.js';
-import { FileKind, FileNotFoundError, FileRevisionConflictError, FileSystemProviderCapabilities, FileSystemProviderError, FileSystemProviderErrorCode, type FileDeleteMode, type FileExistingTargetBehavior, type FileMissingTargetBehavior, type IFileChangeEvent, type IFileStat, type IFileSystemProvider, type IFileWriteOptions } from './files.js';
+import { FileKind, FileNotFoundError, FileRevisionConflictError, FileSystemProviderCapabilities, FileSystemProviderError, FileSystemProviderErrorCode, type FileDeleteMode, type FileExistingTargetBehavior, type FileMissingTargetBehavior, type IFileChangeEvent, type IFileStat, type IFileReadStreamOptions, type IFileStreamWriteOptions, type IFileSystemProviderWithFileReadStreamCapability, type IFileWriteOptions } from './files.js';
 
 interface MemoryEntry {
 	readonly resource: URI;
 	readonly kind: FileKind;
-	readonly bytes: Uint8Array;
+	readonly chunks: readonly Uint8Array[];
+	readonly size: number;
 	readonly revision: string;
 	readonly modifiedAtMillis: number;
 }
 
 /** A disposable filesystem for hosts whose edits must never reach durable storage. */
-export class InMemoryFileSystemProvider extends Disposable implements IFileSystemProvider {
-	readonly capabilities = FileSystemProviderCapabilities.FileReadWrite | FileSystemProviderCapabilities.FileFolderCopy | FileSystemProviderCapabilities.PathCaseSensitive;
+export class InMemoryFileSystemProvider extends Disposable implements IFileSystemProviderWithFileReadStreamCapability {
+	readonly capabilities = FileSystemProviderCapabilities.FileReadStream | FileSystemProviderCapabilities.FileReadWrite | FileSystemProviderCapabilities.FileFolderCopy | FileSystemProviderCapabilities.PathCaseSensitive;
 	readonly onDidChangeCapabilities = Event.None;
 	private readonly changes = this._register(new Emitter<IFileChangeEvent>());
 	readonly onDidChangeFiles = this.changes.event;
@@ -35,11 +38,50 @@ export class InMemoryFileSystemProvider extends Disposable implements IFileSyste
 	async readFile(resource: URI) {
 		const entry = this.get(resource);
 		this.requireKind(entry, FileKind.File);
-		return { resource, bytes: entry.bytes.slice(), revision: entry.revision };
+		const bytes = new Uint8Array(entry.size);
+		let offset = 0;
+		for (const chunk of entry.chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+		return { resource, bytes, revision: entry.revision };
+	}
+
+	readFileStream(resource: URI, options: IFileReadStreamOptions, token: CancellationToken) {
+		const entry = this.get(resource);
+		this.requireKind(entry, FileKind.File);
+		const stream = newWriteableStream<Uint8Array>(null, { highWaterMark: 1 });
+		const start = options.position ?? 0;
+		const end = options.length === undefined ? entry.size : start + options.length;
+		void (async () => {
+			let offset = 0;
+			for (const chunk of entry.chunks) {
+				throwIfCancelled(token);
+				if (offset >= end) break;
+				if (offset + chunk.length > start) await stream.write(chunk.slice(Math.max(0, start - offset), end - offset));
+				offset += chunk.length;
+			}
+		})().catch(error => stream.error(error)).finally(() => stream.end());
+		return stream;
+	}
+
+	async writeFileStream(resource: URI, contents: AsyncIterable<Uint8Array>, token: CancellationToken, options: IFileStreamWriteOptions): Promise<void> {
+		const chunks: Uint8Array[] = [];
+		let size = 0;
+		for await (const bytes of contents) {
+			throwIfCancelled(token);
+			size += bytes.length;
+			if (size > options.sizeBytes) throw new RangeError('File size changed during transfer');
+			chunks.push(Uint8Array.from(bytes));
+		}
+		throwIfCancelled(token);
+		if (size !== options.sizeBytes) throw new Error('File size changed during transfer');
+		this.publish(resource, chunks, { create: true, overwrite: options.overwrite });
 	}
 
 	async writeFile(resource: URI, content: Uint8Array, options: IFileWriteOptions, signal?: AbortSignal) {
 		signal?.throwIfAborted();
+		return this.publish(resource, [Uint8Array.from(content)], options);
+	}
+
+	private publish(resource: URI, content: readonly Uint8Array[], options: IFileWriteOptions) {
 		const current = this.entries.get(this.key(resource));
 		if (current) {
 			this.requireKind(current, FileKind.File);
@@ -70,7 +112,7 @@ export class InMemoryFileSystemProvider extends Disposable implements IFileSyste
 			return this.metadata(current);
 		}
 		if (resource.path !== '/') await this.createDirectory(dirname(resource));
-		const entry = this.put(resource, FileKind.Directory, new Uint8Array());
+		const entry = this.put(resource, FileKind.Directory, []);
 		this.changes.fire({ resources: [resource] });
 		return this.metadata(entry);
 	}
@@ -113,7 +155,7 @@ export class InMemoryFileSystemProvider extends Disposable implements IFileSyste
 		const replaced = this.subtree(target);
 		for (const entry of replaced) this.entries.delete(this.key(entry.resource));
 		for (const entry of entries) {
-			this.put(target.with({ path: target.path + entry.resource.path.slice(source.path.length) }), entry.kind, entry.bytes);
+			this.put(target.with({ path: target.path + entry.resource.path.slice(source.path.length) }), entry.kind, entry.chunks);
 			if (move) this.entries.delete(this.key(entry.resource));
 		}
 		this.changes.fire({ resources: [source, target] });
@@ -131,13 +173,13 @@ export class InMemoryFileSystemProvider extends Disposable implements IFileSyste
 		const key = this.key(resource);
 		const entry = this.entries.get(key);
 		if (entry) return entry;
-		if (resource.path === '/') return this.put(resource, FileKind.Directory, new Uint8Array());
+		if (resource.path === '/') return this.put(resource, FileKind.Directory, []);
 		throw new FileNotFoundError(resource);
 	}
 
-	private put(resource: URI, kind: FileKind, bytes: Uint8Array): MemoryEntry {
+	private put(resource: URI, kind: FileKind, chunks: readonly Uint8Array[]): MemoryEntry {
 		const key = this.key(resource);
-		const entry = { resource: URI.parse(key), kind, bytes: bytes.slice(), revision: String(++this.revision), modifiedAtMillis: Date.now() };
+		const entry = { resource: URI.parse(key), kind, chunks, size: chunks.reduce((size, chunk) => size + chunk.length, 0), revision: String(++this.revision), modifiedAtMillis: Date.now() };
 		this.entries.set(key, entry);
 		return entry;
 	}
@@ -147,7 +189,7 @@ export class InMemoryFileSystemProvider extends Disposable implements IFileSyste
 	}
 
 	private metadata(entry: MemoryEntry): IFileStat {
-		return { resource: entry.resource, kind: entry.kind, sizeBytes: entry.bytes.byteLength, readonly: false, modifiedAtMillis: entry.modifiedAtMillis };
+		return { resource: entry.resource, kind: entry.kind, sizeBytes: entry.size, readonly: false, modifiedAtMillis: entry.modifiedAtMillis };
 	}
 
 	private requireKind(entry: MemoryEntry, kind: FileKind): void {

@@ -1,3 +1,5 @@
+import { importArtifactCommand, importArtifactSource, pickArtifactSource } from './artifactSource.js';
+import { registerAssetFileHandler } from '../../assets/browser/assetEditor.js';
 import { ArtifactDraftEditor } from './artifactDraftEditor.js';
 import { getActiveElement, isHTMLElement } from '../../../../base/browser/dom.js';
 import { AccessibleContentProvider, AccessibleViewProviderId, AccessibleViewType, AccessibilityVerbositySettingId } from '../../../../platform/accessibility/browser/accessibleView.js';
@@ -14,7 +16,7 @@ import { IArtifactHost } from '../../../services/artifact/common/artifactHost.js
 import { IEditorService } from '../../../../workbench/services/editor/common/editorService.js';
 import { IAgentWorkbenchLayoutService } from '../../../browser/workbench.js';
 import { artifactDetailsWhen, toggleArtifactDetails } from './artifactProperties.js';
-import { CREATE_ARTIFACT_SESSION_COMMAND_ID, OPEN_CREATED_ARTIFACT_COMMAND_ID, SHARE_CREATED_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
+import { CREATE_ARTIFACT_SESSION_COMMAND_ID, EXPORT_CREATED_ARTIFACT_COMMAND_ID, OPEN_CREATED_ARTIFACT_COMMAND_ID, SHARE_CREATED_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { URI } from '../../../../base/common/uri.js';
@@ -60,7 +62,7 @@ registerSingleton(IArtifactHost, ArtifactHost, InstantiationType.Delayed);
 registerSingleton(IArtifactPinService, ArtifactPinService, InstantiationType.Eager);
 CommandsRegistry.register(CREATE_ARTIFACT_SESSION_COMMAND_ID, createArtifactSession);
 CommandsRegistry.register(artifactChatInputCommand.id, artifactChatInputCommand.handler);
-for (const [command, action] of [[OPEN_CREATED_ARTIFACT_COMMAND_ID, 'open'], [SHARE_CREATED_ARTIFACT_COMMAND_ID, 'share']] as const) {
+for (const [command, action] of [[OPEN_CREATED_ARTIFACT_COMMAND_ID, 'open'], [EXPORT_CREATED_ARTIFACT_COMMAND_ID, 'export'], [SHARE_CREATED_ARTIFACT_COMMAND_ID, 'share']] as const) {
 	CommandsRegistry.register(command, (accessor, sessionId, threadId, id) => {
 		if (typeof sessionId === 'string' && typeof threadId === 'string' && typeof id === 'string') return runChatArtifactAction(accessor, action, sessionId, threadId, id);
 	});
@@ -86,6 +88,20 @@ for (const menu of [Menus.ActivityBarItemToolbar, Menus.ActivityBarContext]) {
 		when: ActivityBarItemContext.isEqualTo(openLibraryCommand),
 	});
 }
+
+CommandsRegistry.register(importArtifactCommand.id, pickArtifactSource);
+for (const menu of [Menus.NewArtifact, Menus.EditorAddTab]) {
+	MenusRegistry.appendMenuItem(menu, {
+		command: { ...importArtifactCommand, icon: Lxicon.upload },
+		group: '2_import',
+		when: menu === Menus.EditorAddTab ? SessionsEditorToolContext.isEqualTo('artifacts') : undefined,
+	});
+}
+registerAssetFileHandler({
+	icon: Lxicon.upload,
+	matches: file => /\.ash$/iu.test(file.fileName),
+	open: (services, file, signal) => importArtifactSource(services, file.blob, signal),
+});
 
 for (const [order, kind] of chatCreationKinds.entries()) {
 	const addId = `sessions.artifacts.addToChat.${kind}`;

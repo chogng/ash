@@ -34,7 +34,7 @@ export async function prepareArtifactFixtures(files: IFileService, profile: URI)
 	await files.createDirectory(home);
 	for (const [kind, shapes] of [['slides', createSlides()], ['design', createDesign()], ['whiteboard', createWhiteboard()], ['motion', createMotion()]] as const) {
 		const id = fixtureCanvasIds[kind];
-		const resource = home.joinPathSegment(kind).joinPathSegment(`${id}.ash-design`);
+		const resource = home.joinPathSegment(kind).joinPathSegment(id);
 		await files.createDirectory(resource);
 		await writeMissing(files, resource.joinPathSegment('manifest.json'), serializeCanvasDocument(documentFromShapes(shapes, {
 			documentId: id, artifactId: generateUuid(), mode: canvasModes[kind], title: shapes[0].name, createdAt: Date.now(),

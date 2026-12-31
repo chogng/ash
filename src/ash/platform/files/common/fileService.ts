@@ -4,6 +4,8 @@ import { bufferToStream, VSBuffer, type VSBufferReadableStream } from '../../../
 import { raceCancellationError } from '../../../base/common/async.js';
 import { CancellationToken, CancellationTokenSource, throwIfCancelled } from '../../../base/common/cancellation.js';
 import { canceled } from '../../../base/common/errors.js';
+import { fileByteSource } from './io.js';
+import { chunkBytes, exactBytes } from '../../../base/common/byteStream.js';
 import { iterateStream, transform } from '../../../base/common/stream.js';
 import { Disposable, DisposableMap, DisposableStore, toDisposable, type IDisposable } from '../../../base/common/lifecycle.js';
 import { URI } from '../../../base/common/uri.js';
@@ -28,6 +30,7 @@ import {
 	type FileExistingTargetBehavior,
 	type FileMissingTargetBehavior,
 	type IFileBytes,
+	type IFileReader,
 	type IFileReadSnapshot,
 	type IFileReadLimits,
 	type IFileChangeEvent,
@@ -43,6 +46,7 @@ import {
 	type IFileSystemProviderPathIdentityChangeEvent,
 	type IFileStat,
 	type IFileWriteRequest,
+	type IFileStreamWriteOptions,
 	type IFileWriteOptions,
 	type IFileWriteResult,
 	type IWatchOptions,
@@ -240,6 +244,15 @@ export class FileService extends Disposable implements IFileService {
 		return provider.openReadSnapshot?.(resource, owner, signal);
 	}
 
+	public async openFileReader(resource: URI, signal: AbortSignal): Promise<IFileReader> {
+		resource = fileResource(resource);
+		signal.throwIfAborted();
+		const reader = await this.provider(resource).openFileReader?.(resource, signal);
+		if (reader) return reader;
+		const source = await fileByteSource(this, resource, signal);
+		return Object.assign(toDisposable(() => { }), source);
+	}
+
 	public async readFileStream(resource: URI, options: IReadFileStreamOptions = {}, token: CancellationToken = CancellationToken.None): Promise<IFileStreamContent> {
 		resource = fileResource(resource);
 		const provider = this.provider(resource);
@@ -306,14 +319,20 @@ export class FileService extends Disposable implements IFileService {
 		return provider.writeFile(resource, bytes, options, signal);
 	}
 
-	public async importFile(resource: URI, contents: AsyncIterable<Uint8Array>, sizeBytes: number, token: CancellationToken): Promise<void> {
+	public importFile(resource: URI, contents: AsyncIterable<Uint8Array>, sizeBytes: number, token: CancellationToken): Promise<void> {
+		return this.writeFileStream(resource, contents, token, { sizeBytes, overwrite: false });
+	}
+
+	public async writeFileStream(resource: URI, contents: AsyncIterable<Uint8Array>, token: CancellationToken, options: IFileStreamWriteOptions): Promise<void> {
 		resource = fileResource(resource);
+		const { sizeBytes, overwrite, writeGeneration } = options;
 		if (!Number.isSafeInteger(sizeBytes) || sizeBytes < 0) throw new RangeError('Invalid file import size');
 		throwIfCancelled(token);
 		const provider = this.writableProvider(resource, 'importFile');
-		if (provider.importFile) return provider.importFile(resource, contents, sizeBytes, token);
+		if (provider.writeFileStream) return provider.writeFileStream(resource, chunkBytes(exactBytes(contents, sizeBytes), sizeBytes), token, options);
+		if (provider.importFile && !overwrite && !writeGeneration) return provider.importFile(resource, contents, sizeBytes, token);
 		const bytes = await bufferFileImport(contents, sizeBytes, token);
-		await provider.writeFile(resource, bytes, { create: true, overwrite: false });
+		await provider.writeFile(resource, bytes, { create: true, overwrite, writeGeneration });
 	}
 
 	public createFile(resource: URI, existing: FileExistingTargetBehavior): Promise<IFileStat> {

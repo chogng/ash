@@ -129,14 +129,6 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 		const stage = h(ownerDocument, 'div', { className: 'ash-sessions-design-stage ash-artifact-surface ash-fade-vertical' });
 		this.text = this._register(instantiationService.createInstance(CanvasTextEditor, this));
 		this._register(toDisposable(() => { this.contributions.length = 0; }));
-		const exportFormats = new Map<string, () => Promise<void>>();
-		if (workingCopy.pageViewOptions) {
-			for (const format of workingCopy.pageViewOptions.exportFormats) {
-				exportFormats.set(format.extension, () => this.runFileOperation(() => format.run(workingCopy, this.currentPage?.id)));
-			}
-		} else {
-			exportFormats.set('svg', () => this.runFileOperation(() => workingCopy.exportDocument()));
-		}
 		try {
 			for (const [ctor, descriptor] of getCanvasEditorContributions()) {
 				if (descriptor.kind && descriptor.kind !== workingCopy.kind) continue;
@@ -144,12 +136,8 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 				const feature = this._register(instantiationService.createInstance(ctor, this));
 				this.contributions.push(feature);
 				if (feature.createShape || feature.toolMenu) this.tools ??= feature;
-				for (const [format, run] of feature.exportFormats ?? []) {
-					if (exportFormats.has(format)) throw new Error(`Duplicate canvas export format: ${format}`);
-					exportFormats.set(format, run);
-				}
 			}
-			this.properties = this._register(instantiationService.createInstance(CanvasPropertiesWidget, this, exportFormats));
+			this.properties = this._register(instantiationService.createInstance(CanvasPropertiesWidget, this));
 		} catch (error) {
 			this.dispose();
 			throw error;
@@ -442,6 +430,7 @@ export class CanvasEditorWidget extends Disposable implements ICanvasEditor {
 	public get currentTool(): CanvasTool { return this.tool; }
 	public get modeProperties() { return this.activeContribution?.modeProperties; }
 	public get hasProperties(): boolean { return this.interaction === 'edit'; }
+
 	public get propertySections(): HTMLElement[] {
 		return this.contributions.flatMap(feature => feature.propertySection ?? []);
 	}

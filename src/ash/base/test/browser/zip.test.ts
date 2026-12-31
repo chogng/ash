@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { crc32, deflateRawSync } from 'node:zlib';
 import { test } from 'mocha';
 import { VSBuffer } from '../../common/buffer.js';
-import { createZip } from '../../common/zip.js';
+import { collectBytes } from '../../common/byteStream.js';
+import { createZip, createZipStream } from '../../common/zip.js';
 import { openZip, unzipFiles } from '../../browser/zip.js';
 
 test('browser ZIP extraction reads the common writer without losing Unicode, empty files or binary bytes', async () => {
@@ -37,7 +38,7 @@ test('a ZIP directory reads a requested Blob range once and leaves other payload
 	assert.equal(new TextDecoder().decode(first), 'image');
 	assert.equal(first, second);
 	const directorySize = new DataView(archive.buffer, archive.byteOffset).getUint32(archive.length - 10, true);
-	assert.equal(source.read, 22 + directorySize + 30 + cover.size);
+	assert.equal(source.read, 22 + directorySize + 30 + 'cover'.length + cover.size);
 	await assert.rejects(entries.get('fonts/font')!.buffer(), /byte limit/u);
 	controller.abort();
 	await assert.rejects(cover.buffer(), { name: 'AbortError' });
@@ -88,6 +89,7 @@ test('ZIP byte limits apply to the archive and the sum of expanded entries', asy
 			view.setUint32(method + 14, data.length, true);
 		}
 	}
+	await assert.rejects(openZip(archive, signal, { maxExpansionRatio: 2 }), /Unsupported ZIP entry/u);
 	const limit = data.length * 2;
 	assert.deepEqual((await unzipFiles(archive, signal, limit)).get('b'), data);
 	await assert.rejects(unzipFiles(archive, signal, archive.length - 1), /Invalid ZIP size/u);
@@ -102,4 +104,25 @@ test('browser ZIP extraction rejects damaged payloads and cancellation', async (
 	await assert.rejects(unzipFiles(archive, new AbortController().signal), /checksum/u);
 	const controller = new AbortController(); controller.abort();
 	await assert.rejects(unzipFiles(createZip([{ path: 'b', contents: VSBuffer.fromString('body') }]).buffer, controller.signal), { name: 'AbortError' });
+});
+
+test('ZIP64 directories keep all entries past the 16-bit count and reject unsafe offsets', async function () {
+	this.timeout(30000);
+	const empty = new Uint8Array();
+	const archive = createZipStream(Array.from({ length: 65536 }, (_, index) => ({ path: 'item' + index, contents: empty })));
+	const bytes = await collectBytes(archive);
+	const signal = new AbortController().signal;
+	const policy = { maxExpansionRatio: 1 };
+	const entries = await openZip(bytes, signal, policy);
+	assert.equal(entries.size, 65536);
+	assert.deepEqual(await entries.get('item65535')!.buffer(), empty);
+	new DataView(bytes.buffer).setBigUint64(bytes.length - 34, 2n ** 53n, true);
+	await assert.rejects(openZip(bytes, signal, policy), /ZIP64/u);
+});
+
+test('a ZIP producer must match the exact declared size and finish its verification', async () => {
+	for (const size of [0, 1, 2]) {
+		const contents = { size, async *stream() { yield Uint8Array.of(5); if (size === 1) throw new Error('Invalid digest'); } };
+		await assert.rejects(collectBytes(createZipStream([{ path: 'a', contents }])), /size|Truncated|digest/u);
+	}
 });

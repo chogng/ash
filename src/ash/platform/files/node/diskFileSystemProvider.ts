@@ -35,6 +35,7 @@ import {
 	type IFileOpenOptions,
 	type IFileReadStreamOptions,
 	type IFileStat,
+	type IFileStreamWriteOptions,
 	type IFileWriteOptions,
 	type IFileWriteResult,
 	type IWatchOptions,
@@ -339,7 +340,7 @@ export class DiskFileSystemProvider extends Disposable implements IFileSystemPro
 	}
 
 	/** Stages a stream beside its destination and replaces the target only after the last chunk. */
-	public async writeFileStream(resource: URI, content: AsyncIterable<Uint8Array>, token: CancellationToken): Promise<void> {
+	public async writeFileStream(resource: URI, content: AsyncIterable<Uint8Array>, token: CancellationToken, options?: IFileStreamWriteOptions): Promise<void> {
 		const path = await this.path(resource);
 		if (this.roots.includes(path)) throw new Error('Cannot overwrite a granted root');
 		throwIfCancelled(token);
@@ -363,8 +364,9 @@ export class DiskFileSystemProvider extends Disposable implements IFileSystemPro
 				// Recheck the authorized path before publishing an already staged download.
 				if (await this.path(resource) !== path) throw new Error('Download destination changed');
 				throwIfCancelled(token);
-				await Promises.rename(temporary, path);
-			}, extUriBiasedIgnorePathCase);
+				if (options?.overwrite === false) await link(temporary, path);
+				else await Promises.rename(temporary, path);
+			}, extUriBiasedIgnorePathCase).catch(error => { throw fileError(error, resource); });
 			this.changes.fire({ resources: [resource] });
 		} finally {
 			await rm(temporary, { force: true });

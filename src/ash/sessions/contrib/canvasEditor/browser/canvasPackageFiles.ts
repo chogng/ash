@@ -1,20 +1,20 @@
+import { CancellationTokenSource } from '../../../../base/common/cancellation.js';
+import type { IByteSource } from '../../../../base/common/byteStream.js';
+import { fileByteSource } from '../../../../platform/files/common/io.js';
+import { assetFiles, verifiedMedia, type CanvasSource } from './canvasSource.js';
 import { flattenCanvasShapes } from '../common/model/canvasShapes.js';
 import { NativeBoard } from '../common/model/canvasNativeBoard.js';
 import type { ArtifactWriteLease } from '../../../../platform/artifactCatalog/common/artifactWrites.js';
 import type { CanvasBounds } from '../common/canvasGeometry.js';
 import { URI } from '../../../../base/common/uri.js';
 import { dirname } from '../../../../base/common/resources.js';
-import { FileSystemProviderErrorCode, toFileSystemProviderErrorCode, type IFileContent, type IFileService } from '../../../../platform/files/common/files.js';
+import { FileNotFoundError, FileSystemProviderErrorCode, toFileSystemProviderErrorCode, type IFileContent, type IFileService } from '../../../../platform/files/common/files.js';
 import { localize } from '../../../../nls.js';
 import { artifactDigest } from '../../artifact/common/artifactStorage.js';
 import { decodeBase64 } from '../../../../base/common/buffer.js';
-import type { CanvasAsset, CanvasAssetVersion, CanvasDocument, CanvasVideoSource } from '../common/model/canvasDocument.js';
+import type { CanvasAssetVersion, CanvasDocument, CanvasVideoSource } from '../common/model/canvasDocument.js';
 import { canvasDirectory, canvasBlockHashes, canvasTileIndices, predictCanvasRanges, readCanvasRanges, readCanvasLeaves, takeNativeRoot, windowCanvasTiles, encodeNativePackage, type PreviousPackage, type NativeSnapshot, type CanvasDirectory, readCanvasPage, type CanvasBlockReader } from '../common/model/canvasPackage.js';
 import type { CanvasDocumentCache } from './canvasDocumentCache.js';
-
-export function assetFiles(asset: CanvasAsset): readonly (CanvasAssetVersion | CanvasVideoSource)[] {
-	return asset.versions.flatMap<CanvasAssetVersion | CanvasVideoSource>(version => version.video ? [version, version.video] : [version]);
-}
 
 export function decodeCanvasMedia(value: unknown): Uint8Array {
 	if (typeof value !== 'string' || value.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/u.test(value)) {
@@ -253,6 +253,40 @@ export async function readCanvasPackage(files: Reader, cache: CanvasDocumentCach
 	const tiles = directory?.tiles || directory?.ranges ? new CanvasTiles(directory, cache, read, readBlock) : undefined;
 	const document = tiles ? await tiles.expand(view, undefined, restore) : await cache.read(read, directory && { index: directory, read: readBlock });
 	return { document, page, directory, tiles: tiles?.complete && (directory?.ranges || !tiles.overBudget) ? undefined : tiles };
+}
+
+/** Finish every distinct asset before the manifest commit. Imported files are always created exclusively. */
+export async function writeCanvasMedia(
+	files: IFileService, resource: URI, document: CanvasDocument,
+	media: CanvasSource['media'] | ((version: CanvasAssetVersion | CanvasVideoSource) => Promise<IByteSource>),
+	check: () => { writeGeneration?: string; }, signal: AbortSignal,
+): Promise<void> {
+	using cancellation = CancellationTokenSource.fromAbortSignal(signal);
+	const written = new Set<string>();
+	for (const asset of document.assets) {
+		for (const version of assetFiles(asset)) {
+			const { sha256, path } = version;
+			if (written.has(sha256)) continue;
+			written.add(sha256);
+			const target = URI.joinPath(resource, path);
+			let source: IByteSource | undefined;
+			if (typeof media === 'function') {
+				let existing: IByteSource | undefined;
+				try { existing = await fileByteSource(files, target, signal); }
+				catch (error) { if (!(error instanceof FileNotFoundError)) throw error; }
+				if (existing) {
+					// Checking a stored video must not populate the editor's preview cache.
+					for await (const _ of verifiedMedia(existing, sha256).stream()) { /* verify */ }
+					continue;
+				}
+				source = verifiedMedia(await media(version), sha256);
+			} else {
+				source = media.get(sha256);
+				if (!source) throw new TypeError('Missing canvas media');
+			}
+			await files.writeFileStream(target, source.stream(), cancellation.token, { sizeBytes: source.size, overwrite: false, ...check() });
+		}
+	}
 }
 
 /** A checkpoint owns its layer identities until the conditional commit. */

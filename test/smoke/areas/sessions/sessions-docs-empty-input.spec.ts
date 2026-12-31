@@ -1,6 +1,6 @@
 import { readFile, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { openArtifactExportMenu } from '../../../automation/artifacts.js';
+import { exportArtifactFormat } from '../../../automation/artifacts.js';
 import { expect, test } from '../../../automation/test.js';
 import { QuickAccess } from '../../../automation/quickaccess.js';
 
@@ -34,8 +34,7 @@ test('blank rich Docs synchronizes first input and IME and retains document stat
 			dialog.showSaveDialog = async () => ({ canceled: false, filePath });
 		}, output);
 		await page.keyboard.press('ControlOrMeta+s');
-		await openArtifactExportMenu(page);
-		await page.getByRole('menuitem', { name: 'Markdown file (.md)', exact: true }).click();
+		await exportArtifactFormat(page, 'Markdown file (.md)');
 		await expect.poll(() => readFile(output, 'utf8').catch(() => '')).toBe('中文 retained');
 		page = await workbench.reopenAgentsWindow(application, page);
 		await expect(richInput()).toHaveText('中文 retained');

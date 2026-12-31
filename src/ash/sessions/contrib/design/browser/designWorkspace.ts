@@ -38,6 +38,7 @@ export const framePresets = [
 ];
 
 export class DesignWorkspace extends CanvasWorkspace {
+	protected override readonly openDocumentMenu = undefined;
 	protected override bindToolbarContext(scope: IContextKeyService): () => void {
 		const playable = DesignContext.canPlay.bindTo(scope);
 		this.editorToolbarOptions = {

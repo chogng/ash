@@ -56,7 +56,6 @@ export interface ICanvasEditorContribution extends IDisposable {
 	readonly sectionHelp?: string;
 	readonly modeProperties?: ICanvasModeProperties;
 	readonly onDidChangeScene?: Event<void>;
-	readonly exportFormats?: ReadonlyMap<string, () => Promise<void>>;
 	getScene?(): CanvasScene;
 	/** A presentation can anchor review to its current frame independently of the design selection. */
 	readonly presentedFrame?: {

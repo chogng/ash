@@ -13,8 +13,9 @@ test('Desktop canvas claims bind a profile package to one live connection and st
 	using states = new Emitter<string>();
 	using installed = new Emitter<boolean>();
 	const home = URI.file('/profile');
-	const target = URI.from({ scheme: Schemas.vscodeUserData, path: '/user/Artifacts/design/a.ash-design' });
-	const disk = URI.joinPath(home, 'Artifacts/design/a.ash-design');
+	const path = '/Artifacts/design/' + generateUuid();
+	const target = URI.from({ scheme: Schemas.vscodeUserData, path: '/user' + path });
+	const disk = URI.joinPath(home, path);
 	const resource = extUriBiasedIgnorePathCase.getComparisonKey(disk);
 	const releases: string[] = [];
 	const client = {

@@ -124,8 +124,8 @@ export async function renderCanvasSnapshot(owner: Document, svg: string, backgro
 	return { bytes, width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
 }
 
-export function attachCanvasVideo(video: HTMLVideoElement, bytes: Uint8Array, type: CanvasVideoSource['mediaType']) {
-	const { url, registration } = createObjectUrl(getWindow(video), new Blob([VSBuffer.wrap(bytes).buffer], { type }));
+export function attachCanvasVideo(video: HTMLVideoElement, bytes: Uint8Array | Blob, type: CanvasVideoSource['mediaType']) {
+	const { url, registration } = createObjectUrl(getWindow(video), bytes instanceof Blob ? bytes : new Blob([VSBuffer.wrap(bytes).buffer], { type }));
 	video.src = url.href;
 	return toDisposable(() => {
 		video.pause();

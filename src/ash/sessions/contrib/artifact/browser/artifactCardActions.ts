@@ -15,7 +15,7 @@ import { IStorageService } from '../../../../platform/storage/common/storage.js'
 import { IEditorPart } from '../../../../workbench/browser/parts/editor/editorPart.js';
 import { menuDeleteKey, Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { readArtifactSessionBindings, removeArtifactSessionBindings } from '../../../../workbench/contrib/sessions/common/artifactSessionBinding.js';
-import { SHARE_CREATED_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
+import { EXPORT_CREATED_ARTIFACT_COMMAND_ID, SHARE_CREATED_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
 import { artifactNameMaxLength, isArtifactName } from '../common/artifactWorkspace.js';
 import { shareCommand } from '../../share/browser/share.js';
 import { registerLibraryItemMenu } from '../../library/browser/libraryActions.js';
@@ -27,6 +27,7 @@ import { artifactCommands, ArtifactTitleActions } from './artifactTitleActions.j
 
 const cardCommands = {
 	...artifactCommands,
+	export: { id: 'sessions.artifacts.export', title: localize2('sessions.artifacts.export', 'Export'), icon: Lxicon.downloadTray },
 	duplicate: { id: 'sessions.artifacts.duplicate', title: localize2('sessions.artifacts.duplicate', 'Duplicate'), icon: Lxicon.copyLarge },
 };
 
@@ -37,9 +38,13 @@ export function registerArtifactCardActions(): void {
 		command: { id: SHARE_CREATED_ARTIFACT_COMMAND_ID, title: shareCommand.title, icon: shareCommand.icon },
 		group: 'navigation', order: 1,
 	});
+	MenusRegistry.appendMenuItem(Menus.ChatArtifactCardToolbar, {
+		command: { ...cardCommands.export, id: EXPORT_CREATED_ARTIFACT_COMMAND_ID },
+		group: 'navigation', order: 2,
+	});
 	registerLibraryItemMenu(Menus.ArtifactCardToolbar, Menus.ArtifactCardContext);
 	const placements = [
-		['pin', 1, 'P'], ['unpin', 1, 'P'], ['rename', 2, 'R'], ['duplicate', 3],
+		['pin', 1, 'P'], ['unpin', 1, 'P'], ['rename', 2, 'R'], ['duplicate', 3], ['export', 4],
 		['delete', 1, menuDeleteKey],
 	] as const;
 	for (const [key, order, menuShortcut] of placements) {
@@ -101,6 +106,7 @@ export class ArtifactCardActions {
 			await card.duplicate?.(name);
 			this.accessibility.status(localize('sessions.artifacts.duplicated', 'Created {0}.', name));
 		};
+		if (card.export) target.export = card.export.bind(card);
 		if (card.shareSource) target.shareSource = card.shareSource;
 		if (card.delete) target.delete = () => this.shared.delete(title, () => this.deleteCard(card), card.shareSource?.resource);
 

@@ -32,7 +32,7 @@ Follow the [canvas menu registrations](../../../../src/ash/sessions/contrib/arti
 - [Slides actions](../../../../src/ash/sessions/contrib/slides/browser/slidesActions.ts) register content and view commands with `registerCanvasWorkspaceAction`. `SlidesWorkspace` wires the navigator, page view, layouts and presentation events. `SlidesTools` implements insertion. `SlidesView` owns the rail, grid, rulers, zoom and notes UI. Its callback commits notes to the current frame.
 - [Whiteboard actions](../../../../src/ash/sessions/contrib/whiteboard/browser/whiteboardActions.ts) select shared tool commands and dispatch board operations. `WhiteboardTools` owns the active shape and popup. [renderCanvasShapePicker](../../../../src/ash/sessions/contrib/canvasEditor/browser/widget/canvasShapePicker.ts) creates buttons and handles keyboard focus. Each caller supplies geometry, navigation policy, selection behavior and dismissal.
 - `CanvasWorkspace.resolveActionTarget` accepts the originating workspace or widget and checks the scoped precondition. Only a shortcut with an omitted target may use the focused widget. A stale explicit target must fail. `appendArtifactToChatDraft` checks both source and conversation around the asynchronous reveal.
-- [DesignWorkspace](../../../../src/ash/sessions/contrib/design/browser/designWorkspace.ts) supplies website export through `exportActions`. Export serializes visible top-level frames to navigable HTML.
+- Supply `provideExports` on the document kind. Call `registerCanvasSource(kind)` to support editable Ash files. Follow the [artifact export contract](../../../../docs/design/export.md#responsibilities) for Properties and cards. Keep export actions out of title menus, canvas context menus and mode toolbars.
 
 ## Public sharing
 

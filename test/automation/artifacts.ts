@@ -11,7 +11,19 @@ export async function startArtifactChat(page: Page, name = 'Chat'): Promise<void
 	await expect(chat).toBeHidden();
 }
 
-export async function openArtifactExportMenu(page: Page): Promise<void> {
-	await page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Artifact menu', exact: true }).press('Enter');
-	await page.getByRole('menuitem', { name: 'Export', exact: true }).press('ArrowRight');
+export async function openArtifactExport(page: Page) {
+	const header = page.locator('.ash-artifact-editor-header:visible');
+	const toggle = header.getByRole('button', { name: /^(Show|Hide) (Canvas )?Properties$/u });
+	if (await toggle.getAttribute('aria-pressed') !== 'true') await toggle.click();
+	const section = page.getByRole('region', { name: 'Export', exact: true });
+	await expect(section).toBeVisible();
+	return section;
+}
+
+export async function exportArtifactFormat(page: Page, label: string) {
+	const section = await openArtifactExport(page);
+	await section.getByRole('combobox', { name: 'Export format' }).selectOption({ label });
+	const button = section.getByRole('button', { name: 'Export', exact: true });
+	await button.click();
+	return button;
 }

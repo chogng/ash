@@ -6,6 +6,7 @@ import { Lxicon } from '../../../../base/common/lxicons.js';
 import { localize, localize2 } from '../../../../nls.js';
 import { CanvasEditorMode } from '../../canvasEditor/common/canvasKinds.js';
 import { registerCanvasAskActions } from '../../canvasEditor/browser/controller/canvasAskActions.js';
+import { registerCanvasSource } from '../../canvasEditor/browser/canvasEditorCommands.js';
 import { registerCanvasDocumentOptions } from '../../canvasEditor/browser/canvasDocumentOptions.js';
 import { CanvasPropertiesViewPane, registerCanvasProperties } from '../../canvasEditor/browser/canvasPropertiesView.js';
 import { ContextKeyExpr } from '../../../../platform/contextkey/common/contextkey.js';
@@ -15,7 +16,7 @@ import { DesignMotionWidget } from './designMotionWidget.js';
 import { registerArtifactStarter } from '../../artifact/browser/artifactSessionEntry.js';
 import { MotionDraft } from './motionDraft.js';
 import { MotionEditor } from './motionEditor.js';
-import { motionExportActions } from './motionExport.js';
+import { motionExports } from './motionExport.js';
 import { renderMotionSvg } from './motionRenderer.js';
 import { isMotionFrame, MotionTimeline, visibleMotionLayers } from '../common/motion.js';
 import { motionToolView } from '../common/motionToolView.js';
@@ -56,6 +57,7 @@ registerCanvasTextTool('motion', {
 	bar.context.focus();
 });
 
+registerCanvasSource('motion');
 registerCanvasDocumentOptions('motion', {
 	share: 'motion',
 	toolView: motionToolView,
@@ -75,7 +77,7 @@ registerCanvasDocumentOptions('motion', {
 	},
 	initialMode: CanvasEditorMode.Motion,
 	toolsHelp: () => localize('sessions.motion.toolsHelp', 'Space plays or pauses the film. The left and right arrow keys step one frame at a time. Drag the playhead to scrub, drag the selected scene’s right edge to change its length, or Shift-drag a scene to reorder it. Tweaks edits the words, timing and colors. The scene menu includes keyframes, captions and export.'),
-	exportActions: (document, defaults) => [...motionExportActions(document), ...defaults],
+	provideExports: (document, editor) => motionExports(document, editor?.currentMode === CanvasEditorMode.Motion ? editor.getContribution(MotionEditor) : undefined),
 });
 
 export class MotionPropertiesViewPane extends CanvasPropertiesViewPane {

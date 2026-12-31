@@ -1,15 +1,12 @@
-import { mainWindow } from '../../../../base/browser/window.js';
-import type { IAction } from '../../../../base/common/actions.js';
-import { timeout } from '../../../../base/common/async.js';
 import { localize } from '../../../../nls.js';
+import type { ArtifactExportFormat } from '../../artifact/browser/artifactExport.js';
 import type { CanvasWorkingCopy } from '../../canvasEditor/browser/canvasWorkingCopy.js';
-import { decodeCanvasSvg } from '../../canvasEditor/browser/rendering/canvasMedia.js';
-import { ensureCanvasVectorGeometry } from '../../canvasEditor/browser/rendering/canvasVectorGeometry.js';
-import { flattenCanvasShapes } from '../../canvasEditor/common/model/canvasShapes.js';
-import { MotionTimeline, motionFps, motionVideos } from '../common/motion.js';
-import { encodeMotionAudio } from './motionAudio.js';
-import { createMotionEncoder, gifFps, MotionGif } from './motionEncoder.js';
-import { MotionRenderer } from './motionRenderer.js';
+import { canvasSvgExport } from '../../canvasEditor/browser/controller/canvasFileActions.js';
+import type { CanvasAssetVersion, CanvasVideoSource } from '../../canvasEditor/common/model/canvasDocument.js';
+import { flattenCanvasShapes, getCanvasImage } from '../../canvasEditor/common/model/canvasShapes.js';
+import { MotionTimeline, motionVideos } from '../common/motion.js';
+import { IMotionExportService, type MotionFormat, type MotionRenderRequest } from '../common/motionRender.js';
+import type { MotionEditor } from './motionEditor.js';
 
 interface MotionExportScope {
 	readonly frameId?: string;
@@ -17,105 +14,87 @@ interface MotionExportScope {
 	readonly isCurrent?: () => boolean;
 }
 
-type Format = 'mp4' | 'gif' | 'png';
-
-export function motionExportActions(copy: CanvasWorkingCopy, scope: MotionExportScope = {}): readonly IAction[] {
+export function motionExports(copy: CanvasWorkingCopy, player?: MotionEditor): readonly ArtifactExportFormat[] {
 	const timeline = new MotionTimeline(copy.model.value.shapes);
-	if (!timeline.duration) return [];
-	const video = timeline.shots.some(({ frame }) => (!scope.frameId || scope.frameId === frame.id) && motionVideos(frame, copy.model.value.assets).length > 0);
-	const action = (extension: Format, label: string, sound = false): IAction => ({
-		id: 'sessions.motion.export.' + extension + (sound ? '.audio' : ''), label, tooltip: '',
-		get enabled() { return !copy.isDisposed && !copy.isBusy && scope.isCurrent?.() !== false; },
-		run() {
-			if (!this.enabled) return;
-			const snapshot = copy.model.value;
-			const name = copy.name.replace(/[\\/:*?"<>|]/gu, '-').slice(0, 100) || 'motion';
-			const suffix = scope.frameId ? '-' + (new MotionTimeline(snapshot.shapes).shots.findIndex(shot => shot.frame.id === scope.frameId) + 1) : '';
-			return copy.exportDocument({
-				title: label, extension, filename: name + suffix + '.' + extension,
-				isCurrent: () => snapshot === copy.model.value && scope.isCurrent?.() !== false,
-				generate: (signal, report) => renderMotion(copy, scope, extension, signal, report, sound),
-			});
-		},
-	});
+	const common = [canvasSvgExport(copy)];
+	if (!timeline.duration) return common;
+	const video = timeline.shots.some(({ frame }) => motionVideos(frame, copy.model.value.assets).length > 0);
+	const action = (extension: MotionFormat, name: string, target: 'film' | 'scene' | 'frame' = 'film', sound = false): ArtifactExportFormat => {
+		const scene = target === 'scene';
+		const label = scene ? localize('sessions.motion.exportSceneFormat', 'Current scene · {0}', name) : name;
+		return {
+			id: 'sessions.motion.export.' + (target === 'film' ? '' : target + '.') + extension + (sound ? '.audio' : ''), label,
+			onDidChange: scene && sound ? player?.onDidChangeShot : undefined,
+			get enabled() {
+				if (copy.isDisposed || copy.isBusy) return false;
+				if (!scene || !sound) return true;
+				const frame = player?.currentFrame;
+				return !!frame && motionVideos(frame, copy.model.value.assets).length > 0;
+			},
+			run() {
+				const position = player?.captureExport();
+				if (target !== 'film' && !position) return;
+				const scope = { frameId: scene ? position?.frameId : undefined, time: target === 'frame' ? position?.time : undefined, isCurrent: position?.isCurrent };
+				const snapshot = copy.model.value;
+				const name = copy.name.replace(/[\\/:*?"<>|]/gu, '-').slice(0, 100) || 'motion';
+				const suffix = scope.frameId ? '-' + (new MotionTimeline(snapshot.shapes).shots.findIndex(shot => shot.frame.id === scope.frameId) + 1) : '';
+				return copy.exportDocument({
+					title: label, extension, filename: name + suffix + '.' + extension,
+					isCurrent: () => snapshot === copy.model.value && scope.isCurrent?.() !== false,
+					generate: (signal, report, services) => {
+						const { request, read } = captureMotion(copy, scope, extension, sound);
+						return services.invokeFunction(accessor => accessor.get(IMotionExportService).render(request, read, signal, report));
+					},
+				});
+			},
+		};
+	};
+	const movies = (target: 'film' | 'scene') => [
+		...(video ? [action('mp4', localize('sessions.motion.soundMp4', 'Export MP4 with original audio'), target, true)] : []),
+		action('mp4', video ? localize('sessions.motion.silentMp4', 'Export MP4 without audio') : localize('sessions.motion.mp4', 'Export MP4'), target),
+		action('gif', localize('sessions.motion.gif', 'Export animated GIF'), target),
+	];
 	return [
-		...(video ? [action('mp4', localize('sessions.motion.soundMp4', 'Export MP4 with original audio'), true)] : []),
-		action('mp4', video ? localize('sessions.motion.silentMp4', 'Export MP4 without audio') : localize('sessions.motion.mp4', 'Export MP4')),
-		action('gif', localize('sessions.motion.gif', 'Export animated GIF')),
-		action('png', scope.time === undefined ? localize('sessions.motion.coverPng', 'Export cover as PNG') : localize('sessions.motion.png', 'Export current frame as PNG')),
+		...movies('film'),
+		...(player ? [action('png', localize('sessions.motion.png', 'Export current frame as PNG'), 'frame'), ...movies('scene')] : []),
+		action('png', localize('sessions.motion.coverPng', 'Export cover as PNG')),
+		...common,
 	];
 }
 
-/** Offline frame stepping is independent of redraw speed, playback state and the editor's viewport. */
-async function renderMotion(copy: CanvasWorkingCopy, scope: MotionExportScope, format: Format, signal: AbortSignal, report: (progress: number) => void, sound = false): Promise<Uint8Array> {
+/** Bind media reads to the versions present in this snapshot. Never resolve caller-supplied paths. */
+function captureMotion(copy: CanvasWorkingCopy, scope: MotionExportScope, format: MotionFormat, sound: boolean) {
 	const snapshot = copy.model.value;
 	const film = new MotionTimeline(snapshot.shapes);
-	const selected = scope.frameId ? film.shots.find(shot => shot.frame.id === scope.frameId) : undefined;
-	if (!film.duration || scope.frameId && !selected) throw new Error(localize('sessions.motion.missing', 'The scene is no longer available.'));
-	const start = selected?.start ?? 0;
-	const duration = selected?.frame.scene.duration ?? film.duration;
-	const rate = format === 'gif' ? gifFps : motionFps;
-	const count = format === 'png' ? 1 : Math.ceil(duration * rate / 1000);
-	const shapes = selected ? [selected.frame] : film.shots.map(shot => shot.frame);
-	const owner = mainWindow.document;
-	signal.throwIfAborted();
-	await ensureCanvasVectorGeometry(shapes);
-	await owner.fonts.ready;
-	signal.throwIfAborted();
-	const images = copy.getEmbeddedImageSources(snapshot);
-	const canvas = owner.createElement('canvas');
-	const limit = format === 'gif' ? 512 : format === 'mp4' ? 1920 : 4096;
-	const maxPixels = format === 'mp4' ? 1920 * 1080 : limit ** 2;
-	const scale = Math.min(1, limit / Math.max(film.width, film.height), Math.sqrt(maxPixels / (film.width * film.height)));
-	const dimension = (value: number) => format === 'mp4' ? Math.max(2, 2 * Math.floor(value * scale / 2)) : Math.max(1, Math.round(value * scale));
-	canvas.width = dimension(film.width);
-	canvas.height = dimension(film.height);
-	const context = canvas.getContext('2d', { willReadFrequently: format === 'gif' });
-	if (!context) throw new Error(localize('sessions.motion.noCanvas', 'Unable to render a video frame.'));
-	const image = owner.createElement('img');
-	const serializer = new mainWindow.XMLSerializer();
-	const encoder = format === 'mp4' ? await createMotionEncoder(canvas) : undefined;
-	const gif = format === 'gif' ? new MotionGif(context, flattenCanvasShapes(shapes).map(shape => shape.fill)) : undefined;
-	let renderer: MotionRenderer | undefined;
-	try {
-		const audioWeight = sound && encoder ? 0.1 : 0;
-		const audio = audioWeight ? await encodeMotionAudio(copy, selected ? [selected] : film.shots, count, signal, fraction => report(audioWeight * fraction)) : undefined;
-		for (let index = 0; index < count; index++) {
-			signal.throwIfAborted();
-			const time = format === 'png' ? scope.time ?? start : start + index * 1000 / rate;
-			const { shot, sourceTime } = film.at(time)!;
-			if (renderer?.frame !== shot.frame) {
-				renderer?.dispose();
-				renderer = new MotionRenderer(owner, shot.frame, film, images);
-				renderer.element.setAttribute('width', String(canvas.width));
-				renderer.element.setAttribute('height', String(canvas.height));
-				await renderer.attachVideos(copy, 'export');
-			}
-			renderer.sample(sourceTime);
-			if (renderer.hasVideo) await renderer.captureVideoFrames(sourceTime, signal);
-			await decodeCanvasSvg(image, serializer.serializeToString(renderer.element));
-			signal.throwIfAborted();
-			context.clearRect(0, 0, canvas.width, canvas.height);
-			if (format !== 'png') {
-				context.fillStyle = snapshot.background || '#ffffff';
-				context.fillRect(0, 0, canvas.width, canvas.height);
-			}
-			context.drawImage(image, 0, 0, canvas.width, canvas.height);
-			if (gif) gif.add(index);
-			else if (encoder) await encoder.add(index);
-			if (index % 5 === 0 || index === count - 1) {
-				report(audioWeight + (1 - audioWeight) * (index + 1) / count);
-				if (index < count - 1) await timeout(0);
-			}
+	const still = format === 'png' ? film.at(scope.time ?? 0) : undefined;
+	const shots = still ? [still.shot] : scope.frameId ? film.shots.filter(shot => shot.frame.id === scope.frameId) : film.shots;
+	if (!shots.length) throw new Error(localize('sessions.motion.missing', 'The scene is no longer available.'));
+	const media = new Map<string, CanvasAssetVersion | CanvasVideoSource>();
+	const images = new Map<string, MotionRenderRequest['images'][number]>();
+	const scenes = shots.map(({ frame }) => {
+		for (const shape of flattenCanvasShapes([frame])) {
+			if (shape.kind !== 'image' || images.has(shape.assetVersionId)) continue;
+			const { version } = getCanvasImage(snapshot, shape)!;
+			const { id, width, height, sha256, mediaType } = version;
+			images.set(id, { id, width, height, sha256, mediaType });
+			media.set(sha256, version);
 		}
-		signal.throwIfAborted();
-		if (encoder) return await encoder.finish(count, audio);
-		if (gif) return gif.finish();
-		const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/png'));
-		if (!blob) throw new Error(localize('sessions.motion.noCanvas', 'Unable to render a video frame.'));
-		return new Uint8Array(await blob.arrayBuffer());
-	} finally {
-		renderer?.dispose();
-		encoder?.dispose();
-	}
+		const videos = motionVideos(frame, snapshot.assets).map(({ shape, source }) => {
+			media.set(source.sha256, source);
+			return { shapeId: shape.id, sha256: source.sha256, mediaType: source.mediaType };
+		});
+		return { frame, videos };
+	});
+	const request: MotionRenderRequest = {
+		settings: { format, sound, width: film.width, height: film.height, duration: shots.reduce((ms, shot) => ms + shot.frame.scene.duration, 0) },
+		background: snapshot.background, sourceTime: still?.sourceTime, scenes, images: [...images.values()],
+	};
+	return {
+		request,
+		async read(digest: string) {
+			const source = media.get(digest);
+			if (!source) throw new Error('Unknown Motion media reference');
+			return copy.mediaSource(source);
+		},
+	};
 }

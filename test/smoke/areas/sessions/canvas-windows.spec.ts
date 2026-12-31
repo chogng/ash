@@ -69,7 +69,7 @@ for (const kind of ['whiteboard', 'design', 'slides', 'motion'] as const) {
 		test.setTimeout(90000);
 		const profile = await application.evaluate(() => process.env.ASH_HOME!);
 		const id = randomUUID();
-		const directory = join(artifactFilesRoot(URI.file(profile)).fsPath, kind, id + '.ash-design');
+		const directory = join(artifactFilesRoot(URI.file(profile)).fsPath, kind, id);
 		const manifest = join(directory, 'manifest.json');
 		const shapes = initialShapes(kind);
 		const source = documentFromShapes(shapes, { documentId: id, artifactId: randomUUID(), mode: canvasModes[kind], title: 'Shared canvas' });

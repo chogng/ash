@@ -6,7 +6,7 @@ import { OperatingSystem } from '../../../base/common/platform.js';
 import { BrowserKeyboardLayoutService } from '../../../workbench/services/keybinding/browser/keyboardLayoutService.js';
 import { WorkbenchKeybindingService } from '../../../workbench/services/keybinding/browser/keybindingService.js';
 import { testSessionPanes } from './testSessionPanes.js';
-import { SHARE_CREATED_ARTIFACT_COMMAND_ID } from '../../common/sessionCommands.js';
+import { EXPORT_CREATED_ARTIFACT_COMMAND_ID, SHARE_CREATED_ARTIFACT_COMMAND_ID } from '../../common/sessionCommands.js';
 import { Menus } from '../../../workbench/contrib/sessions/browser/menus.js';
 import type { IShareSource } from '../../contrib/share/browser/share.js';
 import { chatCreationKinds } from '../../../workbench/services/sessions/common/session.js';
@@ -29,7 +29,7 @@ import assert from 'node:assert/strict';
 import { mock } from 'node:test';
 import { createHash } from 'node:crypto';
 import { generateUuid } from '../../../base/common/uuid.js';
-import { Separator, SubmenuAction } from '../../../base/common/actions.js';
+import { Separator } from '../../../base/common/actions.js';
 import { test, setup, teardown, suiteTeardown } from 'mocha';
 import { JSDOM } from 'jsdom';
 import { IActionViewItemService } from '../../../platform/actions/browser/actionViewItemService.js';
@@ -170,7 +170,17 @@ const designStorage = new BrowserStorageService({ ownerWindow: browser.window as
 services.registerInstance(IStorageService, designStorage);
 services.registerInstance(IUserDataProfileService, new UserDataProfileService());
 setup(() => designStorage.remove('artifacts.design.activeDocument', StorageScope.WORKSPACE));
-const resource = URI.file('/design.ash-design');
+const resource = URI.file('/design.ash');
+const { collectBytes } = await import('../../../base/common/byteStream.js');
+const { createArtifactArchive, openArtifactArchive } = await import('../../contrib/artifact/browser/artifactArchive.js');
+const { decodeCanvasSource } = await import('../../contrib/canvasEditor/browser/canvasSource.js');
+async function readSource(files: IFileService, resource: URI, kind: 'design' | 'slides' | 'whiteboard' | 'motion' = 'design') {
+	const { bytes } = await files.readFileBytes(resource);
+	assert.deepEqual([...bytes.slice(0, 4)], [80, 75, 3, 4]);
+	const archive = await openArtifactArchive(bytes, new AbortController().signal);
+	assert.equal(archive.kind, kind);
+	return decodeCanvasSource(kind, archive.entries);
+}
 const binaryFiles = new Map<string, Uint8Array>();
 async function readSaved(content = fileContent, files = services.get(IFileService), file = writes.at(-1)!.resource) {
 	const index = canvasDirectory(content);
@@ -229,7 +239,7 @@ const fileProvider: IFileSystemProvider = {
 	onDidChangeFiles: AshEvent.None,
 	stat: async target => {
 		if (directories.has(target.toString())) { return { resource: target, kind: FileKind.Directory, sizeBytes: 0, readonly: false, modifiedAtMillis: undefined }; }
-		if (binaryFiles.has(target.toString()) || !target.path.includes('/assets/') && !target.path.includes('/blocks/')) { return { resource: target, kind: FileKind.File, sizeBytes: 0, readonly: false, modifiedAtMillis: undefined }; }
+		if (binaryFiles.has(target.toString()) || !target.path.includes('/assets/') && !target.path.includes('/blocks/')) { return { resource: target, kind: FileKind.File, sizeBytes: binaryFiles.get(target.toString())?.length ?? 0, readonly: false, modifiedAtMillis: undefined }; }
 		throw new FileNotFoundError(target);
 	},
 	readDirectory: unexpected,
@@ -243,7 +253,7 @@ const fileProvider: IFileSystemProvider = {
 	createFile: unexpected, copy: unexpected, rename: unexpected, delete: unexpected,
 	writeFile: async (resource: URI, bytes: Uint8Array, options: IFileWriteOptions): Promise<IFileWriteResult> => {
 		// Both a new manifest and immutable media use exclusive creation.
-		if (resource.path.includes('/assets/') || resource.path.includes('/blocks/')) {
+		if (resource.path.includes('/assets/') || resource.path.includes('/blocks/') || bytes[0] === 80 && bytes[1] === 75 && resource.path.endsWith('.ash')) {
 			binaryFiles.set(resource.toString(), bytes);
 			return { revision: 'binary', stat: { resource, kind: FileKind.File, sizeBytes: bytes.length, readonly: false, modifiedAtMillis: undefined } };
 		}
@@ -787,6 +797,16 @@ async function clickAction(view: { readonly domNode: HTMLElement; }, name: strin
 	for (let index = 0; index < 20; index++) { await Promise.resolve(); }
 }
 
+async function exportFromProperties(view: { readonly domNode: HTMLElement; }, value: string): Promise<void> {
+	const section = getCanvasEditor(view.domNode)!.properties.getExportSection();
+	const format = section.querySelector('select')!;
+	format.value = value;
+	format.dispatchEvent(new browser.window.Event('change', { bubbles: true }));
+	assert.equal(format.value, value);
+	assert.equal(section.querySelector('button')!.disabled, false);
+	await clickAction({ domNode: section }, 'Export');
+}
+
 async function clickCanvasBackgroundMenu(view: { readonly domNode: HTMLElement; }, name: string): Promise<void> {
 	getCanvasEditor(view.domNode)!.selectShapes([]);
 	await clickCanvasMenu(view, name);
@@ -811,7 +831,7 @@ test('Design canvas menu keeps selection, applies edits and disappears with its 
 		const items = contextMenu!.getActions().filter(action => !(action instanceof Separator));
 		assert.deepEqual(items.map(action => [action.label, action.enabled]), [
 			['Add frame (F)', true], ['Import image', true], ['Add comment', true], ['Ask Ash', true], ['Undo', false], ['Redo', false],
-			['Select all', false], ['Paste', false], ['Open design', true], ['Save a copy', true], ['Export SVG', false],
+			['Select all', false], ['Paste', false], ['Open design', true],
 		]);
 		pressCanvas(view, 'r');
 		pressCanvas(view, 'e');
@@ -946,7 +966,7 @@ test('Design edits text and path nodes, groups a selection, and exports safe SVG
 	await getCanvasEditor(view.domNode)!.saveDocument();
 	const saved = fileContent;
 	pressCanvas(view, 'ArrowRight');
-	await clickCanvasBackgroundMenu(view, 'Export SVG');
+	await exportFromProperties(view, 'svg');
 	const exported = fileContent;
 	assert.equal(view.domNode.classList.contains('dirty'), true);
 	const svg = new browser.window.DOMParser().parseFromString(exported, 'image/svg+xml');
@@ -1004,7 +1024,7 @@ test('Design properties switch between Page, object and multiple selection while
 	const editor = getCanvasEditor(view.domNode)!;
 	const heading = (): string => root.querySelector('h2')!.textContent!;
 	const visibleSections = (): string[] => [...root.querySelectorAll<HTMLDetailsElement>('details.ash-design-property-section')].filter(section => !section.hidden).map(section => section.querySelector('summary')!.textContent!);
-	const exportButton = [...root.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Export design')!;
+	const exportButton = [...root.querySelectorAll<HTMLButtonElement>('button')].find(button => button.textContent === 'Export')!;
 	assert.deepEqual({ heading: heading(), sections: visibleSections(), visible: root.classList.contains('visible'), exportDisabled: exportButton.disabled }, { heading: 'Page', sections: ['Design resources', 'Interactions'], visible: true, exportDisabled: true });
 	pressCanvas(view, 'r');
 	const rectangle = editor.workingCopy.model.value.shapes[0];
@@ -1018,15 +1038,9 @@ test('Design properties switch between Page, object and multiple selection while
 	assert.deepEqual({ heading: heading(), sections: visibleSections(), exportDisabled: exportButton.disabled }, { heading: '2 objects selected.', sections: ['Components', 'Design resources', 'Arrange', 'Vector tools', 'Interactions'], exportDisabled: false });
 	editor.selectShapes([]);
 	assert.equal(heading(), 'Page');
-	const exportFormat = root.querySelector<HTMLSelectElement>('select[aria-label="Export format"]')!;
 	const beforeExport = editor.workingCopy.model.value;
 	for (const format of ['svg', 'html']) {
-		exportFormat.value = format;
-		const completed = new Promise<void>(resolve => {
-			const listener = editor.workingCopy.onDidChange(() => { if (!editor.workingCopy.isBusy) { listener.dispose(); resolve(); } });
-		});
-		exportButton.click();
-		await completed;
+		await exportFromProperties(view, format);
 		assert.match(writes.at(-1)!.content, format === 'svg' ? /^<svg/u : /^<!doctype html>/iu);
 		assert.equal(editor.workingCopy.model.value, beforeExport);
 	}
@@ -1270,7 +1284,8 @@ test('Motion keyframes round trip, scrub without editing, undo and export runnab
 	assert.equal(html.querySelector('[data-design-id]')!.getAttribute('data-design-id'), id);
 	assert.deepEqual(JSON.parse(html.querySelector('#ash-design-document')!.textContent!), JSON.parse(serializeCanvasDocument(await readSaved(saved))));
 	assert.equal(html.querySelectorAll('script:not([type="application/json"])').length, 0);
-	await clickAction(view, 'Export code');
+	assert.equal(view.domNode.querySelector('.ash-design-code-actions')!.textContent, 'Preview HTML');
+	await exportFromProperties(view, 'html');
 	assert.equal(fileContent, source);
 	assert.equal(view.domNode.classList.contains('dirty'), false);
 	fileContent = saved;
@@ -1413,7 +1428,7 @@ test('Registered properties panes only borrow their own active canvas and releas
 	first.setVisible(true);
 	const firstControls = editors.activeEditor.get()!.properties.domNode;
 	const format = firstControls.querySelector<HTMLSelectElement>('[aria-label="Export format"]')!;
-	assert.deepEqual(Array.from(format.options, option => option.value), ['pptx', 'pdf', 'png']);
+	assert.deepEqual(Array.from(format.options, option => option.value), ['pptx', 'pdf', 'png', 'ash']);
 	assert.equal(first.domNode.querySelector('.ash-design-code-widget'), null);
 	editors.activeEditor.get()!.setMode(CanvasEditorMode.Code);
 	assert.equal(editors.activeEditor.get()!.currentMode, CanvasEditorMode.Design);
@@ -1608,8 +1623,8 @@ test('Frame image properties, package media, backup recovery and SVG export keep
 	const beforeSave = controller.model.value;
 	fileContent = ''; revision = '0'; errors = []; binaryFiles.clear();
 	assert.equal(await editor.saveDocument(), true);
-	assert.deepEqual(binaryFiles.get(URI.joinPath(resource, `assets/${sha256}`).toString()), bytes);
-	assert.equal(writes.at(-1)!.resource.path, '/design.ash-design/manifest.json');
+	assert.deepEqual(binaryFiles.get(URI.joinPath(dirname(controller.savedResource!), 'assets', sha256).toString()), bytes);
+	assert.equal(writes.at(-1)!.resource.path, controller.savedResource!.path);
 	assert.deepEqual(await readSaved(), beforeSave);
 	assert.equal(controller.isDirty, false);
 	const backup = controller.backup();
@@ -1618,7 +1633,7 @@ test('Frame image properties, package media, backup recovery and SVG export keep
 	assert.deepEqual(recovered.readMedia(asset.versions[0]), bytes);
 	assert.deepEqual(recovered.model.value, beforeSave);
 	assert.equal(recovered.isDirty, true);
-	await clickCanvasBackgroundMenu(view, 'Export SVG');
+	await exportFromProperties(view, 'svg');
 	assert.match(fileContent, /href="data:image\/png;base64,/u);
 	assert.equal(controller.isDirty, false);
 	editor.selectShape(image.id);
@@ -1626,16 +1641,14 @@ test('Frame image properties, package media, backup recovery and SVG export keep
 	const filterSource = view.domNode.querySelector('feImage')!.getAttribute('href')!;
 	assert.match(decodeURIComponent(filterSource.slice(filterSource.indexOf(',') + 1)), /href="data:image\/png;base64,/u);
 	controller.model.undo();
-	fileContent = serializeCanvasDocument(beforeSave);
-	await controller.openDocument();
+	assert.ok(await controller.exportSource());
+	const source = await readSource(services.get(IFileService), resource);
+	assert.deepEqual(source.document, beforeSave);
+	assert.deepEqual(await collectBytes(source.media.get(sha256)!), bytes);
+	const corrupt = binaryFiles.get(resource.toString())!;
+	corrupt[0] ^= 1;
+	await assert.rejects(readSource(services.get(IFileService), resource));
 	assert.deepEqual(controller.model.value, beforeSave);
-	assert.equal(controller.model.canUndo, false);
-	const active = controller.model.value;
-	binaryFiles.set(URI.joinPath(resource, `assets/${sha256}`).toString(), new Uint8Array([1, 2, 3]));
-	await controller.openDocument();
-	assert.equal(controller.model.value, active);
-	assert.equal(errors.length, 1);
-	assert.equal(errors[0], 'Could not open the design.');
 	assert.throws(() => recovered.restoreBackup(JSON.stringify({ manifest: serializeCanvasDocument(beforeSave), media: {} })), /Missing design backup media/u);
 	assert.equal(recovered.model.value.documentId, beforeSave.documentId);
 });
@@ -1695,7 +1708,7 @@ test('Frame rotation keeps keyboard movement in canvas directions and unclipped 
 	assert.match(code, /overflow: visible/u);
 });
 
-test('Saving captures a baseline while later edits and Save As retain dirty state and history', async () => {
+test('Saving drains later edits and exporting retains the document identity and undo history', async () => {
 	fileContent = ''; revision = '0';
 	const files = services.get(IFileService);
 	let release: (() => void) | undefined;
@@ -1715,18 +1728,16 @@ test('Saving captures a baseline while later edits and Save As retain dirty stat
 	await writing;
 	controller.model.applyEdit([{ ...shape, x: 20 }]);
 	release!();
-	assert.equal(await saving, false);
-	assert.equal((await readSaved()).shapes[0].x, 0);
-	assert.equal(controller.isDirty, true);
-	controller.model.undo();
+	assert.equal(await saving, true);
+	assert.equal((await readSaved()).shapes[0].x, 20);
 	assert.equal(controller.isDirty, false);
-	controller.model.redo();
 	const originalIdentity = controller.model.value.documentId;
-	assert.equal(await controller.saveDocument(URI.file('/copy.ash-design')), true);
-	const copied = await readSaved();
-	assert.notEqual(copied.documentId, originalIdentity);
+	const target = URI.file('/copy.ash');
+	assert.equal(await controller.saveDocument(target), true);
+	const copied = (await readSource(files, target)).document;
+	assert.equal(copied.documentId, originalIdentity);
 	controller.model.undo();
-	assert.equal(controller.model.value.documentId, copied.documentId);
+	assert.equal(controller.model.value.documentId, originalIdentity);
 	assert.equal(controller.model.value.shapes[0].x, 0);
 	assert.equal(controller.isDirty, true);
 });
@@ -1934,7 +1945,7 @@ class ArtifactFixture extends Disposable {
 
 test('Whiteboard offers object links only on images and publishes the same destination as Slides', async () => {
 	const { canvasCanLink } = await import('../../contrib/canvasEditor/browser/widget/canvasObjectContext.js');
-	const { generateCanvasShareFiles } = await import('../../contrib/canvasEditor/browser/canvasShare.js');
+	const { renderCanvasPages } = await import('../../contrib/canvasEditor/browser/rendering/canvasHtmlRenderer.js');
 	using fixture = new ArtifactFixture();
 	fixture.openMode(CanvasWorkspaceId.Whiteboard);
 	const editor = fixture.editors.activeEditor.get()!;
@@ -1956,7 +1967,7 @@ test('Whiteboard offers object links only on images and publishes the same desti
 	assert.deepEqual(openedInteractionLinks.slice(count), [url]);
 	const images = copy.getEmbeddedImageSources();
 	const slides = documentFromShapes([{ ...frame, children: [linked] }], undefined, [asset]);
-	const pages = [...generateCanvasShareFiles(copy.model.value, images, 'board'), ...generateCanvasShareFiles(slides, images, 'presentation')];
+	const pages = [...renderCanvasPages(copy.model.value, images, 'board'), ...renderCanvasPages(slides, images, 'presentation')];
 	assert.equal(pages.length, 2);
 	for (const file of pages) {
 		const page = new browser.window.DOMParser().parseFromString(file.content, 'text/html');
@@ -2361,14 +2372,31 @@ test('Whiteboard stores video and poster separately, rejects invalid sources and
 	assert.equal(Buffer.compare(copy.readMedia(video), movie), 0);
 	fileContent = ''; revision = '0'; binaryFiles.clear();
 	assert.equal(await copy.saveDocument(resource), true);
-	assert.equal(Buffer.compare(binaryFiles.get(URI.joinPath(resource, video.path).toString())!, movie), 0);
-	assert.equal(Buffer.compare(binaryFiles.get(URI.joinPath(resource, version.path).toString())!, poster), 0);
-	await copy.openDocument();
-	assert.deepEqual(copy.model.value, document);
-	assert.throws(() => copy.readMedia(video), /missing/iu);
-	const backup = copy.backup();
-	assert.equal(JSON.parse(backup).media[video.sha256], undefined);
-	copy.restoreBackup(backup);
+	const source = await readSource(services.get(IFileService), resource, copy.kind);
+	assert.equal(Buffer.compare(await collectBytes(source.media.get(video.sha256)!), movie), 0);
+	assert.equal(Buffer.compare(await collectBytes(source.media.get(version.sha256)!), poster), 0);
+	assert.deepEqual(source.document, document);
+	using receiver = new AutoSaveFixture();
+	using copies = registerCanvasWorkingCopies(receiver.child);
+	const imported = await copies.importArtifactDocument(copy.kind, source);
+	const saved = dirname(imported.savedResource!);
+	assert.deepEqual(Buffer.from((await receiver.files.readFileBytes(URI.joinPath(saved, video.path))).bytes), movie);
+	assert.deepEqual(Buffer.from((await receiver.files.readFileBytes(URI.joinPath(saved, version.path))).bytes), poster);
+	assert.throws(() => imported.readMedia(video), /missing/u);
+	receiver.beforeRead = async uri => { assert.ok(!uri.path.endsWith(video.path), 'Export should not buffer a cold video'); };
+	assert.equal(await imported.exportSource(), true);
+	assert.throws(() => imported.readMedia(video), /missing/u);
+	receiver.beforeRead = undefined;
+	const exported = await readSource(receiver.files, receiver.copyResource, copy.kind);
+	assert.equal(Buffer.compare(await collectBytes(exported.media.get(video.sha256)!), movie), 0);
+	// Repacking changes the ZIP checksum too. The independent media digest must still reject it.
+	const { encodeCanvasSource } = await import('../../contrib/canvasEditor/browser/canvasSource.js');
+	const parts = new Map(await encodeCanvasSource(imported));
+	parts.set(video.path, Uint8Array.of(1));
+	const damaged = await openArtifactArchive(await collectBytes(createArtifactArchive(copy.kind, parts)), new AbortController().signal);
+	const invalid = await decodeCanvasSource(copy.kind, damaged.entries);
+	await assert.rejects(copies.importArtifactDocument(copy.kind, invalid), /Could not save imported artifact/u);
+	assert.equal((await receiver.files.readDirectory(dirname(saved))).length, 1);
 	assert.equal(Buffer.compare(await copy.loadVideo(video), movie), 0);
 	assert.equal(editor.domNode.querySelectorAll('.ash-canvas-play').length, 1);
 });
@@ -2611,11 +2639,12 @@ test('Design exports visible frames as navigable pages without embedding editabl
 	fixture.openMode(CanvasWorkspaceId.Design);
 	const copy = fixture.copies.getDocument(CanvasWorkspaceId.Design);
 	fixture.click('Artifact menu');
-	const submenu = contextMenu!.getActions().find(action => action.label === 'Export');
-	assert.ok(submenu instanceof SubmenuAction);
-	const website = submenu.actions.find(action => action.id === 'sessions.artifacts.design.exportWebsite')!;
-	assert.equal(website.enabled, false);
+	assert.ok(!contextMenu!.getActions().some(action => action.label === 'Export'));
 	services.get(IContextMenuService).hideContextMenu();
+	const { artifactExportActions } = await import('../../contrib/artifact/browser/artifactExport.js');
+	const { canvasExportSource } = await import('../../contrib/canvasEditor/browser/controller/canvasFileActions.js');
+	const website = artifactExportActions(canvasExportSource(copy)).find(action => action.id === 'sessions.artifacts.design.exportWebsite')!;
+	assert.equal(website.enabled, false);
 	const commands = new DocumentCommands(copy.model);
 	commands.addFrame({ x: 0, y: 0 });
 	commands.addFrame({ x: 1000, y: 0 });
@@ -2634,7 +2663,7 @@ test('Design exports visible frames as navigable pages without embedding editabl
 });
 
 test('Design publishes only visible content with unique routes and safe click destinations', async () => {
-	const { generateCanvasShareFiles } = await import('../../contrib/canvasEditor/browser/canvasShare.js');
+	const { renderCanvasPages } = await import('../../contrib/canvasEditor/browser/rendering/canvasHtmlRenderer.js');
 	const { defaultInteractionTransition: transition } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
 	const { text } = await import('./fixtures/artifactExampleShapes.js');
 	const { home, detail, dialog } = interactionScreens();
@@ -2656,7 +2685,7 @@ test('Design publishes only visible content with unique routes and safe click de
 		{ ...home, id: generateUuid(), name: 'Hidden draft', visible: false },
 		label('Outside frames'),
 	]);
-	const files = generateCanvasShareFiles(snapshot, new Map(), 'pages');
+	const files = renderCanvasPages(snapshot, new Map(), 'pages');
 	assert.deepEqual(files.map(file => file.path), ['index.html', 'more-info/index.html', 'more-info-2/index.html']);
 	const html = files.map(file => new browser.window.DOMParser().parseFromString(file.content, 'text/html'));
 	assert.deepEqual(Array.from(html[0].querySelectorAll('svg a'), a => a.getAttribute('href')), ['./more-info/', 'https://example.org/guide']);
@@ -2666,7 +2695,7 @@ test('Design publishes only visible content with unique routes and safe click de
 });
 
 test('Slides paginate visible frames without notes, and Whiteboard keeps loose objects on a single page', async () => {
-	const { generateCanvasShareFiles } = await import('../../contrib/canvasEditor/browser/canvasShare.js');
+	const { renderCanvasPages } = await import('../../contrib/canvasEditor/browser/rendering/canvasHtmlRenderer.js');
 	const { text, frame } = await import('./fixtures/artifactExampleShapes.js');
 	const label = (value: string, x = 0) => text(x, 12, 120, value, 16, '#000000');
 	const first = frame(0, 200, 180, '#ffffff', 'First', [label('Intro'), { ...label('Hidden child'), visible: false }]);
@@ -2680,13 +2709,13 @@ test('Slides paginate visible frames without notes, and Whiteboard keeps loose o
 	]);
 	const { exportCanvasSvg } = await import('../../contrib/canvasEditor/browser/rendering/canvasSvgRenderer.js');
 	assert.doesNotMatch(exportCanvasSvg(snapshot), /Speaker only/u);
-	const slides = generateCanvasShareFiles(snapshot, new Map(), 'presentation');
+	const slides = renderCanvasPages(snapshot, new Map(), 'presentation');
 	assert.deepEqual(slides.map(file => file.path), ['index.html', 'slide-2/index.html']);
 	const pages = slides.map(file => new browser.window.DOMParser().parseFromString(file.content, 'text/html'));
 	assert.equal(pages[0].querySelector('a[rel="next"]')?.getAttribute('href'), './slide-2/');
 	assert.equal(pages[1].querySelector('a[rel="prev"]')?.getAttribute('href'), '../');
 	assert.deepEqual(pages.map(page => page.querySelector('main')?.textContent?.trim()), ['Intro', 'Closing']);
-	const board = generateCanvasShareFiles(snapshot, new Map(), 'board');
+	const board = renderCanvasPages(snapshot, new Map(), 'board');
 	assert.deepEqual(board.map(file => file.path), ['index.html']);
 	const page = new browser.window.DOMParser().parseFromString(board[0].content, 'text/html');
 	assert.equal(page.querySelector('nav'), null);
@@ -3239,7 +3268,7 @@ test('Design creates editable size variants in one undo step and rejects a stale
 });
 
 test('Slides resolves fixed and relative links independently after reorder in editing, presentation and published pages', async () => {
-	const { generateCanvasShareFiles } = await import('../../contrib/canvasEditor/browser/canvasShare.js');
+	const { renderCanvasPages } = await import('../../contrib/canvasEditor/browser/rendering/canvasHtmlRenderer.js');
 	const { frameHref, relativePageHref } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
 	const { canvasLinkTargets } = await import('../../contrib/canvasEditor/browser/canvasFrameNavigator.js');
 	using fixture = new ArtifactFixture();
@@ -3270,7 +3299,7 @@ test('Slides resolves fixed and relative links independently after reorder in ed
 	model.undo();
 	commands.placeFrame(dialog.id, detail.id, 'before');
 	assert.equal(canvasObjectLink(current())?.href, frameHref(detail.id));
-	const files = generateCanvasShareFiles(model.value, new Map(), 'presentation');
+	const files = renderCanvasPages(model.value, new Map(), 'presentation');
 	const front = new browser.window.DOMParser().parseFromString(files[0].content, 'text/html');
 	assert.deepEqual([...front.querySelectorAll('main a')].map(link => link.getAttribute('href')).sort(), ['./slide-2/', './slide-3/']);
 	assert.equal(front.querySelectorAll('nav a').length, 2);
@@ -3301,7 +3330,7 @@ test('Slides resolves fixed and relative links independently after reorder in ed
 });
 
 test('Design text and object links share prototype navigation, Back and public artboard targets', async () => {
-	const { generateCanvasShareFiles, generateStandaloneWebsite } = await import('../../contrib/canvasEditor/browser/canvasShare.js');
+	const { renderCanvasPages, generateStandaloneWebsite } = await import('../../contrib/canvasEditor/browser/rendering/canvasHtmlRenderer.js');
 	const { frameHref } = await import('../../contrib/canvasEditor/common/model/canvasInteractions.js');
 	const { canvasLinkTargets } = await import('../../contrib/canvasEditor/browser/canvasFrameNavigator.js');
 	using view = createView();
@@ -3319,7 +3348,7 @@ test('Design text and object links share prototype navigation, Back and public a
 	assert.deepEqual(targets.groups.map(group => group.label), ['Artboards']);
 	targets.find(frameHref(detail.id))!.open();
 	assert.equal(editor.selectedShapes[0].id, detail.id);
-	const html = generateCanvasShareFiles(model.value, new Map(), 'pages')[0].content;
+	const html = renderCanvasPages(model.value, new Map(), 'pages')[0].content;
 	for (const [source, href] of [[html, './detail/'], [generateStandaloneWebsite(model.value, new Map())!, '#page-2']]) {
 		const doc = new browser.window.DOMParser().parseFromString(source, 'text/html');
 		assert.deepEqual([...doc.querySelectorAll('main a')].map(link => link.getAttribute('href')), [href, href]);
@@ -3447,19 +3476,23 @@ test('Artifacts menu commands use their originating workspace and reject hidden 
 	assert.equal(focused.editableShapes.length, 0);
 });
 
-test('Artifacts saves workspace identity and refuses to replace another mode with its file or backup', async () => {
-	using controller = services.createInstance(CanvasWorkingCopy, CanvasWorkspaceId.Slides);
-	new (await import('../../contrib/canvasEditor/common/commands/documentCommands.js')).DocumentCommands(controller.model).addFrame({ x: 0, y: 0 });
-	assert.equal(await controller.saveDocument(), true);
-	assert.equal((await readSaved()).mode, CanvasWorkspaceId.Slides);
-	using other = services.createInstance(CanvasWorkingCopy, CanvasWorkspaceId.Design);
-	const before = other.model.value;
-	await other.openDocument();
-	assert.equal(other.model.value, before);
-	assert.throws(() => other.restoreBackup(controller.backup()), /belongs to Slides/);
-	assert.equal(other.model.value, before);
+test('Opening a Slides source from Design imports a separate deck and leaves Design intact', async () => {
+	using fixture = new AutoSaveFixture();
+	using view = new ArtifactFixture(fixture.child);
+	const slides = view.copies.getDocument(CanvasWorkspaceId.Slides);
+	new DocumentCommands(slides.model).addFrame({ x: 0, y: 0 });
+	assert.ok(await slides.exportSource());
+	const design = view.copies.getDocument(CanvasWorkspaceId.Design);
+	const before = design.model.value;
+	await design.openDocument();
+	assert.equal(design.model.value, before);
+	const imported = view.copies.managedDocuments.find(item => item.artifactKind === 'slides');
+	assert.ok(imported);
+	assert.notEqual(imported.model.value.documentId, slides.model.value.documentId);
+	assert.deepEqual(imported.model.value.shapes, slides.model.value.shapes);
+	assert.throws(() => design.restoreBackup(slides.backup()), /belongs to Slides/);
+	assert.equal(design.model.value, before);
 });
-
 
 test('Artifacts shutdown automatically saves dirty documents in hidden modes', async () => {
 	using child = services.createChild();
@@ -4868,7 +4901,7 @@ test('Gradient properties commit stacks and keyboard edits atomically and persis
 	await controller.saveDocument(); assert.deepEqual(await readSaved(), controller.model.value);
 	const backup = controller.backup(); controller.model.replace(documentFromShapes([])); controller.restoreBackup(backup); view.editor.selectShape(id);
 	assert.equal(view.domNode.querySelectorAll('linearGradient').length, 2);
-	await clickCanvasBackgroundMenu(view, 'Export SVG'); assert.match(fileContent, /linearGradient/u); assert.match(fileContent, /mix-blend-mode: multiply/u);
+	await exportFromProperties(view, 'svg'); assert.match(fileContent, /linearGradient/u); assert.match(fileContent, /mix-blend-mode: multiply/u);
 	view.editor.selectShape(id);
 	select('Layer blend mode', 'normal'); assert.equal(view.domNode.querySelector<SVGElement>('.ash-sessions-design-shapes > [data-shape-id]')!.style.isolation, 'isolate');
 	await clickAction({ domNode: view.propertiesDomNode }, 'Remove fill'); await clickAction({ domNode: view.propertiesDomNode }, 'Remove fill');
@@ -4908,7 +4941,7 @@ test('Effect properties save complete stacks, reject invalid input and retain on
 	assert.deepEqual(effects.map(effect => effect.type), ['background-blur', 'layer-blur', 'inner-shadow', 'drop-shadow']);
 	assert.equal(view.domNode.querySelectorAll(`.ash-sessions-design-shapes [data-shape-id="${id}"]`).length, 1);
 	await controller.saveDocument(); assert.deepEqual((await readSaved()).shapes[0].effects, effects);
-	await clickCanvasBackgroundMenu(view, 'Export SVG');
+	await exportFromProperties(view, 'svg');
 	assert.match(fileContent, /feGaussianBlur/u); assert.match(fileContent, /shadow-cutout-/u); assert.match(fileContent, /background-mask-/u);
 	assert.ok(!fileContent.includes('data-shape-id'));
 	const { generateDesignCode } = await import('../../contrib/design/browser/designCodeGenerator.js');
@@ -5036,7 +5069,7 @@ class AutoSaveFixture extends Disposable {
 	readonly fileChanges = this._register(new Emitter<IFileChangeEvent>());
 	readonly files: IFileService;
 	readonly child = this._register(services.createChild());
-	readonly copyResource = URI.file('/design-copy.ash-design');
+	readonly copyResource = URI.file('/design-copy.ash');
 	confirmations = 0;
 	saveDialogs = 0;
 	constructor() {
@@ -5082,11 +5115,41 @@ class AutoSaveFixture extends Disposable {
 }
 
 for (const kind of ['whiteboard', 'design', 'slides', 'motion'] as const) {
+	test('One Ash file imports twice as separate editable ' + kind + ' artifacts', async () => {
+		const { importArtifactSource } = await import('../../contrib/artifact/browser/artifactSource.js');
+		using fixture = new AutoSaveFixture();
+		using view = new ArtifactFixture(fixture.child);
+		const frame: CanvasShape = { id: generateUuid(), kind: 'frame', clip: true, children: [], fill: '#ffffff', x: 0, y: 0, width: 300, height: 180, rotation: 0 };
+		const original = view.copies.createArtifactDocument(kind, [frame], 'Sender');
+		assert.ok(await original.exportSource());
+		const { bytes } = await fixture.files.readFileBytes(fixture.copyResource);
+		const signal = new AbortController().signal;
+		await importArtifactSource(view.child, bytes, signal);
+		const { openLibraryAsset } = await import('../../contrib/assets/browser/assetEditor.js');
+		await view.child.invokeFunction(openLibraryAsset, {
+			kind: 'file', id: generateUuid(), title: 'Sender', fileName: 'Sender.ash', addedAt: Date.now(), pinned: false,
+			blob: new Blob([new Uint8Array(bytes)]),
+		}, [], signal);
+		const copies = view.copies.managedDocuments.filter(item => item !== original && item.artifactKind);
+		assert.equal(copies.length, 2);
+		assert.equal(new Set([original, ...copies].map(item => item.model.value.documentId)).size, 3);
+		assert.equal(new Set([original, ...copies].map(item => item.model.value.artifactId)).size, 3);
+		for (const copy of copies) {
+			assert.equal(copy.kind, kind);
+			assert.ok(copy.savedResource!.path.endsWith('/' + kind + '/' + copy.model.value.documentId + '/manifest.json'));
+			assert.deepEqual((await readPackage(fixture.files, copy.savedResource!)).shapes, original.model.value.shapes);
+		}
+		await copies[0].rename('Receiver');
+		assert.equal(copies[1].name, 'Sender');
+		assert.equal(original.name, 'Sender');
+		assert.deepEqual((await fixture.files.readFileBytes(fixture.copyResource)).bytes, bytes);
+	});
+
 	test('Rust canvas is the default and hands a saved ' + kind + ' package to the next window', async () => {
 		using fixture = new AutoSaveFixture();
 		fixture.child.registerInstance(IArtifactWriteService, new WebArtifactWrites(navigator.locks));
 		const id = generateUuid();
-		const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), kind, id + '.ash-design');
+		const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), kind, id);
 		const frame: CanvasShape = { id: generateUuid(), kind: 'frame', clip: true, children: [], fill: '#ffffff', x: 0, y: 0, width: 300, height: 180, rotation: 0 };
 		using owner = fixture.child.createInstance(CanvasWorkingCopy, { kind, id, resource, shapes: [frame] });
 		assert.equal(await owner.flushAutoSave(), true);
@@ -5259,10 +5322,53 @@ test('Reconnecting a writer checks the saved revision and keeps a dirty backup o
 	assert.equal(document.backup(), backup);
 	confirmed = true;
 	assert.equal(await document.confirmDiscard(), false);
-	const recovered = await fixture.files.readFile(fixture.copyResource.joinPathSegment('manifest.json'));
-	assert.equal((await readSaved(recovered.content, fixture.files, recovered.resource)).title, 'Offline edit');
+	const recovered = await readSource(fixture.files, fixture.copyResource);
+	assert.equal(recovered.document.title, 'Offline edit');
 	assert.equal((await fixture.files.readFile(document.savedResource!)).content, external);
 	assert.equal(document.isDirty, false);
+});
+
+test('Invalid Ash archives fail before creating any artifact or directory', async () => {
+	const { importArtifactSource } = await import('../../contrib/artifact/browser/artifactSource.js');
+	const { encodeCanvasSource } = await import('../../contrib/canvasEditor/browser/canvasSource.js');
+	using fixture = new AutoSaveFixture();
+	using view = new ArtifactFixture(fixture.child);
+	const copy = fixture.createDocument();
+	new DocumentCommands(copy.model).addShape('rectangle', { x: 10, y: 10 });
+	const parts = await encodeCanvasSource(copy);
+	const bad = new Map(parts);
+	const block = [...parts.keys()].find(key => key.startsWith('blocks/'))!;
+	bad.set(block, new Uint8Array((parts.get(block) as Uint8Array).length));
+	const signal = new AbortController().signal;
+	for (const bytes of [
+		new TextEncoder().encode(copy.model.serialized),
+		createArtifactArchive('unknown', parts), createArtifactArchive('slides', parts),
+		createArtifactArchive('design', bad), createArtifactArchive('design', new Map([...parts, ['extra', new Uint8Array()]])),
+	]) await assert.rejects(importArtifactSource(view.child, ArrayBuffer.isView(bytes) ? bytes : await collectBytes(bytes), signal));
+	assert.equal(view.copies.artifacts.get().size, 0);
+	const home = artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location);
+	await assert.rejects(fixture.files.stat(home.joinPathSegment('design')), FileNotFoundError);
+});
+
+test('A failed Ash import removes partial blocks and leaves the source intact', async () => {
+	const { importArtifactSource } = await import('../../contrib/artifact/browser/artifactSource.js');
+	using fixture = new AutoSaveFixture();
+	using view = new ArtifactFixture(fixture.child);
+	const copy = fixture.createDocument();
+	new DocumentCommands(copy.model).addShape('rectangle', { x: 10, y: 10 });
+	assert.ok(await copy.exportSource());
+	const { bytes } = await fixture.files.readFileBytes(fixture.copyResource);
+	const controller = new AbortController();
+	controller.abort();
+	await assert.rejects(importArtifactSource(view.child, bytes, controller.signal));
+	fixture.beforeWrite = async uri => {
+		if (uri.path.includes('/design/') && uri.path.endsWith('/manifest.json')) throw new Error('Disk full');
+	};
+	await assert.rejects(importArtifactSource(view.child, bytes, new AbortController().signal), /Could not save imported artifact/u);
+	assert.equal(view.copies.artifacts.get().size, 0);
+	const home = artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location);
+	assert.deepEqual(await fixture.files.readDirectory(home.joinPathSegment('design')), []);
+	assert.deepEqual((await fixture.files.readFileBytes(fixture.copyResource)).bytes, bytes);
 });
 
 test('Direct canvas opens share one model and read only the requested package', async () => {
@@ -5318,8 +5424,57 @@ test('Reopening a PowerPoint asset keeps edits to its saved deck and shares the 
 	assert.deepEqual(view.copies.managedDocuments, [saved]);
 });
 
+test('Artifact export follows the document kind even when Motion uses the Design workspace', async () => {
+	const { artifactExportActions } = await import('../../contrib/artifact/browser/artifactExport.js');
+	const { canvasExportSource } = await import('../../contrib/canvasEditor/browser/controller/canvasFileActions.js');
+	const { createMotionTemplate, motionTemplates } = await import('../../contrib/motion/common/motionTemplates.js');
+	using fixture = new AutoSaveFixture();
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	const examples = [
+		['design', ['Export SVG', 'Export website', 'Export code'], ['svg', 'sessions.artifacts.design.exportWebsite', 'html']],
+		['whiteboard', ['Export PNG', 'Export SVG'], ['png', 'svg']],
+		['slides', ['Export PPTX', 'Export PDF', 'Export PNG'], ['pptx', 'pdf', 'png']],
+		['motion', ['Export MP4', 'Export animated GIF', 'Export cover as PNG', 'Export SVG'], ['sessions.motion.export.mp4', 'sessions.motion.export.gif', 'sessions.motion.export.png', 'svg']],
+	] as const;
+	for (const [kind, labels, properties] of examples) {
+		const shapes = kind === 'motion' ? createMotionTemplate({ template: motionTemplates()[4], seconds: 5, ratio: '16:9' }) : createSlides();
+		const document = copies.createArtifactDocument(kind, shapes);
+		const source = canvasExportSource(document);
+		assert.deepEqual(artifactExportActions(source).map(action => action.label), [...labels, 'Ash source file (.ash)'], kind);
+		const { ArtifactExportSection } = await import('../../contrib/artifact/browser/artifactExportSection.js');
+		using section = new ArtifactExportSection(browser.window.document);
+		section.update(source);
+		assert.deepEqual(Array.from(section.element.querySelectorAll('option'), option => option.value), [...properties, 'ash'], kind);
+	}
+});
+
+test('Artifact export rechecks both a retained action and a pending card choice after replacement', async () => {
+	const { artifactExportActions, exportArtifact } = await import('../../contrib/artifact/browser/artifactExport.js');
+	const { canvasExportSource } = await import('../../contrib/canvasEditor/browser/controller/canvasFileActions.js');
+	using fixture = new AutoSaveFixture();
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	const document = copies.createArtifactDocument('design', createSlides());
+	await document.flushAutoSave();
+	const source = canvasExportSource(document);
+	const svg = artifactExportActions(source).find(action => action.label === 'Export SVG')!;
+	assert.ok(svg.enabled);
+	fixture.child.registerInstance(IQuickInputService, {
+		pick: async (items: { label: string; }[]) => {
+			const choice = items.find(item => item.label === svg.label);
+			assert.ok(choice);
+			document.model.replace({ ...document.model.value, documentId: generateUuid() });
+			return choice;
+		},
+	} as unknown as IQuickInputService);
+	await exportArtifact(fixture.child, source);
+	assert.equal(svg.enabled, false);
+	await svg.run();
+	assert.equal(fixture.saveDialogs, 0);
+});
+
 test('Slides PNG loads only the selected page or the library cover and ignores a removed target', async () => {
-	const { createCanvasShareSource } = await import('../../contrib/canvasEditor/browser/canvasShare.js');
+	const { artifactExportActions } = await import('../../contrib/artifact/browser/artifactExport.js');
+	const { canvasExportSource } = await import('../../contrib/canvasEditor/browser/controller/canvasFileActions.js');
 	using fixture = new AutoSaveFixture();
 	const dialogs: string[] = [];
 	fixture.child.get(IFileDialogService).showSaveDialog = async options => {
@@ -5341,13 +5496,12 @@ test('Slides PNG loads only the selected page or the library cover and ignores a
 		},
 	});
 	let current = first.id;
-	const editor = createCanvasShareSource(deck, () => true, () => current)!;
-	const png = editor.exportActions!.find(action => action.label === 'Export PNG')!;
+	const { slidesExports } = await import('../../contrib/slides/browser/slidesActions.js');
+	const png = artifactExportActions({ ...canvasExportSource(deck), formats: slidesExports(deck, () => current) }).find(action => action.label === 'Export PNG')!;
 	current = pending[0].id;
 	await png.run();
 	assert.deepEqual(reads, [1]);
-	const library = createCanvasShareSource(deck)!;
-	await library.exportActions!.find(action => action.label === 'Export PNG')!.run();
+	await artifactExportActions(canvasExportSource(deck)).find(action => action.label === 'Export PNG')!.run();
 	assert.deepEqual(reads, [1, 2]);
 	current = pending[2].id;
 	deck.model.applyEdit(deck.model.value.shapes.slice(0, -1));
@@ -5374,9 +5528,8 @@ test('Slides export includes deferred pages and removing the PowerPoint source p
 		},
 	});
 	deck.model.applyEdit([first, pending]);
-	await deck.saveCopy();
-	const manifest = await fixture.files.readFile(fixture.copyResource.joinPathSegment('manifest.json'));
-	const exported = await readSaved(manifest.content, fixture.files, manifest.resource);
+	await deck.exportSource();
+	const { document: exported } = await readSource(fixture.files, fixture.copyResource, 'slides');
 	assert.deepEqual(reads, [1]);
 	assert.deepEqual(exported.shapes.map(shape => shape.id), [first.id, second.id]);
 	const page = exported.shapes[1];
@@ -5399,10 +5552,10 @@ test('Canvas lookup rejects an ambiguous legacy ID and checks the package identi
 	const home = artifactFilesRoot(profile);
 	const id = fixtureCanvasIds.design;
 	const wrongId = generateUuid();
-	const source = URI.joinPath(home, 'design', id + '.ash-design');
-	await fixture.files.copy(source, URI.joinPath(home, 'motion', id + '.ash-design'));
-	await fixture.files.copy(source, URI.joinPath(home, 'slides', id + '.ash-design'));
-	await fixture.files.copy(source, URI.joinPath(home, 'design', wrongId + '.ash-design'));
+	const source = URI.joinPath(home, 'design', id);
+	await fixture.files.copy(source, URI.joinPath(home, 'motion', id));
+	await fixture.files.copy(source, URI.joinPath(home, 'slides', id));
+	await fixture.files.copy(source, URI.joinPath(home, 'design', wrongId));
 	using copies = registerCanvasWorkingCopies(fixture.child);
 	for (const target of [id, managedArtifactResource('slides', id), managedArtifactResource('design', wrongId)]) {
 		assert.equal(await copies.resolveArtifact(target), undefined);
@@ -5414,10 +5567,12 @@ test('Canvas lookup rejects an ambiguous legacy ID and checks the package identi
 	assert.equal(valid?.object.model.value.documentId, id);
 });
 
-test('The Library creates no empty workspaces and observes a later standalone edit', async () => {
+test('The Library ignores non-package restore targets and observes a later standalone edit', async () => {
 	using fixture = new AutoSaveFixture();
+	fixture.storage.store('artifacts.design.activeDocument', URI.file('/other.tmp').toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
 	using view = new ArtifactFixture(fixture.child);
 	await view.copies.listArtifacts();
+	assert.equal(view.copies.observeDocument(CanvasWorkspaceId.Design).get(), undefined);
 	assert.deepEqual(view.copies.managedDocuments, []);
 	const design = view.copies.getDocument(CanvasWorkspaceId.Design);
 	new DocumentCommands(design.model).addFrame({ x: 0, y: 0 });
@@ -5445,10 +5600,10 @@ test('Browsing forty packages reads manifests without opening models or their me
 	const bytes = new Uint8Array([4, 2, 6]);
 	const sha256 = createHash('sha256').update(bytes).digest('hex');
 	const version = { id: generateUuid(), sha256, path: 'assets/' + sha256, mediaType: 'image/png' as const, width: 1, height: 1 };
-	const original = parseCanvasDocument((await fixture.files.readFile(URI.joinPath(home, fixtureCanvasIds.design + '.ash-design', 'manifest.json'))).content);
+	const original = parseCanvasDocument((await fixture.files.readFile(URI.joinPath(home, fixtureCanvasIds.design, 'manifest.json'))).content);
 	for (let index = 0; index < 36; index++) {
 		const documentId = generateUuid();
-		const folder = home.joinPathSegment(documentId + '.ash-design');
+		const folder = home.joinPathSegment(documentId);
 		await fixture.files.createDirectory(folder);
 		// Two distinct version IDs use the same verified package bytes.
 		const assets = index ? [] : [{ id: generateUuid(), name: 'Cover', versions: [version, { ...version, id: generateUuid() }] }];
@@ -5521,14 +5676,14 @@ test('A pinned canvas restores its own label without listing other artifacts or 
 	await ready.p;
 	assert.deepEqual(directories, []);
 	assert.equal(reads.length, 1);
-	assert.ok(reads[0].endsWith('/slides/' + id + '.ash-design/manifest.json'));
+	assert.ok(reads[0].endsWith('/slides/' + id + '/manifest.json'));
 	assert.deepEqual(copies.managedDocuments, []);
 	assert.ok(CommandsRegistry.hasCommand('sessions.artifacts.pinned.canvas.' + id));
 	pins.setPinned({ type: 'canvas', id }, false);
 	assert.ok(!CommandsRegistry.hasCommand('sessions.artifacts.pinned.canvas.' + id));
 });
 
-test('A canvas card holds the model during Share and releases it on failure or preview cancellation', async () => {
+test('A canvas card holds its model for Export and Share and releases it on cancellation or failure', async () => {
 	using fixture = new AutoSaveFixture();
 	const { prepareArtifactFixtures, fixtureCanvasIds } = await import('./fixtures/artifactExamples.contribution.js');
 	await prepareArtifactFixtures(fixture.files, fixture.child.get(IUserDataProfileService).currentProfile.location);
@@ -5540,6 +5695,20 @@ test('A canvas card holds the model during Share and releases it on failure or p
 	const [card] = source.cards.get();
 	assert.equal(card.editorResource?.toString(), entry?.resource.toString());
 	assert.deepEqual(copies.managedDocuments, []);
+	assert.ok(card.export);
+	let picked = false;
+	fixture.child.registerInstance(IQuickInputService, {
+		pick: async (items: { label: string; }[]) => {
+			picked = true;
+			assert.equal(copies.managedDocuments.length, 1);
+			assert.deepEqual(items.map(item => item.label), ['Export PPTX', 'Export PDF', 'Export PNG', 'Ash source file (.ash)']);
+			return undefined;
+		},
+	} as unknown as IQuickInputService);
+	await card.export();
+	assert.ok(picked);
+	assert.equal(fixture.saveDialogs, 0);
+	assert.deepEqual(copies.managedDocuments, []);
 	assert.ok(card.shareSource && 'withSource' in card.shareSource);
 	await assert.rejects(card.shareSource.withSource(async share => {
 		assert.equal(share.resource.toString(), card.shareSource?.resource.toString());
@@ -5547,8 +5716,8 @@ test('A canvas card holds the model during Share and releases it on failure or p
 		assert.equal(share.isCurrent?.(), true);
 		using second = await copies.acquire(id);
 		assert.deepEqual(copies.managedDocuments, [second?.object]);
-		throw new Error('No export');
-	}), /No export/u);
+		throw new Error('Share failed');
+	}), /Share failed/u);
 	assert.deepEqual(copies.managedDocuments, []);
 	const abort = new AbortController();
 	fixture.beforeRead = async () => abort.abort();
@@ -6064,15 +6233,11 @@ test('Slides documents autosave, export and reopen through the artifact catalog'
 	assert.equal(fixture.saveDialogs, 0);
 
 	view.click('Artifact menu');
-	const submenu = contextMenu!.getActions().find(action => action.label === 'Export');
-	assert.ok(submenu instanceof SubmenuAction);
-	assert.deepEqual(submenu.actions.map(action => action.label), ['Export PPTX', 'Export PDF', 'Export PNG']);
-	assert.ok(submenu.actions[0].enabled);
+	assert.ok(!contextMenu!.getActions().some(action => action.label === 'Export'));
 	services.get(IContextMenuService).hideContextMenu();
-	await deck.saveCopy();
-	const manifest = fixture.copyResource.joinPathSegment('manifest.json');
-	const exported = (await readPackage(fixture.files, manifest));
-	assert.notEqual(exported.documentId, id);
+	await deck.exportSource();
+	const { document: exported } = await readSource(fixture.files, fixture.copyResource, 'slides');
+	assert.equal(exported.documentId, id);
 	assert.deepEqual(exported.shapes, deck.model.value.shapes);
 
 	view.click('Add slide');
@@ -6090,7 +6255,7 @@ test('Slides documents autosave, export and reopen through the artifact catalog'
 	assert.equal(deck.isDirty, false);
 	assert.equal(second.isDirty, false);
 	assert.equal(fixture.confirmations, 0);
-	assert.deepEqual((await readPackage(fixture.files, manifest)), exported);
+	assert.deepEqual((await readSource(fixture.files, fixture.copyResource, 'slides')).document, exported);
 
 	const expected = deck.model.value;
 	view.dispose();
@@ -6104,7 +6269,7 @@ test('Slides documents autosave, export and reopen through the artifact catalog'
 	assert.deepEqual(restored.model.value, expected);
 });
 
-test('Slides opens packages and rejects standalone JSON', async () => {
+test('Artifacts accepts only standalone Ash files and rejects loose JSON', async () => {
 	using fixture = new AutoSaveFixture();
 	using child = fixture.child.createChild();
 	const dialogs = child.get(IFileDialogService);
@@ -6114,9 +6279,9 @@ test('Slides opens packages and rejects standalone JSON', async () => {
 	child.registerInstance(IFileDialogService, {
 		...dialogs,
 		showOpenDialog: async options => {
-			assert.equal(options.canSelectFiles, false);
-			assert.equal(options.canSelectFolders, true);
-			assert.deepEqual(options.filters?.[0].extensions, ['ash-design']);
+			assert.equal(options.canSelectFiles, true);
+			assert.equal(options.canSelectFolders, false);
+			assert.deepEqual(options.filters?.[0].extensions, ['ash']);
 			return [selected];
 		},
 	});
@@ -6134,39 +6299,43 @@ test('Slides opens packages and rejects standalone JSON', async () => {
 	await opened.ready;
 	const before = opened.model.value;
 	await opened.openDocument();
-	assert.match(errorDetail!, /Choose an Ash Slides file package/u);
+	assert.match(errorDetail!, /must use the \.ash extension/u);
 	assert.deepEqual(opened.model.value, before);
-	selected = fixture.copyResource;
+	selected = URI.file('/renamed.tmp');
+	assert.equal(await source.saveDocument(selected), false);
+	assert.match(errorDetail!, /must use the \.ash extension/u);
+	await assert.rejects(fixture.files.stat(selected), FileNotFoundError);
+	await fixture.files.copy(fixture.copyResource, selected);
+	errorDetail = undefined;
 	await opened.openDocument();
-	assert.deepEqual(opened.model.value, source.model.value);
+	assert.match(errorDetail!, /must use the \.ash extension/u);
+	assert.deepEqual(opened.model.value, before);
+	selected = URI.file('/folder.ash');
+	await fixture.files.createDirectory(selected);
+	errorDetail = undefined;
+	await opened.openDocument();
+	assert.ok(errorDetail);
+	assert.deepEqual(opened.model.value, before);
 });
 
-for (const mode of ['make', 'sites']) test(`Design opens and resaves a legacy ${mode} package`, async () => {
+test('Directory names ending in .ash are ignored by canvas discovery and standalone restoration', async () => {
 	using fixture = new AutoSaveFixture();
-	const document = fixture.createDocument();
-	await document.ready;
-	const original = documentFromShapes([
-		{ id: generateUuid(), kind: 'rectangle', x: 10, y: 20, width: 100, height: 80, rotation: 0, fill: '#004488' },
-	], { ...document.model.value, title: 'Saved in ' + mode });
-	const legacy = JSON.parse(serializeCanvasDocument(original));
-	legacy.artifacts[original.artifactId].mode = mode;
-	const content = JSON.stringify(legacy);
-	const manifest = fixture.copyResource.joinPathSegment('manifest.json');
-	await fixture.files.createDirectory(fixture.copyResource);
-	await fixture.files.writeFile({ resource: manifest, content });
-
-	await document.openDocument();
-	assert.deepEqual(document.model.value, original);
-	assert.equal((await fixture.files.readFile(manifest)).content, content);
-	assert.equal(await document.saveDocument(), true);
-	const saved = (await fixture.files.readFile(manifest)).content;
-	assert.equal(canvasDirectory(saved)?.mode, CanvasWorkspaceId.Design);
-	const upgraded = await readSaved(saved, fixture.files, manifest);
-	assert.equal(JSON.parse(serializeCanvasDocument(upgraded)).artifacts[original.artifactId].mode, undefined);
-	assert.deepEqual(upgraded, original);
-	const reopened = fixture.createDocument();
-	await reopened.ready;
-	assert.deepEqual(reopened.model.value, original);
+	const first = fixture.createDocument();
+	new DocumentCommands(first.model).addShape('rectangle', { x: 0, y: 0 });
+	await first.flushAutoSave();
+	const home = artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location);
+	const name = first.model.value.documentId + '.ash';
+	const folder = home.joinPathSegment(name);
+	await fixture.files.rename(fixture.activeResource, folder, 'error');
+	await fixture.files.createDirectory(home.joinPathSegment('design'));
+	await fixture.files.copy(folder, URI.joinPath(home, 'design', name));
+	fixture.storage.store('artifacts.design.activeDocument', folder.toString(), StorageScope.WORKSPACE, StorageTarget.MACHINE);
+	const restored = fixture.createDocument();
+	await restored.ready;
+	assert.equal(restored.model.value.shapes.length, 0);
+	assert.equal(restored.needsSaveRetry, false);
+	using copies = registerCanvasWorkingCopies(fixture.child);
+	assert.deepEqual(await copies.listArtifacts(), []);
 });
 
 test('Artifacts migrates a legacy Design draft pointer without relocating the saved package', async () => {
@@ -6198,7 +6367,7 @@ test('Design automatically saves an untitled draft and restores its document and
 	});
 	await saved;
 	assert.equal(document.name, 'Untitled design');
-	assert.match(fixture.activeResource.path, /Artifacts\/[^/]+\.ash-design$/u);
+	assert.match(fixture.activeResource.path, /Artifacts\/[a-f0-9-]{36}$/u);
 	assert.deepEqual(await fixture.readActive(), document.model.value);
 	assert.equal(document.saveStatus, 'All changes saved');
 	assert.deepEqual([fixture.confirmations, fixture.saveDialogs], [0, 0]);
@@ -6259,7 +6428,7 @@ test('An interrupted binary save leaves the previous directory and its reference
 test('Viewport reads preserve offscreen paint order, sparse edits, exact picking, undo and block collection', async () => {
 	using fixture = new AutoSaveFixture();
 	const id = generateUuid();
-	const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), 'design', id + '.ash-design');
+	const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), 'design', id);
 	const shapes = Array.from({ length: 256 }, (_, n) => ({
 		kind: 'rectangle' as const, id: generateUuid(), x: n * 100, y: 0, width: 50, height: 50, rotation: 0, fill: '#008888',
 	}));
@@ -6328,7 +6497,7 @@ test('Viewport reads preserve offscreen paint order, sparse edits, exact picking
 test('Camera movement starts a nested read before demand and never publishes from a late prediction', async () => {
 	using fixture = new AutoSaveFixture();
 	const id = generateUuid();
-	const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), 'design', id + '.ash-design');
+	const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), 'design', id);
 	const children = Array.from({ length: 192 }, (_, n) => ({
 		kind: 'rectangle' as const, id: generateUuid(), x: n * 100, y: 0, width: 50, height: 50, rotation: 0, fill: '#008888',
 	}));
@@ -6373,7 +6542,7 @@ test('Camera movement starts a nested read before demand and never publishes fro
 test('Panning evicts cold ranges but keeps selection, edits, undo and redo across saves', async () => {
 	using fixture = new AutoSaveFixture();
 	const id = generateUuid();
-	const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), 'design', id + '.ash-design');
+	const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), 'design', id);
 	const shapes = Array.from({ length: 640 }, (_, n) => ({
 		kind: 'rectangle' as const, id: generateUuid(), x: n * 100, y: 0, width: 50, height: 50, rotation: 0, fill: '#008888',
 	}));
@@ -6424,7 +6593,7 @@ test('Panning evicts cold ranges but keeps selection, edits, undo and redo acros
 test('Recovery uses the edited ranges from the backup even when the camera moved', async () => {
 	using fixture = new AutoSaveFixture();
 	const id = generateUuid();
-	const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), 'design', id + '.ash-design');
+	const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), 'design', id);
 	const shapes = Array.from({ length: 192 }, (_, n) => ({
 		kind: 'rectangle' as const, id: generateUuid(), x: n * 100, y: 0, width: 50, height: 50, rotation: 0, fill: '#008888',
 	}));
@@ -6450,7 +6619,7 @@ test('Recovery uses the edited ranges from the backup even when the camera moved
 test('Native slide hydration does not dirty an untouched deck or lose pending slides on save', async () => {
 	using fixture = new AutoSaveFixture();
 	const id = generateUuid();
-	const folder = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), 'slides', id + '.ash-design');
+	const folder = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), 'slides', id);
 	const shapes = Array.from({ length: 3 }, (_, n) => ({
 		kind: 'frame' as const, id: generateUuid(), x: n * 1200, y: 0, width: 1100, height: 700, rotation: 0, clip: true, fill: '#ffffff',
 		children: Array.from({ length: 160 }, (_, i) => ({ kind: 'rectangle' as const, id: generateUuid(), x: i, y: i, width: 20, height: 30, rotation: 0, fill: '#008888' })),
@@ -6557,7 +6726,9 @@ test('Design autosave preserves an externally changed package instead of overwri
 	assert.equal(fixture.confirmations, 0);
 });
 
-test('Design save a copy and export stay manual and keep the automatically saved document active', async () => {
+test('Design source export writes a single file and keeps the automatically saved document active', async () => {
+	const { artifactExportActions } = await import('../../contrib/artifact/browser/artifactExport.js');
+	const { canvasExportSource } = await import('../../contrib/canvasEditor/browser/controller/canvasFileActions.js');
 	using fixture = new AutoSaveFixture();
 	const document = fixture.createDocument();
 	new DocumentCommands(document.model).addShape('rectangle', { x: 0, y: 0 });
@@ -6565,9 +6736,11 @@ test('Design save a copy and export stay manual and keep the automatically saved
 	const active = fixture.activeResource;
 	const original = document.model.value;
 	assert.equal(fixture.saveDialogs, 0);
-	await document.saveCopy();
-	const copy = (await readPackage(fixture.files, URI.joinPath(fixture.copyResource, 'manifest.json')));
-	assert.notEqual(copy.documentId, original.documentId);
+	const action = artifactExportActions(canvasExportSource(document)).find(item => item.label === 'Ash source file (.ash)')!;
+	assert.ok(action.enabled);
+	await action.run();
+	const { document: copy } = await readSource(fixture.files, fixture.copyResource);
+	assert.equal(copy.documentId, original.documentId);
 	assert.deepEqual(copy.shapes, original.shapes);
 	assert.deepEqual(document.model.value, original);
 	assert.equal(fixture.activeResource.toString(), active.toString());
@@ -6575,6 +6748,31 @@ test('Design save a copy and export stay manual and keep the automatically saved
 	assert.equal(fixture.saveDialogs, 2);
 	assert.equal(document.isDirty, false);
 	assert.deepEqual(await fixture.readActive(), original);
+});
+
+test('cancelling a generated stream preserves the previous file and releases its temporary data', async () => {
+	using fixture = new AutoSaveFixture();
+	const document = fixture.createDocument();
+	const original = Uint8Array.of(7);
+	await fixture.files.writeFileBytes(fixture.copyResource, original, { create: true, overwrite: true });
+	let disposed = false;
+	let started = false;
+	await document.exportDocument({
+		title: 'Export MP4', filename: 'film.mp4', extension: 'mp4',
+		generate: async () => ({
+			size: 2,
+			async *stream() {
+				started = true;
+				yield Uint8Array.of(1);
+				document.cancelExport();
+				yield Uint8Array.of(2);
+			},
+			async dispose() { disposed = true; },
+		}),
+	});
+	assert.ok(started && disposed);
+	assert.deepEqual((await fixture.files.readFileBytes(fixture.copyResource)).bytes, original);
+	assert.equal(document.isBusy, false);
 });
 
 test('Design failed restoration keeps the original pointer and blocks replacement until retry succeeds', async () => {
@@ -6640,8 +6838,11 @@ test('Design autosave status and Slides artifact export use Chinese localization
 		assert.equal(canvas.isCanvasEditing, true);
 		pressCanvas(canvas, 'F10', { shiftKey: true });
 		const labels = contextMenu!.getActions().map(action => action.label);
-		assert.ok(labels.includes('保存副本'));
-		assert.deepEqual(labels.filter(label => label.startsWith('导出 ')), ['导出 PPTX', '导出 PDF', '导出 PNG']);
+		assert.ok(!labels.includes('保存副本'));
+		assert.deepEqual(labels.filter(label => label.startsWith('导出 ')), []);
+		const section = canvas.properties.getExportSection();
+		assert.equal(section.getAttribute('aria-label'), '导出');
+		assert.deepEqual(Array.from(section.querySelectorAll('option'), option => option.text), ['PPTX', 'PDF', 'PNG', 'Ash 源文件 (.ash)']);
 		services.get(IContextMenuService).hideContextMenu();
 	} finally { resetNlsResolver(); }
 });
@@ -6679,13 +6880,32 @@ test('Design publishes a library only when explicitly requested', async () => {
 	assert.deepEqual(await fixture.readActive(), document.model.value);
 });
 
-test('Design save a copy rejects the active package as its destination', async () => {
+test('Ash source export cancels when the document is replaced while choosing a destination', async () => {
+	const { artifactExportActions } = await import('../../contrib/artifact/browser/artifactExport.js');
+	const { canvasExportSource } = await import('../../contrib/canvasEditor/browser/controller/canvasFileActions.js');
 	using fixture = new AutoSaveFixture();
 	const document = fixture.createDocument();
 	new DocumentCommands(document.model).addShape('rectangle', { x: 0, y: 0 });
-	await document.saveDocument(fixture.copyResource);
+	await document.flushAutoSave();
+	const action = artifactExportActions(canvasExportSource(document)).find(item => item.id === 'sessions.artifacts.exportSource')!;
+	fixture.child.get(IFileDialogService).showSaveDialog = async options => {
+		assert.equal(options.title, 'Ash source file (.ash)');
+		assert.deepEqual(options.filters?.[0].extensions, ['ash']);
+		document.model.replace({ ...document.model.value, documentId: generateUuid() });
+		return fixture.copyResource;
+	};
+	assert.equal(await action.run(), false);
+	assert.equal(action.enabled, false);
+	await assert.rejects(fixture.files.stat(fixture.copyResource), FileNotFoundError);
+});
+
+test('Design source export rejects the internal directory as its destination', async () => {
+	using fixture = new AutoSaveFixture();
+	const document = fixture.createDocument();
+	new DocumentCommands(document.model).addShape('rectangle', { x: 0, y: 0 });
+	await document.flushAutoSave();
 	const original = await fixture.readActive();
-	await document.saveCopy();
+	assert.equal(await document.saveDocument(fixture.activeResource), false);
 	assert.deepEqual(await fixture.readActive(), original);
 	assert.deepEqual(document.model.value, original);
 });
@@ -8036,7 +8256,7 @@ async function artifactCleanupFixture() {
 	};
 }
 
-test('Share on a creation card targets its own artifact even after another tab is selected', async () => {
+test('Export and Share on a creation card target its own artifact even after another tab is selected', async () => {
 	using f = await artifactCleanupFixture();
 	const { createDocsDraftFile } = await import('../../contrib/docs/browser/documentActions.js');
 	const { getActiveArtifactBinding, removeArtifactSessionBindings } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
@@ -8045,6 +8265,11 @@ test('Share on a creation card targets its own artifact even after another tab i
 	f.child.registerInstance(ICommandService, commands);
 	const menus = f.child.createInstance(MenuService);
 	const sources: IShareSource[] = [];
+	const exports: string[] = [];
+	f.child.registerInstance(IQuickInputService, {
+		pick: async (_items: unknown, options: { title: string; }) => { exports.push(options.title); },
+	} as unknown as IQuickInputService);
+	f.child.get(IFileDialogService).showSaveDialog = async options => { exports.push(options.title!); return undefined; };
 	using share = CommandsRegistry.register(shareCommand.id, (_accessor, source) => sources.push(source as IShareSource));
 	const owner = { sessionId: 'chat', threadId: 'main' };
 	const other = f.draftService.resource(await f.draftService.create('sheet', [['Other']]));
@@ -8057,20 +8282,85 @@ test('Share on a creation card targets its own artifact even after another tab i
 		await f.bind({ ...owner, kind, resource, creation });
 		await f.bind({ ...owner, kind: 'sheet', resource: other });
 		const actions = menus.getMenuActions(Menus.ChatArtifactCardToolbar, { args: [owner.sessionId, owner.threadId, creation.id] });
+		const exportAction = actions.flatMap(([, items]) => items).find(item => item.id === EXPORT_CREATED_ARTIFACT_COMMAND_ID);
+		assert.ok(exportAction);
+		await exportAction.run();
+		assert.deepEqual(exports.splice(0), [kind === 'sheet' || kind === 'data' ? 'Export CSV' : 'Export ' + title]);
+		assert.equal(sources.length, 0);
 		const action = actions.flatMap(([, items]) => items).find(item => item.id === SHARE_CREATED_ARTIFACT_COMMAND_ID);
 		assert.ok(action);
 		await action.run();
 		const source = sources.pop()!;
 		assert.equal(source.title, title);
 		assert.equal(source.resource.with({ fragment: '' }).toString(), resource.toString());
-		assert.ok(source.exportActions?.length);
+		assert.equal('exportActions' in source, false);
 		assert.ok(source.isCurrent?.());
 		assert.deepEqual(getActiveArtifactBinding(f.storage, owner.sessionId, owner.threadId)?.resource, other);
 		removeArtifactSessionBindings(f.storage, owner.sessionId, new Set([resource.toString()]));
 		assert.equal(source.isCurrent?.(), false);
 		await assert.rejects(async () => action.run(), /unavailable/);
+		await assert.rejects(async () => exportAction.run(), /unavailable/);
+		assert.equal(exports.length, 0);
 		assert.equal(sources.length, 0);
 	}
+});
+
+test('CSV export writes the selected sheet and rejects the source or a removed creation binding', async () => {
+	using f = await artifactCleanupFixture();
+	const { createArtifactCatalogSources } = await import('../../contrib/artifact/browser/artifactCatalog.js');
+	const { runChatArtifactAction } = await import('../../contrib/artifact/browser/newArtifactAction.js');
+	const { removeArtifactSessionBindings } = await import('../../../workbench/contrib/sessions/common/artifactSessionBinding.js');
+	const sheet = await f.draftService.create('sheet', [['First', 'Second']]);
+	const resource = f.draftService.resource(sheet);
+	const creation = { id: generateUuid(), title: 'Data', turnId: 'one' };
+	await f.bind({ sessionId: 'chat', threadId: 'main', kind: 'sheet', resource, creation });
+	const [source] = createArtifactCatalogSources(f.child, [{ type: 'sheet', id: sheet.id }]);
+	const [card] = source.cards.get();
+	assert.ok(card.export);
+	const dialogs = f.child.get(IFileDialogService);
+	dialogs.showSaveDialog = async () => resource;
+	await assert.rejects(card.export(), /separate output file/u);
+	const target = URI.file('/selected.csv');
+	dialogs.showSaveDialog = async () => target;
+	await card.export();
+	assert.equal((await f.fixture.files.readFile(target)).content, '"First","Second"');
+	sheet.setCell(0, 0, 'Changed');
+	dialogs.showSaveDialog = async () => {
+		removeArtifactSessionBindings(f.storage, 'chat', new Set([resource.toString()]));
+		return target;
+	};
+	await f.child.invokeFunction(runChatArtifactAction, 'export', 'chat', 'main', creation.id);
+	assert.equal((await f.fixture.files.readFile(target)).content, '"First","Second"');
+});
+
+test('Docs card export reads unsaved content and cancels a choice when the card disappears', async () => {
+	using fixture = new AutoSaveFixture();
+	const { docx } = await import('../../contrib/docs/test/browser/docsFixture.js');
+	const { DocsWorkingCopy, readDocsSource, documentBytes } = await import('../../contrib/docs/browser/docsWorkingCopy.js');
+	const { exportDocsCard } = await import('../../contrib/docs/browser/docsExport.js');
+	const { DocsDocument } = await import('../../contrib/docs/browser/docsDocument.js');
+	const signal = new AbortController().signal;
+	const resource = URI.file('/unsaved.docx');
+	const owner = browser.window.document;
+	await fixture.files.writeFileBytes(resource, docx());
+	using copy = await DocsWorkingCopy.open(resource, fixture.files, owner, signal);
+	using registration = fixture.child.get(IWorkingCopyService).register(copy);
+	copy.model.applyOperations([{ range: copy.model.getRangeAt(0, 6), text: 'Sunday' }]);
+	assert.equal(await readDocsSource(fixture.child, resource, owner, signal), 'Sunday report');
+	const bytes = await documentBytes(fixture.child, resource, signal);
+	assert.equal((await DocsDocument.open(bytes, owner, signal)).text, 'Sunday report');
+	assert.ok(copy.isDirty);
+	let current = true;
+	fixture.child.registerInstance(IQuickInputService, {
+		pick: async (items: { label: string; }[]) => {
+			current = false;
+			return items[0];
+		},
+	} as unknown as IQuickInputService);
+	await exportDocsCard(fixture.child, resource, 'Unsaved', () => current);
+	assert.equal(current, false);
+	assert.equal(fixture.saveDialogs, 0);
+	assert.ok(copy.isDirty);
 });
 
 test('Session artifact archive hides only the selected saved cards and restores them on undo or ordinary deletion', async () => {

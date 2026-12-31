@@ -25,7 +25,7 @@ from build.lib.development_build import test_only_sources
 from build.lib.product_resources import PRODUCT_RESOURCES
 from build.lib.targets import TARGETS, TargetSpec, default_target
 from build.lib.bubblewrap import BubblewrapResolution, load_vendored_source
-from build.lib.executable import resolve_github_mcp
+from build.lib.executable import resolve_ffmpeg, resolve_github_mcp
 from build.lib.package_binaries import INTERNAL_PROGRAMS, build_binaries
 from build.lib.cloud_device import cloud_device_binary
 from build.lib.package import (
@@ -384,6 +384,7 @@ def development_binary_inputs(spec: TargetSpec, *, desktop: bool) -> dict[str, N
             "ash-code-mode-host",
             "ash-git-extension",
             "ash-markdown-math",
+            "ash-media-processing",
             "ash-markdown-language-features",
             "ash-github-authentication",
             "ash-github-extension",
@@ -423,7 +424,11 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
         ),
     }
     snapshot = development_source_inputs(root, args, target, protocol)
-    cloud_device = cloud_device_binary(root, spec) if args.javascript_runtime == "host-provided-node" else None
+    cloud_device = (
+        cloud_device_binary(root, spec)
+        if args.javascript_runtime == "host-provided-node"
+        else None
+    )
     if cloud_device:
         snapshot.settings["cloudDevice"] = package_input_digest([cloud_device], {})
 
@@ -531,6 +536,7 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
         root / "third_party/ripgrep/runtime-lock.json",
         root / "third_party/.cache/ripgrep",
     )
+    ffmpeg = resolve_ffmpeg(spec, root)
     github_mcp = resolve_github_mcp(spec, root)
     tgrep = resolve_tgrep(
         spec,
@@ -580,6 +586,7 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
         livekit_binary,
         ripgrep.executable,
         tgrep.executable,
+        ffmpeg.executable,
         github_mcp.executable,
     ]
     if cloud_device:
@@ -602,6 +609,7 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
             "protocol": protocol,
             "ripgrep": ripgrep.__dict__,
             "tgrep": tgrep.__dict__,
+            "ffmpeg": ffmpeg.__dict__,
             "githubMcp": github_mcp.__dict__,
             "node": node.__dict__ if node else None,
             "remoteRuntimeRelease": remote_release,
@@ -642,9 +650,11 @@ def prepare_development_package(args: argparse.Namespace, *, root: Path = ROOT) 
             windows_sandbox_service_binary=binaries.get("ash-windows-sandbox-service"),
             git_extension_binary=binaries["ash-git-extension"],
             markdown_math_binary=binaries["ash-markdown-math"],
+            media_processing_binary=binaries["ash-media-processing"],
             markdown_extension_binary=binaries["ash-markdown-language-features"],
             github_authentication_binary=binaries["ash-github-authentication"],
             github_extension_binary=binaries["ash-github-extension"],
+            ffmpeg_binary=ffmpeg.executable,
             github_mcp_binary=github_mcp.executable,
             remote_ssh_extension_binary=binaries["ash-remote-ssh-extension"],
             dev_container_provider_binary=binaries["ash-dev-container-provider"],

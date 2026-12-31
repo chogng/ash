@@ -1,11 +1,11 @@
 {
   "ash": {
-    "sessions.share.provider": "分享快照或导出",
+    "sessions.share.provider": "分享快照",
     "sessions.share.checking": "正在检查链接…",
     "sessions.share.retry": "重试",
     "sessions.share.copyLink": "复制链接",
     "sessions.share.linkCopied": "分享链接已复制到剪贴板。",
-    "sessions.share.detail": "分享或导出。新链接默认 {0} 天后过期。",
+    "sessions.share.detail": "分享快照。新链接默认 {0} 天后过期。",
     "sessions.share.hour": "1 小时",
     "sessions.share.day": "24 小时",
     "sessions.share.week": "7 天",
@@ -31,7 +31,6 @@
     "sessions.share.confirmStop": "停止分享？",
     "sessions.share.stopDetail": "原链接将立即失效，原稿会保留。再次分享会生成新链接。",
     "sessions.share.stopped": "分享已停止，原链接已失效。",
-    "sessions.share.export": "导出",
     "sessions.share.create": "创建并复制链接",
     "sessions.share.creating": "正在创建链接…",
     "sessions.share.public": "任何获得链接的人都可查看",
