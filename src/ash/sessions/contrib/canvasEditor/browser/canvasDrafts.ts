@@ -11,16 +11,10 @@ import { basename } from '../../../../base/common/resources.js';
 import { openArtifactCommands } from '../../artifact/common/artifactWorkspace.js';
 import { canvasKinds, canvasModes, type CanvasKind } from '../common/canvasKinds.js';
 import { canvasWriteConflict } from './canvasWriteAccess.js';
-import type { URI } from '../../../../base/common/uri.js';
-import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
-import { canvasExportSource } from './controller/canvasFileActions.js';
+import { canvasCardOutput } from './controller/canvasFileActions.js';
 import { getCanvasDocumentOptions } from './canvasDocumentOptions.js';
-import { IInstantiationService } from '../../../../platform/instantiation/common/instantiation.js';
-import { exportArtifact } from '../../artifact/browser/artifactExport.js';
-import { createCanvasShareSource } from './canvasShare.js';
-import { shareCommand } from '../../share/browser/share.js';
-import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { draftCardActions } from '../../artifact/browser/artifactCatalog.js';
 
 async function resolveImages(assetContext: IArtifactAssetContextService | undefined, kind: CanvasKind, edits: readonly ArtifactCanvasEdit[], caller?: ArtifactCaller) {
 	const images = new Map<string, CanvasAsset>();
@@ -51,15 +45,6 @@ function designView(content: string, resources?: CanvasResources) {
 }
 
 for (const kind of canvasKinds) {
-	async function withCardDocument(services: IInstantiationService, resource: URI, isCurrent: () => boolean, run: (document: CanvasWorkingCopy) => Promise<void>): Promise<void> {
-		using reference = await services.get(ICanvasWorkingCopyService).acquire(resource);
-		const document = reference?.object;
-		if (!document || document.artifactKind !== kind) throw artifactUnavailable();
-		await document.ready;
-		if (!isCurrent()) throw artifactUnavailable();
-		await run(document);
-	}
-
 	registerArtifactDraftProvider(kind, {
 		async create(accessor, content, title, caller) {
 			const canvases = accessor.get(ICanvasWorkingCopyService);
@@ -132,17 +117,13 @@ for (const kind of canvasKinds) {
 			});
 		},
 		open: (commands, resource, _title, source) => commands.executeCommand(openArtifactCommands.canvas, basename(resource), source),
-		export(accessor, resource, _title, isCurrent) {
-			const services = accessor.get(IInstantiationService);
-			return withCardDocument(services, resource, isCurrent, document => exportArtifact(services, canvasExportSource(document, { isCurrent })));
-		},
-		share(accessor, resource, _title, isCurrent) {
-			const services = accessor.get(IInstantiationService);
-			return withCardDocument(services, resource, isCurrent, async document => {
-				const source = createCanvasShareSource(document, isCurrent);
-				if (!source) throw artifactUnavailable();
-				await services.get(ICommandService).executeCommand(shareCommand.id, source);
-			});
-		},
+		...draftCardActions(async (services, resource, _title, isCurrent, run) => {
+			using reference = await services.get(ICanvasWorkingCopyService).acquire(resource);
+			const document = reference?.object;
+			if (!document || document.artifactKind !== kind) throw artifactUnavailable();
+			await document.ready;
+			if (!isCurrent()) throw artifactUnavailable();
+			await run(canvasCardOutput(services, document, isCurrent));
+		}),
 	});
 }

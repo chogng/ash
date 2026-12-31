@@ -7,19 +7,14 @@ import { DocsWorkingCopy } from './docsWorkingCopy.js';
 import { resolveUntitledArtifact, isUntitledArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { IStorageService } from '../../../../platform/storage/common/storage.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
-import { dirname } from '../../../../base/common/resources.js';
 import type { URI } from '../../../../base/common/uri.js';
+import { dirname } from '../../../../base/common/resources.js';
 import { artifactUnavailable, mismatchedEdit, registerArtifactDraftProvider, revisionConflict } from '../../artifact/common/artifactDraftService.js';
 import { ICommandService } from '../../../../platform/commands/common/commands.js';
-import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
-import { shareCommand } from '../../share/browser/share.js';
+import { draftCardActions } from '../../artifact/browser/artifactCatalog.js';
 import { exportDocsCard } from './docsExport.js';
 import { docsCardShareSource } from './docsShare.js';
 import { CREATE_DOCS_ARTIFACT_DRAFT_COMMAND_ID, OPEN_DOCS_ARTIFACT_COMMAND_ID } from '../../../common/sessionCommands.js';
-
-function assertCardResource(accessor: ServicesAccessor, resource: URI): void {
-	if (!managedArtifactId('docs', resource, accessor.get(IUserDataProfileService).currentProfile.location)) throw artifactUnavailable();
-}
 
 registerArtifactDraftProvider('docs', {
 	async create(accessor, content) {
@@ -64,13 +59,11 @@ registerArtifactDraftProvider('docs', {
 		});
 	},
 	open: (commands, resource, title, source) => commands.executeCommand(OPEN_DOCS_ARTIFACT_COMMAND_ID, resource.toString(), title, source),
-	async export(accessor, resource, title, isCurrent) {
-		assertCardResource(accessor, resource);
-		await exportDocsCard(accessor.get(IInstantiationService), resource, title, isCurrent);
-	},
-	async share(accessor, resource, title, isCurrent) {
-		assertCardResource(accessor, resource);
-		const source = docsCardShareSource(accessor.get(IInstantiationService), resource, title, isCurrent);
-		await accessor.get(ICommandService).executeCommand(shareCommand.id, source);
-	},
+	...draftCardActions(async (services, resource, title, isCurrent, run) => {
+		if (!managedArtifactId('docs', resource, services.get(IUserDataProfileService).currentProfile.location)) throw artifactUnavailable();
+		await run({
+			export: () => exportDocsCard(services, resource, title, isCurrent),
+			get snapshot() { return docsCardShareSource(services, resource, title, isCurrent); },
+		});
+	}),
 });

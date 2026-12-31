@@ -6,7 +6,7 @@ import { flattenCanvasShapes, isVisible, visibleShape } from '../../common/model
 import type { CanvasImageSource } from './canvasMedia.js';
 import { exportCanvasSvg } from './canvasSvgRenderer.js';
 
-export interface CanvasPageShare {
+export interface CanvasPageLayout {
 	objectLink(shape: CanvasShape): string | undefined;
 	readonly relativeLinks?: readonly RelativePage[];
 	isPage(shape: CanvasShape): boolean;
@@ -15,7 +15,7 @@ export interface CanvasPageShare {
 	navigation(current: number, target: number, count: number, label: string): { text: string; rel?: 'prev' | 'next'; } | undefined;
 }
 
-export type CanvasHtmlLayout = CanvasPageShare | {
+export type CanvasHtmlLayout = CanvasPageLayout | {
 	readonly animate: boolean;
 	objectLink?(shape: CanvasShape): string | undefined;
 };

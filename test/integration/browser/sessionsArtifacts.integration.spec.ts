@@ -7000,7 +7000,7 @@ test('Saved artifact title actions keep the same document across link, pin, rena
 	const id = (await card.getAttribute('data-artifact-workspace'))!.split(':')[1];
 	await card.click();
 	await expect(activeTab).toHaveAccessibleName('Studio launch');
-	await expect(header.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
+	await expect(header.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
 	await chooseAction('Pin to sidebar');
 	await expect(sidebar.getByRole('button', { name: 'Studio launch', exact: true })).toBeVisible();
 	await chooseAction('Rename');
@@ -7068,8 +7068,13 @@ async function openArtifactDetails(page: Page): Promise<Locator> {
 	return page.locator('[data-part="auxiliarybar"]');
 }
 
+async function shareLibraryCard(page: Page, card: Locator): Promise<void> {
+	await card.click({ button: 'right' });
+	await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
+}
+
 for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', 'motion'] as const) {
-	test(`${kind} shares one public link from the library and editor and uploads edits only on request`, { tag: '@artifact-examples' }, async ({ page, context }) => {
+	test(`${kind} reuses the library share link and uploads edits only on request`, { tag: '@artifact-examples' }, async ({ page, context }) => {
 		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 		const operations: string[] = [];
 		const uploads: { path: string; content: string; }[][] = [];
@@ -7146,18 +7151,26 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 		await page.locator('body[data-ready="true"]').waitFor();
 		if (!await card.isVisible()) await library.click();
 		await card.click();
-		await expect(action('Share')).toBeVisible();
+		const canvasKind = ['design', 'whiteboard', 'slides', 'motion'].includes(kind);
+		if (canvasKind) await expect(action('Share')).toHaveCount(0);
+		else await expect(action('Share')).toBeVisible();
 		for (const name of ['Publish', 'Publish update', 'Manage website']) await expect(action(name)).toHaveCount(0);
 		await action('Artifact menu').click();
 		await expect(page.getByRole('menuitem', { name: 'Copy link', exact: true })).toHaveCount(0);
 		await expect(page.getByRole('menuitem', { name: 'Export', exact: true })).toHaveCount(0);
+		if (canvasKind) await expect(page.getByRole('menuitem', { name: 'Share', exact: true })).toHaveCount(0);
 		await page.keyboard.press('Escape');
 		const section = await openArtifactExport(page);
 		const label = kind === 'docs' ? 'Word document (.docx)' : kind === 'sheet' || kind === 'data' ? 'Export CSV'
 			: kind === 'slides' ? 'PPTX' : kind === 'whiteboard' ? 'PNG' : 'SVG';
 		await expect(section.locator('option')).toContainText([label]);
-		await action('Hide ' + (['docs', 'sheet', 'data'].includes(kind) ? '' : 'Canvas ') + 'Properties').click();
-		await action('Share').click();
+		await action('Hide ' + (canvasKind ? 'Canvas ' : '') + 'Properties').click();
+		const openShare = async () => {
+			if (!canvasKind) return action('Share').click();
+			if (!await card.isVisible()) await library.click();
+			await shareLibraryCard(page, card);
+		};
+		await openShare();
 		await expect(dialog).toContainText(url);
 		expect(operations).toEqual(['PUT']);
 		await expect(dialog.getByRole('button', { name: 'Export', exact: true })).toHaveCount(0);
@@ -7167,6 +7180,7 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 		await page.getByText('No expiration', { exact: true }).click();
 		await expect(dialog.getByRole('button', { name: 'No expiration' })).toBeVisible();
 		await page.keyboard.press('Escape');
+		if (canvasKind) await card.click();
 		if (kind === 'design') await canvas.press('f');
 		if (kind === 'sheet') {
 			await page.evaluate(() => window.ashSessionsIntegration.setArtifactSheetCell(1, 3, '=C2*3'));
@@ -7204,7 +7218,7 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 			await panel.getByRole('button', { name: 'Close comments' }).click();
 		}
 		expect(operations).toEqual(['PUT', 'PATCH']);
-		await action('Share').click();
+		await openShare();
 		await expect(dialog).toContainText(url);
 		expect(operations).toEqual(['PUT', 'PATCH']);
 		await dialog.getByRole('button', { name: 'Update shared copy' }).click();
@@ -7232,19 +7246,20 @@ for (const kind of ['design', 'slides', 'whiteboard', 'docs', 'sheet', 'data', '
 		if (kind === 'docs' || kind === 'data') expect(uploads[1][0].content).not.toMatch(/Private reviewer note|ash-comments/);
 		await expect(dialog.getByRole('button', { name: 'No expiration' })).toBeVisible();
 		await page.keyboard.press('Escape');
-		await action('Share').click();
+		await openShare();
 		await dialog.getByRole('button', { name: 'Stop sharing', exact: true }).click();
 		await page.getByRole('dialog').filter({ hasText: 'Stop sharing?' }).getByRole('button', { name: 'Stop sharing', exact: true }).click();
 		await expect(dialog).toContainText('Sharing stopped.');
 		await expect(dialog).not.toContainText(url);
 		await page.keyboard.press('Escape');
 		await expect(dialog).toHaveCount(0);
-		await expect(action('Share')).toBeEnabled();
+		if (canvasKind) await expect(card).toBeVisible();
+		else await expect(action('Share')).toBeEnabled();
 		expect(operations).toEqual(['PUT', 'PATCH', 'PUT', 'DELETE']);
 	});
 }
 
-test('Design keeps export in Properties and only enables sharing with visible content', async ({ page }) => {
+test('Standalone Design keeps export in Properties and offers sharing on its library card', async ({ page }) => {
 	const requests: string[] = [];
 	await page.evaluate(() => window.ashSessionsIntegration.updateConfiguration('ashCloud.serverUrl', 'https://ash-cloud.example.test'));
 	await page.route('https://*/v1/shares/**', route => {
@@ -7256,10 +7271,7 @@ test('Design keeps export in Properties and only enables sharing with visible co
 	const share = header.getByRole('button', { name: 'Share', exact: true });
 	const dialog = page.getByRole('dialog', { name: 'Share', exact: true });
 	const create = dialog.getByRole('button', { name: 'Create and copy link' });
-	await share.click();
-	await expect(create).toBeDisabled();
-	await expect(dialog.getByRole('button', { name: 'Export', exact: true })).toHaveCount(0);
-	await page.keyboard.press('Escape');
+	await expect(share).toHaveCount(0);
 	await header.getByRole('button', { name: 'Artifact menu', exact: true }).click();
 	await expect(page.getByRole('menuitem', { name: 'Export', exact: true })).toHaveCount(0);
 	await page.keyboard.press('Escape');
@@ -7268,7 +7280,9 @@ test('Design keeps export in Properties and only enables sharing with visible co
 	await expect(section.getByRole('button', { name: 'Export' })).toBeDisabled();
 	await expect(dialog).toHaveCount(0);
 	await page.locator('.ash-design-start').getByRole('button', { name: 'Square', exact: true }).click();
-	await share.click();
+	await expect(share).toHaveCount(0);
+	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
+	await shareLibraryCard(page, page.locator('.ash-artifacts-work-grid .ash-artifacts-card.design'));
 	await expect(create).toBeEnabled();
 	await expect(dialog.locator('.ash-share-preview img')).toBeVisible();
 	expect(requests).toEqual([]);
@@ -7377,14 +7391,13 @@ test('Share keeps the chosen lifetime on retry and never publishes just by openi
 		await route.fulfill({ headers, json: { version: 'c'.repeat(64), sharedAt, expiresAt: sharedAt + 3600000 } });
 	});
 	await page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true }).click();
-	await page.locator('.ash-artifacts-work-grid .ash-artifacts-card.slides').click();
-	const share = page.locator('.ash-artifact-editor-header:visible').getByRole('button', { name: 'Share', exact: true });
+	const card = page.locator('.ash-artifacts-work-grid .ash-artifacts-card.slides');
 	const dialog = page.getByRole('dialog', { name: 'Share', exact: true });
-	await share.click();
+	await shareLibraryCard(page, card);
 	await expect(dialog).toContainText('Speaker notes excluded');
 	await page.keyboard.press('Escape');
 	await expect(dialog).toHaveCount(0);
-	await share.click();
+	await shareLibraryCard(page, card);
 	await dialog.getByRole('button', { name: '7 days' }).click();
 	await page.getByText('1 hour', { exact: true }).click();
 	expect(operations).toEqual([]);
@@ -7412,9 +7425,8 @@ test('Deleting a shared design requires confirmation and removes its public webs
 	const library = page.locator('.ash-sessions-activity-content').getByRole('button', { name: 'Your library', exact: true });
 	const card = page.locator('.ash-artifacts-work-grid .ash-artifacts-card.design');
 	await library.click();
-	await card.click();
+	await shareLibraryCard(page, card);
 	const header = page.locator('.ash-artifact-editor-header:visible');
-	await header.getByRole('button', { name: 'Share', exact: true }).click();
 	const dialog = page.getByRole('dialog');
 	await dialog.getByRole('button', { name: '7 days' }).click();
 	await page.getByText('No expiration', { exact: true }).click();
@@ -7422,6 +7434,7 @@ test('Deleting a shared design requires confirmation and removes its public webs
 	await expect(dialog.getByRole('button', { name: 'No expiration' })).toBeVisible();
 	await expect(dialog).toContainText('Anyone with the link can view');
 	await page.keyboard.press('Escape');
+	await card.click();
 	for (const choice of ['Cancel', 'Stop sharing and delete']) {
 		if (choice === 'Cancel') {
 			await header.getByRole('button', { name: 'Artifact menu' }).click();

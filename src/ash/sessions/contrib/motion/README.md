@@ -48,7 +48,7 @@ The working copy checks the source and cancellation through the final streamed w
 | GIF    | Animated at 12 fps with a maximum edge of 512 pixels.                                                                                                                                                                                                                                                                                       |
 | PNG    | Current frame or cover, maximum edge of 4096 pixels.                                                                                                                                                                                                                                                                                        |
 
-[Sharing](../canvasEditor/browser/canvasShare.ts) publishes a finite, script-free [SVG sequence](browser/motionSvgRenderer.ts) with CSS animation through the existing Share flow. A still from the opening shot is used for reduced motion. Embedded videos appear as posters. The public preview excludes source video, audio, editor controls, comments and loose artwork.
+[Sharing](../artifact/browser/artifactCatalog.ts) publishes a finite, script-free [SVG sequence](browser/motionSvgRenderer.ts) with CSS animation through the existing Share flow. A still from the opening shot is used for reduced motion. Embedded videos appear as posters. The public preview excludes source video, audio, editor controls, comments and loose artwork.
 
 ## Verification
 

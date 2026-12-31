@@ -1330,9 +1330,9 @@ restartTest('Sessions Slides autosaves a saved artifact and exports an independe
 		await expect(artifactTitle).toBeFocused();
 		await artifactTitle.press('Enter');
 		const actions = page.getByRole('menuitem');
-		await expect(actions).toHaveText(['Export', 'Version history', 'Handoff to Ash Code', 'Open in new window', 'Pin to sidebar', 'Rename', 'Delete…']);
+		await expect(actions).toHaveText(['Version history', 'Handoff to Ash Code', 'Open in new window', 'Pin to sidebar', 'Rename', 'Delete…']);
 		await page.keyboard.press('Escape');
-		await expect(heading.getByRole('button', { name: 'Share', exact: true })).toBeVisible();
+		await expect(heading.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
 		const query = new URLSearchParams({ workspace: workspaceId, folder: URI.file(workspaceRoot).toString() });
 		const link = `ash://artifact/open/canvas/${id}?${query}`;
 		const codePage = await workbench.openAgentsWindow(target.kind, 'code');

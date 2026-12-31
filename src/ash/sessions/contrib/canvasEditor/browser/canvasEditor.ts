@@ -1,5 +1,6 @@
 import { CanvasWorkspace, canvasVersions } from './canvasWorkspace.js';
 import { showArtifactVersions } from '../../artifact/browser/artifactVersionDialog.js';
+import { canvasDocumentResource } from '../common/canvasKinds.js';
 import type { CanvasWorkingCopy } from './canvasWorkingCopy.js';
 import { ICanvasWorkingCopyService } from './canvasWorkingCopyService.js';
 import { defaultButtonStyles } from '../../../../platform/theme/browser/defaultStyles.js';
@@ -130,7 +131,7 @@ export class CanvasWorkspaceHost extends Disposable {
 		const editable = () => !!document.artifactKind && !document.isBusy;
 		this.artifactEditorToolbar.setTitleActions(() => {
 			return {
-				title: document.name, identity, shareResource: workspace.shareSource?.resource,
+				title: document.name, identity, documentResource: canvasDocumentResource(document.resource, document.model.value.documentId),
 				showVersions: document.artifactKind ? async () => {
 					await document.loadAllPages();
 					await this.instantiation.invokeFunction(showArtifactVersions, document.name, canvasVersions(document));

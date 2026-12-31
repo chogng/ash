@@ -52,7 +52,8 @@ export interface CanvasDocumentOptions {
 	labeledShapeBody?(shape: CanvasShape): CanvasShape | undefined;
 	readonly untitled?: ILocalizedString;
 	readonly initialMode?: CanvasEditorMode;
-	readonly share?: CanvasHtmlLayout;
+	/** Opt into a public HTML snapshot independently of local export formats. */
+	readonly publicHtmlLayout?: CanvasHtmlLayout;
 	/** A sequence can project a film or cover without exposing the surrounding board. */
 	readonly sequence?: {
 		frames(document: CanvasDocument): readonly CanvasShape[] | undefined;

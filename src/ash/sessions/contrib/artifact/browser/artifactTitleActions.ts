@@ -12,7 +12,7 @@ import { IConfigurationService } from '../../../../platform/configuration/common
 import { IContextKeyService } from '../../../../platform/contextkey/browser/contextKeyService.js';
 import { RawContextKey } from '../../../../platform/contextkey/common/contextkey.js';
 import { IDialogService } from '../../../../platform/dialogs/common/dialogs.js';
-import type { ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { AppServerAvailableContext } from '../../../../workbench/common/contextkeys.js';
 import { Menus } from '../../../../workbench/contrib/sessions/browser/menus.js';
 import { ISessionsService } from '../../../../workbench/contrib/sessions/browser/sessionsService.js';
@@ -73,7 +73,7 @@ function titleAction(key: keyof typeof artifactCommands, run: IAction['run']): I
 export interface ArtifactTitleTarget {
 	readonly title: string;
 	readonly identity?: ArtifactIdentity;
-	readonly shareResource?: URI;
+	readonly documentResource?: URI;
 	readonly getCodeAttachment?: () => { readonly name: string; readonly content: string; } | Promise<{ readonly name: string; readonly content: string; }>;
 	readonly showVersions?: () => Promise<void>;
 	readonly popOut?: () => Promise<void>;
@@ -92,7 +92,7 @@ export class ArtifactTitleActions {
 		@IContextKeyService private readonly contextKeys: IContextKeyService,
 		@IDialogService private readonly dialogs: IDialogService,
 		@IArtifactPinService private readonly pins: IArtifactPinService,
-		@IShareLinkService private readonly shares: IShareLinkService,
+		@IInstantiationService private readonly instantiation: IInstantiationService,
 	) {
 		this.onDidChangeHandoffAvailability = Event.any(
 			listener => contextKeys.onDidChangeContext(event => {
@@ -133,12 +133,13 @@ export class ArtifactTitleActions {
 			editActions.push(titleAction(pinned ? 'unpin' : 'pin', () => this.pins.setPinned(identity, !pinned)));
 		}
 		if (rename) editActions.push(titleAction('rename', rename));
-		const deleteActions = deleteArtifact ? [titleAction('delete', () => this.delete(target.title, deleteArtifact, target.shareResource))] : [];
+		const deleteActions = deleteArtifact ? [titleAction('delete', () => this.delete(target.title, deleteArtifact, target.documentResource))] : [];
 		return Separator.join(target.documentActions ?? [], openActions, editActions, deleteActions);
 	}
 
 	async delete(title: string, deleteArtifact: () => Promise<void>, shareResource?: URI): Promise<void> {
-		const link = shareResource && await this.shares.getShareLink(shareResource);
+		const shares = shareResource && this.instantiation.get(IShareLinkService);
+		const link = shares && await shares.getShareLink(shareResource);
 		const result = await this.dialogs.confirm({
 			message: localize('sessions.artifacts.deleteConfirm', 'Delete artifact “{0}”?', title),
 			detail: link
@@ -148,7 +149,7 @@ export class ArtifactTitleActions {
 			destructive: true,
 		});
 		if (!result.confirmed) return;
-		if (link && shareResource) await this.shares.stopSharing(shareResource, link);
+		if (link && shareResource) await shares.stopSharing(shareResource, link);
 		await deleteArtifact();
 		this.accessibility.status(localize('sessions.artifacts.deleted', 'Deleted artifact {0}.', title));
 	}

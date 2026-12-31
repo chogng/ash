@@ -140,9 +140,9 @@ const { DesignPropertiesViewPane } = await import('../../contrib/design/browser/
 await import('../../contrib/whiteboard/browser/whiteboard.contribution.js');
 await import('../../contrib/slides/browser/slides.contribution.js');
 const { getCanvasDocumentOptions, canvasPreviewScene } = await import('../../contrib/canvasEditor/browser/canvasDocumentOptions.js');
-const slidesShare = getCanvasDocumentOptions('slides')!.share!;
-const whiteboardShare = getCanvasDocumentOptions('whiteboard')!.share!;
-const websitePages = getCanvasDocumentOptions('design')!.share!;
+const slidesPages = getCanvasDocumentOptions('slides')!.publicHtmlLayout!;
+const whiteboardLayout = getCanvasDocumentOptions('whiteboard')!.publicHtmlLayout!;
+const websitePages = getCanvasDocumentOptions('design')!.publicHtmlLayout!;
 await import('../../contrib/motion/browser/motion.contribution.js');
 const { createSlides } = await import('./fixtures/artifactExampleShapes.js');
 const DESIGN_EDITOR_RESOURCE = URI.parse('ash-artifacts:/design');
@@ -1493,7 +1493,7 @@ test('Motion shares edits, isolates playheads and inserts assets into the displa
 test('Motion shares only visible timed scenes, resumes split animations and omits editing metadata', async () => {
 	using child = services.createChild();
 	using copies = registerCanvasWorkingCopies(child);
-	const { createCanvasShareSource } = await import('../../contrib/canvasEditor/browser/canvasShare.js');
+	const { canvasHtmlPreview } = await import('../../contrib/canvasEditor/browser/rendering/canvasPreview.js');
 	const { createMotionTemplate, motionTemplates } = await import('../../contrib/motion/common/motionTemplates.js');
 	const { text } = await import('./fixtures/artifactExampleShapes.js');
 	const [first, second] = createMotionTemplate({ template: motionTemplates()[4], seconds: 5, ratio: '9:16' });
@@ -1503,8 +1503,8 @@ test('Motion shares only visible timed scenes, resumes split animations and omit
 		{ ...second, speakerNotes: 'Secret notes', scene: { ...second.scene, caption: 'End <script>' } },
 		{ ...extra, id: generateUuid() },
 	]);
-	const share = createCanvasShareSource(film)!;
-	const files = await share.render();
+	const output = canvasHtmlPreview(film)!;
+	const files = await output.render();
 	assert.ok(Array.isArray(files));
 	assert.equal(files.length, 1);
 	const html = files[0].content;
@@ -1516,8 +1516,8 @@ test('Motion shares only visible timed scenes, resumes split animations and omit
 	assert.doesNotMatch(html, /Unpublished|Secret notes|data-shape-id|<script/u);
 	assert.ok(!html.includes(film.model.value.documentId));
 	film.model.applyEdit([{ ...first, visible: false }, extra]);
-	assert.equal(share.canRender?.(), false);
-	assert.deepEqual(await share.render(), []);
+	assert.equal(output.canRender(), false);
+	assert.deepEqual(await output.render(), []);
 });
 
 test('Motion properties return the same keyframe controls to the timeline when changing modes or hiding the pane', async () => {
@@ -1991,7 +1991,7 @@ test('Whiteboard offers object links only on images and publishes the same desti
 	assert.deepEqual(openedInteractionLinks.slice(count), [url]);
 	const images = copy.getEmbeddedImageSources();
 	const slides = documentFromShapes([{ ...frame, children: [linked] }], undefined, [asset]);
-	const pages = [...renderCanvasPages(copy.model.value, images, whiteboardShare), ...renderCanvasPages(slides, images, slidesShare)];
+	const pages = [...renderCanvasPages(copy.model.value, images, whiteboardLayout), ...renderCanvasPages(slides, images, slidesPages)];
 	assert.equal(pages.length, 2);
 	for (const file of pages) {
 		const page = new browser.window.DOMParser().parseFromString(file.content, 'text/html');
@@ -2666,7 +2666,9 @@ test('Design exports visible frames as navigable pages without embedding editabl
 	assert.ok(!contextMenu!.getActions().some(action => action.label === 'Export'));
 	services.get(IContextMenuService).hideContextMenu();
 	const { artifactExportActions } = await import('../../contrib/artifact/browser/artifactExport.js');
-	const { canvasExportSource } = await import('../../contrib/canvasEditor/browser/controller/canvasFileActions.js');
+	const { canvasExportSource, canvasCardOutput } = await import('../../contrib/canvasEditor/browser/controller/canvasFileActions.js');
+	const snapshot = canvasCardOutput(fixture.child, copy).snapshot!;
+	assert.equal(snapshot.canRender?.(), false);
 	const website = artifactExportActions(canvasExportSource(copy)).find(action => action.id === 'sessions.artifacts.design.exportWebsite')!;
 	assert.equal(website.enabled, false);
 	const commands = new DocumentCommands(copy.model);
@@ -2676,6 +2678,7 @@ test('Design exports visible frames as navigable pages without embedding editabl
 	const label = 'Details & <script>hidden</script>';
 	copy.model.applyEdit(copy.model.value.shapes.map((shape, index) => index === 2 ? { ...shape, visible: false } : { ...shape, name: label }));
 	assert.equal(website.enabled, true);
+	assert.equal(snapshot.canRender?.(), true);
 	await copy.flushAutoSave();
 	await website.run();
 	const html = new browser.window.DOMParser().parseFromString(fileContent, 'text/html');
@@ -2733,13 +2736,13 @@ test('Slides paginate visible frames without notes, and Whiteboard keeps loose o
 	]);
 	const { exportCanvasSvg } = await import('../../contrib/canvasEditor/browser/rendering/canvasSvgRenderer.js');
 	assert.doesNotMatch(exportCanvasSvg(snapshot), /Speaker only/u);
-	const slides = renderCanvasPages(snapshot, new Map(), slidesShare);
+	const slides = renderCanvasPages(snapshot, new Map(), slidesPages);
 	assert.deepEqual(slides.map(file => file.path), ['index.html', 'slide-2/index.html']);
 	const pages = slides.map(file => new browser.window.DOMParser().parseFromString(file.content, 'text/html'));
 	assert.equal(pages[0].querySelector('a[rel="next"]')?.getAttribute('href'), './slide-2/');
 	assert.equal(pages[1].querySelector('a[rel="prev"]')?.getAttribute('href'), '../');
 	assert.deepEqual(pages.map(page => page.querySelector('main')?.textContent?.trim()), ['Intro', 'Closing']);
-	const board = renderCanvasPages(snapshot, new Map(), whiteboardShare);
+	const board = renderCanvasPages(snapshot, new Map(), whiteboardLayout);
 	assert.deepEqual(board.map(file => file.path), ['index.html']);
 	const page = new browser.window.DOMParser().parseFromString(board[0].content, 'text/html');
 	assert.equal(page.querySelector('nav'), null);
@@ -3323,7 +3326,7 @@ test('Slides resolves fixed and relative links independently after reorder in ed
 	model.undo();
 	commands.placeFrame(dialog.id, detail.id, 'before');
 	assert.equal(canvasObjectLink(current())?.href, frameHref(detail.id));
-	const files = renderCanvasPages(model.value, new Map(), slidesShare);
+	const files = renderCanvasPages(model.value, new Map(), slidesPages);
 	const front = new browser.window.DOMParser().parseFromString(files[0].content, 'text/html');
 	assert.deepEqual([...front.querySelectorAll('main a')].map(link => link.getAttribute('href')).sort(), ['./slide-2/', './slide-3/']);
 	assert.equal(front.querySelectorAll('nav a').length, 2);
@@ -5826,6 +5829,7 @@ test('Canvas pane references survive hiding, share edits and release clean input
 	const { prepareArtifactFixtures, fixtureCanvasIds } = await import('./fixtures/artifactExamples.contribution.js');
 	await prepareArtifactFixtures(fixture.files, fixture.child.get(IUserDataProfileService).currentProfile.location);
 	using view = new ArtifactFixture(fixture.child);
+	view.child.registerSingleton(IShareLinkService, () => { throw new Error('Editing a canvas must not resolve the sharing service'); });
 	const slides = { resource: managedArtifactResource('slides', fixtureCanvasIds.slides), editorId: CanvasEditor.ID };
 	const design = { resource: managedArtifactResource('design', fixtureCanvasIds.design), editorId: CanvasEditor.ID };
 	const signal = new AbortController().signal;
@@ -8387,9 +8391,16 @@ test('Export and Share on a creation card target its own artifact even after ano
 	const other = f.draftService.resource(await f.draftService.create('sheet', [['Other']]));
 	for (const kind of chatCreationKinds) {
 		const title = 'Created ' + kind;
-		const resource = kind === 'docs' ? await f.child.invokeFunction(createDocsDraftFile, 'document.docx', title)
-			: kind === 'sheet' || kind === 'data' ? f.draftService.resource(await f.draftService.create(kind, undefined, title))
-				: f.canvases.createArtifactDocument(kind, createSlides(), title).resource;
+		let resource: URI;
+		let canvasId: string | undefined;
+		if (kind === 'docs') resource = await f.child.invokeFunction(createDocsDraftFile, 'document.docx', title);
+		else if (kind === 'sheet' || kind === 'data') resource = f.draftService.resource(await f.draftService.create(kind, undefined, title));
+		else {
+			const document = f.canvases.createArtifactDocument(kind, createSlides(), title);
+			assert.ok(await document.flushAutoSave());
+			resource = document.resource;
+			canvasId = document.model.value.documentId;
+		}
 		const creation = { id: generateUuid(), title, turnId: kind };
 		await f.bind({ ...owner, kind, resource, creation });
 		await f.bind({ ...owner, kind: 'sheet', resource: other });
@@ -8405,6 +8416,12 @@ test('Export and Share on a creation card target its own artifact even after ano
 		const source = sources.pop()!;
 		assert.equal(source.title, title);
 		assert.equal(source.resource.with({ fragment: '' }).toString(), resource.toString());
+		if (canvasId) {
+			const { resolveArtifactCards } = await import('../../contrib/artifact/browser/artifactCatalog.js');
+			const [card] = await resolveArtifactCards(f.child, [{ type: 'canvas', id: canvasId }]);
+			assert.equal(source.resource.fragment, canvasId);
+			assert.equal(card.shareSource?.resource.toString(), source.resource.toString());
+		}
 		assert.equal('exportActions' in source, false);
 		assert.ok(source.isCurrent?.());
 		assert.deepEqual(getActiveArtifactBinding(f.storage, owner.sessionId, owner.threadId)?.resource, other);

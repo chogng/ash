@@ -1,7 +1,6 @@
 import type { ArtifactEditorToolbarOptions } from '../../artifact/browser/artifactEditorToolbar.js';
 import type { ArtifactPresentation } from '../../artifact/browser/artifactPresentation.js';
 import { ArtifactKindContext } from '../../../../workbench/contrib/sessions/common/sessionContextKeys.js';
-import { createCanvasShareSource } from './canvasShare.js';
 import { getCanvasDocumentOptions } from './canvasDocumentOptions.js';
 import type { IAssetPickerTarget } from '../../assets/browser/assetPickerWidget.js';
 import { ArtifactAssetMount } from '../../artifact/browser/artifactAssets.js';
@@ -66,9 +65,6 @@ export class CanvasWorkspace extends Disposable {
 	protected assetPicker!: ArtifactAssetMount;
 	protected readonly openDocumentMenu: MenuId | undefined = Menus.ArtifactFloatingToolbar;
 	public get canvasEditor(): CanvasEditorWidget { return this.editor; }
-	public get shareSource() {
-		return createCanvasShareSource(this.document, () => !this.isDisposed && this.workspaceVisible && !this.activePresentation);
-	}
 	public get comments() { return this.editor.comments.view; }
 	protected contentDomNode!: HTMLElement;
 	private navigator?: CanvasFrameNavigator;

@@ -8,19 +8,19 @@ import { draftExportSource } from './artifactDraftExport.js';
 import { exportArtifact } from './artifactExport.js';
 import { ArtifactDraftEditor } from './artifactDraftEditor.js';
 import { mainWindow } from '../../../../base/browser/window.js';
-import { type IShareSource, shareCommand } from '../../share/browser/share.js';
+import type { IShareSource } from '../../share/browser/share.js';
 import { rememberArtifact } from '../../../../workbench/contrib/sessions/common/untitledArtifact.js';
 import { Event } from '../../../../base/common/event.js';
 import { activeArtifactKey } from '../common/artifactStorage.js';
 import { isUUID } from '../../../../base/common/uuid.js';
 import { localize } from '../../../../nls.js';
-import { CommandsRegistry, ICommandService } from '../../../../platform/commands/common/commands.js';
+import { CommandsRegistry } from '../../../../platform/commands/common/commands.js';
 import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import { creationIcons, getArtifactTitle } from '../../../../workbench/contrib/sessions/browser/artifact/artifactKindPresentation.js';
 import { entryOpenOptions, IAgentWindowService, type IAgentWindowEntry, type IAgentWindowEntryOpenOptions } from '../../../../workbench/services/sessions/common/agentWindowService.js';
 import { URI } from '../../../../base/common/uri.js';
 import { IStorageService, StorageScope } from '../../../../platform/storage/common/storage.js';
-import { catalogEntries, registerArtifactCatalogSource } from './artifactCatalog.js';
+import { catalogEntries, draftCardActions, registerArtifactCatalogSource } from './artifactCatalog.js';
 import { registerArtifactEditorRestorer } from '../../../common/artifactEditors.js';
 import { artifactDetailEntry, artifactPropertiesContainerId, openArtifactCommands } from '../common/artifactWorkspace.js';
 import { IArtifactDraftService, artifactUnavailable, draftCodec, registerArtifactDraftProvider, type ArtifactDraft, type ArtifactDraftModels, type ArtifactDraftProvider, type DraftCodec, type DraftKind } from '../common/artifactDraftService.js';
@@ -41,12 +41,6 @@ export function registerStoredDraft<K extends DraftKind>(kind: K, codec: DraftCo
 	readonly withContent: ArtifactDraftProvider['withContent'];
 }): StoredDraft<K> {
 	const { share, initialContent, withContent } = options;
-	async function resolveCardDraft(services: IInstantiationService, resource: URI, isCurrent: () => boolean) {
-		const draft = await resolveDraft(services.get(IArtifactDraftService), kind, resource.toString());
-		if (!draft || !isCurrent()) throw artifactUnavailable();
-		return draft;
-	}
-
 	registerArtifactDraftProvider(kind, {
 		codec, withContent,
 		async create(accessor, content, title) {
@@ -55,16 +49,14 @@ export function registerStoredDraft<K extends DraftKind>(kind: K, codec: DraftCo
 			return { resource: store.resource(draft), discard: () => store.delete(draft) };
 		},
 		open: (commands, resource, _title, source) => commands.executeCommand(openArtifactCommands[kind], resource.toString(), source),
-		async export(accessor, resource, _title, isCurrent) {
-			const services = accessor.get(IInstantiationService);
-			const draft = await resolveCardDraft(services, resource, isCurrent);
-			await exportArtifact(services, draftExportSource(services, draft, isCurrent));
-		},
-		async share(accessor, resource, _title, isCurrent) {
-			const services = accessor.get(IInstantiationService);
-			const draft = await resolveCardDraft(services, resource, isCurrent);
-			await services.get(ICommandService).executeCommand(shareCommand.id, share(services, draft, isCurrent));
-		},
+		...draftCardActions(async (services, resource, _title, isCurrent, run) => {
+			const draft = await resolveDraft(services.get(IArtifactDraftService), kind, resource.toString());
+			if (!draft || !isCurrent()) throw artifactUnavailable();
+			await run({
+				export: () => exportArtifact(services, draftExportSource(services, draft, isCurrent)),
+				get snapshot() { return share(services, draft, isCurrent); },
+			});
+		}),
 	});
 	return { kind, codec, share };
 }

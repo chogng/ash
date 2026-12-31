@@ -47,7 +47,7 @@ registerCanvasWorkspace(CanvasWorkspaceId.Design, {
 		detail: document => document.saveStatus,
 	},
 	editableObjectLink: canvasObjectLink,
-	share: websitePages, textStyles: true, designSystems: true,
+	publicHtmlLayout: websitePages, textStyles: true, designSystems: true,
 	provideExports: designExports,
 	toolsHelp: () => [
 		localize('sessions.design.mediaHelp', 'Press F or choose Add frame to create a fixed-size artboard. Resizing a free-layout frame applies child constraints; the default keeps child geometry. Import image (I) places a PNG, JPEG or WebP image in the selected frame or at the viewport center. Drawn objects inside a frame use frame-local coordinates. Select frame contents in Layers, or click them on the canvas. Change Crop left, top, width and height percentages in Shape properties; the original image stays intact. Clip contents controls the frame boundary. Duplicate creates independent objects and reuses saved image versions. Design automatically saves a package with manifest.json and original images, including untitled drafts. Ctrl or Command+S saves pending changes immediately. Choose Ash source file in Properties under Export to keep an independent editable package. Publishing a library remains manual. Open design accepts a package or a version 1 JSON file. Export embeds images so SVG and HTML work outside Ash.'),

@@ -34,7 +34,6 @@ export interface ArtifactEditorToolbarOptions extends Pick<IMenuWorkbenchToolBar
 }
 
 interface ArtifactToolbarContext {
-	readonly shareSource?: IShareSource;
 	readonly comments?: ArtifactComments;
 	readonly editorToolbarOptions?: ArtifactEditorToolbarOptions;
 }
@@ -69,7 +68,6 @@ export class ArtifactEditorToolbar extends Disposable {
 		@IContextKeyService contextKeys: IContextKeyService,
 		@IAccessibilityService private readonly accessibility: IAccessibilityService,
 		@IHoverService hoverService: IHoverService,
-		@IShareLinkService shares: IShareLinkService,
 	) {
 		super();
 		this.domNode = container ?? h(document, 'header');
@@ -95,9 +93,9 @@ export class ArtifactEditorToolbar extends Disposable {
 		const available = canShareArtifact.bindTo(scope);
 		const busy = sharingArtifact.bindTo(scope);
 		this._register(autorun(reader => {
-			const source = workspace?.shareSource ?? this.shareSource.read(reader);
+			const source = this.shareSource.read(reader);
 			available.set(!!source);
-			busy.set(!!source && shares.sharingResources.read(reader).has(source.resource.toString()));
+			busy.set(!!source && instantiationService.get(IShareLinkService).sharingResources.read(reader).has(source.resource.toString()));
 		}));
 		const isTitle = (action: IAction): action is SubmenuItemAction => action instanceof SubmenuItemAction && action.item.submenu === artifactTitleMenu;
 		const contextMenuProvider: IMenuWorkbenchToolBarOptions['contextMenuProvider'] = {

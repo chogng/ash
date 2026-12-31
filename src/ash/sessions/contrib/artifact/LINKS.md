@@ -44,7 +44,7 @@ Fixed links follow frame identity through renames and reordering. Duplicating a 
 
 [Presentation](../slides/browser/slidesWorkspace.ts) resolves a jump against visible frames and selects the target directly. An explicit jump bypasses the remaining animation steps on the source slide. A missing target or an out-of-range step cannot advance the presentation. [Design preview](../design/browser/interactionPreview.ts) routes text and object navigation through the same playback history.
 
-[Canvas sharing](../canvasEditor/browser/canvasShare.ts) maps all published targets before limiting the slide navigation bar to neighboring pages. Public pages use relative paths. Standalone websites use section fragments. [SVG serialization](../canvasEditor/browser/rendering/canvasSvgRenderer.ts) omits unmapped destinations and prevents nested anchors.
+[Canvas HTML rendering](../canvasEditor/browser/rendering/canvasHtmlRenderer.ts) maps all published targets before limiting the slide navigation bar to neighboring pages. Public pages use relative paths. Standalone websites use section fragments. [SVG serialization](../canvasEditor/browser/rendering/canvasSvgRenderer.ts) omits unmapped destinations and prevents nested anchors.
 
 ## Docs destinations
 

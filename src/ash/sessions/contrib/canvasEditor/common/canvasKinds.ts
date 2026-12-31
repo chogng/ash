@@ -44,6 +44,11 @@ export const legacySitesResource = 'sites';
 
 type CanvasResource = { kind: CanvasKind; id: string; } | { mode: CanvasWorkspaceId | typeof legacySitesResource; };
 
+// A retained workspace can switch documents without changing its working copy URI.
+export function canvasDocumentResource(resource: URI, documentId: string): URI {
+	return resource.with({ fragment: documentId });
+}
+
 export function parseCanvasResource(resource: URI): CanvasResource | undefined {
 	if (resource.scheme !== 'ash-artifacts' || resource.authority || resource.query || resource.fragment) return undefined;
 	const [root, kind, id, ...rest] = resource.path.split('/');

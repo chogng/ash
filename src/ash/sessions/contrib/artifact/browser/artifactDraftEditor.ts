@@ -106,7 +106,7 @@ export abstract class ArtifactDraftEditor<W extends ArtifactDraftWidget = Artifa
 			const source = this.source;
 			if (!source) return undefined;
 			return {
-				title: this.getDocumentTitle(source), identity: { type: source.kind, id: source.id }, shareResource: this.store.resource(source),
+				title: this.getDocumentTitle(source), identity: { type: source.kind, id: source.id }, documentResource: this.store.resource(source),
 				documentActions: this.widget.value?.documentActions,
 				showVersions: () => this.showVersions(source),
 				getCodeAttachment: () => ({ name: `${this.getDocumentTitle(source)}.${draftCodec(source.kind).exportFormat.extension}`, content: source.exportText() }),

@@ -61,7 +61,7 @@ registerCanvasTextTool('motion', {
 
 registerCanvasSource('motion');
 registerCanvasDocumentOptions('motion', {
-	share: { animate: true },
+	publicHtmlLayout: { animate: true },
 	assetDropTarget: 'editor',
 	toolView: motionToolView,
 	resolveTextChanges: resolveSceneCharts,

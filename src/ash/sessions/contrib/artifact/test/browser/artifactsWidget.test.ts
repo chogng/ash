@@ -3,6 +3,7 @@ import { suite, test } from 'mocha';
 import { expectLibraryItem } from '../../../../../../../test/automation/library.js';
 import { useBrowserTests } from '../../../../../../../test/unit/browser/context.js';
 import { checkSessionsErrors, openSessionsPage } from '../../../../test/browser/sessionsBrowserTest.js';
+import { productLanguagePackCatalogs } from '../../../../../workbench/services/localization/common/localizationCatalogs.js';
 import { chatCreationKinds } from '../../../../../workbench/services/sessions/common/session.js';
 
 suite('Artifacts catalog', () => {
@@ -25,7 +26,9 @@ suite('Artifacts catalog', () => {
 		} finally {
 			await page.mouse.up();
 		}
-		const items = page.locator('.ash-menu').getByRole('menuitem');
+		const menu = page.locator('.ash-menu');
+		await expect(menu.getByRole('menuitem', { name: 'Import Ash file…', exact: true })).toBeVisible();
+		const items = menu.getByRole('menuitem').filter({ hasNotText: 'Import Ash file…' });
 		await expect(items).toHaveCount(chatCreationKinds.length);
 		const sidebar = (await page.locator('[data-part="sidebar"]').boundingBox())!;
 		const popup = (await page.locator('.ash-context-view-menu:visible').boundingBox())!;
@@ -59,7 +62,7 @@ suite('Artifacts catalog', () => {
 		const home = nav.getByRole('button', { name: 'Your library', exact: true });
 		await home.click();
 		const cards = page.locator('.ash-new-artifact-illustration > .ash-icon');
-		const menu = page.locator('.ash-menu').getByRole('menuitem').locator('.ash-icon');
+		const menu = page.locator('.ash-menu').getByRole('menuitem').filter({ hasNotText: 'Import Ash file…' }).locator('.ash-icon');
 		const colors = (icons: Locator) => icons.evaluateAll(nodes => nodes.map(node => getComputedStyle(node, '::before').color));
 		for (const theme of ['ash-light', 'ash-dark', 'ash-high-contrast-light', 'ash-high-contrast-dark']) {
 			await page.evaluate(theme => window.ashSessionsIntegration.setTheme(theme), theme);
@@ -201,7 +204,7 @@ suite('Artifacts catalog', () => {
 		await more.click();
 		const menu = page.locator('.ash-library-card-menu');
 		await expect(menu).toHaveCSS('min-width', '180px');
-		await expect(menu.locator('.ash-button-label')).toHaveText(['Pin to sidebar', 'Rename', 'Duplicate', 'Share', 'Move to', 'Delete…']);
+		await expect(menu.locator('.ash-button-label')).toHaveText(['Pin to sidebar', 'Rename', 'Duplicate', 'Export', 'Share', 'Move to', 'Delete…']);
 		await expect(more).toHaveAttribute('aria-expanded', 'true');
 		await expect(more).toHaveCSS('background-color', 'rgb(255, 255, 255)');
 		await menu.getByRole('menuitem', { name: 'Move to' }).hover();
@@ -271,7 +274,8 @@ suite('Artifacts catalog', () => {
 		const original = home.locator('.ash-artifacts-card.design');
 		const id = await original.getAttribute('data-artifact-workspace');
 		await original.press('Shift+F10');
-		await expect(menu.locator('.ash-button-label')).toHaveText(['固定到侧栏', '重命名', '创建副本', '分享', '移动到', '删除…']);
+		const chinese = productLanguagePackCatalogs.find(catalog => catalog.locale === 'zh-CN')!;
+		await expect(menu.locator('.ash-button-label')).toHaveText(['固定到侧栏', '重命名', '创建副本', chinese.bundles.ash['sessions.artifacts.export'], '分享', '移动到', '删除…']);
 		await menu.getByText('创建副本', { exact: true }).click();
 		const copy = home.locator(`.ash-artifacts-card.design:not([data-artifact-workspace="${id}"])`);
 		await expect(copy.locator('img')).toBeVisible();
@@ -321,7 +325,7 @@ suite('Artifacts catalog', () => {
 		const copy = home.locator('.ash-artifacts-card.docs').filter({ hasText: 'Copy of Brief' });
 		await expect(copy.locator('.ash-artifacts-document')).toContainText('Brief');
 		await copy.press('Shift+F10');
-		await expect(menu.locator('.ash-button-label')).toHaveText(['Pin to sidebar', 'Rename', 'Duplicate', 'Share', 'Move to', 'Delete…']);
+		await expect(menu.locator('.ash-button-label')).toHaveText(['Pin to sidebar', 'Rename', 'Duplicate', 'Export', 'Share', 'Move to', 'Delete…']);
 		await page.keyboard.press('p');
 		await expect(sidebar.getByRole('button', { name: 'Copy of Brief', exact: true })).toBeVisible();
 		await copy.press('Shift+F10');

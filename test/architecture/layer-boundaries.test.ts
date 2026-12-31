@@ -471,6 +471,15 @@ test('The Artifacts catalog, documents, spreadsheets and dashboards are independ
 	assert.deepEqual(violations, []);
 });
 
+test('Canvas editing does not import Share', () => {
+	const root = join(sourceRoot, 'sessions/contrib/canvasEditor');
+	const violations = productionTypeScriptFiles(root).flatMap(file => localImports(file)
+		.map(sourceName)
+		.filter(target => /^(sessions\/contrib\/share|platform\/share|workbench\/contrib\/share)\//u.test(target))
+		.map(target => sourceName(file) + ' -> ' + target));
+	assert.deepEqual(violations, []);
+});
+
 test('Workbench Share is available in both windows without loading a provider or a publishing protocol', () => {
 	const root = join(sourceRoot, 'workbench/contrib/share');
 	for (const entry of ['workbench/workbench.common.main.ts', 'sessions/sessions.common.main.ts']) {

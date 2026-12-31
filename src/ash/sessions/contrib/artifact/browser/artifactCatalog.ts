@@ -6,9 +6,11 @@ import { IStorageService, StorageScope } from '../../../../platform/storage/comm
 import { archivedArtifactsPrefix, archivedArtifactResources } from '../common/artifactStorage.js';
 import { autorun, constObservable, observableFromEvent, observableValue, type IReader, type IObservable } from '../../../../base/common/observable.js';
 import { IFileService } from '../../../../platform/files/common/files.js';
-import type { IInstantiationService, ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
+import { IInstantiationService, type ServicesAccessor } from '../../../../platform/instantiation/common/instantiation.js';
 import type { ArtifactIdentity } from '../../../../platform/artifactIntegrations/common/artifactLink.js';
-import type { ShareTarget } from '../../share/browser/share.js';
+import { type IShareSource, type ShareTarget, shareCommand } from '../../share/browser/share.js';
+import { ICommandService } from '../../../../platform/commands/common/commands.js';
+import { artifactUnavailable, type ArtifactDraftProvider } from '../common/artifactDraftService.js';
 import type { URI } from '../../../../base/common/uri.js';
 import type { ChatCreationKind } from '../../../../workbench/services/sessions/common/session.js';
 
@@ -42,6 +44,47 @@ export interface ArtifactCard {
 	readonly delete?: () => Promise<void>;
 	readonly folder?: string;
 	readonly command: { readonly id: string; readonly args: readonly unknown[]; };
+}
+
+/** A public snapshot is an explicit capability independent of local export formats. */
+export interface ArtifactCardOutput {
+	readonly snapshot?: IShareSource;
+	export(): Promise<void>;
+}
+
+type UseCardOutput = (output: ArtifactCardOutput) => Promise<void>;
+
+/** Closed documents stay unloaded until the user requests a card action. */
+export function documentCardActions(
+	snapshotResource: URI | undefined, withOutput: (run: UseCardOutput) => Promise<void>,
+): Pick<ArtifactCard, 'export' | 'shareSource'> {
+	return {
+		export: () => withOutput(output => output.export()),
+		shareSource: snapshotResource && {
+			resource: snapshotResource,
+			withSource: run => withOutput(({ snapshot }) => {
+				if (!snapshot || snapshot.resource.toString() !== snapshotResource.toString()) throw artifactUnavailable();
+				return run(snapshot);
+			}),
+		},
+	};
+}
+
+/** Keep the originating Chat binding and document alive through the entire command. */
+export function draftCardActions(
+	withOutput: (services: IInstantiationService, resource: URI, title: string, isCurrent: () => boolean, run: UseCardOutput) => Promise<void>,
+): Pick<ArtifactDraftProvider, 'export' | 'share'> {
+	return {
+		export: (accessor, resource, title, isCurrent) =>
+			withOutput(accessor.get(IInstantiationService), resource, title, isCurrent, output => output.export()),
+		share(accessor, resource, title, isCurrent) {
+			const services = accessor.get(IInstantiationService);
+			return withOutput(services, resource, title, isCurrent, async ({ snapshot }) => {
+				if (!snapshot || !isCurrent()) throw artifactUnavailable();
+				await services.get(ICommandService).executeCommand(shareCommand.id, snapshot);
+			});
+		},
+	};
 }
 
 export interface ArtifactCatalogSource {

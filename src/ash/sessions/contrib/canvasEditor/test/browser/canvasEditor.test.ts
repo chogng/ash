@@ -18,11 +18,11 @@ import { TestNotificationService } from '../../../../../workbench/services/notif
 import { CanvasWorkspaceId, CanvasEditorMode } from '../../common/canvasKinds.js';
 import { CanvasWorkingCopy } from '../../browser/canvasWorkingCopy.js';
 import { registerCanvasSource } from '../../browser/canvasEditorCommands.js';
-import { canvasExportSource } from '../../browser/controller/canvasFileActions.js';
+import { canvasCardOutput, canvasExportSource } from '../../browser/controller/canvasFileActions.js';
 import { CanvasEditorWidget } from '../../browser/widget/canvasEditorWidget.js';
 import '../../browser/canvasEditor.contribution.js';
 
-test('A standalone canvas offers only SVG without a registered source importer or workspace tools', () => {
+test('A standalone canvas gains Ash export when its importer registers and keeps public snapshots disabled', () => {
 	using services = createTestEditorServices();
 	using contextView = new ContextView(document.body);
 	using notifications = new TestNotificationService();
@@ -57,6 +57,7 @@ test('A standalone canvas offers only SVG without a registered source importer o
 	using controller = services.createInstance(CanvasWorkingCopy, CanvasWorkspaceId.Whiteboard);
 	assert.deepEqual(canvasExportSource(controller).formats.map(format => format.property?.value), ['svg']);
 	registerCanvasSource(CanvasWorkspaceId.Whiteboard);
+	assert.equal(canvasCardOutput(services, controller).snapshot, undefined);
 	using editor = services.createInstance(CanvasEditorWidget, document, controller);
 	editor.initialize();
 	assert.equal(CommandsRegistry.hasCommand('sessions.design.mode.motion'), false);
@@ -67,5 +68,5 @@ test('A standalone canvas offers only SVG without a registered source importer o
 	assert.equal(editor.hasProperties, true);
 	assert.deepEqual(editor.propertySections, []);
 	const formats = editor.properties.getExportSection().querySelectorAll('option');
-	assert.deepEqual(Array.from(formats, option => option.value), ['svg']);
+	assert.deepEqual(Array.from(formats, option => option.value), ['svg', 'ash']);
 });
