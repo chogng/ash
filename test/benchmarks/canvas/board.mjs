@@ -712,7 +712,7 @@ export async function comparePackages(rounds) {
 
 // Use the same ASH4 package, camera and document operations on both builds.
 // A connector with an arrow exercises the mixed host/Rust hit-region path.
-export async function compareComplex(rounds, bindings = false, ranges = false) {
+export async function compareComplex(rounds, bindings = false, ranges = false, prefetch = false) {
 	const doc = { ...parseCanvasDocument(text) };
 	const [frame] = doc.shapes;
 	const id = n => '22334455-1234-4888-9555-' + String(n).padStart(12, '0');
@@ -805,17 +805,27 @@ export async function compareComplex(rounds, bindings = false, ranges = false) {
 						} finally { saved.root.free(); }
 					};
 					// The fixture frame turns its vertical stack through 90 degrees.
-					const far = { ...view, x: view.x + 3450 };
+					const far = { ...view, x: view.x + (prefetch ? 1700 : 3450) };
+					const approach = prefetch ? performance.now() : 0;
+					if (prefetch) {
+						// One 12 ms sample at the same speed as the next 120 ms
+						// of travel. Record all advance work outside demand latency.
+						const saved = model.nativeSnapshot();
+						try { await tiles?.prefetch?.({ ...view, x: view.x - 170 }, view, 12, saved); }
+						finally { saved.root.free(); }
+					}
+					const predicted = bytes - first;
 					const before = performance.now();
 					await expand(far);
 					board.render(model.value.shapes, new Map(), far, 1);
 					if (!svg.getBBox().width || !svg.querySelector('canvas')) throw new Error('Missing panned ink');
 					const pan = performance.now() - before, extra = bytes - first;
+					if (prefetch && tiles?.prefetch && (!predicted || predicted !== extra)) throw new Error('Missing advance read');
 					await expand(view);
 					if (bytes !== first + extra) throw new Error('Lost resident viewport');
 					await expand(undefined);
 					if (model.serialized !== expected || reads.size !== blocks.size) throw new Error('Incorrect hydration');
-					if (i >= 0) samples.push({ draw: shown - ready, open: shown - start, first, count, pan, extra, total: bytes });
+					if (i >= 0) samples.push({ draw: shown - ready, open: shown - start, first, count, pan, extra, ...(prefetch && { ahead: before - approach, predicted, demand: extra - predicted, combined: before - approach + pan }), total: bytes });
 				} finally {
 					svg.remove();
 					scene.dispose();

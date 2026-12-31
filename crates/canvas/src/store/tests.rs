@@ -905,6 +905,21 @@ fn sparse_runs_validate_ownership_and_borrow_only_resident_leaves() {
     let header = original.binary(0, 2, Some(DOC), &[]).unwrap();
     let partial = super::Archive::sparse(&header, &[2, 1, 1, 0], None).unwrap();
     assert_eq!(partial.checkpoint.0.encode(None), FIXTURE);
+    assert!(partial.checkpoint.has_directory());
+    let leaf = original.binary(2, 3, None, &[]).unwrap();
+    let other = original.binary(1, 2, None, &[]).unwrap();
+    let plan = &[2, 2, 1, 1];
+    assert!(super::Archive::sparse(&other, plan, Some(&partial.checkpoint)).is_err());
+    assert!(super::Archive::sparse(&leaf, plan, Some(&original)).is_err());
+    let expanded = super::Archive::sparse(&leaf, plan, Some(&partial.checkpoint))
+        .unwrap()
+        .checkpoint;
+    assert!(store.matches(&expanded));
+    assert!(expanded.unchanged(&partial.checkpoint, 1, 2));
+    assert_eq!(expanded.parents(), [0, 1, 1]);
+    let evicted = super::Archive::sparse(&[], &[2, 2, 1, 0], Some(&expanded)).unwrap();
+    assert_eq!(evicted.checkpoint.0.encode(None), FIXTURE);
+    assert_eq!(partial.checkpoint.0.encode(None), FIXTURE);
     let full = super::Archive::sparse(&header, &[2, 1, 1, 4], Some(&original)).unwrap();
     assert!(store.matches(&full.checkpoint));
     assert!(full.checkpoint.unchanged(&original, 2, 3));
@@ -919,5 +934,41 @@ fn sparse_runs_validate_ownership_and_borrow_only_resident_leaves() {
         &[2, 1, u32::MAX, 0],
     ] {
         assert!(super::Archive::sparse(&header, plan, Some(&original)).is_err());
+    }
+}
+
+#[test]
+fn viewport_prediction_orders_intersections_and_bounds_speculation() {
+    let ranges = [
+        [1., f64::NAN, f64::NAN, f64::NAN, f64::NAN],
+        [2., 270., 0., 280., 10.],
+        [3., 110., 0., 120., 10.],
+        [4., -50., 0., -40., 10.],
+        [5., 200., 200., 220., 220.],
+        [6., 150., 0., 170., 10.],
+        [7., 210., 0., 230., 10.],
+        [8., 401., 0., 410., 10.],
+    ];
+    let predict = |x, y, width, ms, sizes: &[u32]| {
+        super::Archive::predict(
+            ranges.as_flattened(),
+            &[x, y, width, 100., 0., 0., 100., 100., ms],
+            sizes,
+        )
+    };
+    let sizes = [64; 8];
+    assert_eq!(predict(-30., 0., 100., 12., &sizes), [2, 5, 6]);
+    assert_eq!(predict(-2., 0., 100., 12., &sizes), [2]);
+    assert_eq!(predict(10., 0., 100., 12., &sizes), [3]);
+    assert_eq!(predict(-30., -30., 100., 12., &sizes), [2, 4]);
+    assert_eq!(predict(-30., 0., 100., 12., &[200000; 8]), [2, 5]);
+    assert_eq!(
+        predict(-30., 0., 100., 1., &[0, 64, 0, 0, 0, 0, 0, 64]),
+        [1]
+    );
+    assert!(predict(-30., 0., 50., 12., &sizes).is_empty());
+    assert!(predict(0., 0., 100., 12., &sizes).is_empty());
+    for ms in [f64::NAN, 0., -1., 201.] {
+        assert!(predict(-30., 0., 100., ms, &sizes).is_empty());
     }
 }

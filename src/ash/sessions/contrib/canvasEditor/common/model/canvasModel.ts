@@ -1,6 +1,6 @@
 import { resolveCanvasMode } from './canvasModes.js';
 import { NativeBoard } from './canvasNativeBoard.js';
-import { canvasBoardStart, takeNativeRoot, type NativeSnapshot } from './canvasPackage.js';
+import { canvasBoardStart, isResolvedWindow, takeNativeRoot, type NativeSnapshot } from './canvasPackage.js';
 import { bufferedPath, samePathContours } from './canvasPathBuffer.js';
 import { structuralEquals } from '../../../../../base/common/equals.js';
 import { LRUCachedFunction } from '../../../../../base/common/cache.js';
@@ -268,7 +268,7 @@ export class CanvasModel extends Disposable {
 		const board = NativeBoard.get(document.shapes);
 		using native = takeNativeRoot(document);
 		const source = entry?.checkpoint ?? native;
-		const layout = board || entry?.fixedLayout ? document.shapes
+		const layout = board || entry?.fixedLayout || kind === 'hydrate' && source && isResolvedWindow(document) ? document.shapes
 			: this.resolveComponents(resolveCanvasResources(document.shapes, resources), resources);
 		const next = layout === document.shapes && (board || source)
 			? document : documentFromShapes(layout, document, document.assets);

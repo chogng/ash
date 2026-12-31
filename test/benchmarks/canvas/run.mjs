@@ -10,7 +10,8 @@ execFileSync(process.execPath, ['build/python.ts', '-B', '-c',
 const wasm = readFileSync('.build/canvas/web/ash_canvas_bg.wasm');
 const packages = process.argv.includes('--package');
 const bindings = process.argv.includes('--bindings');
-const ranges = process.argv.includes('--ranges');
+const prefetch = process.argv.includes('--prefetch');
+const ranges = prefetch || process.argv.includes('--ranges');
 const complex = ranges || bindings || process.argv.includes('--complex');
 const board = complex || packages || process.argv.includes('--board');
 const hasBoard = existsSync('src/ash/sessions/contrib/canvasEditor/browser/rendering/canvasBoard.ts');
@@ -49,12 +50,12 @@ try {
 	const saved = process.argv.includes('--saved');
 	console.log({ cpu: cpus()[0].model, chromium: browser.version(), wasmBytes: wasm.length, baseline: historical?.baseline });
 	if (ranges) {
-		const rows = await page.evaluate(async rounds => {
+		const rows = await page.evaluate(async ([rounds, forecast]) => {
 			const { compareComplex } = await import('/page.js');
-			return [...await compareComplex(rounds, false, true), ...await compareComplex(rounds, true, true)];
-		}, smoke ? 1 : 9);
+			return [...await compareComplex(rounds, false, true, forecast), ...await compareComplex(rounds, true, true, forecast)];
+		}, [smoke ? 1 : 9, prefetch]);
 		console.table(rows);
-		console.log('RANGES', JSON.stringify(rows));
+		console.log(prefetch ? 'PREFETCH' : 'RANGES', JSON.stringify(rows));
 	} else if (complex) {
 		const rows = await page.evaluate(async ([rounds, bound]) => (await import('/page.js')).compareComplex(rounds, bound), [smoke ? 1 : 9, bindings]);
 		console.table(rows);

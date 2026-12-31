@@ -796,6 +796,9 @@ impl Checkpoint {
     }
 }
 
+/// Original preorder ID and parent slot, including nonresident leaves.
+pub(super) struct Directory(Vec<(String, Option<usize>)>);
+
 /// A decoded root and its compact browser projection share one validation pass.
 pub struct Archive {
     pub checkpoint: Checkpoint,
@@ -821,7 +824,8 @@ impl Archive {
         mut plan: &[u32],
         prior: Option<&Checkpoint>,
     ) -> Result<Self, Error> {
-        if input.is_empty() || input.len() > LIMIT {
+        let incremental = prior.filter(|_| plan.get(1) == Some(&2));
+        if (input.is_empty() && incremental.is_none()) || input.len() > LIMIT {
             return Err(invalid());
         }
         let mut header = saved.map_or(Value::Null, |root| root.header.as_ref().clone());
@@ -857,7 +861,7 @@ impl Archive {
                         .and_then(|root| root.0.layers.get(start..)?.get(..expected))
                         .ok_or_else(invalid)?;
                     for layer in retained {
-                        if matches!(layer.kind(), "frame" | "group") {
+                        if incremental.is_none() && matches!(layer.kind(), "frame" | "group") {
                             return Err(invalid());
                         }
                         rows.push(Row::Ready(Arc::clone(layer)));
@@ -897,7 +901,7 @@ impl Archive {
                 strings: &mut strings,
             };
             let value = r.value(0)?;
-            if header.is_null() {
+            if header.is_null() && incremental.is_none() {
                 if !value.is_object() {
                     return Err(invalid());
                 }
@@ -933,50 +937,66 @@ impl Archive {
                     .map(|v| f64::from_le_bytes(*v)),
             );
         }
-        let artifact = header["artifactOrder"][0]
-            .as_str()
-            .ok_or_else(invalid)?
-            .to_owned();
-        validate_id(&artifact)?;
-        let document = header["documentId"].as_str().ok_or_else(invalid)?;
-        validate_id(document)?;
-        if prior.is_some_and(|p| p.0.id() != document || p.0.artifact() != artifact) {
-            return Err(invalid());
-        }
-        let composition = header
-            .get_mut("artifacts")
-            .and_then(|a| a.get_mut(&artifact))
-            .filter(|c| c.is_object() && c.get("objects").is_none())
-            .ok_or_else(invalid)?;
-        if sparse {
-            let mut present = mask.iter();
-            let mut items = rows.iter_mut();
-            ranges::prune(
-                composition["roots"].as_array_mut().ok_or_else(invalid)?,
-                &mut items,
-                &mut present,
-                0,
-            )?;
-            if present.len() != 0 || items.len() != 0 {
+        let mut directory = None;
+        let header = if let Some(root) = incremental {
+            let original = root.0.index.directory.as_ref().ok_or_else(invalid)?;
+            original.restore(&mut rows, &mask)?;
+            directory = Some(Arc::clone(original));
+            Arc::clone(&root.0.header)
+        } else {
+            let artifact = header["artifactOrder"][0]
+                .as_str()
+                .ok_or_else(invalid)?
+                .to_owned();
+            validate_id(&artifact)?;
+            let document = header["documentId"].as_str().ok_or_else(invalid)?;
+            validate_id(document)?;
+            if prior.is_some_and(|p| p.0.id() != document || p.0.artifact() != artifact) {
                 return Err(invalid());
             }
-        }
-        if partial {
-            let frame = matches!(rows.first(), Some(Row::Record(row)) if row["kind"] == "frame");
-            let ids = rows
-                .iter()
-                .skip(usize::from(frame))
-                .map(|row| row.id().map(Value::from))
-                .collect::<Result<Vec<_>, _>>()?;
-            if frame && let Row::Record(first) = &mut rows[0] {
-                first["children"] = Value::Array(ids);
-            } else {
-                composition["roots"] = Value::Array(ids);
+            let composition = header
+                .get_mut("artifacts")
+                .and_then(|a| a.get_mut(&artifact))
+                .filter(|c| c.is_object() && c.get("objects").is_none())
+                .ok_or_else(invalid)?;
+            if sparse {
+                let mut present = mask.iter();
+                let mut items = rows.iter_mut();
+                let mut tree = Directory(Vec::with_capacity(mask.len()));
+                ranges::prune(
+                    &mut tree,
+                    None,
+                    composition["roots"].as_array_mut().ok_or_else(invalid)?,
+                    &mut items,
+                    &mut present,
+                    0,
+                )?;
+                directory = Some(Arc::new(tree));
+                if present.len() != 0 || items.len() != 0 {
+                    return Err(invalid());
+                }
             }
-        }
+            if partial {
+                let frame =
+                    matches!(rows.first(), Some(Row::Record(row)) if row["kind"] == "frame");
+                let ids = rows
+                    .iter()
+                    .skip(usize::from(frame))
+                    .map(|row| row.id().map(Value::from))
+                    .collect::<Result<Vec<_>, _>>()?;
+                if frame && let Row::Record(first) = &mut rows[0] {
+                    first["children"] = Value::Array(ids);
+                } else {
+                    composition["roots"] = Value::Array(ids);
+                }
+            }
+            Arc::new(header)
+        };
+        let artifact = header["artifactOrder"][0].as_str().ok_or_else(invalid)?;
         projection[0] = controls.len() as u32;
         let assets = header["assets"].as_object().ok_or_else(invalid)?;
         let mut index = Index {
+            directory,
             slots: HashMap::with_capacity(rows.len()),
             parents: Vec::with_capacity(rows.len()),
         };
@@ -984,6 +1004,7 @@ impl Archive {
         let mut data = controls.as_slice();
         for row in rows {
             index.register(row.id()?, None)?;
+            let fresh = incremental.is_some() && !matches!(row, Row::Ready(_));
             let shape = match row {
                 Row::Path(header) => Arc::new(Layer::Path(PackedPath::indexed(header, &mut data)?)),
                 Row::Ready(layer) => layer,
@@ -996,12 +1017,15 @@ impl Archive {
                     }
                 }
             };
+            if fresh && !ranges::independent(&shape) {
+                return Err(invalid());
+            }
             layers.push(shape);
         }
         if !data.is_empty() {
             return Err(invalid());
         }
-        let composition = &header["artifacts"][&artifact];
+        let composition = &header["artifacts"][artifact];
         // The writer and scene use the same preorder. Refuse cycles, detached
         // layers, or a table with any reordered ownership edge.
         let mut stack = Vec::new();
@@ -1033,7 +1057,7 @@ impl Archive {
         }
         Ok(Self {
             checkpoint: Checkpoint(Arc::new(Root {
-                header: Arc::new(header),
+                header,
                 layers,
                 index: Arc::new(index),
             })),
@@ -1056,6 +1080,7 @@ impl Root {
             return Err(invalid());
         }
         let mut index = Index {
+            directory: None,
             slots: HashMap::with_capacity(order.len()),
             parents: Vec::with_capacity(order.len()),
         };

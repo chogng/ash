@@ -296,6 +296,11 @@ impl CanvasCheckpoint {
         Ok(self.0.ranges()?)
     }
 
+    #[wasm_bindgen(js_name = hasDirectory)]
+    pub fn has_directory(&self) -> bool {
+        self.0.has_directory()
+    }
+
     pub fn extend(&self, bytes: &[u8], plan: &[u32]) -> Result<CanvasArchive, JsError> {
         Ok(CanvasArchive(store::Archive::sparse(
             bytes,
@@ -323,6 +328,10 @@ impl CanvasArchive {
         store::Archive::visible(ranges, x, y, right, bottom)
     }
 
+    pub fn predict(ranges: &[f64], motion: &[f64], sizes: &[u32]) -> Vec<u32> {
+        store::Archive::predict(ranges, motion, sizes)
+    }
+
     pub fn sparse(bytes: &[u8], plan: &[u32]) -> Result<Self, JsError> {
         Ok(Self(store::Archive::sparse(bytes, plan, None)?))
     }
@@ -333,6 +342,10 @@ impl CanvasArchive {
 
     pub fn strings(&mut self) -> String {
         std::mem::take(&mut self.0.strings)
+    }
+
+    pub fn parents(&self) -> Vec<u32> {
+        self.0.checkpoint.parents()
     }
 
     pub fn projection(&mut self) -> Vec<u32> {

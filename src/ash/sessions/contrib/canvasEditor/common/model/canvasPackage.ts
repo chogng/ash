@@ -7,7 +7,7 @@ import { canvasRuntime } from '../engine/canvasRuntime.js';
 import type { CanvasBounds } from '../canvasGeometry.js';
 import { bufferedPath } from './canvasPathBuffer.js';
 import { flattenCanvasShapes } from './canvasShapes.js';
-import { documentFromShapes, readCanvasFile, readCanvasHeader, serializeCanvasDocument, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
+import { documentFromShapes, readCanvasFile, readCanvasHeader, readCanvasWindow, serializeCanvasDocument, type CanvasDocument, type CanvasShape } from './canvasDocument.js';
 
 // The small commit record is also the catalog projection. Object geometry
 // and path controls are binary, never duplicated in the commit record.
@@ -128,7 +128,7 @@ interface Selection {
 	readonly saved?: NativeSnapshot;
 }
 
-function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[], partial: boolean, saved?: CanvasDocument, selection?: Selection): ReturnType<typeof readCanvasHeader> {
+function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[], partial: boolean, saved?: CanvasDocument, selection?: Selection, parents?: Uint32Array): ReturnType<typeof readCanvasHeader> {
 	const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 	const controls: Float64Array[] = [];
 	let next = 1, cursor = 0;
@@ -211,6 +211,7 @@ function readProjection(bytes: Uint8Array, fields: Uint32Array, strings: string[
 		base = start + size;
 	}
 	check(cursor === fields[0] * 8);
+	if (parents && selection?.saved) return readCanvasWindow(selection.saved.document, selection.plan, parents, rows, controls, fields[0]);
 	if (saved) {
 		const { documentId, artifactId, mode, createdAt, assets } = saved;
 		header = {
@@ -306,14 +307,18 @@ async function decodeBody(index: CanvasDirectory, read: CanvasBlockReader, block
 		const archive = selection ? selection.saved ? selection.saved.root.extend(bytes, selection.plan) : CanvasArchive.sparse(bytes, selection.plan)
 			: saved ? CanvasArchive.leaves(bytes, saved.root) : new CanvasArchive(bytes, partial);
 		try {
-			const parsed = readProjection(bytes, archive.projection(), archive.strings().split('\0'), partial, saved?.document, selection);
+			const parsed = readProjection(bytes, archive.projection(), archive.strings().split('\0'), partial, saved?.document, selection,
+				selection?.plan[1] === 2 ? archive.parents() : undefined);
 			const doc = parsed.document;
 			check(parsed.cacheable && doc.documentId === index.documentId && doc.mode === index.mode && doc.createdAt === index.createdAt
 				&& (partial || !!doc.shapes.length === index.hasContent));
 			// A stale connector can be rerouted or removed during validation.
 			// Its original checkpoint would disagree with the validated graph.
 			if (parsed.routed) archive.free();
-			else nativeRoots.set(doc, archive.checkpoint());
+			else {
+				nativeRoots.set(doc, archive.checkpoint());
+				if (selection?.plan[1] === 2) resolvedWindows.add(doc);
+			}
 			return parsed;
 		} catch (error) { archive.free(); throw error; }
 	}
@@ -376,13 +381,14 @@ export async function readCanvasRanges(index: CanvasDirectory, read: CanvasBlock
 	check(ranges);
 	const plan = new Uint32Array(ranges.length * 2);
 	const resident = new Set(oldSlots);
+	const incremental = saved?.root.hasDirectory();
 	const fresh: Chunk[] = [];
 	let start = 0, prior = 0, cursor = 0;
 	for (const [i, range] of ranges.entries()) {
 		const count = range[0] - start;
 		plan[i * 2] = count;
 		if (blocks[cursor]?.[0] === index.blocks[i][0]) {
-			if (range.length === 5 && resident.has(i)) plan[i * 2 + 1] = prior + 2;
+			if ((incremental || range.length === 5) && resident.has(i)) plan[i * 2 + 1] = prior + 2;
 			else {
 				fresh.push(index.blocks[i]);
 				plan[i * 2 + 1] = 1;
@@ -415,6 +421,8 @@ export async function decodeCanvasPackage(index: CanvasDirectory, read: CanvasBl
 type Tile = readonly [start: number, end: number, left: number, top: number, right: number, bottom: number];
 type NativeRoot = ReturnType<InstanceType<ReturnType<typeof canvasRuntime>['CanvasStore']>['checkpoint']>;
 const nativeRoots = new WeakMap<CanvasDocument, NativeRoot>();
+const resolvedWindows = new WeakSet<CanvasDocument>();
+export function isResolvedWindow(document: CanvasDocument): boolean { return resolvedWindows.has(document); }
 
 export function takeNativeRoot(document: CanvasDocument): NativeRoot | undefined {
 	const root = nativeRoots.get(document);
@@ -472,16 +480,27 @@ function tileBounds(root: NativeRoot, start: number, end: number): Tile {
 
 const directories = new WeakMap<readonly Range[], Float64Array>();
 
+function rangeWords(ranges: readonly Range[]): Float64Array {
+	let data = directories.get(ranges);
+	if (!data) {
+		data = new Float64Array(ranges.length * 5).fill(NaN);
+		for (const [i, range] of ranges.entries()) data.set(range, i * 5);
+		directories.set(ranges, data);
+	}
+	return data;
+}
+
+export function predictCanvasRanges(index: CanvasDirectory, resident: ReadonlySet<number>, old: CanvasBounds, view: CanvasBounds, elapsed: number): number[] {
+	if (!index.ranges) return [];
+	const motion = new Float64Array([old.x, old.y, old.width, old.height, view.x, view.y, view.width, view.height, elapsed]);
+	const sizes = Uint32Array.from(index.blocks, (block, i) => resident.has(i) ? 0 : block[1]);
+	return Array.from(canvasRuntime().CanvasArchive.predict(rangeWords(index.ranges), motion, sizes));
+}
+
 export function canvasTileIndices(index: CanvasDirectory, view?: CanvasBounds): number[] {
 	if (index.ranges) {
 		if (!view) return index.ranges.map((_, i) => i);
-		let data = directories.get(index.ranges);
-		if (!data) {
-			data = new Float64Array(index.ranges.length * 5).fill(NaN);
-			for (const [i, range] of index.ranges.entries()) data.set(range, i * 5);
-			directories.set(index.ranges, data);
-		}
-		return Array.from(canvasRuntime().CanvasArchive.visible(data, view.x, view.y, view.x + view.width, view.y + view.height));
+		return Array.from(canvasRuntime().CanvasArchive.visible(rangeWords(index.ranges), view.x, view.y, view.x + view.width, view.y + view.height));
 	}
 	const slots = [0];
 	for (const [i, [, , x, y, right, bottom]] of (index.tiles ?? []).entries()) {

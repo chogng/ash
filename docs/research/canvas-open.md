@@ -154,15 +154,34 @@ records retain the complete read path. Existing unindexed packages gain
 the directory on their next full save.
 
 For each camera Rust selects the required and intersecting blocks.
-The host fetches and hashes missing bytes. It can replay the cached
-dependency blocks while borrowing unchanged leaf runs from the previous
-disk checkpoint. Rust walks the original child IDs against this plan
-before pruning absent edges. Only new rows consume controls. A bad digest,
+The host fetches and hashes missing bytes. The first sparse read retains
+the original preorder IDs and parent slots before pruning absent edges.
+Subsequent reads borrow all resident records from the saved checkpoint,
+including the header, layout inputs and routed connectors. Rust checks
+incoming IDs against the original slots and replaces changed sibling
+lists. Only new rows consume controls. A checkpoint without the original
+directory falls back to replaying cached dependencies. A bad digest,
 invalid row count or inconsistent parent leaves the published revision
 unchanged. A container selection or a change to a layout input requests
 the remaining data. Independent leaf edits preserve unloaded references.
 Hydration merges new siblings into each surviving parent in the live and
 history roots, including when a user edit arrives during the read.
+
+Two successive camera positions give Rust a velocity in world units per
+millisecond. It intersects the times of entry and exit on both axes for
+each missing rectangle. The lookahead ends after 120 ms or three viewport
+lengths on either axis, whichever comes first. A change of scale, a
+stationary camera or samples more than 200 ms apart produce no prediction.
+The nearest eligible blocks share a limit of three reads and 512 KiB.
+
+The host prepares one speculative window outside the editor. Current
+geometry stays visible while the new blocks are verified and decoded.
+A matching request can adopt the prepared checkpoint after checking the
+saved document and current pins. A partial hit can share the underlying
+reads without waiting for unrelated blocks. Changed predictions, edits,
+replacement and disposal retire unused results. A failed prediction
+leaves demand free to retry. Dirty documents and undo or redo histories
+continue to use demand reads.
 
 When layout or bindings change records without changing ownership, the
 writer can apply a layer delta to the checkpoint. Changes to resources and
@@ -789,6 +808,96 @@ layers. No channel difference above 128 occurred in any comparison.
 The two nested mean channel differences were 0.0086 and 0.0075. The drag
 built zero paths and repainted one fill. Reopening a detached board
 preserved its pixels without sharing a live surface.
+
+### Stage 13 measurements
+
+Stage 12 on `f0b0d0f20e` and stage 13 ran the same harness in two
+worktrees on Apple M5, macOS and Chromium 149.0.7827.55. Each used its
+own release WASM. Run `node test/benchmarks/canvas/run.mjs` once per flag
+with `--package`, `--complex`, `--bindings`, `--ranges` and `--prefetch`.
+After a smoke warmup, the five pairs ran in AB, BA, AB, BA, AB order.
+Times are milliseconds, before → after. Each column uses the median of
+five run medians with nine timed samples per run, except the fresh page
+measurements which use only the first nested sample in each process.
+
+The first draw on a fresh page in `--ranges` took 4.295 → 2.380 ms
+(-44.6%). Open through that draw took 7.625 → 5.750 ms
+(-24.6%). Both include forced SVG layout. The block-level board
+avoids resolving inline font metrics on the otherwise empty page. The
+editor also positions the board absolutely, so the fresh page saving
+does not estimate the startup time of an entire editor window.
+
+The original `--ranges` test jumps 3,450 world units with no prior motion
+sample. It measures fetching, checking and merging missing blocks, updating
+the model and scene, painting and forcing layout. The file service counts
+actual block bytes in memory and excludes manifest I/O and disk latency.
+The first read, jump and complete file byte counts stayed identical.
+
+| Layout     | First bytes | Warm open     | Jump          | Change | Jump bytes | Total bytes |
+| ---------- | ----------- | ------------- | ------------- | ------ | ---------- | ----------- |
+| Nested     | 126,856     | 0.870 → 0.860 | 0.865 → 0.590 | -31.8% | 98,392     | 520,424     |
+| Linked     | 127,800     | 0.965 → 1.075 | 0.905 → 0.630 | -30.4% | 98,392     | 521,368     |
+| Bound grid | 143,976     | 1.255 → 1.345 | 1.405 → 0.770 | -45.2% | 161,960    | 537,544     |
+
+Warm sparse opens took an extra 0.110 ms for the linked board and
+0.090 ms for the bound grid. All three jumps improved over stage 12.
+They still cost more than the earlier stage 11 jumps with all geometry
+already resident.
+
+The additional `--prefetch` case supplies a 170-unit movement over 12 ms
+and then advances 1,700 units along the same axis. It explicitly waits for
+advance work to finish before measuring demand. This isolates a completed
+prediction. Advance time includes the snapshot and all speculative work.
+Combined time sums the two intervals per sample before taking medians.
+Both revisions read 98,392 additional bytes for each scene. Stage 13 read
+all of them ahead of demand. Both range tests reject repeated reads on
+return and check byte-identical serialization after full hydration.
+A change of direction can waste a speculative transfer. These figures
+measure the selected trajectory and do not predict a hit rate.
+
+| Layout     | Advance       | Demand        | Demand change | Combined      | Combined change |
+| ---------- | ------------- | ------------- | ------------- | ------------- | --------------- |
+| Nested     | 0.000 → 0.310 | 0.880 → 0.335 | -61.9%        | 0.880 → 0.665 | -24.4%          |
+| Linked     | 0.000 → 0.270 | 0.905 → 0.370 | -59.1%        | 0.905 → 0.645 | -28.7%          |
+| Bound grid | 0.000 → 0.270 | 1.215 → 0.320 | -73.7%        | 1.220 → 0.590 | -51.6%          |
+
+The complete package cases retain the original selection, twelve pans and
+bound mode change with connector and undo checks.
+
+| Layout     | Decode        | Model         | Draw          | Open          | Select        | 12 pans       |
+| ---------- | ------------- | ------------- | ------------- | ------------- | ------------- | ------------- |
+| Nested     | 1.405 → 1.415 | 0.585 → 0.575 | 0.205 → 0.175 | 2.240 → 2.160 | 0.170 → 0.165 | 0.630 → 0.620 |
+| Linked     | 1.410 → 1.385 | 0.625 → 0.620 | 0.215 → 0.200 | 2.275 → 2.250 | 0.140 → 0.145 | 0.580 → 0.575 |
+| Bound grid | 1.900 → 1.935 | 0.740 → 0.755 | 0.250 → 0.245 | 2.965 → 3.005 | 0.165 → 0.165 | 0.555 → 0.565 |
+
+The bound mode change took 0.185 → 0.205 ms. The OPFS package tests
+include media decoding and check the contents of saved files.
+
+| Fixture | View   | First ready   | Memory ready  | Restart ready |
+| ------- | ------ | ------------- | ------------- | ------------- |
+| Paths   | Center | 1.855 → 1.890 | 0.545 → 0.545 | 1.830 → 1.795 |
+| Paths   | Fit    | 3.210 → 3.230 | 0.520 → 0.540 | 3.185 → 3.335 |
+| Media   | Center | 4.775 → 4.860 | 1.915 → 1.915 | 4.670 → 4.675 |
+| Media   | Fit    | 7.225 → 7.310 | 1.845 → 1.835 | 7.320 → 7.380 |
+
+| View   | Exact hit     | First drag    | Further samples | Commit        | Undo          |
+| ------ | ------------- | ------------- | --------------- | ------------- | ------------- |
+| Center | 0.110 → 0.115 | 0.060 → 0.065 | 0.025 → 0.025   | 0.060 → 0.060 | 0.030 → 0.030 |
+| Fit    | 0.105 → 0.105 | 0.085 → 0.075 | 0.042 → 0.042   | 0.080 → 0.080 | 0.040 → 0.040 |
+
+| Save             | Time          | Bytes written | Block writes |
+| ---------------- | ------------- | ------------- | ------------ |
+| First            | 3.120 → 3.095 | 518,839       | 9            |
+| Incremental      | 0.850 → 0.835 | 1,231         | 0            |
+| Next incremental | 0.830 → 0.815 | 1,231         | 0            |
+
+The 23-move sweep took 59.290 → 59.910 ms and the return took
+2.555 → 2.605 ms. Both versions read 1,525,632 bytes and peaked at
+256 resident leaves and 196,608 control bytes. The release WASM
+grew from 629,031 to 635,201 bytes (+1.0%) and from 233,533 to 235,774
+bytes with `gzip -9n` (+1.0%). The separate `--board --smoke` check
+found no channel difference above 128 in any of 23 comparisons and
+confirmed detached surface reuse.
 
 ## Earlier v3 package reads
 

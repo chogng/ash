@@ -6285,6 +6285,51 @@ test('Viewport reads preserve offscreen paint order, sparse edits, exact picking
 	assert.equal(copy.isDirty, false);
 });
 
+test('Camera movement starts a nested read before demand and never publishes from a late prediction', async () => {
+	using fixture = new AutoSaveFixture();
+	const id = generateUuid();
+	const resource = URI.joinPath(artifactFilesRoot(fixture.child.get(IUserDataProfileService).currentProfile.location), 'design', id + '.ash-design');
+	const children = Array.from({ length: 192 }, (_, n) => ({
+		kind: 'rectangle' as const, id: generateUuid(), x: n * 100, y: 0, width: 50, height: 50, rotation: 0, fill: '#008888',
+	}));
+	const group = {
+		kind: 'group' as const, id: generateUuid(), x: 0, y: 0, width: 19200, height: 200,
+		contentWidth: 19200, contentHeight: 200, rotation: 0, fill: '#ffffff', children,
+	};
+	using owner = fixture.child.createInstance(CanvasWorkingCopy, { kind: 'design', id, resource, shapes: [group] });
+	assert.ok(await owner.flushAutoSave());
+	owner.dispose();
+	using copy = fixture.child.createInstance(CanvasWorkingCopy, { kind: 'design', id, resource });
+	const view = (x: number) => ({ x, y: 0, width: 400, height: 200 });
+	copy.setViewport(view(5000));
+	await copy.ready;
+	const entered = new DeferredPromise<void>();
+	const release = new DeferredPromise<void>();
+	let reads = 0;
+	fixture.beforeRead = async file => {
+		if (!file.path.includes('/blocks/')) return;
+		reads++;
+		void entered.complete();
+		await release.p;
+	};
+	copy.setViewport(view(5300));
+	await new Promise(resolve => setTimeout(resolve, 1));
+	copy.setViewport(view(6000));
+	try {
+		await entered.p;
+		assert.equal(copy.model.getShapeEntry(children[66].id), undefined);
+		assert.ok(copy.needsPoint(children[66]));
+	} finally { void release.complete(); }
+	copy.setViewport(view(6500));
+	await copy.loadBoard(view(6500));
+	assert.equal(reads, 1);
+	assert.ok(copy.model.getShapeEntry(children[66].id));
+	assert.equal(copy.isDirty, false);
+	assert.equal(copy.model.canUndo, false);
+	await copy.loadBoard();
+	assert.deepEqual(copy.model.value.shapes, [group]);
+});
+
 test('Panning evicts cold ranges but keeps selection, edits, undo and redo across saves', async () => {
 	using fixture = new AutoSaveFixture();
 	const id = generateUuid();

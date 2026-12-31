@@ -578,6 +578,107 @@ test('Nested blocks pin connector inputs, reuse resident leaves and hydrate ever
 	assert.ok(model.getShapeEntry(children[100].id));
 });
 
+async function movingWindow(length = 192) {
+	const children = Array.from({ length }, (_, i) => ({ ...path(6), x: i * 200, rotation: 0 }));
+	const group = {
+		id: generateUuid(), kind: 'group' as const, x: 0, y: 0, width: length * 200, height: 200,
+		contentWidth: length * 200, contentHeight: 200, fill: '#ffffff', rotation: 0, children,
+	};
+	const camera = (x: number) => ({ x, y: 0, width: 1000, height: 200 });
+	const old = camera(11600), view = camera(11700), target = camera(12700);
+	return { ...await fixture([group]), children, old, view, target, camera };
+}
+
+test('A predicted window stays private until demand and shares its reads with an arriving camera', async () => {
+	for (const wait of [true, false]) {
+		const { old, view, target, children, files, file, calls, source, index } = await movingWindow();
+		using cache = new CanvasDocumentCache(false);
+		const { tiles, document } = await readCanvasPackage(files, cache, file, signal, view);
+		assert.ok(tiles && tiles.needs(target));
+		using model = new CanvasModel();
+		model.replace(document);
+		const saved = model.nativeSnapshot();
+		using root = saved.root;
+		const before = tiles.slots;
+		const count = calls.length;
+		const prediction = tiles.prefetch(old, view, 12, saved);
+		if (wait) await prediction;
+		assert.equal(calls.length, count + 1);
+		assert.deepEqual(tiles.slots, before);
+		assert.equal(model.getShapeEntry(children[66].id), undefined);
+		const publish = (next: typeof document) => model.replace(next, undefined, 'hydrate');
+		await tiles.expand(target, publish, undefined, { saved, pins: () => new Set() });
+		await prediction;
+		assert.equal(calls.length, count + 1);
+		assert.ok(model.getShapeEntry(children[66].id));
+		const after = model.nativeSnapshot();
+		using current = after.root;
+		await tiles.expand(undefined, publish, undefined, { saved: after, pins: () => new Set() });
+		assert.equal(model.serialized, source);
+		assert.equal(calls.length, index.blocks.length);
+		assert.equal(model.canUndo, false);
+	}
+});
+
+test('A new selection can change the eviction victim after prefetch without rereading the new block', async () => {
+	const { children, files, file, calls, source, camera } = await movingWindow(640);
+	using cache = new CanvasDocumentCache(false);
+	const { tiles, document } = await readCanvasPackage(files, cache, file, signal, camera(400));
+	assert.ok(tiles);
+	using model = new CanvasModel();
+	model.replace(document);
+	const selected = new Set<string>();
+	const load = async (view?: ReturnType<typeof camera>) => {
+		const saved = model.nativeSnapshot();
+		using root = saved.root;
+		await tiles.expand(view, next => model.replace(next, undefined, 'hydrate'), undefined, { saved, pins: () => selected });
+	};
+	for (let i = 1; i < 8; i++) await load(camera(i * 12800 + 400));
+	const saved = model.nativeSnapshot();
+	using root = saved.root;
+	const count = calls.length;
+	await tiles.prefetch(camera(101200), camera(101300), 12, saved);
+	assert.equal(calls.length, count + 1);
+	selected.add(children[2].id);
+	await load(camera(102300));
+	assert.equal(calls.length, count + 1);
+	assert.equal(tiles.overBudget, false);
+	assert.ok(model.getShapeEntry(children[2].id));
+	assert.equal(model.getShapeEntry(children[66].id), undefined);
+	assert.ok(model.getShapeEntry(children[513].id));
+	await load();
+	assert.equal(model.serialized, source);
+});
+
+test('Reversal, zoom and corrupt speculative bytes leave the published window untouched', async () => {
+	const { old, view, target, files, file, calls, blocks } = await movingWindow();
+	using cache = new CanvasDocumentCache(false);
+	const { tiles, document } = await readCanvasPackage(files, cache, file, signal, view);
+	assert.ok(tiles);
+	using model = new CanvasModel();
+	model.replace(document);
+	const saved = model.nativeSnapshot();
+	using root = saved.root;
+	const count = calls.length;
+	const before = tiles.slots;
+	const pending = tiles.prefetch(old, view, 12, saved);
+	await tiles.prefetch(view, old, 12, saved);
+	await pending;
+	await tiles.prefetch(old, view, 12, saved);
+	assert.equal(calls.length, count + 2);
+	await tiles.prefetch(view, { ...view, width: 900 }, 12, saved);
+	const data = blocks.get(calls.at(-1)!)!;
+	data[0] ^= 1;
+	await tiles.prefetch(old, view, 12, saved);
+	assert.equal(calls.length, count + 3);
+	assert.deepEqual(tiles.slots, before);
+	assert.ok(tiles.needs(target));
+	data[0] ^= 1;
+	await tiles.expand(target, next => model.replace(next, undefined, 'hydrate'), undefined, { saved, pins: () => new Set() });
+	assert.equal(calls.length, count + 4);
+	assert.equal(tiles.needs(target), false);
+});
+
 test('A sparse camera cannot omit dependencies or publish a damaged range', async () => {
 	const children = Array.from({ length: 192 }, (_, i) => ({ ...path(6), x: i * 200 }));
 	const group = {

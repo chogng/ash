@@ -14,7 +14,11 @@ export class CanvasBoard {
 	private area?: PaintArea;
 	private roots?: readonly CanvasShape[];
 
-	constructor(private readonly svg: SVGSVGElement, private readonly scene: WasmCanvasScene) { }
+	constructor(private readonly svg: SVGSVGElement, private readonly scene: WasmCanvasScene) {
+		// A standalone board has no text baseline. Keep its first layout
+		// independent of the host document's inline font metrics.
+		if (!svg.hasAttribute('display')) svg.setAttribute('display', 'block');
+	}
 
 	render(shapes: readonly CanvasShape[], images: ReadonlyMap<string, CanvasImageSource>, viewport: CanvasBounds, zoom: number, opacity?: ReadonlyMap<string, number>): void {
 		const owner = this.svg.ownerDocument.defaultView;

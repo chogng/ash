@@ -144,7 +144,14 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	private readonly autoSaveTimer = this._register(new MutableDisposable<IDisposable>());
 	private pinnedSave?: NativeSnapshot;
 	private directory?: CanvasDirectory;
-	private tiles?: CanvasTiles;
+	private activeTiles?: CanvasTiles;
+	private get tiles(): CanvasTiles | undefined { return this.activeTiles; }
+	private set tiles(next: CanvasTiles | undefined) {
+		this.activeTiles?.cancelPrefetch();
+		this.activeTiles = next;
+		this.viewportTime = undefined;
+	}
+	private viewportTime?: number;
 	private savingTiles = false;
 	private viewport?: CanvasBounds;
 	private selected?: ReadonlySet<string>;
@@ -221,8 +228,9 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 				check.schedule();
 			}
 		}));
-		this._register(toDisposable(() => { this.lifetime.abort(); this.pinnedSave?.root.free(); this.media.clear(); this.isFileOperationRunning = false; }));
+		this._register(toDisposable(() => { this.lifetime.abort(); this.tiles = undefined; this.pinnedSave?.root.free(); this.media.clear(); this.isFileOperationRunning = false; }));
 		this._register(this.model.onDidChange(kind => {
+			this.tiles?.cancelPrefetch();
 			// A parent move or mode switch can invalidate every disk rectangle.
 			// Merge the remaining leaves into the edited graph and its history.
 			if (kind === 'edit' && this.tiles?.index.ranges && this.hasPendingTiles) {
@@ -285,7 +293,10 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 	public setViewport(view: CanvasBounds, selected?: ReadonlySet<string>): void {
 		const old = this.viewport;
 		const moved = !old || old.x !== view.x || old.y !== view.y || old.width !== view.width || old.height !== view.height;
+		const now = performance.now();
+		const elapsed = now - (this.viewportTime ?? now);
 		if (moved) this.viewport = view;
+		if (moved || this.viewportTime === undefined) this.viewportTime = now;
 		this.selected = selected;
 		if (this.isFileOperationRunning || !this.tiles) return;
 		if (moved) this.tiles.touch(view);
@@ -295,9 +306,19 @@ export class CanvasWorkingCopy extends Disposable implements IWorkingCopy {
 			const shape = this.model.getShapeEntry(id)?.shape;
 			return shape?.kind === 'group' || shape?.kind === 'frame';
 		});
-		if (container || this.tiles.needs(view) || moved && this.tiles.overBudget) void (container ? this.loadBoard() : this.loadBoard(this.viewport, true)).catch(error => {
-			if (!this.isDisposed) this.services.get(INotificationService).error(error);
-		});
+		const tiles = this.tiles;
+		const predict = () => {
+			if (!moved || !old || !tiles.index.ranges || tiles !== this.tiles || this.viewport !== view || this.isFileOperationRunning) return;
+			const saved = this.saved.value;
+			if (saved?.root && !this.isDirty && !this.model.canUndo && !this.model.canRedo) {
+				void tiles.prefetch(old, view, elapsed, { document: saved.document, root: saved.root });
+			}
+		};
+		if (container || tiles.needs(view) || moved && tiles.overBudget) {
+			void (container ? this.loadBoard() : this.loadBoard(this.viewport, true)).then(predict).catch(error => {
+				if (!this.isDisposed) this.services.get(INotificationService).error(error);
+			});
+		} else predict();
 	}
 
 	public get hasPendingTiles(): boolean { return !!this.tiles && !this.tiles.complete; }

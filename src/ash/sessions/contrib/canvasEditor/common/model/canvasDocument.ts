@@ -401,6 +401,53 @@ export function readCanvasHeader(value: unknown, controls?: Float64Array | reado
 	return { document, header: value, reader, routed: native?.routed, cacheable: isRecord(value) && value.schemaVersion === 2 };
 }
 
+/** Merge a verified nested window into the already resolved disk view.
+ * Parent words are one-based, with zero reserved for root siblings.
+ * Only the incoming leaves own controls in this batch. */
+export function readCanvasWindow(saved: CanvasDocument, plan: Uint32Array, parents: Uint32Array,
+	rows: readonly unknown[], controls: readonly Float64Array[], length: number) {
+	const reader = new CanvasPathReader(controls);
+	const prior = flattenCanvasShapes(saved.shapes);
+	const ordered: CanvasShape[] = [];
+	let cursor = 0;
+	const ids = new Set<string>();
+	for (let i = 0; i < plan.length; i += 2) {
+		const source = plan[i + 1];
+		if (!source) continue;
+		for (let j = 0; j < plan[i]; j++) {
+			if (source > 1) {
+				ordered.push(prior[source - 2 + j]);
+				continue;
+			}
+			const row = rows[cursor++];
+			if (row instanceof NativeLeaf) {
+				if (row.kind === 'path') reader.skip(row.length);
+				const shape = row.view();
+				snapshots.add(shape);
+				ordered.push(shape);
+			} else ordered.push(parseShape(row, ids, undefined, reader));
+		}
+	}
+	if (ordered.length !== parents.length || cursor !== rows.length || reader.length !== length) throw new TypeError('Invalid canvas range');
+	const children = new Map<number, CanvasShape[]>();
+	for (let i = ordered.length - 1; i >= 0; i--) {
+		let shape = ordered[i];
+		const group = children.get(i + 1);
+		if (group) {
+			if (shape.kind !== 'frame' && shape.kind !== 'group') throw new TypeError('Invalid canvas parent');
+			group.reverse();
+			const old = shape.children;
+			if (group.length !== old.length || group.some((child, j) => child !== old[j])) shape = { ...shape, children: group };
+		}
+		const owner = parents[i];
+		const siblings = children.get(owner);
+		if (siblings) siblings.push(shape);
+		else children.set(owner, [shape]);
+	}
+	const document = snapshotDocument(children.get(0)?.reverse() ?? [], saved, saved.assets);
+	return { document, header: undefined, reader, routed: false, cacheable: true };
+}
+
 function readDocument(value: unknown, allowLibraries: boolean, reader?: CanvasPathReader, native?: { rows: readonly unknown[]; retained?: readonly CanvasShape[]; routed: boolean; }): CanvasDocument {
 	const rows = native?.rows;
 	if (!isRecord(value)) { throw new TypeError(localize('sessions.design.invalidDocument', 'Invalid design document')); }

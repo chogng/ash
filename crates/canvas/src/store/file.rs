@@ -138,6 +138,9 @@ impl PartialEq for Root {
 }
 
 struct Index {
+    // The source directory outlives any one resident window. Only sparse
+    // roots retain it, and stable leaf edits share the same index.
+    directory: Option<Arc<binary::Directory>>,
     slots: HashMap<String, usize>,
     parents: Vec<Option<usize>>,
 }
@@ -556,6 +559,7 @@ impl Root {
         let count = frames.map_or(0, FrameTree::len);
         let mut layers = Vec::with_capacity(count);
         let mut index = Index {
+            directory: None,
             slots: HashMap::with_capacity(count),
             parents: Vec::with_capacity(count),
         };

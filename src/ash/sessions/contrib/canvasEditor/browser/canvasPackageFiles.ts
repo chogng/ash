@@ -8,7 +8,7 @@ import { FileSystemProviderErrorCode, toFileSystemProviderErrorCode, type IFileC
 import { localize } from '../../../../nls.js';
 import { artifactDigest } from '../../artifact/common/artifactStorage.js';
 import type { CanvasDocument, CanvasVideoSource } from '../common/model/canvasDocument.js';
-import { canvasDirectory, canvasBlockHashes, canvasTileIndices, readCanvasRanges, readCanvasLeaves, takeNativeRoot, windowCanvasTiles, encodeNativePackage, type PreviousPackage, type NativeSnapshot, type CanvasDirectory, readCanvasPage, type CanvasBlockReader } from '../common/model/canvasPackage.js';
+import { canvasDirectory, canvasBlockHashes, canvasTileIndices, predictCanvasRanges, readCanvasRanges, readCanvasLeaves, takeNativeRoot, windowCanvasTiles, encodeNativePackage, type PreviousPackage, type NativeSnapshot, type CanvasDirectory, readCanvasPage, type CanvasBlockReader } from '../common/model/canvasPackage.js';
 import type { CanvasDocumentCache } from './canvasDocumentCache.js';
 
 type Reader = Pick<IFileService, 'readFileBytes'>;
@@ -25,7 +25,18 @@ interface ResidentBoard {
 	readonly pins: () => ReadonlySet<string> | undefined;
 }
 
+interface Prediction {
+	readonly base: CanvasDocument;
+	readonly ahead: number[];
+	readonly slots: Set<number>;
+	readonly reads: Map<string, Promise<Uint8Array>>;
+	document?: CanvasDocument;
+}
+
 export class CanvasTiles {
+	private prediction?: Prediction;
+	private pending?: Promise<void>;
+	private expanding = false;
 	// Iteration order is least to most recently visible. Always publish and
 	// encode in sorted paint order, even after a backwards pan.
 	private loaded = new Set<number>();
@@ -101,15 +112,60 @@ export class CanvasTiles {
 		return next;
 	}
 
+	cancelPrefetch(): void {
+		if (this.prediction?.document) takeNativeRoot(this.prediction.document)?.free();
+		this.prediction = undefined;
+	}
+
+	/** Keep at most one speculative window outside the model. A foreground
+	 * request checks pins again before taking ownership of the checkpoint. */
+	prefetch(old: CanvasBounds, view: CanvasBounds, elapsed: number, saved: NativeSnapshot): Promise<void> | undefined {
+		if (!this.index.ranges || this.expanding || this.complete || !saved.root.hasDirectory()) return;
+		const ahead = predictCanvasRanges(this.index, this.loaded, old, view, elapsed);
+		const prior = this.prediction;
+		if (prior?.base === saved.document && prior.ahead.length === ahead.length && ahead.every(i => prior.slots.has(i))) return this.pending;
+		this.cancelPrefetch();
+		if (!ahead.length || this.pending) return;
+		const visible = canvasTileIndices(this.index, view);
+		if (visible.some(i => !this.loaded.has(i))) return;
+		const slots = this.retain([...visible, ...ahead]);
+		const job: Prediction = { base: saved.document, ahead, slots, reads: new Map() };
+		this.prediction = job;
+		this.pending = this.prepare(job, saved).finally(() => { this.pending = undefined; });
+		return this.pending;
+	}
+
+	private async prepare(job: Prediction, saved: NativeSnapshot): Promise<void> {
+		try {
+			using root = saved.root.duplicate();
+			const blocks = [...job.slots].sort((a, b) => a - b).map(i => this.index.blocks[i]);
+			const { document } = await readCanvasRanges(this.index, async (hash, size) => {
+				const request = this.read(hash, size);
+				job.reads.set(hash, request);
+				const bytes = await request;
+				if (this.prediction !== job) throw new Error('Retired canvas prediction');
+				return bytes;
+			}, blocks, { root, document: saved.document }, this.slots);
+			if (this.prediction === job) job.document = document;
+			else takeNativeRoot(document)?.free();
+		} catch {
+			// Demand retries and reports errors through the normal read path.
+			if (this.prediction === job) this.prediction = undefined;
+			job.reads.clear();
+		}
+	}
+
 	async expand(view?: CanvasBounds, publish?: (document: CanvasDocument, complete: boolean) => void, restore?: readonly number[], board?: ResidentBoard) {
 		const wanted = restore ?? canvasTileIndices(this.index, view);
 		if (wanted[0] !== 0 || wanted.some((slot, i) => !Number.isInteger(slot) || slot >= this.index.blocks.length || i > 0 && slot <= wanted[i - 1])) {
 			throw new TypeError('Invalid canvas block selection');
 		}
+		this.expanding = true;
+		const job = this.prediction;
 		const read: CanvasBlockReader = async (hash, size) => {
 			const cached = this.bytes.get(hash);
 			if (cached) return cached;
-			const bytes = await this.read(hash, size);
+			const bytes = await (job?.reads.get(hash) ?? this.read(hash, size));
 			this.bytes.set(hash, bytes);
 			return bytes;
 		};
@@ -122,7 +178,21 @@ export class CanvasTiles {
 			if (stream && added.length) {
 				incoming = await readCanvasLeaves(this.index, read, added, board.saved);
 			}
-			const next = restore ? new Set(restore) : this.retain(wanted, board);
+			let next = restore ? new Set(restore) : this.retain(wanted, board);
+			let prepared: CanvasDocument | undefined;
+			if (job && nested && !restore && added.length && job.base === nested.saved.document && added.every(i => job.slots.has(i))) {
+				// Never wait for unrelated speculative reads during a partial hit.
+				if (this.pending && job.ahead.every(i => next.has(i))) await this.pending;
+				if (job === this.prediction && job.document) {
+					const merged = this.retain([...job.ahead, ...wanted], board);
+					if (job.slots.size === merged.size && [...merged].every(i => job.slots.has(i))) {
+						next = merged;
+						prepared = job.document;
+						job.document = undefined;
+					}
+				}
+			}
+			this.cancelPrefetch();
 			if ((stream || nested) && !added.length && previous.size === next.size) {
 				this.loaded = next;
 				return board.saved.document;
@@ -130,7 +200,7 @@ export class CanvasTiles {
 			const complete = next.size === this.index.blocks.length;
 			const slots = [...next].sort((a, b) => a - b);
 			const document = nested
-				? (await readCanvasRanges(this.index, read, slots.map(i => this.index.blocks[i]), nested.saved, this.slots)).document
+				? prepared ?? (await readCanvasRanges(this.index, read, slots.map(i => this.index.blocks[i]), nested.saved, this.slots)).document
 				: stream
 					? windowCanvasTiles(this.index, slots, board.saved, this.slots, added, incoming)
 					: await this.cache.read(this.file, { index: this.index, slots: complete ? undefined : slots, read });
@@ -140,8 +210,7 @@ export class CanvasTiles {
 			catch (error) { takeNativeRoot(document)?.free(); throw error; }
 			// A streaming checkpoint now owns the geometry and header.
 			if (nested) {
-				// Only the small dependency runs are replayed. Leaf bytes now
-				// belong to the resident checkpoint and its immutable views.
+				// Keep dependency bytes for fallback after a structural edit.
 				for (const [i, range] of this.index.ranges!.entries()) if (range.length === 5) this.bytes.delete(this.index.blocks[i][0]);
 			} else if (stream || complete || !this.index.ranges && this.overBudget) this.bytes.clear();
 			else {
@@ -153,7 +222,10 @@ export class CanvasTiles {
 			this.loaded = previous;
 			this.bytes.clear();
 			throw error;
-		} finally { if (incoming) takeNativeRoot(incoming)?.free(); }
+		} finally {
+			this.expanding = false;
+			if (incoming) takeNativeRoot(incoming)?.free();
+		}
 	}
 }
 
